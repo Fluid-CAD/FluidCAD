@@ -16,7 +16,7 @@ import type { OpenPhase } from '../../../launcher/src/projects/open-state';
  * "Idle" is a window on its start screen with nothing opening: `home`, or
  * `failed` for a request made from the window itself. A window that is
  * opening, has failed or shows a project holds that project; opening it again
- * elsewhere would run the same workspace twice, and replacing it would tear
+ * elsewhere would run the same project twice, and replacing it would tear
  * down a project nobody asked to close, so a busy window gets a new one beside
  * it.
  */

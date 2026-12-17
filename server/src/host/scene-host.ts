@@ -1,5 +1,5 @@
 /**
- * Source-of-truth + execution seam for a workspace's scene code.
+ * Source-of-truth + execution seam for a project's scene code.
  *
  * `FluidCadServer` owns the engine pipeline (param registry, scene cache,
  * render orchestration) and does not care where `.fluid.js` source comes
@@ -7,7 +7,7 @@
  * lives behind this interface.
  *
  * Implementations:
- *   - LocalSceneHost: Vite SSR over the workspace directory (desktop).
+ *   - LocalSceneHost: Vite SSR over the project directory (desktop).
  *   - HubSceneHost (Phase 2): in-memory consumer of a packed model bundle.
  */
 import type { PackageResolveError, ResolvedPackage } from '../packages/resolver.ts';
@@ -15,7 +15,7 @@ import type { PackageDependencies } from '../project-config.ts';
 
 /**
  * What the renders that run while it is set read in place of the
- * workspace's own state — never written anywhere, never visible to
+ * project's own state — never written anywhere, never visible to
  * {@link SceneHost.getBuffer}: an assembly preview's (G4), the session's
  * code with an edit applied in memory, and the pins the edit's Apply will
  * write.
@@ -41,7 +41,7 @@ export type LoadModuleOptions = {
 };
 
 export interface SceneHost {
-  init(workspacePath: string): Promise<void>;
+  init(projectPath: string): Promise<void>;
   loadModule(filePath: string, options?: LoadModuleOptions): Promise<Record<string, any>>;
   setBuffer(id: string, code: string): void;
   getBuffer(fileName: string): string | null;
@@ -54,21 +54,21 @@ export interface SceneHost {
    */
   loadModuleRaw?(filePath: string): Promise<Record<string, any>>;
   /**
-   * The workspace files a previously loaded module transitively imports,
+   * The project files a previously loaded module transitively imports,
    * including itself — the part-catalog cache stats these to decide whether a
    * scan is stale. Best-effort: an empty result disables caching for the file.
    */
   getModuleDependencies?(filePath: string): string[];
   /**
-   * The workspace files that import a loaded file, directly or through
+   * The project files that import a loaded file, directly or through
    * another, as far as the loader has evaluated them — the feature modules
    * a saved helper reaches. Best-effort: empty when nothing loaded the file.
    */
   getModuleImporters?(filePath: string): string[];
   /**
-   * The kernel entry file the host itself hands to the workspace's
+   * The kernel entry file the host itself hands to the project's
    * `import 'fluidcad'` (see `EngineImportResolver`), or null when the
-   * workspace's own resolution stands. `lib-identity.ts` compares it with
+   * project's own resolution stands. `lib-identity.ts` compares it with
    * the copy the server imports.
    */
   steeredEngineEntry?(): string | null;
@@ -82,14 +82,14 @@ export interface SceneHost {
   /** The package imports the current render refused, one per package name. */
   packageProblems?(): PackageResolveError[];
   /**
-   * Bring the workspace's editor types for its pinned packages (the
+   * Bring the project's editor types for its pinned packages (the
    * tsserver shims in `node_modules/@types`) in line with its pins.
-   * Optional: a host without a workspace on disk keeps none.
+   * Optional: a host without a project on disk keeps none.
    */
   refreshEditorTypes?(): void;
   /**
    * Set (or, with null, clear) what the next module loads read in place of
-   * the workspace's own state ({@link RenderOverlay}). The caller holds the
+   * the project's own state ({@link RenderOverlay}). The caller holds the
    * engine's lock from set to clear, so no other render sees it. Optional:
    * a host without one can't preview.
    */
@@ -109,7 +109,7 @@ export interface SceneHost {
 
 /**
  * Duck-typed check for a fluidcad `assembly()` definition — the Assembly
- * class lives in the WORKSPACE's fluidcad install, so instanceof against
+ * class lives in the PROJECT's fluidcad install, so instanceof against
  * this server's copy would fail. Mirrors the part scanner's
  * `getType() === 'part'` duck-typing. Used by hosts (entry-file renders run
  * definitions at root scope) and by the part-catalog scanner.

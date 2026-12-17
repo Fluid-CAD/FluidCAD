@@ -40,7 +40,7 @@ function report(overrides: Record<string, unknown> = {}) {
 describe('parseInterfereOptions', () => {
   it('sends an empty body when no flag narrows the check', () => {
     expect(parseInterfereOptions({})).toEqual({ body: {}, json: false });
-    expect(parseInterfereOptions({ timeout: '60', workspace: '.', entry: 'a.assembly.js', port: '3100' }).body).toEqual({});
+    expect(parseInterfereOptions({ timeout: '60', project: '.', entry: 'a.assembly.js', port: '3100' }).body).toEqual({});
   });
 
   it('reads --tolerance as a volume of 0 or more', () => {
@@ -221,10 +221,10 @@ describe('fluidcad interfere — the command', () => {
     return program.commands.find((c) => c.name() === 'interfere')!;
   }
 
-  it('is registered with the workspace flags and its own', () => {
+  it('is registered with the project flags and its own', () => {
     const flags = command().options.map((o) => o.long);
     expect(flags).toEqual([
-      '--workspace', '--entry', '--port', '--timeout', '--tolerance', '--instances', '--shapes', '--json',
+      '--project', '--workspace', '--entry', '--port', '--timeout', '--tolerance', '--instances', '--shapes', '--json',
     ]);
     expect(command().options.map((o) => o.short).filter(Boolean)).toEqual(['-w', '-e', '-p']);
   });

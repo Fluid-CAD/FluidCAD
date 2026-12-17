@@ -8,7 +8,7 @@ import {
   applyImportUpdates,
 } from '../../src/files/import-rewriter.ts';
 
-// The rewriter is what keeps a workspace consistent across a rename, so the
+// The rewriter is what keeps a project consistent across a rename, so the
 // tests read as the guarantees it makes: only module specifiers change, a
 // file it can't trust is skipped and named, and nothing is written that
 // wasn't planned against the disk as it was read.
@@ -101,18 +101,18 @@ describe('rewriteModuleSpecifiers', () => {
 });
 
 describe('planImportUpdates / applyImportUpdates', () => {
-  let workspace: string;
+  let project: string;
 
   beforeEach(() => {
-    workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-rewrite-')));
+    project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-rewrite-')));
   });
 
   afterAll(() => {
-    // Each test's workspace is small; leaving the last one is harmless, but tidy up.
+    // Each test's project is small; leaving the last one is harmless, but tidy up.
   });
 
   function write(rel: string, content: string): string {
-    const abs = path.join(workspace, rel);
+    const abs = path.join(project, rel);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.writeFileSync(abs, content);
     return abs;
@@ -120,10 +120,10 @@ describe('planImportUpdates / applyImportUpdates', () => {
 
   function plan(buffers: Record<string, string> = {}, newRel = 'arm.part.js') {
     return planImportUpdates({
-      workspacePath: workspace,
-      oldAbsPath: `${workspace}/bracket.part.js`,
+      projectPath: project,
+      oldAbsPath: `${project}/bracket.part.js`,
       oldRelPath: 'bracket.part.js',
-      newAbsPath: `${workspace}/${newRel}`,
+      newAbsPath: `${project}/${newRel}`,
       newRelPath: newRel,
       buffers,
     });
@@ -143,9 +143,9 @@ describe('planImportUpdates / applyImportUpdates', () => {
       ['sub/other.js', true],
     ]);
     // Planning wrote nothing.
-    expect(fs.readFileSync(path.join(workspace, 'rig.assembly.js'), 'utf8')).toContain('./bracket.part.js');
+    expect(fs.readFileSync(path.join(project, 'rig.assembly.js'), 'utf8')).toContain('./bracket.part.js');
 
-    fs.renameSync(path.join(workspace, 'bracket.part.js'), path.join(workspace, 'arm.part.js'));
+    fs.renameSync(path.join(project, 'bracket.part.js'), path.join(project, 'arm.part.js'));
     const ledger: string[] = [];
     const result = applyImportUpdates(planned, (absPath) => ledger.push(path.basename(absPath)));
 
@@ -154,13 +154,13 @@ describe('planImportUpdates / applyImportUpdates', () => {
       ['rig.assembly.js', false],
       ['sub/other.js', true],
     ]);
-    expect(fs.readFileSync(path.join(workspace, 'rig.assembly.js'), 'utf8')).toBe("import { bracket } from './arm.part.js';\n");
+    expect(fs.readFileSync(path.join(project, 'rig.assembly.js'), 'utf8')).toBe("import { bracket } from './arm.part.js';\n");
     // The buffer's file on disk is untouched; the caller got the rewritten text.
-    expect(fs.readFileSync(path.join(workspace, 'sub/other.js'), 'utf8')).toBe("import { bracket } from '../bracket.part.js';\n");
+    expect(fs.readFileSync(path.join(project, 'sub/other.js'), 'utf8')).toBe("import { bracket } from '../bracket.part.js';\n");
     expect(result.updated[1].content).toBe("// unsaved\nimport { bracket } from '../arm.part.js';\n");
     expect(ledger).toEqual(['rig.assembly.js']);
     // No temp files left behind.
-    expect(fs.readdirSync(workspace).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+    expect(fs.readdirSync(project).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
   it('rewrites the moved file itself at its new location', async () => {
@@ -169,11 +169,11 @@ describe('planImportUpdates / applyImportUpdates', () => {
     const planned = await plan({}, 'parts/bracket.part.js');
     expect(planned.files.map((f) => f.path)).toEqual(['parts/bracket.part.js']);
 
-    fs.mkdirSync(path.join(workspace, 'parts'));
-    fs.renameSync(path.join(workspace, 'bracket.part.js'), path.join(workspace, 'parts/bracket.part.js'));
+    fs.mkdirSync(path.join(project, 'parts'));
+    fs.renameSync(path.join(project, 'bracket.part.js'), path.join(project, 'parts/bracket.part.js'));
     const result = applyImportUpdates(planned);
     expect(result.skipped).toEqual([]);
-    expect(fs.readFileSync(path.join(workspace, 'parts/bracket.part.js'), 'utf8')).toBe(
+    expect(fs.readFileSync(path.join(project, 'parts/bracket.part.js'), 'utf8')).toBe(
       "import { h } from '../helpers.js';\nexport const bracket = h;\n",
     );
   });
@@ -187,7 +187,7 @@ describe('planImportUpdates / applyImportUpdates', () => {
     // Someone else saves meanwhile.
     const edited = "import { bracket } from './bracket.part.js'; // edited\n";
     fs.writeFileSync(importer, edited);
-    fs.renameSync(path.join(workspace, 'bracket.part.js'), path.join(workspace, 'arm.part.js'));
+    fs.renameSync(path.join(project, 'bracket.part.js'), path.join(project, 'arm.part.js'));
 
     const result = applyImportUpdates(planned);
     expect(result.updated).toEqual([]);

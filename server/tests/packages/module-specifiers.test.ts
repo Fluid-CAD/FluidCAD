@@ -7,7 +7,7 @@ import { PackageManifests } from '../../src/packages/package-manifests.ts';
 import { PackageProject } from './package-project.ts';
 
 // Stage P6: one answer to "which specifier reaches module M from file F",
-// and the reverse. A workspace module is reached by a relative path, an
+// and the reverse. A project module is reached by a relative path, an
 // installed package's module by the package's bare name (only for a name
 // its entry exports, at the version the project pins), the engine's own
 // builders by `fluidcad/core`. The reverse of a bare name goes through the
@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 describe('which specifier reaches a module', () => {
-  it('writes a relative path for a workspace module, and the core for a built-in', () => {
+  it('writes a relative path for a project module, and the core for a built-in', () => {
     const specifiers = new ModuleSpecifiers(project.root);
     expect(specifiers.specifierFor(model, project.at('standoff.feature.js'), 'standoff')).toBe('../standoff.feature.js');
     expect(specifiers.specifierFor(model, project.at('parts/bolt.feature.js'), 'bolt')).toBe('./bolt.feature.js');
@@ -65,7 +65,7 @@ describe('which specifier reaches a module', () => {
       .toBe("This project uses `@acme/kit` 0.1.0, not 0.2.0; switching the version it pins isn't supported yet.");
   });
 
-  it('treats a project copy like the library, and a fork in vendor/ as workspace code', async () => {
+  it('treats a project copy like the library, and a fork in vendor/ as project code', async () => {
     const { dir } = await project.install('@acme/kit', '0.1.0', { target: 'project' });
     project.config(null);
     fs.cpSync(dir, project.at('vendor/kit'), { recursive: true });
@@ -84,8 +84,8 @@ describe('which specifier reaches a module', () => {
 describe('which module a specifier names', () => {
   it('resolves relative paths as written, and both spellings of the core', () => {
     const specifiers = new ModuleSpecifiers(project.root);
-    expect(specifiers.moduleOf('../standoff.feature.js', model)).toEqual({ kind: 'workspace', path: project.at('standoff.feature.js') });
-    expect(specifiers.moduleOf('./sub/../bolt.feature.js', model)).toEqual({ kind: 'workspace', path: project.at('parts/bolt.feature.js') });
+    expect(specifiers.moduleOf('../standoff.feature.js', model)).toEqual({ kind: 'project', path: project.at('standoff.feature.js') });
+    expect(specifiers.moduleOf('./sub/../bolt.feature.js', model)).toEqual({ kind: 'project', path: project.at('parts/bolt.feature.js') });
     expect(specifiers.moduleOf('fluidcad/core', model)).toEqual({ kind: 'built-in' });
     expect(specifiers.moduleOf('fluidcad', model)).toEqual({ kind: 'built-in' });
     expect(specifiers.moduleOf('lodash', model)).toBeNull();
@@ -126,13 +126,13 @@ describe('which module a specifier names', () => {
 });
 
 describe('whether a specifier reaches a file', () => {
-  it('reaches a workspace file with or without its .js, and nothing through a bare name it does not pin', () => {
+  it('reaches a project file with or without its .js, and nothing through a bare name it does not pin', () => {
     const specifiers = new ModuleSpecifiers(project.root);
     expect(specifiers.reaches(model, './bracket.part.js', project.at('parts/bracket.part.js'))).toBe(true);
     expect(specifiers.reaches(model, './bracket.part', project.at('parts/bracket.part.js'))).toBe(true);
     expect(specifiers.reaches(model, './bracket', project.at('parts/bracket.part.js'))).toBe(false);
     expect(specifiers.reaches(model, '@acme/kit', project.at('parts/bracket.part.js'))).toBe(false);
-    // The free function keeps the rule, workspace-only by default.
+    // The free function keeps the rule, project-only by default.
     expect(specifierReaches(model, './bracket.part', project.at('parts/bracket.part.js'))).toBe(true);
     expect(specifierReaches(model, '@acme/kit', project.at('parts/bracket.part.js'))).toBe(false);
   });

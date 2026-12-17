@@ -9,7 +9,7 @@ export { BLOCKED_NODE_MODULES, getBlockedNodeModule } from '../../../lib/dist/br
 
 /**
  * The source-level scan for blocked imports: LocalSceneHost runs it on every
- * workspace and package module it transforms (research M5), and the package
+ * project and package module it transforms (research M5), and the package
  * installer on every `.js` file of an archive before it is installed. A
  * regex over `import … from`, `export … from` and `import()`, not a sandbox
  * (research open question 1).

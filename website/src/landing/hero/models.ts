@@ -15,7 +15,7 @@ import hingeFixedLeaf from '!!raw-loader!../models/box-fixed-leaf.part.js';
 import hingeMovingLeaf from '!!raw-loader!../models/box-moving-leaf.part.js';
 import hingePin from '!!raw-loader!../models/box-pin.part.js';
 
-// The four-cylinder engine is a real workspace, not a snippet: a crank, a
+// The four-cylinder engine is a real project, not a snippet: a crank, a
 // piston assembly built from five parts, and one replicate that puts four of
 // them on the crank's throws. Every file it imports has to travel with it,
 // under the name its importer uses.
@@ -37,7 +37,7 @@ export type HeroModel = {
   /** Which file the viewer builds. The suffix selects part vs assembly. */
   entry: string;
   /**
-   * The workspace, keyed by the path each file is imported under. One entry
+   * The project's files, keyed by the path each file is imported under. One entry
    * for a model that is a single file; every file it reaches for otherwise.
    */
   files: Record<string, string>;

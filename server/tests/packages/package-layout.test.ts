@@ -102,7 +102,7 @@ describe('PackageLayout.exportsOf', () => {
     expect(PackageLayout.exportsOf(ws)).toEqual(['features/gear.feature.js']);
   });
 
-  it('is empty for a workspace without the folders', () => {
+  it('is empty for a project without the folders', () => {
     write('gear.feature.js');
     expect(PackageLayout.exportsOf(ws)).toEqual([]);
     expect(PackageLayout.foldersIn(ws)).toEqual([]);

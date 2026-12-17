@@ -16,9 +16,9 @@ export type ModelBuildQuery = { provider: string; args?: unknown };
 
 /**
  * What `POST api/model-builds` builds (`server/src/routes/model-builds.ts`):
- * a model file of the workspace or of an installed package, never text.
+ * a model file of the project or of an installed package, never text.
  *
- * - `file`: workspace-relative, absolute inside the workspace, or an
+ * - `file`: project-relative, absolute inside the project, or an
  *   installed package's module as the part catalog spells it
  *   (`@scope/name/<module>`).
  * - `exportName`: build that export alone, not the whole file.
@@ -85,7 +85,7 @@ export type ModelBuildExport = {
  * (`ModelBuiltOutcome` in `server/src/routes/model-build-answers.ts`)
  * without the server's build id and the list of files it read (`reads`),
  * which are the page's to keep: files are
- * named (workspace-relative, or `@scope/name@version/<path>`), never
+ * named (project-relative, or `@scope/name@version/<path>`), never
  * absolute, and no source text travels.
  */
 export type ModelBuilt = {
@@ -127,7 +127,7 @@ export type ModelBuildCompileError = {
 
 /**
  * A build the server would not run: a malformed request, a file outside
- * the workspace and every installed package, no model, an unknown row or
+ * the project and every installed package, no model, an unknown row or
  * export (with the names it has), too many waiting, no engine. `status` is
  * the HTTP status, 0 when no answer came (the page lost the server).
  */
@@ -211,7 +211,7 @@ export type ModelBuildOptions = {
   signal?: AbortSignal;
   /**
    * Told when a `file-changed` reaches the page for the build's own file,
-   * or for any workspace file the server says the build read — a helper it
+   * or for any project file the server says the build read — a helper it
    * imports, the project's `fluidcad.json` (the `model-changed` of
    * `docs/offscreen-models-plan.md` 3.2): what the outcome describes may be
    * out of date. Not told for a file of an installed package, which never
@@ -251,8 +251,8 @@ class HeldModel implements ModelBuild {
   /** What the named providers answered, the request's and those added since. */
   answers: ModelBuildAnswer[] = [];
   /**
-   * The workspace files the newest build of these inputs read, by their
-   * workspace-relative paths, as the server listed them (`reads`): what a
+   * The project files the newest build of these inputs read, by their
+   * project-relative paths, as the server listed them (`reads`): what a
    * file change is matched against beside the build's own file. The page's
    * alone: never part of the outcome a holder is handed.
    */
@@ -328,7 +328,7 @@ class HeldModel implements ModelBuild {
  * context is scarce.
  *
  * **Staleness.** An outcome describes the files as they were. A
- * `file-changed` for a held build's own file, or for a workspace file the
+ * `file-changed` for a held build's own file, or for a project file the
  * server says it read (`reads`: a helper it imports), tells its holder
  * (`onChanged`, {@link fileChanged}); the build is not redone.
  */
@@ -491,8 +491,8 @@ export class ModelBuilds {
   }
 
   /**
-   * A workspace file changed on disk (the page's `file-changed`, which
-   * names it by its workspace-relative `path` and its `absPath`): every
+   * A project file changed on disk (the page's `file-changed`, which
+   * names it by its project-relative `path` and its `absPath`): every
    * held build of that file, or that read it (a helper it imports, the
    * project's `fluidcad.json`: the server's `reads`), tells its holder.
    */

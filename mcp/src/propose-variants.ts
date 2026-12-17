@@ -94,7 +94,7 @@ export const proposeVariantsInputSchema = {
   path: z
     .string()
     .min(1)
-    .describe('The model file the variants are versions of (`.fluid.js`, `.part.js`, `.assembly.js`), relative to the workspace root or absolute inside it.'),
+    .describe('The model file the variants are versions of (`.fluid.js`, `.part.js`, `.assembly.js`), relative to the project root or absolute inside it.'),
   question: z.string().trim().max(300).optional().describe('What the user is choosing, in a line: "Which stiffener?".'),
   variants: z
     .array(

@@ -134,7 +134,7 @@ export interface AgentPreferences {
   claudeEffort?: (typeof CLAUDE_EFFORTS)[number];
   /** Codex's reasoning effort; absent means the model's default. */
   codexEffort?: string;
-  /** Ask before every edit (default), or apply workspace edits without asking. */
+  /** Ask before every edit (default), or apply project edits without asking. */
   permissionMode: (typeof AGENT_PERMISSION_MODES)[number];
   /**
    * The agent installs hub packages without asking: set by "Always" on an
@@ -544,7 +544,7 @@ export async function loadPreferences(): Promise<Preferences> {
 
 /**
  * {@link loadPreferences} for a synchronous caller: the package roots are
- * asked from the workspace walks and the watcher's `ignored` test, which
+ * asked from the project walks and the watcher's `ignored` test, which
  * can't wait.
  */
 export function loadPreferencesSync(): Preferences {

@@ -18,9 +18,9 @@ import { Providers } from '../../lib/dist/sdk/provider-registry.js';
 // (`docs/offscreen-models-plan.md`, WP 5.11b.1): one export of a file, a row
 // and a base of the request's, the parameters, rows, scene facts and exports
 // in the facts, the providers' answers asked before the scene is freed, and
-// a store of the panels' own. Over a real workspace and engine first: rows,
+// a store of the panels' own. Over a real project and engine first: rows,
 // exports, scene facts, provider answers and the live session are the
-// kernel's. The engine a workspace loads there is Node's own copy of the
+// kernel's. The engine a project loads there is Node's own copy of the
 // library while this file's imports are the test runner's, so what goes
 // through the param registry (overrides, rows, the parameters a build
 // reports) is tested further down against a host that evaluates with the
@@ -107,7 +107,7 @@ type Built = Exclude<ScratchBuildOutcome, { state: 'compile-error' }>;
 /** A provider's answer as two scenes give it: the folded solid's id is each scene's own. */
 const withoutShapeIds = (value: unknown) => JSON.parse(JSON.stringify(value, (key, inner) => (key === 'shapeId' ? undefined : inner)));
 
-describe('an off-screen build over a workspace', () => {
+describe('an off-screen build over a project', () => {
   let root: string;
   let parts: string;
   let tray: string;
@@ -148,7 +148,7 @@ describe('an off-screen build over a workspace', () => {
     host = new LocalSceneHost();
     server = new FluidCadServer(host);
     await quietly(() => server.init(root));
-    // A package's provider that fails: kept on the slot every copy of the kernel reads, so the workspace's engine asks it.
+    // A package's provider that fails: kept on the slot every copy of the kernel reads, so the project's engine asks it.
     unregister = Providers.register(defineProvider({
       id: 'broken',
       compute: () => {

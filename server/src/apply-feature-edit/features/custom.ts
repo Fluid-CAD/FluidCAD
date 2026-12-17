@@ -746,7 +746,7 @@ export class CustomFeatureStatement {
  *
  * The specifier is the one {@link ModuleSpecifiers} chose (`importFrom`,
  * which the route supplies from the catalog): a relative path for a
- * workspace module, the bare name for an installed package's
+ * project module, the bare name for an installed package's
  * (`@acme/gears`), `fluidcad/core` for a built-in. Without one it is the
  * module's relative path (or the core).
  */

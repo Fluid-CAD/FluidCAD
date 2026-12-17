@@ -11,7 +11,7 @@ import { ModuleClosure } from '../packages/module-closure.ts';
  * WP 4.3), found the way its kind says (`FileKindEntry.subject`):
  *
  * - `import`, a code document: the first of its own imports that resolves
- *   to a model file of the workspace. Resolved by esbuild
+ *   to a model file of the project. Resolved by esbuild
  *   ({@link ModuleClosure}), as the packers and share-by-link resolve a
  *   model's imports, so `../bracket.part.js` and `./bracket.part` find the
  *   file the render would load. Only the document is read: every module it
@@ -23,7 +23,7 @@ import { ModuleClosure } from '../packages/module-closure.ts';
  * - `none`: no subject.
  *
  * A subject is a model file (`detectKind`) that exists inside the
- * workspace; anything else, a document that can't be read or parsed
+ * project; anything else, a document that can't be read or parsed
  * included, is no subject, and the scene is left as it is. Nothing here
  * renders: the caller does.
  */
@@ -32,45 +32,45 @@ export class DocumentSubjects {
   static readonly MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
 
   /**
-   * The subject of the document `documentAbs`, a file of `workspaceAbs`, as
-   * a workspace-relative path with forward slashes; null when it has none.
+   * The subject of the document `documentAbs`, a file of `projectAbs`, as
+   * a project-relative path with forward slashes; null when it has none.
    */
-  static async of(workspaceAbs: string, documentAbs: string, subject: FileKindSubject | undefined): Promise<string | null> {
+  static async of(projectAbs: string, documentAbs: string, subject: FileKindSubject | undefined): Promise<string | null> {
     if (subject !== 'import' && subject !== 'field') {
       return null;
     }
-    let workspace: string;
+    let project: string;
     let document: string;
     try {
-      workspace = normalizePath(fs.realpathSync(workspaceAbs));
+      project = normalizePath(fs.realpathSync(projectAbs));
       document = normalizePath(fs.realpathSync(documentAbs));
     } catch {
       return null;
     }
-    const rel = DocumentSubjects.inside(workspace, document);
+    const rel = DocumentSubjects.inside(project, document);
     if (rel === null) {
       return null;
     }
     const found = subject === 'import'
-      ? await DocumentSubjects.firstModelImport(workspace, document, rel)
+      ? await DocumentSubjects.firstModelImport(project, document, rel)
       : DocumentSubjects.modelField(document, rel);
     if (found === null || detectKind(found) === null) {
       return null;
     }
     try {
-      const real = normalizePath(fs.realpathSync(path.join(workspace, found)));
-      return fs.statSync(real).isFile() ? DocumentSubjects.inside(workspace, real) : null;
+      const real = normalizePath(fs.realpathSync(path.join(project, found)));
+      return fs.statSync(real).isFile() ? DocumentSubjects.inside(project, real) : null;
     } catch {
       return null;
     }
   }
 
-  /** The first import of the code document `rel` that resolves to a model file, workspace-relative. */
-  private static async firstModelImport(workspace: string, document: string, rel: string): Promise<string | null> {
+  /** The first import of the code document `rel` that resolves to a model file, project-relative. */
+  private static async firstModelImport(project: string, document: string, rel: string): Promise<string | null> {
     const own: Plugin = {
       name: 'document-imports',
       setup(b) {
-        // A bare specifier names no file of the workspace: a package, an npm module, the engine.
+        // A bare specifier names no file of the project: a package, an npm module, the engine.
         b.onResolve({ filter: /^[^./]/ }, (args) => (path.isAbsolute(args.path) ? null : { external: true }));
         // An import that does not resolve is skipped, not a failure of the whole document.
         b.onResolve({ filter: /^\.\.?(\/|$)/ }, async (args) => {
@@ -93,14 +93,14 @@ export class DocumentSubjects {
     };
     let closure: ModuleClosure;
     try {
-      closure = await ModuleClosure.of(workspace, { entries: [`./${rel}`], wrapperName: '__document_subject__.js', plugins: [own] });
+      closure = await ModuleClosure.of(project, { entries: [`./${rel}`], wrapperName: '__document_subject__.js', plugins: [own] });
     } catch {
       return null;
     }
-    return closure.importsOf(rel).find((imported) => !ModuleClosure.isOutsideWorkspace(imported) && detectKind(imported) !== null) ?? null;
+    return closure.importsOf(rel).find((imported) => !ModuleClosure.isOutsideProject(imported) && detectKind(imported) !== null) ?? null;
   }
 
-  /** The `"model"` of the data document `rel`, resolved against its folder, workspace-relative. */
+  /** The `"model"` of the data document `rel`, resolved against its folder, project-relative. */
   private static modelField(document: string, rel: string): string | null {
     let model: unknown;
     try {
@@ -120,12 +120,12 @@ export class DocumentSubjects {
       return null;
     }
     const joined = path.posix.normalize(path.posix.join(path.posix.dirname(rel), written));
-    return ModuleClosure.isOutsideWorkspace(joined) ? null : joined;
+    return ModuleClosure.isOutsideProject(joined) ? null : joined;
   }
 
-  /** `file` from `workspace`, both real paths; null when it is not inside. */
-  private static inside(workspace: string, file: string): string | null {
-    const rel = normalizePath(path.relative(workspace, file));
-    return rel === '' || ModuleClosure.isOutsideWorkspace(rel) || path.isAbsolute(rel) ? null : rel;
+  /** `file` from `project`, both real paths; null when it is not inside. */
+  private static inside(project: string, file: string): string | null {
+    const rel = normalizePath(path.relative(project, file));
+    return rel === '' || ModuleClosure.isOutsideProject(rel) || path.isAbsolute(rel) ? null : rel;
   }
 }

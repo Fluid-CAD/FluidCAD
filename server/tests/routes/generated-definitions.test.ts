@@ -19,7 +19,7 @@ import { PackageProject } from '../packages/package-project.ts';
 
 // The server's side of generated definitions (generators S4), the engine
 // faked: the catalog's image route (only a declared image, under the base it
-// is declared for, and never beyond the package or workspace that owns its
+// is declared for, and never beyond the package or project that owns its
 // module); the insert writer and the Edit-parameters merge keyed by id; and
 // the read-only rule (G8) over engine-owned rows, by statement and by row.
 
@@ -195,7 +195,7 @@ describe('GET /part-catalog/asset', () => {
   const url = (exportName: string, which: 'definition' | 'class', declared: string) =>
     GeneratedCatalog.assetUrl(file, exportName, which, declared);
 
-  it('serves a declared icon that climbs out of its module\'s directory, inside the workspace, inert', async () => {
+  it('serves a declared icon that climbs out of its module\'s directory, inside the project, inert', async () => {
     const icon = await asset(url('gearPart', 'definition', '../features/icons/gear.svg'));
     expect(icon).toMatchObject({ status: 200, type: 'image/svg+xml', body: SVG });
     expect(icon.csp).toContain('sandbox');
@@ -210,20 +210,20 @@ describe('GET /part-catalog/asset', () => {
     expect((await asset(url('nothing', 'class', './img/a.svg'))).status).toBe(404);
   });
 
-  it('refuses a declared path that leads outside the workspace, by .. or by a link', async () => {
+  it('refuses a declared path that leads outside the project, by .. or by a link', async () => {
     const climbed = await asset(url('gearPart', 'class', '../../outside.svg'));
     expect(climbed.status).toBe(403);
-    expect(JSON.parse(climbed.body).error).toBe(`Gear: the image '../../outside.svg' leads outside its package or workspace (ws)`);
+    expect(JSON.parse(climbed.body).error).toBe(`Gear: the image '../../outside.svg' leads outside its package or project (ws)`);
     expect((await asset(url('gearPart', 'class', './img/link.svg'))).status).toBe(403);
   });
 
-  it('refuses a malformed query and a file outside the workspace', async () => {
+  it('refuses a malformed query and a file outside the project', async () => {
     expect((await asset(`api/part-catalog/asset?file=${encodeURIComponent(file)}&export=gearPart&base=nope&path=x`)).status).toBe(400);
     const outside = path.join(project.scratch, 'elsewhere.part.js');
     expect((await asset(GeneratedCatalog.assetUrl(outside, 'gearPart', 'definition', 'x.svg'))).status).toBe(400);
   });
 
-  it('serves a generated assembly\'s dialog aside from its defining module, under that base only, never beyond the workspace', async () => {
+  it('serves a generated assembly\'s dialog aside from its defining module, under that base only, never beyond the project', async () => {
     project.write('assemblies/crate.assembly.js', 'export {};\n');
     project.write('features/lib/crate.js', 'export {};\n');
     project.write('features/img/crate-size.svg', SVG);
@@ -241,7 +241,7 @@ describe('GET /part-catalog/asset', () => {
     expect((await asset(GeneratedCatalog.assetUrl(crate, 'crate', 'class', '../features/img/crate-size.svg'))).status).toBe(404);
     const climbed = await asset(entry.assetUrls.definition['../../outside.svg']);
     expect(climbed.status).toBe(403);
-    expect(JSON.parse(climbed.body).error).toBe(`Crate: the image '../../outside.svg' leads outside its package or workspace (ws)`);
+    expect(JSON.parse(climbed.body).error).toBe(`Crate: the image '../../outside.svg' leads outside its package or project (ws)`);
   });
 
   it('confines an installed package\'s definition to the package\'s own directory', async () => {

@@ -9,7 +9,7 @@ let baseUrl: string;
 /** Messages the route relayed to the editor host. */
 let relayed: any[];
 /** Arguments each importFile call received. */
-let importCalls: { workspacePath: string; fileName: string }[];
+let importCalls: { projectPath: string; fileName: string }[];
 /** Per-test failure to throw out of importFile; reset to null. */
 let importError: Error | null;
 /** What importFile reports back; undefined mimics an older engine. */
@@ -23,12 +23,12 @@ let importReport: {
 /** The model the server has open; '' is none. Reset to a part file. */
 let currentFile: string;
 
-const WORKSPACE = '/ws';
+const PROJECT = '/ws';
 
 const fakeServer = {
   getCurrentFileName: () => currentFile,
-  importFile: (workspacePath: string, fileName: string, _data: string) => {
-    importCalls.push({ workspacePath, fileName });
+  importFile: (projectPath: string, fileName: string, _data: string) => {
+    importCalls.push({ projectPath, fileName });
     if (importError) {
       throw importError;
     }
@@ -52,7 +52,7 @@ describe('import-file route', () => {
     app.use('/api', createSketchEditsRouter(
       fakeServer as any,
       (msg) => relayed.push(msg),
-      WORKSPACE,
+      PROJECT,
     ));
 
     server = http.createServer(app);

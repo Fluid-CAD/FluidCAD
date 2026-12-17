@@ -79,7 +79,7 @@ export async function resolveHolePlacements(
     }
     const synthesis = resolved.synthesized;
     if (!synthesis?.ok) {
-      return { error: synthesis && synthesis.ok === false ? synthesis.reason : 'the workspace kernel cannot name the picked vertices', status: 422 };
+      return { error: synthesis && synthesis.ok === false ? synthesis.reason : 'the project kernel cannot name the picked vertices', status: 422 };
     }
     const remap = new Map<string, number>();
     for (const producer of synthesis.producers) {

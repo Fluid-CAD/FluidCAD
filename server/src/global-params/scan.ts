@@ -60,11 +60,11 @@ function resolveParamsImport(absPath: string, source: string): string | null {
 export function scanParamsTree(
   tree: TSTree,
   absPath: string,
-  workspacePath: string,
+  projectPath: string,
   resolveImport: ImportResolver,
 ): GlobalParamsFile {
   const file = normalizePath(absPath);
-  const relPath = normalizePath(path.relative(workspacePath, file));
+  const relPath = normalizePath(path.relative(projectPath, file));
   const bindings = new LexicalBindings(tree);
   const evaluator = new ParamsFileEvaluator(tree, bindings, file, resolveImport);
   const findings = lintParamsTree(tree, file);

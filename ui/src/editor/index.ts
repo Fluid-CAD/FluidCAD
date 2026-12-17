@@ -1,22 +1,22 @@
 import { setupMonaco, monaco } from './monaco-setup';
 import { EditorPane } from './editor-pane';
 import type { LeftSlot, LeftSlotOccupant } from '../ui/left-slot';
-import { WorkspaceModels, type ModelEntry } from './models';
+import { ProjectModels, type ModelEntry } from './models';
 import { loadEngineTypes, loadOcctTypes, packageTypes } from './engine-types';
 import { OcctTypes } from './occt-types';
 import { QuickOpen } from './quick-open';
 import type { FileTab, OtherTabs } from './tabs';
 import {
-  createWorkspaceFile,
-  createWorkspaceFolder,
-  deleteWorkspaceFile,
+  createProjectFile,
+  createProjectFolder,
+  deleteProjectFile,
   fetchFileKinds,
-  fetchWorkspaceEditorState,
-  closeWorkspaceFile,
-  openWorkspaceFile,
-  readWorkspaceFile,
-  renameWorkspaceFile,
-  saveWorkspaceEditorState,
+  fetchProjectEditorState,
+  closeProjectFile,
+  openProjectFile,
+  readProjectFile,
+  renameProjectFile,
+  saveProjectEditorState,
   type FileKind,
   type ImportUpdateResult,
   type RenameResult,
@@ -44,12 +44,12 @@ export interface EditorSurfaceDeps {
   send(msg: unknown): boolean;
   /**
    * Hand the top bar the tab strip's state to render: `shownPath` is the
-   * tab whose content fills the workspace (the underline), the scene's
+   * tab whose content fills the project (the underline), the scene's
    * model or a document whose page is in its place.
    */
   setTabs(tabs: FileTab[], activePath: string | null, currentModelPath: string | null, shownPath: string | null): void;
-  /** Name the workspace in the top bar, once loading it reveals its root. */
-  setWorkspaceName?(name: string): void;
+  /** Name the project in the top bar, once loading it reveals its root. */
+  setProjectName?(name: string): void;
   /** The left slot the pane docks in, and the editor's place in it (see `EditorPaneOptions`). */
   slot: LeftSlot;
   occupant: LeftSlotOccupant;
@@ -111,7 +111,7 @@ const COLORIZE_LANGUAGES: Record<string, string> = {
 
 export class EditorSurface {
   readonly pane: EditorPane;
-  readonly models = new WorkspaceModels();
+  readonly models = new ProjectModels();
   private readonly quickOpen: QuickOpen;
   private readonly host: EditorHost;
   private readonly diagnostics: Diagnostics;
@@ -167,14 +167,14 @@ export class EditorSurface {
     // declarations are only useful once there is something to check. The
     // file kinds come with them: which tab is a model and which a document.
     await Promise.all([
-      surface.models.loadWorkspace().catch((err) => {
-        console.warn('FluidCAD: could not load workspace files:', err);
+      surface.models.loadProject().catch((err) => {
+        console.warn('FluidCAD: could not load project files:', err);
       }),
       FileKinds.load(fetchFileKinds),
     ]);
-    const root = surface.models.workspacePath;
+    const root = surface.models.projectPath;
     if (root) {
-      deps.setWorkspaceName?.(root.split(/[\\/]/).pop() || root);
+      deps.setProjectName?.(root.split(/[\\/]/).pop() || root);
     }
     void loadEngineTypes();
     // The pinned packages' sources; the page refreshes them when the pins change.
@@ -296,7 +296,7 @@ export class EditorSurface {
     // A model tab owns the scene. `currentModelPath` follows the render, not
     // the click, so it doesn't lie while the render is still in flight.
     if (entry.kind === 'model' && absPath !== this.currentModelPath) {
-      await openWorkspaceFile(entry.relPath).catch((err) => {
+      await openProjectFile(entry.relPath).catch((err) => {
         console.warn(`FluidCAD: could not render ${entry.relPath}:`, err);
       });
     }
@@ -348,7 +348,7 @@ export class EditorSurface {
     const modelTabRemains = this.openTabs.some((path) => this.models.get(path)?.kind === 'model');
     if (entry && !modelTabRemains) {
       this.currentModelPath = null;
-      void closeWorkspaceFile(entry.relPath).catch((err) => {
+      void closeProjectFile(entry.relPath).catch((err) => {
         console.warn(`FluidCAD: could not close ${entry.relPath}:`, err);
       });
     }
@@ -379,7 +379,7 @@ export class EditorSurface {
       return;
     }
     try {
-      await deleteWorkspaceFile(entry.relPath);
+      await deleteProjectFile(entry.relPath);
     } catch (err) {
       this.deps.onEditRefused?.(`Could not remove ${entry.relPath}: ${(err as Error).message}`);
       return;
@@ -393,7 +393,7 @@ export class EditorSurface {
     if (!wasActive && this.currentModelPath === absPath) {
       const next = this.openTabs.map((path) => this.models.get(path)).find((open) => open?.kind === 'model');
       if (next) {
-        void openWorkspaceFile(next.relPath).catch((err) => {
+        void openProjectFile(next.relPath).catch((err) => {
           console.warn(`FluidCAD: could not render ${next.relPath}:`, err);
         });
       }
@@ -443,7 +443,7 @@ export class EditorSurface {
     }
     let renamed: RenameResult;
     try {
-      renamed = await renameWorkspaceFile(entry.relPath, newRelPath, { updateImports: true, buffers });
+      renamed = await renameProjectFile(entry.relPath, newRelPath, { updateImports: true, buffers });
     } catch (err) {
       this.deps.onEditRefused?.(`Could not rename ${entry.relPath}: ${(err as Error).message}`);
       this.renderTabs();
@@ -509,7 +509,7 @@ export class EditorSurface {
 
   private async createFolder(relPath: string): Promise<void> {
     try {
-      await createWorkspaceFolder(relPath);
+      await createProjectFolder(relPath);
     } catch (err) {
       console.warn(`FluidCAD: could not create folder ${relPath}:`, err);
       throw err;
@@ -518,7 +518,7 @@ export class EditorSurface {
 
   private async createFile(relPath: string): Promise<void> {
     try {
-      const created = await createWorkspaceFile(relPath);
+      const created = await createProjectFile(relPath);
       await this.openFile(created.absPath);
     } catch (err) {
       console.warn(`FluidCAD: could not create ${relPath}:`, err);
@@ -568,7 +568,7 @@ export class EditorSurface {
     }
     const reasons = imports.skipped.map((skip) => `${skip.path} (${skip.reason})`);
     if (imports.truncated) {
-      reasons.push('files past the workspace listing cap were not checked');
+      reasons.push('files past the project listing cap were not checked');
     }
     this.deps.onEditRefused?.(
       `Renamed to ${newRelPath}, but some imports still point at ${oldRelPath}: ${reasons.join('; ')}.`,
@@ -597,22 +597,22 @@ export class EditorSurface {
 
   /**
    * Losing which tabs were open is a papercut, not a failure — a read-only
-   * workspace still edits fine, so this never surfaces an error.
+   * project still edits fine, so this never surfaces an error.
    */
   private persistTabs(): void {
-    void saveWorkspaceEditorState({
+    void saveProjectEditorState({
       openTabs: this.tabRelPaths(),
       activeTab: this.activePath ? this.models.get(this.activePath)?.relPath ?? null : null,
     }).catch(() => undefined);
   }
 
   /**
-   * Reopen last session's tabs. Called after the workspace's models are
+   * Reopen last session's tabs. Called after the project's models are
    * loaded; anything that has since been deleted is skipped rather than
    * reported — the file is simply gone.
    */
   private async restoreTabs(): Promise<void> {
-    const state = await fetchWorkspaceEditorState().catch(() => null);
+    const state = await fetchProjectEditorState().catch(() => null);
     if (!state || state.openTabs.length === 0) {
       return;
     }
@@ -770,7 +770,7 @@ export class EditorSurface {
   }
 
   /**
-   * A workspace file changed on disk outside this page (an agent through MCP,
+   * A project file changed on disk outside this page (an agent through MCP,
    * a `git checkout`). Adopt it when the buffer is clean; leave the user's
    * unsaved work alone when it isn't.
    */
@@ -797,13 +797,13 @@ export class EditorSurface {
     }
     if (!this.models.get(event.absPath)) {
       if (event.type === 'file-added') {
-        // New file in the workspace — the language service should know about
+        // New file in the project — the language service should know about
         // it even though nothing opened it.
         await this.models.ensure(event.path).catch(() => undefined);
       }
       return;
     }
-    const contents = await readWorkspaceFile(event.path).catch(() => null);
+    const contents = await readProjectFile(event.path).catch(() => null);
     if (!contents) {
       return;
     }

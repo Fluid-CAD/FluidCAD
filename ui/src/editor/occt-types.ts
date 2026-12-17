@@ -11,7 +11,7 @@ type ModelSource = {
  * runs on, behind `fluidcad/sdk/occt` and a feature's `this.occ()` scope.
  * They are about 2 MB — more than every other engine declaration together —
  * and nearly every file never needs them, so they load the first time a
- * workspace file reaches raw OpenCascade: an import of `fluidcad/sdk/occt`,
+ * project file reaches raw OpenCascade: an import of `fluidcad/sdk/occt`,
  * or `this.occ(` in a feature. Until then the binding's types read as
  * `any`; afterwards `new oc.gp_Pnt(` completes like any engine call. The
  * load itself is the caller's (`loadOcctTypes` in engine-types.ts), so this

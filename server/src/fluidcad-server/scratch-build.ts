@@ -55,7 +55,7 @@ export type ScratchBuildAnswer =
 /**
  * One parameter a scratch build declared, as the engine's registry holds it
  * (`ParamDefinition`) without where it was written (`sourceLocation`, `part`):
- * no workspace path travels with it. `currentValue` is the value the build
+ * no project path travels with it. `currentValue` is the value the build
  * ran with; `body` names the `part()` or `assembly()` that declared it (with
  * the label, its `ParamKey`); `configuredValue` is the active row's cell.
  */
@@ -441,7 +441,7 @@ export class ScratchBuildReport {
 
   /**
    * The parameters a build declared as it reports them: each definition
-   * without where its `param()` and its part were written, so no workspace
+   * without where its `param()` and its part were written, so no project
    * path travels with the outcome (as `CatalogParamDef` cuts them for the
    * Insert dialog).
    */

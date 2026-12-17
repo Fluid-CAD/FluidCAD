@@ -245,20 +245,20 @@ function parseAssemblyPoses(assembly: unknown): AssemblyExportPose[] | undefined
  * `GET /api/outputs` — `{ outputs }`: every output the engine writes, as
  * plain data (`OutputSnapshot`); empty for an engine that predates outputs.
  */
-export function createExportRouter(fluidCadServer: FluidCadServer, workspacePath: string): Router {
+export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: string): Router {
   const router = Router();
-  // Resolve the workspace root once so symlink checks below match the path
+  // Resolve the project root once so symlink checks below match the path
   // we actually allow writes into.
-  const workspaceRoot = (() => {
+  const projectRoot = (() => {
     try {
-      return fs.realpathSync(workspacePath);
+      return fs.realpathSync(projectPath);
     } catch {
-      return path.resolve(workspacePath);
+      return path.resolve(projectPath);
     }
   })();
 
   /**
-   * Sends the file, or writes it at `saveAsPath` inside the workspace and
+   * Sends the file, or writes it at `saveAsPath` inside the project and
    * answers where (with `extra` beside `savedTo`). Warnings travel in
    * `X-FluidCAD-Export-Warnings`, or as `warnings` beside `savedTo`.
    */
@@ -276,9 +276,9 @@ export function createExportRouter(fluidCadServer: FluidCadServer, workspacePath
   ): void {
     const { bytes, fileName, mimeType, warnings, saveAsPath } = file;
     if (saveAsPath) {
-      // Resolve against the workspace root, then verify the canonical path
+      // Resolve against the project root, then verify the canonical path
       // (after symlink resolution of the parent) still lives inside it.
-      const candidate = path.resolve(workspaceRoot, saveAsPath);
+      const candidate = path.resolve(projectRoot, saveAsPath);
       const parent = path.dirname(candidate);
       let parentReal: string;
       try {
@@ -288,9 +288,9 @@ export function createExportRouter(fluidCadServer: FluidCadServer, workspacePath
         return;
       }
       const canonical = path.join(parentReal, path.basename(candidate));
-      const rel = path.relative(workspaceRoot, canonical);
+      const rel = path.relative(projectRoot, canonical);
       if (rel.startsWith('..') || path.isAbsolute(rel)) {
-        res.status(400).json({ error: `saveAsPath escapes workspace root: ${saveAsPath}` });
+        res.status(400).json({ error: `saveAsPath escapes project root: ${saveAsPath}` });
         return;
       }
       fs.writeFileSync(canonical, bytes);
@@ -330,7 +330,7 @@ export function createExportRouter(fluidCadServer: FluidCadServer, workspacePath
         return;
       }
       try {
-        const delivery = OutputExports.run(fluidCadServer, request, workspacePath);
+        const delivery = OutputExports.run(fluidCadServer, request, projectPath);
         if (delivery.ok === false) {
           res.status(delivery.status).json(delivery.body);
           return;

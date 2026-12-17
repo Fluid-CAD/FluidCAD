@@ -141,7 +141,7 @@ describe('DocumentPanels', () => {
     expect(calls).toHaveLength(2);
   });
 
-  it('tells a package\'s panel no file outside the workspace', () => {
+  it('tells a package\'s panel no file outside the project', () => {
     expect(panels.open('/elsewhere/a.report.js', REPORT)).toBe(false);
     expect(calls).toEqual(['leave']);
   });

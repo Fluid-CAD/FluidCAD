@@ -18,21 +18,21 @@ import { PANEL_API_SINCE, PANEL_API_VERSION, SDK_MINOR_SINCE, SDK_SINCE } from '
 import getSystemFonts from 'get-system-fonts';
 import * as fontkit from 'fontkit';
 
-// `fluidcad pack` (research §2) over a package workspace in the package
-// layout (HD20): a copy of fixtures/package-workspace — two feature modules
+// `fluidcad pack` (research §2) over a package project in the package
+// layout (HD20): a copy of fixtures/package-project — two feature modules
 // in features/ (the fastener with its option images), a part and its
 // nested helper in parts/, a root test model and notes that must not ship,
 // a README and a LICENSE. The folders decide the exports. Each pack boots
 // the engine in process, as the CLI does.
 //
 // The part snapshots' `params` are not asserted here: under vitest the
-// server's own copy of lib/dist is not the instance the workspace's kernel
+// server's own copy of lib/dist is not the instance the project's kernel
 // runs on, so the part scan's parameter registry stays empty. The CLI test
 // (server/tests/cli/pack-command.test.ts) runs the compiled server, one
 // instance, and asserts them.
 
 const FIXTURES = path.resolve(__dirname, '../fixtures');
-const PACKAGE_WORKSPACE = path.join(FIXTURES, 'package-workspace');
+const PACKAGE_PROJECT = path.join(FIXTURES, 'package-project');
 
 const PRE_LAYOUT_ARCHIVE = path.join(FIXTURES, 'pre-layout', 'acme-kit-0.1.0.fluidpkg');
 
@@ -77,7 +77,7 @@ function readConfig(): Record<string, any> {
   return JSON.parse(fs.readFileSync(at('fluidcad.json'), 'utf8'));
 }
 
-/** Rewrite the workspace's `package` block. */
+/** Rewrite the project's `package` block. */
 function editPackage(edit: (block: Record<string, any>) => void): void {
   const config = readConfig();
   edit(config.package);
@@ -97,7 +97,7 @@ async function quietly<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 function pack(extra: { engine?: PackEngine } = {}): Promise<PackPackageResult> {
-  return quietly(() => packPackage({ workspacePath: ws, fluidcadVersion: '0.0.46', ...extra }));
+  return quietly(() => packPackage({ projectPath: ws, fluidcadVersion: '0.0.46', ...extra }));
 }
 
 /** A pack while the clock reads `iso`. */
@@ -142,7 +142,7 @@ async function unzip(zip: Buffer): Promise<Record<string, Buffer>> {
   return out;
 }
 
-/** Every entry under `dir`, workspace-relative: a file's bytes, a link's target, a directory's mark. */
+/** Every entry under `dir`, project-relative: a file's bytes, a link's target, a directory's mark. */
 function snapshotTree(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
   const walk = (abs: string) => {
@@ -193,21 +193,21 @@ function standoffCopy(id: string, exportName: string): string {
 beforeEach(() => {
   scratch = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'fluidcad-pack-'));
   ws = path.join(scratch, 'kit');
-  fs.cpSync(PACKAGE_WORKSPACE, ws, { recursive: true });
+  fs.cpSync(PACKAGE_PROJECT, ws, { recursive: true });
 });
 
 afterEach(() => {
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
-describe('the package-workspace fixture', () => {
+describe('the package-project fixture', () => {
   it('carries the JavaScript standoff fixture unchanged', () => {
-    expect(fs.readFileSync(path.join(PACKAGE_WORKSPACE, 'features/standoff.feature.js'), 'utf8'))
+    expect(fs.readFileSync(path.join(PACKAGE_PROJECT, 'features/standoff.feature.js'), 'utf8'))
       .toBe(fs.readFileSync(path.join(FIXTURES, 'custom-features/standoff.feature.js'), 'utf8'));
   });
 });
 
-describe('packing a package workspace', () => {
+describe('packing a package project', () => {
   it('writes the manifest: identity from the package block, the engine, the unit, the snapshots and the files', async () => {
     const { manifest } = await pack();
 
@@ -220,7 +220,7 @@ describe('packing a package workspace', () => {
       license: 'MIT',
       keywords: ['standoff', 'fastener'],
       engine: '0.0.46',
-      // No minEngine in the block: the workspace's engine pin.
+      // No minEngine in the block: the project's engine pin.
       minEngine: '0.0.46',
       sdkVersion: 1,
       unit: 'mm',
@@ -304,7 +304,7 @@ describe('packing a package workspace', () => {
     expect(await TreeHash.ofDirectory(extracted)).toBe(hash);
   });
 
-  it('writes nothing to the workspace: fluidcad.json stays byte-identical, and no engine link is planted', async () => {
+  it('writes nothing to the project: fluidcad.json stays byte-identical, and no engine link is planted', async () => {
     const config = fs.readFileSync(at('fluidcad.json'));
     const before = snapshotTree(ws);
     await pack();
@@ -339,7 +339,7 @@ describe('packing a package workspace', () => {
     expect((await pack()).manifest.minEngine).toBe('0.0.46');
   });
 
-  it('ignores a stale manifest.json in the workspace root, as in a fork of an installed package, and writes its own', async () => {
+  it('ignores a stale manifest.json in the project root, as in a fork of an installed package, and writes its own', async () => {
     write('manifest.json', JSON.stringify({ manifestVersion: 1, name: '@acme/kit', version: '9.9.9', files: ['stale.js'] }));
     const { manifest, files } = await pack();
     expect(manifest.version).toBe('0.1.0');
@@ -469,11 +469,11 @@ describe('what pack refuses', () => {
     expect(scans).not.toHaveBeenCalled();
   });
 
-  it('a workspace with no package block', async () => {
+  it('a project with no package block', async () => {
     const config = readConfig();
     delete config.package;
     write('fluidcad.json', JSON.stringify(config, null, 2));
-    expect(await refusal()).toBe("This workspace isn't a package — run `fluidcad package init` first.");
+    expect(await refusal()).toBe("This project isn't a package — run `fluidcad package init` first.");
   });
 
   it('a package block without a version', async () => {
@@ -485,7 +485,7 @@ describe('what pack refuses', () => {
     expect(message).toContain('Fix it, then try again.');
   });
 
-  it('a package block that still lists exports, naming the folders the workspace has', async () => {
+  it('a package block that still lists exports, naming the folders the project has', async () => {
     editPackage((block) => {
       block.exports = ['features/standoff.feature.js'];
     });
@@ -493,7 +493,7 @@ describe('what pack refuses', () => {
     expect(err.code).toBe('bad-config');
     expect(err.message).toBe(
       'fluidcad.json has a "package" with an "exports" list, but a package exports its features/, parts/ and assemblies/ ' +
-        'folders: remove "exports" (this workspace has features/ and parts/). Fix it, then try again.',
+        'folders: remove "exports" (this project has features/ and parts/). Fix it, then try again.',
     );
   });
 
@@ -522,7 +522,7 @@ describe('what pack refuses', () => {
     );
   });
 
-  it('a workspace with nothing in the three folders', async () => {
+  it('a project with nothing in the three folders', async () => {
     fs.rmSync(at('features'), { recursive: true });
     fs.rmSync(at('parts'), { recursive: true });
     const err = await refused();
@@ -584,11 +584,11 @@ describe('what pack refuses', () => {
     );
   });
 
-  it('an import from outside the workspace', async () => {
+  it('an import from outside the project', async () => {
     fs.writeFileSync(path.join(scratch, 'shared.js'), 'export const SHARED = 1;\n');
     prependToHelper(`import { SHARED } from '../../../shared.js';`);
     expect(await refusal()).toBe(
-      'parts/helpers/sizes.js imports ../shared.js, which lies outside the workspace: a package ships only its own files.',
+      'parts/helpers/sizes.js imports ../shared.js, which lies outside the project: a package ships only its own files.',
     );
   });
 
@@ -655,9 +655,9 @@ describe('what pack refuses', () => {
     );
   });
 
-  it('a workspace without init.js: no engine to check the exports with', async () => {
+  it('a project without init.js: no engine to check the exports with', async () => {
     fs.rmSync(at('init.js'));
-    expect(await refusal()).toContain('This workspace has no init.js');
+    expect(await refusal()).toContain('This project has no init.js');
   });
 
   it('a file whose editor buffer differs from the disk, when packing through a running engine', async () => {
@@ -825,12 +825,12 @@ describe('what pack refuses in docs/ (layout rules, never missing docs)', () => 
     expect(error.message).toBe('docs/ holds 201 files; it can hold at most 200.');
   });
 
-  it('a linked page whose file lies outside the workspace', async () => {
+  it('a linked page whose file lies outside the project', async () => {
     const outside = path.join(scratch, 'outside.md');
     fs.writeFileSync(outside, '# Elsewhere\n');
     fs.mkdirSync(at('docs'), { recursive: true });
     fs.symlinkSync(outside, at('docs/elsewhere.md'));
-    expect(await refusal()).toBe('docs/elsewhere.md links to a file outside the workspace: a package ships only its own files.');
+    expect(await refusal()).toBe('docs/elsewhere.md links to a file outside the project: a package ships only its own files.');
   });
 
   it('nothing for missing docs: a package with no docs/ and no description packs', async () => {
@@ -878,7 +878,7 @@ function writeUi(): void {
   write('ui/templates/new.nest.json', '{ "sheets": [] }\n');
 }
 
-/** The workspace with the panel declared and its `ui/` folder written. */
+/** The project with the panel declared and its `ui/` folder written. */
 function writePanel(edit: (block: Record<string, any>) => void = () => {}): void {
   writeUi();
   editPackage((block) => {
@@ -970,7 +970,7 @@ describe('ui/: pack ships a package\'s panels (workspace-panels-plan WP 5.1, che
 
   it('refuses a package with panels a minEngine older than the first FluidCAD that shows panels (PANEL_API_SINCE), before evaluating anything', async () => {
     const packOn = (fluidcadVersion: string, engine?: PackEngine) =>
-      quietly(() => packPackage({ workspacePath: ws, fluidcadVersion, ...(engine ? { engine } : {}) }));
+      quietly(() => packPackage({ projectPath: ws, fluidcadVersion, ...(engine ? { engine } : {}) }));
     writePanel((block) => {
       block.minEngine = '0.1.0';
     });
@@ -1154,7 +1154,7 @@ describe('pack ships a package\'s kinds of document (workspace-panels-plan WP 4.
   it('refuses a template that is not in ui/', async () => {
     writeDocuments();
     fs.rmSync(at('ui/templates/new.nest.json'));
-    expect(await refusal()).toBe('The document "job" names the template ui/templates/new.nest.json, which doesn\'t exist in the workspace.');
+    expect(await refusal()).toBe('The document "job" names the template ui/templates/new.nest.json, which doesn\'t exist in the project.');
   });
 });
 
@@ -1171,16 +1171,16 @@ describe('what pack refuses in ui/ and in the block\'s panels', () => {
     fs.rmSync(at('ui/sheets.html'));
     const error = await refused();
     expect(error.code).toBe('refused');
-    expect(error.message).toBe('The panel "sheets" names the entry ui/sheets.html, which doesn\'t exist in the workspace.');
+    expect(error.message).toBe('The panel "sheets" names the entry ui/sheets.html, which doesn\'t exist in the project.');
   });
 
   it('a missing icon of a button or of a command, and an entry that is a folder', async () => {
     writePanel();
     fs.rmSync(at('ui/icons/fit.svg'));
-    expect(await refusal()).toBe('The panel "sheets"\'s button "fit" names the icon ui/icons/fit.svg, which doesn\'t exist in the workspace.');
+    expect(await refusal()).toBe('The panel "sheets"\'s button "fit" names the icon ui/icons/fit.svg, which doesn\'t exist in the project.');
     write('ui/icons/fit.svg', SVG);
     fs.rmSync(at('ui/icons/nest.svg'));
-    expect(await refusal()).toBe('The command "nest" names the icon ui/icons/nest.svg, which doesn\'t exist in the workspace.');
+    expect(await refusal()).toBe('The command "nest" names the icon ui/icons/nest.svg, which doesn\'t exist in the project.');
     write('ui/icons/nest.svg', SVG);
     fs.rmSync(at('ui/sheets.html'));
     fs.mkdirSync(at('ui/sheets.html'));
@@ -1278,12 +1278,12 @@ describe('what pack refuses in ui/ and in the block\'s panels', () => {
     expect(count.message).toBe('ui/ holds 501 files; it can hold at most 500.');
   });
 
-  it('a linked file whose target lies outside the workspace', async () => {
+  it('a linked file whose target lies outside the project', async () => {
     writePanel();
     const outside = path.join(scratch, 'outside.css');
     fs.writeFileSync(outside, 'body {}\n');
     fs.symlinkSync(outside, at('ui/elsewhere.css'));
-    expect(await refusal()).toBe('ui/elsewhere.css links to a file outside the workspace: a package ships only its own files.');
+    expect(await refusal()).toBe('ui/elsewhere.css links to a file outside the project: a package ships only its own files.');
   });
 
   it('a module of the three folders that imports a file of ui/: outside-layout, as before', async () => {
@@ -1308,7 +1308,7 @@ describe('what the parts read: pack ships their imported geometry and font files
   const IMPORTED_STEP = path.join(FIXTURES, 'imported-step');
   const MOTOR_ASSETS = ['imports/motor.brep', 'imports/motor.colors.json', 'imports/motor.import.json'];
 
-  /** `imports/<name>.*` as a STEP import writes them, from the fixture's spacer, under `dir` (the workspace by default). */
+  /** `imports/<name>.*` as a STEP import writes them, from the fixture's spacer, under `dir` (the project by default). */
   function importStep(name: string, dir = ws): void {
     fs.mkdirSync(path.join(dir, 'imports'), { recursive: true });
     for (const suffix of ['.brep', '.colors.json', '.import.json']) {
@@ -1343,7 +1343,7 @@ describe('what the parts read: pack ships their imported geometry and font files
     ].join('\n');
   }
 
-  /** A small system `.ttf` with an 'A' to copy into the workspace, or null on a machine without one (the font tests skip). */
+  /** A small system `.ttf` with an 'A' to copy into the project, or null on a machine without one (the font tests skip). */
   async function systemFont(): Promise<string | null> {
     const files: string[] = await (getSystemFonts as unknown as () => Promise<string[]>)();
     const candidates = files
@@ -1364,7 +1364,7 @@ describe('what the parts read: pack ships their imported geometry and font files
     return null;
   }
 
-  it('ships the .brep and both sidecars a part\'s load() reads, at their workspace paths, and no import nothing loads', async () => {
+  it('ships the .brep and both sidecars a part\'s load() reads, at their project paths, and no import nothing loads', async () => {
     importStep('motor');
     importStep('spare');
     write('parts/motor.part.js', loadingPart('motor', 'motor.step'));
@@ -1424,7 +1424,7 @@ describe('what the parts read: pack ships their imported geometry and font files
     write('parts/motor.part.js', loadingPart('motor', 'motor.step'));
 
     const viaEngine = await quietly(() => InProcessEngine.run(ws, (engine) => packPackage({
-      workspacePath: ws, fluidcadVersion: '0.0.46', engine: engine.server,
+      projectPath: ws, fluidcadVersion: '0.0.46', engine: engine.server,
     }), { linkEngine: false }));
     const booted = await pack();
 
@@ -1432,7 +1432,7 @@ describe('what the parts read: pack ships their imported geometry and font files
     expect(viaEngine.zip.equals(booted.zip)).toBe(true);
   });
 
-  it('ships the font file a part\'s text() reads, by its workspace path however the part spells it, and no other font', async () => {
+  it('ships the font file a part\'s text() reads, by its project path however the part spells it, and no other font', async () => {
     const font = await systemFont();
     if (!font) {
       return; // no .ttf on this machine to copy; skip
@@ -1450,7 +1450,7 @@ describe('what the parts read: pack ships their imported geometry and font files
     expect(archived['fonts/unused.ttf']).toBeUndefined();
   });
 
-  it('refuses a file a part reads from outside the workspace through a link, naming the module and the part', async () => {
+  it('refuses a file a part reads from outside the project through a link, naming the module and the part', async () => {
     // (A `..` out of imports/ never builds: the kernel refuses the name, and check 4 says so first.)
     const outside = path.join(scratch, 'shared');
     importStep('motor', outside);
@@ -1458,11 +1458,11 @@ describe('what the parts read: pack ships their imported geometry and font files
     write('parts/motor.part.js', loadingPart('motor', 'motor.step'));
 
     expect(await refusal()).toBe(
-      "parts/motor.part.js: 'motor' reads imports/motor.brep, which links to a file outside the workspace: a package ships only its own files.",
+      "parts/motor.part.js: 'motor' reads imports/motor.brep, which links to a file outside the project: a package ships only its own files.",
     );
   });
 
-  it('refuses a font file a part reads from an installed package\'s project copy, though it lies inside the workspace', async () => {
+  it('refuses a font file a part reads from an installed package\'s project copy, though it lies inside the project', async () => {
     const font = await systemFont();
     if (!font) {
       return; // no .ttf on this machine to copy; skip
@@ -1491,7 +1491,7 @@ describe('what the parts read: pack ships their imported geometry and font files
 
     expect(await refusal()).toBe(
       "parts/badge.part.js: 'badge' reads node_modules/acme-fonts/brand.ttf, which lies in node_modules: " +
-        'a package ships only its own files. Copy it into the workspace and read the copy.',
+        'a package ships only its own files. Copy it into the project and read the copy.',
     );
   });
 });
@@ -1583,7 +1583,7 @@ const SHEETS_PROVIDER = [
   ``,
 ].join('\n');
 
-/** The workspace with one provider module in providers/ and the plain helper it imports. */
+/** The project with one provider module in providers/ and the plain helper it imports. */
 function writeProviders(source = SHEETS_PROVIDER): void {
   write('providers/sheets.provider.js', source);
   write('providers/sheet-size.js', 'export const SHEET = [1000, 500];\n');
@@ -1673,7 +1673,7 @@ describe('providers/: pack evaluates a package\'s providers and outputs (workspa
   });
 
   it('refuses a minEngine older than the first FluidCAD that loads providers (SDK_MINOR_SINCE), naming the provider', async () => {
-    const packOn = (fluidcadVersion: string) => quietly(() => packPackage({ workspacePath: ws, fluidcadVersion }));
+    const packOn = (fluidcadVersion: string) => quietly(() => packPackage({ projectPath: ws, fluidcadVersion }));
     writeProviders();
     editPackage((block) => {
       block.minEngine = '0.1.0';

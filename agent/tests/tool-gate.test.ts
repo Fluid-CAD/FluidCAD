@@ -63,11 +63,11 @@ let lint: ((code: string) => unknown) | null = null;
 /** What the engine's `POST /api/resolve-selection` answers (show_user); null answers 404 like any other route. */
 let resolveSelection: ((body: any) => { status: number; json: unknown } | Promise<{ status: number; json: unknown }>) | null = null;
 let resolveSelections: any[] = [];
-let workspace: string;
+let project: string;
 let pinned: RegistryEntry;
 
 beforeEach(async () => {
-  workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-gate-')));
+  project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-gate-')));
   dirtyFiles = [];
   hubInstall = null;
   hubInstalls = [];
@@ -140,7 +140,7 @@ beforeEach(async () => {
   });
   await new Promise<void>((resolve) => engine.listen(0, '127.0.0.1', () => resolve()));
   pinned = {
-    workspacePath: workspace,
+    projectPath: project,
     port: (engine.address() as AddressInfo).port,
     pid: process.pid,
     version: '0.0.0',
@@ -154,7 +154,7 @@ afterEach(async () => {
   }
   engine.closeAllConnections();
   await new Promise<void>((resolve) => engine.close(() => resolve()));
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 class FakeHost implements ToolGateHost {
@@ -166,15 +166,15 @@ class FakeHost implements ToolGateHost {
   readonly checkpoints = new Map<string, Map<string, Checkpoint>>();
   turn: { turnId: string; mode: PermissionMode } | null = { turnId: 't1', mode: 'ask' };
   persisted = 0;
-  /** The model on screen (workspace-relative; null: none) and what its last render declared. */
+  /** The model on screen (project-relative; null: none) and what its last render declared. */
   modelFile: string | null = null;
   modelParams: ModelParam[] = [];
   private messageId: string | null = null;
 
-  get workspacePath(): string {
-    return workspace;
+  get projectPath(): string {
+    return project;
   }
-  pinnedWorkspace(): RegistryEntry {
+  pinnedProject(): RegistryEntry {
     return pinned;
   }
   activeTurn() {
@@ -219,7 +219,7 @@ class FakeHost implements ToolGateHost {
     this.checkpoints.get(turnId)?.delete(filePath);
   }
   model() {
-    return { file: this.modelFile === null ? null : path.join(workspace, this.modelFile), params: this.modelParams };
+    return { file: this.modelFile === null ? null : path.join(project, this.modelFile), params: this.modelParams };
   }
   paramCards(): ParamsPart[] {
     return (this.messages[0]?.parts ?? []).filter((p): p is ParamsPart => p.type === 'params');
@@ -295,7 +295,7 @@ const clients: Client[] = [];
 
 async function connect(gate: ToolGate, options: { ask?: boolean; variants?: boolean; params?: boolean; show?: boolean } = {}): Promise<Client> {
   const server = buildServer({
-    pinnedWorkspace: pinned,
+    pinnedProject: pinned,
     toolGate: gate,
     // As a chat session's endpoint builds it (mcp-endpoint.ts).
     ...(options.ask ? { askUser: (input, signal) => gate.ask(input, signal) } : {}),
@@ -312,7 +312,7 @@ async function connect(gate: ToolGate, options: { ask?: boolean; variants?: bool
 }
 
 const textOf = (result: any) => (result.content as any[]).map((b) => b.text).join('');
-const file = (name: string) => path.join(workspace, name);
+const file = (name: string) => path.join(project, name);
 const read = (name: string) => fs.readFileSync(file(name), 'utf8');
 
 describe('ToolGate classification', () => {
@@ -388,7 +388,7 @@ describe('ToolGate classification', () => {
       'read-hub': [false, false, false],
       'edit-files': [true, false, true],
       'edit-session': [true, false, true],
-      'outside-workspace': [true, true, false],
+      'outside-project': [true, true, false],
     };
     for (const [name, cls] of Object.entries(TOOL_CLASSES)) {
       const [ask, autoEdits, sessionOffered] = expected[cls];
@@ -500,7 +500,7 @@ describe('ToolGate: approval', () => {
     expect(host.tools()[0].approval).toBeUndefined();
   });
 
-  it('runs workspace edits without asking in auto-edits, and still asks outside the workspace', async () => {
+  it('runs project edits without asking in auto-edits, and still asks outside the project', async () => {
     const host = new FakeHost();
     host.turn = { turnId: 't1', mode: 'auto-edits' };
     const gate = new ToolGate(host);
@@ -512,7 +512,7 @@ describe('ToolGate: approval', () => {
     const exported = client.callTool({ name: 'export', arguments: { shapeIds: ['s'], format: 'step' } });
     const id = await host.waiting(1);
     expect(host.tools()[1]).toMatchObject({ name: 'export', kind: 'outside', approval: { id, canAllowSession: false } });
-    // "Allow for this session" is not offered outside the workspace.
+    // "Allow for this session" is not offered outside the project.
     expect(gate.decide(id, 'allow-session')).toBe('not-offered');
     expect(gate.decide(id, 'deny')).toBe('ok');
     const result = await exported;
@@ -2000,7 +2000,7 @@ describe('ToolGate: parameter cards (offer_params, §26)', () => {
         type: 'params',
         id: expect.stringMatching(/^params-/),
         file: 'parts/plate.part.js',
-        absPath: path.join(workspace, 'parts/plate.part.js'),
+        absPath: path.join(project, 'parts/plate.part.js'),
         note: 'Wider plates need the ribs.',
         // Which parameters, and no more: their controls and values are the model's, read by the page.
         params: [
@@ -2056,9 +2056,9 @@ describe('ToolGate: parameter cards (offer_params, §26)', () => {
     expect(textOf(ambiguous)).toBe(`"Width" is declared by "Plate" and "Lid": name the one you mean with \`part\`. ${declares}`);
 
     // A project parameter has no session value: it is not a card's to offer.
-    const project = await offer(client, { params: [{ label: 'Wall' }] });
-    expect(project.isError).toBe(true);
-    expect(textOf(project)).toContain('"Wall" is a project parameter (a *.params.js file)');
+    const projectParam = await offer(client, { params: [{ label: 'Wall' }] });
+    expect(projectParam.isError).toBe(true);
+    expect(textOf(projectParam)).toContain('"Wall" is a project parameter (a *.params.js file)');
 
     expect(host.paramCards()).toEqual([]);
     expect(host.events.filter((e) => e.type === 'part-start')).toEqual([]);
@@ -2145,7 +2145,7 @@ describe('ToolGate: pointing at the model (show_user, §27)', () => {
       type: 'show',
       id: card.id,
       file: 'parts/plate.part.js',
-      absPath: path.join(workspace, 'parts/plate.part.js'),
+      absPath: path.join(project, 'parts/plate.part.js'),
       note: 'Which one carries the load?',
       items: [
         { n: 1, color: 'red', label: 'the two mounting faces', target: { expression: 'face().onPlane("xy", 30)' }, faces: 2, edges: 0 },

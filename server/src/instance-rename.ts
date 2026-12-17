@@ -4,7 +4,7 @@
 // that const, the name its assembly returns it under and the name it is
 // exported by included — the way a parameter's variable follows its label.
 // This is the declaring file's share; it also says how the rest of the
-// workspace reads the binding, so `DeclarationRefactor` can follow the rename
+// project reads the binding, so `DeclarationRefactor` can follow the rename
 // through the other files.
 
 import { applySpliceEdits, getJavaScriptParser, type TSNode, type TSTree } from './code-editor/index.ts';

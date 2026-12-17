@@ -5,8 +5,8 @@ import { PackageName } from '../packages/package-name.ts';
 import { Semver } from '../packages/semver.ts';
 import { PublicBases } from '../public-base.ts';
 
-/** The path segment that names the open workspace's own package. A package's scope starts with `@`, so no package has it. */
-const WORKSPACE = 'workspace';
+/** The path segment that names the open project's own package. A package's scope starts with `@`, so no package has it. */
+const PROJECT = 'project';
 
 /**
  * The pages of package panels (plan 2.11): a panel's HTML file under its
@@ -16,8 +16,8 @@ const WORKSPACE = 'workspace';
  * | Route | |
  * |---|---|
  * | `GET /api/package-ui/@scope/name/<version>/<path>` | the file `ui/<path>` of an installed package the panel catalog lists: one the project pins, at that version, or the library's newest of one it does not pin |
- * | `GET /api/package-ui/workspace/<path>` | the file `ui/<path>` of the open workspace when it is a package that declares a panel, read from disk on every request: the author's page before it is packed |
- * | `GET /api/package-ui/<package>/_fluidcad/panel-kit.css` | for either of the above (`@scope/name/<version>` or `workspace`): the panel kit's stylesheet, which FluidCAD lends every page beside its own files (`PanelKit`), served as they are; `_fluidcad/` is never the package's own |
+ * | `GET /api/package-ui/project/<path>` | the file `ui/<path>` of the open project when it is a package that declares a panel, read from disk on every request: the author's page before it is packed |
+ * | `GET /api/package-ui/<package>/_fluidcad/panel-kit.css` | for either of the above (`@scope/name/<version>` or `project`): the panel kit's stylesheet, which FluidCAD lends every page beside its own files (`PanelKit`), served as they are; `_fluidcad/` is never the package's own |
  *
  * Which file a request names, and whether it is served at all, is
  * `PackageUi`'s to say. A page goes out with the bridge first in it, then
@@ -38,17 +38,17 @@ const WORKSPACE = 'workspace';
  * browser makes in CORS mode, and without the header neither loads. The
  * header also lets any other web page read those files from this server:
  * the scripts, styles, pictures and fonts of installed packages' `ui/`
- * folders and of the workspace's own. `*` never goes with credentials, and
+ * folders and of the project's own. `*` never goes with credentials, and
  * no other CORS header is sent, so a request that needs a preflight is not
  * allowed. Pages and refusals go out without it.
  */
-export function createPackageUiRouter(workspacePath: string): Router {
+export function createPackageUiRouter(projectPath: string): Router {
   const router = Router();
-  const project = workspacePath || null;
+  const project = projectPath || null;
 
-  router.get(`/package-ui/${WORKSPACE}/*path`, async (req, res) => {
-    PackageUiRoutes.isolate(req, res, `${WORKSPACE}/`);
-    await PackageUiRoutes.send(req, res, PackageUi.resolveWorkspace(project, PackageUiRoutes.segments(req)));
+  router.get(`/package-ui/${PROJECT}/*path`, async (req, res) => {
+    PackageUiRoutes.isolate(req, res, `${PROJECT}/`);
+    await PackageUiRoutes.send(req, res, PackageUi.resolveProject(project, PackageUiRoutes.segments(req)));
   });
 
   router.get('/package-ui/:scope/:name/:version/*path', async (req, res) => {
@@ -74,7 +74,7 @@ export function createPackageUiRouter(workspacePath: string): Router {
 export class PackageUiRoutes {
   /**
    * Set the isolation headers of an answer about the pages under `prefix`
-   * (`@acme/nest/0.3.0/`, `workspace/`); null lends the page no files.
+   * (`@acme/nest/0.3.0/`, `project/`); null lends the page no files.
    */
   static isolate(req: Request, res: Response, prefix: string | null): void {
     const [base = null, ...sources] = prefix === null ? [] : PackageUiRoutes.sources(req, prefix);

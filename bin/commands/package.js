@@ -1,10 +1,10 @@
-import { resolve } from 'path';
 import { createInterface } from 'readline/promises';
 import { HubCli } from '../lib/hub.js';
 import { isInteractive } from '../lib/prompt.js';
+import { projectDirectory, projectOption, workspaceOption } from '../lib/options.js';
 
 /**
- * `fluidcad package init`: make the workspace a package by writing the
+ * `fluidcad package init`: make the project a package by writing the
  * `package` block of its fluidcad.json. The rules live in the server's
  * `PackageAuthoring`; this is the terminal around it.
  *
@@ -21,7 +21,7 @@ async function runPackageInit(opts) {
   const { PackageLayout } = await import('../../server/dist/packages/package-manifest.js');
   const { PackageName } = await import('../../server/dist/packages/package-name.js');
 
-  const workspace = resolve(opts.workspace ?? process.cwd());
+  const project = projectDirectory(opts);
   const asked = opts.name ?? null;
   if (asked === null && !isInteractive()) {
     console.error('Pass the package name with --name, such as --name @acme/feature-tests.');
@@ -33,7 +33,7 @@ async function runPackageInit(opts) {
     const signedIn = asked === null || !PackageName.isValid(asked) ? await HubCli.signedInHandle(opts) : null;
     const typed = asked ?? (await askName(signedIn?.handle ?? null));
     const name = PackageAuthoring.scopedName(typed, signedIn?.handle ?? null);
-    const { info, configPath, exports } = await PackageAuthoring.init(workspace, name);
+    const { info, configPath, exports } = await PackageAuthoring.init(project, name);
     if (name !== typed) {
       console.log(`Named it ${name}: your handle on ${signedIn.origin}.`);
     }
@@ -90,12 +90,13 @@ function indent(text) {
 export function registerPackageCommand(program) {
   const pkg = program
     .command('package')
-    .description('Make this workspace a package you can publish on the hub');
+    .description('Make this project a package you can publish on the hub');
 
   pkg
     .command('init')
     .description('Write the "package" block of fluidcad.json: the name and version 1.0.0 (the features/, parts/ and assemblies/ folders decide the exports)')
-    .option('-w, --workspace <path>', 'Workspace directory (defaults to cwd)')
+    .addOption(projectOption())
+    .addOption(workspaceOption())
     .option('-n, --name <@handle/name>', 'Package name, @<your hub handle>/<name>; signed in, a name without the scope takes your handle (asked for when omitted)')
     .option('--hub <url>', 'The hub whose handle scopes a name without one (default: FLUIDCAD_HUB_URL, else https://hub.fluidcad.io)')
     .action((opts) => {

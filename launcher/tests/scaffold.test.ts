@@ -98,7 +98,7 @@ describe('scaffoldProject', () => {
     await expect(scaffoldProject(path.join(root, 'missing-parent', 'x'))).rejects.toThrow('could not be created');
   });
 
-  it('sets a package workspace up by passing the name to the engine as init --package', async () => {
+  it('sets a package project up by passing the name to the engine as init --package', async () => {
     const target = path.join(dir('cad'), 'kit');
     await scaffoldProject(target, { package: '@acme/kit' });
     expect(fs.readdirSync(target).sort()).toEqual(['README.md', 'assemblies', 'features', 'fluidcad.json', 'init.js', 'parts']);

@@ -143,14 +143,14 @@ export function createParamsRouter(
   broadcastToUI: (msg: any) => void,
   dispatcher: FeatureEditDispatcher,
   awaitSceneApplied: (timeoutMs: number) => Promise<boolean> = async () => false,
-  workspacePath = '',
+  projectPath = '',
   globals?: GlobalParamsRouterDeps,
 ): Router {
   const router = Router();
   // A rename or delete reaches every file that reads the declaration, not
-  // just the one on screen: the refactor finds them across the workspace and
+  // just the one on screen: the refactor finds them across the project and
   // sends their edits ahead of the declaring file's.
-  const refactor = new DeclarationRefactor(fluidCadServer, workspacePath, dispatcher);
+  const refactor = new DeclarationRefactor(fluidCadServer, projectPath, dispatcher);
   // The same three edits on a `*.params.js` file — a global parameter — take
   // the disk when no editor host is attached, which needs the global-params
   // deps; a server wired without them has no globals to edit.
@@ -159,7 +159,7 @@ export function createParamsRouter(
   /**
    * The params file a request targets, resolved; `'none'` when the request
    * targets no params file; `'answered'` when it does but the request was
-   * refused here (no globals support, a file outside the workspace).
+   * refused here (no globals support, a file outside the project).
    */
   function globalTarget(res: Response, file: unknown): 'none' | 'answered' | { edits: GlobalParamEdits; absPath: string } {
     if (!GlobalParamEdits.targets(file)) {
@@ -424,7 +424,7 @@ export function createParamsRouter(
       return;
     }
     // A global's usage is the same report — its reads are the consumers'
-    // imports, which the refactor finds across the workspace.
+    // imports, which the refactor finds across the project.
     const global = globalTarget(res, filePath);
     if (global === 'answered') {
       return;
@@ -452,7 +452,7 @@ export function createParamsRouter(
       return;
     }
     // `file` names a `*.params.js` file (absolute, or relative to the
-    // workspace): the parameter is a global, appended there as an export —
+    // project): the parameter is a global, appended there as an export —
     // the file is created when it does not exist yet.
     if (req.body?.file !== undefined) {
       if (req.body.part != null || req.body.assembly === true) {

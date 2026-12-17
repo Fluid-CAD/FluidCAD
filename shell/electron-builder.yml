@@ -41,8 +41,8 @@ asar: true
 # JavaScript file on the machine, which is not a trade anyone would accept.
 # `rank: Alternate` (macOS) and NSIS's OpenWithProgids registration put FluidCAD
 # in "Open With" instead: the user chooses it once, the OS remembers, and no
-# other tool loses its association. Opening a file opens the workspace that
-# holds it — see `workspaceForPath` in `src/state.ts`.
+# other tool loses its association. Opening a file opens the project that
+# holds it — see `projectForPath` in `src/state.ts`.
 fileAssociations:
   - ext: js
     name: FluidCAD Model

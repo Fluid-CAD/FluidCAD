@@ -7,7 +7,7 @@
 //   panel.request(method, params)  a promise of the answer; rejects with an Error carrying `code`
 //   panel.on(name, listener)       an event; returns the call that removes the listener
 //   panel.close()
-//   panel.state.get(key, fallback) / panel.state.set(key, value)      kept per workspace
+//   panel.state.get(key, fallback) / panel.state.set(key, value)      kept per project
 //   panel.session.get(key, fallback) / panel.session.set(key, value)  kept per model file, in memory
 //   panel.command(id).set({ pressed, hidden })
 //   panel.document.read()          a promise of { text }: the file whose tab opened the panel
@@ -31,10 +31,10 @@
 // model file on screen: when another file comes on screen the host says
 // 'session', and panel.session reads that file's from then on. A panel a
 // document's tab opened (a file of a kind its package declares) is shown
-// { document, subject }, each a path from the workspace's root, and reads
+// { document, subject }, each a path from the project's root, and reads
 // and writes that one file with panel.document; any other panel is refused.
 //
-// Any panel may ask the user to choose parts and assemblies of the workspace:
+// Any panel may ask the user to choose parts and assemblies of the project:
 // panel.parts.pick({ kinds, multiple, quantities, hint }) opens the part
 // picker, from a click in the page only (the host refuses it unless the
 // panel's frame has the focus, and this client refuses a call made without

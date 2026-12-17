@@ -32,7 +32,7 @@ import { testRect } from "../helpers/profiles.js";
 import { colorOf, faceColorEntriesOf, faceColorsOf } from "../utils.js";
 import { sceneSolids, exportable, volumeOf } from "./helpers.js";
 
-let workspace: string;
+let project: string;
 
 /** Bytes of STEP text, as an import reads them. */
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -123,25 +123,25 @@ function looseFaceOf(sheet: Sheet): TopoDS_Shape {
 
 /** Writes an asset's `.brep` cache and colour sidecar by hand, as an import would have. */
 function writeCache(name: string, bodies: Shape[], colors: unknown[]): void {
-  fs.writeFileSync(join(workspace, "imports", `${name}.brep`), OcIO.writeBodiesAsBRep(bodies, `${name}.brep`));
-  fs.writeFileSync(join(workspace, "imports", `${name}.colors.json`), JSON.stringify(colors, null, 2));
+  fs.writeFileSync(join(project, "imports", `${name}.brep`), OcIO.writeBodiesAsBRep(bodies, `${name}.brep`));
+  fs.writeFileSync(join(project, "imports", `${name}.colors.json`), JSON.stringify(colors, null, 2));
 }
 
 describe("STEP import of surfaces and curves", () => {
   setupOC();
 
   beforeAll(() => {
-    workspace = fs.mkdtempSync(join(os.tmpdir(), "fluidcad-step-surfaces-"));
-    fs.mkdirSync(join(workspace, "imports"));
+    project = fs.mkdtempSync(join(os.tmpdir(), "fluidcad-step-surfaces-"));
+    fs.mkdirSync(join(project, "imports"));
     setAssetProvider(rel => {
-      const file = join(workspace, rel);
+      const file = join(project, rel);
       return fs.existsSync(file) ? fs.readFileSync(file) : null;
     });
   });
 
   afterAll(() => {
     setAssetProvider(null);
-    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
   });
 
   it("imports a surface-only file as one surface, and load() adds it as a five-face Sheet", () => {
@@ -149,7 +149,7 @@ describe("STEP import of surfaces and curves", () => {
     const step = stepOf([{ body: box, colors: [] }]);
     box.dispose();
 
-    const result = FileImport.importFile(workspace, "surface.step", bytes(step));
+    const result = FileImport.importFile(project, "surface.step", bytes(step));
     expect(result.contents).toEqual({ solids: 0, surfaces: 1, curves: 0 });
     expect(result.bodies.map(b => b.kind)).toEqual(["surface"]);
     const meta = FileImport.readImportMeta("surface");
@@ -252,7 +252,7 @@ describe("STEP import of surfaces and curves", () => {
       // A STEP curve set carries edges, not wires: the reader hands the
       // wire back as its three edges, each a curve of its own. The loose
       // face comes back inside a shell of its own.
-      const result = FileImport.importFile(workspace, "mixed-raw.step", bytes(step));
+      const result = FileImport.importFile(project, "mixed-raw.step", bytes(step));
       expect(result.bodies.map(b => b.kind)).toEqual(["solid", "surface", "surface", "curve", "curve", "curve", "curve"]);
       expect(result.contents).toEqual({ solids: 1, surfaces: 2, curves: 4 });
 
@@ -269,8 +269,8 @@ describe("STEP import of surfaces and curves", () => {
     const step = stepOf([{ body: box, colors: [{ face: bottom, color: "#ff8800" }] }]);
     box.dispose();
 
-    FileImport.importFile(workspace, "painted-surface.step", bytes(step));
-    const sidecar = JSON.parse(fs.readFileSync(join(workspace, "imports", "painted-surface.colors.json"), "utf8"));
+    FileImport.importFile(project, "painted-surface.step", bytes(step));
+    const sidecar = JSON.parse(fs.readFileSync(join(project, "imports", "painted-surface.colors.json"), "utf8"));
     expect(sidecar.length).toBe(1);
     expect(sidecar[0].faces.map((f: { color: string }) => f.color)).toEqual(["#ff8800"]);
 
@@ -293,13 +293,13 @@ describe("STEP import of surfaces and curves", () => {
     const b = boxAt([20, 0, 0], 5);
     const compound = OcIO.makeCompoundRaw([a.getShape(), b.getShape()]);
     try {
-      fs.writeFileSync(join(workspace, "imports", "legacy-pair.brep"), OcIO.writeBRepRaw(compound, "legacy-pair.brep"));
+      fs.writeFileSync(join(project, "imports", "legacy-pair.brep"), OcIO.writeBRepRaw(compound, "legacy-pair.brep"));
     } finally {
       compound.delete();
       a.dispose();
       b.dispose();
     }
-    fs.writeFileSync(join(workspace, "imports", "legacy-pair.colors.json"), JSON.stringify([
+    fs.writeFileSync(join(project, "imports", "legacy-pair.colors.json"), JSON.stringify([
       { faces: [{ faceIndex: 0, color: "#112233" }] },
       { faces: [{ faceIndex: 2, color: "#445566" }, { faceIndex: 3, color: "#445566" }] },
     ], null, 2));
@@ -327,8 +327,8 @@ describe("STEP import of surfaces and curves", () => {
     render();
     const step = bytes(FileExport.exportShapes(exportable(sceneSolids()), { format: "step" }).data as string);
 
-    FileImport.importFile(workspace, "solids.step", step);
-    const brep = fs.readFileSync(join(workspace, "imports", "solids.brep"), "utf8");
+    FileImport.importFile(project, "solids.step", step);
+    const brep = fs.readFileSync(join(project, "imports", "solids.brep"), "utf8");
 
     // The cache of the file's solids alone: every free shape's solids, in
     // order, compounded and written.
@@ -355,9 +355,9 @@ describe("STEP import of surfaces and curves", () => {
 
     expect(brep).toBe(solidsOnly);
     const sixFaces = [0, 1, 2, 3, 4, 5].map(faceIndex => ({ faceIndex, color: "#3366cc" }));
-    expect(fs.readFileSync(join(workspace, "imports", "solids.colors.json"), "utf8"))
+    expect(fs.readFileSync(join(project, "imports", "solids.colors.json"), "utf8"))
       .toBe(JSON.stringify([{ faces: sixFaces }, { faces: [] }], null, 2));
-    const meta = JSON.parse(fs.readFileSync(join(workspace, "imports", "solids.import.json"), "utf8"));
+    const meta = JSON.parse(fs.readFileSync(join(project, "imports", "solids.import.json"), "utf8"));
     expect(Object.keys(meta)).toEqual(["schemaVersion", "unit", "sourceUnits", "importedAt", "contents"]);
     expect(meta.contents).toEqual({ solids: 2, surfaces: 0, curves: 0 });
   });
@@ -371,7 +371,7 @@ describe("STEP import of surfaces and curves", () => {
     const step = stepOf([{ body: cube, colors: [] }, { body: plate, colors: [{ face: plateFace, color: "#00aa00" }] }], "in");
     plate.dispose();
     cube.dispose();
-    FileImport.importFile(workspace, "inch-model.step", bytes(step));
+    FileImport.importFile(project, "inch-model.step", bytes(step));
 
     const mm = loadBodies("inch-model").bodies;
     expect(mm.map(b => b.constructor)).toEqual([Solid, Sheet]);
@@ -395,13 +395,13 @@ describe("STEP import of surfaces and curves", () => {
     const step = stepOf([{ body: box, colors: [] }]);
     const area = areaOf(box.getShape());
     box.dispose();
-    FileImport.importFile(workspace, "trip.step", bytes(step));
+    FileImport.importFile(project, "trip.step", bytes(step));
 
     const { bodies } = loadBodies("trip");
     const sheet = bodies[0] as Sheet;
     const exported = getSceneManager().exportShapes(getCurrentScene(), [sheet.id], { format: "step" }).data as string;
 
-    const again = FileImport.importFile(workspace, "trip-again.step", bytes(exported));
+    const again = FileImport.importFile(project, "trip-again.step", bytes(exported));
     expect(again.contents).toEqual({ solids: 0, surfaces: 1, curves: 0 });
     const back = again.bodies[0].shape as Sheet;
     expect(back.getFaces().length).toBe(5);

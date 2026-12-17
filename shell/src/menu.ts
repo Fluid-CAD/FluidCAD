@@ -31,7 +31,7 @@ export type MenuActions = {
   openProject: (target: string | null) => Promise<unknown>;
   /** Scaffold a project with `fluidcad init` in a folder the user picks, then open it. */
   newProject: () => Promise<unknown>;
-  /** A package workspace: the start screen asks its name, then the folder as New Project does. */
+  /** A package project: the start screen asks its name, then the folder as New Project does. */
   newPackage: () => void;
   newWindow: () => void;
 };

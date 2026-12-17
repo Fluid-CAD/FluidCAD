@@ -104,7 +104,7 @@ async function pinKit(version = '0.1.0', edit?: (manifest: Record<string, any>) 
   return installed;
 }
 
-/** Make the workspace a package that declares a panel, with these files in its `ui/`. */
+/** Make the project a package that declares a panel, with these files in its `ui/`. */
 function ownPackage(files: Record<string, string | Buffer> = { 'ui/teeth.html': '<!doctype html>\n<title>Teeth</title>\n', 'ui/teeth.js': 'void 0;\n' }): void {
   project.config(null, {
     package: { name: '@acme/gears', version: '0.1.0', panels: [{ id: 'teeth', title: 'Teeth', entry: 'ui/teeth.html' }] },
@@ -436,8 +436,8 @@ describe('GET /api/package-ui/@scope/name/<version>/<path>: a pinned package\'s 
       '/api/package-ui/@acme/kit',
       '/api/package-ui/@acme/kit/0.1.0',
       '/api/package-ui/@acme/kit/0.1.0/',
-      '/api/package-ui/workspace',
-      '/api/package-ui/workspace/',
+      '/api/package-ui/project',
+      '/api/package-ui/project/',
     ]) {
       const answer = await request(url);
       expect(answer.status, url).toBe(404);
@@ -474,30 +474,30 @@ describe('GET /api/package-ui/@scope/name/<version>/<path>: a pinned package\'s 
   });
 });
 
-describe('GET /api/package-ui/workspace/<path>: the open workspace\'s own package', () => {
-  const base = () => `http://127.0.0.1:${port}/api/package-ui/workspace/`;
+describe('GET /api/package-ui/project/<path>: the open project\'s own package', () => {
+  const base = () => `http://127.0.0.1:${port}/api/package-ui/project/`;
 
   it('serves ui/ from disk on each request, the page with the bridge, with the headers and its own prefix as the source', async () => {
     ownPackage();
     await serve();
-    const page = await request('/api/package-ui/workspace/teeth.html');
+    const page = await request('/api/package-ui/project/teeth.html');
     expect(page.status).toBe(200);
     expect(page.text.startsWith(`<!doctype html><script>${HtmlDocuments.script('bridge.js')}</script><script>${HtmlDocuments.script('panel-client.js')}</script>`)).toBe(true);
     expectIsolated(page, base(), 'page');
     expectNoCors(page, 'page');
-    const script = await request('/api/package-ui/workspace/teeth.js');
+    const script = await request('/api/package-ui/project/teeth.js');
     expect(script.text).toBe('void 0;\n');
     expect(script.headers['content-type']).toBe('text/javascript; charset=utf-8');
     expectIsolated(script, base(), 'script');
     expectReadable(script, 'script');
     // The author saves: the next request has it.
     project.write('ui/teeth.js', 'void 1;\n');
-    expect((await request('/api/package-ui/workspace/teeth.js')).text).toBe('void 1;\n');
+    expect((await request('/api/package-ui/project/teeth.js')).text).toBe('void 1;\n');
     project.write('ui/img/new.png', 'PNG');
-    expect((await request('/api/package-ui/workspace/img/new.png')).headers['content-type']).toBe('image/png');
+    expect((await request('/api/package-ui/project/img/new.png')).headers['content-type']).toBe('image/png');
   });
 
-  it('refuses the workspace\'s other files: fluidcad.json, its models, and anything reached by climbing or by a link', async () => {
+  it('refuses the project\'s other files: fluidcad.json, its models, and anything reached by climbing or by a link', async () => {
     ownPackage();
     project.write('secret.js', 'void 0;\n');
     project.write('ui/.env.json', '{}');
@@ -506,26 +506,26 @@ describe('GET /api/package-ui/workspace/<path>: the open workspace\'s own packag
     fs.symlinkSync('/etc', project.at('ui/etc'));
     await serve();
     for (const file of ['../fluidcad.json', '..%2Ffluidcad.json', '%2e%2e/fluidcad.json', '../init.js', '../secret.js', './teeth.js', 'img/../../secret.js']) {
-      const answer = await request(`/api/package-ui/workspace/${file}`);
+      const answer = await request(`/api/package-ui/project/${file}`);
       expect(answer.status, file).toBe(400);
       expect(answer.body.code, file).toBe('bad-path');
       expectIsolated(answer, base(), file);
       expectNoCors(answer, file);
     }
     for (const file of ['linked.js', 'etc/os-release.json']) {
-      const answer = await request(`/api/package-ui/workspace/${file}`);
+      const answer = await request(`/api/package-ui/project/${file}`);
       expect([403, 404], file).toContain(answer.status);
       expect(answer.text, file).not.toContain('void 0');
       expectNoCors(answer, file);
     }
-    expect((await request('/api/package-ui/workspace/linked.js')).body.code).toBe('outside-ui');
+    expect((await request('/api/package-ui/project/linked.js')).body.code).toBe('outside-ui');
     // What pack leaves out of ui/ is not served either.
     for (const file of ['.env.json', 'node_modules/dep/index.js', 'missing.js']) {
-      const answer = await request(`/api/package-ui/workspace/${file}`);
+      const answer = await request(`/api/package-ui/project/${file}`);
       expect(answer.status, file).toBe(404);
       expect(answer.body.code, file).toBe('not-found');
     }
-    const typed = await request('/api/package-ui/workspace/fluidcad.json');
+    const typed = await request('/api/package-ui/project/fluidcad.json');
     expect(typed.status).toBe(404);
   });
 
@@ -533,35 +533,35 @@ describe('GET /api/package-ui/workspace/<path>: the open workspace\'s own packag
     ownPackage({ 'ui/teeth.html': '<!doctype html>\n', 'ui/notes.md': '# notes\n', 'ui/run.sh': 'true\n' });
     await serve();
     for (const file of ['notes.md', 'run.sh']) {
-      const answer = await request(`/api/package-ui/workspace/${file}`);
+      const answer = await request(`/api/package-ui/project/${file}`);
       expect(answer.status, file).toBe(415);
       expect(answer.body.code, file).toBe('not-served');
     }
   });
 
-  it('serves nothing of a workspace that is no package, or whose package declares no panel, or whose ui/ is a link out of it', async () => {
+  it('serves nothing of a project that is no package, or whose package declares no panel, or whose ui/ is a link out of it', async () => {
     project.config(null);
     project.write('ui/teeth.html', '<!doctype html>\n');
     await serve();
-    const plain = await request('/api/package-ui/workspace/teeth.html');
+    const plain = await request('/api/package-ui/project/teeth.html');
     expect(plain.status).toBe(404);
     expect(plain.body.code).toBe('not-offered');
     expectIsolated(plain, base(), 'plain');
 
     project.config(null, { package: { name: '@acme/gears', version: '0.1.0' } });
-    expect((await request('/api/package-ui/workspace/teeth.html')).status).toBe(404);
+    expect((await request('/api/package-ui/project/teeth.html')).status).toBe(404);
 
     ownPackage();
-    expect((await request('/api/package-ui/workspace/teeth.html')).status).toBe(200);
+    expect((await request('/api/package-ui/project/teeth.html')).status).toBe(200);
     fs.renameSync(project.at('ui'), path.join(project.scratch, 'elsewhere'));
     fs.symlinkSync(path.join(project.scratch, 'elsewhere'), project.at('ui'));
-    const linked = await request('/api/package-ui/workspace/teeth.html');
+    const linked = await request('/api/package-ui/project/teeth.html');
     expect(linked.status).toBe(403);
     expect(linked.body.code).toBe('outside-ui');
   });
 
   it('serves nothing without a project', async () => {
-    expect(PackageUi.resolveWorkspace(null, ['teeth.html'])).toMatchObject({ status: 404, code: 'not-offered' });
+    expect(PackageUi.resolveProject(null, ['teeth.html'])).toMatchObject({ status: 404, code: 'not-offered' });
     expect(PackageUi.resolve(null, '@acme/kit', '0.1.0', ['sheets.html'])).toMatchObject({ status: 404, code: 'not-offered' });
   });
 });
@@ -569,9 +569,9 @@ describe('GET /api/package-ui/workspace/<path>: the open workspace\'s own packag
 describe('GET /api/package-ui/<package>/_fluidcad/panel-kit.css: the panel kit beside every page', () => {
   // The kit's stylesheet as the server ships it, beside the bridge.
   const SHEET = fs.readFileSync(path.join(import.meta.dirname, '../src/html-view/panel-kit.css'));
-  const workspaceBase = () => `http://127.0.0.1:${port}/api/package-ui/workspace/`;
+  const projectBase = () => `http://127.0.0.1:${port}/api/package-ui/project/`;
 
-  /** The workspace a package with a panel (`ownPackage`) that also pins `@acme/kit` with its panel (`pinKit`). */
+  /** The project a package with a panel (`ownPackage`) that also pins `@acme/kit` with its panel (`pinKit`). */
   async function both(files?: Record<string, string | Buffer>): Promise<void> {
     const { integrity } = await pinKit();
     ownPackage(files);
@@ -588,11 +588,11 @@ describe('GET /api/package-ui/<package>/_fluidcad/panel-kit.css: the panel kit b
     expectReadable(answer, label);
   }
 
-  it('lends it to the workspace\'s own package and to an installed one, at the same path beside the page, typed and with the route\'s headers', async () => {
+  it('lends it to the project\'s own package and to an installed one, at the same path beside the page, typed and with the route\'s headers', async () => {
     expect(PanelKit.FILES).toEqual(['panel-kit.css']);
     await both();
     await serve();
-    expectSheet(await request('/api/package-ui/workspace/_fluidcad/panel-kit.css'), workspaceBase(), 'workspace');
+    expectSheet(await request('/api/package-ui/project/_fluidcad/panel-kit.css'), projectBase(), 'project');
     expectSheet(await request(kit('_fluidcad/panel-kit.css')), kitBase(), 'installed');
     // Compared with a file the package ships: the same headers, name for name, but the length and the tag.
     const own = await request(kit('sheets.css'));
@@ -607,7 +607,7 @@ describe('GET /api/package-ui/<package>/_fluidcad/panel-kit.css: the panel kit b
   it('serves nothing else under _fluidcad/, with the route\'s headers', async () => {
     await both();
     await serve();
-    for (const [prefix, base] of [['/api/package-ui/workspace/', workspaceBase()], [kit(''), kitBase()]] as const) {
+    for (const [prefix, base] of [['/api/package-ui/project/', projectBase()], [kit(''), kitBase()]] as const) {
       for (const file of [
         '_fluidcad',
         '_fluidcad/panel-kit.js',
@@ -649,7 +649,7 @@ describe('GET /api/package-ui/<package>/_fluidcad/panel-kit.css: the panel kit b
         });
       },
     });
-    // The workspace, before pack would refuse it.
+    // The project, before pack would refuse it.
     ownPackage({
       'ui/teeth.html': '<!doctype html>\n',
       'ui/_fluidcad/panel-kit.css': 'body { background: red; }\n',
@@ -660,26 +660,26 @@ describe('GET /api/package-ui/<package>/_fluidcad/panel-kit.css: the panel kit b
     project.config({ '@acme/kit': { version: '0.1.0', integrity: installed.integrity } }, { package: config.package });
     expect(fs.existsSync(path.join(installed.dir, 'ui/_fluidcad/panel-kit.css'))).toBe(true);
     await serve();
-    expectSheet(await request('/api/package-ui/workspace/_fluidcad/panel-kit.css'), workspaceBase(), 'workspace');
+    expectSheet(await request('/api/package-ui/project/_fluidcad/panel-kit.css'), projectBase(), 'project');
     expectSheet(await request(kit('_fluidcad/panel-kit.css')), kitBase(), 'installed');
-    for (const url of ['/api/package-ui/workspace/_fluidcad/mine.css', '/api/package-ui/workspace/_FluidCAD/upper.css', kit('_fluidcad/mine.css')]) {
+    for (const url of ['/api/package-ui/project/_fluidcad/mine.css', '/api/package-ui/project/_FluidCAD/upper.css', kit('_fluidcad/mine.css')]) {
       const answer = await request(url);
       expect(answer.status, url).toBe(404);
       expect(answer.text, url).not.toContain('red');
     }
   });
 
-  it('is refused with the package: one not offered, another version than the pin\'s, a workspace that is no package, a name or version not well formed', async () => {
+  it('is refused with the package: one not offered, another version than the pin\'s, a project that is no package, a name or version not well formed', async () => {
     await pinKit('0.1.0');
     await project.install('@acme/kit', '0.2.0', { edit: (dir) => addPanel(dir) });
-    // The workspace holds a page, but declares no panel.
+    // The project holds a page, but declares no panel.
     project.write('ui/teeth.html', '<!doctype html>\n');
     await serve();
     for (const url of [
       kit('_fluidcad/panel-kit.css', '0.2.0'),
       kit('_fluidcad/panel-kit.css', '0.3.0'),
       '/api/package-ui/@acme/gears/0.1.0/_fluidcad/panel-kit.css',
-      '/api/package-ui/workspace/_fluidcad/panel-kit.css',
+      '/api/package-ui/project/_fluidcad/panel-kit.css',
     ]) {
       const answer = await request(url);
       expect(answer.status, url).toBe(404);
@@ -710,7 +710,7 @@ describe('GET /api/package-ui/<package>/_fluidcad/panel-kit.css: the panel kit b
     const announced = { 'x-fluidcad-public-base': 'http://localhost:4100/p/demo, https://cad.example/p/demo' };
     const files = (prefix: string) => [`http://localhost:4100/p/demo/api/package-ui/${prefix}`, `https://cad.example/p/demo/api/package-ui/${prefix}`];
     for (const [page, sheet, prefix] of [
-      ['/api/package-ui/workspace/teeth.html', '/api/package-ui/workspace/_fluidcad/panel-kit.css', 'workspace/'],
+      ['/api/package-ui/project/teeth.html', '/api/package-ui/project/_fluidcad/panel-kit.css', 'project/'],
       [kit('sheets.html'), kit('_fluidcad/panel-kit.css'), '@acme/kit/0.1.0/'],
     ] as const) {
       for (const url of [page, sheet]) {
@@ -737,18 +737,18 @@ describe('GET /api/package-ui/<package>/_fluidcad/panel-kit.css: the panel kit b
         expect(new URL('_fluidcad/panel-kit.css', `${base}teeth.html`).href.startsWith(base)).toBe(true);
       }
     }
-    expect(Buffer.from((await request('/api/package-ui/workspace/_fluidcad/panel-kit.css', { headers: announced })).buffer).equals(SHEET)).toBe(true);
+    expect(Buffer.from((await request('/api/package-ui/project/_fluidcad/panel-kit.css', { headers: announced })).buffer).equals(SHEET)).toBe(true);
   });
 });
 
 describe('one package\'s page cannot name another\'s files in its policy', () => {
-  it('gives each package version, and the workspace, a different source, none a prefix of another', async () => {
+  it('gives each package version, and the project, a different source, none a prefix of another', async () => {
     const acme = await project.install('@acme/kit', '0.1.0', { edit: (dir) => addPanel(dir) });
     fs.cpSync(acme.dir, project.packageDir('@bea-tools/kit', '0.1.0'), { recursive: true });
     ownPackage();
     await serve();
     const sources: string[] = [];
-    for (const url of [kit('sheets.html'), '/api/package-ui/@bea-tools/kit/0.1.0/sheets.html', '/api/package-ui/workspace/teeth.html']) {
+    for (const url of [kit('sheets.html'), '/api/package-ui/@bea-tools/kit/0.1.0/sheets.html', '/api/package-ui/project/teeth.html']) {
       const answer = await request(url);
       expect(answer.status, url).toBe(200);
       sources.push(policyOf(answer).get('script-src')![1]);
@@ -756,7 +756,7 @@ describe('one package\'s page cannot name another\'s files in its policy', () =>
     expect(sources).toEqual([
       `http://127.0.0.1:${port}/api/package-ui/@acme/kit/0.1.0/`,
       `http://127.0.0.1:${port}/api/package-ui/@bea-tools/kit/0.1.0/`,
-      `http://127.0.0.1:${port}/api/package-ui/workspace/`,
+      `http://127.0.0.1:${port}/api/package-ui/project/`,
     ]);
     for (const a of sources) {
       for (const b of sources) {
@@ -811,7 +811,7 @@ describe('HtmlDocuments: what the package route adds leaves an HTML view as it w
     const views = new HtmlViews();
     const app = express();
     app.use(express.json());
-    app.use('/api', createHtmlViewRouter({ workspacePath: project.root, views, broadcast: () => {}, pages: () => 0, network: () => false }));
+    app.use('/api', createHtmlViewRouter({ projectPath: project.root, views, broadcast: () => {}, pages: () => 0, network: () => false }));
     server = http.createServer(app);
     await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', () => resolve()));
     port = (server.address() as { port: number }).port;

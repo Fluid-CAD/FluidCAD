@@ -15,13 +15,13 @@ import type { UIHtmlViewClosedMessage, UIHtmlViewMessage } from '../src/ws-proto
 // and reach nothing. A header test is not proof of isolation — the probe page
 // (fixtures/html-view-probe/probe.html) is, in a real browser — but every
 // answer must carry the headers that make it so, the bridge must come first,
-// and the routes must hold the workspace's confinement and the limits.
+// and the routes must hold the project's confinement and the limits.
 
 const PROBE = path.join(import.meta.dirname, 'fixtures', 'html-view-probe');
 
 let server: http.Server;
 let port: number;
-let workspace: string;
+let project: string;
 let views: HtmlViews;
 let sent: (UIHtmlViewMessage | UIHtmlViewClosedMessage)[];
 let pages: number;
@@ -89,7 +89,7 @@ function expectIsolated(answer: Answer, label: string): void {
 }
 
 function writeFile(rel: string, content: string | Buffer): string {
-  const abs = path.join(workspace, rel);
+  const abs = path.join(project, rel);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, content);
   return abs;
@@ -97,14 +97,14 @@ function writeFile(rel: string, content: string | Buffer): string {
 
 describe('HTML view routes', () => {
   beforeAll(async () => {
-    workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-html-view-')));
+    project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-html-view-')));
     const app = express();
     // As index.ts mounts every route: behind the host guard.
     app.use(createHostGuard('127.0.0.1'));
     app.use(express.json({ limit: '50mb' }));
     views = new HtmlViews();
     app.use('/api', createHtmlViewRouter({
-      workspacePath: workspace,
+      projectPath: project,
       views,
       broadcast: msg => sent.push(msg),
       pages: () => pages,
@@ -119,21 +119,21 @@ describe('HTML view routes', () => {
 
   afterAll(async () => {
     await new Promise<void>(resolve => server.close(() => resolve()));
-    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
   });
 
   beforeEach(() => {
     views.clear();
     sent = [];
     pages = 1;
-    for (const entry of fs.readdirSync(workspace)) {
-      fs.rmSync(path.join(workspace, entry), { recursive: true, force: true });
+    for (const entry of fs.readdirSync(project)) {
+      fs.rmSync(path.join(project, entry), { recursive: true, force: true });
     }
   });
 
   describe('the headers', () => {
     it('every answer about a view carries the sandbox, no connections and no same origin: documents, files and refusals', async () => {
-      fs.cpSync(PROBE, path.join(workspace, 'probe'), { recursive: true });
+      fs.cpSync(PROBE, path.join(project, 'probe'), { recursive: true });
       const inline = await show({ html: '<p>hi</p>' });
       const file = await show({ path: 'probe/probe.html' });
       const answers: [string, Answer][] = [
@@ -185,7 +185,7 @@ describe('HTML view routes', () => {
       expect(before.headers['content-type']).toBe('text/html; charset=utf-8');
 
       // The project allows the network: https: joins scripts, styles, pictures and fonts — not connections, not media.
-      fs.writeFileSync(path.join(workspace, 'fluidcad.json'), JSON.stringify({ htmlView: { network: true } }));
+      fs.writeFileSync(path.join(project, 'fluidcad.json'), JSON.stringify({ htmlView: { network: true } }));
       const after = policyOf(await request('GET', `/api/html-view/${body.id}/`));
       expect(after.get('script-src')).toEqual(["'unsafe-inline'", base, 'https:']);
       expect(after.get('style-src')).toEqual(["'unsafe-inline'", base, 'https:']);
@@ -195,7 +195,7 @@ describe('HTML view routes', () => {
       expect(after.get('connect-src')).toEqual(["'none'"]);
 
       // Anything but exactly true is off.
-      fs.writeFileSync(path.join(workspace, 'fluidcad.json'), JSON.stringify({ htmlView: { network: 'yes' } }));
+      fs.writeFileSync(path.join(project, 'fluidcad.json'), JSON.stringify({ htmlView: { network: 'yes' } }));
       expect(policyOf(await request('GET', `/api/html-view/${body.id}/`)).get('script-src')).toEqual(["'unsafe-inline'", base]);
     });
 
@@ -328,16 +328,16 @@ describe('HTML view routes', () => {
   });
 
   describe('file views', () => {
-    it('shows a workspace .html file: its document read from disk on every request, its siblings beside it', async () => {
-      fs.cpSync(PROBE, path.join(workspace, 'reports'), { recursive: true });
+    it('shows a project .html file: its document read from disk on every request, its siblings beside it', async () => {
+      fs.cpSync(PROBE, path.join(project, 'reports'), { recursive: true });
       const answer = await show({ path: 'reports/probe.html' });
       // The view as it is listed, too: what a page that opened the file lists it by.
       expect(answer.body).toMatchObject({
         title: 'HTML view probe', replaced: false, version: 1,
-        source: 'file', path: 'reports/probe.html', absPath: path.join(workspace, 'reports/probe.html'), updatedAt: expect.any(Number),
+        source: 'file', path: 'reports/probe.html', absPath: path.join(project, 'reports/probe.html'), updatedAt: expect.any(Number),
       });
       expect(sent.at(-1)).toMatchObject({
-        type: 'html-view', source: 'file', path: 'reports/probe.html', absPath: path.join(workspace, 'reports/probe.html'),
+        type: 'html-view', source: 'file', path: 'reports/probe.html', absPath: path.join(project, 'reports/probe.html'),
       });
       const id = answer.body.id;
       // The document is served from among its siblings, so `probe.css` lands on probe.css.
@@ -353,13 +353,13 @@ describe('HTML view routes', () => {
       const png = await request('GET', `/api/html-view/${id}/files/probe.png`);
       expect(png.headers['content-type']).toBe('image/png');
 
-      fs.writeFileSync(path.join(workspace, 'reports/probe.html'), '<p>edited</p>');
+      fs.writeFileSync(path.join(project, 'reports/probe.html'), '<p>edited</p>');
       expect((await request('GET', `/api/html-view/${id}/files/probe.html`)).text).toContain('<p>edited</p>');
       writeFile('reports/img/plot.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>');
       expect((await request('GET', `/api/html-view/${id}/files/img/plot.svg`)).status).toBe(200);
     });
 
-    it('refuses a path outside the workspace, a file that is not HTML and one that does not exist', async () => {
+    it('refuses a path outside the project, a file that is not HTML and one that does not exist', async () => {
       const outside = await show({ path: path.join(os.tmpdir(), 'elsewhere.html') });
       expect(outside.status).toBe(403);
       writeFile('notes.txt', 'x');
@@ -396,12 +396,12 @@ describe('HTML view routes', () => {
       expect(await status('sub//data.json')).toBe(400);
       expect(await status('../other/style.css')).toBe(400);
       // A link inside the folder to a file outside it is still outside.
-      fs.symlinkSync(path.join(workspace, 'secret.css'), path.join(workspace, 'site', 'linked.css'));
+      fs.symlinkSync(path.join(project, 'secret.css'), path.join(project, 'site', 'linked.css'));
       expect(await status('linked.css')).toBe(403);
-      // And one to outside the workspace.
+      // And one to outside the project.
       const foreign = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-html-view-foreign-'));
       fs.writeFileSync(path.join(foreign, 'x.css'), 'body{}');
-      fs.symlinkSync(path.join(foreign, 'x.css'), path.join(workspace, 'site', 'foreign.css'));
+      fs.symlinkSync(path.join(foreign, 'x.css'), path.join(project, 'site', 'foreign.css'));
       expect(await status('foreign.css')).toBe(403);
       fs.rmSync(foreign, { recursive: true, force: true });
     });
@@ -414,9 +414,9 @@ describe('HTML view routes', () => {
       expect(first.body).toMatchObject({ title: 'Sweep', source: 'file', tab: true, version: 1, replaced: false });
       expect(sent.at(-1)).toMatchObject({ type: 'html-view', id: first.body.id, tab: true, reveal: false });
       // Shown again for its tab, by its relative or absolute path, with no id: the same view, a new version.
-      const again = await show({ path: path.join(workspace, 'reports/sweep.html'), tab: true, reveal: false });
+      const again = await show({ path: path.join(project, 'reports/sweep.html'), tab: true, reveal: false });
       expect(again.body).toMatchObject({ id: first.body.id, version: 2, replaced: true, tab: true });
-      expect(views.tabViewOf(path.join(workspace, 'reports/sweep.html'))?.id).toBe(first.body.id);
+      expect(views.tabViewOf(path.join(project, 'reports/sweep.html'))?.id).toBe(first.body.id);
       // Another file's tab is another view; an agent's show of the same file is an agent's view.
       const other = await show({ path: 'reports/other.html', tab: true, reveal: false });
       expect(other.body.id).not.toBe(first.body.id);

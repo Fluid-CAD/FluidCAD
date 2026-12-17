@@ -1,5 +1,5 @@
 import { monaco } from './monaco-setup';
-import type { WorkspaceModels } from './models';
+import type { ProjectModels } from './models';
 import type { SceneObjectRender } from '../types';
 
 /**
@@ -26,7 +26,7 @@ export class Diagnostics {
   /** Models we last set markers on, so a clean render clears them all. */
   private marked = new Set<string>();
 
-  constructor(private readonly models: WorkspaceModels) {}
+  constructor(private readonly models: ProjectModels) {}
 
   update(objects: SceneObjectRender[], compileError: CompileError | null): void {
     const byFile = new Map<string, monaco.editor.IMarkerData[]>();

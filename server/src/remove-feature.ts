@@ -16,7 +16,7 @@
 // else reads them (`HoleConnectors`). Those are not dependants — nothing
 // breaks if they stay — so they go without a warning, but only the ones the
 // spec lists: who reads a connector by name is a question about the whole
-// workspace, answered where the spec is captured, not in this transform.
+// project, answered where the spec is captured, not in this transform.
 
 import {
   enclosingStatementOf,
@@ -39,7 +39,7 @@ export type RemoveFeatureSpec = {
   statement: { line: number; expectedText: string };
   /**
    * The connector statements the removal may take along — the removed
-   * holes' placements nothing else in the workspace reads — each with its
+   * holes' placements nothing else in the project reads — each with its
    * drift guard. The transform re-checks every one against the buffer it
    * edits: a connector that gained a reader, or no longer stands where it
    * was captured, stays. Absent, every connector stays.
@@ -56,7 +56,7 @@ export type RemoveFeatureAnalysis =
 
 /**
  * Narrows the connectors a removal orphans in its own file to the ones no
- * other file reads — see `WorkspaceConnectorReads.unread`.
+ * other file reads — see `ProjectConnectorReads.unread`.
  */
 export type UnreadConnectors = (connectors: HoleConnector[]) => Promise<HoleConnector[]>;
 

@@ -9,7 +9,7 @@ import * as fs from "fs";
  * captured statement) recorded. Two spellings name one file when they are
  * equal once normalized — no `virtual:live-render:` prefix (a live editor
  * buffer), forward slashes, an uppercase drive letter — or, in Node, when
- * they resolve to the same real path: a workspace opened through a
+ * they resolve to the same real path: a project opened through a
  * symlinked directory hands the host the link's spelling of the entry,
  * while Vite names the modules it loads by their real path (macOS's
  * `/var` → `/private/var` is one such link). A path that does not exist

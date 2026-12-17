@@ -29,7 +29,7 @@ type PreviewCommon = {
 export type AssemblyPreviewBody =
   | PreviewCommon & {
     mode: 'create';
-    /** The definition to insert: its module (a workspace file or an installed package's) and export. */
+    /** The definition to insert: its module (a project file or an installed package's) and export. */
     definition: { file: string; exportName: string };
     values: Record<string, InsertParamValue>;
   }
@@ -164,14 +164,14 @@ export class AssemblyPreviewRequest {
    * planner from {@link writerRequest}; or why the writer would refuse it,
    * answered as it would answer.
    */
-  static plan(request: AssemblyPreviewBody, currentFile: string, workspacePath: string): PreviewEditPlan | DispatchRefusal {
+  static plan(request: AssemblyPreviewBody, currentFile: string, projectPath: string): PreviewEditPlan | DispatchRefusal {
     const writer = AssemblyPreviewRequest.writerRequest(request);
     if (request.mode === 'create') {
       const parsed = CatalogInsertRequest.parse(writer.body);
       if (!parsed) {
         return { status: 400, reason: 'Invalid request body' };
       }
-      const plan = CatalogInsertRequest.plan(currentFile, parsed.inserts, workspacePath, parsed.newVariables);
+      const plan = CatalogInsertRequest.plan(currentFile, parsed.inserts, projectPath, parsed.newVariables);
       if ('reason' in plan) {
         return { status: 422, reason: plan.reason };
       }

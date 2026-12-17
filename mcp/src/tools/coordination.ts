@@ -3,14 +3,14 @@
 // user-driven live edits; the agent's own writes resolve synchronously
 // via write_file / edit_range, so no wait-for-render is needed.
 
-import { resolveClient, type WorkspaceArg } from './inspection.ts';
+import { resolveClient, type ProjectArg } from './inspection.ts';
 import { TimeoutError, WsError, type IdleResult } from '../client.ts';
 import { err, ok, type ToolResult } from '../types.ts';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_STABLE_MS = 200;
 
-export type WaitForIdleInput = WorkspaceArg & {
+export type WaitForIdleInput = ProjectArg & {
   timeoutMs?: number;
   stableMs?: number;
 };

@@ -175,7 +175,7 @@ describe('the project\'s Packages: which packages add panels, and what each may 
     expect(h.overlay.querySelector<HTMLElement>('[data-ref="library-panels"]')!.classList.contains('hidden')).toBe(true);
   });
 
-  it('lists the library\'s packages the project does not pin that add panels here too: the newest version of each, not the workspace\'s own', async () => {
+  it('lists the library\'s packages the project does not pin that add panels here too: the newest version of each, not the project\'s own', async () => {
     const h = await mount(FakePackagesClient.overview({
       library: {
         path: '/lib',

@@ -1,7 +1,7 @@
 # Hero models
 
 The models the home page's viewer switches between. Each one is ordinary
-FluidCAD source: the page ships it to the viewer as a workspace of one file
+FluidCAD source: the page ships it to the viewer as a project of one file
 and the engine builds it in the visitor's browser.
 
 Placeholders for now — swap in better parts by editing these files and the
@@ -16,8 +16,8 @@ thumbnail.
 
 1. Write the model here. The extension matters: `*.part.js` builds a part
    scene, `*.assembly.js` an assembly scene (parts, joints, live solver).
-   Keep it to one file — the registry ships a single-entry workspace.
-2. Build it in a real FluidCAD workspace first and confirm
+   Keep it to one file — the registry ships a single-entry project.
+2. Build it in a real FluidCAD project first and confirm
    `render.state === "rendered"`. A feature that fails to build is skipped,
    not fatal, so a model can look finished in code and be missing geometry.
 3. Add or edit its entry in `../hero/models.ts`.
@@ -30,7 +30,7 @@ it switches to. Square, transparent, cropped to the part, and shot from the
 viewer's own camera direction so it reads as the same object the scene is
 about to show.
 
-With the model open in a running workspace (`npx fluidcad serve`, note the
+With the model open in a running project (`npx fluidcad serve`, note the
 port):
 
 ```bash

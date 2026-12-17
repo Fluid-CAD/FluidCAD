@@ -7,13 +7,13 @@ import path from 'path';
 import { createFilesRouter } from '../../src/routes/files.ts';
 
 // The file routes are the in-page editor's disk access. Two things are being
-// checked here: that they round-trip a real workspace, and that WORKSPACE_PATH
+// checked here: that they round-trip a real project, and that PROJECT_PATH
 // is a boundary — this server binds to localhost but anything on the machine
 // can reach it.
 
 let server: http.Server;
 let baseUrl: string;
-let workspace: string;
+let project: string;
 let opened: string[];
 let closed: string[];
 let written: { absPath: string; content: string }[];
@@ -32,14 +32,14 @@ async function post(route: string, body: unknown): Promise<{ status: number; bod
   return { status: res.status, body: await res.json() };
 }
 
-describe('workspace file routes', () => {
+describe('project file routes', () => {
   beforeAll(async () => {
-    workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-files-')));
+    project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-files-')));
 
     const app = express();
     app.use(express.json());
     app.use('/api', createFilesRouter({
-      workspacePath: workspace,
+      projectPath: project,
       openFile: async (absPath) => { opened.push(absPath); },
       closeFile: (absPath) => { closed.push(absPath); },
       onWrite: (absPath, content) => { written.push({ absPath, content }); },
@@ -53,24 +53,24 @@ describe('workspace file routes', () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
   });
 
   beforeEach(() => {
     opened = [];
     closed = [];
     written = [];
-    for (const entry of fs.readdirSync(workspace)) {
-      fs.rmSync(path.join(workspace, entry), { recursive: true, force: true });
+    for (const entry of fs.readdirSync(project)) {
+      fs.rmSync(path.join(project, entry), { recursive: true, force: true });
     }
   });
 
   describe('tree', () => {
-    it('lists workspace files, models first, with kinds', async () => {
-      fs.writeFileSync(path.join(workspace, 'helper.js'), 'export const a = 1;');
-      fs.writeFileSync(path.join(workspace, 'bracket.fluid.js'), '// model');
-      fs.mkdirSync(path.join(workspace, 'parts'));
-      fs.writeFileSync(path.join(workspace, 'parts', 'plate.fluid.js'), '// part');
+    it('lists project files, models first, with kinds', async () => {
+      fs.writeFileSync(path.join(project, 'helper.js'), 'export const a = 1;');
+      fs.writeFileSync(path.join(project, 'bracket.fluid.js'), '// model');
+      fs.mkdirSync(path.join(project, 'parts'));
+      fs.writeFileSync(path.join(project, 'parts', 'plate.fluid.js'), '// part');
 
       const { status, body } = await get('/files/tree');
       expect(status).toBe(200);
@@ -79,17 +79,17 @@ describe('workspace file routes', () => {
       expect(byPath['bracket.fluid.js'].kind).toBe('model');
       expect(byPath['helper.js'].kind).toBe('source');
       expect(body.files[0].kind).toBe('model');
-      expect(byPath['helper.js'].absPath).toBe(path.join(workspace, 'helper.js'));
+      expect(byPath['helper.js'].absPath).toBe(path.join(project, 'helper.js'));
     });
 
     it('classifies every fluid-script suffix as a model, not just .fluid.js', async () => {
       // `.part.js` / `.assembly.js` are the primary spellings (`file-kind.ts`);
       // the editor's tab icons, quick-open ordering and open-on-activate all
       // key off this kind, so an assembly file must not list as a helper.
-      fs.writeFileSync(path.join(workspace, 'robot.assembly.js'), '// assembly');
-      fs.writeFileSync(path.join(workspace, 'arm.part.js'), '// part');
-      fs.writeFileSync(path.join(workspace, 'legacy.fluid.js'), '// part');
-      fs.writeFileSync(path.join(workspace, 'assembly.js'), '// a helper that merely ends in the word');
+      fs.writeFileSync(path.join(project, 'robot.assembly.js'), '// assembly');
+      fs.writeFileSync(path.join(project, 'arm.part.js'), '// part');
+      fs.writeFileSync(path.join(project, 'legacy.fluid.js'), '// part');
+      fs.writeFileSync(path.join(project, 'assembly.js'), '// a helper that merely ends in the word');
 
       const { body } = await get('/files/tree');
       const byPath = Object.fromEntries(body.files.map((f: any) => [f.path, f]));
@@ -100,34 +100,34 @@ describe('workspace file routes', () => {
     });
 
     it('lists every folder, including empty ones the picker just created', async () => {
-      fs.mkdirSync(path.join(workspace, 'parts', 'brackets'), { recursive: true });
-      fs.mkdirSync(path.join(workspace, 'empty'));
-      fs.writeFileSync(path.join(workspace, 'parts', 'plate.fluid.js'), '// part');
+      fs.mkdirSync(path.join(project, 'parts', 'brackets'), { recursive: true });
+      fs.mkdirSync(path.join(project, 'empty'));
+      fs.writeFileSync(path.join(project, 'parts', 'plate.fluid.js'), '// part');
 
       const { body } = await get('/files/tree');
       expect(body.folders).toEqual(['empty', 'parts', 'parts/brackets']);
     });
 
     it('skips node_modules and .git without being told to', async () => {
-      fs.mkdirSync(path.join(workspace, 'node_modules', 'fluidcad'), { recursive: true });
-      fs.writeFileSync(path.join(workspace, 'node_modules', 'fluidcad', 'index.js'), '');
-      fs.mkdirSync(path.join(workspace, '.git'), { recursive: true });
-      fs.writeFileSync(path.join(workspace, '.git', 'config'), '');
-      fs.writeFileSync(path.join(workspace, 'keep.fluid.js'), '');
+      fs.mkdirSync(path.join(project, 'node_modules', 'fluidcad'), { recursive: true });
+      fs.writeFileSync(path.join(project, 'node_modules', 'fluidcad', 'index.js'), '');
+      fs.mkdirSync(path.join(project, '.git'), { recursive: true });
+      fs.writeFileSync(path.join(project, '.git', 'config'), '');
+      fs.writeFileSync(path.join(project, 'keep.fluid.js'), '');
 
       const { body } = await get('/files/tree');
       expect(body.files.map((f: any) => f.path)).toEqual(['keep.fluid.js']);
     });
 
     it('honours .gitignore, including a nested one', async () => {
-      fs.writeFileSync(path.join(workspace, '.gitignore'), 'build/\n*.tmp.js\n');
-      fs.mkdirSync(path.join(workspace, 'build'), { recursive: true });
-      fs.writeFileSync(path.join(workspace, 'build', 'out.js'), '');
-      fs.writeFileSync(path.join(workspace, 'scratch.tmp.js'), '');
-      fs.mkdirSync(path.join(workspace, 'sub'), { recursive: true });
-      fs.writeFileSync(path.join(workspace, 'sub', '.gitignore'), 'local.js\n');
-      fs.writeFileSync(path.join(workspace, 'sub', 'local.js'), '');
-      fs.writeFileSync(path.join(workspace, 'sub', 'shared.js'), '');
+      fs.writeFileSync(path.join(project, '.gitignore'), 'build/\n*.tmp.js\n');
+      fs.mkdirSync(path.join(project, 'build'), { recursive: true });
+      fs.writeFileSync(path.join(project, 'build', 'out.js'), '');
+      fs.writeFileSync(path.join(project, 'scratch.tmp.js'), '');
+      fs.mkdirSync(path.join(project, 'sub'), { recursive: true });
+      fs.writeFileSync(path.join(project, 'sub', '.gitignore'), 'local.js\n');
+      fs.writeFileSync(path.join(project, 'sub', 'local.js'), '');
+      fs.writeFileSync(path.join(project, 'sub', 'shared.js'), '');
 
       const { body } = await get('/files/tree');
       const paths = body.files.map((f: any) => f.path).sort();
@@ -144,30 +144,30 @@ describe('workspace file routes', () => {
       await post('/files/create', { path: 'new.part.js', content: '// fresh' });
       await post('/files/create', { path: 'empty.js' });
       expect(written).toEqual([
-        { absPath: path.join(workspace, 'arm.part.js'), content: '// v1' },
-        { absPath: path.join(workspace, 'new.part.js'), content: '// fresh' },
-        { absPath: path.join(workspace, 'empty.js'), content: '' },
+        { absPath: path.join(project, 'arm.part.js'), content: '// v1' },
+        { absPath: path.join(project, 'new.part.js'), content: '// fresh' },
+        { absPath: path.join(project, 'empty.js'), content: '' },
       ]);
     });
 
     it('prefills a new assembly file with the assembly() wrapper', async () => {
       const { status } = await post('/files/create', { path: 'rig.assembly.js' });
       expect(status).toBe(200);
-      const content = fs.readFileSync(path.join(workspace, 'rig.assembly.js'), 'utf8');
+      const content = fs.readFileSync(path.join(project, 'rig.assembly.js'), 'utf8');
       expect(content).toContain(`import { assembly } from 'fluidcad/core';`);
       expect(content).toContain(`export const rig = assembly('rig', () => {`);
       // The prefill is what lands in the write ledger too, so the watcher
       // echo of the template is recognised as our own write.
-      expect(written).toEqual([{ absPath: path.join(workspace, 'rig.assembly.js'), content }]);
+      expect(written).toEqual([{ absPath: path.join(project, 'rig.assembly.js'), content }]);
     });
 
     it('keeps explicit content over the assembly prefill', async () => {
       await post('/files/create', { path: 'custom.assembly.js', content: '// mine' });
-      expect(fs.readFileSync(path.join(workspace, 'custom.assembly.js'), 'utf8')).toBe('// mine');
+      expect(fs.readFileSync(path.join(project, 'custom.assembly.js'), 'utf8')).toBe('// mine');
     });
 
-    it('round-trips a file by workspace-relative path', async () => {
-      fs.writeFileSync(path.join(workspace, 'a.fluid.js'), 'const x = 1;');
+    it('round-trips a file by project-relative path', async () => {
+      fs.writeFileSync(path.join(project, 'a.fluid.js'), 'const x = 1;');
 
       const read = await get('/files/read?path=a.fluid.js');
       expect(read.status).toBe(200);
@@ -177,13 +177,13 @@ describe('workspace file routes', () => {
 
       const write = await post('/files/write', { path: 'a.fluid.js', content: 'const x = 2;' });
       expect(write.status).toBe(200);
-      expect(fs.readFileSync(path.join(workspace, 'a.fluid.js'), 'utf8')).toBe('const x = 2;');
+      expect(fs.readFileSync(path.join(project, 'a.fluid.js'), 'utf8')).toBe('const x = 2;');
       expect(write.body.mtimeMs).toBeGreaterThanOrEqual(read.body.mtimeMs);
     });
 
-    it('accepts an absolute path inside the workspace', async () => {
-      fs.writeFileSync(path.join(workspace, 'abs.fluid.js'), 'ok');
-      const abs = path.join(workspace, 'abs.fluid.js');
+    it('accepts an absolute path inside the project', async () => {
+      fs.writeFileSync(path.join(project, 'abs.fluid.js'), 'ok');
+      const abs = path.join(project, 'abs.fluid.js');
       const read = await get(`/files/read?path=${encodeURIComponent(abs)}`);
       expect(read.status).toBe(200);
       expect(read.body.content).toBe('ok');
@@ -192,7 +192,7 @@ describe('workspace file routes', () => {
     it('creates parent directories on write', async () => {
       const { status } = await post('/files/write', { path: 'deep/nested/new.js', content: 'hi' });
       expect(status).toBe(200);
-      expect(fs.readFileSync(path.join(workspace, 'deep/nested/new.js'), 'utf8')).toBe('hi');
+      expect(fs.readFileSync(path.join(project, 'deep/nested/new.js'), 'utf8')).toBe('hi');
     });
 
     it('404s a missing file and 409s a create over an existing one', async () => {
@@ -200,54 +200,54 @@ describe('workspace file routes', () => {
 
       const created = await post('/files/create', { path: 'fresh.fluid.js' });
       expect(created.status).toBe(200);
-      expect(fs.existsSync(path.join(workspace, 'fresh.fluid.js'))).toBe(true);
+      expect(fs.existsSync(path.join(project, 'fresh.fluid.js'))).toBe(true);
 
       const again = await post('/files/create', { path: 'fresh.fluid.js' });
       expect(again.status).toBe(409);
     });
 
     it('renames and deletes', async () => {
-      fs.writeFileSync(path.join(workspace, 'old.fluid.js'), 'body');
+      fs.writeFileSync(path.join(project, 'old.fluid.js'), 'body');
 
       const renamed = await post('/files/rename', { path: 'old.fluid.js', newPath: 'new.fluid.js' });
       expect(renamed.status).toBe(200);
       expect(renamed.body.from).toBe('old.fluid.js');
-      expect(fs.existsSync(path.join(workspace, 'old.fluid.js'))).toBe(false);
-      expect(fs.readFileSync(path.join(workspace, 'new.fluid.js'), 'utf8')).toBe('body');
+      expect(fs.existsSync(path.join(project, 'old.fluid.js'))).toBe(false);
+      expect(fs.readFileSync(path.join(project, 'new.fluid.js'), 'utf8')).toBe('body');
 
       const deleted = await post('/files/delete', { path: 'new.fluid.js' });
       expect(deleted.status).toBe(200);
-      expect(fs.existsSync(path.join(workspace, 'new.fluid.js'))).toBe(false);
+      expect(fs.existsSync(path.join(project, 'new.fluid.js'))).toBe(false);
       expect((await post('/files/delete', { path: 'new.fluid.js' })).status).toBe(404);
     });
 
     it('renames without touching importers unless asked, and never over an existing file', async () => {
-      fs.writeFileSync(path.join(workspace, 'bracket.part.js'), 'export const bracket = 1;\n');
-      fs.writeFileSync(path.join(workspace, 'rig.assembly.js'), "import { bracket } from './bracket.part.js';\n");
-      fs.writeFileSync(path.join(workspace, 'taken.part.js'), 'taken');
+      fs.writeFileSync(path.join(project, 'bracket.part.js'), 'export const bracket = 1;\n');
+      fs.writeFileSync(path.join(project, 'rig.assembly.js'), "import { bracket } from './bracket.part.js';\n");
+      fs.writeFileSync(path.join(project, 'taken.part.js'), 'taken');
 
       const plain = await post('/files/rename', { path: 'bracket.part.js', newPath: 'arm.part.js' });
       expect(plain.status).toBe(200);
       expect(plain.body.imports).toBeUndefined();
-      expect(fs.readFileSync(path.join(workspace, 'rig.assembly.js'), 'utf8')).toContain('./bracket.part.js');
+      expect(fs.readFileSync(path.join(project, 'rig.assembly.js'), 'utf8')).toContain('./bracket.part.js');
 
       const clash = await post('/files/rename', { path: 'arm.part.js', newPath: 'taken.part.js', updateImports: true });
       expect(clash.status).toBe(409);
-      expect(fs.readFileSync(path.join(workspace, 'taken.part.js'), 'utf8')).toBe('taken');
-      expect(fs.existsSync(path.join(workspace, 'arm.part.js'))).toBe(true);
+      expect(fs.readFileSync(path.join(project, 'taken.part.js'), 'utf8')).toBe('taken');
+      expect(fs.existsSync(path.join(project, 'arm.part.js'))).toBe(true);
 
       expect((await post('/files/rename', { path: 'arm.part.js', newPath: 'arm.part.js' })).status).toBe(400);
-      fs.mkdirSync(path.join(workspace, 'dir'));
+      fs.mkdirSync(path.join(project, 'dir'));
       expect((await post('/files/rename', { path: 'dir', newPath: 'dir2' })).status).toBe(400);
-      expect(fs.existsSync(path.join(workspace, 'dir'))).toBe(true);
+      expect(fs.existsSync(path.join(project, 'dir'))).toBe(true);
     });
 
     it('updates importers on rename: clean files on disk, unsaved buffers by return value', async () => {
-      fs.writeFileSync(path.join(workspace, 'bracket.part.js'), 'export const bracket = 1;\n');
-      fs.writeFileSync(path.join(workspace, 'rig.assembly.js'), "import { bracket } from './bracket.part.js';\n");
-      fs.mkdirSync(path.join(workspace, 'sub'));
-      fs.writeFileSync(path.join(workspace, 'sub', 'other.js'), "import { bracket } from '../bracket.part.js';\n");
-      fs.writeFileSync(path.join(workspace, 'broken.js'), "import { bracket } from './bracket.part.js';\nlet = ;\n");
+      fs.writeFileSync(path.join(project, 'bracket.part.js'), 'export const bracket = 1;\n');
+      fs.writeFileSync(path.join(project, 'rig.assembly.js'), "import { bracket } from './bracket.part.js';\n");
+      fs.mkdirSync(path.join(project, 'sub'));
+      fs.writeFileSync(path.join(project, 'sub', 'other.js'), "import { bracket } from '../bracket.part.js';\n");
+      fs.writeFileSync(path.join(project, 'broken.js'), "import { bracket } from './bracket.part.js';\nlet = ;\n");
 
       const { status, body } = await post('/files/rename', {
         path: 'bracket.part.js',
@@ -258,8 +258,8 @@ describe('workspace file routes', () => {
       expect(status).toBe(200);
       expect(body.from).toBe('bracket.part.js');
       expect(body.path).toBe('parts/arm.part.js');
-      expect(fs.readFileSync(path.join(workspace, 'parts', 'arm.part.js'), 'utf8')).toBe('export const bracket = 1;\n');
-      expect(fs.existsSync(path.join(workspace, 'bracket.part.js'))).toBe(false);
+      expect(fs.readFileSync(path.join(project, 'parts', 'arm.part.js'), 'utf8')).toBe('export const bracket = 1;\n');
+      expect(fs.existsSync(path.join(project, 'bracket.part.js'))).toBe(false);
 
       expect(body.imports.truncated).toBe(false);
       expect(body.imports.skipped).toEqual([{ path: 'broken.js', reason: 'it has syntax errors' }]);
@@ -267,33 +267,33 @@ describe('workspace file routes', () => {
         ['rig.assembly.js', false, [{ from: './bracket.part.js', to: './parts/arm.part.js' }]],
         ['sub/other.js', true, [{ from: '../bracket.part.js', to: '../parts/arm.part.js' }]],
       ]);
-      expect(fs.readFileSync(path.join(workspace, 'rig.assembly.js'), 'utf8')).toBe("import { bracket } from './parts/arm.part.js';\n");
+      expect(fs.readFileSync(path.join(project, 'rig.assembly.js'), 'utf8')).toBe("import { bracket } from './parts/arm.part.js';\n");
       // The unsaved buffer's file stays as it was on disk; the rewritten text came back instead.
-      expect(fs.readFileSync(path.join(workspace, 'sub', 'other.js'), 'utf8')).toBe("import { bracket } from '../bracket.part.js';\n");
+      expect(fs.readFileSync(path.join(project, 'sub', 'other.js'), 'utf8')).toBe("import { bracket } from '../bracket.part.js';\n");
       expect(body.imports.updated[1].content).toBe("// unsaved\nimport { bracket } from '../parts/arm.part.js';\n");
       // The file that couldn't be rewritten is exactly as it was.
-      expect(fs.readFileSync(path.join(workspace, 'broken.js'), 'utf8')).toBe("import { bracket } from './bracket.part.js';\nlet = ;\n");
+      expect(fs.readFileSync(path.join(project, 'broken.js'), 'utf8')).toBe("import { bracket } from './bracket.part.js';\nlet = ;\n");
       // Both the moved model and the rewritten importer went through the ledger.
-      expect(written.map((w) => path.relative(workspace, w.absPath)).sort()).toEqual(['parts/arm.part.js', 'rig.assembly.js']);
-      expect(fs.readdirSync(workspace).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+      expect(written.map((w) => path.relative(project, w.absPath)).sort()).toEqual(['parts/arm.part.js', 'rig.assembly.js']);
+      expect(fs.readdirSync(project).filter((name) => name.endsWith('.tmp'))).toEqual([]);
     });
 
     it('creates a folder, accepts one that already exists, and refuses a file of that name', async () => {
       const created = await post('/files/mkdir', { path: 'sub/fresh' });
       expect(created.status).toBe(200);
       expect(created.body.path).toBe('sub/fresh');
-      expect(fs.statSync(path.join(workspace, 'sub', 'fresh')).isDirectory()).toBe(true);
+      expect(fs.statSync(path.join(project, 'sub', 'fresh')).isDirectory()).toBe(true);
 
       const again = await post('/files/mkdir', { path: 'sub/fresh' });
       expect(again.status).toBe(200);
 
       const deep = await post('/files/mkdir', { path: 'test/folder/subpath' });
       expect(deep.status).toBe(200);
-      expect(fs.statSync(path.join(workspace, 'test', 'folder', 'subpath')).isDirectory()).toBe(true);
+      expect(fs.statSync(path.join(project, 'test', 'folder', 'subpath')).isDirectory()).toBe(true);
       const { body } = await get('/files/tree');
       expect(body.folders).toEqual(['sub', 'sub/fresh', 'test', 'test/folder', 'test/folder/subpath']);
 
-      fs.writeFileSync(path.join(workspace, 'taken.js'), '');
+      fs.writeFileSync(path.join(project, 'taken.js'), '');
       const clash = await post('/files/mkdir', { path: 'taken.js' });
       expect(clash.status).toBe(409);
     });
@@ -306,11 +306,11 @@ describe('workspace file routes', () => {
 
   describe('open', () => {
     it('renders the file as the current model', async () => {
-      fs.writeFileSync(path.join(workspace, 'open-me.fluid.js'), '');
+      fs.writeFileSync(path.join(project, 'open-me.fluid.js'), '');
       const { status, body } = await post('/files/open', { path: 'open-me.fluid.js' });
       expect(status).toBe(200);
       expect(body.success).toBe(true);
-      expect(opened).toEqual([path.join(workspace, 'open-me.fluid.js')]);
+      expect(opened).toEqual([path.join(project, 'open-me.fluid.js')]);
     });
 
     it('404s rather than rendering a file that does not exist', async () => {
@@ -326,11 +326,11 @@ describe('workspace file routes', () => {
       expect(status).toBe(200);
       expect(body.success).toBe(true);
       // Not gated on existence: the tab may be closing because the file was deleted.
-      expect(closed).toEqual([path.join(workspace, 'gone.part.js')]);
+      expect(closed).toEqual([path.join(project, 'gone.part.js')]);
     });
   });
 
-  describe('the workspace boundary', () => {
+  describe('the project boundary', () => {
     const escapes = [
       '../../etc/passwd',
       '../outside.js',
@@ -342,7 +342,7 @@ describe('workspace file routes', () => {
       it(`refuses to read ${attempt}`, async () => {
         const { status, body } = await get(`/files/read?path=${encodeURIComponent(attempt)}`);
         expect(status).toBe(403);
-        expect(body.error).toMatch(/outside the workspace/);
+        expect(body.error).toMatch(/outside the project/);
       });
 
       it(`refuses to write ${attempt}`, async () => {
@@ -356,11 +356,11 @@ describe('workspace file routes', () => {
       });
     }
 
-    it('refuses a symlink that points out of the workspace', async () => {
+    it('refuses a symlink that points out of the project', async () => {
       const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-outside-')));
       fs.writeFileSync(path.join(outside, 'secret.js'), 'secret');
       try {
-        fs.symlinkSync(outside, path.join(workspace, 'link'));
+        fs.symlinkSync(outside, path.join(project, 'link'));
       } catch {
         return; // Platforms without symlink permission (Windows CI) skip this.
       }
@@ -372,14 +372,14 @@ describe('workspace file routes', () => {
     });
 
     it('refuses a rename whose destination escapes', async () => {
-      fs.writeFileSync(path.join(workspace, 'inside.js'), '');
+      fs.writeFileSync(path.join(project, 'inside.js'), '');
       const { status } = await post('/files/rename', { path: 'inside.js', newPath: '../escaped.js' });
       expect(status).toBe(403);
-      expect(fs.existsSync(path.join(workspace, 'inside.js'))).toBe(true);
+      expect(fs.existsSync(path.join(project, 'inside.js'))).toBe(true);
     });
 
-    it('refuses the workspace root itself', async () => {
-      const { status } = await get(`/files/read?path=${encodeURIComponent(workspace)}`);
+    it('refuses the project root itself', async () => {
+      const { status } = await get(`/files/read?path=${encodeURIComponent(project)}`);
       expect(status).toBe(403);
     });
   });
@@ -398,8 +398,8 @@ describe('workspace file routes', () => {
     it('writes decoded bytes, creating the folder, and serves them back labelled by extension', async () => {
       const { status, body } = await post('/files/write-binary', { path: 'images/side.png', data: PNG.toString('base64') });
       expect(status).toBe(200);
-      expect(body).toEqual({ path: 'images/side.png', absPath: path.join(workspace, 'images', 'side.png'), size: PNG.length });
-      expect(fs.readFileSync(path.join(workspace, 'images', 'side.png'))).toEqual(PNG);
+      expect(body).toEqual({ path: 'images/side.png', absPath: path.join(project, 'images', 'side.png'), size: PNG.length });
+      expect(fs.readFileSync(path.join(project, 'images', 'side.png'))).toEqual(PNG);
       // Not a text write: the watcher ledger is for source edits.
       expect(written).toEqual([]);
 
@@ -408,7 +408,7 @@ describe('workspace file routes', () => {
       expect(raw.type).toBe('image/png');
       expect(raw.bytes).toEqual(PNG);
 
-      const abs = await getRaw(`/files/raw?path=${encodeURIComponent(path.join(workspace, 'images', 'side.png'))}`);
+      const abs = await getRaw(`/files/raw?path=${encodeURIComponent(path.join(project, 'images', 'side.png'))}`);
       expect(abs.status).toBe(200);
       expect(abs.bytes).toEqual(PNG);
     });
@@ -418,14 +418,14 @@ describe('workspace file routes', () => {
       const other = Buffer.from('ffd8ffe0', 'hex');
       const replaced = await post('/files/write-binary', { path: 'images/side.png', data: other.toString('base64') });
       expect(replaced.body.path).toBe('images/side.png');
-      expect(fs.readFileSync(path.join(workspace, 'images', 'side.png'))).toEqual(other);
+      expect(fs.readFileSync(path.join(project, 'images', 'side.png'))).toEqual(other);
 
       const unique = await post('/files/write-binary', { path: 'images/side.png', data: PNG.toString('base64'), ifExists: 'unique' });
       expect(unique.status).toBe(200);
       expect(unique.body.path).toBe('images/side-2.png');
       const third = await post('/files/write-binary', { path: 'images/side.png', data: PNG.toString('base64'), ifExists: 'unique' });
       expect(third.body.path).toBe('images/side-3.png');
-      expect(fs.readFileSync(path.join(workspace, 'images', 'side-3.png'))).toEqual(PNG);
+      expect(fs.readFileSync(path.join(project, 'images', 'side-3.png'))).toEqual(PNG);
     });
 
     it('labels unknown extensions as a byte stream', async () => {
@@ -443,7 +443,7 @@ describe('workspace file routes', () => {
       expect((await post('/files/write-binary', { data: 'AAAA' })).status).toBe(403);
     });
 
-    it('keeps both routes inside the workspace', async () => {
+    it('keeps both routes inside the project', async () => {
       expect((await post('/files/write-binary', { path: '../escape.png', data: 'AAAA' })).status).toBe(403);
       expect((await post('/files/write-binary', { path: '/etc/escape.png', data: 'AAAA' })).status).toBe(403);
       expect((await getRaw('/files/raw?path=../../etc/passwd')).status).toBe(403);
@@ -453,7 +453,7 @@ describe('workspace file routes', () => {
 
     it('answers 404 for a missing file and 400 for a folder', async () => {
       expect((await getRaw('/files/raw?path=nope.png')).status).toBe(404);
-      fs.mkdirSync(path.join(workspace, 'images'));
+      fs.mkdirSync(path.join(project, 'images'));
       expect((await getRaw('/files/raw?path=images')).status).toBe(400);
     });
   });

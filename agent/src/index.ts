@@ -45,7 +45,7 @@ export { listModels, parseAnthropicModels, parseOpenAIModels, parseOpenRouterMod
 export { mapProviderError, redact } from './api/errors.ts';
 export { createLanguageModel, providerOptionsFor, withoutImages, moveToolImagesToUserMessages } from './api/language-model.ts';
 export { HISTORY_FILE, readHistory, writeHistory } from './api/history.ts';
-export { composeInstructions, inAppPreamble, buildCliText, workspaceStateTag, revertedChangesNote, IN_APP_PREAMBLE } from './instructions.ts';
+export { composeInstructions, inAppPreamble, buildCliText, projectStateTag, revertedChangesNote, IN_APP_PREAMBLE } from './instructions.ts';
 export { applyChatEvent } from './transcript.ts';
 export { killAllChildren } from './children.ts';
 export type * from './backend.ts';

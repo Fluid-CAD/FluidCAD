@@ -38,7 +38,7 @@ describe('ParamsDiskEdits', () => {
     buffers = new Map();
     pageWrote = null;
     renders = [];
-    catalog = new GlobalParamCatalog({ workspacePath: ws, readBuffer: (absPath) => buffers.get(absPath) ?? null });
+    catalog = new GlobalParamCatalog({ projectPath: ws, readBuffer: (absPath) => buffers.get(absPath) ?? null });
     edits = new ParamsDiskEdits({
       getBuffer: (absPath) => buffers.get(absPath) ?? null,
       readFile: (absPath) => readFile(absPath, 'utf8').catch((): null => null),

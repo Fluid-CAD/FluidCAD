@@ -7,7 +7,7 @@ type PageDialogs = Extract<ProjectDialogs, { kind: 'page' }>;
 
 export type FolderPickerMode = 'open' | 'create';
 
-/** What the create mode makes: a plain project, or a package workspace (named `@handle/name`). */
+/** What the create mode makes: a plain project, or a package project (named `@handle/name`). */
 export type FolderPickerKind = 'project' | 'package';
 
 export type FolderPickerHandlers = {
@@ -112,7 +112,7 @@ function projectIcon(): HTMLSpanElement {
  * double-clicked in the Open picker opens. The New Project picker sets the
  * project up in a new folder named after it, inside the folder on show, and
  * says before anything happens what that would create. Its Project / Package
- * choice makes the new project a package workspace instead (U2): the package's
+ * choice makes the new project a package project instead (U2): the package's
  * `@handle/name` is asked for too, checked as the page checks it
  * (`PackageName`), and the folder name follows the part after the slash until
  * the user types one of their own.

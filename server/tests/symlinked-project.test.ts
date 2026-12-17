@@ -6,11 +6,11 @@ import { LocalSceneHost } from '../src/host/local-scene-host.ts';
 import { extractSourceLocation } from '../../lib/index.js';
 
 /**
- * A workspace reached through a symlink — macOS's /var and /tmp, a linked
- * projects folder — is the same workspace as its real path. Vite resolves
+ * A project reached through a symlink — macOS's /var and /tmp, a linked
+ * projects folder — is the same project as its real path. Vite resolves
  * modules to real paths by default, which named every feature by a path no
- * client knew and let workspace scripts skip the blocked-import scan, since
- * that scan compared the module id with the workspace path as written.
+ * client knew and let project scripts skip the blocked-import scan, since
+ * that scan compared the module id with the project path as written.
  *
  * Each test makes its own link, so it holds where the temp directory is not
  * itself a link (Linux CI).
@@ -39,9 +39,9 @@ afterEach(async () => {
   fs.rmSync(base, { recursive: true, force: true });
 });
 
-async function open(workspace: string): Promise<LocalSceneHost> {
+async function open(project: string): Promise<LocalSceneHost> {
   host = new LocalSceneHost();
-  await host.init(workspace);
+  await host.init(project);
   return host;
 }
 
@@ -49,7 +49,7 @@ function slash(p: string): string {
   return p.replace(/\\/g, '/');
 }
 
-describe('a workspace reached through a symlink', () => {
+describe('a project reached through a symlink', () => {
   it('names a script in its stack frames by the path it was loaded by', async () => {
     const h = await open(link);
     const script = path.join(link, SCRIPT);
@@ -62,8 +62,8 @@ describe('a workspace reached through a symlink', () => {
     ['opened through the link, script by its real path', () => link, () => real],
     ['opened by its real path, script by the link', () => real, () => link],
     ['opened and loaded by its real path', () => real, () => real],
-  ])('refuses a blocked Node import: %s', async (_name, workspace, scriptDir) => {
-    const h = await open(workspace());
+  ])('refuses a blocked Node import: %s', async (_name, project, scriptDir) => {
+    const h = await open(project());
     await expect(h.loadModuleRaw(path.join(scriptDir(), BLOCKED))).rejects.toThrow(/"fs" is not allowed in FluidCAD scripts/);
   });
 });

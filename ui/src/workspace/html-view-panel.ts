@@ -12,14 +12,14 @@ export type HtmlViewEntry = {
   id: string;
   title: string;
   source: 'inline' | 'file';
-  /** A file view's file: workspace-relative, and absolute. */
+  /** A file view's file: project-relative, and absolute. */
   path?: string;
   absPath?: string;
   updatedAt: number;
   /** Counts the shows of this id; a report names the version its frame showed. */
   version: number;
   /**
-   * Shown for a workspace `.html` / `.htm` file's tab ({@link HtmlPagePanel}),
+   * Shown for a project `.html` / `.htm` file's tab ({@link HtmlPagePanel}),
    * not by an agent: the Page panel beside the model does not list it.
    */
   tab?: boolean;
@@ -62,7 +62,7 @@ export type HtmlViewPanelDeps = HtmlViewBaseDeps & {
 /** What a file tab's page needs of the page. */
 export type HtmlPagePanelDeps = HtmlViewBaseDeps & {
   /**
-   * Show a workspace `.html` / `.htm` file as its tab's view (`POST
+   * Show a project `.html` / `.htm` file as its tab's view (`POST
    * /api/html-view`): answers the view as the server lists it; rejects,
    * with a sentence to show, when the file cannot be shown.
    */
@@ -86,7 +86,7 @@ const RELOAD_COMMAND = { id: 'reload', title: 'Load the page again', label: 'Rel
 /**
  * The Page panel: an agent's HTML page beside the model (plan 2.9). Only an
  * agent opens it: MCP's `show_html` with `reveal`. No toolbar or rail
- * button (D9), and a workspace `.html` file's tab never touches it (that
+ * button (D9), and a project `.html` file's tab never touches it (that
  * page shows in the tab, {@link HTML_PAGE_PANEL}); Quick Find's "Page"
  * brings it back while the server holds a page an agent showed. Its title
  * bar holds a select of those pages when there is more than one, a quiet
@@ -113,7 +113,7 @@ export const HTML_PANEL: PanelSpec = {
 };
 
 /**
- * A workspace `.html` / `.htm` file's tab (WP H.3, plan 2.10): its page in
+ * A project `.html` / `.htm` file's tab (WP H.3, plan 2.10): its page in
  * the model's place, the full slot, while the tab is active. The `html`
  * file kind names it as its panel. Its code is the rail's Code editor
  * button away, in the code column beside the page, so the title bar holds
@@ -472,7 +472,7 @@ export class HtmlViewPanel extends HtmlViewBase {
     this.render();
   }
 
-  /** A workspace file changed on disk: a file view on screen of it loads again. */
+  /** A project file changed on disk: a file view on screen of it loads again. */
   handleFileEvent(event: { type: string; absPath?: string }): void {
     const view = this.current;
     if (!this.panel.isOpen || view?.source !== 'file' || !event.absPath || event.absPath !== view.absPath) {
@@ -578,7 +578,7 @@ export class HtmlViewPanel extends HtmlViewBase {
 }
 
 /**
- * A file tab's page ({@link HTML_PAGE_PANEL}): the workspace `.html` /
+ * A file tab's page ({@link HTML_PAGE_PANEL}): the project `.html` /
  * `.htm` file whose tab is active, in the model's place. The tab opens it
  * on the file ({@link PanelDocumentArgs}); it asks the server to show the
  * file as the tab's view (`showFile`, one view per file, replaced in place)
@@ -589,7 +589,7 @@ export class HtmlViewPanel extends HtmlViewBase {
  * forgot it (a restart, an agent closing every page).
  */
 export class HtmlPagePanel extends HtmlViewBase {
-  /** The file the tab names, which may differ from the server's resolved `absPath` (a workspace reached through a link). */
+  /** The file the tab names, which may differ from the server's resolved `absPath` (a project reached through a link). */
   private file: string | null = null;
   /** While the server is asked to show {@link file}: `ticket` tells one ask from the next. */
   private opening: { absPath: string; ticket: number } | null = null;
@@ -692,7 +692,7 @@ export class HtmlPagePanel extends HtmlViewBase {
   }
 
   /**
-   * A workspace file changed on disk: the tab's file on screen loads again,
+   * A project file changed on disk: the tab's file on screen loads again,
    * matched by the path its tab names it by and by the server's. A file
    * that could not be shown is asked for again once it appears.
    */

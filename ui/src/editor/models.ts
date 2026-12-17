@@ -1,15 +1,15 @@
 import { monaco } from './monaco-setup';
 import {
-  listWorkspaceFiles,
-  readWorkspaceFile,
-  writeWorkspaceFile,
+  listProjectFiles,
+  readProjectFile,
+  writeProjectFile,
   type FileKind,
-  type WorkspaceFileEntry,
+  type ProjectFileEntry,
 } from './editor-api';
 import { ModelLanguage } from './model-language';
 
 /**
- * One Monaco model per workspace source file, created eagerly and
+ * One Monaco model per project source file, created eagerly and
  * independently of tabs.
  *
  * The TypeScript worker only cross-completes across files it knows about, and
@@ -27,7 +27,7 @@ const EDITABLE_KINDS: ReadonlySet<FileKind> = new Set<FileKind>(['model', 'sourc
 
 export type ModelEntry = {
   model: monaco.editor.ITextModel;
-  /** Workspace-relative path, for labels. */
+  /** Project-relative path, for labels. */
   relPath: string;
   absPath: string;
   kind: FileKind;
@@ -37,26 +37,26 @@ export type ModelEntry = {
 
 type DirtyListener = (dirtyPaths: string[]) => void;
 
-export class WorkspaceModels {
+export class ProjectModels {
   private readonly entries = new Map<string, ModelEntry>();
   /** Model version id as of the last save — anything higher is unsaved. */
   private readonly savedVersions = new Map<string, number>();
   private readonly dirtyListeners = new Set<DirtyListener>();
   private lastDirtySignature = '';
-  /** Absolute workspace root, known once {@link loadWorkspace} has run. */
+  /** Absolute project root, known once {@link loadProject} has run. */
   private root: string | null = null;
 
-  get workspacePath(): string | null {
+  get projectPath(): string | null {
     return this.root;
   }
 
   /**
-   * Load a model for every editable workspace file. Failures are per-file:
+   * Load a model for every editable project file. Failures are per-file:
    * one unreadable file must not cost the language service every other one.
    */
-  async loadWorkspace(): Promise<void> {
-    const { workspacePath, files } = await listWorkspaceFiles();
-    this.root = workspacePath;
+  async loadProject(): Promise<void> {
+    const { projectPath, files } = await listProjectFiles();
+    this.root = projectPath;
     await Promise.all(
       files
         .filter((file) => EDITABLE_KINDS.has(file.kind))
@@ -64,12 +64,12 @@ export class WorkspaceModels {
     );
   }
 
-  private async load(file: WorkspaceFileEntry): Promise<ModelEntry> {
+  private async load(file: ProjectFileEntry): Promise<ModelEntry> {
     const existing = this.entries.get(file.absPath);
     if (existing) {
       return existing;
     }
-    const contents = await readWorkspaceFile(file.path);
+    const contents = await readProjectFile(file.path);
     return this.create(contents.absPath, contents.path, contents.kind, contents.content, contents.mtimeMs);
   }
 
@@ -79,7 +79,7 @@ export class WorkspaceModels {
     if (known) {
       return known;
     }
-    const contents = await readWorkspaceFile(path);
+    const contents = await readProjectFile(path);
     const already = this.entries.get(contents.absPath);
     if (already) {
       return already;
@@ -160,7 +160,7 @@ export class WorkspaceModels {
     // Captured before the write: a keystroke landing mid-request must stay
     // dirty rather than being marked saved by a stale version id.
     const version = entry.model.getVersionId();
-    const written = await writeWorkspaceFile(entry.relPath, entry.model.getValue());
+    const written = await writeProjectFile(entry.relPath, entry.model.getValue());
     entry.mtimeMs = written.mtimeMs;
     this.savedVersions.set(absPath, version);
     this.notifyDirty();

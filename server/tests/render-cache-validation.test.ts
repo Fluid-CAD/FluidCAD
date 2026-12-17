@@ -55,7 +55,7 @@ const fakeSceneManager = () => ({
   getRenderInputs: () => renderInputs,
 });
 
-let workspace: string;
+let project: string;
 let assembly: string;
 let part: string;
 let helper: string;
@@ -68,29 +68,29 @@ function write(file: string, content: string): void {
 }
 
 beforeEach(async () => {
-  workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-render-cache-'));
-  assembly = path.join(workspace, 'rig.assembly.js');
-  part = path.join(workspace, 'block.part.js');
-  helper = path.join(workspace, 'parameters.js');
-  other = path.join(workspace, 'other.fluid.js');
+  project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-render-cache-'));
+  assembly = path.join(project, 'rig.assembly.js');
+  part = path.join(project, 'block.part.js');
+  helper = path.join(project, 'parameters.js');
+  other = path.join(project, 'other.fluid.js');
   write(assembly, 'assembly v1');
   write(part, 'part v1');
   write(helper, 'export const rearX = -120;');
   write(other, 'other v1');
-  // Present so init() records the workspace without a missing-engine diagnostic.
-  write(path.join(workspace, 'init.js'), '');
+  // Present so init() records the project without a missing-engine diagnostic.
+  write(path.join(project, 'init.js'), '');
   renderInputs = [];
   host = new FakeHost();
   host.deps.set(assembly, [assembly, part, helper]);
   host.deps.set(part, [part, helper]);
   host.deps.set(other, [other]);
   server = new FluidCadServer(host);
-  await server.init(workspace).catch(() => {});
+  await server.init(project).catch(() => {});
   server.setSceneManager(fakeSceneManager() as any);
 });
 
 afterEach(() => {
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 /** Renders the file ran since `from`. */
@@ -142,7 +142,7 @@ describe('fingerprint-validated render cache', () => {
 
   it('a project config edit is a miss', async () => {
     await server.processFile(assembly);
-    write(path.join(workspace, 'fluidcad.json'), JSON.stringify({ unit: 'in' }));
+    write(path.join(project, 'fluidcad.json'), JSON.stringify({ unit: 'in' }));
     const runs = host.runs.length;
     await server.processFile(assembly);
     expect(ranSince(runs)).toEqual([assembly]);
@@ -157,7 +157,7 @@ describe('fingerprint-validated render cache', () => {
   });
 
   it('an asset the engine read is an input like any other', async () => {
-    const asset = path.join(workspace, 'imports', 'motor.brep');
+    const asset = path.join(project, 'imports', 'motor.brep');
     fs.mkdirSync(path.dirname(asset));
     write(asset, 'brep v1');
     renderInputs = [asset];

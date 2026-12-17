@@ -19,7 +19,7 @@ import part from '../../lib/dist/core/part.js';
 import configurations from '../../lib/dist/core/configurations.js';
 
 // The panels' build route (`docs/offscreen-models-plan.md`, WP 5.11b.2):
-// `POST /api/model-builds` builds a workspace model or an installed
+// `POST /api/model-builds` builds a project model or an installed
 // package's part off screen — never text of the request's — in the panels'
 // own store, one build at a time and behind the user's renders, and answers
 // the outcome cut to what a panel may read. First the route over a stubbed
@@ -28,7 +28,7 @@ import configurations from '../../lib/dist/core/configurations.js';
 // whose host is faked (a build that holds the lock, a build that holds the
 // process); then values and rows over a host that evaluates with the test
 // runner's copy of the engine (see tests/scratch-build-offscreen.test.ts for
-// why); last the real engine over a workspace with an installed package.
+// why); last the real engine over a project with an installed package.
 
 async function quietly<T>(fn: () => Promise<T>): Promise<T> {
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -46,14 +46,14 @@ async function quietly<T>(fn: () => Promise<T>): Promise<T> {
 /** An express app with the panels' and the chat's build routes over one engine, listening on a free port. */
 async function serve(
   engine: FluidCadServer,
-  workspace: string,
+  project: string,
   extra: (app: express.Express) => void = () => {},
 ): Promise<{ base: string; port: number; server: http.Server; close: () => Promise<void> }> {
   const app = express();
   app.use(express.json({ limit: '50mb' }));
   extra(app);
-  app.use('/api', createModelBuildsRouter(engine, workspace));
-  app.use('/api', createScratchBuildRouter(engine, workspace));
+  app.use('/api', createModelBuildsRouter(engine, project));
+  app.use('/api', createScratchBuildRouter(engine, project));
   const server = http.createServer(app);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
   const address = server.address();
@@ -121,7 +121,7 @@ function rendered(file: string, extra: Partial<Exclude<ScratchBuildOutcome, { st
 }
 
 describe('the model build route', () => {
-  let workspace: string;
+  let project: string;
   let outside: string;
   let engine: FluidCadServer;
   let requests: ScratchBuildRequest[];
@@ -130,23 +130,23 @@ describe('the model build route', () => {
   const post = (body: unknown) => call(served.base, '/api/model-builds', body);
 
   beforeAll(async () => {
-    workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-model-builds-'))).replace(/\\/g, '/');
+    project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-model-builds-'))).replace(/\\/g, '/');
     outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-model-builds-outside-'))).replace(/\\/g, '/');
-    fs.mkdirSync(path.join(workspace, 'parts'));
-    fs.writeFileSync(path.join(workspace, 'parts', 'plate.part.js'), '// a model\n');
-    fs.writeFileSync(path.join(outside, 'secret.part.js'), '// not this workspace\'s\n');
-    fs.symlinkSync(path.join(outside, 'secret.part.js'), path.join(workspace, 'linked.part.js'));
+    fs.mkdirSync(path.join(project, 'parts'));
+    fs.writeFileSync(path.join(project, 'parts', 'plate.part.js'), '// a model\n');
+    fs.writeFileSync(path.join(outside, 'secret.part.js'), '// not this project\'s\n');
+    fs.symlinkSync(path.join(outside, 'secret.part.js'), path.join(project, 'linked.part.js'));
     engine = new FluidCadServer();
     engine.scratchBuild = async (request) => {
       requests.push(request);
       return answer(request);
     };
-    served = await serve(engine, workspace);
+    served = await serve(engine, project);
   });
 
   afterAll(async () => {
     await served.close();
-    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
   });
 
@@ -156,7 +156,7 @@ describe('the model build route', () => {
   });
 
   it('hands the engine a panel build: the panels\' store, reuse, the literals unless the session is asked for', async () => {
-    const file = `${workspace}/parts/plate.part.js`;
+    const file = `${project}/parts/plate.part.js`;
     const queries = [{ provider: 'flat-patterns' }, { provider: '@acme/nest:sheets', args: { gap: 2 } }];
     expect((await post({ file: 'parts/plate.part.js', exportName: 'plate', params: { Width: 80 }, configuration: 'Wide', queries })).status).toBe(200);
     expect(requests[0]).toEqual({ file, store: 'panel', reuse: true, base: 'literals', exportName: 'plate', params: { Width: 80 }, configuration: 'Wide', queries });
@@ -167,7 +167,7 @@ describe('the model build route', () => {
   it('answers the outcome a panel may read: names for paths, no source locations, nothing else of the build', async () => {
     const { status, body } = await post({ file: 'parts/plate.part.js', exportName: 'plate' });
     expect(status).toBe(200);
-    const sent = rendered(`${workspace}/parts/plate.part.js`) as Exclude<ScratchBuildOutcome, { state: 'compile-error' }>;
+    const sent = rendered(`${project}/parts/plate.part.js`) as Exclude<ScratchBuildOutcome, { state: 'compile-error' }>;
     expect(body).toEqual({
       state: 'rendered',
       id: expect.any(String),
@@ -203,7 +203,7 @@ describe('the model build route', () => {
         id: `row-${index}`,
         name: `Extrude ${index + 1}`,
         uniqueKind: 'extrude',
-        message: index === 0 ? `Cannot read ${workspace}/imports/a.step` : 'x'.repeat(5_000),
+        message: index === 0 ? `Cannot read ${project}/imports/a.step` : 'x'.repeat(5_000),
         sourceLocation: { filePath: request.file, line: 3, column: 1 },
       })),
     }) as ScratchBuildOutcome;
@@ -213,12 +213,12 @@ describe('the model build route', () => {
     expect(body.errors).toHaveLength(20);
     expect(body.errors[0]).toEqual({ row: 'Extrude 1', message: 'Cannot read imports/a.step' });
     expect(body.errors[1].message).toHaveLength(1_000);
-    expect(JSON.stringify(body)).not.toContain(workspace);
+    expect(JSON.stringify(body)).not.toContain(project);
     expect(JSON.stringify(body)).not.toContain('sourceLocation');
   });
 
   it('tells a compile error by its message alone: no code frame, no source location, paths named', async () => {
-    const file = `${workspace}/parts/plate.part.js`;
+    const file = `${project}/parts/plate.part.js`;
     answer = () => ({
       state: 'compile-error',
       file,
@@ -287,11 +287,11 @@ describe('the model build route', () => {
     expect(requests).toHaveLength(1);
   });
 
-  it('refuses a file outside the workspace and every installed package, and one that is no model', async () => {
-    for (const file of [`${outside}/secret.part.js`, '../escape.part.js', `${workspace}/../x.part.js`, 'linked.part.js', '/etc/passwd']) {
+  it('refuses a file outside the project and every installed package, and one that is no model', async () => {
+    for (const file of [`${outside}/secret.part.js`, '../escape.part.js', `${project}/../x.part.js`, 'linked.part.js', '/etc/passwd']) {
       const { status, body } = await post({ file });
       expect(status, file).toBe(403);
-      expect(body.error).not.toContain(workspace);
+      expect(body.error).not.toContain(project);
     }
     for (const file of ['project.params.js', 'gear.feature.js', 'helper.js', 'fluidcad.json']) {
       expect((await post({ file })).status, file).toBe(422);
@@ -327,18 +327,18 @@ describe('the model build route', () => {
     answer = () => null;
     expect((await post({ file: 'parts/plate.part.js' })).status).toBe(503);
     answer = () => {
-      throw new Error(`kernel said no in ${workspace}/parts/plate.part.js`);
+      throw new Error(`kernel said no in ${project}/parts/plate.part.js`);
     };
     expect(await post({ file: 'parts/plate.part.js' })).toEqual({ status: 500, body: { error: 'kernel said no in parts/plate.part.js' } });
   });
 
   it('serves meshes and answers of the panels\' store only: a chat build\'s id is a 404 here, and a panel\'s on the chat\'s route', async () => {
-    const meshes = (id: string) => ({ id, file: `${workspace}/parts/plate.part.js`, sceneKind: 'part' as const, unit: 'mm' as const, objects: [{ id: 'row', sceneShapes: [] }] });
+    const meshes = (id: string) => ({ id, file: `${project}/parts/plate.part.js`, sceneKind: 'part' as const, unit: 'mm' as const, objects: [{ id: 'row', sceneShapes: [] }] });
     const panelId = ScratchBuildStore.newId();
     const chatId = ScratchBuildStore.newId();
     engine.panelBuilds.put(meshes(panelId), undefined, [
       { provider: 'flat-patterns', value: [{ partName: 'Tray' }] },
-      { provider: 'broken', error: `failed reading ${workspace}/parts/plate.part.js`, name: 'Error' },
+      { provider: 'broken', error: `failed reading ${project}/parts/plate.part.js`, name: 'Error' },
     ]);
     engine.scratchBuilds.put(meshes(chatId), undefined, [{ provider: 'flat-patterns', value: [] }]);
 
@@ -614,7 +614,7 @@ function fakeManager(): any {
 }
 
 describe('the user\'s renders before waiting model builds', () => {
-  let workspace: string;
+  let project: string;
   let file: string;
   let host: FakeModelHost;
   let server: FluidCadServer;
@@ -627,8 +627,8 @@ describe('the user\'s renders before waiting model builds', () => {
   const post = (body: Record<string, unknown>) => call(served.base, '/api/model-builds', { file: 'model.part.js', ...body });
 
   beforeEach(async () => {
-    workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-model-builds-renders-'))).replace(/\\/g, '/');
-    file = `${workspace}/model.part.js`;
+    project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-model-builds-renders-'))).replace(/\\/g, '/');
+    file = `${project}/model.part.js`;
     fs.writeFileSync(file, SOURCE);
     host = new FakeModelHost();
     server = new FluidCadServer(host);
@@ -636,7 +636,7 @@ describe('the user\'s renders before waiting model builds', () => {
     await server.updateLiveCode(file, SOURCE);
     host.loads = [];
     posted = 0;
-    served = await serve(server, workspace, (app) => {
+    served = await serve(server, project, (app) => {
       app.use('/api/model-builds', (req, _res, next) => {
         if (req.method === 'POST') {
           posted++;
@@ -653,7 +653,7 @@ describe('the user\'s renders before waiting model builds', () => {
 
   afterEach(async () => {
     await served.close();
-    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
   });
 
   it('runs a render asked for while two builds wait before the second build', async () => {
@@ -723,7 +723,7 @@ describe('the user\'s renders before waiting model builds', () => {
 });
 
 describe('a model build with values and a row', () => {
-  let workspace: string;
+  let project: string;
   let file: string;
   let host: FakeModelHost;
   let server: FluidCadServer;
@@ -733,8 +733,8 @@ describe('a model build with values and a row', () => {
   const runOf = (name: string) => host.runs.filter(run => run.part === name).at(-1)?.values;
 
   beforeAll(async () => {
-    workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-model-builds-values-'))).replace(/\\/g, '/');
-    file = `${workspace}/model.part.js`;
+    project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-model-builds-values-'))).replace(/\\/g, '/');
+    file = `${project}/model.part.js`;
     fs.writeFileSync(file, SOURCE);
     host = new FakeModelHost();
     server = new FluidCadServer(host);
@@ -744,12 +744,12 @@ describe('a model build with values and a row', () => {
     server.selectConfiguration(file, 'Tall');
     expect(server.setParam(file, 'Height', 45)).toBeNull();
     await server.updateLiveCode(file, SOURCE);
-    served = await serve(server, workspace);
+    served = await serve(server, project);
   });
 
   afterAll(async () => {
     await served.close();
-    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
   });
 
   it('builds the file\'s literals with the values and row asked for, the session left as it is', async () => {
@@ -777,7 +777,7 @@ describe('a model build with values and a row', () => {
       body: { error: `Unknown configuration 'Tall': the file declares no configurations() table (only Default).`, configurations: [] },
     });
     expect(await post({ exportName: 'washer' })).toMatchObject({ status: 422, body: { error: expect.stringContaining(`'washer'`), exports: ['model', 'other'] } });
-    expect((await post({ exportName: 'washer' })).body.error).not.toContain(workspace);
+    expect((await post({ exportName: 'washer' })).body.error).not.toContain(project);
   });
 
   it('answers a build of the same inputs from the panels\' store, and never from the chat\'s', async () => {
@@ -867,7 +867,7 @@ const SIZED_PEG = [
   ``,
 ].join('\n');
 
-describe('model builds over a workspace and an installed package', () => {
+describe('model builds over a project and an installed package', () => {
   let project: PackageProject;
   let spacer: string;
   let host: LocalSceneHost;
@@ -943,7 +943,7 @@ describe('model builds over a workspace and an installed package', () => {
         bounds: { min: [-0.25, -0.25, 0], max: [0.25, 0.25, 0.5] },
       });
       // (Its parameters go through the param registry, which under the test
-      // runner is not the copy the workspace's engine writes: see the file's
+      // runner is not the copy the project's engine writes: see the file's
       // comment. The values a package part is built with are the manual check's.)
       expect(JSON.stringify(body)).not.toContain(project.library);
     }
@@ -956,11 +956,11 @@ describe('model builds over a workspace and an installed package', () => {
     expect((await post({ file: `${project.library}/@acme/kit/0.2.0/helpers/sizes.js` })).status).toBe(422);
   });
 
-  it('lists the workspace files a build read, a helper it imports among them, and no installed package\'s', async () => {
+  it('lists the project files a build read, a helper it imports among them, and no installed package\'s', async () => {
     const { status, body } = await post({ file: 'peg.part.js', exportName: 'peg' });
     expect(status).toBe(200);
     expect(body).toMatchObject({ state: 'rendered', bounds: { min: [-4, -4, 0], max: [4, 4, 9] } });
-    // Its own file and the helper, by their workspace-relative paths, sorted; nothing absolute.
+    // Its own file and the helper, by their project-relative paths, sorted; nothing absolute.
     expect(body.reads).toEqual(expect.arrayContaining(['helpers/sizes.js', 'peg.part.js']));
     expect(body.reads).toEqual([...body.reads].sort());
     expect(body.reads.every((name: string) => !name.startsWith('/') && !name.includes('..'))).toBe(true);
@@ -968,7 +968,7 @@ describe('model builds over a workspace and an installed package', () => {
     expect((await post({ file: 'peg.part.js', exportName: 'peg' })).body).toMatchObject({ id: body.id, reused: true, reads: body.reads });
     // A part that imports nothing lists no helper.
     expect((await post({ file: 'parts.part.js', exportName: 'peg' })).body.reads).not.toContain('helpers/sizes.js');
-    // An installed package's part: none of its files is the workspace's.
+    // An installed package's part: none of its files is the project's.
     const spacerBuild = await post({ file: '@acme/kit/parts/spacer.part.js', exportName: 'spacer' });
     expect(spacerBuild.body.reads.some((name: string) => name.includes('spacer') || name.includes('@acme'))).toBe(false);
   });
@@ -984,16 +984,16 @@ describe('model builds over a workspace and an installed package', () => {
 });
 
 describe('ModelBuildPaths and ModelBuildAnswers', () => {
-  it('names workspace files relative and every other path under home by ~', () => {
+  it('names project files relative and every other path under home by ~', () => {
     const home = os.homedir().replace(/\\/g, '/');
-    const workspace = `${home}/models/ws`;
-    expect(ModelBuildPaths.nameOf(`${workspace}/parts/a.part.js`, workspace)).toBe('parts/a.part.js');
-    expect(ModelBuildPaths.relativize(`read ${workspace}/x.js and ${workspace} and ${home}/elsewhere/y.js`, workspace))
+    const project = `${home}/models/ws`;
+    expect(ModelBuildPaths.nameOf(`${project}/parts/a.part.js`, project)).toBe('parts/a.part.js');
+    expect(ModelBuildPaths.relativize(`read ${project}/x.js and ${project} and ${home}/elsewhere/y.js`, project))
       .toBe('read x.js and . and ~/elsewhere/y.js');
-    expect(ModelBuildPaths.relativize(`${workspace}x/z.js`, workspace)).toBe('~/models/wsx/z.js');
+    expect(ModelBuildPaths.relativize(`${project}x/z.js`, project)).toBe('~/models/wsx/z.js');
   });
 
-  it('lists what a build read by the workspace\'s own files only: relative, once each, sorted, at most 500', async () => {
+  it('lists what a build read by the project\'s own files only: relative, once each, sorted, at most 500', async () => {
     const project = new PackageProject('fluidcad-model-builds-reads-');
     try {
       const ws = project.root;
@@ -1010,8 +1010,8 @@ describe('ModelBuildPaths and ModelBuildAnswers', () => {
         `${ws}x/sibling.js`,
       ];
       expect(ModelBuildAnswers.reads(read, ws)).toEqual(['helpers/sizes.js', 'parts/b.part.js']);
-      expect(ModelBuildPaths.workspaceName(`${ws}/fluidcad.json`, ws)).toBe('fluidcad.json');
-      expect(ModelBuildPaths.workspaceName(`${ws}/a.js`, '')).toBeNull();
+      expect(ModelBuildPaths.nameInProject(`${ws}/fluidcad.json`, ws)).toBe('fluidcad.json');
+      expect(ModelBuildPaths.nameInProject(`${ws}/a.js`, '')).toBeNull();
       const many = Array.from({ length: 600 }, (_, i) => `${ws}/f${String(i).padStart(3, '0')}.js`);
       const listed = ModelBuildAnswers.reads(many, ws);
       expect(listed).toHaveLength(500);

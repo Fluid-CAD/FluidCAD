@@ -34,12 +34,12 @@ import { line, circle } from '../../lib/core/2d/index.js';
 
 const FILE = '/ws/tray.part.js';
 
-/** Serves the export and flat pattern routes over `host`, in `workspace`. */
-async function serve(host: unknown, workspace: string): Promise<{ base: string; close: () => Promise<void> }> {
+/** Serves the export and flat pattern routes over `host`, in `project`. */
+async function serve(host: unknown, project: string): Promise<{ base: string; close: () => Promise<void> }> {
   const app = express();
   app.use(express.json());
-  app.use('/api', createExportRouter(host as never, workspace));
-  app.use('/api', createFlatPatternRouter(host as never, workspace));
+  app.use('/api', createExportRouter(host as never, project));
+  app.use('/api', createFlatPatternRouter(host as never, project));
   const server = http.createServer(app);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
   const { port } = server.address() as { port: number };
@@ -83,12 +83,12 @@ function entityLayers(dxf: string): string[] {
 describe('outputs through the export route', () => {
   setupOC();
   const located = locatedIn(FILE);
-  const workspaces: string[] = [];
+  const projects: string[] = [];
 
-  /** An empty workspace, or one whose `fluidcad.json` is `config`. */
-  function workspace(config?: unknown): string {
+  /** An empty project, or one whose `fluidcad.json` is `config`. */
+  function project(config?: unknown): string {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'output-export-'));
-    workspaces.push(dir);
+    projects.push(dir);
     if (config !== undefined) {
       fs.writeFileSync(path.join(dir, 'fluidcad.json'), JSON.stringify(config));
     }
@@ -97,8 +97,8 @@ describe('outputs through the export route', () => {
 
   afterEach(() => {
     FlatPattern.clearCache();
-    while (workspaces.length > 0) {
-      fs.rmSync(workspaces.pop()!, { recursive: true, force: true });
+    while (projects.length > 0) {
+      fs.rmSync(projects.pop()!, { recursive: true, force: true });
     }
   });
 
@@ -136,7 +136,7 @@ describe('outputs through the export route', () => {
 
   it('GET /api/outputs lists flat-pattern with its formats and options; an engine that predates outputs lists none', async () => {
     const { host, predating } = tray();
-    const served = await serve(host, workspace());
+    const served = await serve(host, project());
     const { status, body } = await get(`${served.base}/outputs`);
     expect(status).toBe(200);
     expect(body.outputs.map((output: any) => output.id)).toEqual(['flat-manifest', 'flat-pattern']);
@@ -153,14 +153,14 @@ describe('outputs through the export route', () => {
     expect(manifest.options.files).toMatchObject({ type: 'radio', default: 'dxf', options: [{ value: 'dxf', label: 'DXF' }, { value: 'svg', label: 'SVG' }] });
     await served.close();
 
-    const old = await serve(predating, workspace());
+    const old = await serve(predating, project());
     expect(await get(`${old.base}/outputs`)).toEqual({ status: 200, body: { outputs: [] } });
     await old.close();
   });
 
   it('both spellings give the same file, byte for byte, as DXF and as SVG, sent or saved', async () => {
     const { host, part } = tray();
-    const dir = workspace();
+    const dir = project();
     const served = await serve(host, dir);
     const top = viewerFaceIndex(part.solid, part.model.walls[0].facesB[0]);
     const pairs: [Record<string, unknown>, Record<string, unknown>][] = [
@@ -198,7 +198,7 @@ describe('outputs through the export route', () => {
 
   it('an engine that predates outputs writes the same flat pattern in either spelling', async () => {
     const { host, predating, part } = tray();
-    const [current, old] = [await serve(host, workspace()), await serve(predating, workspace())];
+    const [current, old] = [await serve(host, project()), await serve(predating, project())];
     const top = viewerFaceIndex(part.solid, part.model.walls[0].facesB[0]);
     for (const body of [
       { output: 'flat-pattern', format: 'dxf', args: { fixed: { face: top } }, options: { bendLines: false } },
@@ -212,7 +212,7 @@ describe('outputs through the export route', () => {
     const older = await post(`${old.base}/export`, { format: 'dxf', flat: true });
     expect(Buffer.compare(older.bytes, (await post(`${current.base}/export`, { output: 'flat-pattern', format: 'dxf' })).bytes)).toBe(0);
     expect(await post(`${old.base}/export`, { output: 'nest', format: 'dxf' })).toMatchObject({
-      status: 400, body: { error: 'No output "nest": this workspace\'s engine predates outputs, and writes the flat pattern (flat-pattern) alone.', outputs: ['flat-pattern'] },
+      status: 400, body: { error: 'No output "nest": this project\'s engine predates outputs, and writes the flat pattern (flat-pattern) alone.', outputs: ['flat-pattern'] },
     });
     expect(await post(`${old.base}/export`, { output: 'flat-pattern', format: 'dxf', options: { bendLines: 'off' } })).toMatchObject({
       status: 400, body: { error: 'bendLines must be true or false.' },
@@ -222,7 +222,7 @@ describe('outputs through the export route', () => {
 
   it('refuses an unknown output and a format the output does not write with 400s that list what there is', async () => {
     const { host } = tray();
-    const served = await serve(host, workspace());
+    const served = await serve(host, project());
     expect(await post(`${served.base}/export`, { output: 'nest', format: 'dxf' })).toMatchObject({
       status: 400, body: { error: 'No output "nest". The outputs are: flat-manifest, flat-pattern.', outputs: ['flat-manifest', 'flat-pattern'] },
     });
@@ -230,7 +230,7 @@ describe('outputs through the export route', () => {
       status: 400, body: { error: 'Flat pattern (flat-pattern) is written as DXF or SVG: format must be "dxf" or "svg".', formats: ['dxf', 'svg'] },
     });
     // Before anything is rendered too: the listing answers, not the scene.
-    const empty = await serve({ ...host, runOutput: () => null, exportFlatPattern: () => null }, workspace());
+    const empty = await serve({ ...host, runOutput: () => null, exportFlatPattern: () => null }, project());
     expect((await post(`${empty.base}/export`, { output: 'nest', format: 'dxf' })).status).toBe(400);
     expect(await post(`${empty.base}/export`, { output: 'flat-pattern', format: 'dxf' })).toMatchObject({ status: 404, body: { error: 'No active scene to export.' } });
     await Promise.all([served.close(), empty.close()]);
@@ -238,7 +238,7 @@ describe('outputs through the export route', () => {
 
   it('refuses a body of the wrong shape, and passes on what the engine refuses in its arguments, its options and its scene', async () => {
     const { host, part } = tray();
-    const served = await serve(host, workspace());
+    const served = await serve(host, project());
     const cases: [Record<string, unknown>, number, Record<string, unknown>][] = [
       [{ output: '', format: 'dxf' }, 400, { error: 'output must be the id of an output, as GET /api/outputs lists them.' }],
       [{ output: 'flat-pattern' }, 400, { error: 'format must be one of the formats the output writes, as GET /api/outputs lists them.' }],
@@ -303,7 +303,7 @@ describe('outputs through the export route', () => {
       listOutputs: () => manager.outputs(),
       runOutput: (id: string, req: any) => manager.runOutput(scene, id, { ...req, baseName: 'rig' }),
     };
-    const served = await serve(host, workspace());
+    const served = await serve(host, project());
 
     const listed = await get(`${served.base}/flat-pattern`);
     expect(listed.status).toBe(200);
@@ -365,7 +365,7 @@ describe('outputs through the export route', () => {
       listOutputs: () => manager.outputs(),
       runOutput: (id: string, req: any) => manager.runOutput(scene, id, { ...req, baseName: 'kit' }),
     };
-    const served = await serve(host, workspace());
+    const served = await serve(host, project());
 
     // Not asked for: the answers there have always been.
     expect(await get(`${served.base}/flat-pattern`)).toEqual({ status: 200, body: { parts: [] } });
@@ -393,7 +393,7 @@ describe('outputs through the export route', () => {
     expect(Buffer.compare(older.bytes, newer.bytes)).toBe(0);
     expect(fileHeaders(older)).toEqual(fileHeaders(newer));
     // An engine that predates outputs is handed it in its own request.
-    const alone = await serve({ getFlatPatterns: host.getFlatPatterns, exportFlatPattern: host.exportFlatPattern }, workspace());
+    const alone = await serve({ getFlatPatterns: host.getFlatPatterns, exportFlatPattern: host.exportFlatPattern }, project());
     expect(Buffer.compare((await post(`${alone.base}/export`, { format: 'dxf', flat: true, slabs: true })).bytes, newer.bytes)).toBe(0);
     await alone.close();
 
@@ -414,7 +414,7 @@ describe('outputs through the export route', () => {
 
   it('bendLines: false leaves both bend lines out, over the layer table', async () => {
     const { host } = tray();
-    const served = await serve(host, workspace());
+    const served = await serve(host, project());
     const plain = await post(`${served.base}/export`, { output: 'flat-pattern', format: 'dxf' });
     const bare = await post(`${served.base}/export`, { output: 'flat-pattern', format: 'dxf', options: { bendLines: false } });
     expect(entityLayers(plain.bytes.toString('utf-8'))).toEqual(['OUTER', 'BEND_UP']);
@@ -428,11 +428,11 @@ describe('outputs through the export route', () => {
 
   it('reads the project\'s layer table per output: flatExport.layers, then outputs.flat-pattern.layers over it, cell by cell', async () => {
     const { host } = tray();
-    const saved = await serve(host, workspace({
+    const saved = await serve(host, project({
       flatExport: { layers: { outer: { name: 'CUT', color: 6 }, inner: { color: 2 } } },
       outputs: { 'flat-pattern': { layers: { outer: { color: 3 } } } },
     }));
-    const bare = await serve(host, workspace());
+    const bare = await serve(host, project());
     const merged = { outer: { name: 'CUT', color: 3 }, inner: { color: 2 } };
     const fromProject = await post(`${saved.base}/export`, { output: 'flat-pattern', format: 'dxf' });
     const asked = await post(`${bare.base}/export`, { output: 'flat-pattern', format: 'dxf', options: { layers: merged } });
@@ -447,7 +447,7 @@ describe('outputs through the export route', () => {
     await Promise.all([saved.close(), bare.close()]);
 
     // A place that cannot be used is left out, and the export says so.
-    const broken = await serve(host, workspace({
+    const broken = await serve(host, project({
       flatExport: { layers: { outer: { name: 'CUT' } } },
       outputs: { 'flat-pattern': { layers: { outer: { color: 0 } } } },
     }));

@@ -52,7 +52,7 @@ export class MaterialCatalog {
    * neither the built-ins nor the project map, but is one of the user's
    * global materials, is copied into `fluidcad.json` first. Answers the
    * config path it wrote, or null when nothing needed copying (or no
-   * workspace is open to copy into).
+   * project is open to copy into).
    */
   static async adoptForPick(host: MaterialAdoptionHost, id: string, loadGlobal = MaterialCatalog.loadGlobal): Promise<string | null> {
     if (resolveMaterial(id, host.getProjectMaterials()) !== undefined) {

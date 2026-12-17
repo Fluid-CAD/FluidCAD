@@ -3,14 +3,14 @@ import type { IncomingMessage } from 'http';
 import { PublicBases } from './public-base.ts';
 
 /**
- * The workspace server has no authentication: whoever can reach it can read
- * and rewrite workspace files. Two things keep that to the user's own
+ * The project server has no authentication: whoever can reach it can read
+ * and rewrite project files. Two things keep that to the user's own
  * machine. The server binds the loopback interface (index.ts), so nothing on
  * the LAN can connect. And every request's Host header must name loopback,
  * which closes DNS rebinding: a hostile page can point its own hostname at
  * 127.0.0.1 and become same-origin with the server as far as the browser is
  * concerned, but the browser still sends that hostname as Host, and the
- * server answers 403 instead of serving the workspace.
+ * server answers 403 instead of serving the project.
  *
  * Deliberately exposing the server (`FLUIDCAD_SERVER_HOST=0.0.0.0`) turns the
  * Host check off: a LAN client's Host is the LAN address, and binding beyond
@@ -53,7 +53,7 @@ export function createHostGuard(bindAddress: string): (req: Request, res: Respon
  * True for an upgrade whose `Origin` header is `null`: a document of an
  * opaque origin asked for it. That is a sandboxed frame (an HTML view, a
  * package panel's page) or a `data:` document such a frame moved itself to,
- * and neither may hold the workspace's socket. The app's own page always
+ * and neither may hold the project's socket. The app's own page always
  * names an origin, and a client that is no browser (the MCP server) sends
  * no `Origin` at all.
  */

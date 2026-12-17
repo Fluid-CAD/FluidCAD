@@ -1,5 +1,5 @@
 /**
- * The Monaco language a workspace file's model is created in, by its
+ * The Monaco language a project file's model is created in, by its
  * extension. Every file the editor loads used to be JavaScript, which is
  * what the TypeScript service checks; an `.html` / `.htm` page (a document
  * since WP H.3, its code shown on "Open source") is HTML instead, coloured

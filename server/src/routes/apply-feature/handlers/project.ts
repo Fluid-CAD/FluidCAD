@@ -165,7 +165,7 @@ export async function handleProject(ctx: ApplyFeatureRequestContext, req: Reques
     const args = withReferences(localArgs);
     // Composed here rather than taken from `synthesis.preview`: the args
     // ARE the statement, and composing keeps the preview identical to what
-    // the transform writes even against a workspace kernel that predates
+    // the transform writes even against a project kernel that predates
     // the project feature kind (it would render the valued form).
     const statementPreview = `${op}(${args})`;
     if (preview === true) {

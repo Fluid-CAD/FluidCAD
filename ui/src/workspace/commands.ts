@@ -204,7 +204,7 @@ export class CommandRegistry {
   /**
    * The packages in the order their shortcuts win over each other's, the
    * first first (the panel catalog's: the project's pins, then the library's
-   * packages, then the workspace's own). A package not named comes after
+   * packages, then the project's own). A package not named comes after
    * every one named. The shortcuts are bound again by it.
    */
   setPackageOrder(names: readonly string[]): void {

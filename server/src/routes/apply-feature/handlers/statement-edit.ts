@@ -716,7 +716,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         if (!synthesis.copySlots) {
           res.status(422).json({
             success: false,
-            reason: "the workspace's FluidCAD version does not support the 2D copy dialog — update its fluidcad dependency",
+            reason: "the project's FluidCAD version does not support the 2D copy dialog — update its fluidcad dependency",
           });
           return;
         }
@@ -844,7 +844,7 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
           if (!synthesis.copySlots) {
             res.status(422).json({
               success: false,
-              reason: "the workspace's FluidCAD version does not support the 2D mirror dialog — update its fluidcad dependency",
+              reason: "the project's FluidCAD version does not support the 2D mirror dialog — update its fluidcad dependency",
             });
             return;
           }
@@ -1129,13 +1129,13 @@ export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: 
         return;
       }
       // A text path must be ONE whole geometry referenced by a bare
-      // variable — a workspace kernel predating the 'text' kind falls
+      // variable — a project kernel predating the 'text' kind falls
       // through to its accessor synthesis and returns forms the text
       // build cannot consume; refuse those honestly.
       if (request.feature === 'text' && !/^[A-Za-z_$][\w$]*$/.test(synthesis.args)) {
         res.status(422).json({
           success: false,
-          reason: "the workspace's FluidCAD version does not support picking a text path — update its fluidcad dependency",
+          reason: "the project's FluidCAD version does not support picking a text path — update its fluidcad dependency",
         });
         return;
       }

@@ -71,7 +71,7 @@ function asResolved(
 
 /**
  * Written by the engine next to a `node_modules/fluidcad` it linked in for a
- * workspace that had none (`server/src/host/engine-resolution.ts`). The value
+ * project that had none (`server/src/host/engine-resolution.ts`). The value
  * is duplicated rather than imported for the same reason `project-pin.ts`
  * re-implements the pin: the launcher must not depend on engine code.
  */
@@ -85,8 +85,8 @@ const ENGINE_LINK_MARKER = '.fluidcad-engine-link';
  * replaces the symlink with a real directory on install and leaves the stale
  * marker behind, and an `npm link`-style symlink carries no marker.
  */
-export function isEngineManagedLink(workspacePath: string): boolean {
-  const nodeModules = path.join(workspacePath, 'node_modules');
+export function isEngineManagedLink(projectPath: string): boolean {
+  const nodeModules = path.join(projectPath, 'node_modules');
   if (!fs.existsSync(path.join(nodeModules, ENGINE_LINK_MARKER))) {
     return false;
   }
@@ -98,21 +98,21 @@ export function isEngineManagedLink(workspacePath: string): boolean {
 }
 
 /** The project's own install, when it has a usable one. */
-function projectEngine(workspacePath: string): InstalledEngine | null {
-  const packageRoot = path.join(workspacePath, 'node_modules', 'fluidcad');
+function projectEngine(projectPath: string): InstalledEngine | null {
+  const packageRoot = path.join(projectPath, 'node_modules', 'fluidcad');
   if (!fs.existsSync(serverEntryFor(packageRoot))) {
     return null;
   }
-  if (isEngineManagedLink(workspacePath)) {
+  if (isEngineManagedLink(projectPath)) {
     return null;
   }
-  const version = projectInstalledEngine(workspacePath);
+  const version = projectInstalledEngine(projectPath);
   if (!version) {
     return null;
   }
   return {
     version,
-    root: workspacePath,
+    root: projectPath,
     packageRoot,
     builtin: false,
     installedAt: null,
@@ -145,7 +145,7 @@ export function defaultEngine(): InstalledEngine | null {
  * surprise the pin exists to prevent, so that failure stays an error.
  */
 function repinToShipped(
-  workspacePath: string,
+  projectPath: string,
   pinned: string,
 ): { engine: InstalledEngine; pin: string } | null {
   const shipped = builtinEngine();
@@ -153,7 +153,7 @@ function repinToShipped(
     return null;
   }
   try {
-    writeProjectPin(workspacePath, shipped.version);
+    writeProjectPin(projectPath, shipped.version);
     return { engine: shipped, pin: shipped.version };
   } catch {
     // A read-only project still opens with the shipped engine; only the pin
@@ -168,15 +168,15 @@ export type ResolveOptions = DownloadOptions & {
 };
 
 export async function resolveEngine(
-  workspacePath: string,
+  projectPath: string,
   options: ResolveOptions = {},
 ): Promise<ResolvedEngine> {
-  const pin = readProjectPin(workspacePath);
+  const pin = readProjectPin(projectPath);
 
   // 1 — the project's own install always wins. It is what `npm install`
   //     resolved and what the extensions already run; changing that silently
   //     would be exactly the geometry surprise the pin exists to prevent.
-  const own = projectEngine(workspacePath);
+  const own = projectEngine(projectPath);
   if (own) {
     markEngineUsed(own.version);
     return asResolved(own, 'project', pin.engine, pin.engine === null);
@@ -206,7 +206,7 @@ export async function resolveEngine(
       if (options.signal?.aborted) {
         throw err;
       }
-      const shipped = repinToShipped(workspacePath, pin.engine);
+      const shipped = repinToShipped(projectPath, pin.engine);
       if (!shipped) {
         throw err;
       }
@@ -232,17 +232,17 @@ export async function resolveEngine(
 /**
  * Give an unpinned project the pin for the engine it just opened with.
  *
- * Only for a workspace that already holds a model: opening a folder to look
+ * Only for a project that already holds a model: opening a folder to look
  * around must not write files into it. Once there is a part or assembly file
  * there, the pin is a record of which kernel that geometry was authored
  * against, which is worth having before the first edit rather than after.
  */
-export function pinProjectIfNeeded(workspacePath: string, engine: ResolvedEngine): string | null {
-  if (!engine.unpinned || !workspaceHasModel(workspacePath)) {
+export function pinProjectIfNeeded(projectPath: string, engine: ResolvedEngine): string | null {
+  if (!engine.unpinned || !projectHasModel(projectPath)) {
     return null;
   }
   try {
-    writeProjectPin(workspacePath, engine.version);
+    writeProjectPin(projectPath, engine.version);
     return engine.version;
   } catch {
     // A read-only project is unusual but not fatal — it just doesn't get a pin.
@@ -250,10 +250,10 @@ export function pinProjectIfNeeded(workspacePath: string, engine: ResolvedEngine
   }
 }
 
-function workspaceHasModel(workspacePath: string): boolean {
+function projectHasModel(projectPath: string): boolean {
   try {
     return fs
-      .readdirSync(workspacePath, { withFileTypes: true })
+      .readdirSync(projectPath, { withFileTypes: true })
       .some((entry) => entry.isFile() && isFluidScriptFile(entry.name));
   } catch {
     return false;

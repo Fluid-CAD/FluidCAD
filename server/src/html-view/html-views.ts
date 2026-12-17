@@ -2,7 +2,7 @@ import crypto from 'crypto';
 
 /**
  * Where a view's document comes from: HTML held here (an agent's page), or a
- * workspace `.html` / `.htm` file, read from disk on every request.
+ * project `.html` / `.htm` file, read from disk on every request.
  */
 export type HtmlViewSource =
   | { kind: 'inline'; html: string }
@@ -22,7 +22,7 @@ export type HtmlView = {
    */
   readonly version: number;
   /**
-   * Shown for a workspace file's tab in a page (an `.html` file opened in
+   * Shown for a project file's tab in a page (an `.html` file opened in
    * the editor), not by an agent: one per file ({@link HtmlViews.tabViewOf}),
    * not listed in the page's Page panel, and kept when every agent's page is
    * closed.
@@ -35,7 +35,7 @@ export type HtmlViewListing = {
   id: string;
   title: string;
   source: 'inline' | 'file';
-  /** A file view's file: workspace-relative, and absolute. */
+  /** A file view's file: project-relative, and absolute. */
   path?: string;
   absPath?: string;
   updatedAt: number;
@@ -69,7 +69,7 @@ type Entry = { view: HtmlView; bytes: number; outcome: Outcome };
 
 /**
  * The HTML views this server holds (plan 2.9), in memory: lost on restart,
- * so a page meant to last is a workspace file shown by path.
+ * so a page meant to last is a project file shown by path.
  *
  * At most {@link MAX_VIEWS} views and {@link MAX_TOTAL_BYTES} in all; a show
  * past either lets the oldest go (the one shown or replaced longest ago).
@@ -108,7 +108,7 @@ export class HtmlViews {
     if (source.kind === 'inline') {
       const size = Buffer.byteLength(source.html, 'utf8');
       if (size > HtmlViews.MAX_HTML_BYTES) {
-        throw new HtmlViewError(413, `The page is ${size} bytes; an HTML view holds at most ${HtmlViews.MAX_HTML_BYTES} bytes (1 MiB). Write it to a workspace .html file and show that by path.`, 'too-large');
+        throw new HtmlViewError(413, `The page is ${size} bytes; an HTML view holds at most ${HtmlViews.MAX_HTML_BYTES} bytes (1 MiB). Write it to a project .html file and show that by path.`, 'too-large');
       }
     }
     const now = input.now ?? Date.now();
@@ -151,7 +151,7 @@ export class HtmlViews {
     return this.entries.get(id)?.view ?? null;
   }
 
-  /** The file tab's view of the workspace file `absPath`, or null. */
+  /** The file tab's view of the project file `absPath`, or null. */
   tabViewOf(absPath: string): HtmlView | null {
     return this.tabEntryOf(absPath)?.view ?? null;
   }

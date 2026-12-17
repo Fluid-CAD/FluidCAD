@@ -78,7 +78,7 @@ function bossAt(frame: Plane, { diameter, height, hole }: BossValues): { boss: S
 
 /**
  * The boss class, its builder and its metadata, made anew on every call — a
- * workspace module is evaluated again on every render, so its class is a new
+ * project module is evaluated again on every render, so its class is a new
  * class each time; a test calls this twice to do the same.
  */
 export function defineBoss(): BossDefinition {

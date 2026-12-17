@@ -3,7 +3,7 @@ import path from 'path';
 import { Router, type Request, type Response } from 'express';
 import { HtmlDocuments } from '../html-view/html-document.ts';
 import { HtmlViewError, HtmlViews, type HtmlViewReport, type HtmlViewSource } from '../html-view/html-views.ts';
-import { resolveWorkspaceFile, WorkspacePathError, type WorkspaceFile } from '../files/workspace-paths.ts';
+import { resolveProjectFile, ProjectPathError, type ProjectFile } from '../files/project-paths.ts';
 import { readHtmlViewNetwork } from '../project-config.ts';
 import { PublicBases } from '../public-base.ts';
 import type { UIHtmlViewClosedMessage, UIHtmlViewMessage } from '../ws-protocol.ts';
@@ -28,7 +28,7 @@ const MAX_FILE_DOCUMENT_BYTES = 8 * 1024 * 1024;
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
 
 export type HtmlViewRouterDeps = {
-  workspacePath: string;
+  projectPath: string;
   views: HtmlViews;
   /** Tell every page: a view shown, or one gone. */
   broadcast(msg: UIHtmlViewMessage | UIHtmlViewClosedMessage): void;
@@ -61,14 +61,14 @@ export type HtmlViewRouterDeps = {
  * with an opaque origin and no connections, the view's own files the only
  * thing the server lends it. The network setting is read on every request.
  * A file view's file is read from disk on every request, through the
- * workspace confinement every file route uses.
+ * project confinement every file route uses.
  */
 export function createHtmlViewRouter(deps: HtmlViewRouterDeps): Router {
   const router = Router();
-  const { workspacePath, views } = deps;
+  const { projectPath, views } = deps;
   const waitMs = deps.reportWaitMs ?? HTML_VIEW_REPORT_WAIT_MS;
   const graceMs = deps.reportGraceMs ?? HTML_VIEW_ERROR_GRACE_MS;
-  const network = () => (deps.network ? deps.network() : readHtmlViewNetwork(workspacePath));
+  const network = () => (deps.network ? deps.network() : readHtmlViewNetwork(projectPath));
 
   /** The isolation headers of an answer about view `id` (null: no view, so no files to lend). */
   const isolate = (req: Request, res: Response, id: string | null) => {
@@ -83,7 +83,7 @@ export function createHtmlViewRouter(deps: HtmlViewRouterDeps): Router {
       const request = HtmlViewRoutes.parseShow(req.body);
       const source = request.html !== undefined
         ? { kind: 'inline' as const, html: request.html }
-        : HtmlViewRoutes.resolveDocument(workspacePath, request.path!);
+        : HtmlViewRoutes.resolveDocument(projectPath, request.path!);
       const title = request.title
         ?? (source.kind === 'inline' ? HtmlDocuments.titleOf(source.html) : HtmlViewRoutes.titleOfFile(source))
         ?? 'Page';
@@ -94,7 +94,7 @@ export function createHtmlViewRouter(deps: HtmlViewRouterDeps): Router {
       deps.broadcast({ type: 'html-view', ...HtmlViews.listing(view), reveal: request.reveal });
       const pages = deps.pages();
       // The view as it is listed and announced, so the page that showed it
-      // (a workspace file opened from its tab) lists it at once, whichever of
+      // (a project file opened from its tab) lists it at once, whichever of
       // this answer and the broadcast reaches it first.
       const answer: Record<string, unknown> = {
         ...HtmlViews.listing(view),
@@ -138,8 +138,8 @@ export function createHtmlViewRouter(deps: HtmlViewRouterDeps): Router {
         throw new HtmlViewError(404, 'This view is HTML the server holds; it has no files beside it.', 'no-files');
       }
       const segments: string[] = Array.isArray(req.params.path) ? req.params.path : [String(req.params.path ?? '')];
-      const document = HtmlViewRoutes.resolveDocument(workspacePath, view.source.absPath);
-      const file = HtmlViewRoutes.resolveSibling(workspacePath, document, segments);
+      const document = HtmlViewRoutes.resolveDocument(projectPath, view.source.absPath);
+      const file = HtmlViewRoutes.resolveSibling(projectPath, document, segments);
       if (file.absPath === document.absPath) {
         await HtmlViewRoutes.sendDocument(res, document);
         return;
@@ -225,13 +225,13 @@ export class HtmlViewRoutes {
     const hasHtml = html !== undefined && html !== null;
     const hasPath = file !== undefined && file !== null;
     if (hasHtml === hasPath) {
-      throw new HtmlViewError(400, 'Give exactly one of "html" (the page itself) and "path" (a workspace .html or .htm file).', 'bad-request');
+      throw new HtmlViewError(400, 'Give exactly one of "html" (the page itself) and "path" (a project .html or .htm file).', 'bad-request');
     }
     if (hasHtml && typeof html !== 'string') {
       throw new HtmlViewError(400, '"html" must be a string.', 'bad-request');
     }
     if (hasPath && (typeof file !== 'string' || file.trim() === '')) {
-      throw new HtmlViewError(400, '"path" must be a workspace path.', 'bad-request');
+      throw new HtmlViewError(400, '"path" must be a project path.', 'bad-request');
     }
     if (title !== undefined && typeof title !== 'string') {
       throw new HtmlViewError(400, '"title" must be a string.', 'bad-request');
@@ -246,7 +246,7 @@ export class HtmlViewRoutes {
       throw new HtmlViewError(400, '"tab" must be true or false.', 'bad-request');
     }
     if (tab === true && !hasPath) {
-      throw new HtmlViewError(400, 'A tab\'s view is of a workspace file: give "path".', 'bad-request');
+      throw new HtmlViewError(400, 'A tab\'s view is of a project file: give "path".', 'bad-request');
     }
     return {
       ...(hasHtml ? { html: html as string } : { path: file as string }),
@@ -271,13 +271,13 @@ export class HtmlViewRoutes {
   }
 
   /**
-   * A workspace `.html` / `.htm` file that exists, through the workspace's
+   * A project `.html` / `.htm` file that exists, through the project's
    * confinement (symlinks resolved): what a file view is of.
    */
-  static resolveDocument(workspacePath: string, requested: string): Extract<HtmlViewSource, { kind: 'file' }> {
-    let file: WorkspaceFile;
+  static resolveDocument(projectPath: string, requested: string): Extract<HtmlViewSource, { kind: 'file' }> {
+    let file: ProjectFile;
     try {
-      file = resolveWorkspaceFile(workspacePath, requested);
+      file = resolveProjectFile(projectPath, requested);
     } catch (err) {
       throw HtmlViewRoutes.confined(err);
     }
@@ -298,19 +298,19 @@ export class HtmlViewRoutes {
 
   /**
    * The file `segments` names under the folder of a file view's document:
-   * no empty, `.` or `..` segment, through the workspace's confinement, and
+   * no empty, `.` or `..` segment, through the project's confinement, and
    * — symlinks resolved — still inside that folder.
    */
-  static resolveSibling(workspacePath: string, document: { absPath: string }, segments: readonly string[]): WorkspaceFile {
+  static resolveSibling(projectPath: string, document: { absPath: string }, segments: readonly string[]): ProjectFile {
     const bad = segments.length === 0 || segments.some(part => part === '' || part === '.' || part === '..'
       || part.includes('/') || part.includes('\\') || part.includes('\0'));
     if (bad) {
       throw new HtmlViewError(400, 'A view\'s file is a plain path under its folder: no "..", no "." and no empty part.', 'bad-path');
     }
     const folder = path.dirname(document.absPath);
-    let file: WorkspaceFile;
+    let file: ProjectFile;
     try {
-      file = resolveWorkspaceFile(workspacePath, path.join(folder, ...segments));
+      file = resolveProjectFile(projectPath, path.join(folder, ...segments));
     } catch (err) {
       throw HtmlViewRoutes.confined(err);
     }
@@ -379,8 +379,8 @@ export class HtmlViewRoutes {
       res.status(err.status).json({ error: err.message, code: err.code });
       return;
     }
-    if (err instanceof WorkspacePathError) {
-      res.status(403).json({ error: err.message, code: 'outside-workspace' });
+    if (err instanceof ProjectPathError) {
+      res.status(403).json({ error: err.message, code: 'outside-project' });
       return;
     }
     res.status(500).json({ error: (err as Error)?.message ?? String(err), code: 'internal' });
@@ -392,7 +392,7 @@ export class HtmlViewRoutes {
 
 
   private static confined(err: unknown): unknown {
-    return err instanceof WorkspacePathError ? new HtmlViewError(403, err.message, 'outside-workspace') : err;
+    return err instanceof ProjectPathError ? new HtmlViewError(403, err.message, 'outside-project') : err;
   }
 
   /** The file's stat, refusing with 404 when it is missing or no file. */

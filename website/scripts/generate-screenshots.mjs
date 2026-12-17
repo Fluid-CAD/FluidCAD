@@ -16,7 +16,7 @@
 //   1. Globs all _examples/*.js files under website/docs/
 //   2. Each .js file is a complete, runnable FluidCAD script; a file named
 //      *.assembly.js renders as an assembly, with every *.part.js sibling
-//      staged into the workspace so its relative imports resolve
+//      staged into the project so its relative imports resolve
 //   3. Starts a FluidCAD server, sends each file's code, and captures a screenshot
 //   4. Saves screenshots to website/static/img/docs/<section>/<name>.png
 //      (the section is the first directory under docs/)
@@ -52,7 +52,7 @@ const ROOT = resolve(__dirname, '..', '..');
 const DOCS_DIR = resolve(__dirname, '..', 'docs');
 const OUTPUT_ROOT = resolve(__dirname, '..', 'static', 'img', 'docs');
 const SERVER_ENTRY = resolve(ROOT, 'server', 'dist', 'index.js');
-const WORKSPACE_DIR = resolve(ROOT, '.screenshots-tmp');
+const PROJECT_DIR = resolve(ROOT, '.screenshots-tmp');
 
 const INIT_JS = `import { init } from 'fluidcad'\nexport default init()\n`;
 
@@ -235,9 +235,9 @@ function examplePathToImagePath(filePath, docsDir) {
 }
 
 // Assembly examples import their parts relatively (`./hinge-bracket.part.js`),
-// so every `*.part.js` under docs/**/_examples/ is copied into the workspace
+// so every `*.part.js` under docs/**/_examples/ is copied into the project
 // root before rendering starts. Names must be unique across sections.
-function stagePartFiles(docsDir, workspaceDir) {
+function stagePartFiles(docsDir, projectDir) {
   const seen = new Map();
   function walk(dir) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -250,7 +250,7 @@ function stagePartFiles(docsDir, workspaceDir) {
           console.warn(`Warning: two part files named ${entry.name} (${relative(docsDir, prev)} and ${relative(docsDir, fullPath)}) — the later one wins.`);
         }
         seen.set(entry.name, fullPath);
-        writeFileSync(join(workspaceDir, entry.name), readFileSync(fullPath, 'utf-8'));
+        writeFileSync(join(projectDir, entry.name), readFileSync(fullPath, 'utf-8'));
       }
     }
   }
@@ -389,13 +389,13 @@ async function main() {
 
   console.log(`Found ${allScreenshots.length} screenshots to generate.\n`);
 
-  // Create workspace inside the project so Vite can resolve 'fluidcad'
-  rmSync(WORKSPACE_DIR, { recursive: true, force: true });
-  mkdirSync(WORKSPACE_DIR, { recursive: true });
-  writeFileSync(join(WORKSPACE_DIR, 'init.js'), INIT_JS);
-  writeFileSync(join(WORKSPACE_DIR, 'test.fluid.js'), '');
-  writeFileSync(join(WORKSPACE_DIR, 'test.assembly.js'), '');
-  stagePartFiles(DOCS_DIR, WORKSPACE_DIR);
+  // Create the scratch project inside the repository so Vite can resolve 'fluidcad'
+  rmSync(PROJECT_DIR, { recursive: true, force: true });
+  mkdirSync(PROJECT_DIR, { recursive: true });
+  writeFileSync(join(PROJECT_DIR, 'init.js'), INIT_JS);
+  writeFileSync(join(PROJECT_DIR, 'test.fluid.js'), '');
+  writeFileSync(join(PROJECT_DIR, 'test.assembly.js'), '');
+  stagePartFiles(DOCS_DIR, PROJECT_DIR);
 
   console.log(`Starting server on port ${PORT}...`);
 
@@ -404,7 +404,7 @@ async function main() {
     env: {
       ...process.env,
       FLUIDCAD_SERVER_PORT: String(PORT),
-      FLUIDCAD_WORKSPACE_PATH: WORKSPACE_DIR,
+      FLUIDCAD_PROJECT_PATH: PROJECT_DIR,
     },
     // Load-bearing: without it the engine's sourceLocations shift by the SSR
     // transform's line offset, mis-targeting breakpoints and feature edits.
@@ -429,7 +429,7 @@ async function main() {
 
   const cleanup = () => {
     try { server.kill(); } catch {}
-    try { rmSync(WORKSPACE_DIR, { recursive: true, force: true }); } catch {}
+    try { rmSync(PROJECT_DIR, { recursive: true, force: true }); } catch {}
   };
 
   process.on('SIGINT', () => { cleanup(); process.exit(0); });
@@ -481,7 +481,7 @@ async function main() {
         const sceneRendered = waitForIPC(server, 'scene-rendered', 30000);
         server.send({
           type: 'live-update',
-          fileName: join(WORKSPACE_DIR, isAssembly ? 'test.assembly.js' : 'test.fluid.js'),
+          fileName: join(PROJECT_DIR, isAssembly ? 'test.assembly.js' : 'test.fluid.js'),
           code: code.trim(),
         });
 

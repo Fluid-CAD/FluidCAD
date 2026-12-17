@@ -14,12 +14,12 @@ export interface ProviderModuleEngine {
   loadProviderModules(files: readonly string[]): Promise<ProviderModuleLoad[] | null>;
 }
 
-/** One package whose provider modules the engine loads: an installed one the catalogs offer, or the workspace's own. */
+/** One package whose provider modules the engine loads: an installed one the catalogs offer, or the project's own. */
 type ProviderSource = {
   name: string;
-  /** The installed package, as the catalogs name it; null for the open workspace's own package. */
+  /** The installed package, as the catalogs name it; null for the open project's own package. */
   package: PackageRef | null;
-  /** Where its files are: the installed directory, or the workspace. */
+  /** Where its files are: the installed directory, or the project. */
   directory: string;
   /** Its provider modules, package-relative. */
   modules: string[];
@@ -37,7 +37,7 @@ type HeldPackage = {
   unregister: () => void;
   /** Why one of its modules registers nothing, for its panels. */
   problem?: string;
-  /** The files its provider modules were built from: an edit to one loads them again (the workspace's own package). */
+  /** The files its provider modules were built from: an edit to one loads them again (the project's own package). */
   deps: Set<string>;
 };
 
@@ -46,7 +46,7 @@ type HeldPackage = {
  * registries (lib `Providers`, `Outputs`), for every package the panels are
  * offered from (workspace-panels-plan D14, D20, WP 5.7a): the project's
  * pins, the newest version in the user library of each package it does not
- * pin, and the open workspace's own package. A model need not import a
+ * pin, and the open project's own package. A model need not import a
  * package for its providers to answer queries about the scene, tell their
  * facts, and its outputs to be listed in the Export dialog.
  *
@@ -58,13 +58,13 @@ type HeldPackage = {
  * from the pin, this engine is too old) loads nothing.
  *
  * An installed package's modules are named in its manifest (`providers`,
- * `outputs`: what pack found in its `providers/` folder); the workspace's
+ * `outputs`: what pack found in its `providers/` folder); the project's
  * own are whatever its `providers/` folder holds now, loaded again when one
  * of them, or a file one imports, changes ({@link noteFileChange}). The
  * engine evaluates them through the host's module runner, which names the
  * package around each evaluation, so a provider is keyed by the package
- * that defines it (`@acme/nest:sheets`); the workspace's own, which the
- * runner sees as workspace modules, are keyed by the package block's name
+ * that defines it (`@acme/nest:sheets`); the project's own, which the
+ * runner sees as project modules, are keyed by the package block's name
  * as they are registered. A provider or an output of another package than
  * the one whose module exports it is refused.
  *
@@ -78,9 +78,9 @@ type HeldPackage = {
  */
 export class PackageProviders {
   private static readonly held = new Map<string, HeldPackage>();
-  /** The workspace whose packages are held, for {@link noteFileChange}. */
+  /** The project whose packages are held, for {@link noteFileChange}. */
   private static project: string | null = null;
-  /** The workspace's own package must be loaded again: a file of it changed. */
+  /** The project's own package must be loaded again: a file of it changed. */
   private static ownStale = false;
   private static queue: Promise<unknown> = Promise.resolve();
 
@@ -96,8 +96,8 @@ export class PackageProviders {
   }
 
   /**
-   * Whether a file the workspace's watcher saw change is one of the
-   * workspace's own provider modules, or a file one of them was built
+   * Whether a file the project's watcher saw change is one of the
+   * project's own provider modules, or a file one of them was built
    * from: the next {@link sync} then loads the own package again.
    */
   static noteFileChange(absPath: string): boolean {
@@ -118,7 +118,7 @@ export class PackageProviders {
   /**
    * Why the providers of package `name` registered nothing, or not all of
    * them, as a sentence its panels show; null when they all loaded. A
-   * problem of another version than `version` (null: the workspace's own)
+   * problem of another version than `version` (null: the project's own)
    * is not this package's.
    */
   static problemOf(name: string, version: string | null): string | null {
@@ -129,7 +129,7 @@ export class PackageProviders {
     return held.problem ?? null;
   }
 
-  /** The packages whose providers and outputs are held, by name, with the version (null: the workspace's own). */
+  /** The packages whose providers and outputs are held, by name, with the version (null: the project's own). */
   static loaded(): { name: string; version: string | null; problem?: string }[] {
     return [...PackageProviders.held].map(([name, held]) => ({
       name,
@@ -272,7 +272,7 @@ export class PackageProviders {
    * catalog reads its packages (`PanelCatalog`): the offers
    * (`PackageOffers`: the pins, then the library's packages the project
    * does not pin) that name a provider module in their manifest, a pin of
-   * the workspace's own name left out, then the workspace's own package
+   * the project's own name left out, then the project's own package
    * when its `providers/` folder holds one.
    */
   private static sourcesOf(project: string | null, resolver?: PackageResolver): ProviderSource[] {

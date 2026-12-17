@@ -49,21 +49,21 @@ export class PackagesState {
   }
 
   /**
-   * Whether the open workspace is itself a package: its `fluidcad.json` has
+   * Whether the open project is itself a package: its `fluidcad.json` has
    * a `package` block, readable or not. A block the engine can't read still
    * counts, so the top bar shows Publish and the dialog can say what is
    * wrong with it, never Share.
    */
-  get isPackageWorkspace(): boolean {
+  get isPackageProject(): boolean {
     return this.current?.package != null || this.current?.packageProblem !== undefined;
   }
 
-  /** The workspace's own package, when its block reads. */
+  /** The project's own package, when its block reads. */
   get package(): { name: string; version: string } | null {
     return this.current?.package ?? null;
   }
 
-  /** Why the workspace's `package` block can't be read, when it can't. */
+  /** Why the project's `package` block can't be read, when it can't. */
   get packageProblem(): string | null {
     return this.current?.packageProblem ?? null;
   }

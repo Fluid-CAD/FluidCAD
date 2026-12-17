@@ -75,7 +75,7 @@ beforeEach(() => {
     scene,
     highlight: { draw: () => {} },
     sceneKind: () => 'part',
-    workspaceKey: async () => '/ws',
+    projectKey: async () => '/ws',
     commands: registry,
   });
   const deps: HtmlViewPanelDeps = {
@@ -358,7 +358,7 @@ describe('HtmlViewPanel', () => {
   });
 });
 
-// Workspace `.html` / `.htm` files (WP H.3, plan 2.10): the `html` file kind
+// Project `.html` / `.htm` files (WP H.3, plan 2.10): the `html` file kind
 // names the tab's page, a panel of the full slot, so the file's tab opens it
 // through the host's `openForDocument`, as main.ts's `onOpenDocument` does,
 // and the page has the server show the file as the tab's view.

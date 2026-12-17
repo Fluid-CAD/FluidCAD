@@ -32,7 +32,7 @@ import type { KernelGhostRequest, SketchOffsetPlanRequest, SketchRegionsRequest 
 import type { MeasureRef, SelectionBoundary, SelectionSynthesisOptions } from './query-types.ts';
 
 export type SceneManager = {
-  // The workspace a `load()`'s `imports/` and a `text()`'s font file are
+  // The project a `load()`'s `imports/` and a `text()`'s font file are
   // read under. Every engine has it; optional so the structural type never
   // refuses a manager — see `FluidCadServer.rootEngine`.
   rootPath?: string;
@@ -46,7 +46,7 @@ export type SceneManager = {
   // (layouts, templates built / kept / cached, times) and the template
   // cache's state.
   getGeneratedReport?(scene: any): GeneratedRenderReport;
-  // Optional: may predate generated parts. Workspace modules changed (a
+  // Optional: may predate generated parts. Project modules changed (a
   // saved file and its importers): the generated definitions they define
   // take a new code version; answers their ids.
   noteCodeChanged?(files: Iterable<string>): string[];
@@ -67,14 +67,14 @@ export type SceneManager = {
   // was built — their statements rebuild though their values match. An
   // engine that predates it ignores the argument.
   compare(previousScene: any, currentScene: any, changes?: RenderChangeTracker, options?: SceneCompareOptions): any;
-  // Optional: the manager comes from the workspace's fluidcad install, which
+  // Optional: the manager comes from the project's fluidcad install, which
   // may predate scene disposal.
   disposeScene?(scene: any): void;
   // Optional: may predate render change summaries. Only a render flagged
   // `changes` (the MCP's writes) asks for one — see `RenderOptions`.
   trackRenderChanges?(): RenderChangeTracker;
   setCurrentFile(filePath: string): void;
-  importFile(workspacePath: string, fileName: string, data: Uint8Array): any;
+  importFile(projectPath: string, fileName: string, data: Uint8Array): any;
   getShapeProperties(scene: any, shapeId: string): any;
   getFaceProperties(scene: any, shapeId: string, faceIndex: number): any;
   getEdgeProperties(scene: any, shapeId: string, edgeIndex: number): any;
@@ -83,7 +83,7 @@ export type SceneManager = {
   // Optional: may predate feature picks on geometry (the features whose buckets hold a face or an edge).
   getShapeOwners?(scene: any, shapeId: string, sub: { type: 'face' | 'edge'; index: number }): { id: string; type: string; uniqueType: string; name: string }[];
   measure(scene: any, refs: MeasureRef[]): any;
-  // Optional: the manager comes from the workspace's fluidcad install, which
+  // Optional: the manager comes from the project's fluidcad install, which
   // may predate filter-expression resolution.
   resolveSelection?(scene: any, request: ResolveSelectionRequest, synthesis?: SelectionSynthesisOptions): ResolveSelectionResult;
   // Optional: may predate geometry validation.
@@ -126,7 +126,7 @@ export type SceneManager = {
     options?: SelectionSynthesisOptions,
     before?: SelectionBoundary,
   ): FeatureSlotSynthesis | { ok: false; reason: string };
-  // Optional: the manager comes from the workspace's fluidcad install, which
+  // Optional: the manager comes from the project's fluidcad install, which
   // may predate consumer-side exposure resolution.
   resolvePickExposure?(
     scene: any,
@@ -161,7 +161,7 @@ export type SceneManager = {
     ref: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } },
     purpose?: 'connector' | 'hole',
   ): any;
-  // Optional: the manager comes from the workspace's fluidcad install, which
+  // Optional: the manager comes from the project's fluidcad install, which
   // may predate connector anchor suggestions.
   suggestConnectorAnchors?(
     scene: any,
@@ -173,7 +173,7 @@ export type SceneManager = {
     },
     purpose?: 'connector' | 'hole',
   ): any;
-  // Optional: the manager comes from the workspace's fluidcad install, which
+  // Optional: the manager comes from the project's fluidcad install, which
   // may predate the 2D target resolver (offset edit seeding). The options
   // arg (text-path seeding needs guides) is ignored by kernels predating it.
   resolveSketchStatementTargets?(scene: any, descriptors: unknown[]): any;
@@ -194,7 +194,7 @@ export type SceneManager = {
     startAt?: number;
     flip?: boolean;
   }): { polylines: number[][] } | { reason: string };
-  // Optional: the manager comes from the workspace's fluidcad install, which
+  // Optional: the manager comes from the project's fluidcad install, which
   // may predate sketch-scoped selection synthesis.
   synthesizeSketchApplyFeature?(
     scene: any,
@@ -208,7 +208,7 @@ export type SceneManager = {
       /** Copy: one pick per edge-picked direction, in direction order. Mirror: the single line pick. */
       axisRefs?: { shapeId: string }[];
       /**
-       * Offset only: the dialog's `.close()` chain. A workspace kernel
+       * Offset only: the dialog's `.close()` chain. A project kernel
        * predating it ignores the field — the route re-attaches the payload
        * to the returned spec, so the statement the transform writes carries
        * the toggle either way.

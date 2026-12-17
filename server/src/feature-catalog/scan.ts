@@ -20,7 +20,7 @@ export type FeatureScanResult = {
   /** Why the module did not evaluate — a syntax error, a refused metadata object, a blocked import. */
   error?: string;
   /**
-   * Workspace files whose mtimes gate a cached result (self included).
+   * Project files whose mtimes gate a cached result (self included).
    * Empty when the module did not evaluate: a failed scan is never cached.
    */
   deps: string[];
@@ -31,7 +31,7 @@ export type FeatureScanResult = {
   usesOcct?: boolean;
 };
 
-/** The slice of the workspace engine's SceneManager a feature scan drives. */
+/** The slice of the project engine's SceneManager a feature scan drives. */
 export type FeatureScanSceneManager = {
   startScene(): any;
   setCurrentFile(filePath: string): void;
@@ -51,8 +51,8 @@ export class FeatureScanner {
 
   /**
    * The engine's own builders, as the `fluidcad/core` namespace: this
-   * server's kernel, which is the workspace's (the lib-identity check
-   * refuses a workspace that loads another).
+   * server's kernel, which is the project's (the lib-identity check
+   * refuses a project that loads another).
    */
   static core(): Promise<object> {
     return import('../../../lib/dist/core/index.js');
@@ -106,7 +106,7 @@ export class FeatureScanner {
    * the very classes the scene's statements were built from, and a module
    * the render didn't need evaluates in a throwaway scene, as a scan does.
    * A built-in's builder (`modulePath` {@link CORE_MODULE}) comes from the
-   * engine's own core namespace, which no workspace loader evaluates.
+   * engine's own core namespace, which no project loader evaluates.
    * MUST be called with the OCC mutex held (see FluidCadServer.featureGhost).
    */
   static async loadBuilder(

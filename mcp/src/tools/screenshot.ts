@@ -6,7 +6,7 @@
 // framing to the highlight or to given shapes, and a section (cut-away)
 // plane — which the server resolves and the page draws.
 
-import { MeasureEntityInputs, resolveClient, type MeasureEntityInput, type WorkspaceArg } from './inspection.ts';
+import { MeasureEntityInputs, resolveClient, type MeasureEntityInput, type ProjectArg } from './inspection.ts';
 import { ScreenshotRequest, type ImageResult } from './screenshot-request.ts';
 import { ScreenshotViews, type NamedView, type ScreenshotView } from './screenshot-views.ts';
 import { ScreenshotSections, type SectionSpec } from './screenshot-section.ts';
@@ -53,7 +53,7 @@ export type ScreenshotOverlayInput = {
   section?: SectionSpec;
 };
 
-export type ScreenshotInput = WorkspaceArg & ScreenshotOverlayInput & {
+export type ScreenshotInput = ProjectArg & ScreenshotOverlayInput & {
   /**
    * A `configurations()` row to capture: the server shows it for the
    * capture and then puts the session's row and tweaks back.
@@ -93,7 +93,7 @@ export async function screenshot(input: ScreenshotInput): Promise<ToolResult<Ima
   return runScreenshot(input, opts, /* multi */ false);
 }
 
-export type ScreenshotMultiInput = WorkspaceArg & ScreenshotOverlayInput & {
+export type ScreenshotMultiInput = ProjectArg & ScreenshotOverlayInput & {
   /** As {@link ScreenshotInput.configuration}: every cell shows that row. */
   configuration?: string;
   views?: ScreenshotView[];
@@ -133,7 +133,7 @@ export async function screenshotMulti(
   return runScreenshot(input, opts, /* multi */ true);
 }
 
-export type ScreenshotShapeInput = WorkspaceArg & ScreenshotOverlayInput & {
+export type ScreenshotShapeInput = ProjectArg & ScreenshotOverlayInput & {
   shapeId: string;
   margin?: number;
   width?: number;
@@ -242,7 +242,7 @@ export type CameraState = {
   projection: 'orthographic' | 'perspective';
 };
 
-export async function getCameraState(input: WorkspaceArg): Promise<ToolResult<CameraState>> {
+export async function getCameraState(input: ProjectArg): Promise<ToolResult<CameraState>> {
   const resolved = resolveClient(input);
   if (resolved.ok === false) {
     return resolved as ToolResult<CameraState>;
@@ -512,7 +512,7 @@ function validateScreenshotInput(input: ScreenshotInput | ScreenshotMultiInput):
 }
 
 async function runScreenshot(
-  input: WorkspaceArg,
+  input: ProjectArg,
   opts: ValidatedOptions,
   multi: boolean,
 ): Promise<ToolResult<ImageResult>> {

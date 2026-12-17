@@ -46,7 +46,7 @@ async function startEngine(): Promise<void> {
   httpServer = http.createServer(app);
   await new Promise<void>((resolve) => httpServer!.listen(0, '127.0.0.1', () => resolve()));
   const port = (httpServer.address() as { port: number }).port;
-  pinned = { workspacePath: '/tmp/ws-mcp-query', port, pid: process.pid, version: '0.0.46', startedAt: 'x' };
+  pinned = { projectPath: '/tmp/ws-mcp-query', port, pid: process.pid, version: '0.0.46', startedAt: 'x' };
 }
 
 async function connectClient(server: ReturnType<typeof buildServer>): Promise<Client> {
@@ -59,7 +59,7 @@ async function connectClient(server: ReturnType<typeof buildServer>): Promise<Cl
 
 /** Call the `query` tool on a server pinned to the engine: the payload, and whether it is an error. */
 async function callQuery(args: Record<string, unknown>): Promise<{ isError: boolean; payload: any }> {
-  const server = buildServer({ pinnedWorkspace: pinned });
+  const server = buildServer({ pinnedProject: pinned });
   const client = await connectClient(server);
   try {
     const result = await client.callTool({ name: 'query', arguments: args });
@@ -115,13 +115,13 @@ afterEach(async () => {
 });
 
 describe('the query tool', () => {
-  it('is a read-only tool taking the provider, its arguments and, unpinned, the workspace', async () => {
+  it('is a read-only tool taking the provider, its arguments and, unpinned, the project', async () => {
     const server = buildServer();
     const client = await connectClient(server);
     try {
       const tool = (await client.listTools()).tools.find((t) => t.name === 'query')!;
       expect(tool.annotations).toEqual({ readOnlyHint: true });
-      expect(Object.keys(tool.inputSchema.properties ?? {}).sort()).toEqual(['args', 'provider', 'workspace']);
+      expect(Object.keys(tool.inputSchema.properties ?? {}).sort()).toEqual(['args', 'project', 'provider']);
       expect(tool.inputSchema.required).toEqual(['provider']);
       expect((tool.inputSchema.properties as any).args.type).toBe('object');
       expect(tool.description).toContain('call it with any name');
@@ -182,9 +182,9 @@ describe('the query tool', () => {
 
   it('checks its input before asking the engine', async () => {
     renderScene();
-    const blank = await queryProvider({ pinnedWorkspace: pinned, provider: ' ' });
+    const blank = await queryProvider({ pinnedProject: pinned, provider: ' ' });
     expect(blank.ok === false && [blank.code, blank.message]).toEqual(['invalid-input', '`provider` must be a provider\'s id, such as "flat-patterns".']);
-    const list = await queryProvider({ pinnedWorkspace: pinned, provider: 'mcp-query-test:walls', args: [1] as never });
+    const list = await queryProvider({ pinnedProject: pinned, provider: 'mcp-query-test:walls', args: [1] as never });
     expect(list.ok === false && [list.code, list.message]).toEqual(['invalid-input', '`args` must be an object: the arguments the provider takes.']);
     expect(computed).toEqual([]);
   });
@@ -198,7 +198,7 @@ describe('the query tool', () => {
     httpServer = http.createServer(app);
     await new Promise<void>((resolve) => httpServer!.listen(0, '127.0.0.1', () => resolve()));
     pinned = { ...pinned, port: (httpServer.address() as { port: number }).port };
-    const result = await queryProvider({ pinnedWorkspace: pinned, provider: 'mcp-query-test:walls' });
+    const result = await queryProvider({ pinnedProject: pinned, provider: 'mcp-query-test:walls' });
     expect(result.ok === false && [result.code, result.message, result.details]).toEqual(['http-error', 'HTTP 502: Bad gateway', { statusCode: 502 }]);
   });
 });

@@ -30,7 +30,7 @@ export const FLAT_PATTERN_OUTPUT = 'flat-pattern';
 /**
  * An export of an output, as `POST /api/export` takes it: which output, the
  * format, its arguments and its options by name (the output's to judge),
- * and where in the workspace to write the file instead of sending it.
+ * and where in the project to write the file instead of sending it.
  */
 export type OutputExportRequest = {
   output: string;
@@ -248,15 +248,15 @@ export class ProjectLayers {
    * `problems` says why (`fluidcad.json flatExport.layers: …`); `used` says
    * whether any place was.
    */
-  static of(workspacePath: string, outputId: string, option: string, table: LayerTable): { layers: LayerOverrides; problems: string[]; used: boolean } {
-    if (!workspacePath || option !== 'layers') {
+  static of(projectPath: string, outputId: string, option: string, table: LayerTable): { layers: LayerOverrides; problems: string[]; used: boolean } {
+    if (!projectPath || option !== 'layers') {
       return { layers: {}, problems: [], used: false };
     }
     const places: { where: string; saved: unknown }[] = [];
     if (outputId === FLAT_PATTERN_OUTPUT) {
-      places.push({ where: 'flatExport.layers', saved: readFlatExportLayers(workspacePath) });
+      places.push({ where: 'flatExport.layers', saved: readFlatExportLayers(projectPath) });
     }
-    places.push({ where: `outputs.${outputId}.layers`, saved: readOutputLayers(workspacePath, outputId) });
+    places.push({ where: `outputs.${outputId}.layers`, saved: readOutputLayers(projectPath, outputId) });
     let layers: LayerOverrides = {};
     const problems: string[] = [];
     let used = false;
@@ -291,7 +291,7 @@ export class ProjectLayers {
    * what the engine writes with. A table the request sent that cannot be
    * used is an `error`, named as the engine names it.
    */
-  static apply(workspacePath: string, output: OutputSnapshot, format: string, options: Record<string, unknown> | undefined): { options: Record<string, unknown>; warnings: string[] } | { error: string } {
+  static apply(projectPath: string, output: OutputSnapshot, format: string, options: Record<string, unknown> | undefined): { options: Record<string, unknown>; warnings: string[] } | { error: string } {
     const out: Record<string, unknown> = { ...(options ?? {}) };
     const warnings: string[] = [];
     for (const [name, option] of Object.entries(output.options)) {
@@ -306,7 +306,7 @@ export class ProjectLayers {
           return { error: `${name}: ${problem}` };
         }
       }
-      const saved = ProjectLayers.of(workspacePath, output.id, name, table);
+      const saved = ProjectLayers.of(projectPath, output.id, name, table);
       warnings.push(...saved.problems.map((problem) => ProjectLayers.warningOf(problem, saved.used)));
       out[name] = FlatLayers.merge(saved.layers, (given ?? {}) as LayerOverrides, table);
     }
@@ -326,11 +326,11 @@ export class OutputExports {
     svg: 'image/svg+xml',
   };
 
-  static run(host: OutputHost, request: OutputExportRequest, workspacePath: string): OutputDelivery {
+  static run(host: OutputHost, request: OutputExportRequest, projectPath: string): OutputDelivery {
     const listed = typeof host.listOutputs === 'function' ? host.listOutputs() : null;
     return listed === null || typeof host.runOutput !== 'function'
-      ? OutputExports.flatAlone(host, request, workspacePath)
-      : OutputExports.registered(host.runOutput.bind(host), listed, request, workspacePath);
+      ? OutputExports.flatAlone(host, request, projectPath)
+      : OutputExports.registered(host.runOutput.bind(host), listed, request, projectPath);
   }
 
   /**
@@ -341,7 +341,7 @@ export class OutputExports {
     runOutput: NonNullable<OutputHost['runOutput']>,
     listed: OutputSnapshot[],
     request: OutputExportRequest,
-    workspacePath: string,
+    projectPath: string,
   ): OutputDelivery {
     const ids = listed.map((output) => output.id);
     const output = listed.find((candidate) => candidate.id === request.output);
@@ -359,7 +359,7 @@ export class OutputExports {
         body: { error: `${output.title} (${output.id}) is written as ${written}: format must be ${output.formats.map((format) => `"${format}"`).join(' or ')}.`, formats: output.formats },
       };
     }
-    const prepared = ProjectLayers.apply(workspacePath, output, request.format, request.options);
+    const prepared = ProjectLayers.apply(projectPath, output, request.format, request.options);
     if ('error' in prepared) {
       return { ok: false, status: 400, body: { error: prepared.error } };
     }
@@ -388,11 +388,11 @@ export class OutputExports {
    * request checked here, the project's table under its layers and the bend
    * lines over them, then `exportFlatPattern`.
    */
-  private static flatAlone(host: OutputHost, request: OutputExportRequest, workspacePath: string): OutputDelivery {
+  private static flatAlone(host: OutputHost, request: OutputExportRequest, projectPath: string): OutputDelivery {
     if (request.output !== FLAT_PATTERN_OUTPUT) {
       return {
         ok: false, status: 400,
-        body: { error: `No output "${request.output}": this workspace's engine predates outputs, and writes the flat pattern (${FLAT_PATTERN_OUTPUT}) alone.`, outputs: [FLAT_PATTERN_OUTPUT] },
+        body: { error: `No output "${request.output}": this project's engine predates outputs, and writes the flat pattern (${FLAT_PATTERN_OUTPUT}) alone.`, outputs: [FLAT_PATTERN_OUTPUT] },
       };
     }
     const problem = FlatPatternRequests.check(request);
@@ -402,7 +402,7 @@ export class OutputExports {
     const format = request.format as 'dxf' | 'svg';
     const args = request.args ?? {};
     const options = request.options ?? {};
-    const saved = ProjectLayers.of(workspacePath, FLAT_PATTERN_OUTPUT, 'layers', FlatLayers.TABLE);
+    const saved = ProjectLayers.of(projectPath, FLAT_PATTERN_OUTPUT, 'layers', FlatLayers.TABLE);
     const layers = FlatLayers.merge(saved.layers as FlatLayerOverrides, (options.layers as FlatLayerOverrides | undefined) ?? {});
     const page = {
       ...(options.strokeWidth !== undefined ? { strokeWidth: options.strokeWidth as number } : {}),

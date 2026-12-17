@@ -776,7 +776,7 @@ function approvalQuestion(part: ToolPart): string {
   }
 }
 
-/** The file a dirty-buffer refusal names (workspace-relative), from the card's error, else its title. */
+/** The file a dirty-buffer refusal names (project-relative), from the card's error, else its title. */
 export function dirtyFileName(part: ToolPart): string {
   const match = /^Not written: (.+?) has unsaved changes/.exec(part.error ?? '');
   if (match) {

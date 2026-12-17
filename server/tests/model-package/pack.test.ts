@@ -27,7 +27,7 @@ afterEach(() => {
   rmSync(ws, { recursive: true, force: true });
 });
 
-describe('packModel — Pack v2 workspace packaging', () => {
+describe('packModel — Pack v2 project packaging', () => {
   it('ships the whole non-ignored tree under files/, honoring .gitignore', async () => {
     write('widget.fluid.js', "import { circle } from 'fluidcad/core';\ncircle(1);\n");
     write('init.js', "import { init } from 'fluidcad';\nexport default await init();\n");
@@ -50,7 +50,7 @@ describe('packModel — Pack v2 workspace packaging', () => {
 
     const { manifest, zip } = await packModel({
       entryPath: join(ws, 'widget.fluid.js'),
-      workspacePath: ws,
+      projectPath: ws,
       fluidcadVersion: '0.0.34',
     });
 
@@ -94,7 +94,7 @@ describe('packModel — Pack v2 workspace packaging', () => {
 
     const { manifest } = await packModel({
       entryPath: join(ws, 'model.fluid.js'),
-      workspacePath: ws,
+      projectPath: ws,
       fluidcadVersion: '0.0.34',
     });
     const files = manifest.files ?? [];
@@ -112,7 +112,7 @@ describe('packModel — Pack v2 workspace packaging', () => {
 
     const withDefs = await packModel({
       entryPath: join(ws, 'm.fluid.js'),
-      workspacePath: ws,
+      projectPath: ws,
       fluidcadVersion: '0.0.34',
       paramDefinitions: defs,
     });
@@ -120,10 +120,20 @@ describe('packModel — Pack v2 workspace packaging', () => {
 
     const withoutDefs = await packModel({
       entryPath: join(ws, 'm.fluid.js'),
-      workspacePath: ws,
+      projectPath: ws,
       fluidcadVersion: '0.0.34',
     });
     expect(withoutDefs.manifest.paramDefinitions).toBeUndefined();
+  });
+
+  it('takes the project as workspacePath from a caller written against 0.1.0', async () => {
+    write('m.fluid.js', "import { circle } from 'fluidcad/core';\ncircle(1);\n");
+    write('keep.txt', 'kept');
+    const current = await packModel({ entryPath: join(ws, 'm.fluid.js'), projectPath: ws, fluidcadVersion: '0.0.34' });
+    const old = await packModel({ entryPath: join(ws, 'm.fluid.js'), workspacePath: ws, fluidcadVersion: '0.0.34' });
+    expect(old.manifest.files).toEqual(current.manifest.files);
+    expect(old.manifest.files).toContain('keep.txt');
+    await expect(packModel({ entryPath: join(ws, 'm.fluid.js'), fluidcadVersion: '0.0.34' })).rejects.toThrow('projectPath');
   });
 });
 
@@ -137,7 +147,7 @@ describe('packModel — units (manifest v3)', () => {
 
     const { manifest, zip } = await packModel({
       entryPath: join(ws, 'bracket.fluid.js'),
-      workspacePath: ws,
+      projectPath: ws,
       fluidcadVersion: '0.0.42',
     });
 
@@ -160,7 +170,7 @@ describe('packModel — units (manifest v3)', () => {
 
     const { manifest } = await packModel({
       entryPath: join(ws, 'm.fluid.js'),
-      workspacePath: ws,
+      projectPath: ws,
       fluidcadVersion: '0.0.42',
     });
     expect(manifest.unit).toBe('mm');
@@ -173,7 +183,7 @@ describe('packModel — units (manifest v3)', () => {
 
     const { manifest } = await packModel({
       entryPath: join(ws, 'm.fluid.js'),
-      workspacePath: ws,
+      projectPath: ws,
       fluidcadVersion: '0.0.42',
       unit: 'cm',
     });
@@ -185,7 +195,7 @@ describe('packModel — units (manifest v3)', () => {
 
     const { manifest } = await packModel({
       entryPath: join(ws, 'm.fluid.js'),
-      workspacePath: ws,
+      projectPath: ws,
       fluidcadVersion: '0.0.42',
     });
     expect('fileUnits' in manifest).toBe(false);

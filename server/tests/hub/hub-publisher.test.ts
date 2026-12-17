@@ -19,16 +19,16 @@ import { FakeHub, type FakeHubVersion } from '../fixtures/fake-hub.ts';
  * refusal (none of them sends an upload), the hub's codes as messages,
  * `status`, `withdraw`, and the scratch directory removed whatever happens.
  *
- * The package is fixtures/package-workspace (`@acme/kit` 0.1.0), packed for
+ * The package is fixtures/package-project (`@acme/kit` 0.1.0), packed for
  * real once; the publishes after that reuse the packed result.
  */
 
-const FIXTURE = path.resolve(import.meta.dirname, '../fixtures/package-workspace');
+const FIXTURE = path.resolve(import.meta.dirname, '../fixtures/package-project');
 const NAME = '@acme/kit';
 
 let hub: FakeHub;
 let scratch: string;
-let workspace: string;
+let project: string;
 let home: string;
 let packed: PackPackageResult;
 let packCalls: number;
@@ -76,9 +76,9 @@ async function refusal(promise: Promise<unknown>): Promise<HubPublishError> {
 beforeAll(async () => {
   hub = await FakeHub.start();
   scratch = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'fluidcad-hub-publisher-'));
-  workspace = path.join(scratch, 'kit');
-  fs.cpSync(FIXTURE, workspace, { recursive: true });
-  packed = await packPackage({ workspacePath: workspace, fluidcadVersion: '0.0.46' });
+  project = path.join(scratch, 'kit');
+  fs.cpSync(FIXTURE, project, { recursive: true });
+  packed = await packPackage({ projectPath: project, fluidcadVersion: '0.0.46' });
 }, 120_000);
 
 afterAll(async () => {
@@ -107,7 +107,7 @@ describe('HubPublisher.publish', () => {
     const steps: HubPublishProgress[] = [];
     let confirmed: HubPublishSummary | null = null;
     const result = await publisher().publish({
-      workspacePath: workspace,
+      projectPath: project,
       onProgress: (step) => steps.push(step),
       confirm: (summary) => {
         confirmed = summary;
@@ -161,7 +161,7 @@ describe('HubPublisher.publish', () => {
 
   it('goes straight to review once a version is published, with the notes percent-encoded', async () => {
     hold([{ version: '0.0.9', status: 'published', publishedAt: '2026-10-01T00:00:00.000Z' }]);
-    const result = await publisher().publish({ workspacePath: workspace, notes: '  Adds a spacer — 50% lighter  ' });
+    const result = await publisher().publish({ projectPath: project, notes: '  Adds a spacer — 50% lighter  ' });
     expect(result!.summary.becomes).toBe('in_review');
     expect(result!.upload.status).toBe('in_review');
     expect(result!.upload.reviewUrl).toBe(`${hub.origin}/${NAME}/status`);
@@ -170,7 +170,7 @@ describe('HubPublisher.publish', () => {
 
   it('replaces a draft of the same version', async () => {
     hold([{ version: '0.1.0', status: 'draft' }]);
-    const result = await publisher().publish({ workspacePath: workspace });
+    const result = await publisher().publish({ projectPath: project });
     expect(result!.summary.replacesDraft).toBe(true);
     expect(result!.upload.replaced).toBe(true);
   });
@@ -178,7 +178,7 @@ describe('HubPublisher.publish', () => {
   it('sends ?dryRun=1 for a dry run, asks nothing, and the hub stores nothing', async () => {
     let asked = false;
     const result = await publisher().publish({
-      workspacePath: workspace,
+      projectPath: project,
       dryRun: true,
       confirm: () => {
         asked = true;
@@ -193,7 +193,7 @@ describe('HubPublisher.publish', () => {
   });
 
   it('sends nothing when the confirmation declines, and removes the scratch directory', async () => {
-    const result = await publisher().publish({ workspacePath: workspace, confirm: () => false });
+    const result = await publisher().publish({ projectPath: project, confirm: () => false });
     expect(result).toBeNull();
     expect(hub.uploads).toHaveLength(0);
     expect(fs.existsSync(scratchRoot())).toBe(false);
@@ -205,7 +205,7 @@ describe('HubPublisher.publish', () => {
         throw new PackageBuildError('parts/spacer.part.js does not build.', 'refused');
       },
     })
-      .publish({ workspacePath: workspace })
+      .publish({ projectPath: project })
       .then(() => null, (err) => err);
     expect(error).toBeInstanceOf(PackageBuildError);
     expect(fs.existsSync(scratchRoot())).toBe(false);
@@ -214,13 +214,13 @@ describe('HubPublisher.publish', () => {
 
   it("uploads a package whose scripts and JSON files come to exactly the hub's sourcesBytes", async () => {
     hub.limits = { sourcesBytes: HubPublisher.sourcesBytes(packed.files) };
-    expect(await publisher().publish({ workspacePath: workspace, dryRun: true })).not.toBeNull();
+    expect(await publisher().publish({ projectPath: project, dryRun: true })).not.toBeNull();
     expect(hub.uploads).toHaveLength(1);
   });
 
   it("refuses an answer whose integrity isn't the packed one, and removes the scratch directory", async () => {
     hub.nextUpload = { integrity: 'sha256-somethingElse=' };
-    const error = await refusal(publisher().publish({ workspacePath: workspace }));
+    const error = await refusal(publisher().publish({ projectPath: project }));
     expect(error.code).toBe('integrity-mismatch');
     expect(error.message).toContain('sha256-somethingElse=');
     expect(fs.existsSync(scratchRoot())).toBe(false);
@@ -234,7 +234,7 @@ describe('HubPublisher.publish refuses locally, before any upload', () => {
   });
 
   it('when signed out', async () => {
-    const error = await refusal(publisher({ credential: null }).publish({ workspacePath: workspace }));
+    const error = await refusal(publisher({ credential: null }).publish({ projectPath: project }));
     expect(error.code).toBe('signed-out');
     expect(error.message).toBe(`Not signed in to ${hub.origin}. Run \`fluidcad login\` first.`);
     expect(hub.requests).toHaveLength(0);
@@ -242,7 +242,7 @@ describe('HubPublisher.publish refuses locally, before any upload', () => {
 
   it("when this CLI is older than the hub's minCliVersion, before packing", async () => {
     hub.minCliVersion = '0.0.47';
-    const error = await refusal(publisher({ version: '0.0.46' }).publish({ workspacePath: workspace }));
+    const error = await refusal(publisher({ version: '0.0.46' }).publish({ projectPath: project }));
     expect(error.code).toBe('cli-too-old');
     expect(error.message).toBe(`This FluidCAD is 0.0.46, and ${hub.origin} takes uploads from 0.0.47 or newer: update FluidCAD, then publish again.`);
     expect(packCalls).toBe(0);
@@ -250,9 +250,9 @@ describe('HubPublisher.publish refuses locally, before any upload', () => {
 
   it('not when the CLI is the minimum or newer, or the hub sets none', async () => {
     hub.minCliVersion = '0.0.46';
-    await publisher({ version: '0.0.46' }).publish({ workspacePath: workspace, dryRun: true });
+    await publisher({ version: '0.0.46' }).publish({ projectPath: project, dryRun: true });
     hub.minCliVersion = null;
-    await publisher({ version: '0.0.1' }).publish({ workspacePath: workspace, dryRun: true });
+    await publisher({ version: '0.0.1' }).publish({ projectPath: project, dryRun: true });
     expect(hub.uploads).toHaveLength(2);
     hub.uploads.length = 0;
   });
@@ -265,7 +265,7 @@ describe('HubPublisher.publish refuses locally, before any upload', () => {
     fs.writeFileSync(path.join(theirs, 'fluidcad.json'), JSON.stringify(config, null, 2));
 
     for (const dryRun of [false, true]) {
-      const error = await refusal(publisher().publish({ workspacePath: theirs, dryRun }));
+      const error = await refusal(publisher().publish({ projectPath: theirs, dryRun }));
       expect(error.code).toBe('forbidden');
       expect(error.local).toBe(true);
       expect(error.message).toBe(
@@ -280,8 +280,8 @@ describe('HubPublisher.publish refuses locally, before any upload', () => {
     expect(fs.existsSync(scratchRoot())).toBe(false);
   });
 
-  it('under the name the workspace writes, when its scope is the signed-in handle', async () => {
-    const result = await publisher().publish({ workspacePath: workspace });
+  it('under the name the project writes, when its scope is the signed-in handle', async () => {
+    const result = await publisher().publish({ projectPath: project });
     expect(result!.summary).toMatchObject({ handle: 'acme', name: NAME });
     expect(hub.uploads.map((u) => u.name)).toEqual([NAME]);
     expect(hub.requestsTo(`/api/v1/packages/${NAME}`).length).toBeGreaterThan(0);
@@ -291,47 +291,47 @@ describe('HubPublisher.publish refuses locally, before any upload', () => {
 
   it('when the account has no handle', async () => {
     hub.user = { ...hub.user, handle: null };
-    const error = await refusal(publisher().publish({ workspacePath: workspace }));
+    const error = await refusal(publisher().publish({ projectPath: project }));
     expect(error.code).toBe('forbidden');
     expect(error.message).toContain('has no handle yet');
   });
 
   it("when the token can't publish", async () => {
-    const error = await refusal(publisher({ credential: signedIn(['account']) }).publish({ workspacePath: workspace }));
+    const error = await refusal(publisher({ credential: signedIn(['account']) }).publish({ projectPath: project }));
     expect(error.code).toBe('forbidden');
     expect(error.message).toContain('lacks the publish scope');
   });
 
   it('when the account is not a publisher, or its email is unverified', async () => {
     hub.user = { ...hub.user, canPublish: false };
-    const closed = await refusal(publisher().publish({ workspacePath: workspace }));
+    const closed = await refusal(publisher().publish({ projectPath: project }));
     expect(closed.code).toBe('publishing-closed');
     expect(closed.message).toContain('invite-only for now, and @acme is not a publisher yet');
 
     hub.user = { ...hub.user, canPublish: true, emailVerified: false };
-    const unverified = await refusal(publisher().publish({ workspacePath: workspace }));
+    const unverified = await refusal(publisher().publish({ projectPath: project }));
     expect(unverified.code).toBe('email-unverified');
     expect(unverified.message).toContain(`Verify your email address on ${hub.origin} before you publish.`);
   });
 
   it('when the package has no parts or assemblies (no-models)', async () => {
     const featuresOnly: PackPackageResult = { ...packed, manifest: { ...packed.manifest, parts: [] } };
-    const error = await refusal(publisher({ pack: async () => featuresOnly }).publish({ workspacePath: workspace }));
+    const error = await refusal(publisher({ pack: async () => featuresOnly }).publish({ projectPath: project }));
     expect(error.code).toBe('no-models');
     expect(error.message).toContain('kit has no parts or assemblies. The hub shows a package through the models in its parts/ and assemblies/ folders');
   });
 
   it("when the archive is over the hub's limit, or the notes are", async () => {
     hub.limits = { archiveBytes: 1024 };
-    const big = await refusal(publisher().publish({ workspacePath: workspace }));
+    const big = await refusal(publisher().publish({ projectPath: project }));
     expect(big.code).toBe('archive-too-large');
     expect(big.message).toMatch(/^The archive is [\d.]+ kB; .* takes at most 1\.0 kB\.$/);
 
     hub.limits = { entries: 3 };
-    expect((await refusal(publisher().publish({ workspacePath: workspace }))).code).toBe('too-many-entries');
+    expect((await refusal(publisher().publish({ projectPath: project }))).code).toBe('too-many-entries');
 
     hub.limits = {};
-    const notes = await refusal(publisher().publish({ workspacePath: workspace, notes: 'x'.repeat(281) }));
+    const notes = await refusal(publisher().publish({ projectPath: project, notes: 'x'.repeat(281) }));
     expect(notes.code).toBe('notes-too-long');
     expect(notes.message).toContain('281 characters');
   });
@@ -344,7 +344,7 @@ describe('HubPublisher.publish refuses locally, before any upload', () => {
     expect(sources).toBeLessThan(Object.values(packed.files).reduce((sum, bytes) => sum + bytes.length, 0));
 
     hub.limits = { sourcesBytes: sources - 1 };
-    const over = await refusal(publisher().publish({ workspacePath: workspace }));
+    const over = await refusal(publisher().publish({ projectPath: project }));
     expect(over.code).toBe('sources-too-large');
     expect(over.local).toBe(true);
     expect(over.details).toEqual({ bytes: sources, limit: sources - 1 });
@@ -357,14 +357,14 @@ describe('HubPublisher.publish refuses locally, before any upload', () => {
 
   it('when the version is not greater than the highest published one, before packing', async () => {
     hold([{ version: '0.2.0', status: 'published' }]);
-    const lower = await refusal(publisher().publish({ workspacePath: workspace }));
+    const lower = await refusal(publisher().publish({ projectPath: project }));
     expect(lower.code).toBe('version-not-greater');
     expect(lower.message).toBe(
       `0.1.0 is not greater than 0.2.0, the highest version of ${NAME} published so far. ${HubPublishMessages.BUMP_HINT}`,
     );
 
     hold([{ version: '0.1.0', status: 'published' }]);
-    const same = await refusal(publisher().publish({ workspacePath: workspace }));
+    const same = await refusal(publisher().publish({ projectPath: project }));
     expect(same.code).toBe('version-exists');
     expect(same.message).toContain('Bump the version with `fluidcad version patch`');
     expect(packCalls).toBe(0);
@@ -372,7 +372,7 @@ describe('HubPublisher.publish refuses locally, before any upload', () => {
 
   it('when another version is open, or this one is in review, before packing', async () => {
     hold([{ version: '0.0.9', status: 'published' }, { version: '0.0.10', status: 'in_review' }]);
-    const other = await refusal(publisher().publish({ workspacePath: workspace }));
+    const other = await refusal(publisher().publish({ projectPath: project }));
     expect(other.code).toBe('open-version-exists');
     expect(other.message).toBe(
       `${NAME}@0.0.10 is in review: submit, withdraw or finish it before you upload another version. ${HubPublishMessages.STATUS_HINT}`,
@@ -380,10 +380,10 @@ describe('HubPublisher.publish refuses locally, before any upload', () => {
     expect(other.details).toEqual({ version: '0.0.10', status: 'in_review' });
 
     hold([{ version: '0.0.9', status: 'draft' }]);
-    expect((await refusal(publisher().publish({ workspacePath: workspace }))).message).toContain(`${NAME}@0.0.9 is a draft`);
+    expect((await refusal(publisher().publish({ projectPath: project }))).message).toContain(`${NAME}@0.0.9 is a draft`);
 
     hold([{ version: '0.0.9', status: 'published' }, { version: '0.1.0', status: 'in_review' }]);
-    const review = await refusal(publisher().publish({ workspacePath: workspace }));
+    const review = await refusal(publisher().publish({ projectPath: project }));
     expect(review.code).toBe('in-review');
     expect(review.message).toBe(`${NAME}@0.1.0 is in review: withdraw it first to upload it again. ${HubPublishMessages.STATUS_HINT}`);
     expect(packCalls).toBe(0);
@@ -391,7 +391,7 @@ describe('HubPublisher.publish refuses locally, before any upload', () => {
 
   it('when the hub has hidden the package', async () => {
     hold([{ version: '0.0.9', status: 'published' }], 'hidden');
-    expect((await refusal(publisher().publish({ workspacePath: workspace }))).code).toBe('package-unavailable');
+    expect((await refusal(publisher().publish({ projectPath: project }))).code).toBe('package-unavailable');
   });
 });
 
@@ -416,7 +416,7 @@ describe("the hub's refusals as messages", () => {
 
   it.each(cases)('%s keeps the hub sentence and adds its next step', async (code, status, message, expected) => {
     hub.nextUpload = { error: { status, code, message } };
-    const error = await refusal(publisher().publish({ workspacePath: workspace }));
+    const error = await refusal(publisher().publish({ projectPath: project }));
     expect(error.code).toBe(code);
     expect(error.local).toBe(false);
     expect(error.message.startsWith(message)).toBe(true);
@@ -469,7 +469,7 @@ describe('HubPublisher.status', () => {
     expect(await publisher().status(NAME)).toEqual({ name: NAME, package: null, latest: null });
   });
 
-  it('asks about the name the workspace writes, with no GET /me (HD30), and so does withdraw', async () => {
+  it('asks about the name the project writes, with no GET /me (HD30), and so does withdraw', async () => {
     hold([{ version: '0.1.0', status: 'draft' }]);
     await publisher().status(NAME);
     await publisher().withdraw(NAME, { confirm: () => false });

@@ -51,12 +51,12 @@ export function readProjectUnit(dir: string): LengthUnit | null {
   }
 }
 
-/** init({ unit }) → <workspace>/fluidcad.json "unit" (Node only) → mm. */
-export function resolveProjectUnit(workspacePath: string, options?: FluidCADOptions): LengthUnit {
+/** init({ unit }) → <project>/fluidcad.json "unit" (Node only) → mm. */
+export function resolveProjectUnit(projectPath: string, options?: FluidCADOptions): LengthUnit {
   if (options?.unit !== undefined) {
     return parseLengthUnit(options.unit);
   }
-  return readProjectUnit(workspacePath) ?? DEFAULT_LENGTH_UNIT;
+  return readProjectUnit(projectPath) ?? DEFAULT_LENGTH_UNIT;
 }
 
 function isNodeModulesPackageRoot(dir: string): boolean {
@@ -91,7 +91,7 @@ function sameDir(a: string, b: string): boolean {
 
 /**
  * The nearest `fluidcad.json` unit walking UP from a file's directory,
- * stopping at the workspace root, at a package root inside node_modules
+ * stopping at the project root, at a package root inside node_modules
  * (a published part library carries its own project unit) or at an
  * installed FluidCAD package's root. Results are cached per hook instance,
  * i.e. per registry / render.

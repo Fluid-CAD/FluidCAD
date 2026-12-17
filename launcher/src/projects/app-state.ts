@@ -10,7 +10,7 @@ import { deleteThumbnail } from '../previews/thumbnails.ts';
  * project opened in one is a recent project in the other. Nothing here
  * describes a project's *contents* — where the tabs were and which file was
  * active belongs to the project and is written next to it by the engine
- * (`<workspace>/.fluidcad/editor-state.json`).
+ * (`<project>/.fluidcad/editor-state.json`).
  */
 
 /**
@@ -84,12 +84,12 @@ function writeAppState(state: AppState): void {
   }
 }
 
-export function rememberProject(workspacePath: string, pin: string | null): void {
+export function rememberProject(projectPath: string, pin: string | null): void {
   const state = readAppState();
-  const previous = state.recentProjects.find((entry) => entry.path === workspacePath);
-  const others = state.recentProjects.filter((entry) => entry.path !== workspacePath);
+  const previous = state.recentProjects.find((entry) => entry.path === projectPath);
+  const others = state.recentProjects.filter((entry) => entry.path !== projectPath);
   // The upgrade preference rides along; only the open time and the pin are new.
-  const fresh: RecentProject = { ...previous, path: workspacePath, lastOpenedAt: new Date().toISOString(), pin };
+  const fresh: RecentProject = { ...previous, path: projectPath, lastOpenedAt: new Date().toISOString(), pin };
   const recents = [fresh, ...others];
   writeAppState({ ...state, recentProjects: recents.slice(0, MAX_RECENTS) });
   // A project that fell off the list takes its start-screen preview with it;
@@ -99,13 +99,13 @@ export function rememberProject(workspacePath: string, pin: string | null): void
   }
 }
 
-export function forgetProject(workspacePath: string): void {
+export function forgetProject(projectPath: string): void {
   const state = readAppState();
   writeAppState({
     ...state,
-    recentProjects: state.recentProjects.filter((entry) => entry.path !== workspacePath),
+    recentProjects: state.recentProjects.filter((entry) => entry.path !== projectPath),
   });
-  deleteThumbnail(workspacePath);
+  deleteThumbnail(projectPath);
 }
 
 /** Recents that still exist on disk, newest first. */
@@ -135,8 +135,8 @@ export function dismissNotification(id: string): void {
   writeAppState({ ...state, dismissedNotifications: dismissed });
 }
 
-export function upgradePromptPreference(workspacePath: string): UpgradePromptPreference {
-  const entry = readAppState().recentProjects.find((item) => item.path === workspacePath);
+export function upgradePromptPreference(projectPath: string): UpgradePromptPreference {
+  const entry = readAppState().recentProjects.find((item) => item.path === projectPath);
   return entry?.upgradePrompt ?? { declinedUpgradeTo: null, muted: false };
 }
 
@@ -145,10 +145,10 @@ export function upgradePromptPreference(workspacePath: string): UpgradePromptPre
  * recents can carry one — the prompt is shown from an open window, which put
  * it there — so an unknown path is a no-op rather than a new entry.
  */
-export function rememberUpgradeChoice(workspacePath: string, change: Partial<UpgradePromptPreference>): void {
+export function rememberUpgradeChoice(projectPath: string, change: Partial<UpgradePromptPreference>): void {
   const state = readAppState();
   const recents = state.recentProjects.map((entry) => {
-    if (entry.path !== workspacePath) {
+    if (entry.path !== projectPath) {
       return entry;
     }
     const current = entry.upgradePrompt ?? { declinedUpgradeTo: null, muted: false };
@@ -173,11 +173,11 @@ export function pinnedVersions(): string[] {
 }
 
 /**
- * The workspace a path belongs to: a directory is itself, a file is its
+ * The project a path belongs to: a directory is itself, a file is its
  * directory. Double-clicking `part.fluid.js` opens the folder that holds it,
- * because a FluidCAD project is a workspace, not a single file.
+ * because a FluidCAD project is a folder, not a single file.
  */
-export function workspaceForPath(target: string): string | null {
+export function projectForPath(target: string): string | null {
   try {
     const stat = fs.statSync(target);
     return stat.isDirectory() ? path.resolve(target) : path.dirname(path.resolve(target));

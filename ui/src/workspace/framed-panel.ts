@@ -87,7 +87,7 @@ export type FramedPanelDeps = {
   /** Where the app's theme is read and watched; default the page's own. */
   theme?: Pick<typeof FrameThemes, 'read' | 'observe'>;
   /**
-   * `absPath` from the workspace's root, with forward slashes; null for a
+   * `absPath` from the project's root, with forward slashes; null for a
    * file that is not under it or while the root is not known. A frame is
    * never told an absolute path.
    */
@@ -184,7 +184,7 @@ type FramePick = { path: string; exportName: string; kind: 'part' | 'assembly'; 
  * A model the frame built off screen, under the number it was answered
  * (`model.build`): the page's build, and the model's file as the frame may
  * be told it (`model.parameters`): the path it was told for a pick, the
- * file on screen's from the workspace's root, null when neither is known.
+ * file on screen's from the project's root, null when neither is known.
  */
 type FrameModel = { build: ModelBuild; file: string | null };
 
@@ -263,14 +263,14 @@ type FrameLife = {
  *
  * The frame exists only while the panel is open: a closed panel runs none
  * of the package's code. What the page wants kept, it keeps through
- * `state.set` (per workspace) and `session.set` (per model file).
+ * `state.set` (per project) and `session.set` (per model file).
  *
  * A panel a document's tab opened reads and writes that one file
  * (`document.read`, `document.write`), and no other: the frame is built for
  * the document whose tab holds the panel ({@link PanelContext.document}),
  * and another document, or none, gets a new frame. The frame is never told
  * the file's absolute path; what it is shown with says where the document
- * is in the workspace.
+ * is in the project.
  *
  * The part picker (WP 5.10) is opened by the user's click: from the page,
  * `parts.pick` is honoured only while the frame has the focus (the frame
@@ -295,7 +295,7 @@ type FrameLife = {
  * picture is drawn off screen and leaves the user's camera as it was; the
  * pictures a panel asks for are drawn one after the other. Of the
  * parameters, the frame is told each field made anew, the file on screen
- * and the project's params files as paths from the workspace's root, never
+ * and the project's params files as paths from the project's root, never
  * where a declaration sits in the source.
  *
  * A frame builds models off screen (`model.build`, WP 5.11b.4) through the
@@ -1112,7 +1112,7 @@ export class FramedPanel implements PanelInstance {
   }
 
   /**
-   * A render as a frame is told it: where the file is in the workspace, the
+   * A render as a frame is told it: where the file is in the project, the
    * scene's kind and facts, and of each row its id, type, name and parent.
    * Nothing else of a row is read: not its object, not its shapes, not a
    * mesh. A scene with no part rows (an assembly) is told with its kind and
@@ -1139,7 +1139,7 @@ export class FramedPanel implements PanelInstance {
     };
   }
 
-  /** A file's path from the workspace's root, as the page says it; null when the page gives none, or one that is not relative. */
+  /** A file's path from the project's root, as the page says it; null when the page gives none, or one that is not relative. */
   private pathOf(absPath: string): string | null {
     const path = this.deps.relativePath(absPath);
     return FramedPanel.isRelative(path) ? path : null;
@@ -1155,7 +1155,7 @@ export class FramedPanel implements PanelInstance {
    * screen made anew, field by field. Of a `param()`, its label (`name`),
    * the body that declares it, its value as the user sees it, its literal,
    * and how it is edited; never where it was written. The file on screen and
-   * each params file as paths from the workspace's root.
+   * each params file as paths from the project's root.
    */
   private parametersOf(source: FramedPanelParameters): Record<string, unknown> {
     const given = FramedPanel.isRecord(source) ? source : ({} as Partial<FramedPanelParameters>);
@@ -1188,7 +1188,7 @@ export class FramedPanel implements PanelInstance {
 
   /**
    * The project's parameters as `model.parameters` tells them: each export
-   * of each params file, with its file from the workspace's root, its label
+   * of each params file, with its file from the project's root, its label
    * (`name`), the identifier an expression types (`identifier`), its value,
    * how it is edited, and whether it is an expression of others
    * (`derived`, its value null when the server could not work it out);
@@ -1438,7 +1438,7 @@ export class FramedPanel implements PanelInstance {
       },
     });
     const held = build;
-    // The model on screen is the file the host named, which the frame may be told from the workspace's root.
+    // The model on screen is the file the host named, which the frame may be told from the project's root.
     life.models.set(number, { build: held, file: target.model ? target.file : this.pathOf(held.request.file) });
     void held.built.then((outcome) => {
       if (holds(held)) {

@@ -3,7 +3,7 @@ import { FeatureKey } from './feature-key.js';
 /**
  * Answers which installed package's module the engine is evaluating at this
  * moment: its public name (`@acme/feature-tests`), or null for anything else
- * — a workspace module, the engine itself, or no module at all.
+ * — a project module, the engine itself, or no module at all.
  */
 export type FeatureNamespaceSource = () => string | null;
 
@@ -35,7 +35,7 @@ type NamespaceState = {
  * a package's file — a feature module or a helper beside it — is the
  * package's. No source installed (the browser host, the packer's in-process
  * engine, the tests) keys every feature by its plain id, as the author's
- * own workspace does.
+ * own project does.
  *
  * The state sits on a registry symbol, so a kernel copy other than the
  * server's own reads the same source and claims.
@@ -77,7 +77,7 @@ export class FeatureNamespaces {
 
   /**
    * The public name of the installed package whose module is evaluating
-   * now, by asking the host's source; null for anything else (a workspace
+   * now, by asking the host's source; null for anything else (a project
    * module, no module, or no source installed). What a provider or an
    * output records where it is defined (`Provider.define`,
    * `Output.define`), so the engine keys it by its package as it keys a
@@ -112,7 +112,7 @@ export class FeatureNamespaces {
 
   /**
    * The stamp of the installed package whose module is evaluating now (see
-   * {@link useStamp}), or null: a workspace module, no module, or no
+   * {@link useStamp}), or null: a project module, no module, or no
    * stamp source installed (the browser host, the tests).
    */
   static currentStamp(): string | null {

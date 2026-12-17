@@ -44,7 +44,7 @@ const SHEETS: PanelSpec = {
 };
 /** What the title bar button `parts` asks of the part picker (the manifest's `pick`). */
 const PARTS_BUTTON = { multiple: true, hint: 'Parts to nest' };
-/** What the user chooses in the part picker, unless a test says otherwise: a workspace part and a package's, as the page keeps them. */
+/** What the user chooses in the part picker, unless a test says otherwise: a project part and a package's, as the page keeps them. */
 const PICKED: PartPick[] = [
   { absPath: '/ws/parts/bracket.part.js', path: 'parts/bracket.part.js', exportName: 'bracket', kind: 'part', name: 'Bracket' },
   {
@@ -309,7 +309,7 @@ function say(source: Window | null, data: unknown): void {
 
 /** The document a tab opens the panel on, in the tests that open it so. */
 const JOB = '/ws/cuts/plate.job.json';
-/** How a package's panel is shown a document (`DocumentShowArgs`): paths from the workspace's root. */
+/** How a package's panel is shown a document (`DocumentShowArgs`): paths from the project's root. */
 const JOB_ARGS = { document: 'cuts/plate.job.json', subject: 'parts/bracket.fluid.js' };
 
 /** The panel opened by a document's tab, as the page opens it: beside the model, shown where the document is. */
@@ -410,7 +410,7 @@ async function register(
       },
     },
   }));
-  // The remembered state is read once the workspace is known.
+  // The remembered state is read once the project is known.
   await settle();
 }
 
@@ -485,7 +485,7 @@ beforeEach(async () => {
     highlight: { draw: entries => void page.draws.push([...entries]) },
     sceneKind: () => page.kind,
     sceneFacts: () => page.facts,
-    workspaceKey: async () => '/ws',
+    projectKey: async () => '/ws',
     commands: new CommandRegistry({ index: new ToolIndex() }),
     filePath: () => page.file,
     selection: {
@@ -778,7 +778,7 @@ describe('FramedPanel: requests', () => {
     expect(frame()).toBeNull();
   });
 
-  it('state.set keeps the value in the host\'s memory for the workspace, and the next frame is handed it', () => {
+  it('state.set keeps the value in the host\'s memory for the project, and the next frame is handed it', () => {
     const own = open();
     const token = hello(own);
     expect(responseTo(request(own, token, 'state.set', { key: 'fold', value: true }))).toMatchObject({ ok: true });
@@ -1342,7 +1342,7 @@ describe('FramedPanel: the permission table', () => {
 });
 
 describe('FramedPanel: the scene, with scene:read', () => {
-  it('tells a render as scene: a workspace-relative path, the kind, the facts, and of each row only its id, type, name and parent', async () => {
+  it('tells a render as scene: a project-relative path, the kind, the facts, and of each row only its id, type, name and parent', async () => {
     const { own } = await fresh(['scene:read']);
     host.handleSceneRendered(RENDER);
     expect(events('scene')).toEqual([envelope({ type: 'event', name: 'scene', data: SCENE })]);
@@ -1372,7 +1372,7 @@ describe('FramedPanel: the scene, with scene:read', () => {
     expect(events('active-row').map(event => event.data)).toEqual([{ id: 'SCENE-SECRET-row-1' }, null, null]);
   });
 
-  it('never tells an absolute path: a file outside the workspace, and a page that answers with one, are null', async () => {
+  it('never tells an absolute path: a file outside the project, and a page that answers with one, are null', async () => {
     await fresh(['scene:read']);
     host.handleSceneRendered({ ...RENDER, filePath: '/elsewhere/part.fluid.js' });
     expect(events('scene')[0].data.filePath).toBeNull();
@@ -1829,7 +1829,7 @@ describe('FramedPanel: the page\'s errors', () => {
 });
 
 describe('FramedPanel: the document whose tab opened the panel', () => {
-  it('shows the frame where the document and its model are, from the workspace\'s root, never the absolute path', async () => {
+  it('shows the frame where the document and its model are, from the project\'s root, never the absolute path', async () => {
     const own = openOnDocument();
     hello(own);
     expect(sent[0].show).toEqual({ args: JOB_ARGS });
@@ -1991,7 +1991,7 @@ describe('FramedPanel: the part picker, from the page', () => {
     expect(responseTo(id)).toMatchObject({ ok: true, result: { picked: PICKED_TOLD } });
   });
 
-  it('answers each pick as its frame is told it: a path from the workspace\'s root, the export, the kind and the name; never the absolute path or the package', async () => {
+  it('answers each pick as its frame is told it: a path from the project\'s root, the export, the kind and the name; never the absolute path or the package', async () => {
     const { own, token } = greeted();
     const id = request(own, token, 'parts.pick', { multiple: true });
     await settle();
@@ -2257,7 +2257,7 @@ describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
   ]);
   const removeRow = (at: number) => panel.surface.root.querySelectorAll<HTMLButtonElement>('[data-ref="panel-pick-remove"]')[at].click();
   const menu = () => panel.surface.root.querySelector<HTMLElement>('[data-ref="panel-picks-menu"]');
-  /** A part of the workspace, as the picker grants it. */
+  /** A part of the project, as the picker grants it. */
   const part = (name: string): PartPick => ({ absPath: `/ws/parts/${name}.part.js`, path: `parts/${name}.part.js`, exportName: name, kind: 'part', name });
 
   it('parts.picked answers what the panel holds for the frame\'s document, as a frame is told it: not another panel\'s, not another document\'s', async () => {
@@ -2441,7 +2441,7 @@ describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
     expect(button.getAttribute('aria-expanded')).toBe('true');
     expect(ref('panel-picks-heading').textContent).toBe('Sheets can read these and build them with other values');
     expect(rows()).toEqual([['Bracket', 'parts/bracket.part.js'], ['Spacer', '@acme/kit/spacer.part.js (0.1.0)']]);
-    // A name is the workspace's text: never markup.
+    // A name is the project's text: never markup.
     picks.grant(SHEETS.id, null, [{ ...part('odd'), name: '<img src=x onerror="window.__picked = 1">', quantity: 3 }]);
     expect(menu()!.querySelector('img')).toBeNull();
     expect(rows()[2]).toEqual(['<img src=x onerror="window.__picked = 1"> × 3', 'parts/odd.part.js']);
@@ -2646,7 +2646,7 @@ describe('FramedPanel: model.parameters, with scene:read', () => {
     expect(responseTo(id).result).toEqual({
       file: null, kind: null, unit: null, parameters: [], configuration: 'Default', configurations: [], globals: null,
     });
-    // A file outside the workspace is not named; a params file whose path climbs is left out.
+    // A file outside the project is not named; a params file whose path climbs is left out.
     page.parameters = {
       ...PARAMETERS,
       file: '/elsewhere/a.fluid.js',
@@ -2740,7 +2740,7 @@ describe('FramedPanel: models built off screen (model.build)', () => {
     expect(page.builds).toEqual([{ file: '/ws/parts/bracket.fluid.js', base: 'session', params: { Length: 80 }, configuration: 'Long' }]);
     await until(() => built().length === 1);
     expect(built()[0]).toMatchObject({ model: 1, state: 'rendered', configuration: 'Long' });
-    // Its parameters name the file on screen from the workspace's root.
+    // Its parameters name the file on screen from the project's root.
     const parameters = request(own, token, 'model.parameters', { model: 1 });
     await until(() => answered(parameters));
     expect(responseTo(parameters).result).toMatchObject({ file: 'parts/bracket.fluid.js', configuration: 'Long', globals: null });

@@ -29,7 +29,7 @@ import type { FeatureDisclosure } from '../engine-health.ts';
 export type FeatureCatalogEntry = {
   /**
    * The feature's catalog key: its plain id (`standoff`) for the
-   * workspace's own features and the built-ins, keyed by the package for an
+   * project's own features and the built-ins, keyed by the package for an
    * installed package's (`@acme/feature-tests:standoff`); null for a module
    * that did not evaluate.
    */
@@ -48,12 +48,12 @@ export type FeatureCatalogEntry = {
    * The installed package the feature comes from, and whether the project
    * pins it (`dependency`) or it is the library's newest version of a
    * package the project doesn't use yet (`library`, K7): using one pins it
-   * first. Absent for the workspace's own features and the built-ins.
+   * first. Absent for the project's own features and the built-ins.
    */
   package?: PackageRef;
   meta: FeatureMetaSnapshot | null;
   /**
-   * The feature's module — or a workspace module it imports — reaches raw
+   * The feature's module — or a project module it imports — reaches raw
    * OpenCascade (`fluidcad/sdk/occt`, or a scope opened with `this.occ()`;
    * see {@link RawOcctUse}): unstable code that can corrupt the kernel's
    * memory for the whole engine session. Read from the source, never
@@ -68,7 +68,7 @@ export type FeatureCatalogEntry = {
 };
 
 export type FeatureCatalogOptions = {
-  workspacePath: string;
+  projectPath: string;
   /**
    * Evaluate one feature module (see {@link FeatureScanner.scanFile});
    * resolves null while the engine is not up yet.
@@ -84,7 +84,7 @@ export type FeatureCatalogOptions = {
 export type FeatureAssetLookup = { file: string } | { status: number; error: string };
 
 /**
- * The features a workspace offers: every `*.feature.js` module's exported
+ * The features a project offers: every `*.feature.js` module's exported
  * builders (discovered by evaluating the module and scanning its exports —
  * nothing registers itself), plus the engine's own builders that carry
  * metadata, plus the features of installed packages (K7): those the
@@ -103,7 +103,7 @@ export class FeatureCatalog implements FeatureCalleeSource {
   /** The module a built-in feature is imported from. */
   static readonly BUILT_IN_MODULE = FeatureScanner.CORE_MODULE;
 
-  private readonly workspacePath: string;
+  private readonly projectPath: string;
   private readonly cache = new ScanCache<FeatureScanResult>();
   private readonly inflight = new Map<string, Promise<FeatureScanResult | null>>();
   /** The files each scanned module's features declare (icons, option images), by module. */
@@ -115,7 +115,7 @@ export class FeatureCatalog implements FeatureCalleeSource {
   private readonly packageOcct = new Map<string, Promise<boolean>>();
 
   constructor(private readonly options: FeatureCatalogOptions) {
-    this.workspacePath = options.workspacePath ? normalizePath(options.workspacePath) : '';
+    this.projectPath = options.projectPath ? normalizePath(options.projectPath) : '';
   }
 
   /**
@@ -130,14 +130,14 @@ export class FeatureCatalog implements FeatureCalleeSource {
    */
   async list(): Promise<FeatureCatalogEntry[] | null> {
     const entries = [...await this.builtIns()];
-    for (const modulePath of await FeatureModules.list(this.workspacePath)) {
+    for (const modulePath of await FeatureModules.list(this.projectPath)) {
       const moduleEntries = await this.moduleEntries(modulePath);
       if (moduleEntries === null) {
         return null;
       }
       entries.push(...moduleEntries);
     }
-    const offered = PackageOffers.of(this.workspacePath || null).flatMap(offer => this.packageEntries(offer));
+    const offered = PackageOffers.of(this.projectPath || null).flatMap(offer => this.packageEntries(offer));
     entries.push(...offered.filter(entry => entry.package?.availability === 'dependency'));
     const used = new Set(entries.map(entry => entry.id).filter((id): id is string => id !== null));
     entries.push(...offered.filter(entry => entry.package?.availability === 'library' && !used.has(entry.id!)));
@@ -166,14 +166,14 @@ export class FeatureCatalog implements FeatureCalleeSource {
   /**
    * Pin a library entry's package into the project before a statement
    * using it is written (K7, {@link PackageAdoption.adoptForUse}); null for
-   * an entry that needs no pin (a workspace feature, a built-in, a package
+   * an entry that needs no pin (a project feature, a built-in, a package
    * the project pins already). Throws the adoption's refusal.
    */
   async adoptForUse(entry: FeatureCatalogEntry): Promise<PackageAdoptionOutcome | null> {
-    if (entry.package?.availability !== 'library' || !this.workspacePath) {
+    if (entry.package?.availability !== 'library' || !this.projectPath) {
       return null;
     }
-    return PackageAdoption.adoptForUse(this.workspacePath, entry.package.name, entry.package.version);
+    return PackageAdoption.adoptForUse(this.projectPath, entry.package.name, entry.package.version);
   }
 
   /**
@@ -222,7 +222,7 @@ export class FeatureCatalog implements FeatureCalleeSource {
     }
     const entry = entries.find(e => e.id === id && e.meta !== null && !e.builtIn && e.error === undefined);
     if (!entry || !entry.meta) {
-      return { status: 404, error: `no feature '${id}' in this workspace` };
+      return { status: 404, error: `no feature '${id}' in this project` };
     }
     if (!listFeatureAssets(entry.meta).includes(path)) {
       return { status: 404, error: `feature '${id}' declares no asset '${path}'` };
@@ -243,7 +243,7 @@ export class FeatureCatalog implements FeatureCalleeSource {
   }
 
   /**
-   * A workspace file changed on disk: drop the scans it invalidates and say
+   * A project file changed on disk: drop the scans it invalidates and say
    * whether the catalog may have changed — the file is a feature module,
    * one a cached module imports, an image a scanned feature declares (its
    * metadata stands, but the page must fetch the image again), or the
@@ -257,7 +257,7 @@ export class FeatureCatalog implements FeatureCalleeSource {
   }
 
   private isProjectConfig(file: string): boolean {
-    return this.workspacePath !== '' && file === `${this.workspacePath}/${PROJECT_CONFIG_FILENAME}`;
+    return this.projectPath !== '' && file === `${this.projectPath}/${PROJECT_CONFIG_FILENAME}`;
   }
 
   /** Whether a scanned module's features declare the file as an image. */
@@ -341,7 +341,7 @@ export class FeatureCatalog implements FeatureCalleeSource {
       return null;
     }
     this.noteAssets(modulePath, result);
-    const raw = await RawOcctUse.scan(modulePath, this.workspacePath);
+    const raw = await RawOcctUse.scan(modulePath, this.projectPath);
     const deps = result.deps.length > 0 ? [...new Set([...result.deps, ...raw.files])] : result.deps;
     return { ...result, deps, usesOcct: raw.usesOcct };
   }
@@ -377,7 +377,7 @@ export class FeatureCatalog implements FeatureCalleeSource {
         directory: target.package.directory,
         manifest: target.manifest,
       }).filter(entry => entry.modulePath === target.path);
-    } else if (this.isWorkspaceModule(target.path)) {
+    } else if (this.isProjectModule(target.path)) {
       entries = await this.moduleEntries(target.path);
     } else {
       return null;
@@ -385,14 +385,14 @@ export class FeatureCatalog implements FeatureCalleeSource {
     return entries?.find(entry => entry.exportName === binding.imported && entry.meta !== null) ?? null;
   }
 
-  /** A feature module inside the workspace (installed copies are pruned from the walk, not reached here). */
-  private isWorkspaceModule(absPath: string): boolean {
-    return this.workspacePath !== '' && FeatureModules.isModule(absPath) && absPath.startsWith(this.workspacePath + '/');
+  /** A feature module inside the project (installed copies are pruned from the walk, not reached here). */
+  private isProjectModule(absPath: string): boolean {
+    return this.projectPath !== '' && FeatureModules.isModule(absPath) && absPath.startsWith(this.projectPath + '/');
   }
 
   /** Who answers which module a specifier names: one per question, so the pins it reads are the current ones. */
   private specifiers(): ModuleSpecifiers {
-    return this.workspacePath ? new ModuleSpecifiers(this.workspacePath) : ModuleSpecifiers.LOCAL;
+    return this.projectPath ? new ModuleSpecifiers(this.projectPath) : ModuleSpecifiers.LOCAL;
   }
 
   /**
@@ -426,7 +426,7 @@ export class FeatureCatalog implements FeatureCalleeSource {
   /**
    * What a kernel trap's report says of a feature type (`EngineHealth`):
    * its label, and whether its module reaches raw OpenCascade. A
-   * workspace feature's answer comes with its scan; an installed package's
+   * project feature's answer comes with its scan; an installed package's
    * is read from its installed source the first time a trap asks (an
    * installed version's files don't change in place). Null for a type the
    * catalog doesn't list (a built-in statement).

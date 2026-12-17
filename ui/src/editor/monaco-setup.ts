@@ -1,6 +1,6 @@
 // Monaco, assembled by hand rather than imported wholesale. The default
 // `monaco-editor` entry registers every language it ships with (~5 MB); this
-// page edits JavaScript, and shows the code of a workspace `.html` page.
+// page edits JavaScript, and shows the code of a project `.html` page.
 //
 // The pieces, in the order they have to load:
 import 'monaco-editor/features/register.all.js';                     // editor contributions: find, folding, suggest, hover…

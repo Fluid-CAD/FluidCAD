@@ -108,9 +108,9 @@ describe('EngineDialog', () => {
     await dialog.open(lagging);
     q('compare').click();
     expect(q<HTMLButtonElement>('cancel').disabled).toBe(true);
-    dialog.progress({ workspacePath: lagging.path, message: 'Building with engine 0.0.45…' });
+    dialog.progress({ projectPath: lagging.path, message: 'Building with engine 0.0.45…' });
     expect(q('result').textContent).toBe('Building with engine 0.0.45…');
-    dialog.progress({ workspacePath: '/elsewhere', message: 'not ours' });
+    dialog.progress({ projectPath: '/elsewhere', message: 'not ours' });
     expect(q('result').textContent).toBe('Building with engine 0.0.45…');
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));

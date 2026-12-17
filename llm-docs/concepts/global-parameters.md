@@ -57,7 +57,7 @@ dimension, an extrude distance, a loop bound.
 ## The file
 
 The suffix is what FluidCAD keys on: `<name>.params.js`. Several are
-allowed; `project.params.js` at the workspace root is the convention and
+allowed; `project.params.js` at the project root is the convention and
 what the UI creates on first use. The file is **not a model**: it is never
 rendered as the scene, and a write to it re-renders the model that is open
 (as a dependency) instead. Rules — each a lint error at the statement and a

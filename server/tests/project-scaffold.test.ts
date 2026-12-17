@@ -16,22 +16,22 @@ const INIT_JS = "import { init } from 'fluidcad'\n\nexport default await init()\
 const PART_JS = "import { part } from 'fluidcad/core';\n\nexport const part1 = part('Part 1', () => {\n});\n";
 const JSCONFIG = '{\n  "compilerOptions": {\n    "checkJs": true,\n    "module": "node20",\n    "maxNodeModuleJsDepth": 8\n  }\n}\n';
 
-let workspace: string;
+let project: string;
 
-const read = (rel: string) => fs.readFileSync(path.join(workspace, rel), 'utf8');
-const listing = () => fs.readdirSync(workspace).sort();
+const read = (rel: string) => fs.readFileSync(path.join(project, rel), 'utf8');
+const listing = () => fs.readdirSync(project).sort();
 
 beforeEach(() => {
-  workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-project-scaffold-'));
+  project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-project-scaffold-'));
 });
 
 afterEach(() => {
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 describe('ProjectScaffold', () => {
   it('writes exactly the five files, byte for byte, with the engine pin and no unit for mm', () => {
-    const written = ProjectScaffold.write(workspace, { unit: null, engineVersion: '0.0.47' });
+    const written = ProjectScaffold.write(project, { unit: null, engineVersion: '0.0.47' });
 
     expect(listing()).toEqual(['.gitignore', 'fluidcad.json', 'init.js', 'jsconfig.json', 'part1.part.js']);
     expect(written).toEqual(ProjectScaffold.plan());
@@ -43,10 +43,10 @@ describe('ProjectScaffold', () => {
   });
 
   it('writes the unit after the pin when one is asked for', () => {
-    ProjectScaffold.write(workspace, { unit: 'in', engineVersion: '0.0.47' });
+    ProjectScaffold.write(project, { unit: 'in', engineVersion: '0.0.47' });
 
     expect(read('fluidcad.json')).toBe('{\n  "engine": "0.0.47",\n  "unit": "in"\n}\n');
-    expect(readProjectConfig(workspace)).toMatchObject({ engine: '0.0.47', unit: 'in', package: null });
+    expect(readProjectConfig(project)).toMatchObject({ engine: '0.0.47', unit: 'in', package: null });
   });
 
   it('plans the files in the order it writes them', () => {
@@ -54,21 +54,21 @@ describe('ProjectScaffold', () => {
   });
 
   it('refuses a folder with an init.js before writing anything', () => {
-    fs.writeFileSync(path.join(workspace, 'init.js'), 'mine');
+    fs.writeFileSync(path.join(project, 'init.js'), 'mine');
 
-    expect(() => ProjectScaffold.write(workspace, { unit: null, engineVersion: '0.0.47' })).toThrow(ProjectScaffoldError);
-    expect(() => ProjectScaffold.write(workspace, { unit: null, engineVersion: '0.0.47' })).toThrow('init.js already exists in this directory.');
+    expect(() => ProjectScaffold.write(project, { unit: null, engineVersion: '0.0.47' })).toThrow(ProjectScaffoldError);
+    expect(() => ProjectScaffold.write(project, { unit: null, engineVersion: '0.0.47' })).toThrow('init.js already exists in this directory.');
     expect(listing()).toEqual(['init.js']);
     expect(read('init.js')).toBe('mine');
   });
 
   it("keeps the user's part, jsconfig and pin, appends to their .gitignore, and still writes the unit", () => {
-    fs.writeFileSync(path.join(workspace, 'part1.part.js'), 'mine');
-    fs.writeFileSync(path.join(workspace, 'jsconfig.json'), '{}');
-    fs.writeFileSync(path.join(workspace, '.gitignore'), 'dist/');
-    fs.writeFileSync(path.join(workspace, 'fluidcad.json'), '{\n  "engine": "0.0.40"\n}\n');
+    fs.writeFileSync(path.join(project, 'part1.part.js'), 'mine');
+    fs.writeFileSync(path.join(project, 'jsconfig.json'), '{}');
+    fs.writeFileSync(path.join(project, '.gitignore'), 'dist/');
+    fs.writeFileSync(path.join(project, 'fluidcad.json'), '{\n  "engine": "0.0.40"\n}\n');
 
-    const written = ProjectScaffold.write(workspace, { unit: 'cm', engineVersion: '0.0.47' });
+    const written = ProjectScaffold.write(project, { unit: 'cm', engineVersion: '0.0.47' });
 
     expect(written).toEqual(['init.js', '.gitignore', 'fluidcad.json']);
     expect(read('part1.part.js')).toBe('mine');
@@ -78,9 +78,9 @@ describe('ProjectScaffold', () => {
   });
 
   it('reports a .gitignore that already covers .fluidcad/ as not written', () => {
-    fs.writeFileSync(path.join(workspace, '.gitignore'), '.fluidcad/\n');
+    fs.writeFileSync(path.join(project, '.gitignore'), '.fluidcad/\n');
 
-    const written = ProjectScaffold.write(workspace, { unit: null, engineVersion: '0.0.47' });
+    const written = ProjectScaffold.write(project, { unit: null, engineVersion: '0.0.47' });
 
     expect(written).toEqual(['init.js', 'part1.part.js', 'jsconfig.json', 'fluidcad.json']);
     expect(read('.gitignore')).toBe('.fluidcad/\n');

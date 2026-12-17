@@ -76,12 +76,12 @@ describe('flattening is no feature', () => {
 // ---------------------------------------------------------------------------
 // The pane's data, the layer table and the export, on a fake server.
 
-/** Serves the export and flat pattern routes over `host` with the workspace `workspace`. */
-async function serveExport(host: unknown, workspace: string): Promise<{ base: string; close: () => Promise<void> }> {
+/** Serves the export and flat pattern routes over `host` with the project `project`. */
+async function serveExport(host: unknown, project: string): Promise<{ base: string; close: () => Promise<void> }> {
   const app = express();
   app.use(express.json());
-  app.use('/api', createExportRouter(host as never, workspace));
-  app.use('/api', createFlatPatternRouter(host as never, workspace));
+  app.use('/api', createExportRouter(host as never, project));
+  app.use('/api', createFlatPatternRouter(host as never, project));
   const server = http.createServer(app);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
   const { port } = server.address() as { port: number };
@@ -297,7 +297,7 @@ describe('the routes on a scene the engine built', () => {
 });
 
 describe('the flat pattern routes', () => {
-  let workspace: string;
+  let project: string;
   let asked: any[];
   const host = {
     getFlatPatterns: () => [{ shapeId: 's1', label: 'Tray' }],
@@ -311,22 +311,22 @@ describe('the flat pattern routes', () => {
   };
 
   beforeEach(() => {
-    workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'flat-pattern-'));
+    project = fs.mkdtempSync(path.join(os.tmpdir(), 'flat-pattern-'));
     asked = [];
   });
 
   it('GET /flat-pattern answers the parts; 404 with no scene', async () => {
-    const served = await serveExport(host, workspace);
+    const served = await serveExport(host, project);
     expect((await request('GET', `${served.base}/flat-pattern`)).body).toEqual({ parts: [{ shapeId: 's1', label: 'Tray' }] });
     await served.close();
-    const none = await serveExport({ getFlatPatterns: () => null }, workspace);
+    const none = await serveExport({ getFlatPatterns: () => null }, project);
     expect((await request('GET', `${none.base}/flat-pattern`)).status).toBe(404);
     await none.close();
   });
 
   it('saves the layer table beside the unit, only what differs from the defaults, and reads it back; null resets it', async () => {
-    fs.writeFileSync(path.join(workspace, 'fluidcad.json'), JSON.stringify({ unit: 'in' }));
-    const served = await serveExport(host, workspace);
+    fs.writeFileSync(path.join(project, 'fluidcad.json'), JSON.stringify({ unit: 'in' }));
+    const served = await serveExport(host, project);
     const initial = await request('GET', `${served.base}/project/flat-export`);
     expect(initial.body.layers).toEqual(FlatLayers.resolve());
     expect(initial.body.overrides).toEqual({});
@@ -336,7 +336,7 @@ describe('the flat pattern routes', () => {
     });
     expect(saved.status).toBe(200);
     expect(saved.body.overrides).toEqual({ outer: { name: 'CUT', color: 6 }, 'bend-up': { lineType: 'chain' } });
-    expect(JSON.parse(fs.readFileSync(path.join(workspace, 'fluidcad.json'), 'utf-8'))).toEqual({
+    expect(JSON.parse(fs.readFileSync(path.join(project, 'fluidcad.json'), 'utf-8'))).toEqual({
       unit: 'in',
       flatExport: { layers: { outer: { name: 'CUT', color: 6 }, 'bend-up': { lineType: 'chain' } } },
     });
@@ -346,14 +346,14 @@ describe('the flat pattern routes', () => {
     expect(refused).toMatchObject({ status: 400, body: { error: 'Outer outline: the colour is an AutoCAD colour index, a whole number from 1 to 255; got 300.' } });
 
     expect((await request('PUT', `${served.base}/project/flat-export`, { layers: null })).status).toBe(200);
-    expect(JSON.parse(fs.readFileSync(path.join(workspace, 'fluidcad.json'), 'utf-8'))).toEqual({ unit: 'in' });
-    expect(readFlatExportLayers(workspace)).toBeNull();
+    expect(JSON.parse(fs.readFileSync(path.join(project, 'fluidcad.json'), 'utf-8'))).toEqual({ unit: 'in' });
+    expect(readFlatExportLayers(project)).toBeNull();
     await served.close();
   });
 
   it('a table the project saved that cannot be used: the defaults, and why', async () => {
-    fs.writeFileSync(path.join(workspace, 'fluidcad.json'), JSON.stringify({ flatExport: { layers: { outer: { color: 0 } } } }));
-    const served = await serveExport(host, workspace);
+    fs.writeFileSync(path.join(project, 'fluidcad.json'), JSON.stringify({ flatExport: { layers: { outer: { color: 0 } } } }));
+    const served = await serveExport(host, project);
     const table = await request('GET', `${served.base}/project/flat-export`);
     expect(table.body.layers).toEqual(FlatLayers.resolve());
     expect(table.body.problem).toMatch(/^fluidcad\.json flatExport\.layers: Outer outline: the colour/);
@@ -365,8 +365,8 @@ describe('the flat pattern routes', () => {
   });
 
   it('POST /export with flat: the project\'s table with the request\'s changes over it, the part in a header', async () => {
-    fs.writeFileSync(path.join(workspace, 'fluidcad.json'), JSON.stringify({ flatExport: { layers: { outer: { name: 'CUT', color: 6 } } } }));
-    const served = await serveExport(host, workspace);
+    fs.writeFileSync(path.join(project, 'fluidcad.json'), JSON.stringify({ flatExport: { layers: { outer: { name: 'CUT', color: 6 } } } }));
+    const served = await serveExport(host, project);
     const exported = await request('POST', `${served.base}/export`, {
       format: 'svg', flat: true, part: 'Tray', layers: { outer: { color: 3 }, 'bend-extent': { export: true } }, strokeWidth: 0.5,
     });
@@ -381,12 +381,12 @@ describe('the flat pattern routes', () => {
 
     const saved = await request('POST', `${served.base}/export`, { format: 'dxf', flat: true, saveAsPath: 'out.dxf' });
     expect(saved.body).toMatchObject({ part: 'Tray', bytesWritten: 8, warnings: ['one approximated arc'] });
-    expect(fs.readFileSync(path.join(workspace, 'out.dxf'), 'utf-8')).toBe('0\r\nEOF\r\n');
+    expect(fs.readFileSync(path.join(project, 'out.dxf'), 'utf-8')).toBe('0\r\nEOF\r\n');
     await served.close();
   });
 
   it('refuses what a flat pattern has no use for, a table that cannot be used, and passes the engine\'s refusal on', async () => {
-    const served = await serveExport(host, workspace);
+    const served = await serveExport(host, project);
     const cases: [Record<string, unknown>, string][] = [
       [{ format: 'step', flat: true }, 'A flat pattern is a DXF or an SVG: format must be "dxf" or "svg".'],
       [{ format: 'dxf', flat: 'yes' }, 'flat must be true: it asks for the flat pattern of a sheet metal part.'],

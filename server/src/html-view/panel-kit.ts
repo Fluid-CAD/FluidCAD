@@ -8,7 +8,7 @@ import { PackageContributions } from '../packages/package-contributions.ts';
  * `ui/` (`/api/package-ui/<package>/_fluidcad/…`), which no package may
  * use. Being under the page's own prefix, it is reached by the same
  * relative URL wherever the page is served (directly, behind `npx
- * fluidcad`'s proxy, the workspace's own package or an installed one), and
+ * fluidcad`'s proxy, the project's own package or an installed one), and
  * the page's policy needs no source more.
  *
  * For now one file: `panel-kit.css`, the stylesheet that gives a page the

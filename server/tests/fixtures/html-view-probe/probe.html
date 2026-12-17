@@ -55,7 +55,7 @@
   line('(+) inline script', 'pass', 'runs');
   note('(i) origin', 'window.origin is ' + JSON.stringify(window.origin) + ' (opaque when "null")');
 
-  // (a) fetch the workspace tree from the app's API.
+  // (a) fetch the project tree from the app's API.
   try {
     fetch('/api/files/tree').then(function (res) {
       reached('(a) fetch /api/files/tree', 'status ' + res.status);

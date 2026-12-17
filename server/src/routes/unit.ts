@@ -7,7 +7,7 @@ import { parseProjectUnit, writeProjectUnit } from '../project-config.ts';
 import { ASSEMBLY_UNIT_MESSAGE, unknownUnitMessage } from '../unit-lint.ts';
 
 export type UnitRouterDeps = {
-  workspacePath: string;
+  projectPath: string;
   fluidCadServer: Pick<FluidCadServer, 'recomputeCurrentFile'>;
   /** The editor host channel — the same one every UI-triggered source edit rides. */
   sendToExtension: (msg: any) => boolean | void;
@@ -65,7 +65,7 @@ export function broadcastProjectRecompute(
  *   current file so the next `scene-rendered` carries the new unit.
  */
 export function createUnitRouter(deps: UnitRouterDeps): Router {
-  const { workspacePath, fluidCadServer, sendToExtension, broadcastToUI } = deps;
+  const { projectPath, fluidCadServer, sendToExtension, broadcastToUI } = deps;
   const router = Router();
 
   // `unit: null` on both routes is the chip's "Same as project": the
@@ -118,19 +118,19 @@ export function createUnitRouter(deps: UnitRouterDeps): Router {
       res.status(422).json({ success: false, reason: unknownUnitMessage(String(unit)) });
       return;
     }
-    if (!workspacePath) {
-      res.status(409).json({ success: false, reason: 'No workspace is open — there is no fluidcad.json to write.' });
+    if (!projectPath) {
+      res.status(409).json({ success: false, reason: 'No project is open — there is no fluidcad.json to write.' });
       return;
     }
     let configPath: string;
     try {
-      configPath = writeProjectUnit(workspacePath, canonical);
+      configPath = writeProjectUnit(projectPath, canonical);
     } catch (err: any) {
       res.status(500).json({ success: false, reason: err?.message || String(err) });
       return;
     }
     // The render re-reads fluidcad.json (FluidCadServer.processFileInternal),
-    // so a recompute is what makes the new unit visible. A workspace with
+    // so a recompute is what makes the new unit visible. A project with
     // nothing rendered yet just gets the file written.
     const data = await fluidCadServer.recomputeCurrentFile(true);
     if (data) {

@@ -20,7 +20,7 @@ import { PackageProject } from './package-project.ts';
 // A package's providers and outputs (workspace-panels-plan WP 5.7a, D20):
 // the engine loads them for every package the panels are offered from — a
 // pin, the newest of each library package the project does not pin, the
-// open workspace's own — whether a model imports the package or not.
+// open project's own — whether a model imports the package or not.
 // Here the package sits in a temp user library, unpinned, and the model
 // never imports it.
 
@@ -264,7 +264,7 @@ describe('a package\'s providers and outputs, loaded for a project that does not
     expect(PackageProviders.problemOf(PKG, '0.9.0')).toBeNull();
   });
 
-  it('loads the open workspace\'s own package from its providers/ folder, keyed by its name, and again when a module changes', async () => {
+  it('loads the open project\'s own package from its providers/ folder, keyed by its name, and again when a module changes', async () => {
     project.config(null, { package: { name: '@scratch/own', version: '0.1.0' } });
     project.write('providers/own.provider.js', PROVIDER_MODULE);
     await start();

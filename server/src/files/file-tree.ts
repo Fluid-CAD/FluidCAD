@@ -1,13 +1,13 @@
 import fs from 'fs';
 import path from 'path';
-import { createWorkspaceIgnore } from './workspace-ignore.ts';
+import { createProjectIgnore } from './project-ignore.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { isParamsFile } from '../file-kind.ts';
 import { FileKinds } from '../file-kinds.ts';
 import { PackageRoots } from '../packages/package-roots.ts';
 
 /**
- * A flat listing of the workspace's editable files. Flat rather than nested
+ * A flat listing of the project's editable files. Flat rather than nested
  * because there is no file tree in the UI — the `+` picker fuzzy-filters this
  * list (`docs/desktop/05-editor-surface-design.md`).
  */
@@ -31,7 +31,7 @@ export type FileKind =
   | 'other';
 
 export type FileTreeEntry = {
-  /** Workspace-relative, forward slashes. */
+  /** Project-relative, forward slashes. */
   path: string;
   /** Absolute, normalized — what `/api/files/*` and `scene-rendered` use. */
   absPath: string;
@@ -44,7 +44,7 @@ export type FileTreeEntry = {
 
 const SOURCE_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.json']);
 
-/** Cap the walk so a workspace that happens to contain a huge tree can't hang the server. */
+/** Cap the walk so a project that happens to contain a huge tree can't hang the server. */
 const MAX_ENTRIES = 20_000;
 
 /**
@@ -72,10 +72,10 @@ export function describeFile(filePath: string): { kind: FileKind; params?: true 
   return isParamsFile(filePath) ? { kind, params: true } : { kind };
 }
 
-export type ListWorkspaceFilesResult = {
+export type ListProjectFilesResult = {
   files: FileTreeEntry[];
   /**
-   * Every directory the walk entered, workspace-relative and sorted. Listed
+   * Every directory the walk entered, project-relative and sorted. Listed
    * separately from `files` because an empty folder — one the `+` picker just
    * created — has no file to be inferred from.
    */
@@ -84,13 +84,13 @@ export type ListWorkspaceFilesResult = {
   truncated: boolean;
 };
 
-export function listWorkspaceFiles(workspacePath: string): ListWorkspaceFilesResult {
-  if (!workspacePath) {
+export function listProjectFiles(projectPath: string): ListProjectFilesResult {
+  if (!projectPath) {
     return { files: [], folders: [], truncated: false };
   }
   // Built per call rather than cached: a `.gitignore` edit must take effect on
   // the next listing, and the walk re-reads them anyway.
-  const workspaceIgnore = createWorkspaceIgnore(workspacePath);
+  const projectIgnore = createProjectIgnore(projectPath);
   const files: FileTreeEntry[] = [];
   const folders: string[] = [];
   let truncated = false;
@@ -104,7 +104,7 @@ export function listWorkspaceFiles(workspacePath: string): ListWorkspaceFilesRes
     const dirRel = queue.shift()!;
     let entries: fs.Dirent[];
     try {
-      entries = fs.readdirSync(path.join(workspacePath, dirRel), { withFileTypes: true });
+      entries = fs.readdirSync(path.join(projectPath, dirRel), { withFileTypes: true });
     } catch {
       continue; // Unreadable directory — skip it rather than failing the listing.
     }
@@ -112,12 +112,12 @@ export function listWorkspaceFiles(workspacePath: string): ListWorkspaceFilesRes
     for (const entry of entries) {
       const relPath = dirRel === '' ? entry.name : `${dirRel}/${entry.name}`;
       // Symlinked directories are skipped outright: following them risks
-      // cycles and escaping the workspace, and no real project needs it.
+      // cycles and escaping the project, and no real project needs it.
       if (entry.isSymbolicLink()) {
         continue;
       }
-      if (workspaceIgnore.isIgnored(relPath, entry.isDirectory())) {
-        if (entry.isDirectory() && PackageRoots.isManaged(path.join(workspacePath, relPath), workspacePath)) {
+      if (projectIgnore.isIgnored(relPath, entry.isDirectory())) {
+        if (entry.isDirectory() && PackageRoots.isManaged(path.join(projectPath, relPath), projectPath)) {
           heldPackage.add(dirRel);
         }
         continue;
@@ -136,14 +136,14 @@ export function listWorkspaceFiles(workspacePath: string): ListWorkspaceFilesRes
       }
       let stat: fs.Stats;
       try {
-        stat = fs.statSync(path.join(workspacePath, relPath));
+        stat = fs.statSync(path.join(projectPath, relPath));
       } catch {
         continue;
       }
       holdsListed.add(dirRel);
       files.push({
         path: relPath,
-        absPath: normalizePath(path.join(workspacePath, relPath)),
+        absPath: normalizePath(path.join(projectPath, relPath)),
         ...describeFile(relPath),
         size: stat.size,
         mtimeMs: stat.mtimeMs,

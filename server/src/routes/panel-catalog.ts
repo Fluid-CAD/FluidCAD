@@ -6,12 +6,12 @@ import { PanelCatalog } from '../packages/panel-catalog.ts';
 /**
  * The panel catalog's backend: the panels and commands the project's
  * packages declare (`PanelCatalog`: the pinned packages' manifests and the
- * workspace's own `package` block; no package code runs), and the icons
+ * project's own `package` block; no package code runs), and the icons
  * those declarations name.
  */
-export function createPanelCatalogRouter(workspacePath: string): Router {
+export function createPanelCatalogRouter(projectPath: string): Router {
   const router = Router();
-  const project = workspacePath || null;
+  const project = projectPath || null;
 
   // `api`: the panel API this engine speaks (`PANEL_API_VERSION`), the
   // number the page keeps as `FRAME_API_VERSION`.

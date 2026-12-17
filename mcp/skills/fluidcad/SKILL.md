@@ -7,11 +7,11 @@ Provenance: maintained in the FluidCAD repo (`https://github.com/Fluid-CAD/Fluid
 
 # FluidCAD modeling workflow
 
-You are driving a live FluidCAD workspace through the FluidCAD MCP. The MCP is the source of truth: for the API, for what is in the scene, and for whether the latest edit compiled and built. Lean on it instead of guessing.
+You are driving a live FluidCAD project through the FluidCAD MCP. The MCP is the source of truth: for the API, for what is in the scene, and for whether the latest edit compiled and built. Lean on it instead of guessing.
 
 ## Before touching the scene
 
-1. **Find the workspace.** Call `list_workspaces` first so you know which workspace and which file you are editing.
+1. **Find the project.** Call `list_projects` first so you know which project and which file you are editing.
 2. **Read the docs for what you intend to use.** Even if you "know" how `sketch`, `extrude`, `cut`, `revolve`, `repeat`, `fillet` or a filter works, call `search_docs` / `read_doc` / `get_api_signature` before using it. The API evolves; assumptions from past sessions are the usual source of compile errors and wasted iterations.
 3. **Resolve unfamiliar types.** When a signature mentions a type you do not fully understand (`PlaneLike`, `AxisLike`, `SceneObject`, `LinearRepeatOptions`), call `get_type_definition` on it. Do not guess at accepted forms.
 4. **Read the concept doc before a new concept.** Sketch constraints, filter chaining, repeats, parameters, units: a few seconds of `read_doc` is cheaper than a failed render.
@@ -228,7 +228,7 @@ A screenshot serves two purposes with different cadences: a **verification gate 
 
 **Skip the gate when the feature is simple** and sits on geometry you have already seen: an extrude or cut of a rectangle, circle, slot or polygon on a verified plane; a plain through-hole at a known position; a translate or mirror of a body you already looked at. Batch two or three of these and verify them at the next checkpoint; never batch across a plane change or in front of a complex feature.
 
-A screenshot is drawn by the FluidCAD page open on the workspace. When it fails with `No UI client connected`, no page is open: ask the user to open the workspace in FluidCAD when one is present; otherwise go on with `measure`, `get_shape_properties`, `resolve_selection` and, for sheet metal, `get_flat_pattern` in place of the gate, and say in the report that nothing was looked at.
+A screenshot is drawn by the FluidCAD page open on the project. When it fails with `No UI client connected`, no page is open: ask the user to open the project in FluidCAD when one is present; otherwise go on with `measure`, `get_shape_properties`, `resolve_selection` and, for sheet metal, `get_flat_pattern` in place of the gate, and say in the report that nothing was looked at.
 
 When in doubt, screenshot. It is one tool call; unwinding three features built on a bad one is not. When the feature is inside the part (a blind hole, a counterbore, a tapped hole, a shelled wall, a bore another part will sit in), an outside view shows nothing: pass `section` through the feature's axis — a datum plane with an offset, a planar face, or a `plane()` statement's id — and leave `view` out, so the capture looks at the cut from the removed side (a named view may face the kept half and show no cut). Sections through every internal fit are mandatory before "done"; `references/verification.md` lists them and says how to read one.
 
@@ -323,11 +323,11 @@ Do not call it:
 - to show the model itself: the user sees the viewport;
 - to ask something: the page cannot answer you. Ask in the chat (with `ask_user` where you have it).
 
-**The page is isolated and starts bare.** It runs in a sandboxed frame with no access to FluidCAD, the workspace, cookies or storage, and no network: a CDN script, a remote image or font, fetch and WebSocket all fail. Write self-contained HTML: inline <style> and <script>, pictures as `data:` URLs or inline SVG. None of the app's styles reach it, so carry your own CSS (font, colours, table borders). Links to other pages do not work: print a URL as text the user can copy.
+**The page is isolated and starts bare.** It runs in a sandboxed frame with no access to FluidCAD, the project, cookies or storage, and no network: a CDN script, a remote image or font, fetch and WebSocket all fail. Write self-contained HTML: inline <style> and <script>, pictures as `data:` URLs or inline SVG. None of the app's styles reach it, so carry your own CSS (font, colours, table borders). Links to other pages do not work: print a URL as text the user can copy.
 
-**Size, files and updates.** `html` is at most 1 MiB. A larger page, or one meant to outlive the engine (it forgets its pages when it restarts), is a workspace `.html` file written with `write_file` and shown by `path`: it may load `.css` files, classic scripts and pictures from its own folder, and the panel reloads it when the file changes. Pass the `id` an earlier call returned to update that page in place, rather than piling up pages.
+**Size, files and updates.** `html` is at most 1 MiB. A larger page, or one meant to outlive the engine (it forgets its pages when it restarts), is an `.html` file in the project, written with `write_file` and shown by `path`: it may load `.css` files, classic scripts and pictures from its own folder, and the panel reloads it when the file changes. Pass the `id` an earlier call returned to update that page in place, rather than piling up pages.
 
-**Read the answer.** `shown: false` means no FluidCAD window open on the workspace loaded the page in time, usually because none is open: the page is kept, under "Page" in the window's Quick Find once one is open, so tell the user rather than calling again. `errors` are what the page reported while loading and just after: script errors, unhandled rejections, and loads its isolation blocked. You cannot see the page, so `errors` is your only feedback: fix them and show it again under the same `id`.
+**Read the answer.** `shown: false` means no FluidCAD window open on the project loaded the page in time, usually because none is open: the page is kept, under "Page" in the window's Quick Find once one is open, so tell the user rather than calling again. `errors` are what the page reported while loading and just after: script errors, unhandled rejections, and loads its isolation blocked. You cannot see the page, so `errors` is your only feedback: fix them and show it again under the same `id`.
 
 ## When something is wrong, roll the scene back and look
 

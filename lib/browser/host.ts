@@ -30,14 +30,14 @@ import {
 
 type SceneManagerInstance = ReturnType<typeof createManager>;
 
-/** The project descriptor the desktop reads at a workspace root; a share link ships `{ "unit", "materials" }` of it. */
+/** The project descriptor the desktop reads at a project root; a share link ships `{ "unit", "materials" }` of it. */
 const PROJECT_CONFIG_FILENAME = "fluidcad.json";
 
 /**
- * The project unit for one workspace install — see {@link BrowserEngineHost.setWorkspace}.
- * Exported for tests; hosts go through setWorkspace().
+ * The project unit for one project install — see {@link BrowserEngineHost.setProject}.
+ * Exported for tests; hosts go through setProject().
  */
-export function resolveWorkspaceUnit(
+export function resolveProjectUnit(
   explicit: string | null | undefined,
   projectConfig: Uint8Array | undefined,
   fallback: LengthUnit,
@@ -63,16 +63,16 @@ export function resolveWorkspaceUnit(
 }
 
 /**
- * The project materials for one workspace install — the `materials` map of
+ * The project materials for one project install — the `materials` map of
  * `fluidcad.json` as a share link or a package carries it, resolved like the
- * unit: an explicit map (a package manifest's) wins, else the workspace's
+ * unit: an explicit map (a package manifest's) wins, else the project's
  * own file, else none. The desktop validates the map and reports a bad
  * entry as a config error; here, without a channel for it, an entry that is
  * not `{ name: string, density: number > 0 }` is skipped and the rest
  * stand, so one typo never hides the whole table from a viewer.
- * Exported for tests; hosts go through setWorkspace().
+ * Exported for tests; hosts go through setProject().
  */
-export function resolveWorkspaceMaterials(
+export function resolveProjectMaterials(
   explicit: ProjectMaterials | null | undefined,
   projectConfig: Uint8Array | undefined,
 ): ProjectMaterials | null {
@@ -172,9 +172,9 @@ export class BrowserEngineHost {
   private lastBreakpointHit = false;
   private lastRollbackStop = -1;
   private entryPath = "/model.fluid.js";
-  /** The project unit init() booted with — what a workspace without its own `fluidcad.json` follows. */
+  /** The project unit init() booted with — what a project without its own `fluidcad.json` follows. */
   private bootUnit: LengthUnit = DEFAULT_LENGTH_UNIT;
-  /** The workspace's `materials` map (`fluidcad.json`, or a manifest's) — see {@link setWorkspace}. */
+  /** The project's `materials` map (`fluidcad.json`, or a manifest's) — see {@link setProject}. */
   private projectMaterials: ProjectMaterials | null = null;
 
   static engineInfo(): EngineInfo {
@@ -184,10 +184,10 @@ export class BrowserEngineHost {
 
   /**
    * Boot the kernel (OCJS + fonts + scene manager) and expose the linking
-   * namespaces. `options.unit` is the project unit a workspace without its
+   * namespaces. `options.unit` is the project unit a project without its
    * own `fluidcad.json` follows (a hub host seeds it from the package
-   * manifest); absent → mm. Each {@link setWorkspace} may refine it from the
-   * workspace itself, and `BrowserRenderResult.unit` then reports what the
+   * manifest); absent → mm. Each {@link setProject} may refine it from the
+   * project itself, and `BrowserRenderResult.unit` then reports what the
    * viewer should display in.
    */
   async init(options?: FluidCADOptions): Promise<EngineInfo> {
@@ -198,19 +198,19 @@ export class BrowserEngineHost {
   }
 
   /**
-   * Install the model's workspace: asset bytes served through the existing
-   * AssetProvider hook (imports, workspace fonts), the entry path used for
+   * Install the model's project: asset bytes served through the existing
+   * AssetProvider hook (imports, project fonts), the entry path used for
    * setCurrentFile, and the project unit — what a file without a `unit()`
    * statement, and every assembly, is measured in. Resolved the way the
    * desktop resolves it, without a filesystem: `options.unit` (a package
-   * manifest's unit) wins, else the workspace's own `fluidcad.json`
+   * manifest's unit) wins, else the project's own `fluidcad.json`
    * (`{ "unit": "in" }`, as a share link carries it), else the unit init()
    * booted with, which is mm unless the host said otherwise. A
    * `fluidcad.json` whose unit is not a length unit is ignored, matching the
    * desktop's "use mm" fallback. The project materials follow the same
    * rule (`options.materials`, else the file's `materials` map, else none —
-   * see {@link resolveWorkspaceMaterials}). Text values are encoded as UTF-8.
-   * Workspace fonts opened for an earlier workspace are forgotten: the same
+   * see {@link resolveProjectMaterials}). Text values are encoded as UTF-8.
+   * Project fonts opened for an earlier project are forgotten: the same
    * path may hold another font now.
    *
    * `options.fileUnits` is a package manifest's per-file `unit()`
@@ -221,7 +221,7 @@ export class BrowserEngineHost {
    * A file it names then measures in its unit, and its `unit()` call is
    * accepted rather than refused.
    */
-  setWorkspace(
+  setProject(
     files: Record<string, string | Uint8Array>,
     entryPath: string,
     options?: { unit?: string | null; fileUnits?: Record<string, string> | null; materials?: ProjectMaterials | null },
@@ -236,16 +236,25 @@ export class BrowserEngineHost {
     setAssetProvider((relPath) => bytes.get(relPath) ?? null);
     FontRegistry.forgetLocalFiles();
     if (this.manager) {
-      this.manager.projectUnit = resolveWorkspaceUnit(options?.unit, bytes.get(PROJECT_CONFIG_FILENAME), this.bootUnit);
+      this.manager.projectUnit = resolveProjectUnit(options?.unit, bytes.get(PROJECT_CONFIG_FILENAME), this.bootUnit);
       this.manager.knownFileUnits = BrowserEngineHost.fileUnitsOf(options?.fileUnits);
     }
-    this.projectMaterials = resolveWorkspaceMaterials(options?.materials, bytes.get(PROJECT_CONFIG_FILENAME));
+    this.projectMaterials = resolveProjectMaterials(options?.materials, bytes.get(PROJECT_CONFIG_FILENAME));
+  }
+
+  /** @deprecated The name of {@link setProject} through 0.1.0, kept for hosts written against it. */
+  setWorkspace(
+    files: Record<string, string | Uint8Array>,
+    entryPath: string,
+    options?: { unit?: string | null; fileUnits?: Record<string, string> | null; materials?: ProjectMaterials | null },
+  ): void {
+    this.setProject(files, entryPath, options);
   }
 
   /**
    * A package manifest's `fileUnits` (package path → the unit its `unit()`
    * statement names) keyed the way the host names files to the engine: a
-   * leading `/`, as {@link setWorkspace} sets the entry. An entry whose unit
+   * leading `/`, as {@link setProject} sets the entry. An entry whose unit
    * is not a length unit is skipped, so that file follows the project unit
    * as it would without a statement.
    */
@@ -268,7 +277,7 @@ export class BrowserEngineHost {
   }
 
   /**
-   * The merged materials list for the installed workspace: the built-ins
+   * The merged materials list for the installed project: the built-ins
    * followed by the project's own (`source: 'project'`), the same list the
    * desktop's `GET /api/materials` answers — what a viewer's material
    * dropdown or mass readout resolves a part's `.material(id)` against.
@@ -277,7 +286,7 @@ export class BrowserEngineHost {
     return mergeMaterials(this.projectMaterials);
   }
 
-  /** The material a part's `.material(id)` names in this workspace, or undefined for an unknown id. */
+  /** The material a part's `.material(id)` names in this project, or undefined for an unknown id. */
   resolveMaterial(id: string): Material | undefined {
     return resolveMaterial(id, this.projectMaterials);
   }
@@ -474,8 +483,8 @@ export class BrowserEngineHost {
 
   /**
    * Forget the current model (scene, incremental-compare baseline, param
-   * overrides) ahead of loading a different entry from the same workspace —
-   * the viewer's file tabs. The kernel stays booted; setWorkspace() +
+   * overrides) ahead of loading a different entry from the same project —
+   * the viewer's file tabs. The kernel stays booted; setProject() +
    * setModuleEvaluator() then prime the next model.
    */
   unloadModel(): void {
@@ -669,7 +678,7 @@ export class BrowserEngineHost {
    * The render's non-fatal notices, mirroring the desktop's
    * `objectWarnings`: a row's own (`object.warnings`, a custom feature's
    * value its `derive()` ignored), and a `part` row whose `.material(id)`
-   * is in neither the built-in nor the workspace table. The part built;
+   * is in neither the built-in nor the project table. The part built;
    * only its mass is unknown.
    */
   private collectObjectWarnings(result: unknown[]): BrowserObjectBuildError[] {

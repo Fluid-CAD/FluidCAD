@@ -5,7 +5,7 @@ import { basename, extname, join, relative } from 'path';
 import JSZip from 'jszip';
 import { normalizePath } from '../normalize-path.ts';
 import { EsbuildPlugins } from '../packages/esbuild-plugins.ts';
-import { WorkspaceFiles } from '../files/workspace-files.ts';
+import { ProjectFiles } from '../files/project-files.ts';
 import { isScriptPath, readDeclaredUnit } from '../file-unit.ts';
 import { readProjectConfig, type LengthUnit } from '../project-config.ts';
 import type { ParamDefinition } from '../../../lib/dist/index.js';
@@ -22,7 +22,10 @@ import {
 
 export interface PackInputs {
   entryPath: string;
-  workspacePath: string;
+  /** The project the entry belongs to. A caller written against 0.1.0 or earlier may pass it as `workspacePath` instead. */
+  projectPath?: string;
+  /** @deprecated The name of `projectPath` through 0.1.0. */
+  workspacePath?: string;
   fluidcadVersion: string;
   name?: string;
   description?: string;
@@ -45,7 +48,7 @@ export interface PackInputs {
   camera?: ModelPackageCamera;
   /**
    * The project unit to record in the manifest. Callers that already hold
-   * the workspace config pass it; when omitted the packer reads
+   * the project config pass it; when omitted the packer reads
    * `fluidcad.json` itself (`mm` when unset), so a programmatic caller that
    * predates units still produces a complete v3 manifest.
    */
@@ -64,17 +67,17 @@ export interface PackResult {
  * the hub-side loader has a handle on the SceneManager. When there's no
  * init.js, the entry is bundled directly.
  *
- * The bundle is self-contained — every transitively-imported workspace file
+ * The bundle is self-contained — every transitively-imported project file
  * is inlined (npm deps too). The original file text the hub displays comes
  * from the `files/` tree, not from this bundle.
  */
 async function bundleModel(
   entryAbs: string,
   initAbs: string | null,
-  workspaceAbs: string,
+  projectAbs: string,
 ): Promise<string> {
-  const entryRel = './' + normalizePath(relative(workspaceAbs, entryAbs));
-  const initRel = initAbs ? './' + normalizePath(relative(workspaceAbs, initAbs)) : null;
+  const entryRel = './' + normalizePath(relative(projectAbs, entryAbs));
+  const initRel = initAbs ? './' + normalizePath(relative(projectAbs, initAbs)) : null;
   const wrapperSource = initRel
     ? `import sceneManager from ${JSON.stringify(initRel)};\n` +
       `import ${JSON.stringify(entryRel)};\n` +
@@ -84,7 +87,7 @@ async function bundleModel(
   const result = await build({
     stdin: {
       contents: wrapperSource,
-      resolveDir: workspaceAbs,
+      resolveDir: projectAbs,
       sourcefile: '__fluidpkg_entry__.js',
       loader: 'js',
     },
@@ -106,10 +109,10 @@ async function bundleModel(
   return result.outputFiles[0].text;
 }
 
-async function collectImportAssetPaths(workspacePath: string): Promise<string[]> {
+async function collectImportAssetPaths(projectPath: string): Promise<string[]> {
   // STEP imports are stored as cached `.brep` (+ `.colors.json` sidecar) under
   // `imports/` — the engine reads those at render time, not the original
-  // `.step` files. Walk the whole workspace so any `.brep`/`.colors.json` is
+  // `.step` files. Walk the whole project so any `.brep`/`.colors.json` is
   // captured; also include any `.step`/`.stp` originals the user kept around
   // (for display in the hub's file viewer; the engine ignores them).
   const out: string[] = [];
@@ -137,13 +140,13 @@ async function collectImportAssetPaths(workspacePath: string): Promise<string[]>
         const ext = extname(lower);
         const isColors = lower.endsWith('.colors.json');
         if (ext === '.step' || ext === '.stp' || ext === '.brep' || isColors) {
-          out.push(normalizePath(relative(workspacePath, full)));
+          out.push(normalizePath(relative(projectPath, full)));
         }
       }
     }
   }
 
-  await walk(workspacePath);
+  await walk(projectPath);
   return out.sort();
 }
 
@@ -154,7 +157,7 @@ async function collectImportAssetPaths(workspacePath: string): Promise<string[]>
  * all-project-unit package carries no empty map.
  */
 async function collectFileUnits(
-  workspaceAbs: string,
+  projectAbs: string,
   filePaths: string[],
 ): Promise<Record<string, LengthUnit> | null> {
   const units: Record<string, LengthUnit> = {};
@@ -163,7 +166,7 @@ async function collectFileUnits(
     if (!isScriptPath(relPath)) {
       continue;
     }
-    const code = await readFile(join(workspaceAbs, relPath), 'utf8');
+    const code = await readFile(join(projectAbs, relPath), 'utf8');
     const unit = await readDeclaredUnit(code);
     if (unit) {
       units[relPath] = unit;
@@ -175,23 +178,27 @@ async function collectFileUnits(
 
 export async function packModel(inputs: PackInputs): Promise<PackResult> {
   const entryAbs = normalizePath(inputs.entryPath);
-  const workspaceAbs = normalizePath(inputs.workspacePath);
+  const projectPath = inputs.projectPath ?? inputs.workspacePath;
+  if (projectPath === undefined) {
+    throw new Error('packModel needs the project the entry belongs to, as projectPath.');
+  }
+  const projectAbs = normalizePath(projectPath);
 
-  const initPath = join(workspaceAbs, 'init.js');
+  const initPath = join(projectAbs, 'init.js');
   const initAbs = existsSync(initPath) ? normalizePath(initPath) : null;
 
-  const bundle = await bundleModel(entryAbs, initAbs, workspaceAbs);
-  const assetPaths = await collectImportAssetPaths(workspaceAbs);
+  const bundle = await bundleModel(entryAbs, initAbs, projectAbs);
+  const assetPaths = await collectImportAssetPaths(projectAbs);
 
   // The full human tree, minus anything already shipped under assets/ (so large
   // brep/STEP bytes aren't duplicated). assets + files together = the package.
   const assetSet = new Set(assetPaths);
-  const filePaths = (await WorkspaceFiles.collect(workspaceAbs)).filter((p) => !assetSet.has(p));
+  const filePaths = (await ProjectFiles.collect(projectAbs)).filter((p) => !assetSet.has(p));
 
-  const entryRelative = normalizePath(relative(workspaceAbs, entryAbs));
+  const entryRelative = normalizePath(relative(projectAbs, entryAbs));
   const defaultName = basename(entryAbs).replace(/\.fluid\.js$/i, '');
 
-  const projectConfig = readProjectConfig(workspaceAbs);
+  const projectConfig = readProjectConfig(projectAbs);
   const manifest: ModelPackageManifest = {
     schemaVersion: 3,
     name: inputs.name ?? defaultName,
@@ -203,7 +210,7 @@ export async function packModel(inputs: PackInputs): Promise<PackResult> {
     assets: assetPaths,
     files: filePaths,
   };
-  const fileUnits = await collectFileUnits(workspaceAbs, filePaths);
+  const fileUnits = await collectFileUnits(projectAbs, filePaths);
   if (fileUnits) {
     manifest.fileUnits = fileUnits;
   }
@@ -227,11 +234,11 @@ export async function packModel(inputs: PackInputs): Promise<PackResult> {
   zip.file(MANIFEST_FILENAME, JSON.stringify(manifest, null, 2));
   zip.file(BUNDLE_FILENAME, bundle);
   for (const relPath of assetPaths) {
-    const bytes = await readFile(join(workspaceAbs, relPath));
+    const bytes = await readFile(join(projectAbs, relPath));
     zip.file(ASSETS_PREFIX + relPath, bytes);
   }
   for (const relPath of filePaths) {
-    const bytes = await readFile(join(workspaceAbs, relPath));
+    const bytes = await readFile(join(projectAbs, relPath));
     zip.file(FILES_PREFIX + relPath, bytes);
   }
 

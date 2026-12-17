@@ -6,9 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // list (and Enter creates); one that already is a part or an assembly keeps
 // the matching files on top.
 
-const listWorkspaceFiles = vi.fn();
+const listProjectFiles = vi.fn();
 vi.mock('../src/editor/editor-api', () => ({
-  listWorkspaceFiles: (...args: unknown[]) => listWorkspaceFiles(...args),
+  listProjectFiles: (...args: unknown[]) => listProjectFiles(...args),
 }));
 
 import { QuickOpen } from '../src/editor/quick-open';
@@ -19,7 +19,7 @@ function entry(path: string, kind: 'model' | 'module' = 'model') {
 }
 
 async function openWith(paths: Array<ReturnType<typeof entry>>, query: string) {
-  listWorkspaceFiles.mockResolvedValue({ files: paths, folders: [] });
+  listProjectFiles.mockResolvedValue({ files: paths, folders: [] });
   const handlers = { onOpen: vi.fn(), onCreate: vi.fn(), onCreateFolder: vi.fn(async () => {}) };
   const picker = new QuickOpen(handlers);
   const anchor = document.createElement('button');

@@ -1,10 +1,16 @@
 // Global instance registry at ~/.fluidcad/instances.json — lets a single MCP
-// process enumerate every running FluidCAD workspace on this machine.
+// process enumerate every running FluidCAD project on this machine.
 //
 // Read-modify-write is not crash-safe across multiple writers (we have no
 // file lock), but the worst case is a dropped registry entry that the next
 // successful write or stale-prune restores. Atomicity for the file itself is
 // via tmp + rename.
+//
+// Engines of every version share the file: a launcher runs each project on
+// the engine it pins. Through 0.1.0 an entry named its project
+// `workspacePath`, and those engines (and their MCP servers) read an entry
+// without one as a broken file, which their next write would empty. So an
+// entry is written under both names, and read under either.
 
 import fs from 'fs';
 import os from 'os';
@@ -14,7 +20,7 @@ export const REGISTRY_DIR_NAME = '.fluidcad';
 export const REGISTRY_FILE_NAME = 'instances.json';
 
 export type RegistryEntry = {
-  workspacePath: string;
+  projectPath: string;
   port: number;
   pid: number;
   version: string;
@@ -25,6 +31,9 @@ type RegistryFile = {
   schemaVersion: 1;
   instances: RegistryEntry[];
 };
+
+/** An entry as the file holds it: {@link RegistryEntry}, and its project under the name engines through 0.1.0 read. */
+type StoredEntry = RegistryEntry & { workspacePath: string };
 
 const EMPTY: RegistryFile = { schemaVersion: 1, instances: [] };
 
@@ -39,11 +48,7 @@ export function registryFilePath(): string {
 function readRaw(): RegistryFile {
   try {
     const raw = fs.readFileSync(registryFilePath(), 'utf8');
-    const parsed = JSON.parse(raw);
-    if (isRegistryFile(parsed)) {
-      return parsed;
-    }
-    return EMPTY;
+    return parseRegistryFile(JSON.parse(raw)) ?? EMPTY;
   } catch {
     return EMPTY;
   }
@@ -56,30 +61,34 @@ function writeRaw(file: RegistryFile): void {
   const destination = registryFilePath();
   const tmp = path.join(dir, `${REGISTRY_FILE_NAME}.${process.pid}.tmp`);
 
-  const payload = JSON.stringify(file, null, 2) + '\n';
+  const stored: { schemaVersion: 1; instances: StoredEntry[] } = {
+    schemaVersion: 1,
+    instances: file.instances.map((entry) => ({ ...entry, workspacePath: entry.projectPath })),
+  };
+  const payload = JSON.stringify(stored, null, 2) + '\n';
   fs.writeFileSync(tmp, payload, { encoding: 'utf8', mode: 0o644 });
   fs.renameSync(tmp, destination);
 }
 
 /**
- * Add or replace an entry keyed by `workspacePath`. A new entry for an
- * existing workspace (second window) supersedes the prior one.
+ * Add or replace an entry keyed by `projectPath`. A new entry for an
+ * existing project (second window) supersedes the prior one.
  */
 export function addInstance(entry: RegistryEntry): void {
   const file = readRaw();
-  const filtered = file.instances.filter((e) => e.workspacePath !== entry.workspacePath);
+  const filtered = file.instances.filter((e) => e.projectPath !== entry.projectPath);
   filtered.push(entry);
   writeRaw({ schemaVersion: 1, instances: filtered });
 }
 
 /**
- * Remove the entry that matches both workspacePath and pid. Matching on pid
+ * Remove the entry that matches both projectPath and pid. Matching on pid
  * prevents a clean shutdown from clobbering a freshly-restarted instance.
  */
-export function removeInstance(workspacePath: string, pid: number): void {
+export function removeInstance(projectPath: string, pid: number): void {
   const file = readRaw();
   const filtered = file.instances.filter(
-    (e) => !(e.workspacePath === workspacePath && e.pid === pid),
+    (e) => !(e.projectPath === projectPath && e.pid === pid),
   );
   if (filtered.length === file.instances.length) {
     return;
@@ -131,27 +140,46 @@ export function isPidAlive(pid: number): boolean {
   }
 }
 
-function isRegistryFile(value: unknown): value is RegistryFile {
+/** The file's entries, each with its project under `projectPath`; null when the file is not a registry. */
+function parseRegistryFile(value: unknown): RegistryFile | null {
   if (typeof value !== 'object' || value === null) {
-    return false;
+    return null;
   }
   const v = value as Record<string, unknown>;
   if (v.schemaVersion !== 1 || !Array.isArray(v.instances)) {
-    return false;
+    return null;
   }
-  return v.instances.every(isRegistryEntry);
+  const instances: RegistryEntry[] = [];
+  for (const item of v.instances) {
+    const entry = parseRegistryEntry(item);
+    if (!entry) {
+      return null;
+    }
+    instances.push(entry);
+  }
+  return { schemaVersion: 1, instances };
 }
 
-function isRegistryEntry(value: unknown): value is RegistryEntry {
+/**
+ * An entry of the file, its project read from `projectPath`, else from the
+ * `workspacePath` an engine of 0.1.0 or earlier writes alone; null when it is
+ * not an entry.
+ */
+export function parseRegistryEntry(value: unknown): RegistryEntry | null {
   if (typeof value !== 'object' || value === null) {
-    return false;
+    return null;
   }
-  const v = value as Record<string, unknown>;
-  return (
-    typeof v.workspacePath === 'string' &&
-    typeof v.port === 'number' &&
-    typeof v.pid === 'number' &&
-    typeof v.version === 'string' &&
-    typeof v.startedAt === 'string'
-  );
+  const { workspacePath, ...v } = value as Record<string, unknown>;
+  const projectPath = typeof v.projectPath === 'string' ? v.projectPath : workspacePath;
+  if (
+    typeof projectPath !== 'string' ||
+    typeof v.port !== 'number' ||
+    typeof v.pid !== 'number' ||
+    typeof v.version !== 'string' ||
+    typeof v.startedAt !== 'string'
+  ) {
+    return null;
+  }
+  // Fields this engine does not know are kept: a newer engine's, written back as they were.
+  return { ...v, projectPath, port: v.port, pid: v.pid, version: v.version, startedAt: v.startedAt };
 }

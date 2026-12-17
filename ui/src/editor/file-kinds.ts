@@ -1,7 +1,7 @@
 import type { FileKindInfo, FileKindRefusal } from './editor-api';
 
 /**
- * The kinds of workspace file, as the server's registry lists them
+ * The kinds of project file, as the server's registry lists them
  * (`GET /api/file-kinds`, `server/src/file-kinds.ts`): which tab is a model,
  * which a document and which panel opening it opens, and which kinds
  * quick-open offers to create. Read here rather than kept as suffixes in
@@ -43,7 +43,7 @@ export class FileKinds {
 
   /**
    * Ask the server again, after the project's packages changed (a pin, an
-   * install, a removal, the workspace's own package block): a package's
+   * install, a removal, the project's own package block): a package's
    * kinds of document come and go with it. A tab already open is read
    * against the new table the next time it is activated. A failed or
    * malformed answer keeps what is known. Resolves to whether the table

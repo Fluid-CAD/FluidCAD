@@ -36,15 +36,15 @@ const DOCUMENT_TYPE = 'text/html; charset=utf-8';
  * - only a package the panel catalog lists with a panel (`PanelCatalog`):
  *   one the project pins, at exactly the pinned version and with the
  *   pinned files; the newest version in the user library of one it does
- *   not pin; or the open workspace's own package;
+ *   not pin; or the open project's own package;
  * - only a path of plain segments, so nothing climbs out with `..`;
  * - for an installed package, only a path its manifest lists under `ui/`;
- *   for the workspace, whose author has not packed, what its `ui/` folder
+ *   for the project, whose author has not packed, what its `ui/` folder
  *   holds, dot-entries and `node_modules` left out as pack leaves them out;
  * - only the types a `ui/` folder may hold and a page may load;
  * - only a file whose real path, links resolved, is inside the package's
- *   real `ui/` folder, itself inside the package (for the workspace's own:
- *   inside the workspace), and that is within the size pack allows;
+ *   real `ui/` folder, itself inside the package (for the project's own:
+ *   inside the project), and that is within the size pack allows;
  * - but under `_fluidcad/`, a name that is FluidCAD's in every package,
  *   only the panel kit's files (`PanelKit`), never the package's own: the
  *   page of any package the rules above serve finds them beside its own.
@@ -69,15 +69,15 @@ export class PackageUi {
     return PackageUi.locate(pages, segments);
   }
 
-  /** The file `ui/<segments>` of the open workspace's own package, or why it is not served. */
-  static resolveWorkspace(project: string | null, segments: readonly string[]): PackageUiFile | PackageUiRefusal {
+  /** The file `ui/<segments>` of the open project's own package, or why it is not served. */
+  static resolveProject(project: string | null, segments: readonly string[]): PackageUiFile | PackageUiRefusal {
     const bad = PackageUi.badPath(segments);
     if (bad) {
       return bad;
     }
     const pages = PanelCatalog.pages(project, null, null);
     if (!pages) {
-      return { status: 404, code: 'not-offered', error: 'This workspace is not a package that declares a panel.' };
+      return { status: 404, code: 'not-offered', error: 'This project is not a package that declares a panel.' };
     }
     return PackageUi.locate(pages, segments);
   }
@@ -122,7 +122,7 @@ export class PackageUi {
     }
     const shipped = pages.files !== null
       ? pages.files.includes(packagePath)
-      // What pack would ship of a workspace's `ui/`: no dot-entry, nothing under node_modules.
+      // What pack would ship of a project's `ui/`: no dot-entry, nothing under node_modules.
       : !segments.some((part) => part.startsWith('.') || part === 'node_modules');
     if (!shipped) {
       return PackageUi.missing(packagePath);
@@ -142,7 +142,7 @@ export class PackageUi {
     } catch {
       return PackageUi.missing(packagePath);
     }
-    // A `ui/` that is itself a link out of the package (or the workspace) lends nothing.
+    // A `ui/` that is itself a link out of the package (or the project) lends nothing.
     if (!root.startsWith(home + path.sep) || !real.startsWith(root + path.sep)) {
       return { status: 403, code: 'outside-ui', error: `${packagePath} leads outside the package's ${PackageLayout.UI}/ folder.` };
     }

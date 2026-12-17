@@ -18,8 +18,8 @@ import { AppWindow } from '../window/app-window';
 
 export type StartScreenIpcDeps = {
   api: StartApi;
-  /** Open `workspacePath` for a request made on `window`'s start screen (it may focus another window instead). */
-  openFromStartScreen(window: AppWindow, workspacePath: string, options?: { create?: boolean; package?: string }): void;
+  /** Open `projectPath` for a request made on `window`'s start screen (it may focus another window instead). */
+  openFromStartScreen(window: AppWindow, projectPath: string, options?: { create?: boolean; package?: string }): void;
   /** The native folder picker, as a sheet on `window`. */
   promptForProject(window: AppWindow): Promise<string | null>;
   /**
@@ -58,8 +58,8 @@ export function registerStartScreenIpc(deps: StartScreenIpcDeps): void {
   handle('shell:start-feed', () => api.feed());
   handle('shell:start-dismiss-notification', (_window, id) => api.dismissNotification(id));
 
-  handle('shell:start-open', (window, workspacePath) => {
-    deps.openFromStartScreen(window, textArgument(workspacePath, 'a project path'));
+  handle('shell:start-open', (window, projectPath) => {
+    deps.openFromStartScreen(window, textArgument(projectPath, 'a project path'));
   });
 
   handle('shell:start-open-dialog', async (window) => {
@@ -80,12 +80,12 @@ export function registerStartScreenIpc(deps: StartScreenIpcDeps): void {
 
   // The window holding the project closes it as File › Close Project would,
   // asking about unsaved buffers itself; the answer here is only that it was asked.
-  handle('shell:start-close', (_window, workspacePath) => {
-    AppWindow.holding(textArgument(workspacePath, 'a project path'))?.closeProjectCommand();
+  handle('shell:start-close', (_window, projectPath) => {
+    AppWindow.holding(textArgument(projectPath, 'a project path'))?.closeProjectCommand();
     return { ok: true };
   });
 
-  handle('shell:start-forget', (_window, workspacePath) => api.forget(workspacePath));
+  handle('shell:start-forget', (_window, projectPath) => api.forget(projectPath));
 
   handle('shell:start-open-link', (_window, url) => {
     // The page's sanitizer already enforces this; keep the main process just as picky.
@@ -94,11 +94,11 @@ export function registerStartScreenIpc(deps: StartScreenIpcDeps): void {
     }
   });
 
-  handle('shell:start-engine-options', (_window, workspacePath) => api.engineOptions(workspacePath));
+  handle('shell:start-engine-options', (_window, projectPath) => api.engineOptions(projectPath));
 
-  handle('shell:start-preview-upgrade', (window, workspacePath, target) =>
-    api.previewUpgrade(workspacePath, target, (progress) => window.sendUpgradeProgress(progress)),
+  handle('shell:start-preview-upgrade', (window, projectPath, target) =>
+    api.previewUpgrade(projectPath, target, (progress) => window.sendUpgradeProgress(progress)),
   );
 
-  handle('shell:start-apply-pin', (_window, workspacePath, target) => api.applyPin(workspacePath, target));
+  handle('shell:start-apply-pin', (_window, projectPath, target) => api.applyPin(projectPath, target));
 }

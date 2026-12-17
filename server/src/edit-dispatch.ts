@@ -18,7 +18,7 @@ export type EditDispatcherOptions = {
   preflight?: boolean;
   /** How long to wait for the editor's transform round-trip (default 5000ms). */
   ackTimeoutMs?: number;
-  /** The workspace's custom features, for the preflight's producer gates (the feature catalog). */
+  /** The project's custom features, for the preflight's producer gates (the feature catalog). */
   callees?: FeatureCalleeSource;
   /**
    * Refuses an edit aimed at an installed package's file (K8), or at a row

@@ -1,7 +1,7 @@
 import { monaco } from './monaco-setup';
 import type { EngineSymbolEntry } from './editor-api';
 
-type WorkspaceExport = { name: string; kind: monaco.languages.CompletionItemKind };
+type ProjectExport = { name: string; kind: monaco.languages.CompletionItemKind };
 
 /**
  * Auto-import completions for the engine's public API — the one IntelliSense
@@ -20,8 +20,8 @@ type WorkspaceExport = { name: string; kind: monaco.languages.CompletionItemKind
  * name into an existing `import { … } from "fluidcad/…"` or adds a new
  * import line, so accepting one behaves exactly like VS Code.
  *
- * The same treatment covers the project's own files: every workspace source
- * is already a loaded Monaco model (`WorkspaceModels` loads them eagerly so
+ * The same treatment covers the project's own files: every project source
+ * is already a loaded Monaco model (`ProjectModels` loads them eagerly so
  * the TS service can cross-complete), so their top-level `export`s are
  * scanned right out of the models and offered with a relative specifier
  * (`./constants.js`) — multi-file models importing each other this way is a
@@ -53,7 +53,7 @@ export class AutoImportCompletions implements monaco.languages.CompletionItemPro
   /** Per-file export scan, invalidated by the model's own version counter. */
   private readonly exportCache = new Map<
     string,
-    { versionId: number; exports: WorkspaceExport[] }
+    { versionId: number; exports: ProjectExport[] }
   >();
 
   constructor(private readonly symbols: readonly EngineSymbolEntry[]) {}
@@ -100,7 +100,7 @@ export class AutoImportCompletions implements monaco.languages.CompletionItemPro
       });
     }
 
-    for (const found of this.workspaceExports(model)) {
+    for (const found of this.projectExports(model)) {
       if (bound.has(found.name)) {
         continue;
       }
@@ -123,13 +123,13 @@ export class AutoImportCompletions implements monaco.languages.CompletionItemPro
   }
 
   /**
-   * Exports of every other workspace model, each paired with the relative
+   * Exports of every other project model, each paired with the relative
    * specifier that imports it from the current file.
    */
-  private workspaceExports(
+  private projectExports(
     current: monaco.editor.ITextModel,
-  ): Array<WorkspaceExport & { specifier: string }> {
-    const found: Array<WorkspaceExport & { specifier: string }> = [];
+  ): Array<ProjectExport & { specifier: string }> {
+    const found: Array<ProjectExport & { specifier: string }> = [];
     for (const other of monaco.editor.getModels()) {
       if (other === current || other.uri.scheme !== 'file' || other.getLanguageId() !== 'javascript') {
         continue;
@@ -142,14 +142,14 @@ export class AutoImportCompletions implements monaco.languages.CompletionItemPro
     return found;
   }
 
-  private exportsOf(model: monaco.editor.ITextModel): WorkspaceExport[] {
+  private exportsOf(model: monaco.editor.ITextModel): ProjectExport[] {
     const key = model.uri.toString();
     const cached = this.exportCache.get(key);
     if (cached && cached.versionId === model.getVersionId()) {
       return cached.exports;
     }
     const text = model.getValue();
-    const exports: WorkspaceExport[] = [];
+    const exports: ProjectExport[] = [];
     for (const match of text.matchAll(AutoImportCompletions.EXPORT_DECL_RE)) {
       exports.push({ name: match[2], kind: AutoImportCompletions.kindFor(match[1]) });
     }
@@ -293,7 +293,7 @@ let registered = false;
 /**
  * Idempotent: the provider is global to the language, not to an editor.
  * Registered even when the engine table is empty (older server) — the
- * workspace-export half needs no server support at all.
+ * project-export half needs no server support at all.
  */
 export function registerAutoImports(symbols: readonly EngineSymbolEntry[] | undefined): void {
   if (registered) {

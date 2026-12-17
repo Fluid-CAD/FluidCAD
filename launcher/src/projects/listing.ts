@@ -15,33 +15,33 @@ import type { EngineOptions, StartProject } from '../start/contract.ts';
  * captured on close, or a project opened in another window shows up at once.
  */
 
-export type ProjectOpenCheck = (workspacePath: string) => boolean;
+export type ProjectOpenCheck = (projectPath: string) => boolean;
 
 /** What a launcher adds to a listing: which projects it has open, and how its start page loads a preview. */
 export type ListingContext = { isOpen: ProjectOpenCheck; thumbnailUrl: ThumbnailUrl };
 
-export function describeProject(workspacePath: string, lastOpenedAt: string, context: ListingContext): StartProject {
+export function describeProject(projectPath: string, lastOpenedAt: string, context: ListingContext): StartProject {
   // An install the user made wins, a link the engine planted does not count
   // as one, and the pin is read live so a moved pin shows without reopening.
-  const own = isEngineManagedLink(workspacePath) ? null : projectInstalledEngine(workspacePath);
-  const pin = readProjectPin(workspacePath).engine;
+  const own = isEngineManagedLink(projectPath) ? null : projectInstalledEngine(projectPath);
+  const pin = readProjectPin(projectPath).engine;
   const latest = EngineUpgrade.latestVersion();
   return {
-    path: workspacePath,
-    name: path.basename(workspacePath),
+    path: projectPath,
+    name: path.basename(projectPath),
     engine: own ?? pin,
     engineSource: own ? 'own' : pin ? 'pin' : null,
     latest: !own && pin !== null && pin === latest,
-    upgradeTo: EngineUpgrade.pendingFor(workspacePath)?.to ?? null,
+    upgradeTo: EngineUpgrade.pendingFor(projectPath)?.to ?? null,
     lastOpenedAt,
-    open: context.isOpen(workspacePath),
-    thumbnail: thumbnailOf(workspacePath, context.thumbnailUrl),
-    package: ProjectPackage.read(workspacePath),
+    open: context.isOpen(projectPath),
+    thumbnail: thumbnailOf(projectPath, context.thumbnailUrl),
+    package: ProjectPackage.read(projectPath),
   };
 }
 
-function thumbnailOf(workspacePath: string, url: ThumbnailUrl): string | null {
-  const stamp = thumbnailStamp(workspacePath);
+function thumbnailOf(projectPath: string, url: ThumbnailUrl): string | null {
+  const stamp = thumbnailStamp(projectPath);
   return stamp ? url(stamp) : null;
 }
 
@@ -65,8 +65,8 @@ export function listStartProjects(context: ListingContext, root: ProjectsRoot | 
 }
 
 /** What the "Change engine version…" dialog lists for one project. */
-export function engineOptionsFor(workspacePath: string): EngineOptions {
-  const project = describeProject(workspacePath, '', { isOpen: () => false, thumbnailUrl: () => '' });
+export function engineOptionsFor(projectPath: string): EngineOptions {
+  const project = describeProject(projectPath, '', { isOpen: () => false, thumbnailUrl: () => '' });
   return {
     current: project.engine,
     currentSource: project.engineSource,

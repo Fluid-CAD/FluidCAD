@@ -1,7 +1,7 @@
 # FluidCAD MCP server
 
 An [MCP](https://modelcontextprotocol.io) server that lets LLM agents drive a
-running FluidCAD workspace — take screenshots, inspect geometry, edit `.fluid.js`
+running FluidCAD project — take screenshots, inspect geometry, edit `.fluid.js`
 source files, look up the FluidCAD API by symbol or keyword, and find and
 install packages from the FluidCAD hub.
 
@@ -19,7 +19,7 @@ The server is transport-agnostic. It currently ships a stdio transport via
         fluidcad mcp  (this package)      (MCP server)
                   │ HTTP + WS
                   ▼
-       running FluidCAD server            (the workspace you started with `fluidcad serve`
+       running FluidCAD server            (the project you started with `fluidcad serve`
                                            or opened in the desktop app)
 ```
 
@@ -172,17 +172,17 @@ frontmatter matches the server name registered above.
 
 ## Use it
 
-1. Open a workspace in FluidCAD — either in the desktop app, or with
-   `fluidcad serve --workspace /path/to/project`. The server registers
+1. Open a project in FluidCAD — either in the desktop app, or with
+   `fluidcad serve --project /path/to/project`. The server registers
    itself in `~/.fluidcad/instances.json` on startup.
 2. Start a conversation in your MCP client. The agent should call
-   `list_workspaces` first to find your workspace, then pass that path to
+   `list_projects` first to find your project, then pass that path to
    subsequent tools.
 3. Useful first prompts:
-   - *"Take a screenshot of the iso-ftr view of my workspace."*
+   - *"Take a screenshot of the iso-ftr view of my project."*
    - *"What does the `extrude` API look like?"* (uses `get_api_signature`)
    - *"What is a `PlaneLike`?"* (uses `get_type_definition`)
-   - *"List every `.fluid.js` file in the workspace, then show me the shapes
+   - *"List every `.fluid.js` file in the project, then show me the shapes
      in the current scene."*
 
 `get_api_signature` returns the first code block of a function/filter doc.
@@ -237,16 +237,16 @@ npx @modelcontextprotocol/inspector node bin/fluidcad.js mcp
 ```
 
 The inspector opens a browser UI. You can list tools, call each one, and see
-the JSON / image response. Try `list_workspaces` first — it works even with no
-FluidCAD workspaces running (returns an empty array).
+the JSON / image response. Try `list_projects` first — it works even with no
+FluidCAD projects running (returns an empty array).
 
-To exercise the full surface, start a workspace in another terminal first:
+To exercise the full surface, start a project in another terminal first:
 
 ```bash
-node bin/fluidcad.js serve --workspace /path/to/some/project
+node bin/fluidcad.js serve --project /path/to/some/project
 ```
 
-Then call `list_workspaces` in the inspector — the workspace should appear
+Then call `list_projects` in the inspector — the project should appear
 with `alive: true`. From there, `screenshot`, `list_shapes`, `get_scene_summary`
 and so on should all return real data.
 
@@ -264,26 +264,26 @@ npm test -- mcp/tests/tools.screenshot.test.ts
 ```
 
 The tests stub the running FluidCAD server with `undici`'s `MockAgent`, so
-they do not need a real workspace open.
+they do not need a real project open.
 
 ### 3. End-to-end smoke test
 
-A quick way to confirm a full installation works against a real workspace:
+A quick way to confirm a full installation works against a real project:
 
 ```bash
 # terminal 1
-node bin/fluidcad.js serve --workspace examples/
+node bin/fluidcad.js serve --project examples/
 
-# terminal 2 — send `list_workspaces` over stdio and check the JSON-RPC reply
+# terminal 2 — send `list_projects` over stdio and check the JSON-RPC reply
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"0.0.0"}}}' \
   '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
-  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_workspaces","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}' \
   | node bin/fluidcad.js mcp
 ```
 
 You should see two JSON-RPC responses on stdout: the `initialize` reply and a
-`tools/call` reply listing your running workspace.
+`tools/call` reply listing your running project.
 
 ---
 
@@ -291,7 +291,7 @@ You should see two JSON-RPC responses on stdout: the `initialize` reply and a
 
 | Category        | Tools                                                                 |
 | --------------- | --------------------------------------------------------------------- |
-| Discovery       | `list_workspaces`                                                     |
+| Discovery       | `list_projects`                                                       |
 | Docs            | `list_docs`, `read_doc`, `search_docs`, `get_api_signature`, `get_type_definition` |
 | Skills          | `list_skills`, `read_skill` (plus SEP-2640 `skills/list`, `skills/get`, `skill://` resources) |
 | Inspection      | `get_scene_summary`, `list_shapes`, `list_global_params`, `list_materials`, `get_shape_properties`, `get_face_properties`, `get_edge_properties`, `get_compile_error`, `hit_test`, `resolve_selection`, `measure`, `validate` |

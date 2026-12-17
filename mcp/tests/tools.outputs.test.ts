@@ -28,7 +28,7 @@ import type { RegistryEntry } from '../src/types.ts';
 const MIME: Record<string, string> = { dxf: 'image/vnd.dxf', svg: 'image/svg+xml', json: 'application/json' };
 
 let httpServer: http.Server | null = null;
-let workspace: string;
+let project: string;
 let pinned: RegistryEntry;
 /** The bodies posted to `/api/export`, as the route read them. */
 let posted: any[];
@@ -73,11 +73,11 @@ async function serve(host: object): Promise<void> {
     }
     next();
   });
-  app.use('/api', createExportRouter(host as never, workspace));
+  app.use('/api', createExportRouter(host as never, project));
   httpServer = http.createServer(app);
   await new Promise<void>((resolve) => httpServer!.listen(0, '127.0.0.1', () => resolve()));
   const port = (httpServer.address() as { port: number }).port;
-  pinned = { workspacePath: workspace, port, pid: process.pid, version: '0.1.0', startedAt: 'x' };
+  pinned = { projectPath: project, port, pid: process.pid, version: '0.1.0', startedAt: 'x' };
 }
 
 async function connectClient(server: ReturnType<typeof buildServer>): Promise<Client> {
@@ -90,7 +90,7 @@ async function connectClient(server: ReturnType<typeof buildServer>): Promise<Cl
 
 /** Call `name` on an MCP server pinned to the routes: the payload, and whether it is an error. */
 async function call(name: string, args: Record<string, unknown>): Promise<{ isError: boolean; payload: any }> {
-  const server = buildServer({ pinnedWorkspace: pinned });
+  const server = buildServer({ pinnedProject: pinned });
   const client = await connectClient(server);
   try {
     const result = await client.callTool({ name, arguments: args });
@@ -102,7 +102,7 @@ async function call(name: string, args: Record<string, unknown>): Promise<{ isEr
 }
 
 beforeEach(() => {
-  workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-mcp-outputs-')));
+  project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-mcp-outputs-')));
   posted = [];
   ran = [];
   flats = [];
@@ -117,7 +117,7 @@ afterEach(async () => {
     await new Promise<void>((resolve) => httpServer!.close(() => resolve()));
     httpServer = null;
   }
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 describe('export — flat: true and output: "flat-pattern"', () => {
@@ -145,8 +145,8 @@ describe('export — flat: true and output: "flat-pattern"', () => {
   for (const [what, flat, output, body] of SPELLINGS) {
     it(`send the same request and get the same file: ${what}`, async () => {
       await serve(currentHost());
-      const first = await exportShapes({ pinnedWorkspace: pinned, ...flat } as never);
-      const second = await exportShapes({ pinnedWorkspace: pinned, ...output } as never);
+      const first = await exportShapes({ pinnedProject: pinned, ...flat } as never);
+      const second = await exportShapes({ pinnedProject: pinned, ...output } as never);
       expect(first.ok && second.ok).toBe(true);
       expect(posted).toEqual([body, body]);
       expect(ran).toHaveLength(2);
@@ -158,20 +158,20 @@ describe('export — flat: true and output: "flat-pattern"', () => {
   }
 
   it('reaches the engine as its arguments and options, the project\'s layer table under the request\'s', async () => {
-    fs.writeFileSync(path.join(workspace, 'fluidcad.json'), JSON.stringify({ flatExport: { layers: { inner: { color: 3 } } } }));
+    fs.writeFileSync(path.join(project, 'fluidcad.json'), JSON.stringify({ flatExport: { layers: { inner: { color: 3 } } } }));
     await serve(currentHost());
-    const saved = await exportShapes({ pinnedWorkspace: pinned, format: 'dxf', flat: true, part: 'Tray', layers: { outer: { color: 6 } }, saveAsPath: 'tray-flat.dxf' });
+    const saved = await exportShapes({ pinnedProject: pinned, format: 'dxf', flat: true, part: 'Tray', layers: { outer: { color: 6 } }, saveAsPath: 'tray-flat.dxf' });
     expect(saved.ok).toBe(true);
     expect(ran[0].request).toEqual({ format: 'dxf', args: { part: 'Tray' }, options: { layers: { inner: { color: 3 }, outer: { color: 6 } } } });
-    expect(saved.ok && saved.data).toMatchObject({ savedTo: path.join(workspace, 'tray-flat.dxf'), part: 'Tray' });
-    expect(fs.readFileSync(path.join(workspace, 'tray-flat.dxf'), 'utf8')).toBe('drawn dxf');
+    expect(saved.ok && saved.data).toMatchObject({ savedTo: path.join(project, 'tray-flat.dxf'), part: 'Tray' });
+    expect(fs.readFileSync(path.join(project, 'tray-flat.dxf'), 'utf8')).toBe('drawn dxf');
   });
 
   it('against an engine that predates outputs, both send the older body: bendLines folded into the layer table', async () => {
     await serve(predatingHost());
-    const first = await exportShapes({ pinnedWorkspace: pinned, format: 'dxf', flat: true, part: 'Tray', face: 4, layers: { outer: { color: 6 } }, options: { bendLines: false } });
+    const first = await exportShapes({ pinnedProject: pinned, format: 'dxf', flat: true, part: 'Tray', face: 4, layers: { outer: { color: 6 } }, options: { bendLines: false } });
     const second = await exportShapes({
-      pinnedWorkspace: pinned, format: 'dxf', output: 'flat-pattern',
+      pinnedProject: pinned, format: 'dxf', output: 'flat-pattern',
       args: { part: 'Tray', fixed: { face: 4 } }, options: { layers: { outer: { color: 6 } }, bendLines: false },
     });
     const older = {
@@ -189,19 +189,19 @@ describe('export — flat: true and output: "flat-pattern"', () => {
 
   it('refuses a field given twice, flat: true with another output, and the flat pattern\'s fields on another, before anything is sent', async () => {
     await serve(currentHost());
-    const twice = await exportShapes({ pinnedWorkspace: pinned, format: 'dxf', flat: true, part: 'Tray', args: { part: 'Lid' } });
+    const twice = await exportShapes({ pinnedProject: pinned, format: 'dxf', flat: true, part: 'Tray', args: { part: 'Lid' } });
     expect(twice.ok === false && twice.message).toBe('`part` is `args.part`: give it once.');
-    const face = await exportShapes({ pinnedWorkspace: pinned, format: 'dxf', flat: true, face: 2, args: { fixed: { face: 3 } } });
+    const face = await exportShapes({ pinnedProject: pinned, format: 'dxf', flat: true, face: 2, args: { fixed: { face: 3 } } });
     expect(face.ok === false && face.message).toBe('`face` is `args.fixed`: give it once.');
-    const both = await exportShapes({ pinnedWorkspace: pinned, format: 'dxf', flat: true, output: 'nest' });
+    const both = await exportShapes({ pinnedProject: pinned, format: 'dxf', flat: true, output: 'nest' });
     expect(both.ok === false && both.message).toBe('`flat: true` is `output: "flat-pattern"`: give one of them, not `output: "nest"` as well.');
-    const fields = await exportShapes({ pinnedWorkspace: pinned, format: 'json', output: 'nest', part: 'Tray' });
+    const fields = await exportShapes({ pinnedProject: pinned, format: 'json', output: 'nest', part: 'Tray' });
     expect(fields.ok === false && fields.message).toMatch(/^`part`, `face` and `layers` are the flat pattern's/);
-    const view = await exportShapes({ pinnedWorkspace: pinned, format: 'json', output: 'nest', plane: 'top', configuration: 'Wide' });
+    const view = await exportShapes({ pinnedProject: pinned, format: 'json', output: 'nest', plane: 'top', configuration: 'Wide' });
     expect(view.ok === false && view.message).toBe('`plane`, `configuration` do not apply to an output. It takes `format`, `args`, `options` and `saveAsPath`.');
-    const step = await exportShapes({ pinnedWorkspace: pinned, format: 'step', output: 'flat-pattern' });
+    const step = await exportShapes({ pinnedProject: pinned, format: 'step', output: 'flat-pattern' });
     expect(step.ok === false && step.message).toBe('A flat pattern is a DXF or an SVG: `format` must be "dxf" or "svg".');
-    const loose = await exportShapes({ pinnedWorkspace: pinned, format: 'dxf', shapeIds: ['s1'], plane: 'top', options: { bendLines: false } });
+    const loose = await exportShapes({ pinnedProject: pinned, format: 'dxf', shapeIds: ['s1'], plane: 'top', options: { bendLines: false } });
     expect(loose.ok === false && loose.message).toMatch(/^`args` and `options` are an output's: they need `output`/);
     expect(posted).toEqual([]);
   });
@@ -224,7 +224,7 @@ describe('export — another output', () => {
   it('sends its id, its arguments and its options as given, and hands back a JSON file as the file, not as a saved answer', async () => {
     registerObjectList();
     await serve(currentHost());
-    const result = await exportShapes({ pinnedWorkspace: pinned, format: 'json', output: 'mcp-outputs-test:object-list', args: { scope: 'all' }, options: { verbose: true } });
+    const result = await exportShapes({ pinnedProject: pinned, format: 'json', output: 'mcp-outputs-test:object-list', args: { scope: 'all' }, options: { verbose: true } });
     expect(posted).toEqual([{ output: 'mcp-outputs-test:object-list', format: 'json', args: { scope: 'all' }, options: { verbose: true } }]);
     expect(ran).toEqual([{ id: 'mcp-outputs-test:object-list', request: { format: 'json', args: { scope: 'all' }, options: { verbose: true } } }]);
     expect(result.ok).toBe(true);
@@ -237,7 +237,7 @@ describe('export — another output', () => {
 
   it('refuses an id the engine does not list, with the ids it does; and every output but the flat pattern on an engine that predates them', async () => {
     await serve(currentHost());
-    const unknown = await exportShapes({ pinnedWorkspace: pinned, format: 'dxf', output: 'nest' });
+    const unknown = await exportShapes({ pinnedProject: pinned, format: 'dxf', output: 'nest' });
     expect(unknown.ok).toBe(false);
     if (unknown.ok) { return; }
     expect(unknown.code).toBe('invalid-input');
@@ -245,7 +245,7 @@ describe('export — another output', () => {
     expect(unknown.details).toEqual({ outputs: ['flat-manifest', 'flat-pattern'] });
     await new Promise<void>((resolve) => httpServer!.close(() => resolve()));
     await serve(predatingHost());
-    const older = await exportShapes({ pinnedWorkspace: pinned, format: 'json', output: 'nest' });
+    const older = await exportShapes({ pinnedProject: pinned, format: 'json', output: 'nest' });
     expect(older.ok === false && older.code).toBe('invalid-input');
     expect(older.ok === false && older.message).toBe('No output "nest": the engine lists none.');
     expect(posted).toEqual([]);
@@ -253,14 +253,14 @@ describe('export — another output', () => {
 });
 
 describe('the list_outputs tool', () => {
-  it('is read-only and takes only the workspace; export takes output, args and options, and a format of any output', async () => {
+  it('is read-only and takes only the project; export takes output, args and options, and a format of any output', async () => {
     const server = buildServer();
     const client = await connectClient(server);
     try {
       const tools = (await client.listTools()).tools;
       const list = tools.find((t) => t.name === 'list_outputs')!;
       expect(list.annotations).toEqual({ readOnlyHint: true });
-      expect(Object.keys(list.inputSchema.properties ?? {})).toEqual(['workspace']);
+      expect(Object.keys(list.inputSchema.properties ?? {})).toEqual(['project']);
       expect(list.description).toContain('Write one with export');
       const exporter = tools.find((t) => t.name === 'export')!;
       const properties = exporter.inputSchema.properties as Record<string, any>;
@@ -287,10 +287,10 @@ describe('the list_outputs tool', () => {
 
   it('lists none for an engine that predates outputs, and says export with flat: true still writes the flat pattern', async () => {
     await serve(predatingHost());
-    const result = await listOutputs({ pinnedWorkspace: pinned });
+    const result = await listOutputs({ pinnedProject: pinned });
     expect(result).toEqual({
       ok: true,
-      data: { outputs: [], note: 'This workspace\'s FluidCAD engine predates outputs: export with `flat: true` still writes the flat pattern.' },
+      data: { outputs: [], note: 'This project\'s FluidCAD engine predates outputs: export with `flat: true` still writes the flat pattern.' },
     });
   });
 

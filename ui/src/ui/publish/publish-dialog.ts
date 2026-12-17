@@ -31,7 +31,7 @@ const ROW = 'flex items-center gap-x-3 gap-y-1 flex-wrap';
 const ROW_ACTIONS = 'flex items-center gap-0.5 shrink-0 ml-auto -my-1';
 
 /**
- * Publishing the workspace's package from the top bar (ui-packages-plan
+ * Publishing the project's package from the top bar (ui-packages-plan
  * N4, U6–U10): `fluidcad publish` as a dialog, over {@link PublishState}'s
  * routes, step for step and sentence for sentence with the CLI's
  * `PublishView`:
@@ -460,7 +460,7 @@ export class PublishDialog {
       text = pkg.problem;
       lead = 'Fix fluidcad.json, then try again.';
     } else if (pkg && !pkg.package && !loading) {
-      text = 'This workspace has no package block in its fluidcad.json. Publishing needs a package workspace (New Package on the start screen, or fluidcad init --package @handle/name).';
+      text = 'This project has no package block in its fluidcad.json. Publishing needs a package project (New Package on the start screen, or fluidcad init --package @handle/name).';
     }
     PublishDialog.toggle(this.problem, text !== null);
     if (text === null) {

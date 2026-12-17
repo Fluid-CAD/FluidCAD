@@ -1,6 +1,6 @@
 import type { Scene } from 'three';
 import type { PlaneData, SceneObjectRender, SketchImageData } from '../types';
-import { rawWorkspaceFileUrl } from '../editor/editor-api';
+import { rawProjectFileUrl } from '../editor/editor-api';
 import { ReferenceImageLoader, type LoadedImage, type PixelSize } from './reference-image-loader';
 import { SketchReferenceImage } from './sketch-reference-image';
 
@@ -179,7 +179,7 @@ export class ReferenceImageController implements ReferenceImageHost {
 
   /** The URL that serves `src` as written in the model at `modelFile`. */
   static imageUrl(modelFile: string, src: string): string {
-    return rawWorkspaceFileUrl(ReferenceImageController.resolveSrc(modelFile, src));
+    return rawProjectFileUrl(ReferenceImageController.resolveSrc(modelFile, src));
   }
 
   /**

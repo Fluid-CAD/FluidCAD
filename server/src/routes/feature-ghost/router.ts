@@ -126,7 +126,7 @@ import {
  * the feature up; without one, custom features draw no ghost.
  */
 export type FeatureGhostRouterOptions = {
-  /** The workspace's feature catalog: what a custom feature ghost names by id. */
+  /** The project's feature catalog: what a custom feature ghost names by id. */
   catalog?: GhostFeatureCatalog;
   /** The global-parameters catalog, so a dialog value reading an imported global previews (§2.8). */
   globals?: GlobalParamCatalog;

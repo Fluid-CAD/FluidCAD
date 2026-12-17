@@ -16,7 +16,7 @@ import { PackageCaller } from "../helpers/asset-callers/package-caller.js";
 import { twoFontFiles, type FontFile } from "../helpers/font-files.js";
 
 // An installed package's load() and .font() read the package's own files,
-// the consumer's calls read the workspace's — decided by the file that wrote
+// the consumer's calls read the project's — decided by the file that wrote
 // the call, through the source a host installs. PackageCaller's file stands
 // for a package file (the source maps it, and only it, to the package
 // directory); this test file stands for the consumer's own code.
@@ -25,7 +25,7 @@ const PACKAGE_LABEL = "@acme/kit@1.0.0";
 const PACKAGE_KEY = "packages/@acme/kit/1.0.0/";
 
 let scratch: string;
-let workspace: string;
+let project: string;
 let packageDir: string;
 let previousRoot: string;
 let previousSource: AssetRootSource | null = null;
@@ -66,17 +66,17 @@ describe("AssetRoots", () => {
 
   beforeAll(() => {
     scratch = fs.mkdtempSync(join(fs.realpathSync(os.tmpdir()), "fluidcad-asset-roots-"));
-    workspace = join(scratch, "ws");
+    project = join(scratch, "ws");
     packageDir = join(scratch, "library", "@acme", "kit", "1.0.0");
-    fs.mkdirSync(workspace, { recursive: true });
+    fs.mkdirSync(project, { recursive: true });
     fs.mkdirSync(packageDir, { recursive: true });
     small = stepOf(10);
     large = stepOf(20);
-    // The same name in both: the workspace's is the small box, the package's the large one.
-    FileImport.importFile(workspace, "motor.step", small);
+    // The same name in both: the project's is the small box, the package's the large one.
+    FileImport.importFile(project, "motor.step", small);
     FileImport.importFile(packageDir, "motor.step", large);
-    // Only the workspace has this one: a package must not fall back to it.
-    FileImport.importFile(workspace, "mine.step", small);
+    // Only the project has this one: a package must not fall back to it.
+    FileImport.importFile(project, "mine.step", small);
   });
 
   afterAll(() => {
@@ -85,7 +85,7 @@ describe("AssetRoots", () => {
 
   beforeEach(() => {
     previousRoot = getSceneManager().rootPath;
-    getSceneManager().rootPath = workspace;
+    getSceneManager().rootPath = project;
     setAssetProvider(null);
     previousSource = AssetRoots.use(null);
   });
@@ -97,7 +97,7 @@ describe("AssetRoots", () => {
   });
 
   describe("with no source installed", () => {
-    it("reads every load() under the workspace, a package file's too, and reads no stack", () => {
+    it("reads every load() under the project, a package file's too, and reads no stack", () => {
       const captured: string[] = [];
       const callerFile = AssetRoots.callerFile;
       AssetRoots.callerFile = () => {
@@ -121,12 +121,12 @@ describe("AssetRoots", () => {
       expect(volumeLoadedBy(PackageCaller.load("motor"))).toBeCloseTo(8000, 6);
     });
 
-    it("reads the consumer's own call under the workspace's imports/", () => {
+    it("reads the consumer's own call under the project's imports/", () => {
       installPackageSource();
       expect(volumeLoadedBy(load("motor"))).toBeCloseTo(1000, 6);
     });
 
-    it("reads the workspace's imports/ for a package file's call with { from: 'project' }", () => {
+    it("reads the project's imports/ for a package file's call with { from: 'project' }", () => {
       installPackageSource();
       expect(volumeLoadedBy(PackageCaller.load("motor", { from: "project" }))).toBeCloseTo(1000, 6);
     });
@@ -142,7 +142,7 @@ describe("AssetRoots", () => {
       expect(volumeLoadedBy(loaded)).toBeCloseTo(1000, 6);
     });
 
-    it("fails a package's missing asset naming the package, never reading the workspace's file of that name", () => {
+    it("fails a package's missing asset naming the package, never reading the project's file of that name", () => {
       installPackageSource();
       const loaded = PackageCaller.load("mine") as LoadFile;
       render();
@@ -153,7 +153,7 @@ describe("AssetRoots", () => {
       expect(loaded.getShapes()).toEqual([]);
     });
 
-    it("keeps the workspace's message for a missing asset outside any package", () => {
+    it("keeps the project's message for a missing asset outside any package", () => {
       installPackageSource();
       const loaded = load("nothing") as LoadFile;
       render();
@@ -167,10 +167,10 @@ describe("AssetRoots", () => {
       expect(loaded.getError()).toBe("Asset path ../motor.brep leads outside @acme/kit@1.0.0");
     });
 
-    it("refuses a name that climbs out of the workspace", () => {
+    it("refuses a name that climbs out of the project", () => {
       const loaded = load("../../motor") as LoadFile;
       render();
-      expect(loaded.getError()).toBe("Asset path ../motor.brep leads outside the workspace");
+      expect(loaded.getError()).toBe("Asset path ../motor.brep leads outside the project");
     });
 
     it("refuses a from value it does not know", () => {
@@ -190,9 +190,9 @@ describe("AssetRoots", () => {
     it("never matches a load of the same name under another root", () => {
       installPackageSource();
       const fromPackage = PackageCaller.load("motor") as LoadFile;
-      const fromWorkspace = load("motor") as LoadFile;
-      expect(fromPackage.compareTo(fromWorkspace)).toBe(false);
-      expect(fromWorkspace.compareTo(load("motor") as LoadFile)).toBe(true);
+      const fromProject = load("motor") as LoadFile;
+      expect(fromPackage.compareTo(fromProject)).toBe(false);
+      expect(fromProject.compareTo(load("motor") as LoadFile)).toBe(true);
       expect(fromPackage.compareTo(PackageCaller.load("motor") as LoadFile)).toBe(true);
     });
 
@@ -201,7 +201,7 @@ describe("AssetRoots", () => {
       const asked: string[] = [];
       setAssetProvider((rel) => {
         asked.push(rel);
-        const file = rel.startsWith(PACKAGE_KEY) ? join(packageDir, rel.slice(PACKAGE_KEY.length)) : join(workspace, rel);
+        const file = rel.startsWith(PACKAGE_KEY) ? join(packageDir, rel.slice(PACKAGE_KEY.length)) : join(project, rel);
         return fs.existsSync(file) ? fs.readFileSync(file) : null;
       });
       expect(volumeLoadedBy(PackageCaller.load("motor"))).toBeCloseTo(8000, 6);
@@ -229,9 +229,9 @@ describe("AssetRoots", () => {
       if (!fonts) {
         return;
       }
-      fs.mkdirSync(join(workspace, "fonts"), { recursive: true });
+      fs.mkdirSync(join(project, "fonts"), { recursive: true });
       fs.mkdirSync(join(packageDir, "fonts"), { recursive: true });
-      fs.copyFileSync(fonts[0].path, join(workspace, "fonts", "brand.ttf"));
+      fs.copyFileSync(fonts[0].path, join(project, "fonts", "brand.ttf"));
       fs.copyFileSync(fonts[1].path, join(packageDir, "fonts", "brand.ttf"));
     });
 
@@ -241,7 +241,7 @@ describe("AssetRoots", () => {
       return FontRegistry.resolve({ font: "fonts/brand.ttf", root }).familyName;
     }
 
-    it("reads a package file's font file in the package, the consumer's in the workspace", () => {
+    it("reads a package file's font file in the package, the consumer's in the project", () => {
       if (!fonts) {
         return; // no two .ttf families on this machine to copy; skip
       }
@@ -256,11 +256,11 @@ describe("AssetRoots", () => {
       if (!fonts) {
         return; // no two .ttf families on this machine to copy; skip
       }
-      const workspaceFont = fs.readFileSync(fonts[0].path);
+      const projectFont = fs.readFileSync(fonts[0].path);
       const packageFont = fs.readFileSync(fonts[1].path);
       setAssetProvider((rel) => {
         if (rel === "fonts/brand.ttf") {
-          return workspaceFont;
+          return projectFont;
         }
         return rel === `${PACKAGE_KEY}fonts/brand.ttf` ? packageFont : null;
       });
@@ -272,10 +272,10 @@ describe("AssetRoots", () => {
       }
     });
 
-    it("fails a package's missing font file naming the package, never reading the workspace's", () => {
+    it("fails a package's missing font file naming the package, never reading the project's", () => {
       installPackageSource();
-      fs.mkdirSync(join(workspace, "fonts"), { recursive: true });
-      fs.writeFileSync(join(workspace, "fonts", "only-here.ttf"), "not read");
+      fs.mkdirSync(join(project, "fonts"), { recursive: true });
+      fs.writeFileSync(join(project, "fonts", "only-here.ttf"), "not read");
       const text = PackageCaller.text("A", "fonts/only-here.ttf");
       const root = (text as unknown as { _fontRoot: AssetRoot | null })._fontRoot;
       expect(() => FontRegistry.resolve({ font: "fonts/only-here.ttf", root })).toThrow(

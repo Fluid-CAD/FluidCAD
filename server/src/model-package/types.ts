@@ -38,7 +38,7 @@ export interface ModelPackageManifest {
   createdAt: string;
   entry: string;
   /**
-   * True when the workspace had an `init.js`. Its code is bundled at the top of
+   * True when the project had an `init.js`. Its code is bundled at the top of
    * `bundle.js` so the engine pipeline is set up before the entry runs, and the
    * bundle's `default` export is init's default (the SceneManager). The original
    * `init.js` text is still in the `files` tree for display.
@@ -53,7 +53,7 @@ export interface ModelPackageManifest {
   unit: LengthUnit;
   assets: string[];
   /**
-   * Workspace-relative paths of every non-ignored file in the workspace
+   * Project-relative paths of every non-ignored file in the project
    * (Pack v2), shipped verbatim under `files/<path>`. The full human tree —
    * README, package.json, configs, the `.fluid.js` sources — that the hub's
    * file viewer lists and serves, separate from the self-contained `bundle.js`
@@ -68,7 +68,7 @@ export interface ModelPackageManifest {
    */
   files: string[];
   /**
-   * Per-file `unit('…')` declarations, keyed by the same workspace-relative
+   * Per-file `unit('…')` declarations, keyed by the same project-relative
    * path used in `files`, read statically from each script's source (no
    * execution). Only files that declare a unit appear; every other script is
    * on the project `unit`. Kept beside `files` rather than turning its
@@ -79,7 +79,7 @@ export interface ModelPackageManifest {
    * The project's own materials (`fluidcad.json` `"materials"`), lifted out
    * of the excluded file like `unit` so a part's `.material(id)` resolves
    * on the hub; absent when the project declares none. Seeds
-   * `BrowserEngineHost.setWorkspace(…, { materials })`.
+   * `BrowserEngineHost.setProject(…, { materials })`.
    */
   materials?: ProjectMaterials;
   /**
@@ -126,8 +126,8 @@ export interface ModelPackageConfigurations {
  *                      hasInit), then the entry; bundle's default export
  *                      is init's default (SceneManager) when present
  *   assets/<path>    — raw bytes of imported STEP files, paths preserved
- *                      relative to the workspace root
- *   files/<path>     — every non-ignored workspace file (Pack v2), verbatim;
+ *                      relative to the project root
+ *   files/<path>     — every non-ignored project file (Pack v2), verbatim;
  *                      the full human tree the hub viewer lists and serves.
  *                      Excludes anything already under assets/ to avoid
  *                      duplicate bytes.

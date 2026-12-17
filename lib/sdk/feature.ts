@@ -1098,7 +1098,7 @@ export abstract class Feature<V extends FeatureValues = FeatureValues, N extends
 
   /**
    * The base checks (operation, scope, transform), then the values. The type
-   * is compared by id, never by class: a workspace module is evaluated anew
+   * is compared by id, never by class: a project module is evaluated anew
    * on every render, so the same feature arrives as a new class each time.
    * An operation the metadata stopped (or started) offering is a change too,
    * though the statement reads the same.

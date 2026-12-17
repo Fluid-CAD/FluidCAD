@@ -27,7 +27,7 @@ const TABLE = {
 let fakeHome: string;
 let homeSpy: ReturnType<typeof vi.spyOn>;
 let fakeServer: http.Server | null = null;
-let workspace: string;
+let project: string;
 let requests: { method: string; url: string; body: any }[];
 let table: typeof TABLE;
 
@@ -47,7 +47,7 @@ function startFakeServer(): Promise<number> {
         };
         switch (url) {
           case '/api/health':
-            return json(200, { ok: true, version: '0.0.47', workspacePath: workspace, startedAt: 'x', pid: process.pid });
+            return json(200, { ok: true, version: '0.0.47', projectPath: project, startedAt: 'x', pid: process.pid });
           case '/api/configurations':
             return json(200, table);
           case '/api/configurations/select':
@@ -56,7 +56,7 @@ function startFakeServer(): Promise<number> {
           case '/api/recompute':
             return json(200, { success: true, state: 'rendered', objectErrors: [] });
           case '/api/scene/summary':
-            return json(200, { schemaVersion: 1, file: `${workspace}/rack.assembly.js`, objects: [], configurations: table });
+            return json(200, { schemaVersion: 1, file: `${project}/rack.assembly.js`, objects: [], configurations: table });
           case '/api/export':
             res.writeHead(200, { 'content-type': 'application/step' });
             return res.end('ISO-10303-21;');
@@ -81,12 +81,12 @@ function startFakeServer(): Promise<number> {
 beforeEach(async () => {
   fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-mcp-config-home-'));
   homeSpy = vi.spyOn(os, 'homedir').mockReturnValue(fakeHome);
-  workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-mcp-config-ws-')));
+  project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-mcp-config-ws-')));
   requests = [];
   table = { ...TABLE };
   const port = await startFakeServer();
   const entry: RegistryEntry = {
-    workspacePath: workspace,
+    projectPath: project,
     port,
     pid: process.pid,
     version: '0.0.47',
@@ -99,7 +99,7 @@ beforeEach(async () => {
 afterEach(async () => {
   homeSpy.mockRestore();
   fs.rmSync(fakeHome, { recursive: true, force: true });
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
   if (fakeServer) {
     await new Promise<void>((resolve) => fakeServer!.close(() => resolve()));
     fakeServer = null;
@@ -209,7 +209,7 @@ describe('over MCP', () => {
         expect(Object.keys((byName.get(name)?.inputSchema as any)?.properties ?? {})).toContain('configuration');
       }
 
-      const result = await client.callTool({ name: 'select_configuration', arguments: { workspace, name: 'Huge' } });
+      const result = await client.callTool({ name: 'select_configuration', arguments: { project, name: 'Huge' } });
       expect(result.isError).toBe(true);
       const payload = JSON.parse((result.content as any[])[0].text);
       expect(payload).toMatchObject({ code: 'unknown-configuration', details: { names: ['Compact', 'Wide'] } });

@@ -12,17 +12,17 @@ import JSZip from 'jszip';
  * the compiled server (`npm run build:server` first).
  *
  * - `archives/*.fluidpkg`: one valid package packed by `packPackage` from
- *   `server/tests/fixtures/conformance-workspace` (the H3b layout, with a
+ *   `server/tests/fixtures/conformance-project` (the H3b layout, with a
  *   `docs/` page and image), one archive per `PackageArchive` refusal, and
  *   hand-made archives FluidCAD's check passes but the hub refuses (its
  *   layout, `docs/` and identity rules); then a generated package packed
- *   from `server/tests/fixtures/generated-workspace` (a `definePart` and a
+ *   from `server/tests/fixtures/generated-project` (a `definePart` and a
  *   `defineAssembly`, their schemas' images resolved package-relative),
  *   the hand-made archive the hub refuses for a schema image it lacks, and
  *   the when-grammar ones (conditional defaults and visibleWhen lists: one
  *   the SDK takes, one chain and one empty list it refuses). Every
  *   package is `@acme/kit` (HD30: the manifest holds the scoped name; the
- *   generated workspace is renamed as it is copied), with plain feature
+ *   generated project is renamed as it is copied), with plain feature
  *   ids; the hub's tests upload them at `@acme/kit`;
  * - `expected.json`: each archive's verdict from `PackageArchive.inspect`
  *   (`ok` with its integrity and warnings, or the refusal code), and the
@@ -40,9 +40,9 @@ import JSZip from 'jszip';
  */
 class PackageConformance {
   static REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  static WORKSPACE = path.join(PackageConformance.REPO, 'server', 'tests', 'fixtures', 'conformance-workspace');
-  /** The generated definitions' workspace (`definePart` / `defineAssembly`), packed as `@acme/kit` too. */
-  static GENERATED_WORKSPACE = path.join(PackageConformance.REPO, 'server', 'tests', 'fixtures', 'generated-workspace');
+  static PROJECT = path.join(PackageConformance.REPO, 'server', 'tests', 'fixtures', 'conformance-project');
+  /** The generated definitions' project (`definePart` / `defineAssembly`), packed as `@acme/kit` too. */
+  static GENERATED_PROJECT = path.join(PackageConformance.REPO, 'server', 'tests', 'fixtures', 'generated-project');
   static PRE_LAYOUT = path.join(PackageConformance.REPO, 'server', 'tests', 'fixtures', 'pre-layout', 'acme-kit-0.1.0.fluidpkg');
   static DIST = path.join(PackageConformance.REPO, 'server', 'dist', 'packages');
 
@@ -152,30 +152,30 @@ class PackageConformance {
   // The valid package
   // ---------------------------------------------------------------------------
 
-  /** `packPackage` over a copy of the conformance workspace: `{ zip, files }`, `files` with `manifest.json`. */
+  /** `packPackage` over a copy of the conformance project: `{ zip, files }`, `files` with `manifest.json`. */
   async packValid() {
-    return this.pack(PackageConformance.WORKSPACE, 'kit');
+    return this.pack(PackageConformance.PROJECT, 'kit');
   }
 
   /**
-   * `packPackage` over a copy of the generated workspace, renamed to the
+   * `packPackage` over a copy of the generated project, renamed to the
    * conformance package's name and version in the copy's `fluidcad.json`
    * (the hub's tests upload every archive at `@acme/kit`).
    */
   async packGenerated() {
-    return this.pack(PackageConformance.GENERATED_WORKSPACE, 'generated', (config) => {
+    return this.pack(PackageConformance.GENERATED_PROJECT, 'generated', (config) => {
       config.package.name = PackageConformance.NAME;
       config.package.version = PackageConformance.VERSION;
     });
   }
 
-  /** A workspace copied into the scratch dir (its `fluidcad.json` edited when asked) and packed at the fixed engine version. */
+  /** A project copied into the scratch dir (its `fluidcad.json` edited when asked) and packed at the fixed engine version. */
   async pack(source, name, editConfig) {
     const { packPackage } = await import(pathToFileURL(path.join(PackageConformance.DIST, 'package-builder.js')).href);
-    const workspace = path.join(this.scratch, name);
-    fs.cpSync(source, workspace, { recursive: true });
+    const project = path.join(this.scratch, name);
+    fs.cpSync(source, project, { recursive: true });
     if (editConfig) {
-      const configPath = path.join(workspace, 'fluidcad.json');
+      const configPath = path.join(project, 'fluidcad.json');
       const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
       editConfig(config);
       fs.writeFileSync(configPath, PackageConformance.json(config));
@@ -185,7 +185,7 @@ class PackageConformance {
     console.log = () => {};
     let result;
     try {
-      result = await packPackage({ workspacePath: workspace, fluidcadVersion: PackageConformance.ENGINE });
+      result = await packPackage({ projectPath: project, fluidcadVersion: PackageConformance.ENGINE });
     } finally {
       console.log = log;
     }
@@ -224,7 +224,7 @@ class PackageConformance {
     return [
       {
         file: 'valid.fluidpkg',
-        about: 'packed by packPackage from conformance-workspace: three features (icons, option images, raw OpenCascade), a part with a parameter, a factory part, an assembly, README, CHANGELOG and LICENSE, and docs/standoff.md with its image docs/images/standoff.svg and a link to ../README.md',
+        about: 'packed by packPackage from conformance-project: three features (icons, option images, raw OpenCascade), a part with a parameter, a factory part, an assembly, README, CHANGELOG and LICENSE, and docs/standoff.md with its image docs/images/standoff.svg and a link to ../README.md',
         fluidcad: 'ok', hub: 'ok',
         build: async () => valid.zip,
       },
@@ -354,7 +354,7 @@ class PackageConformance {
       },
       // ---- docs/ (package-docs DOC6): optional; pack refuses these, FluidCAD installs them, the hub refuses them ----
       {
-        file: 'no-docs.fluidpkg', about: 'the valid package without its docs/ folder: what pack writes for a workspace with no docs/, as before docs/ shipped', fluidcad: 'ok', hub: 'ok',
+        file: 'no-docs.fluidpkg', about: 'the valid package without its docs/ folder: what pack writes for a project with no docs/, as before docs/ shipped', fluidcad: 'ok', hub: 'ok',
         build: withManifest((m, files) => {
           for (const rel of Object.keys(files)) {
             if (rel.startsWith('docs/')) {
@@ -399,7 +399,7 @@ class PackageConformance {
     return [
       {
         file: 'generated.fluidpkg',
-        about: 'packed by packPackage from generated-workspace, renamed @acme/kit: a definePart (parts/spur.part.js: its feature\'s dialog, the icon and option images under features/) and a defineAssembly (assemblies/crate.assembly.js: the generator\'s option images under features/lib/img), each entry with its schema, assetModules and resolved images',
+        about: 'packed by packPackage from generated-project, renamed @acme/kit: a definePart (parts/spur.part.js: its feature\'s dialog, the icon and option images under features/) and a defineAssembly (assemblies/crate.assembly.js: the generator\'s option images under features/lib/img), each entry with its schema, assetModules and resolved images',
         fluidcad: 'ok', hub: 'ok',
         build: async () => generated.zip,
       },

@@ -7,6 +7,7 @@ import {
   parseInterfereOptions,
 } from '../lib/interfere.js';
 import { postJson, withServer } from '../lib/server-client.js';
+import { projectOption, workspaceOption } from '../lib/options.js';
 
 /**
  * `fluidcad interfere` — the interference check of `POST /api/interfere` from
@@ -25,7 +26,8 @@ export function registerInterfereCommand(program) {
   program
     .command('interfere')
     .description('Check the model for parts or assembly instances that occupy the same space')
-    .option('-w, --workspace <path>', 'workspace directory (defaults to cwd)')
+    .addOption(projectOption('project directory (defaults to cwd)'))
+    .addOption(workspaceOption())
     .option('-e, --entry <file>', 'entry model file: .part.js, .assembly.js or .fluid.js (auto-detected if only one exists)')
     .option('-p, --port <port>', 'check the scene of the running server on this port instead of discovering one')
     .option('--timeout <sec>', 'seconds to wait for the server to come up', '60')

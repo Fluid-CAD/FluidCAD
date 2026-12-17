@@ -34,7 +34,7 @@ async function serve(options: { env?: Record<string, string>; hubUrl?: string } 
   const app = express();
   app.use(express.json());
   app.use('/api', createHubRouter({
-    workspacePath: '',
+    projectPath: '',
     engineVersion: ENGINE,
     sdkVersion: 1,
     env: { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin, ...options.env },

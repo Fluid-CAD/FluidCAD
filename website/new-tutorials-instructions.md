@@ -79,7 +79,7 @@ In this tutorial, you'll build ... based on the [original design by <Author>](<u
 
 ## Before you start
 
-Open a workspace and create `<name>.fluid.js` with **+** in the top bar. Then the UI habits used throughout:
+Open a project and create `<name>.fluid.js` with **+** in the top bar. Then the UI habits used throughout:
 - **Ctrl+click** adds to a selection; a plain click replaces it.
 - The **constraint bar** appears while sketching; hover a button for its name.
 - The **DOF pill** counts what is left; *Fully constrained* when done.

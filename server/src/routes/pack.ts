@@ -19,13 +19,13 @@ export type PackJsonResponse = {
 };
 
 /**
- * `POST /api/pack` — pack the open workspace's package (`fluidcad.json`
+ * `POST /api/pack` — pack the open project's package (`fluidcad.json`
  * `package`, exports from its `features/`, `parts/` and `assemblies/`
  * folders) into a `.fluidpkg` (research §2), as `fluidcad pack` does, and
- * return the archive (application/zip). The workspace's running engine
+ * return the archive (application/zip). The project's running engine
  * evaluates the exports, so nothing boots twice; a file whose editor
  * buffer differs from the disk is refused, because the disk is what ships.
- * Nothing is written to the workspace.
+ * Nothing is written to the project.
  *
  * With `{ "format": "json" }` the answer is a {@link PackJsonResponse}
  * instead: the same archive in base64, beside the contents by folder (the
@@ -40,7 +40,7 @@ export type PackJsonResponse = {
  */
 export function createPackRouter(
   fluidCadServer: FluidCadServer,
-  workspacePath: string,
+  projectPath: string,
   fluidcadVersion: string,
 ): Router {
   const router = Router();
@@ -48,7 +48,7 @@ export function createPackRouter(
   router.post('/pack', async (req, res) => {
     const asJson = req.body?.format === 'json';
     try {
-      const { manifest, zip, warnings } = await packPackage({ workspacePath, fluidcadVersion, engine: fluidCadServer });
+      const { manifest, zip, warnings } = await packPackage({ projectPath, fluidcadVersion, engine: fluidCadServer });
       const fileName = PackageLayout.archiveName(manifest.name, manifest.version);
       if (asJson) {
         const body: PackJsonResponse = {

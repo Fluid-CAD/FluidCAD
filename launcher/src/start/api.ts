@@ -69,7 +69,7 @@ export function versionArgument(value: unknown): string {
 
 /**
  * `value`, when it is a package name (`@handle/name`) for a new package
- * workspace; undefined when none was given (a plain new project). Checked
+ * project; undefined when none was given (a plain new project). Checked
  * here so a malformed name never reaches the engine's `init --package`.
  */
 export function packageNameArgument(value: unknown): string | undefined {
@@ -86,12 +86,12 @@ export function packageNameArgument(value: unknown): string | undefined {
 export type StartApiHost = {
   /** The launcher's version: what the page is told, and what a notification's `minVersion` gates on. */
   appVersion: string;
-  /** Whether this launcher has `workspacePath` open: in a window, or behind a tab. */
-  isOpen(workspacePath: string): boolean;
+  /** Whether this launcher has `projectPath` open: in a window, or behind a tab. */
+  isOpen(projectPath: string): boolean;
   /** Where this launcher's start page loads previews from. */
   thumbnailUrl: ThumbnailUrl;
-  /** Whatever shows `workspacePath` right now, for a pin change to reopen it. */
-  openProjectFor(workspacePath: string): ReopenTarget | null;
+  /** Whatever shows `projectPath` right now, for a pin change to reopen it. */
+  openProjectFor(projectPath: string): ReopenTarget | null;
   /** Something every start screen shows has changed: the recents, a pin, a preview. */
   changed(): void;
   /** The folder every project lives in, when this launcher keeps them in one (`npx fluidcad --projects`). */
@@ -133,30 +133,30 @@ export class StartApi {
     dismissNotification(textArgument(id, 'a notification id'));
   }
 
-  forget(workspacePath: unknown): void {
-    forgetProject(pathArgument(workspacePath, 'a project path'));
+  forget(projectPath: unknown): void {
+    forgetProject(pathArgument(projectPath, 'a project path'));
     this.host.changed();
   }
 
-  engineOptions(workspacePath: unknown): EngineOptions {
-    return engineOptionsFor(pathArgument(workspacePath, 'a project path'));
+  engineOptions(projectPath: unknown): EngineOptions {
+    return engineOptionsFor(pathArgument(projectPath, 'a project path'));
   }
 
   /** Rebuild the project on both engines and report what moved. Commits nothing. */
   previewUpgrade(
-    workspacePath: unknown,
+    projectPath: unknown,
     version: unknown,
     onProgress: (progress: UpgradeProgressMessage) => void,
   ): Promise<UpgradePreview> {
-    const project = pathArgument(workspacePath, 'a project path');
+    const project = pathArgument(projectPath, 'a project path');
     return EngineUpgrade.preview(project, versionArgument(version), (message) =>
-      onProgress({ workspacePath: project, message }),
+      onProgress({ projectPath: project, message }),
     );
   }
 
   /** Move the pin; an open project is reopened on it. */
-  async applyPin(workspacePath: unknown, version: unknown): Promise<ActionResult> {
-    const result = await EngineUpgrade.apply(pathArgument(workspacePath, 'a project path'), versionArgument(version), {
+  async applyPin(projectPath: unknown, version: unknown): Promise<ActionResult> {
+    const result = await EngineUpgrade.apply(pathArgument(projectPath, 'a project path'), versionArgument(version), {
       openProjectFor: (project) => this.host.openProjectFor(project),
     });
     this.host.changed();

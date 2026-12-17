@@ -4,7 +4,7 @@ import { EsbuildPlugins } from './esbuild-plugins.ts';
 import { PackageResolver } from './resolver.ts';
 
 export type ModuleClosureOptions = {
-  /** The modules to start from, as specifiers relative to the workspace root (`./model.part.js`). */
+  /** The modules to start from, as specifiers relative to the project root (`./model.part.js`). */
   entries: string[];
   /**
    * The name the virtual module importing the entries goes by in esbuild's
@@ -17,7 +17,7 @@ export type ModuleClosureOptions = {
    * Package names the project pins (`fluidcad.json` `dependencies`): an
    * import of one is refused with {@link ModuleClosurePackageError} before
    * esbuild looks for it, since its files live in an installed package
-   * directory, not the workspace. Each caller words that refusal.
+   * directory, not the project. Each caller words that refusal.
    */
   pinnedPackages?: Iterable<string>;
 };
@@ -39,7 +39,7 @@ export class ModuleClosurePackageError extends Error {
  * Share-by-link carries a model's closure as a viewer link's source tree
  * ({@link collectEntryFiles}), and the package packer ships the closure of
  * a package's exports. Each caller words its own refusal of a module
- * outside the workspace or under `node_modules`; the closure only says
+ * outside the project or under `node_modules`; the closure only says
  * which modules those are.
  */
 export class ModuleClosure {
@@ -51,12 +51,12 @@ export class ModuleClosure {
   ) {}
 
   /**
-   * Resolve `options.entries` from `workspaceAbs`; a resolution error
+   * Resolve `options.entries` from `projectAbs`; a resolution error
    * rejects, as esbuild reports it, and an import of a pinned package
    * rejects with {@link ModuleClosurePackageError}.
    */
-  static async of(workspaceAbs: string, options: ModuleClosureOptions): Promise<ModuleClosure> {
-    const workspace = normalizePath(workspaceAbs);
+  static async of(projectAbs: string, options: ModuleClosureOptions): Promise<ModuleClosure> {
+    const project = normalizePath(projectAbs);
     const wrapperName = options.wrapperName ?? ModuleClosure.DEFAULT_WRAPPER;
     const pinned = new Set(options.pinnedPackages ?? []);
     let packageHit: ModuleClosurePackageError | null = null;
@@ -78,11 +78,11 @@ export class ModuleClosure {
       result = await build({
         stdin: {
           contents: options.entries.map((rel) => `import ${JSON.stringify(rel)};\n`).join(''),
-          resolveDir: workspace,
+          resolveDir: project,
           sourcefile: wrapperName,
           loader: 'js',
         },
-        absWorkingDir: workspace,
+        absWorkingDir: project,
         format: 'esm',
         bundle: true,
         write: false,
@@ -107,8 +107,8 @@ export class ModuleClosure {
     return new ModuleClosure(result.metafile, wrapperName);
   }
 
-  /** A closure path that lies outside the workspace it was resolved from. */
-  static isOutsideWorkspace(rel: string): boolean {
+  /** A closure path that lies outside the project it was resolved from. */
+  static isOutsideProject(rel: string): boolean {
     return rel.startsWith('..') || rel.startsWith('/');
   }
 
@@ -118,7 +118,7 @@ export class ModuleClosure {
   }
 
   /**
-   * Every module reached, entries included, as workspace-relative POSIX
+   * Every module reached, entries included, as project-relative POSIX
    * paths in esbuild's order. The virtual wrapper and external engine
    * imports are never listed.
    */
@@ -144,7 +144,7 @@ export class ModuleClosure {
 
   /**
    * The modules `rel` (a path {@link files} lists) imports itself, in the
-   * order its source names them, as workspace-relative paths, each once. An
+   * order its source names them, as project-relative paths, each once. An
    * import left external (`fluidcad/*`, or one a plugin left out) is not
    * listed.
    */

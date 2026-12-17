@@ -19,19 +19,19 @@ import { FakeHub, type FakeHubVersion } from '../fixtures/fake-hub.ts';
  * code (and no pack), one session at a time, the confirm timeout, a dry
  * run, and the status and withdraw pass-throughs.
  *
- * The package is fixtures/package-workspace (`@acme/kit` 0.1.0), packed for
+ * The package is fixtures/package-project (`@acme/kit` 0.1.0), packed for
  * real once; every publish after that reuses the packed result. The home
  * (credentials, the pack's scratch) is a temp directory.
  */
 
-const FIXTURE = path.resolve(import.meta.dirname, '../fixtures/package-workspace');
+const FIXTURE = path.resolve(import.meta.dirname, '../fixtures/package-project');
 const NAME = '@acme/kit';
 const ENGINE = '0.0.46';
 const ENV_KEYS = ['FLUIDCAD_HOME', 'FLUIDCAD_PACKAGES', 'FLUIDCAD_HUB_TOKEN'] as const;
 
 let hub: FakeHub;
 let scratch: string;
-let workspace: string;
+let project: string;
 let home: string;
 let packed: PackPackageResult;
 let packCalls: number;
@@ -41,7 +41,7 @@ let sessions: PublishSession[];
 type SessionOptions = {
   pack?: (inputs: PackPackageInputs) => Promise<PackPackageResult>;
   confirmTimeoutMs?: number;
-  workspacePath?: string;
+  projectPath?: string;
   hubUrl?: string;
 };
 
@@ -49,7 +49,7 @@ type SessionOptions = {
 function session(options: SessionOptions = {}): PublishSession {
   const env = { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin };
   const made = new PublishSession({
-    workspacePath: options.workspacePath ?? workspace,
+    projectPath: options.projectPath ?? project,
     config: () => HubConfig.resolve({ env }),
     version: ENGINE,
     env,
@@ -140,9 +140,9 @@ function heldPack(): { pack: (inputs: PackPackageInputs) => Promise<PackPackageR
 beforeAll(async () => {
   hub = await FakeHub.start();
   scratch = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'fluidcad-hub-app-publish-'));
-  workspace = path.join(scratch, 'kit');
-  fs.cpSync(FIXTURE, workspace, { recursive: true });
-  packed = await packPackage({ workspacePath: workspace, fluidcadVersion: ENGINE });
+  project = path.join(scratch, 'kit');
+  fs.cpSync(FIXTURE, project, { recursive: true });
+  packed = await packPackage({ projectPath: project, fluidcadVersion: ENGINE });
 }, 120_000);
 
 afterAll(async () => {
@@ -369,18 +369,18 @@ describe('PublishSession.start', () => {
     expect(packCalls).toBe(0);
   });
 
-  it('outside a package workspace it fails with not-a-package, and a broken block with bad-config', async () => {
+  it('outside a package project it fails with not-a-package, and a broken block with bad-config', async () => {
     const plain = path.join(scratch, 'plain');
     fs.mkdirSync(plain, { recursive: true });
     fs.writeFileSync(path.join(plain, 'fluidcad.json'), JSON.stringify({ engine: ENGINE }));
-    const notPackage = await session({ workspacePath: plain }).start();
+    const notPackage = await session({ projectPath: plain }).start();
     expect(notPackage.status).toBe('failed');
-    expect(notPackage.error).toEqual({ code: 'not-a-package', message: "This workspace isn't a package — run `fluidcad package init` first." });
+    expect(notPackage.error).toEqual({ code: 'not-a-package', message: "This project isn't a package — run `fluidcad package init` first." });
 
     const broken = path.join(scratch, 'broken');
     fs.mkdirSync(broken, { recursive: true });
     fs.writeFileSync(path.join(broken, 'fluidcad.json'), JSON.stringify({ engine: ENGINE, package: { name: 'kit', version: '0.1.0' } }));
-    const badConfig = await session({ workspacePath: broken }).start();
+    const badConfig = await session({ projectPath: broken }).start();
     expect(badConfig.error).toMatchObject({ code: 'bad-config', message: expect.stringMatching(/^fluidcad\.json has a "package" whose "name" "kit" .* Fix it, then try again\.$/) });
     expect(packCalls).toBe(0);
   });
@@ -482,7 +482,7 @@ describe('PublishSession.status and withdraw', () => {
 
 describe('PublishSession.packageIn', () => {
   it('answers the block, its problem, or neither', () => {
-    expect(PublishSession.packageIn(workspace)).toEqual({ package: { name: NAME, version: '0.1.0' }, problem: null });
+    expect(PublishSession.packageIn(project)).toEqual({ package: { name: NAME, version: '0.1.0' }, problem: null });
     const broken = path.join(scratch, 'broken-identity');
     fs.mkdirSync(broken, { recursive: true });
     fs.writeFileSync(path.join(broken, 'fluidcad.json'), JSON.stringify({ package: { name: NAME } }));

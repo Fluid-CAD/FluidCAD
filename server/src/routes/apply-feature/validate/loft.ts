@@ -365,7 +365,7 @@ export async function synthesizeLoftConnections(
     }
     const synthesis = resolved.synthesized;
     if (!synthesis?.ok) {
-      return { error: synthesis && synthesis.ok === false ? synthesis.reason : 'the workspace kernel cannot synthesize connection points' };
+      return { error: synthesis && synthesis.ok === false ? synthesis.reason : 'the project kernel cannot synthesize connection points' };
     }
     const remap = new Map<string, number>();
     for (const producer of synthesis.producers) {

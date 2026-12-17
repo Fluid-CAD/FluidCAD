@@ -8,15 +8,15 @@ import { FeatureScanner, type FeatureScanSceneManager } from '../src/feature-cat
 import { RawOcctUse } from '../src/feature-catalog/raw-occt.ts';
 
 // Which custom features reach raw OpenCascade: read from the module's source
-// and the workspace modules it imports — never evaluated — and recorded on
+// and the project modules it imports — never evaluated — and recorded on
 // the catalog entry the editor marks the feature by.
 
 const FIXTURES = path.resolve(__dirname, 'fixtures/custom-features');
 
 let root: string;
-let workspace: string;
+let project: string;
 
-const at = (rel: string) => path.join(workspace, rel).replace(/\\/g, '/');
+const at = (rel: string) => path.join(project, rel).replace(/\\/g, '/');
 
 /** Write a file and move its mtime forward, so a same-tick rewrite still reads as changed. */
 function write(rel: string, content: string): void {
@@ -43,8 +43,8 @@ function featureModule(id: string, exportName: string, header = '', body = 'retu
 
 beforeAll(() => {
   root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'fluidcad-raw-occt-'));
-  workspace = path.join(root, 'ws');
-  fs.mkdirSync(workspace);
+  project = path.join(root, 'ws');
+  fs.mkdirSync(project);
   fs.copyFileSync(path.join(FIXTURES, 'standoff.feature.js'), at('standoff.feature.js'));
   fs.copyFileSync(path.join(FIXTURES, 'twist.feature.js'), at('twist.feature.js'));
   fs.copyFileSync(path.join(FIXTURES, 'dangling.feature.js'), at('dangling.feature.js'));
@@ -66,24 +66,24 @@ afterAll(() => {
 
 describe('RawOcctUse: whether a module reaches raw OpenCascade, from its source', () => {
   it('sees an import of fluidcad/sdk/occt, a scope opened with this.occ(), a dynamic import and a re-export', async () => {
-    expect((await RawOcctUse.scan(at('dangling.feature.js'), workspace)).usesOcct).toBe(true);
-    expect((await RawOcctUse.scan(at('twist.feature.js'), workspace)).usesOcct).toBe(true);
-    expect((await RawOcctUse.scan(at('lazy.feature.js'), workspace)).usesOcct).toBe(true);
-    expect((await RawOcctUse.scan(at('reexport.js'), workspace)).usesOcct).toBe(true);
+    expect((await RawOcctUse.scan(at('dangling.feature.js'), project)).usesOcct).toBe(true);
+    expect((await RawOcctUse.scan(at('twist.feature.js'), project)).usesOcct).toBe(true);
+    expect((await RawOcctUse.scan(at('lazy.feature.js'), project)).usesOcct).toBe(true);
+    expect((await RawOcctUse.scan(at('reexport.js'), project)).usesOcct).toBe(true);
   });
 
-  it('follows the workspace modules a feature imports, an extension and an index left off', async () => {
-    const scan = await RawOcctUse.scan(at('thread.feature.js'), workspace);
+  it('follows the project modules a feature imports, an extension and an index left off', async () => {
+    const scan = await RawOcctUse.scan(at('thread.feature.js'), project);
     expect(scan).toEqual({
       usesOcct: true,
       files: [at('thread.feature.js'), at('geometry/index.js'), at('geometry/helix.js')],
     });
   });
 
-  it('reads nothing into a comment, a string, another object\'s occ() or a module outside the workspace', async () => {
-    expect(await RawOcctUse.scan(at('plain.feature.js'), workspace)).toEqual({ usesOcct: false, files: [at('plain.feature.js')] });
-    expect((await RawOcctUse.scan(at('outside.feature.js'), workspace)).usesOcct).toBe(false);
-    expect((await RawOcctUse.scan(at('standoff.feature.js'), workspace)).usesOcct).toBe(false);
+  it('reads nothing into a comment, a string, another object\'s occ() or a module outside the project', async () => {
+    expect(await RawOcctUse.scan(at('plain.feature.js'), project)).toEqual({ usesOcct: false, files: [at('plain.feature.js')] });
+    expect((await RawOcctUse.scan(at('outside.feature.js'), project)).usesOcct).toBe(false);
+    expect((await RawOcctUse.scan(at('standoff.feature.js'), project)).usesOcct).toBe(false);
   });
 });
 
@@ -99,9 +99,9 @@ describe('the feature catalog discloses raw OpenCascade', () => {
 
   beforeAll(async () => {
     host = new LocalSceneHost();
-    await host.init(workspace);
+    await host.init(project);
     catalog = new FeatureCatalog({
-      workspacePath: workspace,
+      projectPath: project,
       scan: (absPath) => FeatureScanner.scanFile(host, manager, absPath),
       builtIns: async () => ({}),
     });

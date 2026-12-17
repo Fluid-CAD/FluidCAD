@@ -142,7 +142,7 @@ describe('PartPickerDialog: what it says', () => {
 });
 
 describe('PartPickerDialog: what it lists', () => {
-  it('lists what the Insert dialog lists: the workspace\'s parts and assemblies, the pinned packages\', the library\'s behind the toggle; never a generated definition', async () => {
+  it('lists what the Insert dialog lists: the project\'s parts and assemblies, the pinned packages\', the library\'s behind the toggle; never a generated definition', async () => {
     await open();
     expect(overlay().querySelector('[data-generated]')).toBeNull();
     expect(api.scanPartCatalogFile).not.toHaveBeenCalledWith('/lib/@zeta/rails/1.0.0/rail.part.js', expect.anything());

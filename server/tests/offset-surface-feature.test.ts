@@ -9,7 +9,7 @@
 // refused; and the preview request. The transform is exercised on code
 // alone; the routes on a fake server, then on a scene the real engine
 // built; and a model written for the old meaning, through the render route
-// over a workspace.
+// over a project.
 
 import { describe, it, expect, beforeEach, beforeAll, afterAll, vi } from 'vitest';
 import express from 'express';
@@ -841,7 +841,7 @@ describe('through the real engine', () => {
 
 // ---------------------------------------------------------------------------
 // A model written for the old meaning, through the render route over a
-// workspace: the build fails on the extrude, in the transitional guard's
+// project: the build fails on the extrude, in the transitional guard's
 // words, the rest of the model built.
 
 async function quietly<T>(fn: () => Promise<T>): Promise<T> {

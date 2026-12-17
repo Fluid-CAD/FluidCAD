@@ -12,11 +12,11 @@ import type { PackageToolbar } from './package-toolbar';
 export type ContributedPanelsDeps = {
   /** `GET /api/panels/catalog`: null when the server can't answer, which leaves the page as it is. */
   fetchCatalog(): Promise<PanelCatalog | null>;
-  /** Where a package path of a package is served on the sandboxed route (`/api/package-ui/…`); `ref` null for the workspace's own. */
+  /** Where a package path of a package is served on the sandboxed route (`/api/package-ui/…`); `ref` null for the project's own. */
   pageUrl(ref: PackageRef | null, packagePath: string): string;
   /** Where an icon a panel or a command declares is served: its keyed id, the package path, its package. */
   iconUrl(key: string, packagePath: string, ref: PackageRef | null): string;
-  /** A file's path from the workspace's root, at once: what a frame is told of the file on screen. */
+  /** A file's path from the project's root, at once: what a frame is told of the file on screen. */
   relativePath(absPath: string): string | null;
   sceneKind(): PanelSceneKind | null;
   sceneFacts(): readonly string[] | null;
@@ -57,7 +57,7 @@ type HeldCommand = {
 };
 
 /**
- * The host's own title bar button on a panel of the open workspace's own
+ * The host's own title bar button on a panel of the open project's own
  * package: its author edits the page and loads it again. Not a plain id, so
  * no button a package declares can have it.
  */
@@ -69,10 +69,10 @@ const RELOAD_BUTTON: PanelCommandSpec = {
 };
 
 /**
- * The panels and commands of the workspace's packages on the page (plan
+ * The panels and commands of the project's packages on the page (plan
  * 2.11, WP 5.3c), from the panel catalog (`GET /api/panels/catalog`): what
  * the project pins, the library's packages it does not pin (D14) and the
- * open workspace's own package, read without running any of their code.
+ * open project's own package, read without running any of their code.
  *
  * - Each panel is a {@link FramedPanel} on its page, registered with the
  *   host under its keyed id (`@acme/nest:sheets`), with its title bar
@@ -101,7 +101,7 @@ export class ContributedPanels {
    * document: the one store every framed panel keeps its frame's picks in
    * (WP 5.10), where the off-screen build (WP 5.11b.4) finds a panel's
    * grant. It keeps them past the frame and the page (WP 5.12), in the
-   * page's `localStorage` for the workspace, read once its root is known.
+   * page's `localStorage` for the project, read once its root is known.
    * The page tells it of the files renamed and deleted.
    */
   readonly picks = new PanelPicks(PanelPicks.pageStorage());
@@ -119,7 +119,7 @@ export class ContributedPanels {
     // A panel's launcher refused or let go: the commands that open the panel follow it.
     commands.subscribe(() => this.syncBlocks());
     // The picks the workspace's panels hold, read before any panel's memory is (the host reads those once the root is known too).
-    void host.workspaceRoot.then(root => this.picks.load(root));
+    void host.projectRoot.then(root => this.picks.load(root));
   }
 
   /** The command id of a panel's launcher: `panel:@acme/nest:sheets`. */
@@ -147,7 +147,7 @@ export class ContributedPanels {
    * The packages of a catalog in the order their shortcuts win, the first
    * first: the catalog's own (`PanelCatalog.of` on the server), the
    * project's pins by name, then the library's packages by name, then the
-   * open workspace's own.
+   * open project's own.
    */
   static packageOrder(catalog: PanelCatalog): string[] {
     const tiers = new Map<string, number>();
@@ -166,7 +166,7 @@ export class ContributedPanels {
    * The panel's spec, as the host seats it: the keyed id, the package, the
    * buttons and the rail picture as images (`iconOf` makes a package path
    * an URL), and a close button named after the title. A panel of the open
-   * workspace's own package has a Reload button too.
+   * project's own package has a Reload button too.
    */
   static specOf(entry: PanelCatalogEntry, iconOf: (packagePath: string) => string): PanelSpec {
     const buttons: PanelCommandSpec[] = (entry.commands ?? []).map(button => ({
@@ -202,7 +202,7 @@ export class ContributedPanels {
   }
 
   /**
-   * `absPath` from the workspace's `root`, with forward slashes; null when
+   * `absPath` from the project's `root`, with forward slashes; null when
    * the root is not known yet, or the file is outside it.
    */
   static relativeTo(root: string | null, absPath: string): string | null {

@@ -22,7 +22,7 @@ export type PublishBusy = 'load' | 'status' | 'start' | 'confirm' | 'cancel' | '
 export type PublishNotice = { tone: 'info' | 'error'; text: string; code?: string };
 
 export type PublishSnapshot = {
-  /** The workspace's `package` block, or its problem (U7); null until read. */
+  /** The project's `package` block, or its problem (U7); null until read. */
   pkg: HubAppPublishPackage | null;
   /** The engine didn't answer the block. */
   pkgRefusal: PublishRefusal | null;
@@ -49,7 +49,7 @@ type Listener = (snapshot: PublishSnapshot) => void;
 type EndedListener = (publish: HubAppPublishState) => void;
 
 /**
- * What the Publish dialog knows (ui-packages-plan N4): the workspace's
+ * What the Publish dialog knows (ui-packages-plan N4): the project's
  * package, where it stands on the hub, and the publish session the engine
  * runs for it (`PublishSession`, over `/api/publish/*`), followed the way
  * the Hub panel follows a sign-in.

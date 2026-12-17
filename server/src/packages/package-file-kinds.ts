@@ -25,7 +25,7 @@ type HeldKind = { signature: string; remove: () => void };
  * The kinds of document the project's packages declare, in the file kinds
  * registry (`FileKinds`, workspace-panels-plan WP 4.3): {@link sync} makes
  * the registry hold exactly those of the packages the panel catalog lists
- * (`PanelCatalog.documents`: the pins, then the open workspace's own, then
+ * (`PanelCatalog.documents`: the pins, then the open project's own, then
  * the library's packages the project does not pin), registering what is new
  * and taking out what is gone. A file of such a suffix is then a document: the
  * file tree lists it as source, quick-open offers to create one from the
@@ -40,7 +40,7 @@ type HeldKind = { signature: string; remove: () => void };
  * and the later one's kind is left out, listed by {@link refused} with the
  * package that holds the suffix: nothing throws. So is a kind
  * whose suffix is one of FluidCAD's own (no package that declares one can
- * be packed or installed, but a workspace's own block is read as written),
+ * be packed or installed, but a project's own block is read as written),
  * and one whose panel can't open here (the package's files differ from the
  * pin, or its panels need a newer FluidCAD).
  *

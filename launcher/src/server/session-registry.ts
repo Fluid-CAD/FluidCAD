@@ -37,7 +37,7 @@ type Entry = {
   abort: AbortController | null;
   /** Set the project up first, until an open of it has succeeded. */
   create: boolean;
-  /** With `create`: the package workspace to set up, by name. */
+  /** With `create`: the package project to set up, by name. */
   package: string | null;
   /** When the engine was last restarted after a crash. */
   restartedAt: number | null;
@@ -47,17 +47,17 @@ type Entry = {
 
 export type SessionRegistryHooks = {
   /** The id a project's page goes by, `/p/<id>/`: unique among the projects this launcher may open. */
-  idFor(workspacePath: string): string;
+  idFor(projectPath: string): string;
   /** A session changed; every page is told, and a project's own tab acts on it. */
-  onView(workspacePath: string, view: SessionView): void;
+  onView(projectPath: string, view: SessionView): void;
   /** Something the start screens show changed: a project opened, runs now, or closed. */
   changed(): void;
   /** Where an engine's output, and what happens to it, is written. */
   log(project: OpeningProject, line: string, stream: 'stdout' | 'stderr'): void;
 };
 
-function projectFor(workspacePath: string): OpeningProject {
-  return { path: workspacePath, name: path.basename(workspacePath) };
+function projectFor(projectPath: string): OpeningProject {
+  return { path: projectPath, name: path.basename(projectPath) };
 }
 
 export class SessionRegistry {
@@ -69,84 +69,84 @@ export class SessionRegistry {
   constructor(private readonly hooks: SessionRegistryHooks) {}
 
   /** Opening, failed, or running: a tab holds it. */
-  isOpen(workspacePath: string): boolean {
-    return this.entries.has(workspacePath);
+  isOpen(projectPath: string): boolean {
+    return this.entries.has(projectPath);
   }
 
   /** The engine behind `/p/<id>/`, for the proxy: its loopback port, or null while the project is not running. */
   engineTarget(id: string): { port: number } | null {
-    const workspacePath = this.paths.get(id);
-    const entry = workspacePath === undefined ? undefined : this.entries.get(workspacePath);
+    const projectPath = this.paths.get(id);
+    const entry = projectPath === undefined ? undefined : this.entries.get(projectPath);
     const port = entry?.state.phase === 'project' && entry.session?.alive ? entry.session.port : null;
     return port === null ? null : { port };
   }
 
   /** The start page that opens the project behind `/p/<id>/` again, or null for an id this launcher never gave out. */
   startPageFor(id: string): string | null {
-    const workspacePath = this.paths.get(id);
-    return workspacePath === undefined ? null : `/?${new URLSearchParams({ project: workspacePath })}`;
+    const projectPath = this.paths.get(id);
+    return projectPath === undefined ? null : `/?${new URLSearchParams({ project: projectPath })}`;
   }
 
-  view(workspacePath: string): SessionView | null {
-    const entry = this.entries.get(workspacePath);
+  view(projectPath: string): SessionView | null {
+    const entry = this.entries.get(projectPath);
     return entry ? this.viewOf(entry) : null;
   }
 
   /**
-   * Make `workspacePath` run, however far it got: start it, try a failed open
+   * Make `projectPath` run, however far it got: start it, try a failed open
    * again, or restart an engine that stopped. An open already under way is
-   * left alone. `create` sets a new project up first — a package workspace
+   * left alone. `create` sets a new project up first — a package project
    * when `package` names one. Answers with where the session is now;
    * everything after that arrives through `onView`.
    */
-  open(workspacePath: string, options: { create?: boolean; package?: string } = {}): SessionView {
+  open(projectPath: string, options: { create?: boolean; package?: string } = {}): SessionView {
     if (this.shuttingDown) {
       throw new Error('FluidCAD is stopping.');
     }
-    let entry = this.entries.get(workspacePath);
+    let entry = this.entries.get(projectPath);
     if (!entry) {
       entry = { state: INITIAL_STATE, session: null, abort: null, create: false, package: null, restartedAt: null, previewAt: 0 };
-      this.entries.set(workspacePath, entry);
-      this.paths.set(this.hooks.idFor(workspacePath), workspacePath);
+      this.entries.set(projectPath, entry);
+      this.paths.set(this.hooks.idFor(projectPath), projectPath);
     }
     switch (entry.state.phase) {
       case 'home':
         entry.create = options.create === true;
         entry.package = entry.create ? options.package ?? null : null;
-        this.dispatch(workspacePath, entry, {
+        this.dispatch(projectPath, entry, {
           type: 'open',
-          project: projectFor(workspacePath),
+          project: projectFor(projectPath),
           status: this.firstStatus(entry),
         });
-        void this.run(workspacePath, entry);
+        void this.run(projectPath, entry);
         break;
       case 'failed':
         entry.create ||= options.create === true;
         entry.package ??= options.create === true ? options.package ?? null : null;
-        this.retryEntry(workspacePath, entry);
+        this.retryEntry(projectPath, entry);
         break;
       case 'opening':
         break;
       case 'project':
         if (!entry.session?.alive) {
-          void this.restart(workspacePath, entry);
+          void this.restart(projectPath, entry);
         }
         break;
     }
-    return this.viewOf(entry) ?? { phase: 'closed', project: projectFor(workspacePath) };
+    return this.viewOf(entry) ?? { phase: 'closed', project: projectFor(projectPath) };
   }
 
   /** Try a failed open again. */
-  retry(workspacePath: string): void {
-    const entry = this.entries.get(workspacePath);
+  retry(projectPath: string): void {
+    const entry = this.entries.get(projectPath);
     if (entry) {
-      this.retryEntry(workspacePath, entry);
+      this.retryEntry(projectPath, entry);
     }
   }
 
   /** Abandon an open under way, or a failed one; the project is no longer open. */
-  cancel(workspacePath: string): void {
-    const entry = this.entries.get(workspacePath);
+  cancel(projectPath: string): void {
+    const entry = this.entries.get(projectPath);
     if (!entry) {
       return;
     }
@@ -155,7 +155,7 @@ export class SessionRegistry {
       entry.session?.stop();
       entry.session = null;
     }
-    this.dispatch(workspacePath, entry, { type: 'cancel' });
+    this.dispatch(projectPath, entry, { type: 'cancel' });
   }
 
   /**
@@ -163,26 +163,26 @@ export class SessionRegistry {
    * its tab has unsaved changes — there is no dialog to ask about them from
    * here, and the tab is where they can be saved.
    */
-  async close(workspacePath: string): Promise<ActionResult> {
-    const entry = this.entries.get(workspacePath);
+  async close(projectPath: string): Promise<ActionResult> {
+    const entry = this.entries.get(projectPath);
     if (!entry) {
       return { ok: true };
     }
     if (entry.state.phase !== 'project') {
-      this.cancel(workspacePath);
+      this.cancel(projectPath);
       return { ok: true };
     }
     const refusal = await this.unsavedChanges(entry, 'close it');
     if (refusal) {
       return { ok: false, error: refusal };
     }
-    await this.teardown(workspacePath, entry);
+    await this.teardown(projectPath, entry);
     return { ok: true };
   }
 
   /** The running project, for a pin change: it closes, and its tab opens it again on the new pin. */
-  reopenTarget(workspacePath: string): ReopenTarget | null {
-    const entry = this.entries.get(workspacePath);
+  reopenTarget(projectPath: string): ReopenTarget | null {
+    const entry = this.entries.get(projectPath);
     if (!entry || entry.state.phase !== 'project') {
       return null;
     }
@@ -194,7 +194,7 @@ export class SessionRegistry {
         }
         return true;
       },
-      reopenProject: () => this.teardown(workspacePath, entry),
+      reopenProject: () => this.teardown(projectPath, entry),
     };
   }
 
@@ -264,7 +264,7 @@ export class SessionRegistry {
   }
 
   /** Apply an event; false when it changed nothing. A session back home is closed and forgotten. */
-  private dispatch(workspacePath: string, entry: Entry, event: OpenEvent): boolean {
+  private dispatch(projectPath: string, entry: Entry, event: OpenEvent): boolean {
     const previous = entry.state;
     const next = transition(previous, event);
     if (next === previous) {
@@ -272,12 +272,12 @@ export class SessionRegistry {
     }
     entry.state = next;
     if (next.phase === 'home') {
-      if (this.entries.get(workspacePath) === entry) {
-        this.entries.delete(workspacePath);
+      if (this.entries.get(projectPath) === entry) {
+        this.entries.delete(projectPath);
       }
-      this.hooks.onView(workspacePath, { phase: 'closed', project: projectOf(previous) ?? projectFor(workspacePath) });
+      this.hooks.onView(projectPath, { phase: 'closed', project: projectOf(previous) ?? projectFor(projectPath) });
     } else {
-      this.hooks.onView(workspacePath, this.viewOf(entry)!);
+      this.hooks.onView(projectPath, this.viewOf(entry)!);
     }
     // Every phase change, as a desktop window does it: the project joins the
     // recents while it opens, so the start screens re-read them once it runs.
@@ -292,13 +292,13 @@ export class SessionRegistry {
     return entry.create ? creatingStatus(entry.package ?? undefined) : { step: 'resolving' };
   }
 
-  private retryEntry(workspacePath: string, entry: Entry): void {
-    if (this.dispatch(workspacePath, entry, { type: 'retry', status: this.firstStatus(entry) })) {
-      void this.run(workspacePath, entry);
+  private retryEntry(projectPath: string, entry: Entry): void {
+    if (this.dispatch(projectPath, entry, { type: 'retry', status: this.firstStatus(entry) })) {
+      void this.run(projectPath, entry);
     }
   }
 
-  private async run(workspacePath: string, entry: Entry): Promise<void> {
+  private async run(projectPath: string, entry: Entry): Promise<void> {
     const state = entry.state;
     if (state.phase !== 'opening') {
       return;
@@ -307,20 +307,20 @@ export class SessionRegistry {
     const project = state.project;
     const abort = new AbortController();
     entry.abort = abort;
-    const session: EngineSession = new EngineSession(workspacePath, {
-      onEngineExit: (code, signal) => void this.onEngineExit(workspacePath, entry, session, code, signal),
+    const session: EngineSession = new EngineSession(projectPath, {
+      onEngineExit: (code, signal) => void this.onEngineExit(projectPath, entry, session, code, signal),
       onLog: (line, stream) => this.hooks.log(project, line, stream),
     });
     entry.session = session;
     try {
       const url = await session.start(
         abort.signal,
-        (status) => this.dispatch(workspacePath, entry, { type: 'progress', attempt, status }),
+        (status) => this.dispatch(projectPath, entry, { type: 'progress', attempt, status }),
         { create: entry.create, package: entry.package ?? undefined },
       );
       entry.create = false;
       entry.package = null;
-      if (!this.dispatch(workspacePath, entry, { type: 'ready', attempt, url })) {
+      if (!this.dispatch(projectPath, entry, { type: 'ready', attempt, url })) {
         // Cancelled, or superseded, while the engine came up.
         session.stop();
         return;
@@ -332,7 +332,7 @@ export class SessionRegistry {
         entry.session = null;
       }
       if (!(err instanceof OpenCancelledError)) {
-        this.dispatch(workspacePath, entry, { type: 'fail', attempt, message: err?.message ?? String(err) });
+        this.dispatch(projectPath, entry, { type: 'fail', attempt, message: err?.message ?? String(err) });
       }
     } finally {
       if (entry.abort === abort) {
@@ -342,7 +342,7 @@ export class SessionRegistry {
   }
 
   private async onEngineExit(
-    workspacePath: string,
+    projectPath: string,
     entry: Entry,
     session: EngineSession,
     code: number | null,
@@ -360,8 +360,8 @@ export class SessionRegistry {
       // stop it once more. Leave it for the user to open again.
       session.stop();
       entry.session = null;
-      if (this.dispatch(workspacePath, entry, { type: 'reopen' })) {
-        this.dispatch(workspacePath, entry, {
+      if (this.dispatch(projectPath, entry, { type: 'reopen' })) {
+        this.dispatch(projectPath, entry, {
           type: 'fail',
           attempt: entry.state.attempt,
           message: `The engine stopped again (${detail}). Open the project to start it once more.`,
@@ -370,20 +370,20 @@ export class SessionRegistry {
       return;
     }
     entry.restartedAt = now;
-    await this.restart(workspacePath, entry);
+    await this.restart(projectPath, entry);
   }
 
   /** Start the session's engine again, on its old port so its tab reconnects. */
-  private async restart(workspacePath: string, entry: Entry): Promise<void> {
+  private async restart(projectPath: string, entry: Entry): Promise<void> {
     const session = entry.session;
-    if (!session || !this.dispatch(workspacePath, entry, { type: 'reopen' })) {
+    if (!session || !this.dispatch(projectPath, entry, { type: 'reopen' })) {
       return;
     }
     const attempt = entry.state.attempt;
     const project = projectOf(entry.state)!;
     const engine = session.resolved;
     if (engine) {
-      this.dispatch(workspacePath, entry, {
+      this.dispatch(projectPath, entry, {
         type: 'progress',
         attempt,
         status: { step: 'starting', version: engine.version, source: engine.source },
@@ -395,7 +395,7 @@ export class SessionRegistry {
       if (!restarted || !url) {
         throw new Error('The engine could not be started again.');
       }
-      if (!this.dispatch(workspacePath, entry, { type: 'ready', attempt, url })) {
+      if (!this.dispatch(projectPath, entry, { type: 'ready', attempt, url })) {
         return;
       }
       this.hooks.log(
@@ -407,17 +407,17 @@ export class SessionRegistry {
     } catch (err: any) {
       session.stop();
       entry.session = null;
-      this.dispatch(workspacePath, entry, { type: 'fail', attempt, message: err?.message ?? String(err) });
+      this.dispatch(projectPath, entry, { type: 'fail', attempt, message: err?.message ?? String(err) });
     }
   }
 
   /** The preview, then the engine stopped, and the project closed. */
-  private async teardown(workspacePath: string, entry: Entry): Promise<void> {
+  private async teardown(projectPath: string, entry: Entry): Promise<void> {
     const session = entry.session;
     await session?.captureThumbnail();
     session?.stop();
     entry.session = null;
-    this.dispatch(workspacePath, entry, { type: 'close-project' });
+    this.dispatch(projectPath, entry, { type: 'close-project' });
   }
 
   /** Why the project cannot be torn down right now, or null when nothing would be lost. */

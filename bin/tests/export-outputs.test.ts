@@ -114,7 +114,7 @@ describe('readOutputFlags', () => {
       .toThrow(/^--no-colors, --configuration do not apply to --output: an output writes what it writes/);
     // The page flags are an SVG's: on a PNG `--margin` is its own, in pixels.
     expect(() => readOutputFlags({ output: 'x' }, 'png', [{ key: 'margin', flag: '--margin' }])).toThrow(/^--margin does not apply to --output/);
-    const allowed = ['workspace', 'entry', 'out', 'port', 'timeout', 'output', 'option', 'flat', 'layer', 'bendLines', 'strokeWidth', 'margin']
+    const allowed = ['project', 'entry', 'out', 'port', 'timeout', 'output', 'option', 'flat', 'layer', 'bendLines', 'strokeWidth', 'margin']
       .map((key) => ({ key, flag: `--${key}` }));
     expect(() => readOutputFlags({ flat: true }, 'svg', allowed)).not.toThrow();
   });
@@ -495,7 +495,7 @@ describe('fluidcad export dxf / svg --flat and --output flat-pattern', () => {
       { format: 'dxf', flat: true, layers: { 'bend-up': { color: 3, export: true }, 'bend-down': { export: true } }, part: 's1' },
       { format: 'svg', flat: true, strokeWidth: 0.5, margin: 0, part: 's1' },
     ]);
-    // So does a server whose workspace's engine lists none.
+    // So does a server whose project's engine lists none.
     served.outputs = 'none';
     await run('dxf', '--flat', '-p', String(port), '-o', path.join(dir, 'b.dxf'));
     expect(exports()[2]).toEqual({ format: 'dxf', flat: true, part: 's1' });
@@ -560,7 +560,7 @@ describe('fluidcad export --list-outputs', () => {
     expect(logged.pop()).toBe(`The server on port ${port} predates outputs: it writes the flat pattern alone, with --flat.`);
     served.outputs = 'none';
     await run('--list-outputs', '-p', String(port));
-    expect(logged.pop()).toMatch(/^The engine lists no outputs: the workspace's fluidcad predates them\. --flat still writes the flat pattern\./);
+    expect(logged.pop()).toMatch(/^The engine lists no outputs: the project's fluidcad predates them\. --flat still writes the flat pattern\./);
   });
 });
 
@@ -569,7 +569,7 @@ describe('the commands\' flags', () => {
     const program = new Command();
     registerExportCommand(program);
     const exportCommand = program.commands.find((c) => c.name() === 'export')!;
-    expect(exportCommand.options.map((o) => o.long)).toEqual(expect.arrayContaining(['--list-outputs', '--output', '--option', '--workspace', '--port']));
+    expect(exportCommand.options.map((o) => o.long)).toEqual(expect.arrayContaining(['--list-outputs', '--output', '--option', '--project', '--port']));
     for (const name of ['step', 'stl', 'dxf', 'svg', 'png']) {
       const command = exportCommand.commands.find((c) => c.name() === name)!;
       expect(command.options.map((o) => o.long)).toEqual(expect.arrayContaining(['--output', '--option', '--list-outputs']));

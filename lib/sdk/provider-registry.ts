@@ -62,7 +62,7 @@ export class Providers {
    *
    * `packageName` registers it as that package's: a provider of no package
    * is made the package's first (`Provider.claimFor`), so it is asked by
-   * its key, as the host does for the providers of the open workspace's own
+   * its key, as the host does for the providers of the open project's own
    * package; one of another package is refused.
    */
   static register(provider: Provider<any, any>, packageName?: string): () => void {

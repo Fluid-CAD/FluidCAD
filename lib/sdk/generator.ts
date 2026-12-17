@@ -171,7 +171,7 @@ export abstract class Generator<V extends FeatureValues = FeatureValues> {
   /**
    * @internal The fixed part of a generator class's code version (see
    * `GeneratedCode`): `<origin>:<digest>` — where its code comes from (an
-   * installed package's stamp, else `workspace`) and a digest of the text of
+   * installed package's stamp, else `project`) and a digest of the text of
    * every class of its chain, so an edit of its `layout` or `build` is a new
    * version whether or not it was saved.
    */

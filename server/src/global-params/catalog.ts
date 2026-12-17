@@ -1,6 +1,6 @@
 // The one server-side catalog of global parameters every consumer reads —
 // the Parameters panel, the expression suggestions, the ghost's value scope,
-// the MCP (`docs/global-parameters-plan.md` §2.6). It lists the workspace's
+// the MCP (`docs/global-parameters-plan.md` §2.6). It lists the project's
 // `*.params.js` files through the same gitignore-aware walk the pack and
 // the part catalog use, scans each statically from its live buffer (else
 // disk), evaluates derived exports across files, and caches the result
@@ -8,7 +8,7 @@
 
 import { readFile, stat } from 'fs/promises';
 import { join } from 'path';
-import { WorkspaceFiles } from '../files/workspace-files.ts';
+import { ProjectFiles } from '../files/project-files.ts';
 import { isParamsFile } from '../file-kind.ts';
 import { normalizePath } from '../normalize-path.ts';
 import type { LengthUnit } from '../project-config.ts';
@@ -24,7 +24,7 @@ export type RenderedGlobal = {
 };
 
 export type GlobalParamCatalogOptions = {
-  workspacePath: string;
+  projectPath: string;
   /** The editor's live buffer for a file, when one overlays the disk (`FluidCadServer.getLiveBuffer`). */
   readBuffer?: (absPath: string) => string | null;
   /** The project unit, read live — `fluidcad.json` can change while the server runs. */
@@ -40,7 +40,7 @@ type Entry = {
 };
 
 export class GlobalParamCatalog {
-  private readonly workspacePath: string;
+  private readonly projectPath: string;
   private readonly readBuffer: (absPath: string) => string | null;
   private readonly projectUnit: () => LengthUnit;
   private entries = new Map<string, Entry>();
@@ -50,7 +50,7 @@ export class GlobalParamCatalog {
   private rendered = new Map<string, GlobalParamValue>();
 
   constructor(options: GlobalParamCatalogOptions) {
-    this.workspacePath = normalizePath(options.workspacePath);
+    this.projectPath = normalizePath(options.projectPath);
     this.readBuffer = options.readBuffer ?? (() => null);
     this.projectUnit = options.projectUnit ?? (() => 'mm');
   }
@@ -87,13 +87,13 @@ export class GlobalParamCatalog {
     this.rendered = rendered;
   }
 
-  /** Every params file in the workspace, absolute and normalized, sorted. */
+  /** Every params file in the project, absolute and normalized, sorted. */
   async listFiles(): Promise<string[]> {
-    if (!this.workspacePath) {
+    if (!this.projectPath) {
       return [];
     }
-    const relFiles = await WorkspaceFiles.collect(this.workspacePath);
-    return relFiles.filter(isParamsFile).map((rel) => normalizePath(join(this.workspacePath, rel)));
+    const relFiles = await ProjectFiles.collect(this.projectPath);
+    return relFiles.filter(isParamsFile).map((rel) => normalizePath(join(this.projectPath, rel)));
   }
 
   /** What the panel shows: every file's rows, plus the unit the numbers are in. */
@@ -106,7 +106,7 @@ export class GlobalParamCatalog {
     return (await this.files()).flatMap((file) => file.params);
   }
 
-  /** One file's rows, or null when it is not a params file of this workspace. */
+  /** One file's rows, or null when it is not a params file of this project. */
   async fileOf(absPath: string): Promise<GlobalParamsFile | null> {
     const file = normalizePath(absPath);
     return (await this.files()).find((f) => f.file === file) ?? null;
@@ -196,7 +196,7 @@ export class GlobalParamCatalog {
         for (const dependency of paramsImportsOf(tree, file)) {
           await scan(dependency);
         }
-        scanned.set(file, scanParamsTree(tree, file, this.workspacePath, resolve));
+        scanned.set(file, scanParamsTree(tree, file, this.projectPath, resolve));
       } finally {
         scanning.delete(file);
       }

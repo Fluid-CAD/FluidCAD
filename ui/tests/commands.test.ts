@@ -357,7 +357,7 @@ describe('a package\'s shortcuts', () => {
       container, scene,
       highlight: { draw: () => {} },
       sceneKind: () => 'part',
-      workspaceKey: async () => '/ws',
+      projectKey: async () => '/ws',
       commands: registry,
     });
     const panel = host.register({
@@ -493,7 +493,7 @@ describe('a panel\'s buttons', () => {
       container, scene,
       highlight: { draw: () => {} },
       sceneKind: () => 'part',
-      workspaceKey: async () => '/ws',
+      projectKey: async () => '/ws',
       commands: registry,
     });
     const ran: string[] = [];
@@ -604,7 +604,7 @@ describe('a panel\'s buttons', () => {
       container, scene,
       highlight: { draw: () => {} },
       sceneKind: () => 'part',
-      workspaceKey: async () => '/ws',
+      projectKey: async () => '/ws',
       commands: registry,
       toolbar: { cover: tools => covers.push(tools) },
     });

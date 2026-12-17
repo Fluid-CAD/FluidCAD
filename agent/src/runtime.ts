@@ -1,5 +1,5 @@
 // The agent runtime of one engine: detection, the chat sessions of its
-// workspace, and their MCP endpoints.
+// project, and their MCP endpoints.
 
 import { randomUUID } from 'node:crypto';
 import type { AgentHostDeps } from '../../server/dist/agent-host.js';
@@ -89,12 +89,12 @@ export class AgentRuntime {
     const providers = options.providers ?? new ProviderRegistry({ loadPreferences: () => deps.loadPreferences(), env: this.baseEnv });
     this.backends = options.backends ?? {
       claude: new ClaudeBackend(),
-      codex: new CodexBackend({ clientVersion: deps.version, cwd: deps.workspacePath }),
+      codex: new CodexBackend({ clientVersion: deps.version, cwd: deps.projectPath }),
       api: new ApiBackend({ providers, clientVersion: deps.version }),
     };
     const api = this.backends.api;
     this.providers = api instanceof ApiBackend ? api.providers : options.providers ?? null;
-    this.store = options.store ?? SessionStore.forWorkspace(deps.workspacePath);
+    this.store = options.store ?? SessionStore.forProject(deps.projectPath);
     this.idleMs = options.idleMs;
     this.gateOptions = options.gate;
     liveRuntimes.add(this);
@@ -301,7 +301,7 @@ export class AgentRuntime {
   // Sessions
   // -------------------------------------------------------------------------
 
-  /** Loads the workspace's stored sessions once, recovering any a restart cut off. */
+  /** Loads the project's stored sessions once, recovering any a restart cut off. */
   private ensureLoaded(): void {
     if (this.loaded) {
       return;
@@ -373,22 +373,22 @@ export class AgentRuntime {
     return {
       store: this.store,
       epoch: this.epoch,
-      workspacePath: this.deps.workspacePath,
+      projectPath: this.deps.projectPath,
       port: this.deps.port,
       backend,
       endpoints: this.endpoints,
       indexes: this.indexes,
       ...(this.idleMs !== undefined ? { idleMs: this.idleMs } : {}),
       ...(this.gateOptions ? { gate: this.gateOptions } : {}),
-      pinnedWorkspace: () => ({
-        workspacePath: this.deps.workspacePath,
+      pinnedProject: () => ({
+        projectPath: this.deps.projectPath,
         port: this.deps.port,
         pid: process.pid,
         version: this.deps.version,
         startedAt: this.deps.startedAt,
       }),
       prepareTurn: () => this.prepareTurn(kind),
-      workspaceState: () => ({
+      projectState: () => ({
         file: this.deps.currentFile(),
         render: this.deps.renderState().state,
         unit: this.deps.unit(),

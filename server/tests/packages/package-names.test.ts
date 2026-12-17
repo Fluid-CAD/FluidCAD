@@ -19,11 +19,11 @@ import { PackageProject } from './package-project.ts';
 /**
  * Feature keys end to end with the real engine (H8c's keys, HD30's names):
  * two publishers' packages share the part after the slash, `@acme/kit` and
- * `@bea-tools/kit`, each with a `standoff`, packed from workspaces named
+ * `@bea-tools/kit`, each with a `standoff`, packed from projects named
  * that way and installed in-process under their manifests' names — the
  * second into a library reached through a symbolic link — and a model
  * imports both. The engine keys each package's features by the package
- * (`@acme/kit:standoff`), so nothing collides; the workspace's own keep
+ * (`@acme/kit:standoff`), so nothing collides; the project's own keep
  * their plain ids, and a tree installed under HD29 (a manifest name without
  * its scope) keys by where it is installed.
  *
@@ -33,7 +33,7 @@ import { PackageProject } from './package-project.ts';
  * decides its package.
  */
 
-const PACKAGE_WORKSPACE = path.resolve(__dirname, '../fixtures/package-workspace');
+const PACKAGE_PROJECT = path.resolve(__dirname, '../fixtures/package-project');
 
 /** A rectangle of four pinned lines, as a fully constrained sketch body. */
 function rectangle(x: number, y: number, w: number, h: number): string {
@@ -91,16 +91,16 @@ let beaArchive: Buffer;
 let beaNext: Buffer;
 let host: LocalSceneHost | null = null;
 
-/** The package workspace copied to `dir` and named `name`, packed. */
+/** The package project copied to `dir` and named `name`, packed. */
 async function pack(dir: string, name: string, edit: (ws: string) => void = () => {}): Promise<Buffer> {
-  fs.cpSync(PACKAGE_WORKSPACE, dir, { recursive: true });
+  fs.cpSync(PACKAGE_PROJECT, dir, { recursive: true });
   const config = JSON.parse(fs.readFileSync(path.join(dir, 'fluidcad.json'), 'utf8'));
   config.package.name = name;
   fs.writeFileSync(path.join(dir, 'fluidcad.json'), JSON.stringify(config, null, 2));
   edit(dir);
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   try {
-    return (await packPackage({ workspacePath: dir, fluidcadVersion: '0.0.46' })).zip;
+    return (await packPackage({ projectPath: dir, fluidcadVersion: '0.0.46' })).zip;
   } finally {
     log.mockRestore();
   }
@@ -130,7 +130,7 @@ function errorsOf(data: SceneRenderedData | null): string[] {
 
 function catalog(): FeatureCatalog {
   return new FeatureCatalog({
-    workspacePath: project.root,
+    projectPath: project.root,
     scan: async (absPath) => ({ file: absPath, features: [], error: `cannot load ${absPath}`, deps: [] }),
     builtIns: async () => ({}),
   });
@@ -271,10 +271,10 @@ describe('a tree installed under HD29', () => {
   });
 });
 
-describe('the library\'s offers in an author\'s workspace', () => {
-  it('leave out only the workspace\'s own package, by its exact name: another publisher\'s @…/kit is offered', async () => {
+describe('the library\'s offers in an author\'s project', () => {
+  it('leave out only the project\'s own package, by its exact name: another publisher\'s @…/kit is offered', async () => {
     project = new PackageProject('fluidcad-package-offers-');
-    fs.cpSync(PACKAGE_WORKSPACE, project.root, { recursive: true });
+    fs.cpSync(PACKAGE_PROJECT, project.root, { recursive: true });
     expect(JSON.parse(fs.readFileSync(project.at('fluidcad.json'), 'utf8')).package.name).toBe('@acme/kit');
     await install(acmeArchive, false);
     await install(beaArchive, false);
@@ -286,10 +286,10 @@ describe('the library\'s offers in an author\'s workspace', () => {
   });
 });
 
-describe('the author\'s own workspace', () => {
+describe('the author\'s own project', () => {
   it('keeps its features\' plain ids', async () => {
     project = new PackageProject('fluidcad-package-author-');
-    fs.cpSync(PACKAGE_WORKSPACE, project.root, { recursive: true });
+    fs.cpSync(PACKAGE_PROJECT, project.root, { recursive: true });
     const model = MODEL
       .replace(`import { standoff } from '@acme/kit';`, `import { standoff } from './features/standoff.feature.js';`)
       .replace(`import { standoff as beaStandoff, probe } from '@bea-tools/kit';\n`, '')

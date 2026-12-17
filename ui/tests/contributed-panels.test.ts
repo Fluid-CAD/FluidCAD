@@ -15,7 +15,7 @@ import type { PanelSceneKind } from '../src/workspace/panel';
 import { PanelHost } from '../src/workspace/panel-host';
 import type { PartPick, PartPickRequest } from '../src/workspace/panel-picks';
 
-// The workspace's packages' panels and commands on the page (docs/
+// The project's packages' panels and commands on the page (docs/
 // workspace-panels-plan.md, 2.11, WP 5.3c): read from the panel catalog,
 // each panel a framed page under its keyed id with its launcher in Quick
 // Find, its rail button when it asks for one, each command in Quick Find and
@@ -127,7 +127,7 @@ function build(): void {
     highlight: { draw: () => {} },
     sceneKind: () => page.kind,
     sceneFacts: () => page.facts,
-    workspaceKey: async () => '/ws',
+    projectKey: async () => '/ws',
     commands: registry,
     rail,
     openOutput: (id, args) => void page.outputs.push({ id, args }),
@@ -260,20 +260,20 @@ describe('a package\'s panel on the page', () => {
     expect(page.outputs).toEqual([{ id: 'dxf', args: { layer: 'cut' } }]);
   });
 
-  it('a panel of the workspace\'s own package is served from its ui/ folder, and has a Reload button that loads the page again', async () => {
+  it('a panel of the project\'s own package is served from its ui/ folder, and has a Reload button that loads the page again', async () => {
     catalog = { panels: [sheetsPanel({ id: 'my-shop:sheets', package: null })], commands: [] };
     await refresh();
     const panel = contributed.panel('my-shop:sheets')!;
     panel.open();
     const first = panel.surface.root.querySelector<HTMLIFrameElement>('[data-ref="frame"]')!;
-    expect(first.getAttribute('src')).toBe('api/package-ui/workspace/sheets.html');
+    expect(first.getAttribute('src')).toBe('api/package-ui/project/sheets.html');
     expect(index.get('panel:my-shop:sheets')!.iconSrc).toBe('api/panels/asset?panel=my-shop%3Asheets&path=ui%2Fsheets.svg');
     const reload = panel.surface.root.querySelector<HTMLButtonElement>('[data-ref="fluidcad:reload"]')!;
     expect(reload).not.toBeNull();
     reload.click();
     const second = panel.surface.root.querySelector<HTMLIFrameElement>('[data-ref="frame"]')!;
     expect(second).not.toBe(first);
-    expect(second.getAttribute('src')).toBe('api/package-ui/workspace/sheets.html');
+    expect(second.getAttribute('src')).toBe('api/package-ui/project/sheets.html');
     // An installed package's panel has none: its page is the version it was packed with.
     catalog = { panels: [sheetsPanel()], commands: [] };
     await refresh();
@@ -539,7 +539,7 @@ describe('a package\'s shortcuts', () => {
     expect(registry.get('command:@acme/nest:nest')!.shortcutUnbound).toBe('Ctrl+K is not bound: FluidCAD uses it.');
   });
 
-  it('between packages, the catalog\'s order decides: the pins, then the library\'s, then the workspace\'s own', async () => {
+  it('between packages, the catalog\'s order decides: the pins, then the library\'s, then the project\'s own', async () => {
     const own = (id: string): CommandCatalogEntry => nestCommand({ id, toolbar: undefined, shortcut: 'mod+j', run: { output: 'x' } });
     catalog = {
       panels: [],
@@ -735,7 +735,7 @@ describe('a title bar button that opens the part picker (WP 5.10)', () => {
     expect(contributed.picks.list('@acme/nest:sheets', null)).toEqual([PICK]);
   });
 
-  it('keeps the picks past the page, in its storage for the workspace: the page loaded again, the panel\'s new frame lists them (WP 5.12)', async () => {
+  it('keeps the picks past the page, in its storage for the project: the page loaded again, the panel\'s new frame lists them (WP 5.12)', async () => {
     await refresh();
     let panel = panelOf()!;
     panel.open();

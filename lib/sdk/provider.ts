@@ -78,8 +78,8 @@ export class UnknownProviderError extends Error {
  * source the host installs for features), and its {@link id} is its key,
  * `@acme/nest:sheets`, so two packages' `sheets` never collide; its
  * {@link plainId} is what its source declares. A provider defined anywhere
- * else (the engine's own, a workspace module, a test) is asked by its plain
- * id, unless the host registers it as a package's: the open workspace's
+ * else (the engine's own, a project module, a test) is asked by its plain
+ * id, unless the host registers it as a package's: the open project's
  * own package, whose modules no installed package owns
  * (`Providers.register(provider, packageName)`).
  *

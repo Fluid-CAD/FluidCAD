@@ -12,7 +12,7 @@ import { normalizePath } from '../normalize-path.ts';
  * the model on screen), and a plain live-update for another file switches
  * the viewport to it. So the server remembers each page write briefly and
  * recognises the echo by content, the same way the page recognises its own
- * writes coming back through the workspace watcher by mtime.
+ * writes coming back through the project watcher by mtime.
  *
  * Content, not time, decides: an echo carries exactly the bytes that were
  * written. The TTL only bounds how long an identical external save (a
@@ -26,7 +26,7 @@ export class PageWriteLedger {
 
   record(absPath: string, content: string): void {
     this.entries.set(normalizePath(absPath), { digest: PageWriteLedger.digest(content), at: this.now() });
-    // Bound the ledger: only recent writes matter, and workspaces are finite,
+    // Bound the ledger: only recent writes matter, and projects are finite,
     // but a long session should not accumulate one entry per file ever saved.
     for (const [key, entry] of this.entries) {
       if (this.now() - entry.at > this.ttlMs) {

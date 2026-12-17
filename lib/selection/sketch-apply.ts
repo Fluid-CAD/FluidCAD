@@ -389,7 +389,7 @@ function synthesizeSketchTextPath(
  * across); a copy references it as `axis(<var>)`, a mirror as the bare
  * `<var>`. The route owns the statement's option payload; this synthesis
  * owns the operands, reporting them through `copySlots` — whose absence
- * tells the route the workspace kernel predates the kind.
+ * tells the route the project kernel predates the kind.
  */
 function synthesizeSketchTransformOperands(
   scene: SelectionScene,

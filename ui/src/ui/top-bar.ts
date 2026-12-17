@@ -9,7 +9,7 @@ export interface TopBarHandlers extends TopBarActionHandlers {
 }
 
 /**
- * The top application bar (Onshape-inspired): logo + wordmark, the workspace
+ * The top application bar (Onshape-inspired): logo + wordmark, the project
  * name, the open files as tabs, and the document-wide actions the tabs leave
  * room for on the right — Import, Export and the light/dark toggle
  * ({@link TopBarActions}, which collapses them into one menu on a narrow
@@ -24,7 +24,7 @@ export class TopBar {
   private readonly el: HTMLDivElement;
   private readonly tabs: FileTabs;
   private readonly actions: TopBarActions;
-  private readonly workspaceName: HTMLSpanElement;
+  private readonly projectName: HTMLSpanElement;
   private readonly engineVersion: HTMLSpanElement;
 
   constructor(container: HTMLElement, handlers: TopBarHandlers) {
@@ -51,12 +51,12 @@ export class TopBar {
     divider.className = 'w-px h-5 bg-base-content/15 mx-1 shrink-0';
     this.el.appendChild(divider);
 
-    // Workspace folder name, ahead of the tabs — the document the tabs are
-    // pages of. Hidden until a host that knows its workspace names it.
-    this.workspaceName = document.createElement('span');
-    this.workspaceName.className =
+    // Project folder name, ahead of the tabs — the document the tabs are
+    // pages of. Hidden until a host that knows its project names it.
+    this.projectName = document.createElement('span');
+    this.projectName.className =
       'hidden text-[17px] font-semibold text-base-content/80 tracking-tight truncate max-w-[20vw] shrink-0 mr-1';
-    this.el.appendChild(this.workspaceName);
+    this.el.appendChild(this.projectName);
 
     this.tabs = new FileTabs(this.el, handlers.tabs ?? NO_TABS, handlers.tabs !== undefined);
     this.actions = new TopBarActions(this.el, handlers);
@@ -75,10 +75,10 @@ export class TopBar {
     this.engineVersion.classList.toggle('hidden', version === '');
   }
 
-  /** The workspace's folder name, shown ahead of the tabs. */
-  setWorkspaceName(name: string): void {
-    this.workspaceName.textContent = name;
-    this.workspaceName.classList.toggle('hidden', name === '');
+  /** The project's folder name, shown ahead of the tabs. */
+  setProjectName(name: string): void {
+    this.projectName.textContent = name;
+    this.projectName.classList.toggle('hidden', name === '');
   }
 
   /** Add a host's own bar button, ahead of the shared ones and styled like them. */

@@ -62,7 +62,7 @@ describe("fluidcad.json project unit", () => {
     expect(() => resolveProjectUnit(ws, { unit: "furlong" })).toThrow(/Unknown length unit/);
   });
 
-  it("walks up to the nearest fluidcad.json, stopping at the workspace root", () => {
+  it("walks up to the nearest fluidcad.json, stopping at the project root", () => {
     const lookup = createProjectUnitLookup(ws)!;
     expect(lookup(join(ws, "sub/deep/model.part.js"))).toBe("cm");
     expect(lookup(join(ws, "other/model.part.js"))).toBe("in");
@@ -71,12 +71,12 @@ describe("fluidcad.json project unit", () => {
     expect(lookup("")).toBeNull();
   });
 
-  it("does not walk past the workspace root", () => {
+  it("does not walk past the project root", () => {
     fs.writeFileSync(join(root, "fluidcad.json"), JSON.stringify({ unit: "ft" }));
     try {
       const lookup = createProjectUnitLookup(ws)!;
       expect(lookup(join(ws, "other/model.part.js"))).toBe("in");
-      // A file outside the workspace walks to the filesystem root.
+      // A file outside the project walks to the filesystem root.
       expect(lookup(join(root, "outside/model.part.js"))).toBe("ft");
     } finally {
       fs.rmSync(join(root, "fluidcad.json"));
@@ -86,12 +86,12 @@ describe("fluidcad.json project unit", () => {
   it("stops at a node_modules package root", () => {
     const lookup = createProjectUnitLookup(ws)!;
     expect(lookup(join(ws, "node_modules/pkg/lib/x.part.js"))).toBe("m");
-    // The package has no fluidcad.json: the enclosing workspace's unit is NOT inherited.
+    // The package has no fluidcad.json: the enclosing project's unit is NOT inherited.
     expect(lookup(join(ws, "node_modules/plain/x.part.js"))).toBeNull();
   });
 
   it("stops at an installed package's root, even when its fluidcad.json names no unit", () => {
-    // A user library outside the workspace, under a folder whose own
+    // A user library outside the project, under a folder whose own
     // fluidcad.json the walk must never reach.
     const home = join(root, "home");
     const pkg = (name: string, config: object, manifest: boolean) => {

@@ -358,7 +358,7 @@ describe("BrowserEngineHost — the same label in two parts", () => {
 
   it("sets the named part's parameter and refuses an ambiguous label", async () => {
     await host.init();
-    host.setWorkspace({ "pair.part.js": "unused-by-this-evaluator" }, "pair.part.js");
+    host.setProject({ "pair.part.js": "unused-by-this-evaluator" }, "pair.part.js");
     host.setModuleEvaluator(evaluator);
     let outcome = await host.render();
     expect(outcome.compileError).toBeNull();

@@ -1,4 +1,5 @@
 import { HubMaintainCli } from '../lib/hub-maintain.js';
+import { projectOption, workspaceOption } from '../lib/options.js';
 
 /**
  * `fluidcad listing …` (H12, HD28): after the first publish, the owner
@@ -13,13 +14,13 @@ import { HubMaintainCli } from '../lib/hub-maintain.js';
  *   license is the hub's list's (the hub says which), and goes on the open
  *   version too, which is approved under it; an empty link clears it;
  * - `listing notes <text>`: the open version's release notes.
- * The package is `--package @scope/name`, else the workspace's. The rules
+ * The package is `--package @scope/name`, else the project's. The rules
  * live in the server's `HubMaintainer`; this is the terminal around it.
  */
 class ListingCli {
   static async show(opts) {
-    await HubMaintainCli.run(opts, async (maintainer, { mods, workspace }) => {
-      const name = mods.HubMaintainer.packageName(opts.package, workspace);
+    await HubMaintainCli.run(opts, async (maintainer, { mods, project }) => {
+      const name = mods.HubMaintainer.packageName(opts.package, project);
       const { listing, open, latestVersion } = await maintainer.listing(name);
       console.log(`${name}${latestVersion ? ` · latest ${latestVersion}` : ' · nothing published'}`);
       console.log(`  license     ${listing.license ?? 'none'}`);
@@ -35,15 +36,15 @@ class ListingCli {
   }
 
   static async list(opts) {
-    await HubMaintainCli.run(opts, async (maintainer, { mods, workspace }) => {
-      const name = mods.HubMaintainer.packageName(opts.package, workspace);
+    await HubMaintainCli.run(opts, async (maintainer, { mods, project }) => {
+      const name = mods.HubMaintainer.packageName(opts.package, project);
       ListingCli.printMedia(name, (await maintainer.screenshots(name)).media);
     });
   }
 
   static async add(files, opts) {
-    await HubMaintainCli.run(opts, async (maintainer, { mods, workspace }) => {
-      const name = mods.HubMaintainer.packageName(opts.package, workspace);
+    await HubMaintainCli.run(opts, async (maintainer, { mods, project }) => {
+      const name = mods.HubMaintainer.packageName(opts.package, project);
       const added = await maintainer.addScreenshots(name, files, { caption: opts.caption });
       for (const media of added) {
         console.log(`✓ Added ${ListingCli.label(media)} as number ${media.position + 1}${media.isCard ? ', the card image' : ''}.`);
@@ -52,16 +53,16 @@ class ListingCli {
   }
 
   static async remove(ref, opts) {
-    await HubMaintainCli.run(opts, async (maintainer, { mods, workspace }) => {
-      const name = mods.HubMaintainer.packageName(opts.package, workspace);
+    await HubMaintainCli.run(opts, async (maintainer, { mods, project }) => {
+      const name = mods.HubMaintainer.packageName(opts.package, project);
       const removed = await maintainer.removeScreenshot(name, ref);
       console.log(`✓ Removed ${ListingCli.label(removed)} from ${name}.`);
     });
   }
 
   static async order(refs, opts) {
-    await HubMaintainCli.run(opts, async (maintainer, { mods, workspace }) => {
-      const name = mods.HubMaintainer.packageName(opts.package, workspace);
+    await HubMaintainCli.run(opts, async (maintainer, { mods, project }) => {
+      const name = mods.HubMaintainer.packageName(opts.package, project);
       const list = await maintainer.orderScreenshots(name, refs);
       console.log(`✓ ${name}'s screenshots, in their new order:`);
       ListingCli.printMedia(name, list.media);
@@ -69,16 +70,16 @@ class ListingCli {
   }
 
   static async card(ref, opts) {
-    await HubMaintainCli.run(opts, async (maintainer, { mods, workspace }) => {
-      const name = mods.HubMaintainer.packageName(opts.package, workspace);
+    await HubMaintainCli.run(opts, async (maintainer, { mods, project }) => {
+      const name = mods.HubMaintainer.packageName(opts.package, project);
       const media = await maintainer.cardScreenshot(name, ref);
       console.log(`✓ ${ListingCli.label(media)} is ${name}'s card image: search and FluidCAD's Hub panel show it.`);
     });
   }
 
   static async set(opts) {
-    await HubMaintainCli.run(opts, async (maintainer, { mods, workspace }) => {
-      const name = mods.HubMaintainer.packageName(opts.package, workspace);
+    await HubMaintainCli.run(opts, async (maintainer, { mods, project }) => {
+      const name = mods.HubMaintainer.packageName(opts.package, project);
       const link = (value) => (value === undefined ? undefined : value.trim() === '' ? null : value.trim());
       const { listing, openVersion } = await maintainer.setListing(name, {
         license: opts.license,
@@ -100,8 +101,8 @@ class ListingCli {
   }
 
   static async notes(words, opts) {
-    await HubMaintainCli.run(opts, async (maintainer, { mods, workspace }) => {
-      const name = mods.HubMaintainer.packageName(opts.package, workspace);
+    await HubMaintainCli.run(opts, async (maintainer, { mods, project }) => {
+      const name = mods.HubMaintainer.packageName(opts.package, project);
       const version = await maintainer.notes(name, words.join(' '));
       const state = version.status === 'draft' ? 'a draft' : 'in review';
       console.log(`✓ Saved the release notes of ${name}@${version.version} (${state}): ${version.notes ? HubMaintainCli.quoted(version.notes) : 'none'}`);
@@ -141,8 +142,9 @@ class ListingCli {
 export function registerListingCommand(program) {
   const common = (command) =>
     command
-      .option('-p, --package <name>', '@scope/name (defaults to the workspace\'s package)')
-      .option('-w, --workspace <path>', 'Workspace directory (defaults to cwd)')
+      .option('-p, --package <name>', '@scope/name (defaults to the project\'s package)')
+      .addOption(projectOption())
+      .addOption(workspaceOption())
       .option('--hub <url>', 'Hub URL (default: $FLUIDCAD_HUB_URL or https://hub.fluidcad.io)');
 
   const listing = program

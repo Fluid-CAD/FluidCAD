@@ -1,13 +1,13 @@
 // The cross-file half of a rename or delete — of a parameter or property
 // from the parameters panel, of an instance from the parts panel: which
-// workspace files read a declaration besides the one that declares it, what
+// project files read a declaration besides the one that declares it, what
 // the edit does to each, and sending those edits through the editor host
 // before the declaring file's own.
 
 import type { Response } from 'express';
 import type { FeatureEditDispatcher } from './edit-dispatch.ts';
 import type { ApplyFeatureEditSpec } from './apply-feature-edit/index.ts';
-import { WorkspaceScripts, type ScriptServer } from './workspace-scripts.ts';
+import { ProjectScripts, type ScriptServer } from './project-scripts.ts';
 import { isParamsFile } from './file-kind.ts';
 import { isScriptPath } from './file-unit.ts';
 import {
@@ -33,23 +33,23 @@ function usageSpec(filePath: string, usageEdit: UsageEditSpec): ApplyFeatureEdit
 }
 
 export class DeclarationRefactor {
-  private readonly scripts: WorkspaceScripts;
+  private readonly scripts: ProjectScripts;
 
   constructor(
     server: RefactorServer,
-    workspacePath: string,
+    projectPath: string,
     private readonly dispatcher: FeatureEditDispatcher,
   ) {
-    this.scripts = new WorkspaceScripts(server, workspacePath);
+    this.scripts = new ProjectScripts(server, projectPath);
   }
 
-  /** A model file's text as the editor holds it — see {@link WorkspaceScripts.read}. */
+  /** A model file's text as the editor holds it — see {@link ProjectScripts.read}. */
   readFile(filePath: string): Promise<string | null> {
     return this.scripts.read(filePath);
   }
 
   /**
-   * Every workspace script other than the declaring file that reads the
+   * Every project script other than the declaring file that reads the
    * declaration — the model files, and for a global parameter the other
    * `*.params.js` files, whose derived exports may read it. A file can only
    * reach another through an import naming it, so files that never mention

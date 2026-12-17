@@ -4,7 +4,7 @@
 //
 // Unlike `show_user` these go through the engine, not through a chat: the
 // tool posts the page to `/api/html-view`, the engine holds it and tells
-// every FluidCAD page open on the workspace, and the page shows it in a
+// every FluidCAD page open on the project, and the page shows it in a
 // sandboxed frame. So every host offers them, the standalone server as well
 // as the in-app chat. They write no file and change no model: class
 // `edit-session`, the view state of the session.
@@ -16,7 +16,7 @@
 import { z } from 'zod';
 import type { FluidCadClient } from '../client.ts';
 import { err, ok, type ToolResult } from '../types.ts';
-import { resolveClient, type WorkspaceArg } from './inspection.ts';
+import { resolveClient, type ProjectArg } from './inspection.ts';
 
 export const SHOW_HTML_TOOL = 'show_html';
 export const CLOSE_HTML_TOOL = 'close_html';
@@ -48,24 +48,24 @@ export const CLOSE_HTML_TITLE = 'Close HTML pages shown beside the model';
 export const SHOW_HTML_DESCRIPTION = [
   'Shows an HTML page you write to the user, in the Page panel beside the model in their FluidCAD window: a table (a bill of ' +
     'materials, measurements), a chart (a parameter sweep), a report, a comparison of variants. The page is `html` (the document ' +
-    'itself) or `path` (a workspace .html or .htm file, read from disk; the panel reloads it when the file changes): exactly one. ' +
+    'itself) or `path` (a project .html or .htm file, read from disk; the panel reloads it when the file changes): exactly one. ' +
     'It writes no file and changes no model.',
   'Do NOT call it by default: most answers belong in the chat. Call it when the content is clearer as a page than as text: a ' +
     'table too wide or long for the chat, a chart, a report the user keeps beside the model. Do not call it for what fits in a ' +
     'few lines of chat, after every edit, to show the model itself (the user sees the viewport), or to ask something: the page ' +
     'cannot answer you.',
-  'The page is isolated: a sandboxed frame with no access to FluidCAD, the workspace, cookies or storage, and no network (a CDN ' +
+  'The page is isolated: a sandboxed frame with no access to FluidCAD, the project, cookies or storage, and no network (a CDN ' +
     'script, a remote image or font, fetch and WebSocket all fail). Write self-contained HTML: inline <style> and <script>, ' +
     'pictures as `data:` URLs or inline SVG. It starts bare: none of the app\'s styles reach it, so carry your own CSS (font, ' +
     'colours, table borders). A `path` page also loads files from its own folder and below: .css, classic <script src> and ' +
     'pictures (not type="module" scripts, not font files, and no fetch of JSON). Links to other pages do not work (following ' +
     'one takes the page down): print a URL as text the user can copy.',
-  `\`html\` is at most ${MAX_HTML_BYTES} bytes (1 MiB); for more, write the page to a workspace .html file with write_file and ` +
+  `\`html\` is at most ${MAX_HTML_BYTES} bytes (1 MiB); for more, write the page to a project .html file with write_file and ` +
     'show it by `path`. Pass the `id` an earlier call returned to update that page in place, rather than piling up pages; an id ' +
     'the engine no longer holds gets a new one. `title` names it in the panel (default: the document\'s <title>). The engine ' +
     'keeps at most 20 pages (the oldest goes first) and forgets them all when it restarts.',
-  `Result: \`{ id, title, shown, errors }\`. \`shown\` is true when a FluidCAD window open on the workspace loaded the page ` +
-    `within ${HTML_REPORT_WAIT_SECONDS} s: it is on screen. False means none did: no FluidCAD window is open on this workspace ` +
+  `Result: \`{ id, title, shown, errors }\`. \`shown\` is true when a FluidCAD window open on the project loaded the page ` +
+    `within ${HTML_REPORT_WAIT_SECONDS} s: it is on screen. False means none did: no FluidCAD window is open on this project ` +
     '(or it was slower than that). The page is still kept, under "Page" in the window\'s Quick Find once one is open: tell the ' +
     'user so rather than calling again. `errors` are what the page reported while loading and just after: script errors, ' +
     'unhandled rejections, and loads its isolation blocked. Fix them and show it again under the same `id`. You cannot see ' +
@@ -75,7 +75,7 @@ export const SHOW_HTML_DESCRIPTION = [
 /** `close_html`'s description. */
 export const CLOSE_HTML_DESCRIPTION = [
   'Closes pages shown with show_html: the one `id` names, or, without `id`, every page shown with show_html that the ' +
-    'workspace\'s engine holds (other agents\' too; an .html file the user has open in a tab of its own stays). The Page panel ' +
+    'project\'s engine holds (other agents\' too; an .html file the user has open in a tab of its own stays). The Page panel ' +
     'closes when no page is left. It writes no file.',
   'Call it when a page you showed is wrong or no longer true and the user should not read it, or when the user asks. It is no ' +
     'chore after showing one: the engine keeps at most 20 pages, the oldest going first, and forgets them when it restarts. To ' +
@@ -93,7 +93,7 @@ export const showHtmlInputSchema = {
     .string()
     .min(1)
     .optional()
-    .describe('A workspace .html or .htm file to show instead of `html`: absolute, or relative to the workspace root.'),
+    .describe('A project .html or .htm file to show instead of `html`: absolute, or relative to the project root.'),
   title: z
     .string()
     .optional()
@@ -113,15 +113,15 @@ export const closeHtmlInputSchema = {
     .describe('The `id` show_html returned. Omit to close every page.'),
 };
 
-export type ShowHtmlInput = WorkspaceArg & { html?: string; path?: string; title?: string; id?: string };
+export type ShowHtmlInput = ProjectArg & { html?: string; path?: string; title?: string; id?: string };
 
 /**
- * What `show_html` answers. `shown`: a page open on the workspace said it
+ * What `show_html` answers. `shown`: a page open on the project said it
  * loaded the view in time. `errors`: what the frame threw, as it reported it.
  */
 export type ShowHtmlOutput = { id: string; title: string; shown: boolean; errors: string[] };
 
-export type CloseHtmlInput = WorkspaceArg & { id?: string };
+export type CloseHtmlInput = ProjectArg & { id?: string };
 
 export type CloseHtmlOutput = { closed: string[] };
 
@@ -195,13 +195,13 @@ export class HtmlViewTools {
     const hasHtml = input.html !== undefined && input.html !== null;
     const hasPath = input.path !== undefined && input.path !== null;
     if (hasHtml === hasPath) {
-      return err('invalid-input', 'Give exactly one of `html` (the page itself) and `path` (a workspace .html or .htm file).');
+      return err('invalid-input', 'Give exactly one of `html` (the page itself) and `path` (a project .html or .htm file).');
     }
     if (hasHtml && typeof input.html !== 'string') {
       return err('invalid-input', '`html` must be a string: the page\'s HTML.');
     }
     if (hasPath && (typeof input.path !== 'string' || input.path.trim() === '')) {
-      return err('invalid-input', '`path` must be a workspace .html or .htm file.');
+      return err('invalid-input', '`path` must be a project .html or .htm file.');
     }
     if (hasHtml) {
       const size = Buffer.byteLength(input.html!, 'utf8');
@@ -209,7 +209,7 @@ export class HtmlViewTools {
         return err(
           'invalid-input',
           `\`html\` is ${size} bytes; show_html takes at most ${MAX_HTML_BYTES} bytes (1 MiB). ` +
-            'Write the page to a workspace .html file with write_file and show it by `path`.',
+            'Write the page to a project .html file with write_file and show it by `path`.',
           { bytes: size, limit: MAX_HTML_BYTES },
         );
       }
@@ -219,7 +219,7 @@ export class HtmlViewTools {
 
   /**
    * A refusal of the engine's as a tool error in its own words: a request it
-   * cannot take (a body it refuses, a path outside the workspace or not
+   * cannot take (a body it refuses, a path outside the project or not
    * HTML, a page too large) is `invalid-input`, a file or page it does not
    * have `not-found`. An engine with no HTML view routes says so.
    */
@@ -242,9 +242,9 @@ export class HtmlViewTools {
     return err('http-error', `HTTP ${statusCode}: ${message}`, details);
   }
 
-  /** One request to the workspace's engine, its answer read as JSON when it is. */
+  /** One request to the project's engine, its answer read as JSON when it is. */
   private static async ask(
-    input: WorkspaceArg,
+    input: ProjectArg,
     send: (client: FluidCadClient) => Promise<{ statusCode: number; data: Buffer }>,
   ): Promise<ToolResult<EngineAnswer>> {
     const resolved = resolveClient(input);

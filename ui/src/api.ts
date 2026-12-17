@@ -396,7 +396,7 @@ export interface AgentPreferences {
   apiEffort?: string;
   /** The `api` agent's custom (OpenAI-compatible) servers; the built-in providers are implicit. Keys are never here. */
   providers?: AgentProviderConfig[];
-  /** Ask before every edit (default), or apply workspace edits without asking. */
+  /** Ask before every edit (default), or apply project edits without asking. */
   permissionMode: 'ask' | 'auto-edits';
   /** The agent installs hub packages without asking ("Always" on an install's card). Absent: it asks. */
   alwaysAllowInstalls?: boolean;
@@ -604,7 +604,7 @@ export type TextPreviewRequest = {
 
 /** Sorted system font family names, or [] when the lookup fails. */
 /**
- * One file of a share tree: its text, or a binary file (a workspace font) as
+ * One file of a share tree: its text, or a binary file (a project font) as
  * `{ b64: <standard base64> }` — the form the viewer link's `#files=` map
  * carries it in.
  */
@@ -620,7 +620,7 @@ export interface ShareFiles {
 /**
  * The currently rendered model as a viewer link carries it. Throws with the
  * server's reason when the model cannot travel by link (no scene, an npm
- * import, a file outside the workspace) — the share dialog shows it.
+ * import, a file outside the project) — the share dialog shows it.
  */
 export async function getShareFiles(): Promise<ShareFiles> {
   const res = await fetch('api/share-files');
@@ -5827,7 +5827,7 @@ export type FeatureSourcesResult =
     /**
      * Whole sketch statements the projection references (`project(s1)`), by
      * call site, in argument order; `selection` covers the other sources.
-     * Absent on a workspace kernel predating sketch sources.
+     * Absent on a project kernel predating sketch sources.
      */
     sketches?: SourceSlotRef[];
   }
@@ -9658,7 +9658,7 @@ export function setGlobalParam(file: string, label: string, value: unknown): Pro
 
 /**
  * Declare a new project parameter at the top level of the params file at
- * `file` (absolute; a workspace-relative path is resolved server-side). The
+ * `file` (absolute; a project-relative path is resolved server-side). The
  * file is created when it does not exist yet. `param.name` is the exported
  * identifier.
  */
@@ -9737,10 +9737,10 @@ export function removeProperty(target: PropertyTarget): Promise<ParamEditRespons
 // ---------------------------------------------------------------------------
 
 export type CatalogFileEntry = {
-  /** Workspace-relative path, for display; `@scope/name/<module>` for a package's file. */
+  /** Project-relative path, for display; `@scope/name/<module>` for a package's file. */
   path: string;
   absPath: string;
-  /** The installed package the file belongs to; absent for the workspace's own. */
+  /** The installed package the file belongs to; absent for the project's own. */
   package?: PackageRef;
   /**
    * The unit the file's parts are authored in (its `unit()` statement, else
@@ -9781,7 +9781,7 @@ export type CatalogParamDef = {
 
 export type CatalogPart = {
   exportName: string;
-  /** The `part('name', …)` display name — NOT unique across the workspace. */
+  /** The `part('name', …)` display name — NOT unique across the project. */
   partName: string;
   kind: 'value' | 'factory';
   /** Id of the part's own container within `objects`. */
@@ -9845,14 +9845,14 @@ export type GeneratedAssetUrls = Record<'definition' | 'class', Record<string, s
 export type GeneratedCatalogEntry = {
   /** The defining module, absolute — what an insert names. */
   file: string;
-  /** Workspace-relative, or `@scope/name/<module>` for a package's file. */
+  /** Project-relative, or `@scope/name/<module>` for a package's file. */
   path: string;
   exportName: string;
   kind: 'part' | 'assembly';
   schema: GeneratedSchema;
   assetUrls: GeneratedAssetUrls;
   unit: LengthUnit;
-  /** The installed package it comes from (a library offer pins on Apply); absent for the workspace's own. */
+  /** The installed package it comes from (a library offer pins on Apply); absent for the project's own. */
   package?: PackageRef;
 };
 
@@ -9914,7 +9914,7 @@ export type CatalogScanResult = {
   errors: { exportName: string | null; message: string }[];
 };
 
-/** The workspace's candidate part files (content mentions `part(`). */
+/** The project's candidate part files (content mentions `part(`). */
 export async function getPartCatalogFiles(
   signal?: AbortSignal,
 ): Promise<CatalogFileEntry[] | null> {
@@ -9975,7 +9975,7 @@ export async function insertCatalogParts(
 /**
  * Rename an inserted instance or occurrence: its `insert()` statement's
  * `.name('…')` chain, the variable the statement binds — named after the
- * new name — and every read of it, in the other files of the workspace too.
+ * new name — and every read of it, in the other files of the project too.
  * `defaultName` is what the row shows without a `.name()`; renaming to it
  * drops the chain.
  */
@@ -10888,7 +10888,7 @@ export async function fetchInterference(body: InterferenceRequestBody, signal?: 
 }
 
 // ---------------------------------------------------------------------------
-// Custom features: the workspace's `*.feature.js` builders, described by data
+// Custom features: the project's `*.feature.js` builders, described by data
 // ---------------------------------------------------------------------------
 
 /** A typed-in value a custom feature's `visibleWhen` can compare. */
@@ -11146,7 +11146,7 @@ export type FeatureLayoutTabs = { tabs: FeatureLayoutTab[] };
 export type FeatureLayoutItem = string | FeatureLayoutRow | FeatureLayoutSection | FeatureLayoutTabs | FeatureStaticItem;
 
 /**
- * One entry of the workspace's feature catalog. A module that fails to load,
+ * One entry of the project's feature catalog. A module that fails to load,
  * a builder whose id another shares, or a module exporting no feature is an
  * entry with an `error` (and, for the first and last, no id or metadata).
  */
@@ -11159,7 +11159,7 @@ export type FeatureCatalogEntry = {
   error?: string;
   /**
    * The installed package the feature comes from; absent for the
-   * workspace's own and the engine's. `library`: in the user library but
+   * project's own and the engine's. `library`: in the user library but
    * not used by this project yet — using it pins it first.
    */
   package?: PackageRef;
@@ -11185,7 +11185,7 @@ export async function restartEngine(): Promise<{ ok: true } | { ok: false; error
 }
 
 /**
- * `GET /api/features/catalog` — the features the workspace offers. Null
+ * `GET /api/features/catalog` — the features the project offers. Null
  * while the engine is not up, or when the server can't answer.
  */
 export async function getFeatureCatalog(signal?: AbortSignal): Promise<FeatureCatalogEntry[] | null> {
@@ -11226,7 +11226,7 @@ export type PanelCatalogButton = {
 
 /** Where a catalog entry comes from, and what its package's panels may ask of the host. */
 export type PanelCatalogSource = {
-  /** The installed package it comes from; null for the open workspace's own, read from its `fluidcad.json`. */
+  /** The installed package it comes from; null for the open project's own, read from its `fluidcad.json`. */
   package: PackageRef | null;
   permissions: string[];
   /** Why the package can't be used here: its panel is offered refused, saying this. */
@@ -11266,7 +11266,7 @@ export type CommandCatalogEntry = PanelCatalogSource & {
 };
 
 /**
- * The panels and commands the workspace's packages add to the page, and the
+ * The panels and commands the project's packages add to the page, and the
  * panel API the engine speaks (its `PANEL_API_VERSION`, kept equal to
  * `FRAME_API_VERSION`; absent from an engine older than the number).
  */
@@ -11274,7 +11274,7 @@ export type PanelCatalog = { panels: PanelCatalogEntry[]; commands: CommandCatal
 
 /**
  * `GET /api/panels/catalog` — the panels and commands the project's
- * packages and the workspace's own declare. Null when the server can't
+ * packages and the project's own declare. Null when the server can't
  * answer.
  */
 export async function fetchPanelCatalog(signal?: AbortSignal): Promise<PanelCatalog | null> {
@@ -11288,12 +11288,12 @@ export async function fetchPanelCatalog(signal?: AbortSignal): Promise<PanelCata
 /**
  * Where a package panel's page is served (`/api/package-ui/…`, the
  * sandboxed route): an installed package's at its version, the open
- * workspace's own read from its `ui/` folder. `packagePath` is under `ui/`.
+ * project's own read from its `ui/` folder. `packagePath` is under `ui/`.
  */
 export function packageUiUrl(ref: PackageRef | null, packagePath: string): string {
   const inUi = packagePath.replace(/^ui\//, '').split('/').map(encodeURIComponent).join('/');
   // The name goes in as it is, `@` and all: the page's policy names the same prefix.
-  return ref ? `api/package-ui/${ref.name}/${encodeURIComponent(ref.version)}/${inUi}` : `api/package-ui/workspace/${inUi}`;
+  return ref ? `api/package-ui/${ref.name}/${encodeURIComponent(ref.version)}/${inUi}` : `api/package-ui/project/${inUi}`;
 }
 
 /**
@@ -11512,13 +11512,13 @@ export type PackagesOverview = {
   pins: PinnedPackage[] | null;
   pinsProblem?: string;
   /**
-   * The package this workspace is (the `package` block of its
+   * The package this project is (the `package` block of its
    * `fluidcad.json`): what the top bar's Publish button is about. Null for
    * a plain project and outside a project.
    */
   package: { name: string; version: string } | null;
   /**
-   * Why the `package` block couldn't be read. The workspace still counts as
+   * Why the `package` block couldn't be read. The project still counts as
    * a package (the button is Publish, and the dialog opens on this sentence).
    */
   packageProblem?: string;
@@ -11941,7 +11941,7 @@ export interface HubClient {
 /** {@link HubClient} over the engine's `/api/hub/*` routes. */
 /**
  * Per-project UI choices the engine keeps in the project's
- * `.fluidcad/ui-state.json` (H12: `GET`/`PATCH api/workspace/ui-state`):
+ * `.fluidcad/ui-state.json` (H12: `GET`/`PATCH api/project/ui-state`):
  * what a surface remembers for this project across reloads and restarts,
  * in every host (the desktop shell, a browser tab, VS Code's webview and
  * Neovim's page all talk to the same engine). Failures read as nothing
@@ -11952,7 +11952,7 @@ export type ProjectUiState = { hubInstallTarget: PackageTarget | null };
 export class ProjectUiStateClient {
   async load(): Promise<ProjectUiState | null> {
     try {
-      const res = await fetch('api/workspace/ui-state');
+      const res = await fetch('api/project/ui-state');
       return res.ok ? ((await res.json()) as ProjectUiState) : null;
     } catch {
       return null;
@@ -11961,7 +11961,7 @@ export class ProjectUiStateClient {
 
   async save(patch: Partial<ProjectUiState>): Promise<boolean> {
     try {
-      const res = await fetch('api/workspace/ui-state', { method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify(patch) });
+      const res = await fetch('api/project/ui-state', { method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify(patch) });
       return res.ok;
     } catch {
       return false;
@@ -12089,7 +12089,7 @@ export class HttpHubClient implements HubClient {
 }
 
 // ---------------------------------------------------------------------------
-// Publishing the workspace's package (ui-packages-plan N3/N4): the Publish
+// Publishing the project's package (ui-packages-plan N3/N4): the Publish
 // dialog over the engine's `/api/publish/*` routes, which run `fluidcad
 // publish`'s own `HubPublisher` and pack once.
 // ---------------------------------------------------------------------------
@@ -12202,7 +12202,7 @@ export type HubAppPublishState = {
 /** `POST api/publish`'s body. */
 export type HubAppPublishRequest = { notes?: string | null; dryRun?: boolean };
 
-/** `GET api/publish/package`: the dialog's header (U7: a broken block is still a package workspace, with its problem). */
+/** `GET api/publish/package`: the dialog's header (U7: a broken block is still a package project, with its problem). */
 export type HubAppPublishPackage = {
   package: { name: string; version: string } | null;
   problem: string | null;
@@ -12273,7 +12273,7 @@ export type PublishResult<T> = ({ ok: true } & T) | PublishRefusal;
  * `ok` with `publish.status === 'failed'` and the refusal in `publish.error`.
  */
 export interface PublishClient {
-  /** The workspace's `package` block, or its problem. */
+  /** The project's `package` block, or its problem. */
   packageInfo(): Promise<PublishResult<{ package: HubAppPublishPackage }>>;
   /** Where the package stands on the hub; `signed-out` (401) without credentials. */
   status(): Promise<PublishResult<{ status: HubPublishStatus }>>;
@@ -12369,12 +12369,12 @@ export async function listHtmlViews(): Promise<HtmlViewEntry[]> {
 }
 
 /**
- * Show a workspace `.html` / `.htm` file as its tab's view (`POST
+ * Show a project `.html` / `.htm` file as its tab's view (`POST
  * /api/html-view` with its path and `tab`): the page of the file whose tab
  * is active. The server keeps one such view per file, replaced in place,
  * and answers it as it lists it. Throws, with the server's sentence when it
  * gave one, when the file cannot be shown (gone, too large, outside the
- * workspace).
+ * project).
  */
 export async function showHtmlFile(request: HtmlViewFileRequest): Promise<HtmlViewEntry> {
   const res = await fetch('api/html-view', {

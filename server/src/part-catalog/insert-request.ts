@@ -13,7 +13,7 @@ import {
 
 /** One export the page asks to insert, as `POST /api/part-catalog/insert` carries it. */
 export type InsertRequestEntry = {
-  /** The module that exports it, absolute: a workspace file or an installed package's. */
+  /** The module that exports it, absolute: a project file or an installed package's. */
   file: string;
   exportName: string;
   kind: InsertPartKind;
@@ -57,7 +57,7 @@ export type InsertPlan = {
  *   when given, a non-empty configuration name. One bad entry refuses the
  *   whole basket.
  * - Each export is imported by the specifier that reaches it from the
- *   assembly file (`ModuleSpecifiers`): a relative path for a workspace
+ *   assembly file (`ModuleSpecifiers`): a relative path for a project
  *   module, the package's bare name for an installed package's (only for a
  *   name its entry exports), nothing for the assembly file's own export.
  *   One that can't be reached refuses the basket with the reason.
@@ -93,20 +93,20 @@ export class CatalogInsertRequest {
   /**
    * Plan the edit that inserts `entries` into `assemblyFile`, importing
    * each by the specifier that reaches it from there; or the reason one
-   * can't be imported. `workspacePath` is the project (empty: no packages,
+   * can't be imported. `projectPath` is the project (empty: no packages,
    * relative imports only).
    */
   static plan(
     assemblyFile: string,
     entries: readonly InsertRequestEntry[],
-    workspacePath: string,
+    projectPath: string,
     newVariables?: NewVariable[],
   ): InsertPlan | { reason: string } {
     const assemblyAbs = normalizePath(assemblyFile);
     // One answer per request for which specifier reaches each part: a
     // relative path, or the package's bare name (only for a name its entry
     // exports, at the version the project pins, if it pins one).
-    const specifiers = workspacePath ? new ModuleSpecifiers(workspacePath) : ModuleSpecifiers.LOCAL;
+    const specifiers = projectPath ? new ModuleSpecifiers(projectPath) : ModuleSpecifiers.LOCAL;
     const inserts: InsertPartEntry[] = [];
     const adoptions = new Map<string, PackageLocation>();
     for (const entry of entries) {
@@ -118,7 +118,7 @@ export class CatalogInsertRequest {
           return { reason: specifiers.unreachableReason(partAbs, entry.exportName) ?? `${entry.exportName} can't be imported here.` };
         }
       }
-      const owner = workspacePath ? PackageRoots.owner(partAbs, workspacePath) : null;
+      const owner = projectPath ? PackageRoots.owner(partAbs, projectPath) : null;
       if (owner) {
         adoptions.set(owner.name, owner);
       }

@@ -17,7 +17,7 @@ import { Outputs } from '../../../lib/dist/sdk/output-registry.js';
 import { PackageProject } from './package-project.ts';
 
 // The second user of the provider API (workspace-panels-plan WP 5.7b, step
-// 1): fixtures/parts-summary-workspace, a package whose only module is a
+// 1): fixtures/parts-summary-project, a package whose only module is a
 // provider and an output written against the public entries alone
 // (fluidcad/sdk, fluidcad/sdk/kernel, fluidcad/units). It is packed with
 // the repository's engine, installed and pinned in a project whose model
@@ -25,7 +25,7 @@ import { PackageProject } from './package-project.ts';
 // a panel ask: the query route, the scene's facts, the output. The custom
 // features docs show this very module.
 
-const FIXTURE = path.resolve(__dirname, '../fixtures/parts-summary-workspace');
+const FIXTURE = path.resolve(__dirname, '../fixtures/parts-summary-project');
 const MODULE = 'providers/parts-summary.provider.js';
 const DOCS_EXAMPLE = path.resolve(__dirname, '../../../website/docs/custom-features/_examples/parts-summary.provider.js');
 const ENGINE_VERSION = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../package.json'), 'utf8')).version as string;
@@ -34,7 +34,7 @@ const PKG = '@acme/parts-summary';
 const PROVIDER = `${PKG}:parts`;
 const OUTPUT = `${PKG}:parts-table`;
 
-/** The parts the package is asked about: the workspace's own test model, in the project using the package. */
+/** The parts the package is asked about: the project's own test model, in the project using the package. */
 const MODEL = fs.readFileSync(path.join(FIXTURE, 'bench.part.js'), 'utf8');
 
 /** What `parts` answers about that model, in mm. */
@@ -59,7 +59,7 @@ beforeAll(async () => {
   scratch = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'fluidcad-parts-summary-'));
   const ws = path.join(scratch, 'ws');
   fs.cpSync(FIXTURE, ws, { recursive: true });
-  packed = await quietly(() => packPackage({ workspacePath: ws, fluidcadVersion: ENGINE_VERSION }));
+  packed = await quietly(() => packPackage({ projectPath: ws, fluidcadVersion: ENGINE_VERSION }));
 });
 
 afterAll(() => {

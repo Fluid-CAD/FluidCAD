@@ -37,7 +37,7 @@ type PageGroup = {
  * The assembly toolbar's Insert dialog — a two-step wizard.
  *
  * Step 1 (select): the grid of every insertable part and sub-assembly in
- * the workspace ({@link PartPicker}, which the part picker for panels
+ * the project ({@link PartPicker}, which the part picker for panels
  * shows too), without the open assembly's own entries. Clicking a tile
  * QUEUES one instance (click again for more; hover reveals a − to remove);
  * the footer button advances. Library packages the project doesn't pin yet
@@ -116,7 +116,7 @@ export class InsertPartDialog {
       quantities: true,
       generated: true,
       words: {
-        noFiles: 'No other part or assembly files in this workspace.',
+        noFiles: 'No other part or assembly files in this project.',
         nothingFound: 'Nothing insertable found.',
         nothingInProject: 'Nothing insertable in this project. Turn on Show library parts to see your library.',
         tileTip: (entry) => {

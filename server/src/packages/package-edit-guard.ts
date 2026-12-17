@@ -19,7 +19,7 @@ type HostSend = (msg: any) => boolean;
  * whose target file is under a package root, with one sentence —
  * "`parts/spur.part.js` belongs to `@acme/gears` 1.2.0 and is read-only."
  * The root test is `PackageRoots.owner` (location plus marker), so a fork
- * of a package copied elsewhere in the workspace stays editable.
+ * of a package copied elsewhere in the project stays editable.
  *
  * Three layers ask it, so no edit path needs to remember it:
  * - **the edit dispatch** (`FeatureEditDispatcher`): every

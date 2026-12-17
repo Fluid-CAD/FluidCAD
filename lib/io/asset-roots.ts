@@ -1,7 +1,7 @@
 import { StackFrames } from "../common/stack-frames.js";
 
 /**
- * Where the files a call reads live when they are not the workspace's: an
+ * Where the files a call reads live when they are not the project's: an
  * installed package's own directory.
  */
 export type AssetRoot = {
@@ -20,7 +20,7 @@ export type AssetRoot = {
 /**
  * Answers the asset root of a call written in `callerFile` (an absolute
  * path): the installed package that owns the file, or null for anything
- * else — a workspace file, a file no package owns, a file of the engine.
+ * else — a project file, a file no package owns, a file of the engine.
  */
 export type AssetRootSource = (callerFile: string) => AssetRoot | null;
 
@@ -54,7 +54,7 @@ type AssetRootsState = {
  * server installs an {@link AssetRootSource} that answers by its project's
  * installed packages (location plus marker). No source installed — the
  * browser host, a bare `init()`, the tests — reads every asset under the
- * workspace, as before packages had assets, and captures no stack.
+ * project, as before packages had assets, and captures no stack.
  *
  * The state sits on a registry symbol, so a kernel copy other than the
  * server's own reads the same source.
@@ -76,7 +76,7 @@ export class AssetRoots {
     return previous;
   }
 
-  /** Whether a source is installed: without one, every asset is the workspace's. */
+  /** Whether a source is installed: without one, every asset is the project's. */
   static active(): boolean {
     return AssetRoots.state().source !== null;
   }
@@ -98,7 +98,7 @@ export class AssetRoots {
 
   /**
    * The root the call being made reads its file under: null — the
-   * workspace — for `'project'`, and for `'package'` the package that owns
+   * project — for `'project'`, and for `'package'` the package that owns
    * the file that wrote the call ({@link callerFile}), null when none does.
    * Called from the engine method the author's code called (the statement's
    * constructor, `.font()`), so the stack still holds the author's frame.
@@ -159,9 +159,9 @@ export class AssetRoots {
     return `${subject}: ${relPath} in ${root.label}. If the name comes from the model using the package, read it with ${escape}.`;
   }
 
-  /** Where a root is, for a sentence: the package, or the workspace for none. */
+  /** Where a root is, for a sentence: the package, or the project for none. */
   static describe(root: AssetRoot | null): string {
-    return root ? root.label : 'the workspace';
+    return root ? root.label : 'the project';
   }
 
   /** Whether `file` is one of the engine's modules under `engineDir` — its tests are not. */

@@ -141,7 +141,7 @@ class SceneManager {
    */
   knownFileUnits: ReadonlyMap<string, LengthUnit> = new Map();
   /**
-   * Workspace files the current render read that no module import shows — a
+   * Project files the current render read that no module import shows — a
    * load()'s imported asset. A host that re-serves a finished render checks
    * these along with the module graph before trusting it.
    */
@@ -373,8 +373,8 @@ class SceneManager {
   }
 
   /**
-   * Workspace modules changed on disk — `files`: a saved file and every
-   * workspace module that imports it, directly or through another. Every
+   * Project modules changed on disk — `files`: a saved file and every
+   * project module that imports it, directly or through another. Every
    * generated definition one of them defines — a generated assembly
    * (`defineAssembly`'s module) or a generated part (`definePart`'s module,
    * or its feature class's) — takes a new code version, so nothing built
@@ -397,8 +397,8 @@ class SceneManager {
     GeneratedTemplateCache.shared.clear();
   }
 
-  importFile(workspacePath: string, fileName: string, data: Uint8Array): ImportReport {
-    const { contents, unit, sourceUnits } = FileImport.importFile(workspacePath, fileName, data);
+  importFile(projectPath: string, fileName: string, data: Uint8Array): ImportReport {
+    const { contents, unit, sourceUnits } = FileImport.importFile(projectPath, fileName, data);
     return { solidCount: contents.solids, contents, unit, sourceUnits };
   }
 

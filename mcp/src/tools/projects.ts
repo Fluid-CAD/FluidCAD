@@ -1,6 +1,6 @@
-// Workspace enumeration tool — the agent's entry point for discovery.
+// Project enumeration tool — the agent's entry point for discovery.
 //
-// Returns every running FluidCAD workspace on this machine, with a quick
+// Returns every running FluidCAD project on this machine, with a quick
 // health probe so dead-but-not-yet-pruned entries surface as `reachable: false`
 // instead of being silently dropped.
 //
@@ -14,8 +14,8 @@ import { listLiveInstances } from '../discovery.ts';
 import { FluidCadClient } from '../client.ts';
 import { ok, type RegistryEntry, type ToolResult } from '../types.ts';
 
-export type WorkspaceInfo = {
-  workspacePath: string;
+export type ProjectInfo = {
+  projectPath: string;
   port: number;
   pid: number;
   version: string;
@@ -41,17 +41,17 @@ function isPortBound(port: number): Promise<boolean> {
   });
 }
 
-export type ListWorkspacesOutput = {
-  workspaces: WorkspaceInfo[];
+export type ListProjectsOutput = {
+  projects: ProjectInfo[];
 };
 
 /**
  * Probes `entries`, by default every live instance in the registry. A pinned
  * server passes its one engine and never reads the registry.
  */
-export async function listWorkspaces(
+export async function listProjects(
   entries: RegistryEntry[] = listLiveInstances(),
-): Promise<ToolResult<ListWorkspacesOutput>> {
+): Promise<ToolResult<ListProjectsOutput>> {
 
   const probes = await Promise.all(
     entries.map(async (entry) => {
@@ -72,8 +72,8 @@ export async function listWorkspaces(
     }),
   );
 
-  const workspaces: WorkspaceInfo[] = probes.map(({ entry, reachable, busy }) => ({
-    workspacePath: entry.workspacePath,
+  const projects: ProjectInfo[] = probes.map(({ entry, reachable, busy }) => ({
+    projectPath: entry.projectPath,
     port: entry.port,
     pid: entry.pid,
     version: entry.version,
@@ -82,5 +82,5 @@ export async function listWorkspaces(
     busy,
   }));
 
-  return ok({ workspaces });
+  return ok({ projects });
 }

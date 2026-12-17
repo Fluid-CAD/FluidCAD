@@ -10,7 +10,7 @@ import { ValueScope } from './value-scope.ts';
 import type { ValueExpr } from './values.ts';
 import { STANDARD_AXES, STANDARD_PLANES } from './vocabulary.ts';
 
-/** The feature catalog as the ghost reads it: every feature the workspace offers. */
+/** The feature catalog as the ghost reads it: every feature the project offers. */
 export type GhostFeatureCatalog = {
   /** Every feature, error entries included; null while the engine is not up. */
   list(): Promise<FeatureCatalogEntry[] | null>;
@@ -165,7 +165,7 @@ export class CustomGhostRoute {
     }
     const entry = entries.find(candidate => candidate.id === id);
     if (!entry) {
-      return { status: 422, reason: `no feature '${id}' in this workspace — is its module still there?` };
+      return { status: 422, reason: `no feature '${id}' in this project — is its module still there?` };
     }
     if (entry.error !== undefined || !entry.meta || !entry.exportName) {
       return { status: 422, reason: entry.error ?? `feature '${id}' can't be offered` };

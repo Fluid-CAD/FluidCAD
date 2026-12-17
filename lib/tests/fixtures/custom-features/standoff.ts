@@ -119,7 +119,7 @@ export type StandoffVariant = {
 
 /**
  * The standoff class, its builder and its metadata, made anew on every call.
- * A workspace module is evaluated again on every render, so its feature
+ * A project module is evaluated again on every render, so its feature
  * class is a new class each time; a test calls this twice to do the same.
  */
 export function defineStandoff(variant: StandoffVariant = {}): StandoffDefinition {

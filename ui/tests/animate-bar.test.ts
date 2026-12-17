@@ -59,7 +59,7 @@ function inHost(container: HTMLElement, host: AnimateBarHost) {
     container, scene,
     highlight: { draw: () => {} },
     sceneKind: () => sceneKind,
-    workspaceKey: async () => '/ws',
+    projectKey: async () => '/ws',
   });
   const panel = panelHost.register(ANIMATE_PANEL, AnimateBar.module(host));
   const bar: Driver = {

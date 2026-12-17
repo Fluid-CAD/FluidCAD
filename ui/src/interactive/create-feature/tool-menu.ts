@@ -334,7 +334,7 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
  *
  * What a menu lists, in what order, what its empty dropdown says and how
  * Quick Find names its tools are the subclass's: {@link ToolMenu} for the
- * built-in tool menus, `CustomFeaturesMenu` for the workspace's features.
+ * built-in tool menus, `CustomFeaturesMenu` for the project's features.
  */
 export abstract class ToolMenuBase<S extends ToolMenuCellLook, C extends ToolMenuCell<S>> implements SketchHideable {
   /** The dropdown just opened (its owner may refresh what it lists). */

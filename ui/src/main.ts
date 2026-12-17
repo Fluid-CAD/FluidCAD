@@ -29,7 +29,7 @@ import { PublishState } from './ui/publish/publish-state';
 import { PanelRail } from './ui/panel-rail';
 import { DEFAULT_PARAMS_FILE, GlobalParamsPanel } from './ui/global-params-panel';
 import {
-  fetchFileKinds, listWorkspaceFiles, openDocumentFile, rawWorkspaceFileUrl, readWorkspaceFile, writeWorkspaceFile,
+  fetchFileKinds, listProjectFiles, openDocumentFile, rawProjectFileUrl, readProjectFile, writeProjectFile,
 } from './editor/editor-api';
 import { FileKinds } from './editor/file-kinds';
 import { Navbar } from './ui/navbar';
@@ -226,7 +226,7 @@ function startEditorSurface(): void {
       container,
       send: sendToServer,
       setTabs: (tabs, activePath, currentModelPath, shownPath) => topBar.setTabs(tabs, activePath, currentModelPath, shownPath),
-      setWorkspaceName: (name) => topBar.setWorkspaceName(name),
+      setProjectName: (name) => topBar.setProjectName(name),
       onEditRefused: (message) => showToast(message),
       // A document's tab opens its kind's panel: one of the panel host's, in
       // the model's place — an `.html` file's page, shown however the tab was
@@ -278,7 +278,7 @@ function startEditorSurface(): void {
   });
 }
 
-// A workspace with nothing to render never emits `scene-rendered`, so the
+// A project with nothing to render never emits `scene-rendered`, so the
 // editor must not depend on one to exist.
 setTimeout(startEditorSurface, 3000);
 
@@ -1149,7 +1149,7 @@ function matesWithStatus(
 const initialRail = buildPartRail();
 currentRail = initialRail;
 
-// Top application bar (logo, workspace, file tabs) and the secondary tool bar
+// Top application bar (logo, project, file tabs) and the secondary tool bar
 // below it (host for conditionally-visible tool groups).
 // Packages: one copy of what the library and the project hold, and the
 // project's Packages dialog. Packages install only from the hub (HD31),
@@ -1334,7 +1334,7 @@ const shareAction: TopBarAction = {
   label: 'Share',
   onClick: () => shareDialog.show(currentSceneAbsPath, renderedConfigurations?.active ?? null),
 };
-// Publish (ui-packages-plan U6/U7): in a package workspace — a `package`
+// Publish (ui-packages-plan U6/U7): in a package project — a `package`
 // block in fluidcad.json, readable or not — Share's seat is Publish, which
 // runs `fluidcad publish` through the engine (PublishDialog). The overview
 // says which, and refreshes on every fluidcad.json change, so a block that
@@ -1363,7 +1363,7 @@ const publishAction: TopBarAction = {
 const shareButton = topBar.addAction(shareAction);
 let publishShown = false;
 packagesState.subscribe(() => {
-  const publish = packagesState.isPackageWorkspace;
+  const publish = packagesState.isPackageProject;
   if (publish !== publishShown) {
     publishShown = publish;
     topBar.setAction(shareButton, publish ? publishAction : shareAction);
@@ -1422,9 +1422,9 @@ const hubPanel = new HubPanel({
 const bugReportPanel = new BugReportPanel({
   container,
   slot: leftSlot,
-  listFiles: async () => (await listWorkspaceFiles()).files,
+  listFiles: async () => (await listProjectFiles()).files,
   readFile: async (file) => {
-    const res = await fetch(rawWorkspaceFileUrl(file.absPath));
+    const res = await fetch(rawProjectFileUrl(file.absPath));
     if (!res.ok) {
       throw new Error(res.status === 413 ? 'it is too large' : `the engine answered ${res.status}`);
     }
@@ -1464,7 +1464,7 @@ const bugReportPanel = new BugReportPanel({
 // same column in both workbenches — it is not part of the rail that
 // ensureRailFor() swaps. Declaration edits go through the part dialog in its
 // params-file mode; the + with no params file yet creates project.params.js
-// at the workspace root.
+// at the project root.
 const globalParamsPanel = new GlobalParamsPanel(container, {
   fetch: getGlobalParams,
   setValue: setGlobalParam,
@@ -1476,7 +1476,7 @@ const globalParamsPanel = new GlobalParamsPanel(container, {
       paramEditorDialog.openForCreateInFile(file);
       return;
     }
-    void workspaceRoot().then((root) => {
+    void projectRoot().then((root) => {
       paramEditorDialog.openForCreateInFile(root ? `${root}/${DEFAULT_PARAMS_FILE}` : DEFAULT_PARAMS_FILE);
     });
   },
@@ -1486,22 +1486,22 @@ const globalParamsPanel = new GlobalParamsPanel(container, {
 });
 
 /**
- * The workspace's absolute root: what the editor learned from the file
+ * The project's absolute root: what the editor learned from the file
  * tree, or — the editor not loaded yet — the tree itself. Null when the
  * server cannot be reached; the caller then sends a relative path for the
  * server to resolve.
  */
-async function workspaceRoot(): Promise<string | null> {
-  const known = editorSurface?.models.workspacePath;
+async function projectRoot(): Promise<string | null> {
+  const known = editorSurface?.models.projectPath;
   if (known) {
     return known;
   }
-  const listing = await listWorkspaceFiles().catch(() => null);
-  knownWorkspaceRoot = listing?.workspacePath ?? knownWorkspaceRoot;
-  return listing?.workspacePath ?? null;
+  const listing = await listProjectFiles().catch(() => null);
+  knownProjectRoot = listing?.projectPath ?? knownProjectRoot;
+  return listing?.projectPath ?? null;
 }
-/** The workspace's root as last learned, for what must answer at once (a package panel's file path); null until then. */
-let knownWorkspaceRoot: string | null = null;
+/** The project's root as last learned, for what must answer at once (a package panel's file path); null until then. */
+let knownProjectRoot: string | null = null;
 
 // The panel rail on the window's left edge: one latch button per surface it
 // opens. Its tree button covers whichever rail the scene kind mounted — the
@@ -1569,7 +1569,7 @@ function loadAgentPanel(): Promise<ChatPanel> {
       // Where an install card puts a package is the project's choice, as the Hub panel's Install dropdown keeps it.
       onInstallTargetChosen: (target) => hubPanel.setInstallTarget(target),
       // `@` in the composer names a project file: the `+` picker's listing.
-      listFiles: async () => (await listWorkspaceFiles()).files,
+      listFiles: async () => (await listProjectFiles()).files,
       openSource: editorSurfaceEnabled
         ? (filePath, line, column) => withEditorSurface((surface) => {
             // The render reports 1-based columns; the editor counts from 0.
@@ -2174,7 +2174,7 @@ function wireTimelinePanel(panel: TimelinePanel): void {
   // trailing sketch is active — the dialog suspends the sketch UI itself. A
   // plane row only qualifies when it is a plane() statement's own: the plane a
   // sketch builds for itself opens that sketch, and sketch rows stay blocked
-  // while another sketch is being edited. (A workspace kernel new enough to
+  // while another sketch is being edited. (A project kernel new enough to
   // flag its internal objects leaves that row out of the timeline entirely.)
   // A row an installed package made is read-only (K8): its double-click
   // says so instead of placing a breakpoint in the package's file.
@@ -3276,14 +3276,14 @@ const modelBuilds = new ModelBuilds();
 // launcher is off, saying why, while the scene does not hold it. A split panel
 // belongs to the model file it was opened beside: it goes when another model is
 // on screen and comes back with its own (the files remembered from the
-// workspace's root, which `workspaceKey` gives).
+// project's root, which `projectKey` gives).
 const panelHost = new PanelHost({
   container,
   scene: document.getElementById('fluidcad-scene') ?? container,
   highlight: new LiveHighlight(() => viewer.sceneContext),
   sceneKind: () => sceneDocument.current?.kind ?? null,
   sceneFacts: () => sceneFacts,
-  workspaceKey: () => workspaceRoot(),
+  projectKey: () => projectRoot(),
   refitModel: (coverLeft) => viewer.fitViewBeside(coverLeft),
   commands: commandRegistry,
   // A document's page in the model's place (an `.html` tab) takes the bar over: its buttons only.
@@ -3350,17 +3350,17 @@ const htmlPagePanel = panelHost.register(HTML_PAGE_PANEL, HtmlPagePanel.module({
   report: reportHtmlView,
   showFile: showHtmlFile,
 }));
-// The panels and commands the workspace's packages add (the panel catalog):
+// The panels and commands the project's packages add (the panel catalog):
 // each panel a sandboxed page of its package beside the model, toggled from
 // Quick Find and, when it asks, the side rail; each command in Quick Find
 // and, when it names a group, on the toolbar. Read again when the packages,
-// the pins or the workspace's own fluidcad.json change; what is the same is
+// the pins or the project's own fluidcad.json change; what is the same is
 // left as it is.
 const contributedPanels = new ContributedPanels(panelHost, commandRegistry, {
   fetchCatalog: () => fetchPanelCatalog(),
   pageUrl: packageUiUrl,
   iconUrl: (key, packagePath, ref) => panelAssetUrl(key, packagePath, ref?.version),
-  relativePath: (absPath) => ContributedPanels.relativeTo(editorSurface?.models.workspacePath ?? knownWorkspaceRoot, absPath),
+  relativePath: (absPath) => ContributedPanels.relativeTo(editorSurface?.models.projectPath ?? knownProjectRoot, absPath),
   sceneKind: () => sceneDocument.current?.kind ?? null,
   sceneFacts: () => sceneFacts,
   openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),
@@ -3370,12 +3370,12 @@ const contributedPanels = new ContributedPanels(panelHost, commandRegistry, {
   // write. A buffer with unsaved changes is the user's: the panel's write
   // waits for it to be saved or undone.
   documents: {
-    read: async (absPath) => (await readWorkspaceFile(absPath)).content,
+    read: async (absPath) => (await readProjectFile(absPath)).content,
     write: async (absPath, text) => {
       if (editorSurface?.models.isDirty(absPath)) {
         throw new Error('The document has changes in the code editor that are not saved: save or undo them, then try again.');
       }
-      await writeWorkspaceFile(absPath, text);
+      await writeProjectFile(absPath, text);
     },
   },
   // A panel asks the user to choose parts and assemblies with the Insert
@@ -3422,7 +3422,7 @@ void contributedPanels.refresh();
 // package's document is about, and the panel opens on the document beside it.
 const documentPanels = new DocumentPanels({
   host: panelHost,
-  relativePath: (absPath) => ContributedPanels.relativeTo(editorSurface?.models.workspacePath ?? knownWorkspaceRoot, absPath),
+  relativePath: (absPath) => ContributedPanels.relativeTo(editorSurface?.models.projectPath ?? knownProjectRoot, absPath),
   openSubject: async (absPath) => {
     const opened = await openDocumentFile(absPath);
     return { document: opened.path, subject: opened.subject?.path ?? null };
@@ -3687,7 +3687,7 @@ PartFeatureDialogs.register(featureDialogs, {
   text: textEditService,
 });
 
-// The workspace's custom features (its `*.feature.js` builders): one schema
+// The project's custom features (its `*.feature.js` builders): one schema
 // dialog per feature the catalog offers, registered after the built-ins and
 // rebuilt whenever a feature module changes (`features-changed`). They open
 // from the toolbar's Custom dropdown, a group of its own that this, built
@@ -4975,14 +4975,14 @@ function connectWebSocket() {
       case 'init-complete':
         // The engine is up; nothing is rendering yet. A model that is about to
         // open announces itself with `processing-file` (replayed on connect
-        // while it is in flight), so a workspace with nothing to open — an
+        // while it is in flight), so a project with nothing to open — an
         // empty folder — lands on an empty scene instead of a spinner that
         // waits for a render that never comes.
         if (msg.success === false) {
           loadingOverlay.fail(`FluidCAD failed to start: ${msg.error ?? 'unknown error'}`);
         } else {
           loadingOverlay.hide();
-          // The engine is up: the workspace's custom features can be listed,
+          // The engine is up: the project's custom features can be listed,
           // and the project's packages, and the panels they add.
           void featureCatalog.refresh();
           void packagesState.refresh();
@@ -4995,7 +4995,7 @@ function connectWebSocket() {
         // and the generated definitions a feature or a pin may change.
         void featureCatalog.refresh({ changed: true });
         void packagesState.refresh();
-        // The panels and commands the pins and the workspace's own package
+        // The panels and commands the pins and the project's own package
         // declare, and the kinds of document they add.
         void contributedPanels.refresh();
         void reloadFileKinds();

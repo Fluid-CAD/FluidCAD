@@ -1166,11 +1166,11 @@ describe('create into the active part from a sketch drawn before it', () => {
 describe('a custom feature as a producer', () => {
   setupOC();
 
-  /** The workspace's feature catalog, its one module answered from the TypeScript fixture's metadata. */
+  /** The project's feature catalog, its one module answered from the TypeScript fixture's metadata. */
   function standoffCatalog(): FeatureCatalog {
     const meta = snapshotFeatureMeta(getFeatureMeta(standoff)!);
     return new FeatureCatalog({
-      workspacePath: '/ws',
+      projectPath: '/ws',
       scan: async (absPath) => absPath === '/ws/standoff.feature.js'
         ? { file: absPath, features: [{ exportName: 'standoff', meta: meta as any }], deps: [] }
         : { file: absPath, features: [], error: 'no such module', deps: [] },
@@ -1321,7 +1321,7 @@ describe('a custom feature as a producer', () => {
     const meta = snapshotFeatureMeta(resolved);
     expect(meta.defaultOperation).toBe('remove');
     const catalog = new FeatureCatalog({
-      workspacePath: '/ws',
+      projectPath: '/ws',
       scan: async (absPath) => absPath === '/ws/standoff.feature.js'
         ? { file: absPath, features: [{ exportName: 'standoff', meta: meta as any }], deps: [] }
         : { file: absPath, features: [], error: 'no such module', deps: [] },
@@ -1415,11 +1415,11 @@ describe("a custom feature's named buckets, from a viewport pick to the built mo
     ``,
   ].join('\n');
 
-  /** The workspace's feature catalog, its one module answered from the TypeScript gear's metadata. */
+  /** The project's feature catalog, its one module answered from the TypeScript gear's metadata. */
   function gearCatalog(): FeatureCatalog {
     const meta = snapshotFeatureMeta(getFeatureMeta(gear)!);
     return new FeatureCatalog({
-      workspacePath: '/ws',
+      projectPath: '/ws',
       scan: async (absPath) => absPath === '/ws/gear.feature.js'
         ? { file: absPath, features: [{ exportName: 'gear', meta: meta as any }], deps: [] }
         : { file: absPath, features: [], error: 'no such module', deps: [] },
@@ -1686,7 +1686,7 @@ describe('a custom feature at locations, from the dialog\'s picks to the built m
   async function applyRoute(scene: Scene): Promise<{ post: (path: string, body: unknown) => Promise<{ status: number; body: any }>; relayed: any[]; close: () => Promise<void> }> {
     const meta = snapshotFeatureMeta(getFeatureMeta(boss)!);
     const catalog = new FeatureCatalog({
-      workspacePath: '/ws',
+      projectPath: '/ws',
       scan: async (absPath) => absPath === MODULE
         ? { file: absPath, features: [{ exportName: 'boss', meta: meta as any }], deps: [] }
         : { file: absPath, features: [], error: `cannot load ${absPath}`, deps: [] },
@@ -1827,7 +1827,7 @@ describe('an axis that is a connector, from the dialog\'s pick to the built mode
   async function applyRoute(code: () => string) {
     const meta = snapshotFeatureMeta(getFeatureMeta(pin)!);
     const catalog = new FeatureCatalog({
-      workspacePath: '/ws',
+      projectPath: '/ws',
       scan: async (absPath) => absPath === MODULE
         ? { file: absPath, features: [{ exportName: 'pin', meta: meta as any }], deps: [] }
         : { file: absPath, features: [], error: `cannot load ${absPath}`, deps: [] },
@@ -1993,7 +1993,7 @@ describe('a custom feature whose select and toggle declare no default, from an u
     expect(top).toBeGreaterThanOrEqual(0);
 
     const catalog = new FeatureCatalog({
-      workspacePath: '/ws',
+      projectPath: '/ws',
       scan: async (absPath) => absPath === MODULE
         ? { file: absPath, features: [{ exportName: 'post', meta: meta as any }], deps: [] }
         : { file: absPath, features: [], error: `cannot load ${absPath}`, deps: [] },

@@ -101,7 +101,7 @@ dragged a part of a mechanism with free motion: that lives in their viewer,
 and in a screenshot of it.
 
 From a terminal, `fluidcad interfere` runs the same check on the entry file
-(or on the scene of the workspace's running server) at those solved poses:
+(or on the scene of the project's running server) at those solved poses:
 `--instances inst-0,inst-1`, `--shapes`, `--tolerance <volume>`, `--json` for
 the report. It exits 0 when the report is `ok`, 1 on a clash, a failed pair
 or an inconclusive check, 2 when the command itself failed.

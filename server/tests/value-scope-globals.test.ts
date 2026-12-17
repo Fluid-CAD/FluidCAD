@@ -33,7 +33,7 @@ beforeEach(() => {
     `export const clearance = param('Clearance', 0.25);`,
     ``,
   ].join('\n'));
-  catalog = new GlobalParamCatalog({ workspacePath: ws });
+  catalog = new GlobalParamCatalog({ projectPath: ws });
 });
 
 afterEach(() => {

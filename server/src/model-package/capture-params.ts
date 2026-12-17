@@ -21,13 +21,13 @@ import type { ModelPackageConfigurations } from './types.ts';
  */
 export async function captureParamDefinitions(
   entryPath: string,
-  workspacePath: string,
+  projectPath: string,
 ): Promise<ParamDefinition[]> {
-  return InProcessEngine.run(workspacePath, async (engine) => {
+  return InProcessEngine.run(projectPath, async (engine) => {
     const rendered = await engine.server.processFile(entryPath);
     if (!rendered) {
       throw new Error(
-        'The engine did not initialize — is there an init.js at the workspace root? ' +
+        'The engine did not initialize — is there an init.js at the project root? ' +
           'Run `fluidcad init` to scaffold one.',
       );
     }

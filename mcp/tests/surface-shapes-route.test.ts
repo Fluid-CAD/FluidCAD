@@ -22,7 +22,7 @@ import { createPropertiesRouter } from '../../server/src/routes/properties.ts';
 import { registryFilePath } from '../src/discovery.ts';
 import { getShapeProperties, listShapes } from '../src/tools/inspection.ts';
 
-const WORKSPACE = '/tmp/ws-surface-shapes-route';
+const PROJECT = '/tmp/ws-surface-shapes-route';
 
 let fakeHome: string;
 let homeSpy: ReturnType<typeof vi.spyOn>;
@@ -43,7 +43,7 @@ async function startEngine(scene: unknown): Promise<void> {
   fs.mkdirSync(path.dirname(registryFilePath()), { recursive: true });
   fs.writeFileSync(registryFilePath(), JSON.stringify({
     schemaVersion: 1,
-    instances: [{ workspacePath: WORKSPACE, port, pid: process.pid, version: '0.0.53', startedAt: 'x' }],
+    instances: [{ projectPath: PROJECT, port, pid: process.pid, version: '0.0.53', startedAt: 'x' }],
   }));
 }
 

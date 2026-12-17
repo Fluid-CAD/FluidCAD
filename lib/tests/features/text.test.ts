@@ -108,13 +108,13 @@ describe("text", () => {
     expect(matched).toBe(true);
   });
 
-  it("loads a workspace-relative .ttf font file", async () => {
+  it("loads a project-relative .ttf font file", async () => {
     const files = await (getSystemFonts as any)();
     const src = (files as string[]).find(f => f.toLowerCase().endsWith(".ttf"));
     if (!src) {
       return; // no .ttf available to copy on this machine; skip
     }
-    const root = process.env.FLUIDCAD_WORKSPACE_PATH!;
+    const root = process.env.FLUIDCAD_PROJECT_PATH!;
     fs.mkdirSync(join(root, "fonts"), { recursive: true });
     fs.copyFileSync(src, join(root, "fonts", "test.ttf"));
 
@@ -127,7 +127,7 @@ describe("text", () => {
   });
 });
 
-describe("text with a workspace font file", () => {
+describe("text with a project font file", () => {
   setupOC();
 
   let fonts: [FontFile, FontFile] | null = null;
@@ -146,7 +146,7 @@ describe("text with a workspace font file", () => {
   });
 
   beforeEach(() => {
-    // Fonts come from the workspace filesystem, as on the desktop.
+    // Fonts come from the project filesystem, as on the desktop.
     setAssetProvider(null);
     root = getSceneManager().rootPath;
   });

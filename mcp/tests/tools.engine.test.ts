@@ -23,7 +23,7 @@ let fakeHome: string;
 let homeSpy: ReturnType<typeof vi.spyOn>;
 let fakeServer: http.Server | null = null;
 let fakePort = 0;
-let workspace: string;
+let project: string;
 let requests: { method: string; url: string; body: string }[] = [];
 
 type ExportConfig = {
@@ -61,7 +61,7 @@ let renderReport: Record<string, unknown> = { state: 'rendered', objectErrors: [
 
 function entry(overrides: Partial<RegistryEntry> = {}): RegistryEntry {
   return {
-    workspacePath: workspace,
+    projectPath: project,
     port: fakePort,
     pid: process.pid,
     version: '0.0.33',
@@ -88,7 +88,7 @@ function startFakeServer(): Promise<number> {
 
         if (url === '/api/health') {
           res.writeHead(200, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ ok: true, version: '0.0.33', workspacePath: workspace, startedAt: 'x', pid: process.pid }));
+          res.end(JSON.stringify({ ok: true, version: '0.0.33', projectPath: project, startedAt: 'x', pid: process.pid }));
           return;
         }
 
@@ -122,7 +122,7 @@ function startFakeServer(): Promise<number> {
           if (parsed.saveAsPath && exportConfig.saveBytes !== null) {
             const bytes = exportConfig.saveBytes ?? Buffer.from('ISO-10303-21;\nEND-ISO-10303-21;\n');
             // Mimic the real server: write to disk + return JSON.
-            const target = path.resolve(workspace, parsed.saveAsPath);
+            const target = path.resolve(project, parsed.saveAsPath);
             fs.writeFileSync(target, bytes);
             res.writeHead(status, { 'content-type': 'application/json', ...posesHeader });
             res.end(JSON.stringify({
@@ -167,8 +167,8 @@ function startFakeServer(): Promise<number> {
 beforeEach(async () => {
   fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-mcp-engine-test-'));
   homeSpy = vi.spyOn(os, 'homedir').mockReturnValue(fakeHome);
-  workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-engine-ws-'));
-  workspace = fs.realpathSync(workspace);
+  project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-engine-ws-'));
+  project = fs.realpathSync(project);
   requests = [];
   exportConfig = {};
   importReply = {};
@@ -180,7 +180,7 @@ beforeEach(async () => {
 afterEach(async () => {
   homeSpy.mockRestore();
   fs.rmSync(fakeHome, { recursive: true, force: true });
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
   if (fakeServer) {
     await new Promise<void>((resolve) => fakeServer!.close(() => resolve()));
     fakeServer = null;
@@ -295,7 +295,7 @@ describe('clear_breakpoints', () => {
 
 describe('import_step', () => {
   it('reads the file, base64-encodes, and POSTs to /api/import-file', async () => {
-    const stepFile = path.join(workspace, 'cube.step');
+    const stepFile = path.join(project, 'cube.step');
     const stepBytes = Buffer.from('ISO-10303-21;\nDATA;\nEND-ISO-10303-21;\n');
     fs.writeFileSync(stepFile, stepBytes);
 
@@ -309,7 +309,7 @@ describe('import_step', () => {
   });
 
   it('relays what a surface-only file held', async () => {
-    const stepFile = path.join(workspace, 'hull.step');
+    const stepFile = path.join(project, 'hull.step');
     fs.writeFileSync(stepFile, 'ISO-10303-21;\nDATA;\nEND-ISO-10303-21;\n');
     importReply = { solidCount: 0, contents: { solids: 0, surfaces: 2, curves: 1 } };
 
@@ -320,7 +320,7 @@ describe('import_step', () => {
   });
 
   it('returns invalid-input for a missing file', async () => {
-    const result = await importStep({ path: path.join(workspace, 'missing.step') });
+    const result = await importStep({ path: path.join(project, 'missing.step') });
     expect(result.ok).toBe(false);
     if (result.ok) { return; }
     expect(result.code).toBe('invalid-input');
@@ -361,7 +361,7 @@ describe('export — a flat pattern (flat: true), on a server that predates outp
     expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual(['GET /api/outputs', 'POST /api/export', 'GET /api/outputs', 'POST /api/export']);
     const other = await exportShapes({ format: 'json', output: 'nest' });
     expect(other.ok === false && other.code).toBe('not-found');
-    expect(other.ok === false && other.message).toBe('This workspace\'s FluidCAD server predates outputs: it writes the flat pattern alone (`flat: true`).');
+    expect(other.ok === false && other.message).toBe('This project\'s FluidCAD server predates outputs: it writes the flat pattern alone (`flat: true`).');
     const extra = await exportShapes({ format: 'dxf', output: 'flat-pattern', options: { shade: true } });
     expect(extra.ok === false && extra.message).toMatch(/predates outputs, and its flat pattern has no options\.shade/);
     expect(requests.filter((r) => r.url === '/api/export')).toHaveLength(2);
@@ -376,7 +376,7 @@ describe('export — a flat pattern (flat: true), on a server that predates outp
     expect(exportConfig.lastBody).toEqual({ format: 'svg', flat: true, strokeWidth: 0.5, margin: 0 });
     exportConfig.saveBytes = Buffer.from('0\nEOF\n');
     exportConfig.flatPart = 'Tray';
-    const out = path.join(workspace, 'tray-flat.dxf');
+    const out = path.join(project, 'tray-flat.dxf');
     const saved = await exportShapes({ format: 'dxf', flat: true, saveAsPath: out });
     expect(saved.ok).toBe(true);
     if (!saved.ok) { return; }
@@ -437,7 +437,7 @@ describe('export — a flat pattern (flat: true), on a server that predates outp
 
 describe('export', () => {
   it('saveAsPath round-trip: server writes bytes; tool returns savedTo', async () => {
-    const out = path.join(workspace, 'out.step');
+    const out = path.join(project, 'out.step');
     const result = await exportShapes({
       format: 'step',
       shapeIds: ['sh-1'],
@@ -516,7 +516,7 @@ describe('export', () => {
       exportConfig.posesSource = posesSource;
       const returned = await exportShapes({ format: 'step', assembly: true });
       expect(returned.ok && (returned.data as { posesSource?: string }).posesSource).toBe(posesSource);
-      const saved = await exportShapes({ format: 'step', assembly: true, saveAsPath: path.join(workspace, 'rig.step') });
+      const saved = await exportShapes({ format: 'step', assembly: true, saveAsPath: path.join(project, 'rig.step') });
       expect(saved.ok && (saved.data as { posesSource?: string }).posesSource).toBe(posesSource);
     }
   });
@@ -606,7 +606,7 @@ describe('export', () => {
       const returned = await exportShapes({ format: 'dxf', shapeIds: ['sh-1'], plane: 'top' });
       expect(returned.ok && (returned.data as { warnings?: string[] }).warnings).toEqual(warnings);
 
-      const out = path.join(workspace, 'plate-top.dxf');
+      const out = path.join(project, 'plate-top.dxf');
       const saved = await exportShapes({ format: 'dxf', shapeIds: ['sh-1'], plane: 'top', saveAsPath: out });
       expect(saved.ok).toBe(true);
       if (!saved.ok) { return; }
@@ -618,7 +618,7 @@ describe('export', () => {
       exportConfig.warnings = [];
       const empty = await exportShapes({ format: 'dxf', shapeIds: ['sh-1'], plane: 'top' });
       expect(empty.ok && 'warnings' in (empty.data as object)).toBe(false);
-      const savedEmpty = await exportShapes({ format: 'dxf', shapeIds: ['sh-1'], plane: 'top', saveAsPath: path.join(workspace, 'e.dxf') });
+      const savedEmpty = await exportShapes({ format: 'dxf', shapeIds: ['sh-1'], plane: 'top', saveAsPath: path.join(project, 'e.dxf') });
       expect(savedEmpty.ok && 'warnings' in (savedEmpty.data as object)).toBe(false);
 
       exportConfig.rawWarningsHeader = '%E0%A4%A';
@@ -703,7 +703,7 @@ describe('export', () => {
       const returned = await exportShapes({ format: 'svg', shapeIds: ['sh-1'], plane: 'top' });
       expect(returned.ok && returned.data).toEqual({ format: 'svg', mimeType: 'image/svg+xml', text: SVG, bytes: Buffer.byteLength(SVG), warnings });
 
-      const out = path.join(workspace, 'plate-top.svg');
+      const out = path.join(project, 'plate-top.svg');
       const saved = await exportShapes({ format: 'svg', shapeIds: ['sh-1'], plane: 'top', margin: 2, saveAsPath: out });
       expect(saved.ok).toBe(true);
       if (!saved.ok) { return; }
@@ -778,7 +778,7 @@ describe('pack', () => {
 
   it('saveAsPath: writes the archive there and returns savedTo with the package identity and contents', async () => {
     packReply = archiveReply();
-    const out = path.join(workspace, 'acme-kit-0.1.0.fluidpkg');
+    const out = path.join(project, 'acme-kit-0.1.0.fluidpkg');
     const result = await packPackage({ saveAsPath: out });
     expect(result).toEqual({
       ok: true,
@@ -829,7 +829,7 @@ describe('pack', () => {
       body: Buffer.from(JSON.stringify({ error: sentence, code: 'wrong-folder' })),
       headers: { 'content-type': 'application/json' },
     };
-    const out = path.join(workspace, 'never.fluidpkg');
+    const out = path.join(project, 'never.fluidpkg');
     const result = await packPackage({ saveAsPath: out });
     expect(result).toEqual({
       ok: false,
@@ -895,7 +895,7 @@ describe('engine tools over MCP', () => {
     try {
       const result = await client.callTool({
         name: 'rollback_to',
-        arguments: { workspace, index: 0 },
+        arguments: { project, index: 0 },
       });
       expect(result.isError).not.toBe(true);
       const payload = JSON.parse((result.content as any[])[0].text);

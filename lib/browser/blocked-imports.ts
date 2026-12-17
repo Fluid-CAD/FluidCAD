@@ -2,7 +2,7 @@
  * Node built-in modules that user `.fluid.js` code must not import. The same
  * set is enforced by LocalSceneHost (at SSR transform time), the model packer
  * (at bundle time), and the browser viewer's in-browser bundler, so a packed
- * or shared model can't smuggle in capabilities a live workspace would have
+ * or shared model can't smuggle in capabilities a live project would have
  * rejected. Lives in lib (not server) so browser bundles can enforce it
  * without pulling in the server.
  */

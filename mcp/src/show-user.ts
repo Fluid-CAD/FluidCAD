@@ -15,7 +15,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { HttpError } from './client.ts';
-import { resolveClient, type SelectionScopeInput, type WorkspaceArg } from './tools/inspection.ts';
+import { resolveClient, type SelectionScopeInput, type ProjectArg } from './tools/inspection.ts';
 
 export const SHOW_USER_TOOL = 'show_user';
 
@@ -149,7 +149,7 @@ type EngineAnswer = {
  */
 export async function resolveShowItems(
   input: ShowUserInput,
-  target: WorkspaceArg,
+  target: ProjectArg,
 ): Promise<{ ok: true; items: ResolvedShowItem[] } | { ok: false; error: string }> {
   const resolved = resolveClient(target);
   if (resolved.ok === false) {

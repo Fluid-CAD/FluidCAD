@@ -9,12 +9,12 @@ import { createPackRouter } from '../../src/routes/pack.ts';
 import { InProcessEngine } from '../../src/packages/in-process-engine.ts';
 import type { FluidCadServer } from '../../src/fluidcad-server/index.ts';
 
-// `POST /api/pack` packs the open workspace's package through the
-// workspace's running engine. Here the engine is a real one, booted in
-// process over a copy of fixtures/package-workspace, as `fluidcad serve`
+// `POST /api/pack` packs the open project's package through the
+// project's running engine. Here the engine is a real one, booted in
+// process over a copy of fixtures/package-project, as `fluidcad serve`
 // would run it.
 
-const FIXTURE = path.resolve(__dirname, '../fixtures/package-workspace');
+const FIXTURE = path.resolve(__dirname, '../fixtures/package-project');
 
 let scratch: string;
 let ws: string;
@@ -95,18 +95,18 @@ describe('POST /api/pack', () => {
     expect(names).not.toContain('init.js');
     const manifest = JSON.parse(await zip.file('manifest.json')!.async('string'));
     expect(manifest.features.map((f: { id: string }) => f.id)).toEqual(['fastener', 'standoff']);
-    // Nothing was written to the workspace.
+    // Nothing was written to the project.
     expect(fs.readdirSync(ws).filter((n) => n.endsWith('.fluidpkg'))).toEqual([]);
   });
 
-  it('answers 400 with the CLI\'s sentence in a workspace that isn\'t a package', async () => {
+  it('answers 400 with the CLI\'s sentence in a project that isn\'t a package', async () => {
     writeConfig((config) => {
       delete config.package;
     });
     const res = await post();
     expect(res.status).toBe(400);
     expect(JSON.parse(res.bytes.toString('utf8'))).toEqual({
-      error: "This workspace isn't a package — run `fluidcad package init` first.",
+      error: "This project isn't a package — run `fluidcad package init` first.",
       code: 'not-a-package',
     });
   });

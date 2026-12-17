@@ -13,12 +13,12 @@ import { FeatureNamespaces } from "./feature-namespaces.js";
  * by the class that builds its parts ({@link baseOf}):
  * - **its origin** — an installed package's stamp, its name, version and
  *   tree hash, which change exactly when its code can (so package code
- *   needs no other signal), else `workspace`; read where the class's
+ *   needs no other signal), else `project`; read where the class's
  *   values were declared (`Generator.with()`, `Feature.with()`);
  * - **a digest of the class's own text**, every class of its chain — an
  *   edit of `layout`, `build` or `buildTool` changes it, saved or not;
  * - and the **epoch**, a counter per definition id kept here, which the host
- *   bumps when a workspace module the definition's module imports changes
+ *   bumps when a project module the definition's module imports changes
  *   ({@link modulesChanged}): helper code outside the class reaches no
  *   digest, and the host's module graph knows who imports what.
  *
@@ -38,7 +38,7 @@ export class GeneratedCode {
    * Each class `Generator.with()` or `Feature.with()` made, with where the
    * code that called it comes from: the stamp of the installed package
    * whose module was evaluating (`FeatureNamespaces.currentStamp`), else
-   * `workspace`.
+   * `project`.
    */
   private static readonly origins = new WeakMap<Function, string>();
 
@@ -55,7 +55,7 @@ export class GeneratedCode {
    * Feature.with({ … })` runs there).
    */
   static noteOrigin(base: Function): void {
-    GeneratedCode.origins.set(base, FeatureNamespaces.currentStamp() ?? 'workspace');
+    GeneratedCode.origins.set(base, FeatureNamespaces.currentStamp() ?? 'project');
   }
 
   /**
@@ -63,7 +63,7 @@ export class GeneratedCode {
    * `<origin>:<digest>` — where its code comes from (the origin {@link
    * noteOrigin} recorded for the nearest class of its chain that has one;
    * else `fallbackOrigin`, the stamp where the definition was made; else
-   * `workspace`) and a digest of the text of every class of its chain, the
+   * `project`) and a digest of the text of every class of its chain, the
    * engine's bases included (an engine upgrade is new code too). Evaluating
    * the same code again gives the same base.
    */
@@ -82,7 +82,7 @@ export class GeneratedCode {
       known = { origin, digest: TextDigest.of(digests.join(':')) };
       GeneratedCode.bases.set(cls, known);
     }
-    return `${known.origin ?? fallbackOrigin ?? 'workspace'}:${known.digest}`;
+    return `${known.origin ?? fallbackOrigin ?? 'project'}:${known.digest}`;
   }
 
   /**
@@ -117,7 +117,7 @@ export class GeneratedCode {
   }
 
   /**
-   * Workspace modules changed — `files`, as the host names them: a saved
+   * Project modules changed — `files`, as the host names them: a saved
    * file and every module that imports it, directly or through another.
    * Every definition one of them defined takes a new code version: what was
    * built with the old one is never served again. Answers those

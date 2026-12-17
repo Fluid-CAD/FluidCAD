@@ -4,7 +4,7 @@ import ignoreFactory, { type Ignore } from 'ignore';
 import { PackageRoots } from '../packages/package-roots.ts';
 
 /**
- * Which workspace paths the editor should never see. Three layers:
+ * Which project paths the editor should never see. Three layers:
  *
  * - **Always skipped**, regardless of what git thinks: `node_modules` (huge,
  *   never edited), `.git`, and `.fluidcad` (this tool's own state directory).
@@ -23,17 +23,17 @@ import { PackageRoots } from '../packages/package-roots.ts';
 const ALWAYS_IGNORED = new Set(['node_modules', '.git', '.fluidcad']);
 
 // `ignore`'s CJS default export isn't callable under this repo's ESM typings —
-// the same cast `files/workspace-files.ts` uses.
+// the same cast `files/project-files.ts` uses.
 const ignore = ignoreFactory as unknown as (options?: object) => Ignore;
 
-export interface WorkspaceIgnore {
-  /** @param relPath workspace-relative, forward slashes. */
+export interface ProjectIgnore {
+  /** @param relPath project-relative, forward slashes. */
   isIgnored(relPath: string, isDirectory: boolean): boolean;
   /** Drop cached `.gitignore` contents — call when one of them changes. */
   reset(): void;
 }
 
-export function createWorkspaceIgnore(workspacePath: string): WorkspaceIgnore {
+export function createProjectIgnore(projectPath: string): ProjectIgnore {
   // dirRel ('' for the root) → its own .gitignore matcher, or null if it has none.
   let matchers = new Map<string, Ignore | null>();
 
@@ -41,7 +41,7 @@ export function createWorkspaceIgnore(workspacePath: string): WorkspaceIgnore {
     if (!matchers.has(dirRel)) {
       let matcher: Ignore | null = null;
       try {
-        const raw = fs.readFileSync(path.join(workspacePath, dirRel, '.gitignore'), 'utf8');
+        const raw = fs.readFileSync(path.join(projectPath, dirRel, '.gitignore'), 'utf8');
         matcher = ignore().add(raw);
       } catch {
         matcher = null; // No .gitignore here — the common case.
@@ -60,7 +60,7 @@ export function createWorkspaceIgnore(workspacePath: string): WorkspaceIgnore {
       if (parts.some((part) => ALWAYS_IGNORED.has(part))) {
         return true;
       }
-      if (PackageRoots.isManaged(path.join(workspacePath, ...parts), workspacePath)) {
+      if (PackageRoots.isManaged(path.join(projectPath, ...parts), projectPath)) {
         return true;
       }
       for (let i = 0; i < parts.length; i++) {

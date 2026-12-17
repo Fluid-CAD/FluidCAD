@@ -19,7 +19,7 @@ The loop:
 | `unit-statement` | `unit()` is not top-level, not first, repeated, not a string literal, or sits in a `*.assembly.js` file | Move it directly after the imports, once, as a literal; delete it from assembly files (`details.diagnostics` lists each violation, 0-based line) |
 | `part-rules` | A `part()` that is not exported from the top level (a bare statement, `export default`, inside another `part()` / `assembly()` body), or a second part with a name the file already has | `export const x = part("Name", () => { … })` at the top level, one name per part (`details.diagnostics` lists each, 0-based line) |
 | `dirty-buffer` | The editor has unsaved changes for the file | Show `details.dirtyFiles` to the user; retry with `force: true` only when they say so |
-| `invalid-input` | A path outside the workspace, a missing file, a bad argument | Fix the call; nothing reached the scene |
+| `invalid-input` | A path outside the project, a missing file, a bad argument | Fix the call; nothing reached the scene |
 
 ## `render.state` values
 
@@ -29,7 +29,7 @@ The loop:
 | `compile-error` | Module never ran | The previous scene | Read `render.compileError` (or `get_compile_error`), fix, rewrite |
 | `build-error` | Module ran; one or more features failed to build | The new scene, missing that geometry | Fix every entry in `render.objectErrors` |
 | `superseded` | Another render started before this one settled (the user is typing, or a second write raced) | Whatever finished last | `wait_for_idle`, then `recompute` and read its `state` |
-| `no-scene-manager` | No file is open for rendering in this workspace | Nothing | Open or name the file; check `list_fluid_files` and the workspace path |
+| `no-scene-manager` | No file is open for rendering in this project | Nothing | Open or name the file; check `list_fluid_files` and the project path |
 | `render-failed` | The render pipeline itself failed | Unknown | `recompute` once; if it repeats, report it with the message, do not loop |
 
 ## `compile-error`: classes by message

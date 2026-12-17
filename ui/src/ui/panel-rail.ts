@@ -133,7 +133,7 @@ export interface PanelRailHandlers {
    */
   isAgentAvailable?: () => boolean;
   /**
-   * Toggle the bug report panel. Its button is not one of the workspace's
+   * Toggle the bug report panel. Its button is not one of the project's
    * surfaces, so it sits apart from them, at the foot of the bar; absent,
    * there is no button.
    */

@@ -44,7 +44,7 @@ const STANDOFF_META = {
 
 function standoffCatalog(): FeatureCatalog {
   return new FeatureCatalog({
-    workspacePath: '/ws',
+    projectPath: '/ws',
     scan: async (absPath) => absPath === '/ws/standoff.feature.js'
       ? { file: absPath, features: [{ exportName: 'standoff', meta: STANDOFF_META }], deps: [] }
       : { file: absPath, features: [], error: 'no such module', deps: [] },

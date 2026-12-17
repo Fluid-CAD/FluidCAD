@@ -28,8 +28,8 @@ export type ModelBuildRequest = ScratchBuildRequest & { store: 'panel'; reuse: t
  * 3.3); a body that sends one, or any field this route does not know, is
  * refused.
  *
- * `file` is a model of the workspace (relative, or absolute inside it,
- * symlinks resolved — `ScratchBuildRequests.workspaceModel`), or a module
+ * `file` is a model of the project (relative, or absolute inside it,
+ * symlinks resolved — `ScratchBuildRequests.projectModel`), or a module
  * of an installed package, read-only (D31): by its absolute path, any
  * version installed under the project copy or the library
  * (`PackageRoots.owner`, as the part catalog's scan accepts one), or by the
@@ -51,13 +51,13 @@ export class ModelBuildRequests {
   private static readonly FIELDS = new Set(['file', 'exportName', 'params', 'configuration', 'base', 'queries']);
 
   /** The build a body asks for, or the refusal with its HTTP status. */
-  static parse(body: unknown, workspacePath: string): ModelBuildRequest | { status: number; error: string } {
+  static parse(body: unknown, projectPath: string): ModelBuildRequest | { status: number; error: string } {
     if (typeof body !== 'object' || body === null || Array.isArray(body)) {
       return { status: 400, error: 'body must be an object: { file: string, exportName?: string, params?: Record<string, value>, configuration?: string, base?: "literals" | "session", queries?: { provider: string, args?: unknown }[] }' };
     }
     const fields = body as Record<string, unknown>;
     if ('source' in fields) {
-      return { status: 400, error: 'A model build takes no `source`: it builds a file of the workspace or of an installed package, never text sent with the request.' };
+      return { status: 400, error: 'A model build takes no `source`: it builds a file of the project or of an installed package, never text sent with the request.' };
     }
     const unknown = Object.keys(fields).filter(key => !ModelBuildRequests.FIELDS.has(key));
     if (unknown.length > 0) {
@@ -83,7 +83,7 @@ export class ModelBuildRequests {
     if (typeof parsedQueries === 'string') {
       return { status: 400, error: parsedQueries };
     }
-    const resolved = ModelBuildRequests.modelOf(file, workspacePath);
+    const resolved = ModelBuildRequests.modelOf(file, projectPath);
     if ('status' in resolved) {
       return resolved;
     }
@@ -101,30 +101,30 @@ export class ModelBuildRequests {
 
   /**
    * The model file `file` names: a package module by the catalog's
-   * spelling, a workspace model, or a package module by its absolute path
+   * spelling, a project model, or a package module by its absolute path
    * (see the class comment); else the refusal — 403 outside both, 404 for a
    * catalog spelling no installed package offers, 422 for a file that is no
    * model.
    */
-  static modelOf(file: string, workspacePath: string): { absPath: string } | { status: number; error: string } {
+  static modelOf(file: string, projectPath: string): { absPath: string } | { status: number; error: string } {
     const catalogSpelling = file.startsWith('@') && !path.isAbsolute(file);
-    if (catalogSpelling && workspacePath) {
-      const offered = PackagePartFiles.list(workspacePath).find(entry => entry.path === file);
+    if (catalogSpelling && projectPath) {
+      const offered = PackagePartFiles.list(projectPath).find(entry => entry.path === file);
       if (offered) {
-        return ModelBuildRequests.packageModule(offered.absPath, workspacePath) ?? { status: 404, error: `${file} is not installed.` };
+        return ModelBuildRequests.packageModule(offered.absPath, projectPath) ?? { status: 404, error: `${file} is not installed.` };
       }
     }
-    const inWorkspace = ScratchBuildRequests.workspaceModel(file, workspacePath);
-    if ('status' in inWorkspace) {
-      return inWorkspace.status === 403 && path.isAbsolute(file)
-        ? ModelBuildRequests.packageModule(file, workspacePath) ?? inWorkspace
-        : inWorkspace;
+    const inProject = ScratchBuildRequests.projectModel(file, projectPath);
+    if ('status' in inProject) {
+      return inProject.status === 403 && path.isAbsolute(file)
+        ? ModelBuildRequests.packageModule(file, projectPath) ?? inProject
+        : inProject;
     }
-    // A workspace folder may start with `@`; a package spelling nothing offers and no such file is a package's name gone wrong.
-    if (catalogSpelling && !fs.existsSync(inWorkspace.absPath)) {
+    // A project folder may start with `@`; a package spelling nothing offers and no such file is a package's name gone wrong.
+    if (catalogSpelling && !fs.existsSync(inProject.absPath)) {
       return { status: 404, error: `No installed package offers ${file}: the part catalog lists a package's parts as @scope/name/<module>, by the version the project pins or else the library's newest.` };
     }
-    return inWorkspace;
+    return inProject;
   }
 
   /**
@@ -133,12 +133,12 @@ export class ModelBuildRequests {
    * out of it is not the package's); null when none does. A file that is
    * no model is a 422.
    */
-  private static packageModule(file: string, workspacePath: string): { absPath: string } | { status: number; error: string } | null {
-    if (!workspacePath) {
+  private static packageModule(file: string, projectPath: string): { absPath: string } | { status: number; error: string } | null {
+    if (!projectPath) {
       return null;
     }
     const absPath = normalizePath(path.resolve(file));
-    const owner = PackageRoots.owner(absPath, workspacePath);
+    const owner = PackageRoots.owner(absPath, projectPath);
     if (!owner) {
       return null;
     }
@@ -148,7 +148,7 @@ export class ModelBuildRequests {
     } catch {
       // Not there: the build answers that it cannot be read.
     }
-    const realOwner = real === absPath ? owner : PackageRoots.owner(real, workspacePath);
+    const realOwner = real === absPath ? owner : PackageRoots.owner(real, projectPath);
     if (!realOwner || realOwner.name !== owner.name || realOwner.version !== owner.version) {
       return null;
     }
@@ -296,7 +296,7 @@ export class ModelBuildQueue {
 
 /**
  * The panels' off-screen builds (`docs/offscreen-models-plan.md`, WP
- * 5.11b.2): a workspace model or an installed package's part built with
+ * 5.11b.2): a project model or an installed package's part built with
  * values and a row of the request's, without touching what the user sees —
  * the scratch build (`FluidCadServer.scratchBuild`) in a store of the
  * panels' own (`panelBuilds`), reached only through this route, which
@@ -307,8 +307,8 @@ export class ModelBuildQueue {
  * `state` (`rendered` | `build-error` | `compile-error`) and, for a build
  * that ran, its `id`, kind, unit, facts, `complete`, row, rows, parameters,
  * unused parameters, exports, bounds, solid count, time, each failed
- * feature's row and message, and `reads`, the workspace files it read by
- * their workspace-relative paths (for the page, to tell a build's holder
+ * feature's row and message, and `reads`, the project files it read by
+ * their project-relative paths (for the page, to tell a build's holder
  * when a file it imports changes; never a panel's to see); for a compile
  * error, its message only. Paths
  * are named, never absolute, and no source text is sent (D33). A kept build
@@ -316,7 +316,7 @@ export class ModelBuildQueue {
  * one at a time, each behind every render asked for before it starts
  * ({@link ModelBuildQueue}, D34); the response is held until its build has
  * run. Refusals: 400 for a malformed body, a `source`, an unknown field or
- * more than 8 queries; 403 for a file outside the workspace and every
+ * more than 8 queries; 403 for a file outside the project and every
  * installed package; 404 for a file that cannot be read; 422 for a file
  * that is no model, and for a row or an export the build does not have —
  * `{ error, configurations }` or `{ error, exports }`, the names it does;
@@ -334,22 +334,22 @@ export class ModelBuildQueue {
  */
 export function createModelBuildsRouter(
   fluidCadServer: Pick<FluidCadServer, 'scratchBuild' | 'engineTurns' | 'panelBuilds' | 'scratchAnswers' | 'scratchReads' | 'describeMissingEngine'>,
-  workspacePath: string,
+  projectPath: string,
 ): Router {
   const router = Router();
   const queue = new ModelBuildQueue(fluidCadServer);
-  const named = (error: unknown) => ModelBuildAnswers.message((error as Error)?.message ?? String(error), workspacePath);
+  const named = (error: unknown) => ModelBuildAnswers.message((error as Error)?.message ?? String(error), projectPath);
 
   router.post('/model-builds', async (req, res) => {
     let request: ReturnType<typeof ModelBuildRequests.parse>;
     try {
-      request = ModelBuildRequests.parse(req.body, workspacePath);
+      request = ModelBuildRequests.parse(req.body, projectPath);
     } catch (err) {
       res.status(500).json({ error: named(err) });
       return;
     }
     if ('status' in request) {
-      res.status(request.status).json({ error: ModelBuildAnswers.message(request.error, workspacePath) });
+      res.status(request.status).json({ error: ModelBuildAnswers.message(request.error, projectPath) });
       return;
     }
     // A page that stopped waiting (its fetch aborted, its tab closed) takes its waiting build along.
@@ -371,13 +371,13 @@ export function createModelBuildsRouter(
       }
       // What the build read is its kept fingerprint's: read now, while the build is surely kept (the newest always is).
       const reads = outcome.state === 'compile-error' ? [] : fluidCadServer.scratchReads(outcome.id, 'panel') ?? [];
-      res.json(ModelBuildAnswers.outcome(outcome, workspacePath, request.exportName ?? null, reads));
+      res.json(ModelBuildAnswers.outcome(outcome, projectPath, request.exportName ?? null, reads));
     } catch (err) {
       if (gaveUp.signal.aborted) {
         return;
       }
       if (err instanceof ScratchBuildRefusal) {
-        res.status(err.status).json(ModelBuildAnswers.refusal(err, workspacePath));
+        res.status(err.status).json(ModelBuildAnswers.refusal(err, projectPath));
         return;
       }
       if (err instanceof ModelBuildQueueFull) {
@@ -407,7 +407,7 @@ export function createModelBuildsRouter(
       return;
     }
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ answers: ModelBuildAnswers.answers(answers, workspacePath) });
+    res.json({ answers: ModelBuildAnswers.answers(answers, projectPath) });
   });
 
   return router;

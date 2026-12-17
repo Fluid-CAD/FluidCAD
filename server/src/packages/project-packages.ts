@@ -59,7 +59,7 @@ export type RemoveOutcome = {
   strandedPin: PinnedPackage | null;
 };
 
-/** A package workspace's identity: the `name` and `version` of its `package` block. */
+/** A package project's identity: the `name` and `version` of its `package` block. */
 export type PackageIdentity = { name: string; version: string };
 
 /** The two roots and a project's pins, as `fluidcad packages` and `GET /api/packages` show them. */
@@ -73,14 +73,14 @@ export type PackagesOverview = {
   /** Why the pins couldn't be read (a broken `dependencies` map). */
   pinsProblem?: string;
   /**
-   * The package this workspace is (the `package` block of its
+   * The package this project is (the `package` block of its
    * `fluidcad.json`, ui-packages-plan N1): what the page's Publish button
    * and dialog are about. Null for a plain project and outside a project.
    */
   package: PackageIdentity | null;
   /**
    * Why the `package` block couldn't be read (`readProjectConfig().problems.package`).
-   * The workspace still counts as a package (U7): the page shows Publish,
+   * The project still counts as a package (U7): the page shows Publish,
    * and the dialog opens on this sentence.
    */
   packageProblem?: string;
@@ -272,7 +272,7 @@ export class ProjectPackages {
   }
 
   /**
-   * The workspace's own package identity for the overview: the block's
+   * The project's own package identity for the overview: the block's
    * name and version when it reads, else the problem sentence when the
    * block is there but broken; neither for a plain project.
    */

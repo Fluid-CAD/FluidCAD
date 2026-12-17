@@ -277,7 +277,7 @@ export function appendFileReport(report: DeclarationReport, file: ReturnType<typ
   report.deletion.blocked.push(...file.blocked);
 }
 
-/** A file as the panel names it: its name alone, the workspace path being the panel's context. */
+/** A file as the panel names it: its name alone, the project path being the panel's context. */
 function displayName(filePath: string): string {
   return filePath.split('/').pop() || 'this file';
 }
@@ -329,7 +329,7 @@ export function declarationValue(declaration: DeclarationCall): TSNode | null {
  * optional; a pinned package's bare name). The declarations these usages
  * track live in files an edit can change, and an installed package's
  * files are read-only (K8), so the project-less {@link ModuleSpecifiers.LOCAL}
- * — workspace modules only — is the default.
+ * — project modules only — is the default.
  */
 export function specifierReaches(
   fromFile: string,

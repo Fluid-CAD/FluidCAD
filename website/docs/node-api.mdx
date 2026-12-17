@@ -6,7 +6,7 @@ description: "Render, inspect, check and export FluidCAD models from your own No
 
 # Node API
 
-`FluidCadServer` is the class behind the editor, the CLI and the MCP server: it loads a workspace's engine, renders a model file and answers questions about the result. You can use it from your own Node script to render a model, change its parameters, check it and write files, with no browser and no HTTP server.
+`FluidCadServer` is the class behind the editor, the CLI and the MCP server: it loads a project's engine, renders a model file and answers questions about the result. You can use it from your own Node script to render a model, change its parameters, check it and write files, with no browser and no HTTP server.
 
 Reach for it when the [CLI](/docs/cli) is not enough. `fluidcad export` and `fluidcad interfere` already cover the common cases of writing files and checking for overlaps from a terminal or a CI job. A script on `FluidCadServer` is for the rest: several renders in one process, a custom report, or post-processing that needs the scene itself.
 
@@ -27,14 +27,14 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { FluidCadServer, LocalSceneHost } from 'fluidcad/server/api';
 
-const workspace = resolve('.');
-const entry = join(workspace, 'stack.assembly.js');
+const project = resolve('.');
+const entry = join(project, 'stack.assembly.js');
 
 const host = new LocalSceneHost(undefined, { linkEngine: false });
 const server = new FluidCadServer(host);
 
 try {
-  await server.init(workspace);
+  await server.init(project);
   const missing = server.describeMissingEngine();
   if (missing) {
     throw new Error(missing);
@@ -68,7 +68,7 @@ try {
 }
 ```
 
-The workspace is an ordinary FluidCAD project: a folder with `init.js` and `fluidcad` installed, as `npx fluidcad init` makes it.
+`project` is the folder of an ordinary FluidCAD project, with `init.js` and `fluidcad` installed, as `npx fluidcad init` makes it.
 
 ## Things to know first
 
@@ -82,17 +82,17 @@ The workspace is an ordinary FluidCAD project: a folder with `init.js` and `flui
 
 ### `new LocalSceneHost(packages?, options?)`
 
-The host reads model files from disk. Pass `{ linkEngine: false }` in a script: the host then writes nothing into the workspace's `node_modules`. Leave the first argument `undefined` for the default package resolver.
+The host reads model files from disk. Pass `{ linkEngine: false }` in a script: the host then writes nothing into the project's `node_modules`. Leave the first argument `undefined` for the default package resolver.
 
 ### `new FluidCadServer(host?)`
 
-Without a host it makes a default `LocalSceneHost`, which does link the engine into the workspace as the editor needs.
+Without a host it makes a default `LocalSceneHost`, which does link the engine into the project as the editor needs.
 
-### `init(workspacePath)`
+### `init(projectPath)`
 
-Loads the workspace's engine through its `init.js`. Await it once before anything else.
+Loads the project's engine through its `init.js`. Await it once before anything else.
 
-A workspace without `init.js` does not throw here. Call `describeMissingEngine()` afterwards: it returns the reason as text, or `null` when the engine is loaded.
+A project without `init.js` does not throw here. Call `describeMissingEngine()` afterwards: it returns the reason as text, or `null` when the engine is loaded.
 
 ### Stopping
 

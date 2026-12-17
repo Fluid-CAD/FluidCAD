@@ -5,7 +5,7 @@ import { builtinEngine, pruneEngines, setBuiltinEngineLocation } from '../../lau
 import { EngineTransport } from '../../launcher/src/engine/download';
 import { EngineScratch } from '../../launcher/src/engine/scratch';
 import { thumbnailsDir } from '../../launcher/src/paths';
-import { pinnedVersions, workspaceForPath } from '../../launcher/src/projects/app-state';
+import { pinnedVersions, projectForPath } from '../../launcher/src/projects/app-state';
 import { StartApi } from '../../launcher/src/start/api';
 import { inLastDirectory, rememberDirectory } from './dialog-directory';
 import { buildApplicationMenu, refreshApplicationMenu, type MenuActions } from './menu';
@@ -70,9 +70,9 @@ function pathFromArgv(argv: string[]): string | null {
     if (resolved === appPath || resolved === process.execPath) {
       continue;
     }
-    const workspace = workspaceForPath(resolved);
-    if (workspace) {
-      return workspace;
+    const project = projectForPath(resolved);
+    if (project) {
+      return project;
     }
   }
   return null;
@@ -150,18 +150,18 @@ function requestOpen(request: OpenRequest, options: { create?: boolean; package?
 
 /** A path from outside the app: the command line, a second launch, Finder or Explorer. False when it names nothing. */
 function openFromOs(target: string): boolean {
-  const workspacePath = workspaceForPath(target);
-  if (workspacePath) {
-    requestOpen({ source: 'os', path: workspacePath });
+  const projectPath = projectForPath(target);
+  if (projectPath) {
+    requestOpen({ source: 'os', path: projectPath });
   }
-  return workspacePath !== null;
+  return projectPath !== null;
 }
 
 /** File › Open Project… (null asks, as a sheet on the focused window) and Open Recent. */
 async function openFromMenu(target: string | null): Promise<void> {
-  const workspacePath = target ? workspaceForPath(target) : await promptForProject(BrowserWindow.getFocusedWindow());
-  if (workspacePath) {
-    requestOpen({ source: 'menu', path: workspacePath });
+  const projectPath = target ? projectForPath(target) : await promptForProject(BrowserWindow.getFocusedWindow());
+  if (projectPath) {
+    requestOpen({ source: 'menu', path: projectPath });
   }
 }
 
@@ -220,9 +220,9 @@ function onAppChanged(): void {
 /** The start screen's data and actions, the same `npx fluidcad` serves; what is desktop about them comes from here. */
 const startApi = new StartApi({
   appVersion: app.getVersion(),
-  isOpen: (workspacePath) => AppWindow.holding(workspacePath) !== undefined,
+  isOpen: (projectPath) => AppWindow.holding(projectPath) !== undefined,
   thumbnailUrl,
-  openProjectFor: (workspacePath) => AppWindow.showing(workspacePath) ?? null,
+  openProjectFor: (projectPath) => AppWindow.showing(projectPath) ?? null,
   changed: () => AppWindow.changed(),
 });
 
@@ -308,9 +308,9 @@ function registerIpcHandlers(): void {
     api: startApi,
     openFromStartScreen: (window, target, options) => {
       // A new project's folder is empty, not missing: the dialog only returns folders that exist.
-      const workspacePath = workspaceForPath(target);
-      if (workspacePath) {
-        requestOpen({ source: 'start-screen', windowId: window.id, path: workspacePath }, options);
+      const projectPath = projectForPath(target);
+      if (projectPath) {
+        requestOpen({ source: 'start-screen', windowId: window.id, path: projectPath }, options);
       }
     },
     promptForProject: (window) => promptForProject(window.browserWindow),
@@ -365,7 +365,7 @@ if (singleInstance) {
     });
     handleAppScheme({ start: root, thumbnails: thumbnailsDir() });
     AppWindow.configure({ startPageRoot: root, onChanged: onAppChanged });
-    UpgradePrompt.configure({ openProjectFor: (workspacePath) => AppWindow.showing(workspacePath) ?? null });
+    UpgradePrompt.configure({ openProjectFor: (projectPath) => AppWindow.showing(projectPath) ?? null });
     registerIpcHandlers();
     installSmokeHooks();
     buildApplicationMenu(menuActions);

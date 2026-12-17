@@ -41,7 +41,7 @@ const host = new BrowserEngineHost();
 
 async function render(code: string) {
   await host.init();
-  host.setWorkspace({ "rules.part.js": "unused-by-this-evaluator" }, FILE);
+  host.setProject({ "rules.part.js": "unused-by-this-evaluator" }, FILE);
   host.setModuleEvaluator(moduleOf(code));
   const outcome = await host.render();
   expect(outcome.compileError).toBeNull();
@@ -173,7 +173,7 @@ describe("the part rules at render", () => {
       `"use strict";\nreturn () => part('Bolt', ${body(8)});\n//# sourceURL=/bolt.part.js`,
     )(part, param, sketch, extrude, testRect);
     await host.init();
-    host.setWorkspace({ "rules.assembly.js": "unused-by-this-evaluator" }, "/rules.assembly.js");
+    host.setProject({ "rules.assembly.js": "unused-by-this-evaluator" }, "/rules.assembly.js");
     host.setModuleEvaluator(async () => new Function("part", "assembly", "insert", "bolt", "body",
       `"use strict";\nconst hub = assembly('Hub', () => {\n  insert(part('Inner', body));\n  insert(bolt());\n});\nreturn { hub };\n//# sourceURL=/rules.assembly.js`,
     )(part, assembly, insert, bolt, new Function("param", "sketch", "extrude", "testRect", `return ${body(10)}`)(param, sketch, extrude, testRect)));

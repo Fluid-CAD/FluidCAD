@@ -72,7 +72,7 @@ export function thumbnailsDir(): string {
 
 /**
  * The registry every engine process writes on startup
- * (`server/src/global-registry.ts`), and MCP reads to find running workspaces.
+ * (`server/src/global-registry.ts`), and MCP reads to find running projects.
  * Always the real home directory: the engine resolves it from `os.homedir()`
  * with no override, so pointing the launcher somewhere else would just make
  * it blind to live processes.

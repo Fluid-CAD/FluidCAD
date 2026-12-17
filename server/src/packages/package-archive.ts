@@ -329,7 +329,7 @@ export class PackageArchive {
     }
   }
 
-  /** Every `.js` file of the package, scanned like a workspace module (research M5). */
+  /** Every `.js` file of the package, scanned like a project module (research M5). */
   private static scanImports(tree: string, files: string[]): void {
     for (const file of files) {
       if (!/\.(?:js|mjs|cjs)$/.test(file)) {

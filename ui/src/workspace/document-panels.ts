@@ -6,7 +6,7 @@ export type DocumentPanelKind = PanelDocumentKind & { readonly id: string };
 /**
  * What a panel a package's document opened is shown with
  * (workspace-panels-plan WP 4.3, step 7): the document, and the model it is
- * about, each as a path from the workspace's root; `subject` null when the
+ * about, each as a path from the project's root; `subject` null when the
  * document names no model that could be found. A frame is never told an
  * absolute path.
  */
@@ -15,16 +15,16 @@ export type DocumentShowArgs = { document: string; subject: string | null };
 /** What {@link DocumentPanels} needs of the page. */
 export type DocumentPanelsDeps = {
   host: Pick<PanelHost, 'openForDocument' | 'leaveDocument' | 'updateDocument' | 'documentPath'>;
-  /** `absPath` from the workspace's root, with forward slashes; null for a file outside it, or while the root is not known. */
+  /** `absPath` from the project's root, with forward slashes; null for a file outside it, or while the root is not known. */
   relativePath(absPath: string): string | null;
   /**
    * The server finds the model the document is about and renders it as the
    * scene unless it is on screen already (`POST /api/files/open`): the
-   * document's and the subject's paths from the workspace's root, the
+   * document's and the subject's paths from the project's root, the
    * subject null when there is none.
    */
   openSubject(absPath: string): Promise<DocumentShowArgs>;
-  /** Whether the panel is a package's, in a sandboxed frame, which is told paths from the workspace's root. */
+  /** Whether the panel is a package's, in a sandboxed frame, which is told paths from the project's root. */
   isFramed(panelId: string): boolean;
 };
 
@@ -36,7 +36,7 @@ export type DocumentPanelsDeps = {
  * - A kind about no model (`subject` `none`: an `.html` page, a package's
  *   nesting job) opens its panel at once, in the model's place
  *   (`PanelHost.openForDocument`). A package's panel is shown the
- *   document's path from the workspace's root and no subject; the host's own
+ *   document's path from the project's root and no subject; the host's own
  *   panels what the host gives them.
  * - A kind about a model (`import`, `field`) asks the server for the model
  *   ({@link DocumentPanelsDeps.openSubject}), which renders it, and then

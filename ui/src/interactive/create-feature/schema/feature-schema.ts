@@ -32,7 +32,7 @@ export class FeatureSchema {
 
   /**
    * `assetUrl`: where a file the feature declares is served (the catalog's,
-   * for a workspace feature). A built-in declares none.
+   * for a project feature). A built-in declares none.
    */
   constructor(readonly meta: FeatureMetaSnapshot, opts: { assetUrl?: (path: string) => string } = {}) {
     this.resolveAsset = opts.assetUrl;

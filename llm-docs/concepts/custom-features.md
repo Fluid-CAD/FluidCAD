@@ -325,7 +325,7 @@ shape: {
 
 ## How the editor finds it
 
-- **Discovery is an export scan.** Every `*.feature.js` file in the workspace
+- **Discovery is an export scan.** Every `*.feature.js` file in the project
   (not under `node_modules`, a dot directory, or a gitignored path) is
   evaluated, and each **named** export that is a feature builder becomes a
   catalog entry. A default export is skipped (the dialog writes named
@@ -364,7 +364,7 @@ shape: {
   match the last render's is served from the cache; one whose values changed
   rebuilds, and so does everything after it, as for any feature.
 - **Saving the module rebuilds its features.** When a `*.feature.js` file, or
-  a workspace module it imports, is saved, every model whose last render read
+  a project module it imports, is saved, every model whose last render read
   it rebuilds the statements of its features though their values match;
   statements before the first of them stay cached. An open dialog's preview,
   when on, redraws with the saved code. No engine restart. Unsaved editor buffers of a
@@ -383,15 +383,15 @@ shape: {
 
 ## Sharing as a package
 
-A feature module serves the workspace it lives in. To use it in other
+A feature module serves the project it lives in. To use it in other
 projects, write it in a package and publish it on the hub
 ([[concepts/packages]]): **New Package** on the start screen makes a package
-workspace (`features/`, `parts/`, `assemblies/` and the `package` block),
+project (`features/`, `parts/`, `assemblies/` and the `package` block),
 and the top bar's **Publish** button (Share's seat in a package) packs and
 uploads it. From the terminal:
 
 ```bash
-npx fluidcad init --package @acme/mounting-hardware        # a new package workspace, in an empty directory
+npx fluidcad init --package @acme/mounting-hardware        # a new package project, in an empty directory
 npx fluidcad package init --name @acme/mounting-hardware   # or: the "package" block into an existing project
 npx fluidcad publish                                       # packs it and uploads it; an admin reviews it before it is public
 ```
@@ -421,7 +421,7 @@ to look at without publishing; publishing never needs it first.
   installs). Installed, the feature appears in the Custom dropdown under the
   package's name and version; using it pins the package in the project's
   `fluidcad.json` and writes `import { standoff } from '@acme/mounting-hardware'`.
-- An installed feature module is read-only: change it in its workspace, bump
+- An installed feature module is read-only: change it in its project, bump
   the version (the Publish dialog's **Publish as** field, or `fluidcad version`), and
   publish again.
 

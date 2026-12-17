@@ -11,11 +11,11 @@ import { PackageRoots } from '../packages/package-roots.ts';
 const ignore = ignoreFactory as unknown as (options?: object) => Ignore;
 
 /**
- * The workspace's own files, as the feature and part catalog walks, the
+ * The project's own files, as the feature and part catalog walks, the
  * cross-file script analyses and the old model packer (`fluidcad publish`)
  * see them.
  */
-export class WorkspaceFiles {
+export class ProjectFiles {
   // Enforced on top of any `.gitignore`: dependency trees, prior pack outputs
   // (the latter would otherwise recurse into the next pack), and `fluidcad.json`
   // (the local hub binding — model id + name — which the hub already owns and
@@ -25,7 +25,7 @@ export class WorkspaceFiles {
   private static readonly ALWAYS_EXCLUDE = ['node_modules', '*.fluidpkg', 'fluidcad.json'];
 
   /**
-   * Every non-ignored file in the workspace, workspace-relative and sorted.
+   * Every non-ignored file in the project, project-relative and sorted.
    *
    * A root `.gitignore` is honored via the mature `ignore` package (same matcher
    * eslint/prettier use). Hidden dot-entries (names starting with `.`) are ALWAYS
@@ -38,12 +38,12 @@ export class WorkspaceFiles {
    * Installed package copies are pruned too (`PackageRoots.isManaged`: a
    * `packages/@scope/name/<version>/` holding `manifest.json`, by location
    * plus marker), so a copied `.feature.js` never shows up as one of the
-   * workspace's own modules. The rest of a `packages/` folder is walked.
+   * project's own modules. The rest of a `packages/` folder is walked.
    */
-  static async collect(workspaceAbs: string): Promise<string[]> {
-    const gitignorePath = join(workspaceAbs, '.gitignore');
+  static async collect(projectAbs: string): Promise<string[]> {
+    const gitignorePath = join(projectAbs, '.gitignore');
     const hasGitignore = existsSync(gitignorePath);
-    const ig = ignore().add(WorkspaceFiles.ALWAYS_EXCLUDE);
+    const ig = ignore().add(ProjectFiles.ALWAYS_EXCLUDE);
     if (hasGitignore) {
       ig.add(await readFile(gitignorePath, 'utf8'));
     }
@@ -66,9 +66,9 @@ export class WorkspaceFiles {
         }
 
         const full = join(dir, name);
-        const rel = normalizePath(relative(workspaceAbs, full));
+        const rel = normalizePath(relative(projectAbs, full));
         if (entry.isDirectory()) {
-          if (PackageRoots.isManaged(full, workspaceAbs)) {
+          if (PackageRoots.isManaged(full, projectAbs)) {
             continue;
           }
           await walk(full);
@@ -81,7 +81,7 @@ export class WorkspaceFiles {
       }
     }
 
-    await walk(workspaceAbs);
+    await walk(projectAbs);
     return out.sort();
   }
 }

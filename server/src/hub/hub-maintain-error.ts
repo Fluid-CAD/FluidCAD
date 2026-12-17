@@ -8,7 +8,7 @@ import { HubRequestError } from './hub-request-error.ts';
  * tell before sending anything. The codes only the CLI gives:
  * - `signed-out`: no token for this hub;
  * - `bad-name`: what the command was given isn't a package name (or the
- *   workspace isn't a package);
+ *   project isn't a package);
  * - `nothing-open`: release notes for a package with no draft or version
  *   in review.
  *

@@ -30,7 +30,7 @@ export type PackageVersionChange = {
 };
 
 /**
- * The author's two commands on a workspace's `package` block (research §1):
+ * The author's two commands on a project's `package` block (research §1):
  * `fluidcad package init` writes it and `fluidcad version` bumps it. The
  * block is the only place an author writes identity; packing never writes
  * it back.
@@ -42,8 +42,8 @@ export class PackageAuthoring {
   /** The version a new package starts at. */
   static readonly INITIAL_VERSION = '1.0.0';
 
-  /** The refusal of a package command in a workspace without a `package` block. */
-  static readonly NOT_A_PACKAGE = "This workspace isn't a package — run `fluidcad package init` first.";
+  /** The refusal of a package command in a project without a `package` block. */
+  static readonly NOT_A_PACKAGE = "This project isn't a package — run `fluidcad package init` first.";
 
   /**
    * The name `package init` writes (HD30): a package name (`@acme/kit`) as
@@ -86,26 +86,26 @@ export class PackageAuthoring {
    * the author's hub handle as its scope, HD30) and version `1.0.0`. What
    * the package exports is what its `features/`, `parts/` and `assemblies/`
    * folders hold (HD20), returned as `exports` so the command can say so.
-   * Refuses a workspace that is already a package, so an existing identity
+   * Refuses a project that is already a package, so an existing identity
    * is never reset by accident.
    */
   static async init(
-    workspacePath: string,
+    projectPath: string,
     name: string,
   ): Promise<{ info: PackageInfo; configPath: string; exports: string[] }> {
     const problem = PackageAuthoring.nameProblem(name);
     if (problem !== null) {
       throw new PackageAuthoringError(problem);
     }
-    if (!PackageAuthoring.isWorkspace(workspacePath)) {
+    if (!PackageAuthoring.isProject(projectPath)) {
       throw new PackageAuthoringError(
-        'This directory is not a FluidCAD workspace (no fluidcad.json or init.js). Run `fluidcad init` first.',
+        'This directory is not a FluidCAD project (no fluidcad.json or init.js). Run `fluidcad init` first.',
       );
     }
-    const config = PackageAuthoring.readWritableConfig(workspacePath);
+    const config = PackageAuthoring.readWritableConfig(projectPath);
     if (config.package) {
       throw new PackageAuthoringError(
-        `This workspace is already the package ${config.package.name} ${config.package.version}. ` +
+        `This project is already the package ${config.package.name} ${config.package.version}. ` +
           'Change its version with `fluidcad version`, or edit "package" in fluidcad.json.',
       );
     }
@@ -116,16 +116,16 @@ export class PackageAuthoring {
     }
 
     const info: PackageInfo = { name, version: PackageAuthoring.INITIAL_VERSION };
-    const configPath = writePackageInfo(workspacePath, info);
-    return { info, configPath, exports: PackageLayout.exportsOf(workspacePath) };
+    const configPath = writePackageInfo(projectPath, info);
+    return { info, configPath, exports: PackageLayout.exportsOf(projectPath) };
   }
 
   /**
    * Set `package.version` to the next `major`, `minor` or `patch` version,
    * or to an explicit version. Every other key of the block is kept.
    */
-  static bumpVersion(workspacePath: string, spec: string): PackageVersionChange {
-    const config = PackageAuthoring.readWritableConfig(workspacePath);
+  static bumpVersion(projectPath: string, spec: string): PackageVersionChange {
+    const config = PackageAuthoring.readWritableConfig(projectPath);
     if (config.problems?.package) {
       throw new PackageAuthoringError(`${config.problems.package} Fix it first.`);
     }
@@ -145,27 +145,27 @@ export class PackageAuthoring {
     }
 
     const to = next.toString();
-    const configPath = writePackageInfo(workspacePath, { ...config.package, version: to });
+    const configPath = writePackageInfo(projectPath, { ...config.package, version: to });
     return { name: config.package.name, from: config.package.version, to, configPath };
   }
 
   /**
-   * The workspace's config, refused when its `fluidcad.json` can't be
+   * The project's config, refused when its `fluidcad.json` can't be
    * parsed: every writer replaces an unparseable file with just its patch,
    * which here would drop the engine pin, the unit and the materials.
    */
-  private static readWritableConfig(workspacePath: string): ProjectConfig {
-    const config = readProjectConfig(workspacePath);
+  private static readWritableConfig(projectPath: string): ProjectConfig {
+    const config = readProjectConfig(projectPath);
     if (isProjectConfigUnreadable(config)) {
       throw new PackageAuthoringError(`${config.error} Fix it before changing the package.`);
     }
     return config;
   }
 
-  private static isWorkspace(workspacePath: string): boolean {
+  private static isProject(projectPath: string): boolean {
     return (
-      fs.existsSync(path.join(workspacePath, PROJECT_CONFIG_FILENAME)) ||
-      fs.existsSync(path.join(workspacePath, 'init.js'))
+      fs.existsSync(path.join(projectPath, PROJECT_CONFIG_FILENAME)) ||
+      fs.existsSync(path.join(projectPath, 'init.js'))
     );
   }
 }

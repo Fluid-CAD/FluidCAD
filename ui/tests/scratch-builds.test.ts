@@ -34,8 +34,8 @@ describe('ScratchBuilds', () => {
   });
 
   it('answers a refusal as its error', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => answer(403, { error: 'Path is outside the workspace: /etc/passwd' })));
-    expect(await ScratchBuilds.build({ file: '/etc/passwd' })).toEqual({ error: 'Path is outside the workspace: /etc/passwd' });
+    vi.stubGlobal('fetch', vi.fn(async () => answer(403, { error: 'Path is outside the project: /etc/passwd' })));
+    expect(await ScratchBuilds.build({ file: '/etc/passwd' })).toEqual({ error: 'Path is outside the project: /etc/passwd' });
 
     vi.stubGlobal('fetch', vi.fn(async () => {
       throw new Error('Failed to fetch');

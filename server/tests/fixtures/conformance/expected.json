@@ -7,7 +7,7 @@
   "engineVersion": "0.0.46",
   "archives": {
     "valid.fluidpkg": {
-      "about": "packed by packPackage from conformance-workspace: three features (icons, option images, raw OpenCascade), a part with a parameter, a factory part, an assembly, README, CHANGELOG and LICENSE, and docs/standoff.md with its image docs/images/standoff.svg and a link to ../README.md",
+      "about": "packed by packPackage from conformance-project: three features (icons, option images, raw OpenCascade), a part with a parameter, a factory part, an assembly, README, CHANGELOG and LICENSE, and docs/standoff.md with its image docs/images/standoff.svg and a link to ../README.md",
       "verdict": "ok",
       "integrity": "sha256-FBUbWOWHkBVtBv72bgukvnkjvwXobEkl9+/j7b2nt7g=",
       "warnings": [],
@@ -181,7 +181,7 @@
       "hub": "outside-layout"
     },
     "no-docs.fluidpkg": {
-      "about": "the valid package without its docs/ folder: what pack writes for a workspace with no docs/, as before docs/ shipped",
+      "about": "the valid package without its docs/ folder: what pack writes for a project with no docs/, as before docs/ shipped",
       "verdict": "ok",
       "integrity": "sha256-glmfw3MffTyZp8v0dyB+T+wSS6U1STvzeUKcF+qGMyI=",
       "warnings": [],
@@ -209,7 +209,7 @@
       "hub": "outside-layout"
     },
     "generated.fluidpkg": {
-      "about": "packed by packPackage from generated-workspace, renamed @acme/kit: a definePart (parts/spur.part.js: its feature's dialog, the icon and option images under features/) and a defineAssembly (assemblies/crate.assembly.js: the generator's option images under features/lib/img), each entry with its schema, assetModules and resolved images",
+      "about": "packed by packPackage from generated-project, renamed @acme/kit: a definePart (parts/spur.part.js: its feature's dialog, the icon and option images under features/) and a defineAssembly (assemblies/crate.assembly.js: the generator's option images under features/lib/img), each entry with its schema, assetModules and resolved images",
       "verdict": "ok",
       "integrity": "sha256-TEt1Uwa/apEsbCh3niSNABDu7Xc2JNs/aBmw8Ngm0mE=",
       "warnings": [],

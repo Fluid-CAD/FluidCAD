@@ -33,7 +33,7 @@ import { createFeatureGhostRouter } from '../src/routes/feature-ghost/index.ts';
 
 // Draft is the engine's own feature on the custom-feature path: its builder
 // in `fluidcad/core` carries metadata, so the catalog lists it beside the
-// workspace's modules, and its statements are written, read back and edited
+// project's modules, and its statements are written, read back and edited
 // by its call shape `draft(angle, ...faces)` — with no Draft-specific code
 // on the server.
 
@@ -43,10 +43,10 @@ function src(...lines: string[]): string {
   return lines.join('\n') + '\n';
 }
 
-/** The workspace's catalog: no feature modules, the engine's own builders from this server's kernel. */
-function catalog(workspacePath = '/ws'): FeatureCatalog {
+/** The project's catalog: no feature modules, the engine's own builders from this server's kernel. */
+function catalog(projectPath = '/ws'): FeatureCatalog {
   return new FeatureCatalog({
-    workspacePath,
+    projectPath,
     scan: async (absPath) => ({ file: absPath, features: [], error: `no module ${absPath}`, deps: [] }),
   });
 }
@@ -89,10 +89,10 @@ function editSpec(code: string, line: number, values: CustomFeatureOptions['valu
 }
 
 describe('the catalog lists draft as a built-in', () => {
-  it('beside the workspace modules, imported from the core', async () => {
-    const workspace = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'draft-catalog-'));
+  it('beside the project modules, imported from the core', async () => {
+    const project = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'draft-catalog-'));
     try {
-      const entries = await catalog(workspace).list();
+      const entries = await catalog(project).list();
       const draft = entries!.find(e => e.id === 'draft');
       expect(draft).toMatchObject({
         id: 'draft',
@@ -111,9 +111,9 @@ describe('the catalog lists draft as a built-in', () => {
       });
       expect(draft!.error).toBeUndefined();
       // Built-ins serve no assets: their icons are the product's own.
-      expect(await catalog(workspace).asset('draft', './draft.svg')).toMatchObject({ status: 404 });
+      expect(await catalog(project).asset('draft', './draft.svg')).toMatchObject({ status: 404 });
     } finally {
-      fs.rmSync(workspace, { recursive: true, force: true });
+      fs.rmSync(project, { recursive: true, force: true });
     }
   });
 
@@ -135,7 +135,7 @@ describe('the catalog lists draft as a built-in', () => {
 
   it('hands a ghost its builder from the engine\'s own core namespace', async () => {
     const dist = await import('../../lib/dist/core/index.js');
-    const host = { loadModuleRaw: async () => { throw new Error('a built-in never loads through the workspace'); } };
+    const host = { loadModuleRaw: async () => { throw new Error('a built-in never loads through the project'); } };
     const builder = await FeatureScanner.loadBuilder(host as never, {} as never, 'fluidcad/core', 'draft');
     expect(builder).toBe(dist.draft);
     expect(await FeatureScanner.loadBuilder(host as never, {} as never, 'fluidcad/core', 'nope'))
@@ -253,7 +253,7 @@ describe('a draft from its dialog, end to end', () => {
   /** The catalog over the kernel these tests build with: its core is this run's lib sources. */
   function sourceCatalog(): FeatureCatalog {
     return new FeatureCatalog({
-      workspacePath: '/ws',
+      projectPath: '/ws',
       scan: async (absPath) => ({ file: absPath, features: [], error: `no module ${absPath}`, deps: [] }),
       builtIns: async () => core,
     });

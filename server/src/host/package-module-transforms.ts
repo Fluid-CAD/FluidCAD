@@ -39,7 +39,7 @@ export type PackageModuleTransformsOptions = {
  * the file's text and of the files its imports resolve to, and an installed
  * package is immutable (K8: installed read-only, its tree pinned by hash). So
  * a package module keeps its transform while all of these hold, and is
- * invalidated like any workspace module otherwise:
+ * invalidated like any project module otherwise:
  * - it is a file of an installed package (location plus marker, the library
  *   or a project copy), read from disk when it was transformed and still now —
  *   never text from a live editor buffer or a render overlay;
@@ -52,8 +52,8 @@ export type PackageModuleTransformsOptions = {
  *
  * Another version, or the project copy beside the library's, is another
  * directory and so other module ids: their transforms are their own. A
- * package author's workspace is not a package root: its modules are
- * workspace modules, transformed and evaluated again on every render.
+ * package author's project is not a package root: its modules are
+ * project modules, transformed and evaluated again on every render.
  *
  * One per host (its Vite module graph). A record lives while its module's
  * transform is kept: a miss drops it, the next transform writes it again.

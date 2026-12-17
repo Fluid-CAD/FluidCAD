@@ -1,7 +1,7 @@
 import path from 'path';
 import { Router } from 'express';
 import { ScratchBuildRefusal, ScratchBuildStore, type FluidCadServer, type ScratchBuildRequest } from '../fluidcad-server/index.ts';
-import { resolveWorkspaceFile, WorkspacePathError } from '../files/workspace-paths.ts';
+import { resolveProjectFile, ProjectPathError } from '../files/project-paths.ts';
 import { detectKind } from '../file-kind.ts';
 import { normalizePath } from '../normalize-path.ts';
 
@@ -13,13 +13,13 @@ const MAX_PARAM_NAME_LENGTH = 300;
 /**
  * Body validation for `POST /scratch-build`. Everything in the body is
  * untrusted — an agent's candidate, or a page relaying one: the file is
- * confined to the workspace, and the source is only ever evaluated the way
+ * confined to the project, and the source is only ever evaluated the way
  * a file's text is (the blocked-import scan applies), never written.
  */
 export class ScratchBuildRequests {
 
   /** The build a body asks for, or the refusal with its HTTP status. */
-  static parse(body: unknown, workspacePath: string): ScratchBuildRequest | { status: number; error: string } {
+  static parse(body: unknown, projectPath: string): ScratchBuildRequest | { status: number; error: string } {
     if (typeof body !== 'object' || body === null || Array.isArray(body)) {
       return { status: 400, error: 'body must be an object: { file: string, source?: string, params?: Record<string, value>, reuse?: boolean }' };
     }
@@ -37,7 +37,7 @@ export class ScratchBuildRequests {
     if (paramsError) {
       return { status: 400, error: paramsError };
     }
-    const resolved = ScratchBuildRequests.workspaceModel(file, workspacePath);
+    const resolved = ScratchBuildRequests.projectModel(file, projectPath);
     if ('status' in resolved) {
       return resolved;
     }
@@ -50,19 +50,19 @@ export class ScratchBuildRequests {
   }
 
   /**
-   * The model file `file` names inside the workspace, absolute, or the
-   * refusal with its HTTP status: 403 for a path outside the workspace (by
+   * The model file `file` names inside the project, absolute, or the
+   * refusal with its HTTP status: 403 for a path outside the project (by
    * dots, by an absolute path, through a symlink), 422 for a file that is
    * no model. Containment goes through the symlinks; an absolute path
    * keeps its own spelling, which is the one the file's session goes by.
    */
-  static workspaceModel(file: string, workspacePath: string): { absPath: string } | { status: number; error: string } {
+  static projectModel(file: string, projectPath: string): { absPath: string } | { status: number; error: string } {
     let absPath: string;
     try {
-      const resolved = resolveWorkspaceFile(workspacePath, file);
+      const resolved = resolveProjectFile(projectPath, file);
       absPath = path.isAbsolute(file) ? normalizePath(path.resolve(file)) : resolved.absPath;
     } catch (error) {
-      if (error instanceof WorkspacePathError) {
+      if (error instanceof ProjectPathError) {
         return { status: 403, error: error.message };
       }
       throw error;
@@ -111,7 +111,7 @@ export class ScratchBuildRequests {
  * `compile-error`) and, unless it did not evaluate, the build's `id`, solid
  * count, bounds, volume and soundness verdict. A candidate that fails is an
  * answer, not an error: 200 either way. 400 for a malformed body, 403 for a
- * file outside the workspace, 404 for a file that cannot be read when no
+ * file outside the project, 404 for a file that cannot be read when no
  * `source` is given, 422 for a file that is no model, 503 before the engine
  * is up. The response is held for as long as the build takes, behind any
  * render in progress.
@@ -132,13 +132,13 @@ export class ScratchBuildRequests {
  * thumbnail renderer read), or 404 once the store let it go (see
  * `ScratchBuildStore`): build it again.
  */
-export function createScratchBuildRouter(fluidCadServer: FluidCadServer, workspacePath: string): Router {
+export function createScratchBuildRouter(fluidCadServer: FluidCadServer, projectPath: string): Router {
   const router = Router();
 
   router.post('/scratch-build', async (req, res) => {
     let request: ReturnType<typeof ScratchBuildRequests.parse>;
     try {
-      request = ScratchBuildRequests.parse(req.body, workspacePath);
+      request = ScratchBuildRequests.parse(req.body, projectPath);
     } catch (err: any) {
       res.status(500).json({ error: err?.message ?? String(err) });
       return;
@@ -166,7 +166,7 @@ export function createScratchBuildRouter(fluidCadServer: FluidCadServer, workspa
   router.post('/scratch-build/cost', async (req, res) => {
     let request: ReturnType<typeof ScratchBuildRequests.parse>;
     try {
-      request = ScratchBuildRequests.parse(req.body, workspacePath);
+      request = ScratchBuildRequests.parse(req.body, projectPath);
     } catch (err: any) {
       res.status(500).json({ error: err?.message ?? String(err) });
       return;

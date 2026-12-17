@@ -90,6 +90,6 @@ load("bracket.step")
 load("motor").include(0).noColors();
 ```
 
-(Skipped from runtime testing — requires a workspace file.)
+(Skipped from runtime testing — requires a file in the project.)
 
 See [[api/translate]] / [[api/rotate]] for follow-up positioning.

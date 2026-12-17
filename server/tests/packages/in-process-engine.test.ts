@@ -6,18 +6,18 @@ import { InProcessEngine } from '../../src/packages/in-process-engine.ts';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
 
 // An engine booted in process (`fluidcad pack`, `publish`) reads a load()'s
-// imported asset under the workspace it was booted over, never the
+// imported asset under the project it was booted over, never the
 // process's working directory (here the repository, where vitest runs) —
 // and the engine is one per process (init() hands back the manager that
-// exists), so a second engine over another workspace reads that one's, and
+// exists), so a second engine over another project reads that one's, and
 // the first reads its own again on its next render.
 
 const FIXTURE = path.resolve(__dirname, '../fixtures/imported-step');
 
 let scratch: string;
 
-/** A workspace whose `<name>.part.js` load()s `<name>.step`, imported as `imports/<name>.*`. */
-function workspace(dir: string, name: string): string {
+/** A project whose `<name>.part.js` load()s `<name>.step`, imported as `imports/<name>.*`. */
+function project(dir: string, name: string): string {
   const ws = path.join(scratch, dir);
   fs.mkdirSync(path.join(ws, 'imports'), { recursive: true });
   fs.writeFileSync(path.join(ws, 'init.js'), `import { init } from 'fluidcad'\n\nexport default await init()\n`);
@@ -52,8 +52,8 @@ afterEach(() => {
 });
 
 describe('an engine booted in process', () => {
-  it('reads a load()\'s imported asset under its workspace, wherever the process runs', async () => {
-    const ws = workspace('kit', 'spacer');
+  it('reads a load()\'s imported asset under its project, wherever the process runs', async () => {
+    const ws = project('kit', 'spacer');
     expect(process.cwd()).not.toBe(ws);
 
     const errors = await InProcessEngine.run(ws, (engine) => errorsOf(engine, path.join(ws, 'spacer.part.js')), { linkEngine: false });
@@ -61,14 +61,14 @@ describe('an engine booted in process', () => {
     expect(errors).toEqual([]);
   });
 
-  it('reads each workspace\'s assets when two engines share the process', async () => {
-    const first = workspace('first', 'spacer');
-    const second = workspace('second', 'washer');
+  it('reads each project\'s assets when two engines share the process', async () => {
+    const first = project('first', 'spacer');
+    const second = project('second', 'washer');
     const a = await InProcessEngine.boot(first, { linkEngine: false });
     try {
       const b = await InProcessEngine.boot(second, { linkEngine: false });
       try {
-        // The second engine is the first one's manager, rooted at its own workspace…
+        // The second engine is the first one's manager, rooted at its own project…
         expect(await errorsOf(b, path.join(second, 'washer.part.js'))).toEqual([]);
         // …and the first reads its own again, though the second has no spacer import.
         expect(await errorsOf(a, path.join(first, 'spacer.part.js'))).toEqual([]);

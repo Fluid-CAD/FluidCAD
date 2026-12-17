@@ -1,4 +1,4 @@
-// A parameters-panel rename or delete reaching every file of the workspace
+// A parameters-panel rename or delete reaching every file of the project
 // that reads the declaration: the routes plan against the files on disk (or
 // the host's buffers), send each consumer file's edit through the
 // apply-feature round trip ahead of the declaring file's own, and refuse the
@@ -18,7 +18,7 @@ import { FeatureEditDispatcher } from '../../src/edit-dispatch.ts';
 
 let server: http.Server;
 let baseUrl: string;
-let workspace: string;
+let project: string;
 let relayed: any[];
 /** The host's buffers, keyed by absolute path — what each round trip edits and what it leaves behind. */
 let buffers: Record<string, string>;
@@ -119,15 +119,15 @@ async function actAsEditor(
   return { ...(await settled), order };
 }
 
-describe('declaration rename and delete across the workspace', () => {
+describe('declaration rename and delete across the project', () => {
   beforeAll(async () => {
-    workspace = await mkdtemp(join(tmpdir(), 'fluidcad-refactor-'));
-    await mkdir(join(workspace, 'parts'));
+    project = await mkdtemp(join(tmpdir(), 'fluidcad-refactor-'));
+    await mkdir(join(project, 'parts'));
     // The plug lives on disk only; the assembly and the housing come from the host's buffers.
-    await writeFile(join(workspace, 'parts/plug.part.js'), PLUG);
-    await writeFile(join(workspace, 'parts/housing.part.js'), '// stale on disk — the buffer wins\n');
-    await writeFile(join(workspace, 'frame.assembly.js'), '// stale on disk — the buffer wins\n');
-    await writeFile(join(workspace, 'notes.md'), 'housing.part is mentioned here but this is not a script');
+    await writeFile(join(project, 'parts/plug.part.js'), PLUG);
+    await writeFile(join(project, 'parts/housing.part.js'), '// stale on disk — the buffer wins\n');
+    await writeFile(join(project, 'frame.assembly.js'), '// stale on disk — the buffer wins\n');
+    await writeFile(join(project, 'notes.md'), 'housing.part is mentioned here but this is not a script');
 
     const app = express();
     app.use(express.json());
@@ -136,8 +136,8 @@ describe('declaration rename and delete across the workspace', () => {
       return true;
     };
     const dispatcher = new FeatureEditDispatcher(fakeServer as any, send, { ackTimeoutMs: 500 });
-    app.use('/api', createParamsRouter(fakeServer as any, send, () => {}, dispatcher, undefined, workspace));
-    app.use('/api', createPropertyEditsRouter(fakeServer as any, dispatcher, workspace));
+    app.use('/api', createParamsRouter(fakeServer as any, send, () => {}, dispatcher, undefined, project));
+    app.use('/api', createPropertyEditsRouter(fakeServer as any, dispatcher, project));
     app.use('/api', createApplyFeatureRouter(fakeServer as any, send, { dispatcher }));
     server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -147,15 +147,15 @@ describe('declaration rename and delete across the workspace', () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await rm(workspace, { recursive: true, force: true });
+    await rm(project, { recursive: true, force: true });
   });
 
   beforeEach(() => {
     relayed = [];
-    currentFile = join(workspace, 'parts/housing.part.js');
+    currentFile = join(project, 'parts/housing.part.js');
     buffers = {
-      [join(workspace, 'parts/housing.part.js')]: HOUSING,
-      [join(workspace, 'frame.assembly.js')]: FRAME,
+      [join(project, 'parts/housing.part.js')]: HOUSING,
+      [join(project, 'frame.assembly.js')]: FRAME,
     };
   });
 
@@ -165,13 +165,13 @@ describe('declaration rename and delete across the workspace', () => {
     const usage = await res.json();
     expect(usage).toMatchObject({ variable: 'width', references: 2, value: '60', portable: true });
     expect(usage.usages).toEqual([
-      { filePath: join(workspace, 'parts/housing.part.js'), count: 2, lines: [7, 10] },
-      { filePath: join(workspace, 'frame.assembly.js'), count: 2, lines: [4, 5] },
+      { filePath: join(project, 'parts/housing.part.js'), count: 2, lines: [7, 10] },
+      { filePath: join(project, 'frame.assembly.js'), count: 2, lines: [4, 5] },
     ]);
     expect(usage.deletion).toEqual({
       value: '60',
-      replaced: [{ filePath: join(workspace, 'parts/housing.part.js'), count: 2, lines: [7, 10] }],
-      dropped: [{ filePath: join(workspace, 'frame.assembly.js'), count: 2, lines: [4, 5] }],
+      replaced: [{ filePath: join(project, 'parts/housing.part.js'), count: 2, lines: [7, 10] }],
+      dropped: [{ filePath: join(project, 'frame.assembly.js'), count: 2, lines: [4, 5] }],
       configurations: [],
       blocked: [],
     });
@@ -184,12 +184,12 @@ describe('declaration rename and delete across the workspace', () => {
       param: { label: 'Outer width', defaultValue: 60, type: 'number' },
     }));
     expect(body.success).toBe(true);
-    expect(order).toEqual([join(workspace, 'frame.assembly.js'), join(workspace, 'parts/housing.part.js')]);
-    const housing = buffers[join(workspace, 'parts/housing.part.js')];
+    expect(order).toEqual([join(project, 'frame.assembly.js'), join(project, 'parts/housing.part.js')]);
+    const housing = buffers[join(project, 'parts/housing.part.js')];
     expect(housing).toContain(`const outerWidth = param('Outer width', 60);`);
     expect(housing).toContain(`circle(outerWidth);`);
     expect(housing).toContain(`property('Pocket diameter', 'pocketDiameter', outerWidth - 2 * wall);`);
-    const frame = buffers[join(workspace, 'frame.assembly.js')];
+    const frame = buffers[join(project, 'frame.assembly.js')];
     expect(frame).toContain(`insert(housing, { 'Outer width': 100, Wall: 3 }).grounded();`);
     expect(frame).toContain(`insert(housing, { 'Outer width': 50 }).translate(120, 0, 0);`);
   });
@@ -197,10 +197,10 @@ describe('declaration rename and delete across the workspace', () => {
   it('deletes a parameter: the default replaces its reads and the overrides go', async () => {
     const { body } = await actAsEditor(post('/params/remove', { label: 'Wall', line: 5 }));
     expect(body.success).toBe(true);
-    const housing = buffers[join(workspace, 'parts/housing.part.js')];
+    const housing = buffers[join(project, 'parts/housing.part.js')];
     expect(housing).not.toContain('Wall');
     expect(housing).toContain(`property('Pocket diameter', 'pocketDiameter', width - 2 * 4);`);
-    expect(buffers[join(workspace, 'frame.assembly.js')]).toContain(`insert(housing, { Width: 100 }).grounded();`);
+    expect(buffers[join(project, 'frame.assembly.js')]).toContain(`insert(housing, { Width: 100 }).grounded();`);
   });
 
   it('renames a property through the reads in a file on disk and one in a buffer', async () => {
@@ -211,27 +211,27 @@ describe('declaration rename and delete across the workspace', () => {
     }));
     expect(body.success).toBe(true);
     expect(order).toEqual([
-      join(workspace, 'frame.assembly.js'),
-      join(workspace, 'parts/plug.part.js'),
-      join(workspace, 'parts/housing.part.js'),
+      join(project, 'frame.assembly.js'),
+      join(project, 'parts/plug.part.js'),
+      join(project, 'parts/housing.part.js'),
     ]);
-    expect(buffers[join(workspace, 'parts/housing.part.js')]).toContain(`property('Bolts', 'bolts', 4);`);
-    expect(buffers[join(workspace, 'parts/plug.part.js')]).toContain(`extrude(housing.properties.bolts * 2);`);
-    expect(buffers[join(workspace, 'frame.assembly.js')]).toContain(`const gap = wide.properties.bolts;`);
+    expect(buffers[join(project, 'parts/housing.part.js')]).toContain(`property('Bolts', 'bolts', 4);`);
+    expect(buffers[join(project, 'parts/plug.part.js')]).toContain(`extrude(housing.properties.bolts * 2);`);
+    expect(buffers[join(project, 'frame.assembly.js')]).toContain(`const gap = wide.properties.bolts;`);
   });
 
   it('deletes a property whose value travels, inlining it wherever it is read', async () => {
     const { body } = await actAsEditor(post('/properties/remove', { name: 'boltCount', line: 11 }));
     expect(body.success).toBe(true);
-    expect(buffers[join(workspace, 'parts/housing.part.js')]).not.toContain('boltCount');
-    expect(buffers[join(workspace, 'parts/plug.part.js')]).toContain(`extrude(4 * 2);`);
-    expect(buffers[join(workspace, 'frame.assembly.js')]).toContain(`const gap = 4;`);
+    expect(buffers[join(project, 'parts/housing.part.js')]).not.toContain('boltCount');
+    expect(buffers[join(project, 'parts/plug.part.js')]).toContain(`extrude(4 * 2);`);
+    expect(buffers[join(project, 'frame.assembly.js')]).toContain(`const gap = 4;`);
   });
 
   it('refuses to delete a property whose value only means something in its own part, before any file changes', async () => {
     const usage = await (await fetch(`${baseUrl}/api/properties/usage?name=pocketDiameter&line=10`)).json();
     expect(usage.portable).toBe(false);
-    expect(usage.deletion.blocked).toEqual([{ filePath: join(workspace, 'parts/plug.part.js'), count: 1, lines: [5] }]);
+    expect(usage.deletion.blocked).toEqual([{ filePath: join(project, 'parts/plug.part.js'), count: 1, lines: [5] }]);
 
     const { status, body } = await post('/properties/remove', { name: 'pocketDiameter', line: 10 });
     expect(status).toBe(422);

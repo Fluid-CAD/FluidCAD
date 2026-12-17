@@ -21,7 +21,7 @@ import type { SessionSnapshot, ToolPart } from '../src/types.ts';
 const FAKE_CODEX = path.join(import.meta.dirname, 'fixtures', 'fake-codex.mjs');
 const posix = process.platform !== 'win32';
 
-let workspace: string;
+let project: string;
 let tmp: string;
 let log: string;
 let server: http.Server;
@@ -29,7 +29,7 @@ let base: string;
 let runtime: AgentRuntime;
 
 beforeEach(async () => {
-  workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-agent-codex-rt-')));
+  project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-agent-codex-rt-')));
   tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-agent-codex-bin-')));
   log = path.join(tmp, 'codex.log');
   const bin = path.join(tmp, 'bin');
@@ -48,18 +48,18 @@ beforeEach(async () => {
   base = `http://127.0.0.1:${port}/api/agent`;
   runtime = new AgentRuntime(
     {
-      workspacePath: workspace,
+      projectPath: project,
       port,
       version: '0.0.0',
       startedAt: new Date(0).toISOString(),
-      currentFile: () => path.join(workspace, 'plate.part.js'),
+      currentFile: () => path.join(project, 'plate.part.js'),
       renderState: () => ({ state: 'rendered' }),
       unit: () => 'mm',
       loadPreferences: async () => ({ agent: { defaultAgent: 'codex', permissionMode: 'ask' } }) as any,
     },
     {
       backends: {
-        codex: new CodexBackend({ clientVersion: '0.0.0', cwd: workspace, fixedPaths: [], lingerMs: 50, interruptGraceMs: 2000 }),
+        codex: new CodexBackend({ clientVersion: '0.0.0', cwd: project, fixedPaths: [], lingerMs: 50, interruptGraceMs: 2000 }),
       },
       env: { ...process.env, PATH: bin, FAKE_CODEX_LOG: log, FAKE_CODEX_MCP: 'connect' },
     },
@@ -71,7 +71,7 @@ afterEach(async () => {
   await runtime.shutdown();
   server.closeAllConnections();
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -158,7 +158,7 @@ describe.runIf(posix)('a Codex session', () => {
       ['exec', STOPPED_MESSAGE],
       ['late', NO_TURN_MESSAGE],
     ]);
-    expect(fs.existsSync(path.join(workspace, 'a.fluid.js'))).toBe(false);
+    expect(fs.existsSync(path.join(project, 'a.fluid.js'))).toBe(false);
     const final = await snapshot(id);
     expect(toolParts(final)).toEqual([expect.objectContaining({ name: 'write_file', state: 'denied', approval: expect.objectContaining({ id: approvalId, decision: 'deny' }) })]);
     expect(final.turns[0].revertible).toBe(false);
@@ -168,7 +168,7 @@ describe.runIf(posix)('a Codex session', () => {
   it('refuses a late call in auto-edits too, where nothing waits for the user', async () => {
     const id = (await json('POST', `${base}/sessions`, { agent: 'codex' })).body.id;
     // In auto-edits the first write runs at once; the late one must not.
-    fs.writeFileSync(path.join(workspace, 'a.fluid.js'), 'v1');
+    fs.writeFileSync(path.join(project, 'a.fluid.js'), 'v1');
     await json('POST', `${base}/sessions/${id}/messages`, { text: 'hang-on write_file {"path":"a.fluid.js","content":"v2"}', mode: 'auto-edits' });
     await until(toolResults, (r) => r.length === 1);
     await json('POST', `${base}/sessions/${id}/cancel`);
@@ -176,7 +176,7 @@ describe.runIf(posix)('a Codex session', () => {
     const results = await until(toolResults, (r) => r.length === 2);
     expect(textOf(results[1].result)).toBe(NO_TURN_MESSAGE);
     // The first write ran (it was allowed, in a running turn); the late one did not overwrite it.
-    expect(fs.readFileSync(path.join(workspace, 'a.fluid.js'), 'utf8')).toBe('v2');
+    expect(fs.readFileSync(path.join(project, 'a.fluid.js'), 'utf8')).toBe('v2');
   });
 });
 
@@ -199,7 +199,7 @@ describe.runIf(posix)('signing in to Codex from the app', () => {
     loginEnv = { ...process.env, PATH: path.join(tmp, 'bin'), FAKE_CODEX_LOG: log, FAKE_CODEX_LOGIN_FILE: signedIn };
     loginRuntime = new AgentRuntime(
       {
-        workspacePath: workspace,
+        projectPath: project,
         port,
         version: '0.0.0',
         startedAt: new Date(0).toISOString(),
@@ -209,7 +209,7 @@ describe.runIf(posix)('signing in to Codex from the app', () => {
         loadPreferences: async () => ({ agent: { defaultAgent: 'codex', permissionMode: 'ask' } }) as any,
       },
       {
-        backends: { codex: new CodexBackend({ clientVersion: '0.0.0', cwd: workspace, fixedPaths: [], lingerMs: 50 }) },
+        backends: { codex: new CodexBackend({ clientVersion: '0.0.0', cwd: project, fixedPaths: [], lingerMs: 50 }) },
         env: loginEnv,
       },
     );

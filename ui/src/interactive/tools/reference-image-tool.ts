@@ -5,7 +5,7 @@ import { SnapController } from '../../snapping/snap-controller';
 import { ICON_IMAGE } from '../../ui/icons';
 import { DimensionInput } from '../../ui/dimension-input';
 import { addSketchImage, setSketchImage, type SketchImageEdit, type SetUnitResult, type SourceLocationParam } from '../../api';
-import { writeWorkspaceBinaryFile, type BinaryWriteResult } from '../../editor/editor-api';
+import { writeProjectBinaryFile, type BinaryWriteResult } from '../../editor/editor-api';
 import { Base64 } from '../../helpers/base64';
 import { pixelToSketchThreshold, projectToSketch, sketchToClient } from '../sketch-plane-utils';
 import {
@@ -126,7 +126,7 @@ export class ReferenceImageTool extends SketchTool {
     this.sketchLocation = deps.sketchLocation;
     this.target = deps.target;
     this.onRequestExit = deps.onRequestExit;
-    this.upload = deps.upload ?? ((path, data) => writeWorkspaceBinaryFile(path, data, 'unique'));
+    this.upload = deps.upload ?? ((path, data) => writeProjectBinaryFile(path, data, 'unique'));
     this.commit = deps.commit ?? ReferenceImageTool.writeCommit;
     this.decode = deps.decode ?? ReferenceImageLoader.decode;
     this.panel = new ReferenceImagePanel(container);

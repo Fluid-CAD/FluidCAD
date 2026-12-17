@@ -97,7 +97,7 @@ export const CANCELLED_MESSAGE = 'The call was cancelled.';
 export const FORCE_REFUSED_MESSAGE =
   'force is not available here; ask the user to save the file. Nothing was written. Call the tool again without `force` once they have.';
 
-/** The tools whose effect is a change to one workspace file: previewed as a diff, checkpointed before they run. */
+/** The tools whose effect is a change to one project file: previewed as a diff, checkpointed before they run. */
 const FILE_EDIT_TOOLS = new Set(['write_file', 'edit_range']);
 /**
  * The tools that may write the project's package pins (`fluidcad.json`
@@ -108,7 +108,7 @@ const PIN_TOOLS = new Set(['install_package']);
 /**
  * The tools whose card offers "Always": the user may let the agent call them
  * without asking from then on, in every session, until Settings → Agent
- * turns it off. Only installs: everything else outside the workspace asks
+ * turns it off. Only installs: everything else outside the project asks
  * every time.
  */
 const ALWAYS_TOOLS = new Set(['install_package']);
@@ -117,9 +117,9 @@ const PROJECT_CONFIG_FILE = 'fluidcad.json';
 
 /** What the gate needs from its session. */
 export type ToolGateHost = {
-  readonly workspacePath: string;
+  readonly projectPath: string;
   /** The engine the session's MCP server is pinned to. */
-  pinnedWorkspace(): RegistryEntry;
+  pinnedProject(): RegistryEntry;
   /** The running turn, or null when none is or it is being stopped (a call then is refused). */
   activeTurn(): { turnId: string; mode: PermissionMode } | null;
   /** The in-flight assistant message of the active turn, started if needed. */
@@ -250,13 +250,13 @@ export function toolKind(name: string): ToolKind {
   if (isReadOnlyClass(cls)) {
     return 'read';
   }
-  return cls === 'outside-workspace' ? 'outside' : 'edit';
+  return cls === 'outside-project' ? 'outside' : 'edit';
 }
 
 /**
  * Whether a call of `name` waits for the user in `mode` (§12.1): reads never
- * do; workspace edits (files, session and view state) do when the mode is
- * `ask`; anything that reaches outside the workspace, and any tool the table
+ * do; project edits (files, session and view state) do when the mode is
+ * `ask`; anything that reaches outside the project, and any tool the table
  * does not know, always does.
  */
 export function needsApproval(name: string, mode: PermissionMode): boolean {
@@ -267,13 +267,13 @@ export function needsApproval(name: string, mode: PermissionMode): boolean {
   if (isReadOnlyClass(cls)) {
     return false;
   }
-  if (cls === 'outside-workspace') {
+  if (cls === 'outside-project') {
     return true;
   }
   return mode === 'ask';
 }
 
-/** "Allow for this session" is offered for workspace edits only: never outside the workspace, never for an unknown tool. */
+/** "Allow for this session" is offered for project edits only: never outside the project, never for an unknown tool. */
 export function canAllowForSession(name: string): boolean {
   const cls = toolClass(name);
   return cls === 'edit-files' || cls === 'edit-session';
@@ -348,7 +348,7 @@ export class ToolGate implements McpToolGate {
           id: `tool-${randomUUID()}`,
           source: 'fluidcad',
           name: call.name,
-          title: toolTitle(call.name, call.input, this.host.workspacePath),
+          title: toolTitle(call.name, call.input, this.host.projectPath),
           kind: toolKind(call.name),
           state: 'denied',
           input: call.input ?? {},
@@ -384,7 +384,7 @@ export class ToolGate implements McpToolGate {
       id: `tool-${randomUUID()}`,
       source: 'fluidcad',
       name: call.name,
-      title: preview && rel && !preview.existed ? `Create ${rel}` : toolTitle(call.name, call.input, this.host.workspacePath),
+      title: preview && rel && !preview.existed ? `Create ${rel}` : toolTitle(call.name, call.input, this.host.projectPath),
       kind: toolKind(call.name),
       state: 'running',
       input: call.input ?? {},
@@ -403,7 +403,7 @@ export class ToolGate implements McpToolGate {
       const changePreview = preview && isModelFile(preview.absPath)
         ? new ChangePreviewJob(
             {
-              pinnedWorkspace: () => this.host.pinnedWorkspace(),
+              pinnedProject: () => this.host.pinnedProject(),
               read: () => {
                 const current = this.host.part(messageId, part.id);
                 return current?.type === 'tool' ? current.preview : undefined;
@@ -456,7 +456,7 @@ export class ToolGate implements McpToolGate {
     let before: Checkpoint | undefined;
     if (preview || PIN_TOOLS.has(call.name)) {
       try {
-        const copy = readCheckpoint(preview ? preview.absPath : projectConfigPath(this.host.workspacePath));
+        const copy = readCheckpoint(preview ? preview.absPath : projectConfigPath(this.host.projectPath));
         checkpointed = this.host.checkpoint(turn.turnId, copy);
         if (!preview) {
           file = copy.path;
@@ -664,7 +664,7 @@ export class ToolGate implements McpToolGate {
     if (!this.host.activeTurn()) {
       return failure(NO_TURN_MESSAGE);
     }
-    const read = readOffer(input, this.host.model(), (absPath) => relativeTo(this.host.workspacePath, absPath));
+    const read = readOffer(input, this.host.model(), (absPath) => relativeTo(this.host.projectPath, absPath));
     if (read.ok === false) {
       return failure(read.error);
     }
@@ -689,9 +689,9 @@ export class ToolGate implements McpToolGate {
       return failure(NO_TURN_MESSAGE);
     }
     const read = await readShow(input, {
-      pinnedWorkspace: this.host.pinnedWorkspace(),
+      pinnedProject: this.host.pinnedProject(),
       file: this.host.model().file,
-      relative: (absPath) => relativeTo(this.host.workspacePath, absPath),
+      relative: (absPath) => relativeTo(this.host.projectPath, absPath),
     });
     // The items were resolved over a wait: the turn may have been stopped meanwhile.
     if (!this.isActive(turn.turnId)) {
@@ -746,13 +746,13 @@ export class ToolGate implements McpToolGate {
     if (read.ok === false) {
       return failure(read.error);
     }
-    const pinnedWorkspace = this.host.pinnedWorkspace();
+    const pinnedProject = this.host.pinnedProject();
     const candidates: Candidate[] = [];
     for (const [index, variant] of read.variants.entries()) {
       let candidate;
       try {
         // The first check also asks the editor for unsaved changes: a pick could not be written over them.
-        candidate = await resolveCandidate({ pinnedWorkspace, path: input.path, ...variant.candidate, refuseDirty: index === 0 }, 'propose_variants');
+        candidate = await resolveCandidate({ pinnedProject, path: input.path, ...variant.candidate, refuseDirty: index === 0 }, 'propose_variants');
       } catch (e) {
         return failure(`Variant "${variant.label}": ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -854,7 +854,7 @@ export class ToolGate implements McpToolGate {
       setTile(index, (tile) => ({ ...tile, state: 'building' }));
       let built;
       try {
-        built = await buildCandidate({ pinnedWorkspace, absPath: candidates[index].absPath, text: candidates[index].text });
+        built = await buildCandidate({ pinnedProject, absPath: candidates[index].absPath, text: candidates[index].text });
       } catch (e) {
         built = { ok: false as const, code: 'internal' as const, message: e instanceof Error ? e.message : String(e) };
       }
@@ -895,7 +895,7 @@ export class ToolGate implements McpToolGate {
     const { call, candidate, label } = picked.write;
     let written;
     try {
-      written = await writeFile({ pinnedWorkspace, path: candidate.absPath, content: candidate.text });
+      written = await writeFile({ pinnedProject, path: candidate.absPath, content: candidate.text });
     } catch (e) {
       written = { ok: false as const, code: 'internal' as const, message: e instanceof Error ? e.message : String(e) };
     }
@@ -945,7 +945,7 @@ export class ToolGate implements McpToolGate {
       const input = (call.input && typeof call.input === 'object' ? call.input : {}) as Record<string, unknown>;
       const result = await previewSourceEdit(call.name as 'write_file' | 'edit_range', {
         ...(input as any),
-        pinnedWorkspace: this.host.pinnedWorkspace(),
+        pinnedProject: this.host.pinnedProject(),
       });
       // An input the tool will refuse has no preview: the call still asks, runs and fails there.
       return result.ok ? result.data : null;
@@ -981,7 +981,7 @@ export class ToolGate implements McpToolGate {
   ): Promise<void> {
     let install: InstallSummary;
     try {
-      const read = await getHubPackage({ pinnedWorkspace: this.host.pinnedWorkspace(), name: asked.name, ...(asked.version ? { version: asked.version } : {}) });
+      const read = await getHubPackage({ pinnedProject: this.host.pinnedProject(), name: asked.name, ...(asked.version ? { version: asked.version } : {}) });
       install = read.ok === true ? installRead(asked, read.data) : { ...asked, state: 'unavailable', problem: read.message };
     } catch (e) {
       install = { ...asked, state: 'unavailable', problem: e instanceof Error ? e.message : String(e) };
@@ -1106,13 +1106,13 @@ export class ToolGate implements McpToolGate {
   }
 
   private relative(absPath: string): string {
-    return relativeTo(this.host.workspacePath, absPath);
+    return relativeTo(this.host.projectPath, absPath);
   }
 }
 
-/** `absPath` relative to the workspace, with `/` separators; as given when it lies outside. */
-export function relativeTo(workspacePath: string, absPath: string): string {
-  let root = workspacePath;
+/** `absPath` relative to the project, with `/` separators; as given when it lies outside. */
+export function relativeTo(projectPath: string, absPath: string): string {
+  let root = projectPath;
   try {
     root = fs.realpathSync(root);
   } catch {
@@ -1172,9 +1172,9 @@ function readCheckpoint(absPath: string): Checkpoint {
   }
 }
 
-/** `<workspace>/fluidcad.json`, canonical, as the file tools resolve a workspace path. */
-function projectConfigPath(workspacePath: string): string {
-  let root = workspacePath;
+/** `<project>/fluidcad.json`, canonical, as the file tools resolve a project path. */
+function projectConfigPath(projectPath: string): string {
+  let root = projectPath;
   try {
     root = fs.realpathSync(root);
   } catch {
@@ -1263,13 +1263,13 @@ export function installRead(asked: InstallSummary, hub: GetHubPackageOutput): In
 }
 
 /** A short title for a FluidCAD tool call, in the user's terms. */
-export function toolTitle(name: string, input: unknown, workspacePath: string): string {
+export function toolTitle(name: string, input: unknown, projectPath: string): string {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>;
   const rel = (p: unknown): string | null => {
     if (typeof p !== 'string' || p === '') {
       return null;
     }
-    const relative = path.isAbsolute(p) ? path.relative(workspacePath, p) : p;
+    const relative = path.isAbsolute(p) ? path.relative(projectPath, p) : p;
     return relative.startsWith('..') ? p : relative.split(path.sep).join('/');
   };
   switch (name) {
@@ -1338,8 +1338,8 @@ export function toolTitle(name: string, input: unknown, workspacePath: string): 
     case 'list_skills':
     case 'read_skill':
       return i.name ? `Read the ${i.name} skill` : 'Read the skills';
-    case 'list_workspaces':
-      return 'Check the workspace';
+    case 'list_projects':
+      return 'Check the project';
     case 'recompute':
       return 'Re-render the model';
     case 'select_configuration':

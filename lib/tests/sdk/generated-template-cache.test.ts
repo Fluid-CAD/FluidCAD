@@ -30,7 +30,7 @@ import type { GeneratedAssemblyDefinition } from "../../sdk/define-assembly.js";
 import type { RenderDetail } from "../../rendering/scene.js";
 import { defineCabinet } from "../fixtures/custom-features/cabinet.js";
 
-/** Where the cabinet's `defineAssembly()` runs: an assembly module of the workspace. */
+/** Where the cabinet's `defineAssembly()` runs: an assembly module of the project. */
 const CABINET_FILE = "/ws/assemblies/cabinet.assembly.js";
 
 const cache = GeneratedTemplateCache.shared;
@@ -357,7 +357,7 @@ describe("the generated-part cache", () => {
     FeatureNamespaces.useStamp(null);
     expect(Generator.codeBaseOf(v1)).toMatch(/^@acme\/cabinets@1\.0\.0#aaaa:/);
     expect(Generator.codeBaseOf(v2)).toMatch(/^@acme\/cabinets@1\.1\.0#bbbb:/);
-    expect(Generator.codeBaseOf(defineCabinet().Cabinet)).toMatch(/^workspace:/);
+    expect(Generator.codeBaseOf(defineCabinet().Cabinet)).toMatch(/^project:/);
 
     const first = getSceneManager().startAssemblyScene();
     insert(cabinetDef(v1), {} as never);

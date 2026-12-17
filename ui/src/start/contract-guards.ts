@@ -246,7 +246,7 @@ const upgradePreview = object<UpgradePreview>({ diff: optional(upgradeDiff), err
 
 const actionResult = object<ActionResult>({ ok: boolean, error: optional(string) });
 
-const upgradeProgress = object<UpgradeProgress>({ workspacePath: string, message: string });
+const upgradeProgress = object<UpgradeProgress>({ projectPath: string, message: string });
 
 const sessionView: Guard<SessionView> = (value, where) => {
   const phase = oneOf('opening', 'failed', 'running', 'closed')(record(value, where).phase, `${where}.phase`);

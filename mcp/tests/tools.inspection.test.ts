@@ -34,7 +34,7 @@ let lastRequest: { method: string; url: string; body: string } | null = null;
 
 function entry(overrides: Partial<RegistryEntry> = {}): RegistryEntry {
   return {
-    workspacePath: '/tmp/ws-mcp-inspect',
+    projectPath: '/tmp/ws-mcp-inspect',
     port: fakePort,
     pid: process.pid,
     version: '0.0.33',
@@ -62,7 +62,7 @@ function startFakeServer(routes: Record<string, (req: http.IncomingMessage, body
         const url = (req.url ?? '').split('?')[0];
         if (url === '/api/health') {
           res.writeHead(200, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ ok: true, version: '0.0.33', workspacePath: '/tmp/ws-mcp-inspect', startedAt: 'x', pid: process.pid }));
+          res.end(JSON.stringify({ ok: true, version: '0.0.33', projectPath: '/tmp/ws-mcp-inspect', startedAt: 'x', pid: process.pid }));
           return;
         }
         const handler = routes[url];
@@ -114,29 +114,29 @@ describe('resolveClient', () => {
     expect(result.code).toBe('no-server');
   });
 
-  it('returns workspace-not-found when the requested workspace is missing', async () => {
+  it('returns project-not-found when the requested project is missing', async () => {
     fakePort = await startFakeServer({});
     writeRegistry([entry()]);
-    const result = resolveClient({ workspace: '/tmp/nonexistent' });
+    const result = resolveClient({ project: '/tmp/nonexistent' });
     expect(result.ok).toBe(false);
     if (result.ok) {
       return;
     }
-    expect(result.code).toBe('workspace-not-found');
+    expect(result.code).toBe('project-not-found');
   });
 
-  it('returns no-workspace when multiple instances are running and none specified', async () => {
+  it('returns no-project when multiple instances are running and none specified', async () => {
     fakePort = await startFakeServer({});
     writeRegistry([
-      entry({ workspacePath: '/tmp/ws-a' }),
-      entry({ workspacePath: '/tmp/ws-b', port: fakePort + 1 }),
+      entry({ projectPath: '/tmp/ws-a' }),
+      entry({ projectPath: '/tmp/ws-b', port: fakePort + 1 }),
     ]);
     const result = resolveClient({});
     expect(result.ok).toBe(false);
     if (result.ok) {
       return;
     }
-    expect(result.code).toBe('no-workspace');
+    expect(result.code).toBe('no-project');
   });
 
   it('uses the singleton when only one instance is running', async () => {
@@ -147,7 +147,7 @@ describe('resolveClient', () => {
     if (!result.ok) {
       return;
     }
-    expect(result.data.entry.workspacePath).toBe('/tmp/ws-mcp-inspect');
+    expect(result.data.entry.projectPath).toBe('/tmp/ws-mcp-inspect');
     await result.data.client.close();
   });
 });
@@ -749,7 +749,7 @@ describe('inspection tools (unit)', () => {
     expect(lastRequest).toBeNull();
   });
 
-  it('get_scene_summary resolves the workspace and returns the payload', async () => {
+  it('get_scene_summary resolves the project and returns the payload', async () => {
     const result = await getSceneSummary({});
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -1012,7 +1012,7 @@ describe('inspection tools (over MCP)', () => {
       expect(measureSchema).toContain('where the mates put the instance');
       expect(measureSchema).not.toContain('statement pose');
       expect(measureSchema).not.toContain('dragged poses');
-      // `pack` packs the workspace's package; the old model packer's tool is gone.
+      // `pack` packs the project's package; the old model packer's tool is gone.
       expect(byName.has('pack_model')).toBe(false);
       expect(byName.get('pack')).toContain('`unit`');
       expect(byName.get('pack')).toContain('`manifestVersion` 1');
@@ -1088,7 +1088,7 @@ describe('inspection tools (over MCP)', () => {
     try {
       const result = await client.callTool({
         name: 'get_scene_summary',
-        arguments: { workspace: '/tmp/ws-mcp-inspect' },
+        arguments: { project: '/tmp/ws-mcp-inspect' },
       });
       expect(result.isError).not.toBe(true);
       const payload = JSON.parse((result.content as any[])[0].text);
@@ -1099,7 +1099,7 @@ describe('inspection tools (over MCP)', () => {
     }
   });
 
-  it('get_scene_summary surfaces workspace-not-found as a tool error', async () => {
+  it('get_scene_summary surfaces project-not-found as a tool error', async () => {
     const server = buildServer();
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: 'test', version: '0.0.0' });
@@ -1108,11 +1108,11 @@ describe('inspection tools (over MCP)', () => {
     try {
       const result = await client.callTool({
         name: 'get_scene_summary',
-        arguments: { workspace: '/tmp/does-not-exist' },
+        arguments: { project: '/tmp/does-not-exist' },
       });
       expect(result.isError).toBe(true);
       const payload = JSON.parse((result.content as any[])[0].text);
-      expect(['workspace-not-found', 'no-server']).toContain(payload.code);
+      expect(['project-not-found', 'no-server']).toContain(payload.code);
     } finally {
       await client.close();
       await server.close();

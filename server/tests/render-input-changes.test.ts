@@ -196,7 +196,7 @@ describe('FluidCadServer.isRenderBehind', () => {
     expect(server.isRenderBehind(at('standoff.feature.js'))).toBe(false);
   });
 
-  it('retries a model that does not compile when any workspace script appears or changes', async () => {
+  it('retries a model that does not compile when any project script appears or changes', async () => {
     const importsLater = `import { LATER } from './later.feature.js';\nexport const later = LATER;\n`;
     expect(await render(importsLater)).toBe(false);
     write('later.feature.js', `export const LATER = 1;\n`);

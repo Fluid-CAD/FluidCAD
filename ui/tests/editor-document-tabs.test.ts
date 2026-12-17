@@ -55,7 +55,7 @@ function serve(url: string, init?: RequestInit): Promise<unknown> {
     case 'api/files/close':
       return answer(200, { success: true, absPath: `/ws/${body.path}` });
     case 'api/files/rename':
-      return answer(200, { path: body.newPath, absPath: `/ws/${body.newPath}`, kind: 'source', size: 0, mtimeMs: 1, from: body.path });
+      return answer(200, { path: body.newPath, absPath: `/ws/${body.newPath}`, kind: /\.(part|assembly|fluid)\.js$/.test(body.newPath) ? 'model' : 'source', size: 0, mtimeMs: 1, from: body.path });
     default:
       return answer(404, { error: `No route ${url}` });
   }
@@ -259,6 +259,8 @@ async function install() {
       return false;
     },
     onLeaveDocument: () => documents.leave(),
+    // As main.ts wires it: a model renamed keeps the panels open beside it.
+    onFileRenamed: (fromAbsPath, toAbsPath) => host.handleFileRenamed(fromAbsPath, toAbsPath),
   });
   editor = surface;
   await settle();
@@ -388,6 +390,27 @@ describe('EditorSurface document tabs', () => {
     // Renamed to no document at all: left.
     await surface.renameTab('/ws/d.steps.json', 'd.json');
     expect(steps.isOpen).toBe(false);
+  });
+
+  // WP 5.9: the page's rename path is the tab's rename, which rewrites the files importing it.
+  it('a model renamed from its tab keeps the split panel open beside it, under its new name', async () => {
+    const { surface, host, sheets } = await install();
+    await surface.openFile('/ws/a.part.js');
+    host.handleSceneRendered({ rows: [], filePath: '/ws/a.part.js', complete: true });
+    sheets.setOpen(true);
+    const memory = () => JSON.parse(localStorage.getItem('fluidcad.panel:@acme/nest:sheets:/ws') ?? 'null');
+    expect(memory().files).toEqual(['a.part.js']);
+    await surface.renameTab('/ws/a.part.js', 'bracket.part.js');
+    expect(requested('api/files/rename').map((request) => request.body.updateImports)).toEqual([true]);
+    expect(memory().files).toEqual(['bracket.part.js']);
+    expect(sheets.isOpen).toBe(true);
+    // The render under the new name is the same model: the panel stays.
+    host.handleSceneRendered({ rows: [], filePath: '/ws/bracket.part.js', complete: true });
+    expect(sheets.isOpen).toBe(true);
+    host.handleSceneRendered({ rows: [], filePath: '/ws/other.part.js', complete: true });
+    expect(sheets.isOpen).toBe(false);
+    host.handleSceneRendered({ rows: [], filePath: '/ws/bracket.part.js', complete: true });
+    expect(sheets.isOpen).toBe(true);
   });
 
   it('after a reload of the kinds, a tab of a package\'s new suffix opens its panel beside the model the server rendered for it', async () => {

@@ -326,7 +326,8 @@ describe('PanelHost', () => {
     expect(motion.context().state.get('speed', 1)).toBe(1);
     opened.setOpen(true);
     motion.context().state.set('speed', 4);
-    expect(JSON.parse(localStorage.getItem('fluidcad.panel:motion:/ws')!)).toEqual({ open: true, ratio: 0.7, stackedRatio: 0.6, state: { speed: 4 } });
+    // Opened with no model on screen: open, waiting for the first model to belong to.
+    expect(JSON.parse(localStorage.getItem('fluidcad.panel:motion:/ws')!)).toEqual({ open: true, files: [], ratio: 0.7, stackedRatio: 0.6, state: { speed: 4 } });
 
     mountPage();
     sceneKind = 'part';
@@ -1333,5 +1334,382 @@ describe('PanelHost', () => {
     expect(container.dataset.panelFull).toBeUndefined();
     host.leaveDocument();
     expect(host.openForDocument(REPORT_DOC, '/ws/a.report.json')).toBe(false);
+  });
+
+  // WP 5.9: a split panel belongs to the model it was opened beside. The
+  // page names the model on screen (`filePath`), as main.ts does; no model
+  // on screen is no scene at all.
+  describe('split panels belong to their model', () => {
+    let onScreen: string | null;
+
+    beforeEach(() => {
+      onScreen = null;
+      sceneKind = null;
+    });
+
+    /** A host whose page says which model is on screen. */
+    function tiedHost(env: Partial<PanelHostEnv> = {}) {
+      return mountHost(1600, { filePath: () => onScreen, ...env });
+    }
+
+    /** `file` comes on screen (null: none, the last model tab closed), as a render tells it. */
+    function show(host: PanelHost, file: string | null, kind: PanelSceneKind = 'part') {
+      onScreen = file;
+      sceneKind = file === null ? null : kind;
+      host.handleSceneRendered(file === null ? undefined : { rows: [], filePath: file, complete: true });
+    }
+
+    /** What the workspace remembers of a panel, as stored. */
+    const stored = (id: string) => JSON.parse(localStorage.getItem(`fluidcad.panel:${id}:/ws`) ?? 'null') as
+      { open: boolean; files?: string[]; ratio: number; state: Record<string, unknown> } | null;
+
+    it('opened beside a model it belongs to that model, from the workspace\'s root, by every route', async () => {
+      const { host } = tiedHost();
+      const steps = host.register(STEPS, recorder().module);
+      const launcher = refusable();
+      steps.bindLauncher(launcher);
+      await settle();
+      show(host, '/ws/parts/a.part.js');
+      launcher.onClick!();
+      expect(stored('steps')).toMatchObject({ open: false, files: ['parts/a.part.js'] });
+      // The page's code, an agent, a command: the same.
+      steps.setOpen(false);
+      expect(stored('steps')!.files).toEqual([]);
+      steps.open({ id: 'v1' });
+      expect(stored('steps')!.files).toEqual(['parts/a.part.js']);
+    });
+
+    it('another model on screen takes it away, the scene\'s doing: its model back, it opens again, shown what it had there', async () => {
+      const { host } = tiedHost();
+      const steps = recorder();
+      const panel = host.register(STEPS, steps.module);
+      const launcher = refusable();
+      panel.bindLauncher(launcher);
+      await settle();
+      show(host, '/ws/a.part.js');
+      panel.open({ page: 2 });
+      show(host, '/ws/b.part.js');
+      expect(panel.isOpen).toBe(false);
+      // Hidden before the render is told: its session was still the model it was shown on.
+      expect(steps.calls.slice(-2)).toEqual(['hide', 'render /ws/b.part.js']);
+      expect(launcher.setActive).toHaveBeenLastCalledWith(false);
+      // Not the user's doing: it is still open on its model.
+      expect(stored('steps')!.files).toEqual(['a.part.js']);
+      show(host, '/ws/a.part.js');
+      expect(panel.isOpen).toBe(true);
+      expect(steps.calls.slice(-3)).toEqual(['render /ws/a.part.js', 'show {"page":2}', 'beside']);
+      expect(launcher.setActive).toHaveBeenLastCalledWith(true);
+    });
+
+    it('open on one model and closed on another: each model keeps its own', async () => {
+      const { host } = tiedHost();
+      const steps = recorder();
+      const panel = host.register(STEPS, steps.module);
+      await settle();
+      show(host, '/ws/a.part.js');
+      panel.open({ on: 'a' });
+      show(host, '/ws/b.part.js');
+      panel.open({ on: 'b' });
+      expect(stored('steps')!.files).toEqual(['a.part.js', 'b.part.js']);
+      // Open on both: one panel, staying open, told each model's arguments as they come.
+      const hides = steps.calls.filter(call => call === 'hide').length;
+      show(host, '/ws/a.part.js');
+      expect(panel.isOpen).toBe(true);
+      expect(steps.calls.slice(-2)).toEqual(['render /ws/a.part.js', 'show {"on":"a"}']);
+      show(host, '/ws/b.part.js');
+      expect(steps.calls.slice(-2)).toEqual(['render /ws/b.part.js', 'show {"on":"b"}']);
+      expect(steps.calls.filter(call => call === 'hide')).toHaveLength(hides);
+      // Closed by hand on B: closed there, still open on A.
+      panel.setOpen(false);
+      expect(stored('steps')!.files).toEqual(['a.part.js']);
+      show(host, '/ws/c.part.js');
+      show(host, '/ws/b.part.js');
+      expect(panel.isOpen).toBe(false);
+      show(host, '/ws/a.part.js');
+      expect(panel.isOpen).toBe(true);
+      // The same model rendered again changes nothing.
+      const shows = steps.calls.filter(call => call.startsWith('show')).length;
+      show(host, '/ws/a.part.js');
+      expect(steps.calls.filter(call => call.startsWith('show'))).toHaveLength(shows);
+    });
+
+    it('one model has one split panel: opening another there closes the first on that model only', async () => {
+      const { host } = tiedHost();
+      const steps = host.register(STEPS, recorder().module);
+      const other = host.register({ ...STEPS, id: 'other', title: 'Other' }, recorder().module);
+      await settle();
+      show(host, '/ws/a.part.js');
+      steps.setOpen(true);
+      show(host, '/ws/b.part.js');
+      steps.setOpen(true);
+      other.setOpen(true);
+      expect(steps.isOpen).toBe(false);
+      expect(stored('steps')!.files).toEqual(['a.part.js']);
+      expect(stored('other')!.files).toEqual(['b.part.js']);
+      show(host, '/ws/a.part.js');
+      expect(steps.isOpen).toBe(true);
+      expect(other.isOpen).toBe(false);
+      show(host, '/ws/b.part.js');
+      expect(steps.isOpen).toBe(false);
+      expect(other.isOpen).toBe(true);
+    });
+
+    it('remembers per model file across a page loaded again; its size and state stay one for the workspace', async () => {
+      const first = tiedHost();
+      const steps = recorder();
+      const panel = first.host.register(STEPS, steps.module);
+      await settle();
+      show(first.host, '/ws/a.part.js');
+      panel.setOpen(true);
+      steps.context().state.set('numbers', true);
+      show(first.host, '/ws/b.part.js');
+      expect(stored('steps')).toEqual({ open: false, files: ['a.part.js'], ratio: 0.55, stackedRatio: 0.58, state: { numbers: true } });
+
+      mountPage();
+      const second = tiedHost();
+      const again = recorder();
+      const reloaded = second.host.register(STEPS, again.module);
+      await settle();
+      // The page comes back on B: closed there.
+      show(second.host, '/ws/b.part.js');
+      expect(reloaded.isOpen).toBe(false);
+      show(second.host, '/ws/a.part.js');
+      expect(reloaded.isOpen).toBe(true);
+      // A page loaded again shows it with nothing: what it was shown with lives as long as the page.
+      expect(again.calls.filter(call => call.startsWith('show'))).toEqual(['show']);
+      expect(again.context().state.get('numbers', false)).toBe(true);
+      // Registered late (a package's panel), on its model already on screen: it opens at once.
+      mountPage();
+      const third = tiedHost();
+      show(third.host, '/ws/a.part.js');
+      const late = third.host.register(STEPS, recorder().module);
+      await settle();
+      expect(late.isOpen).toBe(true);
+    });
+
+    it('a memory from before panels belonged to models opens on the first model it applies to, once', async () => {
+      localStorage.setItem('fluidcad.panel:sheets:/ws', JSON.stringify({ open: true, ratio: 0.6, stackedRatio: 0.5, state: {} }));
+      let facts: string[] = [];
+      const { host } = tiedHost({ sceneFacts: () => facts });
+      const panel = host.register(SHEETS, recorder().module);
+      await settle();
+      // Not on a plain part.
+      show(host, '/ws/plain.part.js');
+      expect(panel.isOpen).toBe(false);
+      facts = ['sheetMetal'];
+      show(host, '/ws/tray.part.js');
+      expect(panel.isOpen).toBe(true);
+      expect(stored('sheets')).toMatchObject({ open: false, files: ['tray.part.js'], ratio: 0.6 });
+      // Once: the next sheet metal model has it closed.
+      show(host, '/ws/plate.part.js');
+      expect(panel.isOpen).toBe(false);
+      show(host, '/ws/tray.part.js');
+      expect(panel.isOpen).toBe(true);
+    });
+
+    it('opened while no model is on screen, it belongs to the next model shown', async () => {
+      const { host } = tiedHost();
+      const steps = recorder();
+      const panel = host.register(STEPS, steps.module);
+      await settle();
+      panel.open({ page: 1 });
+      expect(panel.isOpen).toBe(true);
+      expect(stored('steps')).toMatchObject({ open: true, files: [] });
+      show(host, '/ws/a.part.js');
+      expect(panel.isOpen).toBe(true);
+      expect(stored('steps')).toMatchObject({ open: false, files: ['a.part.js'] });
+      // It stayed open: not shown again for a model it came to belong to.
+      expect(steps.calls.filter(call => call.startsWith('show'))).toEqual(['show {"page":1}']);
+      show(host, '/ws/b.part.js');
+      expect(panel.isOpen).toBe(false);
+      show(host, '/ws/a.part.js');
+      expect(lastShow(steps.calls)).toBe('show {"page":1}');
+      // Waiting for a model, it gives way to the panel a model has open.
+      mountPage();
+      localStorage.clear();
+      const next = tiedHost();
+      const mine = next.host.register(STEPS, recorder().module);
+      const waiting = next.host.register({ ...STEPS, id: 'waiting' }, recorder().module);
+      await settle();
+      show(next.host, '/ws/a.part.js');
+      mine.setOpen(true);
+      show(next.host, null);
+      expect(mine.isOpen).toBe(false);
+      waiting.setOpen(true);
+      show(next.host, '/ws/b.part.js');
+      expect(waiting.isOpen).toBe(true);
+      expect(stored('waiting')!.files).toEqual(['b.part.js']);
+      // Waiting and on screen when its model came, the user's latest: it takes that model.
+      waiting.setOpen(false);
+      show(next.host, null);
+      waiting.setOpen(true);
+      show(next.host, '/ws/a.part.js');
+      expect(waiting.isOpen).toBe(true);
+      expect(mine.isOpen).toBe(false);
+      expect(stored('steps')!.files).toEqual([]);
+    });
+
+    it('a model\'s tab closed takes its panel with it, and the file opened again brings it back', async () => {
+      const { host } = tiedHost();
+      const panel = host.register(STEPS, recorder().module);
+      await settle();
+      show(host, '/ws/a.part.js');
+      panel.setOpen(true);
+      // The last model tab closed: no model on screen.
+      show(host, null);
+      expect(panel.isOpen).toBe(false);
+      expect(stored('steps')!.files).toEqual(['a.part.js']);
+      show(host, '/ws/a.part.js');
+      expect(panel.isOpen).toBe(true);
+    });
+
+    it('a file renamed keeps its panels; a file deleted takes them, and a rename the deletion was the first half of gives them back', async () => {
+      const { host } = tiedHost();
+      const steps = recorder();
+      const panel = host.register(STEPS, steps.module);
+      await settle();
+      show(host, '/ws/a.part.js');
+      panel.open({ page: 4 });
+      show(host, '/ws/b.part.js');
+      host.handleFileRenamed('/ws/a.part.js', '/ws/parts/bracket.part.js');
+      expect(stored('steps')!.files).toEqual(['parts/bracket.part.js']);
+      show(host, '/ws/parts/bracket.part.js');
+      expect(panel.isOpen).toBe(true);
+      expect(lastShow(steps.calls)).toBe('show {"page":4}');
+      // The model on screen renamed: it stays open, and the render under the new name is the same model.
+      host.handleFileRenamed('/ws/parts/bracket.part.js', '/ws/parts/plate.part.js');
+      expect(panel.isOpen).toBe(true);
+      const shows = steps.calls.filter(call => call.startsWith('show')).length;
+      show(host, '/ws/parts/plate.part.js');
+      expect(panel.isOpen).toBe(true);
+      expect(steps.calls.filter(call => call.startsWith('show'))).toHaveLength(shows);
+      // The watcher tells the old name gone before the rename answers.
+      host.handleFileRemoved('/ws/parts/plate.part.js');
+      expect(stored('steps')!.files).toEqual([]);
+      host.handleFileRenamed('/ws/parts/plate.part.js', '/ws/plate.part.js');
+      expect(stored('steps')!.files).toEqual(['plate.part.js']);
+      // Deleted: gone from the memory; open beside it while the scene shows it.
+      host.handleFileRemoved('/ws/plate.part.js');
+      expect(stored('steps')!.files).toEqual([]);
+      expect(panel.isOpen).toBe(true);
+      show(host, '/ws/b.part.js');
+      show(host, '/ws/plate.part.js');
+      expect(panel.isOpen).toBe(false);
+      // Back on disk this page's life (a checkout in mid-flight): open on it again.
+      host.handleFileAdded('/ws/plate.part.js');
+      expect(stored('steps')!.files).toEqual(['plate.part.js']);
+      expect(panel.isOpen).toBe(true);
+      // A file no panel is open on changes nothing.
+      host.handleFileRemoved('/ws/other.part.js');
+      host.handleFileRenamed('/ws/other.part.js', '/ws/else.part.js');
+      expect(stored('steps')!.files).toEqual(['plate.part.js']);
+    });
+
+    it('the scene still decides on top: a panel open on a model whose render loses its fact closes, and comes back with it', async () => {
+      let facts: string[] = ['sheetMetal'];
+      const { host } = tiedHost({ sceneFacts: () => facts });
+      const panel = host.register(SHEETS, recorder().module);
+      const launcher = refusable();
+      panel.bindLauncher(launcher);
+      await settle();
+      show(host, '/ws/tray.part.js');
+      panel.setOpen(true);
+      facts = [];
+      show(host, '/ws/tray.part.js');
+      expect(panel.isOpen).toBe(false);
+      expect(launcher.setBlocked).toHaveBeenLastCalledWith('This model has no sheet metal part.');
+      expect(stored('sheets')!.files).toEqual(['tray.part.js']);
+      facts = ['sheetMetal'];
+      show(host, '/ws/tray.part.js');
+      expect(panel.isOpen).toBe(true);
+      // An assembly on screen: not its kind of scene.
+      show(host, '/ws/rig.assembly.js', 'assembly');
+      expect(panel.isOpen).toBe(false);
+      show(host, '/ws/tray.part.js');
+      expect(panel.isOpen).toBe(true);
+    });
+
+    it('the rail and the launcher show the panel as it is on the model on screen', async () => {
+      const buttons: any[] = [];
+      const sync = vi.fn();
+      const { host } = tiedHost({ rail: { addPanel: (button) => { buttons.push(button); return () => {}; }, sync } });
+      const panel = host.register({ ...STEPS, rail: true, icon: '<svg></svg>' }, recorder().module);
+      const launcher = refusable();
+      panel.bindLauncher(launcher);
+      await settle();
+      show(host, '/ws/a.part.js');
+      buttons[0].toggle();
+      expect(buttons[0].isOpen()).toBe(true);
+      sync.mockClear();
+      show(host, '/ws/b.part.js');
+      expect(sync).toHaveBeenCalled();
+      expect(buttons[0].isOpen()).toBe(false);
+      expect(launcher.setActive).toHaveBeenLastCalledWith(false);
+      // Pressed on B, it opens there too.
+      buttons[0].toggle();
+      expect(stored('steps')!.files).toEqual(['a.part.js', 'b.part.js']);
+      show(host, '/ws/a.part.js');
+      expect(buttons[0].isOpen()).toBe(true);
+      expect(launcher.setActive).toHaveBeenLastCalledWith(true);
+    });
+
+    it('a panel not remembered belongs to its models for the page\'s life', async () => {
+      const first = tiedHost();
+      const page = recorder();
+      const panel = first.host.register({ ...STEPS, id: 'page', remember: false }, page.module);
+      await settle();
+      show(first.host, '/ws/a.part.js');
+      panel.open({ id: 'v1', quiet: true });
+      show(first.host, '/ws/b.part.js');
+      expect(panel.isOpen).toBe(false);
+      show(first.host, '/ws/a.part.js');
+      expect(panel.isOpen).toBe(true);
+      expect(lastShow(page.calls)).toBe('show {"id":"v1","quiet":true}');
+      expect(localStorage.length).toBe(0);
+      mountPage();
+      const second = tiedHost();
+      const again = second.host.register({ ...STEPS, id: 'page', remember: false }, recorder().module);
+      await settle();
+      show(second.host, '/ws/a.part.js');
+      expect(again.isOpen).toBe(false);
+    });
+
+    it('a document\'s tab holds its panel as before; one the launcher opened on a model goes back to that model when the document goes', async () => {
+      const { host } = tiedHost();
+      const { sheets, panel, launcher } = sheetsWithLauncher(host);
+      await settle();
+      show(host, '/ws/plate.part.js');
+      launcher.onClick!();
+      panel.open({ view: 'nest' });
+      // A document about another model takes it; the server renders that model.
+      host.openForDocument(JOB_DOC, '/ws/a.job.json', JOB_ARGS);
+      show(host, '/ws/bracket.part.js');
+      expect(panel.isOpen).toBe(true);
+      expect(lastShow(sheets.calls)).toBe(`show ${JSON.stringify(JOB_ARGS)}`);
+      // The document's opening is no model's: it belongs to the model it was opened on.
+      expect(stored('sheets')!.files).toEqual(['plate.part.js']);
+      host.leaveDocument();
+      expect(panel.isOpen).toBe(false);
+      show(host, '/ws/plate.part.js');
+      expect(panel.isOpen).toBe(true);
+      expect(lastShow(sheets.calls)).toBe('show {"view":"nest"}');
+      // A document about its own model: leaving gives it back open, shown what it had on the model.
+      host.openForDocument(JOB_DOC, '/ws/b.job.json', { document: 'b.job.json', subject: 'plate.part.js' });
+      host.leaveDocument();
+      expect(panel.isOpen).toBe(true);
+      expect(lastShow(sheets.calls)).toBe('show {"view":"nest"}');
+      // A document's panel never opened by hand belongs to no model.
+      mountPage();
+      localStorage.clear();
+      const fresh = tiedHost();
+      const doc = sheetsWithLauncher(fresh.host);
+      await settle();
+      show(fresh.host, '/ws/bracket.part.js');
+      fresh.host.openForDocument(JOB_DOC, '/ws/a.job.json', JOB_ARGS);
+      show(fresh.host, '/ws/bracket.part.js');
+      fresh.host.leaveDocument();
+      expect(doc.panel.isOpen).toBe(false);
+      expect(stored('sheets')).toBeNull();
+    });
   });
 });

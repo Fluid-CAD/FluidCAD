@@ -572,6 +572,33 @@ describe('the host', () => {
     expect(panelOf()!.isOpen).toBe(false);
     expect(railButton()!.getAttribute('aria-pressed')).toBe('false');
   });
+
+  // WP 5.9: a package's split panel belongs to the model it was opened beside.
+  it('belongs to the model it was opened beside: its launcher, rail button and frame follow the model on screen', async () => {
+    const show = (filePath: string) => host.handleSceneRendered({ rows: [], filePath, complete: true });
+    await refresh();
+    show('/ws/a.part.js');
+    registry.get('command:@acme/nest:nest')!.run();
+    expect(panelOf()!.isOpen).toBe(true);
+    expect(JSON.parse(localStorage.getItem(MEMORY_KEY)!)).toMatchObject({ files: ['a.part.js'] });
+    show('/ws/b.part.js');
+    expect(panelOf()!.isOpen).toBe(false);
+    // Hidden, it runs none of the package's code.
+    expect(frame()).toBeNull();
+    expect(launcher()!.pressed).toBe(false);
+    expect(railButton()!.getAttribute('aria-pressed')).toBe('false');
+    show('/ws/a.part.js');
+    expect(panelOf()!.isOpen).toBe(true);
+    expect(frame()).not.toBeNull();
+    expect(launcher()!.pressed).toBe(true);
+    expect(railButton()!.getAttribute('aria-pressed')).toBe('true');
+    // A new version replaces the panel: it is still open on its model.
+    catalog = { panels: [sheetsPanel({ package: { ...NEST, version: '0.4.0' } })], commands: [] };
+    await refresh();
+    expect(panelOf()!.isOpen).toBe(true);
+    show('/ws/b.part.js');
+    expect(panelOf()!.isOpen).toBe(false);
+  });
 });
 
 describe('a package\'s panel a document opens (WP 4.3)', () => {

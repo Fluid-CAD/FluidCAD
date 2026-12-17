@@ -1385,25 +1385,67 @@ describe('FramedPanel: a pick, with selection', () => {
 });
 
 describe('FramedPanel: the session values follow the file on screen', () => {
-  it('tells the frame session when a render brings another file\'s values, and nothing while the file stays', async () => {
+  // WP 5.9: a split panel belongs to the models it was opened on. Open on
+  // two, it is one panel whose frame stays up as they come and go, told each
+  // one's values; open on one, it is closed on the other, its frame down.
+  it('tells the frame session when a render brings another model it is open on, and nothing while the file stays', async () => {
     const { own, token } = await fresh([]);
     host.handleSceneRendered(RENDER);
     request(own, token, 'session.set', { key: 'zoom', value: 2 });
     host.handleSceneRendered(RENDER);
     expect(events('session')).toEqual([]);
+    // Opened on the other model too.
     page.file = '/ws/other.fluid.js';
     host.handleSceneRendered({ ...RENDER, filePath: page.file });
-    expect(events('session')).toEqual([envelope({ type: 'event', name: 'session', data: { sessionValues: {} } })]);
-    // What the frame sets now is the new file's, and it holds it already.
-    request(own, token, 'session.set', { key: 'zoom', value: 5 });
+    const other = open({ sheet: 'b' });
+    const otherToken = hello(other);
+    expect(sent.find(message => message.type === 'init').sessionValues).toEqual({});
+    request(other, otherToken, 'session.set', { key: 'zoom', value: 5 });
     host.handleSceneRendered({ ...RENDER, filePath: page.file });
-    expect(events('session')).toHaveLength(1);
+    expect(events('session')).toEqual([]);
+    // Back on the first: the same frame, told that model's values, then what it was shown there.
     page.file = RENDER.filePath;
     host.handleSceneRendered(RENDER);
-    expect(events('session').map(event => event.data)).toEqual([{ sessionValues: {} }, { sessionValues: { zoom: 2 } }]);
+    expect(frame()!.contentWindow).toBe(other);
+    expect(events('session').map(event => event.data)).toEqual([{ sessionValues: { zoom: 2 } }]);
+    expect(events('show').map(event => event.data)).toEqual([{ args: null }]);
+    page.file = '/ws/other.fluid.js';
+    host.handleSceneRendered({ ...RENDER, filePath: page.file });
+    expect(events('session').map(event => event.data)).toEqual([{ sessionValues: { zoom: 2 } }, { sessionValues: { zoom: 5 } }]);
+    expect(events('show').map(event => event.data)).toEqual([{ args: null }, { args: { sheet: 'b' } }]);
     // A panel with no permission is told its own values, and nothing of the render.
     expect(events('scene')).toEqual([]);
     expect(JSON.stringify(sent)).not.toContain('SCENE-SECRET');
+  });
+
+  it('is taken down on a model it is not open on, running nothing there, and built again on its model with that model\'s values and arguments', async () => {
+    panel.dispose();
+    page.file = RENDER.filePath;
+    await register([]);
+    host.handleSceneRendered(RENDER);
+    const own = open({ command: 'nest', args: { sheet: 2 } });
+    const token = hello(own);
+    request(own, token, 'session.set', { key: 'zoom', value: 2 });
+    page.file = '/ws/other.fluid.js';
+    host.handleSceneRendered({ ...RENDER, filePath: page.file });
+    expect(panel.isOpen).toBe(false);
+    expect(frame()).toBeNull();
+    expect(themeListeners).toEqual([]);
+    // What the gone frame asks is heard by no one.
+    sent = [];
+    request(own, token, 'session.set', { key: 'zoom', value: 9 });
+    expect(sent).toEqual([]);
+    page.file = RENDER.filePath;
+    host.handleSceneRendered(RENDER);
+    expect(panel.isOpen).toBe(true);
+    const again = listen();
+    // A detached frame's window can't be printed: compared as a flag.
+    expect(again === own).toBe(false);
+    hello(again);
+    const init = sent.find(message => message.type === 'init');
+    expect(init.token).not.toBe(token);
+    expect(init.sessionValues).toEqual({ zoom: 2 });
+    expect(init.show).toEqual({ args: { command: 'nest', args: { sheet: 2 } } });
   });
 });
 

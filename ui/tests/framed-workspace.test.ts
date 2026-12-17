@@ -6,21 +6,21 @@ import {
   FRAME_API_VERSION, FRAME_CHANNEL, FRAME_EVENTS, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_MAX_ARGS_BYTES,
   FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES,
   FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS,
-  FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_VIEW_NAMES, FrameBridge, FrameJson, PANEL_PERMISSIONS,
-  type FrameTheme, type PanelPermission,
+  FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_VIEW_NAMES, FrameBridge, FrameJson, WORKSPACE_PERMISSIONS,
+  type FrameTheme, type WorkspacePermission,
 } from '../src/workspace/frame-bridge';
 import { ModelBuilds, type ModelBuild, type ModelBuildRequest, type ModelPictureRenderer } from '../src/workspace/model-builds';
 import { FrameThemes } from '../src/workspace/frame-theme';
-import { FramedPanel, type FramedPanelParameters, type FramedPanelPicture } from '../src/workspace/framed-panel';
+import { FramedWorkspace, type FramedWorkspaceParameters, type FramedWorkspacePicture } from '../src/workspace/framed-workspace';
 import { NAMED_VIEW_DIRECTIONS } from '../src/screenshot-view';
-import type { PanelData, PanelHandle, PanelSceneKind, PanelSceneRender, PanelSpec } from '../src/workspace/panel';
-import { PanelHost } from '../src/workspace/panel-host';
-import { PanelPicks, type PartDescription, type PartPick, type PartPickRequest } from '../src/workspace/panel-picks';
+import type { WorkspaceData, WorkspaceHandle, WorkspaceSceneKind, WorkspaceSceneRender, WorkspaceSpec } from '../src/workspace/workspace';
+import { WorkspaceHost } from '../src/workspace/workspace-host';
+import { WorkspacePicks, type PartDescription, type PartPick, type PartPickRequest } from '../src/workspace/workspace-picks';
 
-// A package's panel (docs/workspace-panels-plan.md, 2.11, WP 5.3a): the
+// A package's workspace (docs/workspace-panels-plan.md, 2.11, WP 5.3a): the
 // host's title bar over a sandboxed frame on the package's own page, the
 // page's requests coming in by the frame bridge and through one gate (WP
-// 5.3b: the model, behind permissions). The panel runs on a real panel host,
+// 5.3b: the model, behind permissions). The workspace runs on a real workspace host,
 // whose page (the selection, the engine's providers, the Export dialog, the
 // model's light) is fakes that count their calls; the frame is jsdom's, whose window never
 // loads the page: the page's side is played by messages dispatched from that
@@ -32,7 +32,7 @@ beforeAll(() => {
 });
 
 const ICON = '<svg viewBox="0 0 24 24"></svg>';
-const SHEETS: PanelSpec = {
+const SHEETS: WorkspaceSpec = {
   id: '@acme/nest:sheets',
   title: 'Sheets',
   slot: 'split',
@@ -71,7 +71,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
  * own shapes, with what a frame must never be told (where each declaration
  * was written, a global's expression, absolute paths).
  */
-const PARAMETERS: FramedPanelParameters = {
+const PARAMETERS: FramedWorkspaceParameters = {
   file: '/ws/parts/bracket.fluid.js',
   kind: 'part',
   unit: 'mm',
@@ -89,7 +89,7 @@ const PARAMETERS: FramedPanelParameters = {
     { label: 'Holes', kind: 'part', defaultValue: [1, 2], currentValue: [1, 2, 3], controlType: 'auto', multi: true },
     // A project parameter the render carried: told under globals, never here.
     { label: 'NEVER-global-row', kind: 'global', defaultValue: 1, currentValue: 1, controlType: 'number' },
-  ] as FramedPanelParameters['params'],
+  ] as FramedWorkspaceParameters['params'],
   configurations: {
     active: 'Long',
     names: ['Short', 'Long'],
@@ -137,22 +137,22 @@ const PARAMETERS_TOLD = {
   },
 };
 const URL = 'api/package-ui/@acme/nest/0.3.0/sheets.html';
-const MEMORY_KEY = 'fluidcad.panel:@acme/nest:sheets:/ws';
+const MEMORY_KEY = 'fluidcad.workspace:@acme/nest:sheets:/ws';
 const DARK: FrameTheme = { name: 'fluidcad-dark', scheme: 'dark', vars: { '--color-base-100': '#1e1e1e' } };
 const LIGHT: FrameTheme = { name: 'fluidcad-light', scheme: 'light', vars: { '--color-base-100': '#fafafa' } };
 
-let host: PanelHost;
-let panel: PanelHandle<FramedPanel>;
+let host: WorkspaceHost;
+let workspace: WorkspaceHandle<FramedWorkspace>;
 /** What the host said to the frame, in order. */
 let sent: any[];
 let theme: FrameTheme;
 let themeListeners: ((theme: FrameTheme) => void)[];
 
-/** The page around the host: what the panels reach of the model, each call counted. */
+/** The page around the host: what the workspaces reach of the model, each call counted. */
 let page: {
   /** The model file on screen, its scene's kind and the facts the engine told of it. */
   file: string | null;
-  kind: PanelSceneKind | null;
+  kind: WorkspaceSceneKind | null;
   facts: readonly string[] | null;
   selected: { shapeId: string; sub: { type: string; index: number }; instanceId?: string | null }[];
   selectionListeners: (() => void)[];
@@ -180,7 +180,7 @@ let page: {
   describes: PartPick[];
   description: unknown;
   /** The pictures of the model the page was asked to draw, and what it answers (a function is called with the request). */
-  pictures: FramedPanelPicture[];
+  pictures: FramedWorkspacePicture[];
   png: unknown;
   /** How often the page was asked for the model's parameters, and what it answers (a function is called). */
   parameterReads: number;
@@ -291,10 +291,10 @@ function forget(): void {
   page.releases = 0;
   page.posted = [];
 }
-const pickHint = () => document.querySelector<HTMLElement>('[data-ref="panel-pick-hint"]');
+const pickHint = () => document.querySelector<HTMLElement>('[data-ref="workspace-pick-hint"]');
 
-const frame = () => panel.surface.root.querySelector<HTMLIFrameElement>('[data-ref="frame"]');
-const ref = <T extends HTMLElement>(name: string) => panel.surface.root.querySelector<T>(`[data-ref="${name}"]`)!;
+const frame = () => workspace.surface.root.querySelector<HTMLIFrameElement>('[data-ref="frame"]');
+const ref = <T extends HTMLElement>(name: string) => workspace.surface.root.querySelector<T>(`[data-ref="${name}"]`)!;
 const hidden = (element: Element) => element.classList.contains('hidden');
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 const envelope = (fields: object) => ({ channel: FRAME_CHANNEL, version: 1, ...fields });
@@ -307,27 +307,27 @@ function say(source: Window | null, data: unknown): void {
   window.dispatchEvent(new MessageEvent('message', { data, source }));
 }
 
-/** The document a tab opens the panel on, in the tests that open it so. */
+/** The document a tab opens the workspace on, in the tests that open it so. */
 const JOB = '/ws/cuts/plate.job.json';
-/** How a package's panel is shown a document (`DocumentShowArgs`): paths from the project's root. */
+/** How a package's workspace is shown a document (`DocumentShowArgs`): paths from the project's root. */
 const JOB_ARGS = { document: 'cuts/plate.job.json', subject: 'parts/bracket.fluid.js' };
 
-/** The panel opened by a document's tab, as the page opens it: beside the model, shown where the document is. */
+/** The workspace opened by a document's tab, as the page opens it: beside the model, shown where the document is. */
 function openOnDocument(absPath = JOB, args: unknown = JOB_ARGS): Window {
-  host.openForDocument({ panel: panel.spec.id, subject: 'field' }, absPath, args);
+  host.openForDocument({ workspace: workspace.spec.id, subject: 'field' }, absPath, args);
   return listen();
 }
 
-/** The store the panels keep their frames' picks in, as the page lends one to all of them. */
-let picks: PanelPicks;
+/** The store the workspaces keep their frames' picks in, as the page lends one to all of them. */
+let picks: WorkspacePicks;
 
-/** Register the panel with what it was granted. */
+/** Register the workspace with what it was granted. */
 async function register(
-  permissions: readonly PanelPermission[] = [],
-  spec: PanelSpec = SHEETS,
+  permissions: readonly WorkspacePermission[] = [],
+  spec: WorkspaceSpec = SHEETS,
   options: { documents?: boolean; parts?: boolean; model?: boolean } = {},
 ): Promise<void> {
-  panel = host.register(spec, FramedPanel.module({
+  workspace = host.register(spec, FramedWorkspace.module({
     url: URL,
     permissions,
     ...(options.parts === false ? {} : {
@@ -370,13 +370,13 @@ async function register(
     pickButtons: { parts: PARTS_BUTTON },
     ...(options.model === false ? {} : {
       model: {
-        picture: async (request: FramedPanelPicture) => {
+        picture: async (request: FramedWorkspacePicture) => {
           page.pictures.push(request);
           return (typeof page.png === 'function' ? page.png(request) : page.png) as string;
         },
         parameters: async () => {
           page.parameterReads += 1;
-          return (typeof page.parameters === 'function' ? page.parameters() : page.parameters) as FramedPanelParameters;
+          return (typeof page.parameters === 'function' ? page.parameters() : page.parameters) as FramedWorkspaceParameters;
         },
       },
     }),
@@ -414,9 +414,9 @@ async function register(
   await settle();
 }
 
-/** Open the panel and listen to what the host says to its frame: answers the frame's window. */
+/** Open the workspace and listen to what the host says to its frame: answers the frame's window. */
 function open(args?: unknown): Window {
-  panel.open(args);
+  workspace.open(args);
   return listen();
 }
 
@@ -472,14 +472,14 @@ beforeEach(async () => {
     builds: [], buildAsks: 0, releases: 0, posted: [], buildAnswer: body => [200, builtAnswer(body)], holdBuilds: false, heldBuilds: [],
     answers: [{ provider: 'flat-patterns', value: [{ partName: 'Bracket', bends: 2 }] }],
   };
-  picks = new PanelPicks();
+  picks = new WorkspacePicks();
   builtCount = 0;
   vi.stubGlobal('fetch', vi.fn(modelServer));
   for (const draw of [renderer.render, renderer.renderScene, renderer.renderAssembly]) {
     draw.mockClear();
   }
   models = new ModelBuilds({ renderer: () => renderer as unknown as ModelPictureRenderer });
-  host = new PanelHost({
+  host = new WorkspaceHost({
     container,
     scene,
     highlight: { draw: entries => void page.draws.push([...entries]) },
@@ -507,7 +507,7 @@ beforeEach(async () => {
     query: (async (id: string, args?: unknown, signal?: AbortSignal) => {
       page.queries.push({ id, args, signal });
       return typeof page.answer === 'function' ? page.answer(id, args, signal) : page.answer;
-    }) as PanelData['query'],
+    }) as WorkspaceData['query'],
     openOutput: (id, args) => void page.outputs.push({ id, args }),
     // The page's one line of off-screen builds, every call counted.
     models: {
@@ -533,7 +533,7 @@ beforeEach(async () => {
       },
     },
   });
-  // Every pick a panel starts and ends is counted.
+  // Every pick a workspace starts and ends is counted.
   const startPick = host.startPick.bind(host);
   vi.spyOn(host, 'startPick').mockImplementation((entry, request) => {
     page.picksStarted += 1;
@@ -560,8 +560,8 @@ afterEach(() => {
   localStorage.clear();
 });
 
-describe('FramedPanel: the frame', () => {
-  it('builds a sandboxed frame on the panel\'s page only while the panel is open: scripts and forms, no same origin, no referrer, never srcdoc', () => {
+describe('FramedWorkspace: the frame', () => {
+  it('builds a sandboxed frame on the workspace\'s page only while the workspace is open: scripts and forms, no same origin, no referrer, never srcdoc', () => {
     expect(frame()).toBeNull();
     open();
     const built = frame()!;
@@ -572,59 +572,59 @@ describe('FramedPanel: the frame', () => {
     expect(built.hasAttribute('srcdoc')).toBe(false);
     expect(built.title).toBe('Sheets');
     // The frame is the body only: the title bar and its buttons are the host's.
-    expect(panel.surface.body.contains(built)).toBe(true);
-    expect(panel.surface.header.contains(built)).toBe(false);
-    expect(panel.instance.frame).toBe(built);
+    expect(workspace.surface.body.contains(built)).toBe(true);
+    expect(workspace.surface.header.contains(built)).toBe(false);
+    expect(workspace.instance.frame).toBe(built);
   });
 
   it('says nothing to the frame before its hello', async () => {
     open({ part: 'p1' });
-    panel.instance.onLayout({ stacked: true });
-    panel.instance.onStateRestored();
+    workspace.instance.onLayout({ stacked: true });
+    workspace.instance.onStateRestored();
     themeListeners.forEach(listener => listener(LIGHT));
     ref<HTMLButtonElement>('fit').click();
-    panel.open({ part: 'p2' });
+    workspace.open({ part: 'p2' });
     await settle();
     expect(sent).toEqual([]);
   });
 
-  it('closing the panel removes the frame, and nothing more is said to it or heard from it', () => {
+  it('closing the workspace removes the frame, and nothing more is said to it or heard from it', () => {
     const own = open();
     const token = hello(own);
     sent = [];
-    panel.setOpen(false);
+    workspace.setOpen(false);
     expect(frame()).toBeNull();
-    expect(panel.instance.frame).toBeNull();
+    expect(workspace.instance.frame).toBeNull();
     expect(themeListeners).toEqual([]);
     request(own, token, 'state.set', { key: 'a', value: 1 });
     say(own, envelope({ type: 'hello', api: 1 }));
-    panel.instance.onLayout({ stacked: true });
+    workspace.instance.onLayout({ stacked: true });
     expect(sent).toEqual([]);
     expect(memory().state?.frame).toBeUndefined();
     // Opened again: a new frame, a new token, and the old token opens nothing.
     const again = open();
     const next = hello(again);
     expect(next).not.toBe(token);
-    request(again, token, 'panel.close');
+    request(again, token, 'workspace.close');
     expect(responses()).toEqual([]);
-    expect(panel.isOpen).toBe(true);
+    expect(workspace.isOpen).toBe(true);
   });
 
-  it('disposing the panel removes the frame', () => {
+  it('disposing the workspace removes the frame', () => {
     open();
-    panel.dispose();
+    workspace.dispose();
     expect(document.querySelector('[data-ref="frame"]')).toBeNull();
     expect(themeListeners).toEqual([]);
   });
 });
 
-describe('FramedPanel: the handshake', () => {
-  it('answers hello with init: a token, the panel, the permissions, the theme, the layout, the state, the session values and the show arguments', async () => {
+describe('FramedWorkspace: the handshake', () => {
+  it('answers hello with init: a token, the workspace, the permissions, the theme, the layout, the state, the session values and the show arguments', async () => {
     localStorage.setItem(MEMORY_KEY, JSON.stringify({ open: false, ratio: 0.5, stackedRatio: 0.5, state: { frame: { fold: true } } }));
-    panel.dispose();
-    await register(['selection', 'scene:read', 'network' as PanelPermission]);
+    workspace.dispose();
+    await register(['selection', 'scene:read', 'network' as WorkspacePermission]);
     const own = open({ command: 'nest', args: { sheet: 2 } });
-    panel.instance.onLayout({ stacked: true });
+    workspace.instance.onLayout({ stacked: true });
     say(own, envelope({ type: 'hello', api: 1 }));
     expect(sent).toHaveLength(1);
     const [init] = sent;
@@ -634,7 +634,7 @@ describe('FramedPanel: the handshake', () => {
       type: 'init',
       api: FRAME_API_VERSION,
       token: init.token,
-      panel: { id: '@acme/nest:sheets', title: 'Sheets' },
+      workspace: { id: '@acme/nest:sheets', title: 'Sheets' },
       // Only the permissions there are, in the table's order.
       permissions: ['scene:read', 'selection'],
       theme: DARK,
@@ -648,21 +648,21 @@ describe('FramedPanel: the handshake', () => {
     expect(init.token).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  it('answers a hello that says a newer panel API with init all the same, logged: a page and an engine of different builds', async () => {
+  it('answers a hello that says a newer workspace API with init all the same, logged: a page and an engine of different builds', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const own = open();
       say(own, envelope({ type: 'hello', api: FRAME_API_VERSION + 1 }));
       expect(sent.map(message => [message.type, message.api])).toEqual([['init', FRAME_API_VERSION]]);
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0][0])).toContain(`says panel API ${FRAME_API_VERSION + 1}, newer than this page's ${FRAME_API_VERSION}`);
+      expect(String(warn.mock.calls[0][0])).toContain(`says workspace API ${FRAME_API_VERSION + 1}, newer than this page's ${FRAME_API_VERSION}`);
       // It works as any other: its requests are answered.
       const id = request(own, sent[0].token, 'state.set', { key: 'fold', value: true });
       expect(responseTo(id)).toMatchObject({ ok: true });
 
       // The page's own version says nothing.
       warn.mockClear();
-      panel.dispose();
+      workspace.dispose();
       await register();
       hello(open());
       expect(warn).not.toHaveBeenCalled();
@@ -705,7 +705,7 @@ describe('FramedPanel: the handshake', () => {
     expect(hidden(ref('left'))).toBe(false);
   });
 
-  it('shows "The panel did not start", with Reload, when no hello comes in time', () => {
+  it('shows "The workspace did not start", with Reload, when no hello comes in time', () => {
     vi.useFakeTimers();
     const own = open();
     vi.advanceTimersByTime(FRAME_HELLO_TIMEOUT_MS - 1);
@@ -714,7 +714,7 @@ describe('FramedPanel: the handshake', () => {
     vi.advanceTimersByTime(1);
     expect(frame()).toBeNull();
     expect(hidden(ref('stalled'))).toBe(false);
-    expect(ref('stalled').textContent).toContain('The panel did not start');
+    expect(ref('stalled').textContent).toContain('The workspace did not start');
     // A hello that comes too late is from a frame that is gone.
     say(own, envelope({ type: 'hello', api: 1 }));
     expect(sent).toEqual([]);
@@ -739,42 +739,42 @@ describe('FramedPanel: the handshake', () => {
     const token = hello(own);
     sent = [];
     for (const source of [other.contentWindow, window, null]) {
-      say(source, envelope({ type: 'request', id: 1, token, method: 'panel.close' }));
+      say(source, envelope({ type: 'request', id: 1, token, method: 'workspace.close' }));
       say(source, envelope({ type: 'hello', api: 1 }));
       say(source, envelope({ type: 'error', message: 'forged' }));
     }
     expect(sent).toEqual([]);
-    expect(panel.isOpen).toBe(true);
+    expect(workspace.isOpen).toBe(true);
     expect(frame()).not.toBeNull();
     expect(hidden(ref('errors'))).toBe(true);
   });
 });
 
-describe('FramedPanel: requests', () => {
+describe('FramedWorkspace: requests', () => {
   it('drops a request with the wrong token, with no answer', () => {
     const own = open();
     const token = hello(own);
     sent = [];
     for (const wrong of ['', 'nope', `${token}x`, token.toUpperCase(), 7, null, undefined, { token }]) {
-      say(own, envelope({ type: 'request', id: 1, token: wrong, method: 'panel.close' }));
+      say(own, envelope({ type: 'request', id: 1, token: wrong, method: 'workspace.close' }));
     }
     expect(sent).toEqual([]);
-    expect(panel.isOpen).toBe(true);
+    expect(workspace.isOpen).toBe(true);
   });
 
   it('drops a request made before hello', () => {
     const own = open();
-    say(own, envelope({ type: 'request', id: 1, token: 'guess', method: 'panel.close' }));
+    say(own, envelope({ type: 'request', id: 1, token: 'guess', method: 'workspace.close' }));
     expect(sent).toEqual([]);
-    expect(panel.isOpen).toBe(true);
+    expect(workspace.isOpen).toBe(true);
   });
 
-  it('panel.close answers, then closes the panel', () => {
+  it('workspace.close answers, then closes the workspace', () => {
     const own = open();
     const token = hello(own);
-    const id = request(own, token, 'panel.close');
+    const id = request(own, token, 'workspace.close');
     expect(responseTo(id)).toMatchObject({ ok: true, result: null });
-    expect(panel.isOpen).toBe(false);
+    expect(workspace.isOpen).toBe(false);
     expect(frame()).toBeNull();
   });
 
@@ -784,7 +784,7 @@ describe('FramedPanel: requests', () => {
     expect(responseTo(request(own, token, 'state.set', { key: 'fold', value: true }))).toMatchObject({ ok: true });
     expect(responseTo(request(own, token, 'state.set', { key: 'sheet', value: { w: 1200, tags: ['a', null] } }))).toMatchObject({ ok: true });
     expect(memory().state).toEqual({ frame: { fold: true, sheet: { w: 1200, tags: ['a', null] } } });
-    panel.setOpen(false);
+    workspace.setOpen(false);
     hello(open());
     expect(sent[0].state).toEqual({ fold: true, sheet: { w: 1200, tags: ['a', null] } });
   });
@@ -793,9 +793,9 @@ describe('FramedPanel: requests', () => {
     const own = open();
     const token = hello(own);
     expect(responseTo(request(own, token, 'session.set', { key: 'zoom', value: 2 }))).toMatchObject({ ok: true });
-    expect(panel.session().get('frame', null)).toEqual({ zoom: 2 });
+    expect(workspace.session().get('frame', null)).toEqual({ zoom: 2 });
     expect(memory().state?.frame).toBeUndefined();
-    panel.setOpen(false);
+    workspace.setOpen(false);
     hello(open());
     expect(sent[0].sessionValues).toEqual({ zoom: 2 });
   });
@@ -820,7 +820,7 @@ describe('FramedPanel: requests', () => {
     request(own, token, 'command.set', { id: 'grid', pressed: true });
     request(own, token, 'command.set', { id: 'fit', hidden: true });
     expect(hidden(ref('fit'))).toBe(true);
-    panel.setOpen(false);
+    workspace.setOpen(false);
     expect(ref('grid').getAttribute('aria-pressed')).toBe('false');
     expect(hidden(ref('fit'))).toBe(false);
   });
@@ -831,7 +831,7 @@ describe('FramedPanel: requests', () => {
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
     const bad: [string, unknown][] = [
-      ['panel.close', { now: true }],
+      ['workspace.close', { now: true }],
       ['command.set', undefined],
       ['command.set', 'grid'],
       ['command.set', { id: 'nope', pressed: true }],
@@ -863,9 +863,9 @@ describe('FramedPanel: requests', () => {
       expect(response, `${method}, row ${at}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
       expect(typeof response.error.message).toBe('string');
     }
-    expect(panel.isOpen).toBe(true);
+    expect(workspace.isOpen).toBe(true);
     expect(memory().state?.frame).toBeUndefined();
-    expect(panel.session().get('frame', null)).toBeNull();
+    expect(workspace.session().get('frame', null)).toBeNull();
     expect(ref('grid').getAttribute('aria-pressed')).not.toBe('true');
     expect(({} as any).polluted).toBeUndefined();
   });
@@ -873,28 +873,28 @@ describe('FramedPanel: requests', () => {
   it('answers unknown-method for a method that is not in the table, a name of Object\'s prototype included', () => {
     const own = open();
     const token = hello(own);
-    for (const method of ['panel.open', 'eval', 'constructor', 'toString', '__proto__', 'hasOwnProperty', 'state.get']) {
+    for (const method of ['workspace.open', 'eval', 'constructor', 'toString', '__proto__', 'hasOwnProperty', 'state.get']) {
       expect(responseTo(request(own, token, method, {})), method).toMatchObject({ ok: false, error: { code: 'unknown-method' } });
     }
     // A row of the table with no handler is refused the same, past its permission.
-    const handler = FramedPanel.HANDLERS['outputs.open'];
-    delete FramedPanel.HANDLERS['outputs.open'];
+    const handler = FramedWorkspace.HANDLERS['outputs.open'];
+    delete FramedWorkspace.HANDLERS['outputs.open'];
     try {
       expect(responseTo(request(own, token, 'outputs.open', { id: 'flat-pattern' }))).toMatchObject({ ok: false, error: { code: 'unknown-method' } });
     } finally {
-      FramedPanel.HANDLERS['outputs.open'] = handler;
+      FramedWorkspace.HANDLERS['outputs.open'] = handler;
     }
     // A method name too long to be one is no request at all.
     sent = [];
     request(own, token, 'm'.repeat(65));
-    say(own, envelope({ type: 'request', id: 1.5, token, method: 'panel.close' }));
-    say(own, envelope({ type: 'request', id: '1', token, method: 'panel.close' }));
+    say(own, envelope({ type: 'request', id: 1.5, token, method: 'workspace.close' }));
+    say(own, envelope({ type: 'request', id: '1', token, method: 'workspace.close' }));
     say(own, envelope({ type: 'request', id: 1, token, method: 7 }));
     expect(sent).toEqual([]);
-    expect(panel.isOpen).toBe(true);
+    expect(workspace.isOpen).toBe(true);
   });
 
-  it('answers denied for every method whose permission the panel was not granted', () => {
+  it('answers denied for every method whose permission the workspace was not granted', () => {
     const own = open();
     const token = hello(own);
     const gated = Object.entries(FRAME_METHODS).filter(([, gate]) => gate.permission !== null);
@@ -905,7 +905,7 @@ describe('FramedPanel: requests', () => {
   });
 
   it('lets a granted method through the gate, and only that permission\'s', async () => {
-    panel.dispose();
+    workspace.dispose();
     await register(['scene:read']);
     const own = open();
     const token = hello(own);
@@ -917,7 +917,7 @@ describe('FramedPanel: requests', () => {
 
   it(`answers busy to the request after ${FRAME_MAX_PENDING} that wait for an answer, and answers again once one is done`, async () => {
     const waiting: (() => void)[] = [];
-    vi.spyOn(FramedPanel.HANDLERS, 'state.set').mockImplementation(() => new Promise((resolve) => {
+    vi.spyOn(FramedWorkspace.HANDLERS, 'state.set').mockImplementation(() => new Promise((resolve) => {
       waiting.push(() => resolve({}));
     }));
     const own = open();
@@ -961,7 +961,7 @@ describe('FramedPanel: requests', () => {
 
   it('answers failed when a handler throws, and the request after it is still answered', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(FramedPanel.HANDLERS, 'state.set').mockImplementationOnce(() => {
+    vi.spyOn(FramedWorkspace.HANDLERS, 'state.set').mockImplementationOnce(() => {
       throw new Error('a secret of the host');
     });
     const own = open();
@@ -974,12 +974,12 @@ describe('FramedPanel: requests', () => {
 
   it('gives an answer that arrives after the frame is gone to nobody', async () => {
     let finish: () => void = () => {};
-    vi.spyOn(FramedPanel.HANDLERS, 'state.set').mockImplementation(() => new Promise((resolve) => {
+    vi.spyOn(FramedWorkspace.HANDLERS, 'state.set').mockImplementation(() => new Promise((resolve) => {
       finish = () => resolve({});
     }));
     const own = open();
     request(own, hello(own), 'state.set', { key: 'a', value: 1 });
-    panel.setOpen(false);
+    workspace.setOpen(false);
     const again = open();
     hello(again);
     sent = [];
@@ -989,7 +989,7 @@ describe('FramedPanel: requests', () => {
   });
 });
 
-describe('FramedPanel: events', () => {
+describe('FramedWorkspace: events', () => {
   it('a title bar button pressed reaches the frame as command', () => {
     hello(open());
     ref<HTMLButtonElement>('fit').click();
@@ -1006,22 +1006,22 @@ describe('FramedPanel: events', () => {
     expect(events('theme')).toEqual([envelope({ type: 'event', name: 'theme', data: LIGHT })]);
   });
 
-  it('an open panel shown again, a new layout and the restored state reach the frame', () => {
+  it('an open workspace shown again, a new layout and the restored state reach the frame', () => {
     const own = open({ sheet: 1 });
     const token = hello(own);
-    panel.open({ sheet: 2 });
+    workspace.open({ sheet: 2 });
     expect(frame()!.contentWindow).toBe(own);
     expect(events('show')).toEqual([envelope({ type: 'event', name: 'show', data: { args: { sheet: 2 } } })]);
-    panel.instance.onLayout({ stacked: true });
+    workspace.instance.onLayout({ stacked: true });
     expect(events('layout')).toEqual([envelope({ type: 'event', name: 'layout', data: { stacked: true } })]);
     request(own, token, 'state.set', { key: 'fold', value: true });
-    panel.instance.onStateRestored();
+    workspace.instance.onStateRestored();
     expect(events('state')).toEqual([envelope({ type: 'event', name: 'state', data: { state: { fold: true } } })]);
   });
 
   it('never sends an event that is not in the table, nor one whose permission was not granted', async () => {
     hello(open());
-    const tell = (name: string) => (panel.instance as any).tell(name, { any: 'thing' });
+    const tell = (name: string) => (workspace.instance as any).tell(name, { any: 'thing' });
     for (const [name, gate] of Object.entries(FRAME_EVENTS)) {
       sent = [];
       tell(name);
@@ -1033,7 +1033,7 @@ describe('FramedPanel: events', () => {
     }
     expect(sent).toEqual([]);
     // With the permission, its events go.
-    panel.dispose();
+    workspace.dispose();
     await register(['selection']);
     hello(open());
     for (const [name, gate] of Object.entries(FRAME_EVENTS)) {
@@ -1049,7 +1049,7 @@ describe('FramedPanel: events', () => {
 // ---------------------------------------------------------------------------
 
 /** A render with everything a row carries that a frame must never see. */
-const RENDER: PanelSceneRender = (() => {
+const RENDER: WorkspaceSceneRender = (() => {
   const shape = {
     shapeId: 'SCENE-SECRET-shape',
     meshes: [{ vertices: [1, 2, 3], normals: [0, 0, 1], indices: [0, 1, 2] }],
@@ -1072,10 +1072,10 @@ const RENDER: PanelSceneRender = (() => {
   };
   const fillet = { id: 'SCENE-SECRET-row-2', type: 'fillet', name: 'Fillet 1', parentId: 'SCENE-SECRET-row-1', sceneShapes: [], ownShapes: [] };
   return {
-    rows: [base, fillet] as unknown as PanelSceneRender['rows'],
+    rows: [base, fillet] as unknown as WorkspaceSceneRender['rows'],
     filePath: '/ws/parts/SCENE-SECRET-bracket.fluid.js',
     complete: true,
-    activeRow: fillet as unknown as PanelSceneRender['rows'][number],
+    activeRow: fillet as unknown as WorkspaceSceneRender['rows'][number],
   };
 })();
 /** {@link RENDER} as a frame with `scene:read` is told it. */
@@ -1091,19 +1091,19 @@ const SCENE = {
   ],
 };
 
-/** Every set of permissions a panel can be granted. */
-const GRANTS: PanelPermission[][] = PANEL_PERMISSIONS.reduce<PanelPermission[][]>(
+/** Every set of permissions a workspace can be granted. */
+const GRANTS: WorkspacePermission[][] = WORKSPACE_PERMISSIONS.reduce<WorkspacePermission[][]>(
   (sets, permission) => [...sets, ...sets.map(set => [...set, permission])], [[]]);
-const nameOf = (grant: readonly PanelPermission[]) => (grant.length > 0 ? grant.join(' + ') : 'no permission');
+const nameOf = (grant: readonly WorkspacePermission[]) => (grant.length > 0 ? grant.join(' + ') : 'no permission');
 const escape = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 
 /**
- * A panel granted `grant`, open on a scene whose every part is marked, its
+ * A workspace granted `grant`, open on a scene whose every part is marked, its
  * frame greeted; the calls counted from here. Opened by a document's tab
  * when `onDocument`, else by its launcher.
  */
-async function fresh(grant: readonly PanelPermission[], onDocument = false): Promise<{ own: Window; token: string }> {
-  panel.dispose();
+async function fresh(grant: readonly WorkspacePermission[], onDocument = false): Promise<{ own: Window; token: string }> {
+  workspace.dispose();
   page.file = RENDER.filePath;
   page.facts = ['SCENE-SECRET-fact'];
   page.answer = { flats: ['SCENE-SECRET-answer'] };
@@ -1122,7 +1122,7 @@ async function fresh(grant: readonly PanelPermission[], onDocument = false): Pro
 /**
  * One case for every row of FRAME_METHODS: params the method takes, what to
  * do first, how the test knows the call reached the page, and whether the
- * panel is to be opened by a document's tab for it.
+ * workspace is to be opened by a document's tab for it.
  */
 const METHOD_CASES: Record<string, {
   params?: unknown;
@@ -1130,10 +1130,10 @@ const METHOD_CASES: Record<string, {
   reached(): boolean;
   onDocument?: true;
 }> = {
-  'panel.close': { reached: () => !panel.isOpen },
+  'workspace.close': { reached: () => !workspace.isOpen },
   'command.set': { params: { id: 'grid', pressed: true }, reached: () => ref('grid').getAttribute('aria-pressed') === 'true' },
   'state.set': { params: { key: 'fold', value: true }, reached: () => memory().state?.frame?.fold === true },
-  'session.set': { params: { key: 'zoom', value: 2 }, reached: () => panel.session().get<any>('frame', null)?.zoom === 2 },
+  'session.set': { params: { key: 'zoom', value: 2 }, reached: () => workspace.session().get<any>('frame', null)?.zoom === 2 },
   'outputs.open': { params: { id: 'flat-pattern', args: { part: 's1' } }, reached: () => page.outputs.length === 1 },
   'data.query': { params: { provider: 'flat-patterns', args: {} }, reached: () => page.queries.length === 1 },
   'selection.get': { reached: () => page.selectionReads === 1 },
@@ -1147,7 +1147,7 @@ const METHOD_CASES: Record<string, {
   },
   'document.read': { onDocument: true, reached: () => page.documentReads.length === 1 },
   'document.write': { onDocument: true, params: { text: '{}' }, reached: () => page.documentWrites.length === 1 },
-  // The user clicked into the panel: its frame has the focus.
+  // The user clicked into the workspace: its frame has the focus.
   'parts.pick': { params: { multiple: true }, before: () => frame()!.focus(), reached: () => page.pickRequests.length === 1 },
   'parts.describe': {
     params: { path: 'parts/bracket.part.js', exportName: 'bracket' },
@@ -1158,7 +1158,7 @@ const METHOD_CASES: Record<string, {
     },
     reached: () => page.describes.length === 1,
   },
-  // What the user picked for the panel before this frame: the frame is told it.
+  // What the user picked for the workspace before this frame: the frame is told it.
   'parts.picked': {
     before: () => grantPick(),
     reached: () => responses().some(response => response.ok && JSON.stringify(response.result) === JSON.stringify({ picked: PICKED_TOLD })),
@@ -1170,7 +1170,7 @@ const METHOD_CASES: Record<string, {
   },
   'model.screenshot': { params: { width: 320, height: 200, view: 'iso-ftr' }, reached: () => page.pictures.length === 1 },
   'model.parameters': { reached: () => page.parameterReads === 1 },
-  // A part the user picked for the panel: built with no permission at all.
+  // A part the user picked for the workspace: built with no permission at all.
   'model.build': {
     params: { model: { path: 'parts/bracket.part.js', exportName: 'bracket' }, params: { Length: 80 } },
     before: () => grantPick(),
@@ -1187,7 +1187,7 @@ const METHOD_CASES: Record<string, {
   },
 };
 
-/** What the user picked for the panel's frame on screen (as the picker grants it): {@link PICKED}. */
+/** What the user picked for the workspace's frame on screen (as the picker grants it): {@link PICKED}. */
 function grantPick(document: string | null = null): void {
   picks.grant(SHEETS.id, document, PICKED);
 }
@@ -1196,13 +1196,13 @@ const PICKED_MODEL = { path: 'parts/bracket.part.js', exportName: 'bracket' };
 
 /** One case for every row of FRAME_EVENTS: what happens in the page that the event tells of. */
 const EVENT_CASES: Record<string, (own: Window, token: string) => void> = {
-  show: () => panel.open({ sheet: 2 }),
-  layout: () => panel.instance.onLayout({ stacked: true }),
+  show: () => workspace.open({ sheet: 2 }),
+  layout: () => workspace.instance.onLayout({ stacked: true }),
   theme: () => themeListeners.forEach(listener => listener(LIGHT)),
   command: () => ref<HTMLButtonElement>('fit').click(),
-  state: () => panel.instance.onStateRestored(),
+  state: () => workspace.instance.onStateRestored(),
   session: (own, token) => {
-    // Another model file comes on screen, where the panel kept nothing.
+    // Another model file comes on screen, where the workspace kept nothing.
     request(own, token, 'session.set', { key: 'zoom', value: 2 });
     page.file = '/ws/other.fluid.js';
     host.handleSceneRendered({ ...RENDER, filePath: page.file });
@@ -1234,14 +1234,14 @@ const EVENT_CASES: Record<string, (own: Window, token: string) => void> = {
   },
 };
 
-describe('FramedPanel: the permission table', () => {
+describe('FramedWorkspace: the permission table', () => {
   it('has a case here for every method and every event, so a row added to a table is tested or fails this', () => {
     expect(Object.keys(METHOD_CASES).sort()).toEqual(Object.keys(FRAME_METHODS).sort());
     expect(Object.keys(EVENT_CASES).sort()).toEqual(Object.keys(FRAME_EVENTS).sort());
     for (const gate of [...Object.values(FRAME_METHODS), ...Object.values(FRAME_EVENTS)]) {
-      expect(gate.permission === null || PANEL_PERMISSIONS.includes(gate.permission)).toBe(true);
+      expect(gate.permission === null || WORKSPACE_PERMISSIONS.includes(gate.permission)).toBe(true);
     }
-    expect(GRANTS).toHaveLength(2 ** PANEL_PERMISSIONS.length);
+    expect(GRANTS).toHaveLength(2 ** WORKSPACE_PERMISSIONS.length);
   });
 
   for (const grant of GRANTS) {
@@ -1264,7 +1264,7 @@ describe('FramedPanel: the permission table', () => {
         const needs = FRAME_METHODS[method].permission;
         expect(response).toEqual(envelope({
           type: 'response', id, ok: false,
-          error: { code: 'denied', message: `${method} needs the permission "${needs}", which this panel does not declare.` },
+          error: { code: 'denied', message: `${method} needs the permission "${needs}", which this workspace does not declare.` },
         }));
         expect(row.reached()).toBe(false);
         expect(modelTouches()).toBe(0);
@@ -1290,7 +1290,7 @@ describe('FramedPanel: the permission table', () => {
         happen(own, token);
         await settle();
         expect(events(name).length > 0).toBe(allowed);
-        // Whatever else that made the panel say, every event of it is one this panel may be told.
+        // Whatever else that made the workspace say, every event of it is one this workspace may be told.
         for (const message of sent.filter(other => other.type === 'event')) {
           const needs = FRAME_EVENTS[message.name].permission;
           expect(needs === null || grant.includes(needs), `${message.name} was sent`).toBe(true);
@@ -1300,8 +1300,8 @@ describe('FramedPanel: the permission table', () => {
 
     it(`with ${nameOf(grant)}, a frame that asks for everything while everything happens is told only what its permissions cover`, async () => {
       await fresh(grant);
-      // A render while the panel is closed: what the next frame's init carries of it.
-      panel.setOpen(false);
+      // A render while the workspace is closed: what the next frame's init carries of it.
+      workspace.setOpen(false);
       host.handleSceneRendered(RENDER);
       const again = open();
       const next = hello(again);
@@ -1315,7 +1315,7 @@ describe('FramedPanel: the permission table', () => {
         }
       }
       for (const [method, row] of Object.entries(METHOD_CASES)) {
-        if (method !== 'panel.close') {
+        if (method !== 'workspace.close') {
           row.before?.(again, next);
           request(again, next, method, row.params);
         }
@@ -1328,7 +1328,7 @@ describe('FramedPanel: the permission table', () => {
       for (const never of ['SCENE-SECRET-shape', 'SCENE-SECRET-object', 'SCENE-SECRET-meta', 'SCENE-SECRET-abs', 'SCENE-SECRET-error', '@acme/SCENE-SECRET', '/ws/']) {
         expect(said.includes(never), never).toBe(false);
       }
-      // A panel that may not see the selection never listens to it, reads it, clears it, lights the model or takes its clicks.
+      // A workspace that may not see the selection never listens to it, reads it, clears it, lights the model or takes its clicks.
       if (!selects) {
         expect(page.subscriptions + page.selectionReads + page.selectionClears + page.draws.length + page.picksStarted).toBe(0);
         expect(page.selectionListeners).toEqual([]);
@@ -1341,7 +1341,7 @@ describe('FramedPanel: the permission table', () => {
   }
 });
 
-describe('FramedPanel: the scene, with scene:read', () => {
+describe('FramedWorkspace: the scene, with scene:read', () => {
   it('tells a render as scene: a project-relative path, the kind, the facts, and of each row only its id, type, name and parent', async () => {
     const { own } = await fresh(['scene:read']);
     host.handleSceneRendered(RENDER);
@@ -1353,10 +1353,10 @@ describe('FramedPanel: the scene, with scene:read', () => {
     expect(own).toBe(frame()!.contentWindow);
   });
 
-  it('init carries the last render, told while the panel was closed, with the row made active since', async () => {
+  it('init carries the last render, told while the workspace was closed, with the row made active since', async () => {
     const { own } = await fresh(['scene:read']);
     expect(sent[0].scene).toBeNull();
-    panel.setOpen(false);
+    workspace.setOpen(false);
     host.handleSceneRendered(RENDER);
     host.handleActiveRow(RENDER.rows[0]);
     expect(own === open()).toBe(false);
@@ -1376,15 +1376,15 @@ describe('FramedPanel: the scene, with scene:read', () => {
     await fresh(['scene:read']);
     host.handleSceneRendered({ ...RENDER, filePath: '/elsewhere/part.fluid.js' });
     expect(events('scene')[0].data.filePath).toBeNull();
-    panel.dispose();
+    workspace.dispose();
     for (const answer of ['/ws/abs.fluid.js', 'C:\\ws\\abs.fluid.js', '\\\\host\\share\\a.js', '../up.fluid.js', 'a/../../up.js', '', 7 as unknown as string]) {
-      panel = host.register(SHEETS, FramedPanel.module({
+      workspace = host.register(SHEETS, FramedWorkspace.module({
         url: URL, permissions: ['scene:read'], relativePath: () => answer, sceneKind: () => 'part', sceneFacts: () => null,
       }));
       hello(open());
       host.handleSceneRendered(RENDER);
       expect(events('scene')[0].data, String(answer)).toMatchObject({ filePath: null, facts: null });
-      panel.dispose();
+      workspace.dispose();
     }
   });
 
@@ -1412,7 +1412,7 @@ describe('FramedPanel: the scene, with scene:read', () => {
   });
 });
 
-describe('FramedPanel: data.query, with scene:read', () => {
+describe('FramedWorkspace: data.query, with scene:read', () => {
   it('asks the provider with the arguments, and answers what it answers', async () => {
     const { own, token } = await fresh(['scene:read']);
     page.answer = [{ part: 'p1', outline: [[0, 0], [10, 0]] }];
@@ -1453,21 +1453,21 @@ describe('FramedPanel: data.query, with scene:read', () => {
     }
   });
 
-  it('aborts the queries a frame waits on when the panel closes, and when the frame is taken down', async () => {
+  it('aborts the queries a frame waits on when the workspace closes, and when the frame is taken down', async () => {
     const { own, token } = await fresh(['scene:read']);
     page.answer = () => new Promise(() => {});
     request(own, token, 'data.query', { provider: 'flat-patterns' });
     await settle();
     expect(page.queries[0].signal?.aborted).toBe(false);
-    panel.setOpen(false);
+    workspace.setOpen(false);
     expect(page.queries[0].signal?.aborted).toBe(true);
     const again = open();
     request(again, hello(again), 'data.query', { provider: 'flat-patterns' });
     await settle();
     expect(page.queries[1].signal?.aborted).toBe(false);
-    // The document replaced: the frame comes down with the panel still open.
+    // The document replaced: the frame comes down with the workspace still open.
     say(again, envelope({ type: 'hello', api: 1 }));
-    expect(panel.isOpen).toBe(true);
+    expect(workspace.isOpen).toBe(true);
     expect(page.queries[1].signal?.aborted).toBe(true);
   });
 
@@ -1487,8 +1487,8 @@ describe('FramedPanel: data.query, with scene:read', () => {
   });
 });
 
-describe('FramedPanel: outputs.open', () => {
-  it('opens the Export dialog on the output, with its arguments, for a panel with no permission', async () => {
+describe('FramedWorkspace: outputs.open', () => {
+  it('opens the Export dialog on the output, with its arguments, for a workspace with no permission', async () => {
     const { own, token } = await fresh([]);
     expect(responseTo(request(own, token, 'outputs.open', { id: 'flat-pattern', args: { part: 's1' } }))).toMatchObject({ ok: true, result: null });
     expect(responseTo(request(own, token, 'outputs.open', { id: '@acme/nest:sheets' }))).toMatchObject({ ok: true });
@@ -1508,7 +1508,7 @@ describe('FramedPanel: outputs.open', () => {
   });
 });
 
-describe('FramedPanel: the selection, with selection', () => {
+describe('FramedWorkspace: the selection, with selection', () => {
   it('selection.get answers the faces and edges selected, as plain data; selection.clear selects nothing', async () => {
     const { own, token } = await fresh(['selection']);
     page.selected = [
@@ -1535,7 +1535,7 @@ describe('FramedPanel: the selection, with selection', () => {
     expect(events('selection')).toEqual([
       envelope({ type: 'event', name: 'selection', data: [{ shapeId: 's1', sub: { type: 'face', index: 4 }, instanceId: null }] }),
     ]);
-    panel.setOpen(false);
+    workspace.setOpen(false);
     expect(page.selectionListeners).toEqual([]);
   });
 
@@ -1555,7 +1555,7 @@ describe('FramedPanel: the selection, with selection', () => {
   });
 });
 
-describe('FramedPanel: model.highlight, with selection', () => {
+describe('FramedWorkspace: model.highlight, with selection', () => {
   it('lights the entries, each made of the fields a highlight has, and an empty list clears them', async () => {
     const { own, token } = await fresh(['selection']);
     const entries = [
@@ -1599,18 +1599,18 @@ describe('FramedPanel: model.highlight, with selection', () => {
     expect(responseTo(request(own, token, 'model.highlight', { entries: Array.from({ length: FRAME_MAX_HIGHLIGHTS }, () => good) }))).toMatchObject({ ok: true });
   });
 
-  it('what a frame lit goes out with the frame: the panel closed, and the document replaced with the panel still open', async () => {
+  it('what a frame lit goes out with the frame: the workspace closed, and the document replaced with the workspace still open', async () => {
     const { own, token } = await fresh(['selection']);
     request(own, token, 'model.highlight', { entries: [{ shapeId: 's1', kind: 'face', index: 0 }] });
-    panel.setOpen(false);
+    workspace.setOpen(false);
     expect(page.draws.at(-1)).toEqual([]);
     const again = open();
     request(again, hello(again), 'model.highlight', { entries: [{ shapeId: 's1', kind: 'face', index: 0 }] });
     forget();
     say(again, envelope({ type: 'hello', api: 1 }));
-    expect(panel.isOpen).toBe(true);
+    expect(workspace.isOpen).toBe(true);
     expect(page.draws).toEqual([[]]);
-    // A frame that lit nothing clears nothing: another panel's light stays.
+    // A frame that lit nothing clears nothing: another workspace's light stays.
     hidden(ref('left')) || ref<HTMLButtonElement>('left-reload').click();
     hello(listen());
     forget();
@@ -1619,8 +1619,8 @@ describe('FramedPanel: model.highlight, with selection', () => {
   });
 });
 
-describe('FramedPanel: a pick, with selection', () => {
-  it('model.pick arms a pick under the panel\'s name and answers its number; clicks come as pick, of what was hit the type and index only', async () => {
+describe('FramedWorkspace: a pick, with selection', () => {
+  it('model.pick arms a pick under the workspace\'s name and answers its number; clicks come as pick, of what was hit the type and index only', async () => {
     const { own, token } = await fresh(['selection']);
     expect(responseTo(request(own, token, 'model.pick', { hint: '  Click\n a\tface \u0007 to lay flat ' })).result).toEqual({ pick: 1 });
     expect(host.isPicking).toBe(true);
@@ -1690,10 +1690,10 @@ describe('FramedPanel: a pick, with selection', () => {
     expect(host.isPicking).toBe(true);
   });
 
-  it('the pick ends with the frame: the panel closed, the document replaced, the page reloaded after no hello', async () => {
+  it('the pick ends with the frame: the workspace closed, the document replaced, the page reloaded after no hello', async () => {
     const { own, token } = await fresh(['selection']);
     request(own, token, 'model.pick', { hint: 'Click a face' });
-    panel.setOpen(false);
+    workspace.setOpen(false);
     expect(host.isPicking).toBe(false);
     expect(page.picksEnded).toBe(1);
 
@@ -1701,7 +1701,7 @@ describe('FramedPanel: a pick, with selection', () => {
     request(second, hello(second), 'model.pick', { hint: 'Click a face' });
     expect(host.isPicking).toBe(true);
     say(second, envelope({ type: 'hello', api: 1 }));
-    expect(panel.isOpen).toBe(true);
+    expect(workspace.isOpen).toBe(true);
     expect(frame()).toBeNull();
     expect(host.isPicking).toBe(false);
     // What the dead frame's pick would have said goes nowhere.
@@ -1712,12 +1712,12 @@ describe('FramedPanel: a pick, with selection', () => {
     const third = listen();
     request(third, hello(third), 'model.pick', { hint: 'Click a face' });
     expect(host.isPicking).toBe(true);
-    panel.dispose();
+    workspace.dispose();
     expect(host.isPicking).toBe(false);
     expect(sent.filter(message => message.type === 'event')).toEqual([]);
   });
 
-  it('another panel\'s pick takes the clicks: the frame is told pick-cancelled, and hears no more clicks', async () => {
+  it('another workspace\'s pick takes the clicks: the frame is told pick-cancelled, and hears no more clicks', async () => {
     const { own, token } = await fresh(['selection']);
     let other: any;
     host.register({ id: 'steps', title: 'Steps', slot: 'bottom' }, {
@@ -1733,17 +1733,17 @@ describe('FramedPanel: a pick, with selection', () => {
     host.handleClick('s1', { type: 'face', index: 3 });
     expect(theirs).toHaveBeenCalledTimes(1);
     expect(events('pick')).toEqual([]);
-    // The frame ending its ended pick leaves the other panel's armed.
+    // The frame ending its ended pick leaves the other workspace's armed.
     expect(responseTo(request(own, token, 'model.endPick', { pick: 1 }))).toMatchObject({ ok: true });
     expect(host.isPicking).toBe(true);
-    panel.setOpen(false);
+    workspace.setOpen(false);
     expect(host.isPicking).toBe(true);
   });
 });
 
-describe('FramedPanel: the session values follow the file on screen', () => {
-  // WP 5.9: a split panel belongs to the models it was opened on. Open on
-  // two, it is one panel whose frame stays up as they come and go, told each
+describe('FramedWorkspace: the session values follow the file on screen', () => {
+  // WP 5.9: a split workspace belongs to the models it was opened on. Open on
+  // two, it is one workspace whose frame stays up as they come and go, told each
   // one's values; open on one, it is closed on the other, its frame down.
   it('tells the frame session when a render brings another model it is open on, and nothing while the file stays', async () => {
     const { own, token } = await fresh([]);
@@ -1770,13 +1770,13 @@ describe('FramedPanel: the session values follow the file on screen', () => {
     host.handleSceneRendered({ ...RENDER, filePath: page.file });
     expect(events('session').map(event => event.data)).toEqual([{ sessionValues: { zoom: 2 } }, { sessionValues: { zoom: 5 } }]);
     expect(events('show').map(event => event.data)).toEqual([{ args: null }, { args: { sheet: 'b' } }]);
-    // A panel with no permission is told its own values, and nothing of the render.
+    // A workspace with no permission is told its own values, and nothing of the render.
     expect(events('scene')).toEqual([]);
     expect(JSON.stringify(sent)).not.toContain('SCENE-SECRET');
   });
 
   it('is taken down on a model it is not open on, running nothing there, and built again on its model with that model\'s values and arguments', async () => {
-    panel.dispose();
+    workspace.dispose();
     page.file = RENDER.filePath;
     await register([]);
     host.handleSceneRendered(RENDER);
@@ -1785,7 +1785,7 @@ describe('FramedPanel: the session values follow the file on screen', () => {
     request(own, token, 'session.set', { key: 'zoom', value: 2 });
     page.file = '/ws/other.fluid.js';
     host.handleSceneRendered({ ...RENDER, filePath: page.file });
-    expect(panel.isOpen).toBe(false);
+    expect(workspace.isOpen).toBe(false);
     expect(frame()).toBeNull();
     expect(themeListeners).toEqual([]);
     // What the gone frame asks is heard by no one.
@@ -1794,7 +1794,7 @@ describe('FramedPanel: the session values follow the file on screen', () => {
     expect(sent).toEqual([]);
     page.file = RENDER.filePath;
     host.handleSceneRendered(RENDER);
-    expect(panel.isOpen).toBe(true);
+    expect(workspace.isOpen).toBe(true);
     const again = listen();
     // A detached frame's window can't be printed: compared as a flag.
     expect(again === own).toBe(false);
@@ -1806,14 +1806,14 @@ describe('FramedPanel: the session values follow the file on screen', () => {
   });
 });
 
-describe('FramedPanel: the page\'s errors', () => {
+describe('FramedWorkspace: the page\'s errors', () => {
   it('shows what the frame reported as a badge in the title bar, as text, and starts clean on a new frame', () => {
     const own = open();
     hello(own);
     say(own, envelope({ type: 'error', message: '<img src=x onerror=alert(1)>' }));
     say(own, envelope({ type: 'error', message: 'second' }));
     const badge = ref<HTMLButtonElement>('errors');
-    expect(panel.surface.header.contains(badge)).toBe(true);
+    expect(workspace.surface.header.contains(badge)).toBe(true);
     expect(hidden(badge)).toBe(false);
     expect(badge.textContent).toBe('2 errors');
     const list = ref('error-list');
@@ -1822,13 +1822,13 @@ describe('FramedPanel: the page\'s errors', () => {
     expect(hidden(list)).toBe(false);
     expect([...list.children].map(item => item.textContent)).toEqual(['<img src=x onerror=alert(1)>', 'second']);
     expect(list.querySelector('img')).toBeNull();
-    panel.setOpen(false);
+    workspace.setOpen(false);
     open();
     expect(hidden(ref('errors'))).toBe(true);
   });
 });
 
-describe('FramedPanel: the document whose tab opened the panel', () => {
+describe('FramedWorkspace: the document whose tab opened the workspace', () => {
   it('shows the frame where the document and its model are, from the project\'s root, never the absolute path', async () => {
     const own = openOnDocument();
     hello(own);
@@ -1863,26 +1863,26 @@ describe('FramedPanel: the document whose tab opened the panel', () => {
     expect(ids.map(id => responseTo(id).ok)).toEqual([true, true, true]);
   });
 
-  it('refuses both for a panel its launcher opened, naming no file', async () => {
+  it('refuses both for a workspace its launcher opened, naming no file', async () => {
     const own = open();
     const token = hello(own);
     const read = request(own, token, 'document.read');
     const write = request(own, token, 'document.write', { text: 'x' });
     await settle();
-    expect(responseTo(read).error).toEqual({ code: 'failed', message: 'document.read: this panel was not opened on a document.' });
-    expect(responseTo(write).error).toEqual({ code: 'failed', message: 'document.write: this panel was not opened on a document.' });
+    expect(responseTo(read).error).toEqual({ code: 'failed', message: 'document.read: this workspace was not opened on a document.' });
+    expect(responseTo(write).error).toEqual({ code: 'failed', message: 'document.write: this workspace was not opened on a document.' });
     expect(page.documentReads).toEqual([]);
     expect(page.documentWrites).toEqual([]);
   });
 
   it('refuses both on a page that lends no way to reach the document', async () => {
-    panel.dispose();
+    workspace.dispose();
     await register([], SHEETS, { documents: false });
     const own = openOnDocument();
     const token = hello(own);
     const read = request(own, token, 'document.read');
     await settle();
-    expect(responseTo(read).error).toEqual({ code: 'failed', message: 'document.read: this panel was not opened on a document.' });
+    expect(responseTo(read).error).toEqual({ code: 'failed', message: 'document.read: this workspace was not opened on a document.' });
   });
 
   it('refuses params that are not the text, and a text over the cap; a text longer than a request\'s usual cap is taken', async () => {
@@ -1935,7 +1935,7 @@ describe('FramedPanel: the document whose tab opened the panel', () => {
     const own = openOnDocument();
     hello(own);
     const built = frame();
-    host.openForDocument({ panel: panel.spec.id, subject: 'field' }, JOB, { ...JOB_ARGS, subject: null });
+    host.openForDocument({ workspace: workspace.spec.id, subject: 'field' }, JOB, { ...JOB_ARGS, subject: null });
     expect(frame()).toBe(built);
     expect(events('show')).toEqual([envelope({ type: 'event', name: 'show', data: { args: { ...JOB_ARGS, subject: null } } })]);
   });
@@ -1950,7 +1950,7 @@ describe('FramedPanel: the document whose tab opened the panel', () => {
       await settle();
     }
     expect(page.documentWrites).toEqual([{ absPath: JOB, text: 'first' }, { absPath: JOB, text: 'second' }]);
-    // The panel is closed and its frame gone: nothing it says is heard.
+    // The workspace is closed and its frame gone: nothing it says is heard.
     expect(frame()).toBeNull();
   });
 });
@@ -1959,8 +1959,8 @@ describe('FramedPanel: the document whose tab opened the panel', () => {
 // The part picker (WP 5.10)
 // ---------------------------------------------------------------------------
 
-describe('FramedPanel: the part picker, from the page', () => {
-  /** The panel open and greeted, as a launcher opens it; the frame given the focus unless `focus` is false. */
+describe('FramedWorkspace: the part picker, from the page', () => {
+  /** The workspace open and greeted, as a launcher opens it; the frame given the focus unless `focus` is false. */
   function greeted(focus = true): { own: Window; token: string } {
     const own = open();
     const token = hello(own);
@@ -1970,16 +1970,16 @@ describe('FramedPanel: the part picker, from the page', () => {
     return { own, token };
   }
 
-  it('opens only while the panel\'s frame has the focus: otherwise denied, and the picker never opens', async () => {
+  it('opens only while the workspace\'s frame has the focus: otherwise denied, and the picker never opens', async () => {
     const { own, token } = greeted(false);
     const outside = document.body.appendChild(document.createElement('button'));
     outside.focus();
     const refused = responseTo(request(own, token, 'parts.pick', {}));
     expect(refused).toEqual(envelope({
       type: 'response', id: refused.id, ok: false,
-      error: { code: 'denied', message: 'parts.pick opens the picker only while the panel has the focus: call it from a click in the panel.' },
+      error: { code: 'denied', message: 'parts.pick opens the picker only while the workspace has the focus: call it from a click in the workspace.' },
     }));
-    // The panel's own title bar holding the focus is not its frame either.
+    // The workspace's own title bar holding the focus is not its frame either.
     ref<HTMLButtonElement>('fit').focus();
     expect(responseTo(request(own, token, 'parts.pick', {})).error.code).toBe('denied');
     expect(page.pickRequests).toEqual([]);
@@ -2004,7 +2004,7 @@ describe('FramedPanel: the part picker, from the page', () => {
     expect(document.activeElement).toBe(frame());
   });
 
-  it('asks the picker for what the panel asks, under the panel\'s title: kinds, several, counts, and the hint on one line and cut', async () => {
+  it('asks the picker for what the workspace asks, under the workspace\'s title: kinds, several, counts, and the hint on one line and cut', async () => {
     const { own, token } = greeted();
     page.picked = [{ ...PICKED[0], quantity: 3 }];
     const id = request(own, token, 'parts.pick', {
@@ -2012,7 +2012,7 @@ describe('FramedPanel: the part picker, from the page', () => {
     });
     await settle();
     expect(page.pickRequests).toEqual([{
-      panel: 'Sheets', kinds: ['assembly'], multiple: true, quantities: true,
+      workspace: 'Sheets', kinds: ['assembly'], multiple: true, quantities: true,
       hint: `Choose the parts to nest ${'x'.repeat(300)}`.slice(0, FRAME_HINT_MAX_CHARS),
     }]);
     expect(responseTo(id).result).toEqual({ picked: [{ ...PICKED_TOLD[0], quantity: 3 }] });
@@ -2021,7 +2021,7 @@ describe('FramedPanel: the part picker, from the page', () => {
       page.pickRequests = [];
       request(own, token, 'parts.pick', params);
       await settle();
-      expect(page.pickRequests).toEqual([{ panel: 'Sheets', kinds: ['part', 'assembly'], multiple: false, quantities: false, hint: null }]);
+      expect(page.pickRequests).toEqual([{ workspace: 'Sheets', kinds: ['part', 'assembly'], multiple: false, quantities: false, hint: null }]);
     }
   });
 
@@ -2049,7 +2049,7 @@ describe('FramedPanel: the part picker, from the page', () => {
     expect(page.pickRequests).toEqual([]);
   });
 
-  it('one picker at a time: busy while this frame\'s is open, and while another panel\'s is', async () => {
+  it('one picker at a time: busy while this frame\'s is open, and while another workspace\'s is', async () => {
     const { own, token } = greeted();
     page.holdPicker = true;
     const first = request(own, token, 'parts.pick', {});
@@ -2057,7 +2057,7 @@ describe('FramedPanel: the part picker, from the page', () => {
     page.picker!.answer([PICKED[0]]);
     await settle();
     expect(responseTo(first).result).toEqual({ picked: [PICKED_TOLD[0]] });
-    // Another panel's picker on screen.
+    // Another workspace's picker on screen.
     page.picker = { answer: () => {} };
     expect(responseTo(request(own, token, 'parts.pick', {})).error.code).toBe('busy');
     expect(page.pickRequests).toHaveLength(1);
@@ -2067,7 +2067,7 @@ describe('FramedPanel: the part picker, from the page', () => {
     const { own, token } = greeted();
     page.holdPicker = true;
     request(own, token, 'parts.pick', {});
-    panel.setOpen(false);
+    workspace.setOpen(false);
     expect(page.pickerCancels).toBe(1);
     expect(page.picker).toBeNull();
     await settle();
@@ -2076,7 +2076,7 @@ describe('FramedPanel: the part picker, from the page', () => {
   });
 
   it('refuses both methods on a page that lends no picker', async () => {
-    panel.dispose();
+    workspace.dispose();
     await register([], SHEETS, { parts: false });
     const { own, token } = greeted();
     expect(responseTo(request(own, token, 'parts.pick', {})).error).toEqual({ code: 'failed', message: 'parts.pick: this FluidCAD has no part picker here.' });
@@ -2086,8 +2086,8 @@ describe('FramedPanel: the part picker, from the page', () => {
   });
 });
 
-describe('FramedPanel: parts.describe', () => {
-  /** The panel open, greeted, and given {@link PICKED} by the user. */
+describe('FramedWorkspace: parts.describe', () => {
+  /** The workspace open, greeted, and given {@link PICKED} by the user. */
   async function picked(onDocument = false): Promise<{ own: Window; token: string }> {
     const own = onDocument ? openOnDocument() : open();
     const token = hello(own);
@@ -2124,7 +2124,7 @@ describe('FramedPanel: parts.describe', () => {
       const id = request(own, token, 'parts.describe', params);
       await settle();
       expect(responseTo(id).error, JSON.stringify(params))
-        .toEqual({ code: 'denied', message: 'parts.describe: that part was not chosen for this panel in the part picker.' });
+        .toEqual({ code: 'denied', message: 'parts.describe: that part was not chosen for this workspace in the part picker.' });
     }
     for (const params of [null, {}, { path: 'parts/bracket.part.js' }, { path: 7, exportName: 'bracket' }, { path: 'parts/bracket.part.js', exportName: 'bracket', kind: 'part' }]) {
       const id = request(own, token, 'parts.describe', params);
@@ -2134,13 +2134,13 @@ describe('FramedPanel: parts.describe', () => {
     expect(page.describes).toEqual([]);
   });
 
-  it('a pick outlives the frame: the next frame of the panel on the same document holds it; a frame on another document holds none of it', async () => {
+  it('a pick outlives the frame: the next frame of the workspace on the same document holds it; a frame on another document holds none of it', async () => {
     let { own, token } = await picked();
     const first = request(own, token, 'parts.describe', { path: 'parts/bracket.part.js', exportName: 'bracket' });
     await settle();
     expect(responseTo(first)).toMatchObject({ ok: true });
     expect(page.describes).toHaveLength(1);
-    panel.setOpen(false);
+    workspace.setOpen(false);
     own = open();
     token = hello(own);
     const again = request(own, token, 'parts.describe', { path: 'parts/bracket.part.js', exportName: 'bracket' });
@@ -2178,13 +2178,13 @@ describe('FramedPanel: parts.describe', () => {
   });
 });
 
-describe('FramedPanel: a title bar button that opens the part picker', () => {
+describe('FramedWorkspace: a title bar button that opens the part picker', () => {
   it('opens the picker with what the manifest asks, and the frame is told parts-picked, never command', async () => {
     const own = open();
     const token = hello(own);
     ref<HTMLButtonElement>('parts').click();
     await settle();
-    expect(page.pickRequests).toEqual([{ panel: 'Sheets', kinds: ['part', 'assembly'], multiple: true, quantities: false, hint: 'Parts to nest' }]);
+    expect(page.pickRequests).toEqual([{ workspace: 'Sheets', kinds: ['part', 'assembly'], multiple: true, quantities: false, hint: 'Parts to nest' }]);
     expect(events('parts-picked')).toEqual([envelope({ type: 'event', name: 'parts-picked', data: { button: 'parts', picked: PICKED_TOLD } })]);
     expect(events('command')).toEqual([]);
     // What the button picked is the frame's: it can describe it.
@@ -2212,7 +2212,7 @@ describe('FramedPanel: a title bar button that opens the part picker', () => {
     page.picker = null;
     page.holdPicker = true;
     ref<HTMLButtonElement>('parts').click();
-    panel.setOpen(false);
+    workspace.setOpen(false);
     expect(page.pickerCancels).toBe(1);
     own = open();
     hello(own);
@@ -2221,12 +2221,12 @@ describe('FramedPanel: a title bar button that opens the part picker', () => {
   });
 
   it('reads a manifest\'s pick leniently: what it holds of each field, both kinds when it names none it knows', () => {
-    expect(FramedPanel.buttonPickOf({ kinds: ['assembly', 'sketch'], multiple: true, quantities: 'yes', hint: ' Pick\nparts ' }))
+    expect(FramedWorkspace.buttonPickOf({ kinds: ['assembly', 'sketch'], multiple: true, quantities: 'yes', hint: ' Pick\nparts ' }))
       .toEqual({ kinds: ['assembly'], multiple: true, quantities: false, hint: 'Pick parts' });
-    expect(FramedPanel.buttonPickOf({ kinds: ['sketch'] })).toEqual({ kinds: ['part', 'assembly'], multiple: false, quantities: false, hint: null });
-    expect(FramedPanel.buttonPickOf({})).toEqual({ kinds: ['part', 'assembly'], multiple: false, quantities: false, hint: null });
+    expect(FramedWorkspace.buttonPickOf({ kinds: ['sketch'] })).toEqual({ kinds: ['part', 'assembly'], multiple: false, quantities: false, hint: null });
+    expect(FramedWorkspace.buttonPickOf({})).toEqual({ kinds: ['part', 'assembly'], multiple: false, quantities: false, hint: null });
     for (const raw of [null, true, 'pick', [], undefined]) {
-      expect(FramedPanel.buttonPickOf(raw)).toBeNull();
+      expect(FramedWorkspace.buttonPickOf(raw)).toBeNull();
     }
   });
 });
@@ -2235,8 +2235,8 @@ describe('FramedPanel: a title bar button that opens the part picker', () => {
 // Picks kept past the frame (WP 5.12)
 // ---------------------------------------------------------------------------
 
-describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
-  /** The panel open by its launcher and greeted, its frame given the focus. */
+describe('FramedWorkspace: picks kept past the frame (WP 5.12)', () => {
+  /** The workspace open by its launcher and greeted, its frame given the focus. */
   function greeted(): { own: Window; token: string } {
     const own = open();
     const token = hello(own);
@@ -2251,16 +2251,16 @@ describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
     expect(condition()).toBe(true);
   }
   const changes = () => events('picks-changed').map(event => event.data);
-  const rows = () => [...panel.surface.root.querySelectorAll<HTMLElement>('[data-ref="panel-pick"]')].map(row => [
-    row.querySelector('[data-ref="panel-pick-name"]')!.textContent,
-    row.querySelector('[data-ref="panel-pick-file"]')!.textContent,
+  const rows = () => [...workspace.surface.root.querySelectorAll<HTMLElement>('[data-ref="workspace-pick"]')].map(row => [
+    row.querySelector('[data-ref="workspace-pick-name"]')!.textContent,
+    row.querySelector('[data-ref="workspace-pick-file"]')!.textContent,
   ]);
-  const removeRow = (at: number) => panel.surface.root.querySelectorAll<HTMLButtonElement>('[data-ref="panel-pick-remove"]')[at].click();
-  const menu = () => panel.surface.root.querySelector<HTMLElement>('[data-ref="panel-picks-menu"]');
+  const removeRow = (at: number) => workspace.surface.root.querySelectorAll<HTMLButtonElement>('[data-ref="workspace-pick-remove"]')[at].click();
+  const menu = () => workspace.surface.root.querySelector<HTMLElement>('[data-ref="workspace-picks-menu"]');
   /** A part of the project, as the picker grants it. */
   const part = (name: string): PartPick => ({ absPath: `/ws/parts/${name}.part.js`, path: `parts/${name}.part.js`, exportName: name, kind: 'part', name });
 
-  it('parts.picked answers what the panel holds for the frame\'s document, as a frame is told it: not another panel\'s, not another document\'s', async () => {
+  it('parts.picked answers what the workspace holds for the frame\'s document, as a frame is told it: not another workspace\'s, not another document\'s', async () => {
     grantPick();
     picks.grant(SHEETS.id, JOB, [part('job')]);
     picks.grant('@acme/nest:other', null, [part('theirs')]);
@@ -2273,19 +2273,19 @@ describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
       expect(responseTo(request(own, token, 'parts.picked', params)).error, JSON.stringify(params))
         .toEqual({ code: 'bad-params', message: 'parts.picked takes no params.' });
     }
-    // The frame of the panel opened on the document holds the document's.
+    // The frame of the workspace opened on the document holds the document's.
     const onJob = openOnDocument();
     const jobToken = hello(onJob);
     expect(responseTo(request(onJob, jobToken, 'parts.picked')).result).toEqual({ picked: [{ path: 'parts/job.part.js', exportName: 'job', kind: 'part', name: 'job' }] });
   });
 
-  it('the frame taken down keeps the picks and releases its models: the next frame of the panel lists them and builds them again', async () => {
+  it('the frame taken down keeps the picks and releases its models: the next frame of the workspace lists them and builds them again', async () => {
     let { own, token } = greeted();
     request(own, token, 'parts.pick', { multiple: true });
     await settle();
     request(own, token, 'model.build', { model: PICKED_MODEL });
     await until(() => events('model-built').length === 1);
-    panel.setOpen(false);
+    workspace.setOpen(false);
     expect(page.releases).toBe(1);
     expect(picks.list(SHEETS.id, null)).toEqual(PICKED);
     ({ own, token } = greeted());
@@ -2309,7 +2309,7 @@ describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
     });
     expect(responseTo(id)).toMatchObject({ ok: true, result: null });
     expect(picks.list(SHEETS.id, null)).toEqual([PICKED[1]]);
-    // A forgotten pick is the panel's no more.
+    // A forgotten pick is the workspace's no more.
     const built = request(own, token, 'model.build', { model: PICKED_MODEL });
     expect(responseTo(built).error.code).toBe('denied');
     expect(responseTo(request(own, token, 'parts.forget', { picks: [] }))).toMatchObject({ ok: true });
@@ -2326,7 +2326,7 @@ describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
     expect(changes()).toEqual([{ picked: [PICKED_TOLD[1], PICKED_TOLD[0]] }, { picked: PICKED_TOLD }]);
   });
 
-  it('picks-changed: told when the user removes picks in the title bar, one or all; never for the frame\'s own pick or another panel\'s change', async () => {
+  it('picks-changed: told when the user removes picks in the title bar, one or all; never for the frame\'s own pick or another workspace\'s change', async () => {
     const { own, token } = greeted();
     request(own, token, 'parts.pick', { multiple: true });
     await settle();
@@ -2337,18 +2337,18 @@ describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
     picks.grant('@acme/nest:other', null, [part('theirs')]);
     picks.grant(SHEETS.id, JOB, [part('job')]);
     expect(changes()).toEqual([]);
-    ref<HTMLButtonElement>('panel-picks').click();
+    ref<HTMLButtonElement>('workspace-picks').click();
     expect(rows()).toEqual([['Bracket', 'parts/bracket.part.js'], ['Spacer', '@acme/kit/spacer.part.js (0.1.0)']]);
     removeRow(0);
     expect(changes()).toEqual([{ picked: [PICKED_TOLD[1]] }]);
     // The list stays open, one row less.
     expect(rows()).toEqual([['Spacer', '@acme/kit/spacer.part.js (0.1.0)']]);
-    ref<HTMLButtonElement>('panel-picks-remove-all').click();
+    ref<HTMLButtonElement>('workspace-picks-remove-all').click();
     expect(changes()).toEqual([{ picked: [PICKED_TOLD[1]] }, { picked: [] }]);
     expect(picks.list(SHEETS.id, null)).toEqual([]);
-    // Nothing left: the list closes, the button hides; the other panel's and document's stay.
+    // Nothing left: the list closes, the button hides; the other workspace's and document's stay.
     expect(menu()).toBeNull();
-    expect(hidden(ref('panel-picks'))).toBe(true);
+    expect(hidden(ref('workspace-picks'))).toBe(true);
     expect(picks.list('@acme/nest:other', null)).toHaveLength(1);
     expect(picks.list(SHEETS.id, JOB)).toHaveLength(1);
   });
@@ -2375,7 +2375,7 @@ describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
     expect(changes().at(-1)).toEqual({ picked: [renamed, PICKED_TOLD[1]] });
   });
 
-  it('a panel\'s document renamed carries its picks to the new name; deleted, they are gone, and the frame on it is told', async () => {
+  it('a workspace\'s document renamed carries its picks to the new name; deleted, they are gone, and the frame on it is told', async () => {
     const own = openOnDocument();
     const token = hello(own);
     frame()!.focus();
@@ -2384,7 +2384,7 @@ describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
     picks.fileRenamed(JOB, '/ws/cuts/sheet.job.json');
     expect(picks.list(SHEETS.id, JOB)).toEqual([]);
     expect(picks.list(SHEETS.id, '/ws/cuts/sheet.job.json')).toEqual(PICKED);
-    // The page enters the document again under its new name: the panel's next frame holds the picks.
+    // The page enters the document again under its new name: the workspace's next frame holds the picks.
     const renamed = openOnDocument('/ws/cuts/sheet.job.json', { document: 'cuts/sheet.job.json', subject: null });
     const renamedToken = hello(renamed);
     expect(responseTo(request(renamed, renamedToken, 'parts.picked')).result).toEqual({ picked: PICKED_TOLD });
@@ -2393,18 +2393,18 @@ describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
     expect(picks.list(SHEETS.id, '/ws/cuts/sheet.job.json')).toEqual([]);
   });
 
-  it(`holds at most ${PanelPicks.MAX} picks for a document: a pick past that is refused busy, nothing granted; from the title bar its list opens, saying so`, async () => {
-    const many = Array.from({ length: PanelPicks.MAX - 1 }, (_, at) => part(`p${at}`));
+  it(`holds at most ${WorkspacePicks.MAX} picks for a document: a pick past that is refused busy, nothing granted; from the title bar its list opens, saying so`, async () => {
+    const many = Array.from({ length: WorkspacePicks.MAX - 1 }, (_, at) => part(`p${at}`));
     expect(picks.grant(SHEETS.id, null, many)).toBe(true);
     const { own, token } = greeted();
     const id = request(own, token, 'parts.pick', { multiple: true });
     await settle();
     expect(responseTo(id).error).toEqual({
       code: 'busy',
-      message: `parts.pick: Sheets can use at most ${PanelPicks.MAX} parts here, and these would take it past that: `
-        + 'remove some first (parts.forget, or the list in the panel\'s title bar), then pick again.',
+      message: `parts.pick: Sheets can use at most ${WorkspacePicks.MAX} parts here, and these would take it past that: `
+        + 'remove some first (parts.forget, or the list in the workspace\'s title bar), then pick again.',
     });
-    expect(picks.list(SHEETS.id, null)).toHaveLength(PanelPicks.MAX - 1);
+    expect(picks.list(SHEETS.id, null)).toHaveLength(WorkspacePicks.MAX - 1);
     // The keyboard is back in the frame.
     expect(document.activeElement).toBe(frame());
     // One that fits: the last place.
@@ -2412,7 +2412,7 @@ describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
     const fits = request(own, token, 'parts.pick', {});
     await settle();
     expect(responseTo(fits).result).toEqual({ picked: [PICKED_TOLD[0]] });
-    expect(picks.list(SHEETS.id, null)).toHaveLength(PanelPicks.MAX);
+    expect(picks.list(SHEETS.id, null)).toHaveLength(WorkspacePicks.MAX);
     // Chosen again, one held already takes no place.
     frame()!.focus();
     const again = request(own, token, 'parts.pick', {});
@@ -2423,29 +2423,29 @@ describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
     ref<HTMLButtonElement>('parts').click();
     await settle();
     expect(events('parts-picked')).toEqual([]);
-    expect(ref('panel-picks-note').textContent).toBe(`Sheets can use at most ${PanelPicks.MAX} parts here. Remove some, then choose again.`);
-    expect(picks.list(SHEETS.id, null)).toHaveLength(PanelPicks.MAX);
+    expect(ref('workspace-picks-note').textContent).toBe(`Sheets can use at most ${WorkspacePicks.MAX} parts here. Remove some, then choose again.`);
+    expect(picks.list(SHEETS.id, null)).toHaveLength(WorkspacePicks.MAX);
   });
 
-  it('the title bar shows how many parts the panel can use for its document, and lists them by name and file, as text only', async () => {
-    const button = ref<HTMLButtonElement>('panel-picks');
+  it('the title bar shows how many parts the workspace can use for its document, and lists them by name and file, as text only', async () => {
+    const button = ref<HTMLButtonElement>('workspace-picks');
     expect(hidden(button)).toBe(true);
     expect(button.hasAttribute('aria-label')).toBe(false);
     grantPick();
     expect(hidden(button)).toBe(false);
-    expect(ref('panel-picks-count').textContent).toBe('2');
+    expect(ref('workspace-picks-count').textContent).toBe('2');
     expect(button.title).toBe('Parts Sheets can use');
     expect(button.getAttribute('aria-label')).toBe('Parts Sheets can use: 2');
     open();
     button.click();
     expect(button.getAttribute('aria-expanded')).toBe('true');
-    expect(ref('panel-picks-heading').textContent).toBe('Sheets can read these and build them with other values');
+    expect(ref('workspace-picks-heading').textContent).toBe('Sheets can read these and build them with other values');
     expect(rows()).toEqual([['Bracket', 'parts/bracket.part.js'], ['Spacer', '@acme/kit/spacer.part.js (0.1.0)']]);
     // A name is the project's text: never markup.
     picks.grant(SHEETS.id, null, [{ ...part('odd'), name: '<img src=x onerror="window.__picked = 1">', quantity: 3 }]);
     expect(menu()!.querySelector('img')).toBeNull();
     expect(rows()[2]).toEqual(['<img src=x onerror="window.__picked = 1"> × 3', 'parts/odd.part.js']);
-    expect(ref('panel-picks-count').textContent).toBe('3');
+    expect(ref('workspace-picks-count').textContent).toBe('3');
     // Esc closes it, once the press that opened it is past.
     await settle();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -2459,10 +2459,10 @@ describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
     await settle();
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     expect(menu()).toBeNull();
-    // The panel closed, its list is closed too.
+    // The workspace closed, its list is closed too.
     button.click();
     expect(menu()).not.toBeNull();
-    panel.setOpen(false);
+    workspace.setOpen(false);
     expect(menu()).toBeNull();
     // On a document: the document's picks, none here.
     openOnDocument();
@@ -2474,9 +2474,9 @@ describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
 // The model on screen: its pictures and its parameters (WP 5.11a)
 // ---------------------------------------------------------------------------
 
-describe('FramedPanel: model.screenshot, with scene:read', () => {
+describe('FramedWorkspace: model.screenshot, with scene:read', () => {
   async function granted(options: { model?: boolean } = {}): Promise<{ own: Window; token: string }> {
-    panel.dispose();
+    workspace.dispose();
     await register(['scene:read'], SHEETS, options);
     const own = open();
     const token = hello(own);
@@ -2524,7 +2524,7 @@ describe('FramedPanel: model.screenshot, with scene:read', () => {
       [{ width: 100, height: 100, view: { kind: 'named', name: 'top' } }, `model.screenshot: "view" is one of ${FRAME_VIEW_NAMES.join(', ')}; left out, the picture looks the way the user does.`],
       [{ width: 100, height: 100, transparent: 'yes' }, 'model.screenshot: "transparent" and "fitToModel" are true or false.'],
       [{ width: 100, height: 100, fitToModel: 1 }, 'model.screenshot: "transparent" and "fitToModel" are true or false.'],
-      // A capture's other options are the agent's, not a panel's.
+      // A capture's other options are the agent's, not a workspace's.
       [{ width: 100, height: 100, highlight: [] }, 'A field this method does not read: "highlight".'],
       [{ width: 100, height: 100, configuration: 'Long' }, 'A field this method does not read: "configuration".'],
     ];
@@ -2579,7 +2579,7 @@ describe('FramedPanel: model.screenshot, with scene:read', () => {
     request(own, token, 'model.screenshot', { width: 300, height: 300 });
     request(own, token, 'model.screenshot', { width: 400, height: 400 });
     await settle();
-    panel.setOpen(false);
+    workspace.setOpen(false);
     waiting[2](PNG);
     await settle();
     await settle();
@@ -2594,9 +2594,9 @@ describe('FramedPanel: model.screenshot, with scene:read', () => {
   });
 });
 
-describe('FramedPanel: model.parameters, with scene:read', () => {
+describe('FramedWorkspace: model.parameters, with scene:read', () => {
   async function granted(options: { model?: boolean } = {}): Promise<{ own: Window; token: string }> {
-    panel.dispose();
+    workspace.dispose();
     await register(['scene:read'], SHEETS, options);
     const own = open();
     const token = hello(own);
@@ -2626,7 +2626,7 @@ describe('FramedPanel: model.parameters, with scene:read', () => {
     expect(page.parameterReads).toBe(2);
     for (const [params, message] of [
       // A model the frame built is read by its handle: this frame holds none.
-      [{ model: 1 }, 'model.parameters: "model" is not a model this panel holds: a number model.build answered it, not released since.'],
+      [{ model: 1 }, 'model.parameters: "model" is not a model this workspace holds: a number model.build answered it, not released since.'],
       [{ other: 1 }, 'A field this method does not read: "other".'],
       [7, 'An object was expected: "params", or an entry of a list in it.'],
       [[], 'An object was expected: "params", or an entry of a list in it.'],
@@ -2672,10 +2672,10 @@ describe('FramedPanel: model.parameters, with scene:read', () => {
   });
 });
 
-describe('FramedPanel: models built off screen (model.build)', () => {
-  /** A panel granted `grant`, open by its launcher on the bracket, its frame greeted; the calls counted from here. */
-  async function ready(grant: readonly PanelPermission[] = []): Promise<{ own: Window; token: string }> {
-    panel.dispose();
+describe('FramedWorkspace: models built off screen (model.build)', () => {
+  /** A workspace granted `grant`, open by its launcher on the bracket, its frame greeted; the calls counted from here. */
+  async function ready(grant: readonly WorkspacePermission[] = []): Promise<{ own: Window; token: string }> {
+    workspace.dispose();
     page.file = '/ws/parts/bracket.fluid.js';
     await register(grant);
     const own = open();
@@ -2753,11 +2753,11 @@ describe('FramedPanel: models built off screen (model.build)', () => {
     expect(built()[1]).toEqual({ model: 2, state: 'refused', message: 'No model is on screen to build.' });
   });
 
-  it('denies a named model the user did not pick for this panel, with or without scene:read: never a path the frame sends', async () => {
-    for (const grant of [[], ['scene:read']] as PanelPermission[][]) {
+  it('denies a named model the user did not pick for this workspace, with or without scene:read: never a path the frame sends', async () => {
+    for (const grant of [[], ['scene:read']] as WorkspacePermission[][]) {
       const { own, token } = await ready(grant);
       grantPick();
-      // A pick of the same panel for a document this frame was not opened on, and another panel's, grant nothing here.
+      // A pick of the same workspace for a document this frame was not opened on, and another workspace's, grant nothing here.
       picks.grant(SHEETS.id, JOB, [{ ...PICKED[0], path: 'parts/job.part.js', exportName: 'job' }]);
       picks.grant('@acme/nest:other', null, [{ ...PICKED[0], path: 'parts/theirs.part.js', exportName: 'theirs' }]);
       for (const model of [
@@ -2777,7 +2777,7 @@ describe('FramedPanel: models built off screen (model.build)', () => {
         const id = request(own, token, 'model.build', { model });
         expect(responseTo(id), `${grant.join()} ${JSON.stringify(model)}`).toEqual(envelope({
           type: 'response', id, ok: false,
-          error: { code: 'denied', message: 'model.build: that model was not chosen for this panel in the part picker.' },
+          error: { code: 'denied', message: 'model.build: that model was not chosen for this workspace in the part picker.' },
         }));
       }
       await settle();
@@ -2849,7 +2849,7 @@ describe('FramedPanel: models built off screen (model.build)', () => {
     const waiting = request(own, token, 'model.build', { model: PICKED_MODEL });
     expect(responseTo(waiting)).toEqual(envelope({
       type: 'response', id: waiting, ok: false,
-      error: { code: 'busy', message: `model.build: ${FRAME_MAX_WAITING_MODELS} of this panel's models wait to be built already; ask again once one is.` },
+      error: { code: 'busy', message: `model.build: ${FRAME_MAX_WAITING_MODELS} of this workspace's models wait to be built already; ask again once one is.` },
     }));
     expect(page.builds).toHaveLength(FRAME_MAX_WAITING_MODELS);
     // Built, they wait no more: more may be asked, up to the handles a frame may hold.
@@ -2867,7 +2867,7 @@ describe('FramedPanel: models built off screen (model.build)', () => {
     const over = request(own, token, 'model.build', { model: PICKED_MODEL });
     expect(responseTo(over)).toEqual(envelope({
       type: 'response', id: over, ok: false,
-      error: { code: 'busy', message: `model.build: this panel holds ${FRAME_MAX_MODELS} models already; release one with model.release first.` },
+      error: { code: 'busy', message: `model.build: this workspace holds ${FRAME_MAX_MODELS} models already; release one with model.release first.` },
     }));
     // One released: one more may be built, under a number never answered before.
     expect(responseTo(request(own, token, 'model.release', { model: 3 }))).toMatchObject({ ok: true });
@@ -3067,7 +3067,7 @@ describe('FramedPanel: models built off screen (model.build)', () => {
     expect(responseTo(request(own, token, 'model.screenshot', { model: 1, width: 64, height: 64 }))).toMatchObject({ ok: false, error: { code: 'bad-params' } });
   });
 
-  it('releases every model with the frame, a waiting build dropped: the panel closed, the document replaced; the next frame holds none', async () => {
+  it('releases every model with the frame, a waiting build dropped: the workspace closed, the document replaced; the next frame holds none', async () => {
     let { own, token } = await ready();
     grantPick();
     page.holdBuilds = true;
@@ -3076,7 +3076,7 @@ describe('FramedPanel: models built off screen (model.build)', () => {
     }
     await settle();
     expect(models.stats()).toMatchObject({ held: 3, waiting: 2, running: true });
-    panel.setOpen(false);
+    workspace.setOpen(false);
     expect(page.releases).toBe(3);
     expect(models.stats()).toMatchObject({ held: 0, waiting: 0 });
     page.heldBuilds.splice(0).forEach(answer => answer());
@@ -3098,15 +3098,15 @@ describe('FramedPanel: models built off screen (model.build)', () => {
     expect(models.stats()).toMatchObject({ held: 0 });
   });
 
-  it('answers bad-params for another frame\'s model: another panel\'s, and the last frame\'s of this one', async () => {
+  it('answers bad-params for another frame\'s model: another workspace\'s, and the last frame\'s of this one', async () => {
     const { own, token } = await ready();
     grantPick();
     for (let n = 0; n < 3; n++) {
       request(own, token, 'model.build', { model: PICKED_MODEL });
     }
     await until(() => built().length === 3);
-    // Another panel on the same page (under the model, so both stay open), with its own frame and nothing built.
-    const other = host.register({ id: '@acme/nest:other', title: 'Other', slot: 'bottom' }, FramedPanel.module({
+    // Another workspace on the same page (under the model, so both stay open), with its own frame and nothing built.
+    const other = host.register({ id: '@acme/nest:other', title: 'Other', slot: 'bottom' }, FramedWorkspace.module({
       url: URL, permissions: ['scene:read'], picks, relativePath: () => null, sceneKind: () => page.kind, sceneFacts: () => page.facts,
     }));
     await settle();
@@ -3120,14 +3120,14 @@ describe('FramedPanel: models built off screen (model.build)', () => {
     say(otherFrame.contentWindow, envelope({ type: 'request', id: 901, token: otherToken, method: 'model.release', params: { model: 2 } }));
     expect(theirs.filter(message => message.type === 'response').map(message => [message.id, message.error?.code])).toEqual([[900, 'bad-params'], [901, 'bad-params']]);
     // This frame still holds its own.
-    expect(panel.isOpen).toBe(true);
+    expect(workspace.isOpen).toBe(true);
     expect(page.releases).toBe(0);
     const mine = request(own, token, 'model.parameters', { model: 2 });
     await until(() => answered(mine));
     expect(responseTo(mine)).toMatchObject({ ok: true });
     other.dispose();
-    // This panel's next frame: the numbers were the last frame's.
-    panel.setOpen(false);
+    // This workspace's next frame: the numbers were the last frame's.
+    workspace.setOpen(false);
     const again = open();
     const next = hello(again);
     const stale = request(again, next, 'data.query', { provider: 'flat-patterns', model: 2 });
@@ -3136,9 +3136,9 @@ describe('FramedPanel: models built off screen (model.build)', () => {
   });
 });
 
-describe('PanelPicks: what the host holds of panels\' picks', () => {
-  it('keeps picks by panel and by document, replaces one of the same file and export, and hands out copies', () => {
-    const store = new PanelPicks();
+describe('WorkspacePicks: what the host holds of workspaces\' picks', () => {
+  it('keeps picks by workspace and by document, replaces one of the same file and export, and hands out copies', () => {
+    const store = new WorkspacePicks();
     store.grant('@acme/nest:sheets', null, [PICKED[0]]);
     store.grant('@acme/nest:sheets', null, [{ ...PICKED[0], quantity: 4 }, PICKED[1]]);
     store.grant('@acme/nest:sheets', JOB, [PICKED[1]]);
@@ -3155,16 +3155,16 @@ describe('PanelPicks: what the host holds of panels\' picks', () => {
     expect(store.list('@acme/nest:other', null)).toHaveLength(1);
   });
 
-  it('is the host\'s: a framed panel keeps what its frame picked there, with the absolute path, and keeps it when the frame goes', async () => {
+  it('is the host\'s: a framed workspace keeps what its frame picked there, with the absolute path, and keeps it when the frame goes', async () => {
     const own = open();
     const token = hello(own);
     frame()!.focus();
     request(own, token, 'parts.pick', {});
     await settle();
     expect(picks.list(SHEETS.id, null)).toEqual(PICKED);
-    panel.setOpen(false);
+    workspace.setOpen(false);
     expect(picks.list(SHEETS.id, null)).toEqual(PICKED);
-    panel.dispose();
+    workspace.dispose();
     expect(picks.list(SHEETS.id, null)).toEqual(PICKED);
   });
 });
@@ -3172,8 +3172,8 @@ describe('PanelPicks: what the host holds of panels\' picks', () => {
 describe('the frame bridge', () => {
   it('reads hello and request, and still drops every other shape', () => {
     expect(FrameBridge.parse(envelope({ type: 'hello', api: 1 }))).toEqual({ type: 'hello', api: 1 });
-    expect(FrameBridge.parse(envelope({ type: 'request', id: 0, token: 't', method: 'panel.close' })))
-      .toEqual({ type: 'request', id: 0, token: 't', method: 'panel.close', params: undefined });
+    expect(FrameBridge.parse(envelope({ type: 'request', id: 0, token: 't', method: 'workspace.close' })))
+      .toEqual({ type: 'request', id: 0, token: 't', method: 'workspace.close', params: undefined });
     expect(FrameBridge.parse(envelope({ type: 'request', id: 3, token: 't', method: 'state.set', params: { key: 'a', value: 1 }, extra: 'dropped' })))
       .toEqual({ type: 'request', id: 3, token: 't', method: 'state.set', params: { key: 'a', value: 1 } });
     for (const data of [
@@ -3206,7 +3206,7 @@ describe('the frame bridge', () => {
 
   it('names every method and event of the protocol once, each with its permission', () => {
     expect(Object.fromEntries(Object.entries(FRAME_METHODS).map(([name, gate]) => [name, gate.permission]))).toEqual({
-      'panel.close': null, 'command.set': null, 'state.set': null, 'session.set': null, 'outputs.open': null,
+      'workspace.close': null, 'command.set': null, 'state.set': null, 'session.set': null, 'outputs.open': null,
       'data.query': 'scene:read',
       'selection.get': 'selection', 'selection.clear': 'selection', 'model.highlight': 'selection', 'model.pick': 'selection', 'model.endPick': 'selection',
       'document.read': null, 'document.write': null,
@@ -3224,7 +3224,7 @@ describe('the frame bridge', () => {
     expect('constructor' in FRAME_METHODS).toBe(false);
     expect('toString' in FRAME_EVENTS).toBe(false);
     // Every handler answers a row of the table, and every row has its handler.
-    expect(Object.keys(FramedPanel.HANDLERS).sort()).toEqual(Object.keys(FRAME_METHODS).sort());
+    expect(Object.keys(FramedWorkspace.HANDLERS).sort()).toEqual(Object.keys(FRAME_METHODS).sort());
   });
 
   it('names the views a picture may be taken from as the agent\'s screenshot names them', () => {
@@ -3307,7 +3307,7 @@ describe('FrameThemes', () => {
     }
   });
 
-  it('tells a listener the theme when data-theme changes, until it is unsubscribed, and a real panel passes it to its frame', async () => {
+  it('tells a listener the theme when data-theme changes, until it is unsubscribed, and a real workspace passes it to its frame', async () => {
     const seen: FrameTheme[] = [];
     const stop = FrameThemes.observe(next => seen.push(next));
     document.documentElement.setAttribute('data-theme', 'fluidcad-light');
@@ -3318,9 +3318,9 @@ describe('FrameThemes', () => {
     await settle();
     expect(seen).toHaveLength(1);
 
-    // The panel with the page's own theme, not the fake.
-    panel.dispose();
-    panel = host.register(SHEETS, FramedPanel.module({ url: URL, permissions: [] }));
+    // The workspace with the page's own theme, not the fake.
+    workspace.dispose();
+    workspace = host.register(SHEETS, FramedWorkspace.module({ url: URL, permissions: [] }));
     await settle();
     hello(open());
     expect(sent[0].theme).toMatchObject({ name: 'fluidcad-dark', scheme: 'dark' });

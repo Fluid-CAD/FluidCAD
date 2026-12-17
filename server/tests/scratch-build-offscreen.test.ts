@@ -14,11 +14,11 @@ import configurations from '../../lib/dist/core/configurations.js';
 import { defineProvider } from '../../lib/dist/sdk/provider.js';
 import { Providers } from '../../lib/dist/sdk/provider-registry.js';
 
-// The scratch build as panels build off-screen models
+// The scratch build as workspaces build off-screen models
 // (`docs/offscreen-models-plan.md`, WP 5.11b.1): one export of a file, a row
 // and a base of the request's, the parameters, rows, scene facts and exports
 // in the facts, the providers' answers asked before the scene is freed, and
-// a store of the panels' own. Over a real project and engine first: rows,
+// a store of the workspaces' own. Over a real project and engine first: rows,
 // exports, scene facts, provider answers and the live session are the
 // kernel's. The engine a project loads there is Node's own copy of the
 // library while this file's imports are the test runner's, so what goes
@@ -212,7 +212,7 @@ describe('an off-screen build over a project', () => {
       const fixed = { fixed: [{ face: 3 }] };
       const liveDefault = server.query('flat-patterns')!.value;
       const liveFixed = server.query('flat-patterns', fixed)!.value;
-      for (const request of [{ exportName: 'tray' }, {}, { exportName: 'tray', base: 'literals' as const, store: 'panel' as const }]) {
+      for (const request of [{ exportName: 'tray' }, {}, { exportName: 'tray', base: 'literals' as const, store: 'workspace' as const }]) {
         const outcome = await built({ file: tray, ...request, queries: [{ provider: 'flat-patterns' }, { provider: 'flat-patterns', args: fixed }] });
         const answers = server.scratchAnswers(outcome.id, request.store);
         expect(answers?.map(answer => Object.keys(answer))).toEqual([['provider', 'value'], ['provider', 'args', 'value']]);
@@ -268,19 +268,19 @@ describe('an off-screen build over a project', () => {
     expect((await built(request)).reused).toBe(true);
   });
 
-  it('keeps the panels\' builds apart from the chat\'s: their own ids, answers and reuse', async () => {
+  it('keeps the workspaces\' builds apart from the chat\'s: their own ids, answers and reuse', async () => {
     const request: Omit<ScratchBuildRequest, 'file'> = { exportName: 'peg', queries: [{ provider: 'flat-patterns' }], reuse: true };
     const chat = await built(request);
-    const panel = await built({ ...request, store: 'panel' });
-    expect(panel.reused).toBeUndefined();
-    expect(panel.id).not.toBe(chat.id);
-    expect(server.panelBuilds.get(panel.id)).not.toBeNull();
-    expect(server.scratchBuilds.get(panel.id)).toBeNull();
-    expect(server.panelBuilds.get(chat.id)).toBeNull();
-    expect(server.scratchAnswers(panel.id, 'panel')).toHaveLength(1);
-    expect(server.scratchAnswers(panel.id)).toBeNull();
-    expect((await built({ ...request, store: 'panel' })).id).toBe(panel.id);
-    expect((await server.scratchBuildCost({ file: parts, ...request, store: 'panel' }))?.reusable).toMatchObject({ id: panel.id, reused: true });
+    const workspace = await built({ ...request, store: 'workspace' });
+    expect(workspace.reused).toBeUndefined();
+    expect(workspace.id).not.toBe(chat.id);
+    expect(server.workspaceBuilds.get(workspace.id)).not.toBeNull();
+    expect(server.scratchBuilds.get(workspace.id)).toBeNull();
+    expect(server.workspaceBuilds.get(chat.id)).toBeNull();
+    expect(server.scratchAnswers(workspace.id, 'workspace')).toHaveLength(1);
+    expect(server.scratchAnswers(workspace.id)).toBeNull();
+    expect((await built({ ...request, store: 'workspace' })).id).toBe(workspace.id);
+    expect((await server.scratchBuildCost({ file: parts, ...request, store: 'workspace' }))?.reusable).toMatchObject({ id: workspace.id, reused: true });
   });
 
   it('touches nothing live with every new field set', async () => {
@@ -291,11 +291,11 @@ describe('an off-screen build over a project', () => {
       configuration: 'Default',
       params: { Thickness: 9 },
       queries: [{ provider: 'flat-patterns' }],
-      store: 'panel',
+      store: 'workspace',
     });
     expect(outcome.state).toBe('rendered');
     expect(live()).toEqual(before);
-    const whole = await built({ base: 'literals', configuration: 'Default', queries: [{ provider: 'flat-patterns' }], store: 'panel' });
+    const whole = await built({ base: 'literals', configuration: 'Default', queries: [{ provider: 'flat-patterns' }], store: 'workspace' });
     expect(whole.state).toBe('rendered');
     expect(live()).toEqual(before);
   });
@@ -492,16 +492,16 @@ describe('an off-screen build and the file\'s session', () => {
 
   it('keeps the hub\'s refusal: a host without a render overlay builds nothing off screen', async () => {
     (host as any).setRenderOverlay = undefined;
-    await expect(build({ exportName: 'model', base: 'literals', store: 'panel' })).rejects.toMatchObject({ status: 501 });
+    await expect(build({ exportName: 'model', base: 'literals', store: 'workspace' })).rejects.toMatchObject({ status: 501 });
   });
 
-  it('lets the panels\' builds and the chat\'s keep their own: one store filling does not push the other out', async () => {
+  it('lets the workspaces\' builds and the chat\'s keep their own: one store filling does not push the other out', async () => {
     const chat = await build({ base: 'literals' });
     for (let i = 0; i < ScratchBuildStore.MAX_BUILDS + 2; i++) {
-      await build({ base: 'literals', params: { Width: i }, store: 'panel' });
+      await build({ base: 'literals', params: { Width: i }, store: 'workspace' });
     }
     expect(server.scratchBuilds.get(chat.id)).not.toBeNull();
-    expect(server.panelBuilds.stats().builds).toBe(ScratchBuildStore.MAX_BUILDS);
+    expect(server.workspaceBuilds.stats().builds).toBe(ScratchBuildStore.MAX_BUILDS);
     expect(server.scratchBuilds.stats().builds).toBe(1);
   });
 });

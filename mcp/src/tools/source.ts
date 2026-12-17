@@ -941,7 +941,7 @@ export type TryBuildFacts = {
    */
   geometry?: string;
   /**
-   * What the engine adds for a panel's off-screen model
+   * What the engine adds for a workspace's off-screen model
    * (`docs/offscreen-models-plan.md`, WP 5.11b.1): the parameters the build
    * ran with, its rows, the scene's facts and the exports it built.
    * `try_build` leaves them out of what the model reads, which stays as it
@@ -1154,7 +1154,7 @@ export async function tryBuild(input: TryBuildInput): Promise<ToolResult<TryBuil
   });
   if (built.ok && built.data.state !== 'compile-error') {
     // A digest for a host comparing two builds, and what the engine tells a
-    // panel's off-screen model: nothing the model reads.
+    // workspace's off-screen model: nothing the model reads.
     const { geometry: _geometry, params: _params, configurations: _configurations, sceneFacts: _sceneFacts, exports: _exports, ...facts } = built.data;
     return ok(facts);
   }

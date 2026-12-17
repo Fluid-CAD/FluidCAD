@@ -10,7 +10,7 @@ export type CoreSceneFact = 'sheetMetal' | 'mates' | 'sectionView';
 /**
  * Short yes-or-no statements about a rendered scene, told with every render
  * as the names of the ones that hold (`docs/workspace-panels-plan.md`, 2.5
- * and WP 4.1). A panel waits on one (`PanelSpec.when`), and its launcher
+ * and WP 4.1). A workspace waits on one (`WorkspaceSpec.when`), and its launcher
  * says why it is off while that one does not hold: the Flat Pattern cell
  * in a part with no sheet metal.
  *
@@ -22,7 +22,7 @@ export type CoreSceneFact = 'sheetMetal' | 'mates' | 'sectionView';
  * - Each registered provider's whose fact holds, by the provider's id
  *   (`ProviderSpec.fact`).
  *
- * They are asked after every render, whether any panel waits on them or
+ * They are asked after every render, whether any workspace waits on them or
  * not, so each is read off what the render built and computes nothing of
  * its own: no unfolding, no solve. A fact that throws does not hold; it
  * never fails the render.

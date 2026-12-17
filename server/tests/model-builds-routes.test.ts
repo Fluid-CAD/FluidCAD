@@ -18,11 +18,11 @@ import param from '../../lib/dist/core/param.js';
 import part from '../../lib/dist/core/part.js';
 import configurations from '../../lib/dist/core/configurations.js';
 
-// The panels' build route (`docs/offscreen-models-plan.md`, WP 5.11b.2):
+// The workspaces' build route (`docs/offscreen-models-plan.md`, WP 5.11b.2):
 // `POST /api/model-builds` builds a project model or an installed
-// package's part off screen — never text of the request's — in the panels'
+// package's part off screen — never text of the request's — in the workspaces'
 // own store, one build at a time and behind the user's renders, and answers
-// the outcome cut to what a panel may read. First the route over a stubbed
+// the outcome cut to what a workspace may read. First the route over a stubbed
 // build (validation, refusals, the cut of the answer, the stores' ids);
 // then the line and the engine's turns; then renders first over a server
 // whose host is faked (a build that holds the lock, a build that holds the
@@ -43,7 +43,7 @@ async function quietly<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** An express app with the panels' and the chat's build routes over one engine, listening on a free port. */
+/** An express app with the workspaces' and the chat's build routes over one engine, listening on a free port. */
 async function serve(
   engine: FluidCadServer,
   project: string,
@@ -94,7 +94,7 @@ function holdTheProcess(ms: number): void {
   }
 }
 
-/** Every field a scratch build's outcome has, a few a panel must not be told among them. */
+/** Every field a scratch build's outcome has, a few a workspace must not be told among them. */
 function rendered(file: string, extra: Partial<Exclude<ScratchBuildOutcome, { state: 'compile-error' }>> = {}): ScratchBuildOutcome {
   return {
     state: 'rendered',
@@ -155,16 +155,16 @@ describe('the model build route', () => {
     answer = request => rendered(request.file);
   });
 
-  it('hands the engine a panel build: the panels\' store, reuse, the literals unless the session is asked for', async () => {
+  it('hands the engine a workspace build: the workspaces\' store, reuse, the literals unless the session is asked for', async () => {
     const file = `${project}/parts/plate.part.js`;
     const queries = [{ provider: 'flat-patterns' }, { provider: '@acme/nest:sheets', args: { gap: 2 } }];
     expect((await post({ file: 'parts/plate.part.js', exportName: 'plate', params: { Width: 80 }, configuration: 'Wide', queries })).status).toBe(200);
-    expect(requests[0]).toEqual({ file, store: 'panel', reuse: true, base: 'literals', exportName: 'plate', params: { Width: 80 }, configuration: 'Wide', queries });
+    expect(requests[0]).toEqual({ file, store: 'workspace', reuse: true, base: 'literals', exportName: 'plate', params: { Width: 80 }, configuration: 'Wide', queries });
     expect((await post({ file, base: 'session' })).status).toBe(200);
-    expect(requests[1]).toEqual({ file, store: 'panel', reuse: true, base: 'session' });
+    expect(requests[1]).toEqual({ file, store: 'workspace', reuse: true, base: 'session' });
   });
 
-  it('answers the outcome a panel may read: names for paths, no source locations, nothing else of the build', async () => {
+  it('answers the outcome a workspace may read: names for paths, no source locations, nothing else of the build', async () => {
     const { status, body } = await post({ file: 'parts/plate.part.js', exportName: 'plate' });
     expect(status).toBe(200);
     const sent = rendered(`${project}/parts/plate.part.js`) as Exclude<ScratchBuildOutcome, { state: 'compile-error' }>;
@@ -332,24 +332,24 @@ describe('the model build route', () => {
     expect(await post({ file: 'parts/plate.part.js' })).toEqual({ status: 500, body: { error: 'kernel said no in parts/plate.part.js' } });
   });
 
-  it('serves meshes and answers of the panels\' store only: a chat build\'s id is a 404 here, and a panel\'s on the chat\'s route', async () => {
+  it('serves meshes and answers of the workspaces\' store only: a chat build\'s id is a 404 here, and a workspace\'s on the chat\'s route', async () => {
     const meshes = (id: string) => ({ id, file: `${project}/parts/plate.part.js`, sceneKind: 'part' as const, unit: 'mm' as const, objects: [{ id: 'row', sceneShapes: [] }] });
-    const panelId = ScratchBuildStore.newId();
+    const workspaceId = ScratchBuildStore.newId();
     const chatId = ScratchBuildStore.newId();
-    engine.panelBuilds.put(meshes(panelId), undefined, [
+    engine.workspaceBuilds.put(meshes(workspaceId), undefined, [
       { provider: 'flat-patterns', value: [{ partName: 'Tray' }] },
       { provider: 'broken', error: `failed reading ${project}/parts/plate.part.js`, name: 'Error' },
     ]);
     engine.scratchBuilds.put(meshes(chatId), undefined, [{ provider: 'flat-patterns', value: [] }]);
 
-    expect(await call(served.base, `/api/model-builds/${panelId}/meshes`)).toEqual({ status: 200, body: meshes(panelId) });
-    expect(await call(served.base, `/api/model-builds/${panelId}/answers`)).toEqual({
+    expect(await call(served.base, `/api/model-builds/${workspaceId}/meshes`)).toEqual({ status: 200, body: meshes(workspaceId) });
+    expect(await call(served.base, `/api/model-builds/${workspaceId}/answers`)).toEqual({
       status: 200,
       body: { answers: [{ provider: 'flat-patterns', value: [{ partName: 'Tray' }] }, { provider: 'broken', error: 'failed reading parts/plate.part.js', name: 'Error' }] },
     });
     expect((await call(served.base, `/api/model-builds/${chatId}/meshes`)).status).toBe(404);
     expect((await call(served.base, `/api/model-builds/${chatId}/answers`)).status).toBe(404);
-    expect((await call(served.base, `/api/scratch-build/${panelId}/meshes`)).status).toBe(404);
+    expect((await call(served.base, `/api/scratch-build/${workspaceId}/meshes`)).status).toBe(404);
     expect((await call(served.base, `/api/scratch-build/${chatId}/meshes`)).status).toBe(200);
     for (const id of [ScratchBuildStore.newId(), 'not-an-id', encodeURIComponent('../../etc/passwd')]) {
       expect((await call(served.base, `/api/model-builds/${id}/meshes`)).status).toBe(404);
@@ -417,7 +417,7 @@ describe('the model build line and the engine\'s turns', () => {
     } as unknown as Pick<FluidCadServer, 'scratchBuild' | 'engineTurns'>;
     return { turns, started, releases, engine };
   }
-  const request = (n: number): ModelBuildRequest => ({ file: `/ws/m${n}.part.js`, store: 'panel', reuse: true, base: 'literals' });
+  const request = (n: number): ModelBuildRequest => ({ file: `/ws/m${n}.part.js`, store: 'workspace', reuse: true, base: 'literals' });
 
   it('lets one build at a time near the engine, in the order asked', async () => {
     const { started, releases, engine } = heldEngine();
@@ -780,14 +780,14 @@ describe('a model build with values and a row', () => {
     expect((await post({ exportName: 'washer' })).body.error).not.toContain(project);
   });
 
-  it('answers a build of the same inputs from the panels\' store, and never from the chat\'s', async () => {
+  it('answers a build of the same inputs from the workspaces\' store, and never from the chat\'s', async () => {
     const first = await post({ params: { Width: 21 } });
     const again = await post({ params: { Width: 21 } });
     expect(again.body).toMatchObject({ id: first.body.id, reused: true });
     const chat = await quietly(() => server.scratchBuild({ file, base: 'literals', params: { Width: 22 }, reuse: true })) as Exclude<ScratchBuildOutcome, { state: 'compile-error' }>;
-    const panel = await post({ params: { Width: 22 } });
-    expect(panel.body.reused).toBeUndefined();
-    expect(panel.body.id).not.toBe(chat.id);
+    const workspace = await post({ params: { Width: 22 } });
+    expect(workspace.body.reused).toBeUndefined();
+    expect(workspace.body.id).not.toBe(chat.id);
   });
 });
 

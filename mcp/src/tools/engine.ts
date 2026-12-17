@@ -383,7 +383,7 @@ export type PackInput = ProjectArg & {
 /**
  * The archive's identity, and what it holds by folder: the features in
  * `features/`, the parts in `parts/`, the assemblies in `assemblies/`,
- * `models` (parts + assemblies), the `docs/` pages and the panels.
+ * `models` (parts + assemblies), the `docs/` pages and the workspaces.
  * `contents` and `warnings` (undocumented fields, broken doc links, an
  * unused `ui/` folder; the package still packed) are what `fluidcad pack --json` prints under the same keys.
  */

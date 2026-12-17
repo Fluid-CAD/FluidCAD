@@ -323,13 +323,13 @@ html.fluidcad-editor-animating {
   display: block;
 }
 
-/* A panel in the full slot (PanelHost: a document's tab, an `.html` page)
+/* A workspace in the full slot (WorkspaceHost: a document's tab, an `.html` page)
    takes the model's place. The host hides #fluidcad-scene itself and marks
-   the viewer with data-panel-full; the readouts that sit over the scene on a
-   layer above the panel's (the bottom-right status row, the measure panel,
+   the viewer with data-workspace-full; the readouts that sit over the scene on a
+   layer above the workspace's (the bottom-right status row, the measure panel,
    the shape properties card, a pick's hint) step back with the scene until
    it leaves. Hidden, not removed: each keeps its own state for the way back. */
-[data-panel-full] > [data-scene-overlay] {
+[data-workspace-full] > [data-scene-overlay] {
   visibility: hidden;
 }
 

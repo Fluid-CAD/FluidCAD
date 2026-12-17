@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ModelBuilds, type ModelBuild, type ModelBuildMeshes, type ModelPictureRenderer } from '../src/workspace/model-builds';
 
-// The page's off-screen model builds for panels (docs/offscreen-models-plan.md,
+// The page's off-screen model builds for workspaces (docs/offscreen-models-plan.md,
 // WP 5.11b.3), against a fake server: one request at a time for the page, a
 // waiting build dropped, the named answers kept with the build, a query not
 // named building again with it added, a build the server let go built again

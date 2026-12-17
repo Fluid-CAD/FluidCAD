@@ -6,12 +6,12 @@ import { Navbar } from '../src/ui/navbar/navbar';
 import { ToolIndex, toolIndex } from '../src/ui/quick-find/tool-index';
 import { ShortcutManager } from '../src/ui/shortcut-manager';
 import { CommandRegistry, commandRegistry, type CommandContext } from '../src/workspace/commands';
-import type { PanelContext, PanelSpec } from '../src/workspace/panel';
-import { PanelHost } from '../src/workspace/panel-host';
+import type { WorkspaceContext, WorkspaceSpec } from '../src/workspace/workspace';
+import { WorkspaceHost } from '../src/workspace/workspace-host';
 
 // The command registry (docs/workspace-panels-plan.md, WP 2.2): one
 // declaration per command, read by Quick Find (through the tool index), the
-// keyboard (one ShortcutManager), a toolbar dropdown's cells and a panel's
+// keyboard (one ShortcutManager), a toolbar dropdown's cells and a workspace's
 // title bar. Each test builds its own registry over its own index, but for
 // the custom features menu, which registers on the page's.
 
@@ -345,7 +345,7 @@ describe('a package\'s shortcuts', () => {
     expect(shortcuts.bindings()).toEqual(['mod+k']);
   });
 
-  it('a panel\'s button of a package gives way too: the panel is not refused', () => {
+  it('a workspace\'s button of a package gives way too: the workspace is not refused', () => {
     const container = document.createElement('div');
     const scene = document.createElement('div');
     container.appendChild(scene);
@@ -353,23 +353,23 @@ describe('a package\'s shortcuts', () => {
     const shortcuts = keyboard();
     const registry = new CommandRegistry({ shortcuts });
     registry.register({ id: 'part:add', title: 'Add', shortcut: 'mod+shift+a' }, () => {});
-    const host = new PanelHost({
+    const host = new WorkspaceHost({
       container, scene,
       highlight: { draw: () => {} },
       sceneKind: () => 'part',
       projectKey: async () => '/ws',
       commands: registry,
     });
-    const panel = host.register({
+    const workspace = host.register({
       id: '@acme/nest:sheets',
       title: 'Sheets',
       slot: 'split',
       package: '@acme/nest',
-      commands: [{ id: 'add', title: 'Add a sheet', iconSrc: 'api/panels/asset?panel=x&path=ui%2Fadd.svg', shortcut: 'mod+shift+a' }],
+      commands: [{ id: 'add', title: 'Add a sheet', iconSrc: 'api/workspaces/asset?workspace=x&path=ui%2Fadd.svg', shortcut: 'mod+shift+a' }],
     }, { mount: () => ({}) });
     expect(registry.get('@acme/nest:sheets.add')!.shortcutUnbound).toBe('Ctrl+Shift+A is not bound: FluidCAD uses it.');
-    const img = panel.surface.root.querySelector<HTMLImageElement>('[data-ref="add"] img')!;
-    expect(img.getAttribute('src')).toBe('api/panels/asset?panel=x&path=ui%2Fadd.svg');
+    const img = workspace.surface.root.querySelector<HTMLImageElement>('[data-ref="add"] img')!;
+    expect(img.getAttribute('src')).toBe('api/workspaces/asset?workspace=x&path=ui%2Fadd.svg');
     expect(img.alt).toBe('');
   });
 });
@@ -468,8 +468,8 @@ describe('a toolbar dropdown\'s tools', () => {
   });
 });
 
-describe('a panel\'s buttons', () => {
-  const STEPS: PanelSpec = {
+describe('a workspace\'s buttons', () => {
+  const STEPS: WorkspaceSpec = {
     id: 'steps',
     title: 'Steps',
     slot: 'split',
@@ -489,7 +489,7 @@ describe('a panel\'s buttons', () => {
     const index = new ToolIndex();
     const shortcuts = keyboard();
     const registry = new CommandRegistry({ index, shortcuts });
-    const host = new PanelHost({
+    const host = new WorkspaceHost({
       container, scene,
       highlight: { draw: () => {} },
       sceneKind: () => 'part',
@@ -497,8 +497,8 @@ describe('a panel\'s buttons', () => {
       commands: registry,
     });
     const ran: string[] = [];
-    let context!: PanelContext;
-    const panel = host.register(STEPS, {
+    let context!: WorkspaceContext;
+    const workspace = host.register(STEPS, {
       mount: (mounted) => {
         context = mounted;
         mounted.command('numbers').onRun(() => ran.push('numbers'));
@@ -506,12 +506,12 @@ describe('a panel\'s buttons', () => {
         return {};
       },
     });
-    const button = (ref: string) => panel.surface.root.querySelector<HTMLButtonElement>(`[data-ref="${ref}"]`)!;
-    return { host, panel, index, registry, shortcuts, ran, context: () => context, button };
+    const button = (ref: string) => workspace.surface.root.querySelector<HTMLButtonElement>(`[data-ref="${ref}"]`)!;
+    return { host, workspace, index, registry, shortcuts, ran, context: () => context, button };
   }
 
-  it('are commands named after the panel, in Quick Find only while it is open', () => {
-    const { panel, index, ran } = mount();
+  it('are commands named after the workspace, in Quick Find only while it is open', () => {
+    const { workspace, index, ran } = mount();
     const numbers = index.get('steps.numbers')!;
     const add = index.get('steps.add')!;
     expect([numbers.label, numbers.tip, numbers.bench, numbers.iconSrc, numbers.iconSvg])
@@ -521,21 +521,21 @@ describe('a panel\'s buttons', () => {
 
     expect(numbers.isAvailable()).toBe(false);
     expect(index.search('numbers')).toEqual([]);
-    panel.setOpen(true);
+    workspace.setOpen(true);
     expect(numbers.isAvailable()).toBe(true);
     expect(index.search('numbers').map(match => match.tool.id)).toEqual(['steps.numbers']);
     expect(index.search('new step').map(match => match.tool.id)).toEqual(['steps.add']);
-    // Run from Quick Find, the panel's own handler does the work.
+    // Run from Quick Find, the workspace's own handler does the work.
     numbers.run();
     expect(ran).toEqual(['numbers']);
-    panel.setOpen(false);
+    workspace.setOpen(false);
     expect(numbers.isAvailable()).toBe(false);
   });
 
-  it('the title bar draws them: a press runs the command, and the button shows what the panel or anyone sets on it', () => {
-    const { panel, registry, index, ran, context, button } = mount();
-    panel.setOpen(true);
-    const bar = [...panel.surface.root.querySelectorAll<HTMLButtonElement>('[data-ref="panel-bar"] > button')];
+  it('the title bar draws them: a press runs the command, and the button shows what the workspace or anyone sets on it', () => {
+    const { workspace, registry, index, ran, context, button } = mount();
+    workspace.setOpen(true);
+    const bar = [...workspace.surface.root.querySelectorAll<HTMLButtonElement>('[data-ref="workspace-bar"] > button')];
     expect(bar.map(each => [each.dataset.ref, each.title])).toEqual([
       ['numbers', 'Show the step numbers'], ['add', 'Add a step'], ['close', 'Close Steps'],
     ]);
@@ -561,22 +561,22 @@ describe('a panel\'s buttons', () => {
     registry.get('steps.add')!.setBlocked(null);
     expect(button('add').title).toBe('Add a step');
 
-    expect(() => context().command('remove')).toThrow('Panel "steps" declares no command "remove".');
+    expect(() => context().command('remove')).toThrow('Workspace "steps" declares no command "remove".');
   });
 
-  it('a panel\'s shortcut runs its command while the panel is open', () => {
-    const { panel, shortcuts, ran } = mount();
+  it('a workspace\'s shortcut runs its command while the workspace is open', () => {
+    const { workspace, shortcuts, ran } = mount();
     shortcuts.enable();
     press('a', { ctrlKey: true, shiftKey: true });
     expect(ran).toEqual([]);
-    panel.setOpen(true);
+    workspace.setOpen(true);
     press('a', { ctrlKey: true, shiftKey: true });
     expect(ran).toEqual(['add']);
   });
 
-  it('leave with the panel: disposed, its commands and keys are gone, and it can be registered again', () => {
-    const { host, panel, registry, index, shortcuts } = mount();
-    panel.dispose();
+  it('leave with the workspace: disposed, its commands and keys are gone, and it can be registered again', () => {
+    const { host, workspace, registry, index, shortcuts } = mount();
+    workspace.dispose();
     expect(registry.list()).toEqual([]);
     expect(index.get('steps.numbers')).toBeNull();
     expect(shortcuts.bindings()).toEqual([]);
@@ -585,7 +585,7 @@ describe('a panel\'s buttons', () => {
     expect(again.surface.root.querySelector('[data-ref="numbers"]')).not.toBeNull();
   });
 
-  it('a panel whose shortcut another command holds is refused whole', () => {
+  it('a workspace whose shortcut another command holds is refused whole', () => {
     const { host, registry } = mount();
     expect(() => host.register({ ...STEPS, id: 'more' }, { mount: () => ({}) })).toThrow('Shortcut "mod+shift+a" is already registered');
     expect(registry.list().map(spec => spec.id)).toEqual(['steps.numbers', 'steps.add']);
@@ -593,14 +593,14 @@ describe('a panel\'s buttons', () => {
 
   // A document's page in the model's place (an `.html` tab): its buttons are
   // all the page's toolbar shows while it is open.
-  it('a full panel\'s are toolbar cells, all the page\'s toolbar shows while it is open, and none is in its title bar', () => {
+  it('a full workspace\'s are toolbar cells, all the page\'s toolbar shows while it is open, and none is in its title bar', () => {
     const container = document.createElement('div');
     const scene = document.createElement('div');
     container.appendChild(scene);
     document.body.appendChild(container);
     const registry = new CommandRegistry({ index: new ToolIndex(), shortcuts: keyboard() });
     const covers: (HTMLElement | null)[] = [];
-    const host = new PanelHost({
+    const host = new WorkspaceHost({
       container, scene,
       highlight: { draw: () => {} },
       sceneKind: () => 'part',
@@ -609,7 +609,7 @@ describe('a panel\'s buttons', () => {
       toolbar: { cover: tools => covers.push(tools) },
     });
     const ran: string[] = [];
-    let context!: PanelContext;
+    let context!: WorkspaceContext;
     const page = host.register({ ...STEPS, id: 'page', title: 'Page', slot: 'full' }, {
       mount: (mounted) => {
         context = mounted;
@@ -621,9 +621,9 @@ describe('a panel\'s buttons', () => {
     expect(page.surface.root.querySelector('button')).toBeNull();
     expect(covers).toEqual([]);
 
-    host.openForDocument({ panel: 'page' }, '/ws/a.html');
+    host.openForDocument({ workspace: 'page' }, '/ws/a.html');
     const tools = covers.at(-1)!;
-    expect(tools.dataset).toMatchObject({ ref: 'panel-tools', panel: 'page' });
+    expect(tools.dataset).toMatchObject({ ref: 'workspace-tools', workspace: 'page' });
     const cell = (ref: string) => tools.querySelector<HTMLButtonElement>(`[data-ref="${ref}"]`)!;
     // Captioned as the toolbar's tools are, the short name else the tooltip; the tooltip on the wrapper.
     expect([...tools.querySelectorAll<HTMLButtonElement>('button')].map(button => [

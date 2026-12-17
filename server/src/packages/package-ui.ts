@@ -1,11 +1,11 @@
 import fs from 'fs';
 import path from 'path';
 import { HtmlDocuments } from '../html-view/html-document.ts';
-import { PanelKit } from '../html-view/panel-kit.ts';
+import { WorkspaceKit } from '../html-view/workspace-kit.ts';
 import { PackageContributions } from './package-contributions.ts';
 import { PackageLayout } from './package-manifest.ts';
 import { PackageName } from './package-name.ts';
-import { PanelCatalog, type PanelPages } from './panel-catalog.ts';
+import { WorkspaceCatalog, type WorkspacePages } from './workspace-catalog.ts';
 import type { PackageResolver } from './resolver.ts';
 import { Semver } from './semver.ts';
 
@@ -29,11 +29,11 @@ const DOCUMENT_TYPE = 'text/html; charset=utf-8';
 
 /**
  * Which file of a package's `ui/` folder a request names, for the route that
- * serves a panel's page and the files beside it (`routes/package-ui.ts`).
+ * serves a workspace's page and the files beside it (`routes/package-ui.ts`).
  * These files go to a browser, so everything about a request is checked
  * here, and what is in doubt is refused:
  *
- * - only a package the panel catalog lists with a panel (`PanelCatalog`):
+ * - only a package the workspace catalog lists with a workspace (`WorkspaceCatalog`):
  *   one the project pins, at exactly the pinned version and with the
  *   pinned files; the newest version in the user library of one it does
  *   not pin; or the open project's own package;
@@ -46,7 +46,7 @@ const DOCUMENT_TYPE = 'text/html; charset=utf-8';
  *   real `ui/` folder, itself inside the package (for the project's own:
  *   inside the project), and that is within the size pack allows;
  * - but under `_fluidcad/`, a name that is FluidCAD's in every package,
- *   only the panel kit's files (`PanelKit`), never the package's own: the
+ *   only the workspace kit's files (`WorkspaceKit`), never the package's own: the
  *   page of any package the rules above serve finds them beside its own.
  */
 export class PackageUi {
@@ -62,9 +62,9 @@ export class PackageUi {
     if (bad) {
       return bad;
     }
-    const pages = PanelCatalog.pages(project, name, version, resolver);
+    const pages = WorkspaceCatalog.pages(project, name, version, resolver);
     if (!pages) {
-      return { status: 404, code: 'not-offered', error: `${name} ${version} adds no panel to this project.` };
+      return { status: 404, code: 'not-offered', error: `${name} ${version} adds no workspace to this project.` };
     }
     return PackageUi.locate(pages, segments);
   }
@@ -75,9 +75,9 @@ export class PackageUi {
     if (bad) {
       return bad;
     }
-    const pages = PanelCatalog.pages(project, null, null);
+    const pages = WorkspaceCatalog.pages(project, null, null);
     if (!pages) {
-      return { status: 404, code: 'not-offered', error: 'This project is not a package that declares a panel.' };
+      return { status: 404, code: 'not-offered', error: 'This project is not a package that declares a workspace.' };
     }
     return PackageUi.locate(pages, segments);
   }
@@ -112,7 +112,7 @@ export class PackageUi {
   }
 
   /** The checks that need the package: the path is one it ships, of a type a page loads, and really inside its `ui/`. */
-  private static locate(pages: PanelPages, segments: readonly string[]): PackageUiFile | PackageUiRefusal {
+  private static locate(pages: WorkspacePages, segments: readonly string[]): PackageUiFile | PackageUiRefusal {
     if (pages.problem !== undefined) {
       return { status: 404, code: 'unusable', error: pages.problem };
     }
@@ -130,7 +130,7 @@ export class PackageUi {
     const document = HtmlDocuments.isDocument(packagePath);
     const type = document ? DOCUMENT_TYPE : HtmlDocuments.fileType(packagePath);
     if (!PackageLayout.isUiFile(packagePath) || type === null) {
-      return { status: 415, code: 'not-served', error: `${packagePath} is not a file a panel's page loads (pages, styles, scripts, pictures, fonts, JSON).` };
+      return { status: 415, code: 'not-served', error: `${packagePath} is not a file a workspace's page loads (pages, styles, scripts, pictures, fonts, JSON).` };
     }
     let home: string;
     let root: string;
@@ -162,20 +162,20 @@ export class PackageUi {
   }
 
   /**
-   * A file of the panel kit, which FluidCAD lends every package's page under
+   * A file of the workspace kit, which FluidCAD lends every package's page under
    * `_fluidcad/`: the reserved name wins over anything the package holds by
    * it. A name the kit does not have is not found, and so is the kit in a
    * build that lacks it.
    */
   private static kit(segments: readonly string[], packagePath: string): PackageUiFile | PackageUiRefusal {
-    const name = segments.length === 2 && segments[0] === PanelKit.DIR ? segments[1] : null;
-    if (name === null || !PanelKit.FILES.includes(name)) {
-      return { status: 404, code: 'not-found', error: `FluidCAD lends a panel's page ${PanelKit.FILES.map((file) => `${PanelKit.DIR}/${file}`).join(', ')} and nothing else under ${PanelKit.DIR}/.` };
+    const name = segments.length === 2 && segments[0] === WorkspaceKit.DIR ? segments[1] : null;
+    if (name === null || !WorkspaceKit.FILES.includes(name)) {
+      return { status: 404, code: 'not-found', error: `FluidCAD lends a workspace's page ${WorkspaceKit.FILES.map((file) => `${WorkspaceKit.DIR}/${file}`).join(', ')} and nothing else under ${WorkspaceKit.DIR}/.` };
     }
-    const file = PanelKit.file(name);
+    const file = WorkspaceKit.file(name);
     const type = HtmlDocuments.fileType(name);
     if (file === null || type === null) {
-      return { status: 404, code: 'not-found', error: `This FluidCAD's build is missing ${PanelKit.DIR}/${name}.` };
+      return { status: 404, code: 'not-found', error: `This FluidCAD's build is missing ${WorkspaceKit.DIR}/${name}.` };
     }
     return { file, packagePath, type, document: false };
   }

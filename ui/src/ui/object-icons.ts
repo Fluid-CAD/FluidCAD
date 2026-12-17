@@ -122,7 +122,7 @@ export const DEFAULT_ICON_SRC = iconUrl('solid');
 export const ICON_IMG_FALLBACK = `onerror="this.onerror=null;this.src='${DEFAULT_ICON_SRC}'"`;
 
 /**
- * An icon `<img>` built in code: a picture a package gives (a panel's, a
+ * An icon `<img>` built in code: a picture a package gives (a workspace's, a
  * command's), set only as the image's source and never as markup. A
  * picture that does not load shows the default icon instead, once.
  */

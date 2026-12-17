@@ -1,13 +1,13 @@
 import fs from 'fs';
 import path from 'path';
-import { PANEL_API_VERSION } from '../../../lib/dist/sdk/version.js';
+import { WORKSPACE_API_VERSION } from '../../../lib/dist/sdk/version.js';
 import { readProjectConfig } from '../project-config.ts';
 import {
   PackageContributions,
   type PackageCommand,
   type PackageContributionSet,
   type PackageDocument,
-  type PackagePanel,
+  type PackageWorkspace,
   type PackagePermission,
 } from './package-contributions.ts';
 import { PackageLayout } from './package-manifest.ts';
@@ -24,35 +24,35 @@ type CatalogSource = {
    * which is read from its `fluidcad.json`.
    */
   package: PackageRef | null;
-  /** What the package's panels may ask of the host. */
+  /** What the package's workspaces may ask of the host. */
   permissions: PackagePermission[];
   /**
    * Why the package can't be used here (its files differ from the pin, or
    * this engine is too old), worded as the render would refuse it: the
-   * page says so instead of opening anything of it. On a panel, also why
-   * the package's panels alone can't open here: they were packed against a
-   * newer panel API than this engine's.
+   * page says so instead of opening anything of it. On a workspace, also why
+   * the package's workspaces alone can't open here: they were packed against a
+   * newer workspace API than this engine's.
    */
   problem?: string;
 };
 
-/** A panel as the page reads it: the declaration, with its id keyed by its package (`@acme/nest:sheets`). */
-export type PanelCatalogEntry = PackagePanel & CatalogSource;
+/** A workspace as the page reads it: the declaration, with its id keyed by its package (`@acme/nest:sheets`). */
+export type WorkspaceCatalogEntry = PackageWorkspace & CatalogSource;
 
 /**
  * A command as the page reads it: the declaration, with its id keyed by its
- * package (`@acme/nest:nest`), and so the panel its `run` opens. An output
+ * package (`@acme/nest:nest`), and so the workspace its `run` opens. An output
  * a `run` names stays as written.
  */
 export type CommandCatalogEntry = PackageCommand & CatalogSource;
 
-export type PanelCatalogList = { panels: PanelCatalogEntry[]; commands: CommandCatalogEntry[] };
+export type WorkspaceCatalogList = { workspaces: WorkspaceCatalogEntry[]; commands: CommandCatalogEntry[] };
 
 /** Where a catalog asset is, or the answer that refuses it. */
-export type PanelAssetLookup = { file: string } | { status: number; error: string };
+export type WorkspaceAssetLookup = { file: string } | { status: number; error: string };
 
-/** A package of the catalog that declares a panel, as the route serving its pages reads it. */
-export type PanelPages = {
+/** A package of the catalog that declares a workspace, as the route serving its pages reads it. */
+export type WorkspacePages = {
   name: string;
   /** The directory `ui/` sits in: the installed package, or the project. */
   directory: string;
@@ -68,14 +68,14 @@ export type PanelPages = {
  * where the package's files are.
  */
 export type CatalogDocument = {
-  /** The package's name, which keys the kind and the panel it opens. */
+  /** The package's name, which keys the kind and the workspace it opens. */
   name: string;
   /** As on every entry of the catalog: null for the open project's own package. */
   package: PackageRef | null;
   document: PackageDocument;
   /** The directory `ui/` sits in: the installed package, or the project. */
   directory: string;
-  /** Why the panel the document opens can't open here: the package's problem, or its panels'. */
+  /** Why the workspace the document opens can't open here: the package's problem, or its workspaces'. */
   problem?: string;
 };
 
@@ -84,13 +84,13 @@ type Contributor = CatalogSource & {
   name: string;
   contributions: PackageContributionSet;
   /**
-   * Why its panels, and they alone, can't open here: they were packed
-   * against a newer panel API than this engine's, or one of its provider
+   * Why its workspaces, and they alone, can't open here: they were packed
+   * against a newer workspace API than this engine's, or one of its provider
    * modules did not load (`PackageProviders.problemOf`). Its commands, its
    * icons and the rest of the package are untouched; a command that opens
-   * one of these panels is refused on the page with the panel's launcher.
+   * one of these workspaces is refused on the page with the workspace's launcher.
    */
-  panelProblem?: string;
+  workspaceProblem?: string;
   /** The directory `ui/` sits in: the installed package, or the project. */
   directory: string;
   /** The package paths it ships, from its manifest; null for the project, which ships what `ui/` holds. */
@@ -98,7 +98,7 @@ type Contributor = CatalogSource & {
 };
 
 /**
- * The panels and commands the packages of a project add to the page, read
+ * The workspaces and commands the packages of a project add to the page, read
  * from their declarations without running any package code:
  *
  * - every package the feature catalog offers features from
@@ -108,67 +108,67 @@ type Contributor = CatalogSource & {
  *   (`package.availability`);
  * - the open project's own package, when the project is one, from the
  *   `package` block of its `fluidcad.json`: the author has not packed, and
- *   tries a panel from the project's own `ui/` folder.
+ *   tries a workspace from the project's own `ui/` folder.
  *
  * Ids are keyed by the package (`PackageContributions.keyOf`), so two
- * packages' panels never share one. A pin of the project's own name is
+ * packages' workspaces never share one. A pin of the project's own name is
  * left out: the author's block is the one being tried.
  *
- * A package packed against a newer panel API than this engine's
- * (`PANEL_API_VERSION`) has its panels listed with a `problem` saying so,
+ * A package packed against a newer workspace API than this engine's
+ * (`WORKSPACE_API_VERSION`) has its workspaces listed with a `problem` saying so,
  * and nothing else of it changes: its features and parts do not depend on
- * its panels. So does a package one of whose provider modules did not load
- * in the engine (`PackageProviders`): its panels would ask what it could
+ * its workspaces. So does a package one of whose provider modules did not load
+ * in the engine (`PackageProviders`): its workspaces would ask what it could
  * not tell.
  *
- * A panel's `when` that is no core fact names one of the package's own
+ * A workspace's `when` that is no core fact names one of the package's own
  * providers by its plain id; it is keyed by the package here
  * (`PackageContributions.factOf`), as the engine keys the provider, which
  * tells the fact by its key.
  */
-export class PanelCatalog {
+export class WorkspaceCatalog {
   /** The catalog of `project`: the pins (by name), the library's packages (by name), then the project's own; empty without a project. */
-  static of(project: string | null, resolver?: PackageResolver): PanelCatalogList {
-    const panels: PanelCatalogEntry[] = [];
+  static of(project: string | null, resolver?: PackageResolver): WorkspaceCatalogList {
+    const workspaces: WorkspaceCatalogEntry[] = [];
     const commands: CommandCatalogEntry[] = [];
-    for (const contributor of PanelCatalog.contributors(project, resolver)) {
+    for (const contributor of WorkspaceCatalog.contributors(project, resolver)) {
       const source: CatalogSource = {
         package: contributor.package,
         permissions: [...contributor.permissions],
         ...(contributor.problem !== undefined ? { problem: contributor.problem } : {}),
       };
       const key = (id: string) => PackageContributions.keyOf(contributor.name, id);
-      const panelSource: CatalogSource = contributor.problem === undefined && contributor.panelProblem !== undefined
-        ? { ...source, problem: contributor.panelProblem }
+      const workspaceSource: CatalogSource = contributor.problem === undefined && contributor.workspaceProblem !== undefined
+        ? { ...source, problem: contributor.workspaceProblem }
         : source;
-      for (const panel of contributor.contributions.panels) {
-        const when = panel.when !== undefined ? { when: PackageContributions.factOf(contributor.name, panel.when) } : {};
-        panels.push({ ...panel, id: key(panel.id), ...when, ...panelSource });
+      for (const workspace of contributor.contributions.workspaces) {
+        const when = workspace.when !== undefined ? { when: PackageContributions.factOf(contributor.name, workspace.when) } : {};
+        workspaces.push({ ...workspace, id: key(workspace.id), ...when, ...workspaceSource });
       }
       for (const command of contributor.contributions.commands) {
-        const run = 'panel' in command.run ? { ...command.run, panel: key(command.run.panel) } : command.run;
+        const run = 'workspace' in command.run ? { ...command.run, workspace: key(command.run.workspace) } : command.run;
         commands.push({ ...command, id: key(command.id), run, ...source });
       }
     }
-    return { panels, commands };
+    return { workspaces, commands };
   }
 
   /**
-   * The file behind an icon of the package that declares the panel or
+   * The file behind an icon of the package that declares the workspace or
    * command `key`. `packagePath` must be a path under `ui/` that the
    * package ships (its manifest lists it; for the project's own package,
    * `ui/` holds it), and the file must stay inside the package's `ui/`
    * once links are resolved. A package that can't be used here serves
    * nothing.
    */
-  static asset(project: string | null, key: string, packagePath: string, resolver?: PackageResolver): PanelAssetLookup {
+  static asset(project: string | null, key: string, packagePath: string, resolver?: PackageResolver): WorkspaceAssetLookup {
     const { packageName, id } = PackageContributions.parseKey(key);
-    const contributor = PanelCatalog.contributors(project, resolver).find((candidate) =>
+    const contributor = WorkspaceCatalog.contributors(project, resolver).find((candidate) =>
       candidate.name === packageName
-      && (candidate.contributions.panels.some((panel) => panel.id === id)
+      && (candidate.contributions.workspaces.some((workspace) => workspace.id === id)
         || candidate.contributions.commands.some((command) => command.id === id)));
     if (!contributor) {
-      return { status: 404, error: `no panel or command '${key}' in this project` };
+      return { status: 404, error: `no workspace or command '${key}' in this project` };
     }
     if (contributor.problem !== undefined) {
       return { status: 404, error: contributor.problem };
@@ -197,14 +197,14 @@ export class PanelCatalog {
 
   /**
    * Where the pages of a package are, for the route that serves them
-   * (`PackageUi`): the package of the catalog that declares a panel, by its
+   * (`PackageUi`): the package of the catalog that declares a workspace, by its
    * name and, for an installed one, its exact version; `version` null asks
    * for the open project's own package. Null when the catalog lists no
    * such package, so nothing of a package the page is not offered is served.
    */
-  static pages(project: string | null, name: string | null, version: string | null, resolver?: PackageResolver): PanelPages | null {
-    const contributor = PanelCatalog.contributors(project, resolver).find((candidate) =>
-      candidate.contributions.panels.length > 0
+  static pages(project: string | null, name: string | null, version: string | null, resolver?: PackageResolver): WorkspacePages | null {
+    const contributor = WorkspaceCatalog.contributors(project, resolver).find((candidate) =>
+      candidate.contributions.workspaces.length > 0
       && (version === null
         ? candidate.package === null
         : candidate.package !== null && candidate.name === name && candidate.package.version === version));
@@ -229,13 +229,13 @@ export class PanelCatalog {
    */
   static documents(project: string | null, resolver?: PackageResolver): CatalogDocument[] {
     const rank = (contributor: Contributor): number => (contributor.package === null ? 1 : contributor.package.availability === 'library' ? 2 : 0);
-    const contributors = PanelCatalog.contributors(project, resolver);
+    const contributors = WorkspaceCatalog.contributors(project, resolver);
     const ordered = contributors.map((contributor, index) => ({ contributor, index }))
       .sort((a, b) => rank(a.contributor) - rank(b.contributor) || a.index - b.index)
       .map(({ contributor }) => contributor);
     const out: CatalogDocument[] = [];
     for (const contributor of ordered) {
-      const problem = contributor.problem ?? contributor.panelProblem;
+      const problem = contributor.problem ?? contributor.workspaceProblem;
       for (const document of contributor.contributions.documents ?? []) {
         out.push({
           name: contributor.name,
@@ -249,9 +249,9 @@ export class PanelCatalog {
     return out;
   }
 
-  /** Why a package's panels stay off on this engine, while the rest of it works. */
-  static newerPanelApiSentence(name: string, version: string, panelApi: number): string {
-    return `${name} ${version}'s panels need a newer FluidCAD (panel API ${panelApi}; this one has ${PANEL_API_VERSION}). `
+  /** Why a package's workspaces stay off on this engine, while the rest of it works. */
+  static newerWorkspaceApiSentence(name: string, version: string, workspaceApi: number): string {
+    return `${name} ${version}'s workspaces need a newer FluidCAD (workspace API ${workspaceApi}; this one has ${WORKSPACE_API_VERSION}). `
       + 'Its features and parts still work.';
   }
 
@@ -268,9 +268,9 @@ export class PanelCatalog {
       if (offer.name === own?.name) {
         continue;
       }
-      const panelApi = PackageContributions.newerPanelApi(offer.manifest, PANEL_API_VERSION);
-      const panelProblem = panelApi !== null
-        ? PanelCatalog.newerPanelApiSentence(offer.name, offer.version, panelApi)
+      const workspaceApi = PackageContributions.newerWorkspaceApi(offer.manifest, WORKSPACE_API_VERSION);
+      const workspaceProblem = workspaceApi !== null
+        ? WorkspaceCatalog.newerWorkspaceApiSentence(offer.name, offer.version, workspaceApi)
         : PackageProviders.problemOf(offer.name, offer.version);
       out.push({
         name: offer.name,
@@ -280,11 +280,11 @@ export class PanelCatalog {
         directory: offer.directory,
         files: Array.isArray(offer.manifest.files) ? offer.manifest.files : [],
         ...(offer.problem !== undefined ? { problem: offer.problem } : {}),
-        ...(panelProblem !== null ? { panelProblem } : {}),
+        ...(workspaceProblem !== null ? { workspaceProblem } : {}),
       });
     }
     if (own?.contributions) {
-      const panelProblem = PackageProviders.problemOf(own.name, null);
+      const workspaceProblem = PackageProviders.problemOf(own.name, null);
       out.push({
         name: own.name,
         package: null,
@@ -292,9 +292,9 @@ export class PanelCatalog {
         permissions: own.contributions.permissions,
         directory: project,
         files: null,
-        ...(panelProblem !== null ? { panelProblem } : {}),
+        ...(workspaceProblem !== null ? { workspaceProblem } : {}),
       });
     }
-    return out.filter((contributor) => contributor.contributions.panels.length > 0 || contributor.contributions.commands.length > 0);
+    return out.filter((contributor) => contributor.contributions.workspaces.length > 0 || contributor.contributions.commands.length > 0);
   }
 }

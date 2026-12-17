@@ -191,7 +191,7 @@ describe('POST /api/packages/install', () => {
 });
 
 describe('a package that opens a suffix a pinned package opens (WP 4.3)', () => {
-  /** An archive of `name` whose split panel opens `.job.json` files. */
+  /** An archive of `name` whose split workspace opens `.job.json` files. */
   function job(name: string, version = '0.1.0') {
     const files = { ...ArchiveFixture.defaultFiles(), 'ui/sheets.html': '<!doctype html>\n' };
     return inspect({
@@ -199,9 +199,9 @@ describe('a package that opens a suffix a pinned package opens (WP 4.3)', () => 
       version,
       files,
       manifest: {
-        panels: [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' }],
-        documents: [{ id: 'job', suffix: '.job.json', title: 'Nesting job', panel: 'sheets', subject: 'field' }],
-        panelApi: 1,
+        workspaces: [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' }],
+        documents: [{ id: 'job', suffix: '.job.json', title: 'Nesting job', workspace: 'sheets', subject: 'field' }],
+        workspaceApi: 1,
       },
     });
   }

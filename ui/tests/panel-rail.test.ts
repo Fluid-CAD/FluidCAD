@@ -219,12 +219,12 @@ describe('the Agent button (agent-chat-plan §10.1)', () => {
   });
 });
 
-// A workspace panel's button (D18/D25): a package's panel that asks for one.
+// A workspace's button (D18/D25): a package's workspace that asks for one.
 // Its buttons sit in a section of their own after the app's and before the
 // bug report; however many there are, the app's buttons stay put and the
 // section scrolls.
-describe('the panels\' buttons', () => {
-  function panel(id: string, label: string, state: { open?: boolean; blocked?: string | null } = {}) {
+describe('the workspaces\' buttons', () => {
+  function workspace(id: string, label: string, state: { open?: boolean; blocked?: string | null } = {}) {
     const toggle = vi.fn(() => { state.open = !state.open; });
     return {
       state,
@@ -232,7 +232,7 @@ describe('the panels\' buttons', () => {
       button: {
         id,
         label,
-        iconSrc: `api/panels/asset?panel=${encodeURIComponent(id)}&path=ui%2Ficon.svg`,
+        iconSrc: `api/workspaces/asset?workspace=${encodeURIComponent(id)}&path=ui%2Ficon.svg`,
         isOpen: () => state.open === true,
         blocked: () => state.blocked ?? null,
         toggle,
@@ -245,20 +245,20 @@ describe('the panels\' buttons', () => {
     return mount({ onToggleBugReport: () => { open = !open; }, isBugReportOpen: () => open });
   }
 
-  it('sit after the app\'s buttons and before the bug report, as images, and toggle their panel', () => {
+  it('sit after the app\'s buttons and before the bug report, as images, and toggle their workspace', () => {
     const h = withBug();
-    const section = h.container.querySelector<HTMLElement>('[data-ref="rail-panels"]')!;
+    const section = h.container.querySelector<HTMLElement>('[data-ref="rail-workspaces"]')!;
     expect(section.classList.contains('hidden')).toBe(true);
-    const sheets = panel('@acme/nest:sheets', 'Sheets (@acme/nest)');
-    const remove = h.rail.addPanel(sheets.button);
+    const sheets = workspace('@acme/nest:sheets', 'Sheets (@acme/nest)');
+    const remove = h.rail.addWorkspace(sheets.button);
     expect(section.classList.contains('hidden')).toBe(false);
     expect(h.buttons().map((b) => b.getAttribute('aria-label')))
       .toEqual(['Feature tree', 'Code editor', 'Sheets (@acme/nest)', 'Report a bug']);
     const button = h.button('Sheets (@acme/nest)');
     expect(section.contains(button)).toBe(true);
-    expect(button.dataset.panel).toBe('@acme/nest:sheets');
+    expect(button.dataset.workspace).toBe('@acme/nest:sheets');
     const img = button.querySelector('img')!;
-    expect(img.getAttribute('src')).toBe('api/panels/asset?panel=%40acme%2Fnest%3Asheets&path=ui%2Ficon.svg');
+    expect(img.getAttribute('src')).toBe('api/workspaces/asset?workspace=%40acme%2Fnest%3Asheets&path=ui%2Ficon.svg');
     expect(img.alt).toBe('');
     expect(button.querySelector('svg')).toBeNull();
 
@@ -273,15 +273,15 @@ describe('the panels\' buttons', () => {
 
     remove();
     remove();
-    expect(h.container.querySelector('[data-panel]')).toBeNull();
+    expect(h.container.querySelector('[data-workspace]')).toBeNull();
     expect(section.classList.contains('hidden')).toBe(true);
   });
 
-  it('a press does nothing while the panel cannot open, and the button says why', () => {
+  it('a press does nothing while the workspace cannot open, and the button says why', () => {
     const h = mount();
-    const flat = panel('@acme/nest:flat', 'Flat (@acme/nest)', { blocked: 'Open a sheet metal part first.' });
-    h.rail.addPanel(flat.button);
-    const button = h.container.querySelector<HTMLButtonElement>('[data-panel="@acme/nest:flat"]')!;
+    const flat = workspace('@acme/nest:flat', 'Flat (@acme/nest)', { blocked: 'Open a sheet metal part first.' });
+    h.rail.addWorkspace(flat.button);
+    const button = h.container.querySelector<HTMLButtonElement>('[data-workspace="@acme/nest:flat"]')!;
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(button.getAttribute('aria-label')).toBe('Flat (@acme/nest): Open a sheet metal part first.');
     expect(button.className).toContain('opacity-40');
@@ -298,9 +298,9 @@ describe('the panels\' buttons', () => {
     const setFloating = stubFloatQuery(false);
     const h = withBug();
     for (let i = 0; i < 30; i++) {
-      h.rail.addPanel(panel(`@acme/p${i}:main`, `Panel ${i}`).button);
+      h.rail.addWorkspace(workspace(`@acme/p${i}:main`, `Workspace ${i}`).button);
     }
-    const section = h.container.querySelector<HTMLElement>('[data-ref="rail-panels"]')!;
+    const section = h.container.querySelector<HTMLElement>('[data-ref="rail-workspaces"]')!;
     for (const name of ['overflow-y-auto', 'min-h-0', 'shrink']) {
       expect(section.classList.contains(name)).toBe(true);
     }
@@ -314,18 +314,18 @@ describe('the panels\' buttons', () => {
     setFloating(true);
     expect(section.classList.contains('overflow-y-auto')).toBe(true);
     expect(h.shell().className).toContain('max-h-[calc(100%-var(--fluidcad-chrome-top,104px)-24px)]');
-    expect(h.button('Panel 0').className).toContain('btn-circle');
-    expect(h.button('Panel 0').parentElement!.className).toContain('pointer-events-auto');
+    expect(h.button('Workspace 0').className).toContain('btn-circle');
+    expect(h.button('Workspace 0').parentElement!.className).toContain('pointer-events-auto');
     expect(h.buttons().at(-1)!.getAttribute('aria-label')).toBe('Report a bug');
   });
 
   it('their tooltip is drawn outside the scrolling section, and a title with markup is text', () => {
     const h = mount();
-    const evil = panel('@evil/pkg:x', '<img src=x onerror=alert(1)> Evil (@evil/pkg)');
-    h.rail.addPanel(evil.button);
-    const button = h.container.querySelector<HTMLButtonElement>('[data-panel="@evil/pkg:x"]')!;
-    const tip = h.container.querySelector<HTMLElement>('[data-ref="rail-panel-tip"]')!;
-    const section = h.container.querySelector<HTMLElement>('[data-ref="rail-panels"]')!;
+    const evil = workspace('@evil/pkg:x', '<img src=x onerror=alert(1)> Evil (@evil/pkg)');
+    h.rail.addWorkspace(evil.button);
+    const button = h.container.querySelector<HTMLButtonElement>('[data-workspace="@evil/pkg:x"]')!;
+    const tip = h.container.querySelector<HTMLElement>('[data-ref="rail-workspace-tip"]')!;
+    const section = h.container.querySelector<HTMLElement>('[data-ref="rail-workspaces"]')!;
     expect(section.contains(tip)).toBe(false);
     expect(tip.classList.contains('tooltip-open')).toBe(false);
     // No daisyUI tooltip on the wrap: the scrolling section would cut it off.
@@ -335,7 +335,7 @@ describe('the panels\' buttons', () => {
     expect(tip.classList.contains('tooltip-open')).toBe(true);
     expect(tip.dataset.tip).toBe('<img src=x onerror=alert(1)> Evil (@evil/pkg)');
     expect(button.getAttribute('aria-label')).toBe('<img src=x onerror=alert(1)> Evil (@evil/pkg)');
-    // Only the panel's own icon is an image in the button; the title made none.
+    // Only the workspace's own icon is an image in the button; the title made none.
     expect(button.querySelectorAll('img')).toHaveLength(1);
     expect(h.container.querySelectorAll('img')).toHaveLength(1);
 

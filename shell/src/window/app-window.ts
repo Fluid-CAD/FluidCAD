@@ -733,7 +733,7 @@ export class AppWindow implements ReopenTarget {
     });
     // A frame stays on the origin of the window's own document. The engine's
     // page frames only pages the engine serves (an HTML view, a package
-    // panel's page), so a frame asking for anything else is leaving: another
+    // workspace's page), so a frame asking for anything else is leaving: another
     // site, a `data:` or `blob:` document, a shell document. The start
     // page's CSP already refuses to be framed; this stops the request from
     // being made at all.

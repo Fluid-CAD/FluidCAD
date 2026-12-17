@@ -96,7 +96,7 @@ export class FileTabs {
   private activePath: string | null = null;
   /** The model the scene belongs to — not necessarily the active tab. */
   private currentModelPath: string | null = null;
-  /** The tab whose content the workspace shows, which wears the underline: the model's, or a document's page in its place. */
+  /** The tab whose content the main area shows, which wears the underline: the model's, or a document's page in its place. */
   private shownPath: string | null = null;
   /**
    * The active tab the strip last scrolled into view. A change of active tab
@@ -176,7 +176,7 @@ export class FileTabs {
   /**
    * Show `tabs`, `activePath` the active one. `currentModelPath` is the
    * model the scene belongs to; `shownPath` the tab whose content fills the
-   * workspace, which wears the underline: the model's (the default), or a
+   * main area, which wears the underline: the model's (the default), or a
    * document whose page is in the model's place (an `.html` tab).
    */
   setTabs(
@@ -326,7 +326,7 @@ export class FileTabs {
       el.appendChild(this.buildCloseButton(tab, isActive));
     }
 
-    // What the workspace shows — the current model's scene, or a document's
+    // What the main area shows — the current model's scene, or a document's
     // page in its place — an underline says so without competing with the
     // active-tab background.
     if (tab.absPath === this.shownPath) {

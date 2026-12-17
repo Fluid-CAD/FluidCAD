@@ -654,10 +654,10 @@ export type UISceneRenderedMessage = {
    * The names of the scene's facts that hold: `sheetMetal` (a sheet metal
    * part to unfold), `mates` (an assembly with a mate), `sectionView` (a
    * saved section view), and each engine provider's whose fact holds, by
-   * its id. The page's panels wait on them (`PanelSpec.when`): the flat
+   * its id. The page's workspaces wait on them (`WorkspaceSpec.when`): the flat
    * pattern pane on `sheetMetal`. A compile error's replay carries the
    * last good scene's; a scene with nothing in it carries none. Absent from
-   * an engine that predates facts: then no panel is held back by one.
+   * an engine that predates facts: then no workspace is held back by one.
    */
   facts?: string[];
   params?: UIParamDefinition[];
@@ -913,8 +913,8 @@ export type UIFileEventMessage = {
 /**
  * An HTML view was shown, or replaced in place under its id
  * (`POST /api/html-view`, plan 2.9). The page lists an agent's view in its
- * Page panel and, with `reveal`, opens the panel on it — without taking the
- * keyboard. A replaced view a panel shows loads again. A file tab's view
+ * Page workspace and, with `reveal`, opens the workspace on it — without taking the
+ * keyboard. A replaced view a workspace shows loads again. A file tab's view
  * (`tab`) is that tab's page alone. The document itself is at
  * `/api/html-view/<id>/`, served isolated; nothing of it travels here.
  * UI-only — no editor host receives it.
@@ -932,13 +932,13 @@ export type UIHtmlViewMessage = {
   path?: string;
   absPath?: string;
   updatedAt: number;
-  /** Shown for a page's `.html` file tab, not by an agent: no Page panel lists it. */
+  /** Shown for a page's `.html` file tab, not by an agent: no Page workspace lists it. */
   tab?: true;
 };
 
 /**
  * An HTML view is gone (`DELETE /api/html-view/:id`, or the oldest let go to
- * make room): the Page panel drops it, and shows another or closes when it
+ * make room): the Page workspace drops it, and shows another or closes when it
  * was the one on screen; a file tab whose view it was asks for its file
  * again. UI-only.
  */

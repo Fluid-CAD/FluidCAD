@@ -4,7 +4,7 @@ import { formatShortcut, isChord, ShortcutManager, ShortcutTakenError } from '..
 /**
  * The page's commands (`docs/workspace-panels-plan.md`, 2.6): one
  * declaration per command, which every surface that offers it reads — the
- * toolbar cell, Quick Find, the shortcut, a panel's title bar button. A
+ * toolbar cell, Quick Find, the shortcut, a workspace's title bar button. A
  * surface registers what the command is ({@link CommandSpec}, plain data, as
  * a package's manifest will declare it) and what it does; it drives the
  * command's state through the handle it gets back, and every surface shows
@@ -19,18 +19,18 @@ export type CommandSpec = {
   /**
    * Unique on the page, and stable between sessions (Quick Find's pins keep
    * it): `part:flat-pattern` for a toolbar tool, `flat-pattern.fit` for a
-   * panel's button (`<panel id>.<command id>`).
+   * workspace's button (`<workspace id>.<command id>`).
    */
   id: string;
   /** Its name: what Quick Find lists it as. */
   title: string;
-  /** SVG markup, for a command drawn inline (a panel's title bar buttons). */
+  /** SVG markup, for a command drawn inline (a workspace's title bar buttons). */
   icon?: string;
   /** An image URL, for a command with a PNG icon (the toolbar's tools). */
   iconSrc?: string;
   /** What it does: a button's tooltip, and Quick Find's line beside the title. Default the title. */
   tip?: string;
-  /** Where its button sits: `panel:<panel id>` for a panel's title bar, or the toolbar group of a toolbar tool. */
+  /** Where its button sits: `workspace:<workspace id>` for a workspace's title bar, or the toolbar group of a toolbar tool. */
   toolbar?: string;
   /** A button that stays pressed (Bend extents): it says so with `aria-pressed`. */
   toggle?: boolean;
@@ -60,7 +60,7 @@ export type CommandSpec = {
 export type CommandBinding = {
   /** Exactly what a press of its button does. */
   run(): void;
-  /** Whether its button is on screen now (its toolbar shows it, its panel is open); default always. */
+  /** Whether its button is on screen now (its toolbar shows it, its workspace is open); default always. */
   isAvailable?(): boolean;
 };
 
@@ -203,7 +203,7 @@ export class CommandRegistry {
 
   /**
    * The packages in the order their shortcuts win over each other's, the
-   * first first (the panel catalog's: the project's pins, then the library's
+   * first first (the workspace catalog's: the project's pins, then the library's
    * packages, then the project's own). A package not named comes after
    * every one named. The shortcuts are bound again by it.
    */

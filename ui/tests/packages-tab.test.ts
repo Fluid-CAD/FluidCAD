@@ -176,12 +176,12 @@ describe('Settings → Packages', () => {
   });
 });
 
-describe('Settings → Packages: the panels a library package adds (WP 5.4)', () => {
+describe('Settings → Packages: the workspaces a library package adds (WP 5.4)', () => {
   const SHEETS = { id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' };
 
-  function withPanels(panels: unknown[], extra: Record<string, unknown> = {}) {
+  function withWorkspaces(workspaces: unknown[], extra: Record<string, unknown> = {}) {
     return FakePackagesClient.installed('@acme/nest', '0.3.0', {
-      manifest: FakePackagesClient.manifest({ name: '@acme/nest', version: '0.3.0', panelApi: 1, panels, ...extra }),
+      manifest: FakePackagesClient.manifest({ name: '@acme/nest', version: '0.3.0', workspaceApi: 1, workspaces, ...extra }),
     });
   }
 
@@ -191,53 +191,53 @@ describe('Settings → Packages: the panels a library package adds (WP 5.4)', ()
     return (key: string) => h.ref('library-list').querySelector<HTMLElement>(`[data-package="${key}"]`)!;
   }
 
-  it('lists a package\'s panels beside its features and parts, with what their pages may do, and nothing for one without', async () => {
-    const row = await rowsOf(withPanels([SHEETS], { permissions: ['scene:read', 'selection'] }), FakePackagesClient.installed('@acme/kit', '0.1.0'));
+  it('lists a package\'s workspaces beside its features and parts, with what their pages may do, and nothing for one without', async () => {
+    const row = await rowsOf(withWorkspaces([SHEETS], { permissions: ['scene:read', 'selection'] }), FakePackagesClient.installed('@acme/kit', '0.1.0'));
     const nest = row('@acme/nest@0.3.0');
-    expect(nest.textContent).toContain('2 features, 1 part, 1 panel · 48.6 kB');
-    expect(nest.querySelector('[data-ref="panels"]')!.textContent).toBe('Panel: Cut sheets');
+    expect(nest.textContent).toContain('2 features, 1 part, 1 workspace · 48.6 kB');
+    expect(nest.querySelector('[data-ref="workspaces"]')!.textContent).toBe('Workspace: Cut sheets');
     expect([...nest.querySelector('[data-ref="permissions"]')!.children].map((line) => line.textContent)).toEqual([
-      'Its panel can read the model on screen: which file is open, the name and type of each feature, '
+      'Its workspace can read the model on screen: which file is open, the name and type of each feature, '
         + 'its parameters, pictures of it, and what FluidCAD and installed packages work out from it, such as flat patterns.',
-      'Its panel can see what you point at and select in the 3D view, clear the selection, '
+      'Its workspace can see what you point at and select in the 3D view, clear the selection, '
         + 'light up faces and edges there, and ask you to click on the model to pick something.',
     ]);
-    expect(nest.querySelector('[data-ref="panel-api"]')).toBeNull();
+    expect(nest.querySelector('[data-ref="workspace-api"]')).toBeNull();
     const kit = row('@acme/kit@0.1.0');
-    expect(kit.querySelector('[data-ref="package-panels"]')).toBeNull();
+    expect(kit.querySelector('[data-ref="package-workspaces"]')).toBeNull();
     expect(kit.textContent).toContain('2 features, 1 part · 48.6 kB');
   });
 
-  it('says the panels read nothing when they ask for nothing, and stay off when they need a newer FluidCAD', async () => {
-    const row = await rowsOf(withPanels([SHEETS, { ...SHEETS, id: 'stock', title: 'Stock' }], { panelApi: 2 }));
+  it('says the workspaces read nothing when they ask for nothing, and stay off when they need a newer FluidCAD', async () => {
+    const row = await rowsOf(withWorkspaces([SHEETS, { ...SHEETS, id: 'stock', title: 'Stock' }], { workspaceApi: 2 }));
     const nest = row('@acme/nest@0.3.0');
-    expect(nest.querySelector('[data-ref="panels"]')!.textContent).toBe('Panels: Cut sheets, Stock');
-    expect(nest.querySelector('[data-ref="panel-api"]')!.textContent)
-      .toBe('Its panels need a newer FluidCAD (panel API 2; this one has 1); the rest of the package works.');
-    expect(nest.querySelector('[data-ref="permissions"]')!.textContent).toBe('Its panels draw in their own frame and read nothing of the model.');
+    expect(nest.querySelector('[data-ref="workspaces"]')!.textContent).toBe('Workspaces: Cut sheets, Stock');
+    expect(nest.querySelector('[data-ref="workspace-api"]')!.textContent)
+      .toBe('Its workspaces need a newer FluidCAD (workspace API 2; this one has 1); the rest of the package works.');
+    expect(nest.querySelector('[data-ref="permissions"]')!.textContent).toBe('Its workspaces draw in their own frame and read nothing of the model.');
   });
 
-  it('says a package\'s code runs whenever a project is open when it has providers or outputs, with panels or without', async () => {
-    const PROVIDER_CODE = 'Its code runs in FluidCAD whenever a project is open, to work out what its panels and exports show.';
+  it('says a package\'s code runs whenever a project is open when it has providers or outputs, with workspaces or without', async () => {
+    const PROVIDER_CODE = 'Its code runs in FluidCAD whenever a project is open, to work out what its workspaces and exports show.';
     const providers = [{ id: 'sheets', exportName: 'sheets', module: 'providers/sheets.provider.js', fact: true }];
     const outputsOnly = FakePackagesClient.installed('@acme/csv', '1.0.0', {
       manifest: FakePackagesClient.manifest({ name: '@acme/csv', version: '1.0.0', outputs: [{ id: 'csv' }] }),
     });
-    const row = await rowsOf(withPanels([SHEETS], { providers }), outputsOnly, FakePackagesClient.installed('@acme/kit', '0.1.0'));
+    const row = await rowsOf(withWorkspaces([SHEETS], { providers }), outputsOnly, FakePackagesClient.installed('@acme/kit', '0.1.0'));
     expect(row('@acme/nest@0.3.0').querySelector('[data-ref="provider-code"]')!.textContent).toBe(PROVIDER_CODE);
-    expect(row('@acme/nest@0.3.0').querySelector('[data-ref="panels"]')!.textContent).toBe('Panel: Cut sheets');
+    expect(row('@acme/nest@0.3.0').querySelector('[data-ref="workspaces"]')!.textContent).toBe('Workspace: Cut sheets');
     const csv = row('@acme/csv@1.0.0');
     expect(csv.querySelector('[data-ref="provider-code"]')!.textContent).toBe(PROVIDER_CODE);
-    expect(csv.querySelector('[data-ref="panels"]')).toBeNull();
+    expect(csv.querySelector('[data-ref="workspaces"]')).toBeNull();
     expect(row('@acme/kit@0.1.0').querySelector('[data-ref="provider-code"]')).toBeNull();
   });
 
-  it('shows a panel title with markup as text', async () => {
+  it('shows a workspace title with markup as text', async () => {
     const title = '<img src=x onerror="window.pwned=1">Sheets';
-    const row = await rowsOf(withPanels([{ ...SHEETS, title }]));
-    const panels = row('@acme/nest@0.3.0').querySelector<HTMLElement>('[data-ref="panels"]')!;
-    expect(panels.textContent).toBe(`Panel: ${title}`);
-    expect(panels.querySelector('img')).toBeNull();
+    const row = await rowsOf(withWorkspaces([{ ...SHEETS, title }]));
+    const workspaces = row('@acme/nest@0.3.0').querySelector<HTMLElement>('[data-ref="workspaces"]')!;
+    expect(workspaces.textContent).toBe(`Workspace: ${title}`);
+    expect(workspaces.querySelector('img')).toBeNull();
     expect((window as any).pwned).toBeUndefined();
   });
 });

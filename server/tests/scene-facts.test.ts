@@ -2,7 +2,7 @@
 // 4.1): every render asks the engine's scene manager which facts hold of
 // the scene (`sheetMetal`, `mates`, `sectionView`, a provider's) and the
 // render's data carries them; every `scene-rendered` the pages get carries
-// them too, a rollback's included, for the page's panels to wait on. The
+// them too, a rollback's included, for the page's workspaces to wait on. The
 // editor hosts' messages do not: no host reads them. An engine that
 // predates facts, or fails to tell them, leaves the field out, and the
 // render goes on.

@@ -22,8 +22,8 @@ import { Semver } from './semver.ts';
  * folders decide what a package exports (`PackageLayout`, HD20), and a
  * block that still has `exports` is refused with a sentence saying so.
  *
- * A package that adds panels or commands to the page declares them in the
- * block too, under `permissions`, `panels` and `commands`
+ * A package that adds workspaces or commands to the page declares them in the
+ * block too, under `permissions`, `workspaces` and `commands`
  * (`PackageContributions`); they are read into {@link contributions}.
  */
 export type PackageInfo = {
@@ -35,7 +35,7 @@ export type PackageInfo = {
   homepage?: string;
   keywords?: string[];
   minEngine?: string;
-  /** The panels, commands and permissions the block declares; absent when it declares none. */
+  /** The workspaces, commands and permissions the block declares; absent when it declares none. */
   contributions?: PackageContributionSet;
 };
 
@@ -219,7 +219,7 @@ export class PackageFields {
   /**
    * The block as the writer stores it: the identity keys in `INFO_KEYS`
    * order, then every other key of `existing` as it stands: the block's
-   * `permissions`, `panels` and `commands`, which only the author writes
+   * `permissions`, `workspaces` and `commands`, which only the author writes
    * (`info.contributions` is never written back), and whatever this engine
    * does not read (a newer engine's fields survive an older one's write).
    * An identity key `info` leaves out is removed, and so is a retired one.

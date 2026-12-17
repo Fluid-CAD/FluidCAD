@@ -53,7 +53,7 @@ import { createPartCatalogRouter } from './routes/part-catalog.ts';
 import { createScratchBuildRouter } from './routes/scratch-build.ts';
 import { createModelBuildsRouter } from './routes/model-builds.ts';
 import { createFeatureCatalogRouter } from './routes/feature-catalog.ts';
-import { createPanelCatalogRouter } from './routes/panel-catalog.ts';
+import { createWorkspaceCatalogRouter } from './routes/workspace-catalog.ts';
 import { createPackageUiRouter } from './routes/package-ui.ts';
 import { FeatureCatalog } from './feature-catalog/catalog.ts';
 import { createInstancePoseRouter } from './routes/instance-pose.ts';
@@ -436,10 +436,10 @@ app.use('/api', createHubRouter({
 app.use('/api', createHostActionsRouter({ send: sendToHost, hasHost: () => hosts.effectiveCapabilities() !== null }));
 app.use('/api', createPartCatalogRouter(fluidCadServer, PROJECT_PATH, editDispatcher));
 app.use('/api', createScratchBuildRouter(fluidCadServer, PROJECT_PATH));
-// The panels' off-screen builds: no model text, a store of their own, behind the user's renders.
+// The workspaces' off-screen builds: no model text, a store of their own, behind the user's renders.
 app.use('/api', createModelBuildsRouter(fluidCadServer, PROJECT_PATH));
 app.use('/api', createFeatureCatalogRouter(featureCatalog, PROJECT_PATH));
-app.use('/api', createPanelCatalogRouter(PROJECT_PATH));
+app.use('/api', createWorkspaceCatalogRouter(PROJECT_PATH));
 app.use('/api', createGlobalParamsRouter(globalParamsDeps));
 app.use('/api', createInstancePoseRouter(fluidCadServer, editDispatcher, PROJECT_PATH));
 app.use('/api', createSectionRouter(fluidCadServer, editDispatcher));
@@ -466,7 +466,7 @@ app.use('/api', createAgentRoutes({
   modelParams: () => fluidCadServer.getParamDefinitions(),
 }));
 // HTML views (docs/workspace-panels-plan.md, 2.9): pages shown in the page's
-// Page panel beside the model, by an agent or from a project .html file,
+// Page workspace beside the model, by an agent or from a project .html file,
 // each served isolated under /api/html-view/<id>/. Held in memory: a
 // restart forgets them.
 app.use('/api', createHtmlViewRouter({
@@ -475,7 +475,7 @@ app.use('/api', createHtmlViewRouter({
   broadcast: (msg) => broadcastToUI(msg),
   pages: () => [...core.uiClients].filter(client => client.ws.readyState === client.ws.OPEN).length,
 }));
-// The pages of package panels (docs/workspace-panels-plan.md, 2.11): a
+// The pages of package workspaces (docs/workspace-panels-plan.md, 2.11): a
 // package's ui/ folder, served isolated under /api/package-ui/ as an HTML
 // view is.
 app.use('/api', createPackageUiRouter(PROJECT_PATH));
@@ -590,8 +590,8 @@ function projectPackagesChanged(): void {
  * registries (`PackageProviders`, workspace-panels WP 5.7a): after the
  * engine starts, and wherever the packages, or the project's own
  * provider modules, may have changed. When anything changed, the page
- * reads the panel catalog again (a package whose module did not load has
- * its panels closed) and the current model renders again, for the facts
+ * reads the workspace catalog again (a package whose module did not load has
+ * its workspaces closed) and the current model renders again, for the facts
  * its scene tells (`SceneFacts`), which name the providers'. Never throws.
  */
 async function syncPackageProviders(): Promise<void> {
@@ -875,8 +875,8 @@ async function runLiveRender(
 async function processFile(filePath: string): Promise<void> {
   if (isDocumentFile(filePath)) {
     // A document (a params file, an `.html` page) is never the scene:
-    // opening one opens its panel or its code — the editor's business;
-    // nothing here changes.
+    // opening one opens the Parameters column or a workspace, or its code —
+    // the editor's business; nothing here changes.
     return;
   }
   const myVersion = ++renderVersion;

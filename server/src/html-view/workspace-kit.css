@@ -1,11 +1,11 @@
 /*
- * The panel kit's stylesheet, which FluidCAD lends every package panel's
+ * The workspace kit's stylesheet, which FluidCAD lends every package workspace's
  * page beside its own files: the page links it as
- * `_fluidcad/panel-kit.css` (`../_fluidcad/panel-kit.css` from a folder of
- * `ui/`), a name no package may use (`PanelKit`).
+ * `_fluidcad/workspace-kit.css` (`../_fluidcad/workspace-kit.css` from a folder of
+ * `ui/`), a name no package may use (`WorkspaceKit`).
  *
  * It gives text, buttons, fields, selects and tables the look of the app's
- * panels. Every colour is one of the theme's variables the panel client sets
+ * workspaces. Every colour is one of the theme's variables the workspace client sets
  * on the frame's root (`FrameThemes.VARIABLES`), so the page follows the
  * app's theme as they change; nothing here knows dark from light. Every rule
  * is wrapped in :where(), so it weighs nothing against the page's own rules.

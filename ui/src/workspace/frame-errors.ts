@@ -2,9 +2,9 @@
 const MAX_ERRORS = 50;
 
 /**
- * What a sandboxed frame's page reported going wrong, as its panel shows
+ * What a sandboxed frame's page reported going wrong, as its workspace shows
  * it: a quiet badge for the title bar that counts the errors, and the list
- * the badge opens, for the top of the body. The panel puts the two elements
+ * the badge opens, for the top of the body. The workspace puts the two elements
  * where it wants them. An error's text comes from the frame, so it is only
  * ever set as text.
  */

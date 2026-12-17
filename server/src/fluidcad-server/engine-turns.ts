@@ -2,7 +2,7 @@
 
 /**
  * What the engine is doing, counted, so that work nobody is looking at — a
- * panel's off-screen build (`docs/offscreen-models-plan.md`, D34) — can
+ * workspace's off-screen build (`docs/offscreen-models-plan.md`, D34) — can
  * stand behind the user's renders instead of in front of them.
  *
  * The kernel lock (`FluidCadServer.serialized`) is one promise chain, first

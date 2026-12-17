@@ -22,7 +22,7 @@ import { PackageProject } from './package-project.ts';
 // (fluidcad/sdk, fluidcad/sdk/kernel, fluidcad/units). It is packed with
 // the repository's engine, installed and pinned in a project whose model
 // imports nothing from it, and asked about that model the ways a user and
-// a panel ask: the query route, the scene's facts, the output. The custom
+// a workspace ask: the query route, the scene's facts, the output. The custom
 // features docs show this very module.
 
 const FIXTURE = path.resolve(__dirname, '../fixtures/parts-summary-project');

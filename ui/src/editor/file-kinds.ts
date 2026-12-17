@@ -3,7 +3,7 @@ import type { FileKindInfo, FileKindRefusal } from './editor-api';
 /**
  * The kinds of project file, as the server's registry lists them
  * (`GET /api/file-kinds`, `server/src/file-kinds.ts`): which tab is a model,
- * which a document and which panel opening it opens, and which kinds
+ * which a document and which workspace opening it opens, and which kinds
  * quick-open offers to create. Read here rather than kept as suffixes in
  * each place that asks.
  *
@@ -20,9 +20,9 @@ export class FileKinds {
   static readonly CORE: readonly FileKindInfo[] = [
     { id: 'part', suffix: '.part.js', aliases: ['.fluid.js'], role: 'model', sceneKind: 'part', title: 'Part', template: true },
     { id: 'assembly', suffix: '.assembly.js', role: 'model', sceneKind: 'assembly', title: 'Assembly', template: true },
-    { id: 'params', suffix: '.params.js', role: 'document', title: 'Global params', panel: 'parameters', subject: 'none', template: true },
+    { id: 'params', suffix: '.params.js', role: 'document', title: 'Global params', workspace: 'parameters', subject: 'none', template: true },
     { id: 'feature', suffix: '.feature.js', role: 'module', title: 'Feature', template: true },
-    { id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', panel: 'html-page', subject: 'none', template: false },
+    { id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', workspace: 'html-page', subject: 'none', template: false },
   ];
 
   private static kinds: readonly FileKindInfo[] = FileKinds.CORE;

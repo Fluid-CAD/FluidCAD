@@ -111,7 +111,7 @@ export type SceneRenderedData = {
   /**
    * The names of the scene's facts that hold (`sheetMetal`, `mates`,
    * `sectionView`, and each provider's whose fact holds, by its id): what
-   * the page's panels wait on (`PanelSpec.when`). Of the whole scene, so a
+   * the page's workspaces wait on (`WorkspaceSpec.when`). Of the whole scene, so a
    * rollback of it tells the same. Absent from an engine that predates
    * facts, and when the engine could not tell them.
    */

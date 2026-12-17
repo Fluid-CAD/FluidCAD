@@ -3,7 +3,7 @@ import type { LengthUnit } from './units/units';
 import type { ContactEntity } from '../../lib/assembly-solver/types.js';
 import type { FontMeasure, FontMeasureRequest } from '../../lib/io/drawing/imported-text.js';
 import type { MeshLookup } from './scene/scene-meshes';
-import type { HtmlViewEntry, HtmlViewFileRequest, HtmlViewReport } from './workspace/html-view-panel';
+import type { HtmlViewEntry, HtmlViewFileRequest, HtmlViewReport } from './workspace/html-view-workspace';
 import type {
   GlobalParamsSnapshot,
   SceneObjectMesh,
@@ -11206,8 +11206,8 @@ export function featureAssetUrl(id: string, path: string, revision = 0): string 
   return `api/features/asset?${qs.toString()}`;
 }
 
-/** A button of a package panel's title bar, as the panel catalog lists it. */
-export type PanelCatalogButton = {
+/** A button of a package workspace's title bar, as the workspace catalog lists it. */
+export type WorkspaceCatalogButton = {
   id: string;
   /** The tooltip. */
   title: string;
@@ -11219,22 +11219,22 @@ export type PanelCatalogButton = {
   shortcut?: string;
   /**
    * The button opens the part picker (WP 5.10), asking for this: a press
-   * opens it, and the panel's page is told what the user chose.
+   * opens it, and the workspace's page is told what the user chose.
    */
   pick?: { kinds?: ('part' | 'assembly')[]; multiple?: boolean; quantities?: boolean; hint?: string };
 };
 
-/** Where a catalog entry comes from, and what its package's panels may ask of the host. */
-export type PanelCatalogSource = {
+/** Where a catalog entry comes from, and what its package's workspaces may ask of the host. */
+export type WorkspaceCatalogSource = {
   /** The installed package it comes from; null for the open project's own, read from its `fluidcad.json`. */
   package: PackageRef | null;
   permissions: string[];
-  /** Why the package can't be used here: its panel is offered refused, saying this. */
+  /** Why the package can't be used here: its workspace is offered refused, saying this. */
   problem?: string;
 };
 
-/** A package's panel, as `GET /api/panels/catalog` lists it: its id keyed by the package (`@acme/nest:sheets`). */
-export type PanelCatalogEntry = PanelCatalogSource & {
+/** A package's workspace, as `GET /api/workspaces/catalog` lists it: its id keyed by the package (`@acme/nest:sheets`). */
+export type WorkspaceCatalogEntry = WorkspaceCatalogSource & {
   id: string;
   title: string;
   /** Its page: a package path under `ui/`. */
@@ -11248,11 +11248,11 @@ export type PanelCatalogEntry = PanelCatalogSource & {
   /** A button in the side rail. */
   rail?: boolean;
   split?: { ratio?: number; stackedRatio?: number };
-  commands?: PanelCatalogButton[];
+  commands?: WorkspaceCatalogButton[];
 };
 
-/** A package's command, as `GET /api/panels/catalog` lists it: keyed by the package (`@acme/nest:nest`), and so the panel its `run` opens. */
-export type CommandCatalogEntry = PanelCatalogSource & {
+/** A package's command, as `GET /api/workspaces/catalog` lists it: keyed by the package (`@acme/nest:nest`), and so the workspace its `run` opens. */
+export type CommandCatalogEntry = WorkspaceCatalogSource & {
   id: string;
   title: string;
   tip?: string;
@@ -11262,31 +11262,31 @@ export type CommandCatalogEntry = PanelCatalogSource & {
   /** The toolbar group its button sits in. */
   toolbar?: string;
   shortcut?: string;
-  run: { panel: string; args?: unknown } | { output: string; args?: unknown };
+  run: { workspace: string; args?: unknown } | { output: string; args?: unknown };
 };
 
 /**
- * The panels and commands the project's packages add to the page, and the
- * panel API the engine speaks (its `PANEL_API_VERSION`, kept equal to
+ * The workspaces and commands the project's packages add to the page, and the
+ * workspace API the engine speaks (its `WORKSPACE_API_VERSION`, kept equal to
  * `FRAME_API_VERSION`; absent from an engine older than the number).
  */
-export type PanelCatalog = { panels: PanelCatalogEntry[]; commands: CommandCatalogEntry[]; api?: number };
+export type WorkspaceCatalog = { workspaces: WorkspaceCatalogEntry[]; commands: CommandCatalogEntry[]; api?: number };
 
 /**
- * `GET /api/panels/catalog` — the panels and commands the project's
+ * `GET /api/workspaces/catalog` — the workspaces and commands the project's
  * packages and the project's own declare. Null when the server can't
  * answer.
  */
-export async function fetchPanelCatalog(signal?: AbortSignal): Promise<PanelCatalog | null> {
-  const data = await getJson<Partial<PanelCatalog>>('api/panels/catalog', undefined, signal);
-  if (!data || !Array.isArray(data.panels) || !Array.isArray(data.commands)) {
+export async function fetchWorkspaceCatalog(signal?: AbortSignal): Promise<WorkspaceCatalog | null> {
+  const data = await getJson<Partial<WorkspaceCatalog>>('api/workspaces/catalog', undefined, signal);
+  if (!data || !Array.isArray(data.workspaces) || !Array.isArray(data.commands)) {
     return null;
   }
-  return { panels: data.panels, commands: data.commands, ...(typeof data.api === 'number' ? { api: data.api } : {}) };
+  return { workspaces: data.workspaces, commands: data.commands, ...(typeof data.api === 'number' ? { api: data.api } : {}) };
 }
 
 /**
- * Where a package panel's page is served (`/api/package-ui/…`, the
+ * Where a package workspace's page is served (`/api/package-ui/…`, the
  * sandboxed route): an installed package's at its version, the open
  * project's own read from its `ui/` folder. `packagePath` is under `ui/`.
  */
@@ -11297,17 +11297,17 @@ export function packageUiUrl(ref: PackageRef | null, packagePath: string): strin
 }
 
 /**
- * Where an icon of a package's panel or command is served: `key` the
- * panel's or the command's keyed id, `packagePath` as its declaration names
+ * Where an icon of a package's workspace or command is served: `key` the
+ * workspace's or the command's keyed id, `packagePath` as its declaration names
  * it. `version` keeps a newer version's picture from being one cached for
  * an older.
  */
-export function panelAssetUrl(key: string, packagePath: string, version?: string): string {
-  const qs = new URLSearchParams({ panel: key, path: packagePath });
+export function workspaceAssetUrl(key: string, packagePath: string, version?: string): string {
+  const qs = new URLSearchParams({ workspace: key, path: packagePath });
   if (version) {
     qs.set('v', version);
   }
-  return `api/panels/asset?${qs.toString()}`;
+  return `api/workspaces/asset?${qs.toString()}`;
 }
 
 /** One thing a custom feature dialog picked for a value. */
@@ -11432,19 +11432,19 @@ export type PackageManifest = {
   features: PackageManifestFeature[];
   parts: PackageManifestPart[];
   /**
-   * The panel API its panels were packed against, when it has panels; an
-   * engine whose own (`FRAME_API_VERSION`) is lower refuses the panels and
+   * The workspace API its workspaces were packed against, when it has workspaces; an
+   * engine whose own (`FRAME_API_VERSION`) is lower refuses the workspaces and
    * loads the rest.
    */
-  panelApi?: number;
+  workspaceApi?: number;
   /**
-   * What its panels' pages may ask of the app, by name, as the manifest
+   * What its workspaces' pages may ask of the app, by name, as the manifest
    * declares them. Written by the package's author: the page reads only
-   * the names it knows (`PackageText.panelAccess`).
+   * the names it knows (`PackageText.workspaceAccess`).
    */
   permissions?: unknown[];
-  /** The panels it adds, as the manifest declares them; read leniently, every title set as text (`PackageText.panelsOf`). */
-  panels?: unknown[];
+  /** The workspaces it adds, as the manifest declares them; read leniently, every title set as text (`PackageText.workspacesOf`). */
+  workspaces?: unknown[];
   /** The commands it adds, as the manifest declares them. */
   commands?: unknown[];
   /**
@@ -11459,7 +11459,7 @@ export type PackageManifest = {
 };
 
 /** Something the consent dialog says before an install. */
-export type PackageWarning = { code: 'min-engine' | 'sdk-version' | 'panel-api' | string; message: string };
+export type PackageWarning = { code: 'min-engine' | 'sdk-version' | 'workspace-api' | string; message: string };
 
 /**
  * A package archive the engine checked and extracted, waiting for its
@@ -12353,7 +12353,7 @@ export class HttpPublishClient implements PublishClient {
 }
 
 // ---------------------------------------------------------------------------
-// HTML views: the pages agents show in the Page panel and the pages of
+// HTML views: the pages agents show in the Page workspace and the pages of
 // `.html` files' tabs, which the server holds and serves isolated under
 // `/api/html-view/<id>/` (docs/workspace-panels-plan.md, 2.9).
 // ---------------------------------------------------------------------------

@@ -89,11 +89,11 @@ describe('ProjectPackages.overview: the project as a package', () => {
 });
 
 // A package's kinds of document (workspace-panels-plan WP 4.3): a file of a
-// suffix opens one package's panel, so the project uses no two packages
+// suffix opens one package's workspace, so the project uses no two packages
 // that open one suffix. Pinning the second is refused, naming both, before
 // anything is written; installing it into the library is not.
 
-/** A hand-made archive of `name` whose panel opens `.job.json` files. */
+/** A hand-made archive of `name` whose workspace opens `.job.json` files. */
 function jobArchive(name: string, edit: (manifest: Record<string, any>) => void = () => {}): Promise<Buffer> {
   const files = {
     ...ArchiveFixture.defaultFiles(),
@@ -101,9 +101,9 @@ function jobArchive(name: string, edit: (manifest: Record<string, any>) => void 
     'ui/templates/job.json': '{\n  "model": ""\n}\n',
   };
   const manifest: Record<string, any> = {
-    panels: [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' }],
-    documents: [{ id: 'job', suffix: '.job.json', title: name === '@acme/kit' ? 'Nesting job' : 'Cutting job', panel: 'sheets', subject: 'field', template: 'ui/templates/job.json' }],
-    panelApi: 1,
+    workspaces: [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' }],
+    documents: [{ id: 'job', suffix: '.job.json', title: name === '@acme/kit' ? 'Nesting job' : 'Cutting job', workspace: 'sheets', subject: 'field', template: 'ui/templates/job.json' }],
+    workspaceApi: 1,
   };
   edit(manifest);
   return ArchiveFixture.zip({ name, files, manifest });
@@ -137,7 +137,7 @@ describe('ProjectPackages: two packages that open one suffix', () => {
     expect(err.code).toBe('document-suffix');
     expect(err.conflict).toBe(true);
     expect(err.message).toBe('@bea/nest opens .job.json files (Cutting job), and @acme/kit, which this project uses, already opens them (Nesting job). '
-      + 'A file can open only one package\'s panel, so @bea/nest was not added to the project. Remove @acme/kit from the project first to use @bea/nest here.');
+      + 'A file can open only one package\'s workspace, so @bea/nest was not added to the project. Remove @acme/kit from the project first to use @bea/nest here.');
     expect(fs.readFileSync(kit.at('fluidcad.json'), 'utf8')).toBe(config);
     expect(fs.existsSync(kit.at('packages/@bea/nest'))).toBe(false);
 

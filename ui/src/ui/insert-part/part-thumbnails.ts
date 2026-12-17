@@ -76,7 +76,7 @@ export type ThumbnailSubject = {
  * `size` is the side of the square picture in pixels: the Insert dialog's
  * tiles take the default, a tile shown larger (a chat card's variant) asks
  * for more. A call may ask for another width and height, and another named
- * view ({@link ThumbnailOptions}): a panel's picture of an off-screen
+ * view ({@link ThumbnailOptions}): a workspace's picture of an off-screen
  * build (`ModelBuilds.picture`). A call that asks for neither draws exactly
  * what it drew before those options existed.
  */

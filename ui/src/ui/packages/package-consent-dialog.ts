@@ -36,12 +36,12 @@ const WARNING = 'flex items-start gap-2 rounded-md px-3 py-2 text-xs leading-snu
  *
  * It shows what is about to run: the package's name, version and
  * description, its features (with their icons, served from the inspected
- * archive) and parts, its panels with what their pages may do (a sentence
+ * archive) and parts, its workspaces with what their pages may do (a sentence
  * a permission, or that they read nothing of the model) and where they can
  * be opened (from the library, every project), the engine it needs, the
- * engine's warnings (a newer engine, another SDK version, a newer panel
+ * engine's warnings (a newer engine, another SDK version, a newer workspace
  * API), and last the plain statement that a package's code runs in the
- * engine with the user's permissions: the panels' lines say what a panel's
+ * engine with the user's permissions: the workspaces' lines say what a workspace's
  * page may do, never what the package may. The user picks where it
  * goes (the user library, or the open project's `packages/` folder) and
  * confirms. A refusal shows the engine's sentence; the same version with
@@ -62,8 +62,8 @@ export class PackageConsentDialog {
   private inspection: PackageInspection | null = null;
   private resolve: ((outcome: PackageInstallOutcome | null) => void) | null = null;
   private target: PackageTarget = 'library';
-  /** Where the package's panels can be opened, which follows the target; null without panels. */
-  private panelScope: HTMLParagraphElement | null = null;
+  /** Where the package's workspaces can be opened, which follows the target; null without workspaces. */
+  private workspaceScope: HTMLParagraphElement | null = null;
   private _state: ConsentState = 'review';
 
   constructor(container: HTMLElement, private readonly client: PackagesClient) {
@@ -221,10 +221,10 @@ export class PackageConsentDialog {
       }
       this.body.appendChild(list);
     }
-    this.panelScope = null;
-    const panels = PackageText.panelsOf(manifest);
-    if (panels.length > 0) {
-      this.renderPanels(manifest, panels);
+    this.workspaceScope = null;
+    const workspaces = PackageText.workspacesOf(manifest);
+    if (workspaces.length > 0) {
+      this.renderWorkspaces(manifest, workspaces);
     }
 
     const engine = document.createElement('p');
@@ -265,22 +265,22 @@ export class PackageConsentDialog {
   }
 
   /**
-   * "Panels (n)": a row a panel with its title, then what their pages may
-   * do, a line each (`PackageText.panelAccess`), then where they can be
+   * "Workspaces (n)": a row a workspace with its title, then what their pages may
+   * do, a line each (`PackageText.workspaceAccess`), then where they can be
    * opened, which follows the target chosen below.
    */
-  private renderPanels(manifest: PackageInspection['manifest'], panels: { id: string; title: string }[]): void {
-    this.body.appendChild(PackageConsentDialog.section(`Panels (${panels.length})`));
+  private renderWorkspaces(manifest: PackageInspection['manifest'], workspaces: { id: string; title: string }[]): void {
+    this.body.appendChild(PackageConsentDialog.section(`Workspaces (${workspaces.length})`));
     const list = document.createElement('div');
-    list.dataset.ref = 'panels';
+    list.dataset.ref = 'workspaces';
     list.className = `${LIST} max-h-[110px]`;
-    for (const panel of panels) {
+    for (const workspace of workspaces) {
       const row = document.createElement('div');
       row.className = ROW;
-      row.dataset.panelId = panel.id;
+      row.dataset.workspaceId = workspace.id;
       const label = document.createElement('span');
       label.className = 'truncate';
-      label.textContent = panel.title;
+      label.textContent = workspace.title;
       row.appendChild(label);
       list.appendChild(row);
     }
@@ -289,18 +289,18 @@ export class PackageConsentDialog {
     const access = document.createElement('ul');
     access.dataset.ref = 'permissions';
     access.className = 'list-disc pl-4 mt-2 flex flex-col gap-1 text-xs text-base-content/80 leading-snug';
-    for (const line of PackageText.panelAccess(manifest)) {
+    for (const line of PackageText.workspaceAccess(manifest)) {
       const item = document.createElement('li');
       item.textContent = line;
       access.appendChild(item);
     }
     this.body.appendChild(access);
 
-    this.panelScope = document.createElement('p');
-    this.panelScope.dataset.ref = 'panel-scope';
-    this.panelScope.className = 'text-[11px] text-base-content/55 leading-snug mt-1.5';
-    this.panelScope.textContent = PackageText.panelScope(this.target, panels.length);
-    this.body.appendChild(this.panelScope);
+    this.workspaceScope = document.createElement('p');
+    this.workspaceScope.dataset.ref = 'workspace-scope';
+    this.workspaceScope.className = 'text-[11px] text-base-content/55 leading-snug mt-1.5';
+    this.workspaceScope.textContent = PackageText.workspaceScope(this.target, workspaces.length);
+    this.body.appendChild(this.workspaceScope);
   }
 
   private featureRow(feature: PackageInspection['manifest']['features'][number]): HTMLDivElement {
@@ -342,7 +342,7 @@ export class PackageConsentDialog {
       input.addEventListener('change', () => {
         if (input.checked) {
           this.target = value;
-          this.updatePanelScope();
+          this.updateWorkspaceScope();
         }
       });
       const text = document.createElement('span');
@@ -364,10 +364,10 @@ export class PackageConsentDialog {
     return wrap;
   }
 
-  /** The panels' line of where they can be opened, for the target chosen now. */
-  private updatePanelScope(): void {
-    if (this.panelScope && this.inspection) {
-      this.panelScope.textContent = PackageText.panelScope(this.target, PackageText.panelsOf(this.inspection.manifest).length);
+  /** The workspaces' line of where they can be opened, for the target chosen now. */
+  private updateWorkspaceScope(): void {
+    if (this.workspaceScope && this.inspection) {
+      this.workspaceScope.textContent = PackageText.workspaceScope(this.target, PackageText.workspacesOf(this.inspection.manifest).length);
     }
   }
 

@@ -35,7 +35,7 @@ type HeldPackage = {
   version: string | null;
   /** Takes out every provider and output it registered, outputs first. */
   unregister: () => void;
-  /** Why one of its modules registers nothing, for its panels. */
+  /** Why one of its modules registers nothing, for its workspaces. */
   problem?: string;
   /** The files its provider modules were built from: an edit to one loads them again (the project's own package). */
   deps: Set<string>;
@@ -43,7 +43,7 @@ type HeldPackage = {
 
 /**
  * The providers and outputs of the project's packages, in the engine's
- * registries (lib `Providers`, `Outputs`), for every package the panels are
+ * registries (lib `Providers`, `Outputs`), for every package the workspaces are
  * offered from (workspace-panels-plan D14, D20, WP 5.7a): the project's
  * pins, the newest version in the user library of each package it does not
  * pin, and the open project's own package. A model need not import a
@@ -70,7 +70,7 @@ type HeldPackage = {
  *
  * A module that throws as it evaluates registers nothing, and never fails
  * a render: it is logged with its package and file, and the package's
- * panels say why in the panel catalog ({@link problemOf}) and stay closed.
+ * workspaces say why in the workspace catalog ({@link problemOf}) and stay closed.
  * Its features and parts, which do not depend on it, still work.
  *
  * The registries and this class are the process's: one project per server,
@@ -117,7 +117,7 @@ export class PackageProviders {
 
   /**
    * Why the providers of package `name` registered nothing, or not all of
-   * them, as a sentence its panels show; null when they all loaded. A
+   * them, as a sentence its workspaces show; null when they all loaded. A
    * problem of another version than `version` (null: the project's own)
    * is not this package's.
    */
@@ -156,7 +156,7 @@ export class PackageProviders {
   static moduleProblemSentence(name: string, version: string | null, module: string, error: string, loaded = false): string {
     const who = version === null ? name : `${name} ${version}`;
     return `${who} could not ${loaded ? 'use' : 'load'} ${module}: ${PackageProviders.oneLine(error)} `
-      + 'Its panels stay closed until it loads; its features and parts still work.';
+      + 'Its workspaces stay closed until it loads; its features and parts still work.';
   }
 
   private static async syncNow(project: string | null, engine: ProviderModuleEngine, resolver?: PackageResolver): Promise<boolean> {
@@ -268,8 +268,8 @@ export class PackageProviders {
   }
 
   /**
-   * The packages whose provider modules the engine loads, as the panel
-   * catalog reads its packages (`PanelCatalog`): the offers
+   * The packages whose provider modules the engine loads, as the workspace
+   * catalog reads its packages (`WorkspaceCatalog`): the offers
    * (`PackageOffers`: the pins, then the library's packages the project
    * does not pin) that name a provider module in their manifest, a pin of
    * the project's own name left out, then the project's own package

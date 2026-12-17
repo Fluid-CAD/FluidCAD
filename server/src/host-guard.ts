@@ -52,7 +52,7 @@ export function createHostGuard(bindAddress: string): (req: Request, res: Respon
 /**
  * True for an upgrade whose `Origin` header is `null`: a document of an
  * opaque origin asked for it. That is a sandboxed frame (an HTML view, a
- * package panel's page) or a `data:` document such a frame moved itself to,
+ * package workspace's page) or a `data:` document such a frame moved itself to,
  * and neither may hold the project's socket. The app's own page always
  * names an origin, and a client that is no browser (the MCP server) sends
  * no `Origin` at all.

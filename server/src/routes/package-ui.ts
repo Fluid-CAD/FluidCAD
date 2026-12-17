@@ -9,20 +9,20 @@ import { PublicBases } from '../public-base.ts';
 const PROJECT = 'project';
 
 /**
- * The pages of package panels (plan 2.11): a panel's HTML file under its
+ * The pages of package workspaces (plan 2.11): a workspace's HTML file under its
  * package's `ui/` folder, and the styles, scripts, pictures and fonts beside
  * it, served to a sandboxed frame.
  *
  * | Route | |
  * |---|---|
- * | `GET /api/package-ui/@scope/name/<version>/<path>` | the file `ui/<path>` of an installed package the panel catalog lists: one the project pins, at that version, or the library's newest of one it does not pin |
- * | `GET /api/package-ui/project/<path>` | the file `ui/<path>` of the open project when it is a package that declares a panel, read from disk on every request: the author's page before it is packed |
- * | `GET /api/package-ui/<package>/_fluidcad/panel-kit.css` | for either of the above (`@scope/name/<version>` or `project`): the panel kit's stylesheet, which FluidCAD lends every page beside its own files (`PanelKit`), served as they are; `_fluidcad/` is never the package's own |
+ * | `GET /api/package-ui/@scope/name/<version>/<path>` | the file `ui/<path>` of an installed package the workspace catalog lists: one the project pins, at that version, or the library's newest of one it does not pin |
+ * | `GET /api/package-ui/project/<path>` | the file `ui/<path>` of the open project when it is a package that declares a workspace, read from disk on every request: the author's page before it is packed |
+ * | `GET /api/package-ui/<package>/_fluidcad/workspace-kit.css` | for either of the above (`@scope/name/<version>` or `project`): the workspace kit's stylesheet, which FluidCAD lends every page beside its own files (`WorkspaceKit`), served as they are; `_fluidcad/` is never the package's own |
  *
  * Which file a request names, and whether it is served at all, is
  * `PackageUi`'s to say. A page goes out with the bridge first in it, then
- * the panel client (`panel-client.js`), which gives the page's own scripts
- * `window.fluidcad.panel`. An HTML view's page gets the bridge alone.
+ * the workspace client (`workspace-client.js`), which gives the page's own scripts
+ * `window.fluidcad.workspace`. An HTML view's page gets the bridge alone.
  *
  * Every answer under `/api/package-ui/`, a refusal included, carries the
  * isolation headers of an HTML view (`HtmlDocuments.headers`): a sandbox
@@ -113,7 +113,7 @@ export class PackageUiRoutes {
       }
       res.setHeader('Content-Type', found.type);
       if (found.document) {
-        res.send(HtmlDocuments.withBridge(content.toString('utf8'), HtmlDocuments.bridgeScript(), HtmlDocuments.panelClientScript()));
+        res.send(HtmlDocuments.withBridge(content.toString('utf8'), HtmlDocuments.bridgeScript(), HtmlDocuments.workspaceClientScript()));
         return;
       }
       if (req.method === 'GET') {

@@ -206,7 +206,7 @@ export interface EngineClient {
    * The flat pattern of every sheet metal part of the scene on screen: what
    * the Export dialog lists. Optional: a host without it (the browser
    * viewer) offers no flat pattern export. The flat pane asks the same of
-   * the `flat-patterns` provider, through its panel.
+   * the `flat-patterns` provider, through its workspace.
    */
   getFlatPatterns?(signal?: AbortSignal, fixed?: readonly FlatFaceRequest[]): Promise<FlatPatternView[] | null>;
   /**

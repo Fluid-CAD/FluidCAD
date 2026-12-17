@@ -6,7 +6,7 @@ import type { AddressInfo } from 'net';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
 import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
 import { PackageProviders } from '../../src/packages/package-providers.ts';
-import { PanelCatalog } from '../../src/packages/panel-catalog.ts';
+import { WorkspaceCatalog } from '../../src/packages/workspace-catalog.ts';
 import { PackageLayout } from '../../src/packages/package-manifest.ts';
 import { PackageManifests } from '../../src/packages/package-manifests.ts';
 import { createQueryRouter } from '../../src/routes/query.ts';
@@ -18,7 +18,7 @@ import { FeatureNamespaces } from '../../../lib/dist/sdk/feature-namespaces.js';
 import { PackageProject } from './package-project.ts';
 
 // A package's providers and outputs (workspace-panels-plan WP 5.7a, D20):
-// the engine loads them for every package the panels are offered from — a
+// the engine loads them for every package the workspaces are offered from — a
 // pin, the newest of each library package the project does not pin, the
 // open project's own — whether a model imports the package or not.
 // Here the package sits in a temp user library, unpinned, and the model
@@ -60,7 +60,7 @@ let project: PackageProject;
 let host: LocalSceneHost | null;
 let server: FluidCadServer;
 
-/** Write `@scratch/sheets@version` into the temp library: a manifest as pack writes it, its provider module, a panel waiting on its fact. */
+/** Write `@scratch/sheets@version` into the temp library: a manifest as pack writes it, its provider module, a workspace waiting on its fact. */
 function installInLibrary(version: string, providerModule = PROVIDER_MODULE, extra: Record<string, unknown> = {}): string {
   const dir = project.packageDir(PKG, version);
   const files: Record<string, string> = {
@@ -85,9 +85,9 @@ function installInLibrary(version: string, providerModule = PROVIDER_MODULE, ext
     contents: [],
     features: [],
     parts: [],
-    panelApi: 1,
+    workspaceApi: 1,
     permissions: ['scene:read'],
-    panels: [{ id: 'sheets', title: 'Sheets', entry: 'ui/sheets.html', slot: 'split', when: 'sheets' }],
+    workspaces: [{ id: 'sheets', title: 'Sheets', entry: 'ui/sheets.html', slot: 'split', when: 'sheets' }],
     providers: [{ id: 'sheets', exportName: 'sheets', module: 'providers/sheets.provider.js', fact: true }],
     outputs: [{ id: 'sheets-csv', exportName: 'sheetsCsv', module: 'providers/sheets.provider.js', title: 'Sheets as CSV', formats: ['csv'], from: 'sheets' }],
     ...extra,
@@ -129,9 +129,9 @@ async function get(url: string): Promise<{ status: number; body: any }> {
   return { status: response.status, body: await response.json() };
 }
 
-/** The panel catalog's entry for the package's panel. */
-function panel() {
-  return PanelCatalog.of(project.root).panels.find((entry) => entry.id === `${PKG}:sheets`);
+/** The workspace catalog's entry for the package's workspace. */
+function workspace() {
+  return WorkspaceCatalog.of(project.root).workspaces.find((entry) => entry.id === `${PKG}:sheets`);
 }
 
 beforeEach(() => {
@@ -177,9 +177,9 @@ describe('a package\'s providers and outputs, loaded for a project that does not
     const written = server.runOutput(`${PKG}:sheets-csv`, { format: 'csv' } as any);
     expect(written).toMatchObject({ ok: true, files: [{ fileName: expect.stringMatching(/\.csv$/) }] });
 
-    // The panel waits on the fact by its key, as the scene tells it.
-    expect(panel()).toMatchObject({ when: `${PKG}:sheets` });
-    expect(panel()).not.toHaveProperty('problem');
+    // The workspace waits on the fact by its key, as the scene tells it.
+    expect(workspace()).toMatchObject({ when: `${PKG}:sheets` });
+    expect(workspace()).not.toHaveProperty('problem');
 
     // Nothing changed: a second sync loads nothing again.
     expect(await sync()).toBe(false);
@@ -211,7 +211,7 @@ describe('a package\'s providers and outputs, loaded for a project that does not
     expect((await get(`${base}/query/${encodeURIComponent(`${PKG}:sheets`)}`)).status).toBe(404);
   });
 
-  it('keeps a module that throws from failing a render: it registers nothing, is logged with its package and file, and closes the package\'s panels', async () => {
+  it('keeps a module that throws from failing a render: it registers nothing, is logged with its package and file, and closes the package\'s workspaces', async () => {
     installInLibrary('1.0.0', `import { defineProvider } from 'fluidcad/sdk';\nthrow new Error('no sheets today');\n`);
     await start();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -224,8 +224,8 @@ describe('a package\'s providers and outputs, loaded for a project that does not
 
     const rendered = await render();
     expect(rendered.facts).not.toContain(`${PKG}:sheets`);
-    expect(panel()!.problem).toBe(
-      `${PKG} 1.0.0 could not load providers/sheets.provider.js: no sheets today. Its panels stay closed until it loads; its features and parts still work.`,
+    expect(workspace()!.problem).toBe(
+      `${PKG} 1.0.0 could not load providers/sheets.provider.js: no sheets today. Its workspaces stay closed until it loads; its features and parts still work.`,
     );
   });
 
@@ -258,9 +258,9 @@ describe('a package\'s providers and outputs, loaded for a project that does not
     const logged = warn.mock.calls.map((call) => String(call[0]));
     expect(logged).toContainEqual(expect.stringContaining('its provider \'stock\' can\'t be registered: Provider "@other/kit:stock" belongs to @other/kit, not to @scratch/sheets.'));
     expect(logged).toContainEqual(`FluidCAD: ${PKG} 1.0.0: providers/sheets.provider.js is not fully used: its output 'orphan' writes from the provider 'hidden', which no provider module of ${PKG} exports.`);
-    // The first problem closes its panels.
+    // The first problem closes its workspaces.
     expect(PackageProviders.problemOf(PKG, '1.0.0')).toBe(`${PKG} 1.0.0 could not use providers/sheets.provider.js: its provider 'stock' can't be registered: `
-      + `Provider "@other/kit:stock" belongs to @other/kit, not to ${PKG}. Its panels stay closed until it loads; its features and parts still work.`);
+      + `Provider "@other/kit:stock" belongs to @other/kit, not to ${PKG}. Its workspaces stay closed until it loads; its features and parts still work.`);
     expect(PackageProviders.problemOf(PKG, '0.9.0')).toBeNull();
   });
 

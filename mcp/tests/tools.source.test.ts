@@ -1121,19 +1121,19 @@ describe('try_build', () => {
     expect(await candidateCost({ absPath: target, text: MODEL })).toEqual({ ok: false, code: 'http-error', message: 'Engine not initialized yet', details: { statusCode: 503 } });
   });
 
-  it('keeps what the engine tells a panel\'s off-screen model from the model: try_build reads as it did', async () => {
+  it('keeps what the engine tells a workspace\'s off-screen model from the model: try_build reads as it did', async () => {
     fs.writeFileSync(path.join(project, 'block.part.js'), MODEL);
-    const panelFacts = {
+    const workspaceFacts = {
       params: [{ label: 'Height', kind: 'part', body: 'Block', defaultValue: 30, currentValue: 30, controlType: 'auto' }],
       configurations: { active: 'Default', names: [], rows: {} },
       sceneFacts: [],
       exports: [{ exportName: 'block', kind: 'part', name: 'Block', rootId: 'row-1' }],
     };
-    scratchResponse = { status: 200, body: JSON.stringify({ ...SCRATCH_RENDERED, geometry: 'a1b2', ...panelFacts }) };
+    scratchResponse = { status: 200, body: JSON.stringify({ ...SCRATCH_RENDERED, geometry: 'a1b2', ...workspaceFacts }) };
     expect(await tryBuild({ path: 'block.part.js' })).toEqual({ ok: true, data: SCRATCH_RENDERED });
     // A host reading the build itself gets all of it.
     expect(await buildCandidate({ absPath: path.join(project, 'block.part.js'), text: MODEL }))
-      .toEqual({ ok: true, data: { ...SCRATCH_RENDERED, geometry: 'a1b2', ...panelFacts } });
+      .toEqual({ ok: true, data: { ...SCRATCH_RENDERED, geometry: 'a1b2', ...workspaceFacts } });
   });
 
   it('refuses a candidate of a file with unsaved editor changes only for a caller that means to write it', async () => {

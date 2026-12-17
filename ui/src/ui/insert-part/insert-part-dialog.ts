@@ -37,7 +37,7 @@ type PageGroup = {
  * The assembly toolbar's Insert dialog — a two-step wizard.
  *
  * Step 1 (select): the grid of every insertable part and sub-assembly in
- * the project ({@link PartPicker}, which the part picker for panels
+ * the project ({@link PartPicker}, which the part picker for workspaces
  * shows too), without the open assembly's own entries. Clicking a tile
  * QUEUES one instance (click again for more; hover reveals a − to remove);
  * the footer button advances. Library packages the project doesn't pin yet

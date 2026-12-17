@@ -15,7 +15,7 @@
 /**
  * What a file of the kind is to the project.
  * - `model`: rendered as the scene when its tab is active.
- * - `document`: not a model; opening it opens its panel (or workbench).
+ * - `document`: not a model; opening it opens its workspace (or workbench).
  * - `module`: source other files import, with a meaning of its own to FluidCAD.
  */
 export type FileKindRole = 'model' | 'document' | 'module';
@@ -44,8 +44,8 @@ export type FileKindEntry = {
   sceneKind?: FileKindSceneKind;
   /** What one file of the kind is called, as at the start of a sentence: "Part", "Global params". */
   title: string;
-  /** The panel a document opens: a registered panel's id (`parameters` is the Parameters column). */
-  panel?: string;
+  /** The workspace a document opens: a registered workspace's id, or `parameters`, which names the Parameters column, the page's own. */
+  workspace?: string;
   /** The workbench a document enters (workspace-panels-plan 2.8); none exist yet. */
   workbench?: string;
   /** How a document names its model. */
@@ -205,7 +205,7 @@ export class FileTemplates {
  * ends in, the longest such suffix winning, so a kind never depends on the
  * order it was registered in. Matching is by case, as it always was, for
  * every kind alike: `REPORT.HTML` is of no kind, so it is listed as `other`
- * and opens no panel (an agent can still show it by path: the HTML view's
+ * and opens no workspace (an agent can still show it by path: the HTML view's
  * route takes either case).
  */
 export class FileKinds {
@@ -242,7 +242,7 @@ export class FileKinds {
       suffix: FileKinds.PARAMS_SUFFIX,
       role: 'document',
       title: 'Global params',
-      panel: 'parameters',
+      workspace: 'parameters',
       subject: 'none',
       template: () => FileTemplates.PARAMS,
     },
@@ -257,7 +257,7 @@ export class FileKinds {
     {
       // A web page in the project: a report, a table, a chart written to a
       // file. Its tab shows the page in the model's place (the page's
-      // `html-page` panel, in the full slot), served isolated through
+      // `html-page` workspace, in the full slot), served isolated through
       // `/api/html-view` (workspace-panels-plan 2.9, 2.10); its code beside
       // it when asked for. About no model, so the scene stays as it is,
       // hidden under the page. No template: quick-open offers no "Create
@@ -267,7 +267,7 @@ export class FileKinds {
       aliases: ['.htm'],
       role: 'document',
       title: 'HTML page',
-      panel: 'html-page',
+      workspace: 'html-page',
       subject: 'none',
     },
   ];

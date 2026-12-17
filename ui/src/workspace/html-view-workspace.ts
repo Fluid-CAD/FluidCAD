@@ -1,7 +1,7 @@
 import { ICON_FILE_CODE, ICON_REFRESH } from '../ui/icons';
 import type { CommandHandle, CommandRegistry, CommandSpec } from './commands';
 import { FrameErrors } from './frame-errors';
-import type { PanelContext, PanelDocumentArgs, PanelHandle, PanelInstance, PanelModule, PanelSpec } from './panel';
+import type { WorkspaceContext, WorkspaceDocumentArgs, WorkspaceHandle, WorkspaceInstance, WorkspaceModule, WorkspaceSpec } from './workspace';
 import { SandboxedFrame } from './sandboxed-frame';
 
 /**
@@ -19,31 +19,31 @@ export type HtmlViewEntry = {
   /** Counts the shows of this id; a report names the version its frame showed. */
   version: number;
   /**
-   * Shown for a project `.html` / `.htm` file's tab ({@link HtmlPagePanel}),
-   * not by an agent: the Page panel beside the model does not list it.
+   * Shown for a project `.html` / `.htm` file's tab ({@link HtmlPageWorkspace}),
+   * not by an agent: the Page workspace beside the model does not list it.
    */
   tab?: boolean;
 };
 
-/** The server's `html-view` message: a view shown or replaced, and whether to open the panel on it. */
+/** The server's `html-view` message: a view shown or replaced, and whether to open the workspace on it. */
 export type HtmlViewShown = HtmlViewEntry & { type: 'html-view'; reveal: boolean };
 
 /** The server's `html-view-closed` message. */
 export type HtmlViewClosed = { type: 'html-view-closed'; id: string };
 
-/** What a panel tells the server a frame said (`POST /api/html-view/:id/report`). */
+/** What a workspace tells the server a frame said (`POST /api/html-view/:id/report`). */
 export type HtmlViewReport = { version: number; type: 'loaded' } | { version: number; type: 'error'; message: string };
 
 /**
  * What a file's tab asks the server to show the file with (`POST
  * /api/html-view`): the file, as a tab's view — the server keeps one per
  * file and replaces it in place, so views do not pile up however often the
- * tab is opened — and never `reveal`: the Page panel beside the model, on
+ * tab is opened — and never `reveal`: the Page workspace beside the model, on
  * this page or another, does not open for it.
  */
 export type HtmlViewFileRequest = { path: string; tab: true; reveal: false };
 
-/** What both Page panels need of the page. */
+/** What both Page workspaces need of the page. */
 export type HtmlViewBaseDeps = {
   /** The views the server holds. */
   list(): Promise<HtmlViewEntry[]>;
@@ -53,14 +53,14 @@ export type HtmlViewBaseDeps = {
   url?(id: string): string;
 };
 
-/** What the Page panel beside the model needs of the page. */
-export type HtmlViewPanelDeps = HtmlViewBaseDeps & {
+/** What the Page workspace beside the model needs of the page. */
+export type HtmlViewWorkspaceDeps = HtmlViewBaseDeps & {
   /** Open a file view's file: its tab, with its code showing. */
   openSource(absPath: string): void;
 };
 
 /** What a file tab's page needs of the page. */
-export type HtmlPagePanelDeps = HtmlViewBaseDeps & {
+export type HtmlPageWorkspaceDeps = HtmlViewBaseDeps & {
   /**
    * Show a project `.html` / `.htm` file as its tab's view (`POST
    * /api/html-view`): answers the view as the server lists it; rejects,
@@ -69,7 +69,7 @@ export type HtmlPagePanelDeps = HtmlViewBaseDeps & {
   showFile(request: HtmlViewFileRequest): Promise<HtmlViewEntry>;
 };
 
-/** How the Page panel beside the model is opened ({@link PanelHandle.open}). */
+/** How the Page workspace beside the model is opened ({@link WorkspaceHandle.open}). */
 export type HtmlViewOpenArgs = {
   /** The view to show; default the one shown last, else the newest. */
   id?: string;
@@ -80,24 +80,24 @@ export type HtmlViewOpenArgs = {
 /** A browser window with a page in it: the Quick Find entry's icon. */
 const ICON_PAGE = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8h18"/><path d="M7 12h10M7 15.5h6"/></svg>';
 
-/** The title bar's Reload, the same in both Page panels. */
+/** The title bar's Reload, the same in both Page workspaces. */
 const RELOAD_COMMAND = { id: 'reload', title: 'Load the page again', label: 'Reload', icon: ICON_REFRESH };
 
 /**
- * The Page panel: an agent's HTML page beside the model (plan 2.9). Only an
+ * The Page workspace: an agent's HTML page beside the model (plan 2.9). Only an
  * agent opens it: MCP's `show_html` with `reveal`. No toolbar or rail
  * button (D9), and a project `.html` file's tab never touches it (that
- * page shows in the tab, {@link HTML_PAGE_PANEL}); Quick Find's "Page"
+ * page shows in the tab, {@link HTML_PAGE_WORKSPACE}); Quick Find's "Page"
  * brings it back while the server holds a page an agent showed. Its title
  * bar holds a select of those pages when there is more than one, a quiet
  * error badge, Reload, and — for a file an agent showed — Open source.
  *
- * Like every split panel it belongs to the model it was opened beside
+ * Like every split workspace it belongs to the model it was opened beside
  * (WP 5.9): another model on screen, it goes, its page off screen running
  * nothing; its model back, it comes back on the page it was opened on. Not
  * remembered, it belongs to its models for the page's life only.
  */
-export const HTML_PANEL: PanelSpec = {
+export const HTML_WORKSPACE: WorkspaceSpec = {
   id: 'html-view',
   title: 'Page',
   slot: 'split',
@@ -108,20 +108,20 @@ export const HTML_PANEL: PanelSpec = {
   closeTitle: 'Close the page',
   splitterTitle: 'Drag to share the room between the model and the page',
   // Views live on the server and go with it: a page reloaded does not open
-  // the panel on its own, and never takes the split slot back from the flat pane.
+  // the workspace on its own, and never takes the split slot back from the flat pane.
   remember: false,
 };
 
 /**
  * A project `.html` / `.htm` file's tab (WP H.3, plan 2.10): its page in
  * the model's place, the full slot, while the tab is active. The `html`
- * file kind names it as its panel. Its code is the rail's Code editor
+ * file kind names it as its workspace. Its code is the rail's Code editor
  * button away, in the code column beside the page, so the title bar holds
  * only the page's title and the error badge, and Reload is all the page's
  * toolbar shows while the tab is active (in the title bar on a page with
  * no toolbar); and no close button, the tab being what closes it.
  */
-export const HTML_PAGE_PANEL: PanelSpec = {
+export const HTML_PAGE_WORKSPACE: WorkspaceSpec = {
   id: 'html-page',
   title: 'HTML page',
   slot: 'full',
@@ -130,18 +130,18 @@ export const HTML_PAGE_PANEL: PanelSpec = {
 };
 
 /**
- * What both Page panels share: one view at a time in a
+ * What both Page workspaces share: one view at a time in a
  * {@link SandboxedFrame} on the view's own URL. What the frame says comes
  * through its bridge and is passed to the server; its errors show as a
  * badge ({@link FrameErrors}), their text set as text.
  *
  * A frame loads once. A second `load` of the same frame is the page
  * navigating itself away (no policy stops that): the frame is taken down
- * and a notice says so, with a Reload button. The panel's own reloads build
+ * and a notice says so, with a Reload button. The workspace's own reloads build
  * a new frame. A page off screen runs nothing.
  */
-abstract class HtmlViewBase implements PanelInstance {
-  /** The view the panel is on, open or not. */
+abstract class HtmlViewBase implements WorkspaceInstance {
+  /** The view the workspace is on, open or not. */
   protected current: HtmlViewEntry | null = null;
   /** The frame the view on screen is in; null while none shows. */
   private sandbox: SandboxedFrame | null = null;
@@ -157,13 +157,13 @@ abstract class HtmlViewBase implements PanelInstance {
   private readonly notice: HTMLElement;
   private readonly empty: HTMLElement;
 
-  constructor(protected readonly panel: PanelContext, protected readonly deps: HtmlViewBaseDeps) {
-    panel.header.innerHTML = `
+  constructor(protected readonly workspace: WorkspaceContext, protected readonly deps: HtmlViewBaseDeps) {
+    workspace.header.innerHTML = `
       <select data-ref="views" class="select select-xs select-bordered w-auto max-w-[14rem] min-w-[5rem] shrink-[3] hidden" title="The page shown"></select>
       <span data-ref="view-title" class="text-xs text-base-content/60 truncate min-w-0 shrink"></span>
       <span class="flex-1 min-w-0"></span>
     `;
-    panel.body.innerHTML = `
+    workspace.body.innerHTML = `
       <div data-ref="stage" class="relative flex-1 min-h-0 flex flex-col"></div>
       <div data-ref="left" class="hidden flex-1 flex flex-col items-center justify-center gap-2 px-6 text-center text-xs text-base-content/70">
         <p class="text-sm font-medium text-base-content/85">The page tried to leave</p>
@@ -172,7 +172,7 @@ abstract class HtmlViewBase implements PanelInstance {
       </div>
       <div data-ref="empty" class="hidden flex-1 flex items-center justify-center px-6 text-center text-xs text-base-content/55">No page to show.</div>
     `;
-    const ref = <T extends HTMLElement>(name: string) => panel.root.querySelector<T>(`[data-ref="${name}"]`)!;
+    const ref = <T extends HTMLElement>(name: string) => workspace.root.querySelector<T>(`[data-ref="${name}"]`)!;
     this.select = ref<HTMLSelectElement>('views');
     this.viewTitle = ref('view-title');
     this.stage = ref('stage');
@@ -181,9 +181,9 @@ abstract class HtmlViewBase implements PanelInstance {
 
     // The badge after the view's title, the list over the page.
     this.viewTitle.after(this.errors.badge);
-    panel.body.prepend(this.errors.list);
+    workspace.body.prepend(this.errors.list);
     ref<HTMLButtonElement>('notice-reload').addEventListener('click', () => this.reload());
-    panel.command('reload').onRun(() => this.reload());
+    workspace.command('reload').onRun(() => this.reload());
   }
 
   /** The `<iframe>` of the view on screen; null while none shows. */
@@ -191,7 +191,7 @@ abstract class HtmlViewBase implements PanelInstance {
     return this.sandbox?.element ?? null;
   }
 
-  /** The id of the view the panel is on; null when none. */
+  /** The id of the view the workspace is on; null when none. */
   get shownId(): string | null {
     return this.current?.id ?? null;
   }
@@ -209,10 +209,10 @@ abstract class HtmlViewBase implements PanelInstance {
   /** The views the title bar's select offers, the newest first; none in a tab. */
   protected abstract listed(): readonly HtmlViewEntry[];
 
-  /** What the panel says where the page would be while it shows none. */
+  /** What the workspace says where the page would be while it shows none. */
   protected abstract emptyText(): string;
 
-  /** At the end of every render: what a panel shows of its own. */
+  /** At the end of every render: what a workspace shows of its own. */
   protected rendered(): void {}
 
   /** Reload, the title bar's or the notice's: the view on screen in a new frame, the user's doing. */
@@ -230,7 +230,7 @@ abstract class HtmlViewBase implements PanelInstance {
     this.notice.classList.add('hidden');
     this.errors.clear();
     const view = this.current;
-    if (!view || !this.panel.isOpen) {
+    if (!view || !this.workspace.isOpen) {
       this.render();
       return;
     }
@@ -310,7 +310,7 @@ abstract class HtmlViewBase implements PanelInstance {
     return `api/html-view/${encodeURIComponent(id)}/`;
   }
 
-  /** Whether a value from the socket or the server is a view entry a panel can show. */
+  /** Whether a value from the socket or the server is a view entry a workspace can show. */
   static isEntry(value: unknown): value is HtmlViewEntry {
     if (value === null || typeof value !== 'object') {
       return false;
@@ -342,13 +342,13 @@ abstract class HtmlViewBase implements PanelInstance {
 }
 
 /**
- * The Page panel's code ({@link HTML_PANEL}): the pages agents show, beside
+ * The Page workspace's code ({@link HTML_WORKSPACE}): the pages agents show, beside
  * the model. It lists the views the server holds that an agent showed —
  * never a file tab's ({@link HtmlViewEntry.tab}) — and shows one at a time.
  * A file view an agent showed reloads when its file changes on disk.
  */
-export class HtmlViewPanel extends HtmlViewBase {
-  /** Quick Find's "Page": the panel on the page shown last, listed only while the server holds a page an agent showed. */
+export class HtmlViewWorkspace extends HtmlViewBase {
+  /** Quick Find's "Page": the workspace on the page shown last, listed only while the server holds a page an agent showed. */
   static readonly QUICK_FIND: CommandSpec = {
     id: 'workspace:html-view',
     title: 'Page',
@@ -361,16 +361,16 @@ export class HtmlViewPanel extends HtmlViewBase {
   /** The pages agents showed, the newest first. */
   private views: HtmlViewEntry[] = [];
 
-  static module(deps: HtmlViewPanelDeps): PanelModule<HtmlViewPanel> {
-    return { mount: context => new HtmlViewPanel(context, deps) };
+  static module(deps: HtmlViewWorkspaceDeps): WorkspaceModule<HtmlViewWorkspace> {
+    return { mount: context => new HtmlViewWorkspace(context, deps) };
   }
 
   /**
-   * A view shown or gone, as the server says it over the socket: the panel
-   * lists an agent's page, and one shown with `reveal` opens the panel on
+   * A view shown or gone, as the server says it over the socket: the workspace
+   * lists an agent's page, and one shown with `reveal` opens the workspace on
    * it, quietly. A file tab's view is none of its business.
    */
-  static receive(handle: PanelHandle<HtmlViewPanel>, message: HtmlViewShown | HtmlViewClosed): void {
+  static receive(handle: WorkspaceHandle<HtmlViewWorkspace>, message: HtmlViewShown | HtmlViewClosed): void {
     if (message.type === 'html-view') {
       handle.instance.handleShown(message);
       if (message.reveal && message.tab !== true) {
@@ -381,18 +381,18 @@ export class HtmlViewPanel extends HtmlViewBase {
     }
   }
 
-  /** Put "Page" in Quick Find (through the page's commands): it opens the panel, while there is a page to open it on. */
-  static registerQuickFind(registry: CommandRegistry, handle: PanelHandle<HtmlViewPanel>): CommandHandle {
-    return registry.register(HtmlViewPanel.QUICK_FIND, {
+  /** Put "Page" in Quick Find (through the page's commands): it opens the workspace, while there is a page to open it on. */
+  static registerQuickFind(registry: CommandRegistry, handle: WorkspaceHandle<HtmlViewWorkspace>): CommandHandle {
+    return registry.register(HtmlViewWorkspace.QUICK_FIND, {
       run: () => handle.open(),
       isAvailable: () => handle.instance.hasViews,
     });
   }
 
-  constructor(panel: PanelContext, private readonly pageDeps: HtmlViewPanelDeps) {
-    super(panel, pageDeps);
+  constructor(workspace: WorkspaceContext, private readonly pageDeps: HtmlViewWorkspaceDeps) {
+    super(workspace, pageDeps);
     this.select.addEventListener('change', () => this.show(this.select.value));
-    panel.command('open-source').onRun(() => {
+    workspace.command('open-source').onRun(() => {
       const file = this.sourceFile();
       if (file !== null) {
         this.pageDeps.openSource(file);
@@ -409,7 +409,7 @@ export class HtmlViewPanel extends HtmlViewBase {
   /**
    * Read the server's views again (the page connected: after a restart it
    * holds none). The view on screen that is gone gives way to the newest,
-   * and the panel closes when none is left.
+   * and the workspace closes when none is left.
    */
   async refresh(): Promise<void> {
     let views: HtmlViewEntry[];
@@ -419,7 +419,7 @@ export class HtmlViewPanel extends HtmlViewBase {
       return;
     }
     const before = this.current;
-    this.views = HtmlViewPanel.newestFirst(views.filter(HtmlViewPanel.isListed).map(view => HtmlViewBase.entryOf(view)));
+    this.views = HtmlViewWorkspace.newestFirst(views.filter(HtmlViewWorkspace.isListed).map(view => HtmlViewBase.entryOf(view)));
     if (!before) {
       this.render();
       return;
@@ -430,7 +430,7 @@ export class HtmlViewPanel extends HtmlViewBase {
       return;
     }
     this.current = now;
-    if (now.version !== before.version && this.panel.isOpen) {
+    if (now.version !== before.version && this.workspace.isOpen) {
       this.load(true);
       return;
     }
@@ -443,15 +443,15 @@ export class HtmlViewPanel extends HtmlViewBase {
    * already. A file tab's view is passed over.
    */
   handleShown(view: HtmlViewEntry): void {
-    if (!HtmlViewPanel.isListed(view)) {
+    if (!HtmlViewWorkspace.isListed(view)) {
       return;
     }
     const entry = HtmlViewBase.entryOf(view);
-    this.views = HtmlViewPanel.newestFirst([entry, ...this.views.filter(other => other.id !== entry.id)]);
+    this.views = HtmlViewWorkspace.newestFirst([entry, ...this.views.filter(other => other.id !== entry.id)]);
     if (this.current?.id === entry.id) {
       const onScreen = this.frame !== null && this.frameVersion === entry.version;
       this.current = entry;
-      if (this.panel.isOpen && !onScreen) {
+      if (this.workspace.isOpen && !onScreen) {
         this.load(true);
         return;
       }
@@ -459,7 +459,7 @@ export class HtmlViewPanel extends HtmlViewBase {
     this.render();
   }
 
-  /** A view gone: the one on screen gives way to the newest, and the panel closes when none is left. */
+  /** A view gone: the one on screen gives way to the newest, and the workspace closes when none is left. */
   handleClosed(id: string): void {
     if (!this.viewOf(id)) {
       return;
@@ -475,7 +475,7 @@ export class HtmlViewPanel extends HtmlViewBase {
   /** A project file changed on disk: a file view on screen of it loads again. */
   handleFileEvent(event: { type: string; absPath?: string }): void {
     const view = this.current;
-    if (!this.panel.isOpen || view?.source !== 'file' || !event.absPath || event.absPath !== view.absPath) {
+    if (!this.workspace.isOpen || view?.source !== 'file' || !event.absPath || event.absPath !== view.absPath) {
       return;
     }
     // Quiet: the user may be typing that very file in the editor.
@@ -486,11 +486,11 @@ export class HtmlViewPanel extends HtmlViewBase {
 
   /**
    * Opened on a view (`id`), or on the one it showed last, else the newest.
-   * Like every split panel it belongs to the models it was opened beside
+   * Like every split workspace it belongs to the models it was opened beside
    * (WP 5.9), and is opened again with what it was opened with when its
    * model is back: a view gone meanwhile gives way to the one it showed
    * last, else the newest. Shown again on the view it showed last (its
-   * model back, Quick Find's "Page"), the page loads quietly: the panel
+   * model back, Quick Find's "Page"), the page loads quietly: the workspace
    * coming back is not the user turning to it.
    */
   onShow(args?: unknown): void {
@@ -523,7 +523,7 @@ export class HtmlViewPanel extends HtmlViewBase {
   }
 
   protected rendered(): void {
-    this.panel.command('open-source').setHidden(this.sourceFile() === null);
+    this.workspace.command('open-source').setHidden(this.sourceFile() === null);
   }
 
   /** Show view `id`, picked by the user. */
@@ -552,22 +552,22 @@ export class HtmlViewPanel extends HtmlViewBase {
     return null;
   }
 
-  /** The view on screen is gone: the newest left takes its place, or the panel closes. */
+  /** The view on screen is gone: the newest left takes its place, or the workspace closes. */
   private lost(): void {
     this.current = null;
     this.clear();
-    if (this.panel.isOpen && this.views.length > 0) {
+    if (this.workspace.isOpen && this.views.length > 0) {
       this.current = this.views[0];
       this.load(true);
       return;
     }
     this.render();
-    if (this.panel.isOpen) {
-      this.panel.close();
+    if (this.workspace.isOpen) {
+      this.workspace.close();
     }
   }
 
-  /** A view this panel lists: a well-formed one an agent showed, not a file tab's. */
+  /** A view this workspace lists: a well-formed one an agent showed, not a file tab's. */
   private static isListed(value: unknown): value is HtmlViewEntry {
     return HtmlViewBase.isEntry(value) && value.tab !== true;
   }
@@ -578,9 +578,9 @@ export class HtmlViewPanel extends HtmlViewBase {
 }
 
 /**
- * A file tab's page ({@link HTML_PAGE_PANEL}): the project `.html` /
+ * A file tab's page ({@link HTML_PAGE_WORKSPACE}): the project `.html` /
  * `.htm` file whose tab is active, in the model's place. The tab opens it
- * on the file ({@link PanelDocumentArgs}); it asks the server to show the
+ * on the file ({@link WorkspaceDocumentArgs}); it asks the server to show the
  * file as the tab's view (`showFile`, one view per file, replaced in place)
  * and shows the view once the server answers, saying "Opening …" until
  * then and why if the server refuses. The view loads again when its file
@@ -588,7 +588,7 @@ export class HtmlViewPanel extends HtmlViewBase {
  * page's own editor included), and is asked for again when the server
  * forgot it (a restart, an agent closing every page).
  */
-export class HtmlPagePanel extends HtmlViewBase {
+export class HtmlPageWorkspace extends HtmlViewBase {
   /** The file the tab names, which may differ from the server's resolved `absPath` (a project reached through a link). */
   private file: string | null = null;
   /** While the server is asked to show {@link file}: `ticket` tells one ask from the next. */
@@ -597,12 +597,12 @@ export class HtmlPagePanel extends HtmlViewBase {
   /** Why the file could not be shown: said where the page would be. */
   private failure: { absPath: string; message: string } | null = null;
 
-  static module(deps: HtmlPagePanelDeps): PanelModule<HtmlPagePanel> {
-    return { mount: context => new HtmlPagePanel(context, deps) };
+  static module(deps: HtmlPageWorkspaceDeps): WorkspaceModule<HtmlPageWorkspace> {
+    return { mount: context => new HtmlPageWorkspace(context, deps) };
   }
 
-  /** A view shown or gone, as the server says it over the socket: only the tab's own view matters here, and nothing opens the panel. */
-  static receive(handle: PanelHandle<HtmlPagePanel>, message: HtmlViewShown | HtmlViewClosed): void {
+  /** A view shown or gone, as the server says it over the socket: only the tab's own view matters here, and nothing opens the workspace. */
+  static receive(handle: WorkspaceHandle<HtmlPageWorkspace>, message: HtmlViewShown | HtmlViewClosed): void {
     if (message.type === 'html-view') {
       handle.instance.handleShown(message);
     } else if (message.type === 'html-view-closed') {
@@ -610,14 +610,14 @@ export class HtmlPagePanel extends HtmlViewBase {
     }
   }
 
-  constructor(panel: PanelContext, private readonly pageDeps: HtmlPagePanelDeps) {
-    super(panel, pageDeps);
+  constructor(workspace: WorkspaceContext, private readonly pageDeps: HtmlPageWorkspaceDeps) {
+    super(workspace, pageDeps);
     this.render();
   }
 
   /** The tab became active: its file is shown, or stays on screen if it is there already. */
   onShow(args?: unknown): void {
-    const open = (args ?? {}) as Partial<PanelDocumentArgs>;
+    const open = (args ?? {}) as Partial<WorkspaceDocumentArgs>;
     const absPath = typeof open.document === 'string' ? open.document : this.file;
     if (absPath === null) {
       this.render();
@@ -662,7 +662,7 @@ export class HtmlPagePanel extends HtmlViewBase {
     }
     if (now.version !== before.version) {
       this.current = HtmlViewBase.entryOf(now);
-      if (this.panel.isOpen) {
+      if (this.workspace.isOpen) {
         this.load(true);
         return;
       }
@@ -677,7 +677,7 @@ export class HtmlPagePanel extends HtmlViewBase {
     }
     const onScreen = this.frame !== null && this.frameVersion === view.version;
     this.current = HtmlViewBase.entryOf(view);
-    if (this.panel.isOpen && !onScreen) {
+    if (this.workspace.isOpen && !onScreen) {
       this.load(true);
       return;
     }
@@ -698,7 +698,7 @@ export class HtmlPagePanel extends HtmlViewBase {
    */
   handleFileEvent(event: { type: string; absPath?: string }): void {
     const file = this.file;
-    if (!this.panel.isOpen || file === null || !event.absPath) {
+    if (!this.workspace.isOpen || file === null || !event.absPath) {
       return;
     }
     if (event.absPath !== file && event.absPath !== this.current?.absPath) {
@@ -731,7 +731,7 @@ export class HtmlPagePanel extends HtmlViewBase {
 
   /** Reload: the page on screen again, or the file asked for again when it could not be shown. */
   protected reload(): void {
-    if (!this.current && this.file !== null && this.panel.isOpen) {
+    if (!this.current && this.file !== null && this.workspace.isOpen) {
       this.ask(this.file);
       return;
     }
@@ -742,7 +742,7 @@ export class HtmlPagePanel extends HtmlViewBase {
   private lost(): void {
     this.current = null;
     this.clear();
-    if (this.panel.isOpen && this.file !== null) {
+    if (this.workspace.isOpen && this.file !== null) {
       this.ask(this.file, true);
       return;
     }

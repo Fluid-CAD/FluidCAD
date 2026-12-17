@@ -10,7 +10,7 @@ import { PartsPanel } from './ui/parts-panel';
 import { JointsPanel } from './ui/joints-panel';
 import { ConnectorsPanel } from './ui/connectors-panel';
 import { DragReadout } from './ui/drag-readout';
-import { ANIMATE_PANEL, AnimateBar } from './ui/animate-bar';
+import { ANIMATE_WORKSPACE, AnimateBar } from './ui/animate-bar';
 import { ParamsPanel } from './ui/params-panel';
 import { openConfigurationsGrid } from './ui/configurations-grid-dialog';
 import { ParamEditorDialog } from './ui/param-editor-dialog';
@@ -75,16 +75,16 @@ import { CompositeCurveFeatureService } from './interactive/create-feature/compo
 import { ThickenFeatureService } from './interactive/create-feature/thicken-service';
 import { SheetMetalRulesService, SHEET_METAL_RULES_ROW } from './interactive/create-feature/sheet-metal-rules-service';
 import { SheetMetalToolLock } from './interactive/create-feature/sheet-metal-tool-lock';
-import { FLAT_PANEL } from './interactive/flat-view/flat-view-pane';
-import { HTML_PAGE_PANEL, HTML_PANEL, HtmlPagePanel, HtmlViewPanel } from './workspace/html-view-panel';
+import { FLAT_WORKSPACE } from './interactive/flat-view/flat-view-pane';
+import { HTML_PAGE_WORKSPACE, HTML_WORKSPACE, HtmlPageWorkspace, HtmlViewWorkspace } from './workspace/html-view-workspace';
 import { FlatViewService } from './interactive/flat-view/flat-view-service';
-import { PanelHost } from './workspace/panel-host';
+import { WorkspaceHost } from './workspace/workspace-host';
 import { ModelBuilds } from './workspace/model-builds';
 import { commandRegistry } from './workspace/commands';
-import { ContributedPanels } from './workspace/contributed-panels';
-import { DocumentPanels } from './workspace/document-panels';
+import { ContributedWorkspaces } from './workspace/contributed-workspaces';
+import { DocumentWorkspaces } from './workspace/document-workspaces';
 import { PackageToolbar } from './workspace/package-toolbar';
-import type { PanelHandle } from './workspace/panel';
+import type { WorkspaceHandle } from './workspace/workspace';
 import { TabFeatureService, type TabPlace } from './interactive/create-feature/tab-service';
 import { FlangeFeatureService } from './interactive/create-feature/flange-service';
 import { ContourFlangeFeatureService } from './interactive/create-feature/contour-flange-service';
@@ -113,7 +113,7 @@ import { captureScreenshot, captureScreenshotMulti, ScreenshotPng } from './scre
 import { LiveHighlight } from './scene/live-highlight';
 import { RenderedInstance, SerializedAssembly, SerializedAssemblyConnector, SerializedAssemblyInstance, SerializedAssemblyMate, SerializedAssemblyRelation } from './types';
 import { onThemeChange } from './scene/theme-colors';
-import { fetchPanelCatalog, listHtmlViews, packageUiUrl, panelAssetUrl, queryProvider, reportHtmlView, showHtmlFile } from './api';
+import { fetchWorkspaceCatalog, listHtmlViews, packageUiUrl, workspaceAssetUrl, queryProvider, reportHtmlView, showHtmlFile } from './api';
 import { loadPreferences, savePreference, savePreferenceNow, resetPreferences, gotoSource, parseFeatureAt, addBreakpoint, pauseAfterStatement, removeFeature, setSketchClosed, applyInstancePose, renameInstance, setInstanceTransparency, getInstancePoseExpressions, getScopeVariables, setActivePartProvider, explainSelection, getEngineVersion, applyAssemblyConnectorCopy, restartEngine, getGlobalParams, setGlobalParam, EVERY_SOLID, type PauseAfterResult, type ShapeSelection, type UserPreferences } from './api';
 import { SceneIndex } from './helpers/scene-index';
 import { setActivePartLocationProvider, isRollbackViewTruncated, sourceLocKey, findActiveSketch, isHideableRow } from './helpers/scene-utils';
@@ -228,29 +228,29 @@ function startEditorSurface(): void {
       setTabs: (tabs, activePath, currentModelPath, shownPath) => topBar.setTabs(tabs, activePath, currentModelPath, shownPath),
       setProjectName: (name) => topBar.setProjectName(name),
       onEditRefused: (message) => showToast(message),
-      // A document's tab opens its kind's panel: one of the panel host's, in
+      // A document's tab opens its kind's workspace: one of the workspace host's, in
       // the model's place — an `.html` file's page, shown however the tab was
       // activated, its code beside it on a jump to it — or beside the model
       // the document is about, which the server renders first (a package's
       // document); or, a `*.params.js` file, the Parameters column, which is
       // the page's own and opens only on a tab click or a quick-open pick.
       // The host is told either way, so it leaves the last document. The
-      // page in the model's place makes its tab the one the workspace shows.
+      // page in the model's place makes its tab the one the main area shows.
       onOpenDocument: (absPath, kind, activation) => {
-        if (documentPanels.open(absPath, kind)) {
+        if (documentWorkspaces.open(absPath, kind)) {
           return true;
         }
-        if (kind.panel === 'parameters' && activation.reveal === undefined) {
+        if (kind.workspace === 'parameters' && activation.reveal === undefined) {
           globalParamsPanel.showFile(absPath);
         }
         return false;
       },
-      onLeaveDocument: () => documentPanels.leave(),
-      // A model renamed from its tab keeps the panels open beside it; a
-      // picked file or a panel's document renamed keeps the panels' picks.
+      onLeaveDocument: () => documentWorkspaces.leave(),
+      // A model renamed from its tab keeps the workspaces open beside it; a
+      // picked file or a workspace's document renamed keeps the workspaces' picks.
       onFileRenamed: (fromAbsPath, toAbsPath) => {
-        panelHost.handleFileRenamed(fromAbsPath, toAbsPath);
-        contributedPanels.picks.fileRenamed(fromAbsPath, toAbsPath);
+        workspaceHost.handleFileRenamed(fromAbsPath, toAbsPath);
+        contributedWorkspaces.picks.fileRenamed(fromAbsPath, toAbsPath);
       },
       slot: leftSlot,
       occupant: editorOccupant,
@@ -539,7 +539,7 @@ for (const panel of [paramsPanel, assemblyParamsPanel]) {
 
 type LeftRail =
   | { kind: 'part'; timeline: TimelinePanel }
-  | { kind: 'assembly'; parts: PartsPanel; connectors: ConnectorsPanel; joints: JointsPanel; dragReadout: DragReadout; animatePanel: PanelHandle<AnimateBar>; instanceVisibility: Map<string, boolean> };
+  | { kind: 'assembly'; parts: PartsPanel; connectors: ConnectorsPanel; joints: JointsPanel; dragReadout: DragReadout; animateWorkspace: WorkspaceHandle<AnimateBar>; instanceVisibility: Map<string, boolean> };
 
 let currentRail: LeftRail | null = null;
 
@@ -598,7 +598,7 @@ function disposeRail(): void {
     currentRail.connectors.dispose();
     currentRail.joints.dispose();
     currentRail.dragReadout.dispose();
-    currentRail.animatePanel.dispose();
+    currentRail.animateWorkspace.dispose();
   }
   currentRail = null;
 }
@@ -866,7 +866,7 @@ function buildAssemblyRail(): LeftRail {
         // animating; the bar itself carries no label.
         joints.setSelected(id);
         viewer.highlightMate(mate);
-        animatePanel.open({ mateId: id, kind: state.kind, limits: mate.options?.limits });
+        animateWorkspace.open({ mateId: id, kind: state.kind, limits: mate.options?.limits });
       },
       // Relation rows: the two coupled joints highlight together; the ⋮
       // menu edits the statement in the relation dialog or drops it.
@@ -896,9 +896,9 @@ function buildAssemblyRail(): LeftRail {
     },
   );
   const dragReadout = new DragReadout(container);
-  // The animate bar is the panel of the host's bottom slot, for as long as
+  // The animate bar is the workspace of the host's bottom slot, for as long as
   // this rail lives: a joint row's Animate… opens it on that mate.
-  const animatePanel = panelHost.register(ANIMATE_PANEL, AnimateBar.module({
+  const animateWorkspace = workspaceHost.register(ANIMATE_WORKSPACE, AnimateBar.module({
     getMateDriveState: (id) => viewer.getAssemblyController()?.getMateDriveState(id) ?? null,
     driveMateValue: (id, value) => {
       const out = viewer.getAssemblyController()?.driveMateValue(id, value);
@@ -907,7 +907,7 @@ function buildAssemblyRail(): LeftRail {
     settle: () => viewer.getAssemblyController()?.refreshSolve(),
   }));
   // A drag's readout lifts above the open bar.
-  dragReadout.setObstacle(() => panelHost.openElement('bottom'));
+  dragReadout.setObstacle(() => workspaceHost.openElement('bottom'));
   assemblyParamsPanel.mount(parts.getParamsHost());
   assemblyParamsPanel.setVisible(true);
   // The assembly's own connectors, between Parts and Joints: a connector's
@@ -949,7 +949,7 @@ function buildAssemblyRail(): LeftRail {
     onToggleVisibility: (label, visible) => viewer.getAssemblyController()?.setWorldConnectorHidden(label, !visible),
     isHidden: (label) => viewer.getAssemblyController()?.isWorldConnectorHidden(label) ?? false,
   });
-  return { kind: 'assembly', parts, connectors, joints, dragReadout, animatePanel, instanceVisibility: visibility };
+  return { kind: 'assembly', parts, connectors, joints, dragReadout, animateWorkspace, instanceVisibility: visibility };
 }
 
 function ensureRailFor(kind: 'part' | 'assembly'): LeftRail {
@@ -1127,9 +1127,9 @@ function applyAssemblyToRail(rail: LeftRail & { kind: 'assembly' }, assembly: Se
   );
   // The animated mate vanished from the source (deleted / renamed) — the
   // bar would keep driving a ghost.
-  const animated = rail.animatePanel.instance.mateId();
+  const animated = rail.animateWorkspace.instance.mateId();
   if (animated !== null && !assembly.mates.find(m => m.mateId === animated)) {
-    rail.animatePanel.setOpen(false);
+    rail.animateWorkspace.setOpen(false);
   }
 }
 
@@ -1164,7 +1164,7 @@ const hubClient = new HttpHubClient();
 function packagesChanged(options: { fromHubPanel?: boolean } = {}): void {
   void packagesState.refresh();
   void featureCatalog.refresh();
-  void contributedPanels.refresh();
+  void contributedWorkspaces.refresh();
   void reloadFileKinds();
   if (generatedMenu.isLoaded) {
     void generatedMenu.refresh();
@@ -1500,7 +1500,7 @@ async function projectRoot(): Promise<string | null> {
   knownProjectRoot = listing?.projectPath ?? knownProjectRoot;
   return listing?.projectPath ?? null;
 }
-/** The project's root as last learned, for what must answer at once (a package panel's file path); null until then. */
+/** The project's root as last learned, for what must answer at once (a package workspace's file path); null until then. */
 let knownProjectRoot: string | null = null;
 
 // The panel rail on the window's left edge: one latch button per surface it
@@ -1781,7 +1781,7 @@ function shapesExportTarget(shapeIds: ShapeSelection): ExportTarget {
 }
 
 /**
- * What File ▸ Export exports, and what a panel's output is written from:
+ * What File ▸ Export exports, and what a workspace's output is written from:
  * an assembly whole, where its parts sit; a part scene every solid of the
  * scene exported — the server collects them from the configuration's own
  * render, so a row that adds a body exports it.
@@ -2089,8 +2089,8 @@ function wireTimelinePanel(panel: TimelinePanel): void {
       sheetMetalWallToolLock.sync();
       // The Shape Properties panel's Part mode shows the timeline's part.
       shapePropertiesModal.syncSelectedPart();
-      // The panels follow the timeline's active row (the flat pane shows that part's flat).
-      panelHost.handleActiveRow(activeTimelineRow());
+      // The workspaces follow the timeline's active row (the flat pane shows that part's flat).
+      workspaceHost.handleActiveRow(activeTimelineRow());
     }
     return changed;
   };
@@ -3260,24 +3260,24 @@ const sheetMetalWallToolLock = new SheetMetalToolLock(
 /**
  * The facts the engine told of the scene on screen (`scene-rendered`'s
  * `facts`: `sheetMetal`, `mates`, `sectionView`, a provider's id): what a
- * panel waits on (`PanelSpec.when`). Null before the first scene, and for
+ * workspace waits on (`WorkspaceSpec.when`). Null before the first scene, and for
  * a scene told with none (an engine that predates facts).
  */
 let sceneFacts: readonly string[] | null = null;
-// Models a panel builds off screen (docs/offscreen-models-plan.md): the model on
+// Models a workspace builds off screen (docs/offscreen-models-plan.md): the model on
 // screen with other values, or a part the user picked, built one at a time for
-// every panel behind the user's renders, and drawn by one thumbnail renderer;
+// every workspace behind the user's renders, and drawn by one thumbnail renderer;
 // the scene, its camera and the session's values are never touched.
 const modelBuilds = new ModelBuilds();
-// The workspace's panels: each beside the model with its own title bar and
+// The workspaces: each beside the model with its own title bar and
 // buttons, seated, opened and remembered by the host (docs/workspace-panels-plan.md).
-// The buttons are the page's commands, in Quick Find while their panel is open.
-// A panel waits on a fact of the scene (the flat pane on `sheetMetal`), and its
-// launcher is off, saying why, while the scene does not hold it. A split panel
+// The buttons are the page's commands, in Quick Find while their workspace is open.
+// A workspace waits on a fact of the scene (the flat pane on `sheetMetal`), and its
+// launcher is off, saying why, while the scene does not hold it. A split workspace
 // belongs to the model file it was opened beside: it goes when another model is
 // on screen and comes back with its own (the files remembered from the
 // project's root, which `projectKey` gives).
-const panelHost = new PanelHost({
+const workspaceHost = new WorkspaceHost({
   container,
   scene: document.getElementById('fluidcad-scene') ?? container,
   highlight: new LiveHighlight(() => viewer.sceneContext),
@@ -3288,27 +3288,27 @@ const panelHost = new PanelHost({
   commands: commandRegistry,
   // A document's page in the model's place (an `.html` tab) takes the bar over: its buttons only.
   toolbar: navbar,
-  // What a panel reads of the model's selection: the measure selection, as the chat's scene host lends it.
+  // What a workspace reads of the model's selection: the measure selection, as the chat's scene host lends it.
   selection: {
     selection: () => measureController.selection,
     addSelectionListener: (fn) => measureController.addSelectionListener(() => fn()),
     clearSelection: () => measureController.clearSelection(),
   },
-  // A panel's session values are the file's on screen, each file keeping its own while another tab shows.
+  // A workspace's session values are the file's on screen, each file keeping its own while another tab shows.
   filePath: () => sceneDocument.current?.absPath ?? null,
-  // What a panel asks the engine's providers (the flat pane its flat patterns).
+  // What a workspace asks the engine's providers (the flat pane its flat patterns).
   query: queryProvider,
-  // What a panel builds off screen: one line of builds for the page, shared by every panel.
+  // What a workspace builds off screen: one line of builds for the page, shared by every workspace.
   models: modelBuilds,
-  // A panel's Export (the flat pane's): the Export dialog on one of the engine's outputs, for the scene on screen.
+  // A workspace's Export (the flat pane's): the Export dialog on one of the engine's outputs, for the scene on screen.
   openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),
-  // A panel that asks for one has a button in the side rail, after the app's.
+  // A workspace that asks for one has a button in the side rail, after the app's.
   rail: panelRail,
 });
-// The flat pattern of the sheet metal parts on screen, in a panel beside the
+// The flat pattern of the sheet metal parts on screen, in a workspace beside the
 // model (under it on a narrow window) with the bend table; its cell toggles it.
-const flatPanel = panelHost.register(FLAT_PANEL, FlatViewService.module());
-flatPanel.bindLauncher(
+const flatWorkspace = workspaceHost.register(FLAT_WORKSPACE, FlatViewService.module());
+flatWorkspace.bindLauncher(
   sheetMetalMenu.add({
     id: 'flat-pattern',
     label: 'Flat Pattern',
@@ -3318,14 +3318,14 @@ flatPanel.bindLauncher(
   }),
 );
 // A flat pattern exported from anywhere lies on the face the pane shows it on:
-// read from the panel's session for the file on screen, open or not.
-exportDialog.setFlatFaces(() => FlatViewService.fixedFacesIn(flatPanel.session()));
-// The Page panel: an agent's HTML page beside the model, shown through the
+// read from the workspace's session for the file on screen, open or not.
+exportDialog.setFlatFaces(() => FlatViewService.fixedFacesIn(flatWorkspace.session()));
+// The Page workspace: an agent's HTML page beside the model, shown through the
 // server (/api/html-view) in a sandboxed frame of its own. Only an agent
 // opens it (MCP's show_html with `reveal`); no toolbar or rail button, and
 // Quick Find's "Page" brings it back while the server holds a page an agent
 // showed. It shares the split slot with the flat pane, one at a time.
-const htmlPanel = panelHost.register(HTML_PANEL, HtmlViewPanel.module({
+const htmlWorkspace = workspaceHost.register(HTML_WORKSPACE, HtmlViewWorkspace.module({
   list: listHtmlViews,
   report: reportHtmlView,
   // "Open source" of a file an agent showed: its tab with its code in the
@@ -3340,34 +3340,34 @@ const htmlPanel = panelHost.register(HTML_PANEL, HtmlViewPanel.module({
     }
   },
 }));
-HtmlViewPanel.registerQuickFind(commandRegistry, htmlPanel);
+HtmlViewWorkspace.registerQuickFind(commandRegistry, htmlWorkspace);
 // An `.html` / `.htm` file's tab: its page in the model's place (the full
 // slot), served the same way, while the tab is active. The `html` file kind
 // names it; the Code editor button shows the file's code beside it. It never
-// touches the Page panel, which stays beside it when an agent has it open.
-const htmlPagePanel = panelHost.register(HTML_PAGE_PANEL, HtmlPagePanel.module({
+// touches the Page workspace, which stays beside it when an agent has it open.
+const htmlPageWorkspace = workspaceHost.register(HTML_PAGE_WORKSPACE, HtmlPageWorkspace.module({
   list: listHtmlViews,
   report: reportHtmlView,
   showFile: showHtmlFile,
 }));
-// The panels and commands the project's packages add (the panel catalog):
-// each panel a sandboxed page of its package beside the model, toggled from
+// The workspaces and commands the project's packages add (the workspace catalog):
+// each workspace a sandboxed page of its package beside the model, toggled from
 // Quick Find and, when it asks, the side rail; each command in Quick Find
 // and, when it names a group, on the toolbar. Read again when the packages,
 // the pins or the project's own fluidcad.json change; what is the same is
 // left as it is.
-const contributedPanels = new ContributedPanels(panelHost, commandRegistry, {
-  fetchCatalog: () => fetchPanelCatalog(),
+const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRegistry, {
+  fetchCatalog: () => fetchWorkspaceCatalog(),
   pageUrl: packageUiUrl,
-  iconUrl: (key, packagePath, ref) => panelAssetUrl(key, packagePath, ref?.version),
-  relativePath: (absPath) => ContributedPanels.relativeTo(editorSurface?.models.projectPath ?? knownProjectRoot, absPath),
+  iconUrl: (key, packagePath, ref) => workspaceAssetUrl(key, packagePath, ref?.version),
+  relativePath: (absPath) => ContributedWorkspaces.relativeTo(editorSurface?.models.projectPath ?? knownProjectRoot, absPath),
   sceneKind: () => sceneDocument.current?.kind ?? null,
   sceneFacts: () => sceneFacts,
   openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),
   toolbar: new PackageToolbar(navbar, commandRegistry),
-  // A panel a document's tab opened reads and writes that file through the
+  // A workspace a document's tab opened reads and writes that file through the
   // routes the editor uses: the editor's buffer and the file watcher see a
-  // write. A buffer with unsaved changes is the user's: the panel's write
+  // write. A buffer with unsaved changes is the user's: the workspace's write
   // waits for it to be saved or undone.
   documents: {
     read: async (absPath) => (await readProjectFile(absPath)).content,
@@ -3378,11 +3378,11 @@ const contributedPanels = new ContributedPanels(panelHost, commandRegistry, {
       await writeProjectFile(absPath, text);
     },
   },
-  // A panel asks the user to choose parts and assemblies with the Insert
+  // A workspace asks the user to choose parts and assemblies with the Insert
   // dialog's grid (WP 5.10), from a click: it is told what was chosen, and
   // may describe only that.
-  parts: new PartPickerDialog(container).panelParts(),
-  // A panel granted scene:read takes pictures of the model on screen and
+  parts: new PartPickerDialog(container).workspaceParts(),
+  // A workspace granted scene:read takes pictures of the model on screen and
   // reads its parameters (WP 5.11a). A picture is drawn off screen as an
   // agent's screenshot is, without what the agent pointed at, and the
   // user's camera is left exactly as it was. The parameters are what the
@@ -3415,21 +3415,21 @@ const contributedPanels = new ContributedPanels(panelHost, commandRegistry, {
       };
     },
   },
-  onApplied: () => documentPanels.panelsChanged(),
+  onApplied: () => documentWorkspaces.workspacesChanged(),
 });
-void contributedPanels.refresh();
-// A document's tab and its panel: the server finds and renders the model a
-// package's document is about, and the panel opens on the document beside it.
-const documentPanels = new DocumentPanels({
-  host: panelHost,
-  relativePath: (absPath) => ContributedPanels.relativeTo(editorSurface?.models.projectPath ?? knownProjectRoot, absPath),
+void contributedWorkspaces.refresh();
+// A document's tab and its workspace: the server finds and renders the model a
+// package's document is about, and the workspace opens on the document beside it.
+const documentWorkspaces = new DocumentWorkspaces({
+  host: workspaceHost,
+  relativePath: (absPath) => ContributedWorkspaces.relativeTo(editorSurface?.models.projectPath ?? knownProjectRoot, absPath),
   openSubject: async (absPath) => {
     const opened = await openDocumentFile(absPath);
     return { document: opened.path, subject: opened.subject?.path ?? null };
   },
-  isFramed: (panelId) => contributedPanels.panel(panelId) !== null,
+  isFramed: (workspaceId) => contributedWorkspaces.workspace(workspaceId) !== null,
 });
-sceneRenderedListeners.add(() => panelHost.handleSceneRendered(lastPartRender
+sceneRenderedListeners.add(() => workspaceHost.handleSceneRendered(lastPartRender
   ? { rows: lastPartRender.result, filePath: lastPartRender.absPath, complete: lastPartRender.complete, activeRow: activeTimelineRow() }
   : undefined));
 const helixService = new HelixFeatureService(container, viewer, navbar,
@@ -3767,7 +3767,7 @@ const quickFind = new QuickFindPopover({
 });
 globalShortcuts.register('s', () => quickFind.toggleAtPointer(), { when: () => !sketchService.chordsActive });
 sketchService.registerShortcut('s', () => quickFind.toggleAtPointer());
-// The commands' own keys (the toolbar dropdowns' tools, the panels' buttons)
+// The commands' own keys (the toolbar dropdowns' tools, the workspaces' buttons)
 // live on the same page manager; a letter stands down while the sketch
 // chords are live, as `s` does. A command of one bench is offered on that
 // bench only.
@@ -4151,8 +4151,8 @@ function failedSetsDiffer(a: Set<string>, b: Set<string>): boolean {
 // the armed connector tool and the hole dialog float their anchor suggestion
 // at the hovered face/edge — the gizmo nearest the cursor.
 viewer.setHoverHandler((shapeId, sub, clientX, clientY) => {
-  // The open panels are told what is under the pointer (the flat pane lights its wall or bend); they take nothing from the tools.
-  panelHost.handleModelHover(shapeId, sub);
+  // The open workspaces are told what is under the pointer (the flat pane lights its wall or bend); they take nothing from the tools.
+  workspaceHost.handleModelHover(shapeId, sub);
   if (modifyService.isActive) {
     modifyService.handleHover(shapeId, sub, clientX, clientY);
   } else {
@@ -4338,9 +4338,9 @@ viewer.setSelectionHandler((shapeId, sub, instanceId, modifiers) => {
     }
     return;
   }
-  // A panel's pick owns the clicks while armed (the flat pane's Set Face: the face clicked lies on the bench).
-  if (panelHost.isPicking) {
-    panelHost.handleClick(shapeId, sub);
+  // A workspace's pick owns the clicks while armed (the flat pane's Set Face: the face clicked lies on the bench).
+  if (workspaceHost.isPicking) {
+    workspaceHost.handleClick(shapeId, sub);
     return;
   }
   // Any other click drops a neutral-mode pending plane.
@@ -4618,7 +4618,7 @@ let lastPartRender: {
 } | null = null;
 
 /**
- * The row the timeline has active, as the panels are told it: the row a
+ * The row the timeline has active, as the workspaces are told it: the row a
  * rollback (or a breakpoint) stopped at, else the active part's row. Null
  * for a whole build at the file's top level, and on an assembly. One of the
  * last render's rows.
@@ -4715,7 +4715,7 @@ function applySceneRendered(msg: any): void {
     const declaredUnit = units.declaredUnit === undefined ? sceneUnit.current : units.declaredUnit;
     sceneDocument.set(msg.absPath, sceneKind, declaredUnit, units.projectUnit ?? 'mm');
     // What the scene holds, as the engine tells it with every render: the
-    // panels gate on it when the render's listeners tell them.
+    // workspaces gate on it when the render's listeners tell them.
     sceneFacts = Array.isArray(msg.facts) ? msg.facts.filter((fact: unknown): fact is string => typeof fact === 'string') : null;
     // Re-resolve the active part BEFORE the viewer or any service reads
     // this render — the scope helpers (findActiveObject & co.) consult the
@@ -4957,8 +4957,8 @@ function connectWebSocket() {
     // restarted one never does.
     engineSuspectBanner.hide();
     // The server's HTML views, which a restarted one no longer holds.
-    void htmlPanel.instance.refresh();
-    void htmlPagePanel.instance.refresh();
+    void htmlWorkspace.instance.refresh();
+    void htmlPageWorkspace.instance.refresh();
   });
 
   ws.addEventListener('message', (event) => {
@@ -4983,10 +4983,10 @@ function connectWebSocket() {
         } else {
           loadingOverlay.hide();
           // The engine is up: the project's custom features can be listed,
-          // and the project's packages, and the panels they add.
+          // and the project's packages, and the workspaces they add.
           void featureCatalog.refresh();
           void packagesState.refresh();
-          void contributedPanels.refresh();
+          void contributedWorkspaces.refresh();
         }
         break;
       case 'features-changed':
@@ -4995,9 +4995,9 @@ function connectWebSocket() {
         // and the generated definitions a feature or a pin may change.
         void featureCatalog.refresh({ changed: true });
         void packagesState.refresh();
-        // The panels and commands the pins and the project's own package
+        // The workspaces and commands the pins and the project's own package
         // declare, and the kinds of document they add.
-        void contributedPanels.refresh();
+        void contributedWorkspaces.refresh();
         void reloadFileKinds();
         if (generatedMenu.isLoaded) {
           void generatedMenu.refresh();
@@ -5095,31 +5095,31 @@ function connectWebSocket() {
         void editorSurface?.onFileEvent(msg);
         // The active document may name another model now.
         if (msg.type === 'file-changed') {
-          documentPanels.fileChanged(msg.absPath);
-          // A model a panel built off screen from this file may be out of date: its holder is told.
+          documentWorkspaces.fileChanged(msg.absPath);
+          // A model a workspace built off screen from this file may be out of date: its holder is told.
           modelBuilds.fileChanged(msg.path, msg.absPath);
         }
         // A file's page on screen loads again, beside the model or in its tab.
-        htmlPanel.instance.handleFileEvent(msg);
-        htmlPagePanel.instance.handleFileEvent(msg);
-        // A model deleted takes the panels remembered open beside it, and a
-        // file deleted the panels' picks of it (and for it, a document's);
+        htmlWorkspace.instance.handleFileEvent(msg);
+        htmlPageWorkspace.instance.handleFileEvent(msg);
+        // A model deleted takes the workspaces remembered open beside it, and a
+        // file deleted the workspaces' picks of it (and for it, a document's);
         // one back on disk this page's life (a checkout) gets them back.
         if (msg.type === 'file-removed') {
-          panelHost.handleFileRemoved(msg.absPath);
-          contributedPanels.picks.fileRemoved(msg.absPath);
+          workspaceHost.handleFileRemoved(msg.absPath);
+          contributedWorkspaces.picks.fileRemoved(msg.absPath);
         } else if (msg.type === 'file-added') {
-          panelHost.handleFileAdded(msg.absPath);
-          contributedPanels.picks.fileAdded(msg.absPath);
+          workspaceHost.handleFileAdded(msg.absPath);
+          contributedWorkspaces.picks.fileAdded(msg.absPath);
         }
         break;
       case 'html-view':
       case 'html-view-closed':
-        // A page shown beside the model, or gone: the Page panel lists it,
+        // A page shown beside the model, or gone: the Page workspace lists it,
         // and opens on one shown with `reveal` without taking the keyboard.
         // A file tab's own view, replaced or gone, is its page's business.
-        HtmlViewPanel.receive(htmlPanel, msg);
-        HtmlPagePanel.receive(htmlPagePanel, msg);
+        HtmlViewWorkspace.receive(htmlWorkspace, msg);
+        HtmlPageWorkspace.receive(htmlPageWorkspace, msg);
         break;
       case 'global-params':
         // The params catalog changed — a value written from the column, a

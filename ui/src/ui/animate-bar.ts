@@ -1,10 +1,10 @@
 // Animate bar — drives a 1-DOF mate (revolute angle / slider travel)
 // from a start value to an end value in N steps, once or looping.
 //
-// Opened from a joint row's "Animate…" menu entry, as the panel of the
-// workspace's bottom slot (ANIMATE_PANEL): two stacked chips at the
+// Opened from a joint row's "Animate…" menu entry, as the workspace in the
+// host's bottom slot (ANIMATE_WORKSPACE): two stacked chips at the
 // bottom-center of the scene — the fields card over the transport pill.
-// Where it sits is the slot's (PanelHost.seatBottom); the bar has no
+// Where it sits is the slot's (WorkspaceHost.seatBottom); the bar has no
 // placement of its own. The drag readout sits one row above them during a
 // pointer drag; the two never show together: driving a mate refuses while
 // a drag owns the assembly, and a drag can't start from the bar's inputs.
@@ -19,7 +19,7 @@
 // scene's width (the slot caps it). Each caption sits above its field at
 // every width, so a row stays short.
 //
-// A page with no panel host (the read-only viewer, `fluidcad/viewer-ui`)
+// A page with no workspace host (the read-only viewer, `fluidcad/viewer-ui`)
 // shows the bar with StandaloneAnimateBar, seated the same way.
 //
 // Manual test plan:
@@ -38,9 +38,9 @@
 import { ICON_CLOSE, ICON_PAUSE, ICON_PLAY, ICON_STOP } from './icons';
 import { sceneUnit } from '../units/scene-unit';
 import type { MateReadout } from '../../../lib/assembly-solver/index.js';
-import type { PanelContext, PanelInstance, PanelModule, PanelSpec } from '../workspace/panel';
-import { PanelFrame } from '../workspace/panel-frame';
-import { PanelHost } from '../workspace/panel-host';
+import type { WorkspaceContext, WorkspaceInstance, WorkspaceModule, WorkspaceSpec } from '../workspace/workspace';
+import { WorkspaceFrame } from '../workspace/workspace-frame';
+import { WorkspaceHost } from '../workspace/workspace-host';
 
 const STEP_INTERVAL_MS = 40;
 const DEFAULT_STEPS = 30;
@@ -81,15 +81,15 @@ export interface AnimateOptions {
   playback?: Playback;
 }
 
-/** What the bar is opened with (`PanelHandle.open`): the mate, and how to treat the fields. */
+/** What the bar is opened with (`WorkspaceHandle.open`): the mate, and how to treat the fields. */
 export type AnimateOpening = AnimateTarget & AnimateOptions;
 
 /**
- * The bar as a workspace panel: a strip over the bottom of an assembly,
+ * The bar as a workspace: a strip over the bottom of an assembly,
  * with no title bar (its × is its own), opened on a mate and never
  * reopened by itself.
  */
-export const ANIMATE_PANEL: PanelSpec = {
+export const ANIMATE_WORKSPACE: WorkspaceSpec = {
   id: 'animate',
   title: 'Animate',
   slot: 'bottom',
@@ -99,12 +99,12 @@ export const ANIMATE_PANEL: PanelSpec = {
 };
 
 /**
- * The bar's fields, transport and playback, filling the body of its panel
- * ({@link ANIMATE_PANEL}). Opened ({@link onShow}) on a mate, or on another
+ * The bar's fields, transport and playback, filling the body of its workspace
+ * ({@link ANIMATE_WORKSPACE}). Opened ({@link onShow}) on a mate, or on another
  * while open. Leaving the screen stops playback where it is; Stop and ×
  * drive the mate back to where it was when the bar opened.
  */
-export class AnimateBar implements PanelInstance {
+export class AnimateBar implements WorkspaceInstance {
   private bar: HTMLDivElement;
   private unitSuffixes: HTMLSpanElement[];
   private startInput: HTMLInputElement;
@@ -124,7 +124,7 @@ export class AnimateBar implements PanelInstance {
   private step = 0;
   private direction: 1 | -1 = 1;
 
-  constructor(panel: PanelContext, private readonly host: AnimateBarHost) {
+  constructor(workspace: WorkspaceContext, private readonly host: AnimateBarHost) {
     this.bar = document.createElement('div');
     // Two stacked chips — the fields card, then the transport pill — in a
     // column as wide as the slot lets it be: the card wraps its fields when
@@ -149,7 +149,7 @@ export class AnimateBar implements PanelInstance {
         <button data-ref="close" class="btn btn-ghost btn-square btn-sm text-base-content/50 [&>svg]:size-5" title="Close"></button>
       </span>
     `;
-    panel.body.appendChild(this.bar);
+    workspace.body.appendChild(this.bar);
 
     const ref = <T extends HTMLElement>(name: string) => this.bar.querySelector<T>(`[data-ref="${name}"]`)!;
     this.unitSuffixes = Array.from(this.bar.querySelectorAll<HTMLSpanElement>('[data-ref="unit"]'));
@@ -172,7 +172,7 @@ export class AnimateBar implements PanelInstance {
     this.stopButton.addEventListener('click', () => this.stop());
     ref('close').addEventListener('click', () => {
       this.stop();
-      panel.close();
+      workspace.close();
     });
     // Typing in the inputs must not reach the viewer's keyboard shortcuts.
     this.bar.addEventListener('keydown', (e) => e.stopPropagation());
@@ -181,8 +181,8 @@ export class AnimateBar implements PanelInstance {
     this.renderPlayButton();
   }
 
-  static module(host: AnimateBarHost): PanelModule<AnimateBar> {
-    return { mount: panel => new AnimateBar(panel, host) };
+  static module(host: AnimateBarHost): WorkspaceModule<AnimateBar> {
+    return { mount: workspace => new AnimateBar(workspace, host) };
   }
 
   /** Opened (or opened again) on a mate ({@link AnimateOpening}); with none, it keeps what it holds. */
@@ -379,22 +379,22 @@ export class AnimateBar implements PanelInstance {
 }
 
 /**
- * The animate bar on its own, for a page with no panel host: the read-only
+ * The animate bar on its own, for a page with no workspace host: the read-only
  * viewer library exports it as `AnimateBar`, built as it always was
  * (`new AnimateBar(container, host, onClose)`). It seats the bar where the
- * host's bottom slot would ({@link PanelHost.seatBottom}) and opens and
+ * host's bottom slot would ({@link WorkspaceHost.seatBottom}) and opens and
  * closes it itself; the bar inside is the same.
  */
 export class StandaloneAnimateBar {
-  private readonly frame: PanelFrame;
+  private readonly frame: WorkspaceFrame;
   private readonly bar: AnimateBar;
 
   constructor(container: HTMLElement, host: AnimateBarHost, private readonly onClose: () => void) {
-    this.frame = new PanelFrame(container, ANIMATE_PANEL);
-    PanelHost.seatBottom(this.frame.root);
+    this.frame = new WorkspaceFrame(container, ANIMATE_WORKSPACE);
+    WorkspaceHost.seatBottom(this.frame.root);
     const frame = this.frame;
-    const context: PanelContext = {
-      spec: ANIMATE_PANEL,
+    const context: WorkspaceContext = {
+      spec: ANIMATE_WORKSPACE,
       root: frame.root,
       header: frame.header,
       body: frame.body,
@@ -408,7 +408,7 @@ export class StandaloneAnimateBar {
       session: { get: <T>(_key: string, fallback: T): T => fallback, set: () => {} },
       selection: { get: () => [], subscribe: () => () => {}, clear: () => {} },
       data: { query: async () => null },
-      models: PanelHost.NO_MODELS,
+      models: WorkspaceHost.NO_MODELS,
       outputs: { open: () => {} },
       model: { highlight: () => {}, pick: () => ({ end: () => {} }) },
     };

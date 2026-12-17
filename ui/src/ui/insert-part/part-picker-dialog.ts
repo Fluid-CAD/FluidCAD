@@ -1,7 +1,7 @@
 import { ICON_CLOSE } from '../icons';
 import { PartPicker, type PartPickerEntry } from './part-picker';
 import { PartDescriptions } from './part-descriptions';
-import type { PanelParts, PartPick, PartPickRequest, PartPickSession, PickKind } from '../../workspace/panel-picks';
+import type { WorkspaceParts, PartPick, PartPickRequest, PartPickSession, PickKind } from '../../workspace/workspace-picks';
 
 /** The request on screen, and how it is answered. */
 type OpenPick = {
@@ -11,32 +11,32 @@ type OpenPick = {
 };
 
 /**
- * The part picker for panels (`docs/workspace-panels-plan.md`, WP 5.10): a
- * panel asks the user to choose parts and assemblies of the project, and
+ * The part picker for workspaces (`docs/workspace-panels-plan.md`, WP 5.10): a
+ * workspace asks the user to choose parts and assemblies of the project, and
  * is told what was chosen. The grid is the Insert dialog's
  * ({@link PartPicker}): the project's files, the parts of the packages the
  * project pins, and, behind Show library parts, those of the library's
  * packages the project does not pin. Generated definitions are not listed:
  * they are built by their own dialog, not from a file's literals.
  *
- * The dialog names the panel that asks, shows the panel's line (its
- * `hint`) as the panel's words, and says what the panel can do with what is
+ * The dialog names the workspace that asks, shows the workspace's line (its
+ * `hint`) as the workspace's words, and says what the workspace can do with what is
  * chosen (D29): see it, read its parameters, and build it with other values
- * and read the results, until the user removes it from the panel's title
+ * and read the results, until the user removes it from the workspace's title
  * bar (D30, WP 5.12). Choose answers the chosen
  * exports, in the order chosen, each once, with how many times it was
- * chosen when the panel asked for counts; Cancel, Esc, the close button
+ * chosen when the workspace asked for counts; Cancel, Esc, the close button
  * and a click beside the dialog answer null.
  *
  * One picker at a time for the whole page: {@link isOpen} says whether one
- * is up, and a framed panel asks before opening it.
+ * is up, and a framed workspace asks before opening it.
  */
 export class PartPickerDialog {
   private readonly overlay: HTMLDivElement;
   private readonly box: HTMLDivElement;
   private readonly titleEl: HTMLElement;
   private readonly hintEl: HTMLElement;
-  private readonly hintPanelEl: HTMLElement;
+  private readonly hintWorkspaceEl: HTMLElement;
   private readonly hintTextEl: HTMLElement;
   private readonly grantEl: HTMLElement;
   private readonly gridHost: HTMLElement;
@@ -60,7 +60,7 @@ export class PartPickerDialog {
           </button>
         </div>
         <p data-ref="hint" class="hidden text-xs text-base-content/80 mb-1">
-          <span data-ref="hint-panel" class="font-medium"></span>
+          <span data-ref="hint-workspace" class="font-medium"></span>
           <span data-ref="hint-text"></span>
         </p>
         <p data-ref="grant" class="text-[11px] text-base-content/55 mb-3"></p>
@@ -79,7 +79,7 @@ export class PartPickerDialog {
     this.box = ref<HTMLDivElement>('box');
     this.titleEl = ref('title');
     this.hintEl = ref('hint');
-    this.hintPanelEl = ref('hint-panel');
+    this.hintWorkspaceEl = ref('hint-workspace');
     this.hintTextEl = ref('hint-text');
     this.grantEl = ref('grant');
     this.gridHost = ref('grid-host');
@@ -108,10 +108,10 @@ export class PartPickerDialog {
   }
 
   /**
-   * What a framed panel is lent for picks: this dialog, and the
+   * What a framed workspace is lent for picks: this dialog, and the
    * description of a pick ({@link PartDescriptions}).
    */
-  panelParts(): PanelParts {
+  workspaceParts(): WorkspaceParts {
     return {
       picking: () => this.isOpen,
       pick: request => this.open(request),
@@ -136,13 +136,13 @@ export class PartPickerDialog {
     this.open_ = opened;
     this.titleEl.textContent = PartPickerDialog.title(request);
     this.hintEl.classList.toggle('hidden', request.hint === null || request.hint === '');
-    this.hintPanelEl.textContent = `${request.panel}:`;
+    this.hintWorkspaceEl.textContent = `${request.workspace}:`;
     this.hintTextEl.textContent = request.hint ?? '';
-    this.grantEl.textContent = PartPickerDialog.grant(request.panel);
+    this.grantEl.textContent = PartPickerDialog.grant(request.workspace);
     this.gridHost.replaceChildren(picker.element);
     this.updateFooter();
     this.overlay.classList.remove('hidden');
-    // The keyboard comes here from the panel's frame, so Esc reaches the dialog.
+    // The keyboard comes here from the workspace's frame, so Esc reaches the dialog.
     this.box.focus();
     void picker.load();
     return {
@@ -155,19 +155,19 @@ export class PartPickerDialog {
     };
   }
 
-  /** The dialog's title: what the panel asks for, and which panel. */
-  static title(request: Pick<PartPickRequest, 'kinds' | 'multiple' | 'panel'>): string {
+  /** The dialog's title: what the workspace asks for, and which workspace. */
+  static title(request: Pick<PartPickRequest, 'kinds' | 'multiple' | 'workspace'>): string {
     const parts = request.kinds.includes('part');
     const assemblies = request.kinds.includes('assembly');
     const what = request.multiple
       ? (parts && assemblies ? 'parts and assemblies' : assemblies ? 'assemblies' : 'parts')
       : (parts && assemblies ? 'a part or an assembly' : assemblies ? 'an assembly' : 'a part');
-    return `Choose ${what} for ${request.panel}`;
+    return `Choose ${what} for ${request.workspace}`;
   }
 
-  /** What the panel can do with what the user chooses (D29), and for how long (D30). */
-  static grant(panel: string): string {
-    return `${panel} can then see what you choose, read its parameters, and build it with other values to read the results. `
+  /** What the workspace can do with what the user chooses (D29), and for how long (D30). */
+  static grant(workspace: string): string {
+    return `${workspace} can then see what you choose, read its parameters, and build it with other values to read the results. `
       + 'It keeps them until you remove them from its title bar. Your files are not changed.';
   }
 

@@ -17,12 +17,12 @@ import { projectDirectory, projectOption, workspaceOption } from '../lib/options
  *
  * `--json` prints one JSON object instead of the summary: the archive's
  * identity and path, its contents by folder, its doc pages, its providers and
- * outputs, its panels and its kinds of document (`PackageLayout.contentsOf`,
+ * outputs, its workspaces and its kinds of document (`PackageLayout.contentsOf`,
  * what the MCP `pack` tool returns as `contents`), and the pack's
  * `warnings`. A refusal prints `{ "error", "code" }` and exits 1.
  *
  * Warnings — fields without a description, doc links that lead nowhere, a
- * `ui/` folder no panel uses — are printed under the summary. They never stop the pack or change the
+ * `ui/` folder no workspace uses — are printed under the summary. They never stop the pack or change the
  * exit code.
  */
 async function runPack(opts) {
@@ -102,7 +102,7 @@ async function quietly(fn) {
 /**
  * The summary, folder by folder: the feature ids, the parts and assemblies
  * by export name, then the doc pages, the providers and outputs by plain id,
- * the panels by id and the kinds of document by suffix.
+ * the workspaces by id and the kinds of document by suffix.
  */
 function printSummary(manifest, contents, outPath, bytes) {
   console.log(`Packed ${manifest.name} ${manifest.version} → ${outPath}`);
@@ -121,8 +121,8 @@ function printSummary(manifest, contents, outPath, bytes) {
       .filter(Boolean).join(', ');
     rows.push(['providers/', counted, [...providers, ...outputs].map((entry) => entry.id)]);
   }
-  if (contents.panels.length > 0) {
-    rows.push(['ui/', count(contents.panels.length, 'panel'), contents.panels.map((panel) => panel.id)]);
+  if (contents.workspaces.length > 0) {
+    rows.push(['ui/', count(contents.workspaces.length, 'workspace'), contents.workspaces.map((workspace) => workspace.id)]);
   }
   if (contents.documents && contents.documents.length > 0) {
     rows.push(['documents', count(contents.documents.length, 'kind'), contents.documents.map((document) => document.suffix)]);
@@ -170,7 +170,7 @@ export function registerPackCommand(program) {
     .addOption(projectOption())
     .addOption(workspaceOption())
     .option('-o, --out <path>', 'Output file, or a directory to write it into (defaults to <scope>-<name>-<version>.fluidpkg in the project)')
-    .option('--json', 'Print the result as JSON: the archive and its features, parts, assemblies and panels by folder')
+    .option('--json', 'Print the result as JSON: the archive and its features, parts, assemblies and workspaces by folder')
     .action((opts) => {
       runPack(opts).catch((err) => {
         console.error(err?.message ?? err);

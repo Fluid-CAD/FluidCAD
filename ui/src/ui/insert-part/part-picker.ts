@@ -12,7 +12,7 @@ import { PartThumbnailRenderer } from './part-thumbnails';
 import { sceneUnit } from '../../units/scene-unit';
 import { MM_PER_UNIT, type LengthUnit } from '../../units/units';
 import { GeneratedDefinition } from '../../interactive/generated/generated-definition';
-import type { PickKind } from '../../workspace/panel-picks';
+import type { PickKind } from '../../workspace/workspace-picks';
 
 type CatalogFilter = 'all' | 'parts' | 'assemblies';
 
@@ -102,7 +102,7 @@ type TileState = {
 /**
  * The grid of every part and sub-assembly the project can offer, as the
  * assembly's Insert dialog shows it (its step 1) and as the part picker
- * for panels shows it (WP 5.10): the one piece both use.
+ * for workspaces shows it (WP 5.10): the one piece both use.
  *
  * One grid, one tile per export with a thumbnail and the defining file as
  * its caption. Candidate files come from the catalog's cheap prefilter

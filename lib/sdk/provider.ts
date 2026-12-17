@@ -34,7 +34,7 @@ export type ProviderSpec<A, R> = {
   /**
    * Whether the scene holds anything this provider answers about: told with
    * every render as a scene fact named by the provider's id (`SceneFacts`),
-   * which a panel waits on with `when: '<id>'`. It runs after every render,
+   * which a workspace waits on with `when: '<id>'`. It runs after every render,
    * whether anyone asks the provider or not, so it must be cheap: look, do
    * not compute the answer to find out. Left out, the provider adds no fact.
    */

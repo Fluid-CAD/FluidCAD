@@ -11,7 +11,7 @@ import { HtmlViews } from '../src/html-view/html-views.ts';
 import type { UIHtmlViewClosedMessage, UIHtmlViewMessage } from '../src/ws-protocol.ts';
 
 // HTML views (docs/workspace-panels-plan.md, 2.9, WP H.1): a page shown in
-// the Page panel, served under /api/html-view/<id>/ so it can show anything
+// the Page workspace, served under /api/html-view/<id>/ so it can show anything
 // and reach nothing. A header test is not proof of isolation — the probe page
 // (fixtures/html-view-probe/probe.html) is, in a real browser — but every
 // answer must carry the headers that make it so, the bridge must come first,

@@ -1,5 +1,5 @@
 // `show_html` and `close_html`: an HTML page of the agent's in front of the
-// user, in the Page panel beside the model (docs/workspace-panels-plan.md,
+// user, in the Page workspace beside the model (docs/workspace-panels-plan.md,
 // 2.9).
 //
 // Unlike `show_user` these go through the engine, not through a chat: the
@@ -46,9 +46,9 @@ export const CLOSE_HTML_TITLE = 'Close HTML pages shown beside the model';
  * the limit, `id`, and when not to call it.
  */
 export const SHOW_HTML_DESCRIPTION = [
-  'Shows an HTML page you write to the user, in the Page panel beside the model in their FluidCAD window: a table (a bill of ' +
+  'Shows an HTML page you write to the user, in the Page workspace beside the model in their FluidCAD window: a table (a bill of ' +
     'materials, measurements), a chart (a parameter sweep), a report, a comparison of variants. The page is `html` (the document ' +
-    'itself) or `path` (a project .html or .htm file, read from disk; the panel reloads it when the file changes): exactly one. ' +
+    'itself) or `path` (a project .html or .htm file, read from disk; the workspace reloads it when the file changes): exactly one. ' +
     'It writes no file and changes no model.',
   'Do NOT call it by default: most answers belong in the chat. Call it when the content is clearer as a page than as text: a ' +
     'table too wide or long for the chat, a chart, a report the user keeps beside the model. Do not call it for what fits in a ' +
@@ -62,7 +62,7 @@ export const SHOW_HTML_DESCRIPTION = [
     'one takes the page down): print a URL as text the user can copy.',
   `\`html\` is at most ${MAX_HTML_BYTES} bytes (1 MiB); for more, write the page to a project .html file with write_file and ` +
     'show it by `path`. Pass the `id` an earlier call returned to update that page in place, rather than piling up pages; an id ' +
-    'the engine no longer holds gets a new one. `title` names it in the panel (default: the document\'s <title>). The engine ' +
+    'the engine no longer holds gets a new one. `title` names it in the workspace (default: the document\'s <title>). The engine ' +
     'keeps at most 20 pages (the oldest goes first) and forgets them all when it restarts.',
   `Result: \`{ id, title, shown, errors }\`. \`shown\` is true when a FluidCAD window open on the project loaded the page ` +
     `within ${HTML_REPORT_WAIT_SECONDS} s: it is on screen. False means none did: no FluidCAD window is open on this project ` +
@@ -75,7 +75,7 @@ export const SHOW_HTML_DESCRIPTION = [
 /** `close_html`'s description. */
 export const CLOSE_HTML_DESCRIPTION = [
   'Closes pages shown with show_html: the one `id` names, or, without `id`, every page shown with show_html that the ' +
-    'project\'s engine holds (other agents\' too; an .html file the user has open in a tab of its own stays). The Page panel ' +
+    'project\'s engine holds (other agents\' too; an .html file the user has open in a tab of its own stays). The Page workspace ' +
     'closes when no page is left. It writes no file.',
   'Call it when a page you showed is wrong or no longer true and the user should not read it, or when the user asks. It is no ' +
     'chore after showing one: the engine keeps at most 20 pages, the oldest going first, and forgets them when it restarts. To ' +
@@ -97,7 +97,7 @@ export const showHtmlInputSchema = {
   title: z
     .string()
     .optional()
-    .describe('The name the panel shows for the page. Default: the document\'s <title>, else the file name, else "Page".'),
+    .describe('The name the workspace shows for the page. Default: the document\'s <title>, else the file name, else "Page".'),
   id: z
     .string()
     .min(1)

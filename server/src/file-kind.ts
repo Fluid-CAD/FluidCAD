@@ -19,7 +19,7 @@ export function isFluidScriptFile(filePath: string): boolean {
 
 /**
  * A document (a params file, an `.html` page): not a model, never rendered
- * as the scene; opening it opens its panel (`FileKinds`).
+ * as the scene; opening it opens its workspace (`FileKinds`).
  */
 export function isDocumentFile(filePath: string): boolean {
   return FileKinds.of(filePath)?.role === 'document';

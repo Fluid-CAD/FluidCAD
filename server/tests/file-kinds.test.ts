@@ -19,8 +19,8 @@ import { PACKAGE_FIXTURES, PackageProject } from './packages/package-project.ts'
 // this checks the table itself, the route that serves it, and that a kind
 // registered later (a package's) reaches the file tree.
 
-/** A document kind as a package might register one: a suffix that is no `.js`, an alias, a panel. */
-const NEST: FileKindEntry = { id: 'nest', suffix: '.nest.json', aliases: ['.nest.jsonc'], role: 'document', title: 'Nesting job', panel: 'nest', subject: 'none' };
+/** A document kind as a package might register one: a suffix that is no `.js`, an alias, a workspace. */
+const NEST: FileKindEntry = { id: 'nest', suffix: '.nest.json', aliases: ['.nest.jsonc'], role: 'document', title: 'Nesting job', workspace: 'nest', subject: 'none' };
 
 const unregister: Array<() => void> = [];
 
@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 describe('FileKinds', () => {
-  it('registers the core kinds: parts (two suffixes), assemblies, params as a document with the Parameters column, features as modules, HTML pages as a document with the Page panel', () => {
+  it('registers the core kinds: parts (two suffixes), assemblies, params as a document with the Parameters column, features as modules, HTML pages as a document with the Page workspace', () => {
     expect(FileKinds.list().map(kind => [kind.id, FileKinds.suffixesOf(kind), kind.role])).toEqual([
       ['part', ['.part.js', '.fluid.js'], 'model'],
       ['assembly', ['.assembly.js'], 'model'],
@@ -40,7 +40,7 @@ describe('FileKinds', () => {
       ['html', ['.html', '.htm'], 'document'],
     ]);
     const params = FileKinds.byId('params')!;
-    expect(params.panel).toBe('parameters');
+    expect(params.workspace).toBe('parameters');
     expect(params.subject).toBe('none');
     expect(FileKinds.byId('part')!.sceneKind).toBe('part');
     expect(FileKinds.byId('assembly')!.sceneKind).toBe('assembly');
@@ -102,9 +102,9 @@ describe('FileKinds', () => {
     expect(describeFile('notes.txt')).toEqual({ kind: 'other' });
   });
 
-  it('an .html or .htm file is an HTML page: a document that opens the Page panel, about no model, listed as source and started blank', () => {
+  it('an .html or .htm file is an HTML page: a document that opens the Page workspace, about no model, listed as source and started blank', () => {
     const html = FileKinds.byId('html')!;
-    expect(html).toEqual({ id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', panel: 'html-page', subject: 'none' });
+    expect(html).toEqual({ id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', workspace: 'html-page', subject: 'none' });
     expect(FileKinds.of('/ws/reports/sweep.html')).toBe(html);
     expect(FileKinds.of('C:\\proj\\old.htm')).toBe(html);
     // Matched by case, as every kind is, and by what the name ends in.
@@ -128,10 +128,10 @@ describe('FileKinds', () => {
     const info = FileKinds.info();
     expect(info.find(kind => kind.id === 'nest')).toEqual({ ...NEST, template: false });
     expect(info.find(kind => kind.id === 'html')).toEqual({
-      id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', panel: 'html-page', subject: 'none', template: false,
+      id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', workspace: 'html-page', subject: 'none', template: false,
     });
     expect(info.find(kind => kind.id === 'params')).toEqual({
-      id: 'params', suffix: '.params.js', role: 'document', title: 'Global params', panel: 'parameters', subject: 'none', template: true,
+      id: 'params', suffix: '.params.js', role: 'document', title: 'Global params', workspace: 'parameters', subject: 'none', template: true,
     });
     expect(JSON.parse(JSON.stringify(info))).toEqual(info);
   });
@@ -170,9 +170,9 @@ describe('GET /api/file-kinds', () => {
       kinds: [
         { id: 'part', suffix: '.part.js', aliases: ['.fluid.js'], role: 'model', sceneKind: 'part', title: 'Part', template: true },
         { id: 'assembly', suffix: '.assembly.js', role: 'model', sceneKind: 'assembly', title: 'Assembly', template: true },
-        { id: 'params', suffix: '.params.js', role: 'document', title: 'Global params', panel: 'parameters', subject: 'none', template: true },
+        { id: 'params', suffix: '.params.js', role: 'document', title: 'Global params', workspace: 'parameters', subject: 'none', template: true },
         { id: 'feature', suffix: '.feature.js', role: 'module', title: 'Feature', template: true },
-        { id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', panel: 'html-page', subject: 'none', template: false },
+        { id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', workspace: 'html-page', subject: 'none', template: false },
       ],
     });
   });
@@ -187,13 +187,13 @@ describe('GET /api/file-kinds', () => {
 
 // The kinds of document the project's packages declare (WP 4.3):
 // `PackageFileKinds.sync` makes the registry hold those of the packages the
-// panel catalog lists, in its order. The packages are the `@acme/kit`
-// fixture with a panel and a document written into its manifest, and a
+// workspace catalog lists, in its order. The packages are the `@acme/kit`
+// fixture with a workspace and a document written into its manifest, and a
 // copy of it under another name, in a temp library.
 
 const JOB_TEMPLATE = '{\n  "model": "",\n  "sheets": []\n}\n';
 
-/** Give an installed copy a split panel, a data document opened beside its model, and the template. */
+/** Give an installed copy a split workspace, a data document opened beside its model, and the template. */
 function addJob(dir: string, edit: (manifest: Record<string, any>) => void = () => {}): void {
   const files: Record<string, string> = {
     'ui/sheets.html': '<!doctype html>\n<title>Sheets</title>\n',
@@ -205,8 +205,8 @@ function addJob(dir: string, edit: (manifest: Record<string, any>) => void = () 
   }
   const file = path.join(dir, 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
-  manifest.panels = [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' }];
-  manifest.documents = [{ id: 'job', suffix: '.job.json', title: 'Nesting job', panel: 'sheets', subject: 'field', template: 'ui/templates/job.json' }];
+  manifest.workspaces = [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' }];
+  manifest.documents = [{ id: 'job', suffix: '.job.json', title: 'Nesting job', workspace: 'sheets', subject: 'field', template: 'ui/templates/job.json' }];
   manifest.files = [...manifest.files, ...Object.keys(files)].sort();
   edit(manifest);
   fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
@@ -242,11 +242,11 @@ describe('PackageFileKinds.sync: the kinds of document of the project\'s package
     });
   }
 
-  it('registers a pinned package\'s kind, keyed by the package, its panel keyed the same way, and takes it out when the pin goes', async () => {
+  it('registers a pinned package\'s kind, keyed by the package, its workspace keyed the same way, and takes it out when the pin goes', async () => {
     await pinKit();
     expect(PackageFileKinds.sync(project.root)).toBe(true);
     const kind = FileKinds.of(project.at('cuts/plate.job.json'));
-    expect(kind).toMatchObject({ id: '@acme/kit:job', suffix: '.job.json', role: 'document', title: 'Nesting job', panel: '@acme/kit:sheets', subject: 'field' });
+    expect(kind).toMatchObject({ id: '@acme/kit:job', suffix: '.job.json', role: 'document', title: 'Nesting job', workspace: '@acme/kit:sheets', subject: 'field' });
     expect(typeof kind?.template).toBe('function');
     expect(newFileContent('cuts/plate.job.json')).toBe(JOB_TEMPLATE);
     expect(describeFile('cuts/plate.job.json')).toEqual({ kind: 'source' });
@@ -295,7 +295,7 @@ describe('PackageFileKinds.sync: the kinds of document of the project\'s package
     expect(FileKinds.of('a.job.json')?.id).toBe('@acme/kit:job');
     expect(PackageFileKinds.refused()).toEqual([{
       id: '@bea/nest:job', suffix: '.job.json', title: 'Nesting job', package: '@bea/nest',
-      reason: '@bea/nest\'s Nesting job files (.job.json) are not opened by its panel: @acme/kit opens .job.json files.',
+      reason: '@bea/nest\'s Nesting job files (.job.json) are not opened by its workspace: @acme/kit opens .job.json files.',
     }]);
     // The holder goes: the later package's kind takes the suffix.
     project.config(null);
@@ -309,8 +309,8 @@ describe('PackageFileKinds.sync: the kinds of document of the project\'s package
       unit: 'mm',
       package: {
         name: '@me/own', version: '0.1.0',
-        panels: [{ id: 'jobs', title: 'Jobs', entry: 'ui/jobs.html', slot: 'split' }],
-        documents: [{ id: 'job', suffix: '.job.json', title: 'Job', panel: 'jobs', subject: 'field' }],
+        workspaces: [{ id: 'jobs', title: 'Jobs', entry: 'ui/jobs.html', slot: 'split' }],
+        documents: [{ id: 'job', suffix: '.job.json', title: 'Job', workspace: 'jobs', subject: 'field' }],
       },
     }));
     libraryCopy('@bea/nest');
@@ -318,7 +318,7 @@ describe('PackageFileKinds.sync: the kinds of document of the project\'s package
     expect(FileKinds.of('a.job.json')?.id).toBe('@me/own:job');
     expect(PackageFileKinds.refused()).toEqual([{
       id: '@bea/nest:job', suffix: '.job.json', title: 'Nesting job', package: '@bea/nest',
-      reason: '@bea/nest\'s Nesting job files (.job.json) are not opened by its panel: @me/own opens .job.json files.',
+      reason: '@bea/nest\'s Nesting job files (.job.json) are not opened by its workspace: @me/own opens .job.json files.',
     }]);
 
     // A package the project pins comes before the project's own.
@@ -337,8 +337,8 @@ describe('PackageFileKinds.sync: the kinds of document of the project\'s package
       unit: 'mm',
       package: {
         name: '@me/own', version: '0.1.0',
-        panels: [{ id: 'params', title: 'Params', entry: 'ui/params.html', slot: 'full' }],
-        documents: [{ id: 'params', suffix: '.params.js', title: 'Params', panel: 'params' }],
+        workspaces: [{ id: 'params', title: 'Params', entry: 'ui/params.html', slot: 'full' }],
+        documents: [{ id: 'params', suffix: '.params.js', title: 'Params', workspace: 'params' }],
       },
     }));
     PackageFileKinds.sync(project.root);
@@ -352,13 +352,13 @@ describe('PackageFileKinds.sync: the kinds of document of the project\'s package
     expect(FileKinds.of('a.part.js')?.id).toBe('part');
     expect(FileKinds.list()).toHaveLength(FileKinds.CORE.length);
 
-    // Pinned with another tree hash than its files have: its panel can't open, so neither does its kind.
+    // Pinned with another tree hash than its files have: its workspace can't open, so neither does its kind.
     await pinKit();
     project.config({ '@acme/kit': { version: '0.1.0', integrity: 'sha256-' + 'A'.repeat(43) + '=' } });
     PackageFileKinds.sync(project.root);
     expect(FileKinds.of('a.job.json')).toBeNull();
     expect(PackageFileKinds.refused().map((refusal) => refusal.id)).toEqual(['@acme/kit:job']);
-    expect(PackageFileKinds.refused()[0].reason).toMatch(/^@acme\/kit's Nesting job files \(\.job\.json\) are not opened by its panel: /);
+    expect(PackageFileKinds.refused()[0].reason).toMatch(/^@acme\/kit's Nesting job files \(\.job\.json\) are not opened by its workspace: /);
   });
 
   it('reads a template only from inside the package\'s ui/', async () => {
@@ -410,7 +410,7 @@ describe('GET /api/file-kinds with the packages\' kinds', () => {
 
     const body = await (await fetch(`${baseUrl}/api/file-kinds`)).json();
     expect(body.kinds.at(-1)).toEqual({
-      id: '@acme/kit:job', suffix: '.job.json', role: 'document', title: 'Nesting job', panel: '@acme/kit:sheets', subject: 'field', template: true,
+      id: '@acme/kit:job', suffix: '.job.json', role: 'document', title: 'Nesting job', workspace: '@acme/kit:sheets', subject: 'field', template: true,
     });
     expect(body.kinds.slice(0, FileKinds.CORE.length)).toEqual(PageFileKinds.CORE);
     expect(body.refused).toEqual([expect.objectContaining({ id: '@bea/nest:job', package: '@bea/nest' })]);

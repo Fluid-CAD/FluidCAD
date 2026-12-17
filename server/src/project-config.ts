@@ -528,7 +528,7 @@ export function readOutputLayers(projectPath: string, outputId: string): unknown
 }
 
 /**
- * Whether the project lets its HTML views (the Page panel) load scripts,
+ * Whether the project lets its HTML views (the Page workspace) load scripts,
  * styles, pictures and fonts over `https:`, as `fluidcad.json` says:
  *
  * ```json

@@ -3,7 +3,7 @@ import path from 'path';
 import { FileKinds, type FileKindEntry } from '../file-kinds.ts';
 import { PackageContributions } from './package-contributions.ts';
 import { PackageLayout } from './package-manifest.ts';
-import { PanelCatalog, type CatalogDocument } from './panel-catalog.ts';
+import { WorkspaceCatalog, type CatalogDocument } from './workspace-catalog.ts';
 import type { PackageResolver } from './resolver.ts';
 
 /** A package's kind of document that is not a file kind here, and why. */
@@ -24,16 +24,16 @@ type HeldKind = { signature: string; remove: () => void };
 /**
  * The kinds of document the project's packages declare, in the file kinds
  * registry (`FileKinds`, workspace-panels-plan WP 4.3): {@link sync} makes
- * the registry hold exactly those of the packages the panel catalog lists
- * (`PanelCatalog.documents`: the pins, then the open project's own, then
+ * the registry hold exactly those of the packages the workspace catalog lists
+ * (`WorkspaceCatalog.documents`: the pins, then the open project's own, then
  * the library's packages the project does not pin), registering what is new
  * and taking out what is gone. A file of such a suffix is then a document: the
  * file tree lists it as source, quick-open offers to create one from the
- * kind's template, and opening it opens the package's panel on it.
+ * kind's template, and opening it opens the package's workspace on it.
  *
- * Each kind is keyed by its package (`@acme/nest:job`) and names its panel
+ * Each kind is keyed by its package (`@acme/nest:job`) and names its workspace
  * keyed the same way (`@acme/nest:sheets`), as the page registers that
- * panel. Its template, when it declares one, is read from the package's
+ * workspace. Its template, when it declares one, is read from the package's
  * `ui/` each time a file of the kind is created, and never from outside it.
  *
  * Two packages may not open one suffix. The first in that order keeps it,
@@ -41,8 +41,8 @@ type HeldKind = { signature: string; remove: () => void };
  * package that holds the suffix: nothing throws. So is a kind
  * whose suffix is one of FluidCAD's own (no package that declares one can
  * be packed or installed, but a project's own block is read as written),
- * and one whose panel can't open here (the package's files differ from the
- * pin, or its panels need a newer FluidCAD).
+ * and one whose workspace can't open here (the package's files differ from the
+ * pin, or its workspaces need a newer FluidCAD).
  *
  * The registry is the process's: one project per server, as everything
  * else of it. Called when the server starts, when the project's pins may
@@ -61,7 +61,7 @@ export class PackageFileKinds {
   static sync(project: string | null, resolver?: PackageResolver): boolean {
     let documents: CatalogDocument[];
     try {
-      documents = PanelCatalog.documents(project, resolver);
+      documents = WorkspaceCatalog.documents(project, resolver);
     } catch (err) {
       // A config or a library that can't be read leaves the kinds as they were.
       console.warn(`FluidCAD: the packages' document kinds could not be read: ${(err as Error)?.message ?? err}`);
@@ -79,16 +79,16 @@ export class PackageFileKinds {
       };
       const core = PackageContributions.coreKindOf(document.suffix);
       if (core !== null) {
-        refuse(`${offer.name}'s ${document.title} files (${document.suffix}) are not opened by its panel: ${document.suffix} is FluidCAD's own ${core.title} kind.`);
+        refuse(`${offer.name}'s ${document.title} files (${document.suffix}) are not opened by its workspace: ${document.suffix} is FluidCAD's own ${core.title} kind.`);
         continue;
       }
       if (offer.problem !== undefined) {
-        refuse(`${offer.name}'s ${document.title} files (${document.suffix}) are not opened by its panel: ${offer.problem}`);
+        refuse(`${offer.name}'s ${document.title} files (${document.suffix}) are not opened by its workspace: ${offer.problem}`);
         continue;
       }
       const holder = holders.get(document.suffix);
       if (holder !== undefined) {
-        refuse(`${offer.name}'s ${document.title} files (${document.suffix}) are not opened by its panel: ${holder} opens ${document.suffix} files.`);
+        refuse(`${offer.name}'s ${document.title} files (${document.suffix}) are not opened by its workspace: ${holder} opens ${document.suffix} files.`);
         continue;
       }
       if (wanted.has(id)) {
@@ -155,7 +155,7 @@ export class PackageFileKinds {
       suffix: document.suffix,
       role: 'document',
       title: document.title,
-      panel: PackageContributions.keyOf(name, document.panel),
+      workspace: PackageContributions.keyOf(name, document.workspace),
       subject: document.subject,
     };
     const template = document.template;

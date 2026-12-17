@@ -18,7 +18,7 @@ import type { FeatureScanResult } from '../feature-catalog/scan.ts';
 import type { CatalogConfiguration, GeneratedEntryFields, PartScanResult } from '../part-catalog/scan.ts';
 import type { ProviderScanResult } from './provider-scan.ts';
 import { FeatureDocs, GeneratedSchemas, listFeatureAssets, type DocGap, type FeatureMetaSnapshot } from '../../../lib/dist/index.js';
-import { PANEL_API_SINCE, PANEL_API_VERSION, SDK_REVISION_SINCE, SDK_SINCE, SDK_VERSION } from '../../../lib/dist/sdk/version.js';
+import { WORKSPACE_API_SINCE, WORKSPACE_API_VERSION, SDK_REVISION_SINCE, SDK_SINCE, SDK_VERSION } from '../../../lib/dist/sdk/version.js';
 import { GeneratedAssets } from '../part-catalog/generated.ts';
 import { DocLinks } from './doc-links.ts';
 import { EsbuildPlugins } from './esbuild-plugins.ts';
@@ -82,7 +82,7 @@ export type PackPackageResult = {
  *   warning per module;
  * - `docs-link`: a relative link or image in a doc page that leads to no
  *   shipped file, or out of the package, one warning per link;
- * - `ui-unused`: a `ui/` folder in a package that declares no panel, which
+ * - `ui-unused`: a `ui/` folder in a package that declares no workspace, which
  *   stays out of the archive.
  */
 export type PackWarningCode = 'undocumented-fields' | 'docs-link' | 'ui-unused';
@@ -110,7 +110,7 @@ export type PackWarning = {
  * - `outside-layout`: a shipped module outside the four folders, or a script in `docs/`;
  * - `docs-file`: a file in `docs/` that is neither a markdown page nor an image;
  * - `docs-too-large`: a doc page, a doc image or the whole of `docs/` over its cap;
- * - `ui-file`: a file in `ui/` of a type a panel's page cannot load, or by the name that is FluidCAD's (`ui/_fluidcad`);
+ * - `ui-file`: a file in `ui/` of a type a workspace's page cannot load, or by the name that is FluidCAD's (`ui/_fluidcad`);
  * - `ui-too-large`: a file in `ui/`, or the whole of it, over its cap.
  * Three more name what the author must do before packing again, for a page
  * that offers the step (the Publish dialog, ui-packages-plan N3/N4):
@@ -167,12 +167,12 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  * declare, the files the exported parts and assemblies read as they build
  * (a `load()`'s `imports/` geometry, a `text()`'s font file), the README,
  * LICENSE and CHANGELOG, the `docs/` folder's pages and images, and, for a
- * package that declares a panel, the whole `ui/` folder — plus
+ * package that declares a workspace, the whole `ui/` folder — plus
  * three generated files at its root: `index.js` (named re-exports), a
  * reduced `fluidcad.json` (`unit`, `materials`) and `manifest.json`. A
  * project without `docs/` packs exactly as it did before `docs/` shipped,
  * one whose parts read no files exactly as it did before they shipped, and
- * one that declares no panel or command exactly as it did before `ui/` shipped.
+ * one that declares no workspace or command exactly as it did before `ui/` shipped.
  *
  * Every check is a refusal ({@link PackageBuildError}) naming the file:
  * 1. the `package` block is valid, and its `minEngine` is no older than
@@ -211,7 +211,7 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  *    package's `minEngine` is no older than the first FluidCAD that speaks
  *    the SDK revision that added them (`SDK_REVISION_SINCE[1]`), or than
  *    the packing engine when that one, older still, evaluated them.
- * 10. every page, icon and template the block's panels, commands and
+ * 10. every page, icon and template the block's workspaces, commands and
  *    documents name (`PackageContributions`) is a file under `ui/` that stays inside it
  *    once links are resolved, none under `ui/_fluidcad/`; and `ui/`, which
  *    ships whole at its project paths, holds nothing named `_fluidcad` in
@@ -220,14 +220,14 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  *    most 4 MB and the folder at most 16 MB and 500 files
  *    (`ui-too-large`). No module of the four folders
  *    imports a file of `ui/` (check 5's `outside-layout`): engine code and
- *    page code do not import each other. A package with panels records the
- *    panel API it is packed against (`panelApi`), and its `minEngine` is no
- *    older than the first FluidCAD that reads panels (`PANEL_API_SINCE`), or
+ *    page code do not import each other. A package with workspaces records the
+ *    workspace API it is packed against (`workspaceApi`), and its `minEngine` is no
+ *    older than the first FluidCAD that reads workspaces (`WORKSPACE_API_SINCE`), or
  *    than the packing engine when that one is older still.
  * 11. every provider module (`providers/**\/*.provider.js`, which
  *    `index.js` does not re-export) evaluates, exports a provider or an
  *    output, and each id is plain and declared once; an output writes from
- *    one of the package's own providers; and a panel's `when` that is no
+ *    one of the package's own providers; and a workspace's `when` that is no
  *    core fact names one of its providers that tells a fact; and the
  *    package's `minEngine` is no older than the first FluidCAD that speaks
  *    the SDK revision that added providers (`SDK_REVISION_SINCE[2]`,
@@ -239,7 +239,7 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  * warned about instead ({@link PackWarning}), and the package still packs:
  * fields without a useful description (`undocumented-fields`, the
  * `FeatureDocs` rule), and doc links that lead nowhere (`docs-link`). A
- * `ui/` folder no panel or command uses is warned about too (`ui-unused`).
+ * `ui/` folder no workspace or command uses is warned about too (`ui-unused`).
  */
 export class PackageBuilder {
   /** Root files that ship when present, matched without regard to case. */
@@ -297,7 +297,7 @@ export class PackageBuilder {
 
   private async build(): Promise<PackPackageResult> {
     this.checkMinEngine();
-    this.checkPanelMinEngine();
+    this.checkWorkspaceMinEngine();
     const exports = this.exports();
     const providerModules = PackageLayout.providersOf(this.project);
     const closure = await this.closure([...exports, ...providerModules]);
@@ -585,16 +585,16 @@ export class PackageBuilder {
     return out;
   }
 
-  /** A panel's `when` that is no core fact names one of the package's providers that tells a fact (check 11). */
+  /** A workspace's `when` that is no core fact names one of the package's providers that tells a fact (check 11). */
   private checkWhen(provided: ProviderExports): void {
     const facts = provided.providers.filter((p) => p.fact).map((p) => p.id);
-    for (const panel of this.contributions().panels) {
-      if (panel.when === undefined) {
+    for (const workspace of this.contributions().workspaces) {
+      if (workspace.when === undefined) {
         continue;
       }
-      const problem = PackageContributions.whenProblem(panel.when, facts);
+      const problem = PackageContributions.whenProblem(workspace.when, facts);
       if (problem !== null) {
-        throw new PackageBuildError(`fluidcad.json has a "package" whose panel "${panel.id}" ${problem}. Fix it, then try again.`, 'bad-config');
+        throw new PackageBuildError(`fluidcad.json has a "package" whose workspace "${workspace.id}" ${problem}. Fix it, then try again.`, 'bad-config');
       }
     }
   }
@@ -605,7 +605,7 @@ export class PackageBuilder {
    * the packing engine is older still (a pre-release build), than that
    * engine (check 11). An older engine refuses such a package as a whole by
    * its `minEngine`, rather than loading its features and parts and leaving
-   * its providers, its outputs and the panels that wait on them out without
+   * its providers, its outputs and the workspaces that wait on them out without
    * a word, so the package's `minEngine` alone says which FluidCAD it needs.
    * The refusal names the first provider the manifest lists.
    */
@@ -949,37 +949,37 @@ export class PackageBuilder {
   // ---------------------------------------------------------------------------
 
   /**
-   * A package with panels shows none of them on an engine older than the
-   * first FluidCAD that reads panels (`PANEL_API_SINCE`) — or, when the
+   * A package with workspaces shows none of them on an engine older than the
+   * first FluidCAD that reads workspaces (`WORKSPACE_API_SINCE`) — or, when the
    * packing engine is older still (a pre-release build), than that engine:
    * the oldest one known to show them. A `minEngine` below that floor is
    * refused before anything is evaluated, as for generated definitions, so
    * the package's `minEngine` alone says which FluidCAD it needs.
    */
-  private checkPanelMinEngine(): void {
-    const [panel] = this.contributions().panels;
-    if (!panel) {
+  private checkWorkspaceMinEngine(): void {
+    const [workspace] = this.contributions().workspaces;
+    if (!workspace) {
       return;
     }
-    const floor = this.floorOf(PANEL_API_SINCE);
+    const floor = this.floorOf(WORKSPACE_API_SINCE);
     const version = this.declaredBelow(floor);
     if (version === null) {
       return;
     }
     throw new PackageBuildError(
-      `${this.info.name} can't declare minEngine ${version}: its package block declares the panel '${panel.id}', ` +
-        `and FluidCAD ${floor} is the first to show panels. Set "minEngine" in the package block to ${floor} or later, then try again.`,
+      `${this.info.name} can't declare minEngine ${version}: its package block declares the workspace '${workspace.id}', ` +
+        `and FluidCAD ${floor} is the first to show workspaces. Set "minEngine" in the package block to ${floor} or later, then try again.`,
     );
   }
 
-  /** What the block declares for the page; nothing for a package without panels, commands or documents. */
+  /** What the block declares for the page; nothing for a package without workspaces, commands or documents. */
   private contributions(): PackageContributionSet {
-    return this.info.contributions ?? { permissions: [], panels: [], commands: [] };
+    return this.info.contributions ?? { permissions: [], workspaces: [], commands: [] };
   }
 
   /**
    * Every file under `ui/`, project-relative and sorted, for a package
-   * whose panels or commands name a file there: the pages and icons they
+   * whose workspaces or commands name a file there: the pages and icons they
    * name must exist inside `ui/`, and the folder must hold only what a page
    * loads, each file within its cap and the folder within its own. A
    * package that names no file of `ui/` ships none of it, and is warned
@@ -998,8 +998,8 @@ export class PackageBuilder {
         warnings: [{
           code: 'ui-unused',
           file: PackageLayout.UI,
-          message: `${PackageLayout.UI}/ holds ${held}, but the package block declares no panel: ${PackageLayout.UI}/ was left out. ` +
-            'Declare the panel under "panels" in the package block, or remove the folder.',
+          message: `${PackageLayout.UI}/ holds ${held}, but the package block declares no workspace: ${PackageLayout.UI}/ was left out. ` +
+            'Declare the workspace under "workspaces" in the package block, or remove the folder.',
         }],
       };
     }
@@ -1026,7 +1026,7 @@ export class PackageBuilder {
         throw new PackageBuildError(`${where}, which doesn't exist in the project.`);
       }
       if (!real.startsWith(realUi + sep)) {
-        throw new PackageBuildError(`${where}, which leads outside ${PackageLayout.UI}/: a panel's files live in ${PackageLayout.UI}/.`);
+        throw new PackageBuildError(`${where}, which leads outside ${PackageLayout.UI}/: a workspace's files live in ${PackageLayout.UI}/.`);
       }
       if (!statSync(real).isFile()) {
         throw new PackageBuildError(`${where}, which is not a file.`);
@@ -1053,7 +1053,7 @@ export class PackageBuilder {
         const blocked = BlockedImports.firstIn(readFileSync(real, 'utf8'));
         if (blocked) {
           throw new PackageBuildError(
-            `${rel} imports "${blocked}": a panel's page runs in the browser, where Node's modules do not exist, and the package would be refused when it is installed.`,
+            `${rel} imports "${blocked}": a workspace's page runs in the browser, where Node's modules do not exist, and the package would be refused when it is installed.`,
             'ui-file',
           );
         }
@@ -1276,12 +1276,12 @@ export class PackageBuilder {
       contents.push('parts');
     }
     // Each key only when it holds something: a package that declares none
-    // packs to the bytes it always did. The panel API goes with the panels.
-    const { permissions, panels, commands, documents = [] } = this.contributions();
+    // packs to the bytes it always did. The workspace API goes with the workspaces.
+    const { permissions, workspaces, commands, documents = [] } = this.contributions();
     const contributed: Partial<PackageManifest> = {
-      ...(panels.length > 0 ? { panelApi: PANEL_API_VERSION } : {}),
+      ...(workspaces.length > 0 ? { workspaceApi: WORKSPACE_API_VERSION } : {}),
       ...(permissions.length > 0 ? { permissions } : {}),
-      ...(panels.length > 0 ? { panels } : {}),
+      ...(workspaces.length > 0 ? { workspaces } : {}),
       ...(commands.length > 0 ? { commands } : {}),
       ...(documents.length > 0 ? { documents } : {}),
       ...(provided.providers.length > 0 ? { providers: [...provided.providers].sort((a, b) => PackageBuilder.byModuleThenName(a, b)) } : {}),

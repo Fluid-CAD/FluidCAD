@@ -52,7 +52,7 @@ export function exitOnRefusal(err, mods) {
  * What `fluidcad install` prints for a package: one line, with what
  * happened, what the package holds and what happened to the project's pin
  * (`✓ Installed @acme/kit@0.2.0 into your library · 5 features, 5 parts,
- * 1 assembly · pinned in fluidcad.json`); for a package with panels, their
+ * 1 assembly · pinned in fluidcad.json`); for a package with workspaces, their
  * titles and what their pages may do, a line each, in the words of the
  * app's install dialog (`access`: `PackageContributions.accessOf`); for a
  * package with providers or outputs, that their code runs whenever a
@@ -61,10 +61,10 @@ export function exitOnRefusal(err, mods) {
  */
 export class InstallLine {
   static print(head, manifest, pin, warnings = [], access = null, providerCode = null) {
-    const panels = access ? count(access.panels.length, 'panel') : '';
-    console.log(`✓ ${[head, [InstallLine.contents(manifest), panels].filter(Boolean).join(', '), InstallLine.pinned(pin)].filter(Boolean).join(' · ')}`);
+    const workspaces = access ? count(access.workspaces.length, 'workspace') : '';
+    console.log(`✓ ${[head, [InstallLine.contents(manifest), workspaces].filter(Boolean).join(', '), InstallLine.pinned(pin)].filter(Boolean).join(' · ')}`);
     if (access) {
-      console.log(`  ${access.panels.length === 1 ? 'Panel' : 'Panels'}: ${access.panels.map((panel) => panel.title).join(', ')}`);
+      console.log(`  ${access.workspaces.length === 1 ? 'Workspace' : 'Workspaces'}: ${access.workspaces.map((workspace) => workspace.title).join(', ')}`);
       for (const line of access.lines) {
         console.log(`  ${line}`);
       }
@@ -128,10 +128,10 @@ export function describeInstalled(entry) {
   if (!entry.manifest) {
     return `${entry.name} ${entry.version}  (${entry.problem})`;
   }
-  const { features, parts, panels } = entry.manifest;
+  const { features, parts, workspaces } = entry.manifest;
   const counts = [count(features?.length ?? 0, 'feature'), count(parts?.length ?? 0, 'part')];
-  if (Array.isArray(panels) && panels.length > 0) {
-    counts.push(count(panels.length, 'panel'));
+  if (Array.isArray(workspaces) && workspaces.length > 0) {
+    counts.push(count(workspaces.length, 'workspace'));
   }
   return `${entry.name} ${entry.version}  ${counts.join(', ')}, ${size(entry.bytes)}`;
 }

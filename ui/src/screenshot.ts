@@ -155,7 +155,7 @@ const DEFAULTS: ScreenshotOptions = {
 };
 
 /**
- * A capture's PNG in the form a picture leaves the page in for a panel's
+ * A capture's PNG in the form a picture leaves the page in for a workspace's
  * frame (WP 5.11a): a `data:image/png;base64,` URL, a string the frame
  * bridge carries as plain JSON and an `<img>` shows as it is.
  */
@@ -573,7 +573,7 @@ function detachCanvas(src: HTMLCanvasElement, w: number, h: number): HTMLCanvasE
  * state is still the user's, and a transition in flight (the fit after a
  * render, the damping after an orbit) carries on from where it was. Setting
  * the controls to their end values, as the capture once did, finished such
- * a transition at once: the view jumped under the user. A picture a panel
+ * a transition at once: the view jumped under the user. A picture a workspace
  * takes on every render would make that jump on every render.
  *
  * The camera's world matrix is brought up to date as well: the capture's

@@ -3,9 +3,9 @@ import { findEnclosingPartRow, followStatement, statementRowAt } from '../../hel
 import type { LiveHighlightEntry } from '../../scene/live-highlight';
 import type { SceneObjectRender, SubSelection } from '../../types';
 import type {
-  PanelContext, PanelInstance, PanelLayout, PanelModule, PanelPick, PanelPickSession, PanelSceneRender, PanelSelection,
-  PanelSession,
-} from '../../workspace/panel';
+  WorkspaceContext, WorkspaceInstance, WorkspaceLayout, WorkspaceModule, WorkspacePick, WorkspacePickSession, WorkspaceSceneRender, WorkspaceSelection,
+  WorkspaceSession,
+} from '../../workspace/workspace';
 import type { FlatRegion } from './flat-svg';
 import { FlatViewPane } from './flat-view-pane';
 
@@ -47,23 +47,23 @@ const LIT = '#4DA5DF';
 const ERROR = '#e5484d';
 
 /**
- * The flat pattern of a sheet metal part, as a workspace panel (step 15;
+ * The flat pattern of a sheet metal part, as a workspace (step 15;
  * `docs/workspace-panels-plan.md`): the part unfolded, seen from above with
  * the fixed face on the bench, the bend table docked under the flat. The
- * panel host seats it beside the model, opens and closes it, and remembers
+ * workspace host seats it beside the model, opens and closes it, and remembers
  * its place; this class is what is sheet metal about it.
  *
  * Everything shown comes from the engine's `flat-patterns` provider (the
- * answer `GET /api/flat-pattern` gives too), asked through the panel
- * ({@link PanelContext.data}) again after every render, and Export opens the
+ * answer `GET /api/flat-pattern` gives too), asked through the workspace
+ * ({@link WorkspaceContext.data}) again after every render, and Export opens the
  * page's Export dialog on the engine's `flat-pattern` output for the part
- * on screen ({@link PanelContext.outputs}). A wall or bend
+ * on screen ({@link WorkspaceContext.outputs}). A wall or bend
  * under the pointer in the flat or in the table lights its faces in the
  * model, and a face under the pointer in the model lights its wall or bend
  * in the flat. A part that cannot be unfolded shows why, the faces in the
  * way lit in the model.
  *
- * "Set Face" arms a pick of the model ({@link PanelContext.model}): the face clicked lies on the bench
+ * "Set Face" arms a pick of the model ({@link WorkspaceContext.model}): the face clicked lies on the bench
  * and its wall stays fixed. That choice is view state, as the timeline's eye
  * is: the pane holds it while the file is open and says it again with every
  * request — it is never written to the model file or to the project, and
@@ -74,9 +74,9 @@ const ERROR = '#e5484d';
  * the default and the pane says so, until the face is set again, reset, or
  * the pane closed — or the statement is back, as after an undo. Each sheet
  * metal part has its own, a file keeps its own while another tab is on
- * screen, and "Reset" drops it. The faces live in the panel's session
- * ({@link PanelContext.session}), not in this class, so the page reads them
- * through the panel's handle ({@link FlatViewService.fixedFacesIn}) for an
+ * screen, and "Reset" drops it. The faces live in the workspace's session
+ * ({@link WorkspaceContext.session}), not in this class, so the page reads them
+ * through the workspace's handle ({@link FlatViewService.fixedFacesIn}) for an
  * export from anywhere.
  *
  * With several sheet metal parts the pane shows the one the user works on
@@ -86,9 +86,9 @@ const ERROR = '#e5484d';
  * lands on. The part select in the title bar chooses any of them, and its
  * choice stays over rebuilds until one of those changes.
  */
-export class FlatViewService implements PanelInstance {
+export class FlatViewService implements WorkspaceInstance {
   readonly pane: FlatViewPane;
-  private pick: PanelPickSession | null = null;
+  private pick: WorkspacePickSession | null = null;
   private views: FlatPatternView[] = [];
   private shapeId: string | null = null;
   /** Whether the scene on screen is the whole build: not rolled back, not stopped at a breakpoint. */
@@ -111,32 +111,32 @@ export class FlatViewService implements PanelInstance {
   private modelRegion: FlatRegion | null = null;
   private flatRegion: FlatRegion | null = null;
 
-  /** The flat pane as the panel host mounts it. */
-  static module(): PanelModule<FlatViewService> {
+  /** The flat pane as the workspace host mounts it. */
+  static module(): WorkspaceModule<FlatViewService> {
     return { mount: context => new FlatViewService(context) };
   }
 
-  constructor(private readonly panel: PanelContext) {
-    this.pane = new FlatViewPane(panel, {
+  constructor(private readonly workspace: WorkspaceContext) {
+    this.pane = new FlatViewPane(workspace, {
       onSet: () => (this.pick ? this.cancelPick() : this.armPick()),
       onCancelSet: () => this.cancelPick(),
       onReset: () => this.resetFace(),
       onExport: () => this.exportPart(),
-      onToggleExtents: (on) => panel.state.set('extents', on),
+      onToggleExtents: (on) => workspace.state.set('extents', on),
       onHover: (region) => this.hoverFlat(region),
       onSelectPart: (shapeId) => this.showPart(shapeId),
-      onTableCollapsed: (collapsed) => panel.state.set('collapsed', collapsed),
+      onTableCollapsed: (collapsed) => workspace.state.set('collapsed', collapsed),
     });
-    panel.selection.subscribe(selection => this.selected(selection));
+    workspace.selection.subscribe(selection => this.selected(selection));
   }
 
   private get open(): boolean {
-    return this.panel.isOpen;
+    return this.workspace.isOpen;
   }
 
-  /** The faces set for the file on screen, at most one a part: in the panel's session, where the page reads them too. */
+  /** The faces set for the file on screen, at most one a part: in the workspace's session, where the page reads them too. */
   private get faces(): HeldFace[] {
-    return this.panel.session.get<HeldFace[]>(FACES, []);
+    return this.workspace.session.get<HeldFace[]>(FACES, []);
   }
 
   /**
@@ -145,7 +145,7 @@ export class FlatViewService implements PanelInstance {
    * the file's last whole build. A file that holds none keeps nothing.
    */
   private set faces(faces: HeldFace[]) {
-    const session = this.panel.session;
+    const session = this.workspace.session;
     session.set(FACES, faces);
     if (faces.length === 0) {
       session.set(ROWS, null);
@@ -159,16 +159,16 @@ export class FlatViewService implements PanelInstance {
    * most, as a request names them: what the flat pane's own requests carry.
    */
   get fixedFaces(): FlatFaceRequest[] {
-    return FlatViewService.fixedFacesIn(this.panel.session);
+    return FlatViewService.fixedFacesIn(this.workspace.session);
   }
 
   /**
    * The faces set to lie on the bench in a session of the flat pane, as a
    * request names them: what an export of the flat patterns sends so the
    * file shows what the pane shows. The page reads the session through the
-   * panel's handle, open or not.
+   * workspace's handle, open or not.
    */
-  static fixedFacesIn(session: Pick<PanelSession, 'get'>): FlatFaceRequest[] {
+  static fixedFacesIn(session: Pick<WorkspaceSession, 'get'>): FlatFaceRequest[] {
     return session.get<HeldFace[]>(FACES, []).filter(held => held.lost === undefined).map(held => held.face);
   }
 
@@ -193,7 +193,7 @@ export class FlatViewService implements PanelInstance {
     this.flatRegion = null;
   }
 
-  onLayout(layout: PanelLayout): void {
+  onLayout(layout: WorkspaceLayout): void {
     this.pane.setStacked(layout.stacked);
   }
 
@@ -203,8 +203,8 @@ export class FlatViewService implements PanelInstance {
 
   /** The extents and the table's fold, as the project remembers them. */
   private applyState(): void {
-    this.pane.setExtents(this.panel.state.get('extents', true));
-    this.pane.setTableCollapsed(this.panel.state.get('collapsed', false));
+    this.pane.setExtents(this.workspace.state.get('extents', true));
+    this.pane.setTableCollapsed(this.workspace.state.get('collapsed', false));
   }
 
   /**
@@ -217,7 +217,7 @@ export class FlatViewService implements PanelInstance {
    * breakpoint lacks the rows after the stop, and a face set on one of
    * them is kept for when the build is whole again.
    */
-  onSceneRendered(render?: PanelSceneRender): void {
+  onSceneRendered(render?: WorkspaceSceneRender): void {
     this.sceneFile = render?.filePath ?? null;
     this.sceneRows = render?.rows ?? [];
     this.activeRow = render?.activeRow ?? null;
@@ -242,7 +242,7 @@ export class FlatViewService implements PanelInstance {
    * last one picked, brings its part on screen. The timeline marks the
    * feature that made it; the pane shows the part it belongs to.
    */
-  private selected(selection: PanelSelection[]): void {
+  private selected(selection: WorkspaceSelection[]): void {
     if (!this.open) {
       return;
     }
@@ -323,7 +323,7 @@ export class FlatViewService implements PanelInstance {
    * thickness or one of another body says why, changes nothing and stays
    * armed.
    */
-  private picked({ shapeId, sub }: PanelPick): void {
+  private picked({ shapeId, sub }: WorkspacePick): void {
     if (!this.pick) {
       return;
     }
@@ -365,7 +365,7 @@ export class FlatViewService implements PanelInstance {
     }
     this.pane.setArmed(true);
     this.pane.setMessage(null);
-    this.pick = this.panel.model.pick({
+    this.pick = this.workspace.model.pick({
       hint: PICK_HINT,
       onPick: pick => this.picked(pick),
       onCancel: () => this.cancelPick(),
@@ -429,11 +429,11 @@ export class FlatViewService implements PanelInstance {
   /**
    * "Export": the page's Export dialog on the flat pattern of the part on
    * screen. The dialog reads the faces set to lie on the bench from the
-   * panel's session, so the file shows the part as the pane does.
+   * workspace's session, so the file shows the part as the pane does.
    */
   private exportPart(): void {
     const view = this.pane.current;
-    this.panel.outputs.open(OUTPUT, view ? { part: view.shapeId } : undefined);
+    this.workspace.outputs.open(OUTPUT, view ? { part: view.shapeId } : undefined);
   }
 
   /** "Reset": the part on screen back on its default face. */
@@ -467,7 +467,7 @@ export class FlatViewService implements PanelInstance {
    * and this file's wait in it with their rows, followed from them when the
    * file is on screen again.
    */
-  private follow(render: PanelSceneRender): void {
+  private follow(render: WorkspaceSceneRender): void {
     this.complete = render.complete;
     if (!render.complete) {
       return;
@@ -475,8 +475,8 @@ export class FlatViewService implements PanelInstance {
     this.whole = { filePath: render.filePath, rows: render.rows };
     const faces = this.faces;
     if (faces.length > 0) {
-      const before = this.panel.session.get<SceneObjectRender[] | null>(ROWS, null) ?? [];
-      this.panel.session.set(ROWS, render.rows);
+      const before = this.workspace.session.get<SceneObjectRender[] | null>(ROWS, null) ?? [];
+      this.workspace.session.set(ROWS, render.rows);
       this.faces = faces.map(held => {
         if (held.lost !== undefined) {
           const back = FlatViewService.statementAt(held.face.statement, render.rows) === held.lost;
@@ -505,7 +505,7 @@ export class FlatViewService implements PanelInstance {
    * engine's reason for a face it cannot find.
    */
   private async ask(fixed: readonly FlatFaceRequest[], signal?: AbortSignal): Promise<FlatPatternView[] | null> {
-    const views = await this.panel.data.query<FlatPatternView[]>(PROVIDER, fixed.length > 0 ? { fixed } : {}, signal);
+    const views = await this.workspace.data.query<FlatPatternView[]>(PROVIDER, fixed.length > 0 ? { fixed } : {}, signal);
     return Array.isArray(views) ? views : null;
   }
 
@@ -600,7 +600,7 @@ export class FlatViewService implements PanelInstance {
   private drawModelHighlight(): void {
     const view = this.pane.current;
     if (!this.open || !view) {
-      this.panel.model.highlight([]);
+      this.workspace.model.highlight([]);
       return;
     }
     let entries: LiveHighlightEntry[] = [];
@@ -609,6 +609,6 @@ export class FlatViewService implements PanelInstance {
     } else if (this.flatRegion) {
       entries = FlatViewService.facesOf(view, this.flatRegion).map(index => ({ shapeId: view.shapeId, kind: 'face' as const, index, color: LIT }));
     }
-    this.panel.model.highlight(entries);
+    this.workspace.model.highlight(entries);
   }
 }

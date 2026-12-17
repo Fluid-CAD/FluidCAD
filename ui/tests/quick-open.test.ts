@@ -95,10 +95,10 @@ describe('QuickOpen create rows', () => {
   it('offer each kind of file the server says a new one has a template for, in its order and by its name', async () => {
     // The core kinds as the server lists them — an HTML page among them, with
     // no template, so not offered — and a document kind of a package's.
-    expect(FileKinds.CORE.find((kind) => kind.id === 'html')).toMatchObject({ role: 'document', panel: 'html-page', template: false });
+    expect(FileKinds.CORE.find((kind) => kind.id === 'html')).toMatchObject({ role: 'document', workspace: 'html-page', template: false });
     FileKinds.use([
       ...FileKinds.CORE,
-      { id: 'guide', suffix: '.guide.js', role: 'document', title: 'Assembly guide', panel: 'guide', template: true },
+      { id: 'guide', suffix: '.guide.js', role: 'document', title: 'Assembly guide', workspace: 'guide', template: true },
     ]);
     try {
       const { rows, handlers, type, enter } = await openWith([], 'desk');
@@ -118,8 +118,8 @@ describe('QuickOpen create rows for a package\'s kind (WP 4.3)', () => {
   it('offers a pinned package\'s data document with a template, keyed by its package, named by its title', async () => {
     FileKinds.use([
       ...FileKinds.CORE,
-      { id: '@acme/nest:job', suffix: '.job.json', role: 'document', title: 'Nesting job', panel: '@acme/nest:sheets', subject: 'field', template: true },
-      { id: '@acme/nest:report', suffix: '.report.js', role: 'document', title: 'Cut report', panel: '@acme/nest:report', subject: 'none', template: false },
+      { id: '@acme/nest:job', suffix: '.job.json', role: 'document', title: 'Nesting job', workspace: '@acme/nest:sheets', subject: 'field', template: true },
+      { id: '@acme/nest:report', suffix: '.report.js', role: 'document', title: 'Cut report', workspace: '@acme/nest:report', subject: 'none', template: false },
     ]);
     try {
       const { rows, handlers, enter, type } = await openWith([], 'plate');

@@ -142,36 +142,36 @@ describe('PackageArchive.inspect', () => {
     PackageArchive.discard(inspection.token);
   });
 
-  it('warns that a newer panel API keeps the panels off and the rest of the package works, refusing nothing (WP 5.4)', async () => {
+  it('warns that a newer workspace API keeps the workspaces off and the rest of the package works, refusing nothing (WP 5.4)', async () => {
     const files = { ...ArchiveFixture.defaultFiles(), 'ui/sheets.html': '<!doctype html>\n' };
-    const panels = [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' }];
-    const newer = await inspect({ files, manifest: { panelApi: 2, panels } });
+    const workspaces = [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' }];
+    const newer = await inspect({ files, manifest: { workspaceApi: 2, workspaces } });
     expect(newer.warnings).toEqual([{
-      code: 'panel-api',
-      message: 'Its panels need a newer FluidCAD (panel API 2; this one has 1); the rest of the package works.',
+      code: 'workspace-api',
+      message: 'Its workspaces need a newer FluidCAD (workspace API 2; this one has 1); the rest of the package works.',
     }]);
-    // Installed as any other package: the panels alone stay off.
+    // Installed as any other package: the workspaces alone stay off.
     const installed = await PackageInstaller.install(newer.token, 'library', { project });
     expect(installed.status).toBe('installed');
 
-    // Packed against this engine's version, or before panelApi was written: nothing to say.
-    for (const manifest of [{ panelApi: 1, panels }, { panels }]) {
+    // Packed against this engine's version, or before workspaceApi was written: nothing to say.
+    for (const manifest of [{ workspaceApi: 1, workspaces }, { workspaces }]) {
       const same = await inspect({ files, manifest: { ...manifest, version: '0.2.0' } });
       expect(same.warnings).toEqual([]);
       PackageArchive.discard(same.token);
     }
 
     // Beside a warning that keeps the whole package off, the rest is not said to work.
-    const both = await inspect({ files, manifest: { panelApi: 3, panels, version: '0.3.0', minEngine: '9.0.0' } });
-    expect(both.warnings.map((w) => w.code)).toEqual(['min-engine', 'panel-api']);
-    expect(both.warnings[1].message).toBe('Its panels need a newer FluidCAD (panel API 3; this one has 1).');
+    const both = await inspect({ files, manifest: { workspaceApi: 3, workspaces, version: '0.3.0', minEngine: '9.0.0' } });
+    expect(both.warnings.map((w) => w.code)).toEqual(['min-engine', 'workspace-api']);
+    expect(both.warnings[1].message).toBe('Its workspaces need a newer FluidCAD (workspace API 3; this one has 1).');
     PackageArchive.discard(both.token);
   });
 
-  it('refuses a panelApi that is no whole number above zero', async () => {
-    for (const panelApi of ['2', 0, 1.5]) {
-      const err = await expectRefusal(inspect({ manifest: { panelApi } }), PackageArchiveError, 'bad-manifest');
-      expect(err.message).toBe(`@acme/kit's panelApi ${JSON.stringify(panelApi)} is not a whole number above zero.`);
+  it('refuses a workspaceApi that is no whole number above zero', async () => {
+    for (const workspaceApi of ['2', 0, 1.5]) {
+      const err = await expectRefusal(inspect({ manifest: { workspaceApi } }), PackageArchiveError, 'bad-manifest');
+      expect(err.message).toBe(`@acme/kit's workspaceApi ${JSON.stringify(workspaceApi)} is not a whole number above zero.`);
     }
   });
 

@@ -154,16 +154,16 @@ describe('PackageLayout.modelCount and contentsOf', () => {
       assemblies: [{ exportName: 'train', name: 'Train', module: 'assemblies/train.assembly.js', params: 0 }],
       models: 2,
       docs: [],
-      panels: [],
+      workspaces: [],
     });
   });
 
-  it('lists the panels a manifest declares by id and title, leaving a malformed one out', () => {
-    const panels = [
+  it('lists the workspaces a manifest declares by id and title, leaving a malformed one out', () => {
+    const workspaces = [
       { id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' },
       { id: 'broken', title: 'Broken', entry: '../elsewhere.html', slot: 'split' },
     ];
-    expect(PackageLayout.contentsOf({ ...manifest, panels: panels as any }).panels).toEqual([{ id: 'sheets', title: 'Cut sheets' }]);
+    expect(PackageLayout.contentsOf({ ...manifest, workspaces: workspaces as any }).workspaces).toEqual([{ id: 'sheets', title: 'Cut sheets' }]);
   });
 
   it('lists the doc pages from files: docs/**/*.md, nested too, never an image or a page elsewhere', () => {
@@ -228,7 +228,7 @@ describe('PackageLayout: docs/ (package-docs DOC6)', () => {
   });
 });
 
-describe('PackageLayout: ui/ (package panels)', () => {
+describe('PackageLayout: ui/ (package workspaces)', () => {
   it('lists the files under ui/, nested and sorted, skipping dot-entries and node_modules; none without the folder', () => {
     expect(PackageLayout.uiIn(ws)).toEqual([]);
     write('ui/sheets.html');
@@ -282,7 +282,7 @@ describe('PackageLayout: ui/ (package panels)', () => {
     expect(PackageLayout.UI_BYTES).toBe(16 * 1024 * 1024);
     expect(PackageLayout.UI_FILES).toBe(500);
     expect(PackageLayout.describeUiFile('ui/tools/nest.exe')).toBe(
-      'ui/tools/nest.exe can\'t ship: ui/ holds a panel\'s pages and the files they load ' +
+      'ui/tools/nest.exe can\'t ship: ui/ holds a workspace\'s pages and the files they load ' +
       '(.html, .htm, .css, .js, .mjs, .json, .svg, .png, .jpg, .jpeg, .gif, .webp, .avif, .woff, .woff2, .ttf, .otf) only. ' +
       'Move it out of ui/ or remove it.',
     );

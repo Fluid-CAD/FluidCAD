@@ -1093,6 +1093,55 @@ describe('ui/: pack ships a package\'s panels (workspace-panels-plan WP 5.1, che
   });
 });
 
+describe('pack ships a package\'s kinds of document (workspace-panels-plan WP 4.3)', () => {
+  /** A nesting job, data about a model opened beside it, with a template; and a report, code about no model, in the model's place. */
+  function writeDocuments(edit: (block: Record<string, any>) => void = () => {}): void {
+    writePanel((block) => {
+      block.panels.push({ id: 'report', title: 'Cut report', entry: 'ui/sheets.html', slot: 'full' });
+      block.documents = [
+        { id: 'job', suffix: '.nest.json', title: 'Nesting job', panel: 'sheets', subject: 'field', template: 'ui/templates/new.nest.json' },
+        { id: 'report', suffix: '.report.js', title: 'Cut report', panel: 'report' },
+      ];
+      edit(block);
+    });
+  }
+
+  it('writes the documents into the manifest as checked, the subject filled in, and lists them in the contents', async () => {
+    writeDocuments();
+    const { manifest } = await pack();
+    expect(manifest.documents).toEqual([
+      { id: 'job', suffix: '.nest.json', title: 'Nesting job', panel: 'sheets', subject: 'field', template: 'ui/templates/new.nest.json' },
+      { id: 'report', suffix: '.report.js', title: 'Cut report', panel: 'report', subject: 'none' },
+    ]);
+    expect(Object.keys(manifest).slice(-5)).toEqual(['permissions', 'panels', 'commands', 'documents', 'files']);
+    expect(PackageLayout.contentsOf(manifest).documents).toEqual([
+      { id: 'job', suffix: '.nest.json', title: 'Nesting job' },
+      { id: 'report', suffix: '.report.js', title: 'Cut report' },
+    ]);
+    expect(manifest.files).toContain('ui/templates/new.nest.json');
+  });
+
+  it('writes no documents for a package that declares none', async () => {
+    writePanel();
+    const { manifest } = await pack();
+    expect('documents' in manifest).toBe(false);
+    expect('documents' in PackageLayout.contentsOf(manifest)).toBe(false);
+  });
+
+  it('refuses a document on FluidCAD\'s own suffix, naming the kind, before evaluating anything', async () => {
+    writeDocuments((block) => { block.documents[1].suffix = '.part.js'; });
+    const error = await refused();
+    expect(error.code).toBe('bad-config');
+    expect(error.message).toBe('fluidcad.json has a "package" whose document "report" has the "suffix" ".part.js", which is FluidCAD\'s own file kind "part" (Part): choose another word. Fix it, then try again.');
+  });
+
+  it('refuses a template that is not in ui/', async () => {
+    writeDocuments();
+    fs.rmSync(at('ui/templates/new.nest.json'));
+    expect(await refusal()).toBe('The document "job" names the template ui/templates/new.nest.json, which doesn\'t exist in the workspace.');
+  });
+});
+
 describe('what pack refuses in ui/ and in the block\'s panels', () => {
   it('a declaration the block\'s reader refuses: bad-config, with the sentence naming the panel', async () => {
     writePanel((block) => { delete block.panels[0].entry; });

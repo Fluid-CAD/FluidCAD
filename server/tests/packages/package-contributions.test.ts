@@ -45,6 +45,32 @@ function nest(): Record<string, any> {
   };
 }
 
+/**
+ * The example block with a page in the model's place and two kinds of
+ * document (workspace-panels-plan WP 4.3): a nesting job, data about a
+ * model, opened beside it; and a report, code about no model.
+ */
+function withDocuments(): Record<string, any> {
+  const block = nest();
+  block.panels.push({ id: 'report', title: 'Cut report', entry: 'ui/report.html', slot: 'full' });
+  block.documents = [
+    { id: 'job', suffix: '.job.json', title: 'Nesting job', icon: 'ui/icons/job.svg', panel: 'sheets', subject: 'field', template: 'ui/templates/job.json' },
+    { id: 'report', suffix: '.report.js', title: 'Cut report', panel: 'report' },
+  ];
+  return block;
+}
+
+/** The problem `parse` answers for the example block with documents after `edit`. */
+function documentProblem(edit: (block: Record<string, any>) => void): string {
+  const block = withDocuments();
+  edit(block);
+  const parsed = PackageContributions.parse(block);
+  if (!('problem' in parsed)) {
+    throw new Error('the block was expected to be refused');
+  }
+  return parsed.problem;
+}
+
 /** The problem `parse` answers for the example block after `edit`. */
 function problem(edit: (block: Record<string, any>) => void): string {
   const block = nest();
@@ -217,11 +243,11 @@ describe('PackageContributions.parse: the author\'s block', () => {
     expect(PackageContributions.RESERVED_PERMISSIONS).toEqual(['source:write', 'files', 'network']);
   });
 
-  it('refuses a block with documents or workbenches as not read yet', () => {
-    expect(problem((b) => { b.documents = [{ id: 'job', suffix: '.nest.json', title: 'Nesting job', panel: 'sheets' }]; }))
-      .toBe('with "documents", which this FluidCAD does not read yet: remove it');
+  it('refuses a block with workbenches as not read yet; documents are read', () => {
     expect(problem((b) => { b.workbenches = []; }))
       .toBe('with "workbenches", which this FluidCAD does not read yet: remove it');
+    const block = withDocuments();
+    expect('contributions' in PackageContributions.parse(block)).toBe(true);
   });
 
   it('refuses a key it does not read, on a panel, its split, a button and a command, and names the keys that are read', () => {
@@ -261,6 +287,138 @@ describe('PackageContributions.parse: the author\'s block', () => {
       .toBe(`whose command "nest" has a "shortcut" 7 that is not a shortcut (${SHORTCUT_RULE})`);
     expect(problem((b) => { b.panels[0].commands[0].shortcut = 'shift+'; }))
       .toBe(`whose panel "sheets" has a button "fit" whose "shortcut" "shift+" is not a shortcut (${SHORTCUT_RULE})`);
+  });
+});
+
+describe('PackageContributions: the kinds of document a package adds (WP 4.3)', () => {
+  it('reads each document as written, its subject none when left out, and the list only when one is declared', () => {
+    const parsed = PackageContributions.parse(withDocuments());
+    expect('contributions' in parsed && parsed.contributions.documents).toEqual([
+      { id: 'job', suffix: '.job.json', title: 'Nesting job', icon: 'ui/icons/job.svg', panel: 'sheets', subject: 'field', template: 'ui/templates/job.json' },
+      { id: 'report', suffix: '.report.js', title: 'Cut report', panel: 'report', subject: 'none' },
+    ]);
+    const none = PackageContributions.parse({ ...withDocuments(), documents: [] });
+    expect('contributions' in none && 'documents' in none.contributions).toBe(false);
+    expect(PackageContributions.isEmpty({ permissions: [], panels: [], commands: [] })).toBe(true);
+  });
+
+  it('takes a code document about the model it imports, beside it', () => {
+    const block = withDocuments();
+    block.documents = [{ id: 'cam', suffix: '.cam.js', title: 'Toolpaths', panel: 'sheets', subject: 'import', template: 'ui/cam.js' }];
+    const parsed = PackageContributions.parse(block);
+    expect('contributions' in parsed && parsed.contributions.documents?.[0]).toMatchObject({ suffix: '.cam.js', subject: 'import' });
+  });
+
+  it('refuses a suffix that is not .<word>.js or .<word>.json', () => {
+    const rule = PackageContributions.DOCUMENT_SUFFIX_RULE;
+    for (const suffix of ['.job', 'job.json', '.Job.json', '.job.ts', '.a.b.json', '.1job.json', '.job_x.json', '..json', '.job.JSON']) {
+      expect(documentProblem((b) => { b.documents[0].suffix = suffix; }), suffix)
+        .toBe(`whose document "job" has a "suffix" ${JSON.stringify(suffix)} that is not ${rule}`);
+    }
+    expect(documentProblem((b) => { b.documents[0].suffix = 7; }))
+      .toBe(`whose document "job" has a "suffix" 7 that is not ${rule}`);
+    expect(documentProblem((b) => { delete b.documents[0].suffix; })).toBe('whose document "job" has no "suffix"');
+  });
+
+  it('refuses a core suffix or one of its aliases, naming the kind', () => {
+    expect(documentProblem((b) => { b.documents[1].suffix = '.params.js'; }))
+      .toBe('whose document "report" has the "suffix" ".params.js", which is FluidCAD\'s own file kind "params" (Global params): choose another word');
+    expect(documentProblem((b) => { b.documents[1].suffix = '.fluid.js'; }))
+      .toBe('whose document "report" has the "suffix" ".fluid.js", which is FluidCAD\'s own file kind "part" (Part): choose another word');
+    for (const suffix of ['.part.js', '.assembly.js', '.feature.js']) {
+      expect(documentProblem((b) => { b.documents[1].suffix = suffix; }), suffix).toContain('which is FluidCAD\'s own file kind');
+    }
+  });
+
+  it('refuses two documents of one suffix, or of one id', () => {
+    expect(documentProblem((b) => { b.documents[1].suffix = '.job.json'; b.documents[1].panel = 'sheets'; b.documents[1].subject = 'field'; }))
+      .toBe('with two documents of the suffix ".job.json", "job" and "report": a file of the suffix can open only one: give each document its own suffix');
+    expect(documentProblem((b) => { b.documents[1].id = 'job'; }))
+      .toBe('with two documents of the id "job": give each document its own id');
+  });
+
+  it('refuses a panel the package does not declare, and a document with no panel', () => {
+    expect(documentProblem((b) => { b.documents[0].panel = 'plates'; }))
+      .toBe('whose document "job" opens the panel "plates", which the package does not declare');
+    expect(documentProblem((b) => { b.documents[0].panel = '@bea-tools/nest:sheets'; }))
+      .toBe('whose document "job" opens the panel "@bea-tools/nest:sheets", which the package does not declare');
+    expect(documentProblem((b) => { delete b.documents[0].panel; })).toBe('whose document "job" has no "panel"');
+  });
+
+  it('refuses a workbench, alone or with a panel', () => {
+    expect(documentProblem((b) => { delete b.documents[0].panel; b.documents[0].workbench = 'nesting'; }))
+      .toBe('whose document "job" has a "workbench", which this FluidCAD does not read yet: name a "panel" instead');
+    expect(documentProblem((b) => { b.documents[0].workbench = 'nesting'; }))
+      .toBe('whose document "job" has both a "panel" and a "workbench": a document opens one of them');
+  });
+
+  it('refuses a subject the document\'s form rules out, and one that is no subject', () => {
+    expect(documentProblem((b) => { b.documents[0].subject = 'import'; }))
+      .toBe('whose document "job" is a data document (.job.json) whose "subject" is "import", which only a code document (".<word>.js") has: a data document names its model by "field"');
+    expect(documentProblem((b) => { b.documents[0].suffix = '.job.js'; b.documents[0].template = 'ui/templates/job.js'; }))
+      .toBe('whose document "job" is a code document (.job.js) whose "subject" is "field", which only a data document (".<word>.json") has: a code document names its model by "import"');
+    expect(documentProblem((b) => { b.documents[0].subject = 'model'; }))
+      .toBe('whose document "job" has a "subject" "model" that is not one of: import, field, none');
+  });
+
+  it('refuses a document about no model beside the model, and one about a model in its place', () => {
+    expect(documentProblem((b) => { b.documents[0].subject = 'none'; }))
+      .toBe('whose document "job" is about no model ("subject" "none") and opens the panel "sheets" beside the model: give that panel "slot": "full", in the model\'s place, or give the document a "subject"');
+    expect(documentProblem((b) => { delete b.documents[0].subject; }))
+      .toContain('is about no model ("subject" "none")');
+    expect(documentProblem((b) => { b.documents[1].subject = 'import'; }))
+      .toBe('whose document "report" names its model by "import" and opens the panel "report" in the model\'s place, which would hide that model: give the panel "slot": "split", or the document "subject": "none"');
+  });
+
+  it('refuses a template or an icon that is not a file of ui/ of the right kind', () => {
+    expect(documentProblem((b) => { b.documents[0].template = 'templates/job.json'; })).toContain('whose document "job" has a "template"');
+    expect(documentProblem((b) => { b.documents[0].template = 'ui/templates/job.js'; })).toContain('a .json file, as the document is');
+    expect(documentProblem((b) => { b.documents[1].template = 'ui/report.json'; })).toContain('a .js file, as the document is');
+    expect(documentProblem((b) => { b.documents[0].template = 'ui/_fluidcad/job.json'; })).toContain('whose document "job" has a "template"');
+    expect(documentProblem((b) => { b.documents[0].icon = 'ui/icons/job.gif'; })).toContain('whose document "job" has an "icon"');
+  });
+
+  it('refuses a key it does not read, a missing title or id, and a list that is no list', () => {
+    expect(documentProblem((b) => { b.documents[0].extension = '.job.json'; }))
+      .toBe('whose document "job" has a key "extension" that is not read (the keys are id, suffix, title, icon, panel, workbench, subject, template)');
+    expect(documentProblem((b) => { delete b.documents[0].title; })).toBe('whose document "job" has no "title"');
+    expect(documentProblem((b) => { delete b.documents[0].id; })).toBe('with a document without an "id"');
+    expect(documentProblem((b) => { b.documents = { job: {} }; })).toBe('whose "documents" is not a list');
+  });
+
+  it('lists the templates and icons of documents among the files a set names', () => {
+    const parsed = PackageContributions.parse(withDocuments());
+    const files = 'contributions' in parsed ? PackageContributions.filesOf(parsed.contributions) : [];
+    expect(files.filter((file) => file.owner.startsWith('document'))).toEqual([
+      { path: 'ui/icons/job.svg', owner: 'document "job"', role: 'icon' },
+      { path: 'ui/templates/job.json', owner: 'document "job"', role: 'template' },
+    ]);
+  });
+
+  it('read keeps the documents that hold together: not a core suffix, a second of one suffix, or one whose panel is gone', () => {
+    const block = withDocuments();
+    block.documents.push(
+      { id: 'params', suffix: '.params.js', title: 'Params', panel: 'report' },
+      { id: 'job2', suffix: '.job.json', title: 'Job again', panel: 'sheets', subject: 'field' },
+      { id: 'plates', suffix: '.plates.json', title: 'Plates', panel: 'plates', subject: 'field' },
+      { id: 'later', suffix: '.later.json', title: 'Later', panel: 'sheets', subject: 'field', fromALaterVersion: true },
+    );
+    expect(PackageContributions.read(block).documents?.map((document) => document.id)).toEqual(['job', 'report', 'later']);
+    expect(PackageContributions.read(nest())).not.toHaveProperty('documents');
+  });
+
+  it('says why a manifest\'s documents cannot be installed: a core suffix, a template or an icon the archive lacks', () => {
+    const block = withDocuments();
+    const files = PackageContributions.filesOf(PackageContributions.read(block)).map((file) => file.path);
+    expect(PackageContributions.manifestProblem(block, files)).toBeNull();
+    expect(PackageContributions.manifestProblem({ documents: {} }, files)).toBe('its "documents" is not a list');
+    expect(PackageContributions.manifestProblem(block, files.filter((file) => file !== 'ui/templates/job.json')))
+      .toBe("the document 'job' declares the template ui/templates/job.json, which the package doesn't ship");
+    expect(PackageContributions.manifestProblem(block, files.filter((file) => file !== 'ui/icons/job.svg')))
+      .toBe("the document 'job' declares the icon ui/icons/job.svg, which the package doesn't ship");
+    block.documents[1].suffix = '.part.js';
+    expect(PackageContributions.manifestProblem(block, files))
+      .toBe('the document \'report\' takes the suffix .part.js, which is FluidCAD\'s own file kind "part" (Part)');
   });
 });
 

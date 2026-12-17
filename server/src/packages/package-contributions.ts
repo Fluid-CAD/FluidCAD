@@ -1,3 +1,5 @@
+import { FileKinds } from '../file-kinds.ts';
+
 /**
  * What a package's panels may ask of the host, beyond drawing in their own
  * frame: `scene:read` (be told of each render, and ask any provider) and
@@ -85,19 +87,51 @@ export type PackageCommand = {
   run: PackageCommandRun;
 };
 
+/**
+ * How a document names the model it is about (`FileKinds`' `subject`): a
+ * code document by its first import of a model file (`import`), a data
+ * document by the path in its `"model"` field (`field`), or not at all
+ * (`none`).
+ */
+export type PackageDocumentSubject = 'import' | 'field' | 'none';
+
+/**
+ * A kind of document a package declares: a file whose name ends in its
+ * suffix opens one of the package's panels on it, with the model it is
+ * about on screen beside the panel.
+ */
+export type PackageDocument = {
+  /** Plain, unique among the package's documents; keyed by the package wherever it is read ({@link PackageContributions.keyOf}). */
+  id: string;
+  /** What a file of the kind ends in: `.<word>.js` for a code document, `.<word>.json` for a data document. */
+  suffix: string;
+  /** What one file of the kind is called, as at the start of a sentence: "Nesting job". */
+  title: string;
+  /** A package path under `ui/` to an SVG or PNG. */
+  icon?: string;
+  /** The panel a file of the kind opens: one of the package's panels, by its plain id. */
+  panel: string;
+  /** How a file of the kind names its model; `none` when the author names no way. */
+  subject: PackageDocumentSubject;
+  /** What a new file of the kind starts as: a package path under `ui/`, of the document's own type (`.js` or `.json`). */
+  template?: string;
+};
+
 /** Everything a package adds to the page, as its `package` block or its manifest declares it. */
 export type PackageContributionSet = {
   permissions: PackagePermission[];
   panels: PackagePanel[];
   commands: PackageCommand[];
+  /** Its kinds of document; present only when it declares one. */
+  documents?: PackageDocument[];
 };
 
 /**
- * The panels, title bar buttons and commands a package declares, and the
- * permissions its panels ask for: the keys `permissions`, `panels` and
- * `commands` of the `package` block of the author's `fluidcad.json`, which
- * `fluidcad pack` copies into `manifest.json`. They are read without
- * running any package code.
+ * The panels, title bar buttons, commands and kinds of document a package
+ * declares, and the permissions its panels ask for: the keys `permissions`,
+ * `panels`, `commands` and `documents` of the `package` block of the
+ * author's `fluidcad.json`, which `fluidcad pack` copies into
+ * `manifest.json`. They are read without running any package code.
  *
  * Two readings:
  * - {@link parse}, strict, for the author's block: one problem refuses the
@@ -108,12 +142,20 @@ export type PackageContributionSet = {
  *   dropped, so an older engine reading a newer package grants less, never
  *   more.
  *
- * Ids are plain, and what one declaration says of another (`run.panel`)
- * names an id of the same package: a package cannot point at another
- * package's panel.
+ * Ids are plain, and what one declaration says of another (`run.panel`, a
+ * document's `panel`) names an id of the same package: a package cannot
+ * point at another package's panel.
  *
- * Node built-ins only, and no import at all: `package-fields.ts`, which the
- * plain-JS CLI imports compiled, reads the block through this class.
+ * A document's suffix is `.<word>.js` (a code document, which may name its
+ * model by an import) or `.<word>.json` (a data document, which may name it
+ * in its `"model"` field), and never one of FluidCAD's own kinds
+ * (`FileKinds.CORE`). A document about a model opens a `split` panel, so
+ * the model stays on screen beside it; one about no model opens a `full`
+ * panel, in the model's place.
+ *
+ * Node built-ins only, and no import but the import-free file kinds table:
+ * `package-fields.ts`, which the plain-JS CLI imports compiled, reads the
+ * block through this class.
  */
 export class PackageContributions {
   /** The permissions a package may declare. */
@@ -121,9 +163,9 @@ export class PackageContributions {
   /** Names kept for later: declaring one is refused, so no installed package holds one. */
   static readonly RESERVED_PERMISSIONS: readonly string[] = ['source:write', 'files', 'network'];
   /** Keys of the block this engine does not read yet: refused, so nobody ships a declaration nothing checks. */
-  static readonly UNREAD_KEYS: readonly string[] = ['documents', 'workbenches'];
+  static readonly UNREAD_KEYS: readonly string[] = ['workbenches'];
   /** The keys of the block this class reads. */
-  static readonly KEYS = ['permissions', 'panels', 'commands'] as const;
+  static readonly KEYS = ['permissions', 'panels', 'commands', 'documents'] as const;
 
   /** The folder a package keeps its pages and their files in. */
   static readonly UI_FOLDER = 'ui';
@@ -155,6 +197,14 @@ export class PackageContributions {
   static readonly BUTTON_KEYS: readonly string[] = ['id', 'title', 'label', 'icon', 'toggle', 'keywords', 'shortcut'];
   /** Every key a command may have. */
   static readonly COMMAND_KEYS: readonly string[] = ['id', 'title', 'tip', 'icon', 'keywords', 'context', 'run', 'shortcut', 'toolbar'];
+  /** Every key a document may have. `workbench` is read only to be refused: no workbench exists yet. */
+  static readonly DOCUMENT_KEYS: readonly string[] = ['id', 'suffix', 'title', 'icon', 'panel', 'workbench', 'subject', 'template'];
+  /** The ways a document may name its model. */
+  static readonly SUBJECTS: readonly PackageDocumentSubject[] = ['import', 'field', 'none'];
+  /** A document's suffix: a dot, one word, and `.js` or `.json`. */
+  static readonly DOCUMENT_SUFFIX = /^\.[a-z][a-z0-9-]*\.(js|json)$/;
+  /** {@link DOCUMENT_SUFFIX} in words, for a sentence. */
+  static readonly DOCUMENT_SUFFIX_RULE = '".<word>.js" or ".<word>.json", the word of lowercase letters, digits and "-", starting with a letter';
 
   private static readonly SLOTS: readonly string[] = ['split', 'full'];
   private static readonly SCENES: readonly string[] = ['part', 'assembly'];
@@ -306,15 +356,27 @@ export class PackageContributions {
 
   /** Whether a set declares nothing. */
   static isEmpty(set: PackageContributionSet): boolean {
-    return set.permissions.length === 0 && set.panels.length === 0 && set.commands.length === 0;
+    return set.permissions.length === 0 && set.panels.length === 0 && set.commands.length === 0
+      && (set.documents ?? []).length === 0;
+  }
+
+  /**
+   * The core kind of file (`FileKinds.CORE`) whose suffix, or one of whose
+   * aliases, is `suffix`; null when it is no core kind's. A package's
+   * document never takes one.
+   */
+  static coreKindOf(suffix: string): { id: string; title: string } | null {
+    const kind = FileKinds.CORE.find((entry) => FileKinds.suffixesOf(entry).includes(suffix));
+    return kind ? { id: kind.id, title: kind.title } : null;
   }
 
   /**
    * Every file of `ui/` a set names, with who names it (`panel "sheets"`,
-   * `command "nest"`) and as what (`entry`, `icon`), in declaration order.
+   * `command "nest"`, `document "job"`) and as what (`entry`, `icon`,
+   * `template`), in declaration order.
    */
-  static filesOf(set: Pick<PackageContributionSet, 'panels' | 'commands'>): { path: string; owner: string; role: 'entry' | 'icon' }[] {
-    const out: { path: string; owner: string; role: 'entry' | 'icon' }[] = [];
+  static filesOf(set: Pick<PackageContributionSet, 'panels' | 'commands' | 'documents'>): { path: string; owner: string; role: 'entry' | 'icon' | 'template' }[] {
+    const out: { path: string; owner: string; role: 'entry' | 'icon' | 'template' }[] = [];
     for (const panel of set.panels) {
       const owner = `panel ${JSON.stringify(panel.id)}`;
       out.push({ path: panel.entry, owner, role: 'entry' });
@@ -328,6 +390,15 @@ export class PackageContributions {
     for (const command of set.commands) {
       if (command.icon !== undefined) {
         out.push({ path: command.icon, owner: `command ${JSON.stringify(command.id)}`, role: 'icon' });
+      }
+    }
+    for (const document of set.documents ?? []) {
+      const owner = `document ${JSON.stringify(document.id)}`;
+      if (document.icon !== undefined) {
+        out.push({ path: document.icon, owner, role: 'icon' });
+      }
+      if (document.template !== undefined) {
+        out.push({ path: document.template, owner, role: 'template' });
       }
     }
     return out;
@@ -387,13 +458,38 @@ export class PackageContributions {
         commands.push(command);
       }
     }
-    return { contributions: { permissions, panels, commands } };
+
+    const documents: PackageDocument[] = [];
+    if (record.documents !== undefined) {
+      if (!Array.isArray(record.documents)) {
+        return { problem: 'whose "documents" is not a list' };
+      }
+      for (const raw of record.documents) {
+        const document = PackageContributions.documentOf(raw, panels, false);
+        if (typeof document === 'string') {
+          return { problem: document };
+        }
+        if (documents.some((other) => other.id === document.id)) {
+          return { problem: `with two documents of the id ${JSON.stringify(document.id)}: give each document its own id` };
+        }
+        const twin = documents.find((other) => other.suffix === document.suffix);
+        if (twin) {
+          return {
+            problem: `with two documents of the suffix ${JSON.stringify(document.suffix)}, ${JSON.stringify(twin.id)} and ${JSON.stringify(document.id)}: `
+              + 'a file of the suffix can open only one: give each document its own suffix',
+          };
+        }
+        documents.push(document);
+      }
+    }
+    return { contributions: { permissions, panels, commands, ...(documents.length > 0 ? { documents } : {}) } };
   }
 
   /**
    * The lenient reading of an installed package's manifest: what holds
-   * together is kept, in the manifest's order, and the rest is left out. A
-   * manifest from before panels reads as nothing.
+   * together is kept, in the manifest's order, and the rest is left out (a
+   * document whose suffix another of the package's documents already has,
+   * the later one). A manifest from before panels reads as nothing.
    */
   static read(manifest: unknown): PackageContributionSet {
     const record = PackageContributions.asRecord(manifest) ?? {};
@@ -417,14 +513,23 @@ export class PackageContributions {
         commands.push(command);
       }
     }
-    return { permissions, panels, commands };
+    const documents: PackageDocument[] = [];
+    for (const raw of Array.isArray(record.documents) ? record.documents : []) {
+      const document = PackageContributions.documentOf(raw, panels, true);
+      if (typeof document !== 'string' && !documents.some((other) => other.id === document.id || other.suffix === document.suffix)) {
+        documents.push(document);
+      }
+    }
+    return { permissions, panels, commands, ...(documents.length > 0 ? { documents } : {}) };
   }
 
   /**
    * Why an archive's manifest cannot be installed for its contributions, as
-   * a sentence; null when nothing is wrong. Each of the three keys it has
-   * must be a list, and every entry and icon they name must be one of the
-   * archive's `files`: a panel whose page is not shipped could never open.
+   * a sentence; null when nothing is wrong. Each of the four keys it has
+   * must be a list, and every entry, icon and template they name must be
+   * one of the archive's `files`: a panel whose page is not shipped could
+   * never open. A document may not take the suffix of one of FluidCAD's own
+   * kinds of file: a file of that suffix is already that kind.
    */
   static manifestProblem(manifest: unknown, files: readonly string[]): string | null {
     const record = PackageContributions.asRecord(manifest) ?? {};
@@ -449,6 +554,19 @@ export class PackageContributions {
       if (named(command.icon)) {
         const name = typeof command.id === 'string' ? `the command '${command.id}'` : 'a command';
         return `${name} declares the icon ${command.icon}, which the package doesn't ship`;
+      }
+    }
+    for (const document of PackageContributions.records(record.documents)) {
+      const name = typeof document.id === 'string' ? `the document '${document.id}'` : 'a document';
+      const core = typeof document.suffix === 'string' ? PackageContributions.coreKindOf(document.suffix) : null;
+      if (core !== null) {
+        return `${name} takes the suffix ${document.suffix}, which is FluidCAD's own file kind "${core.id}" (${core.title})`;
+      }
+      if (named(document.icon)) {
+        return `${name} declares the icon ${document.icon}, which the package doesn't ship`;
+      }
+      if (named(document.template)) {
+        return `${name} declares the template ${document.template}, which the package doesn't ship`;
       }
     }
     return null;
@@ -716,6 +834,104 @@ export class PackageContributions {
       return `${who} has a "shortcut" ${JSON.stringify(record.shortcut)} that is not a shortcut (${PackageContributions.SHORTCUT_RULE})`;
     }
     return command;
+  }
+
+  /**
+   * One kind of document, whose `panel` must be one of `panels`; a problem
+   * clause when it does not hold together. The lenient reading leaves out
+   * what the strict one refuses, but for a key it does not read.
+   */
+  private static documentOf(raw: unknown, panels: readonly PackagePanel[], lenient: boolean): PackageDocument | string {
+    const record = PackageContributions.asRecord(raw);
+    if (record === null) {
+      return 'with a document that is not an object { id, suffix, title, panel, … }';
+    }
+    if (record.id === undefined) {
+      return 'with a document without an "id"';
+    }
+    if (!PackageContributions.isPlainId(record.id)) {
+      return `with a document whose "id" ${JSON.stringify(record.id)} is not a plain id (${PackageContributions.ID_RULE})`;
+    }
+    const who = `whose document ${JSON.stringify(record.id)}`;
+    if (!lenient) {
+      const stray = PackageContributions.strayKey(record, PackageContributions.DOCUMENT_KEYS);
+      if (stray) {
+        return `${who} ${stray}`;
+      }
+    }
+    if (typeof record.title !== 'string' || record.title.trim() === '') {
+      return `${who} has no "title"`;
+    }
+    if (record.title.length > PackageContributions.TITLE_LENGTH) {
+      return `${who} has a "title" of ${record.title.length} characters; it can have at most ${PackageContributions.TITLE_LENGTH}`;
+    }
+    if (record.suffix === undefined) {
+      return `${who} has no "suffix"`;
+    }
+    const suffix = typeof record.suffix === 'string' ? PackageContributions.DOCUMENT_SUFFIX.exec(record.suffix) : null;
+    if (suffix === null) {
+      return `${who} has a "suffix" ${JSON.stringify(record.suffix)} that is not ${PackageContributions.DOCUMENT_SUFFIX_RULE}`;
+    }
+    const core = PackageContributions.coreKindOf(suffix[0]);
+    if (core !== null) {
+      return `${who} has the "suffix" ${JSON.stringify(suffix[0])}, which is FluidCAD's own file kind "${core.id}" (${core.title}): choose another word`;
+    }
+    const code = suffix[1] === 'js';
+
+    if (record.workbench !== undefined) {
+      return record.panel !== undefined
+        ? `${who} has both a "panel" and a "workbench": a document opens one of them`
+        : `${who} has a "workbench", which this FluidCAD does not read yet: name a "panel" instead`;
+    }
+    if (record.panel === undefined) {
+      return `${who} has no "panel"`;
+    }
+    const panel = panels.find((candidate) => candidate.id === record.panel);
+    if (typeof record.panel !== 'string' || panel === undefined) {
+      return `${who} opens the panel ${JSON.stringify(record.panel)}, which the package does not declare`;
+    }
+
+    let subject: PackageDocumentSubject = 'none';
+    if (record.subject !== undefined) {
+      if (!(PackageContributions.SUBJECTS as readonly unknown[]).includes(record.subject)) {
+        return `${who} has a "subject" ${JSON.stringify(record.subject)} that is not one of: ${PackageContributions.SUBJECTS.join(', ')}`;
+      }
+      subject = record.subject as PackageDocumentSubject;
+    }
+    if (code && subject === 'field') {
+      return `${who} is a code document (${suffix[0]}) whose "subject" is "field", which only a data document (".<word>.json") has: `
+        + 'a code document names its model by "import"';
+    }
+    if (!code && subject === 'import') {
+      return `${who} is a data document (${suffix[0]}) whose "subject" is "import", which only a code document (".<word>.js") has: `
+        + 'a data document names its model by "field"';
+    }
+    if (subject === 'none' && panel.slot !== 'full') {
+      return `${who} is about no model ("subject" "none") and opens the panel ${JSON.stringify(panel.id)} beside the model: `
+        + 'give that panel "slot": "full", in the model\'s place, or give the document a "subject"';
+    }
+    if (subject !== 'none' && panel.slot === 'full') {
+      return `${who} names its model by ${JSON.stringify(subject)} and opens the panel ${JSON.stringify(panel.id)} in the model's place, `
+        + 'which would hide that model: give the panel "slot": "split", or the document "subject": "none"';
+    }
+
+    const document: PackageDocument = { id: record.id, suffix: suffix[0], title: record.title, panel: panel.id, subject };
+    if (record.icon !== undefined) {
+      const icon = PackageContributions.uiFileProblem(record.icon, PackageContributions.ICON_FILE, 'an .svg or .png image');
+      if (icon !== null) {
+        return `${who} has an "icon" ${icon}`;
+      }
+      document.icon = record.icon as string;
+    }
+    if (record.template !== undefined) {
+      const type = code ? /\.js$/ : /\.json$/;
+      const template = PackageContributions.uiFileProblem(record.template, type, code ? 'a .js file, as the document is' : 'a .json file, as the document is');
+      if (template !== null) {
+        return `${who} has a "template" ${template}`;
+      }
+      document.template = record.template as string;
+    }
+    return document;
   }
 
   /** Why a command cannot sit in the toolbar group `value`, as a clause after the command's name; null when it can. */

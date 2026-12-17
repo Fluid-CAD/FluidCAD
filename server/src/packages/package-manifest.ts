@@ -6,6 +6,7 @@ import type { LengthUnit } from '../project-config.ts';
 import {
   PackageContributions,
   type PackageCommand,
+  type PackageDocument,
   type PackagePanel,
   type PackagePermission,
 } from './package-contributions.ts';
@@ -135,6 +136,12 @@ export type PackageManifest = {
   panels?: PackagePanel[];
   /** The commands the package adds, which exist while no panel is open. */
   commands?: PackageCommand[];
+  /**
+   * The kinds of document the package adds, `subject` filled in: a file of
+   * one's suffix opens one of its panels. Copied, checked, from the block,
+   * and written only when it holds one, as the three above.
+   */
+  documents?: PackageDocument[];
   /** Every file of the archive except `manifest.json` itself, sorted. */
   files: string[];
 };
@@ -215,6 +222,8 @@ export type PackageContents = {
   docs: string[];
   /** The panels the package adds, in manifest order; empty for a package without any. */
   panels: { id: string; title: string }[];
+  /** The kinds of document the package adds, in manifest order; absent for a package without any. */
+  documents?: { id: string; suffix: string; title: string }[];
 };
 
 /**
@@ -558,21 +567,24 @@ export class PackageLayout {
     return manifest.parts.length;
   }
 
-  /** A manifest's entries by folder: features, parts, assemblies, each in manifest order, the doc pages, and the panels. */
-  static contentsOf(manifest: Pick<PackageManifest, 'features' | 'parts'> & Partial<Pick<PackageManifest, 'files' | 'panels' | 'commands'>>): PackageContents {
+  /** A manifest's entries by folder: features, parts, assemblies, each in manifest order, the doc pages, the panels and the kinds of document. */
+  static contentsOf(manifest: Pick<PackageManifest, 'features' | 'parts'> & Partial<Pick<PackageManifest, 'files' | 'panels' | 'commands' | 'documents'>>): PackageContents {
     const model = (p: PackageManifestPart) => ({
       exportName: p.exportName,
       name: p.name,
       module: p.module,
       params: p.params?.length ?? 0,
     });
+    const contributed = PackageContributions.read(manifest);
+    const documents = (contributed.documents ?? []).map((document) => ({ id: document.id, suffix: document.suffix, title: document.title }));
     return {
       features: manifest.features.map((f) => ({ id: f.id, exportName: f.exportName, module: f.module })),
       parts: manifest.parts.filter((p) => p.kind !== 'assembly').map(model),
       assemblies: manifest.parts.filter((p) => p.kind === 'assembly').map(model),
       models: PackageLayout.modelCount(manifest),
       docs: PackageLayout.docPagesOf(manifest),
-      panels: PackageContributions.read(manifest).panels.map((panel) => ({ id: panel.id, title: panel.title })),
+      panels: contributed.panels.map((panel) => ({ id: panel.id, title: panel.title })),
+      ...(documents.length > 0 ? { documents } : {}),
     };
   }
 

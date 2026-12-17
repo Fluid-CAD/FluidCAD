@@ -24,7 +24,7 @@ export type HtmlView = {
   /**
    * Shown for a project file's tab in a page (an `.html` file opened in
    * the editor), not by an agent: one per file ({@link HtmlViews.tabViewOf}),
-   * not listed in the page's Page panel, and kept when every agent's page is
+   * not listed in the page's Page workspace, and kept when every agent's page is
    * closed.
    */
   readonly tab: boolean;

@@ -1,7 +1,7 @@
 import type { FlatBendView, FlatPatternView } from '../../api';
 import { ScrollEdgeFade } from '../../ui/scroll-edge-fade';
 import { DrawingView } from './drawing-view';
-import type { PanelSpec, PanelSurface } from '../../workspace/panel';
+import type { WorkspaceSpec, WorkspaceSurface } from '../../workspace/workspace';
 import { FIT_PADDING, FLAT_COLORS, FlatSvg, type FlatRegion } from './flat-svg';
 
 /** What the pane asks of whoever owns it. */
@@ -26,13 +26,13 @@ const ICON_EXPORT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" 
 const ICON_CHEVRON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4.5l3 3 3-3"/></svg>';
 
 /**
- * What the flat pane declares to the panel host: its place beside the model,
+ * What the flat pane declares to the workspace host: its place beside the model,
  * the part scenes it applies to — those with a sheet metal part, which the
  * engine tells as the `sheetMetal` fact; elsewhere its menu cell says there
  * is none — and the buttons of its title bar (the page's commands
  * `flat-pattern.<id>`).
  */
-export const FLAT_PANEL: PanelSpec = {
+export const FLAT_WORKSPACE: WorkspaceSpec = {
   id: 'flat-pattern',
   title: 'Flat pattern',
   slot: 'split',
@@ -51,14 +51,14 @@ export const FLAT_PANEL: PanelSpec = {
 
 /**
  * The flat pane: the part's flat pattern seen from above with the fixed face
- * on the bench, read-only. It fills a panel's surface ({@link PanelSurface}):
+ * on the bench, read-only. It fills a workspace's surface ({@link WorkspaceSurface}):
  * in the title bar the part select and the Fixed chip with Set Face (and
  * Reset once a face is set), beside the extents, fit and export buttons it
- * declares in {@link FLAT_PANEL}; in the body the drawing (pan by dragging,
+ * declares in {@link FLAT_WORKSPACE}; in the body the drawing (pan by dragging,
  * zoom with the wheel, fit), its legend, and the bend table docked under the
  * flat (beside it when the panes are stacked), collapsible to its header
  * line. Pure DOM: the owner feeds it the data and does what its events ask;
- * where the panel sits and whether it shows are the host's.
+ * where the workspace sits and whether it shows are the host's.
  */
 export class FlatViewPane {
   readonly root: HTMLElement;
@@ -90,7 +90,7 @@ export class FlatViewPane {
   private collapsed = false;
   private stacked = false;
 
-  constructor(private readonly surface: PanelSurface, private readonly events: FlatViewPaneEvents = {}) {
+  constructor(private readonly surface: WorkspaceSurface, private readonly events: FlatViewPaneEvents = {}) {
     this.root = surface.root;
     surface.header.innerHTML = `
         <span data-ref="read-only" class="text-[10px] uppercase tracking-wide text-base-content/45 border border-base-content/15 rounded px-1.5 py-[1px] whitespace-nowrap shrink-0">Read-only</span>
@@ -183,7 +183,7 @@ export class FlatViewPane {
     return this.view;
   }
 
-  /** The panel is on screen: draw at its size. */
+  /** The workspace is on screen: draw at its size. */
   shown(): void {
     this.draw();
   }

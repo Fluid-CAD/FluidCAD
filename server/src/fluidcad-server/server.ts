@@ -332,11 +332,11 @@ export class FluidCadServer {
   /** The meshes of the scratch builds most recently made ({@link scratchBuild}), by build id: the chat's candidates and `try_build`'s. */
   readonly scratchBuilds = new ScratchBuildStore();
   /**
-   * The panels' off-screen models ({@link scratchBuild} with `store:
-   * 'panel'`), by build id: a store of their own, so they and the chat's
+   * The workspaces' off-screen models ({@link scratchBuild} with `store:
+   * 'workspace'`), by build id: a store of their own, so they and the chat's
    * candidates never push each other out.
    */
-  readonly panelBuilds = new ScratchBuildStore();
+  readonly workspaceBuilds = new ScratchBuildStore();
   /** How long each model file last took to build here ({@link scratchBuildCost}). */
   readonly buildTimes = new ModelBuildTimes();
   /**
@@ -1879,7 +1879,7 @@ export class FluidCadServer {
    * The scene's facts as a render's data carries them (`SceneRenderedData.facts`):
    * `{ facts }`, or nothing from an engine that predates facts. A fact the
    * engine could not tell is logged and leaves the field out; it never
-   * fails the render, and a page without facts gates no panel on them.
+   * fails the render, and a page without facts gates no workspace on them.
    */
   private sceneFactsOf(scene: unknown): Pick<SceneRenderedData, 'facts'> {
     const manager = this.sceneManager;
@@ -2955,7 +2955,7 @@ export class FluidCadServer {
    * as the build takes, and a kernel abort ends the engine process. The
    * scratch scene is freed before the answer; its rendered rows — plain
    * arrays — are kept under the answered `id`, in {@link scratchBuilds} or,
-   * with `request.store: 'panel'`, in {@link panelBuilds}.
+   * with `request.store: 'workspace'`, in {@link workspaceBuilds}.
    *
    * Null without an engine. A file that is no model or cannot be read, a
    * row or an export the build does not have, and a host that cannot
@@ -3215,9 +3215,9 @@ export class FluidCadServer {
     return this.scratchStore(store).reads(id);
   }
 
-  /** The store `name` names: the panels' ({@link panelBuilds}) or, by default, the chat's ({@link scratchBuilds}). */
+  /** The store `name` names: the workspaces' ({@link workspaceBuilds}) or, by default, the chat's ({@link scratchBuilds}). */
   private scratchStore(name: ScratchBuildStoreName | undefined): ScratchBuildStore {
-    return name === 'panel' ? this.panelBuilds : this.scratchBuilds;
+    return name === 'workspace' ? this.workspaceBuilds : this.scratchBuilds;
   }
 
   /**

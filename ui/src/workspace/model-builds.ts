@@ -27,7 +27,7 @@ export type ModelBuildQuery = { provider: string; args?: unknown };
  * - `base`: `literals` (the route's default: the file's own values, nothing
  *   of any session) or `session` (what the file shows on screen: its
  *   session overrides and active row, the request's on top). The model on
- *   screen built differently is `session`; a model a panel names is
+ *   screen built differently is `session`; a model a workspace names is
  *   `literals` (D28).
  * - `queries`: at most 8 providers, asked before the build's scene is freed.
  */
@@ -295,14 +295,14 @@ class HeldModel implements ModelBuild {
 }
 
 /**
- * The page's off-screen model builds, for panels
+ * The page's off-screen model builds, for workspaces
  * (`docs/offscreen-models-plan.md`, WP 5.11b.3): a model file built with
  * values and a row the caller gives, through `POST api/model-builds`,
  * without touching the scene on screen, its camera or the session; its
  * outcome, the answers of the providers named with it, and its picture,
- * drawn off screen from its meshes. One per page, shared by every panel.
+ * drawn off screen from its meshes. One per page, shared by every workspace.
  *
- * **One at a time.** The builds of every panel wait in one line, and one
+ * **One at a time.** The builds of every workspace wait in one line, and one
  * request at a time goes to the server: the next is sent only when the
  * last answered (and what is read of it in the same turn — its named
  * answers, its meshes for a picture — has come back). The server holds
@@ -317,7 +317,7 @@ class HeldModel implements ModelBuild {
  * for as long as it is held. Its meshes are fetched only when a picture
  * is asked, and the meshes of the last {@link KEPT_MESHES} builds drawn
  * are kept for the next picture. The server keeps a build for a while only
- * (the panels' store: its newest dozen, at most half an hour): a picture,
+ * (the workspaces' store: its newest dozen, at most half an hour): a picture,
  * or a query not answered yet, of a build it let go builds it again (with
  * reuse, as every request of this route is) and says nothing of it — the
  * outcome stays what it was. A query the build was not asked builds it

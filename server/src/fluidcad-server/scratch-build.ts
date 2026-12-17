@@ -20,17 +20,17 @@ import type { ObjectBuildError } from './render-types.ts';
  *   model on screen, built differently; the chat's candidates and
  *   `try_build`.
  * - `literals`: the file's `param()` literals and nothing of any session,
- *   even when the file is the one on screen — a model a panel was given by
+ *   even when the file is the one on screen — a model a workspace was given by
  *   a pick.
  */
 export type ScratchBuildBase = 'session' | 'literals';
 
 /**
  * Which {@link ScratchBuildStore} keeps a build: `scratch`, the chat's
- * candidates and `try_build`; `panel`, the panels' off-screen models. Two
+ * candidates and `try_build`; `workspace`, the workspaces' off-screen models. Two
  * stores so neither pushes the other's builds out.
  */
-export type ScratchBuildStoreName = 'scratch' | 'panel';
+export type ScratchBuildStoreName = 'scratch' | 'workspace';
 
 /**
  * A provider to ask about a scratch build's scene while it still exists
@@ -121,7 +121,7 @@ export type ScratchBuildRequest = {
   /**
    * Build this export of the file alone, not the file: its part, or its
    * assembly, in a scene of its own, the module evaluated as a render
-   * evaluates it but no other export built — the build of a part a panel
+   * evaluates it but no other export built — the build of a part a workspace
    * picked (`docs/offscreen-models-plan.md`, Found 1a: it builds what an
    * `insert()` of it with the same values and row builds). What else the
    * module builds as it evaluates (top-level statements outside every
@@ -214,7 +214,7 @@ export type ScratchBuildFacts = {
   /**
    * The facts that hold of the built scene (`SceneManager.facts`: the
    * engine's own, `sheetMetal`, `mates`, `sectionView`, then each provider's
-   * that holds) — what a panel's `when` waits on. Null on an engine that
+   * that holds) — what a workspace's `when` waits on. Null on an engine that
    * predates facts, or when they could not be told.
    */
   sceneFacts: string[] | null;
@@ -504,7 +504,7 @@ type StoredBuild = { meshes: ScratchBuildMeshes; weight: number; storedAt: numbe
  * long as its meshes: they are small beside them, and not weighed.
  *
  * The server holds two: the chat's candidates and `try_build`'s, and the
- * panels' off-screen models (`FluidCadServer.panelBuilds`), so neither
+ * workspaces' off-screen models (`FluidCadServer.workspaceBuilds`), so neither
  * pushes the other's builds out; the limits apply to each.
  */
 export class ScratchBuildStore {

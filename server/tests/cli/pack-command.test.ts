@@ -4,7 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import JSZip from 'jszip';
-import { PANEL_API_SINCE, SDK_MINOR_SINCE } from '../../../lib/sdk/version.ts';
+import { WORKSPACE_API_SINCE, SDK_MINOR_SINCE } from '../../../lib/sdk/version.ts';
 import { Semver } from '../../src/packages/semver.ts';
 
 /**
@@ -292,7 +292,7 @@ describe('fluidcad pack', () => {
         assemblies: [],
         models: 1,
         docs: [],
-        panels: [],
+        workspaces: [],
       },
       warnings: [
         expect.objectContaining({ code: 'undocumented-fields', file: 'features/fastener.feature.js' }),
@@ -333,33 +333,33 @@ describe('fluidcad pack', () => {
     }]);
   });
 
-  it('lists the panels in the summary and in --json, ships ui/, and writes them into the manifest', async () => {
+  it('lists the workspaces in the summary and in --json, ships ui/, and writes them into the manifest', async () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>\n';
     write('ui/sheets.html', '<!doctype html>\n<script src="sheets.js"></script>\n');
     write('ui/sheets.js', "document.body.textContent = 'Sheets';\n");
     write('ui/icons/sheets.svg', svg);
     const config = JSON.parse(fs.readFileSync(path.join(project, 'fluidcad.json'), 'utf8'));
-    // A package with panels needs the first FluidCAD that shows them, or the packing one when that is older.
+    // A package with workspaces needs the first FluidCAD that shows them, or the packing one when that is older.
     const packing = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).version;
-    config.package.minEngine = Semver.compare(Semver.parse(packing)!, Semver.parse(PANEL_API_SINCE)!) < 0 ? packing : PANEL_API_SINCE;
+    config.package.minEngine = Semver.compare(Semver.parse(packing)!, Semver.parse(WORKSPACE_API_SINCE)!) < 0 ? packing : WORKSPACE_API_SINCE;
     config.package.permissions = ['scene:read'];
-    config.package.panels = [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', icon: 'ui/icons/sheets.svg' }];
-    config.package.commands = [{ id: 'nest', title: 'Nest parts', shortcut: 'np', run: { panel: 'sheets' } }];
+    config.package.workspaces = [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', icon: 'ui/icons/sheets.svg' }];
+    config.package.commands = [{ id: 'nest', title: 'Nest parts', shortcut: 'np', run: { workspace: 'sheets' } }];
     write('fluidcad.json', JSON.stringify(config, null, 2) + '\n');
 
     const run = cli(['pack']);
 
     expect(run.stderr).toBe('');
     expect(run.status).toBe(0);
-    expect(run.stdout.split('\n')).toContain('  ui/         1 panel: sheets');
+    expect(run.stdout.split('\n')).toContain('  ui/         1 workspace: sheets');
     const manifest = await manifestOf(path.join(project, 'acme-kit-0.1.0.fluidpkg'));
     expect(manifest.files.filter((f: string) => f.startsWith('ui/'))).toEqual(['ui/icons/sheets.svg', 'ui/sheets.html', 'ui/sheets.js']);
     expect(manifest.permissions).toEqual(['scene:read']);
-    expect(manifest.panels).toEqual([{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split', icon: 'ui/icons/sheets.svg' }]);
-    expect(manifest.commands).toEqual([{ id: 'nest', title: 'Nest parts', run: { panel: 'sheets' }, shortcut: 'np' }]);
+    expect(manifest.workspaces).toEqual([{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split', icon: 'ui/icons/sheets.svg' }]);
+    expect(manifest.commands).toEqual([{ id: 'nest', title: 'Nest parts', run: { workspace: 'sheets' }, shortcut: 'np' }]);
 
     const json = JSON.parse(cli(['pack', '--json', '-o', scratch]).stdout);
-    expect(json.contents.panels).toEqual([{ id: 'sheets', title: 'Cut sheets' }]);
+    expect(json.contents.workspaces).toEqual([{ id: 'sheets', title: 'Cut sheets' }]);
 
     // A file of a type no page loads is refused with its code.
     write('ui/tool.exe', 'MZ');
@@ -395,11 +395,11 @@ describe('fluidcad pack', () => {
     expect(json.contents.outputs).toEqual([{ id: 'sheets-csv', module: 'providers/sheets.provider.js', title: 'Sheet count', formats: ['csv'] }]);
   });
 
-  it('warns about a ui/ folder with no panel declared, and leaves it out', async () => {
+  it('warns about a ui/ folder with no workspace declared, and leaves it out', async () => {
     write('ui/sheets.html', '<!doctype html>\n');
     const run = cli(['pack']);
     expect(run.status).toBe(0);
-    expect(run.stdout).toContain('  ! ui/ holds 1 file, but the package block declares no panel: ui/ was left out.');
+    expect(run.stdout).toContain('  ! ui/ holds 1 file, but the package block declares no workspace: ui/ was left out.');
     expect(run.stdout).not.toContain('  ui/ ');
     const manifest = await manifestOf(path.join(project, 'acme-kit-0.1.0.fluidpkg'));
     expect(manifest.files.some((f: string) => f.startsWith('ui/'))).toBe(false);

@@ -60,14 +60,14 @@ export interface EditorSurfaceDeps {
   /**
    * A document's tab became active: a file whose kind (`FileKinds`) is
    * `document`, such as a `*.params.js` or an `.html` file. What it is for
-   * is its panel (`kind.panel`: the Parameters column for a params file, the
+   * is what its kind opens (`kind.workspace`: the Parameters column for a params file, the
    * page in the model's place for an `.html` one), so that is what opening
    * it shows; its code only on an explicit {@link EditorSurface.gotoSource}
    * or the pane's toggle. Called on every activation, the same tab's again
    * included, with how it came about ({@link DocumentActivation}): the page
-   * decides which panels open on a jump to the code or a restored session.
+   * decides what opens on a jump to the code or a restored session.
    * Returns true when what it opened is in the model's place (an `.html`
-   * page): the tab is then the one the workspace shows, and wears the
+   * page): the tab is then the one the main area shows, and wears the
    * underline the model's tab otherwise wears.
    */
   onOpenDocument?(absPath: string, kind: FileKindInfo, activation: DocumentActivation): boolean | void;
@@ -123,7 +123,7 @@ export class EditorSurface {
   private currentModelPath: string | null = null;
   /** The document tab {@link EditorSurfaceDeps.onOpenDocument} opened, while it stays the active tab. */
   private documentPath: string | null = null;
-  /** {@link documentPath}'s panel is in the model's place: its tab is the one the workspace shows. */
+  /** {@link documentPath}'s workspace is in the model's place: its tab is the one the main area shows. */
   private documentShown = false;
 
   private constructor(private readonly deps: EditorSurfaceDeps) {
@@ -269,7 +269,7 @@ export class EditorSurface {
    * source file is the exception: it has no scene, so its code is the only
    * thing opening it can mean, and the pane opens unless the caller says
    * otherwise. A document (a params file, an `.html` page) is not plain
-   * source: opening it opens its panel instead
+   * source: opening it opens the Parameters column or its workspace instead
    * ({@link EditorSurfaceDeps.onOpenDocument}, told how it was activated:
    * an `.html` page shows whatever the `reveal`, a params file's column
    * only with none), and only an explicit reveal opens its code. Activating
@@ -453,7 +453,7 @@ export class EditorSurface {
     if (!next) {
       return;
     }
-    // What the page keeps per file (the panels open beside a model) follows it.
+    // What the page keeps per file (the workspaces open beside a model) follows it.
     this.deps.onFileRenamed?.(absPath, next.absPath);
 
     // Same slot, new key — and never the same file twice, should the watcher
@@ -466,7 +466,7 @@ export class EditorSurface {
     if (this.activePath === absPath) {
       this.activePath = next.absPath;
     }
-    // The document opened under the old name is left: the panel it opened
+    // The document opened under the old name is left: the workspace it opened
     // goes. Still the active tab, and still a document, it is entered again
     // under its new name, so the tab keeps showing what it was for.
     if (this.documentPath === absPath) {
@@ -575,7 +575,7 @@ export class EditorSurface {
     );
   }
 
-  /** A document's tab is active: the page opens its panel. Entering it leaves the last document, if another: the page is told once. */
+  /** A document's tab is active: the page opens its workspace. Entering it leaves the last document, if another: the page is told once. */
   private enterDocument(absPath: string, kind: FileKindInfo, activation: DocumentActivation): void {
     this.documentPath = absPath;
     this.documentShown = this.deps.onOpenDocument?.(absPath, kind, activation) === true;

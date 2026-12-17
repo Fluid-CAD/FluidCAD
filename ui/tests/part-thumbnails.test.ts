@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { BoxGeometry, Vector3, type PerspectiveCamera, type WebGLRenderer } from 'three';
 import type { SceneObjectRender } from '../src/types';
 
-// The Insert dialog's thumbnail renderer, with the options a panel's picture
+// The Insert dialog's thumbnail renderer, with the options a workspace's picture
 // of an off-screen build asks for (docs/offscreen-models-plan.md, WP 5.11b.3
 // step 2): a width and height per call, and a named view.
 //

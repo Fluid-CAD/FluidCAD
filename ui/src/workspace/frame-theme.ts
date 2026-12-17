@@ -1,10 +1,10 @@
 import type { FrameTheme } from './frame-bridge';
 
 /**
- * The app's look as a package panel's frame is told it (plan 2.11,
+ * The app's look as a package workspace's frame is told it (plan 2.11,
  * "Theme"). A frame is its own document: the app's stylesheet does not
  * reach into it, so the page is handed the theme's name, whether it is
- * dark, and the values of the colour variables below, which the panel
+ * dark, and the values of the colour variables below, which the workspace
  * client sets on the frame's own root. Read from `<html>`, where the theme
  * (`data-theme`) is set.
  */

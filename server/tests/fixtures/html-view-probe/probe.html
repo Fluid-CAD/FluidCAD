@@ -14,7 +14,7 @@
   reach out must say "blocked"; the sibling lines must say "loaded".
 
   It also throws one deliberate error after load, and its blocked attempts are
-  reported as errors too: the Page panel's error badge should show them.
+  reported as errors too: the Page workspace's error badge should show them.
 -->
 <h1 style="font-size:18px;margin:0 0 8px">HTML view probe</h1>
 <p id="css-check">Sibling stylesheet</p>
@@ -22,7 +22,7 @@
 <ol id="results"></ol>
 <p>
   <button id="leave" type="button">Try to leave (navigates this frame to https://example.com/)</button>
-  — the panel should replace the frame with "The page tried to leave" and a Reload button.
+  — the workspace should replace the frame with "The page tried to leave" and a Reload button.
 </p>
 <script>
 (function () {
@@ -159,7 +159,7 @@
     var png = document.getElementById('png-check');
     if (png.complete && png.naturalWidth > 0) { line('(+) sibling probe.png', 'pass', 'loaded (' + png.naturalWidth + ' px)'); }
     else { line('(+) sibling probe.png', 'fail', 'NOT loaded'); }
-    // For the panel's error badge: one error on purpose.
+    // For the workspace's error badge: one error on purpose.
     setTimeout(function () { throw new Error('probe: a deliberate error, for the error badge'); }, 100);
   });
 

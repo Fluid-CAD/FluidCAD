@@ -140,20 +140,20 @@ describe('the project\'s Packages', () => {
   });
 });
 
-describe('the project\'s Packages: which packages add panels, and what each may do (WP 5.4, D21)', () => {
+describe('the project\'s Packages: which packages add workspaces, and what each may do (WP 5.4, D21)', () => {
   const SHEETS = { id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' };
-  const SCENE_READ = 'Its panel can read the model on screen: which file is open, the name and type of each feature, '
+  const SCENE_READ = 'Its workspace can read the model on screen: which file is open, the name and type of each feature, '
     + 'its parameters, pictures of it, and what FluidCAD and installed packages work out from it, such as flat patterns.';
 
-  /** `name@version` installed in `target`, adding `panels` that ask for `permissions`. */
-  function installed(name: string, version: string, panels: unknown[], permissions: string[] = [], target: 'library' | 'project' = 'library') {
+  /** `name@version` installed in `target`, adding `workspaces` that ask for `permissions`. */
+  function installed(name: string, version: string, workspaces: unknown[], permissions: string[] = [], target: 'library' | 'project' = 'library') {
     return FakePackagesClient.installed(name, version, {
       target,
-      manifest: FakePackagesClient.manifest({ name, version, panelApi: 1, panels, permissions }),
+      manifest: FakePackagesClient.manifest({ name, version, workspaceApi: 1, workspaces, permissions }),
     });
   }
 
-  it('lists a pin\'s panels with what their pages may do, read from where it loads, in the library or the project\'s copy', async () => {
+  it('lists a pin\'s workspaces with what their pages may do, read from where it loads, in the library or the project\'s copy', async () => {
     const h = await mount(FakePackagesClient.overview({
       library: { path: '/lib', source: 'default', packages: [installed('@acme/nest', '0.3.0', [SHEETS], ['scene:read'])] },
       project: { path: '/ws/packages', packages: [installed('@acme/kit', '0.1.0', [{ ...SHEETS, id: 'stock', title: 'Stock' }], [], 'project')] },
@@ -164,18 +164,18 @@ describe('the project\'s Packages: which packages add panels, and what each may 
       ],
     }));
     const nest = h.pin('@acme/nest');
-    expect(nest.querySelector('[data-ref="panels"]')!.textContent).toBe('Panel: Cut sheets');
+    expect(nest.querySelector('[data-ref="workspaces"]')!.textContent).toBe('Workspace: Cut sheets');
     expect([...nest.querySelector('[data-ref="permissions"]')!.children].map((line) => line.textContent)).toEqual([SCENE_READ]);
     const kit = h.pin('@acme/kit');
-    expect(kit.querySelector('[data-ref="panels"]')!.textContent).toBe('Panel: Stock');
-    expect(kit.querySelector('[data-ref="permissions"]')!.textContent).toBe('Its panel draws in its own frame and reads nothing of the model.');
+    expect(kit.querySelector('[data-ref="workspaces"]')!.textContent).toBe('Workspace: Stock');
+    expect(kit.querySelector('[data-ref="permissions"]')!.textContent).toBe('Its workspace draws in its own frame and reads nothing of the model.');
     // Installed nowhere: nothing to read.
-    expect(h.pin('@beta/gears').querySelector('[data-ref="package-panels"]')).toBeNull();
-    // Every package that adds panels is pinned: no library list.
-    expect(h.overlay.querySelector<HTMLElement>('[data-ref="library-panels"]')!.classList.contains('hidden')).toBe(true);
+    expect(h.pin('@beta/gears').querySelector('[data-ref="package-workspaces"]')).toBeNull();
+    // Every package that adds workspaces is pinned: no library list.
+    expect(h.overlay.querySelector<HTMLElement>('[data-ref="library-workspaces"]')!.classList.contains('hidden')).toBe(true);
   });
 
-  it('lists the library\'s packages the project does not pin that add panels here too: the newest version of each, not the project\'s own', async () => {
+  it('lists the library\'s packages the project does not pin that add workspaces here too: the newest version of each, not the project\'s own', async () => {
     const h = await mount(FakePackagesClient.overview({
       library: {
         path: '/lib',
@@ -191,20 +191,20 @@ describe('the project\'s Packages: which packages add panels, and what each may 
       pins: [{ name: '@acme/pinned', version: '1.0.0', integrity: 'sha256-a', availability: 'library', directory: '/lib/@acme/pinned/1.0.0' }],
       package: { name: '@acme/own', version: '1.0.0' },
     }));
-    const block = h.overlay.querySelector<HTMLElement>('[data-ref="library-panels"]')!;
+    const block = h.overlay.querySelector<HTMLElement>('[data-ref="library-workspaces"]')!;
     expect(block.classList.contains('hidden')).toBe(false);
-    expect(block.textContent).toContain('Panels from your library');
-    expect(block.textContent).toContain("This project doesn't pin these packages; from your library, each adds its panels to every project.");
+    expect(block.textContent).toContain('Workspaces from your library');
+    expect(block.textContent).toContain("This project doesn't pin these packages; from your library, each adds its workspaces to every project.");
     const rows = [...block.querySelectorAll<HTMLElement>('[data-library-package]')];
     expect(rows.map((row) => row.dataset.libraryPackage)).toEqual(['@acme/nest']);
     expect(rows[0].textContent).toContain('0.10.0');
-    expect(rows[0].querySelector('[data-ref="panels"]')!.textContent).toBe('Panel: Cut sheets 2');
+    expect(rows[0].querySelector('[data-ref="workspaces"]')!.textContent).toBe('Workspace: Cut sheets 2');
     expect(rows[0].querySelector('[data-ref="permissions"]')!.textContent).toBe(SCENE_READ);
-    // The pinned one is in its own row, with its panels.
-    expect(h.pin('@acme/pinned').querySelector('[data-ref="panels"]')!.textContent).toBe('Panel: Cut sheets');
+    // The pinned one is in its own row, with its workspaces.
+    expect(h.pin('@acme/pinned').querySelector('[data-ref="workspaces"]')!.textContent).toBe('Workspace: Cut sheets');
   });
 
-  it('shows a panel title with markup as text, in a pin\'s row and in the library\'s list', async () => {
+  it('shows a workspace title with markup as text, in a pin\'s row and in the library\'s list', async () => {
     const title = '<img src=x onerror="window.pwned=1">Sheets';
     const h = await mount(FakePackagesClient.overview({
       library: {
@@ -215,23 +215,23 @@ describe('the project\'s Packages: which packages add panels, and what each may 
       pins: [{ name: '@acme/nest', version: '0.3.0', integrity: 'sha256-a', availability: 'library', directory: '/lib/@acme/nest/0.3.0' }],
     }));
     const lines = [
-      h.pin('@acme/nest').querySelector<HTMLElement>('[data-ref="panels"]')!,
-      h.overlay.querySelector<HTMLElement>('[data-library-package="@acme/other"] [data-ref="panels"]')!,
+      h.pin('@acme/nest').querySelector<HTMLElement>('[data-ref="workspaces"]')!,
+      h.overlay.querySelector<HTMLElement>('[data-library-package="@acme/other"] [data-ref="workspaces"]')!,
     ];
     for (const line of lines) {
-      expect(line.textContent).toBe(`Panel: ${title}`);
+      expect(line.textContent).toBe(`Workspace: ${title}`);
       expect(line.querySelector('img')).toBeNull();
     }
     expect((window as any).pwned).toBeUndefined();
   });
 
-  it('lists no library panels without an open project', async () => {
+  it('lists no library workspaces without an open project', async () => {
     const h = await mount(FakePackagesClient.overview({
       library: { path: '/lib', source: 'default', packages: [installed('@acme/nest', '0.3.0', [SHEETS])] },
       project: null,
       pins: null,
     }));
-    expect(h.overlay.querySelector<HTMLElement>('[data-ref="library-panels"]')!.classList.contains('hidden')).toBe(true);
+    expect(h.overlay.querySelector<HTMLElement>('[data-ref="library-workspaces"]')!.classList.contains('hidden')).toBe(true);
   });
 });
 

@@ -3,17 +3,17 @@ import fs from 'fs';
 import path from 'path';
 import colorNames from 'color-name';
 import { FrameThemes } from '../../ui/src/workspace/frame-theme.ts';
-import { PanelKit } from '../src/html-view/panel-kit.ts';
+import { WorkspaceKit } from '../src/html-view/workspace-kit.ts';
 
-// The panel kit's stylesheet (WP 5.6a), which a package panel's page links
-// as `_fluidcad/panel-kit.css` beside its own files. Small and written by
+// The workspace kit's stylesheet (WP 5.6a), which a package workspace's page links
+// as `_fluidcad/workspace-kit.css` beside its own files. Small and written by
 // hand, it must look right in both themes because the theme's variables
 // change, not because of anything in it: so every colour is a variable the
-// panel client sets, no colour is written out, and nothing asks which scheme
+// workspace client sets, no colour is written out, and nothing asks which scheme
 // is on. It loads nothing (no import, no font, no picture), and weighs
 // nothing against the page's own rules.
 
-const SOURCE = path.resolve(import.meta.dirname, '../src/html-view/panel-kit.css');
+const SOURCE = path.resolve(import.meta.dirname, '../src/html-view/workspace-kit.css');
 const SHEET = fs.readFileSync(SOURCE, 'utf8');
 
 /** The sheet without its comments. */
@@ -28,15 +28,15 @@ const RULES = [...CODE.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body
   }),
 }));
 
-describe('the panel kit stylesheet', () => {
+describe('the workspace kit stylesheet', () => {
   it('is the kit\'s one file, found beside the server, and the one build:server copies into server/dist', () => {
-    expect(PanelKit.FILES).toEqual(['panel-kit.css']);
-    expect(PanelKit.file('panel-kit.css')).not.toBeNull();
-    expect(fs.readFileSync(PanelKit.file('panel-kit.css')!, 'utf8')).toBe(SHEET);
-    expect(PanelKit.file('panel-kit.js')).toBeNull();
-    expect(PanelKit.file('../html-document.ts')).toBeNull();
+    expect(WorkspaceKit.FILES).toEqual(['workspace-kit.css']);
+    expect(WorkspaceKit.file('workspace-kit.css')).not.toBeNull();
+    expect(fs.readFileSync(WorkspaceKit.file('workspace-kit.css')!, 'utf8')).toBe(SHEET);
+    expect(WorkspaceKit.file('workspace-kit.js')).toBeNull();
+    expect(WorkspaceKit.file('../html-document.ts')).toBeNull();
     const pkg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../../package.json'), 'utf8'));
-    expect(pkg.scripts['build:server']).toContain("'panel-kit.css'");
+    expect(pkg.scripts['build:server']).toContain("'workspace-kit.css'");
   });
 
   it('is small, and every brace is a rule of its own', () => {
@@ -51,7 +51,7 @@ describe('the panel kit stylesheet', () => {
     }
   });
 
-  it('takes every colour from a variable the panel client sets, and writes none out', () => {
+  it('takes every colour from a variable the workspace client sets, and writes none out', () => {
     const used = new Set([...CODE.matchAll(/var\(\s*(--[\w-]+)/g)].map(match => match[1]));
     expect(used.size).toBeGreaterThan(0);
     for (const name of used) {

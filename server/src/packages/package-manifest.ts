@@ -7,7 +7,7 @@ import {
   PackageContributions,
   type PackageCommand,
   type PackageDocument,
-  type PackagePanel,
+  type PackageWorkspace,
   type PackagePermission,
 } from './package-contributions.ts';
 import { PackageName } from './package-name.ts';
@@ -82,7 +82,7 @@ export type PackageManifestPart = {
 
 /**
  * One provider a package's `providers/` folder exports, as its manifest
- * lists it: what a reader that runs no code (the catalogs, the panel
+ * lists it: what a reader that runs no code (the catalogs, the workspace
  * checks, the hub) knows of it. The engine evaluates the module itself and
  * registers what it exports (`PackageProviders`).
  */
@@ -97,7 +97,7 @@ export type PackageManifestProvider = {
   exportName: string;
   /** The declaring module, package-relative: `providers/sheets.provider.js`. */
   module: string;
-  /** Whether it tells a scene fact, named by its key, that a panel's `when` may wait on. */
+  /** Whether it tells a scene fact, named by its key, that a workspace's `when` may wait on. */
   fact: boolean;
 };
 
@@ -155,26 +155,26 @@ export type PackageManifest = {
   features: PackageManifestFeature[];
   parts: PackageManifestPart[];
   /**
-   * `PANEL_API_VERSION` of the packing engine, written only when the
-   * package has panels: an engine whose own is lower refuses the panels and
-   * loads the rest. A manifest with panels and no `panelApi` was packed
+   * `WORKSPACE_API_VERSION` of the packing engine, written only when the
+   * package has workspaces: an engine whose own is lower refuses the workspaces and
+   * loads the rest. A manifest with workspaces and no `workspaceApi` was packed
    * before it was written, against version 1.
    */
-  panelApi?: number;
+  workspaceApi?: number;
   /**
-   * What the package's panels may ask of the host (`PackageContributions`);
+   * What the package's workspaces may ask of the host (`PackageContributions`);
    * absent when the package declares none. This key and the two below are
    * copied, checked, from the `package` block, and each is written only
-   * when it holds something, so a package without panels has none of them.
+   * when it holds something, so a package without workspaces has none of them.
    */
   permissions?: PackagePermission[];
-  /** The panels the package adds, each a page under `ui/`, `slot` filled in. */
-  panels?: PackagePanel[];
-  /** The commands the package adds, which exist while no panel is open. */
+  /** The workspaces the package adds, each a page under `ui/`, `slot` filled in. */
+  workspaces?: PackageWorkspace[];
+  /** The commands the package adds, which exist while no workspace is open. */
   commands?: PackageCommand[];
   /**
    * The kinds of document the package adds, `subject` filled in: a file of
-   * one's suffix opens one of its panels. Copied, checked, from the block,
+   * one's suffix opens one of its workspaces. Copied, checked, from the block,
    * and written only when it holds one, as the three above.
    */
   documents?: PackageDocument[];
@@ -266,8 +266,8 @@ export type PackageContents = {
   models: number;
   /** The author's doc pages, `docs/**\/*.md` in `files` order ({@link PackageLayout.docPagesOf}); empty for a package without `docs/`. */
   docs: string[];
-  /** The panels the package adds, in manifest order; empty for a package without any. */
-  panels: { id: string; title: string }[];
+  /** The workspaces the package adds, in manifest order; empty for a package without any. */
+  workspaces: { id: string; title: string }[];
   /** The kinds of document the package adds, in manifest order; absent for a package without any. */
   documents?: { id: string; suffix: string; title: string }[];
   /** The providers its `providers/` folder exports, in manifest order; absent for a package without any. */
@@ -328,11 +328,11 @@ export type PackageContents = {
  * package or not. A provider module elsewhere, or another module in
  * `providers/`, is `wrong-folder`.
  *
- * **`ui/` (package panels).** An optional fifth folder, for the pages of
- * the panels a package declares (`PackageContributions`) and everything
+ * **`ui/` (package workspaces).** An optional fifth folder, for the pages of
+ * the workspaces a package declares (`PackageContributions`) and everything
  * those pages load: HTML, styles, scripts, JSON, pictures and fonts
  * ({@link UI_FILE}), nested folders allowed. Pack ships all of it when the
- * package declares a panel, since a page names its scripts and pictures in
+ * package declares a workspace, since a page names its scripts and pictures in
  * HTML, which no import shows; without one the folder stays home. Its
  * scripts are page code, not modules: nothing in the four folders may
  * import one (`outside-layout`), and they export nothing. A file of another
@@ -383,7 +383,7 @@ export class PackageLayout {
   /** The most files `docs/` may hold: 200 (the hub's `docsFiles`). */
   static readonly DOCS_FILES = 200;
 
-  /** The optional folder of panel pages and the files they load, never a module. */
+  /** The optional folder of workspace pages and the files they load, never a module. */
   static readonly UI = PackageContributions.UI_FOLDER;
   /** The name directly under `ui/` that is FluidCAD's (`PackageContributions.UI_RESERVED`): a package ships nothing by it. */
   static readonly UI_RESERVED = PackageContributions.UI_RESERVED;
@@ -699,13 +699,13 @@ export class PackageLayout {
 
   /** The `ui-file` sentence for {@link UI_RESERVED}: the name is FluidCAD's. */
   static describeUiReserved(packagePath: string): string {
-    return `${packagePath} can't ship: ${PackageLayout.UI}/${PackageLayout.UI_RESERVED} is FluidCAD's, where every panel's page ` +
-      `finds the files FluidCAD lends it (its stylesheet, ${PackageLayout.UI}/${PackageLayout.UI_RESERVED}/panel-kit.css). Rename it.`;
+    return `${packagePath} can't ship: ${PackageLayout.UI}/${PackageLayout.UI_RESERVED} is FluidCAD's, where every workspace's page ` +
+      `finds the files FluidCAD lends it (its stylesheet, ${PackageLayout.UI}/${PackageLayout.UI_RESERVED}/workspace-kit.css). Rename it.`;
   }
 
   /** The `ui-file` sentence: a file in `ui/` of a type a page cannot load. */
   static describeUiFile(packagePath: string): string {
-    return `${packagePath} can't ship: ${PackageLayout.UI}/ holds a panel's pages and the files they load ` +
+    return `${packagePath} can't ship: ${PackageLayout.UI}/ holds a workspace's pages and the files they load ` +
       `(${PackageLayout.UI_FILE_TYPES}) only. Move it out of ${PackageLayout.UI}/ or remove it.`;
   }
 
@@ -728,8 +728,8 @@ export class PackageLayout {
     return manifest.parts.length;
   }
 
-  /** A manifest's entries by folder: features, parts, assemblies, each in manifest order, the doc pages, the panels and the kinds of document. */
-  static contentsOf(manifest: Pick<PackageManifest, 'features' | 'parts'> & Partial<Pick<PackageManifest, 'files' | 'panels' | 'commands' | 'documents' | 'providers' | 'outputs'>>): PackageContents {
+  /** A manifest's entries by folder: features, parts, assemblies, each in manifest order, the doc pages, the workspaces and the kinds of document. */
+  static contentsOf(manifest: Pick<PackageManifest, 'features' | 'parts'> & Partial<Pick<PackageManifest, 'files' | 'workspaces' | 'commands' | 'documents' | 'providers' | 'outputs'>>): PackageContents {
     const model = (p: PackageManifestPart) => ({
       exportName: p.exportName,
       name: p.name,
@@ -744,7 +744,7 @@ export class PackageLayout {
       assemblies: manifest.parts.filter((p) => p.kind === 'assembly').map(model),
       models: PackageLayout.modelCount(manifest),
       docs: PackageLayout.docPagesOf(manifest),
-      panels: contributed.panels.map((panel) => ({ id: panel.id, title: panel.title })),
+      workspaces: contributed.workspaces.map((workspace) => ({ id: workspace.id, title: workspace.title })),
       ...(documents.length > 0 ? { documents } : {}),
       ...(manifest.providers && manifest.providers.length > 0
         ? { providers: manifest.providers.map((p) => ({ id: p.id, module: p.module, fact: p.fact === true })) }

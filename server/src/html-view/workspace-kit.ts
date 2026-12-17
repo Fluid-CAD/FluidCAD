@@ -3,7 +3,7 @@ import path from 'path';
 import { PackageContributions } from '../packages/package-contributions.ts';
 
 /**
- * The panel kit (plan 2.11): what FluidCAD lends every package panel's page
+ * The workspace kit (plan 2.11): what FluidCAD lends every package workspace's page
  * beside the page's own files, under the name `_fluidcad/` of its package's
  * `ui/` (`/api/package-ui/<package>/_fluidcad/…`), which no package may
  * use. Being under the page's own prefix, it is reached by the same
@@ -11,15 +11,15 @@ import { PackageContributions } from '../packages/package-contributions.ts';
  * fluidcad`'s proxy, the project's own package or an installed one), and
  * the page's policy needs no source more.
  *
- * For now one file: `panel-kit.css`, the stylesheet that gives a page the
- * app's look in the theme's colours the panel client sets.
+ * For now one file: `workspace-kit.css`, the stylesheet that gives a page the
+ * app's look in the theme's colours the workspace client sets.
  */
-export class PanelKit {
+export class WorkspaceKit {
   /** The folder name, under a package's `ui/`, that is FluidCAD's. */
   static readonly DIR = PackageContributions.UI_RESERVED;
 
   /** The kit's files, by the name a page asks for each under {@link DIR}. A name not listed here is never read from disk. */
-  static readonly FILES: readonly string[] = ['panel-kit.css'];
+  static readonly FILES: readonly string[] = ['workspace-kit.css'];
 
   /**
    * Where the kit's file `name` is: beside this module,
@@ -29,7 +29,7 @@ export class PanelKit {
    * not have, or a build that has neither.
    */
   static file(name: string): string | null {
-    if (!PanelKit.FILES.includes(name)) {
+    if (!WorkspaceKit.FILES.includes(name)) {
       return null;
     }
     const here = import.meta.dirname;

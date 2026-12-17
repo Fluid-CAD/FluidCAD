@@ -25,7 +25,7 @@ type SharedOutputs = { packages: Map<string, Output<any, any>> };
  *
  * A run checks the request against the output (its formats, the scenes it
  * writes from, its arguments and options), asks the provider it writes
- * from (`Providers.query`, so an answer a panel already asked for is not
+ * from (`Providers.query`, so an answer a workspace already asked for is not
  * computed again), and hands that answer to the output's `write`.
  *
  * Kept as the providers are (`Providers`): a package's output, keyed by

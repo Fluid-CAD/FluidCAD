@@ -2,7 +2,7 @@ import type { HubPinMarks, InstalledPackage, PackageManifest, PackagesOverview, 
 import { ICON_CLOSE } from '../icons';
 import { HubIcons } from '../hub/hub-icons';
 import { HubText } from '../hub/hub-text';
-import { PackagePanelLines } from './package-panel-lines';
+import { PackageWorkspaceLines } from './package-workspace-lines';
 import { PackageText, type PackagesState } from './packages-state';
 
 export type ProjectPackagesDialogDeps = {
@@ -42,12 +42,12 @@ const CHIP = 'badge badge-xs shrink-0 whitespace-nowrap';
  * - What the hub's owner said about a pin (H12, `hubMarks`, kept by the
  *   engine for 10 minutes): a **deprecated** package, with "Deprecated:
  *   <message>".
- * - The **panels** a pin adds, with what their pages may do, in the install
+ * - The **workspaces** a pin adds, with what their pages may do, in the install
  *   dialog's words: a package that came with a cloned project asks nothing
- *   more before its panels are offered (D21), so this is where they are
+ *   more before its workspaces are offered (D21), so this is where they are
  *   told. Below the pins, the packages of the user library the project
- *   does not pin that add panels here too, as they do in every project
- *   (the newest version of each, as the panel catalog takes it).
+ *   does not pin that add workspaces here too, as they do in every project
+ *   (the newest version of each, as the workspace catalog takes it).
  *
  * Project-level, so not in Settings (whose tabs are the user's own
  * preferences): it is a project action beside Import, Export and Share.
@@ -55,7 +55,7 @@ const CHIP = 'badge badge-xs shrink-0 whitespace-nowrap';
 export class ProjectPackagesDialog {
   private readonly overlay: HTMLDivElement;
   private readonly list: HTMLDivElement;
-  private readonly libraryPanels: HTMLDivElement;
+  private readonly libraryWorkspaces: HTMLDivElement;
   private readonly status: HTMLDivElement;
   private readonly unsubscribe: () => void;
   /** The pin an action is running on, so its buttons wait. */
@@ -83,7 +83,7 @@ export class ProjectPackagesDialog {
           or from a copy in the project's <span class="font-mono">packages/</span> folder when there is one.
         </p>
         <div data-ref="list" class="overflow-y-auto min-h-0 border border-base-content/10 rounded-md"></div>
-        <div data-ref="library-panels" class="hidden flex flex-col min-h-0 mt-3"></div>
+        <div data-ref="library-workspaces" class="hidden flex flex-col min-h-0 mt-3"></div>
         <div data-ref="status" class="text-xs min-h-4 mt-2 shrink-0"></div>
         <div data-ref="footer" class="flex items-center justify-end gap-2 pt-2 shrink-0">
           <button data-ref="done" type="button" class="btn btn-sm">Close</button>
@@ -92,7 +92,7 @@ export class ProjectPackagesDialog {
     `;
     container.appendChild(this.overlay);
     this.list = this.overlay.querySelector<HTMLDivElement>('[data-ref="list"]')!;
-    this.libraryPanels = this.overlay.querySelector<HTMLDivElement>('[data-ref="library-panels"]')!;
+    this.libraryWorkspaces = this.overlay.querySelector<HTMLDivElement>('[data-ref="library-workspaces"]')!;
     this.status = this.overlay.querySelector<HTMLDivElement>('[data-ref="status"]')!;
     this.overlay.querySelector('[data-ref="close"]')!.addEventListener('click', () => this.hide());
     this.overlay.querySelector('[data-ref="done"]')!.addEventListener('click', () => this.hide());
@@ -152,7 +152,7 @@ export class ProjectPackagesDialog {
 
   private render(overview: PackagesOverview | null): void {
     this.list.replaceChildren();
-    this.renderLibraryPanels(overview);
+    this.renderLibraryWorkspaces(overview);
     if (!overview) {
       this.list.appendChild(ProjectPackagesDialog.empty('The engine did not answer.'));
       return;
@@ -185,12 +185,12 @@ export class ProjectPackagesDialog {
   }
 
   /**
-   * The packages of the user library that add panels to this project
+   * The packages of the user library that add workspaces to this project
    * without being pinned: the newest version of each name the project does
-   * not pin, and not the project's own, whose manifest declares a panel.
-   * The panel catalog offers the same set (D14).
+   * not pin, and not the project's own, whose manifest declares a workspace.
+   * The workspace catalog offers the same set (D14).
    */
-  static libraryPanelPackages(overview: PackagesOverview): InstalledPackage[] {
+  static libraryWorkspacePackages(overview: PackagesOverview): InstalledPackage[] {
     const pinned = new Set((overview.pins ?? []).map((pin) => pin.name));
     const newest = new Map<string, InstalledPackage>();
     for (const entry of overview.library.packages) {
@@ -202,23 +202,23 @@ export class ProjectPackagesDialog {
         newest.set(entry.name, entry);
       }
     }
-    return [...newest.values()].filter((entry) => PackageText.panelsOf(entry.manifest).length > 0);
+    return [...newest.values()].filter((entry) => PackageText.workspacesOf(entry.manifest).length > 0);
   }
 
-  /** "Panels from your library": what the library's packages add to this project as to every other; hidden when none does. */
-  private renderLibraryPanels(overview: PackagesOverview | null): void {
-    this.libraryPanels.replaceChildren();
-    const packages = overview?.project && !overview.pinsProblem ? ProjectPackagesDialog.libraryPanelPackages(overview) : [];
-    this.libraryPanels.classList.toggle('hidden', packages.length === 0);
+  /** "Workspaces from your library": what the library's packages add to this project as to every other; hidden when none does. */
+  private renderLibraryWorkspaces(overview: PackagesOverview | null): void {
+    this.libraryWorkspaces.replaceChildren();
+    const packages = overview?.project && !overview.pinsProblem ? ProjectPackagesDialog.libraryWorkspacePackages(overview) : [];
+    this.libraryWorkspaces.classList.toggle('hidden', packages.length === 0);
     if (packages.length === 0) {
       return;
     }
     const heading = document.createElement('div');
     heading.className = 'text-[11px] uppercase tracking-wide text-base-content/50 mb-1 shrink-0';
-    heading.textContent = 'Panels from your library';
+    heading.textContent = 'Workspaces from your library';
     const hint = document.createElement('p');
     hint.className = 'text-xs text-base-content/55 leading-snug mb-2 shrink-0';
-    hint.textContent = "This project doesn't pin these packages; from your library, each adds its panels to every project.";
+    hint.textContent = "This project doesn't pin these packages; from your library, each adds its workspaces to every project.";
     const list = document.createElement('div');
     list.className = 'overflow-y-auto min-h-0 max-h-[30vh] border border-base-content/10 rounded-md';
     for (const entry of packages) {
@@ -228,14 +228,14 @@ export class ProjectPackagesDialog {
       const text = document.createElement('div');
       text.className = 'flex-1 min-w-0';
       text.append(ProjectPackagesDialog.title(entry.name, entry.version));
-      const panels = PackagePanelLines.of(entry.manifest);
-      if (panels) {
-        text.appendChild(panels);
+      const workspaces = PackageWorkspaceLines.of(entry.manifest);
+      if (workspaces) {
+        text.appendChild(workspaces);
       }
       row.appendChild(text);
       list.appendChild(row);
     }
-    this.libraryPanels.append(heading, hint, list);
+    this.libraryWorkspaces.append(heading, hint, list);
   }
 
   /** A package's name and version, as a row's first line. */
@@ -309,9 +309,9 @@ export class ProjectPackagesDialog {
     for (const line of ProjectPackagesDialog.markLines(marks)) {
       text.appendChild(line);
     }
-    const panels = PackagePanelLines.of(manifest);
-    if (panels) {
-      text.appendChild(panels);
+    const workspaces = PackageWorkspaceLines.of(manifest);
+    if (workspaces) {
+      text.appendChild(workspaces);
     }
     row.appendChild(text);
 

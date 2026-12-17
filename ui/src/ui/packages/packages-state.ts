@@ -1,5 +1,5 @@
 import type { InstalledPackage, PackageManifest, PackagesClient, PackagesOverview, PackageTarget, PinnedPackage } from '../../api';
-import { FRAME_API_VERSION, PANEL_PERMISSIONS } from '../../workspace/frame-bridge';
+import { FRAME_API_VERSION, WORKSPACE_PERMISSIONS } from '../../workspace/frame-bridge';
 
 type Listener = (overview: PackagesOverview | null) => void;
 
@@ -76,8 +76,8 @@ export class PackageText {
     return version ? `${name} ${version}` : name;
   }
 
-  /** `5 features, 2 parts, 1 panel`; `no features or parts` for an empty manifest. */
-  static contents(manifest: Pick<PackageManifest, 'features' | 'parts' | 'panels'> | null): string {
+  /** `5 features, 2 parts, 1 workspace`; `no features or parts` for an empty manifest. */
+  static contents(manifest: Pick<PackageManifest, 'features' | 'parts' | 'workspaces'> | null): string {
     if (!manifest) {
       return 'unreadable manifest';
     }
@@ -85,7 +85,7 @@ export class PackageText {
     const features = manifest.features?.length ?? 0;
     const partCount = (manifest.parts ?? []).filter((p) => p.kind !== 'assembly').length;
     const assemblies = (manifest.parts ?? []).length - partCount;
-    const panels = PackageText.panelsOf(manifest).length;
+    const workspaces = PackageText.workspacesOf(manifest).length;
     if (features > 0) {
       parts.push(PackageText.count(features, 'feature'));
     }
@@ -95,44 +95,44 @@ export class PackageText {
     if (assemblies > 0) {
       parts.push(PackageText.count(assemblies, 'assembly', 'assemblies'));
     }
-    if (panels > 0) {
-      parts.push(PackageText.count(panels, 'panel'));
+    if (workspaces > 0) {
+      parts.push(PackageText.count(workspaces, 'workspace'));
     }
     return parts.length > 0 ? parts.join(', ') : 'no features or parts';
   }
 
   /**
-   * The panels a manifest declares, as the page lists them: each entry with
+   * The workspaces a manifest declares, as the page lists them: each entry with
    * a string id and a title, once per id, in manifest order. The manifest
    * is the package author's: a title is only ever set as text.
    */
-  static panelsOf(manifest: Pick<PackageManifest, 'panels'> | null): { id: string; title: string }[] {
+  static workspacesOf(manifest: Pick<PackageManifest, 'workspaces'> | null): { id: string; title: string }[] {
     const out: { id: string; title: string }[] = [];
     const seen = new Set<string>();
-    for (const raw of Array.isArray(manifest?.panels) ? manifest.panels : []) {
-      const panel = raw as { id?: unknown; title?: unknown } | null;
-      if (panel && typeof panel === 'object' && typeof panel.id === 'string' && typeof panel.title === 'string'
-        && panel.title.trim() !== '' && !seen.has(panel.id)) {
-        seen.add(panel.id);
-        out.push({ id: panel.id, title: panel.title });
+    for (const raw of Array.isArray(manifest?.workspaces) ? manifest.workspaces : []) {
+      const workspace = raw as { id?: unknown; title?: unknown } | null;
+      if (workspace && typeof workspace === 'object' && typeof workspace.id === 'string' && typeof workspace.title === 'string'
+        && workspace.title.trim() !== '' && !seen.has(workspace.id)) {
+        seen.add(workspace.id);
+        out.push({ id: workspace.id, title: workspace.title });
       }
     }
     return out;
   }
 
   /**
-   * What a package's panels may do with the permission `name`, in one
-   * sentence the user reads before trusting the package; `panels` is how
-   * many it has. Each says what the panel's page may do and no more: the
-   * package's own code runs in the engine whatever its panels may do,
+   * What a package's workspaces may do with the permission `name`, in one
+   * sentence the user reads before trusting the package; `workspaces` is how
+   * many it has. Each says what the workspace's page may do and no more: the
+   * package's own code runs in the engine whatever its workspaces may do,
    * which the install dialog's last sentence says. A name this FluidCAD
    * does not know is said as such: it is not granted. The engine keeps the
    * same words for `fluidcad install` and the MCP tools
    * (`PackageContributions.permissionSentence`), and
-   * `server/tests/panel-api-version.test.ts` fails when they differ.
+   * `server/tests/workspace-api-version.test.ts` fails when they differ.
    */
-  static permission(name: string, panels: number): string {
-    const subject = panels === 1 ? 'Its panel' : 'Its panels';
+  static permission(name: string, workspaces: number): string {
+    const subject = workspaces === 1 ? 'Its workspace' : 'Its workspaces';
     switch (name) {
       case 'scene:read':
         return `${subject} can read the model on screen: which file is open, the name and type of each feature, `
@@ -141,35 +141,35 @@ export class PackageText {
         return `${subject} can see what you point at and select in the 3D view, clear the selection, `
           + 'light up faces and edges there, and ask you to click on the model to pick something.';
       default:
-        return `${subject} ${panels === 1 ? 'asks' : 'ask'} for ${JSON.stringify(name)}, which this FluidCAD does not know and will not grant.`;
+        return `${subject} ${workspaces === 1 ? 'asks' : 'ask'} for ${JSON.stringify(name)}, which this FluidCAD does not know and will not grant.`;
     }
   }
 
-  /** What a package's panels may do when they ask for no permission, in the words of {@link permission}. */
-  static noPermission(panels: number): string {
-    return panels === 1
-      ? 'Its panel draws in its own frame and reads nothing of the model.'
-      : 'Its panels draw in their own frame and read nothing of the model.';
+  /** What a package's workspaces may do when they ask for no permission, in the words of {@link permission}. */
+  static noPermission(workspaces: number): string {
+    return workspaces === 1
+      ? 'Its workspace draws in its own frame and reads nothing of the model.'
+      : 'Its workspaces draw in their own frame and read nothing of the model.';
   }
 
   /**
-   * What a manifest's panels may do, a line each: the sentence of every
-   * permission this FluidCAD grants, in the order of `PANEL_PERMISSIONS`,
+   * What a manifest's workspaces may do, a line each: the sentence of every
+   * permission this FluidCAD grants, in the order of `WORKSPACE_PERMISSIONS`,
    * or the no-permission sentence when there is none; then one for each
    * name it declares that this FluidCAD does not know. Empty for a package
-   * without panels.
+   * without workspaces.
    */
-  static panelAccess(manifest: Pick<PackageManifest, 'panels' | 'permissions'> | null): string[] {
-    const panels = PackageText.panelsOf(manifest).length;
-    if (panels === 0) {
+  static workspaceAccess(manifest: Pick<PackageManifest, 'workspaces' | 'permissions'> | null): string[] {
+    const workspaces = PackageText.workspacesOf(manifest).length;
+    if (workspaces === 0) {
       return [];
     }
     const declared = Array.isArray(manifest?.permissions) ? manifest.permissions : [];
     const names = declared.filter((name): name is string => typeof name === 'string');
-    const granted = PANEL_PERMISSIONS.filter((name) => names.includes(name));
-    const unknown = [...new Set(names.filter((name) => !(PANEL_PERMISSIONS as readonly string[]).includes(name)))];
-    const lines = granted.length > 0 ? granted.map((name) => PackageText.permission(name, panels)) : [PackageText.noPermission(panels)];
-    return [...lines, ...unknown.map((name) => PackageText.permission(name, panels))];
+    const granted = WORKSPACE_PERMISSIONS.filter((name) => names.includes(name));
+    const unknown = [...new Set(names.filter((name) => !(WORKSPACE_PERMISSIONS as readonly string[]).includes(name)))];
+    const lines = granted.length > 0 ? granted.map((name) => PackageText.permission(name, workspaces)) : [PackageText.noPermission(workspaces)];
+    return [...lines, ...unknown.map((name) => PackageText.permission(name, workspaces))];
   }
 
   /**
@@ -179,36 +179,36 @@ export class PackageText {
    * (workspace-panels WP 5.7a). Null for any other package. The engine
    * keeps the same words for `fluidcad install` and the MCP tools
    * (`PackageContributions.providerCodeSentence`), and
-   * `server/tests/panel-api-version.test.ts` fails when they differ.
+   * `server/tests/workspace-api-version.test.ts` fails when they differ.
    */
   static providerCode(manifest: Pick<PackageManifest, 'providers' | 'outputs'> | null): string | null {
     const lists = (value: unknown) => Array.isArray(value) && value.length > 0;
     return lists(manifest?.providers) || lists(manifest?.outputs)
-      ? 'Its code runs in FluidCAD whenever a project is open, to work out what its panels and exports show.'
+      ? 'Its code runs in FluidCAD whenever a project is open, to work out what its workspaces and exports show.'
       : null;
   }
 
   /**
-   * Why a package's panels stay off on this FluidCAD: they were packed
-   * against a newer panel API than the page's. Null when they can open,
-   * and for a package without panels. The rest of the package works.
+   * Why a package's workspaces stay off on this FluidCAD: they were packed
+   * against a newer workspace API than the page's. Null when they can open,
+   * and for a package without workspaces. The rest of the package works.
    */
-  static panelApiProblem(manifest: Pick<PackageManifest, 'panels' | 'panelApi'> | null): string | null {
-    const api = manifest?.panelApi;
-    if (typeof api !== 'number' || !Number.isSafeInteger(api) || api <= FRAME_API_VERSION || PackageText.panelsOf(manifest).length === 0) {
+  static workspaceApiProblem(manifest: Pick<PackageManifest, 'workspaces' | 'workspaceApi'> | null): string | null {
+    const api = manifest?.workspaceApi;
+    if (typeof api !== 'number' || !Number.isSafeInteger(api) || api <= FRAME_API_VERSION || PackageText.workspacesOf(manifest).length === 0) {
       return null;
     }
-    return `Its panels need a newer FluidCAD (panel API ${api}; this one has ${FRAME_API_VERSION}); the rest of the package works.`;
+    return `Its workspaces need a newer FluidCAD (workspace API ${api}; this one has ${FRAME_API_VERSION}); the rest of the package works.`;
   }
 
   /**
-   * Where a package's panels can be opened once it is installed into
+   * Where a package's workspaces can be opened once it is installed into
    * `target`: from the library, in every project (a library package adds
-   * its panels to every project, as it offers its features); from a
+   * its workspaces to every project, as it offers its features); from a
    * project's copy, in that project.
    */
-  static panelScope(target: PackageTarget, panels: number): string {
-    const them = panels === 1 ? 'its panel' : 'its panels';
+  static workspaceScope(target: PackageTarget, workspaces: number): string {
+    const them = workspaces === 1 ? 'its workspace' : 'its workspaces';
     return target === 'library'
       ? `Installed in your library, ${them} can be opened in every project.`
       : `Installed in this project, ${them} can be opened in this project.`;

@@ -225,7 +225,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
     // A document is never the scene: the model it is about is
     // (`DocumentSubjects`), unless that is on screen already. Without one the
     // scene stays as it is. The answer names the subject, so the page tells
-    // the document's panel; the render reports over the socket as any other.
+    // the document's workspace; the render reports over the socket as any other.
     if (isDocumentFile(file.absPath)) {
       const found = await DocumentSubjects.of(projectPath, file.absPath, FileKinds.of(file.absPath)?.subject);
       let subject: { path: string; absPath: string } | null = null;

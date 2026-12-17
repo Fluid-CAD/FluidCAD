@@ -68,7 +68,7 @@
   "scripts": {
     "clean": "rm -rf lib/dist server/dist ui/dist ui/dist-start launcher/dist mcp/dist agent/dist lib/tsconfig.tsbuildinfo server/tsconfig.tsbuildinfo mcp/tsconfig.tsbuildinfo agent/tsconfig.tsbuildinfo",
     "build:lib": "tsc -p lib/tsconfig.json",
-    "build:server": "tsc -p server/tsconfig.json && node -e \"for (const name of ['bridge.js', 'panel-client.js', 'panel-kit.css']) require('fs').cpSync('server/src/html-view/' + name, 'server/dist/html-view/' + name)\"",
+    "build:server": "tsc -p server/tsconfig.json && node -e \"for (const name of ['bridge.js', 'workspace-client.js', 'workspace-kit.css']) require('fs').cpSync('server/src/html-view/' + name, 'server/dist/html-view/' + name)\"",
     "build:ui": "vite build --config ui/vite.config.ts",
     "build:viewer-ui": "vite build --config ui/vite.lib.config.ts && node scripts/viewer-ui-types.mjs",
     "build:start-ui": "vite build --config ui/vite.start.config.ts",

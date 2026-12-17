@@ -54,7 +54,7 @@ export type OutputOptionSpec = (ParamSpec | LayerTableOptionSpec) & { formats?: 
 /**
  * What `defineOutput()` is told: a kind of file the engine writes from a
  * rendered scene, such as a sheet metal part's flat pattern as a DXF. The
- * output writes from a provider's answer (`from`), so what a panel shows and
+ * output writes from a provider's answer (`from`), so what a workspace shows and
  * what the file holds are computed once. Every surface lists the outputs the
  * same way (`GET /api/outputs`) and runs them the same way (`POST
  * /api/export` with `output`).

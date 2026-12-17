@@ -5,38 +5,38 @@ import {
   FRAME_MAX_ARGS_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS,
   FRAME_MAX_MODEL_QUERIES, FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES,
   FRAME_MAX_WAITING_MODELS, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_MODEL_NAME_MAX_CHARS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE,
-  FRAME_VIEW_NAMES, FrameJson, PANEL_PERMISSIONS,
-  type FrameErrorCode, type FrameInit, type FrameRequest, type FrameScene, type FrameTheme, type FrameViewName, type PanelPermission,
+  FRAME_VIEW_NAMES, FrameJson, WORKSPACE_PERMISSIONS,
+  type FrameErrorCode, type FrameInit, type FrameRequest, type FrameScene, type FrameTheme, type FrameViewName, type WorkspacePermission,
 } from './frame-bridge';
 import { FrameErrors } from './frame-errors';
 import { FrameThemes } from './frame-theme';
 import type { ModelBuild, ModelBuildOutcome, ModelBuildParameters, ModelBuildQuery, ModelParamValue } from './model-builds';
 import type {
-  PanelContext, PanelInstance, PanelLayout, PanelModelRequest, PanelModule, PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSelection,
-} from './panel';
+  WorkspaceContext, WorkspaceInstance, WorkspaceLayout, WorkspaceModelRequest, WorkspaceModule, WorkspacePickSession, WorkspaceSceneKind, WorkspaceSceneRender, WorkspaceSelection,
+} from './workspace';
 import {
-  PICK_KINDS, PanelPicks, type PanelParts, type PartDescription, type PartPick, type PartPickSession, type PartsPickOptions, type PickRef,
-} from './panel-picks';
-import { PanelPicksMenu } from './panel-picks-menu';
+  PICK_KINDS, WorkspacePicks, type WorkspaceParts, type PartDescription, type PartPick, type PartPickSession, type PartsPickOptions, type PickRef,
+} from './workspace-picks';
+import { WorkspacePicksMenu } from './workspace-picks-menu';
 import { SandboxedFrame } from './sandboxed-frame';
 
 /**
- * How the page reads and writes the file whose tab opened a panel (its
+ * How the page reads and writes the file whose tab opened a workspace (its
  * absolute path, never told to the frame): through the files routes the
  * editor uses, so an open editor buffer and the file watcher see a write.
  * Each rejects with a sentence the frame is told.
  */
-export type FramedPanelDocuments = {
+export type FramedWorkspaceDocuments = {
   read(absPath: string): Promise<string>;
   write(absPath: string, text: string): Promise<void>;
 };
 
 /**
  * A picture of the model on screen, as `model.screenshot` asked for it and
- * the panel checked it: whole pixels within the bridge's limits, a named
+ * the workspace checked it: whole pixels within the bridge's limits, a named
  * view or null for the user's own.
  */
-export type FramedPanelPicture = {
+export type FramedWorkspacePicture = {
   width: number;
   height: number;
   view: FrameViewName | null;
@@ -47,13 +47,13 @@ export type FramedPanelPicture = {
 /**
  * The parameters of the model on screen as the page holds them, for
  * `model.parameters`: what the last render told (the page's own shapes,
- * absolute paths and all), which the panel makes anew, field by field,
+ * absolute paths and all), which the workspace makes anew, field by field,
  * into what the frame is told.
  */
-export type FramedPanelParameters = {
+export type FramedWorkspaceParameters = {
   /** The model file on screen, absolute; null with none. */
   file: string | null;
-  kind: PanelSceneKind | null;
+  kind: WorkspaceSceneKind | null;
   /** The unit the model's lengths are in; null when not known. */
   unit: string | null;
   /** Its `param()`s, values as the user sees them. */
@@ -65,25 +65,25 @@ export type FramedPanelParameters = {
 };
 
 /**
- * What the page lends a framed panel of the model on screen (WP 5.11a).
+ * What the page lends a framed workspace of the model on screen (WP 5.11a).
  * Each rejects with a sentence the frame is told.
  */
-export type FramedPanelModel = {
+export type FramedWorkspaceModel = {
   /**
    * A PNG of the model on screen as a `data:image/png;base64,` URL, drawn
    * off screen as an agent's screenshot is, the user's camera and view left
    * exactly as they were.
    */
-  picture(request: FramedPanelPicture): Promise<string>;
-  parameters(): Promise<FramedPanelParameters>;
+  picture(request: FramedWorkspacePicture): Promise<string>;
+  parameters(): Promise<FramedWorkspaceParameters>;
 };
 
-/** What a framed panel needs of the page. */
-export type FramedPanelDeps = {
-  /** The panel's page, on the route that serves a package's `ui/` with the isolation headers (`/api/package-ui/…`). */
+/** What a framed workspace needs of the page. */
+export type FramedWorkspaceDeps = {
+  /** The workspace's page, on the route that serves a package's `ui/` with the isolation headers (`/api/package-ui/…`). */
   url: string;
-  /** What the panel was granted: a request or an event that needs more is refused or never sent. */
-  permissions: readonly PanelPermission[];
+  /** What the workspace was granted: a request or an event that needs more is refused or never sent. */
+  permissions: readonly WorkspacePermission[];
   /** Where the app's theme is read and watched; default the page's own. */
   theme?: Pick<typeof FrameThemes, 'read' | 'observe'>;
   /**
@@ -93,7 +93,7 @@ export type FramedPanelDeps = {
    */
   relativePath(absPath: string): string | null;
   /** The kind of scene on screen; null when there is none. */
-  sceneKind(): PanelSceneKind | null;
+  sceneKind(): WorkspaceSceneKind | null;
   /** The facts the engine told of the scene on screen; null when it told none. */
   sceneFacts(): readonly string[] | null;
   /**
@@ -102,26 +102,26 @@ export type FramedPanelDeps = {
    * press is never told to the frame, and `command.set` cannot change it.
    */
   reload?: string;
-  /** Reading and writing the panel's document; absent, `document.read` and `document.write` are refused. */
-  documents?: FramedPanelDocuments;
+  /** Reading and writing the workspace's document; absent, `document.read` and `document.write` are refused. */
+  documents?: FramedWorkspaceDocuments;
   /**
    * The part picker and the descriptions of picks (WP 5.10); absent,
    * `parts.pick` and `parts.describe` are refused and a title bar button
    * that opens the picker does nothing.
    */
-  parts?: PanelParts;
+  parts?: WorkspaceParts;
   /**
-   * Where what the frame picked is kept, by panel and by document, out of
-   * the frame's reach; default a store of this panel's own, for the page's
-   * life. The page lends one store to all its framed panels, which keeps
+   * Where what the frame picked is kept, by workspace and by document, out of
+   * the frame's reach; default a store of this workspace's own, for the page's
+   * life. The page lends one store to all its framed workspaces, which keeps
    * the picks past the frame and the page (D30, WP 5.12) and is what a
    * build of a picked model is checked against (WP 5.11b.4).
    */
-  picks?: PanelPicks;
+  picks?: WorkspacePicks;
   /**
    * The title bar buttons that open the part picker, by id, with what each
    * asks for: the manifest's `pick`, read leniently
-   * ({@link FramedPanel.buttonPickOf}). A press of one opens the picker
+   * ({@link FramedWorkspace.buttonPickOf}). A press of one opens the picker
    * instead of being told as `command`.
    */
   pickButtons?: Readonly<Record<string, unknown>>;
@@ -129,22 +129,22 @@ export type FramedPanelDeps = {
    * Pictures and parameters of the model on screen (WP 5.11a); absent,
    * `model.screenshot` and `model.parameters` are refused.
    */
-  model?: FramedPanelModel;
+  model?: FramedWorkspaceModel;
 };
 
 /**
- * The key, in the panel's {@link PanelContext.state} and
- * {@link PanelContext.session}, that holds everything its frame keeps
+ * The key, in the workspace's {@link WorkspaceContext.state} and
+ * {@link WorkspaceContext.session}, that holds everything its frame keeps
  * through `state.set` and `session.set`: one object, so `init` can hand the
  * frame all of it and its size has one bound.
  */
 const VALUES_KEY = 'frame';
 
-/** What a handler answers: the request's result (none is null), and what the panel does once the answer is sent. */
+/** What a handler answers: the request's result (none is null), and what the workspace does once the answer is sent. */
 type FrameAnswer = { result?: unknown; after?(): void };
 
 /** What one method does for the frame that asked (`life`), with `params` already plain JSON. It throws a {@link FrameRefusal} to refuse. */
-type FrameHandler = (panel: FramedPanel, params: unknown, life: FrameLife) => FrameAnswer | Promise<FrameAnswer>;
+type FrameHandler = (workspace: FramedWorkspace, params: unknown, life: FrameLife) => FrameAnswer | Promise<FrameAnswer>;
 
 /** The fields a `model.highlight` entry may have: those of {@link LiveHighlightEntry}. */
 const HIGHLIGHT_FIELDS: readonly (keyof LiveHighlightEntry)[] = ['shapeId', 'kind', 'index', 'instanceId', 'color', 'dim'];
@@ -189,14 +189,14 @@ type FramePick = { path: string; exportName: string; kind: 'part' | 'assembly'; 
 type FrameModel = { build: ModelBuild; file: string | null };
 
 /** What `model.build` builds, checked: the model it names (none: the one on screen) and the frame's path of it. */
-type FrameModelTarget = { model: PanelModelRequest['model'] | null; file: string | null };
+type FrameModelTarget = { model: WorkspaceModelRequest['model'] | null; file: string | null };
 
 /** One frame's life, from built to taken down. */
 type FrameLife = {
   frame: SandboxedFrame;
   /**
-   * The file whose tab held the panel open when the frame was built
-   * (`PanelContext.document`), the only one it may read and write; null for
+   * The file whose tab held the workspace open when the frame was built
+   * (`WorkspaceContext.document`), the only one it may read and write; null for
    * a frame opened on no document. Another document gets another frame.
    */
   document: string | null;
@@ -210,7 +210,7 @@ type FrameLife = {
   /** Aborts the queries the frame is waiting on. */
   readonly queries: AbortController;
   /** The pick of the model the frame holds, under the number the frame knows it by. */
-  pick: { id: number; session: PanelPickSession } | null;
+  pick: { id: number; session: WorkspacePickSession } | null;
   /** The number of the last pick the frame started. */
   picks: number;
   /** The frame lit something on the model. */
@@ -219,7 +219,7 @@ type FrameLife = {
   sessionTold: string;
   /** What the frame was last told is under the pointer. */
   hover: string | null;
-  /** Stops the selection being told to the frame; null when the panel may not see it. */
+  /** Stops the selection being told to the frame; null when the workspace may not see it. */
   stopSelection: (() => void) | null;
   /** The part picker the frame opened, while it is on screen. */
   picker: PartPickSession | null;
@@ -236,10 +236,10 @@ type FrameLife = {
 };
 
 /**
- * A package's panel (plan 2.11): an ordinary panel to the host, whose body
+ * A package's workspace (plan 2.11): an ordinary workspace to the host, whose body
  * is a {@link SandboxedFrame} on the package's own page. The title bar, its
  * buttons and the close button are the host's; this class turns the
- * {@link PanelContext} it was handed into messages for the page, and the
+ * {@link WorkspaceContext} it was handed into messages for the page, and the
  * page's requests into calls on it.
  *
  * The page is not trusted. It is told nothing before its `hello`, which is
@@ -255,19 +255,19 @@ type FrameLife = {
  * What the frame is told of the model is plain data made here, field by
  * field, and copied once more on its way out ({@link FrameJson}): no object
  * of the page's crosses, and of a render only each row's id, type, name and
- * parent. What only some panels may know is not made for the others: a
- * panel without `selection` never listens to the selection.
+ * parent. What only some workspaces may know is not made for the others: a
+ * workspace without `selection` never listens to the selection.
  *
  * What the frame holds of the model (a pick, a light, queries it waits on)
  * ends with the frame, whatever takes it down.
  *
- * The frame exists only while the panel is open: a closed panel runs none
+ * The frame exists only while the workspace is open: a closed workspace runs none
  * of the package's code. What the page wants kept, it keeps through
  * `state.set` (per project) and `session.set` (per model file).
  *
- * A panel a document's tab opened reads and writes that one file
+ * A workspace a document's tab opened reads and writes that one file
  * (`document.read`, `document.write`), and no other: the frame is built for
- * the document whose tab holds the panel ({@link PanelContext.document}),
+ * the document whose tab holds the workspace ({@link WorkspaceContext.document}),
  * and another document, or none, gets a new frame. The frame is never told
  * the file's absolute path; what it is shown with says where the document
  * is in the project.
@@ -277,29 +277,29 @@ type FrameLife = {
  * is the page's active element, which a click into it makes it); from the
  * title bar, a button the manifest declares with `pick` opens it, and the
  * frame is told `parts-picked`. One picker at a time for the whole page.
- * What the frame was told it picked is the panel's grant, kept by the host
- * ({@link PanelPicks}, by panel and document), never by the frame: it may
+ * What the frame was told it picked is the workspace's grant, kept by the host
+ * ({@link WorkspacePicks}, by workspace and document), never by the frame: it may
  * describe those picks (`parts.describe`) and build them, and nothing
  * else. The grant outlives the frame (WP 5.12, D30): the next frame of
- * the panel on the same document holds the same picks (`parts.picked`)
+ * the workspace on the same document holds the same picks (`parts.picked`)
  * until the user removes them from the title bar, where the host shows
- * them ({@link PanelPicksMenu}), or the frame forgets them itself
+ * them ({@link WorkspacePicksMenu}), or the frame forgets them itself
  * (`parts.forget`). A change the frame did not make itself — a removal in
  * the title bar, a picked file renamed or deleted — is told as
  * `picks-changed`. Taking the frame down closes a picker it opened; the
  * picks stay.
  *
- * A panel with `scene:read` takes pictures of the model on screen
+ * A workspace with `scene:read` takes pictures of the model on screen
  * (`model.screenshot`) and reads its parameters (`model.parameters`,
- * WP 5.11a), through what the page lends ({@link FramedPanelModel}). A
+ * WP 5.11a), through what the page lends ({@link FramedWorkspaceModel}). A
  * picture is drawn off screen and leaves the user's camera as it was; the
- * pictures a panel asks for are drawn one after the other. Of the
+ * pictures a workspace asks for are drawn one after the other. Of the
  * parameters, the frame is told each field made anew, the file on screen
  * and the project's params files as paths from the project's root, never
  * where a declaration sits in the source.
  *
  * A frame builds models off screen (`model.build`, WP 5.11b.4) through the
- * page's model builds ({@link PanelContext.models}), as a first-party panel
+ * page's model builds ({@link WorkspaceContext.models}), as a first-party workspace
  * does: the model on screen with other values under `scene:read`, or a
  * model the user picked for it with nothing more. A picked model is built
  * from the pick the host holds — its absolute path, the version picked —
@@ -314,32 +314,32 @@ type FrameLife = {
  * frame holds at most {@link FRAME_MAX_MODELS} handles, at most
  * {@link FRAME_MAX_WAITING_MODELS} of them waiting; they go with the frame,
  * each released, a build still waiting dropped: a later frame builds again,
- * from the picks the panel still holds.
+ * from the picks the workspace still holds.
  */
-export class FramedPanel implements PanelInstance {
+export class FramedWorkspace implements WorkspaceInstance {
   /**
-   * What each method does: the rows of {@link FRAME_METHODS} this panel
+   * What each method does: the rows of {@link FRAME_METHODS} this workspace
    * answers. A row with no handler here is answered `unknown-method`. No
    * prototype, as the table it mirrors.
    */
   static readonly HANDLERS: Record<string, FrameHandler> = Object.assign(Object.create(null) as Record<string, FrameHandler>, {
-    'panel.close': (panel, params) => {
+    'workspace.close': (workspace, params) => {
       if (params !== null) {
-        throw new FrameRefusal('bad-params', 'panel.close takes no params.');
+        throw new FrameRefusal('bad-params', 'workspace.close takes no params.');
       }
-      return { after: () => panel.panel.close() };
+      return { after: () => workspace.workspace.close() };
     },
-    'command.set': (panel, params) => {
-      const { id, pressed, hidden } = FramedPanel.record(params, ['id', 'pressed', 'hidden']);
-      if (typeof id !== 'string' || !panel.commandIds.has(id)) {
-        throw new FrameRefusal('bad-params', 'command.set: "id" is not a button this panel declares.');
+    'command.set': (workspace, params) => {
+      const { id, pressed, hidden } = FramedWorkspace.record(params, ['id', 'pressed', 'hidden']);
+      if (typeof id !== 'string' || !workspace.commandIds.has(id)) {
+        throw new FrameRefusal('bad-params', 'command.set: "id" is not a button this workspace declares.');
       }
       for (const flag of [pressed, hidden]) {
         if (flag !== undefined && typeof flag !== 'boolean') {
           throw new FrameRefusal('bad-params', 'command.set: "pressed" and "hidden" are true or false.');
         }
       }
-      const command = panel.panel.command(id);
+      const command = workspace.workspace.command(id);
       if (typeof pressed === 'boolean') {
         command.setPressed(pressed);
       }
@@ -348,34 +348,34 @@ export class FramedPanel implements PanelInstance {
       }
       return {};
     },
-    'state.set': (panel, params) => {
-      panel.panel.state.set(VALUES_KEY, FramedPanel.withValue('state.set', panel.values(panel.panel.state), params));
+    'state.set': (workspace, params) => {
+      workspace.workspace.state.set(VALUES_KEY, FramedWorkspace.withValue('state.set', workspace.values(workspace.workspace.state), params));
       return {};
     },
-    'session.set': (panel, params, life) => {
-      const next = FramedPanel.withValue('session.set', panel.values(panel.panel.session), params);
-      panel.panel.session.set(VALUES_KEY, next);
+    'session.set': (workspace, params, life) => {
+      const next = FramedWorkspace.withValue('session.set', workspace.values(workspace.workspace.session), params);
+      workspace.workspace.session.set(VALUES_KEY, next);
       // The frame's client holds the same now: nothing to tell it at the next render of this file.
       life.sessionTold = JSON.stringify(next);
       return {};
     },
-    'outputs.open': (panel, params) => {
-      const { id, args } = FramedPanel.record(params, ['id', 'args']);
-      if (!FramedPanel.isId(id)) {
+    'outputs.open': (workspace, params) => {
+      const { id, args } = FramedWorkspace.record(params, ['id', 'args']);
+      if (!FramedWorkspace.isId(id)) {
         throw new FrameRefusal('bad-params', `outputs.open: "id" is a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
       }
-      if (args !== undefined && (!FramedPanel.isRecord(args) || FrameJson.size(args, FRAME_MAX_ARGS_BYTES) < 0)) {
+      if (args !== undefined && (!FramedWorkspace.isRecord(args) || FrameJson.size(args, FRAME_MAX_ARGS_BYTES) < 0)) {
         throw new FrameRefusal('bad-params', `outputs.open: "args" is an object of at most ${FRAME_MAX_ARGS_BYTES} bytes.`);
       }
-      panel.panel.outputs.open(id, args as Record<string, unknown> | undefined);
+      workspace.workspace.outputs.open(id, args as Record<string, unknown> | undefined);
       return {};
     },
-    'data.query': async (panel, params, life) => {
-      const record = FramedPanel.record(params, ['provider', 'args', 'model']);
+    'data.query': async (workspace, params, life) => {
+      const record = FramedWorkspace.record(params, ['provider', 'args', 'model']);
       const { provider, args, model } = record;
       // With `model`, a model the frame built off screen is asked instead of the scene on screen.
-      const held = model === undefined ? null : panel.heldModel(life, model, 'data.query');
-      if (!FramedPanel.isId(provider)) {
+      const held = model === undefined ? null : workspace.heldModel(life, model, 'data.query');
+      if (!FramedWorkspace.isId(provider)) {
         throw new FrameRefusal('bad-params', `data.query: "provider" is a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
       }
       if (args !== undefined && FrameJson.size(args, FRAME_MAX_ARGS_BYTES) < 0) {
@@ -385,8 +385,8 @@ export class FramedPanel implements PanelInstance {
       try {
         // A query the build named is kept with it; any other builds the model again with it added.
         answer = held
-          ? await panel.panel.models.query(held.build, provider, args, life.queries.signal)
-          : await panel.panel.data.query(provider, args, life.queries.signal);
+          ? await workspace.workspace.models.query(held.build, provider, args, life.queries.signal)
+          : await workspace.workspace.data.query(provider, args, life.queries.signal);
       } catch (err) {
         // The engine's own sentence: arguments the provider refuses, an id nobody registered.
         const reason = err instanceof Error && err.message !== '' ? err.message : `The engine could not answer "${provider}".`;
@@ -394,120 +394,120 @@ export class FramedPanel implements PanelInstance {
       }
       return { result: answer ?? null };
     },
-    'selection.get': (panel, params) => {
+    'selection.get': (workspace, params) => {
       if (params !== null) {
         throw new FrameRefusal('bad-params', 'selection.get takes no params.');
       }
-      return { result: FramedPanel.selectionOf(panel.panel.selection.get()) };
+      return { result: FramedWorkspace.selectionOf(workspace.workspace.selection.get()) };
     },
-    'selection.clear': (panel, params) => {
+    'selection.clear': (workspace, params) => {
       if (params !== null) {
         throw new FrameRefusal('bad-params', 'selection.clear takes no params.');
       }
-      panel.panel.selection.clear();
+      workspace.workspace.selection.clear();
       return {};
     },
-    'model.highlight': (panel, params, life) => {
-      const entries = FramedPanel.highlights(FramedPanel.record(params, ['entries']).entries);
+    'model.highlight': (workspace, params, life) => {
+      const entries = FramedWorkspace.highlights(FramedWorkspace.record(params, ['entries']).entries);
       // An entry that names nothing of the scene on screen lights nothing, and is answered as any other: what the scene holds is not told here.
-      panel.panel.model.highlight(entries);
+      workspace.workspace.model.highlight(entries);
       life.lit = entries.length > 0;
       return {};
     },
-    'model.pick': (panel, params, life) => {
-      const { hint } = FramedPanel.record(params, ['hint']);
-      const text = typeof hint === 'string' ? FramedPanel.oneLine(hint).slice(0, FRAME_HINT_MAX_CHARS) : '';
+    'model.pick': (workspace, params, life) => {
+      const { hint } = FramedWorkspace.record(params, ['hint']);
+      const text = typeof hint === 'string' ? FramedWorkspace.oneLine(hint).slice(0, FRAME_HINT_MAX_CHARS) : '';
       if (text === '') {
         throw new FrameRefusal('bad-params', 'model.pick: "hint" is the line shown over the model, a string that is not empty.');
       }
       // One pick a frame: the one it held ends.
-      FramedPanel.endPick(life);
+      FramedWorkspace.endPick(life);
       life.picks += 1;
       const id = life.picks;
-      const session = panel.panel.model.pick({
-        // Under the panel's name, so the line over the model says who asks.
-        hint: `${panel.panel.spec.title}: ${text}`,
+      const session = workspace.workspace.model.pick({
+        // Under the workspace's name, so the line over the model says who asks.
+        hint: `${workspace.workspace.spec.title}: ${text}`,
         onPick: (pick) => {
           if (life.pick?.id === id) {
-            panel.tell('pick', { pick: id, shapeId: FramedPanel.text(pick.shapeId), sub: FramedPanel.subOf(pick.sub) });
+            workspace.tell('pick', { pick: id, shapeId: FramedWorkspace.text(pick.shapeId), sub: FramedWorkspace.subOf(pick.sub) });
           }
         },
         onCancel: () => {
           if (life.pick?.id === id) {
             life.pick = null;
-            panel.tell('pick-cancelled', { pick: id });
+            workspace.tell('pick-cancelled', { pick: id });
           }
         },
       });
       life.pick = { id, session };
       return { result: { pick: id } };
     },
-    'model.endPick': (_panel, params, life) => {
-      const { pick } = FramedPanel.record(params, ['pick']);
+    'model.endPick': (_workspace, params, life) => {
+      const { pick } = FramedWorkspace.record(params, ['pick']);
       if (!Number.isSafeInteger(pick) || (pick as number) < 1 || (pick as number) > life.picks) {
-        throw new FrameRefusal('bad-params', 'model.endPick: "pick" is not a pick this panel started.');
+        throw new FrameRefusal('bad-params', 'model.endPick: "pick" is not a pick this workspace started.');
       }
       // A pick that ended already (Esc, a later pick) ends again without a word, as the host's does.
       if (life.pick?.id === pick) {
-        FramedPanel.endPick(life);
+        FramedWorkspace.endPick(life);
       }
       return {};
     },
-    'document.read': async (panel, params, life) => {
+    'document.read': async (workspace, params, life) => {
       if (params !== null) {
         throw new FrameRefusal('bad-params', 'document.read takes no params.');
       }
-      const { file, documents } = panel.documentOf(life, 'document.read');
+      const { file, documents } = workspace.documentOf(life, 'document.read');
       let text: string;
       try {
         text = await documents.read(file);
       } catch (err) {
-        throw new FrameRefusal('failed', FramedPanel.reasonOf(err, 'The document could not be read.'));
+        throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'The document could not be read.'));
       }
       return { result: { text } };
     },
-    'document.write': (panel, params, life) => {
-      const { text } = FramedPanel.record(params, ['text']);
+    'document.write': (workspace, params, life) => {
+      const { text } = FramedWorkspace.record(params, ['text']);
       if (typeof text !== 'string') {
         throw new FrameRefusal('bad-params', 'document.write: "text" is the document\'s whole text, a string.');
       }
       if (new TextEncoder().encode(text).length > FRAME_MAX_DOCUMENT_BYTES) {
         throw new FrameRefusal('bad-params', `document.write: "text" is at most ${FRAME_MAX_DOCUMENT_BYTES} bytes as UTF-8.`);
       }
-      const { file, documents } = panel.documentOf(life, 'document.write');
+      const { file, documents } = workspace.documentOf(life, 'document.write');
       // One write at a time, in the order the frame asked: the last one asked
       // is what the file holds. A write asked while the frame held the
-      // document is made even if the panel closes meanwhile: it is that
-      // document's, and what the user did in the panel is kept.
-      const written = panel.writing.then(() => documents.write(file, text));
-      panel.writing = written.catch(() => undefined);
+      // document is made even if the workspace closes meanwhile: it is that
+      // document's, and what the user did in the workspace is kept.
+      const written = workspace.writing.then(() => documents.write(file, text));
+      workspace.writing = written.catch(() => undefined);
       return written.then(
         () => ({}),
         (err) => {
-          throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedPanel.reasonOf(err, 'The document could not be written.'));
+          throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'The document could not be written.'));
         },
       );
     },
-    'parts.pick': (panel, params, life) => {
-      const options = FramedPanel.pickOptions(params);
-      const parts = panel.deps.parts;
+    'parts.pick': (workspace, params, life) => {
+      const options = FramedWorkspace.pickOptions(params);
+      const parts = workspace.deps.parts;
       if (!parts) {
         throw new FrameRefusal('failed', 'parts.pick: this FluidCAD has no part picker here.');
       }
       // The user starts the picker: only while the frame has the focus a click into it gave it.
-      if (!panel.hasFocus(life)) {
-        throw new FrameRefusal('denied', 'parts.pick opens the picker only while the panel has the focus: call it from a click in the panel.');
+      if (!workspace.hasFocus(life)) {
+        throw new FrameRefusal('denied', 'parts.pick opens the picker only while the workspace has the focus: call it from a click in the workspace.');
       }
       if (life.picker !== null || parts.picking()) {
         throw new FrameRefusal('busy', 'parts.pick: a part picker is open already.');
       }
       // The keyboard back where the user clicked, whatever the answer.
       const refocus = () => {
-        if (life === panel.life) {
+        if (life === workspace.life) {
           life.frame.element.focus();
         }
       };
-      return panel.pickParts(life, options).then(
+      return workspace.pickParts(life, options).then(
         (picked) => {
           refocus();
           return { result: picked === null ? null : { picked } };
@@ -518,16 +518,16 @@ export class FramedPanel implements PanelInstance {
         },
       );
     },
-    'parts.describe': async (panel, params, life) => {
-      const { path, exportName } = FramedPanel.record(params, ['path', 'exportName']);
+    'parts.describe': async (workspace, params, life) => {
+      const { path, exportName } = FramedWorkspace.record(params, ['path', 'exportName']);
       if (typeof path !== 'string' || path === '' || typeof exportName !== 'string' || exportName === '') {
         throw new FrameRefusal('bad-params', 'parts.describe: "path" and "exportName" are those of a pick, as parts.pick answered them.');
       }
-      const pick = panel.picks.find(panel.panel.spec.id, life.document, path, exportName);
+      const pick = workspace.picks.find(workspace.workspace.spec.id, life.document, path, exportName);
       if (!pick) {
-        throw new FrameRefusal('denied', 'parts.describe: that part was not chosen for this panel in the part picker.');
+        throw new FrameRefusal('denied', 'parts.describe: that part was not chosen for this workspace in the part picker.');
       }
-      const parts = panel.deps.parts;
+      const parts = workspace.deps.parts;
       if (!parts) {
         throw new FrameRefusal('failed', 'parts.describe: this FluidCAD cannot describe parts here.');
       }
@@ -535,153 +535,153 @@ export class FramedPanel implements PanelInstance {
       try {
         description = await parts.describe(pick);
       } catch (err) {
-        throw new FrameRefusal('failed', FramedPanel.reasonOf(err, `FluidCAD could not describe ${pick.exportName}.`));
+        throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, `FluidCAD could not describe ${pick.exportName}.`));
       }
-      return { result: FramedPanel.descriptionOf(pick, description) };
+      return { result: FramedWorkspace.descriptionOf(pick, description) };
     },
-    'parts.picked': (panel, params, life) => {
+    'parts.picked': (workspace, params, life) => {
       if (params !== null) {
         throw new FrameRefusal('bad-params', 'parts.picked takes no params.');
       }
-      const picked = panel.framePicks(life);
+      const picked = workspace.framePicks(life);
       life.picksTold = JSON.stringify(picked);
       return { result: { picked } };
     },
-    'parts.forget': (panel, params, life) => {
-      const { picks } = FramedPanel.record(params === null ? {} : params, ['picks']);
+    'parts.forget': (workspace, params, life) => {
+      const { picks } = FramedWorkspace.record(params === null ? {} : params, ['picks']);
       let which: PickRef[] | null = null;
       if (picks !== undefined) {
         if (!Array.isArray(picks)) {
           throw new FrameRefusal('bad-params', 'parts.forget: "picks" is a list of { path, exportName }, as parts.picked answers them; left out, every pick.');
         }
         which = picks.map((pick) => {
-          const { path, exportName } = FramedPanel.record(pick, ['path', 'exportName']);
+          const { path, exportName } = FramedWorkspace.record(pick, ['path', 'exportName']);
           if (typeof path !== 'string' || path === '' || typeof exportName !== 'string' || exportName === '') {
             throw new FrameRefusal('bad-params', 'parts.forget: each of "picks" is { path, exportName }, as parts.picked answers them.');
           }
           return { path, exportName };
         });
       }
-      // A pick the panel does not hold is passed over, as a model released twice.
-      panel.picks.forget(panel.panel.spec.id, life.document, which, life);
-      life.picksTold = JSON.stringify(panel.framePicks(life));
+      // A pick the workspace does not hold is passed over, as a model released twice.
+      workspace.picks.forget(workspace.workspace.spec.id, life.document, which, life);
+      life.picksTold = JSON.stringify(workspace.framePicks(life));
       return {};
     },
-    'model.screenshot': (panel, params, life) => {
-      const { model: handle, ...fields } = FramedPanel.record(params, [...PICTURE_FIELDS, 'model']);
-      const picture = FramedPanel.pictureOf(fields);
+    'model.screenshot': (workspace, params, life) => {
+      const { model: handle, ...fields } = FramedWorkspace.record(params, [...PICTURE_FIELDS, 'model']);
+      const picture = FramedWorkspace.pictureOf(fields);
       if (handle !== undefined) {
-        return panel.modelPicture(life, panel.heldModel(life, handle, 'model.screenshot'), picture);
+        return workspace.modelPicture(life, workspace.heldModel(life, handle, 'model.screenshot'), picture);
       }
-      const model = panel.deps.model;
+      const model = workspace.deps.model;
       if (!model) {
         throw new FrameRefusal('failed', 'model.screenshot: this FluidCAD cannot take pictures of the model here.');
       }
-      // One picture at a time for the panel, in the order asked: each is
+      // One picture at a time for the workspace, in the order asked: each is
       // drawn and written out whole, its pixels let go, before the next is
       // started, so a page that asks for many at once holds one at a time.
       // One asked by a frame that is gone by its turn is not drawn.
-      const drawn = panel.drawing.then(() => {
-        if (life !== panel.life) {
-          throw new FrameRefusal('failed', 'model.screenshot: the panel closed before the picture was drawn.');
+      const drawn = workspace.drawing.then(() => {
+        if (life !== workspace.life) {
+          throw new FrameRefusal('failed', 'model.screenshot: the workspace closed before the picture was drawn.');
         }
         return model.picture(picture);
       });
-      panel.drawing = drawn.catch(() => undefined);
+      workspace.drawing = drawn.catch(() => undefined);
       return drawn.then(
-        png => FramedPanel.pictureAnswer(png),
+        png => FramedWorkspace.pictureAnswer(png),
         (err) => {
-          throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedPanel.reasonOf(err, 'model.screenshot: the picture could not be drawn.'));
+          throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.screenshot: the picture could not be drawn.'));
         },
       );
     },
-    'model.parameters': async (panel, params, life) => {
+    'model.parameters': async (workspace, params, life) => {
       // No params, or an empty object: the model on screen. With `model`, a model the frame built.
-      const { model: handle } = FramedPanel.record(params === null ? {} : params, ['model']);
+      const { model: handle } = FramedWorkspace.record(params === null ? {} : params, ['model']);
       if (handle !== undefined) {
-        return { result: await panel.modelParameters(panel.heldModel(life, handle, 'model.parameters')) };
+        return { result: await workspace.modelParameters(workspace.heldModel(life, handle, 'model.parameters')) };
       }
-      const model = panel.deps.model;
+      const model = workspace.deps.model;
       if (!model) {
         throw new FrameRefusal('failed', 'model.parameters: this FluidCAD cannot read the model\'s parameters here.');
       }
-      let source: FramedPanelParameters;
+      let source: FramedWorkspaceParameters;
       try {
         source = await model.parameters();
       } catch (err) {
-        throw new FrameRefusal('failed', FramedPanel.reasonOf(err, 'model.parameters: the parameters could not be read.'));
+        throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.parameters: the parameters could not be read.'));
       }
-      return { result: panel.parametersOf(source) };
+      return { result: workspace.parametersOf(source) };
     },
-    'model.build': (panel, params, life) => {
-      const { model, params: values, configuration, queries } = FramedPanel.record(params === null ? {} : params, BUILD_FIELDS);
+    'model.build': (workspace, params, life) => {
+      const { model, params: values, configuration, queries } = FramedWorkspace.record(params === null ? {} : params, BUILD_FIELDS);
       // The gate first: the model it names, before what it would be built with is read.
-      const target = panel.modelTargetOf(life, model);
-      const request = FramedPanel.buildValuesOf(values, configuration, queries);
+      const target = workspace.modelTargetOf(life, model);
+      const request = FramedWorkspace.buildValuesOf(values, configuration, queries);
       if (life.models.size >= FRAME_MAX_MODELS) {
-        throw new FrameRefusal('busy', `model.build: this panel holds ${FRAME_MAX_MODELS} models already; release one with model.release first.`);
+        throw new FrameRefusal('busy', `model.build: this workspace holds ${FRAME_MAX_MODELS} models already; release one with model.release first.`);
       }
       const waiting = [...life.models.values()].filter(held => held.build.outcome === null).length;
       if (waiting >= FRAME_MAX_WAITING_MODELS) {
-        throw new FrameRefusal('busy', `model.build: ${FRAME_MAX_WAITING_MODELS} of this panel's models wait to be built already; ask again once one is.`);
+        throw new FrameRefusal('busy', `model.build: ${FRAME_MAX_WAITING_MODELS} of this workspace's models wait to be built already; ask again once one is.`);
       }
-      return { result: { model: panel.buildModel(life, target, request) } };
+      return { result: { model: workspace.buildModel(life, target, request) } };
     },
-    'model.release': (panel, params, life) => {
-      const { model } = FramedPanel.record(params, ['model']);
+    'model.release': (workspace, params, life) => {
+      const { model } = FramedWorkspace.record(params, ['model']);
       if (!Number.isSafeInteger(model) || (model as number) < 1 || (model as number) > life.modelCount) {
-        throw new FrameRefusal('bad-params', 'model.release: "model" is not a model this panel built: a number model.build answered it.');
+        throw new FrameRefusal('bad-params', 'model.release: "model" is not a model this workspace built: a number model.build answered it.');
       }
       // A model released already is released again without a word, as a pick ended twice.
       const held = life.models.get(model as number);
       if (held) {
         life.models.delete(model as number);
-        panel.panel.models.release(held.build);
+        workspace.workspace.models.release(held.build);
       }
       return {};
     },
   } satisfies Record<string, FrameHandler>);
 
-  private readonly permissions: ReadonlySet<PanelPermission>;
+  private readonly permissions: ReadonlySet<WorkspacePermission>;
   private readonly commandIds: ReadonlySet<string>;
-  /** What the frame was told it picked, by panel and document. */
-  private readonly picks: PanelPicks;
-  /** The parts the panel can use, in its title bar: the host's button and the list it opens. */
-  private readonly picksMenu: PanelPicksMenu;
-  /** Stops this panel being told when the picks change. */
+  /** What the frame was told it picked, by workspace and document. */
+  private readonly picks: WorkspacePicks;
+  /** The parts the workspace can use, in its title bar: the host's button and the list it opens. */
+  private readonly picksMenu: WorkspacePicksMenu;
+  /** Stops this workspace being told when the picks change. */
   private readonly stopPicks: () => void;
   private readonly themes: Pick<typeof FrameThemes, 'read' | 'observe'>;
   private readonly errors = new FrameErrors();
   private readonly stage: HTMLElement;
-  /** "The page tried to leave", and "The panel did not start": each with a Reload button. */
+  /** "The page tried to leave", and "The workspace did not start": each with a Reload button. */
   private readonly leftNotice: HTMLElement;
   private readonly stalledNotice: HTMLElement;
 
-  /** The frame on screen; null while the panel is closed or a notice shows in the frame's place. */
+  /** The frame on screen; null while the workspace is closed or a notice shows in the frame's place. */
   private life: FrameLife | null = null;
-  /** What the panel was opened with last, as the frame is told it. */
+  /** What the workspace was opened with last, as the frame is told it. */
   private showArgs: unknown = null;
-  private layout: PanelLayout = { stacked: false };
+  private layout: WorkspaceLayout = { stacked: false };
   private helloTimer: ReturnType<typeof setTimeout> | null = null;
   private stopTheme: (() => void) | null = null;
-  /** The last render as a frame is told it, kept while the panel is closed so `init` carries it; null before the first, and always for a panel that may not read the scene. */
+  /** The last render as a frame is told it, kept while the workspace is closed so `init` carries it; null before the first, and always for a workspace that may not read the scene. */
   private scene: FrameScene | null = null;
   /** The document writes the frames asked for, one after the other. */
   private writing: Promise<unknown> = Promise.resolve();
   /** The pictures of the model the frames asked for, one after the other. */
   private drawing: Promise<unknown> = Promise.resolve();
 
-  static module(deps: FramedPanelDeps): PanelModule<FramedPanel> {
-    return { mount: context => new FramedPanel(context, deps) };
+  static module(deps: FramedWorkspaceDeps): WorkspaceModule<FramedWorkspace> {
+    return { mount: context => new FramedWorkspace(context, deps) };
   }
 
-  constructor(private readonly panel: PanelContext, private readonly deps: FramedPanelDeps) {
-    this.permissions = new Set(deps.permissions.filter(permission => PANEL_PERMISSIONS.includes(permission)));
-    this.commandIds = new Set((panel.spec.commands ?? []).map(command => command.id).filter(id => id !== deps.reload));
+  constructor(private readonly workspace: WorkspaceContext, private readonly deps: FramedWorkspaceDeps) {
+    this.permissions = new Set(deps.permissions.filter(permission => WORKSPACE_PERMISSIONS.includes(permission)));
+    this.commandIds = new Set((workspace.spec.commands ?? []).map(command => command.id).filter(id => id !== deps.reload));
     this.themes = deps.theme ?? FrameThemes;
-    this.picks = deps.picks ?? new PanelPicks();
+    this.picks = deps.picks ?? new WorkspacePicks();
 
-    panel.body.innerHTML = `
+    workspace.body.innerHTML = `
       <div data-ref="stage" class="relative flex-1 min-h-0 flex flex-col hidden"></div>
       <div data-ref="left" class="hidden flex-1 flex flex-col items-center justify-center gap-2 px-6 text-center text-xs text-base-content/70">
         <p class="text-sm font-medium text-base-content/85">The page tried to leave</p>
@@ -689,25 +689,25 @@ export class FramedPanel implements PanelInstance {
         <button data-ref="left-reload" type="button" class="btn btn-xs">Reload</button>
       </div>
       <div data-ref="stalled" class="hidden flex-1 flex flex-col items-center justify-center gap-2 px-6 text-center text-xs text-base-content/70">
-        <p class="text-sm font-medium text-base-content/85">The panel did not start</p>
+        <p class="text-sm font-medium text-base-content/85">The workspace did not start</p>
         <p>Its page did not answer.</p>
         <button data-ref="stalled-reload" type="button" class="btn btn-xs">Reload</button>
       </div>
     `;
-    const ref = <T extends HTMLElement>(name: string) => panel.body.querySelector<T>(`[data-ref="${name}"]`)!;
+    const ref = <T extends HTMLElement>(name: string) => workspace.body.querySelector<T>(`[data-ref="${name}"]`)!;
     this.stage = ref('stage');
     this.leftNotice = ref('left');
     this.stalledNotice = ref('stalled');
-    // The parts the panel can use, beside it: the host's too. A removal there is not the frame's doing, so it is told.
-    this.picksMenu = new PanelPicksMenu({
-      title: panel.spec.title,
-      host: panel.root,
-      list: () => this.picks.list(panel.spec.id, this.picksDocument),
-      remove: which => void this.picks.forget(panel.spec.id, this.picksDocument, which, this.picksMenu),
+    // The parts the workspace can use, beside it: the host's too. A removal there is not the frame's doing, so it is told.
+    this.picksMenu = new WorkspacePicksMenu({
+      title: workspace.spec.title,
+      host: workspace.root,
+      list: () => this.picks.list(workspace.spec.id, this.picksDocument),
+      remove: which => void this.picks.forget(workspace.spec.id, this.picksDocument, which, this.picksMenu),
     });
     // The badge in the host's title bar, the list over the page: neither is the frame's to draw.
-    panel.header.append(this.errors.badge, this.picksMenu.button);
-    panel.body.prepend(this.errors.list);
+    workspace.header.append(this.errors.badge, this.picksMenu.button);
+    workspace.body.prepend(this.errors.list);
     this.stopPicks = this.picks.subscribe(origin => this.picksChanged(origin));
     this.picksMenu.sync();
     ref<HTMLButtonElement>('left-reload').addEventListener('click', () => this.load());
@@ -717,12 +717,12 @@ export class FramedPanel implements PanelInstance {
     // A button that opens the part picker opens it, and the frame is told what was chosen.
     const pickButtons = deps.pickButtons ?? {};
     for (const id of this.commandIds) {
-      const pick = Object.hasOwn(pickButtons, id) ? FramedPanel.buttonPickOf(pickButtons[id]) : null;
-      panel.command(id).onRun(pick ? () => this.pickFromButton(id, pick) : () => this.tell('command', { id }));
+      const pick = Object.hasOwn(pickButtons, id) ? FramedWorkspace.buttonPickOf(pickButtons[id]) : null;
+      workspace.command(id).onRun(pick ? () => this.pickFromButton(id, pick) : () => this.tell('command', { id }));
     }
-    const declared = new Set((panel.spec.commands ?? []).map(command => command.id));
+    const declared = new Set((workspace.spec.commands ?? []).map(command => command.id));
     if (deps.reload !== undefined && declared.has(deps.reload)) {
-      panel.command(deps.reload).onRun(() => this.load());
+      workspace.command(deps.reload).onRun(() => this.load());
     }
   }
 
@@ -733,22 +733,22 @@ export class FramedPanel implements PanelInstance {
 
   /**
    * The document whose picks the title bar shows: the one the frame on
-   * screen was built for, else the one whose tab holds the panel now; null
+   * screen was built for, else the one whose tab holds the workspace now; null
    * for none.
    */
   private get picksDocument(): string | null {
-    return this.life ? this.life.document : this.panel.document;
+    return this.life ? this.life.document : this.workspace.document;
   }
 
   /**
    * Opened, or opened again: a frame that is up is told the new arguments;
-   * else one is built. A frame is built anew too when the panel is now held
+   * else one is built. A frame is built anew too when the workspace is now held
    * open by another document, or by none: a frame reads and writes only the
    * document it was built for.
    */
   onShow(args?: unknown): void {
-    this.showArgs = FramedPanel.plain(args);
-    if (this.life && this.life.document === this.panel.document) {
+    this.showArgs = FramedWorkspace.plain(args);
+    if (this.life && this.life.document === this.workspace.document) {
       // Before its hello the frame is told nothing: its init carries these.
       this.tell('show', { args: this.showArgs });
       return;
@@ -756,7 +756,7 @@ export class FramedPanel implements PanelInstance {
     this.load();
   }
 
-  /** A closed panel has no frame: the package's code stops with it. */
+  /** A closed workspace has no frame: the package's code stops with it. */
   onHide(): void {
     this.picksMenu.close();
     this.takeDown();
@@ -765,25 +765,25 @@ export class FramedPanel implements PanelInstance {
     this.errors.clear();
   }
 
-  onLayout(layout: PanelLayout): void {
+  onLayout(layout: WorkspaceLayout): void {
     this.layout = { stacked: layout.stacked === true };
     this.tell('layout', this.layout);
   }
 
   onStateRestored(): void {
-    this.tell('state', { state: this.values(this.panel.state) });
+    this.tell('state', { state: this.values(this.workspace.state) });
   }
 
   /**
    * A render. The frame's session values are those of the model file on
    * screen: when the render brought another file's, the frame is told them.
-   * A panel that may read the scene keeps the render, cut down, and tells
+   * A workspace that may read the scene keeps the render, cut down, and tells
    * the frame.
    */
-  onSceneRendered(render: PanelSceneRender | undefined): void {
+  onSceneRendered(render: WorkspaceSceneRender | undefined): void {
     const life = this.life;
     if (life && life.token !== null) {
-      const sessionValues = this.values(this.panel.session);
+      const sessionValues = this.values(this.workspace.session);
       const told = JSON.stringify(sessionValues);
       if (told !== life.sessionTold) {
         life.sessionTold = told;
@@ -801,7 +801,7 @@ export class FramedPanel implements PanelInstance {
     if (!this.sends('active-row')) {
       return;
     }
-    const id = FramedPanel.text(row?.id);
+    const id = FramedWorkspace.text(row?.id);
     if (this.scene) {
       this.scene = { ...this.scene, activeRow: id };
     }
@@ -814,7 +814,7 @@ export class FramedPanel implements PanelInstance {
     if (!life || !this.sends('hover')) {
       return;
     }
-    const data = { shapeId: FramedPanel.text(shapeId), sub: FramedPanel.subOf(sub) };
+    const data = { shapeId: FramedWorkspace.text(shapeId), sub: FramedWorkspace.subOf(sub) };
     const hover = JSON.stringify(data);
     if (hover !== life.hover) {
       life.hover = hover;
@@ -828,24 +828,24 @@ export class FramedPanel implements PanelInstance {
     this.picksMenu.dispose();
   }
 
-  /** A new frame on the panel's page, in place of the one there and of any notice. */
+  /** A new frame on the workspace's page, in place of the one there and of any notice. */
   private load(): void {
     this.takeDown();
     this.leftNotice.classList.add('hidden');
     this.stalledNotice.classList.add('hidden');
     this.errors.clear();
-    if (!this.panel.isOpen) {
+    if (!this.workspace.isOpen) {
       return;
     }
     this.stage.classList.remove('hidden');
     const life: FrameLife = {
-      frame: null!, document: this.panel.document, token: null, pending: 0, windowStart: 0, windowCount: 0,
+      frame: null!, document: this.workspace.document, token: null, pending: 0, windowStart: 0, windowCount: 0,
       queries: new AbortController(), pick: null, picks: 0, lit: false, sessionTold: '', hover: null, stopSelection: null,
       picker: null, models: new Map(), modelCount: 0, picksTold: '[]',
     };
     life.frame = new SandboxedFrame(this.stage, {
       url: this.deps.url,
-      title: this.panel.spec.title,
+      title: this.workspace.spec.title,
       className: 'flex-1 w-full min-h-0 border-0 bg-base-100',
       handlers: {
         onError: message => this.errors.add(message),
@@ -858,9 +858,9 @@ export class FramedPanel implements PanelInstance {
     // The title bar shows the picks of the document this frame is for.
     this.picksMenu.sync();
     this.helloTimer = setTimeout(() => this.stalled(life), FRAME_HELLO_TIMEOUT_MS);
-    this.stopTheme = this.themes.observe(theme => this.tell('theme', FramedPanel.themeOf(theme)));
+    this.stopTheme = this.themes.observe(theme => this.tell('theme', FramedWorkspace.themeOf(theme)));
     if (this.sends('selection')) {
-      life.stopSelection = this.panel.selection.subscribe(selection => this.tell('selection', FramedPanel.selectionOf(selection)));
+      life.stopSelection = this.workspace.selection.subscribe(selection => this.tell('selection', FramedWorkspace.selectionOf(selection)));
     }
   }
 
@@ -877,15 +877,15 @@ export class FramedPanel implements PanelInstance {
     if (life) {
       life.frame.dispose();
       // What the frame held of the model goes with it: its pick, its light, the listening, the queries it waited on.
-      FramedPanel.endPick(life);
+      FramedWorkspace.endPick(life);
       life.stopSelection?.();
       life.stopSelection = null;
       life.queries.abort();
       if (life.lit) {
         life.lit = false;
-        this.panel.model.highlight([]);
+        this.workspace.model.highlight([]);
       }
-      // And the picker it opened closes. What it picked stays the panel's, for its next frame on this document (WP 5.12).
+      // And the picker it opened closes. What it picked stays the workspace's, for its next frame on this document (WP 5.12).
       const picker = life.picker;
       life.picker = null;
       picker?.cancel();
@@ -893,20 +893,20 @@ export class FramedPanel implements PanelInstance {
       const models = [...life.models.values()];
       life.models.clear();
       for (const held of models) {
-        this.panel.models.release(held.build);
+        this.workspace.models.release(held.build);
       }
       this.picksMenu.sync();
     }
     this.stage.classList.add('hidden');
     // How the buttons looked was the page's doing (command.set): the next page starts with them as declared.
     for (const id of this.commandIds) {
-      const command = this.panel.command(id);
+      const command = this.workspace.command(id);
       command.setPressed(false);
       command.setHidden(false);
     }
   }
 
-  /** The document was replaced: the frame comes down, and a notice offers the panel's page again. */
+  /** The document was replaced: the frame comes down, and a notice offers the workspace's page again. */
   private left(): void {
     this.takeDown();
     this.leftNotice.classList.remove('hidden');
@@ -926,7 +926,7 @@ export class FramedPanel implements PanelInstance {
    * token. A second is another document in the frame, which must not be
    * handed anything: the frame is taken down.
    *
-   * A client that says a newer panel API than {@link FRAME_API_VERSION} is
+   * A client that says a newer workspace API than {@link FRAME_API_VERSION} is
    * answered all the same, and logged: the client is the server's own, put
    * in the page by the route, so only a page and an engine of different
    * builds (a stale cache) can disagree, and the frame's own requests are
@@ -941,7 +941,7 @@ export class FramedPanel implements PanelInstance {
       return;
     }
     if (api > FRAME_API_VERSION) {
-      console.warn(`FluidCAD: the panel ${this.panel.spec.id} says panel API ${api}, newer than this page's ${FRAME_API_VERSION}: `
+      console.warn(`FluidCAD: the workspace ${this.workspace.spec.id} says workspace API ${api}, newer than this page's ${FRAME_API_VERSION}: `
         + 'the page and the engine are of different builds; reloading the page may help.');
     }
     if (this.helloTimer !== null) {
@@ -949,7 +949,7 @@ export class FramedPanel implements PanelInstance {
       this.helloTimer = null;
     }
     life.token = crypto.randomUUID();
-    const sessionValues = this.values(this.panel.session);
+    const sessionValues = this.values(this.workspace.session);
     life.sessionTold = JSON.stringify(sessionValues);
     // What it may use from here: it asks with parts.picked, and is told a change.
     life.picksTold = JSON.stringify(this.framePicks(life));
@@ -957,16 +957,16 @@ export class FramedPanel implements PanelInstance {
       type: 'init',
       api: FRAME_API_VERSION,
       token: life.token,
-      panel: { id: this.panel.spec.id, title: this.panel.spec.title },
-      permissions: PANEL_PERMISSIONS.filter(permission => this.permissions.has(permission)),
-      theme: FramedPanel.themeOf(this.themes.read()),
+      workspace: { id: this.workspace.spec.id, title: this.workspace.spec.title },
+      permissions: WORKSPACE_PERMISSIONS.filter(permission => this.permissions.has(permission)),
+      theme: FramedWorkspace.themeOf(this.themes.read()),
       layout: this.layout,
-      state: this.values(this.panel.state),
+      state: this.values(this.workspace.state),
       sessionValues,
       show: { args: this.showArgs },
     };
     if (this.sends('scene')) {
-      init.scene = FramedPanel.plain(this.scene, FRAME_MAX_OUT_BYTES) as FrameScene | null;
+      init.scene = FramedWorkspace.plain(this.scene, FRAME_MAX_OUT_BYTES) as FrameScene | null;
     }
     life.frame.post(init);
   }
@@ -1001,11 +1001,11 @@ export class FramedPanel implements PanelInstance {
     }
     const needs = FRAME_METHODS[method].permission;
     const lacks = needs !== null && !this.permissions.has(needs);
-    const denied = () => refuse('denied', `${method} needs the permission "${needs}", which this panel does not declare.`);
+    const denied = () => refuse('denied', `${method} needs the permission "${needs}", which this workspace does not declare.`);
     // The one exception to the table (FRAME_HANDLE_METHODS, where it says
     // why): a call about a model the frame built is let past the row's
     // permission, and its handler checks the handle against the frame's.
-    const byHandle = lacks && FramedPanel.namesModel(method, request.params);
+    const byHandle = lacks && FramedWorkspace.namesModel(method, request.params);
     if (lacks && !byHandle) {
       denied();
       return;
@@ -1021,11 +1021,11 @@ export class FramedPanel implements PanelInstance {
       return;
     }
     // What the handler reads must still name a model: else it is a call about the screen, which the row denies.
-    if (byHandle && !FramedPanel.namesModel(method, params.value)) {
+    if (byHandle && !FramedWorkspace.namesModel(method, params.value)) {
       denied();
       return;
     }
-    if (!Object.hasOwn(FramedPanel.HANDLERS, method)) {
+    if (!Object.hasOwn(FramedWorkspace.HANDLERS, method)) {
       refuse('unknown-method', `${method} is not available in this FluidCAD.`);
       return;
     }
@@ -1048,12 +1048,12 @@ export class FramedPanel implements PanelInstance {
         refuse(err.code, err.message);
         return;
       }
-      console.error(`FluidCAD: the panel "${this.panel.spec.id}" could not answer ${method}.`, err);
+      console.error(`FluidCAD: the workspace "${this.workspace.spec.id}" could not answer ${method}.`, err);
       refuse('failed', `${method} failed.`);
     };
     let answer: FrameAnswer | Promise<FrameAnswer>;
     try {
-      answer = FramedPanel.HANDLERS[method](this, params.value, life);
+      answer = FramedWorkspace.HANDLERS[method](this, params.value, life);
     } catch (err) {
       fail(err);
       return;
@@ -1073,13 +1073,13 @@ export class FramedPanel implements PanelInstance {
    * the table does) and again of the plain copy the handler is handed.
    */
   private static namesModel(method: string, params: unknown): boolean {
-    return FRAME_HANDLE_METHODS.includes(method) && FramedPanel.isRecord(params)
+    return FRAME_HANDLE_METHODS.includes(method) && FramedWorkspace.isRecord(params)
       && Object.hasOwn(params, 'model') && params.model !== undefined;
   }
 
   /**
    * Tell the frame something happened, if it may know: the event is a row
-   * of {@link FRAME_EVENTS} whose permission the panel holds. Nothing
+   * of {@link FRAME_EVENTS} whose permission the workspace holds. Nothing
    * before the frame's `hello`, and nothing once it is down.
    */
   private tell(name: string, data?: unknown): void {
@@ -1099,9 +1099,9 @@ export class FramedPanel implements PanelInstance {
   }
 
   /**
-   * Whether this panel's frame may be told event `name`: a row of
-   * {@link FRAME_EVENTS} whose permission the panel holds. Also what says
-   * whether the panel gathers what the event would carry at all.
+   * Whether this workspace's frame may be told event `name`: a row of
+   * {@link FRAME_EVENTS} whose permission the workspace holds. Also what says
+   * whether the workspace gathers what the event would carry at all.
    */
   private sends(name: string): boolean {
     if (!Object.hasOwn(FRAME_EVENTS, name)) {
@@ -1118,7 +1118,7 @@ export class FramedPanel implements PanelInstance {
    * mesh. A scene with no part rows (an assembly) is told with its kind and
    * facts and no rows; null when there is no scene at all.
    */
-  private sceneOf(render: PanelSceneRender | undefined): FrameScene | null {
+  private sceneOf(render: WorkspaceSceneRender | undefined): FrameScene | null {
     const kind = this.deps.sceneKind();
     if (!render && kind === null) {
       return null;
@@ -1129,12 +1129,12 @@ export class FramedPanel implements PanelInstance {
       kind: kind === 'part' || kind === 'assembly' ? kind : null,
       facts: Array.isArray(facts) ? facts.filter(fact => typeof fact === 'string') : null,
       complete: render ? render.complete === true : true,
-      activeRow: FramedPanel.text(render?.activeRow?.id),
+      activeRow: FramedWorkspace.text(render?.activeRow?.id),
       rows: (render?.rows ?? []).map(row => ({
-        id: FramedPanel.text(row.id),
-        type: FramedPanel.text(row.type),
-        name: FramedPanel.text(row.name),
-        parentId: FramedPanel.text(row.parentId),
+        id: FramedWorkspace.text(row.id),
+        type: FramedWorkspace.text(row.type),
+        name: FramedWorkspace.text(row.name),
+        parentId: FramedWorkspace.text(row.parentId),
       })),
     };
   }
@@ -1142,7 +1142,7 @@ export class FramedPanel implements PanelInstance {
   /** A file's path from the project's root, as the page says it; null when the page gives none, or one that is not relative. */
   private pathOf(absPath: string): string | null {
     const path = this.deps.relativePath(absPath);
-    return FramedPanel.isRelative(path) ? path : null;
+    return FramedWorkspace.isRelative(path) ? path : null;
   }
 
   /** A path a frame may be told: a string that is not empty, does not start at a root or a drive, and does not climb. */
@@ -1157,32 +1157,32 @@ export class FramedPanel implements PanelInstance {
    * and how it is edited; never where it was written. The file on screen and
    * each params file as paths from the project's root.
    */
-  private parametersOf(source: FramedPanelParameters): Record<string, unknown> {
-    const given = FramedPanel.isRecord(source) ? source : ({} as Partial<FramedPanelParameters>);
-    const configurations = FramedPanel.isRecord(given.configurations) ? given.configurations : null;
-    const rows = FramedPanel.isRecord(configurations?.rows) ? configurations.rows : {};
+  private parametersOf(source: FramedWorkspaceParameters): Record<string, unknown> {
+    const given = FramedWorkspace.isRecord(source) ? source : ({} as Partial<FramedWorkspaceParameters>);
+    const configurations = FramedWorkspace.isRecord(given.configurations) ? given.configurations : null;
+    const rows = FramedWorkspace.isRecord(configurations?.rows) ? configurations.rows : {};
     const names = Array.isArray(configurations?.names)
       ? configurations.names.filter((name): name is string => typeof name === 'string' && Object.hasOwn(rows, name))
       : [];
     const parameters = (Array.isArray(given.params) ? given.params : [])
       // A project parameter is the Parameters column's row, told under `globals`.
-      .filter(param => FramedPanel.isRecord(param) && typeof param.label === 'string' && param.kind !== 'global')
+      .filter(param => FramedWorkspace.isRecord(param) && typeof param.label === 'string' && param.kind !== 'global')
       .map(param => ({
         name: param.label,
-        body: FramedPanel.text(param.body),
-        value: FramedPanel.paramValueOf(param.currentValue),
-        default: FramedPanel.paramValueOf(param.defaultValue),
+        body: FramedWorkspace.text(param.body),
+        value: FramedWorkspace.paramValueOf(param.currentValue),
+        default: FramedWorkspace.paramValueOf(param.defaultValue),
         type: String(param.controlType),
-        ...FramedPanel.controlOf(param),
+        ...FramedWorkspace.controlOf(param),
       }));
     return {
       file: typeof given.file === 'string' ? this.pathOf(given.file) : null,
       kind: given.kind === 'part' || given.kind === 'assembly' ? given.kind : null,
-      unit: FramedPanel.text(given.unit),
+      unit: FramedWorkspace.text(given.unit),
       parameters,
       configuration: typeof configurations?.active === 'string' ? configurations.active : DEFAULT_CONFIGURATION,
-      configurations: names.map(name => ({ name, values: FramedPanel.cellsOf(rows[name]) })),
-      globals: FramedPanel.globalsOf(given.globals),
+      configurations: names.map(name => ({ name, values: FramedWorkspace.cellsOf(rows[name]) })),
+      globals: FramedWorkspace.globalsOf(given.globals),
     };
   }
 
@@ -1196,30 +1196,30 @@ export class FramedPanel implements PanelInstance {
    * none.
    */
   private static globalsOf(snapshot: GlobalParamsSnapshot | null | undefined): Record<string, unknown> | null {
-    if (!FramedPanel.isRecord(snapshot) || !Array.isArray(snapshot.files)) {
+    if (!FramedWorkspace.isRecord(snapshot) || !Array.isArray(snapshot.files)) {
       return null;
     }
     const parameters: Record<string, unknown>[] = [];
     for (const file of snapshot.files) {
-      const path = FramedPanel.isRecord(file) ? file.relPath : null;
-      if (!FramedPanel.isRelative(path) || !Array.isArray(file.params)) {
+      const path = FramedWorkspace.isRecord(file) ? file.relPath : null;
+      if (!FramedWorkspace.isRelative(path) || !Array.isArray(file.params)) {
         continue;
       }
       for (const param of file.params) {
-        if (FramedPanel.isRecord(param) && typeof param.label === 'string' && typeof param.name === 'string') {
+        if (FramedWorkspace.isRecord(param) && typeof param.label === 'string' && typeof param.name === 'string') {
           parameters.push({
             file: path,
             name: param.label,
             identifier: param.name,
-            value: FramedPanel.paramValueOf(param.value),
+            value: FramedWorkspace.paramValueOf(param.value),
             type: String(param.controlType),
             derived: param.derived === true,
-            ...FramedPanel.controlOf(param),
+            ...FramedWorkspace.controlOf(param),
           });
         }
       }
     }
-    return { unit: FramedPanel.text(snapshot.projectUnit), parameters };
+    return { unit: FramedWorkspace.text(snapshot.projectUnit), parameters };
   }
 
   /** What says how a parameter is edited, the fields it has of them: its bounds and step, its choices, whether it takes several, its words and its group. */
@@ -1232,8 +1232,8 @@ export class FramedPanel implements PanelInstance {
     }
     if (Array.isArray(param.options)) {
       made.options = param.options
-        .filter(option => FramedPanel.isRecord(option))
-        .map(option => ({ label: String(option.label), value: FramedPanel.paramValueOf(option.value) }));
+        .filter(option => FramedWorkspace.isRecord(option))
+        .map(option => ({ label: String(option.label), value: FramedWorkspace.paramValueOf(option.value) }));
     }
     if (typeof param.multi === 'boolean') {
       made.multi = param.multi;
@@ -1249,10 +1249,10 @@ export class FramedPanel implements PanelInstance {
   /** A configuration row's cells, label to value, each made anew. */
   private static cellsOf(row: unknown): Record<string, unknown> {
     const cells: Record<string, unknown> = {};
-    if (FramedPanel.isRecord(row)) {
+    if (FramedWorkspace.isRecord(row)) {
       for (const [label, value] of Object.entries(row)) {
         if (label !== '__proto__') {
-          cells[label] = FramedPanel.paramValueOf(value);
+          cells[label] = FramedWorkspace.paramValueOf(value);
         }
       }
     }
@@ -1276,8 +1276,8 @@ export class FramedPanel implements PanelInstance {
    * null: the user's), `transparent` and `fitToModel` true or false (default
    * false). Refused otherwise.
    */
-  private static pictureOf(params: unknown): FramedPanelPicture {
-    const { width, height, view, transparent, fitToModel } = FramedPanel.record(params, PICTURE_FIELDS);
+  private static pictureOf(params: unknown): FramedWorkspacePicture {
+    const { width, height, view, transparent, fitToModel } = FramedWorkspace.record(params, PICTURE_FIELDS);
     for (const side of [width, height]) {
       if (!Number.isSafeInteger(side) || (side as number) < FRAME_PICTURE_MIN_SIDE || (side as number) > FRAME_PICTURE_MAX_SIDE) {
         throw new FrameRefusal('bad-params',
@@ -1326,7 +1326,7 @@ export class FramedPanel implements PanelInstance {
   private heldModel(life: FrameLife, model: unknown, method: string): FrameModel {
     const held = Number.isSafeInteger(model) ? life.models.get(model as number) : undefined;
     if (!held) {
-      throw new FrameRefusal('bad-params', `${method}: "model" is not a model this panel holds: a number model.build answered it, not released since.`);
+      throw new FrameRefusal('bad-params', `${method}: "model" is not a model this workspace holds: a number model.build answered it, not released since.`);
     }
     return held;
   }
@@ -1338,30 +1338,30 @@ export class FramedPanel implements PanelInstance {
    * kept of it — its absolute path, the version the user picked — never
    * from the path the frame sent; it needs no permission. Anything else is
    * refused: a shape that is not that (`bad-params`), a model the user did
-   * not pick for this panel (`denied`, whatever the panel was granted:
+   * not pick for this workspace (`denied`, whatever the workspace was granted:
    * `scene:read` is about the screen).
    */
   private modelTargetOf(life: FrameLife, model: unknown): FrameModelTarget {
     if (model === undefined) {
       if (!this.permissions.has('scene:read')) {
-        throw new FrameRefusal('denied', 'model.build: the model on screen needs the permission "scene:read", which this panel does not declare. '
-          + 'A model the user picked for the panel needs none: name it as parts.pick answered it.');
+        throw new FrameRefusal('denied', 'model.build: the model on screen needs the permission "scene:read", which this workspace does not declare. '
+          + 'A model the user picked for the workspace needs none: name it as parts.pick answered it.');
       }
       return { model: null, file: null };
     }
-    if (!FramedPanel.isRecord(model)) {
+    if (!FramedWorkspace.isRecord(model)) {
       throw new FrameRefusal('bad-params', 'model.build: "model" is { path, exportName } of a pick, as parts.pick answered it; left out, the model on screen.');
     }
-    const { path, exportName } = FramedPanel.record(model, ['path', 'exportName']);
+    const { path, exportName } = FramedWorkspace.record(model, ['path', 'exportName']);
     if (typeof path !== 'string' || path === '' || (exportName !== undefined && (typeof exportName !== 'string' || exportName === ''))) {
       throw new FrameRefusal('bad-params', 'model.build: "model" is { path, exportName } of a pick, as parts.pick answered it; left out, the model on screen.');
     }
     // A pick is always of one export: a file named alone was never picked.
-    const pick = typeof exportName === 'string' ? this.picks.find(this.panel.spec.id, life.document, path, exportName) : null;
+    const pick = typeof exportName === 'string' ? this.picks.find(this.workspace.spec.id, life.document, path, exportName) : null;
     if (!pick) {
-      throw new FrameRefusal('denied', 'model.build: that model was not chosen for this panel in the part picker.');
+      throw new FrameRefusal('denied', 'model.build: that model was not chosen for this workspace in the part picker.');
     }
-    return { model: { path: pick.absPath, exportName: pick.exportName }, file: FramedPanel.pickOf(pick)?.path ?? null };
+    return { model: { path: pick.absPath, exportName: pick.exportName }, file: FramedWorkspace.pickOf(pick)?.path ?? null };
   }
 
   /**
@@ -1375,15 +1375,15 @@ export class FramedPanel implements PanelInstance {
    * most {@link FRAME_MAX_ARGS_BYTES} bytes. Each made anew; refused
    * (`bad-params`) otherwise.
    */
-  private static buildValuesOf(values: unknown, configuration: unknown, queries: unknown): Omit<PanelModelRequest, 'model'> {
-    const request: Omit<PanelModelRequest, 'model'> = {};
+  private static buildValuesOf(values: unknown, configuration: unknown, queries: unknown): Omit<WorkspaceModelRequest, 'model'> {
+    const request: Omit<WorkspaceModelRequest, 'model'> = {};
     if (values !== undefined) {
-      if (!FramedPanel.isRecord(values) || Object.keys(values).length > FRAME_MAX_MODEL_PARAMS) {
+      if (!FramedWorkspace.isRecord(values) || Object.keys(values).length > FRAME_MAX_MODEL_PARAMS) {
         throw new FrameRefusal('bad-params', `model.build: "params" is an object of at most ${FRAME_MAX_MODEL_PARAMS} values, by parameter label.`);
       }
       const given: Record<string, ModelParamValue> = {};
       for (const [name, value] of Object.entries(values)) {
-        const made = FramedPanel.paramValueOf(value);
+        const made = FramedWorkspace.paramValueOf(value);
         const whole = made !== null && (!Array.isArray(value) || (made as unknown[]).length === value.length);
         if (name === '' || name.length > FRAME_MODEL_NAME_MAX_CHARS || !whole) {
           throw new FrameRefusal('bad-params', `model.build: each of "params" is named by a label of 1 to ${FRAME_MODEL_NAME_MAX_CHARS} characters, `
@@ -1404,8 +1404,8 @@ export class FramedPanel implements PanelInstance {
         throw new FrameRefusal('bad-params', `model.build: "queries" is a list of at most ${FRAME_MAX_MODEL_QUERIES} { provider, args? }.`);
       }
       request.queries = queries.map((query): ModelBuildQuery => {
-        const { provider, args } = FramedPanel.record(query, ['provider', 'args']);
-        if (!FramedPanel.isId(provider)) {
+        const { provider, args } = FramedWorkspace.record(query, ['provider', 'args']);
+        if (!FramedWorkspace.isId(provider)) {
           throw new FrameRefusal('bad-params', `model.build: each query's "provider" is a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
         }
         if (args !== undefined && FrameJson.size(args, FRAME_MAX_ARGS_BYTES) < 0) {
@@ -1419,18 +1419,18 @@ export class FramedPanel implements PanelInstance {
 
   /**
    * Build `target` with `request` for the frame of `life`, through the
-   * page's model builds ({@link PanelContext.models}, the host naming the
+   * page's model builds ({@link WorkspaceContext.models}, the host naming the
    * model on screen and the base each starts from): its number, the frame's
    * handle, answered at once. The outcome is told as `model-built` when it
    * comes, a file it was built from changing as `model-changed`; neither
    * once the frame released the handle or is gone.
    */
-  private buildModel(life: FrameLife, target: FrameModelTarget, request: Omit<PanelModelRequest, 'model'>): number {
+  private buildModel(life: FrameLife, target: FrameModelTarget, request: Omit<WorkspaceModelRequest, 'model'>): number {
     life.modelCount += 1;
     const number = life.modelCount;
     const holds = (build: ModelBuild) => life === this.life && life.models.get(number)?.build === build;
     let build: ModelBuild | null = null;
-    build = this.panel.models.build({ ...(target.model ? { model: target.model } : {}), ...request }, {
+    build = this.workspace.models.build({ ...(target.model ? { model: target.model } : {}), ...request }, {
       onChanged: (changed) => {
         if (holds(changed)) {
           this.tell('model-changed', { model: number });
@@ -1442,7 +1442,7 @@ export class FramedPanel implements PanelInstance {
     life.models.set(number, { build: held, file: target.model ? target.file : this.pathOf(held.request.file) });
     void held.built.then((outcome) => {
       if (holds(held)) {
-        this.tell('model-built', FramedPanel.builtOf(number, outcome));
+        this.tell('model-built', FramedWorkspace.builtOf(number, outcome));
       }
     });
     return number;
@@ -1456,17 +1456,17 @@ export class FramedPanel implements PanelInstance {
    * flags are taken and change nothing: an off-screen model has no view of
    * the user's to keep). Refused when the model has nothing to draw.
    */
-  private modelPicture(life: FrameLife, held: FrameModel, picture: FramedPanelPicture): Promise<FrameAnswer> {
+  private modelPicture(life: FrameLife, held: FrameModel, picture: FramedWorkspacePicture): Promise<FrameAnswer> {
     const view = picture.view ?? MODEL_PICTURE_VIEW;
-    return this.panel.models.picture(held.build, { width: picture.width, height: picture.height, view }, life.queries.signal).then(
+    return this.workspace.models.picture(held.build, { width: picture.width, height: picture.height, view }, life.queries.signal).then(
       (png) => {
         if (png === null) {
           throw new FrameRefusal('failed', 'model.screenshot: that model has nothing to draw: it did not build, or built no shape.');
         }
-        return FramedPanel.pictureAnswer(png);
+        return FramedWorkspace.pictureAnswer(png);
       },
       (err) => {
-        throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedPanel.reasonOf(err, 'model.screenshot: the picture could not be drawn.'));
+        throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.screenshot: the picture could not be drawn.'));
       },
     );
   }
@@ -1482,9 +1482,9 @@ export class FramedPanel implements PanelInstance {
   private async modelParameters(held: FrameModel): Promise<Record<string, unknown>> {
     let source: ModelBuildParameters | null;
     try {
-      source = await this.panel.models.parameters(held.build);
+      source = await this.workspace.models.parameters(held.build);
     } catch (err) {
-      throw new FrameRefusal('failed', FramedPanel.reasonOf(err, 'model.parameters: the parameters could not be read.'));
+      throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.parameters: the parameters could not be read.'));
     }
     const outcome = held.build.outcome;
     if (!source || !outcome || (outcome.state !== 'rendered' && outcome.state !== 'build-error')) {
@@ -1494,8 +1494,8 @@ export class FramedPanel implements PanelInstance {
       file: null,
       kind: outcome.kind,
       unit: source.unit,
-      params: source.params as unknown as FramedPanelParameters['params'],
-      configurations: source.configurations as unknown as FramedPanelParameters['configurations'],
+      params: source.params as unknown as FramedWorkspaceParameters['params'],
+      configurations: source.configurations as unknown as FramedWorkspaceParameters['configurations'],
       globals: null,
     });
     return { ...told, file: held.file };
@@ -1519,12 +1519,12 @@ export class FramedPanel implements PanelInstance {
         model,
         state: outcome.state,
         kind: outcome.kind === 'part' || outcome.kind === 'assembly' ? outcome.kind : null,
-        unit: FramedPanel.text(outcome.unit),
+        unit: FramedWorkspace.text(outcome.unit),
         facts: texts(outcome.facts),
         complete: outcome.complete === true,
         configuration: typeof outcome.configuration === 'string' ? outcome.configuration : DEFAULT_CONFIGURATION,
         unusedParams: texts(outcome.unusedParams) ?? [],
-        bounds: FramedPanel.boundsOf(outcome.bounds),
+        bounds: FramedWorkspace.boundsOf(outcome.bounds),
         solidCount: number(outcome.solidCount),
         durationMs: number(outcome.durationMs),
         errors: (Array.isArray(outcome.errors) ? outcome.errors : []).slice(0, FRAME_MAX_MODEL_ERRORS)
@@ -1543,7 +1543,7 @@ export class FramedPanel implements PanelInstance {
     const corner = (value: unknown) => (Array.isArray(value) && value.length === 3 && value.every(n => typeof n === 'number' && Number.isFinite(n))
       ? [...value] as number[]
       : null);
-    if (!FramedPanel.isRecord(bounds)) {
+    if (!FramedWorkspace.isRecord(bounds)) {
       return null;
     }
     const min = corner(bounds.min);
@@ -1558,14 +1558,14 @@ export class FramedPanel implements PanelInstance {
   }
 
   /**
-   * Open the part picker for the frame of `life`, under the panel's title.
+   * Open the part picker for the frame of `life`, under the workspace's title.
    * Answers what the frame is to be told it picked, null when the user
    * cancelled or the frame is gone; what is answered is granted to the
-   * panel first. Rejects (`busy`) when the panel would hold more picks
-   * than it may ({@link PanelPicks.MAX}): nothing is granted.
+   * workspace first. Rejects (`busy`) when the workspace would hold more picks
+   * than it may ({@link WorkspacePicks.MAX}): nothing is granted.
    */
   private pickParts(life: FrameLife, options: PartsPickOptions): Promise<FramePick[] | null> {
-    const session = this.deps.parts!.pick({ ...options, panel: this.panel.spec.title });
+    const session = this.deps.parts!.pick({ ...options, workspace: this.workspace.spec.title });
     life.picker = session;
     return session.result.then(
       picks => this.grant(life, session, picks),
@@ -1575,10 +1575,10 @@ export class FramedPanel implements PanelInstance {
 
   /**
    * The picker of `session` closed with `picks`: those a frame may be told,
-   * kept as the panel's grant for the frame's document while the frame is
+   * kept as the workspace's grant for the frame's document while the frame is
    * the one on screen. The frame is not told of its own grant
    * (`picks-changed`): it is answered. Refused whole (`busy`) past the
-   * panel's limit, with a sentence that says to remove some first.
+   * workspace's limit, with a sentence that says to remove some first.
    */
   private grant(life: FrameLife, session: PartPickSession, picks: readonly PartPick[] | null): FramePick[] | null {
     if (life.picker === session) {
@@ -1590,7 +1590,7 @@ export class FramedPanel implements PanelInstance {
     const told: FramePick[] = [];
     const kept: PartPick[] = [];
     for (const pick of picks) {
-      const one = FramedPanel.pickOf(pick);
+      const one = FramedWorkspace.pickOf(pick);
       if (one) {
         told.push(one);
         kept.push(pick);
@@ -1599,18 +1599,18 @@ export class FramedPanel implements PanelInstance {
     if (told.length === 0) {
       return null;
     }
-    if (!this.picks.grant(this.panel.spec.id, life.document, kept, life)) {
-      throw new FrameRefusal('busy', `parts.pick: ${this.panel.spec.title} can use at most ${PanelPicks.MAX} parts here, `
-        + 'and these would take it past that: remove some first (parts.forget, or the list in the panel\'s title bar), then pick again.');
+    if (!this.picks.grant(this.workspace.spec.id, life.document, kept, life)) {
+      throw new FrameRefusal('busy', `parts.pick: ${this.workspace.spec.title} can use at most ${WorkspacePicks.MAX} parts here, `
+        + 'and these would take it past that: remove some first (parts.forget, or the list in the workspace\'s title bar), then pick again.');
     }
     life.picksTold = JSON.stringify(this.framePicks(life));
     return told;
   }
 
-  /** What the frame of `life` may use now, as it is told it: the panel's picks for its document, each made anew ({@link pickOf}). */
+  /** What the frame of `life` may use now, as it is told it: the workspace's picks for its document, each made anew ({@link pickOf}). */
   private framePicks(life: FrameLife): FramePick[] {
-    return this.picks.list(this.panel.spec.id, life.document)
-      .map(pick => FramedPanel.pickOf(pick))
+    return this.picks.list(this.workspace.spec.id, life.document)
+      .map(pick => FramedWorkspace.pickOf(pick))
       .filter((pick): pick is FramePick => pick !== null);
   }
 
@@ -1638,8 +1638,8 @@ export class FramedPanel implements PanelInstance {
    * A title bar button declared with `pick` was pressed: the picker opens
    * for the frame on screen, and the frame is told what the user chose. A
    * press before the frame's hello, with a picker up, or with no picker
-   * lent, does nothing; a cancel tells nothing. A choice past the panel's
-   * limit is told nobody: the list of what the panel holds opens, saying
+   * lent, does nothing; a cancel tells nothing. A choice past the workspace's
+   * limit is told nobody: the list of what the workspace holds opens, saying
    * to remove some first.
    */
   private pickFromButton(button: string, options: PartsPickOptions): void {
@@ -1656,30 +1656,30 @@ export class FramedPanel implements PanelInstance {
       },
       () => {
         if (life === this.life) {
-          this.picksMenu.open(FramedPanel.fullNote(this.panel.spec.title));
+          this.picksMenu.open(FramedWorkspace.fullNote(this.workspace.spec.title));
         }
       },
     );
   }
 
-  /** What the title bar's list says when the user chose more than the panel may hold. */
+  /** What the title bar's list says when the user chose more than the workspace may hold. */
   static fullNote(title: string): string {
-    return `${title} can use at most ${PanelPicks.MAX} parts here. Remove some, then choose again.`;
+    return `${title} can use at most ${WorkspacePicks.MAX} parts here. Remove some, then choose again.`;
   }
 
   /**
    * The document a frame's `document.read` or `document.write` reaches: the
-   * file whose tab opened the panel when the frame was built, while that
+   * file whose tab opened the workspace when the frame was built, while that
    * tab still holds it. Refused for a frame no document opened, and for a
    * page that lends no way to reach one.
    */
-  private documentOf(life: FrameLife, method: string): { file: string; documents: FramedPanelDocuments } {
+  private documentOf(life: FrameLife, method: string): { file: string; documents: FramedWorkspaceDocuments } {
     const documents = this.deps.documents;
     if (!documents || life.document === null) {
-      throw new FrameRefusal('failed', `${method}: this panel was not opened on a document.`);
+      throw new FrameRefusal('failed', `${method}: this workspace was not opened on a document.`);
     }
-    if (life.document !== this.panel.document) {
-      throw new FrameRefusal('failed', `${method}: the document this panel was opened on is no longer open.`);
+    if (life.document !== this.workspace.document) {
+      throw new FrameRefusal('failed', `${method}: the document this workspace was opened on is no longer open.`);
     }
     return { file: life.document, documents };
   }
@@ -1697,7 +1697,7 @@ export class FramedPanel implements PanelInstance {
    * default. Refused otherwise.
    */
   private static pickOptions(params: unknown): PartsPickOptions {
-    const { kinds, multiple, quantities, hint } = FramedPanel.record(params === null ? {} : params, ['kinds', 'multiple', 'quantities', 'hint']);
+    const { kinds, multiple, quantities, hint } = FramedWorkspace.record(params === null ? {} : params, ['kinds', 'multiple', 'quantities', 'hint']);
     if (kinds !== undefined && (!Array.isArray(kinds) || kinds.length === 0 || !kinds.every(kind => kind === 'part' || kind === 'assembly'))) {
       throw new FrameRefusal('bad-params', 'parts.pick: "kinds" is a list of "part" and "assembly", not empty.');
     }
@@ -1713,7 +1713,7 @@ export class FramedPanel implements PanelInstance {
       kinds: kinds === undefined ? [...PICK_KINDS] : PICK_KINDS.filter(kind => (kinds as unknown[]).includes(kind)),
       multiple: multiple === true,
       quantities: quantities === true,
-      hint: FramedPanel.hintOf(hint),
+      hint: FramedWorkspace.hintOf(hint),
     };
   }
 
@@ -1723,7 +1723,7 @@ export class FramedPanel implements PanelInstance {
    * `quantities` and `hint`; null for one that is not an object.
    */
   static buttonPickOf(raw: unknown): PartsPickOptions | null {
-    if (!FramedPanel.isRecord(raw)) {
+    if (!FramedWorkspace.isRecord(raw)) {
       return null;
     }
     const kinds = Array.isArray(raw.kinds) ? PICK_KINDS.filter(kind => (raw.kinds as unknown[]).includes(kind)) : [];
@@ -1731,13 +1731,13 @@ export class FramedPanel implements PanelInstance {
       kinds: kinds.length > 0 ? kinds : [...PICK_KINDS],
       multiple: raw.multiple === true,
       quantities: raw.quantities === true,
-      hint: FramedPanel.hintOf(raw.hint),
+      hint: FramedWorkspace.hintOf(raw.hint),
     };
   }
 
   /** A picker's hint on one line, cut to its limit; null for none. */
   private static hintOf(hint: unknown): string | null {
-    const text = typeof hint === 'string' ? FramedPanel.oneLine(hint).slice(0, FRAME_HINT_MAX_CHARS) : '';
+    const text = typeof hint === 'string' ? FramedWorkspace.oneLine(hint).slice(0, FRAME_HINT_MAX_CHARS) : '';
     return text === '' ? null : text;
   }
 
@@ -1748,7 +1748,7 @@ export class FramedPanel implements PanelInstance {
    */
   private static pickOf(pick: PartPick): FramePick | null {
     const { path, exportName, kind, name, quantity } = pick ?? ({} as PartPick);
-    if (!FramedPanel.isRelative(path) || typeof exportName !== 'string' || exportName === '' || (kind !== 'part' && kind !== 'assembly')) {
+    if (!FramedWorkspace.isRelative(path) || typeof exportName !== 'string' || exportName === '' || (kind !== 'part' && kind !== 'assembly')) {
       return null;
     }
     const told: FramePick = { path, exportName, kind, name: typeof name === 'string' && name !== '' ? name : exportName };
@@ -1760,7 +1760,7 @@ export class FramedPanel implements PanelInstance {
 
   /** What `parts.describe` answers: the pick as its frame knows it, and the description, made anew field by field. */
   private static descriptionOf(pick: PartPick, description: PartDescription): Record<string, unknown> {
-    const told = FramedPanel.pickOf(pick)!;
+    const told = FramedWorkspace.pickOf(pick)!;
     const text = (value: unknown) => (typeof value === 'string' ? value : null);
     const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
     const parameters = (Array.isArray(description?.parameters) ? description.parameters : []).map((parameter) => {
@@ -1783,7 +1783,7 @@ export class FramedPanel implements PanelInstance {
     });
     const configurations = (Array.isArray(description?.configurations) ? description.configurations : []).map(row => ({
       name: String(row.name),
-      values: FramedPanel.isRecord(row.values) ? { ...row.values } : {},
+      values: FramedWorkspace.isRecord(row.values) ? { ...row.values } : {},
     }));
     const thumbnail = text(description?.thumbnail);
     return {
@@ -1812,11 +1812,11 @@ export class FramedPanel implements PanelInstance {
       throw new FrameRefusal('bad-params', `model.highlight: "entries" is a list of at most ${FRAME_MAX_HIGHLIGHTS}.`);
     }
     return entries.map((entry) => {
-      const { shapeId, kind, index, instanceId, color, dim } = FramedPanel.record(entry, HIGHLIGHT_FIELDS);
-      if (!FramedPanel.isId(shapeId) || (kind !== 'face' && kind !== 'edge') || !Number.isSafeInteger(index) || (index as number) < 0) {
+      const { shapeId, kind, index, instanceId, color, dim } = FramedWorkspace.record(entry, HIGHLIGHT_FIELDS);
+      if (!FramedWorkspace.isId(shapeId) || (kind !== 'face' && kind !== 'edge') || !Number.isSafeInteger(index) || (index as number) < 0) {
         throw new FrameRefusal('bad-params', 'model.highlight: an entry is { shapeId, kind: "face" or "edge", index }, the index a whole number from 0.');
       }
-      if (instanceId !== undefined && !FramedPanel.isId(instanceId)) {
+      if (instanceId !== undefined && !FramedWorkspace.isId(instanceId)) {
         throw new FrameRefusal('bad-params', 'model.highlight: "instanceId" is a string that is not empty.');
       }
       if (color !== undefined && (typeof color !== 'string' || !HEX_COLOR.test(color))) {
@@ -1840,12 +1840,12 @@ export class FramedPanel implements PanelInstance {
   }
 
   /** The selection as a frame is told it: each entry made anew of its three fields. */
-  private static selectionOf(selection: readonly PanelSelection[]): PanelSelection[] {
-    const told: PanelSelection[] = [];
+  private static selectionOf(selection: readonly WorkspaceSelection[]): WorkspaceSelection[] {
+    const told: WorkspaceSelection[] = [];
     for (const entry of selection) {
-      const sub = FramedPanel.subOf(entry.sub);
+      const sub = FramedWorkspace.subOf(entry.sub);
       if (typeof entry.shapeId === 'string' && sub && (sub.type === 'face' || sub.type === 'edge')) {
-        told.push({ shapeId: entry.shapeId, sub: { type: sub.type, index: sub.index }, instanceId: FramedPanel.text(entry.instanceId) });
+        told.push({ shapeId: entry.shapeId, sub: { type: sub.type, index: sub.index }, instanceId: FramedWorkspace.text(entry.instanceId) });
       }
     }
     return told;
@@ -1877,7 +1877,7 @@ export class FramedPanel implements PanelInstance {
   /** What the frame kept through `state.set` or `session.set`: one object under {@link VALUES_KEY}, read as plain JSON; empty when there is none or it is not one. */
   private values(store: { get<T>(key: string, fallback: T): T }): Record<string, unknown> {
     const kept = FrameJson.read(store.get<unknown>(VALUES_KEY, null), FRAME_MAX_STATE_BYTES)?.value;
-    return FramedPanel.isRecord(kept) ? kept : {};
+    return FramedWorkspace.isRecord(kept) ? kept : {};
   }
 
   /**
@@ -1886,7 +1886,7 @@ export class FramedPanel implements PanelInstance {
    * a value that takes the whole past {@link FRAME_MAX_STATE_BYTES}.
    */
   private static withValue(method: string, values: Record<string, unknown>, params: unknown): Record<string, unknown> {
-    const record = FramedPanel.record(params, ['key', 'value']);
+    const record = FramedWorkspace.record(params, ['key', 'value']);
     const { key } = record;
     if (typeof key !== 'string' || key === '' || key.length > FRAME_KEY_MAX_CHARS || key === '__proto__') {
       throw new FrameRefusal('bad-params', `${method}: "key" is a string of 1 to ${FRAME_KEY_MAX_CHARS} characters.`);
@@ -1896,14 +1896,14 @@ export class FramedPanel implements PanelInstance {
     }
     const next = { ...values, [key]: record.value };
     if (FrameJson.size(next, FRAME_MAX_STATE_BYTES) < 0) {
-      throw new FrameRefusal('bad-params', `${method}: the panel would keep more than ${FRAME_MAX_STATE_BYTES} bytes.`);
+      throw new FrameRefusal('bad-params', `${method}: the workspace would keep more than ${FRAME_MAX_STATE_BYTES} bytes.`);
     }
     return next;
   }
 
   /** `params` (or an entry of a list in it) as an object holding no key but `keys`; refused otherwise. */
   private static record(params: unknown, keys: readonly string[]): Record<string, unknown> {
-    if (!FramedPanel.isRecord(params)) {
+    if (!FramedWorkspace.isRecord(params)) {
       throw new FrameRefusal('bad-params', 'An object was expected: "params", or an entry of a list in it.');
     }
     for (const key of Object.keys(params)) {
@@ -1918,7 +1918,7 @@ export class FramedPanel implements PanelInstance {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
   }
 
-  /** A value as a frame may be handed it (what a panel was opened with, the last render): plain JSON of at most `maxBytes`, or null. */
+  /** A value as a frame may be handed it (what a workspace was opened with, the last render): plain JSON of at most `maxBytes`, or null. */
   private static plain(value: unknown, maxBytes = FRAME_MAX_MESSAGE_BYTES): unknown {
     return FrameJson.read(value, maxBytes)?.value ?? null;
   }

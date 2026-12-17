@@ -87,7 +87,7 @@ export function listProjectFiles(): Promise<ProjectListing> {
 /**
  * One kind of project file, as `GET /api/file-kinds` lists it
  * (`server/src/file-kinds.ts`): the suffix the server knows it by, what it
- * is to the project, and — a document — the panel opening it opens.
+ * is to the project, and — a document — the workspace opening it opens.
  */
 export type FileKindInfo = {
   /** Unique: `part`, `params`, a package's `@acme/nest:job`. */
@@ -96,13 +96,13 @@ export type FileKindInfo = {
   suffix: string;
   /** Other suffixes read as the same kind: the part's legacy `.fluid.js`. */
   aliases?: string[];
-  /** `model` renders as the scene; `document` opens its panel; `module` is imported source. */
+  /** `model` renders as the scene; `document` opens its workspace; `module` is imported source. */
   role: 'model' | 'document' | 'module';
   sceneKind?: 'part' | 'assembly';
   /** What one file of the kind is called, as at the start of a sentence: "Part", "Global params". */
   title: string;
-  /** The panel a document opens (`parameters` is the Parameters column). */
-  panel?: string;
+  /** The workspace a document opens, or `parameters`: the Parameters column, the page's own. */
+  workspace?: string;
   workbench?: string;
   subject?: 'import' | 'field' | 'none';
   /** A new file of the kind starts from a template: quick-open offers to create one from a bare name. */

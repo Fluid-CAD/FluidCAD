@@ -96,7 +96,7 @@ const DOCUMENT_EXTENSIONS: readonly string[] = ['.html', '.htm'];
  * beside this module that {@link HtmlDocuments.script} reads. A name that is
  * not listed here is never read from disk.
  */
-const SCRIPTS = ['bridge.js', 'panel-client.js'] as const;
+const SCRIPTS = ['bridge.js', 'workspace-client.js'] as const;
 
 /** The name of a script the server puts in a document. */
 export type HtmlDocumentScript = (typeof SCRIPTS)[number];
@@ -197,9 +197,9 @@ export class HtmlDocuments {
     return HtmlDocuments.script('bridge.js');
   }
 
-  /** The panel client as it is put in a package panel's page, after the bridge (`panel-client.js`). */
-  static panelClientScript(): string {
-    return HtmlDocuments.script('panel-client.js');
+  /** The workspace client as it is put in a package workspace's page, after the bridge (`workspace-client.js`). */
+  static workspaceClientScript(): string {
+    return HtmlDocuments.script('workspace-client.js');
   }
 
   /** Source on one line: comment lines dropped, the rest trimmed and joined. Every statement in a script of {@link SCRIPTS} ends with a semicolon for this. */

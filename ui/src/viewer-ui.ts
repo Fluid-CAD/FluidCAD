@@ -49,7 +49,7 @@ export type { JointsPanelOptions } from './ui/joints-panel';
 export { ConnectorsPanel } from './ui/connectors-panel';
 export type { ConnectorsPanelOptions } from './ui/connectors-panel';
 export { DragReadout } from './ui/drag-readout';
-// A viewing host has no panel host: its animate bar is the standalone one,
+// A viewing host has no workspace host: its animate bar is the standalone one,
 // built as `new AnimateBar(container, host, onClose)` and seated where the
 // app's bottom slot seats it.
 export { StandaloneAnimateBar as AnimateBar } from './ui/animate-bar';

@@ -306,7 +306,7 @@ Without the tool, say where the geometry is by what `resolve_selection` returns 
 
 ## A page beside the model: `show_html`
 
-`show_html` puts an HTML page you write in front of the user, in the Page panel beside the model in their FluidCAD window: a table (a bill of materials, measurements), a chart (a parameter sweep), a report, a comparison of variants. Every client has it, the in-app chat and a standalone MCP client alike. It writes no file and changes no model; `close_html` takes a page down.
+`show_html` puts an HTML page you write in front of the user, in the Page workspace beside the model in their FluidCAD window: a table (a bill of materials, measurements), a chart (a parameter sweep), a report, a comparison of variants. Every client has it, the in-app chat and a standalone MCP client alike. It writes no file and changes no model; `close_html` takes a page down.
 
 **The default is not to call it.** Most answers belong in the chat.
 
@@ -325,7 +325,7 @@ Do not call it:
 
 **The page is isolated and starts bare.** It runs in a sandboxed frame with no access to FluidCAD, the project, cookies or storage, and no network: a CDN script, a remote image or font, fetch and WebSocket all fail. Write self-contained HTML: inline <style> and <script>, pictures as `data:` URLs or inline SVG. None of the app's styles reach it, so carry your own CSS (font, colours, table borders). Links to other pages do not work: print a URL as text the user can copy.
 
-**Size, files and updates.** `html` is at most 1 MiB. A larger page, or one meant to outlive the engine (it forgets its pages when it restarts), is an `.html` file in the project, written with `write_file` and shown by `path`: it may load `.css` files, classic scripts and pictures from its own folder, and the panel reloads it when the file changes. Pass the `id` an earlier call returned to update that page in place, rather than piling up pages.
+**Size, files and updates.** `html` is at most 1 MiB. A larger page, or one meant to outlive the engine (it forgets its pages when it restarts), is an `.html` file in the project, written with `write_file` and shown by `path`: it may load `.css` files, classic scripts and pictures from its own folder, and the workspace reloads it when the file changes. Pass the `id` an earlier call returned to update that page in place, rather than piling up pages.
 
 **Read the answer.** `shown: false` means no FluidCAD window open on the project loaded the page in time, usually because none is open: the page is kept, under "Page" in the window's Quick Find once one is open, so tell the user rather than calling again. `errors` are what the page reported while loading and just after: script errors, unhandled rejections, and loads its isolation blocked. You cannot see the page, so `errors` is your only feedback: fix them and show it again under the same `id`.
 

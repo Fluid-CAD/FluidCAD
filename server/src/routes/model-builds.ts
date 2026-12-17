@@ -17,13 +17,13 @@ import { PackagePartFiles } from '../part-catalog/walk.ts';
 import { ScratchBuildRequests } from './scratch-build.ts';
 import { ModelBuildAnswers } from './model-build-answers.ts';
 
-/** A panel's off-screen build, as the route hands it to the engine: always the panels' store, always reusing a kept build. */
-export type ModelBuildRequest = ScratchBuildRequest & { store: 'panel'; reuse: true; base: ScratchBuildBase };
+/** A workspace's off-screen build, as the route hands it to the engine: always the workspaces' store, always reusing a kept build. */
+export type ModelBuildRequest = ScratchBuildRequest & { store: 'workspace'; reuse: true; base: ScratchBuildBase };
 
 /**
  * Body validation for `POST /model-builds`. Everything in the body is
- * untrusted — a page relaying what a panel asked for. Unlike the scratch
- * build's, this body has no `source`: a panel names a file to build and
+ * untrusted — a page relaying what a workspace asked for. Unlike the scratch
+ * build's, this body has no `source`: a workspace names a file to build and
  * never sends text the engine would evaluate (`docs/offscreen-models-plan.md`
  * 3.3); a body that sends one, or any field this route does not know, is
  * refused.
@@ -37,7 +37,7 @@ export type ModelBuildRequest = ScratchBuildRequest & { store: 'panel'; reuse: t
  * version the project pins, else the library's newest
  * (`PackagePartFiles.list`).
  *
- * `base` is `literals` unless the body asks for `session`: a model a panel
+ * `base` is `literals` unless the body asks for `session`: a model a workspace
  * names is built from its source alone (D28); only the page's request for
  * the model on screen, built differently, starts from the session.
  */
@@ -89,7 +89,7 @@ export class ModelBuildRequests {
     }
     return {
       file: resolved.absPath,
-      store: 'panel',
+      store: 'workspace',
       reuse: true,
       base: (base as ScratchBuildBase | undefined) ?? 'literals',
       ...(exportName !== undefined ? { exportName: exportName as string } : {}),
@@ -206,7 +206,7 @@ type QueuedBuild = {
 };
 
 /**
- * The panels' builds, one at a time, behind the user's renders
+ * The workspaces' builds, one at a time, behind the user's renders
  * (`docs/offscreen-models-plan.md`, D34).
  *
  * The engine's lock is one promise chain, first come, first served. Handed
@@ -295,11 +295,11 @@ export class ModelBuildQueue {
 }
 
 /**
- * The panels' off-screen builds (`docs/offscreen-models-plan.md`, WP
+ * The workspaces' off-screen builds (`docs/offscreen-models-plan.md`, WP
  * 5.11b.2): a project model or an installed package's part built with
  * values and a row of the request's, without touching what the user sees —
  * the scratch build (`FluidCadServer.scratchBuild`) in a store of the
- * panels' own (`panelBuilds`), reached only through this route, which
+ * workspaces' own (`workspaceBuilds`), reached only through this route, which
  * takes no model text.
  *
  * `POST /model-builds { file, exportName?, params?, configuration?, base?,
@@ -309,7 +309,7 @@ export class ModelBuildQueue {
  * unused parameters, exports, bounds, solid count, time, each failed
  * feature's row and message, and `reads`, the project files it read by
  * their project-relative paths (for the page, to tell a build's holder
- * when a file it imports changes; never a panel's to see); for a compile
+ * when a file it imports changes; never a workspace's to see); for a compile
  * error, its message only. Paths
  * are named, never absolute, and no source text is sent (D33). A kept build
  * of the same inputs answers when it can (`reused: true`). The builds go
@@ -326,14 +326,14 @@ export class ModelBuildQueue {
  * `GET /model-builds/:id/meshes` → the build's rows with whole meshes
  * (`ScratchBuildMeshes`) for the page to draw; `GET /model-builds/:id/answers`
  * → `{ answers }`, what the providers its request named answered, in order.
- * Both 404 once the panels' store let the build go, and for an id of the
- * chat's store (`/scratch-build/:id/meshes` refuses the panels' ids alike).
+ * Both 404 once the workspaces' store let the build go, and for an id of the
+ * chat's store (`/scratch-build/:id/meshes` refuses the workspaces' ids alike).
  *
  * The model on screen with no values at all is never built here: the page
  * answers it from the live scene.
  */
 export function createModelBuildsRouter(
-  fluidCadServer: Pick<FluidCadServer, 'scratchBuild' | 'engineTurns' | 'panelBuilds' | 'scratchAnswers' | 'scratchReads' | 'describeMissingEngine'>,
+  fluidCadServer: Pick<FluidCadServer, 'scratchBuild' | 'engineTurns' | 'workspaceBuilds' | 'scratchAnswers' | 'scratchReads' | 'describeMissingEngine'>,
   projectPath: string,
 ): Router {
   const router = Router();
@@ -370,7 +370,7 @@ export function createModelBuildsRouter(
         return;
       }
       // What the build read is its kept fingerprint's: read now, while the build is surely kept (the newest always is).
-      const reads = outcome.state === 'compile-error' ? [] : fluidCadServer.scratchReads(outcome.id, 'panel') ?? [];
+      const reads = outcome.state === 'compile-error' ? [] : fluidCadServer.scratchReads(outcome.id, 'workspace') ?? [];
       res.json(ModelBuildAnswers.outcome(outcome, projectPath, request.exportName ?? null, reads));
     } catch (err) {
       if (gaveUp.signal.aborted) {
@@ -390,7 +390,7 @@ export function createModelBuildsRouter(
 
   router.get('/model-builds/:id/meshes', (req, res) => {
     const id = req.params.id;
-    const meshes = ScratchBuildStore.isId(id) ? fluidCadServer.panelBuilds.get(id) : null;
+    const meshes = ScratchBuildStore.isId(id) ? fluidCadServer.workspaceBuilds.get(id) : null;
     if (!meshes) {
       res.status(404).json({ error: 'No such model build: it was never made, or it is no longer kept. Build it again.' });
       return;
@@ -401,7 +401,7 @@ export function createModelBuildsRouter(
 
   router.get('/model-builds/:id/answers', (req, res) => {
     const id = req.params.id;
-    const answers = ScratchBuildStore.isId(id) ? fluidCadServer.scratchAnswers(id, 'panel') : null;
+    const answers = ScratchBuildStore.isId(id) ? fluidCadServer.scratchAnswers(id, 'workspace') : null;
     if (!answers) {
       res.status(404).json({ error: 'No such model build: it was never made, or it is no longer kept. Build it again.' });
       return;

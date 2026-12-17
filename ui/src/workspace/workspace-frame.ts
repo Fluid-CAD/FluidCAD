@@ -2,18 +2,18 @@ import { ICON_CLOSE } from '../ui/icons';
 import { iconImage } from '../ui/object-icons';
 import { TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE, TOOLBAR_BTN_LABEL } from '../ui/toolbar-styles';
 import type { CommandRegistry } from './commands';
-import type { PanelCommand, PanelSpec, PanelSurface } from './panel';
+import type { WorkspaceCommand, WorkspaceSpec, WorkspaceSurface } from './workspace';
 
 const BUTTON = 'btn btn-ghost btn-square btn-xs shrink-0 text-base-content/60 hover:text-base-content';
 
-/** How a panel's frame is built, beyond its spec. */
-export type PanelFrameOptions = {
+/** How a workspace's frame is built, beyond its spec. */
+export type WorkspaceFrameOptions = {
   /** What the close button does. */
   onClose?: () => void;
   /** The page's commands, which the buttons are drawn from. */
   registry?: CommandRegistry;
   /**
-   * The page has a toolbar a `full` panel's buttons go on ({@link PanelFrame.tools}),
+   * The page has a toolbar a `full` workspace's buttons go on ({@link WorkspaceFrame.tools}),
    * in place of the title bar.
    */
   toolbar?: boolean;
@@ -35,98 +35,98 @@ type ButtonView = {
 };
 
 /**
- * A panel's element: the title bar — the title, the panel's own header
+ * A workspace's element: the title bar — the title, the workspace's own header
  * content, the buttons its spec declares and the close button — over the
- * body the panel fills. Pure DOM, hidden until {@link setVisible}; where it
+ * body the workspace fills. Pure DOM, hidden until {@link setVisible}; where it
  * sits, and over what, is the host's to say.
  *
  * Given the page's commands, the buttons are the commands whose toolbar is
- * the panel's (`panel:<id>`; the host registers the spec's there as
- * `<panel id>.<command id>`): a press runs the command, and each button
+ * the workspace's (`workspace:<id>`; the host registers the spec's there as
+ * `<workspace id>.<command id>`): a press runs the command, and each button
  * shows its command's state, whoever set it. Without, each button is the
  * frame's own.
  *
  * With `chrome: 'none'` the frame is the body alone, with no surface of its
- * own: the panel draws everything, its close button too.
+ * own: the workspace draws everything, its close button too.
  *
- * A panel of the `full` slot has no close button: it is a document tab's
+ * A workspace of the `full` slot has no close button: it is a document tab's
  * content, and the tab is what opens and closes it. On a page with a
  * toolbar its buttons are not in its title bar either but toolbar cells,
  * in {@link tools}, which the host puts on the page's toolbar in place of
- * the model's tools while the panel is open.
+ * the model's tools while the workspace is open.
  */
-export class PanelFrame implements PanelSurface {
+export class WorkspaceFrame implements WorkspaceSurface {
   readonly root: HTMLDivElement;
   readonly header: HTMLElement;
   readonly body: HTMLElement;
-  /** A `full` panel's buttons as toolbar cells, for the page's toolbar; null for any other panel, and on a page without a toolbar. */
+  /** A `full` workspace's buttons as toolbar cells, for the page's toolbar; null for any other workspace, and on a page without a toolbar. */
   readonly tools: HTMLElement | null = null;
   /** The buttons, by their `data-ref`. */
   private readonly commands = new Map<string, FrameCommand | RegisteredButton>();
   private readonly unsubscribe: () => void = () => {};
 
-  /** The toolbar a panel's commands name: `panel:<panel id>`. */
-  static toolbarOf(panelId: string): string {
-    return `panel:${panelId}`;
+  /** The toolbar a workspace's commands name: `workspace:<workspace id>`. */
+  static toolbarOf(workspaceId: string): string {
+    return `workspace:${workspaceId}`;
   }
 
-  /** The command id of a panel's button: `<panel id>.<command id>`. */
-  static commandId(panelId: string, commandId: string): string {
-    return `${panelId}.${commandId}`;
+  /** The command id of a workspace's button: `<workspace id>.<command id>`. */
+  static commandId(workspaceId: string, commandId: string): string {
+    return `${workspaceId}.${commandId}`;
   }
 
-  constructor(host: HTMLElement, readonly spec: PanelSpec, options: PanelFrameOptions = {}) {
+  constructor(host: HTMLElement, readonly spec: WorkspaceSpec, options: WorkspaceFrameOptions = {}) {
     const { onClose = () => {}, registry } = options;
     this.root = document.createElement('div');
-    this.root.className = 'fluidcad-panel absolute hidden flex flex-col select-none';
-    this.root.dataset.ref = 'panel';
-    this.root.dataset.panel = spec.id;
+    this.root.className = 'fluidcad-workspace absolute hidden flex flex-col select-none';
+    this.root.dataset.ref = 'workspace';
+    this.root.dataset.workspace = spec.id;
     if (spec.chrome === 'none') {
       if (spec.commands?.length) {
-        throw new Error(`Panel "${spec.id}" has no title bar for its commands.`);
+        throw new Error(`Workspace "${spec.id}" has no title bar for its commands.`);
       }
       // Never shown: there is no bar to hold it.
       this.header = document.createElement('div');
-      this.body = PanelFrame.bodyElement();
+      this.body = WorkspaceFrame.bodyElement();
       this.root.appendChild(this.body);
       host.appendChild(this.root);
       return;
     }
     this.root.classList.add('panel-bg', 'border-base-content/10', 'text-base-content');
     this.root.innerHTML = `
-      <div data-ref="panel-bar" class="flex items-center gap-2 px-3 h-10 shrink-0 border-b border-base-content/10">
-        <span data-ref="panel-title" class="text-sm font-medium text-base-content/90 whitespace-nowrap shrink-0"></span>
-        <div data-ref="panel-header" class="contents"></div>
+      <div data-ref="workspace-bar" class="flex items-center gap-2 px-3 h-10 shrink-0 border-b border-base-content/10">
+        <span data-ref="workspace-title" class="text-sm font-medium text-base-content/90 whitespace-nowrap shrink-0"></span>
+        <div data-ref="workspace-header" class="contents"></div>
       </div>
     `;
-    const bar = this.root.querySelector<HTMLElement>('[data-ref="panel-bar"]')!;
-    this.root.querySelector('[data-ref="panel-title"]')!.textContent = spec.title;
-    this.header = this.root.querySelector<HTMLElement>('[data-ref="panel-header"]')!;
-    this.body = PanelFrame.bodyElement();
+    const bar = this.root.querySelector<HTMLElement>('[data-ref="workspace-bar"]')!;
+    this.root.querySelector('[data-ref="workspace-title"]')!.textContent = spec.title;
+    this.header = this.root.querySelector<HTMLElement>('[data-ref="workspace-header"]')!;
+    this.body = WorkspaceFrame.bodyElement();
     this.root.appendChild(this.body);
     let tools: HTMLElement | null = null;
     if (spec.slot === 'full' && options.toolbar) {
       tools = document.createElement('div');
-      tools.dataset.ref = 'panel-tools';
-      tools.dataset.panel = spec.id;
+      tools.dataset.ref = 'workspace-tools';
+      tools.dataset.workspace = spec.id;
       tools.className = 'flex items-center gap-0.5 shrink-0';
       this.tools = tools;
     }
     const declared = new Map((spec.commands ?? []).map(command => [command.id, command]));
     const draw = (ref: string, tip: string, icon: ButtonIcon): ButtonView => {
       if (!tools) {
-        const view = PanelFrame.button(ref, tip, icon);
+        const view = WorkspaceFrame.button(ref, tip, icon);
         bar.appendChild(view.outer);
         return view;
       }
       const command = declared.get(ref);
-      const view = PanelFrame.toolButton(ref, tip, command?.label ?? command?.title ?? tip, icon);
+      const view = WorkspaceFrame.toolButton(ref, tip, command?.label ?? command?.title ?? tip, icon);
       tools.appendChild(view.outer);
       return view;
     };
     if (registry) {
-      const toolbar = PanelFrame.toolbarOf(spec.id);
-      const prefix = PanelFrame.commandId(spec.id, '');
+      const toolbar = WorkspaceFrame.toolbarOf(spec.id);
+      const prefix = WorkspaceFrame.commandId(spec.id, '');
       const buttons: RegisteredButton[] = [];
       for (const command of registry.list()) {
         if (command.toolbar !== toolbar) {
@@ -156,7 +156,7 @@ export class PanelFrame implements PanelSurface {
       }
     }
     if (spec.slot !== 'full') {
-      const close = PanelFrame.button('close', spec.closeTitle ?? `Close ${spec.title}`, { icon: ICON_CLOSE });
+      const close = WorkspaceFrame.button('close', spec.closeTitle ?? `Close ${spec.title}`, { icon: ICON_CLOSE });
       close.button.addEventListener('click', () => onClose());
       bar.appendChild(close.outer);
     }
@@ -171,17 +171,17 @@ export class PanelFrame implements PanelSurface {
     this.root.classList.toggle('hidden', !visible);
   }
 
-  command(id: string): PanelCommand {
+  command(id: string): WorkspaceCommand {
     const command = this.commands.get(id);
     if (!command) {
-      throw new Error(`Panel "${this.spec.id}" declares no command "${id}".`);
+      throw new Error(`Workspace "${this.spec.id}" declares no command "${id}".`);
     }
     return command;
   }
 
   /**
-   * What the button `id` does, run from anywhere: the handler the panel
-   * gave it ({@link PanelCommand.onRun}). The host's command runs this.
+   * What the button `id` does, run from anywhere: the handler the workspace
+   * gave it ({@link WorkspaceCommand.onRun}). The host's command runs this.
    */
   runCommand(id: string): void {
     this.commands.get(id)?.fire();
@@ -195,7 +195,7 @@ export class PanelFrame implements PanelSurface {
 
   private static bodyElement(): HTMLDivElement {
     const body = document.createElement('div');
-    body.dataset.ref = 'panel-body';
+    body.dataset.ref = 'workspace-body';
     body.className = 'flex-1 min-h-0 flex flex-col';
     return body;
   }
@@ -223,7 +223,7 @@ export class PanelFrame implements PanelSurface {
     button.dataset.ref = ref;
     button.className = BUTTON;
     button.title = title;
-    button.appendChild(PanelFrame.picture(look, '[&>svg]:size-4', 'block size-4 object-contain pointer-events-none'));
+    button.appendChild(WorkspaceFrame.picture(look, '[&>svg]:size-4', 'block size-4 object-contain pointer-events-none'));
     return {
       button,
       outer: button,
@@ -243,7 +243,7 @@ export class PanelFrame implements PanelSurface {
     button.dataset.ref = ref;
     button.className = TOOLBAR_BTN_BASE;
     button.setAttribute('aria-label', tip);
-    button.appendChild(PanelFrame.picture(look, 'w-7 h-7 shrink-0 flex items-center justify-center [&>svg]:w-6 [&>svg]:h-6', 'w-6 h-6 object-contain pointer-events-none'));
+    button.appendChild(WorkspaceFrame.picture(look, 'w-7 h-7 shrink-0 flex items-center justify-center [&>svg]:w-6 [&>svg]:h-6', 'w-6 h-6 object-contain pointer-events-none'));
     const caption = document.createElement('span');
     caption.className = TOOLBAR_BTN_LABEL;
     caption.textContent = label;
@@ -265,8 +265,8 @@ export class PanelFrame implements PanelSurface {
   }
 }
 
-/** A button that is the frame's own: a press runs the panel's handler. */
-class FrameCommand implements PanelCommand {
+/** A button that is the frame's own: a press runs the workspace's handler. */
+class FrameCommand implements WorkspaceCommand {
   private handler: (() => void) | null = null;
 
   constructor(private readonly view: ButtonView, private readonly toggle: boolean) {
@@ -296,11 +296,11 @@ class FrameCommand implements PanelCommand {
 /**
  * A button that is a command of the page: a press runs the command, and the
  * button shows the command's state — hidden, refused (its reason the
- * tooltip), pressed. The panel drives it through the command, so Quick Find
- * and a shortcut see what the button shows. The handler the panel gives
+ * tooltip), pressed. The workspace drives it through the command, so Quick Find
+ * and a shortcut see what the button shows. The handler the workspace gives
  * ({@link onRun}) is what the command runs, through the host.
  */
-class RegisteredButton implements PanelCommand {
+class RegisteredButton implements WorkspaceCommand {
   private handler: (() => void) | null = null;
 
   constructor(

@@ -65,7 +65,7 @@ export const SDK_MINOR = 2;
  *
  * For SDK minor 2 it is 0.2.0. Package providers came after the 0.1.0
  * release, and the next release is 0.2.0, the first to load them: the
- * version is set ahead of that release, as {@link PANEL_API_SINCE} is.
+ * version is set ahead of that release, as {@link WORKSPACE_API_SINCE} is.
  */
 export const SDK_MINOR_SINCE = '0.2.0';
 
@@ -88,38 +88,38 @@ export const SDK_REVISION_SINCE: Readonly<Record<number, string>> = Object.freez
 });
 
 /**
- * The version of what a package's panel may rely on: the frame protocol a
- * panel's page speaks with the app (the methods it may call, the events it
+ * The version of what a package's workspace may rely on: the frame protocol a
+ * workspace's page speaks with the app (the methods it may call, the events it
  * is told, what `init` carries; `ui/src/workspace/frame-bridge.ts`) and
- * the manifest keys that declare panels and commands. `fluidcad pack`
- * writes it into the manifest of a package with panels (`panelApi`), and
- * an engine whose version is lower refuses that package's panels, saying
+ * the manifest keys that declare workspaces and commands. `fluidcad pack`
+ * writes it into the manifest of a package with workspaces (`workspaceApi`), and
+ * an engine whose version is lower refuses that package's workspaces, saying
  * a newer FluidCAD is needed, and loads the rest of it: a package's
- * features and parts do not depend on its panels.
+ * features and parts do not depend on its workspaces.
  *
- * Bump it when a panel written for the old version could fail on the new
+ * Bump it when a workspace written for the old version could fail on the new
  * one: a removed or renamed method or event, a field that changed meaning.
  * An added method, event or field is not a bump: a page that does not use
  * it never sees it, and one that does finds it missing on an older engine
  * and is told so (`unknown-method`).
  *
  * The page keeps the same number as `FRAME_API_VERSION`, and the frame's
- * client (`server/src/html-view/panel-client.js`) says it in its `hello`;
- * `server/tests/panel-api-version.test.ts` fails when the three differ.
+ * client (`server/src/html-view/workspace-client.js`) says it in its `hello`;
+ * `server/tests/workspace-api-version.test.ts` fails when the three differ.
  */
-export const PANEL_API_VERSION = 1;
+export const WORKSPACE_API_VERSION = 1;
 
 /**
- * The first FluidCAD version that reads a package's panels: the lowest
- * `minEngine` a package with panels may declare, since an older engine
+ * The first FluidCAD version that reads a package's workspaces: the lowest
+ * `minEngine` a package with workspaces may declare, since an older engine
  * shows none of them and cannot say why. `fluidcad pack` refuses an older
  * one, so a package's `minEngine` alone says which FluidCAD it needs.
  *
- * Set it to the version of the release that first ships panels when that
+ * Set it to the version of the release that first ships workspaces when that
  * release is cut, as {@link SDK_MINOR_SINCE} was set. It stays as it is
- * when {@link PANEL_API_VERSION} is bumped: from this version on, an
- * engine reads `panelApi` and refuses only the panels of a package whose
- * panel API it lacks, so raising this floor with each bump would turn
+ * when {@link WORKSPACE_API_VERSION} is bumped: from this version on, an
+ * engine reads `workspaceApi` and refuses only the workspaces of a package whose
+ * workspace API it lacks, so raising this floor with each bump would turn
  * that into a refusal of the whole package on every older engine.
  */
-export const PANEL_API_SINCE = '0.2.0';
+export const WORKSPACE_API_SINCE = '0.2.0';

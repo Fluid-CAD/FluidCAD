@@ -43,7 +43,7 @@ export type HtmlViewRouterDeps = {
 };
 
 /**
- * HTML views (plan 2.9): a document shown in the page's Page panel, beside
+ * HTML views (plan 2.9): a document shown in the page's Page workspace, beside
  * the model, isolated so the page can show anything and reach nothing.
  *
  * | Route | |

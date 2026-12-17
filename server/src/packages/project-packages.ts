@@ -186,7 +186,7 @@ export class ProjectPackages {
   /**
    * Refuse to pin `name`, whose manifest is `manifest`, when one of its
    * kinds of document opens a suffix that another package the project pins
-   * already opens: a file of the suffix can open only one panel. Thrown
+   * already opens: a file of the suffix can open only one workspace. Thrown
    * (`document-suffix`, a 409) before anything is installed, copied or
    * written, naming both packages. A package installed into the library
    * alone is never refused for this: the file kinds then leave the later
@@ -218,7 +218,7 @@ export class ProjectPackages {
         if (held) {
           throw new PackagePinError('document-suffix',
             `${name} opens ${document.suffix} files (${document.title}), and ${other}, which this project uses, already opens them (${held.title}). ` +
-            `A file can open only one package's panel, so ${name} was not added to the project. Remove ${other} from the project first to use ${name} here.`);
+            `A file can open only one package's workspace, so ${name} was not added to the project. Remove ${other} from the project first to use ${name} here.`);
         }
       }
     }

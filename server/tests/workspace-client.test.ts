@@ -4,17 +4,17 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HtmlDocuments } from '../src/html-view/html-document.ts';
 
-// The panel client (docs/workspace-panels-plan.md, 2.11, WP 5.3a): the script
-// the server puts in a package panel's page, which gives the page
-// `window.fluidcad.panel`. It is run here as it is served — on one line — in
+// The workspace client (docs/workspace-panels-plan.md, 2.11, WP 5.3a): the script
+// the server puts in a package workspace's page, which gives the page
+// `window.fluidcad.workspace`. It is run here as it is served — on one line — in
 // the window of a real frame, whose parent is this test's page: what the
 // client posts lands on a spy of the parent's postMessage, and the host's
 // side is played by messages dispatched on the frame's window.
 
 const CHANNEL = 'fluidcad-frame';
-const source = HtmlDocuments.panelClientScript();
+const source = HtmlDocuments.workspaceClientScript();
 
-type Panel = {
+type Workspace = {
   ready: Promise<any>;
   request(method: string, params?: unknown): Promise<any>;
   on(name: string, listener: (data: any) => void): () => void;
@@ -30,7 +30,7 @@ type Panel = {
 };
 
 let frame: HTMLIFrameElement;
-let page: Window & { fluidcad?: { panel: Panel } };
+let page: Window & { fluidcad?: { workspace: Workspace } };
 /** The frame's parent, as the frame's window names it: the host. */
 let host: Window;
 /** What the client posted to its parent, in order. */
@@ -52,7 +52,7 @@ const THEME = { name: 'fluidcad-light', scheme: 'light', vars: { '--color-base-1
 
 function init(extra: object = {}): object {
   return envelope({
-    type: 'init', api: 1, token: 'tok-1', panel: { id: '@acme/nest:sheets', title: 'Sheets' }, permissions: [],
+    type: 'init', api: 1, token: 'tok-1', workspace: { id: '@acme/nest:sheets', title: 'Sheets' }, permissions: [],
     theme: THEME, layout: { stacked: true }, state: { fold: true }, sessionValues: { zoom: 2 }, show: { args: { part: 'p1' } },
     ...extra,
   });
@@ -80,10 +80,10 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-describe('panel-client.js', () => {
-  it('is read from panel-client.js, on one line, parses, and cannot close the script element it is put in', () => {
-    expect(source).toBe(HtmlDocuments.compact(fs.readFileSync(path.join(import.meta.dirname, '../src/html-view/panel-client.js'), 'utf8')));
-    expect(source).toBe(HtmlDocuments.script('panel-client.js'));
+describe('workspace-client.js', () => {
+  it('is read from workspace-client.js, on one line, parses, and cannot close the script element it is put in', () => {
+    expect(source).toBe(HtmlDocuments.compact(fs.readFileSync(path.join(import.meta.dirname, '../src/html-view/workspace-client.js'), 'utf8')));
+    expect(source).toBe(HtmlDocuments.script('workspace-client.js'));
     expect(source).not.toContain('\n');
     expect(source.toLowerCase()).not.toContain('</script');
     expect(source).not.toContain('<!--');
@@ -93,47 +93,47 @@ describe('panel-client.js', () => {
   it('posts hello first, to its parent with target *, before anything else', () => {
     expect(host === page).toBe(false);
     expect(posted).toEqual([{ channel: CHANNEL, version: 1, type: 'hello', api: 1, target: '*' }]);
-    expect(typeof page.fluidcad!.panel.request).toBe('function');
+    expect(typeof page.fluidcad!.workspace.request).toBe('function');
   });
 
   it('resolves ready on init, with what the host said, and holds the state, the session values, the theme and the layout', async () => {
-    const panel = page.fluidcad!.panel;
+    const workspace = page.fluidcad!.workspace;
     let ready: any = null;
-    void panel.ready.then((value) => {
+    void workspace.ready.then((value) => {
       ready = value;
     });
     await settle();
     expect(ready).toBeNull();
-    expect(panel.state.get('fold', 'unset')).toBe('unset');
+    expect(workspace.state.get('fold', 'unset')).toBe('unset');
     tell(init());
     await settle();
     expect(ready).toEqual({
-      api: 1, panel: { id: '@acme/nest:sheets', title: 'Sheets' }, permissions: [],
+      api: 1, workspace: { id: '@acme/nest:sheets', title: 'Sheets' }, permissions: [],
       theme: THEME, layout: { stacked: true }, show: { args: { part: 'p1' } },
       // No scene:read: the host said nothing of the scene.
       scene: null,
     });
-    expect(panel.state.get('fold', false)).toBe(true);
-    expect(panel.state.get('other', 'fallback')).toBe('fallback');
-    expect(panel.session.get('zoom', 1)).toBe(2);
-    expect(panel.theme).toEqual(THEME);
-    expect(panel.layout).toEqual({ stacked: true });
+    expect(workspace.state.get('fold', false)).toBe(true);
+    expect(workspace.state.get('other', 'fallback')).toBe('fallback');
+    expect(workspace.session.get('zoom', 1)).toBe(2);
+    expect(workspace.theme).toEqual(THEME);
+    expect(workspace.layout).toEqual({ stacked: true });
   });
 
-  it('hands on the last render init carries, for a panel with scene:read', async () => {
+  it('hands on the last render init carries, for a workspace with scene:read', async () => {
     const scene = { filePath: 'parts/bracket.fluid.js', kind: 'part', facts: ['sheetMetal'], complete: true, activeRow: null, rows: [{ id: 'r1', type: 'extrude', name: 'Base', parentId: null }] };
     tell(init({ permissions: ['scene:read'], scene }));
-    expect((await page.fluidcad!.panel.ready).scene).toEqual(scene);
+    expect((await page.fluidcad!.workspace.ready).scene).toEqual(scene);
   });
 
   it('takes the first init only: a second cannot change the token', async () => {
-    const panel = page.fluidcad!.panel;
+    const workspace = page.fluidcad!.workspace;
     tell(init());
     tell(init({ token: 'tok-2', state: { fold: false } }));
-    void panel.request('panel.close').catch(() => undefined);
+    void workspace.request('workspace.close').catch(() => undefined);
     await settle();
     expect(requests()[0].token).toBe('tok-1');
-    expect(panel.state.get('fold', null)).toBe(true);
+    expect(workspace.state.get('fold', null)).toBe(true);
   });
 
   it('sets the theme\'s variables and color-scheme on its root, on init and on every theme event', async () => {
@@ -144,22 +144,22 @@ describe('panel-client.js', () => {
     expect(root.style.getPropertyValue('color-scheme')).toBe('light');
     const dark = { name: 'fluidcad-dark', scheme: 'dark', vars: { '--color-base-100': '#1e1e1e', color: 'red', '--color-primary': 7 } };
     const seen: any[] = [];
-    page.fluidcad!.panel.on('theme', theme => seen.push(theme));
+    page.fluidcad!.workspace.on('theme', theme => seen.push(theme));
     tell(envelope({ type: 'event', name: 'theme', data: dark }));
     expect(root.style.getPropertyValue('--color-base-100')).toBe('#1e1e1e');
     expect(root.style.getPropertyValue('color-scheme')).toBe('dark');
     // Only custom properties with a string value are set.
     expect(root.style.getPropertyValue('color')).toBe('');
     expect(root.style.getPropertyValue('--color-primary')).toBe('#0969da');
-    expect(page.fluidcad!.panel.theme).toEqual(dark);
+    expect(page.fluidcad!.workspace.theme).toEqual(dark);
     expect(seen).toEqual([dark]);
   });
 
   it('sends a request with a new id and the token, resolves it on its response and rejects it on a refusal', async () => {
-    const panel = page.fluidcad!.panel;
+    const workspace = page.fluidcad!.workspace;
     tell(init());
-    const first = panel.request('state.set', { key: 'a', value: 1 });
-    const second = panel.request('data.query', { provider: 'flat' });
+    const first = workspace.request('state.set', { key: 'a', value: 1 });
+    const second = workspace.request('data.query', { provider: 'flat' });
     await settle();
     const [one, two] = requests();
     expect(one).toMatchObject({ channel: CHANNEL, version: 1, type: 'request', token: 'tok-1', method: 'state.set', params: { key: 'a', value: 1 }, target: '*' });
@@ -176,15 +176,15 @@ describe('panel-client.js', () => {
   });
 
   it('sends a request made before init once init came, with its token', async () => {
-    const panel = page.fluidcad!.panel;
-    const early = panel.state.set('fold', false);
+    const workspace = page.fluidcad!.workspace;
+    const early = workspace.state.set('fold', false);
     await settle();
     expect(requests()).toEqual([]);
     // What the page set before init stays over what init brings.
-    expect(panel.state.get('fold', null)).toBe(false);
+    expect(workspace.state.get('fold', null)).toBe(false);
     tell(init());
     await settle();
-    expect(panel.state.get('fold', null)).toBe(false);
+    expect(workspace.state.get('fold', null)).toBe(false);
     const [sent] = requests();
     expect(sent).toMatchObject({ token: 'tok-1', method: 'state.set', params: { key: 'fold', value: false } });
     tell(envelope({ type: 'response', id: sent.id, ok: true, result: null }));
@@ -192,11 +192,11 @@ describe('panel-client.js', () => {
   });
 
   it('rejects a request the host does not answer in 30 seconds with timeout', async () => {
-    const panel = page.fluidcad!.panel;
+    const workspace = page.fluidcad!.workspace;
     tell(init());
     await settle();
     vi.useFakeTimers();
-    const asked = panel.request('panel.close');
+    const asked = workspace.request('workspace.close');
     const outcome = asked.then(() => 'answered', (error: any) => error.code);
     await vi.advanceTimersByTimeAsync(29_000);
     expect(requests()).toHaveLength(1);
@@ -205,20 +205,20 @@ describe('panel-client.js', () => {
   });
 
   it('rejects what is pending when the page goes away', async () => {
-    const panel = page.fluidcad!.panel;
+    const workspace = page.fluidcad!.workspace;
     tell(init());
-    const asked = panel.request('state.set', { key: 'a', value: 1 });
+    const asked = workspace.request('state.set', { key: 'a', value: 1 });
     await settle();
     page.dispatchEvent(new Event('pagehide'));
     await expect(asked).rejects.toMatchObject({ code: 'timeout' });
   });
 
   it('ignores a message that is not from its parent, and one outside the envelope', async () => {
-    const panel = page.fluidcad!.panel;
+    const workspace = page.fluidcad!.workspace;
     const other = document.createElement('iframe');
     document.body.appendChild(other);
     let ready = false;
-    void panel.ready.then(() => {
+    void workspace.ready.then(() => {
       ready = true;
     });
     // From another frame, from the page itself, from nobody: no init.
@@ -235,29 +235,29 @@ describe('panel-client.js', () => {
     await settle();
     expect(ready).toBe(true);
     // A response and an event from another window do nothing either.
-    const asked = panel.request('panel.close');
+    const asked = workspace.request('workspace.close');
     await settle();
     const [sent] = requests();
     const seen: unknown[] = [];
-    panel.on('layout', data => seen.push(data));
+    workspace.on('layout', data => seen.push(data));
     tell(envelope({ type: 'response', id: sent.id, ok: false, error: { code: 'failed', message: 'forged' } }), other.contentWindow);
     tell(envelope({ type: 'event', name: 'layout', data: { stacked: false } }), other.contentWindow);
     expect(seen).toEqual([]);
-    expect(panel.layout).toEqual({ stacked: true });
+    expect(workspace.layout).toEqual({ stacked: true });
     tell(envelope({ type: 'response', id: sent.id, ok: true, result: null }));
     await expect(asked).resolves.toBeNull();
   });
 
   it('hands events to their listeners until they are removed, and keeps the layout and the state as last told', () => {
-    const panel = page.fluidcad!.panel;
+    const workspace = page.fluidcad!.workspace;
     tell(init());
     const commands: any[] = [];
     const again: any[] = [];
-    const off = panel.on('command', data => commands.push(data));
-    const offThrower = panel.on('command', () => {
+    const off = workspace.on('command', data => commands.push(data));
+    const offThrower = workspace.on('command', () => {
       throw new Error('a listener that throws');
     });
-    panel.on('command', data => again.push(data));
+    workspace.on('command', data => again.push(data));
     vi.useFakeTimers();
     tell(envelope({ type: 'event', name: 'command', data: { id: 'fit' } }));
     // The listener after the one that threw still ran; the error is thrown on its own turn, for the page's handlers.
@@ -271,47 +271,47 @@ describe('panel-client.js', () => {
     expect(commands).toHaveLength(1);
     expect(again).toHaveLength(2);
     tell(envelope({ type: 'event', name: 'layout', data: { stacked: false } }));
-    expect(panel.layout).toEqual({ stacked: false });
+    expect(workspace.layout).toEqual({ stacked: false });
     tell(envelope({ type: 'event', name: 'state', data: { state: { fold: false, side: 'left' } } }));
-    expect(panel.state.get('side', null)).toBe('left');
-    expect(panel.state.get('fold', null)).toBe(false);
+    expect(workspace.state.get('side', null)).toBe('left');
+    expect(workspace.state.get('fold', null)).toBe(false);
     // Another model file on screen: the session values are that file's from then on.
     const sessions: any[] = [];
-    panel.on('session', data => sessions.push(data));
-    expect(panel.session.get('zoom', null)).toBe(2);
+    workspace.on('session', data => sessions.push(data));
+    expect(workspace.session.get('zoom', null)).toBe(2);
     tell(envelope({ type: 'event', name: 'session', data: { sessionValues: { side: 'top' } } }));
-    expect(panel.session.get('zoom', null)).toBeNull();
-    expect(panel.session.get('side', null)).toBe('top');
+    expect(workspace.session.get('zoom', null)).toBeNull();
+    expect(workspace.session.get('side', null)).toBe('top');
     expect(sessions).toEqual([{ sessionValues: { side: 'top' } }]);
     // An event with no name is nothing.
     tell(envelope({ type: 'event', name: 7, data: {} }));
   });
 
   it('turns close, state.set, session.set and command(id).set into requests, and keeps what it set', async () => {
-    const panel = page.fluidcad!.panel;
+    const workspace = page.fluidcad!.workspace;
     tell(init());
-    void panel.state.set('fold', false);
-    void panel.session.set('zoom', 3);
-    void panel.command('fit').set({ pressed: true });
-    void panel.command('grid').set({ hidden: true, pressed: 'yes' as any });
-    void panel.close();
+    void workspace.state.set('fold', false);
+    void workspace.session.set('zoom', 3);
+    void workspace.command('fit').set({ pressed: true });
+    void workspace.command('grid').set({ hidden: true, pressed: 'yes' as any });
+    void workspace.close();
     await settle();
     expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
       { method: 'state.set', params: { key: 'fold', value: false } },
       { method: 'session.set', params: { key: 'zoom', value: 3 } },
       { method: 'command.set', params: { id: 'fit', pressed: true } },
       { method: 'command.set', params: { id: 'grid', hidden: true } },
-      { method: 'panel.close', params: undefined },
+      { method: 'workspace.close', params: undefined },
     ]);
-    expect(panel.state.get('fold', null)).toBe(false);
-    expect(panel.session.get('zoom', null)).toBe(3);
+    expect(workspace.state.get('fold', null)).toBe(false);
+    expect(workspace.session.get('zoom', null)).toBe(3);
   });
 
-  it('reads and writes the document whose tab opened the panel, naming no file', async () => {
-    const panel = page.fluidcad!.panel;
+  it('reads and writes the document whose tab opened the workspace, naming no file', async () => {
+    const workspace = page.fluidcad!.workspace;
     tell(init({ show: { args: { document: 'cuts/a.job.json', subject: 'parts/bracket.part.js' } } }));
-    const read = panel.document.read();
-    const written = panel.document.write('{"model":"parts/plate.part.js"}');
+    const read = workspace.document.read();
+    const written = workspace.document.write('{"model":"parts/plate.part.js"}');
     await settle();
     expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
       { method: 'document.read', params: undefined },
@@ -319,18 +319,18 @@ describe('panel-client.js', () => {
     ]);
     const [one, two] = requests();
     tell(envelope({ type: 'response', id: one.id, ok: true, result: { text: '{}' } }));
-    tell(envelope({ type: 'response', id: two.id, ok: false, error: { code: 'failed', message: 'This panel was not opened on a document.' } }));
+    tell(envelope({ type: 'response', id: two.id, ok: false, error: { code: 'failed', message: 'This workspace was not opened on a document.' } }));
     await expect(read).resolves.toEqual({ text: '{}' });
     await expect(written).rejects.toMatchObject({ code: 'failed' });
   });
 
   it('opens the part picker with the options given, and waits for the user with no time limit', async () => {
-    const panel = page.fluidcad!.panel;
+    const workspace = page.fluidcad!.workspace;
     tell(init());
     await settle();
     vi.useFakeTimers();
-    const picked = panel.parts.pick({ kinds: ['part'], multiple: true, quantities: true, hint: 'Parts to nest' });
-    const none = panel.parts.pick();
+    const picked = workspace.parts.pick({ kinds: ['part'], multiple: true, quantities: true, hint: 'Parts to nest' });
+    const none = workspace.parts.pick();
     await vi.advanceTimersByTimeAsync(0);
     expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
       { method: 'parts.pick', params: { kinds: ['part'], multiple: true, quantities: true, hint: 'Parts to nest' } },
@@ -347,43 +347,43 @@ describe('panel-client.js', () => {
   });
 
   it('refuses parts.pick made without user activation, sending nothing; a browser that cannot tell is left to the host', async () => {
-    const panel = page.fluidcad!.panel;
+    const workspace = page.fluidcad!.workspace;
     tell(init());
     Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: false }, configurable: true });
-    await expect(panel.parts.pick({})).rejects.toMatchObject({ code: 'denied', message: 'parts.pick opens the picker only from a click: call it in the click\'s handler.' });
+    await expect(workspace.parts.pick({})).rejects.toMatchObject({ code: 'denied', message: 'parts.pick opens the picker only from a click: call it in the click\'s handler.' });
     await settle();
     expect(requests()).toEqual([]);
     Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: true }, configurable: true });
-    void panel.parts.pick({}).catch(() => undefined);
+    void workspace.parts.pick({}).catch(() => undefined);
     await settle();
     expect(requests().map(({ method }) => method)).toEqual(['parts.pick']);
     delete (page.navigator as any).userActivation;
   });
 
   it('describes a part by the path and the export it was told, whatever else the object holds; hears parts-picked', async () => {
-    const panel = page.fluidcad!.panel;
+    const workspace = page.fluidcad!.workspace;
     tell(init());
-    void panel.parts.describe({ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A', quantity: 2 });
+    void workspace.parts.describe({ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A', quantity: 2 });
     await settle();
     expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
       { method: 'parts.describe', params: { path: 'parts/a.part.js', exportName: 'a' } },
     ]);
     const heard: any[] = [];
-    panel.on('parts-picked', data => heard.push(data));
+    workspace.on('parts-picked', data => heard.push(data));
     const data = { button: 'add', picked: [{ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A' }] };
     tell(envelope({ type: 'event', name: 'parts-picked', data }));
     expect(heard).toEqual([data]);
   });
 
-  it('lists the parts the panel may use and forgets some or all, each by its path and export; hears picks-changed (WP 5.12)', async () => {
-    const panel = page.fluidcad!.panel;
+  it('lists the parts the workspace may use and forgets some or all, each by its path and export; hears picks-changed (WP 5.12)', async () => {
+    const workspace = page.fluidcad!.workspace;
     tell(init());
-    const picked = panel.parts.picked();
-    void panel.parts.forget([{ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A', quantity: 2 }, { path: 'parts/b.part.js', exportName: 'b' }]);
-    void panel.parts.forget();
-    void panel.parts.forget(null);
+    const picked = workspace.parts.picked();
+    void workspace.parts.forget([{ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A', quantity: 2 }, { path: 'parts/b.part.js', exportName: 'b' }]);
+    void workspace.parts.forget();
+    void workspace.parts.forget(null);
     // Anything but a list goes as it is: the host refuses it.
-    void panel.parts.forget('all');
+    void workspace.parts.forget('all');
     await settle();
     expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
       { method: 'parts.picked', params: undefined },
@@ -396,19 +396,19 @@ describe('panel-client.js', () => {
     tell(envelope({ type: 'response', id: requests()[0].id, ok: true, result: answer }));
     await expect(picked).resolves.toEqual(answer);
     const heard: any[] = [];
-    panel.on('picks-changed', data => heard.push(data));
+    workspace.on('picks-changed', data => heard.push(data));
     tell(envelope({ type: 'event', name: 'picks-changed', data: { picked: [] } }));
     expect(heard).toEqual([{ picked: [] }]);
   });
 
   it('takes a picture of the model on screen with the options given, and reads its parameters, each in 30 seconds', async () => {
-    const panel = page.fluidcad!.panel;
+    const workspace = page.fluidcad!.workspace;
     tell(init({ permissions: ['scene:read'] }));
     await settle();
     vi.useFakeTimers();
-    const picture = panel.model.screenshot({ width: 640, height: 480, view: 'iso-ftr', transparent: true, fitToModel: true });
-    const bare = panel.model.screenshot();
-    const parameters = panel.model.parameters();
+    const picture = workspace.model.screenshot({ width: 640, height: 480, view: 'iso-ftr', transparent: true, fitToModel: true });
+    const bare = workspace.model.screenshot();
+    const parameters = workspace.model.parameters();
     await vi.advanceTimersByTimeAsync(0);
     expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
       { method: 'model.screenshot', params: { width: 640, height: 480, view: 'iso-ftr', transparent: true, fitToModel: true } },
@@ -425,19 +425,19 @@ describe('panel-client.js', () => {
     await expect(bare).rejects.toMatchObject({ code: 'bad-params' });
     await expect(parameters).resolves.toEqual(told);
     // A picture not answered in time is a timeout, as any request.
-    const late = panel.model.screenshot({ width: 64, height: 64 }).catch((error: any) => error.code);
+    const late = workspace.model.screenshot({ width: 64, height: 64 }).catch((error: any) => error.code);
     await vi.advanceTimersByTimeAsync(30_000);
     await expect(late).resolves.toBe('timeout');
   });
 
   it('builds a model off screen: the number answered at once, the outcome waited for with no time limit, then what can be asked of it', async () => {
-    const panel = page.fluidcad!.panel;
+    const workspace = page.fluidcad!.workspace;
     tell(init());
     await settle();
     vi.useFakeTimers();
     const options = { model: { path: 'parts/a.part.js', exportName: 'a' }, params: { Length: 80 }, configuration: 'Long', queries: [{ provider: 'flat-patterns' }] };
     let model: any = null;
-    const building = panel.model.build(options).then((value) => {
+    const building = workspace.model.build(options).then((value) => {
       model = value;
       return value;
     });
@@ -454,7 +454,7 @@ describe('panel-client.js', () => {
       bounds: { min: [0, 0, 0], max: [80, 40, 2] }, solidCount: 1, durationMs: 42, errors: [],
     };
     const heard: any[] = [];
-    panel.on('model-built', data => heard.push(data));
+    workspace.on('model-built', data => heard.push(data));
     tell(envelope({ type: 'event', name: 'model-built', data: outcome }));
     await building;
     expect(model).toMatchObject(outcome);
@@ -481,10 +481,10 @@ describe('panel-client.js', () => {
     tell(envelope({ type: 'response', id: requests()[1].id, ok: true, result: { png } }));
     await expect(shot).resolves.toEqual({ png });
 
-    // The same through panel.model, the model named by its number; the screen's picture keeps its time limit.
-    const named = panel.model.screenshot({ width: 64, height: 64, model: 3 }).catch((error: any) => error.code);
-    const screen = panel.model.screenshot({ width: 64, height: 64 }).catch((error: any) => error.code);
-    void panel.model.parameters({ model: 3 });
+    // The same through workspace.model, the model named by its number; the screen's picture keeps its time limit.
+    const named = workspace.model.screenshot({ width: 64, height: 64, model: 3 }).catch((error: any) => error.code);
+    const screen = workspace.model.screenshot({ width: 64, height: 64 }).catch((error: any) => error.code);
+    void workspace.model.parameters({ model: 3 });
     await vi.advanceTimersByTimeAsync(0);
     expect(requests().slice(-3).map(({ method, params }) => ({ method, params }))).toEqual([
       { method: 'model.screenshot', params: { width: 64, height: 64, model: 3 } },
@@ -499,18 +499,18 @@ describe('panel-client.js', () => {
   });
 
   it('rejects a build the host refused or cancelled, and a request it refused; a compile error resolves with its message; hears model-changed', async () => {
-    const panel = page.fluidcad!.panel;
+    const workspace = page.fluidcad!.workspace;
     tell(init({ permissions: ['scene:read'] }));
     await settle();
-    const refused = panel.model.build().catch((error: any) => error);
-    const denied = panel.model.build({ model: { path: 'parts/b.part.js', exportName: 'b' } }).catch((error: any) => error);
-    const broken = panel.model.build({ model: { path: 'parts/a.part.js', exportName: 'a' } });
-    const dropped = panel.model.build({ configuration: 'Long' }).catch((error: any) => error);
+    const refused = workspace.model.build().catch((error: any) => error);
+    const denied = workspace.model.build({ model: { path: 'parts/b.part.js', exportName: 'b' } }).catch((error: any) => error);
+    const broken = workspace.model.build({ model: { path: 'parts/a.part.js', exportName: 'a' } });
+    const dropped = workspace.model.build({ configuration: 'Long' }).catch((error: any) => error);
     await settle();
     const [one, two, three, four] = requests();
     expect(one.params).toEqual({});
     tell(envelope({ type: 'response', id: one.id, ok: true, result: { model: 1 } }));
-    tell(envelope({ type: 'response', id: two.id, ok: false, error: { code: 'denied', message: 'model.build: that model was not chosen for this panel in the part picker.' } }));
+    tell(envelope({ type: 'response', id: two.id, ok: false, error: { code: 'denied', message: 'model.build: that model was not chosen for this workspace in the part picker.' } }));
     tell(envelope({ type: 'response', id: three.id, ok: true, result: { model: 2 } }));
     tell(envelope({ type: 'response', id: four.id, ok: true, result: { model: 3 } }));
     await settle();
@@ -518,11 +518,11 @@ describe('panel-client.js', () => {
     tell(envelope({ type: 'event', name: 'model-built', data: { model: 2, state: 'compile-error', message: 'Unexpected token' } }));
     tell(envelope({ type: 'event', name: 'model-built', data: { model: 3, state: 'cancelled' } }));
     expect(await refused).toMatchObject({ code: 'refused', message: 'No model is on screen to build.', model: 1 });
-    expect(await denied).toMatchObject({ code: 'denied', message: 'model.build: that model was not chosen for this panel in the part picker.' });
+    expect(await denied).toMatchObject({ code: 'denied', message: 'model.build: that model was not chosen for this workspace in the part picker.' });
     expect(await broken).toMatchObject({ model: 2, state: 'compile-error', message: 'Unexpected token' });
     expect(await dropped).toMatchObject({ code: 'cancelled', model: 3 });
     const changed: any[] = [];
-    panel.on('model-changed', data => changed.push(data));
+    workspace.on('model-changed', data => changed.push(data));
     tell(envelope({ type: 'event', name: 'model-changed', data: { model: 2 } }));
     expect(changed).toEqual([{ model: 2 }]);
   });
@@ -534,6 +534,6 @@ describe('panel-client.js', () => {
     run(alone);
     expect(posted).toEqual([]);
     expect(alone.addEventListener).not.toHaveBeenCalled();
-    await expect(alone.fluidcad.panel.request('panel.close')).rejects.toMatchObject({ code: 'failed' });
+    await expect(alone.fluidcad.workspace.request('workspace.close')).rejects.toMatchObject({ code: 'failed' });
   });
 });

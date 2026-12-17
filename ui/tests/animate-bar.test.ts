@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  ANIMATE_PANEL, AnimateBar, StandaloneAnimateBar,
+  ANIMATE_WORKSPACE, AnimateBar, StandaloneAnimateBar,
   type AnimateBarHost, type AnimateOptions, type AnimateTarget,
 } from '../src/ui/animate-bar';
-import type { PanelSceneKind } from '../src/workspace/panel';
+import type { WorkspaceSceneKind } from '../src/workspace/workspace';
 import { DragReadout } from '../src/ui/drag-readout';
-import { PanelHost } from '../src/workspace/panel-host';
+import { WorkspaceHost } from '../src/workspace/workspace-host';
 
 // Playback semantics: Single stops at End; Loop restarts from Start after
 // the End frame (skipping Start when a whole-turn sweep makes it the same
@@ -14,7 +14,7 @@ import { PanelHost } from '../src/workspace/panel-host';
 // through a stubbed rAF with explicit timestamps (one step per 40ms+).
 //
 // The bar runs two ways, and the playback suites run against both: as the
-// panel of the workspace's bottom slot (the app), and standalone, built as
+// workspace in the host's bottom slot (the app), and standalone, built as
 // `new AnimateBar(container, host, onClose)` (the read-only viewer library
 // exports StandaloneAnimateBar under that name).
 
@@ -38,7 +38,7 @@ type Harness = {
 
 let rafCb: FrameRequestCallback | null;
 let now: number;
-let sceneKind: PanelSceneKind | null;
+let sceneKind: WorkspaceSceneKind | null;
 
 function fakeHost(driven: number[], settle: () => void): AnimateBarHost {
   return {
@@ -51,33 +51,33 @@ function fakeHost(driven: number[], settle: () => void): AnimateBarHost {
   };
 }
 
-/** The app's way: registered on a panel host, opened through its handle. */
+/** The app's way: registered on a workspace host, opened through its handle. */
 function inHost(container: HTMLElement, host: AnimateBarHost) {
   const scene = document.createElement('div');
   container.appendChild(scene);
-  const panelHost = new PanelHost({
+  const workspaceHost = new WorkspaceHost({
     container, scene,
     highlight: { draw: () => {} },
     sceneKind: () => sceneKind,
     projectKey: async () => '/ws',
   });
-  const panel = panelHost.register(ANIMATE_PANEL, AnimateBar.module(host));
+  const workspace = workspaceHost.register(ANIMATE_WORKSPACE, AnimateBar.module(host));
   const bar: Driver = {
-    open: (target, options) => panel.open({ ...target, ...options }),
-    isOpen: () => panel.isOpen,
-    play: () => panel.instance.play(),
-    isPlaying: () => panel.instance.isPlaying(),
-    mateId: () => panel.instance.mateId(),
+    open: (target, options) => workspace.open({ ...target, ...options }),
+    isOpen: () => workspace.isOpen,
+    play: () => workspace.instance.play(),
+    isPlaying: () => workspace.instance.isPlaying(),
+    mateId: () => workspace.instance.mateId(),
   };
-  return { bar, panel, panelHost };
+  return { bar, workspace, workspaceHost };
 }
 
 const WAYS = {
-  'on the panel host': (container: HTMLElement, host: AnimateBarHost): Driver => inHost(container, host).bar,
+  'on the workspace host': (container: HTMLElement, host: AnimateBarHost): Driver => inHost(container, host).bar,
   'standalone': (container: HTMLElement, host: AnimateBarHost): Driver => new StandaloneAnimateBar(container, host, () => {}),
 };
 
-function mount(build: (container: HTMLElement, host: AnimateBarHost) => Driver = WAYS['on the panel host']): Harness {
+function mount(build: (container: HTMLElement, host: AnimateBarHost) => Driver = WAYS['on the workspace host']): Harness {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const driven: number[] = [];
@@ -256,7 +256,7 @@ for (const [way, build] of Object.entries(WAYS)) {
   });
 }
 
-describe('the animate bar on the panel host', () => {
+describe('the animate bar on the workspace host', () => {
   function mountInHost() {
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -268,81 +268,81 @@ describe('the animate bar on the panel host', () => {
   }
 
   it('is a strip in the bottom slot with no title bar of its own, hidden until opened on a mate', () => {
-    const { panel, panelHost, container } = mountInHost();
-    const root = panel.surface.root;
-    expect(root.dataset.panel).toBe('animate');
+    const { workspace, workspaceHost, container } = mountInHost();
+    const root = workspace.surface.root;
+    expect(root.dataset.workspace).toBe('animate');
     expect(root.classList.contains('hidden')).toBe(true);
-    expect(root.querySelector('[data-ref="panel-bar"]')).toBeNull();
+    expect(root.querySelector('[data-ref="workspace-bar"]')).toBeNull();
     // Its only close button is the bar's ×.
     expect(container.querySelectorAll('[data-ref="close"]')).toHaveLength(1);
-    expect(panelHost.openElement('bottom')).toBeNull();
-    panel.open({ mateId: 'm1', kind: 'angle' });
-    expect(panel.isOpen).toBe(true);
+    expect(workspaceHost.openElement('bottom')).toBeNull();
+    workspace.open({ mateId: 'm1', kind: 'angle' });
+    expect(workspace.isOpen).toBe(true);
     // The drag readout lifts above this.
-    expect(panelHost.openElement('bottom')).toBe(root);
+    expect(workspaceHost.openElement('bottom')).toBe(root);
     // It takes no room from the scene.
     expect(container.style.getPropertyValue('--fluidcad-scene-right')).toBe('');
     expect(container.style.getPropertyValue('--fluidcad-scene-bottom')).toBe('');
   });
 
   it('opens only over an assembly, and a part on screen closes it: playback stops where it is', () => {
-    const { panel, panelHost, driven, settle, el } = mountInHost();
+    const { workspace, workspaceHost, driven, settle, el } = mountInHost();
     sceneKind = 'part';
-    panel.open({ mateId: 'm1', kind: 'angle' });
-    expect(panel.isOpen).toBe(false);
+    workspace.open({ mateId: 'm1', kind: 'angle' });
+    expect(workspace.isOpen).toBe(false);
     sceneKind = 'assembly';
-    panel.open({ mateId: 'm1', kind: 'angle' });
+    workspace.open({ mateId: 'm1', kind: 'angle' });
     (el('end') as HTMLInputElement).value = '90';
     (el('steps') as HTMLInputElement).value = '3';
     el('play').click();
     pump(2);
     sceneKind = 'part';
-    panelHost.handleSceneRendered();
-    expect(panel.isOpen).toBe(false);
-    expect(panel.instance.isPlaying()).toBe(false);
-    expect(panel.instance.mateId()).toBe(null);
+    workspaceHost.handleSceneRendered();
+    expect(workspace.isOpen).toBe(false);
+    expect(workspace.instance.isPlaying()).toBe(false);
+    expect(workspace.instance.mateId()).toBe(null);
     // Not driven back: the pose belongs to a scene that is not on screen.
     expect(driven).toEqual([0, 30, 60]);
     expect(settle).toHaveBeenCalledTimes(1);
   });
 
   it('a drag\'s readout lifts above the open bar, and falls back to its own row when the bar closes', () => {
-    const { panel, panelHost, container } = mountInHost();
+    const { workspace, workspaceHost, container } = mountInHost();
     const readout = new DragReadout(container);
     // As the assembly rail wires it.
-    readout.setObstacle(() => panelHost.openElement('bottom'));
+    readout.setObstacle(() => workspaceHost.openElement('bottom'));
     container.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1600, bottom: 900, width: 1600, height: 900, x: 0, y: 0, toJSON: () => ({}) });
-    panel.surface.root.getBoundingClientRect = () => ({ left: 600, top: 790, right: 1000, bottom: 876, width: 400, height: 86, x: 600, y: 790, toJSON: () => ({}) });
+    workspace.surface.root.getBoundingClientRect = () => ({ left: 600, top: 790, right: 1000, bottom: 876, width: 400, height: 86, x: 600, y: 790, toJSON: () => ({}) });
     const pill = () => [...container.children].find(child => child.textContent?.startsWith('Angle')) as HTMLElement;
-    panel.open({ mateId: 'm1', kind: 'angle' });
+    workspace.open({ mateId: 'm1', kind: 'angle' });
     readout.update({ kind: 'angle', value: 30 });
     // 8px clear of the bar's top edge.
     expect(pill().style.bottom).toBe(`${900 - 790 + 8}px`);
-    panel.setOpen(false);
+    workspace.setOpen(false);
     readout.update({ kind: 'angle', value: 31 });
     expect(pill().style.bottom).toBe('');
     readout.dispose();
   });
 
   it('is not remembered open: a new page leaves it closed', async () => {
-    const { panel } = mountInHost();
+    const { workspace } = mountInHost();
     await new Promise(resolve => setTimeout(resolve, 0));
-    panel.open({ mateId: 'm1', kind: 'angle' });
-    expect(localStorage.getItem('fluidcad.panel:animate:/ws')).toBeNull();
+    workspace.open({ mateId: 'm1', kind: 'angle' });
+    expect(localStorage.getItem('fluidcad.workspace:animate:/ws')).toBeNull();
   });
 
   it('goes with the rail: disposed, it stops playing and leaves the page, and registers again for the next rail', () => {
-    const { panel, panelHost, container, el } = mountInHost();
-    panel.open({ mateId: 'm1', kind: 'angle' });
+    const { workspace, workspaceHost, container, el } = mountInHost();
+    workspace.open({ mateId: 'm1', kind: 'angle' });
     el('play').click();
-    const root = panel.surface.root;
-    panel.dispose();
-    expect(panel.instance.isPlaying()).toBe(false);
+    const root = workspace.surface.root;
+    workspace.dispose();
+    expect(workspace.instance.isPlaying()).toBe(false);
     expect(root.isConnected).toBe(false);
-    expect(panelHost.openElement('bottom')).toBeNull();
-    const next = panelHost.register(ANIMATE_PANEL, AnimateBar.module(fakeHost([], () => {})));
+    expect(workspaceHost.openElement('bottom')).toBeNull();
+    const next = workspaceHost.register(ANIMATE_WORKSPACE, AnimateBar.module(fakeHost([], () => {})));
     next.open({ mateId: 'm2', kind: 'slide' });
-    expect(container.querySelectorAll('[data-panel="animate"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-workspace="animate"]')).toHaveLength(1);
   });
 });
 
@@ -360,11 +360,11 @@ describe('the standalone animate bar (fluidcad/viewer-ui)', () => {
 
   it('is seated where the bottom slot seats it, and its open element is there while it is open', () => {
     const { bar, container } = mountStandalone();
-    const root = container.querySelector<HTMLElement>('[data-panel="animate"]')!;
+    const root = container.querySelector<HTMLElement>('[data-workspace="animate"]')!;
     expect(bar.isOpen()).toBe(false);
     expect(bar.openElement()).toBeNull();
     const seated = document.createElement('div');
-    PanelHost.seatBottom(seated);
+    WorkspaceHost.seatBottom(seated);
     expect([...seated.classList].every(name => root.classList.contains(name))).toBe(true);
     bar.open({ mateId: 'm1', kind: 'angle' });
     expect(bar.isOpen()).toBe(true);
@@ -409,6 +409,6 @@ describe('the standalone animate bar (fluidcad/viewer-ui)', () => {
     bar.play();
     bar.dispose();
     expect(bar.isPlaying()).toBe(false);
-    expect(container.querySelector('[data-panel="animate"]')).toBeNull();
+    expect(container.querySelector('[data-workspace="animate"]')).toBeNull();
   });
 });

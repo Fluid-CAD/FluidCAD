@@ -5,45 +5,45 @@ import type {
 } from './model-builds';
 
 /**
- * A workspace panel: a surface beside the model that a feature fills and
- * owns (`docs/workspace-panels-plan.md`). The host ({@link PanelHost}) gives
+ * A workspace: a surface beside the model that a feature fills and
+ * owns (`docs/workspace-panels-plan.md`). The host ({@link WorkspaceHost}) gives
  * it a place, a lifecycle and the calls below; it draws nothing of the
- * panel's own.
+ * workspace's own.
  *
- * Everything that crosses between a panel and the host is plain data: a
- * panel is handed elements to fill and an object to call, never the viewer,
- * the engine client or the page's state. That is what lets a panel run
+ * Everything that crosses between a workspace and the host is plain data: a
+ * workspace is handed elements to fill and an object to call, never the viewer,
+ * the engine client or the page's state. That is what lets a workspace run
  * behind a frame later with the same calls as messages.
  */
 
 /**
- * Where a panel sits.
+ * Where a workspace sits.
  * - `split`: beside the model, under it on a narrow window, a splitter between.
  * - `bottom`: a strip centred over the bottom of the scene, as wide as its
  *   content; it takes no room from the model.
  * - `full`: in the model's place, filling the viewport. The scene is hidden
  *   meanwhile, not taken down, so the model does not rebuild on the way
- *   back. A document's tab opens and closes it (`PanelHost.openForDocument`:
+ *   back. A document's tab opens and closes it (`WorkspaceHost.openForDocument`:
  *   an `.html` page), so it has no close button and nothing of it is
- *   remembered. A panel open in `split` stays beside it.
+ *   remembered. A workspace open in `split` stays beside it.
  */
-export type PanelSlot = 'split' | 'bottom' | 'full';
+export type WorkspaceSlot = 'split' | 'bottom' | 'full';
 
-/** The kinds of scene a panel can apply to. */
-export type PanelSceneKind = 'part' | 'assembly';
+/** The kinds of scene a workspace can apply to. */
+export type WorkspaceSceneKind = 'part' | 'assembly';
 
 /**
- * A button of a panel's title bar, declared so it shows before the panel's
- * code runs. With the page's commands (`PanelHostEnv.commands`) it is the
- * command `<panel id>.<id>`, in Quick Find as "<panel title>: <label>"
- * while the panel is open.
+ * A button of a workspace's title bar, declared so it shows before the workspace's
+ * code runs. With the page's commands (`WorkspaceHostEnv.commands`) it is the
+ * command `<workspace id>.<id>`, in Quick Find as "<workspace title>: <label>"
+ * while the workspace is open.
  */
-export type PanelCommandSpec = {
-  /** Unique in the panel; the button's `data-ref`. */
+export type WorkspaceCommandSpec = {
+  /** Unique in the workspace; the button's `data-ref`. */
   id: string;
   /** The tooltip. */
   title: string;
-  /** Its short name, after the panel's title in Quick Find ("Fit"); default the tooltip. */
+  /** Its short name, after the workspace's title in Quick Find ("Fit"); default the tooltip. */
   label?: string;
   /** SVG markup, set in the page as it is: the app's own buttons only. One of this and {@link iconSrc}. */
   icon?: string;
@@ -52,27 +52,27 @@ export type PanelCommandSpec = {
    * never put in the page as markup. One of this and {@link icon}.
    */
   iconSrc?: string;
-  /** A button that stays pressed: `aria-pressed` follows {@link PanelCommand.setPressed}. */
+  /** A button that stays pressed: `aria-pressed` follows {@link WorkspaceCommand.setPressed}. */
   toggle?: boolean;
   /** More words Quick Find finds it by. */
   keywords?: readonly string[];
-  /** Keys that run it while the panel is open (a letter chord or a modifier combo). */
+  /** Keys that run it while the workspace is open (a letter chord or a modifier combo). */
   shortcut?: string;
 };
 
-/** What a panel declares of itself. */
-export type PanelSpec = {
+/** What a workspace declares of itself. */
+export type WorkspaceSpec = {
   /** Unique in the project; the key its layout is remembered under. */
   id: string;
   title: string;
-  slot: PanelSlot;
+  slot: WorkspaceSlot;
   /** The scenes it applies to; omitted, every scene. It closes on any other. */
-  scenes?: readonly PanelSceneKind[];
+  scenes?: readonly WorkspaceSceneKind[];
   /**
-   * A fact the scene on screen must hold for the panel to apply: one name
+   * A fact the scene on screen must hold for the workspace to apply: one name
    * the engine tells with every render (`sheetMetal`, `mates`,
    * `sectionView`, or an engine provider's id). As with {@link scenes}, the
-   * panel closes while it does not hold and opens again when it holds once
+   * workspace closes while it does not hold and opens again when it holds once
    * more if it was left open; its launcher is off meanwhile, saying
    * {@link whenMissing}. Omitted, no fact is waited on. One name, not an
    * expression.
@@ -84,86 +84,86 @@ export type PanelSpec = {
    * "<title> has nothing to show for this model."
    */
   whenMissing?: string;
-  commands?: readonly PanelCommandSpec[];
+  commands?: readonly WorkspaceCommandSpec[];
   /** The model's share of the width side by side, and of the height stacked, before the splitter is dragged. */
   split?: { ratio: number; stackedRatio: number };
   /** What the close button and the splitter say. */
   closeTitle?: string;
   splitterTitle?: string;
   /**
-   * `bar` (the default): a title bar with the title, the panel's header, its
+   * `bar` (the default): a title bar with the title, the workspace's header, its
    * buttons and a close button (none in the `full` slot, whose tab closes
    * it) over the body. `none`: the body alone, for a
-   * panel that draws all of itself and closes itself ({@link PanelContext.close});
+   * workspace that draws all of itself and closes itself ({@link WorkspaceContext.close});
    * it declares no {@link commands}.
    */
   chrome?: 'bar' | 'none';
   /**
-   * Whether the host keeps the panel's memory per project: if it is open,
-   * where the splitter sits, its {@link PanelContext.state}. Default true.
-   * False: nothing outlives the page, and the panel opens only when asked.
-   * A panel of the `full` slot is never remembered: its tab opens it.
+   * Whether the host keeps the workspace's memory per project: if it is open,
+   * where the splitter sits, its {@link WorkspaceContext.state}. Default true.
+   * False: nothing outlives the page, and the workspace opens only when asked.
+   * A workspace of the `full` slot is never remembered: its tab opens it.
    */
   remember?: boolean;
   /**
-   * The package that adds the panel (`@acme/nest`); omitted, the app's own.
+   * The package that adds the workspace (`@acme/nest`); omitted, the app's own.
    * Its buttons' shortcuts give way to the app's keys, and its rail
    * button's tooltip names it.
    */
   package?: string;
   /**
-   * A button in the side rail that opens and closes the panel, as its
-   * launcher does, and shows whether it is open. It is the panel's
-   * {@link icon} or {@link iconSrc}; a panel with neither, or of the `full`
+   * A button in the side rail that opens and closes the workspace, as its
+   * launcher does, and shows whether it is open. It is the workspace's
+   * {@link icon} or {@link iconSrc}; a workspace with neither, or of the `full`
    * slot, gets none. Omitted, no button.
    */
   rail?: boolean;
-  /** The panel's picture, as SVG markup: the app's own panels only. */
+  /** The workspace's picture, as SVG markup: the app's own workspaces only. */
   icon?: string;
-  /** The panel's picture, as an image URL drawn as an `<img>`: a package's. */
+  /** The workspace's picture, as an image URL drawn as an `<img>`: a package's. */
   iconSrc?: string;
 };
 
-/** A title bar button, as the panel drives it. */
-export interface PanelCommand {
+/** A title bar button, as the workspace drives it. */
+export interface WorkspaceCommand {
   /** What a press does. One handler: a second replaces the first. */
   onRun(handler: () => void): void;
   setPressed(pressed: boolean): void;
   setHidden(hidden: boolean): void;
 }
 
-/** The elements a panel fills. */
-export interface PanelSurface {
-  /** The whole panel, title bar included: where a panel looks its own elements up. Its place and visibility are the host's. */
+/** The elements a workspace fills. */
+export interface WorkspaceSurface {
+  /** The whole workspace, title bar included: where a workspace looks its own elements up. Its place and visibility are the host's. */
   readonly root: HTMLElement;
-  /** The panel's own part of the title bar, between the title and the command buttons. Never shown with `chrome: 'none'`. */
+  /** The workspace's own part of the title bar, between the title and the command buttons. Never shown with `chrome: 'none'`. */
   readonly header: HTMLElement;
   /** Everything under the title bar. */
   readonly body: HTMLElement;
-  /** A button declared in {@link PanelSpec.commands}. */
-  command(id: string): PanelCommand;
+  /** A button declared in {@link WorkspaceSpec.commands}. */
+  command(id: string): WorkspaceCommand;
 }
 
-/** A click on the model the panel asked for: the shape and what of it was hit. */
-export type PanelPick = { shapeId: string | null; sub: SubSelection | null };
+/** A click on the model the workspace asked for: the shape and what of it was hit. */
+export type WorkspacePick = { shapeId: string | null; sub: SubSelection | null };
 
 /** A pick of the model in progress. */
-export interface PanelPickSession {
+export interface WorkspacePickSession {
   /** Hand the viewport's clicks back. Does nothing the second time. */
   end(): void;
 }
 
-export type PanelPickRequest = {
+export type WorkspacePickRequest = {
   /** The line shown over the model while the pick is armed. */
   hint: string;
-  /** A click on the model. The pick stays armed until {@link PanelPickSession.end}. */
-  onPick(pick: PanelPick): void;
-  /** The host ended the pick: Esc, the model covered by a panel in its place, or another panel's pick taking the clicks. */
+  /** A click on the model. The pick stays armed until {@link WorkspacePickSession.end}. */
+  onPick(pick: WorkspacePick): void;
+  /** The host ended the pick: Esc, the model covered by a workspace in its place, or another workspace's pick taking the clicks. */
   onCancel?(): void;
 };
 
-/** A render as a panel is told of it. */
-export type PanelSceneRender = {
+/** A render as a workspace is told of it. */
+export type WorkspaceSceneRender = {
   /** The statements of the file, in order; empty for an assembly. */
   rows: SceneObjectRender[];
   filePath: string | null;
@@ -174,56 +174,56 @@ export type PanelSceneRender = {
    * rollback stopped at, else the row of the part the user works in. Null
    * (or absent) when neither: a whole build at the file's top level. It
    * also changes between renders, when a part row is clicked
-   * ({@link PanelInstance.onActiveRow}).
+   * ({@link WorkspaceInstance.onActiveRow}).
    */
   activeRow?: SceneObjectRender | null;
 };
 
 /**
- * A face or an edge of the model the user selected, as a panel reads it:
+ * A face or an edge of the model the user selected, as a workspace reads it:
  * plain data, good for the render it was picked in.
  */
-export type PanelSelection = {
+export type WorkspaceSelection = {
   shapeId: string;
   sub: { type: 'face' | 'edge'; index: number };
   /** The assembly instance it was picked in; null in a part. */
   instanceId: string | null;
 };
 
-/** The model's selection, as a panel reads and drops it. */
-export interface PanelSelectionAccess {
+/** The model's selection, as a workspace reads and drops it. */
+export interface WorkspaceSelectionAccess {
   /** What is selected now, in the order it was picked; empty when nothing is. */
-  get(): PanelSelection[];
+  get(): WorkspaceSelection[];
   /**
    * Called with the selection whenever the user changes it. A render drops
    * the selection without a call: what it held named the shapes of the
    * scene before. Returns the unsubscribe; what is left is dropped with the
-   * panel.
+   * workspace.
    */
-  subscribe(listener: (selection: PanelSelection[]) => void): () => void;
+  subscribe(listener: (selection: WorkspaceSelection[]) => void): () => void;
   /** Select nothing. */
   clear(): void;
 }
 
 /**
- * View state a panel holds for each model file while the page lives, kept
- * by the host so the page can read it while the panel is closed (the flat
+ * View state a workspace holds for each model file while the page lives, kept
+ * by the host so the page can read it while the workspace is closed (the flat
  * pane's face on the bench, which an export sends). Scoped to the file on
  * screen; a file keeps its values while another tab shows. Never written
  * anywhere: a reload starts empty. Plain data, replaced by `set` rather
  * than changed in place.
  */
-export interface PanelSession {
+export interface WorkspaceSession {
   get<T>(key: string, fallback: T): T;
   set(key: string, value: unknown): void;
 }
 
 /**
  * Named questions about the scene on screen, which the engine's providers
- * answer (`GET /api/query/:id`): plain JSON in and out, so a framed panel
+ * answer (`GET /api/query/:id`): plain JSON in and out, so a framed workspace
  * can ask the same as a message.
  */
-export interface PanelData {
+export interface WorkspaceData {
   /**
    * What provider `id` answers about the scene on screen for `args`. The
    * engine keeps each answer per render and arguments, so asking again
@@ -233,22 +233,22 @@ export interface PanelData {
    * answers null. Rejects with the engine's reason for arguments the
    * provider refuses and for an id nobody registered.
    *
-   * With `options.model`, a model this panel built off screen
-   * ({@link PanelContext.models}) is asked instead of the scene on screen:
+   * With `options.model`, a model this workspace built off screen
+   * ({@link WorkspaceContext.models}) is asked instead of the scene on screen:
    * the same as `models.query(model, id, args, signal)`.
    */
   query<T = unknown>(id: string, args?: unknown, signal?: AbortSignal, options?: { model?: ModelBuild }): Promise<T | null>;
 }
 
 /**
- * A model to build off screen, as a panel asks for it
- * ({@link PanelModels.build}).
+ * A model to build off screen, as a workspace asks for it
+ * ({@link WorkspaceModels.build}).
  *
  * - `model`: a part or assembly by its path (project-relative, or an
  *   installed package's module as the part catalog spells it,
  *   `@scope/name/<module>`: what the part picker answers; or absolute, as
  *   the page keeps a pick, which names the very version picked: what a
- *   framed panel's builds of its picks send) and an export of
+ *   framed workspace's builds of its picks send) and an export of
  *   it, built from the file's own values, nothing of any session (D28).
  *   Left out: the model on screen, built from what is on screen (its
  *   session overrides and active row), the values below on top.
@@ -256,9 +256,9 @@ export interface PanelData {
  * - `configuration`: a `configurations()` row, or `Default`. One the model
  *   does not declare is refused, with the rows it does.
  * - `queries`: at most 8 providers to ask while the build's scene exists;
- *   asking one of them later ({@link PanelModels.query}) costs nothing.
+ *   asking one of them later ({@link WorkspaceModels.query}) costs nothing.
  */
-export type PanelModelRequest = {
+export type WorkspaceModelRequest = {
   model?: { path: string; exportName?: string };
   params?: Record<string, ModelParamValue>;
   configuration?: string;
@@ -266,18 +266,18 @@ export type PanelModelRequest = {
 };
 
 /**
- * Models built off screen for the panel (`docs/offscreen-models-plan.md`):
+ * Models built off screen for the workspace (`docs/offscreen-models-plan.md`):
  * the model on screen with other values or another row, or a named part or
  * assembly, built without changing what the user sees — the scene, its
  * camera, the session's values. The page builds one at a time for every
- * panel, behind the user's renders.
+ * workspace, behind the user's renders.
  *
  * A build is a handle, answered at once ({@link ModelBuild}); its outcome
- * comes in `built`. It is the panel's until it is released, or the panel
- * goes; the other calls take only this panel's handles, and reject for any
+ * comes in `built`. It is the workspace's until it is released, or the workspace
+ * goes; the other calls take only this workspace's handles, and reject for any
  * other.
  */
-export interface PanelModels {
+export interface WorkspaceModels {
   /**
    * Build `request`. The handle is answered at once; `options.onChanged`
    * is told when the model's own file, or a project file it read (a
@@ -286,7 +286,7 @@ export interface PanelModels {
    * Refused at once (outcome `refused`) on a page that builds no models off
    * screen, and for the model on screen while none is.
    */
-  build(request: PanelModelRequest, options?: ModelBuildOptions): ModelBuild;
+  build(request: WorkspaceModelRequest, options?: ModelBuildOptions): ModelBuild;
   /**
    * The model's picture, a `data:image/png;base64,` URL drawn off screen
    * (each side 16 to 2,048 px, default 512; a named view, default
@@ -302,17 +302,17 @@ export interface PanelModels {
    * added. Null when it did not evaluate and when the provider answers null.
    */
   query<T = unknown>(model: ModelBuild, id: string, args?: unknown, signal?: AbortSignal): Promise<T | null>;
-  /** Let the model go: dropped if it still waits. Does nothing for one already released, or another panel's. */
+  /** Let the model go: dropped if it still waits. Does nothing for one already released, or another workspace's. */
   release(model: ModelBuild): void;
 }
 
 /**
  * The files the engine writes from the scene (its outputs, `GET
  * /api/outputs`: a sheet metal part's flat pattern, a package's), as a
- * panel offers them: through the page's Export dialog, where the user picks
+ * workspace offers them: through the page's Export dialog, where the user picks
  * the format and the options and the file is delivered as every export is.
  */
-export interface PanelOutputs {
+export interface WorkspaceOutputs {
   /**
    * Open the Export dialog on output `id` (`'flat-pattern'`), with `args`
    * its arguments as the output reads them (`{ part }`, plain JSON): the
@@ -322,125 +322,125 @@ export interface PanelOutputs {
   open(id: string, args?: Record<string, unknown>): void;
 }
 
-/** How the panel is seated. */
-export type PanelLayout = {
+/** How the workspace is seated. */
+export type WorkspaceLayout = {
   /** Under the model rather than beside it. */
   stacked: boolean;
 };
 
-/** What a panel is handed when it is mounted. */
-export interface PanelContext extends PanelSurface {
-  readonly spec: PanelSpec;
+/** What a workspace is handed when it is mounted. */
+export interface WorkspaceContext extends WorkspaceSurface {
+  readonly spec: WorkspaceSpec;
   readonly isOpen: boolean;
   /**
-   * The file whose tab holds the panel open, absolute
-   * (`PanelHost.openForDocument`); null while no document's tab holds it,
+   * The file whose tab holds the workspace open, absolute
+   * (`WorkspaceHost.openForDocument`); null while no document's tab holds it,
    * whatever opened it.
    */
   readonly document: string | null;
   close(): void;
-  /** Values remembered per project, as JSON: the panel's own toggles and folds. */
+  /** Values remembered per project, as JSON: the workspace's own toggles and folds. */
   readonly state: {
     get<T>(key: string, fallback: T): T;
     set(key: string, value: unknown): void;
   };
-  /** Values held for the model file on screen while the page lives; the page reads them through {@link PanelHandle.session}. */
-  readonly session: PanelSession;
+  /** Values held for the model file on screen while the page lives; the page reads them through {@link WorkspaceHandle.session}. */
+  readonly session: WorkspaceSession;
   /** The faces and edges the user selected in the model. */
-  readonly selection: PanelSelectionAccess;
+  readonly selection: WorkspaceSelectionAccess;
   /** What the engine answers about the scene on screen, or about a model built off screen. */
-  readonly data: PanelData;
+  readonly data: WorkspaceData;
   /** Models built off screen: their outcomes, pictures, parameters and providers' answers. */
-  readonly models: PanelModels;
+  readonly models: WorkspaceModels;
   /** The files the engine writes from the scene, through the page's Export dialog. */
-  readonly outputs: PanelOutputs;
+  readonly outputs: WorkspaceOutputs;
   readonly model: {
-    /** Light faces and edges of the model, in place of what this panel lit before; none clears it. */
+    /** Light faces and edges of the model, in place of what this workspace lit before; none clears it. */
     highlight(entries: readonly LiveHighlightEntry[]): void;
     /** Take the viewport's clicks until the session ends. */
-    pick(request: PanelPickRequest): PanelPickSession;
+    pick(request: WorkspacePickRequest): WorkspacePickSession;
   };
 }
 
 /**
- * What a panel opened for a document's tab is shown with when the page
- * gives nothing else (`PanelHost.openForDocument`): the file whose tab is
+ * What a workspace opened for a document's tab is shown with when the page
+ * gives nothing else (`WorkspaceHost.openForDocument`): the file whose tab is
  * active.
  */
-export type PanelDocumentArgs = { document: string };
+export type WorkspaceDocumentArgs = { document: string };
 
-/** What the host calls on a mounted panel. Every hook is optional. */
-export interface PanelInstance {
+/** What the host calls on a mounted workspace. Every hook is optional. */
+export interface WorkspaceInstance {
   /**
-   * The panel is on screen, with what it was opened with
-   * ({@link PanelHandle.open}; for a document's tab what the page passed,
-   * else {@link PanelDocumentArgs}; nothing from a launcher or a restored
-   * layout). Called again, with the new arguments, when an open panel is
+   * The workspace is on screen, with what it was opened with
+   * ({@link WorkspaceHandle.open}; for a document's tab what the page passed,
+   * else {@link WorkspaceDocumentArgs}; nothing from a launcher or a restored
+   * layout). Called again, with the new arguments, when an open workspace is
    * opened again.
    */
   onShow?(args?: unknown): void;
-  /** The panel left the screen. */
+  /** The workspace left the screen. */
   onHide?(): void;
-  /** The panel was seated: side by side or stacked. Its size follows a frame later ({@link onResized}). */
-  onLayout?(layout: PanelLayout): void;
-  /** The panel has its new size. */
+  /** The workspace was seated: side by side or stacked. Its size follows a frame later ({@link onResized}). */
+  onLayout?(layout: WorkspaceLayout): void;
+  /** The workspace has its new size. */
   onResized?(): void;
   /** The remembered state was read (it arrives after the mount). */
   onStateRestored?(): void;
   /** After every render, open or not; `render` absent for a scene with no part rows (an assembly). */
-  onSceneRendered?(render: PanelSceneRender | undefined): void;
-  /** What is under the pointer in the model, while the panel is open. */
+  onSceneRendered?(render: WorkspaceSceneRender | undefined): void;
+  /** What is under the pointer in the model, while the workspace is open. */
   onModelHover?(shapeId: string | null, sub: SubSelection | null): void;
   /**
    * The timeline made another row active between renders (a part row was
    * clicked): `row` is one of the last render's rows, or null. A render
-   * says it in {@link PanelSceneRender.activeRow}. Open or not.
+   * says it in {@link WorkspaceSceneRender.activeRow}. Open or not.
    */
   onActiveRow?(row: SceneObjectRender | null): void;
   dispose?(): void;
 }
 
-/** A panel's code. */
-export interface PanelModule<I extends PanelInstance = PanelInstance> {
-  mount(context: PanelContext): I;
+/** A workspace's code. */
+export interface WorkspaceModule<I extends WorkspaceInstance = WorkspaceInstance> {
+  mount(context: WorkspaceContext): I;
 }
 
-/** The menu cell (or any button) a panel is toggled from. */
-export interface PanelLauncher {
+/** The menu cell (or any button) a workspace is toggled from. */
+export interface WorkspaceLauncher {
   onClick?: () => void;
   setActive(active: boolean): void;
   /**
    * Refuse the press for a reason the launcher says (its tooltip, and its
    * command's line in Quick Find), or lift the refusal with null: the
-   * panel's {@link PanelSpec.when} does not hold of the scene on screen. A
+   * workspace's {@link WorkspaceSpec.when} does not hold of the scene on screen. A
    * launcher without it is never refused.
    */
   setBlocked?(reason: string | null): void;
 }
 
-/** A registered panel, as the page holds it. */
-export interface PanelHandle<I extends PanelInstance = PanelInstance> {
-  readonly spec: PanelSpec;
+/** A registered workspace, as the page holds it. */
+export interface WorkspaceHandle<I extends WorkspaceInstance = WorkspaceInstance> {
+  readonly spec: WorkspaceSpec;
   readonly instance: I;
-  readonly surface: PanelSurface;
+  readonly surface: WorkspaceSurface;
   readonly isOpen: boolean;
   setOpen(open: boolean): void;
   /**
-   * Open the panel on something: `args` reaches {@link PanelInstance.onShow}.
-   * An open panel stays open and is told the new arguments.
+   * Open the workspace on something: `args` reaches {@link WorkspaceInstance.onShow}.
+   * An open workspace stays open and is told the new arguments.
    */
   open(args?: unknown): void;
   toggle(): void;
-  /** A press toggles the panel, and the launcher shows whether it is open. */
-  bindLauncher(launcher: PanelLauncher): void;
+  /** A press toggles the workspace, and the launcher shows whether it is open. */
+  bindLauncher(launcher: WorkspaceLauncher): void;
   /**
-   * What the panel holds in its {@link PanelContext.session} for
+   * What the workspace holds in its {@link WorkspaceContext.session} for
    * `filePath`, by default the file on screen: what the page reads of it
    * (the Export dialog, the flat pane's face on the bench), open or not.
    */
-  session(filePath?: string): Pick<PanelSession, 'get'>;
+  session(filePath?: string): Pick<WorkspaceSession, 'get'>;
   /**
-   * Close the panel, unmount its code and remove its frame; the id is free
+   * Close the workspace, unmount its code and remove its frame; the id is free
    * to be registered again. The handle does nothing afterwards.
    */
   dispose(): void;

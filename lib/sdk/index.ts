@@ -58,7 +58,7 @@
  * `defineProvider` and `defineOutput` work on the rendered model rather
  * than build it. A provider is a named question the engine answers about a
  * rendered scene (its parts and their sizes, its flat patterns), asked by
- * id from a panel, the MCP `query` tool or `GET /api/query`; an output is
+ * id from a workspace, the MCP `query` tool or `GET /api/query`; an output is
  * a kind of file the engine writes from a provider's answer, listed in the
  * Export dialog beside FluidCAD's own. A package exports them from the
  * modules of its `providers/` folder, and the engine loads those modules

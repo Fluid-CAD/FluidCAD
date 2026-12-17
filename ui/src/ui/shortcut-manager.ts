@@ -176,7 +176,7 @@ export class ShortcutManager {
    * class exists to prevent. A binding that gives way is the exception:
    * keys it holds are taken from it ({@link ShortcutOptions.givesWay}). The
    * returned function takes this binding out again, freeing the keys (a
-   * command removed with its panel); it does nothing the second time.
+   * command removed with its workspace); it does nothing the second time.
    */
   register(keys: string, action: () => void, options?: ShortcutOptions): () => void {
     const binding: Binding = { action, when: options?.when, givesWay: options?.givesWay };

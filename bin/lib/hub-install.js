@@ -11,7 +11,7 @@ import { count, InstallLine, loadPackages, size } from './packages.js';
  * its files hash to what the hub (and the project's pin) lists.
  *
  * Each package is one line (`InstallLine`): what happened, what it holds,
- * what happened to the pin; then, for a package with panels, their titles
+ * what happened to the pin; then, for a package with workspaces, their titles
  * and what their pages may do, as the app's install dialog says it; then a
  * short line per warning. On a terminal a
  * `Downloading …` line shows while it downloads, then gives way to it.
@@ -159,7 +159,7 @@ export class HubInstallCli {
   }
 
   /**
-   * A package's lines (`InstallLine`), with its panels and what their pages
+   * A package's lines (`InstallLine`), with its workspaces and what their pages
    * may do when it has any, and that its code runs whenever a project is
    * open when it has providers or outputs.
    */

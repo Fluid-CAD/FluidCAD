@@ -15,7 +15,7 @@ vi.mock('../src/ui/insert-part/part-thumbnails', () => ({
     dispose() { (this.constructor as any).disposed += 1; }
   },
 }));
-import type { PartPick, PartPickRequest, PartPickSession } from '../src/workspace/panel-picks';
+import type { PartPick, PartPickRequest, PartPickSession } from '../src/workspace/workspace-picks';
 
 // The tests share one module registry (isolate: false), and the Insert
 // dialog's test imports the same grid (part-picker.ts) over its own mock of
@@ -39,9 +39,9 @@ afterAll(() => {
   vi.resetModules();
 });
 
-// The part picker for panels (docs/workspace-panels-plan.md, WP 5.10): the
+// The part picker for workspaces (docs/workspace-panels-plan.md, WP 5.10): the
 // Insert dialog's grid (PartPicker, which the Insert dialog's own tests
-// cover as it is there) in a dialog of its own that a framed panel opens
+// cover as it is there) in a dialog of its own that a framed workspace opens
 // from a click, and the description of what the user chose. The catalog's
 // routes and the thumbnail renderer are fakes; the grid, the tiles and the
 // dialog are the real ones over jsdom.
@@ -110,13 +110,13 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 /** Open the picker for `over` and wait for the grid; the answer is in `result` (wrapped, as an async function would wait on a promise it returns). */
 async function open(over: Partial<PartPickRequest> = {}, expected = ['Bracket', 'Frame', 'Spacer']): Promise<{ result: Promise<PartPick[] | null> }> {
-  session = dialog.open({ panel: 'Sheets', kinds: ['part', 'assembly'], multiple: false, quantities: false, hint: null, ...over });
+  session = dialog.open({ workspace: 'Sheets', kinds: ['part', 'assembly'], multiple: false, quantities: false, hint: null, ...over });
   await vi.waitFor(() => expect(names()).toEqual(expected));
   return { result: session.result };
 }
 
 describe('PartPickerDialog: what it says', () => {
-  it('names the panel that asks, shows its hint as the panel\'s words, as text, and says what the panel can do with a pick', async () => {
+  it('names the workspace that asks, shows its hint as the workspace\'s words, as text, and says what the workspace can do with a pick', async () => {
     await open({ multiple: true, hint: '<b>The parts</b> to nest' });
     expect(overlay().classList.contains('hidden')).toBe(false);
     expect(ref('title').textContent).toBe('Choose parts and assemblies for Sheets');
@@ -126,16 +126,16 @@ describe('PartPickerDialog: what it says', () => {
     expect(ref('grant').textContent).toBe('Sheets can then see what you choose, read its parameters, and build it with other values to read the results. '
       + 'It keeps them until you remove them from its title bar. Your files are not changed.');
     expect(ref('grant').textContent).toBe(PartPickerDialog.grant('Sheets'));
-    // The keyboard is the dialog's, so Esc reaches it from the panel's frame.
+    // The keyboard is the dialog's, so Esc reaches it from the workspace's frame.
     expect(document.activeElement).toBe(ref('box'));
   });
 
   it('titles what is asked for: one or several, parts, assemblies or both; no hint line without a hint', async () => {
-    expect(PartPickerDialog.title({ panel: 'Sheets', kinds: ['part', 'assembly'], multiple: false })).toBe('Choose a part or an assembly for Sheets');
-    expect(PartPickerDialog.title({ panel: 'Sheets', kinds: ['part'], multiple: false })).toBe('Choose a part for Sheets');
-    expect(PartPickerDialog.title({ panel: 'Sheets', kinds: ['assembly'], multiple: false })).toBe('Choose an assembly for Sheets');
-    expect(PartPickerDialog.title({ panel: 'Sheets', kinds: ['part'], multiple: true })).toBe('Choose parts for Sheets');
-    expect(PartPickerDialog.title({ panel: 'Sheets', kinds: ['assembly'], multiple: true })).toBe('Choose assemblies for Sheets');
+    expect(PartPickerDialog.title({ workspace: 'Sheets', kinds: ['part', 'assembly'], multiple: false })).toBe('Choose a part or an assembly for Sheets');
+    expect(PartPickerDialog.title({ workspace: 'Sheets', kinds: ['part'], multiple: false })).toBe('Choose a part for Sheets');
+    expect(PartPickerDialog.title({ workspace: 'Sheets', kinds: ['assembly'], multiple: false })).toBe('Choose an assembly for Sheets');
+    expect(PartPickerDialog.title({ workspace: 'Sheets', kinds: ['part'], multiple: true })).toBe('Choose parts for Sheets');
+    expect(PartPickerDialog.title({ workspace: 'Sheets', kinds: ['assembly'], multiple: true })).toBe('Choose assemblies for Sheets');
     await open();
     expect(ref('hint').classList.contains('hidden')).toBe(true);
   });
@@ -247,7 +247,7 @@ describe('PartPickerDialog: closing', () => {
     ['the close button', () => ref<HTMLButtonElement>('close-btn').click()],
     ['Esc', () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))],
     ['a click beside it', () => overlay().dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))],
-    ['the panel going away', () => session!.cancel()],
+    ['the workspace going away', () => session!.cancel()],
   ] as const) {
     it(`answers null on ${how}, with what was chosen dropped`, async () => {
       const { result: answer } = await open({ multiple: true });
@@ -262,7 +262,7 @@ describe('PartPickerDialog: closing', () => {
   it('one at a time: a second open while one is up answers null at once and changes nothing; the next one after it starts clean', async () => {
     const { result: first } = await open({ multiple: true });
     tile('Bracket').click();
-    const second = dialog.open({ panel: 'Other', kinds: ['part'], multiple: false, quantities: false, hint: null });
+    const second = dialog.open({ workspace: 'Other', kinds: ['part'], multiple: false, quantities: false, hint: null });
     await expect(second.result).resolves.toBeNull();
     expect(ref('title').textContent).toBe('Choose parts and assemblies for Sheets');
     expect(dialog.isOpen).toBe(true);
@@ -279,10 +279,10 @@ describe('PartPickerDialog: closing', () => {
     expect((PartThumbnailRenderer as any).disposed).toBeGreaterThan(disposed);
   });
 
-  it('lends a framed panel the picker and the descriptions', async () => {
-    const parts = dialog.panelParts();
+  it('lends a framed workspace the picker and the descriptions', async () => {
+    const parts = dialog.workspaceParts();
     expect(parts.picking()).toBe(false);
-    const picked = parts.pick({ panel: 'Sheets', kinds: ['part'], multiple: false, quantities: false, hint: null });
+    const picked = parts.pick({ workspace: 'Sheets', kinds: ['part'], multiple: false, quantities: false, hint: null });
     expect(parts.picking()).toBe(true);
     await vi.waitFor(() => expect(names()).toEqual(['Bracket', 'Spacer']));
     picked.cancel();

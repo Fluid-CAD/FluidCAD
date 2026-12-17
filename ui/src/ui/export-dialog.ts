@@ -330,8 +330,8 @@ export class ExportDialog {
 
   /**
    * Open on output `id`, its arguments `args` as the output reads them
-   * (`{ part }` for the flat pattern): a panel's Export
-   * (`PanelContext.outputs.open`). The format stays the one picked if the
+   * (`{ part }` for the flat pattern): a workspace's Export
+   * (`WorkspaceContext.outputs.open`). The format stays the one picked if the
    * output writes it, else becomes the first it writes (a flat pattern: SVG
    * stays, anything else is DXF), and the output is chosen under it. An
    * output still on its way in the engine's listing is chosen when it lands;

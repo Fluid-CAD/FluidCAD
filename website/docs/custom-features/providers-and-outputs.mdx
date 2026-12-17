@@ -66,13 +66,13 @@ Pin,1,6.00,6.00,12.00
 | `id` | Required. The plain id, such as `parts`: letters, digits, `-` and `_`, starting with a letter (dots may join several such words). Installed, it is asked for as `@acme/parts-summary:parts`. |
 | `compute(context, args)` | Required. The answer: plain JSON, since it is sent as it is. `context.scene` is the rendered model, and `context.unit` the unit the answer's numbers are in. |
 | `args(raw)` | Reads the arguments a query sent (parsed JSON, or `undefined` for none) into the ones `compute` takes, and fills in defaults. Left out, `compute` takes them as they came. |
-| `fact(scene)` | Whether the model holds what the provider answers about. Asked after every render, whether anyone asks the provider or not, so it must only look: never compute the answer to find out. A panel can wait on it to open. |
+| `fact(scene)` | Whether the model holds what the provider answers about. Asked after every render, whether anyone asks the provider or not, so it must only look: never compute the answer to find out. A package workspace can wait on it to open. |
 | `dispose(value)` | Frees what an answer holds of the kernel when its model is gone. An answer of plain data needs none. |
 
 - **An answer is kept.** FluidCAD computes it once per render, unit and arguments, and gives the same one until the model renders again.
 - **Refuse arguments with `ProviderArgsError`**, in words for whoever sent them: `parts takes only part, the name of one part; name is not one of its arguments.` Whoever asked gets the sentence as a refusal of the request (a 400), not as a failure of FluidCAD. Throw one from `compute` too when the arguments don't fit the model, such as a part it doesn't hold.
 - **Lengths are in `context.unit`.** The model's geometry is in its own unit, `scene.unit`. FluidCAD asks in the model's unit, but an output may be asked for another, so convert with `convertLength(value, scene.unit, unit)` from `fluidcad/units`.
-- Any other error thrown from `compute` fails that query only. A module that throws as it loads registers nothing: FluidCAD logs it with the package and the file, the package's features and parts still work, and its panels stay closed until it loads.
+- Any other error thrown from `compute` fails that query only. A module that throws as it loads registers nothing: FluidCAD logs it with the package and the file, the package's features and parts still work, and its workspaces stay closed until it loads.
 
 ### Asking a provider
 

@@ -37,18 +37,18 @@ const FLOAT_RAIL =
   'flex flex-col items-start gap-2 select-none pointer-events-none';
 
 /**
- * The panels' buttons ({@link PanelRail.addPanel}), between the app's and the
+ * The workspaces' buttons ({@link PanelRail.addWorkspace}), between the app's and the
  * bug report's: a column of its own that gives up its height first and
  * scrolls when the rail cannot hold them all, so the app's buttons never move
  * or leave. No scrollbar takes width from the narrow rail; the last row fades
  * while there is more below. As wide as the bar, so nothing of a button's
  * ring is cut at its sides.
  */
-const BAR_PANELS =
+const BAR_WORKSPACES =
   'self-stretch min-h-0 shrink overflow-y-auto overscroll-contain flex flex-col items-center gap-1 ' +
   '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
 /** Floating, the column hugs its circles, and leaves the scene's drags between them to the scene. */
-const FLOAT_PANELS =
+const FLOAT_WORKSPACES =
   'min-h-0 shrink overflow-y-auto overscroll-contain flex flex-col items-start gap-2 p-0.5 -m-0.5 ' +
   '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
 
@@ -73,24 +73,24 @@ interface RailButton {
   button: HTMLButtonElement;
 }
 
-/** A panel's button, as the page asks for one ({@link PanelRail.addPanel}). */
-export type RailPanelButton = {
-  /** The panel's id: the button's `data-panel`. */
+/** A workspace's button, as the page asks for one ({@link PanelRail.addWorkspace}). */
+export type RailWorkspaceButton = {
+  /** The workspace's id: the button's `data-workspace`. */
   id: string;
-  /** The tooltip and the button's name: the panel, and the package that adds it. */
+  /** The tooltip and the button's name: the workspace, and the package that adds it. */
   label: string;
-  /** SVG markup: an app's own panel. */
+  /** SVG markup: an app's own workspace. */
   icon?: string;
-  /** An image URL, drawn as an `<img>`: a package's panel, whose picture is never markup in the page. */
+  /** An image URL, drawn as an `<img>`: a package's workspace, whose picture is never markup in the page. */
   iconSrc?: string;
   isOpen(): boolean;
-  /** Why a press does nothing now (the scene lacks what the panel waits on); null while it opens the panel. */
+  /** Why a press does nothing now (the scene lacks what the workspace waits on); null while it opens the workspace. */
   blocked(): string | null;
   toggle(): void;
 };
 
-/** A panel's button on the rail. */
-type PanelButton = RailButton & { panel: RailPanelButton };
+/** A workspace's button on the rail. */
+type WorkspaceButton = RailButton & { workspace: RailWorkspaceButton };
 
 export interface PanelRailHandlers {
   /** Toggle the docked panel column — the feature tree, or the assembly's parts. */
@@ -166,8 +166,8 @@ export interface PanelRailHandlers {
  * toggled from the keyboard (Ctrl+B), the desktop menu and their own code, so
  * {@link sync} re-reads the handlers instead of tracking a copy that drifts.
  *
- * Workspace panels that ask for a button ({@link addPanel}: a package's
- * panel, or one of the app's) sit in a section of their own after the
+ * Workspaces that ask for a button ({@link addWorkspace}: a package's
+ * workspace, or one of the app's) sit in a section of their own after the
  * app's buttons and before the bug report. However many there are, the
  * app's buttons stay where they are: the section scrolls, in both modes.
  * Their tooltips are drawn outside it, since a scrolling column would cut
@@ -182,12 +182,12 @@ export class PanelRail {
   private readonly treeBtn: RailButton;
   private readonly globalParamsBtn: RailButton | null;
   private readonly floatQuery: MediaQueryList | null;
-  /** The panels' buttons' column, and their order in it. */
-  private readonly panelSection: HTMLDivElement;
-  private readonly panelButtons: PanelButton[] = [];
-  private readonly panelFade: ScrollEdgeFade;
-  /** The tooltip a panel's button shows, laid over the rail beside it. */
-  private readonly panelTip: HTMLSpanElement;
+  /** The workspaces' buttons' column, and their order in it. */
+  private readonly workspaceSection: HTMLDivElement;
+  private readonly workspaceButtons: WorkspaceButton[] = [];
+  private readonly workspaceFade: ScrollEdgeFade;
+  /** The tooltip a workspace's button shows, laid over the rail beside it. */
+  private readonly workspaceTip: HTMLSpanElement;
 
   constructor(container: HTMLElement, private readonly handlers: PanelRailHandlers) {
     this.el = document.createElement('div');
@@ -216,22 +216,22 @@ export class PanelRail {
     this.agentBtn = handlers.onToggleAgent
       ? this.addButton(ICON_AGENT, handlers.onToggleAgent)
       : null;
-    this.panelSection = document.createElement('div');
-    this.panelSection.dataset.ref = 'rail-panels';
-    this.panelSection.classList.add('hidden');
-    this.panelSection.addEventListener('scroll', () => this.hidePanelTip(), { passive: true });
-    this.el.appendChild(this.panelSection);
-    this.panelFade = new ScrollEdgeFade(this.panelSection);
-    this.panelTip = document.createElement('span');
-    this.panelTip.dataset.ref = 'rail-panel-tip';
-    this.panelTip.setAttribute('aria-hidden', 'true');
-    this.panelTip.className = 'tooltip tooltip-right absolute pointer-events-none';
+    this.workspaceSection = document.createElement('div');
+    this.workspaceSection.dataset.ref = 'rail-workspaces';
+    this.workspaceSection.classList.add('hidden');
+    this.workspaceSection.addEventListener('scroll', () => this.hideWorkspaceTip(), { passive: true });
+    this.el.appendChild(this.workspaceSection);
+    this.workspaceFade = new ScrollEdgeFade(this.workspaceSection);
+    this.workspaceTip = document.createElement('span');
+    this.workspaceTip.dataset.ref = 'rail-workspace-tip';
+    this.workspaceTip.setAttribute('aria-hidden', 'true');
+    this.workspaceTip.className = 'tooltip tooltip-right absolute pointer-events-none';
     this.bugReportBtn = handlers.onToggleBugReport
       ? this.addButton(ICON_BUG, handlers.onToggleBugReport)
       : null;
     // The foot of the docked bar; the floating column hugs its buttons, where this does nothing.
     this.bugReportBtn?.wrap.classList.add('mt-auto');
-    this.el.appendChild(this.panelTip);
+    this.el.appendChild(this.workspaceTip);
 
     this.floatQuery = window.matchMedia?.(FLOAT_QUERY) ?? null;
     this.floatQuery?.addEventListener('change', () => this.applyMode());
@@ -249,59 +249,59 @@ export class PanelRail {
     // across it, isn't painted under it — and below the bars, which own the
     // band overhead.
     this.el.className = this.floating ? FLOAT_RAIL : BAR_RAIL;
-    this.panelSection.className = `${this.floating ? FLOAT_PANELS : BAR_PANELS}${this.panelButtons.length === 0 ? ' hidden' : ''}`;
-    this.hidePanelTip();
+    this.workspaceSection.className = `${this.floating ? FLOAT_WORKSPACES : BAR_WORKSPACES}${this.workspaceButtons.length === 0 ? ' hidden' : ''}`;
+    this.hideWorkspaceTip();
     this.sync();
   }
 
   /**
-   * A workspace panel's button, in the panels' section: a press toggles the
-   * panel, and the button shows whether it is open, read again on every
+   * A workspace's button, in the workspaces' section: a press toggles the
+   * workspace, and the button shows whether it is open, read again on every
    * {@link sync}. Returns its removal.
    */
-  addPanel(panel: RailPanelButton): () => void {
+  addWorkspace(workspace: RailWorkspaceButton): () => void {
     const button = document.createElement('button');
     button.type = 'button';
-    button.dataset.panel = panel.id;
-    if (panel.iconSrc !== undefined) {
-      button.appendChild(iconImage(panel.iconSrc, 'size-5 object-contain pointer-events-none'));
+    button.dataset.workspace = workspace.id;
+    if (workspace.iconSrc !== undefined) {
+      button.appendChild(iconImage(workspace.iconSrc, 'size-5 object-contain pointer-events-none'));
     } else {
-      button.innerHTML = panel.icon ?? '';
+      button.innerHTML = workspace.icon ?? '';
     }
     const wrap = document.createElement('span');
     wrap.className = 'pointer-events-auto shrink-0';
     wrap.appendChild(button);
-    const entry: PanelButton = { wrap, button, panel };
+    const entry: WorkspaceButton = { wrap, button, workspace };
     button.addEventListener('click', () => {
       // Refused (aria-disabled, so the tooltip still says why): nothing to toggle.
-      if (panel.blocked() === null) {
-        panel.toggle();
+      if (workspace.blocked() === null) {
+        workspace.toggle();
       }
       this.sync();
     });
-    const show = () => this.showPanelTip(entry);
+    const show = () => this.showWorkspaceTip(entry);
     wrap.addEventListener('pointerenter', show);
     wrap.addEventListener('focusin', show);
-    wrap.addEventListener('pointerleave', () => this.hidePanelTip());
-    wrap.addEventListener('focusout', () => this.hidePanelTip());
-    this.panelButtons.push(entry);
-    this.panelSection.appendChild(wrap);
-    this.panelSection.classList.remove('hidden');
+    wrap.addEventListener('pointerleave', () => this.hideWorkspaceTip());
+    wrap.addEventListener('focusout', () => this.hideWorkspaceTip());
+    this.workspaceButtons.push(entry);
+    this.workspaceSection.appendChild(wrap);
+    this.workspaceSection.classList.remove('hidden');
     this.sync();
-    this.panelFade.sync();
+    this.workspaceFade.sync();
     let removed = false;
     return () => {
       if (removed) {
         return;
       }
       removed = true;
-      this.panelButtons.splice(this.panelButtons.indexOf(entry), 1);
+      this.workspaceButtons.splice(this.workspaceButtons.indexOf(entry), 1);
       wrap.remove();
-      this.panelSection.classList.toggle('hidden', this.panelButtons.length === 0);
-      if (this.panelTip.dataset.panel === panel.id) {
-        this.hidePanelTip();
+      this.workspaceSection.classList.toggle('hidden', this.workspaceButtons.length === 0);
+      if (this.workspaceTip.dataset.workspace === workspace.id) {
+        this.hideWorkspaceTip();
       }
-      this.panelFade.sync();
+      this.workspaceFade.sync();
     };
   }
 
@@ -336,24 +336,24 @@ export class PanelRail {
     if (this.bugReportBtn) {
       this.setState(this.bugReportBtn, this.handlers.isBugReportOpen?.() === true, 'Report a bug');
     }
-    for (const entry of this.panelButtons) {
-      this.setPanelState(entry);
+    for (const entry of this.workspaceButtons) {
+      this.setWorkspaceState(entry);
     }
   }
 
   /**
-   * A panel's button as its panel is now: latched while it is open, faded
+   * A workspace's button as its workspace is now: latched while it is open, faded
    * while a press does nothing. Its tooltip is the rail's
-   * ({@link showPanelTip}): a daisyUI one on the wrap would be cut off by
+   * ({@link showWorkspaceTip}): a daisyUI one on the wrap would be cut off by
    * the scrolling section.
    */
-  private setPanelState(entry: PanelButton): void {
-    const active = entry.panel.isOpen();
-    const blocked = entry.panel.blocked();
+  private setWorkspaceState(entry: WorkspaceButton): void {
+    const active = entry.workspace.isOpen();
+    const blocked = entry.workspace.blocked();
     entry.button.className = `${this.floating
       ? (active ? FLOAT_BTN_ACTIVE : FLOAT_BTN)
       : (active ? BAR_BTN_ACTIVE : BAR_BTN)}${blocked !== null ? ` ${BLOCKED}` : ''}`;
-    entry.button.setAttribute('aria-label', PanelRail.tipOf(entry.panel));
+    entry.button.setAttribute('aria-label', PanelRail.tipOf(entry.workspace));
     entry.button.setAttribute('aria-pressed', String(active));
     // aria-disabled, not disabled: a disabled button gets no pointer, and so no tooltip saying why.
     if (blocked !== null) {
@@ -361,35 +361,35 @@ export class PanelRail {
     } else {
       entry.button.removeAttribute('aria-disabled');
     }
-    if (this.panelTip.dataset.panel === entry.panel.id) {
-      this.panelTip.dataset.tip = PanelRail.tipOf(entry.panel);
+    if (this.workspaceTip.dataset.workspace === entry.workspace.id) {
+      this.workspaceTip.dataset.tip = PanelRail.tipOf(entry.workspace);
     }
   }
 
-  /** What a panel's button says when pointed at: the panel and its package, and why a press does nothing now. */
-  private static tipOf(panel: RailPanelButton): string {
-    const blocked = panel.blocked();
-    return blocked === null ? panel.label : `${panel.label}: ${blocked}`;
+  /** What a workspace's button says when pointed at: the workspace and its package, and why a press does nothing now. */
+  private static tipOf(workspace: RailWorkspaceButton): string {
+    const blocked = workspace.blocked();
+    return blocked === null ? workspace.label : `${workspace.label}: ${blocked}`;
   }
 
-  /** The tooltip beside a panel's button, laid over the rail where the button is now. */
-  private showPanelTip(entry: PanelButton): void {
+  /** The tooltip beside a workspace's button, laid over the rail where the button is now. */
+  private showWorkspaceTip(entry: WorkspaceButton): void {
     const rail = this.el.getBoundingClientRect();
     const box = entry.button.getBoundingClientRect();
-    Object.assign(this.panelTip.style, {
+    Object.assign(this.workspaceTip.style, {
       left: `${box.left - rail.left}px`,
       top: `${box.top - rail.top}px`,
       width: `${box.width}px`,
       height: `${box.height}px`,
     });
-    this.panelTip.dataset.panel = entry.panel.id;
-    this.panelTip.dataset.tip = PanelRail.tipOf(entry.panel);
-    this.panelTip.classList.add('tooltip-open');
+    this.workspaceTip.dataset.workspace = entry.workspace.id;
+    this.workspaceTip.dataset.tip = PanelRail.tipOf(entry.workspace);
+    this.workspaceTip.classList.add('tooltip-open');
   }
 
-  private hidePanelTip(): void {
-    this.panelTip.classList.remove('tooltip-open');
-    delete this.panelTip.dataset.panel;
+  private hideWorkspaceTip(): void {
+    this.workspaceTip.classList.remove('tooltip-open');
+    delete this.workspaceTip.dataset.workspace;
   }
 
   private addButton(icon: string, onToggle: () => void): RailButton {

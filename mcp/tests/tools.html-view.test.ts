@@ -1,7 +1,7 @@
 // `show_html` and `close_html` end to end, short of a browser: the MCP tools
 // call the real `/api/html-view` routes over a real HtmlViews, and the test
 // plays the FluidCAD page that shows the view — it hears the `html-view`
-// broadcast and reports what its frame said, as the Page panel does.
+// broadcast and reports what its frame said, as the Page workspace does.
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import fs from 'fs';

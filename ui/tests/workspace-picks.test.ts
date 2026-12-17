@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PanelPicks, type PanelPicksStorage, type PartPick } from '../src/workspace/panel-picks';
+import { WorkspacePicks, type WorkspacePicksStorage, type PartPick } from '../src/workspace/workspace-picks';
 
-// The picks the host keeps for panels past the frame and the page
+// The picks the host keeps for workspaces past the frame and the page
 // (docs/workspace-panels-plan.md, WP 5.12; D30 of docs/offscreen-models-plan.md):
-// by panel and document, in the page's localStorage under a key per
+// by workspace and document, in the page's localStorage under a key per
 // project root, read once the root is known, following the files the page
 // sees renamed and deleted. The storage here is a fake that keeps its items
 // in a map and counts the writes.
 
 const ROOT = '/ws';
-const KEY = 'fluidcad.panel-picks:/ws';
+const KEY = 'fluidcad.workspace-picks:/ws';
 const SHEETS = '@acme/nest:sheets';
 const OTHER = '@acme/nest:other';
 const JOB = '/ws/cuts/plate.job.json';
@@ -25,7 +25,7 @@ const SPACER: PartPick = {
 };
 
 /** A storage that keeps its items in a map; `fails` makes every call throw. */
-function storage(items: Record<string, string> = {}): PanelPicksStorage & { items: Map<string, string>; writes: number; fails: boolean } {
+function storage(items: Record<string, string> = {}): WorkspacePicksStorage & { items: Map<string, string>; writes: number; fails: boolean } {
   const fake = {
     items: new Map(Object.entries(items)),
     writes: 0,
@@ -55,20 +55,20 @@ function storage(items: Record<string, string> = {}): PanelPicksStorage & { item
 }
 
 /** A store on `kept`, its root known. */
-function loaded(kept: PanelPicksStorage, root: string | null = ROOT): PanelPicks {
-  const store = new PanelPicks(kept);
+function loaded(kept: WorkspacePicksStorage, root: string | null = ROOT): WorkspacePicks {
+  const store = new WorkspacePicks(kept);
   store.load(root);
   return store;
 }
 
 const stored = (kept: ReturnType<typeof storage>, key = KEY) => JSON.parse(kept.items.get(key) ?? 'null');
 
-describe('PanelPicks: kept past the page', () => {
+describe('WorkspacePicks: kept past the page', () => {
   it('keeps what it holds for the project: a new store of the same root reads it back, the absolute path and the package included', () => {
     const kept = storage();
     const store = loaded(kept);
     store.grant(SHEETS, null, [part('bracket', { quantity: 3 }), SPACER]);
-    expect(stored(kept)).toEqual({ version: 1, panels: [{ panel: SHEETS, document: null, picks: [part('bracket', { quantity: 3 }), SPACER] }] });
+    expect(stored(kept)).toEqual({ version: 1, workspaces: [{ workspace: SHEETS, document: null, picks: [part('bracket', { quantity: 3 }), SPACER] }] });
     // The page loaded again.
     const again = loaded(kept);
     expect(again.list(SHEETS, null)).toEqual([part('bracket', { quantity: 3 }), SPACER]);
@@ -87,10 +87,10 @@ describe('PanelPicks: kept past the page', () => {
     unknown.grant(SHEETS, null, [part('plate')]);
     expect(unknown.list(SHEETS, null)).toEqual([part('plate')]);
     expect([...kept.items.keys()]).toEqual([KEY]);
-    expect(PanelPicks.storageKey('/other')).toBe('fluidcad.panel-picks:/other');
+    expect(WorkspacePicks.storageKey('/other')).toBe('fluidcad.workspace-picks:/other');
   });
 
-  it('keeps picks per panel and per document, the document by its path from the root', () => {
+  it('keeps picks per workspace and per document, the document by its path from the root', () => {
     const kept = storage();
     const store = loaded(kept);
     store.grant(SHEETS, null, [part('a')]);
@@ -100,7 +100,7 @@ describe('PanelPicks: kept past the page', () => {
     expect(store.list(SHEETS, JOB)).toEqual([part('b')]);
     expect(store.list(OTHER, null)).toEqual([part('c')]);
     expect(store.list(OTHER, JOB)).toEqual([]);
-    expect(stored(kept).panels.map((entry: any) => [entry.panel, entry.document])).toEqual([[SHEETS, null], [SHEETS, 'cuts/plate.job.json'], [OTHER, null]]);
+    expect(stored(kept).workspaces.map((entry: any) => [entry.workspace, entry.document])).toEqual([[SHEETS, null], [SHEETS, 'cuts/plate.job.json'], [OTHER, null]]);
     expect(loaded(kept).list(SHEETS, JOB)).toEqual([part('b')]);
     // Copies: what is handed out changes nothing held.
     store.list(SHEETS, null)[0].path = 'changed';
@@ -108,18 +108,18 @@ describe('PanelPicks: kept past the page', () => {
   });
 
   it('reads leniently: a value it cannot parse, or of another shape or version, is not read; a broken entry or pick is dropped, the rest kept', () => {
-    for (const raw of ['not json', 'null', '[]', '{"version":2,"panels":[]}', '{"version":1,"panels":{}}', '{"version":1}']) {
+    for (const raw of ['not json', 'null', '[]', '{"version":2,"workspaces":[]}', '{"version":1,"workspaces":{}}', '{"version":1}']) {
       expect(loaded(storage({ [KEY]: raw })).list(SHEETS, null), raw).toEqual([]);
     }
     const good = part('good');
-    const panels = [
+    const workspaces = [
       // Broken entries.
-      null, 7, { panel: '', document: null, picks: [good] }, { panel: 3, document: null, picks: [good] }, { panel: SHEETS, document: null, picks: 'all' },
-      { panel: SHEETS, document: '../out.job.json', picks: [good] }, { panel: SHEETS, document: '/abs/a.job.json', picks: [good] },
-      { panel: SHEETS, document: 5, picks: [good] },
+      null, 7, { workspace: '', document: null, picks: [good] }, { workspace: 3, document: null, picks: [good] }, { workspace: SHEETS, document: null, picks: 'all' },
+      { workspace: SHEETS, document: '../out.job.json', picks: [good] }, { workspace: SHEETS, document: '/abs/a.job.json', picks: [good] },
+      { workspace: SHEETS, document: 5, picks: [good] },
       // Broken picks among good ones; a field no pick has is not kept.
       {
-        panel: SHEETS,
+        workspace: SHEETS,
         document: null,
         picks: [
           good, null, 'pick', { ...good, exportName: '' }, { ...good, exportName: 'b', kind: 'sketch' }, { ...good, exportName: 'c', absPath: 'ws/parts/good.part.js' },
@@ -133,44 +133,44 @@ describe('PanelPicks: kept past the page', () => {
           { ...good, exportName: 'unnamed', name: '' },
         ],
       },
-      // A second entry of the same panel and document: the first is read.
-      { panel: SHEETS, document: null, picks: [part('late')] },
-      { panel: OTHER, document: 'cuts/plate.job.json', picks: [part('job')] },
-      { panel: OTHER, document: null, picks: [null] },
+      // A second entry of the same workspace and document: the first is read.
+      { workspace: SHEETS, document: null, picks: [part('late')] },
+      { workspace: OTHER, document: 'cuts/plate.job.json', picks: [part('job')] },
+      { workspace: OTHER, document: null, picks: [null] },
     ];
-    const store = loaded(storage({ [KEY]: JSON.stringify({ version: 1, panels }) }));
+    const store = loaded(storage({ [KEY]: JSON.stringify({ version: 1, workspaces }) }));
     expect(store.list(SHEETS, null)).toEqual([good, SPACER, { ...good, exportName: 'unnamed', name: 'unnamed' }]);
     expect(store.list(OTHER, JOB)).toEqual([part('job')]);
     expect(store.list(OTHER, null)).toEqual([]);
     expect(JSON.stringify(store.list(SHEETS, null)).includes('NEVER')).toBe(false);
   });
 
-  it(`holds at most ${PanelPicks.MAX} picks for a panel and a document: a grant past it is refused whole; a pick held takes no more place`, () => {
+  it(`holds at most ${WorkspacePicks.MAX} picks for a workspace and a document: a grant past it is refused whole; a pick held takes no more place`, () => {
     const kept = storage();
     const store = loaded(kept);
-    const many = Array.from({ length: PanelPicks.MAX - 1 }, (_, at) => part(`p${at}`));
+    const many = Array.from({ length: WorkspacePicks.MAX - 1 }, (_, at) => part(`p${at}`));
     expect(store.grant(SHEETS, null, many)).toBe(true);
     const writes = kept.writes;
     expect(store.grant(SHEETS, null, [part('a'), part('b')])).toBe(false);
-    expect(store.list(SHEETS, null)).toHaveLength(PanelPicks.MAX - 1);
+    expect(store.list(SHEETS, null)).toHaveLength(WorkspacePicks.MAX - 1);
     expect(kept.writes).toBe(writes);
     expect(store.grant(SHEETS, null, [part('p0', { quantity: 2 }), part('a')])).toBe(true);
-    expect(store.list(SHEETS, null)).toHaveLength(PanelPicks.MAX);
+    expect(store.list(SHEETS, null)).toHaveLength(WorkspacePicks.MAX);
     expect(store.list(SHEETS, null)[0]).toEqual(part('p0', { quantity: 2 }));
     expect(store.grant(SHEETS, null, [part('b')])).toBe(false);
-    // Another document, another panel: a place of their own.
+    // Another document, another workspace: a place of their own.
     expect(store.grant(SHEETS, JOB, [part('b')])).toBe(true);
     expect(store.grant(OTHER, null, [part('b')])).toBe(true);
     // Stored past it: the first are read.
-    const panels = [{ panel: SHEETS, document: null, picks: Array.from({ length: PanelPicks.MAX + 10 }, (_, at) => part(`q${at}`)) }];
-    const read = loaded(storage({ [KEY]: JSON.stringify({ version: 1, panels }) }));
-    expect(read.list(SHEETS, null)).toHaveLength(PanelPicks.MAX);
-    expect(read.list(SHEETS, null).at(-1)!.exportName).toBe(`q${PanelPicks.MAX - 1}`);
+    const workspaces = [{ workspace: SHEETS, document: null, picks: Array.from({ length: WorkspacePicks.MAX + 10 }, (_, at) => part(`q${at}`)) }];
+    const read = loaded(storage({ [KEY]: JSON.stringify({ version: 1, workspaces }) }));
+    expect(read.list(SHEETS, null)).toHaveLength(WorkspacePicks.MAX);
+    expect(read.list(SHEETS, null).at(-1)!.exportName).toBe(`q${WorkspacePicks.MAX - 1}`);
   });
 
   it('keeps what was granted before the root was known, its document from the root, over what it read', () => {
-    const kept = storage({ [KEY]: JSON.stringify({ version: 1, panels: [{ panel: SHEETS, document: 'cuts/plate.job.json', picks: [part('a')] }] }) });
-    const store = new PanelPicks(kept);
+    const kept = storage({ [KEY]: JSON.stringify({ version: 1, workspaces: [{ workspace: SHEETS, document: 'cuts/plate.job.json', picks: [part('a')] }] }) });
+    const store = new WorkspacePicks(kept);
     store.grant(SHEETS, JOB, [part('b')]);
     store.grant(OTHER, null, [part('c')]);
     expect(kept.writes).toBe(0);
@@ -180,7 +180,7 @@ describe('PanelPicks: kept past the page', () => {
     expect(store.list(SHEETS, JOB)).toEqual([part('a'), part('b')]);
     expect(store.list(OTHER, null)).toEqual([part('c')]);
     expect(told).toHaveBeenCalledTimes(1);
-    expect(stored(kept).panels.map((entry: any) => [entry.panel, entry.document, entry.picks.length]))
+    expect(stored(kept).workspaces.map((entry: any) => [entry.workspace, entry.document, entry.picks.length]))
       .toEqual([[SHEETS, 'cuts/plate.job.json', 2], [OTHER, null, 1]]);
   });
 
@@ -194,7 +194,7 @@ describe('PanelPicks: kept past the page', () => {
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
     // No storage at all: the same.
-    const none = new PanelPicks();
+    const none = new WorkspacePicks();
     none.load(ROOT);
     none.grant(SHEETS, null, [part('a')]);
     expect(none.list(SHEETS, null)).toEqual([part('a')]);
@@ -220,8 +220,8 @@ describe('PanelPicks: kept past the page', () => {
   });
 });
 
-describe('PanelPicks: the files the page sees change', () => {
-  it('a picked file renamed: its picks are of the new path, in every panel and document, and written; a package\'s pick is never touched', () => {
+describe('WorkspacePicks: the files the page sees change', () => {
+  it('a picked file renamed: its picks are of the new path, in every workspace and document, and written; a package\'s pick is never touched', () => {
     const kept = storage();
     const store = loaded(kept);
     store.grant(SHEETS, null, [part('bracket', { quantity: 2 }), part('plate'), SPACER]);
@@ -259,7 +259,7 @@ describe('PanelPicks: the files the page sees change', () => {
     expect(store.list(SHEETS, null)).toHaveLength(3);
   });
 
-  it('a panel\'s document renamed carries its picks to the new name; deleted takes them; back on disk, they are back', () => {
+  it('a workspace\'s document renamed carries its picks to the new name; deleted takes them; back on disk, they are back', () => {
     const kept = storage();
     const store = loaded(kept);
     store.grant(SHEETS, JOB, [part('a')]);
@@ -268,7 +268,7 @@ describe('PanelPicks: the files the page sees change', () => {
     expect(store.list(SHEETS, JOB)).toEqual([]);
     expect(store.list(SHEETS, '/ws/cuts/sheet.job.json')).toEqual([part('a')]);
     expect(store.list(OTHER, '/ws/cuts/sheet.job.json')).toEqual([part('b')]);
-    expect(stored(kept).panels.map((entry: any) => entry.document)).toEqual(['cuts/sheet.job.json', 'cuts/sheet.job.json']);
+    expect(stored(kept).workspaces.map((entry: any) => entry.document)).toEqual(['cuts/sheet.job.json', 'cuts/sheet.job.json']);
     store.fileRemoved('/ws/cuts/sheet.job.json');
     expect(store.list(SHEETS, '/ws/cuts/sheet.job.json')).toEqual([]);
     expect(kept.items.has(KEY)).toBe(false);

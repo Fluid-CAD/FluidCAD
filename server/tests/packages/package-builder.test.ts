@@ -14,7 +14,7 @@ import { PackageName } from '../../src/packages/package-name.ts';
 import { PackageAuthoring } from '../../src/packages/package-authoring.ts';
 import { TreeHash } from '../../src/packages/tree-hash.ts';
 import { InProcessEngine } from '../../src/packages/in-process-engine.ts';
-import { PANEL_API_SINCE, PANEL_API_VERSION, SDK_MINOR_SINCE, SDK_SINCE } from '../../../lib/dist/sdk/version.js';
+import { WORKSPACE_API_SINCE, WORKSPACE_API_VERSION, SDK_MINOR_SINCE, SDK_SINCE } from '../../../lib/dist/sdk/version.js';
 import getSystemFonts from 'get-system-fonts';
 import * as fontkit from 'fontkit';
 
@@ -853,20 +853,20 @@ const UI = [
   'ui/templates/new.nest.json',
 ];
 
-/** One panel with a title bar button, a command that opens it and two permissions, as the block declares them. */
-const PANEL_BLOCK = {
+/** One workspace with a title bar button, a command that opens it and two permissions, as the block declares them. */
+const WORKSPACE_BLOCK = {
   permissions: ['scene:read', 'selection'],
-  panels: [{
+  workspaces: [{
     id: 'sheets',
     title: 'Cut sheets',
     entry: 'ui/sheets.html',
     icon: 'ui/icons/sheets.svg',
-    commands: [{ id: 'fit', title: 'Fit the sheets to the panel', icon: 'ui/icons/fit.svg', shortcut: 'mod+shift+f' }],
+    commands: [{ id: 'fit', title: 'Fit the sheets to the workspace', icon: 'ui/icons/fit.svg', shortcut: 'mod+shift+f' }],
   }],
-  commands: [{ id: 'nest', title: 'Nest parts', icon: 'ui/icons/nest.svg', shortcut: 'np', run: { panel: 'sheets', args: { action: 'nest' } } }],
+  commands: [{ id: 'nest', title: 'Nest parts', icon: 'ui/icons/nest.svg', shortcut: 'np', run: { workspace: 'sheets', args: { action: 'nest' } } }],
 };
 
-/** The page of the panel and everything it loads. */
+/** The page of the workspace and everything it loads. */
 function writeUi(): void {
   write('ui/sheets.html', '<!doctype html>\n<link rel="stylesheet" href="sheets.css">\n<script src="sheets.js"></script>\n');
   write('ui/sheets.css', 'body { margin: 0; }\n');
@@ -878,18 +878,18 @@ function writeUi(): void {
   write('ui/templates/new.nest.json', '{ "sheets": [] }\n');
 }
 
-/** The project with the panel declared and its `ui/` folder written. */
-function writePanel(edit: (block: Record<string, any>) => void = () => {}): void {
+/** The project with the workspace declared and its `ui/` folder written. */
+function writeWorkspace(edit: (block: Record<string, any>) => void = () => {}): void {
   writeUi();
   editPackage((block) => {
-    Object.assign(block, structuredClone(PANEL_BLOCK));
+    Object.assign(block, structuredClone(WORKSPACE_BLOCK));
     edit(block);
   });
 }
 
-describe('ui/: pack ships a package\'s panels (workspace-panels-plan WP 5.1, check 10)', () => {
-  it('packs a package with one panel: ui/ ships whole, and the manifest has the panel, the command and the permissions', async () => {
-    writePanel();
+describe('ui/: pack ships a package\'s workspaces (workspace-panels-plan WP 5.1, check 10)', () => {
+  it('packs a package with one workspace: ui/ ships whole, and the manifest has the workspace, the command and the permissions', async () => {
+    writeWorkspace();
     const { manifest, files, zip, warnings } = await pack();
     expect(manifest.files).toEqual([...SHIPPED, ...UI].sort());
     for (const rel of UI) {
@@ -898,12 +898,12 @@ describe('ui/: pack ships a package\'s panels (workspace-panels-plan WP 5.1, che
     expect(Object.keys(await unzip(zip)).filter((rel) => rel.startsWith('ui/')).sort()).toEqual(UI);
     expect(manifest.permissions).toEqual(['scene:read', 'selection']);
     // As written and checked, the slot filled in.
-    expect(manifest.panels).toEqual([{ ...PANEL_BLOCK.panels[0], slot: 'split' }]);
-    expect(manifest.commands).toEqual(PANEL_BLOCK.commands);
-    expect(Object.keys(manifest).slice(-4)).toEqual(['permissions', 'panels', 'commands', 'files']);
-    // The hub's schema knows two kinds of contents; readers find panels by the list.
+    expect(manifest.workspaces).toEqual([{ ...WORKSPACE_BLOCK.workspaces[0], slot: 'split' }]);
+    expect(manifest.commands).toEqual(WORKSPACE_BLOCK.commands);
+    expect(Object.keys(manifest).slice(-4)).toEqual(['permissions', 'workspaces', 'commands', 'files']);
+    // The hub's schema knows two kinds of contents; readers find workspaces by the list.
     expect(manifest.contents).toEqual(['features', 'parts']);
-    expect(PackageLayout.contentsOf(manifest).panels).toEqual([{ id: 'sheets', title: 'Cut sheets' }]);
+    expect(PackageLayout.contentsOf(manifest).workspaces).toEqual([{ id: 'sheets', title: 'Cut sheets' }]);
     expect(warnings.filter((w) => w.code === 'ui-unused')).toEqual([]);
     // A page's script is no module of the package: the entry re-exports nothing of it.
     expect(files['index.js'].toString()).not.toContain('ui/');
@@ -911,131 +911,131 @@ describe('ui/: pack ships a package\'s panels (workspace-panels-plan WP 5.1, che
 
   it('reads no unit off a page\'s script: fileUnits is for the models', async () => {
     const before = (await pack()).manifest.fileUnits;
-    writePanel();
+    writeWorkspace();
     write('ui/sheets.js', "import { unit } from 'fluidcad/core';\nunit('cm');\n");
     expect((await pack()).manifest.fileUnits).toEqual(before);
   });
 
-  it('carries a panel\'s rail button and a command\'s toolbar group into the manifest', async () => {
-    writePanel((block) => {
-      block.panels[0].rail = true;
+  it('carries a workspace\'s rail button and a command\'s toolbar group into the manifest', async () => {
+    writeWorkspace((block) => {
+      block.workspaces[0].rail = true;
       block.commands[0].toolbar = 'sheet-metal';
     });
     const { manifest } = await pack();
-    expect(manifest.panels?.[0]).toMatchObject({ id: 'sheets', icon: 'ui/icons/sheets.svg', rail: true });
-    expect(manifest.commands?.[0]).toMatchObject({ id: 'nest', icon: 'ui/icons/nest.svg', toolbar: 'sheet-metal', run: { panel: 'sheets', args: { action: 'nest' } } });
+    expect(manifest.workspaces?.[0]).toMatchObject({ id: 'sheets', icon: 'ui/icons/sheets.svg', rail: true });
+    expect(manifest.commands?.[0]).toMatchObject({ id: 'nest', icon: 'ui/icons/nest.svg', toolbar: 'sheet-metal', run: { workspace: 'sheets', args: { action: 'nest' } } });
 
-    writePanel((block) => {
-      block.panels[0].rail = true;
-      delete block.panels[0].icon;
+    writeWorkspace((block) => {
+      block.workspaces[0].rail = true;
+      delete block.workspaces[0].icon;
     });
     const error = await refused();
     expect(error.code).toBe('bad-config');
-    expect(error.message).toBe('fluidcad.json has a "package" whose panel "sheets" asks for a button in the side rail ("rail") without an "icon" to show there. Fix it, then try again.');
+    expect(error.message).toBe('fluidcad.json has a "package" whose workspace "sheets" asks for a button in the side rail ("rail") without an "icon" to show there. Fix it, then try again.');
   });
 
   it('carries a title bar button\'s pick into the manifest, and refuses one that does not hold together (WP 5.10)', async () => {
     const pick = { kinds: ['part', 'assembly'], multiple: true, quantities: true, hint: 'The parts to nest' };
-    writePanel((block) => {
-      block.panels[0].commands[0].pick = pick;
+    writeWorkspace((block) => {
+      block.workspaces[0].commands[0].pick = pick;
     });
     const { manifest } = await pack();
-    expect(manifest.panels?.[0].commands?.[0]).toEqual({ ...PANEL_BLOCK.panels[0].commands[0], pick });
+    expect(manifest.workspaces?.[0].commands?.[0]).toEqual({ ...WORKSPACE_BLOCK.workspaces[0].commands[0], pick });
 
-    writePanel((block) => {
-      block.panels[0].commands[0].pick = { kinds: ['sketch'] };
+    writeWorkspace((block) => {
+      block.workspaces[0].commands[0].pick = { kinds: ['sketch'] };
     });
     const error = await refused();
     expect(error.code).toBe('bad-config');
-    expect(error.message).toBe('fluidcad.json has a "package" whose panel "sheets" has a button "fit" whose "pick" has "kinds" that is a list of: part, assembly, not empty. Fix it, then try again.');
+    expect(error.message).toBe('fluidcad.json has a "package" whose workspace "sheets" has a button "fit" whose "pick" has "kinds" that is a list of: part, assembly, not empty. Fix it, then try again.');
   });
 
-  it('writes the panel API it packs against (panelApi) for a package with panels only, before the keys it versions', async () => {
-    expect((await pack()).manifest).not.toHaveProperty('panelApi');
-    writePanel();
+  it('writes the workspace API it packs against (workspaceApi) for a package with workspaces only, before the keys it versions', async () => {
+    expect((await pack()).manifest).not.toHaveProperty('workspaceApi');
+    writeWorkspace();
     const { manifest } = await pack();
-    expect(manifest.panelApi).toBe(PANEL_API_VERSION);
-    expect(Object.keys(manifest).slice(-5)).toEqual(['panelApi', 'permissions', 'panels', 'commands', 'files']);
+    expect(manifest.workspaceApi).toBe(WORKSPACE_API_VERSION);
+    expect(Object.keys(manifest).slice(-5)).toEqual(['workspaceApi', 'permissions', 'workspaces', 'commands', 'files']);
 
-    // Commands that open no panel version nothing of a frame.
-    writePanel((block) => {
-      delete block.panels;
+    // Commands that open no workspace version nothing of a frame.
+    writeWorkspace((block) => {
+      delete block.workspaces;
       delete block.permissions;
       block.commands = [{ id: 'dxf', title: 'Export sheets', icon: 'ui/icons/nest.svg', run: { output: 'flat-pattern' } }];
     });
     const commandsOnly = (await pack()).manifest;
     expect(commandsOnly.commands).toHaveLength(1);
-    expect(commandsOnly).not.toHaveProperty('panelApi');
+    expect(commandsOnly).not.toHaveProperty('workspaceApi');
   });
 
-  it('refuses a package with panels a minEngine older than the first FluidCAD that shows panels (PANEL_API_SINCE), before evaluating anything', async () => {
+  it('refuses a package with workspaces a minEngine older than the first FluidCAD that shows workspaces (WORKSPACE_API_SINCE), before evaluating anything', async () => {
     const packOn = (fluidcadVersion: string, engine?: PackEngine) =>
       quietly(() => packPackage({ projectPath: ws, fluidcadVersion, ...(engine ? { engine } : {}) }));
-    writePanel((block) => {
+    writeWorkspace((block) => {
       block.minEngine = '0.1.0';
     });
     const scans = vi.fn();
     const error = await packOn('9.0.0', { describeMissingEngine: () => null, scanFeaturesInFile: scans, scanPartsInFile: scans }).then(() => null, (err) => err);
     expect(error).toBeInstanceOf(PackageBuildError);
     expect(error.message).toBe(
-      `@acme/kit can't declare minEngine 0.1.0: its package block declares the panel 'sheets', and FluidCAD ${PANEL_API_SINCE} is the first ` +
-        `to show panels. Set "minEngine" in the package block to ${PANEL_API_SINCE} or later, then try again.`,
+      `@acme/kit can't declare minEngine 0.1.0: its package block declares the workspace 'sheets', and FluidCAD ${WORKSPACE_API_SINCE} is the first ` +
+        `to show workspaces. Set "minEngine" in the package block to ${WORKSPACE_API_SINCE} or later, then try again.`,
     );
     expect(scans).not.toHaveBeenCalled();
 
-    writePanel((block) => {
-      block.minEngine = PANEL_API_SINCE;
+    writeWorkspace((block) => {
+      block.minEngine = WORKSPACE_API_SINCE;
     });
-    expect((await packOn('9.0.0')).manifest.minEngine).toBe(PANEL_API_SINCE);
+    expect((await packOn('9.0.0')).manifest.minEngine).toBe(WORKSPACE_API_SINCE);
 
-    // The same minEngine without panels is the package's own business.
+    // The same minEngine without workspaces is the package's own business.
     const config = readConfig();
     config.package = { name: config.package.name, version: config.package.version, minEngine: '0.1.0' };
     write('fluidcad.json', JSON.stringify(config, null, 2) + '\n');
     expect((await packOn('9.0.0')).manifest.minEngine).toBe('0.1.0');
   });
 
-  it('takes the packing engine as the floor when it is older than PANEL_API_SINCE: the oldest known to show the panels', async () => {
-    writePanel((block) => {
+  it('takes the packing engine as the floor when it is older than WORKSPACE_API_SINCE: the oldest known to show the workspaces', async () => {
+    writeWorkspace((block) => {
       block.minEngine = SDK_SINCE;
     });
     expect(await refusal()).toBe(
-      `@acme/kit can't declare minEngine ${SDK_SINCE}: its package block declares the panel 'sheets', and FluidCAD 0.0.46 is the first ` +
-        'to show panels. Set "minEngine" in the package block to 0.0.46 or later, then try again.',
+      `@acme/kit can't declare minEngine ${SDK_SINCE}: its package block declares the workspace 'sheets', and FluidCAD 0.0.46 is the first ` +
+        'to show workspaces. Set "minEngine" in the package block to 0.0.46 or later, then try again.',
     );
-    writePanel((block) => {
+    writeWorkspace((block) => {
       block.minEngine = '0.0.46';
     });
     expect((await pack()).manifest.minEngine).toBe('0.0.46');
   });
 
   it('writes each of the three keys only when it holds something', async () => {
-    writePanel((block) => {
+    writeWorkspace((block) => {
       delete block.permissions;
       delete block.commands;
     });
     const { manifest } = await pack();
-    expect(manifest.panels).toHaveLength(1);
+    expect(manifest.workspaces).toHaveLength(1);
     expect(manifest).not.toHaveProperty('permissions');
     expect(manifest).not.toHaveProperty('commands');
   });
 
-  it('packs a package with no ui/ to the same bytes as before panels: the tree hash of the untouched packer', async () => {
+  it('packs a package with no ui/ to the same bytes as before workspaces: the tree hash of the untouched packer', async () => {
     // The fixture's hash as the packer gave it before it knew `ui/`. A
     // change to the fixture or to the manifest's format moves it: compute
-    // it again then, on a tree without that change's panels.
+    // it again then, on a tree without that change's workspaces.
     const { files, manifest } = await pack();
     expect(TreeHash.ofFiles(files)).toBe('sha256-nsQVZq23vWtciwIq6rQpi8IZL4pUpPyHQMWY8XRh1gA=');
-    for (const key of ['panelApi', 'permissions', 'panels', 'commands']) {
+    for (const key of ['workspaceApi', 'permissions', 'workspaces', 'commands']) {
       expect(manifest).not.toHaveProperty(key);
     }
-    expect(PackageLayout.contentsOf(manifest).panels).toEqual([]);
+    expect(PackageLayout.contentsOf(manifest).workspaces).toEqual([]);
   });
 
-  it('packs the same bytes once the panel and ui/ are gone again, and a tree with them to the same bytes twice', async () => {
+  it('packs the same bytes once the workspace and ui/ are gone again, and a tree with them to the same bytes twice', async () => {
     const before = await pack();
     const config = fs.readFileSync(at('fluidcad.json'));
-    writePanel();
+    writeWorkspace();
     const first = await packAt('2026-12-16T12:00:00.000Z');
     const second = await packAt('2030-01-01T00:00:00.000Z');
     expect(first.zip.equals(before.zip)).toBe(false);
@@ -1047,22 +1047,22 @@ describe('ui/: pack ships a package\'s panels (workspace-panels-plan WP 5.1, che
     expect(after.zip.equals(before.zip)).toBe(true);
   });
 
-  it('warns about a ui/ folder no panel is declared for, and leaves it out', async () => {
+  it('warns about a ui/ folder no workspace is declared for, and leaves it out', async () => {
     const before = await pack();
     writeUi();
     const { manifest, zip, warnings } = await pack();
     expect(warnings.filter((w) => w.code === 'ui-unused')).toEqual([{
       code: 'ui-unused',
       file: 'ui',
-      message: 'ui/ holds 8 files, but the package block declares no panel: ui/ was left out. ' +
-        'Declare the panel under "panels" in the package block, or remove the folder.',
+      message: 'ui/ holds 8 files, but the package block declares no workspace: ui/ was left out. ' +
+        'Declare the workspace under "workspaces" in the package block, or remove the folder.',
     }]);
     expect(manifest.files).toEqual(SHIPPED);
     expect(zip.equals(before.zip)).toBe(true);
   });
 
   it('skips dot-entries in ui/, as in the three folders', async () => {
-    writePanel();
+    writeWorkspace();
     write('ui/.DS_Store', 'junk');
     write('ui/.cache/old.exe', 'MZ');
     expect((await pack()).manifest.files.filter((f) => f.startsWith('ui/'))).toEqual(UI);
@@ -1070,14 +1070,14 @@ describe('ui/: pack ships a package\'s panels (workspace-panels-plan WP 5.1, che
 
   it('packs an archive PackageArchive.inspect accepts, and refuses one whose manifest names a page the archive lacks', async () => {
     const { PackageArchive } = await import('../../src/packages/package-archive.ts');
-    writePanel();
+    writeWorkspace();
     const { zip, files, manifest } = await pack();
     const root = path.join(scratch, 'inspect-root');
     fs.mkdirSync(root, { recursive: true });
     const inspection = await PackageArchive.inspect(zip, { root, engineVersion: '0.0.46' });
     try {
       expect(inspection.integrity).toBe(TreeHash.ofFiles(files));
-      expect(inspection.manifest.panels).toEqual(manifest.panels);
+      expect(inspection.manifest.workspaces).toEqual(manifest.workspaces);
     } finally {
       PackageArchive.discard(inspection.token);
     }
@@ -1096,15 +1096,15 @@ describe('ui/: pack ships a package\'s panels (workspace-panels-plan WP 5.1, che
     };
     await expect(PackageArchive.inspect(await repack(() => {}, ['ui/sheets.html']), { root, engineVersion: '0.0.46' })).rejects.toMatchObject({
       code: 'bad-manifest',
-      message: "@acme/kit's manifest.json is malformed: the panel 'sheets' declares the entry ui/sheets.html, which the package doesn't ship.",
+      message: "@acme/kit's manifest.json is malformed: the workspace 'sheets' declares the entry ui/sheets.html, which the package doesn't ship.",
     });
     await expect(PackageArchive.inspect(await repack(() => {}, ['ui/icons/nest.svg']), { root, engineVersion: '0.0.46' })).rejects.toMatchObject({
       code: 'bad-manifest',
       message: "@acme/kit's manifest.json is malformed: the command 'nest' declares the icon ui/icons/nest.svg, which the package doesn't ship.",
     });
-    await expect(PackageArchive.inspect(await repack((m) => { m.panels = { sheets: {} }; }), { root, engineVersion: '0.0.46' })).rejects.toMatchObject({
+    await expect(PackageArchive.inspect(await repack((m) => { m.workspaces = { sheets: {} }; }), { root, engineVersion: '0.0.46' })).rejects.toMatchObject({
       code: 'bad-manifest',
-      message: '@acme/kit\'s manifest.json is malformed: its "panels" is not a list.',
+      message: '@acme/kit\'s manifest.json is malformed: its "workspaces" is not a list.',
     });
   });
 });
@@ -1112,11 +1112,11 @@ describe('ui/: pack ships a package\'s panels (workspace-panels-plan WP 5.1, che
 describe('pack ships a package\'s kinds of document (workspace-panels-plan WP 4.3)', () => {
   /** A nesting job, data about a model opened beside it, with a template; and a report, code about no model, in the model's place. */
   function writeDocuments(edit: (block: Record<string, any>) => void = () => {}): void {
-    writePanel((block) => {
-      block.panels.push({ id: 'report', title: 'Cut report', entry: 'ui/sheets.html', slot: 'full' });
+    writeWorkspace((block) => {
+      block.workspaces.push({ id: 'report', title: 'Cut report', entry: 'ui/sheets.html', slot: 'full' });
       block.documents = [
-        { id: 'job', suffix: '.nest.json', title: 'Nesting job', panel: 'sheets', subject: 'field', template: 'ui/templates/new.nest.json' },
-        { id: 'report', suffix: '.report.js', title: 'Cut report', panel: 'report' },
+        { id: 'job', suffix: '.nest.json', title: 'Nesting job', workspace: 'sheets', subject: 'field', template: 'ui/templates/new.nest.json' },
+        { id: 'report', suffix: '.report.js', title: 'Cut report', workspace: 'report' },
       ];
       edit(block);
     });
@@ -1126,10 +1126,10 @@ describe('pack ships a package\'s kinds of document (workspace-panels-plan WP 4.
     writeDocuments();
     const { manifest } = await pack();
     expect(manifest.documents).toEqual([
-      { id: 'job', suffix: '.nest.json', title: 'Nesting job', panel: 'sheets', subject: 'field', template: 'ui/templates/new.nest.json' },
-      { id: 'report', suffix: '.report.js', title: 'Cut report', panel: 'report', subject: 'none' },
+      { id: 'job', suffix: '.nest.json', title: 'Nesting job', workspace: 'sheets', subject: 'field', template: 'ui/templates/new.nest.json' },
+      { id: 'report', suffix: '.report.js', title: 'Cut report', workspace: 'report', subject: 'none' },
     ]);
-    expect(Object.keys(manifest).slice(-5)).toEqual(['permissions', 'panels', 'commands', 'documents', 'files']);
+    expect(Object.keys(manifest).slice(-5)).toEqual(['permissions', 'workspaces', 'commands', 'documents', 'files']);
     expect(PackageLayout.contentsOf(manifest).documents).toEqual([
       { id: 'job', suffix: '.nest.json', title: 'Nesting job' },
       { id: 'report', suffix: '.report.js', title: 'Cut report' },
@@ -1138,7 +1138,7 @@ describe('pack ships a package\'s kinds of document (workspace-panels-plan WP 4.
   });
 
   it('writes no documents for a package that declares none', async () => {
-    writePanel();
+    writeWorkspace();
     const { manifest } = await pack();
     expect('documents' in manifest).toBe(false);
     expect('documents' in PackageLayout.contentsOf(manifest)).toBe(false);
@@ -1158,52 +1158,52 @@ describe('pack ships a package\'s kinds of document (workspace-panels-plan WP 4.
   });
 });
 
-describe('what pack refuses in ui/ and in the block\'s panels', () => {
-  it('a declaration the block\'s reader refuses: bad-config, with the sentence naming the panel', async () => {
-    writePanel((block) => { delete block.panels[0].entry; });
+describe('what pack refuses in ui/ and in the block\'s workspaces', () => {
+  it('a declaration the block\'s reader refuses: bad-config, with the sentence naming the workspace', async () => {
+    writeWorkspace((block) => { delete block.workspaces[0].entry; });
     const error = await refused();
     expect(error.code).toBe('bad-config');
-    expect(error.message).toBe('fluidcad.json has a "package" whose panel "sheets" has no "entry". Fix it, then try again.');
+    expect(error.message).toBe('fluidcad.json has a "package" whose workspace "sheets" has no "entry". Fix it, then try again.');
   });
 
-  it('an entry that is missing from ui/, naming the panel and the path', async () => {
-    writePanel();
+  it('an entry that is missing from ui/, naming the workspace and the path', async () => {
+    writeWorkspace();
     fs.rmSync(at('ui/sheets.html'));
     const error = await refused();
     expect(error.code).toBe('refused');
-    expect(error.message).toBe('The panel "sheets" names the entry ui/sheets.html, which doesn\'t exist in the project.');
+    expect(error.message).toBe('The workspace "sheets" names the entry ui/sheets.html, which doesn\'t exist in the project.');
   });
 
   it('a missing icon of a button or of a command, and an entry that is a folder', async () => {
-    writePanel();
+    writeWorkspace();
     fs.rmSync(at('ui/icons/fit.svg'));
-    expect(await refusal()).toBe('The panel "sheets"\'s button "fit" names the icon ui/icons/fit.svg, which doesn\'t exist in the project.');
+    expect(await refusal()).toBe('The workspace "sheets"\'s button "fit" names the icon ui/icons/fit.svg, which doesn\'t exist in the project.');
     write('ui/icons/fit.svg', SVG);
     fs.rmSync(at('ui/icons/nest.svg'));
     expect(await refusal()).toBe('The command "nest" names the icon ui/icons/nest.svg, which doesn\'t exist in the project.');
     write('ui/icons/nest.svg', SVG);
     fs.rmSync(at('ui/sheets.html'));
     fs.mkdirSync(at('ui/sheets.html'));
-    expect(await refusal()).toBe('The panel "sheets" names the entry ui/sheets.html, which is not a file.');
+    expect(await refusal()).toBe('The workspace "sheets" names the entry ui/sheets.html, which is not a file.');
   });
 
   it('an entry outside ui/: by its path in the block, and through a link on disk', async () => {
-    writePanel((block) => { block.panels[0].entry = 'parts/sheets.html'; });
+    writeWorkspace((block) => { block.workspaces[0].entry = 'parts/sheets.html'; });
     const written = await refused();
     expect(written.code).toBe('bad-config');
-    expect(written.message).toContain('whose panel "sheets" has an "entry" "parts/sheets.html" that is not a path under ui/');
+    expect(written.message).toContain('whose workspace "sheets" has an "entry" "parts/sheets.html" that is not a path under ui/');
 
-    writePanel();
+    writeWorkspace();
     write('pages/sheets.html', '<!doctype html>\n');
     fs.rmSync(at('ui/sheets.html'));
     fs.symlinkSync(at('pages/sheets.html'), at('ui/sheets.html'));
     const linked = await refused();
     expect(linked.code).toBe('refused');
-    expect(linked.message).toBe('The panel "sheets" names the entry ui/sheets.html, which leads outside ui/: a panel\'s files live in ui/.');
+    expect(linked.message).toBe('The workspace "sheets" names the entry ui/sheets.html, which leads outside ui/: a workspace\'s files live in ui/.');
   });
 
   it('a file of a type a page cannot load: ui-file', async () => {
-    writePanel();
+    writeWorkspace();
     write('ui/tools/nest.exe', 'MZ');
     const error = await refused();
     expect(error.code).toBe('ui-file');
@@ -1212,12 +1212,12 @@ describe('what pack refuses in ui/ and in the block\'s panels', () => {
   });
 
   it('anything named _fluidcad in ui/, a folder or a file, in any case: ui-file, the name being FluidCAD\'s', async () => {
-    writePanel();
-    write('ui/_fluidcad/panel-kit.css', 'body { margin: 0; }\n');
+    writeWorkspace();
+    write('ui/_fluidcad/workspace-kit.css', 'body { margin: 0; }\n');
     const folder = await refused();
     expect(folder.code).toBe('ui-file');
     expect(folder.message).toBe(PackageLayout.describeUiReserved('ui/_fluidcad'));
-    expect(folder.message).toBe('ui/_fluidcad can\'t ship: ui/_fluidcad is FluidCAD\'s, where every panel\'s page finds the files FluidCAD lends it (its stylesheet, ui/_fluidcad/panel-kit.css). Rename it.');
+    expect(folder.message).toBe('ui/_fluidcad can\'t ship: ui/_fluidcad is FluidCAD\'s, where every workspace\'s page finds the files FluidCAD lends it (its stylesheet, ui/_fluidcad/workspace-kit.css). Rename it.');
 
     fs.rmSync(at('ui/_fluidcad'), { recursive: true });
     write('ui/_FluidCAD', 'x');
@@ -1233,27 +1233,27 @@ describe('what pack refuses in ui/ and in the block\'s panels', () => {
   });
 
   it('a page or an icon named under ui/_fluidcad/: bad-config, before the folder is read', async () => {
-    writePanel((block) => { block.panels[0].entry = 'ui/_fluidcad/sheets.html'; });
+    writeWorkspace((block) => { block.workspaces[0].entry = 'ui/_fluidcad/sheets.html'; });
     const entry = await refused();
     expect(entry.code).toBe('bad-config');
-    expect(entry.message).toBe('fluidcad.json has a "package" whose panel "sheets" has an "entry" "ui/_fluidcad/sheets.html" under ui/_fluidcad/, a name that is FluidCAD\'s. Fix it, then try again.');
+    expect(entry.message).toBe('fluidcad.json has a "package" whose workspace "sheets" has an "entry" "ui/_fluidcad/sheets.html" under ui/_fluidcad/, a name that is FluidCAD\'s. Fix it, then try again.');
 
-    writePanel((block) => { block.commands[0].icon = 'ui/_fluidcad/nest.svg'; });
+    writeWorkspace((block) => { block.commands[0].icon = 'ui/_fluidcad/nest.svg'; });
     const icon = await refused();
     expect(icon.code).toBe('bad-config');
     expect(icon.message).toContain('"ui/_fluidcad/nest.svg" under ui/_fluidcad/, a name that is FluidCAD\'s');
   });
 
   it('a page script that imports a Node built-in: ui-file, before the installer would refuse it', async () => {
-    writePanel();
+    writeWorkspace();
     write('ui/sheets.js', "import { readFileSync } from 'fs';\ndocument.body.textContent = 'Sheets';\n");
     const error = await refused();
     expect(error.code).toBe('ui-file');
-    expect(error.message).toBe('ui/sheets.js imports "fs": a panel\'s page runs in the browser, where Node\'s modules do not exist, and the package would be refused when it is installed.');
+    expect(error.message).toBe('ui/sheets.js imports "fs": a workspace\'s page runs in the browser, where Node\'s modules do not exist, and the package would be refused when it is installed.');
   });
 
   it('a file over 4 MB: ui-too-large, naming it', async () => {
-    writePanel();
+    writeWorkspace();
     write('ui/data/stock.json', 'x'.repeat(PackageLayout.UI_FILE_BYTES + 1));
     const error = await refused();
     expect(error.code).toBe('ui-too-large');
@@ -1261,7 +1261,7 @@ describe('what pack refuses in ui/ and in the block\'s panels', () => {
   });
 
   it('the folder over 16 MB, though every file is within its cap, and over 500 files: ui-too-large', async () => {
-    writePanel();
+    writeWorkspace();
     for (let i = 0; i < 5; i++) {
       write(`ui/data/stock-${i}.json`, 'x'.repeat(3.5 * 1024 * 1024));
     }
@@ -1279,7 +1279,7 @@ describe('what pack refuses in ui/ and in the block\'s panels', () => {
   });
 
   it('a linked file whose target lies outside the project', async () => {
-    writePanel();
+    writeWorkspace();
     const outside = path.join(scratch, 'outside.css');
     fs.writeFileSync(outside, 'body {}\n');
     fs.symlinkSync(outside, at('ui/elsewhere.css'));
@@ -1287,7 +1287,7 @@ describe('what pack refuses in ui/ and in the block\'s panels', () => {
   });
 
   it('a module of the three folders that imports a file of ui/: outside-layout, as before', async () => {
-    writePanel();
+    writeWorkspace();
     write('ui/shared.js', 'export const SHEET = 1;\n');
     prependToHelper("import { SHEET } from '../../ui/shared.js';");
     const error = await refused();
@@ -1295,8 +1295,8 @@ describe('what pack refuses in ui/ and in the block\'s panels', () => {
     expect(error.message).toContain('parts/helpers/sizes.js imports ui/shared.js, which is outside features/, parts/, assemblies/ and providers/');
   });
 
-  it('a package with a panel and nothing in the three folders: no-exports, as before', async () => {
-    writePanel();
+  it('a package with a workspace and nothing in the three folders: no-exports, as before', async () => {
+    writeWorkspace();
     for (const folder of ['features', 'parts']) {
       fs.rmSync(at(folder), { recursive: true });
     }
@@ -1617,16 +1617,16 @@ describe('providers/: pack evaluates a package\'s providers and outputs (workspa
     expect(manifest).not.toHaveProperty('outputs');
   });
 
-  it('takes a panel waiting on a fact one of its providers tells, by its plain id, and refuses one no provider of it tells', async () => {
+  it('takes a workspace waiting on a fact one of its providers tells, by its plain id, and refuses one no provider of it tells', async () => {
     writeProviders();
-    writePanel((block) => { block.panels[0].when = 'sheets'; });
-    expect((await pack()).manifest.panels![0].when).toBe('sheets');
+    writeWorkspace((block) => { block.workspaces[0].when = 'sheets'; });
+    expect((await pack()).manifest.workspaces![0].when).toBe('sheets');
 
-    writePanel((block) => { block.panels[0].when = 'stock'; });
+    writeWorkspace((block) => { block.workspaces[0].when = 'stock'; });
     const error = await refused();
     expect(error.code).toBe('bad-config');
     expect(error.message).toBe(
-      'fluidcad.json has a "package" whose panel "sheets" has a "when" "stock" that is neither a fact FluidCAD tells (sheetMetal, mates, sectionView) '
+      'fluidcad.json has a "package" whose workspace "sheets" has a "when" "stock" that is neither a fact FluidCAD tells (sheetMetal, mates, sectionView) '
         + 'nor a fact one of its own providers tells: the providers in its providers/ folder that tell one are sheets. Fix it, then try again.',
     );
   });

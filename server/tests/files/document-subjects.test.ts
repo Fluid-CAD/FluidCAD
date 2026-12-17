@@ -27,9 +27,9 @@ function write(rel: string, content: string): string {
 
 beforeAll(() => {
   unregister.push(
-    FileKinds.register({ id: '@acme/nest:job', suffix: '.job.json', role: 'document', title: 'Nesting job', panel: '@acme/nest:sheets', subject: 'field' }),
-    FileKinds.register({ id: '@acme/cam:path', suffix: '.path.js', role: 'document', title: 'Toolpath', panel: '@acme/cam:paths', subject: 'import' }),
-    FileKinds.register({ id: '@acme/nest:notes', suffix: '.notes.json', role: 'document', title: 'Notes', panel: '@acme/nest:notes', subject: 'none' }),
+    FileKinds.register({ id: '@acme/nest:job', suffix: '.job.json', role: 'document', title: 'Nesting job', workspace: '@acme/nest:sheets', subject: 'field' }),
+    FileKinds.register({ id: '@acme/cam:path', suffix: '.path.js', role: 'document', title: 'Toolpath', workspace: '@acme/cam:paths', subject: 'import' }),
+    FileKinds.register({ id: '@acme/nest:notes', suffix: '.notes.json', role: 'document', title: 'Notes', workspace: '@acme/nest:notes', subject: 'none' }),
   );
 });
 

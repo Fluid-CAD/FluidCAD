@@ -72,7 +72,7 @@ export function inAppPreamble(kind: AgentKind = 'claude'): string {
     'a question, a proposal touching particular geometry. Never after every edit, to illustrate what you just built, for a whole',
     'body, or again in the same turn unless what you point at changed; show the few items your text refers to.',
     '',
-    'show_html puts a page of your own beside the model, in the Page panel: a table, a chart, a report, a comparison of',
+    'show_html puts a page of your own beside the model, in the Page workspace: a table, a chart, a report, a comparison of',
     'variants. Not by default: only when the content is clearer as a page than as text; never for what fits in a few lines of',
     'chat, after every edit, to show the model itself, or to ask something (the page cannot answer you). The page is isolated',
     'and starts bare: write self-contained HTML (inline <style> and <script>, pictures as `data:` URLs or inline SVG, no',

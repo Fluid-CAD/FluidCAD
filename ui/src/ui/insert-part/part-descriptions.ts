@@ -1,12 +1,12 @@
 import { scanPartCatalogFile, type CatalogAssembly, type CatalogParamDef, type CatalogPart } from '../../api';
 import { PartThumbnailRenderer } from './part-thumbnails';
-import type { PartDescription, PartParameter, PartPick } from '../../workspace/panel-picks';
+import type { PartDescription, PartParameter, PartPick } from '../../workspace/workspace-picks';
 
-/** A description's picture, in pixels a side: larger than a grid tile's, for a panel that shows it bigger. */
+/** A description's picture, in pixels a side: larger than a grid tile's, for a workspace that shows it bigger. */
 const THUMBNAIL_SIZE = 256;
 
 /**
- * What a panel is told of a part or an assembly the user picked for it
+ * What a workspace is told of a part or an assembly the user picked for it
  * (`parts.describe`, WP 5.10): the definition's parameters at their
  * defaults, its configuration rows, and a picture of it at its defaults.
  *
@@ -18,7 +18,7 @@ const THUMBNAIL_SIZE = 256;
  * for the one picture and freed after it.
  */
 export class PartDescriptions {
-  /** The description of `pick`; rejects with a sentence the panel is told. */
+  /** The description of `pick`; rejects with a sentence the workspace is told. */
   static async describe(pick: PartPick, signal?: AbortSignal): Promise<PartDescription> {
     const result = await scanPartCatalogFile(pick.absPath, signal);
     if (result === null) {
@@ -41,7 +41,7 @@ export class PartDescriptions {
     };
   }
 
-  /** A parameter as a panel is told it: its name, its default, how it is edited, and the limits it declares. */
+  /** A parameter as a workspace is told it: its name, its default, how it is edited, and the limits it declares. */
   static parameterOf(def: CatalogParamDef): PartParameter {
     return {
       name: def.label,

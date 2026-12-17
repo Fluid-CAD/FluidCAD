@@ -1,13 +1,13 @@
 import type { LiveHighlight } from '../scene/live-highlight';
 import type { SubSelection } from '../types';
-import type { RailPanelButton } from '../ui/panel-rail';
+import type { RailWorkspaceButton } from '../ui/panel-rail';
 import type { CommandHandle, CommandRegistry, CommandSpec } from './commands';
-import { PanelFrame } from './panel-frame';
+import { WorkspaceFrame } from './workspace-frame';
 import type {
-  PanelCommandSpec, PanelContext, PanelData, PanelHandle, PanelInstance, PanelLauncher, PanelModelRequest, PanelModels, PanelModule, PanelOutputs,
-  PanelPickRequest, PanelDocumentArgs, PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSelection, PanelSession, PanelSlot,
-  PanelSpec,
-} from './panel';
+  WorkspaceCommandSpec, WorkspaceContext, WorkspaceData, WorkspaceHandle, WorkspaceInstance, WorkspaceLauncher, WorkspaceModelRequest, WorkspaceModels, WorkspaceModule, WorkspaceOutputs,
+  WorkspacePickRequest, WorkspaceDocumentArgs, WorkspacePickSession, WorkspaceSceneKind, WorkspaceSceneRender, WorkspaceSelection, WorkspaceSession, WorkspaceSlot,
+  WorkspaceSpec,
+} from './workspace';
 import type {
   ModelBuild, ModelBuildOptions, ModelBuildParameters, ModelBuildRefused, ModelBuildRequest, ModelBuilds, ModelPictureOptions,
 } from './model-builds';
@@ -16,9 +16,9 @@ import type { SceneObjectRender } from '../types';
 /**
  * The page's selection of the model, as the host reads it: the same calls
  * the chat's scene host lends (`ChatSceneHost`), so one object can serve
- * both. Entries other than faces and edges are not a panel's.
+ * both. Entries other than faces and edges are not a workspace's.
  */
-export type PanelHostSelection = {
+export type WorkspaceHostSelection = {
   selection(): readonly { shapeId: string; sub: { type: string; index: number }; instanceId?: string | null }[];
   /** Called whenever the user changes the selection; returns the unsubscribe. */
   addSelectionListener(listener: () => void): () => void;
@@ -26,18 +26,18 @@ export type PanelHostSelection = {
 };
 
 /** What the host needs of the page around it. */
-export type PanelHostEnv = {
+export type WorkspaceHostEnv = {
   /** The full-size element the scene and its chrome are in (`#fluidcad-viewer`). */
   container: HTMLElement;
   /** The element the 3D scene renders into (`#fluidcad-scene`). */
   scene: HTMLElement;
-  /** The model's light the panels draw with, drawn again after every render. */
+  /** The model's light the workspaces draw with, drawn again after every render. */
   highlight: Pick<LiveHighlight, 'draw'>;
   /** The kind of scene on screen; null when there is none. */
-  sceneKind: () => PanelSceneKind | null;
+  sceneKind: () => WorkspaceSceneKind | null;
   /**
    * The facts the engine told of the scene on screen (`scene-rendered`'s
-   * `facts`): what a panel's {@link PanelSpec.when} waits on. Null for a
+   * `facts`): what a workspace's {@link WorkspaceSpec.when} waits on. Null for a
    * scene told with none (an engine that predates facts): every `when`
    * holds of it, as before there were facts. Absent, the same for every
    * scene. While no scene is on screen ({@link sceneKind} null) no fact
@@ -46,131 +46,131 @@ export type PanelHostEnv = {
   sceneFacts?: () => readonly string[] | null;
   /**
    * The project's root, absolute: the layouts are remembered for it, and
-   * the model files a split panel is open on are remembered from it. Null
+   * the model files a split workspace is open on are remembered from it. Null
    * when unknown: the layouts are then the "default" project's, and the
    * files go by their whole paths.
    */
   projectKey: () => Promise<string | null>;
-  /** Told when a panel's pick of the model arms or ends, so other tools step aside. */
+  /** Told when a workspace's pick of the model arms or ends, so other tools step aside. */
   onPickingChange?: () => void;
   /**
    * Frames the model in the scene again, as Fit to view does, clear of the
-   * `coverLeft` px of the scene's left edge a side panel lies over: a panel
+   * `coverLeft` px of the scene's left edge a side panel lies over: a workspace
    * opened, closed or was resized.
    */
   refitModel?: (coverLeft: number) => void;
   /**
-   * The page's commands. Given, each panel's buttons ({@link PanelSpec.commands})
-   * are registered there as `<panel id>.<command id>` and drawn from there:
-   * Quick Find lists them while the panel is open, and a shortcut one
+   * The page's commands. Given, each workspace's buttons ({@link WorkspaceSpec.commands})
+   * are registered there as `<workspace id>.<command id>` and drawn from there:
+   * Quick Find lists them while the workspace is open, and a shortcut one
    * declares runs it then.
    */
   commands?: CommandRegistry;
   /**
-   * The page's toolbar. Given, a `full` panel's buttons are toolbar cells,
+   * The page's toolbar. Given, a `full` workspace's buttons are toolbar cells,
    * not title bar buttons, and while it is open they are all the toolbar
    * shows: the model's tools are not the page's. Absent, they stay in its
    * title bar.
    */
-  toolbar?: PanelToolbar;
-  /** The model's selection the panels read ({@link PanelContext.selection}); absent, nothing is ever selected. */
-  selection?: PanelHostSelection;
+  toolbar?: WorkspaceToolbar;
+  /** The model's selection the workspaces read ({@link WorkspaceContext.selection}); absent, nothing is ever selected. */
+  selection?: WorkspaceHostSelection;
   /**
-   * How the panels ask the engine's providers ({@link PanelContext.data}):
+   * How the workspaces ask the engine's providers ({@link WorkspaceContext.data}):
    * the page's `queryProvider`. Absent, every query answers null, as with
    * nothing rendered.
    */
-  query?: PanelData['query'];
+  query?: WorkspaceData['query'];
   /**
-   * The page's off-screen model builds ({@link PanelContext.models}): one
-   * {@link ModelBuilds} for the page, shared by every panel, first-party
-   * and framed alike. The host names the model on screen for a panel that
+   * The page's off-screen model builds ({@link WorkspaceContext.models}): one
+   * {@link ModelBuilds} for the page, shared by every workspace, first-party
+   * and framed alike. The host names the model on screen for a workspace that
    * names none ({@link filePath}, built with `base: 'session'`), a named
-   * one is built with `base: 'literals'` (D28), and each panel's builds are
+   * one is built with `base: 'literals'` (D28), and each workspace's builds are
    * released when it goes. Absent, every build is refused.
    */
   models?: Pick<ModelBuilds, 'build' | 'picture' | 'parameters' | 'query' | 'release'>;
   /**
-   * How the panels open the page's Export dialog on one of the engine's
-   * outputs ({@link PanelContext.outputs}). Absent, opening one does nothing.
+   * How the workspaces open the page's Export dialog on one of the engine's
+   * outputs ({@link WorkspaceContext.outputs}). Absent, opening one does nothing.
    */
-  openOutput?: PanelOutputs['open'];
+  openOutput?: WorkspaceOutputs['open'];
   /**
-   * The model file on screen, read at each render: what each panel's
-   * {@link PanelContext.session} is scoped to. Absent, the file the last
+   * The model file on screen, read at each render: what each workspace's
+   * {@link WorkspaceContext.session} is scoped to. Absent, the file the last
    * render named.
    */
   filePath?: () => string | null;
   /**
-   * The page's side rail. Given, a panel that asks for one
-   * ({@link PanelSpec.rail}) has a button there while it is registered.
+   * The page's side rail. Given, a workspace that asks for one
+   * ({@link WorkspaceSpec.rail}) has a button there while it is registered.
    */
-  rail?: PanelRailHost;
+  rail?: WorkspaceRailHost;
 };
 
-/** The side rail, as the host puts its panels' buttons on it ({@link PanelHostEnv.rail}). */
-export type PanelRailHost = {
-  /** Add a panel's button; returns its removal. */
-  addPanel(button: RailPanelButton): () => void;
-  /** Read every button's state again: a panel opened or closed, a render changed what the panels wait on. */
+/** The side rail, as the host puts its workspaces' buttons on it ({@link WorkspaceHostEnv.rail}). */
+export type WorkspaceRailHost = {
+  /** Add a workspace's button; returns its removal. */
+  addWorkspace(button: RailWorkspaceButton): () => void;
+  /** Read every button's state again: a workspace opened or closed, a render changed what the workspaces wait on. */
   sync(): void;
 };
 
-/** The page's toolbar, as a `full` panel takes it over ({@link PanelHostEnv.toolbar}). */
-export type PanelToolbar = {
+/** The page's toolbar, as a `full` workspace takes it over ({@link WorkspaceHostEnv.toolbar}). */
+export type WorkspaceToolbar = {
   /** Show `tools` on the bar in place of every tool of its own; null, give the bar back. */
   cover(tools: HTMLElement | null): void;
 };
 
 /**
- * What is remembered of a panel per project, as it is stored.
+ * What is remembered of a workspace per project, as it is stored.
  *
- * - `open`: a panel of the bottom slot is open in the project. A panel of
+ * - `open`: a workspace of the bottom slot is open in the project. A workspace of
  *   the split slot is open with no model to belong to yet (opened while no
  *   model was on screen): it belongs to the next model it opens on. A memory
- *   written before split panels belonged to their models (`open: true` and no
+ *   written before split workspaces belonged to their models (`open: true` and no
  *   `files`) reads the same way, once.
- * - `files`: the split slot only. The model files the panel is open on, from
- *   the project's root ({@link PanelHost.fileKey}); on any other model it is
+ * - `files`: the split slot only. The model files the workspace is open on, from
+ *   the project's root ({@link WorkspaceHost.fileKey}); on any other model it is
  *   closed.
- * - `ratio`, `stackedRatio`, `state`: where the splitter sits and the panel's
+ * - `ratio`, `stackedRatio`, `state`: where the splitter sits and the workspace's
  *   own state, the same on every model.
  */
-type PanelMemory = { open: boolean; files: string[]; ratio: number; stackedRatio: number; state: Record<string, unknown> };
+type WorkspaceMemory = { open: boolean; files: string[]; ratio: number; stackedRatio: number; state: Record<string, unknown> };
 
 /**
- * What a panel is opened or closed by, which decides what is remembered of it.
+ * What a workspace is opened or closed by, which decides what is remembered of it.
  * - `user`: by hand, or by the page for the user: its launcher, its close
- *   button, the panel closing itself, the page's handle.
- * - `scene`: a render, the panel applying to the scene on screen or not.
- * - `document`: a document's tab entered or left ({@link PanelHost.openForDocument}).
+ *   button, the workspace closing itself, the page's handle.
+ * - `scene`: a render, the workspace applying to the scene on screen or not.
+ * - `document`: a document's tab entered or left ({@link WorkspaceHost.openForDocument}).
  */
-type PanelCause = 'user' | 'scene' | 'document';
+type WorkspaceCause = 'user' | 'scene' | 'document';
 
 /**
  * A kind of document as the host reads it (`FileKinds` of the editor): the
- * panel opening a file of the kind opens, by its id, and how a file of the
+ * workspace opening a file of the kind opens, by its id, and how a file of the
  * kind names the model it is about (`import`, `field`; `none` or absent, no
  * model).
  */
-export type PanelDocumentKind = { readonly panel?: string; readonly subject?: 'import' | 'field' | 'none' };
+export type WorkspaceDocumentKind = { readonly workspace?: string; readonly subject?: 'import' | 'field' | 'none' };
 
-/** The document whose tab is active, holding its kind's panel open: in the `full` slot, or in the `split` slot beside the model it is about. */
+/** The document whose tab is active, holding its kind's workspace open: in the `full` slot, or in the `split` slot beside the model it is about. */
 type HeldDocument = {
   /** The file, as its tab names it. */
   path: string;
-  /** Its kind's panel. */
-  entry: HostedPanel;
-  /** What the panel was opened with. */
+  /** Its kind's workspace. */
+  entry: HostedWorkspace;
+  /** What the workspace was opened with. */
   args: unknown;
-  /** The user closed the panel while the file stayed active: it stays closed until the tab is activated again. */
+  /** The user closed the workspace while the file stayed active: it stays closed until the tab is activated again. */
   closed: boolean;
 };
 
-const MEMORY_PREFIX = 'fluidcad.panel:';
+const MEMORY_PREFIX = 'fluidcad.workspace:';
 /** Air a refit leaves between the side panel and the model, in px. */
 const SIDE_PANEL_AIR_PX = 12;
-/** Narrower than this the split stacks: the model on top, the panel below. */
+/** Narrower than this the split stacks: the model on top, the workspace below. */
 export const STACK_BELOW_PX = 1100;
 /** The splitter's thickness. */
 const SPLITTER_PX = 6;
@@ -183,13 +183,13 @@ const SPLIT_SEAT = 'z-[90]';
 /**
  * The bottom slot's seat, all in CSS so it follows the variables it reads
  * without a layout pass. Centred on the scene, not the window — the rail,
- * the editor pane and a split panel take real width off its sides — and
- * no wider than the scene, so a panel that wraps its content wraps it
+ * the editor pane and a split workspace take real width off its sides — and
+ * no wider than the scene, so a workspace that wraps its content wraps it
  * instead of being clipped. It sits 1.5rem off the scene's bottom edge;
  * under Tailwind's `lg` the scale bar and the unit chips own that row, so
  * it sits one row up (68px). A bare embed with no status chips moves it
  * with `--fluidcad-animation-bottom`. Over the drag readout (z 110), which
- * lifts itself above the open strip ({@link PanelHost.openElement}).
+ * lifts itself above the open strip ({@link WorkspaceHost.openElement}).
  */
 const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidcad-animation-bottom,1.5rem))] '
   + 'max-lg:bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidcad-animation-bottom,68px))] '
@@ -201,7 +201,7 @@ const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidca
  * the docked panel column starts at (`--fluidcad-panel-left`: past the
  * rail's gutter, the code column and the project Parameters column, so the
  * code shows beside the page and a floating rail stays clickable); to the
- * split panel and its splitter on the right, or above it stacked. Over every
+ * split workspace and its splitter on the right, or above it stacked. Over every
  * layer the scene's own overlays sit in (the History column, the view
  * settings, the bottom slot: z 99 to 116), under the toolbars' menus and the
  * dialogs. The readouts drawn higher than that over the scene step back while
@@ -209,99 +209,99 @@ const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidca
  */
 const FULL_SEAT = 'top-[var(--fluidcad-chrome-top,104px)] left-[var(--fluidcad-panel-left,0px)] '
   + 'right-[var(--fluidcad-scene-right,0px)] bottom-[var(--fluidcad-scene-bottom,0px)] z-[119]';
-/** Set on the container, to the panel's id, while a panel holds the full slot: what styles.css hides the scene's readouts by. */
-const FULL_FLAG = 'panelFull';
+/** Set on the container, to the workspace's id, while a workspace holds the full slot: what styles.css hides the scene's readouts by. */
+const FULL_FLAG = 'workspaceFull';
 
 /**
- * The workspace's panels (`docs/workspace-panels-plan.md`, phase 1): each
- * registered with what it declares ({@link PanelSpec}) and its code
- * ({@link PanelModule}), and given a frame, a place, a lifecycle and the
- * calls of {@link PanelContext}.
+ * The workspaces (`docs/workspace-panels-plan.md`, phase 1): each
+ * registered with what it declares ({@link WorkspaceSpec}) and its code
+ * ({@link WorkspaceModule}), and given a frame, a place, a lifecycle and the
+ * calls of {@link WorkspaceContext}.
  *
- * The `split` slot seats one panel beside the model, the model on the left;
- * on a window narrower than {@link STACK_BELOW_PX} the panel goes under the
+ * The `split` slot seats one workspace beside the model, the model on the left;
+ * on a window narrower than {@link STACK_BELOW_PX} the workspace goes under the
  * model. The splitter between them is dragged. The scene gives up the room
  * through `--fluidcad-scene-right` / `--fluidcad-scene-bottom`, which the
  * scene and the chrome hung on its right and bottom edges read.
  *
- * The `bottom` slot lays one panel over the bottom of the scene, centred
+ * The `bottom` slot lays one workspace over the bottom of the scene, centred
  * ({@link seatBottom}). It takes no room: the scene keeps its size and the
- * model is not framed again. A bottom panel is opened on something
- * ({@link PanelHandle.open}).
+ * model is not framed again. A bottom workspace is opened on something
+ * ({@link WorkspaceHandle.open}).
  *
- * The `full` slot puts one panel in the model's place, a document tab's
+ * The `full` slot puts one workspace in the model's place, a document tab's
  * content ({@link openForDocument}): the scene is hidden, not taken down,
- * so the model does not rebuild when the panel goes, and nothing about it
- * is laid out again or framed again either way. A panel open in the split
- * slot stays beside it. Nothing of a full panel is remembered. On a page
- * with a toolbar ({@link PanelHostEnv.toolbar}) its buttons are all the
+ * so the model does not rebuild when the workspace goes, and nothing about it
+ * is laid out again or framed again either way. A workspace open in the split
+ * slot stays beside it. Nothing of a full workspace is remembered. On a page
+ * with a toolbar ({@link WorkspaceHostEnv.toolbar}) its buttons are all the
  * toolbar shows meanwhile.
  *
- * One panel holds a slot at a time: opening another closes it. The slots
+ * One workspace holds a slot at a time: opening another closes it. The slots
  * are independent of each other.
  *
- * Where the splitter sits, whether a panel is open and the panel's own
- * state are remembered per project, unless the panel says not to
- * ({@link PanelSpec.remember}). A panel that does not apply to the
+ * Where the splitter sits, whether a workspace is open and the workspace's own
+ * state are remembered per project, unless the workspace says not to
+ * ({@link WorkspaceSpec.remember}). A workspace that does not apply to the
  * scene on screen closes; one left open in the project opens again with
- * the first scene it applies to. A panel applies to the kinds of scene it
- * names ({@link PanelSpec.scenes}) while the fact it waits on holds
- * ({@link PanelSpec.when}, from the engine with each render); while that
+ * the first scene it applies to. A workspace applies to the kinds of scene it
+ * names ({@link WorkspaceSpec.scenes}) while the fact it waits on holds
+ * ({@link WorkspaceSpec.when}, from the engine with each render); while that
  * fact does not hold its launcher is off, saying why
- * ({@link PanelSpec.whenMissing}).
+ * ({@link WorkspaceSpec.whenMissing}).
  *
- * A panel of the split slot belongs to the model it was opened beside
+ * A workspace of the split slot belongs to the model it was opened beside
  * (WP 5.9): opened by any route — its launcher, a command, the page's code,
  * an agent — it is open on the model file on screen, or, opened while none
  * is, on the next one shown. Another model on screen, it closes, the scene's
  * doing, not the user's; its model back, it opens again, shown what it was
  * last shown with on that model. Open or closed is kept per model file;
- * where the splitter sits and the panel's own state are the same on every
- * model. One panel may be open on several models: it is one panel, shown
+ * where the splitter sits and the workspace's own state are the same on every
+ * model. One workspace may be open on several models: it is one workspace, shown
  * each model's arguments, and its session turned to each model's values, as
- * the models come and go. A file renamed keeps its panels
+ * the models come and go. A file renamed keeps its workspaces
  * ({@link handleFileRenamed}); a file deleted takes what was remembered of
- * it ({@link handleFileRemoved}). A model's tab closed takes its panel off
+ * it ({@link handleFileRemoved}). A model's tab closed takes its workspace off
  * the screen with it, the model leaving it, and what is remembered stays, so
- * the panel is back with the file. What the scene holds still decides on
- * top of that: a panel open on a model whose render loses the fact it waits
- * on closes, and comes back with it. A panel not remembered
- * ({@link PanelSpec.remember} false, the Page panel) belongs to its models
+ * the workspace is back with the file. What the scene holds still decides on
+ * top of that: a workspace open on a model whose render loses the fact it waits
+ * on closes, and comes back with it. A workspace not remembered
+ * ({@link WorkspaceSpec.remember} false, the Page workspace) belongs to its models
  * all the same, for the page's life.
  *
- * A panel may take the viewport's clicks ({@link PanelContext.model}`.pick`):
+ * A workspace may take the viewport's clicks ({@link WorkspaceContext.model}`.pick`):
  * the host shows the hint, ends the pick on Esc, and the page asks
  * {@link isPicking} before its own tools get a click. That one question in
- * the page's click chain serves every panel: the viewer's click
+ * the page's click chain serves every workspace: the viewer's click
  * interceptors are asked before a click is picked and never see what it
  * hit, so the host cannot take the click there.
  *
- * A panel reads the model's selection ({@link PanelContext.selection}) and
+ * A workspace reads the model's selection ({@link WorkspaceContext.selection}) and
  * holds view state per model file in its session
- * ({@link PanelContext.session}): in memory only, scoped to the file on
+ * ({@link WorkspaceContext.session}): in memory only, scoped to the file on
  * screen, each file's kept while another tab shows, and readable by the
- * page through the handle ({@link PanelHandle.session}) whether the panel
+ * page through the handle ({@link WorkspaceHandle.session}) whether the workspace
  * is open or not. It asks the engine's providers through the page
- * ({@link PanelContext.data}), never the engine client itself, and has the
+ * ({@link WorkspaceContext.data}), never the engine client itself, and has the
  * engine's outputs written through the page's Export dialog
- * ({@link PanelContext.outputs}).
+ * ({@link WorkspaceContext.outputs}).
  *
- * With the page's commands ({@link PanelHostEnv.commands}) a panel's title
+ * With the page's commands ({@link WorkspaceHostEnv.commands}) a workspace's title
  * bar buttons are commands, offered while it is open and removed with it.
  *
- * A document's tab shows its kind's panel ({@link openForDocument}): in
+ * A document's tab shows its kind's workspace ({@link openForDocument}): in
  * the full slot for a document about no model, in the split slot beside
  * the model for one about a model. Leaving the tab closes it again
  * ({@link leaveDocument}): the tab, not the project's memory, holds such
- * a panel open, and the models it is open on are left as they were.
+ * a workspace open, and the models it is open on are left as they were.
  *
- * A panel may be registered at any time: one registered after a render is
+ * A workspace may be registered at any time: one registered after a render is
  * told of that render at once, as the others were, and one left open in
- * the project opens as soon as its memory is read. A panel that asks for
- * it has a button in the side rail ({@link PanelSpec.rail}).
+ * the project opens as soon as its memory is read. A workspace that asks for
+ * it has a button in the side rail ({@link WorkspaceSpec.rail}).
  */
-export class PanelHost {
-  private readonly entries: HostedPanel[] = [];
+export class WorkspaceHost {
+  private readonly entries: HostedWorkspace[] = [];
   private readonly splitter: HTMLDivElement;
   private readonly hint: HTMLDivElement;
   private readonly project: Promise<string | null>;
@@ -310,15 +310,15 @@ export class PanelHost {
   private stacked = false;
   private dragging: { pointer: number; moved: boolean } | null = null;
   private refitFrame = 0;
-  private picking: { entry: HostedPanel; request: PanelPickRequest } | null = null;
-  /** The panel whose light is on the model, so closing another leaves it lit. */
-  private lit: HostedPanel | null = null;
+  private picking: { entry: HostedWorkspace; request: WorkspacePickRequest } | null = null;
+  /** The workspace whose light is on the model, so closing another leaves it lit. */
+  private lit: HostedWorkspace | null = null;
   /** The model file on screen as of the last render: the file the sessions are of. */
   private sceneFile: string | null = null;
-  /** The document whose tab is active, while its kind's panel is one of the host's. */
+  /** The document whose tab is active, while its kind's workspace is one of the host's. */
   private document: HeldDocument | null = null;
-  /** The last render the panels were told of; null before the first. */
-  private rendered: { render: PanelSceneRender | undefined } | null = null;
+  /** The last render the workspaces were told of; null before the first. */
+  private rendered: { render: WorkspaceSceneRender | undefined } | null = null;
   private readonly onKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && this.picking) {
       event.preventDefault();
@@ -329,14 +329,14 @@ export class PanelHost {
     }
   };
 
-  constructor(private readonly env: PanelHostEnv) {
+  constructor(private readonly env: WorkspaceHostEnv) {
     this.splitter = document.createElement('div');
-    this.splitter.dataset.ref = 'panel-splitter';
+    this.splitter.dataset.ref = 'workspace-splitter';
     this.splitter.className = 'absolute z-[91] hidden bg-base-content/10 hover:bg-primary/40 transition-colors';
     env.container.appendChild(this.splitter);
     this.hint = document.createElement('div');
-    this.hint.dataset.ref = 'panel-pick-hint';
-    // Over the scene, above a full panel's layer: it steps back while one is open.
+    this.hint.dataset.ref = 'workspace-pick-hint';
+    // Over the scene, above a full workspace's layer: it steps back while one is open.
     this.hint.dataset.sceneOverlay = '';
     this.hint.className = 'absolute top-[calc(var(--fluidcad-chrome-top,104px)+12px)] z-[150] hidden -translate-x-1/2 '
       + 'panel-bg border border-primary/40 rounded-full px-4 py-1.5 text-xs text-base-content/85 shadow pointer-events-none';
@@ -344,7 +344,7 @@ export class PanelHost {
     this.bindSplitter();
     window.addEventListener('resize', () => this.layout());
     this.project = env.projectKey().catch(() => null);
-    // Before any panel's memory is read: the files in it are from the root.
+    // Before any workspace's memory is read: the files in it are from the root.
     void this.project.then((root) => {
       this.root = root;
     });
@@ -352,23 +352,23 @@ export class PanelHost {
 
   /**
    * The project's root, absolute, once the page knows it; null when it
-   * cannot: what the panels' memory is kept for. What else the page keeps
-   * per project for its panels (their picks, WP 5.12) is read for the
+   * cannot: what the workspaces' memory is kept for. What else the page keeps
+   * per project for its workspaces (their picks, WP 5.12) is read for the
    * same root.
    */
   get projectRoot(): Promise<string | null> {
     return this.project;
   }
 
-  /** Add a panel: its frame is built and its code mounted, hidden until it is opened. */
-  register<I extends PanelInstance>(spec: PanelSpec, module: PanelModule<I>): PanelHandle<I> {
+  /** Add a workspace: its frame is built and its code mounted, hidden until it is opened. */
+  register<I extends WorkspaceInstance>(spec: WorkspaceSpec, module: WorkspaceModule<I>): WorkspaceHandle<I> {
     if (this.entries.some(entry => entry.spec.id === spec.id)) {
-      throw new Error(`A panel "${spec.id}" is already registered.`);
+      throw new Error(`A workspace "${spec.id}" is already registered.`);
     }
-    const entry = new HostedPanel(this, this.env.container, spec, this.env.commands, this.env.toolbar !== undefined);
+    const entry = new HostedWorkspace(this, this.env.container, spec, this.env.commands, this.env.toolbar !== undefined);
     const root = entry.frame.root;
     if (spec.slot === 'bottom') {
-      PanelHost.seatBottom(root);
+      WorkspaceHost.seatBottom(root);
     } else if (spec.slot === 'full') {
       root.classList.add(...FULL_SEAT.split(' '));
       // Opaque, in the model's place: nothing under it reads through.
@@ -380,7 +380,7 @@ export class PanelHost {
     }
     this.entries.push(entry);
     entry.instance = module.mount(entry.context());
-    // Registered after a render: told of it as the panels registered before were.
+    // Registered after a render: told of it as the workspaces registered before were.
     if (this.rendered) {
       entry.instance.onSceneRendered?.(this.rendered.render);
     }
@@ -390,60 +390,60 @@ export class PanelHost {
         this.restore(entry, key);
       }
     });
-    return entry as unknown as PanelHandle<I>;
+    return entry as unknown as WorkspaceHandle<I>;
   }
 
   /**
-   * A panel's button as a command of the page: `<panel id>.<command id>`,
-   * listed in Quick Find as "<panel title>: <label>" ("Flat pattern: Fit"),
-   * its tooltip the button's, under the panel's title as its bench.
+   * A workspace's button as a command of the page: `<workspace id>.<command id>`,
+   * listed in Quick Find as "<workspace title>: <label>" ("Flat pattern: Fit"),
+   * its tooltip the button's, under the workspace's title as its bench.
    */
-  static commandSpec(panel: PanelSpec, command: PanelCommandSpec): CommandSpec {
+  static commandSpec(workspace: WorkspaceSpec, command: WorkspaceCommandSpec): CommandSpec {
     return {
-      id: PanelFrame.commandId(panel.id, command.id),
-      title: `${panel.title}: ${command.label ?? command.title}`,
+      id: WorkspaceFrame.commandId(workspace.id, command.id),
+      title: `${workspace.title}: ${command.label ?? command.title}`,
       tip: command.title,
       ...(command.icon !== undefined ? { icon: command.icon } : {}),
       ...(command.iconSrc !== undefined ? { iconSrc: command.iconSrc } : {}),
-      toolbar: PanelFrame.toolbarOf(panel.id),
-      bench: panel.title,
+      toolbar: WorkspaceFrame.toolbarOf(workspace.id),
+      bench: workspace.title,
       ...(command.toggle ? { toggle: true } : {}),
       ...(command.keywords ? { keywords: command.keywords } : {}),
       ...(command.shortcut ? { shortcut: command.shortcut } : {}),
-      ...(panel.package !== undefined ? { package: panel.package } : {}),
+      ...(workspace.package !== undefined ? { package: workspace.package } : {}),
     };
   }
 
-  /** What a panel's rail button is called: its title, and the package that adds it. */
-  static railLabelOf(spec: PanelSpec): string {
+  /** What a workspace's rail button is called: its title, and the package that adds it. */
+  static railLabelOf(spec: WorkspaceSpec): string {
     return spec.package !== undefined ? `${spec.title} (${spec.package})` : spec.title;
   }
 
   /**
    * Seat an element in the bottom slot: the strip centred over the bottom of
-   * the scene. For a host's bottom panels, and for a page that shows such a
-   * panel on its own, with no host (the read-only viewer's animate bar).
+   * the scene. For a host's bottom workspaces, and for a page that shows such a
+   * workspace on its own, with no host (the read-only viewer's animate bar).
    */
   static seatBottom(root: HTMLElement): void {
     root.classList.add(...BOTTOM_SEAT.split(' '));
   }
 
-  /** The root of the panel open in `slot`, for what must keep clear of it; null when the slot is empty. */
-  openElement(slot: PanelSlot): HTMLElement | null {
+  /** The root of the workspace open in `slot`, for what must keep clear of it; null when the slot is empty. */
+  openElement(slot: WorkspaceSlot): HTMLElement | null {
     return this.entries.find(entry => entry.opened && entry.spec.slot === slot)?.frame.root ?? null;
   }
 
-  /** A panel's pick owns the viewport's clicks. */
+  /** A workspace's pick owns the viewport's clicks. */
   get isPicking(): boolean {
     return this.picking !== null;
   }
 
-  /** A click on the model while a pick is armed: it is the panel's. */
+  /** A click on the model while a pick is armed: it is the workspace's. */
   handleClick(shapeId: string | null, sub: SubSelection | null): void {
     this.picking?.request.onPick({ shapeId, sub });
   }
 
-  /** What is under the pointer in the model, told to the open panels. */
+  /** What is under the pointer in the model, told to the open workspaces. */
   handleModelHover(shapeId: string | null, sub: SubSelection | null): void {
     for (const entry of this.entries) {
       if (entry.opened) {
@@ -453,20 +453,20 @@ export class PanelHost {
   }
 
   /**
-   * After every render: a panel the scene is not for (its kind, the fact the
-   * panel waits on, or — a split panel — another model than the ones it is
+   * After every render: a workspace the scene is not for (its kind, the fact the
+   * workspace waits on, or — a split workspace — another model than the ones it is
    * open on) closes, with the session still of the model it was shown on;
-   * the sessions turn to the file on screen; every panel is told; one that
+   * the sessions turn to the file on screen; every workspace is told; one that
    * stays open on another model of its own is shown what it last had on
    * that one; one open on this model, or left open in this project, opens
-   * with it; and each launcher says whether the scene has what its panel
+   * with it; and each launcher says whether the scene has what its workspace
    * waits on.
    *
-   * The scene takes panels away and brings them back, never the user: what
-   * is remembered of them does not change, except that a split panel open
+   * The scene takes workspaces away and brings them back, never the user: what
+   * is remembered of them does not change, except that a split workspace open
    * with no model to belong to now belongs to this one.
    */
-  handleSceneRendered(render?: PanelSceneRender): void {
+  handleSceneRendered(render?: WorkspaceSceneRender): void {
     this.rendered = { render };
     let file = this.sceneFile;
     if (this.env.filePath) {
@@ -483,8 +483,8 @@ export class PanelHost {
       }
     }
     this.sceneFile = file;
-    // A split panel open on no model belongs to the first one shown with it.
-    const adopted = new Set<HostedPanel>();
+    // A split workspace open on no model belongs to the first one shown with it.
+    const adopted = new Set<HostedWorkspace>();
     for (const entry of [...this.entries]) {
       if (key !== null && entry.opened && entry.spec.slot === 'split' && entry.memory.open && this.document?.entry !== entry) {
         this.tie(entry, key);
@@ -496,7 +496,7 @@ export class PanelHost {
         continue;
       }
       entry.instance.onSceneRendered?.(render);
-      // Open on this model too: the same panel, shown what it last had on this one.
+      // Open on this model too: the same workspace, shown what it last had on this one.
       if (moved && key !== null && entry.opened && entry.spec.slot === 'split' && !adopted.has(entry) && this.document?.entry !== entry) {
         this.open(entry, entry.argsOn(key), 'scene');
       }
@@ -505,13 +505,13 @@ export class PanelHost {
     for (const entry of this.entries) {
       this.blockLauncher(entry);
     }
-    // What the panels wait on may hold now, or no more: the rail's buttons say so.
+    // What the workspaces wait on may hold now, or no more: the rail's buttons say so.
     this.env.rail?.sync();
   }
 
   /**
    * A model file was renamed or moved (the editor's rename, which rewrites
-   * the files that import it): the panels open on it are open on the new
+   * the files that import it): the workspaces open on it are open on the new
    * path, shown what they were shown there, and the scene, if it showed the
    * file, shows it under the new name until the next render says so. One
    * whose memory of the file a deletion took first (the watcher can tell the
@@ -537,8 +537,8 @@ export class PanelHost {
 
   /**
    * A file was deleted (the tab menu's Remove file, an agent, the disk): what
-   * the panels remember of it goes. A panel open beside it stays while the
-   * scene shows it; the page's life long the panels keep the file in mind,
+   * the workspaces remember of it goes. A workspace open beside it stays while the
+   * scene shows it; the page's life long the workspaces keep the file in mind,
    * so a rename this deletion was the first half of, or the file back on
    * disk (a checkout in mid-flight), gives it back ({@link handleFileRenamed},
    * {@link handleFileAdded}).
@@ -556,9 +556,9 @@ export class PanelHost {
   }
 
   /**
-   * A file appeared on disk: a panel whose memory of it a deletion took
+   * A file appeared on disk: a workspace whose memory of it a deletion took
    * this page's life (a checkout that removed and wrote it again) is open on
-   * it again, unless another split panel was opened on it meanwhile.
+   * it again, unless another split workspace was opened on it meanwhile.
    */
   handleFileAdded(path: string): void {
     const key = this.keyOf(path);
@@ -577,36 +577,36 @@ export class PanelHost {
   }
 
   /**
-   * A document's tab became active (`kind`, the file's kind, names the panel
-   * it shows): the kind's panel opens with `args` (default
-   * {@link PanelDocumentArgs}), and the document entered before is left. A
-   * document about no model opens a panel of the full slot, in the model's
+   * A document's tab became active (`kind`, the file's kind, names the workspace
+   * it shows): the kind's workspace opens with `args` (default
+   * {@link WorkspaceDocumentArgs}), and the document entered before is left. A
+   * document about no model opens a workspace of the full slot, in the model's
    * place; one about a model (`kind.subject` `import` or `field`) opens a
-   * panel of the split slot, beside the model. From one document of the kind
-   * to the next the panel stays open and is told the new file. Activated
+   * workspace of the split slot, beside the model. From one document of the kind
+   * to the next the workspace stays open and is told the new file. Activated
    * again while it stays active — its tab clicked again, its code shown —
-   * the panel is told only what is new, and opened again if it was closed
+   * the workspace is told only what is new, and opened again if it was closed
    * meanwhile, by hand too.
    *
-   * The tab holds the panel open while its file is active: leaving closes
+   * The tab holds the workspace open while its file is active: leaving closes
    * it, nothing of it is remembered in the project, and a render that
    * takes it away brings it back with a scene it applies to. One the user
-   * closes stays closed until the tab is activated again. A split panel the
-   * user had open before is the same panel: its launcher toggles it while
+   * closes stays closed until the tab is activated again. A split workspace the
+   * user had open before is the same workspace: its launcher toggles it while
    * the document holds it, opening it on the document, and leaving the
    * document leaves it open, about no document, as the user had it.
    *
-   * Returns whether the kind's panel took the model's place (a panel of the
-   * full slot). False too when the panel is none of the host's (the
+   * Returns whether the kind's workspace took the model's place (a workspace of the
+   * full slot). False too when the workspace is none of the host's (the
    * Parameters column, which is the page's own) or none that fits the kind
-   * (a split panel for a document about no model): the page opens what it
+   * (a split workspace for a document about no model): the page opens what it
    * opens — and the document entered before is left all the same.
    */
-  openForDocument(kind: PanelDocumentKind, absPath: string, args?: unknown): boolean {
+  openForDocument(kind: WorkspaceDocumentKind, absPath: string, args?: unknown): boolean {
     const about = kind.subject === 'import' || kind.subject === 'field';
-    const entry = kind.panel === undefined
+    const entry = kind.workspace === undefined
       ? undefined
-      : this.entries.find(candidate => candidate.spec.id === kind.panel
+      : this.entries.find(candidate => candidate.spec.id === kind.workspace
         && (candidate.spec.slot === 'full' || (about && candidate.spec.slot === 'split')));
     const held = this.document;
     if (!entry || (held && held.entry !== entry)) {
@@ -617,7 +617,7 @@ export class PanelHost {
     }
     const full = entry.spec.slot === 'full';
     const same = held !== null && held.entry === entry && held.path === absPath ? held : null;
-    const shown = args ?? same?.args ?? ({ document: absPath } satisfies PanelDocumentArgs);
+    const shown = args ?? same?.args ?? ({ document: absPath } satisfies WorkspaceDocumentArgs);
     if (same && entry.opened && (args === undefined || JSON.stringify(args) === JSON.stringify(same.args))) {
       // Its tab clicked again, as it is: nothing new to tell.
       same.closed = false;
@@ -630,11 +630,11 @@ export class PanelHost {
 
   /**
    * The document's tab is no longer active (another tab is, or none): the
-   * panel it opened closes, and the model is back in its place. A split
-   * panel the user had open on the model on screen before the document took
+   * workspace it opened closes, and the model is back in its place. A split
+   * workspace the user had open on the model on screen before the document took
    * it stays open, about no document, shown what it last had on that model;
    * one open on another model only closes, and is back with that model. A
-   * split panel the document's took the place of comes back if it is open
+   * split workspace the document's took the place of comes back if it is open
    * on the model on screen.
    */
   leaveDocument(): void {
@@ -654,15 +654,15 @@ export class PanelHost {
       return;
     }
     this.setOpen(entry, false, undefined, 'document');
-    // The split panel open on this model before the document's took its place comes back.
+    // The split workspace open on this model before the document's took its place comes back.
     this.openWanted();
   }
 
   /**
-   * The active document's file changed what its panel is to be shown (the
-   * model it names, say): the panel is told `args` if it is open, and is
+   * The active document's file changed what its workspace is to be shown (the
+   * model it names, say): the workspace is told `args` if it is open, and is
    * opened with them when its tab is activated again. Nothing for a file
-   * whose tab holds no panel, and a panel the user closed stays closed.
+   * whose tab holds no workspace, and a workspace the user closed stays closed.
    */
   updateDocument(absPath: string, args: unknown): void {
     const held = this.document;
@@ -675,36 +675,36 @@ export class PanelHost {
     }
   }
 
-  /** The file whose tab holds one of the host's panels open (closed by hand meanwhile too); null when none does. */
+  /** The file whose tab holds one of the host's workspaces open (closed by hand meanwhile too); null when none does. */
   get documentPath(): string | null {
     return this.document?.path ?? null;
   }
 
   /** @internal The file whose tab holds `entry` open; null when no document's does. */
-  documentOf(entry: HostedPanel): string | null {
+  documentOf(entry: HostedWorkspace): string | null {
     return this.document?.entry === entry ? this.document.path : null;
   }
 
   /**
-   * What a panel's launcher says while it is off: the panel's
-   * {@link PanelSpec.whenMissing}, or one made of its title.
+   * What a workspace's launcher says while it is off: the workspace's
+   * {@link WorkspaceSpec.whenMissing}, or one made of its title.
    */
-  static whenMissingOf(spec: PanelSpec): string {
+  static whenMissingOf(spec: WorkspaceSpec): string {
     return spec.whenMissing ?? `${spec.title} has nothing to show for this model.`;
   }
 
   /**
-   * @internal Turn the panel's launcher off, saying why, while the scene on
-   * screen is told not to hold the fact the panel waits on; on otherwise.
+   * @internal Turn the workspace's launcher off, saying why, while the scene on
+   * screen is told not to hold the fact the workspace waits on; on otherwise.
    * Nothing for a launcher that cannot be refused.
    */
-  blockLauncher(entry: HostedPanel): void {
-    entry.launcher?.setBlocked?.(this.factMissing(entry) ? PanelHost.whenMissingOf(entry.spec) : null);
+  blockLauncher(entry: HostedWorkspace): void {
+    entry.launcher?.setBlocked?.(this.factMissing(entry) ? WorkspaceHost.whenMissingOf(entry.spec) : null);
   }
 
   /**
    * The timeline made another row active without a render (a part row
-   * clicked): every panel is told, open or not. `row` is one of the last
+   * clicked): every workspace is told, open or not. `row` is one of the last
    * render's rows, or null.
    */
   handleActiveRow(row: SceneObjectRender | null): void {
@@ -713,14 +713,14 @@ export class PanelHost {
     }
   }
 
-  /** @internal The file the panels' sessions are of now. */
+  /** @internal The file the workspaces' sessions are of now. */
   get sessionFile(): string | null {
     return this.sceneFile;
   }
 
   /** @internal The model's faces and edges selected, as plain data. */
-  selection(): PanelSelection[] {
-    const selected: PanelSelection[] = [];
+  selection(): WorkspaceSelection[] {
+    const selected: WorkspaceSelection[] = [];
     for (const entity of this.env.selection?.selection() ?? []) {
       const { type, index } = entity.sub;
       if (type === 'face' || type === 'edge') {
@@ -731,7 +731,7 @@ export class PanelHost {
   }
 
   /** @internal */
-  subscribeSelection(entry: HostedPanel, listener: (selection: PanelSelection[]) => void): () => void {
+  subscribeSelection(entry: HostedWorkspace, listener: (selection: WorkspaceSelection[]) => void): () => void {
     if (!this.env.selection || !this.entries.includes(entry)) {
       return () => {};
     }
@@ -745,7 +745,7 @@ export class PanelHost {
   }
 
   /**
-   * @internal A panel's query, passed to the page as it was asked. Always
+   * @internal A workspace's query, passed to the page as it was asked. Always
    * a promise, so a page that throws at once rejects as one that fails later.
    */
   async query<T>(id: string, args: unknown, signal: AbortSignal | undefined): Promise<T | null> {
@@ -756,21 +756,21 @@ export class PanelHost {
   }
 
   /**
-   * @internal A panel's off-screen build: the model it names, from its own
+   * @internal A workspace's off-screen build: the model it names, from its own
    * values (`literals`), or the model on screen, from what is on screen
-   * (`session`), with the panel's values on top (D28). The build is the
-   * panel's: released with it. Refused at once, with no request, on a page
-   * that lends no builds, for a panel that is gone, and for the model on
+   * (`session`), with the workspace's values on top (D28). The build is the
+   * workspace's: released with it. Refused at once, with no request, on a page
+   * that lends no builds, for a workspace that is gone, and for the model on
    * screen while none is.
    */
-  buildModel(entry: HostedPanel, request: PanelModelRequest, options: ModelBuildOptions = {}): ModelBuild {
+  buildModel(entry: HostedWorkspace, request: WorkspaceModelRequest, options: ModelBuildOptions = {}): ModelBuild {
     const models = this.env.models;
     if (!models || !this.entries.includes(entry)) {
-      return PanelHost.refusedModel(request.model?.path ?? '', 'This page builds no models off screen.');
+      return WorkspaceHost.refusedModel(request.model?.path ?? '', 'This page builds no models off screen.');
     }
     const onScreen = this.env.filePath ? this.env.filePath() : this.sceneFile;
     if (!request.model && !onScreen) {
-      return PanelHost.refusedModel('', 'No model is on screen to build.');
+      return WorkspaceHost.refusedModel('', 'No model is on screen to build.');
     }
     const target: Pick<ModelBuildRequest, 'file' | 'exportName' | 'base'> = request.model
       ? {
@@ -789,8 +789,8 @@ export class PanelHost {
     return build;
   }
 
-  /** @internal A panel lets one of its builds go; another panel's, or one already gone, is left alone. */
-  releaseModel(entry: HostedPanel, build: ModelBuild): void {
+  /** @internal A workspace lets one of its builds go; another workspace's, or one already gone, is left alone. */
+  releaseModel(entry: HostedWorkspace, build: ModelBuild): void {
     const release = entry.models.get(build);
     if (release) {
       entry.models.delete(build);
@@ -798,37 +798,37 @@ export class PanelHost {
     }
   }
 
-  /** @internal The picture of one of a panel's builds. */
-  async modelPicture(entry: HostedPanel, build: ModelBuild, options: ModelPictureOptions | undefined, signal: AbortSignal | undefined): Promise<string | null> {
+  /** @internal The picture of one of a workspace's builds. */
+  async modelPicture(entry: HostedWorkspace, build: ModelBuild, options: ModelPictureOptions | undefined, signal: AbortSignal | undefined): Promise<string | null> {
     return this.modelsOf(entry, build).picture(build, options, signal);
   }
 
-  /** @internal The parameters of one of a panel's builds. */
-  async modelParameters(entry: HostedPanel, build: ModelBuild): Promise<ModelBuildParameters | null> {
+  /** @internal The parameters of one of a workspace's builds. */
+  async modelParameters(entry: HostedWorkspace, build: ModelBuild): Promise<ModelBuildParameters | null> {
     return this.modelsOf(entry, build).parameters(build);
   }
 
-  /** @internal A provider's answer about one of a panel's builds. */
-  async modelQuery<T>(entry: HostedPanel, build: ModelBuild, id: string, args: unknown, signal: AbortSignal | undefined): Promise<T | null> {
+  /** @internal A provider's answer about one of a workspace's builds. */
+  async modelQuery<T>(entry: HostedWorkspace, build: ModelBuild, id: string, args: unknown, signal: AbortSignal | undefined): Promise<T | null> {
     return this.modelsOf(entry, build).query<T>(build, id, args, signal);
   }
 
   /** The page's builds, for a build `entry` holds; throws for any other. */
-  private modelsOf(entry: HostedPanel, build: ModelBuild): NonNullable<PanelHostEnv['models']> {
+  private modelsOf(entry: HostedWorkspace, build: ModelBuild): NonNullable<WorkspaceHostEnv['models']> {
     const models = this.env.models;
     if (!models || !entry.models.has(build)) {
-      throw new Error('This model build is not this panel\'s: it was released, or it was never built for it.');
+      throw new Error('This model build is not this workspace\'s: it was released, or it was never built for it.');
     }
     return models;
   }
 
   /**
-   * The models of a panel context no page builds for (the read-only
+   * The models of a workspace context no page builds for (the read-only
    * viewer's standalone animate bar): every build refused at once, every
-   * other call rejecting as for a build that is not the panel's.
+   * other call rejecting as for a build that is not the workspace's.
    */
-  static readonly NO_MODELS: PanelModels = {
-    build: request => PanelHost.refusedModel(request.model?.path ?? '', 'This page builds no models off screen.'),
+  static readonly NO_MODELS: WorkspaceModels = {
+    build: request => WorkspaceHost.refusedModel(request.model?.path ?? '', 'This page builds no models off screen.'),
     picture: async () => {
       throw new Error('This page builds no models off screen.');
     },
@@ -841,21 +841,21 @@ export class PanelHost {
     release: () => {},
   };
 
-  /** A build refused before any request: the handle a panel is answered with, already settled and released. */
+  /** A build refused before any request: the handle a workspace is answered with, already settled and released. */
   private static refusedModel(file: string, message: string): ModelBuild {
     const outcome: ModelBuildRefused = { state: 'refused', status: 0, message };
     return { id: 0, request: { file }, outcome, built: Promise.resolve(outcome), released: true };
   }
 
-  /** @internal A panel's output, handed to the page's Export dialog as it was asked; nothing from a panel that is gone. */
-  openOutput(entry: HostedPanel, id: string, args: Record<string, unknown> | undefined): void {
+  /** @internal A workspace's output, handed to the page's Export dialog as it was asked; nothing from a workspace that is gone. */
+  openOutput(entry: HostedWorkspace, id: string, args: Record<string, unknown> | undefined): void {
     if (this.entries.includes(entry)) {
       this.env.openOutput?.(id, args);
     }
   }
 
   /** @internal */
-  open(entry: HostedPanel, args: unknown, cause: PanelCause = 'user'): void {
+  open(entry: HostedWorkspace, args: unknown, cause: WorkspaceCause = 'user'): void {
     if (!entry.opened) {
       this.setOpen(entry, true, args, cause);
       return;
@@ -870,7 +870,7 @@ export class PanelHost {
   }
 
   /** @internal */
-  setOpen(entry: HostedPanel, open: boolean, args?: unknown, cause: PanelCause = 'user'): void {
+  setOpen(entry: HostedWorkspace, open: boolean, args?: unknown, cause: WorkspaceCause = 'user'): void {
     if (open === entry.opened || !this.entries.includes(entry)) {
       return;
     }
@@ -887,7 +887,7 @@ export class PanelHost {
       }
     }
     if (open) {
-      // One panel holds a slot: the one there leaves it.
+      // One workspace holds a slot: the one there leaves it.
       for (const other of this.entries) {
         if (other !== entry && other.opened && other.spec.slot === entry.spec.slot) {
           this.setOpen(other, false, undefined, cause);
@@ -909,7 +909,7 @@ export class PanelHost {
       if (split) {
         this.splitter.classList.add('hidden');
       }
-      // What the panel lit goes with it; another panel's light stays.
+      // What the workspace lit goes with it; another workspace's light stays.
       if (this.lit === null || this.lit === entry) {
         this.lit = null;
         this.env.highlight.draw([]);
@@ -926,7 +926,7 @@ export class PanelHost {
       entry.instance.onShow?.(args);
     }
     // The bottom and full slots take no room from the model: the scene keeps
-    // its size (hidden under a full panel), and the model its framing.
+    // its size (hidden under a full workspace), and the model its framing.
     if (split) {
       this.layout();
       this.refitModel();
@@ -936,20 +936,20 @@ export class PanelHost {
   }
 
   /**
-   * What is remembered of a panel opened or closed. The scene and a
-   * document's tab open and close panels, not the user: the project's
-   * memory stays as it was, while a document holds the panel too — except
-   * that a split panel opened by any route, a document's tab holding it
+   * What is remembered of a workspace opened or closed. The scene and a
+   * document's tab open and close workspaces, not the user: the project's
+   * memory stays as it was, while a document holds the workspace too — except
+   * that a split workspace opened by any route, a document's tab holding it
    * aside, belongs to the model on screen, or, none on screen, to the next
    * one (by the user's hand only).
    *
-   * Closed by the user, a split panel no longer belongs to the model on
-   * screen, held by a document or not: the user closed it there. A panel of
+   * Closed by the user, a split workspace no longer belongs to the model on
+   * screen, held by a document or not: the user closed it there. A workspace of
    * another slot is remembered open or closed in the project as the user
    * left it; held by a document, only once the user closes one they had open
    * before.
    */
-  private rememberOpen(entry: HostedPanel, open: boolean, held: boolean, cause: PanelCause): void {
+  private rememberOpen(entry: HostedWorkspace, open: boolean, held: boolean, cause: WorkspaceCause): void {
     const key = this.sceneKey;
     if (entry.spec.slot === 'split') {
       if (open && !held) {
@@ -970,10 +970,10 @@ export class PanelHost {
 
   /**
    * `entry` belongs to the model `key`: open on it, and not waiting for a
-   * model any more. One model has one split panel: another open on it no
+   * model any more. One model has one split workspace: another open on it no
    * longer is.
    */
-  private tie(entry: HostedPanel, key: string): void {
+  private tie(entry: HostedWorkspace, key: string): void {
     for (const other of this.entries) {
       if (other !== entry && other.spec.slot === entry.spec.slot && other.forget(key)) {
         this.remember(other, {});
@@ -985,37 +985,37 @@ export class PanelHost {
   }
 
   /**
-   * A panel's button in the side rail, when it asks for one and has a
-   * picture to show there: removed with the panel. Not for a panel of the
+   * A workspace's button in the side rail, when it asks for one and has a
+   * picture to show there: removed with the workspace. Not for a workspace of the
    * `full` slot, which its document's tab opens.
    */
-  private addRailButton(entry: HostedPanel): void {
+  private addRailButton(entry: HostedWorkspace): void {
     const { spec } = entry;
     if (!spec.rail || !this.env.rail || spec.slot === 'full' || (spec.icon === undefined && spec.iconSrc === undefined)) {
       return;
     }
-    entry.hold(this.env.rail.addPanel({
+    entry.hold(this.env.rail.addWorkspace({
       id: spec.id,
-      label: PanelHost.railLabelOf(spec),
+      label: WorkspaceHost.railLabelOf(spec),
       ...(spec.iconSrc !== undefined ? { iconSrc: spec.iconSrc } : { icon: spec.icon }),
       isOpen: () => entry.opened,
-      blocked: () => (this.entries.includes(entry) && this.factMissing(entry) ? PanelHost.whenMissingOf(spec) : null),
+      blocked: () => (this.entries.includes(entry) && this.factMissing(entry) ? WorkspaceHost.whenMissingOf(spec) : null),
       toggle: () => entry.toggle(),
     }));
   }
 
   /**
-   * The model's area under a full panel, or back: the scene hidden but kept
+   * The model's area under a full workspace, or back: the scene hidden but kept
    * — its canvas, its camera, the model on it — so nothing rebuilds and
    * nothing is framed again on the way back; the container marked with the
-   * panel's id, which hides the readouts drawn over the scene above the
-   * panel's layer (`[data-scene-overlay]`, styles.css); the toolbar showing
-   * the panel's buttons in place of the model's tools. A pick of the model
+   * workspace's id, which hides the readouts drawn over the scene above the
+   * workspace's layer (`[data-scene-overlay]`, styles.css); the toolbar showing
+   * the workspace's buttons in place of the model's tools. A pick of the model
    * ends, told as Esc tells it: there is no model to click.
    */
-  private coverModel(entry: HostedPanel, covered: boolean): void {
+  private coverModel(entry: HostedWorkspace, covered: boolean): void {
     this.env.scene.style.visibility = covered ? 'hidden' : '';
-    // A panel with no title bar has no cells: the bar is emptied all the same.
+    // A workspace with no title bar has no cells: the bar is emptied all the same.
     this.env.toolbar?.cover(covered ? entry.frame.tools ?? document.createElement('div') : null);
     if (covered) {
       this.env.container.dataset[FULL_FLAG] = entry.spec.id;
@@ -1030,18 +1030,18 @@ export class PanelHost {
   }
 
   /** @internal */
-  dispose(entry: HostedPanel): void {
+  dispose(entry: HostedWorkspace): void {
     if (!this.entries.includes(entry)) {
       return;
     }
     // Going away is not a close by hand: what is remembered stays as it was.
     entry.memoryKey = null;
     if (this.document?.entry === entry) {
-      // The document's panel going away leaves the document.
+      // The document's workspace going away leaves the document.
       this.leaveDocument();
     }
     this.setOpen(entry, false);
-    // A closed panel can still hold a pick or a light; neither outlives it.
+    // A closed workspace can still hold a pick or a light; neither outlives it.
     if (this.picking?.entry === entry) {
       this.endPick();
     }
@@ -1055,7 +1055,7 @@ export class PanelHost {
     entry.release();
     this.entries.splice(this.entries.indexOf(entry), 1);
     if (entry.launcher) {
-      // The launcher is nobody's now: no reason of this panel's keeps it off.
+      // The launcher is nobody's now: no reason of this workspace's keeps it off.
       entry.launcher.onClick = undefined;
       entry.launcher.setBlocked?.(null);
       entry.launcher = null;
@@ -1063,7 +1063,7 @@ export class PanelHost {
   }
 
   /** @internal */
-  startPick(entry: HostedPanel, request: PanelPickRequest): PanelPickSession {
+  startPick(entry: HostedWorkspace, request: WorkspacePickRequest): WorkspacePickSession {
     const displaced = this.picking;
     this.endPick();
     const picking = { entry, request };
@@ -1073,7 +1073,7 @@ export class PanelHost {
     this.positionHint();
     window.addEventListener('keydown', this.onKey, true);
     this.env.onPickingChange?.();
-    // Another panel's pick ended by this one is told as Esc tells it: that panel did not end it itself.
+    // Another workspace's pick ended by this one is told as Esc tells it: that workspace did not end it itself.
     if (displaced && displaced.entry !== entry) {
       displaced.request.onCancel?.();
     }
@@ -1087,18 +1087,18 @@ export class PanelHost {
   }
 
   /** @internal */
-  highlight(entry: HostedPanel, entries: Parameters<LiveHighlight['draw']>[0]): void {
+  highlight(entry: HostedWorkspace, entries: Parameters<LiveHighlight['draw']>[0]): void {
     this.lit = entries.length > 0 ? entry : null;
     this.env.highlight.draw(entries);
   }
 
   /** @internal */
-  remember(entry: HostedPanel, change: Partial<PanelMemory>): void {
+  remember(entry: HostedWorkspace, change: Partial<WorkspaceMemory>): void {
     entry.memory = { ...entry.memory, ...change };
     if (!entry.memoryKey) {
       return;
     }
-    // The model files are a split panel's alone.
+    // The model files are a split workspace's alone.
     const { files, ...rest } = entry.memory;
     const stored = entry.spec.slot === 'split' ? { ...rest, files } : rest;
     try {
@@ -1109,7 +1109,7 @@ export class PanelHost {
   }
 
   /**
-   * A model file as the panels' memory names it: from the project's
+   * A model file as the workspaces' memory names it: from the project's
    * root, with forward slashes (`parts/bracket.part.js`); a file outside
    * the root, or any while the root is not known, by its whole path, with
    * forward slashes.
@@ -1122,22 +1122,22 @@ export class PanelHost {
 
   /** {@link fileKey} of `path` in this project; null for no file. */
   private keyOf(path: string | null | undefined): string | null {
-    return path ? PanelHost.fileKey(this.root, path) : null;
+    return path ? WorkspaceHost.fileKey(this.root, path) : null;
   }
 
-  /** The model file on screen as the panels' memory names it; null while none is. */
+  /** The model file on screen as the workspaces' memory names it; null while none is. */
   private get sceneKey(): string | null {
     return this.keyOf(this.sceneFile);
   }
 
   /**
-   * Whether a panel is to be open on the model `key` (null: none on screen)
+   * Whether a workspace is to be open on the model `key` (null: none on screen)
    * when it applies to the scene: a document's while its tab holds it and the
-   * user did not close it; a split panel's when it is open on that model, or
+   * user did not close it; a split workspace's when it is open on that model, or
    * open with no model to belong to yet; another slot's when it is left open
    * in the project.
    */
-  private wanted(entry: HostedPanel, key: string | null): boolean {
+  private wanted(entry: HostedWorkspace, key: string | null): boolean {
     const held = this.document?.entry === entry ? this.document : null;
     if (held) {
       return !held.closed;
@@ -1149,12 +1149,12 @@ export class PanelHost {
   }
 
   /**
-   * Whether an open panel stays open through a render of the model `key`:
-   * it applies to the scene, and — a split panel no document holds, when
+   * Whether an open workspace stays open through a render of the model `key`:
+   * it applies to the scene, and — a split workspace no document holds, when
    * the render is of another model — it is open on that one too. The same
    * model rendered again keeps what is open beside it.
    */
-  private stays(entry: HostedPanel, key: string | null, moved: boolean): boolean {
+  private stays(entry: HostedWorkspace, key: string | null, moved: boolean): boolean {
     if (!this.applies(entry)) {
       return false;
     }
@@ -1165,15 +1165,15 @@ export class PanelHost {
   }
 
   /**
-   * Open each panel the model on screen wants open and does not have open
+   * Open each workspace the model on screen wants open and does not have open
    * (the scene's doing): a document's first, which takes its slot; then each
-   * split panel open on this model; then one waiting for a model, or left
+   * split workspace open on this model; then one waiting for a model, or left
    * open in the project — these only into a slot that is free. Each is
    * shown what it last had on this model.
    */
   private openWanted(): void {
     const key = this.sceneKey;
-    const rank = (entry: HostedPanel) => (this.document?.entry === entry ? 0
+    const rank = (entry: HostedWorkspace) => (this.document?.entry === entry ? 0
       : key !== null && entry.spec.slot === 'split' && entry.memory.files.includes(key) ? 1 : 2);
     const waiting = this.entries
       .filter(entry => !entry.opened && this.wanted(entry, key) && this.applies(entry))
@@ -1202,11 +1202,11 @@ export class PanelHost {
   }
 
   /**
-   * Whether the panel is for the scene on screen: one of the kinds it
+   * Whether the workspace is for the scene on screen: one of the kinds it
    * names, and the fact it waits on holds — no fact holds while no scene is
    * on screen, and every one of a scene told with none.
    */
-  private applies(entry: HostedPanel): boolean {
+  private applies(entry: HostedWorkspace): boolean {
     const { scenes, when } = entry.spec;
     const kind = this.env.sceneKind();
     if (scenes && (kind === null || !scenes.includes(kind))) {
@@ -1219,11 +1219,11 @@ export class PanelHost {
   }
 
   /**
-   * Whether the scene on screen is told not to hold the fact the panel
-   * waits on: false for a panel that waits on none, while no scene is on
+   * Whether the scene on screen is told not to hold the fact the workspace
+   * waits on: false for a workspace that waits on none, while no scene is on
    * screen, and for a scene told with no facts.
    */
-  private factMissing(entry: HostedPanel): boolean {
+  private factMissing(entry: HostedWorkspace): boolean {
     const fact = entry.spec.when;
     if (fact === undefined || this.env.sceneKind() === null) {
       return false;
@@ -1236,9 +1236,9 @@ export class PanelHost {
   // Layout
 
   /**
-   * Seat the panel of the split slot: side by side, the panel taking what
+   * Seat the workspace of the split slot: side by side, the workspace taking what
    * the model leaves of the width right of the scene's left gutter; stacked
-   * under a narrow window, the panel taking the bottom of the height.
+   * under a narrow window, the workspace taking the bottom of the height.
    */
   layout(): void {
     const style = this.env.container.style;
@@ -1257,37 +1257,37 @@ export class PanelHost {
     this.stacked = width < STACK_BELOW_PX;
     entry.instance.onLayout?.({ stacked: this.stacked });
     const root = entry.frame.root;
-    const panel = root.style;
+    const workspace = root.style;
     const splitter = this.splitter.style;
     if (!this.stacked) {
       const room = Math.max(0, width - left);
-      const panelWidth = Math.round(room * (1 - entry.memory.ratio));
-      style.setProperty('--fluidcad-scene-right', `${panelWidth + SPLITTER_PX}px`);
+      const workspaceWidth = Math.round(room * (1 - entry.memory.ratio));
+      style.setProperty('--fluidcad-scene-right', `${workspaceWidth + SPLITTER_PX}px`);
       style.removeProperty('--fluidcad-scene-bottom');
-      Object.assign(panel, { top: `${top}px`, right: '0px', bottom: '0px', left: '', width: `${panelWidth}px`, height: '' });
-      Object.assign(splitter, { top: `${top}px`, bottom: '0px', right: `${panelWidth}px`, left: '', width: `${SPLITTER_PX}px`, height: '', cursor: 'col-resize' });
+      Object.assign(workspace, { top: `${top}px`, right: '0px', bottom: '0px', left: '', width: `${workspaceWidth}px`, height: '' });
+      Object.assign(splitter, { top: `${top}px`, bottom: '0px', right: `${workspaceWidth}px`, left: '', width: `${SPLITTER_PX}px`, height: '', cursor: 'col-resize' });
       root.classList.add('border-l');
       root.classList.remove('border-t');
     } else {
       const room = Math.max(0, height - top);
-      const panelHeight = Math.round(room * (1 - entry.memory.stackedRatio));
-      style.setProperty('--fluidcad-scene-bottom', `${panelHeight + SPLITTER_PX}px`);
+      const workspaceHeight = Math.round(room * (1 - entry.memory.stackedRatio));
+      style.setProperty('--fluidcad-scene-bottom', `${workspaceHeight + SPLITTER_PX}px`);
       style.removeProperty('--fluidcad-scene-right');
-      Object.assign(panel, { top: '', right: '0px', bottom: '0px', left: `${left}px`, width: '', height: `${panelHeight}px` });
-      Object.assign(splitter, { top: '', bottom: `${panelHeight}px`, right: '0px', left: `${left}px`, width: '', height: `${SPLITTER_PX}px`, cursor: 'row-resize' });
+      Object.assign(workspace, { top: '', right: '0px', bottom: '0px', left: `${left}px`, width: '', height: `${workspaceHeight}px` });
+      Object.assign(splitter, { top: '', bottom: `${workspaceHeight}px`, right: '0px', left: `${left}px`, width: '', height: `${SPLITTER_PX}px`, cursor: 'row-resize' });
       root.classList.add('border-t');
       root.classList.remove('border-l');
     }
     this.positionHint();
-    // The scene's size changes with the variables; the panel draws once it has its own.
+    // The scene's size changes with the variables; the workspace draws once it has its own.
     requestAnimationFrame(() => entry.instance.onResized?.());
   }
 
   /**
-   * Frame the model in the room the panel leaves it, two frames on: the
+   * Frame the model in the room the workspace leaves it, two frames on: the
    * scene takes its new size from the layout's variables and the canvas
    * follows it a frame later, and a fit solved before that would frame the
-   * old size. Only on the edges — a panel opening or closing, the splitter
+   * old size. Only on the edges — a workspace opening or closing, the splitter
    * let go — never on a render.
    */
   private refitModel(): void {
@@ -1345,11 +1345,11 @@ export class PanelHost {
       if (!this.stacked) {
         const left = sceneRect.left;
         const room = containerRect.right - left;
-        entry.memory.ratio = PanelHost.share((event.clientX - left) / room, entry.memory.ratio);
+        entry.memory.ratio = WorkspaceHost.share((event.clientX - left) / room, entry.memory.ratio);
       } else {
         const top = sceneRect.top;
         const room = containerRect.bottom - top;
-        entry.memory.stackedRatio = PanelHost.share((event.clientY - top) / room, entry.memory.stackedRatio);
+        entry.memory.stackedRatio = WorkspaceHost.share((event.clientY - top) / room, entry.memory.stackedRatio);
       }
       this.dragging.moved = true;
       this.layout();
@@ -1376,38 +1376,38 @@ export class PanelHost {
   // Memory
 
   /**
-   * Read what the project remembers of a panel, and open it if the model
-   * on screen wants it open. What the page did with the panel before the
+   * Read what the project remembers of a workspace, and open it if the model
+   * on screen wants it open. What the page did with the workspace before the
    * project was known is kept with it: the models it was opened on, and
-   * whether it waits for one. A memory written before split panels belonged
-   * to their models (`open: true`, no `files`) waits for a model: the panel
+   * whether it waits for one. A memory written before split workspaces belonged
+   * to their models (`open: true`, no `files`) waits for a model: the workspace
    * belongs to the first it opens on.
    */
-  private restore(entry: HostedPanel, project: string | null): void {
+  private restore(entry: HostedWorkspace, project: string | null): void {
     this.root = project;
-    // What the page tied the panel to before the root was known, by whole paths, goes from the root now.
-    entry.memory = { ...entry.memory, files: [...new Set(entry.memory.files.map(file => PanelHost.fileKey(project, file)))] };
+    // What the page tied the workspace to before the root was known, by whole paths, goes from the root now.
+    entry.memory = { ...entry.memory, files: [...new Set(entry.memory.files.map(file => WorkspaceHost.fileKey(project, file)))] };
     if (entry.spec.remember === false || entry.spec.slot === 'full') {
-      // Nothing is kept: the panel has its defaults, and opens when asked —
-      // a full panel by its tab, never by the project.
+      // Nothing is kept: the workspace has its defaults, and opens when asked —
+      // a full workspace by its tab, never by the project.
       entry.instance.onStateRestored?.();
       return;
     }
     entry.memoryKey = `${MEMORY_PREFIX}${entry.spec.id}:${project ?? 'default'}`;
-    const defaults = HostedPanel.defaults(entry.spec);
+    const defaults = HostedWorkspace.defaults(entry.spec);
     const before = entry.memory;
     try {
       const raw = globalThis.localStorage?.getItem(entry.memoryKey);
       if (raw) {
-        const saved = JSON.parse(raw) as Partial<PanelMemory>;
+        const saved = JSON.parse(raw) as Partial<WorkspaceMemory>;
         const files = Array.isArray(saved.files)
           ? saved.files.filter((file): file is string => typeof file === 'string' && file !== '')
           : [];
         entry.memory = {
           open: saved.open === true || before.open,
           files: [...new Set([...files, ...before.files])],
-          ratio: PanelHost.share(saved.ratio, defaults.ratio),
-          stackedRatio: PanelHost.share(saved.stackedRatio, defaults.stackedRatio),
+          ratio: WorkspaceHost.share(saved.ratio, defaults.ratio),
+          stackedRatio: WorkspaceHost.share(saved.stackedRatio, defaults.stackedRatio),
           state: saved.state && typeof saved.state === 'object' && !Array.isArray(saved.state) ? { ...saved.state } : {},
         };
       }
@@ -1423,14 +1423,14 @@ export class PanelHost {
   }
 }
 
-/** A registered panel: its frame, its commands, what is remembered of it, and the handle and context it is known by. */
-class HostedPanel implements PanelHandle {
-  readonly frame: PanelFrame;
-  instance!: PanelInstance;
+/** A registered workspace: its frame, its commands, what is remembered of it, and the handle and context it is known by. */
+class HostedWorkspace implements WorkspaceHandle {
+  readonly frame: WorkspaceFrame;
+  instance!: WorkspaceInstance;
   /** On screen. */
   opened = false;
-  launcher: PanelLauncher | null = null;
-  memory: PanelMemory;
+  launcher: WorkspaceLauncher | null = null;
+  memory: WorkspaceMemory;
   memoryKey: string | null = null;
   /** Its buttons as commands of the page; none without the page's commands. */
   private commands: CommandHandle[] = [];
@@ -1438,7 +1438,7 @@ class HostedPanel implements PanelHandle {
   private readonly sessions = new Map<string, Map<string, unknown>>();
   /**
    * What it was last shown with on each model it is open on, by the model's
-   * {@link PanelHost.fileKey}: memory only, for the page's life. A model
+   * {@link WorkspaceHost.fileKey}: memory only, for the page's life. A model
    * back on screen opens it with these; a page loaded again, with nothing.
    */
   private readonly argsByFile = new Map<string, unknown>();
@@ -1446,15 +1446,15 @@ class HostedPanel implements PanelHandle {
   private lastArgs: unknown = undefined;
   /** The models a deletion took from its memory this page's life: a rename or the file back on disk gives them back. */
   private readonly dropped = new Set<string>();
-  /** What the panel subscribed to on the page, dropped with it. */
+  /** What the workspace subscribed to on the page, dropped with it. */
   private readonly held = new Set<() => void>();
-  /** The models built off screen for it, each with what releases it ({@link PanelHost.buildModel}). */
+  /** The models built off screen for it, each with what releases it ({@link WorkspaceHost.buildModel}). */
   readonly models = new Map<ModelBuild, () => void>();
 
   constructor(
-    private readonly host: PanelHost,
+    private readonly host: WorkspaceHost,
     container: HTMLElement,
-    readonly spec: PanelSpec,
+    readonly spec: WorkspaceSpec,
     registry?: CommandRegistry,
     toolbar = false,
   ) {
@@ -1462,20 +1462,20 @@ class HostedPanel implements PanelHandle {
     if (registry && spec.chrome !== 'none') {
       try {
         for (const command of spec.commands ?? []) {
-          this.commands.push(registry.register(PanelHost.commandSpec(spec, command), {
-            // The panel's handler, which the frame holds: a press, Quick Find and the keys all land there.
+          this.commands.push(registry.register(WorkspaceHost.commandSpec(spec, command), {
+            // The workspace's handler, which the frame holds: a press, Quick Find and the keys all land there.
             run: () => this.frame.runCommand(command.id),
             isAvailable: () => this.opened,
           }));
         }
       } catch (error) {
-        // A shortcut another command holds: none of the panel's commands stay.
+        // A shortcut another command holds: none of the workspace's commands stay.
         this.removeCommands();
         throw error;
       }
     }
-    this.frame = new PanelFrame(container, spec, { onClose: () => this.setOpen(false), registry, toolbar });
-    this.memory = HostedPanel.defaults(spec);
+    this.frame = new WorkspaceFrame(container, spec, { onClose: () => this.setOpen(false), registry, toolbar });
+    this.memory = HostedWorkspace.defaults(spec);
   }
 
   /** Take its commands off the page. */
@@ -1487,7 +1487,7 @@ class HostedPanel implements PanelHandle {
   }
 
   /**
-   * Keep a subscription the panel took on the page until it unsubscribes or
+   * Keep a subscription the workspace took on the page until it unsubscribes or
    * goes ({@link release}); the unsubscribe handed back does both.
    */
   hold(unsubscribe: () => void): () => void {
@@ -1499,7 +1499,7 @@ class HostedPanel implements PanelHandle {
     };
   }
 
-  /** The panel is gone: what it subscribed to and what it held per file go with it. */
+  /** The workspace is gone: what it subscribed to and what it held per file go with it. */
   release(): void {
     for (const unsubscribe of [...this.held]) {
       unsubscribe();
@@ -1511,8 +1511,8 @@ class HostedPanel implements PanelHandle {
     this.dropped.clear();
   }
 
-  /** The panel's session values for one model file. */
-  sessionOf(filePath: string | null): PanelSession {
+  /** The workspace's session values for one model file. */
+  sessionOf(filePath: string | null): WorkspaceSession {
     const key = filePath ?? '';
     return {
       get: <T>(name: string, fallback: T): T => {
@@ -1530,7 +1530,7 @@ class HostedPanel implements PanelHandle {
     };
   }
 
-  static defaults(spec: PanelSpec): PanelMemory {
+  static defaults(spec: WorkspaceSpec): WorkspaceMemory {
     return { open: false, files: [], ...(spec.split ?? DEFAULT_SPLIT), state: {} };
   }
 
@@ -1548,7 +1548,7 @@ class HostedPanel implements PanelHandle {
   }
 
   /**
-   * It is open on the model `key`, and waits for a model no more; a panel
+   * It is open on the model `key`, and waits for a model no more; a workspace
    * that waited carries what it was last shown with to the model. Whether
    * its memory changed.
    */
@@ -1601,7 +1601,7 @@ class HostedPanel implements PanelHandle {
 
   /**
    * The model `key` is back on disk: open on it again if a deletion took it
-   * this page's life, unless `taken` (another panel is open on it now).
+   * this page's life, unless `taken` (another workspace is open on it now).
    * Whether its memory changed.
    */
   undropFile(key: string, taken: boolean): boolean {
@@ -1612,7 +1612,7 @@ class HostedPanel implements PanelHandle {
     return true;
   }
 
-  get surface(): PanelFrame {
+  get surface(): WorkspaceFrame {
     return this.frame;
   }
 
@@ -1632,7 +1632,7 @@ class HostedPanel implements PanelHandle {
     this.setOpen(!this.opened);
   }
 
-  bindLauncher(launcher: PanelLauncher): void {
+  bindLauncher(launcher: WorkspaceLauncher): void {
     this.launcher = launcher;
     launcher.onClick = () => this.toggle();
     launcher.setActive(this.opened);
@@ -1643,12 +1643,12 @@ class HostedPanel implements PanelHandle {
     this.host.dispose(this);
   }
 
-  session(filePath?: string): Pick<PanelSession, 'get'> {
+  session(filePath?: string): Pick<WorkspaceSession, 'get'> {
     const { get } = this.sessionOf(filePath ?? this.host.sessionFile);
     return { get };
   }
 
-  context(): PanelContext {
+  context(): WorkspaceContext {
     const entry = this;
     const { host, frame, spec } = this;
     return {

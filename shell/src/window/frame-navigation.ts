@@ -2,7 +2,7 @@
  * Where a frame inside a window's document may go.
  *
  * The engine's page shows pages that are not its own in sandboxed frames: an
- * HTML view, a package panel's page. Each is served by the engine itself,
+ * HTML view, a package workspace's page. Each is served by the engine itself,
  * so a frame that stays on the origin of the window's document is where it
  * should be. A frame that asks for anything else is leaving: another site
  * (which would get whatever the frame put in the URL), a `data:` or `blob:`

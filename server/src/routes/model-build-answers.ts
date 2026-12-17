@@ -26,7 +26,7 @@ import type { LengthUnit } from '../project-config.ts';
  */
 export type ModelBuiltOutcome = {
   state: 'rendered' | 'build-error';
-  /** The build in the panels' store: `GET /api/model-builds/:id/meshes` and `/answers` while it is kept. */
+  /** The build in the workspaces' store: `GET /api/model-builds/:id/meshes` and `/answers` while it is kept. */
   id: string;
   /** The file built, by its name ({@link ModelBuildPaths.nameOf}). */
   file: string;
@@ -36,7 +36,7 @@ export type ModelBuiltOutcome = {
   kind: FluidScriptKind;
   /** The unit every length below is in. */
   unit: LengthUnit;
-  /** The facts that hold of the built scene (what a panel's `when` waits on); null when the engine could not tell. */
+  /** The facts that hold of the built scene (what a workspace's `when` waits on); null when the engine could not tell. */
   facts: string[] | null;
   /** False when a `breakpoint()` stopped the build: what ran before it is what was built. */
   complete: boolean;
@@ -66,7 +66,7 @@ export type ModelBuiltOutcome = {
    * engine loaded ({@link ModelBuildPaths.nameInProject}). A file outside
    * the project, or an installed package's anywhere, is not listed. For
    * the page alone, which tells a build's holder when one of them changes
-   * on disk: it is no field of section 3.1, and is never told a panel's
+   * on disk: it is no field of section 3.1, and is never told a workspace's
    * page.
    */
   reads: string[];
@@ -97,7 +97,7 @@ export type ModelBuildRefusalBody = { error: string; configurations?: string[]; 
  * absolute paths (`docs/offscreen-models-plan.md`, D33): a project file
  * by its project-relative path, an installed package's file as
  * `@scope/name@version/<path in the package>`. The page never needs more,
- * and a panel must never see where the project or the library lives.
+ * and a workspace must never see where the project or the library lives.
  */
 export class ModelBuildPaths {
 
@@ -193,9 +193,9 @@ export class ModelBuildPaths {
 }
 
 /**
- * The answers of the panels' build route, cut from a scratch build's
+ * The answers of the workspaces' build route, cut from a scratch build's
  * outcome (`docs/offscreen-models-plan.md`, section 3.1 and D33): the
- * state, the facts a panel reads, each failed feature's row and message,
+ * state, the facts a workspace reads, each failed feature's row and message,
  * a compile error's message — cut, paths named ({@link ModelBuildPaths}),
  * never source text. A compile error's message loses the code frame the
  * parser printed into it (the lines of source around the fault, with

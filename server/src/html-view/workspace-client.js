@@ -1,73 +1,73 @@
-// The panel client (docs/workspace-panels-plan.md, 2.11): what a package
-// panel's page talks to FluidCAD with. The server puts it in every document
+// The workspace client (docs/workspace-panels-plan.md, 2.11): what a package
+// workspace's page talks to FluidCAD with. The server puts it in every document
 // it serves under /api/package-ui/, right after bridge.js and before any of
-// the page's own scripts, and it gives the page `window.fluidcad.panel`:
+// the page's own scripts, and it gives the page `window.fluidcad.workspace`:
 //
-//   panel.ready                    a promise of { api, panel, permissions, theme, layout, show, scene }
-//   panel.request(method, params)  a promise of the answer; rejects with an Error carrying `code`
-//   panel.on(name, listener)       an event; returns the call that removes the listener
-//   panel.close()
-//   panel.state.get(key, fallback) / panel.state.set(key, value)      kept per project
-//   panel.session.get(key, fallback) / panel.session.set(key, value)  kept per model file, in memory
-//   panel.command(id).set({ pressed, hidden })
-//   panel.document.read()          a promise of { text }: the file whose tab opened the panel
-//   panel.document.write(text)     a promise; puts `text` in that file, as the editor saves it
-//   panel.parts.pick(options)      a promise of { picked: [{ path, exportName, kind, name, quantity? }] }, or null
-//   panel.parts.describe(part)     a promise of a picked part's parameters, configuration rows and picture
-//   panel.parts.picked()           a promise of { picked: [...] }: the parts the panel may use now, as parts.pick answered them
-//   panel.parts.forget(parts)      a promise; the panel no longer uses those parts (left out, any of them)
-//   panel.model.screenshot(opts)   a promise of { png }: a picture of the model on screen, as a data URL
-//   panel.model.parameters()       a promise of the model on screen's parameters, rows and the project's parameters
-//   panel.model.build(options)     a promise of a model built off screen, once it is built (see below)
-//   panel.theme, panel.layout      as last told
+//   workspace.ready                    a promise of { api, workspace, permissions, theme, layout, show, scene }
+//   workspace.request(method, params)  a promise of the answer; rejects with an Error carrying `code`
+//   workspace.on(name, listener)       an event; returns the call that removes the listener
+//   workspace.close()
+//   workspace.state.get(key, fallback) / workspace.state.set(key, value)      kept per project
+//   workspace.session.get(key, fallback) / workspace.session.set(key, value)  kept per model file, in memory
+//   workspace.command(id).set({ pressed, hidden })
+//   workspace.document.read()          a promise of { text }: the file whose tab opened the workspace
+//   workspace.document.write(text)     a promise; puts `text` in that file, as the editor saves it
+//   workspace.parts.pick(options)      a promise of { picked: [{ path, exportName, kind, name, quantity? }] }, or null
+//   workspace.parts.describe(part)     a promise of a picked part's parameters, configuration rows and picture
+//   workspace.parts.picked()           a promise of { picked: [...] }: the parts the workspace may use now, as parts.pick answered them
+//   workspace.parts.forget(parts)      a promise; the workspace no longer uses those parts (left out, any of them)
+//   workspace.model.screenshot(opts)   a promise of { png }: a picture of the model on screen, as a data URL
+//   workspace.model.parameters()       a promise of the model on screen's parameters, rows and the project's parameters
+//   workspace.model.build(options)     a promise of a model built off screen, once it is built (see below)
+//   workspace.theme, workspace.layout      as last told
 //
 // The methods and events, and the permission each needs, are listed in
-// ui/src/workspace/frame-bridge.ts. A panel with "scene:read" asks the engine
-// with panel.request('data.query', { provider, args }), hears 'scene' and
+// ui/src/workspace/frame-bridge.ts. A workspace with "scene:read" asks the engine
+// with workspace.request('data.query', { provider, args }), hears 'scene' and
 // 'active-row', and finds the last render in `ready`'s `scene` (null without
 // the permission). One with "selection" has 'selection.get', 'selection.clear',
 // 'model.highlight', 'model.pick' and 'model.endPick', and hears 'selection',
 // 'hover', 'pick' and 'pick-cancelled'. The session values are those of the
 // model file on screen: when another file comes on screen the host says
-// 'session', and panel.session reads that file's from then on. A panel a
+// 'session', and workspace.session reads that file's from then on. A workspace a
 // document's tab opened (a file of a kind its package declares) is shown
 // { document, subject }, each a path from the project's root, and reads
-// and writes that one file with panel.document; any other panel is refused.
+// and writes that one file with workspace.document; any other workspace is refused.
 //
-// Any panel may ask the user to choose parts and assemblies of the project:
-// panel.parts.pick({ kinds, multiple, quantities, hint }) opens the part
+// Any workspace may ask the user to choose parts and assemblies of the project:
+// workspace.parts.pick({ kinds, multiple, quantities, hint }) opens the part
 // picker, from a click in the page only (the host refuses it unless the
-// panel's frame has the focus, and this client refuses a call made without
+// workspace's frame has the focus, and this client refuses a call made without
 // user activation), and resolves when the user closes it, with no time limit.
 // A title bar button the manifest declares with `pick` opens it too, and the
 // page hears 'parts-picked' with { button, picked }. What the page was told it
-// picked, it may describe with panel.parts.describe(part) and build (below);
+// picked, it may describe with workspace.parts.describe(part) and build (below);
 // nothing else.
 //
-// What the user picked for a panel stays the panel's past the page: FluidCAD
-// keeps it for the panel and the document it was opened on, until the user
-// removes it from the panel's title bar, where FluidCAD lists it, or the page
-// calls panel.parts.forget(parts) (each { path, exportName }; left out, all).
-// A page that starts asks panel.parts.picked() for what it may use, and hears
+// What the user picked for a workspace stays the workspace's past the page: FluidCAD
+// keeps it for the workspace and the document it was opened on, until the user
+// removes it from the workspace's title bar, where FluidCAD lists it, or the page
+// calls workspace.parts.forget(parts) (each { path, exportName }; left out, all).
+// A page that starts asks workspace.parts.picked() for what it may use, and hears
 // 'picks-changed' with { picked }, the whole list, when it changes by anything
 // but its own pick or forget: a removal in the title bar, a picked file
-// renamed (its path is the new one) or deleted (it is gone). A panel holds at
+// renamed (its path is the new one) or deleted (it is gone). A workspace holds at
 // most 256 picks for a document: a pick past that is refused ('busy').
 //
-// A panel with "scene:read" may also take a picture of the model on screen,
-// panel.model.screenshot({ width, height, view, transparent, fitToModel }),
+// A workspace with "scene:read" may also take a picture of the model on screen,
+// workspace.model.screenshot({ width, height, view, transparent, fitToModel }),
 // each side 16 to 2048 whole pixels, `view` a named side such as 'iso-ftr' or
 // 'top' (left out, the user's own view); it resolves to { png }, a
 // 'data:image/png;base64,' URL an <img> shows as it is, and the user's view
-// does not move. panel.model.parameters() resolves to the parameters of the
+// does not move. workspace.model.parameters() resolves to the parameters of the
 // model on screen with the values the user sees, its configuration rows and
 // the one showing, and the project's parameters. Neither changes anything.
 //
-// panel.model.build({ model, params, configuration, queries }) builds a model
+// workspace.model.build({ model, params, configuration, queries }) builds a model
 // off screen, without changing what the user sees: with no `model`, the model
 // on screen (it needs "scene:read") from what the user sees, `params` (values
 // by parameter name) and `configuration` (a row, or 'Default') on top; with
-// `model`, a part the user picked for the panel, { path, exportName } as
+// `model`, a part the user picked for the workspace, { path, exportName } as
 // parts.pick answered it (no permission needed), from its file's own values.
 // `queries` names up to 8 providers, [{ provider, args }], answered while it
 // is built, so that asking them later costs nothing. The host answers a
@@ -90,7 +90,7 @@
 //
 // and what it is told:
 //
-//   { ..., type: 'init', api, token, panel, permissions, theme, layout, state, sessionValues, show, scene }
+//   { ..., type: 'init', api, token, workspace, permissions, theme, layout, state, sessionValues, show, scene }
 //   { ..., type: 'response', id, ok: true, result }
 //   { ..., type: 'response', id, ok: false, error: { code, message } }
 //   { ..., type: 'event', name, data }
@@ -109,8 +109,8 @@
 (function () {
   'use strict';
   var CHANNEL = 'fluidcad-frame';
-  // The panel API this client speaks: the engine's PANEL_API_VERSION and the
-  // page's FRAME_API_VERSION, kept equal by server/tests/panel-api-version.test.ts.
+  // The workspace API this client speaks: the engine's WORKSPACE_API_VERSION and the
+  // page's FRAME_API_VERSION, kept equal by server/tests/workspace-api-version.test.ts.
   var API = 1;
   var TIMEOUT_MS = 30000;
   var host = window.parent && window.parent !== window ? window.parent : null;
@@ -167,7 +167,7 @@
   }
   function request(method, params, untimed) {
     if (!host) {
-      return Promise.reject(refusal('failed', 'This page is not in a FluidCAD panel.'));
+      return Promise.reject(refusal('failed', 'This page is not in a FluidCAD workspace.'));
     }
     if (typeof method !== 'string') {
       return Promise.reject(refusal('bad-params', 'A method is a string.'));
@@ -199,7 +199,7 @@
     if (!theme || typeof theme !== 'object') {
       return;
     }
-    panel.theme = theme;
+    workspace.theme = theme;
     var style = document.documentElement.style;
     if (theme.scheme === 'dark' || theme.scheme === 'light') {
       style.setProperty('color-scheme', theme.scheme);
@@ -286,7 +286,7 @@
       }
     };
   }
-  var panel = {
+  var workspace = {
     ready: ready,
     request: request,
     on: function (name, listener) {
@@ -303,7 +303,7 @@
       };
     },
     close: function () {
-      return request('panel.close');
+      return request('workspace.close');
     },
     state: store('state', 'state.set'),
     session: store('session', 'session.set'),
@@ -391,14 +391,14 @@
       });
       values[kind] = told;
     });
-    panel.layout = record(data.layout);
+    workspace.layout = record(data.layout);
     applyTheme(data.theme);
     resolveReady({
       api: data.api,
-      panel: data.panel,
+      workspace: data.workspace,
       permissions: Array.isArray(data.permissions) ? data.permissions : [],
-      theme: panel.theme,
-      layout: panel.layout,
+      theme: workspace.theme,
+      layout: workspace.layout,
       show: record(data.show),
       scene: data.scene && typeof data.scene === 'object' ? data.scene : null
     });
@@ -422,7 +422,7 @@
     if (data.name === 'theme') {
       applyTheme(data.data);
     } else if (data.name === 'layout') {
-      panel.layout = record(data.data);
+      workspace.layout = record(data.data);
     } else if (data.name === 'state') {
       values.state = record(record(data.data).state);
     } else if (data.name === 'session') {
@@ -433,7 +433,7 @@
     emit(data.name, data.data);
   }
   window.fluidcad = window.fluidcad || {};
-  window.fluidcad.panel = panel;
+  window.fluidcad.workspace = workspace;
   if (!host) {
     return;
   }

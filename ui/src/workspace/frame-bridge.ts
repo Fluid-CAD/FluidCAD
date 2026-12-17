@@ -3,11 +3,11 @@
  * and 2.11): what a sandboxed frame and the page say to each other, and the
  * one door each message comes in by. Two kinds of frame use it:
  *
- * - The Page panel (`html-view-panel.ts`), whose frames run the bridge the
+ * - The Page workspace (`html-view-workspace.ts`), whose frames run the bridge the
  *   server puts first in every HTML view (`server/src/html-view/bridge.js`).
  *   Such a page says `loaded` and `error`, and is told nothing.
- * - A package's panel (`framed-panel.ts`), whose frames also run the panel
- *   client (`server/src/html-view/panel-client.js`), which says `hello` and
+ * - A package's workspace (`framed-workspace.ts`), whose frames also run the workspace
+ *   client (`server/src/html-view/workspace-client.js`), which says `hello` and
  *   `request` and is told `init`, `response` and `event`.
  *
  * The two scripts send and read the shapes below: change them and this file
@@ -28,7 +28,7 @@
  * The page says, to a frame that said `hello`:
  *
  * ```
- * { type: 'init', api: 1, token: '<random>', panel: { id, title }, permissions: [],
+ * { type: 'init', api: 1, token: '<random>', workspace: { id, title }, permissions: [],
  *   theme: { name, scheme, vars }, layout: { stacked }, state: {}, sessionValues: {}, show: { args },
  *   scene?: { filePath, kind, facts, complete, activeRow, rows: [{ id, type, name, parentId }] } | null }
  * { type: 'response', id: 7, ok: true, result: <json> }
@@ -38,13 +38,13 @@
  *
  * The methods a `request` may name are the rows of {@link FRAME_METHODS},
  * the events a frame may be told the rows of {@link FRAME_EVENTS}; each row
- * says the permission it needs. `init` carries `scene` only for a panel
+ * says the permission it needs. `init` carries `scene` only for a workspace
  * granted `scene:read`.
  *
  * What each method reads and answers, and what each event carries:
  *
  * ```
- * panel.close      none → none
+ * workspace.close      none → none
  * command.set      { id, pressed?, hidden? } → none
  * state.set        { key, value } → none
  * session.set      { key, value } → none
@@ -55,15 +55,15 @@
  * model.highlight  { entries: [{ shapeId, kind, index, instanceId?, color?, dim? }] } → none
  * model.pick       { hint } → { pick: 3 }
  * model.endPick    { pick } → none
- * document.read    none → { text }: the file whose tab opened the panel
+ * document.read    none → { text }: the file whose tab opened the workspace
  * document.write   { text } → none: that file's whole text, as the editor saves it
  * parts.pick       { kinds?: ['part', 'assembly'], multiple?, quantities?, hint? }
  *                  → { picked: [{ path, exportName, kind, name, quantity? }] } | null (cancelled)
  * parts.describe   { path, exportName } → { path, exportName, kind, name, package, unit,
  *                  parameters: [{ name, value, type, min?, max?, step?, options?, description?, group? }],
  *                  configurations: [{ name, values }], thumbnail }: of a pick the frame was told
- * parts.picked     none → { picked: [{ path, exportName, kind, name, quantity? }] }: what the panel may use now
- * parts.forget     { picks?: [{ path, exportName }] } → none: the panel no longer uses those (left out, any)
+ * parts.picked     none → { picked: [{ path, exportName, kind, name, quantity? }] }: what the workspace may use now
+ * parts.forget     { picks?: [{ path, exportName }] } → none: the workspace no longer uses those (left out, any)
  * model.screenshot { width, height, view?, transparent?, fitToModel?, model? } → { png }: a picture of the model on screen,
  *                  or of a model the frame built
  * model.parameters { model? } | none → { file, kind, unit,
@@ -80,7 +80,7 @@
  * theme           { name, scheme, vars }
  * command         { id }
  * state           { state }
- * session         { sessionValues }: the model file on screen changed, and these are the panel's values for it
+ * session         { sessionValues }: the model file on screen changed, and these are the workspace's values for it
  * scene           as `init`'s `scene`
  * active-row      { id } | null
  * selection       as `selection.get` answers
@@ -88,7 +88,7 @@
  * pick            { pick, shapeId, sub: { type, index } | null }
  * pick-cancelled  { pick }
  * parts-picked    { button, picked }: a title bar button declared with `pick` opened the picker, and the user chose these
- * picks-changed   { picked }: what the panel may use changed, not by the frame's own doing; as `parts.picked` answers
+ * picks-changed   { picked }: what the workspace may use changed, not by the frame's own doing; as `parts.picked` answers
  * model-built     { model, state, … }: how a model the frame asked for was built (see below)
  * model-changed   { model }: a file that model was built from changed on disk
  * ```
@@ -96,27 +96,27 @@
  * `parts.pick` opens the part picker (WP 5.10), and is answered when the
  * user closes it: what they chose, each export once in the order chosen,
  * its path from the project's root (`@scope/name/<module>` for a
- * package's part), with `quantity` when the panel asked for counts; null
- * when they cancelled. It opens only while the panel's frame has the focus
+ * package's part), with `quantity` when the workspace asked for counts; null
+ * when they cancelled. It opens only while the workspace's frame has the focus
  * (the user clicked into it), one picker at a time for the whole page. What
- * a frame was told it picked is the panel's grant: `parts.describe`
+ * a frame was told it picked is the workspace's grant: `parts.describe`
  * answers it (`thumbnail` a `data:image/png;base64,` URL, or null) and
  * refuses anything else.
  *
- * The grant outlives the frame (WP 5.12): the host keeps it for the panel
- * and the document the panel was opened on (none, for a panel no document
+ * The grant outlives the frame (WP 5.12): the host keeps it for the workspace
+ * and the document the workspace was opened on (none, for a workspace no document
  * opened), past the frame and the page, until the user removes it from the
- * panel's title bar, where the host lists it, or the frame forgets it. A
- * later frame of the same panel on the same document asks `parts.picked`
- * for what it may use; another panel, or another document, holds none of
- * it. A panel holds at most 256 picks for a document: a `parts.pick`
+ * workspace's title bar, where the host lists it, or the frame forgets it. A
+ * later frame of the same workspace on the same document asks `parts.picked`
+ * for what it may use; another workspace, or another document, holds none of
+ * it. A workspace holds at most 256 picks for a document: a `parts.pick`
  * answer that would pass that is refused (`busy`), nothing granted, and
  * says to remove some first. `parts.forget` removes the picks named (a
  * pick not held is passed over), or every one without `picks`.
  * `picks-changed` tells the whole list when it changed by anything but the
  * frame's own `parts.pick`, `parts-picked` or `parts.forget`: the user
  * removed some in the title bar, a picked file was renamed (its pick is of
- * the new path) or deleted (its pick is gone), the panel's document was
+ * the new path) or deleted (its pick is gone), the workspace's document was
  * renamed or deleted. A package's pick is kept as it was picked, that
  * version; a build of it once that version is gone is refused.
  *
@@ -148,7 +148,7 @@
  * camera, the session's values and row, the files. With no `model`, the
  * model on screen, from what the user sees (the session's values and row),
  * with `params` and `configuration` on top; it needs `scene:read`. With
- * `model`, a part or an assembly the user picked for this panel (`parts.pick`,
+ * `model`, a part or an assembly the user picked for this workspace (`parts.pick`,
  * `parts-picked`), named by the `path` and `exportName` it was told,
  * built from its file's own values (nothing of any session) with `params`
  * and `configuration` on top; it needs no permission, and any model not
@@ -161,7 +161,7 @@
  * The answer comes at once: `model`, a number for the frame's life, its
  * handle. A frame holds at most {@link FRAME_MAX_MODELS} handles and at
  * most {@link FRAME_MAX_WAITING_MODELS} of its builds wait at a time; more
- * is `busy`. The page builds one model at a time for every panel, each
+ * is `busy`. The page builds one model at a time for every workspace, each
  * behind the user's renders.
  *
  * The outcome is told as `model-built`, to that frame only: `model` and
@@ -215,12 +215,12 @@ export const FRAME_BRIDGE_VERSION = 1;
 export const FRAME_MESSAGE_MAX_CHARS = 1000;
 
 /**
- * The version of what a panel's page may rely on: the methods, the events
- * and what `init` carries. The engine's `PANEL_API_VERSION`
+ * The version of what a workspace's page may rely on: the methods, the events
+ * and what `init` carries. The engine's `WORKSPACE_API_VERSION`
  * (`lib/sdk/version.ts`, which the page does not import) under the name
  * the page knows it by: `fluidcad pack` writes that number into a
- * package's manifest, and the engine refuses the panels of a package
- * whose number is higher. `server/tests/panel-api-version.test.ts` fails
+ * package's manifest, and the engine refuses the workspaces of a package
+ * whose number is higher. `server/tests/workspace-api-version.test.ts` fails
  * when the two, or the frame's client's, differ.
  */
 export const FRAME_API_VERSION = 1;
@@ -236,7 +236,7 @@ export const FRAME_MAX_REQUESTS_PER_SECOND = 200;
 export const FRAME_NAME_MAX_CHARS = 64;
 /** How deep a request's `params` may nest. */
 export const FRAME_MAX_DEPTH = 32;
-/** All a panel keeps through `state.set`, as JSON, may be this long in bytes; and the same through `session.set` for one model file. */
+/** All a workspace keeps through `state.set`, as JSON, may be this long in bytes; and the same through `session.set` for one model file. */
 export const FRAME_MAX_STATE_BYTES = 256 * 1024;
 /** A key of `state.set` and `session.set` is at most this long. */
 export const FRAME_KEY_MAX_CHARS = 128;
@@ -254,8 +254,8 @@ export const FRAME_MAX_OUT_BYTES = 32 * 1024 * 1024;
 /**
  * The longest text `document.write` puts in a document, in UTF-8 bytes: the
  * most the editor's files route reads back (`MAX_READ_BYTES` in
- * `server/src/routes/files.ts`), so the editor and the panel can always open
- * what the panel wrote.
+ * `server/src/routes/files.ts`), so the editor and the workspace can always open
+ * what the workspace wrote.
  */
 export const FRAME_MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
 /**
@@ -298,36 +298,36 @@ export const FRAME_VIEW_NAMES = Object.freeze([
 /** One of {@link FRAME_VIEW_NAMES}. */
 export type FrameViewName = typeof FRAME_VIEW_NAMES[number];
 
-/** What a package's panel may be allowed, beyond drawing in its own frame (plan 2.11, "Permissions"). */
-export type PanelPermission = 'scene:read' | 'selection';
+/** What a package's workspace may be allowed, beyond drawing in its own frame (plan 2.11, "Permissions"). */
+export type WorkspacePermission = 'scene:read' | 'selection';
 
-/** Every permission a panel can hold. */
-export const PANEL_PERMISSIONS: readonly PanelPermission[] = ['scene:read', 'selection'];
+/** Every permission a workspace can hold. */
+export const WORKSPACE_PERMISSIONS: readonly WorkspacePermission[] = ['scene:read', 'selection'];
 
 /**
  * A row of {@link FRAME_METHODS} or {@link FRAME_EVENTS}: the permission it
  * needs, null for none; and for a method whose `params` may be longer than
  * {@link FRAME_MAX_MESSAGE_BYTES}, how long they may be as JSON.
  */
-export type FrameGate = { permission: PanelPermission | null; maxBytes?: number };
+export type FrameGate = { permission: WorkspacePermission | null; maxBytes?: number };
 
 /**
  * Every method a frame's `request` may name, with the permission it needs.
  * The one table: a method that is not a row here is answered
- * `unknown-method`, and a row whose permission the panel was not granted is
- * answered `denied` (`FramedPanel`, the only reader). No prototype, so a
+ * `unknown-method`, and a row whose permission the workspace was not granted is
+ * answered `denied` (`FramedWorkspace`, the only reader). No prototype, so a
  * name like `constructor` finds nothing.
  *
  * `document.read` and `document.write` need no permission: they reach only
- * the one file whose tab opened the panel, and are refused for a panel no
+ * the one file whose tab opened the workspace, and are refused for a workspace no
  * document opened. A document's text, escapes counted, may be twice
  * {@link FRAME_MAX_DOCUMENT_BYTES} long as JSON; the handler holds the text
  * itself to that.
  *
  * `parts.pick`, `parts.describe`, `parts.picked` and `parts.forget` need no
- * permission either: as with a browser's file dialog, the panel learns only
+ * permission either: as with a browser's file dialog, the workspace learns only
  * what the user chose for it in the picker, which opens only from a click
- * in the panel's page or on its title bar, describes and lists only that,
+ * in the workspace's page or on its title bar, describes and lists only that,
  * and forgets only its own.
  *
  * `model.screenshot` and `model.parameters` need `scene:read`: a picture of
@@ -336,13 +336,13 @@ export type FrameGate = { permission: PanelPermission | null; maxBytes?: number 
  *
  * `model.build` and `model.release` need no permission in the table: the
  * gate of a build is per call, by the model it names (the model on screen
- * needs `scene:read`, a model the user picked for the panel needs nothing
+ * needs `scene:read`, a model the user picked for the workspace needs nothing
  * more), and a release reaches only the frame's own handles. Asking about
  * a model the frame built is the one exception to this table: see
  * {@link FRAME_HANDLE_METHODS}.
  */
 export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(Object.assign(Object.create(null) as Record<string, FrameGate>, {
-  'panel.close': { permission: null },
+  'workspace.close': { permission: null },
   'command.set': { permission: null },
   'state.set': { permission: null },
   'session.set': { permission: null },
@@ -369,13 +369,13 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
  * The one exception to the gate of {@link FRAME_METHODS}: the methods that,
  * called with `model` (the handle `model.build` answered the frame), are
  * let past the permission of their row, and checked instead against the
- * handles the frame holds (`FramedPanel`, the only reader; a number it
+ * handles the frame holds (`FramedWorkspace`, the only reader; a number it
  * does not hold is `bad-params`). Without `model`, each is gated by its row
  * as every other method is.
  *
  * Why: a handle is a grant of its own. What the frame built, it was let
  * build — the model on screen only under `scene:read`, a part or an
- * assembly only when the user picked it for this panel (D29: the pick is
+ * assembly only when the user picked it for this workspace (D29: the pick is
  * the grant, `scene:read` is about the screen) — so a picture of it, its
  * parameters and its providers' answers, asked by that frame, reach no
  * more than the build did. Asking them under `scene:read` instead would
@@ -388,7 +388,7 @@ export const FRAME_HANDLE_METHODS: readonly string[] = Object.freeze(['data.quer
 
 /**
  * Every event a frame may be told, with the permission it needs: an event
- * that is not a row here, or whose permission the panel was not granted, is
+ * that is not a row here, or whose permission the workspace was not granted, is
  * never sent.
  */
 export const FRAME_EVENTS: Readonly<Record<string, FrameGate>> = Object.freeze(Object.assign(Object.create(null) as Record<string, FrameGate>, {
@@ -405,7 +405,7 @@ export const FRAME_EVENTS: Readonly<Record<string, FrameGate>> = Object.freeze(O
   pick: { permission: 'selection' },
   'pick-cancelled': { permission: 'selection' },
   'parts-picked': { permission: null },
-  // Told only the frame of the panel whose picks they are: its own grants.
+  // Told only the frame of the workspace whose picks they are: its own grants.
   'picks-changed': { permission: null },
   // Told only the frame that holds the model: its own outcome and its own files.
   'model-built': { permission: null },
@@ -439,22 +439,22 @@ export type FrameScene = {
   rows: FrameSceneRow[];
 };
 
-/** Everything a panel needs to draw its first frame without a call. */
+/** Everything a workspace needs to draw its first frame without a call. */
 export type FrameInit = {
   type: 'init';
   api: number;
   /** Random, new for each frame: every request echoes it. */
   token: string;
-  panel: { id: string; title: string };
-  permissions: PanelPermission[];
+  workspace: { id: string; title: string };
+  permissions: WorkspacePermission[];
   theme: FrameTheme;
   layout: { stacked: boolean };
-  /** What the panel kept for the project, and for the model file on screen. */
+  /** What the workspace kept for the project, and for the model file on screen. */
   state: Record<string, unknown>;
   sessionValues: Record<string, unknown>;
-  /** What the panel was opened with; null for nothing. */
+  /** What the workspace was opened with; null for nothing. */
   show: { args: unknown };
-  /** The last render, for a panel granted `scene:read` (null before the first); absent for any other. */
+  /** The last render, for a workspace granted `scene:read` (null before the first); absent for any other. */
   scene?: FrameScene | null;
 };
 
@@ -475,7 +475,7 @@ export type FrameBridgeHandlers = {
   onLoaded?(): void;
   /** A script error, an unhandled rejection, or a load the isolation blocked: plain text. */
   onError?(message: string): void;
-  /** The panel client started, speaking that version of the panel API. */
+  /** The workspace client started, speaking that version of the workspace API. */
   onHello?(api: number): void;
   /** A call. Only its envelope was checked: the token, the method and the `params` are the handler's to check. */
   onRequest?(request: FrameRequest): void;

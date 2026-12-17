@@ -695,8 +695,8 @@ class SceneManager {
    * The names of the facts that hold of `scene` (`SceneFacts.of`):
    * `sheetMetal`, `mates`, `sectionView`, then each provider's whose fact
    * holds, by its id. Cheap, read off what the render built: hosts send
-   * them with every render, and the page's panels wait on them
-   * (`PanelSpec.when`).
+   * them with every render, and the page's workspaces wait on them
+   * (`WorkspaceSpec.when`).
    */
   facts(scene: Scene): string[] {
     return SceneFacts.of(scene);

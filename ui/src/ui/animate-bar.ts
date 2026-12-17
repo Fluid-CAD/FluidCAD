@@ -408,6 +408,7 @@ export class StandaloneAnimateBar {
       session: { get: <T>(_key: string, fallback: T): T => fallback, set: () => {} },
       selection: { get: () => [], subscribe: () => () => {}, clear: () => {} },
       data: { query: async () => null },
+      models: PanelHost.NO_MODELS,
       outputs: { open: () => {} },
       model: { highlight: () => {}, pick: () => ({ end: () => {} }) },
     };

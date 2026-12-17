@@ -1,5 +1,8 @@
 import type { LiveHighlightEntry } from '../scene/live-highlight';
 import type { SceneObjectRender, SubSelection } from '../types';
+import type {
+  ModelBuild, ModelBuildOptions, ModelBuildParameters, ModelBuildQuery, ModelParamValue, ModelPictureOptions,
+} from './model-builds';
 
 /**
  * A workspace panel: a surface beside the model that a feature fills and
@@ -229,8 +232,75 @@ export interface PanelData {
    * no queries, the request aborted through `signal`) and when the provider
    * answers null. Rejects with the engine's reason for arguments the
    * provider refuses and for an id nobody registered.
+   *
+   * With `options.model`, a model this panel built off screen
+   * ({@link PanelContext.models}) is asked instead of the scene on screen:
+   * the same as `models.query(model, id, args, signal)`.
    */
-  query<T = unknown>(id: string, args?: unknown, signal?: AbortSignal): Promise<T | null>;
+  query<T = unknown>(id: string, args?: unknown, signal?: AbortSignal, options?: { model?: ModelBuild }): Promise<T | null>;
+}
+
+/**
+ * A model to build off screen, as a panel asks for it
+ * ({@link PanelModels.build}).
+ *
+ * - `model`: a part or assembly by its path (workspace-relative, or an
+ *   installed package's module as the part catalog spells it,
+ *   `@scope/name/<module>`: what the part picker answers) and an export of
+ *   it, built from the file's own values, nothing of any session (D28).
+ *   Left out: the model on screen, built from what is on screen (its
+ *   session overrides and active row), the values below on top.
+ * - `params`: values by `param()` label or `ParamKey.id`, for this build only.
+ * - `configuration`: a `configurations()` row, or `Default`. One the model
+ *   does not declare is refused, with the rows it does.
+ * - `queries`: at most 8 providers to ask while the build's scene exists;
+ *   asking one of them later ({@link PanelModels.query}) costs nothing.
+ */
+export type PanelModelRequest = {
+  model?: { path: string; exportName?: string };
+  params?: Record<string, ModelParamValue>;
+  configuration?: string;
+  queries?: ModelBuildQuery[];
+};
+
+/**
+ * Models built off screen for the panel (`docs/offscreen-models-plan.md`):
+ * the model on screen with other values or another row, or a named part or
+ * assembly, built without changing what the user sees — the scene, its
+ * camera, the session's values. The page builds one at a time for every
+ * panel, behind the user's renders.
+ *
+ * A build is a handle, answered at once ({@link ModelBuild}); its outcome
+ * comes in `built`. It is the panel's until it is released, or the panel
+ * goes; the other calls take only this panel's handles, and reject for any
+ * other.
+ */
+export interface PanelModels {
+  /**
+   * Build `request`. The handle is answered at once; `options.onChanged`
+   * is told when the model's own file changes on disk afterwards (the
+   * outcome may be out of date), and `options.signal` aborted releases it.
+   * Refused at once (outcome `refused`) on a page that builds no models off
+   * screen, and for the model on screen while none is.
+   */
+  build(request: PanelModelRequest, options?: ModelBuildOptions): ModelBuild;
+  /**
+   * The model's picture, a `data:image/png;base64,` URL drawn off screen
+   * (each side 16 to 2,048 px, default 512; a named view, default
+   * `iso-ftr`; for a whole file, one export). Null when it has nothing to
+   * draw.
+   */
+  picture(model: ModelBuild, options?: ModelPictureOptions, signal?: AbortSignal): Promise<string | null>;
+  /** The model's parameters and rows, with the values it was built with; null when it did not evaluate. */
+  parameters(model: ModelBuild): Promise<ModelBuildParameters | null>;
+  /**
+   * What provider `id` answers about the model for `args`: free for a
+   * query named in the request; any other builds the model again with it
+   * added. Null when it did not evaluate and when the provider answers null.
+   */
+  query<T = unknown>(model: ModelBuild, id: string, args?: unknown, signal?: AbortSignal): Promise<T | null>;
+  /** Let the model go: dropped if it still waits. Does nothing for one already released, or another panel's. */
+  release(model: ModelBuild): void;
 }
 
 /**
@@ -275,8 +345,10 @@ export interface PanelContext extends PanelSurface {
   readonly session: PanelSession;
   /** The faces and edges the user selected in the model. */
   readonly selection: PanelSelectionAccess;
-  /** What the engine answers about the scene on screen. */
+  /** What the engine answers about the scene on screen, or about a model built off screen. */
   readonly data: PanelData;
+  /** Models built off screen: their outcomes, pictures, parameters and providers' answers. */
+  readonly models: PanelModels;
   /** The files the engine writes from the scene, through the page's Export dialog. */
   readonly outputs: PanelOutputs;
   readonly model: {

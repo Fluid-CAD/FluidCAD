@@ -5,6 +5,9 @@ import type { SceneObjectRender } from '../src/types';
 import type { PanelContext, PanelInstance, PanelSceneKind, PanelSelection, PanelSpec } from '../src/workspace/panel';
 import { PanelFrame } from '../src/workspace/panel-frame';
 import { PanelHost, STACK_BELOW_PX, type PanelHostEnv } from '../src/workspace/panel-host';
+import type {
+  ModelBuild, ModelBuildOptions, ModelBuildOutcome, ModelBuildParameters, ModelBuildRequest, ModelPictureOptions,
+} from '../src/workspace/model-builds';
 
 // The workspace's panel host (docs/workspace-panels-plan.md, phase 1, 2.1,
 // 2.3, the data queries of 3.2, the outputs of 3.6 and the full slot of
@@ -873,6 +876,129 @@ describe('PanelHost', () => {
     const none = recorder();
     bare.host.register(STEPS, none.module);
     expect(() => none.context().outputs.open('steps-sheet')).not.toThrow();
+  });
+
+  describe('models built off screen', () => {
+    /** The page's builds, as the host lends them: each call recorded, each handle a plain one. */
+    function pageModels() {
+      let count = 0;
+      const outcome = { state: 'rendered' } as unknown as ModelBuildOutcome;
+      const models = {
+        build: vi.fn((request: ModelBuildRequest, _options?: ModelBuildOptions): ModelBuild => {
+          count += 1;
+          return { id: count, request, outcome, built: Promise.resolve(outcome), released: false };
+        }),
+        picture: vi.fn(async (_model: ModelBuild, _options?: ModelPictureOptions, _signal?: AbortSignal) => 'data:image/png;base64,PICTURE'),
+        parameters: vi.fn(async (_model: ModelBuild) => ({ unit: 'mm', configuration: 'Default', configurations: { active: 'Default', names: [], rows: {} }, params: [] }) as ModelBuildParameters),
+        query: vi.fn(async (_model: ModelBuild, id: string, _args?: unknown, _signal?: AbortSignal): Promise<any> => ({ asked: id })),
+        release: vi.fn((_model: ModelBuild) => {}),
+      };
+      return models;
+    }
+
+    it('builds the model on screen from the session, and a named one from its literals, with the panel\'s values on top', async () => {
+      const models = pageModels();
+      let onScreen: string | null = '/ws/model.fluid.js';
+      const { host } = mountHost(1600, { models, filePath: () => onScreen });
+      const steps = recorder();
+      host.register(STEPS, steps.module);
+      const context = steps.context();
+      const onChanged = vi.fn();
+      const abort = new AbortController();
+
+      const screen = context.models.build({ params: { Width: 80 }, configuration: 'Wide', queries: [{ provider: 'flat-patterns' }] }, { onChanged, signal: abort.signal });
+      expect(models.build).toHaveBeenLastCalledWith(
+        { file: '/ws/model.fluid.js', base: 'session', params: { Width: 80 }, configuration: 'Wide', queries: [{ provider: 'flat-patterns' }] },
+        { onChanged, signal: abort.signal },
+      );
+      expect(screen.id).toBe(1);
+
+      const picked = context.models.build({ model: { path: 'parts/plate.part.js', exportName: 'plate' }, params: { Length: 55 } });
+      expect(models.build).toHaveBeenLastCalledWith({ file: 'parts/plate.part.js', exportName: 'plate', base: 'literals', params: { Length: 55 } }, {});
+      // A named model is built from its file even when it is the file on screen.
+      context.models.build({ model: { path: '/ws/model.fluid.js' } });
+      expect(models.build).toHaveBeenLastCalledWith({ file: '/ws/model.fluid.js', base: 'literals' }, {});
+
+      // No model on screen: the model on screen is refused at once, with no build asked.
+      onScreen = null;
+      const none = context.models.build({ params: { Width: 80 } });
+      expect(models.build).toHaveBeenCalledTimes(3);
+      expect(none.outcome).toEqual({ state: 'refused', status: 0, message: 'No model is on screen to build.' });
+      await expect(none.built).resolves.toEqual(none.outcome);
+      expect(none.released).toBe(true);
+      expect(picked.request.file).toBe('parts/plate.part.js');
+    });
+
+    it('passes the picture, the parameters and the answers of the panel\'s own builds, and refuses another panel\'s', async () => {
+      const models = pageModels();
+      const { host } = mountHost(1600, { models, filePath: () => '/ws/model.fluid.js' });
+      const steps = recorder();
+      const motion = recorder();
+      host.register(STEPS, steps.module);
+      host.register(MOTION, motion.module);
+      const mine = steps.context().models.build({ params: { Width: 3 } });
+      const abort = new AbortController();
+
+      await expect(steps.context().models.picture(mine, { width: 320, height: 200, view: 'front' }, abort.signal)).resolves.toBe('data:image/png;base64,PICTURE');
+      expect(models.picture).toHaveBeenLastCalledWith(mine, { width: 320, height: 200, view: 'front' }, abort.signal);
+      await expect(steps.context().models.parameters(mine)).resolves.toMatchObject({ unit: 'mm', configuration: 'Default' });
+      expect(models.parameters).toHaveBeenLastCalledWith(mine);
+      await expect(steps.context().models.query(mine, 'flat-patterns', { fixed: [] }, abort.signal)).resolves.toEqual({ asked: 'flat-patterns' });
+      expect(models.query).toHaveBeenLastCalledWith(mine, 'flat-patterns', { fixed: [] }, abort.signal);
+      // The data form of the same question: the model asked, not the scene on screen.
+      await expect(steps.context().data.query('bend-table', { k: 0.4 }, undefined, { model: mine })).resolves.toEqual({ asked: 'bend-table' });
+      expect(models.query).toHaveBeenLastCalledWith(mine, 'bend-table', { k: 0.4 }, undefined);
+
+      // Another panel's handle is not this one's.
+      await expect(motion.context().models.picture(mine)).rejects.toThrow('This model build is not this panel\'s');
+      await expect(motion.context().models.query(mine, 'flat-patterns')).rejects.toThrow('not this panel\'s');
+      await expect(motion.context().data.query('flat-patterns', undefined, undefined, { model: mine })).rejects.toThrow('not this panel\'s');
+      await expect(motion.context().models.parameters(mine)).rejects.toThrow('not this panel\'s');
+      motion.context().models.release(mine);
+      expect(models.release).not.toHaveBeenCalled();
+      expect(models.picture).toHaveBeenCalledTimes(1);
+    });
+
+    it('releases a build once when the panel lets it go, and every build left when the panel goes', async () => {
+      const models = pageModels();
+      const { host } = mountHost(1600, { models, filePath: () => '/ws/model.fluid.js' });
+      const steps = recorder();
+      const panel = host.register(STEPS, steps.module);
+      const context = steps.context();
+      const first = context.models.build({});
+      const second = context.models.build({ model: { path: 'a.part.js' } });
+      const third = context.models.build({ model: { path: 'b.part.js' } });
+
+      context.models.release(first);
+      context.models.release(first);
+      expect(models.release.mock.calls).toEqual([[first]]);
+      await expect(context.models.picture(first)).rejects.toThrow('not this panel\'s');
+
+      // Closing the panel keeps them; disposing it lets them go.
+      panel.setOpen(true);
+      panel.setOpen(false);
+      expect(models.release).toHaveBeenCalledTimes(1);
+      panel.dispose();
+      expect(models.release.mock.calls).toEqual([[first], [second], [third]]);
+      // A panel that is gone builds nothing.
+      const late = context.models.build({});
+      expect(late.outcome).toMatchObject({ state: 'refused' });
+      expect(models.build).toHaveBeenCalledTimes(3);
+    });
+
+    it('refuses every build on a page that lends none, and the standalone context answers the same', async () => {
+      const { host } = mountHost(1600, { filePath: () => '/ws/model.fluid.js' });
+      const steps = recorder();
+      host.register(STEPS, steps.module);
+      const build = steps.context().models.build({ model: { path: 'a.part.js' } });
+      expect(build.outcome).toEqual({ state: 'refused', status: 0, message: 'This page builds no models off screen.' });
+      expect(build.request.file).toBe('a.part.js');
+      await expect(steps.context().models.picture(build)).rejects.toThrow('not this panel\'s');
+      expect(() => steps.context().models.release(build)).not.toThrow();
+
+      expect(PanelHost.NO_MODELS.build({}).outcome).toEqual({ state: 'refused', status: 0, message: 'This page builds no models off screen.' });
+      await expect(PanelHost.NO_MODELS.picture(build)).rejects.toThrow('This page builds no models off screen.');
+    });
   });
 
   it('a session holds values per model file: the file on screen\'s, each file keeping its own while another shows, in no storage', async () => {

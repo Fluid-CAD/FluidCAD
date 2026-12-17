@@ -79,6 +79,7 @@ import { FLAT_PANEL } from './interactive/flat-view/flat-view-pane';
 import { HTML_PAGE_PANEL, HTML_PANEL, HtmlPagePanel, HtmlViewPanel } from './workspace/html-view-panel';
 import { FlatViewService } from './interactive/flat-view/flat-view-service';
 import { PanelHost } from './workspace/panel-host';
+import { ModelBuilds } from './workspace/model-builds';
 import { commandRegistry } from './workspace/commands';
 import { ContributedPanels } from './workspace/contributed-panels';
 import { DocumentPanels } from './workspace/document-panels';
@@ -3259,6 +3260,11 @@ const sheetMetalWallToolLock = new SheetMetalToolLock(
  * a scene told with none (an engine that predates facts).
  */
 let sceneFacts: readonly string[] | null = null;
+// Models a panel builds off screen (docs/offscreen-models-plan.md): the model on
+// screen with other values, or a part the user picked, built one at a time for
+// every panel behind the user's renders, and drawn by one thumbnail renderer;
+// the scene, its camera and the session's values are never touched.
+const modelBuilds = new ModelBuilds();
 // The workspace's panels: each beside the model with its own title bar and
 // buttons, seated, opened and remembered by the host (docs/workspace-panels-plan.md).
 // The buttons are the page's commands, in Quick Find while their panel is open.
@@ -3288,6 +3294,8 @@ const panelHost = new PanelHost({
   filePath: () => sceneDocument.current?.absPath ?? null,
   // What a panel asks the engine's providers (the flat pane its flat patterns).
   query: queryProvider,
+  // What a panel builds off screen: one line of builds for the page, shared by every panel.
+  models: modelBuilds,
   // A panel's Export (the flat pane's): the Export dialog on one of the engine's outputs, for the scene on screen.
   openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),
   // A panel that asks for one has a button in the side rail, after the app's.
@@ -5051,6 +5059,8 @@ function connectWebSocket() {
         // The active document may name another model now.
         if (msg.type === 'file-changed') {
           documentPanels.fileChanged(msg.absPath);
+          // A model a panel built off screen from this file may be out of date: its holder is told.
+          modelBuilds.fileChanged(msg.path, msg.absPath);
         }
         // A file's page on screen loads again, beside the model or in its tab.
         htmlPanel.instance.handleFileEvent(msg);

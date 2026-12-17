@@ -34,6 +34,7 @@ export {
   type ScratchBuildStoreName,
   type ScratchBuildValidation,
 } from './scratch-build.ts';
+export { EngineTurns } from './engine-turns.ts';
 export { RenderClock, type RenderPhase } from './render-clock.ts';
 export { ShapeExportSelection, type ShapeExportRefusal, type ShapeSelection, type UnmappedShape } from './shape-export-selection.ts';
 export { PartPropertiesAggregator, type PartMaterialSummary, type PartProperties } from './part-properties.ts';

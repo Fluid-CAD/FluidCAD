@@ -51,6 +51,7 @@ import { PackageRoots } from './packages/package-roots.ts';
 import { createShareRouter } from './routes/share.ts';
 import { createPartCatalogRouter } from './routes/part-catalog.ts';
 import { createScratchBuildRouter } from './routes/scratch-build.ts';
+import { createModelBuildsRouter } from './routes/model-builds.ts';
 import { createFeatureCatalogRouter } from './routes/feature-catalog.ts';
 import { createPanelCatalogRouter } from './routes/panel-catalog.ts';
 import { createPackageUiRouter } from './routes/package-ui.ts';
@@ -434,6 +435,8 @@ app.use('/api', createHubRouter({
 app.use('/api', createHostActionsRouter({ send: sendToHost, hasHost: () => hosts.effectiveCapabilities() !== null }));
 app.use('/api', createPartCatalogRouter(fluidCadServer, WORKSPACE_PATH, editDispatcher));
 app.use('/api', createScratchBuildRouter(fluidCadServer, WORKSPACE_PATH));
+// The panels' off-screen builds: no model text, a store of their own, behind the user's renders.
+app.use('/api', createModelBuildsRouter(fluidCadServer, WORKSPACE_PATH));
 app.use('/api', createFeatureCatalogRouter(featureCatalog, WORKSPACE_PATH));
 app.use('/api', createPanelCatalogRouter(WORKSPACE_PATH));
 app.use('/api', createGlobalParamsRouter(globalParamsDeps));

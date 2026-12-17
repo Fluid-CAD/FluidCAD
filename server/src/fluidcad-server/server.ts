@@ -102,6 +102,7 @@ import type {
 } from './render-types.ts';
 import { SessionWrites } from './session-writes.ts';
 import { CompileErrors } from './compile-errors.ts';
+import { EngineTurns } from './engine-turns.ts';
 import {
   ModelBuildTimes,
   ScratchBuildQueries,
@@ -338,6 +339,14 @@ export class FluidCadServer {
   readonly panelBuilds = new ScratchBuildStore();
   /** How long each model file last took to build here ({@link scratchBuildCost}). */
   readonly buildTimes = new ModelBuildTimes();
+  /**
+   * The renders asked for and the tasks on the engine's lock, counted
+   * ({@link serialized}, {@link processFileInternal}, {@link processFile}):
+   * what an off-screen build waits for before it is handed to the lock, so
+   * the user's renders go first (`docs/offscreen-models-plan.md`, D34; see
+   * `EngineTurns.takeTurn`).
+   */
+  readonly engineTurns = new EngineTurns();
 
   constructor(host: SceneHost = new LocalSceneHost()) {
     this.host = host;
@@ -470,18 +479,22 @@ export class FluidCadServer {
   /**
    * Run `fn` with exclusive access to the OCC engine. The mutex is process-
    * wide: in hub mode concurrent client sessions land here too. Order is
-   * first-come, first-served via Promise chain.
+   * first-come, first-served via Promise chain. Each call counts on
+   * {@link engineTurns} from the moment it is made until it settles — what
+   * an off-screen build waits out before it joins the chain.
    */
   private async serialized<T>(fn: () => Promise<T>): Promise<T> {
     const prev = this.renderMutex;
     let release: () => void = () => {};
     const next = new Promise<void>((resolve) => { release = resolve; });
     this.renderMutex = next;
+    const queued = this.engineTurns.taskQueued();
     try {
       await prev;
       return await fn();
     } finally {
       release();
+      queued();
     }
   }
 
@@ -682,6 +695,8 @@ export class FluidCadServer {
     run: RenderRun = {},
   ): Promise<SceneRenderedData | null> {
     const queuedAt = performance.now();
+    // A render asked for: off-screen builds wait until it is over (D34).
+    const rendered = this.engineTurns.renderAsked();
     return this.serialized(async () => {
       run.clock?.add('wait', performance.now() - queuedAt);
       if (!this.sceneManager) {
@@ -1053,7 +1068,7 @@ export class FluidCadServer {
           setParamRegistry(liveRegistry!);
         }
       }
-    });
+    }).finally(rendered);
   }
 
   /**
@@ -1358,8 +1373,15 @@ export class FluidCadServer {
     filePath = normalizePath(filePath);
     const sessionId = filePath.replace('virtual:live-render:', '');
     this.sessionFiles.set(sessionId, sessionId);
-    await this.seedLiveBufferFromDisk(sessionId);
-    return this.processFileInternal(sessionId, filePath, ignoreCache);
+    // Asked for now, though the file is read before the render joins the
+    // lock: off-screen builds wait from here (D34).
+    const rendered = this.engineTurns.renderAsked();
+    try {
+      await this.seedLiveBufferFromDisk(sessionId);
+      return await this.processFileInternal(sessionId, filePath, ignoreCache);
+    } finally {
+      rendered();
+    }
   }
 
   /**

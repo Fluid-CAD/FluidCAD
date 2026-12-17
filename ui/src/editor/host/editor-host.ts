@@ -1,5 +1,5 @@
 import { monaco } from '../monaco-setup';
-import type { WorkspaceModels, ModelEntry } from '../models';
+import type { ProjectModels, ModelEntry } from '../models';
 import { ackEdit } from '../editor-api';
 import { FileKinds } from '../file-kinds';
 import { TRANSFORMS, postCodeEdit, targetPathOf } from './transforms';
@@ -21,7 +21,7 @@ import { TRANSFORMS, postCodeEdit, targetPathOf } from './transforms';
 const LIVE_RENDER_DEBOUNCE_MS = 300;
 
 export interface EditorHostDeps {
-  models: WorkspaceModels;
+  models: ProjectModels;
   /** Absolute path of the model the scene is rendered from. */
   currentModelPath(): string | null;
   /**
@@ -252,7 +252,7 @@ export class EditorHost {
   }
 
   /**
-   * The buffer an edit names, loading it when the workspace scan didn't (a
+   * The buffer an edit names, loading it when the project scan didn't (a
    * file outside the editable kinds, or one that appeared since). A named
    * target is never silently swapped for the current model — that would
    * splice the transform into the wrong file.

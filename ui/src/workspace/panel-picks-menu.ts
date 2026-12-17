@@ -28,7 +28,7 @@ const EDGE_MARGIN = 8;
  * closes on a press outside it, on Esc, when the window loses the focus (a
  * click into the panel's page), and once nothing is left.
  *
- * Names and files come from the workspace and its packages: they are only
+ * Names and files come from the project and its packages: they are only
  * ever set as text.
  */
 export class PanelPicksMenu {

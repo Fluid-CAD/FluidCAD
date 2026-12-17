@@ -201,7 +201,7 @@ export class FlatViewService implements PanelInstance {
     this.pane.relayout();
   }
 
-  /** The extents and the table's fold, as the workspace remembers them. */
+  /** The extents and the table's fold, as the project remembers them. */
   private applyState(): void {
     this.pane.setExtents(this.panel.state.get('extents', true));
     this.pane.setTableCollapsed(this.panel.state.get('collapsed', false));

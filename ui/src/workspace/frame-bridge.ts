@@ -95,7 +95,7 @@
  *
  * `parts.pick` opens the part picker (WP 5.10), and is answered when the
  * user closes it: what they chose, each export once in the order chosen,
- * its path from the workspace's root (`@scope/name/<module>` for a
+ * its path from the project's root (`@scope/name/<module>` for a
  * package's part), with `quantity` when the panel asked for counts; null
  * when they cancelled. It opens only while the panel's frame has the focus
  * (the user clicked into it), one picker at a time for the whole page. What
@@ -138,7 +138,7 @@
  * `part()` or `assembly()`); the rows of its `configurations()` table and
  * the one showing (`configuration`, `Default` for the literals); the unit
  * its lengths are in. Then the project's parameters (`*.params.js`), each
- * with its file from the workspace's root, in the project's unit; `globals`
+ * with its file from the project's root, in the project's unit; `globals`
  * is null when the server could not list them. With no model on screen,
  * `file` and `kind` are null and the model's lists empty. Nothing is
  * written.
@@ -175,7 +175,7 @@
  * `errors`, each failed feature's `{ row, message }`, at most
  * {@link FRAME_MAX_MODEL_ERRORS}, each cut to {@link FRAME_MESSAGE_MAX_CHARS}.
  * With `compile-error` and `refused`: `message`, cut, paths from the
- * workspace's root, no source text. Nothing else: never a path of the
+ * project's root, no source text. Nothing else: never a path of the
  * page's, a build's id, or a mesh. A handle released before its outcome is
  * told nothing.
  *
@@ -194,7 +194,7 @@
  * with the frame.
  *
  * `model-changed` says a file the model was built from changed on disk:
- * its own, or a workspace file it read (a helper it imports). The outcome
+ * its own, or a project file it read (a helper it imports). The outcome
  * describes the files as they were; build again for the new.
  */
 
@@ -426,7 +426,7 @@ export type FrameSceneRow = { id: string | null; type: string | null; name: stri
 
 /** A render, as a frame with `scene:read` is told it. */
 export type FrameScene = {
-  /** The file on screen, from the workspace's root; null when it is not known or not under it. */
+  /** The file on screen, from the project's root; null when it is not known or not under it. */
   filePath: string | null;
   kind: 'part' | 'assembly' | null;
   /** The facts the engine told of the scene; null when it told none. */
@@ -449,7 +449,7 @@ export type FrameInit = {
   permissions: PanelPermission[];
   theme: FrameTheme;
   layout: { stacked: boolean };
-  /** What the panel kept for the workspace, and for the model file on screen. */
+  /** What the panel kept for the project, and for the model file on screen. */
   state: Record<string, unknown>;
   sessionValues: Record<string, unknown>;
   /** What the panel was opened with; null for nothing. */

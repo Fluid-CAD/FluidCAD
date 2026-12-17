@@ -128,7 +128,7 @@ describe('PanelHost', () => {
       container, scene,
       highlight: { draw: entries => drawn.push([...entries]) },
       sceneKind: () => sceneKind,
-      workspaceKey: async () => '/ws',
+      projectKey: async () => '/ws',
       onPickingChange,
       refitModel,
       ...env,
@@ -195,7 +195,7 @@ describe('PanelHost', () => {
 
   // A panel registered late (a package's, once the catalog answers) is told
   // of the render the others were, and opens if it was left open.
-  it('tells a panel registered after a render of that render, and reopens it from the workspace\'s memory', async () => {
+  it('tells a panel registered after a render of that render, and reopens it from the project\'s memory', async () => {
     const { host } = mountHost();
     host.handleSceneRendered({ rows: [], filePath: '/ws/a.fluid.js', complete: true });
     localStorage.setItem('fluidcad.panel:steps:/ws', JSON.stringify({ open: true, ratio: 0.6, stackedRatio: 0.5, state: {} }));
@@ -320,7 +320,7 @@ describe('PanelHost', () => {
     expect(other.calls).toEqual(['render /ws/a.part.js', 'render']);
   });
 
-  it('remembers per workspace whether a panel is open and its own state, and opens it again with the first scene it applies to', async () => {
+  it('remembers per project whether a panel is open and its own state, and opens it again with the first scene it applies to', async () => {
     const first = mountHost();
     sceneKind = 'assembly';
     const motion = recorder();
@@ -337,7 +337,7 @@ describe('PanelHost', () => {
     const second = mountHost();
     const again = recorder();
     const panel = second.host.register(MOTION, again.module);
-    // Before the workspace is known the panel has its defaults.
+    // Before the project is known the panel has its defaults.
     expect(again.context().state.get('speed', 1)).toBe(1);
     await settle();
     expect(again.calls).toEqual(['restored']);
@@ -399,7 +399,7 @@ describe('PanelHost', () => {
     // Off, it opens on nothing: not from its handle either.
     panel.setOpen(true);
     expect(panel.isOpen).toBe(false);
-    // The fact took it away, not the user: it is still open in the workspace's memory.
+    // The fact took it away, not the user: it is still open in the project's memory.
     expect(JSON.parse(localStorage.getItem('fluidcad.panel:sheets:/ws')!).open).toBe(true);
 
     facts = ['sheetMetal', 'sectionView'];
@@ -725,7 +725,7 @@ describe('PanelHost', () => {
     panel.dispose();
     expect(panel.isOpen).toBe(false);
     expect(dispose).toHaveBeenCalledTimes(1);
-    // Nor does the workspace, arriving late, reach the unmounted panel.
+    // Nor does the project, arriving late, reach the unmounted panel.
     await settle();
     expect(scrubber.calls).not.toContain('restored');
 
@@ -1485,11 +1485,11 @@ describe('PanelHost', () => {
       host.handleSceneRendered(file === null ? undefined : { rows: [], filePath: file, complete: true });
     }
 
-    /** What the workspace remembers of a panel, as stored. */
+    /** What the project remembers of a panel, as stored. */
     const stored = (id: string) => JSON.parse(localStorage.getItem(`fluidcad.panel:${id}:/ws`) ?? 'null') as
       { open: boolean; files?: string[]; ratio: number; state: Record<string, unknown> } | null;
 
-    it('opened beside a model it belongs to that model, from the workspace\'s root, by every route', async () => {
+    it('opened beside a model it belongs to that model, from the project\'s root, by every route', async () => {
       const { host } = tiedHost();
       const steps = host.register(STEPS, recorder().module);
       const launcher = refusable();
@@ -1580,7 +1580,7 @@ describe('PanelHost', () => {
       expect(other.isOpen).toBe(true);
     });
 
-    it('remembers per model file across a page loaded again; its size and state stay one for the workspace', async () => {
+    it('remembers per model file across a page loaded again; its size and state stay one for the project', async () => {
       const first = tiedHost();
       const steps = recorder();
       const panel = first.host.register(STEPS, steps.module);

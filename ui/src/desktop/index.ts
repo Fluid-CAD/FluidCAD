@@ -8,7 +8,7 @@
  *
  * What the shell adds is native gestures the page cannot perform for itself:
  * a real Save dialog (instead of a silent download into ~/Downloads), a file
- * picker outside the workspace, and the application menu.
+ * picker outside the project, and the application menu.
  */
 
 export type DesktopFileFilter = { name: string; extensions: string[] };

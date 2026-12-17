@@ -1,11 +1,11 @@
 /**
- * Which scene-row types are custom features' — the workspace's own, and
+ * Which scene-row types are custom features' — the project's own, and
  * installed packages'. A custom feature's row is typed by its catalog key:
- * its plain id (`standoff`) in the workspace that declares it, keyed by the
+ * its plain id (`standoff`) in the project that declares it, keyed by the
  * package for an installed one (`@acme/feature-tests:standoff`). Neither is
  * a word to show: the row's name ("Standoff") is.
  *
- * The feature catalog registers each workspace feature's id as it adds the
+ * The feature catalog registers each project feature's id as it adds the
  * feature's dialog. A package key is told by its separator, whether or not
  * the catalog has loaded; so is a dotted id (`acme.standoff`), which no
  * engine type has.

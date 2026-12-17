@@ -2,9 +2,9 @@ import { fuzzyScore } from '../../editor/fuzzy-score';
 import { ASSEMBLY_ACCENT, splitModelName } from '../../editor/model-name';
 import { ICON_CUBE, ICON_FILE_CODE } from '../icons';
 
-/** A project file a message can name: its workspace-relative path and what it is. */
+/** A project file a message can name: its project-relative path and what it is. */
 export type MentionFile = {
-  /** Workspace-relative, forward slashes. */
+  /** Project-relative, forward slashes. */
   path: string;
   kind: 'model' | 'source' | 'other';
 };
@@ -67,7 +67,7 @@ let nextListId = 0;
  * File mentions in the composer: typing `@` opens a list of the project's
  * files above the box, narrowed as the name is typed (the `+` picker's fuzzy
  * match). Up and Down move the highlight, Enter or Tab (or a click) puts the
- * file's workspace-relative path in the text as `@path`, Escape closes the
+ * file's project-relative path in the text as `@path`, Escape closes the
  * list and leaves what was typed. The agent reads `@path` as that file
  * (`agent/src/instructions.ts`).
  *

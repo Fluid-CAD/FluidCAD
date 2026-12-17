@@ -590,7 +590,7 @@ describe('point values', () => {
     expect(chips(picker)).toEqual(['Boss vertex']);
   });
 
-  it("name a package feature's vertex (a keyed row, HD29) and a plain-id workspace feature's by the row's name", () => {
+  it("name a package feature's vertex (a keyed row, HD29) and a plain-id project feature's by the row's name", () => {
     for (const [type, name] of [['@acme/kit:boss', 'Boss (Acme)'], ['boss', 'Boss (mine)']]) {
       if (type === 'boss') {
         CustomFeatureTypes.register('boss');

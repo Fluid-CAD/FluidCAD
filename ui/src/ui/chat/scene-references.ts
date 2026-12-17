@@ -85,7 +85,7 @@ export type ChatSceneHost = {
   clearSelection(): void;
   /** The timeline is rolled back: the selection is against an earlier state of the model. */
   isRolledBack(): boolean;
-  /** The model file on screen, workspace-absolute. */
+  /** The model file on screen, project-absolute. */
   currentFile(): string | null;
   /**
    * One PNG of the current view framed to `highlight`, each entry in its

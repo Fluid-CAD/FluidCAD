@@ -215,7 +215,7 @@ export class ParamEditorDialog {
 
   /**
    * Open on a blank project parameter for the params file at `file`
-   * (absolute, or workspace-relative for a file that does not exist yet —
+   * (absolute, or project-relative for a file that does not exist yet —
    * the server creates it). No Part to choose and nothing to expose: the
    * declaration is a top-level export, read by whichever files import it.
    */

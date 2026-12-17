@@ -257,7 +257,7 @@ describe('Insert part grouped by package', () => {
     parts: [{ exportName: name.toLowerCase(), partName: name, kind: 'value', params: [], objects: [] }], assemblies: [], errors: [],
   });
 
-  it("puts the workspace's parts first, then each package's under its heading, a library one marked", async () => {
+  it("puts the project's parts first, then each package's under its heading, a library one marked", async () => {
     vi.mocked(api.getPartCatalogFiles).mockResolvedValue([
       { absPath: '/ws/beam.part.js', path: 'beam.part.js' },
       { absPath: '/lib/@zeta/frames/1.0.0/rail.part.js', path: '@zeta/frames/rail.part.js', package: { name: '@zeta/frames', version: '1.0.0', availability: 'library' } },
@@ -274,7 +274,7 @@ describe('Insert part grouped by package', () => {
     await vi.waitFor(() => expect(root.querySelectorAll('[data-kind="part"]')).toHaveLength(3));
     const tree = root.querySelector<HTMLElement>('[data-ref="tree"]')!;
     const groups = [...tree.querySelectorAll<HTMLElement>('[data-group]')];
-    expect(groups.map(g => g.dataset.group)).toEqual(['workspace', '@acme/kit', '@zeta/frames']);
+    expect(groups.map(g => g.dataset.group)).toEqual(['project', '@acme/kit', '@zeta/frames']);
     expect(groups.map(g => [...g.querySelectorAll('[data-kind]')].map(t => t.querySelector('span.text-xs')!.textContent))).toEqual([['Beam'], ['Spacer'], ['Rail']]);
     const headings = [...tree.querySelectorAll<HTMLElement>('[data-group-heading]')];
     expect(headings.map(h => h.classList.contains('hidden'))).toEqual([false, false, false]);
@@ -293,11 +293,11 @@ describe('Insert part grouped by package', () => {
     expect(headings.every(h => h.classList.contains('hidden'))).toBe(true);
   });
 
-  it('shows no headings for a workspace without packages', async () => {
+  it('shows no headings for a project without packages', async () => {
     dialog = new InsertPartDialog(root);
     dialog.show('/ws/frame.assembly.js');
     await vi.waitFor(() => expect(root.querySelector('[data-kind="part"]')).not.toBeNull());
-    const heading = root.querySelector<HTMLElement>('[data-group-heading="workspace"]')!;
+    const heading = root.querySelector<HTMLElement>('[data-group-heading="project"]')!;
     expect(heading.classList.contains('hidden')).toBe(true);
   });
 });
@@ -348,7 +348,7 @@ describe('Insert part: Show library parts', () => {
     expect(libraryHeading.classList.contains('hidden')).toBe(false);
 
     root.querySelector<HTMLElement>('[data-group="@zeta/frames"] [data-kind]')!.click();
-    root.querySelector<HTMLElement>('[data-group="workspace"] [data-kind]')!.click();
+    root.querySelector<HTMLElement>('[data-group="project"] [data-kind]')!.click();
     expect(root.querySelector('[data-ref="next-btn"]')!.textContent).toBe('Insert 2');
 
     setToggle(false);

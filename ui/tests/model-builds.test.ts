@@ -448,7 +448,7 @@ describe('ModelBuilds', () => {
     expect(told).toHaveLength(2);
   });
 
-  it('tells the holder when a workspace file the build read changes, a helper it imports, and keeps that list from the holder', async () => {
+  it('tells the holder when a project file the build read changes, a helper it imports, and keeps that list from the holder', async () => {
     let posted = 0;
     server((call) => {
       if (call.method !== 'POST') {

@@ -27,7 +27,7 @@ const FEATURE_ASSET_PREFIX = 'api/features/asset?';
 type OfferedEntry = FeatureCatalogEntry & { id: string; meta: FeatureMetaSnapshot };
 
 /**
- * The catalog's features on the page — the workspace's custom features and
+ * The catalog's features on the page — the project's custom features and
  * the engine's own that describe themselves the same way (Draft): one
  * schema dialog (with its timeline rows) per feature the catalog offers,
  * registered with the page's dialog registry like the built-ins, and each
@@ -36,7 +36,7 @@ type OfferedEntry = FeatureCatalogEntry & { id: string; meta: FeatureMetaSnapsho
  * dialog open on an unrelated feature stays open; after a module changed, an
  * open dialog it kept asks for its preview again, as the saved code builds it.
  *
- * The workspace's features open from one toolbar button, the custom
+ * The project's features open from one toolbar button, the custom
  * features {@link menu}: a cell apiece. A built-in keeps a regular button in
  * its group, as the product's own tools do.
  *
@@ -49,12 +49,12 @@ export class FeatureCatalogDialogs {
   /** What the page offers changed — the Finish Sketch swap and the timeline re-read it. */
   onChange?: () => void;
 
-  /** The toolbar's Custom dropdown, listing the workspace's features. */
+  /** The toolbar's Custom dropdown, listing the project's features. */
   readonly menu: CustomFeaturesMenu;
 
   private readonly dialogs = new Map<string, {
     service: SchemaFeatureService; signature: string; builtIn: boolean;
-    /** The icon file a workspace feature declares, as declared. */
+    /** The icon file a project feature declares, as declared. */
     icon: string | null;
     /** Its cell in the Custom dropdown; null for a built-in's own button. */
     cell: CustomFeatureCell | null;
@@ -212,7 +212,7 @@ export class FeatureCatalogDialogs {
 
   /**
    * A feature's icon: a built-in's is the product's own artwork, by its id
-   * (`icons/draft.png`); a workspace feature's is the file its metadata
+   * (`icons/draft.png`); a project feature's is the file its metadata
    * names, served from its module's directory; the generic icon otherwise.
    */
   private static iconOf(entry: OfferedEntry, revision: number): string {
@@ -250,7 +250,7 @@ export class FeatureCatalogDialogs {
     return changed;
   }
 
-  /** A workspace entry greys in the menu; a built-in greys on the bar, where its button would be. */
+  /** A project entry greys in the menu; a built-in greys on the bar, where its button would be. */
   private brokenLauncher(entry: FeatureCatalogEntry, label: string, tip: string): FeatureLauncher {
     if (!entry.builtIn) {
       return this.menu.add({

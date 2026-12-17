@@ -81,7 +81,7 @@ function meta(project: StartProject, context: ProjectCardContext, onUpgrade: () 
   title.className = 'font-semibold text-sm text-base-content truncate';
   title.textContent = project.name;
   name.appendChild(title);
-  // A package workspace (its fluidcad.json has a `package` block) says so.
+  // A package project (its fluidcad.json has a `package` block) says so.
   if (project.package) {
     const badge = document.createElement('span');
     badge.dataset.ref = 'package-badge';

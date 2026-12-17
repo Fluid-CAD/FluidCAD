@@ -15,7 +15,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 vi.mock('../src/editor/monaco-setup', () => ({ monaco: {} }));
 
 import { EditorHost } from '../src/editor/host/editor-host';
-import type { ModelEntry, WorkspaceModels } from '../src/editor/models';
+import type { ModelEntry, ProjectModels } from '../src/editor/models';
 
 const ASSEMBLY = '/ws/robot.assembly.js';
 const PART = '/ws/arm.part.js';
@@ -66,7 +66,7 @@ function install(opts: { loaded: FakeEntry[]; loadable?: FakeEntry[]; current: s
       return true;
     },
     save: async (absPath: string) => { saved.push(absPath); },
-  } as unknown as WorkspaceModels;
+  } as unknown as ProjectModels;
 
   const requests: Recorded[] = [];
   const responses = new Map<string, (body: any) => unknown>();
@@ -161,7 +161,7 @@ describe('in-page editor host — which buffer an edit lands in', () => {
     expect(render.body).toEqual({ filePath: PART, code: '// part + connector', keepCurrent: true });
   });
 
-  it('loads a named target the workspace scan did not, rather than falling back to the current model', async () => {
+  it('loads a named target the project scan did not, rather than falling back to the current model', async () => {
     const asm = entry(ASSEMBLY, '// assembly');
     const part = entry(PART, '// part');
     const { host, requests, responses } = install({ loaded: [asm], loadable: [part], current: ASSEMBLY });

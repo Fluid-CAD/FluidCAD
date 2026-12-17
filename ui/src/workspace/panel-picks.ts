@@ -4,7 +4,7 @@
  * host keeps the picks in, past the frame and the page (WP 5.12).
  *
  * A pick is the panel's grant, as a file chosen in a browser's file dialog
- * is a page's: a panel holds no permission to read the workspace's parts,
+ * is a page's: a panel holds no permission to read the project's parts,
  * and learns of a part or an assembly only when the user chose it for that
  * panel in the picker. What it was told it picked, it may describe
  * (`parts.describe`) and build with other values (WP 5.11b.4), until the
@@ -44,7 +44,7 @@ export type PartPickRequest = PartsPickOptions & {
 export type PartPick = {
   /** The defining file, absolute: never told to a frame. */
   absPath: string;
-  /** The file from the workspace's root; for a package's file, `@scope/name/<module>`, as the part catalog names it. */
+  /** The file from the project's root; for a package's file, `@scope/name/<module>`, as the part catalog names it. */
   path: string;
   exportName: string;
   kind: PickKind;
@@ -52,7 +52,7 @@ export type PartPick = {
   name: string;
   /** How many the user chose; present only when the picker asked for counts. */
   quantity?: number;
-  /** The installed package the file belongs to (read-only); absent for the workspace's own. */
+  /** The installed package the file belongs to (read-only); absent for the project's own. */
   package?: { name: string; version: string };
 };
 
@@ -146,7 +146,7 @@ const STORED_VERSION = 1;
  * panel, or the same panel on another document, holds none of them.
  *
  * The store is the page's, one for every framed panel, and lasts past the
- * page: given a storage, it reads what it kept for the workspace once its
+ * page: given a storage, it reads what it kept for the project once its
  * root is known ({@link load}) and writes every change, under a key of its
  * own per root (`fluidcad.panel-picks:<root>`), the document by its path
  * from the root. What it keeps is what it holds: the pick's absolute path
@@ -156,7 +156,7 @@ const STORED_VERSION = 1;
  * holds at most {@link MAX} picks for one document: a grant past that is
  * refused whole ({@link grant}).
  *
- * Picks follow the workspace's files as the page sees them change
+ * Picks follow the project's files as the page sees them change
  * ({@link fileRenamed}, {@link fileRemoved}, {@link fileAdded}): a picked
  * file renamed keeps its picks under the new path, a deleted one loses
  * them; a panel's document renamed carries its picks along, a deleted one
@@ -175,12 +175,12 @@ export class PanelPicks {
   /** The most picks one panel holds for one document. */
   static readonly MAX = 256;
 
-  /** The start of the key the store is kept under in `localStorage`; the workspace's root follows it. */
+  /** The start of the key the store is kept under in `localStorage`; the project's root follows it. */
   static readonly STORAGE_PREFIX = 'fluidcad.panel-picks:';
 
   private readonly held = new Map<string, HeldPicks>();
   private readonly listeners = new Set<PanelPicksListener>();
-  /** The workspace's root once {@link load} was told it; null before, and when it is not known. */
+  /** The project's root once {@link load} was told it; null before, and when it is not known. */
   private root: string | null = null;
   private loaded = false;
   /** The picks a deletion of their file took this page's life, by the file's absolute path ({@link absKey}). */
@@ -200,7 +200,7 @@ export class PanelPicks {
     }
   }
 
-  /** The key of the store in `localStorage` for the workspace at `root`. */
+  /** The key of the store in `localStorage` for the project at `root`. */
   static storageKey(root: string): string {
     return `${PanelPicks.STORAGE_PREFIX}${root}`;
   }
@@ -211,7 +211,7 @@ export class PanelPicks {
   }
 
   /**
-   * A file as the store names a document: from the workspace's root, with
+   * A file as the store names a document: from the project's root, with
    * forward slashes (`cuts/plate.job.json`); a file outside the root, or any
    * while the root is not known, by its whole path, with forward slashes.
    * The same as the panels' memory names a model (`PanelHost.fileKey`).
@@ -228,7 +228,7 @@ export class PanelPicks {
   }
 
   /**
-   * The workspace is known: what the store kept for it is read, once, and
+   * The project is known: what the store kept for it is read, once, and
    * what was granted before (its documents by their whole paths) is put
    * over it and written. A root that is not known (null) keeps the picks
    * for the page's life only. Called again, nothing.
@@ -340,7 +340,7 @@ export class PanelPicks {
   }
 
   /**
-   * A workspace file was renamed or moved (the editor's rename): its picks
+   * A project file was renamed or moved (the editor's rename): its picks
    * are of the new path, in every panel, and a panel's picks for it as a
    * document are for the new path; what a deletion of the old path took
    * this page's life comes back under the new one.
@@ -386,7 +386,7 @@ export class PanelPicks {
   }
 
   /**
-   * A workspace file was deleted (the tab menu's Remove file, an agent, the
+   * A project file was deleted (the tab menu's Remove file, an agent, the
    * disk): its picks go from every panel, and a panel's picks for it as a
    * document go. Both are kept in mind for the page's life
    * ({@link fileRenamed}, {@link fileAdded}).
@@ -454,7 +454,7 @@ export class PanelPicks {
     return document === null ? null : PanelPicks.fileKey(this.root, document);
   }
 
-  /** Whether `pick` is of the workspace file at `abs` ({@link absKey}): a package's never is, the page never touches its files. */
+  /** Whether `pick` is of the project file at `abs` ({@link absKey}): a package's never is, the page never touches its files. */
   private isOf(pick: PartPick, abs: string): boolean {
     return pick.package === undefined && PanelPicks.absKey(pick.absPath) === abs;
   }
@@ -543,7 +543,7 @@ export class PanelPicks {
     }
   }
 
-  /** What the store kept for the workspace, each entry read leniently; nothing without a storage or a root. */
+  /** What the store kept for the project, each entry read leniently; nothing without a storage or a root. */
   private read(): HeldPicks[] {
     if (!this.storage || this.root === null) {
       return [];
@@ -592,7 +592,7 @@ export class PanelPicks {
    * A stored pick made anew of the fields a {@link PartPick} has, each of
    * its kind: an absolute path, a path that is relative and does not climb,
    * an export, a kind, a name, a count and a package when it has them. A
-   * workspace file's pick must name the same file both ways (the absolute
+   * project file's pick must name the same file both ways (the absolute
    * path ends with the relative one), as a rename reads it. Null for
    * anything else.
    */
@@ -624,7 +624,7 @@ export class PanelPicks {
     return made;
   }
 
-  /** Write what the store holds, under the workspace's key; nothing without a storage or a root. */
+  /** Write what the store holds, under the project's key; nothing without a storage or a root. */
   private write(): void {
     if (!this.storage || this.root === null) {
       return;

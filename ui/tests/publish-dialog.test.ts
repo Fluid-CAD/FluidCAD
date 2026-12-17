@@ -150,7 +150,7 @@ describe('opening', () => {
       client.packageValue = { package: null, problem: null };
     });
     expect(h.$('problem')!.dataset.code).toBe('not-a-package');
-    expect(h.$('problem-text')!.textContent).toMatch(/^This workspace has no package block/);
+    expect(h.$('problem-text')!.textContent).toMatch(/^This project has no package block/);
     expect(h.shown('publish')).toBe(false);
   });
 

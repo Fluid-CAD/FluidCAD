@@ -45,12 +45,12 @@ export type PanelHostEnv = {
    */
   sceneFacts?: () => readonly string[] | null;
   /**
-   * The workspace's root, absolute: the layouts are remembered for it, and
+   * The project's root, absolute: the layouts are remembered for it, and
    * the model files a split panel is open on are remembered from it. Null
-   * when unknown: the layouts are then the "default" workspace's, and the
+   * when unknown: the layouts are then the "default" project's, and the
    * files go by their whole paths.
    */
-  workspaceKey: () => Promise<string | null>;
+  projectKey: () => Promise<string | null>;
   /** Told when a panel's pick of the model arms or ends, so other tools step aside. */
   onPickingChange?: () => void;
   /**
@@ -123,15 +123,15 @@ export type PanelToolbar = {
 };
 
 /**
- * What is remembered of a panel per workspace, as it is stored.
+ * What is remembered of a panel per project, as it is stored.
  *
- * - `open`: a panel of the bottom slot is open in the workspace. A panel of
+ * - `open`: a panel of the bottom slot is open in the project. A panel of
  *   the split slot is open with no model to belong to yet (opened while no
  *   model was on screen): it belongs to the next model it opens on. A memory
  *   written before split panels belonged to their models (`open: true` and no
  *   `files`) reads the same way, once.
  * - `files`: the split slot only. The model files the panel is open on, from
- *   the workspace's root ({@link PanelHost.fileKey}); on any other model it is
+ *   the project's root ({@link PanelHost.fileKey}); on any other model it is
  *   closed.
  * - `ratio`, `stackedRatio`, `state`: where the splitter sits and the panel's
  *   own state, the same on every model.
@@ -241,9 +241,9 @@ const FULL_FLAG = 'panelFull';
  * are independent of each other.
  *
  * Where the splitter sits, whether a panel is open and the panel's own
- * state are remembered per workspace, unless the panel says not to
+ * state are remembered per project, unless the panel says not to
  * ({@link PanelSpec.remember}). A panel that does not apply to the
- * scene on screen closes; one left open in the workspace opens again with
+ * scene on screen closes; one left open in the project opens again with
  * the first scene it applies to. A panel applies to the kinds of scene it
  * names ({@link PanelSpec.scenes}) while the fact it waits on holds
  * ({@link PanelSpec.when}, from the engine with each render); while that
@@ -292,20 +292,20 @@ const FULL_FLAG = 'panelFull';
  * A document's tab shows its kind's panel ({@link openForDocument}): in
  * the full slot for a document about no model, in the split slot beside
  * the model for one about a model. Leaving the tab closes it again
- * ({@link leaveDocument}): the tab, not the workspace's memory, holds such
+ * ({@link leaveDocument}): the tab, not the project's memory, holds such
  * a panel open, and the models it is open on are left as they were.
  *
  * A panel may be registered at any time: one registered after a render is
  * told of that render at once, as the others were, and one left open in
- * the workspace opens as soon as its memory is read. A panel that asks for
+ * the project opens as soon as its memory is read. A panel that asks for
  * it has a button in the side rail ({@link PanelSpec.rail}).
  */
 export class PanelHost {
   private readonly entries: HostedPanel[] = [];
   private readonly splitter: HTMLDivElement;
   private readonly hint: HTMLDivElement;
-  private readonly workspace: Promise<string | null>;
-  /** The workspace's root once {@link workspace} answers: what the model files are remembered from. Null until then, and when unknown. */
+  private readonly project: Promise<string | null>;
+  /** The project's root once {@link project} answers: what the model files are remembered from. Null until then, and when unknown. */
   private root: string | null = null;
   private stacked = false;
   private dragging: { pointer: number; moved: boolean } | null = null;
@@ -343,21 +343,21 @@ export class PanelHost {
     env.container.appendChild(this.hint);
     this.bindSplitter();
     window.addEventListener('resize', () => this.layout());
-    this.workspace = env.workspaceKey().catch(() => null);
+    this.project = env.projectKey().catch(() => null);
     // Before any panel's memory is read: the files in it are from the root.
-    void this.workspace.then((root) => {
+    void this.project.then((root) => {
       this.root = root;
     });
   }
 
   /**
-   * The workspace's root, absolute, once the page knows it; null when it
+   * The project's root, absolute, once the page knows it; null when it
    * cannot: what the panels' memory is kept for. What else the page keeps
-   * per workspace for its panels (their picks, WP 5.12) is read for the
+   * per project for its panels (their picks, WP 5.12) is read for the
    * same root.
    */
-  get workspaceRoot(): Promise<string | null> {
-    return this.workspace;
+  get projectRoot(): Promise<string | null> {
+    return this.project;
   }
 
   /** Add a panel: its frame is built and its code mounted, hidden until it is opened. */
@@ -385,7 +385,7 @@ export class PanelHost {
       entry.instance.onSceneRendered?.(this.rendered.render);
     }
     this.addRailButton(entry);
-    void this.workspace.then((key) => {
+    void this.project.then((key) => {
       if (this.entries.includes(entry)) {
         this.restore(entry, key);
       }
@@ -458,7 +458,7 @@ export class PanelHost {
    * open on) closes, with the session still of the model it was shown on;
    * the sessions turn to the file on screen; every panel is told; one that
    * stays open on another model of its own is shown what it last had on
-   * that one; one open on this model, or left open in this workspace, opens
+   * that one; one open on this model, or left open in this project, opens
    * with it; and each launcher says whether the scene has what its panel
    * waits on.
    *
@@ -589,7 +589,7 @@ export class PanelHost {
    * meanwhile, by hand too.
    *
    * The tab holds the panel open while its file is active: leaving closes
-   * it, nothing of it is remembered in the workspace, and a render that
+   * it, nothing of it is remembered in the project, and a render that
    * takes it away brings it back with a scene it applies to. One the user
    * closes stays closed until the tab is activated again. A split panel the
    * user had open before is the same panel: its launcher toggles it while
@@ -937,7 +937,7 @@ export class PanelHost {
 
   /**
    * What is remembered of a panel opened or closed. The scene and a
-   * document's tab open and close panels, not the user: the workspace's
+   * document's tab open and close panels, not the user: the project's
    * memory stays as it was, while a document holds the panel too — except
    * that a split panel opened by any route, a document's tab holding it
    * aside, belongs to the model on screen, or, none on screen, to the next
@@ -945,7 +945,7 @@ export class PanelHost {
    *
    * Closed by the user, a split panel no longer belongs to the model on
    * screen, held by a document or not: the user closed it there. A panel of
-   * another slot is remembered open or closed in the workspace as the user
+   * another slot is remembered open or closed in the project as the user
    * left it; held by a document, only once the user closes one they had open
    * before.
    */
@@ -1109,7 +1109,7 @@ export class PanelHost {
   }
 
   /**
-   * A model file as the panels' memory names it: from the workspace's
+   * A model file as the panels' memory names it: from the project's
    * root, with forward slashes (`parts/bracket.part.js`); a file outside
    * the root, or any while the root is not known, by its whole path, with
    * forward slashes.
@@ -1120,7 +1120,7 @@ export class PanelHost {
     return base && file.startsWith(`${base}/`) ? file.slice(base.length + 1) : file;
   }
 
-  /** {@link fileKey} of `path` in this workspace; null for no file. */
+  /** {@link fileKey} of `path` in this project; null for no file. */
   private keyOf(path: string | null | undefined): string | null {
     return path ? PanelHost.fileKey(this.root, path) : null;
   }
@@ -1135,7 +1135,7 @@ export class PanelHost {
    * when it applies to the scene: a document's while its tab holds it and the
    * user did not close it; a split panel's when it is open on that model, or
    * open with no model to belong to yet; another slot's when it is left open
-   * in the workspace.
+   * in the project.
    */
   private wanted(entry: HostedPanel, key: string | null): boolean {
     const held = this.document?.entry === entry ? this.document : null;
@@ -1168,7 +1168,7 @@ export class PanelHost {
    * Open each panel the model on screen wants open and does not have open
    * (the scene's doing): a document's first, which takes its slot; then each
    * split panel open on this model; then one waiting for a model, or left
-   * open in the workspace — these only into a slot that is free. Each is
+   * open in the project — these only into a slot that is free. Each is
    * shown what it last had on this model.
    */
   private openWanted(): void {
@@ -1376,24 +1376,24 @@ export class PanelHost {
   // Memory
 
   /**
-   * Read what the workspace remembers of a panel, and open it if the model
+   * Read what the project remembers of a panel, and open it if the model
    * on screen wants it open. What the page did with the panel before the
-   * workspace was known is kept with it: the models it was opened on, and
+   * project was known is kept with it: the models it was opened on, and
    * whether it waits for one. A memory written before split panels belonged
    * to their models (`open: true`, no `files`) waits for a model: the panel
    * belongs to the first it opens on.
    */
-  private restore(entry: HostedPanel, workspace: string | null): void {
-    this.root = workspace;
+  private restore(entry: HostedPanel, project: string | null): void {
+    this.root = project;
     // What the page tied the panel to before the root was known, by whole paths, goes from the root now.
-    entry.memory = { ...entry.memory, files: [...new Set(entry.memory.files.map(file => PanelHost.fileKey(workspace, file)))] };
+    entry.memory = { ...entry.memory, files: [...new Set(entry.memory.files.map(file => PanelHost.fileKey(project, file)))] };
     if (entry.spec.remember === false || entry.spec.slot === 'full') {
       // Nothing is kept: the panel has its defaults, and opens when asked —
-      // a full panel by its tab, never by the workspace.
+      // a full panel by its tab, never by the project.
       entry.instance.onStateRestored?.();
       return;
     }
-    entry.memoryKey = `${MEMORY_PREFIX}${entry.spec.id}:${workspace ?? 'default'}`;
+    entry.memoryKey = `${MEMORY_PREFIX}${entry.spec.id}:${project ?? 'default'}`;
     const defaults = HostedPanel.defaults(entry.spec);
     const before = entry.memory;
     try {

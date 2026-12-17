@@ -47,7 +47,7 @@ export type PartPickerEntry = {
 
 /** What the grid says, in the words of the dialog it sits in. */
 export type PartPickerWords = {
-  /** The status line when the workspace has no candidate file. */
+  /** The status line when the project has no candidate file. */
   noFiles: string;
   /** The status line when nothing could be listed. */
   nothingFound: string;
@@ -100,13 +100,13 @@ type TileState = {
 };
 
 /**
- * The grid of every part and sub-assembly the workspace can offer, as the
+ * The grid of every part and sub-assembly the project can offer, as the
  * assembly's Insert dialog shows it (its step 1) and as the part picker
  * for panels shows it (WP 5.10): the one piece both use.
  *
  * One grid, one tile per export with a thumbnail and the defining file as
  * its caption. Candidate files come from the catalog's cheap prefilter
- * (`GET /api/part-catalog/files`: the workspace's files, then the parts of
+ * (`GET /api/part-catalog/files`: the project's files, then the parts of
  * the packages the project pins and, behind the Show library parts toggle,
  * those of the library's packages it does not pin); each is then scanned
  * server-side in turn (evaluation shares the OCC mutex with renders, so
@@ -158,7 +158,7 @@ export class PartPicker<T extends PartPickerEntry> {
 
   private basket: T[] = [];
   private tiles = new Map<string, TileState>();
-  /** The grids by source ('' for the workspace, `name@version` for a package), each with its heading. */
+  /** The grids by source ('' for the project, `name@version` for a package), each with its heading. */
   private groups = new Map<string, { pkg: CatalogFileEntry['package'] | null; heading: HTMLDivElement; grid: HTMLDivElement }>();
   /** The "From library" section heading above the library packages' groups. */
   private libraryHeading = PartPicker.libraryHeading();
@@ -446,11 +446,11 @@ export class PartPicker<T extends PartPickerEntry> {
   }
 
   /**
-   * The grid a file's tiles go in: the workspace's own first, then one per
+   * The grid a file's tiles go in: the project's own first, then one per
    * package the project uses (by name, then version) under a heading naming
    * it, then — below a "From library" heading — one per library package the
    * project doesn't use yet (inserting one adds it). Headings show only once
-   * a package is in the dialog, so a workspace with none keeps the plain grid.
+   * a package is in the dialog, so a project with none keeps the plain grid.
    */
   private gridFor(file: CatalogFileEntry): HTMLDivElement {
     const pkg = file.package ?? null;
@@ -465,9 +465,9 @@ export class PartPicker<T extends PartPickerEntry> {
     const heading = PartPicker.groupHeading(pkg);
     const grid = document.createElement('div');
     grid.className = 'grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2 content-start mb-2';
-    grid.dataset.group = pkg ? pkg.name : 'workspace';
+    grid.dataset.group = pkg ? pkg.name : 'project';
     this.groups.set(key, { pkg, heading, grid });
-    // Keep the groups in order: the workspace's, the project's packages by
+    // Keep the groups in order: the project's own, its packages by
     // key, then the library's by key under their section heading.
     const tier = (group: { pkg: CatalogFileEntry['package'] | null }) =>
       group.pkg === null ? 0 : group.pkg.availability === 'library' ? 2 : 1;
@@ -501,9 +501,9 @@ export class PartPicker<T extends PartPickerEntry> {
     const heading = document.createElement('div');
     // `hidden` and `flex` both set display: applyFilter swaps one for the other.
     heading.className = 'hidden items-center gap-1.5 px-0.5 pt-1 text-[11px] text-base-content/55';
-    heading.dataset.groupHeading = pkg ? pkg.name : 'workspace';
+    heading.dataset.groupHeading = pkg ? pkg.name : 'project';
     const name = document.createElement('span');
-    // The workspace's heading is a section heading, like "From library";
+    // The project's heading is a section heading, like "From library";
     // a package's is a smaller label inside its section.
     name.className = pkg ? 'font-medium text-base-content/70 truncate' : `truncate ${PartPicker.SECTION_HEADING}`;
     name.textContent = pkg ? pkg.name : 'This project';

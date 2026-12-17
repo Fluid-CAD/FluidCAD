@@ -62,7 +62,7 @@ export type PanelCommandSpec = {
 
 /** What a panel declares of itself. */
 export type PanelSpec = {
-  /** Unique in the workspace; the key its layout is remembered under. */
+  /** Unique in the project; the key its layout is remembered under. */
   id: string;
   title: string;
   slot: PanelSlot;
@@ -99,7 +99,7 @@ export type PanelSpec = {
    */
   chrome?: 'bar' | 'none';
   /**
-   * Whether the host keeps the panel's memory per workspace: if it is open,
+   * Whether the host keeps the panel's memory per project: if it is open,
    * where the splitter sits, its {@link PanelContext.state}. Default true.
    * False: nothing outlives the page, and the panel opens only when asked.
    * A panel of the `full` slot is never remembered: its tab opens it.
@@ -244,7 +244,7 @@ export interface PanelData {
  * A model to build off screen, as a panel asks for it
  * ({@link PanelModels.build}).
  *
- * - `model`: a part or assembly by its path (workspace-relative, or an
+ * - `model`: a part or assembly by its path (project-relative, or an
  *   installed package's module as the part catalog spells it,
  *   `@scope/name/<module>`: what the part picker answers; or absolute, as
  *   the page keeps a pick, which names the very version picked: what a
@@ -280,7 +280,7 @@ export type PanelModelRequest = {
 export interface PanelModels {
   /**
    * Build `request`. The handle is answered at once; `options.onChanged`
-   * is told when the model's own file, or a workspace file it read (a
+   * is told when the model's own file, or a project file it read (a
    * helper it imports), changes on disk afterwards (the outcome may be out
    * of date), and `options.signal` aborted releases it.
    * Refused at once (outcome `refused`) on a page that builds no models off
@@ -339,7 +339,7 @@ export interface PanelContext extends PanelSurface {
    */
   readonly document: string | null;
   close(): void;
-  /** Values remembered per workspace, as JSON: the panel's own toggles and folds. */
+  /** Values remembered per project, as JSON: the panel's own toggles and folds. */
   readonly state: {
     get<T>(key: string, fallback: T): T;
     set(key: string, value: unknown): void;

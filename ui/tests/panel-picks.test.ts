@@ -4,7 +4,7 @@ import { PanelPicks, type PanelPicksStorage, type PartPick } from '../src/worksp
 // The picks the host keeps for panels past the frame and the page
 // (docs/workspace-panels-plan.md, WP 5.12; D30 of docs/offscreen-models-plan.md):
 // by panel and document, in the page's localStorage under a key per
-// workspace root, read once the root is known, following the files the page
+// project root, read once the root is known, following the files the page
 // sees renamed and deleted. The storage here is a fake that keeps its items
 // in a map and counts the writes.
 
@@ -14,7 +14,7 @@ const SHEETS = '@acme/nest:sheets';
 const OTHER = '@acme/nest:other';
 const JOB = '/ws/cuts/plate.job.json';
 
-/** A part of the workspace, as the picker grants it. */
+/** A part of the project, as the picker grants it. */
 const part = (name: string, extra: Partial<PartPick> = {}): PartPick => ({
   absPath: `/ws/parts/${name}.part.js`, path: `parts/${name}.part.js`, exportName: name, kind: 'part', name: name.toUpperCase(), ...extra,
 });
@@ -64,7 +64,7 @@ function loaded(kept: PanelPicksStorage, root: string | null = ROOT): PanelPicks
 const stored = (kept: ReturnType<typeof storage>, key = KEY) => JSON.parse(kept.items.get(key) ?? 'null');
 
 describe('PanelPicks: kept past the page', () => {
-  it('keeps what it holds for the workspace: a new store of the same root reads it back, the absolute path and the package included', () => {
+  it('keeps what it holds for the project: a new store of the same root reads it back, the absolute path and the package included', () => {
     const kept = storage();
     const store = loaded(kept);
     store.grant(SHEETS, null, [part('bracket', { quantity: 3 }), SPACER]);
@@ -79,7 +79,7 @@ describe('PanelPicks: kept past the page', () => {
     expect(again.list(SHEETS, null)).toHaveLength(2);
   });
 
-  it('keeps a store per workspace root: another workspace reads none of it; a root not known keeps nothing', () => {
+  it('keeps a store per project root: another project reads none of it; a root not known keeps nothing', () => {
     const kept = storage();
     loaded(kept).grant(SHEETS, null, [part('bracket')]);
     expect(loaded(kept, '/other').list(SHEETS, null)).toEqual([]);
@@ -125,7 +125,7 @@ describe('PanelPicks: kept past the page', () => {
           good, null, 'pick', { ...good, exportName: '' }, { ...good, exportName: 'b', kind: 'sketch' }, { ...good, exportName: 'c', absPath: 'ws/parts/good.part.js' },
           { ...good, exportName: 'd', path: '../parts/good.part.js' }, { ...good, exportName: 'e', path: '/ws/parts/good.part.js' },
           { ...good, exportName: 'f', quantity: 0 }, { ...good, exportName: 'g', quantity: 1.5 }, { ...good, exportName: 'h', package: { name: '@acme/kit' } },
-          // A workspace pick whose two paths name two files.
+          // A project pick whose two paths name two files.
           { ...good, exportName: 'i', path: 'parts/other.part.js' },
           // The same file and export twice: the first.
           { ...good, name: 'Twice' },

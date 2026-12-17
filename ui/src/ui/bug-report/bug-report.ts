@@ -16,7 +16,7 @@ export type BugReportDraft = {
   description: string;
   /** How many screenshots go with the report. */
   screenshots: number;
-  /** Workspace-relative paths of the files that go with it. */
+  /** Project-relative paths of the files that go with it. */
   files: string[];
   /** The environment lines, already chosen; empty when the user left them out. */
   environment: string[];

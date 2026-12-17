@@ -71,7 +71,7 @@ export type VariableLiteral = string | number | boolean | (string | number)[];
 
 /** Where a project parameter comes from, and how the file sees it. */
 export type VariableGlobalInfo = {
-  /** Workspace-relative path of the params file. */
+  /** Project-relative path of the params file. */
   file: string;
   /** The `param()` label — the panel's name for it. */
   label: string;

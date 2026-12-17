@@ -431,7 +431,7 @@ export type SceneObjectRender = {
   /**
    * The object serves another statement's build (a sketch's own plane) rather
    * than being a feature the code wrote — the timeline leaves it out. Absent
-   * on renders from a workspace kernel that predates the flag.
+   * on renders from a project kernel that predates the flag.
    */
   internal?: boolean;
   type?: ObjectType;
@@ -549,7 +549,7 @@ export type ProjectUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
 export type GlobalParam = {
   /** Absolute, normalized. */
   file: string;
-  /** Workspace-relative — what the import names. */
+  /** Project-relative — what the import names. */
   relPath: string;
   /** The exported identifier — the token to type in an expression. */
   name: string;

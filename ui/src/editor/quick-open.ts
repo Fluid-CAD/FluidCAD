@@ -1,26 +1,26 @@
 import { ICON_CUBE, ICON_FILE_CODE, ICON_FOLDER, ICON_PUZZLE, ICON_SLIDERS } from '../ui/icons';
-import { listWorkspaceFiles, type FileKind, type WorkspaceFileEntry } from './editor-api';
+import { listProjectFiles, type FileKind, type ProjectFileEntry } from './editor-api';
 import { FileKinds } from './file-kinds';
 import { fuzzyScore } from './fuzzy-score';
 import { ASSEMBLY_ACCENT, splitModelName } from './model-name';
 
 /**
- * The `+` picker: a fuzzy filter over the workspace's source files, plus an
+ * The `+` picker: a fuzzy filter over the project's source files, plus an
  * offer to create a name that doesn't exist yet. This is the whole
  * file-opening surface — there is no tree
  * (`docs/desktop/05-editor-surface-design.md`).
  *
- * Deliberately workspace-only. The spec floated a "Browse…" row for files
- * outside the workspace; dropped (2026-08-15) — `api/files/*` enforces a
- * workspace boundary on purpose, and a model importing an outside file
- * wouldn't resolve through Vite's workspace root anyway.
+ * Deliberately project-only. The spec floated a "Browse…" row for files
+ * outside the project; dropped (2026-08-15) — `api/files/*` enforces a
+ * project boundary on purpose, and a model importing an outside file
+ * wouldn't resolve through Vite's project root anyway.
  *
  * Built on the dropdown idiom `timeline-panel.ts` and `shapes-panel.ts`
  * already use, rather than a third popover style.
  */
 
 export interface QuickOpenHandlers {
-  /** Open an existing workspace file as a tab. */
+  /** Open an existing project file as a tab. */
   onOpen(entry: { path: string; absPath: string; kind: FileKind }): void;
   /** Create `relPath` and open it. */
   onCreate(relPath: string): void;
@@ -37,7 +37,7 @@ export interface QuickOpenHandlers {
 type CreateTarget = { kind: 'file' | 'folder'; path: string; type?: string };
 
 /** A row of the list: an existing file to open, or a name to create. */
-type Row = { kind: 'open'; file: WorkspaceFileEntry } | { kind: 'create'; target: CreateTarget };
+type Row = { kind: 'open'; file: ProjectFileEntry } | { kind: 'create'; target: CreateTarget };
 
 /**
  * An offer to create a file of a kind from a bare name: the kind, the suffix
@@ -82,7 +82,7 @@ const ROW_BG_HIGHLIGHTED = 'color-mix(in srgb, var(--color-base-content) 8%, var
 export class QuickOpen {
   private popover: HTMLDivElement | null = null;
   private input: HTMLInputElement | null = null;
-  private files: WorkspaceFileEntry[] = [];
+  private files: ProjectFileEntry[] = [];
   private folders: string[] = [];
   private query = '';
   private highlighted = 0;
@@ -158,7 +158,7 @@ export class QuickOpen {
     document.addEventListener('pointerdown', this.onDocumentPointerDown, true);
 
     input.addEventListener('input', () => {
-      // Paths are workspace-relative, so a leading slash means nothing here —
+      // Paths are project-relative, so a leading slash means nothing here —
       // drop it as typed rather than offering to create "/x".
       if (input.value.startsWith('/')) {
         input.value = input.value.replace(/^\/+/, '');
@@ -172,7 +172,7 @@ export class QuickOpen {
 
     this.renderResults(list); // Something to look at while the listing loads.
     try {
-      const { files, folders } = await listWorkspaceFiles();
+      const { files, folders } = await listProjectFiles();
       this.files = files.filter((file) => file.kind !== 'other');
       this.folders = folders;
     } catch {
@@ -316,14 +316,14 @@ export class QuickOpen {
     // A dot means the user is spelling out a file name, not filtering: offer
     // only Create — except a name an existing file already answers to, which
     // shows that file so a fully typed name still opens it.
-    let results: WorkspaceFileEntry[];
+    let results: ProjectFileEntry[];
     if (this.query.includes('.')) {
       const name = this.query.trim();
       results = this.files.filter((file) => file.path === name);
     } else {
       results = this.files
         .map((file) => ({ file, score: fuzzyScore(file.path, this.query) }))
-        .filter((row): row is { file: WorkspaceFileEntry; score: number } => row.score !== null)
+        .filter((row): row is { file: ProjectFileEntry; score: number } => row.score !== null)
         // Models before helpers, then by match quality: opening a part is the
         // common case and a model should not lose to a same-named helper.
         .sort((a, b) =>
@@ -377,7 +377,7 @@ export class QuickOpen {
       const folder = name.endsWith('/') && this.folders.includes(name.replace(/\/+$/, '')) ? name : null;
       empty.textContent = folder
         ? `Type a name to create a file in ${folder}`
-        : this.files.length === 0 ? 'No files in this workspace.' : 'No matches.';
+        : this.files.length === 0 ? 'No files in this project.' : 'No matches.';
       list.appendChild(empty);
     }
 
@@ -520,7 +520,7 @@ export class QuickOpen {
 
   /**
    * One result row: the label, with an optional second line underneath for
-   * the workspace-relative path — file rows read as name-over-path so a name
+   * the project-relative path — file rows read as name-over-path so a name
    * is scannable and the path still disambiguates same-named files.
    */
   private buildRow(options: {

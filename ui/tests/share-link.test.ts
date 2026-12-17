@@ -70,7 +70,7 @@ describe('share link — what the Share dialog opens', () => {
     expect(classifyShareFile('motor.brep')).toBe('data');
   });
 
-  it('files a font file as a workspace font wherever it sits', () => {
+  it('files a font file as a project font wherever it sits', () => {
     for (const path of ['fonts/brand.ttf', 'Brand.OTF', 'assets/type/serif.woff2', 'a.woff', 'b.ttc', 'c.dfont']) {
       expect(classifyShareFile(path)).toBe('font');
     }
@@ -97,7 +97,7 @@ describe('share link — what the Share dialog opens', () => {
     expect(problem).toMatch(/The imported model imports\/motor\.brep is what makes it too large\./);
   });
 
-  it('names a workspace font, or a font and an imported model, as what makes a link too large', async () => {
+  it('names a project font, or a font and an imported model, as what makes a link too large', async () => {
     const font = { b64: btoa(incompressible(2 * MAX_LINK_CHARS)) };
     const fontOnly = {
       fluidcadVersion: '0.0.48',
@@ -106,12 +106,12 @@ describe('share link — what the Share dialog opens', () => {
     };
     const fontLink = await buildViewerLink(fontOnly, 'https://v.test');
     expect(await linkSizeProblem(fontLink, fontOnly, 'https://v.test'))
-      .toMatch(/The workspace font fonts\/brand\.ttf is what makes it too large\./);
+      .toMatch(/The project font fonts\/brand\.ttf is what makes it too large\./);
 
     const both = { ...fontOnly, files: { ...fontOnly.files, 'imports/motor.brep': incompressible(MAX_LINK_CHARS) } };
     const bothLink = await buildViewerLink(both, 'https://v.test');
     expect(await linkSizeProblem(bothLink, both, 'https://v.test'))
-      .toMatch(/The imported model imports\/motor\.brep and the workspace font fonts\/brand\.ttf are what make it too large\./);
+      .toMatch(/The imported model imports\/motor\.brep and the project font fonts\/brand\.ttf are what make it too large\./);
   });
 
   it('keeps the plain refusal when the source alone is past the cap', async () => {

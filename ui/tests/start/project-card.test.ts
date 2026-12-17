@@ -72,7 +72,7 @@ describe('engine chip', () => {
 });
 
 describe('project card', () => {
-  it("badges a package workspace with its name and version, and nothing else", () => {
+  it("badges a package project with its name and version, and nothing else", () => {
     const { card } = mount(project({ package: { name: '@acme/gears', version: '1.2.0' } }));
     const badge = card.querySelector<HTMLElement>('[data-ref="package-badge"]')!;
     expect(badge.textContent).toBe('Package');

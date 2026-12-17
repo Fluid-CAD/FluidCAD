@@ -52,7 +52,7 @@ export class TextEditService {
   private pickedPath: { shapeId: string; shapeIds: string[]; line: number; label: string } | null = null;
   /** The statement's own path resolved onto the paused sketch's shapes —
    * the keep chip's highlight and glyph preview. Null when the server can't
-   * resolve it (an exotic expression, an old workspace kernel). */
+   * resolve it (an exotic expression, an old project kernel). */
   private seededPath: { shapeId: string; shapeIds: string[] } | null = null;
   /** True while the Path slot awaits a viewport pick. */
   private pathArmed = false;

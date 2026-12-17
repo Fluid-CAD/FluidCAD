@@ -42,7 +42,7 @@ export function loadEngineTypes(): Promise<void> {
 /**
  * Add raw OpenCascade's declarations — the binding the engine runs on,
  * about 2 MB — to the language service. {@link OcctTypes} calls it the
- * first time a workspace file reaches raw OpenCascade.
+ * first time a project file reaches raw OpenCascade.
  */
 export async function loadOcctTypes(): Promise<void> {
   const started = performance.now();

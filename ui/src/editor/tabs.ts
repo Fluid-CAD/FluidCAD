@@ -12,7 +12,7 @@ import { closePopupMenu, showPopupMenu, type PopupMenuItem } from '../ui/popup-m
 /**
  * The top bar's file tabs — the whole file-navigation surface, in place of a
  * tree. The tree's real job (telling the language service what exists) is done
- * invisibly by loading a model per workspace file, which leaves tabs free to be
+ * invisibly by loading a model per project file, which leaves tabs free to be
  * only what the user is actually looking at
  * (`docs/desktop/05-editor-surface-design.md`).
  *
@@ -35,7 +35,7 @@ import { closePopupMenu, showPopupMenu, type PopupMenuItem } from '../ui/popup-m
 
 export type FileTab = {
   absPath: string;
-  /** Workspace-relative, used for the label and for disambiguating basenames. */
+  /** Project-relative, used for the label and for disambiguating basenames. */
   relPath: string;
   kind: FileKind;
   dirty: boolean;

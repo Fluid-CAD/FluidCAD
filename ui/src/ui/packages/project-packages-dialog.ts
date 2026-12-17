@@ -187,7 +187,7 @@ export class ProjectPackagesDialog {
   /**
    * The packages of the user library that add panels to this project
    * without being pinned: the newest version of each name the project does
-   * not pin, and not the workspace's own, whose manifest declares a panel.
+   * not pin, and not the project's own, whose manifest declares a panel.
    * The panel catalog offers the same set (D14).
    */
   static libraryPanelPackages(overview: PackagesOverview): InstalledPackage[] {

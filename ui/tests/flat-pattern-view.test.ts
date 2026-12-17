@@ -445,7 +445,7 @@ describe('FlatViewService', () => {
       container, scene,
       highlight: { draw: (entries: readonly LiveHighlightEntry[]) => drawn.push([...entries]) },
       sceneKind: () => (partScene ? 'part' : 'assembly'),
-      workspaceKey: async () => '/ws',
+      projectKey: async () => '/ws',
       refitModel,
       commands: new CommandRegistry({ index }),
       selection: {
@@ -630,7 +630,7 @@ describe('FlatViewService', () => {
     expect(container.style.getPropertyValue('--fluidcad-scene-bottom')).toBe(`${Math.round((900 - 104) * 0.42) + 6}px`);
   });
 
-  it('remembers per workspace whether it is open, the extents and the table\'s fold; reopens with the first part scene', async () => {
+  it('remembers per project whether it is open, the extents and the table\'s fold; reopens with the first part scene', async () => {
     const first = mountService();
     await settle();
     first.panel.setOpen(true);
@@ -1280,7 +1280,7 @@ describe('the Flat Pattern cell', () => {
       highlight: { draw: () => {} },
       sceneKind: () => 'part',
       sceneFacts: facts,
-      workspaceKey: async () => '/ws',
+      projectKey: async () => '/ws',
       commands,
       query: (async () => [lBracket()]) as PanelHostEnv['query'],
     });

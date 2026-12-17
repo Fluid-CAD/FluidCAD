@@ -315,7 +315,7 @@ describe('the Custom features button', () => {
 });
 
 describe('features from packages', () => {
-  it('lists the workspace first, then each package under its own heading', () => {
+  it('lists the project first, then each package under its own heading', () => {
     const h = mount();
     h.menu.add(spec('acme.boss', 'Boss', { package: { name: '@acme/kit', version: '0.1.0', availability: 'dependency' } }));
     h.menu.add(spec('ws.taper', 'Taper'));
@@ -324,7 +324,7 @@ describe('features from packages', () => {
     h.button.click();
     const panel = h.panel()!;
     const groups = [...panel.querySelectorAll<HTMLElement>('[data-group]')];
-    expect(groups.map(g => g.dataset.group)).toEqual(['workspace', '@acme/kit', '@beta/gears']);
+    expect(groups.map(g => g.dataset.group)).toEqual(['project', '@acme/kit', '@beta/gears']);
     expect(groups.map(g => [...g.children].map(c => c.textContent))).toEqual([['Bracket', 'Taper'], ['Boss'], ['Gear']]);
     expect(groups.every(g => g.className.includes('grid-cols-[repeat(3,'))).toBe(true);
     const headings = [...panel.querySelectorAll<HTMLElement>('[data-group-heading]')];
@@ -403,7 +403,7 @@ describe('features pinned to the toolbar', () => {
     h.pinOf('feature:ws.taper').click();
     h.pinOf('feature:acme.boss').click();
     expect(pinnedTools(h.container, '@beta/gears')).toEqual(['feature:beta.gear', 'feature:beta.rack']);
-    expect(barOrder(h.container)).toEqual(['workspace', '@acme/kit', '@beta/gears']);
+    expect(barOrder(h.container)).toEqual(['project', '@acme/kit', '@beta/gears']);
     expect(h.changes).toHaveBeenLastCalledWith([
       'custom:@acme/kit/feature:acme.boss',
       'custom:@beta/gears/feature:beta.gear',

@@ -449,9 +449,9 @@ export class FixtureStartHost implements StartScreenHost {
     }
   }
 
-  private progress(workspacePath: string, message: string): void {
+  private progress(projectPath: string, message: string): void {
     for (const handler of this.progressHandlers) {
-      handler({ workspacePath, message });
+      handler({ projectPath, message });
     }
   }
 }

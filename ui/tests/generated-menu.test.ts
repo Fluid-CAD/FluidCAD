@@ -104,11 +104,11 @@ describe('the assembly bar\'s Generate Parts dropdown', () => {
     await generated.refresh();
     wrap.querySelector('button')!.click();
     const headings = [...panel()!.querySelectorAll<HTMLElement>('[data-group-heading]')].map(h => h.dataset.groupHeading);
-    expect(headings).toEqual(['workspace', '@acme/cabinets', '@acme/gears']);
+    expect(headings).toEqual(['project', '@acme/cabinets', '@acme/gears']);
     const grids = [...panel()!.querySelectorAll<HTMLElement>('[data-group]')].map(grid =>
       [grid.dataset.group, [...grid.querySelectorAll('button')].map(b => b.textContent)]);
     expect(grids).toEqual([
-      ['workspace', ['Crate']],
+      ['project', ['Crate']],
       ['@acme/cabinets', ['Chest', 'Wardrobe']],
       ['@acme/gears', ['Rack']],
     ]);

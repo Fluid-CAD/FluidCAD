@@ -160,7 +160,7 @@ export type ToolPart = {
   /**
    * Set when the call needed the user's approval. `canAllowSession` says
    * whether "Allow for this session" is offered (never for actions outside
-   * the workspace); `canAllowAlways` whether "Always" is (a package install,
+   * the project); `canAllowAlways` whether "Always" is (a package install,
    * on an engine that can remember it). `decision` is set once the user
    * answered. `standing`: nothing was asked, because the user chose "Always"
    * before (`decision` is then `allow-always`). `canChooseTarget`: the card
@@ -404,7 +404,7 @@ export type VariantsPart = {
   type: 'variants';
   id: string;
   state: VariantsPartState;
-  /** The model file the variants are versions of, workspace-relative. */
+  /** The model file the variants are versions of, project-relative. */
   file: string;
   question?: string;
   variants: VariantTile[];
@@ -453,7 +453,7 @@ export type ParamKeptValue = { label: string; part?: string; value: ParamCardVal
 export type ParamsPart = {
   type: 'params';
   id: string;
-  /** The model file the parameters belong to, workspace-relative. */
+  /** The model file the parameters belong to, project-relative. */
   file: string;
   /** The same file as the engine names the model on screen (absolute): what a page compares with the file it shows. */
   absPath: string;
@@ -511,7 +511,7 @@ export type ShowItem = { n: number; color: string; label: string; target: ShowTa
 export type ShowPart = {
   type: 'show';
   id: string;
-  /** The model file the items are of, workspace-relative. */
+  /** The model file the items are of, project-relative. */
   file: string;
   /** The same file as the engine names the model on screen (absolute): what a page compares with the file it shows. */
   absPath: string;
@@ -537,7 +537,7 @@ export type TurnRecord = {
   /** Set when the turn ended; a turn without it was cut off by an engine restart. */
   endedAt?: string;
   endReason?: 'done' | 'interrupted' | 'error';
-  /** Workspace-relative paths the turn changed (has checkpoints for), in order. */
+  /** Project-relative paths the turn changed (has checkpoints for), in order. */
   files?: string[];
   /** Set when the turn's changes were reverted. */
   revertedAt?: string;
@@ -607,7 +607,7 @@ export type ChatEvent =
   | { type: 'usage'; turnId?: string; inputTokens?: number; outputTokens?: number; costUsd?: number }
   /**
    * The turn kept a copy of a file before changing it. `files` is every file
-   * the turn has a copy of so far (workspace-relative): the turn is
+   * the turn has a copy of so far (project-relative): the turn is
    * revertible while it is not empty.
    */
   | { type: 'checkpoint'; turnId: string; files: string[] }

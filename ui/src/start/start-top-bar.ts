@@ -4,14 +4,14 @@ import { shortenPath } from './format';
 export type StartTopBarHandlers = {
   openProject(): Promise<void>;
   newProject(): Promise<void>;
-  /** A new package workspace: the page asks its name first (U2, U5), then where it goes. */
+  /** A new package project: the page asks its name first (U2, U5), then where it goes. */
   newPackage(): Promise<void>;
 };
 
 /**
  * The start screen's top bar, built like the product's: the same height,
  * surface and border, with the brand where the product's sits. Where a
- * project's bar names the workspace, this one says what to do; the three
+ * project's bar names the project, this one says what to do; the three
  * project actions sit at the right — Open Project, New Package and New
  * Project, the last one leading.
  */

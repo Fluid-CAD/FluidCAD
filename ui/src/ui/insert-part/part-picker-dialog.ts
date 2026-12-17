@@ -12,9 +12,9 @@ type OpenPick = {
 
 /**
  * The part picker for panels (`docs/workspace-panels-plan.md`, WP 5.10): a
- * panel asks the user to choose parts and assemblies of the workspace, and
+ * panel asks the user to choose parts and assemblies of the project, and
  * is told what was chosen. The grid is the Insert dialog's
- * ({@link PartPicker}): the workspace's files, the parts of the packages the
+ * ({@link PartPicker}): the project's files, the parts of the packages the
  * project pins, and, behind Show library parts, those of the library's
  * packages the project does not pin. Generated definitions are not listed:
  * they are built by their own dialog, not from a file's literals.
@@ -182,7 +182,7 @@ export class PartPickerDialog {
       quantities: request.quantities,
       generated: false,
       words: {
-        noFiles: 'No part or assembly files in this workspace.',
+        noFiles: 'No part or assembly files in this project.',
         nothingFound: 'Nothing to choose from.',
         nothingInProject: 'Nothing to choose from in this project. Turn on Show library parts to see your library.',
         tileTip: entry => (request.quantities ? `Add one ${entry.displayName}` : `Choose ${entry.displayName}`),

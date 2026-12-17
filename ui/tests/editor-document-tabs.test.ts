@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // no other file loads (Monaco's, the editor's pane, store and picker) are fakes.
 
 const fake = vi.hoisted(() => ({
-  /** The workspace's files, relative. */
+  /** The project's files, relative. */
   files: ['a.part.js', 'project.params.js', 'helper.js', 'b.steps.json', 'c.steps.json', 'reports/sweep.html', 'old.htm'],
   /** What the server answers `GET /api/file-kinds` with; null for a server without the route. */
   kinds: null as unknown[] | null,
@@ -42,12 +42,12 @@ function serve(url: string, init?: RequestInit): Promise<unknown> {
   switch (url) {
     case 'api/file-kinds':
       return fake.kinds ? answer(200, { kinds: fake.kinds, ...(fake.refused.length > 0 ? { refused: fake.refused } : {}) }) : answer(404, { error: 'Not found' });
-    case 'api/workspace/editor-state':
+    case 'api/project/editor-state':
       return answer(200, body ?? fake.editorState);
     case 'api/files/open':
       // A nesting job is about the part it names: the server renders it and names it.
       if (body.path.endsWith('.job.json')) {
-        // Named as the editor's tab names it, absolute: answered from the workspace's root, as the server answers.
+        // Named as the editor's tab names it, absolute: answered from the project's root, as the server answers.
         const rel = body.path.replace(/^\/ws\//, '');
         return answer(200, { success: true, path: rel, absPath: `/ws/${rel}`, subject: { path: 'a.part.js', absPath: '/ws/a.part.js' } });
       }
@@ -113,11 +113,11 @@ vi.mock('../src/editor/editor-pane', () => ({
   },
 }));
 vi.mock('../src/editor/models', () => ({
-  WorkspaceModels: class {
+  ProjectModels: class {
     private readonly entries = new Map<string, any>();
-    workspacePath: string | null = null;
-    async loadWorkspace() {
-      this.workspacePath = '/ws';
+    projectPath: string | null = null;
+    async loadProject() {
+      this.projectPath = '/ws';
       for (const path of fake.files) {
         this.add(path);
       }
@@ -194,7 +194,7 @@ async function install() {
     scene,
     highlight: { draw: () => {} },
     sceneKind: () => 'part',
-    workspaceKey: async () => '/ws',
+    projectKey: async () => '/ws',
   });
   const shown: string[] = [];
   const steps = host.register(STEPS, { mount: () => ({ onShow: (args?: unknown) => shown.push(JSON.stringify(args)) }) });
@@ -279,7 +279,7 @@ async function quickOpen(path: string): Promise<void> {
 const tabAsk = (path: string): HtmlViewFileRequest => ({ path, tab: true, reveal: false });
 
 describe('EditorSurface document tabs', () => {
-  it('reads the file kinds from the server once, as it loads the workspace', async () => {
+  it('reads the file kinds from the server once, as it loads the project', async () => {
     await install();
     expect(requested('api/file-kinds')).toHaveLength(1);
     expect(FileKinds.documentOf('/ws/x.steps.json')).toEqual(STEPS_KIND);

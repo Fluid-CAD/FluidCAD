@@ -1,5 +1,5 @@
 import { monaco } from './monaco-setup';
-import type { WorkspaceModels } from './models';
+import type { ProjectModels } from './models';
 import { postCodeEdit } from './host/transforms';
 
 /**
@@ -18,7 +18,7 @@ const BREAKPOINT_LINE = /^\s*breakpoint\s*\(\s*\)\s*;?\s*$/;
 const GLYPH_CLASS = 'fluidcad-breakpoint-glyph';
 
 export interface BreakpointsDeps {
-  models: WorkspaceModels;
+  models: ProjectModels;
   /** Apply `newCode` the same way every other transform result is applied. */
   applyCode(absPath: string, newCode: string): void;
 }

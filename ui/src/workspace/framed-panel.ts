@@ -14,7 +14,10 @@ import type { ModelBuild, ModelBuildOutcome, ModelBuildParameters, ModelBuildQue
 import type {
   PanelContext, PanelInstance, PanelLayout, PanelModelRequest, PanelModule, PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSelection,
 } from './panel';
-import { PICK_KINDS, PanelPicks, type PanelParts, type PartDescription, type PartPick, type PartPickSession, type PartsPickOptions } from './panel-picks';
+import {
+  PICK_KINDS, PanelPicks, type PanelParts, type PartDescription, type PartPick, type PartPickSession, type PartsPickOptions, type PickRef,
+} from './panel-picks';
+import { PanelPicksMenu } from './panel-picks-menu';
 import { SandboxedFrame } from './sandboxed-frame';
 
 /**
@@ -109,9 +112,10 @@ export type FramedPanelDeps = {
   parts?: PanelParts;
   /**
    * Where what the frame picked is kept, by panel and by document, out of
-   * the frame's reach; default a store of this panel's own. The page lends
-   * one store to all its framed panels so a later package can keep picks
-   * past the frame (D30) and build what a frame picked (WP 5.11b.4).
+   * the frame's reach; default a store of this panel's own, for the page's
+   * life. The page lends one store to all its framed panels, which keeps
+   * the picks past the frame and the page (D30, WP 5.12) and is what a
+   * build of a picked model is checked against (WP 5.11b.4).
    */
   picks?: PanelPicks;
   /**
@@ -223,6 +227,12 @@ type FrameLife = {
   readonly models: Map<number, FrameModel>;
   /** The number of the last model the frame built: the next is one more, never one the frame was answered before. */
   modelCount: number;
+  /**
+   * The picks the frame knows it may use, as JSON of what it would be told:
+   * what they were at its `hello`, and after each change it made itself or
+   * was told of. A change that leaves them so is not told.
+   */
+  picksTold: string;
 };
 
 /**
@@ -267,11 +277,17 @@ type FrameLife = {
  * is the page's active element, which a click into it makes it); from the
  * title bar, a button the manifest declares with `pick` opens it, and the
  * frame is told `parts-picked`. One picker at a time for the whole page.
- * What the frame was told it picked is its grant, kept by the host
+ * What the frame was told it picked is the panel's grant, kept by the host
  * ({@link PanelPicks}, by panel and document), never by the frame: it may
- * describe those picks (`parts.describe`) and nothing else, for the
- * frame's life; taking the frame down clears them and closes a picker it
- * opened.
+ * describe those picks (`parts.describe`) and build them, and nothing
+ * else. The grant outlives the frame (WP 5.12, D30): the next frame of
+ * the panel on the same document holds the same picks (`parts.picked`)
+ * until the user removes them from the title bar, where the host shows
+ * them ({@link PanelPicksMenu}), or the frame forgets them itself
+ * (`parts.forget`). A change the frame did not make itself — a removal in
+ * the title bar, a picked file renamed or deleted — is told as
+ * `picks-changed`. Taking the frame down closes a picker it opened; the
+ * picks stay.
  *
  * A panel with `scene:read` takes pictures of the model on screen
  * (`model.screenshot`) and reads its parameters (`model.parameters`,
@@ -297,7 +313,8 @@ type FrameLife = {
  * ({@link FRAME_HANDLE_METHODS}), where the handle is checked instead. A
  * frame holds at most {@link FRAME_MAX_MODELS} handles, at most
  * {@link FRAME_MAX_WAITING_MODELS} of them waiting; they go with the frame,
- * each released, a build still waiting dropped.
+ * each released, a build still waiting dropped: a later frame builds again,
+ * from the picks the panel still holds.
  */
 export class FramedPanel implements PanelInstance {
   /**
@@ -484,13 +501,22 @@ export class FramedPanel implements PanelInstance {
       if (life.picker !== null || parts.picking()) {
         throw new FrameRefusal('busy', 'parts.pick: a part picker is open already.');
       }
-      return panel.pickParts(life, options).then((picked) => {
-        // The keyboard back where the user clicked.
+      // The keyboard back where the user clicked, whatever the answer.
+      const refocus = () => {
         if (life === panel.life) {
           life.frame.element.focus();
         }
-        return { result: picked === null ? null : { picked } };
-      });
+      };
+      return panel.pickParts(life, options).then(
+        (picked) => {
+          refocus();
+          return { result: picked === null ? null : { picked } };
+        },
+        (err) => {
+          refocus();
+          throw err;
+        },
+      );
     },
     'parts.describe': async (panel, params, life) => {
       const { path, exportName } = FramedPanel.record(params, ['path', 'exportName']);
@@ -512,6 +538,34 @@ export class FramedPanel implements PanelInstance {
         throw new FrameRefusal('failed', FramedPanel.reasonOf(err, `FluidCAD could not describe ${pick.exportName}.`));
       }
       return { result: FramedPanel.descriptionOf(pick, description) };
+    },
+    'parts.picked': (panel, params, life) => {
+      if (params !== null) {
+        throw new FrameRefusal('bad-params', 'parts.picked takes no params.');
+      }
+      const picked = panel.framePicks(life);
+      life.picksTold = JSON.stringify(picked);
+      return { result: { picked } };
+    },
+    'parts.forget': (panel, params, life) => {
+      const { picks } = FramedPanel.record(params === null ? {} : params, ['picks']);
+      let which: PickRef[] | null = null;
+      if (picks !== undefined) {
+        if (!Array.isArray(picks)) {
+          throw new FrameRefusal('bad-params', 'parts.forget: "picks" is a list of { path, exportName }, as parts.picked answers them; left out, every pick.');
+        }
+        which = picks.map((pick) => {
+          const { path, exportName } = FramedPanel.record(pick, ['path', 'exportName']);
+          if (typeof path !== 'string' || path === '' || typeof exportName !== 'string' || exportName === '') {
+            throw new FrameRefusal('bad-params', 'parts.forget: each of "picks" is { path, exportName }, as parts.picked answers them.');
+          }
+          return { path, exportName };
+        });
+      }
+      // A pick the panel does not hold is passed over, as a model released twice.
+      panel.picks.forget(panel.panel.spec.id, life.document, which, life);
+      life.picksTold = JSON.stringify(panel.framePicks(life));
+      return {};
     },
     'model.screenshot': (panel, params, life) => {
       const { model: handle, ...fields } = FramedPanel.record(params, [...PICTURE_FIELDS, 'model']);
@@ -592,6 +646,10 @@ export class FramedPanel implements PanelInstance {
   private readonly commandIds: ReadonlySet<string>;
   /** What the frame was told it picked, by panel and document. */
   private readonly picks: PanelPicks;
+  /** The parts the panel can use, in its title bar: the host's button and the list it opens. */
+  private readonly picksMenu: PanelPicksMenu;
+  /** Stops this panel being told when the picks change. */
+  private readonly stopPicks: () => void;
   private readonly themes: Pick<typeof FrameThemes, 'read' | 'observe'>;
   private readonly errors = new FrameErrors();
   private readonly stage: HTMLElement;
@@ -640,9 +698,18 @@ export class FramedPanel implements PanelInstance {
     this.stage = ref('stage');
     this.leftNotice = ref('left');
     this.stalledNotice = ref('stalled');
+    // The parts the panel can use, beside it: the host's too. A removal there is not the frame's doing, so it is told.
+    this.picksMenu = new PanelPicksMenu({
+      title: panel.spec.title,
+      host: panel.root,
+      list: () => this.picks.list(panel.spec.id, this.picksDocument),
+      remove: which => void this.picks.forget(panel.spec.id, this.picksDocument, which, this.picksMenu),
+    });
     // The badge in the host's title bar, the list over the page: neither is the frame's to draw.
-    panel.header.append(this.errors.badge);
+    panel.header.append(this.errors.badge, this.picksMenu.button);
     panel.body.prepend(this.errors.list);
+    this.stopPicks = this.picks.subscribe(origin => this.picksChanged(origin));
+    this.picksMenu.sync();
     ref<HTMLButtonElement>('left-reload').addEventListener('click', () => this.load());
     ref<HTMLButtonElement>('stalled-reload').addEventListener('click', () => this.load());
 
@@ -665,6 +732,15 @@ export class FramedPanel implements PanelInstance {
   }
 
   /**
+   * The document whose picks the title bar shows: the one the frame on
+   * screen was built for, else the one whose tab holds the panel now; null
+   * for none.
+   */
+  private get picksDocument(): string | null {
+    return this.life ? this.life.document : this.panel.document;
+  }
+
+  /**
    * Opened, or opened again: a frame that is up is told the new arguments;
    * else one is built. A frame is built anew too when the panel is now held
    * open by another document, or by none: a frame reads and writes only the
@@ -682,6 +758,7 @@ export class FramedPanel implements PanelInstance {
 
   /** A closed panel has no frame: the package's code stops with it. */
   onHide(): void {
+    this.picksMenu.close();
     this.takeDown();
     this.leftNotice.classList.add('hidden');
     this.stalledNotice.classList.add('hidden');
@@ -747,6 +824,8 @@ export class FramedPanel implements PanelInstance {
 
   dispose(): void {
     this.takeDown();
+    this.stopPicks();
+    this.picksMenu.dispose();
   }
 
   /** A new frame on the panel's page, in place of the one there and of any notice. */
@@ -762,7 +841,7 @@ export class FramedPanel implements PanelInstance {
     const life: FrameLife = {
       frame: null!, document: this.panel.document, token: null, pending: 0, windowStart: 0, windowCount: 0,
       queries: new AbortController(), pick: null, picks: 0, lit: false, sessionTold: '', hover: null, stopSelection: null,
-      picker: null, models: new Map(), modelCount: 0,
+      picker: null, models: new Map(), modelCount: 0, picksTold: '[]',
     };
     life.frame = new SandboxedFrame(this.stage, {
       url: this.deps.url,
@@ -776,6 +855,8 @@ export class FramedPanel implements PanelInstance {
       onLeft: () => this.left(),
     });
     this.life = life;
+    // The title bar shows the picks of the document this frame is for.
+    this.picksMenu.sync();
     this.helloTimer = setTimeout(() => this.stalled(life), FRAME_HELLO_TIMEOUT_MS);
     this.stopTheme = this.themes.observe(theme => this.tell('theme', FramedPanel.themeOf(theme)));
     if (this.sends('selection')) {
@@ -804,17 +885,17 @@ export class FramedPanel implements PanelInstance {
         life.lit = false;
         this.panel.model.highlight([]);
       }
-      // And what it picked: the picker it opened closes, its grants end.
+      // And the picker it opened closes. What it picked stays the panel's, for its next frame on this document (WP 5.12).
       const picker = life.picker;
       life.picker = null;
       picker?.cancel();
-      this.picks.clear(this.panel.spec.id, life.document);
       // And the models it built: each released, a build that still waits dropped; an outcome that comes later is told nobody.
       const models = [...life.models.values()];
       life.models.clear();
       for (const held of models) {
         this.panel.models.release(held.build);
       }
+      this.picksMenu.sync();
     }
     this.stage.classList.add('hidden');
     // How the buttons looked was the page's doing (command.set): the next page starts with them as declared.
@@ -870,6 +951,8 @@ export class FramedPanel implements PanelInstance {
     life.token = crypto.randomUUID();
     const sessionValues = this.values(this.panel.session);
     life.sessionTold = JSON.stringify(sessionValues);
+    // What it may use from here: it asks with parts.picked, and is told a change.
+    life.picksTold = JSON.stringify(this.framePicks(life));
     const init: FrameInit = {
       type: 'init',
       api: FRAME_API_VERSION,
@@ -1478,7 +1561,8 @@ export class FramedPanel implements PanelInstance {
    * Open the part picker for the frame of `life`, under the panel's title.
    * Answers what the frame is to be told it picked, null when the user
    * cancelled or the frame is gone; what is answered is granted to the
-   * frame first.
+   * panel first. Rejects (`busy`) when the panel would hold more picks
+   * than it may ({@link PanelPicks.MAX}): nothing is granted.
    */
   private pickParts(life: FrameLife, options: PartsPickOptions): Promise<FramePick[] | null> {
     const session = this.deps.parts!.pick({ ...options, panel: this.panel.spec.title });
@@ -1489,7 +1573,13 @@ export class FramedPanel implements PanelInstance {
     );
   }
 
-  /** The picker of `session` closed with `picks`: those a frame may be told, kept as its grant while the frame is the one on screen. */
+  /**
+   * The picker of `session` closed with `picks`: those a frame may be told,
+   * kept as the panel's grant for the frame's document while the frame is
+   * the one on screen. The frame is not told of its own grant
+   * (`picks-changed`): it is answered. Refused whole (`busy`) past the
+   * panel's limit, with a sentence that says to remove some first.
+   */
   private grant(life: FrameLife, session: PartPickSession, picks: readonly PartPick[] | null): FramePick[] | null {
     if (life.picker === session) {
       life.picker = null;
@@ -1509,15 +1599,48 @@ export class FramedPanel implements PanelInstance {
     if (told.length === 0) {
       return null;
     }
-    this.picks.grant(this.panel.spec.id, life.document, kept);
+    if (!this.picks.grant(this.panel.spec.id, life.document, kept, life)) {
+      throw new FrameRefusal('busy', `parts.pick: ${this.panel.spec.title} can use at most ${PanelPicks.MAX} parts here, `
+        + 'and these would take it past that: remove some first (parts.forget, or the list in the panel\'s title bar), then pick again.');
+    }
+    life.picksTold = JSON.stringify(this.framePicks(life));
     return told;
+  }
+
+  /** What the frame of `life` may use now, as it is told it: the panel's picks for its document, each made anew ({@link pickOf}). */
+  private framePicks(life: FrameLife): FramePick[] {
+    return this.picks.list(this.panel.spec.id, life.document)
+      .map(pick => FramedPanel.pickOf(pick))
+      .filter((pick): pick is FramePick => pick !== null);
+  }
+
+  /**
+   * The picks changed, by `origin`: the title bar shows them as they are,
+   * and the frame on screen is told `picks-changed` when what it may use
+   * is not what it knows — unless it made the change itself (its own
+   * `parts.pick`, `parts-picked` or `parts.forget`, which it was answered).
+   */
+  private picksChanged(origin: unknown): void {
+    this.picksMenu.sync();
+    const life = this.life;
+    if (!life || life.token === null || origin === life) {
+      return;
+    }
+    const picked = this.framePicks(life);
+    const told = JSON.stringify(picked);
+    if (told !== life.picksTold) {
+      life.picksTold = told;
+      this.tell('picks-changed', { picked });
+    }
   }
 
   /**
    * A title bar button declared with `pick` was pressed: the picker opens
    * for the frame on screen, and the frame is told what the user chose. A
    * press before the frame's hello, with a picker up, or with no picker
-   * lent, does nothing; a cancel tells nothing.
+   * lent, does nothing; a cancel tells nothing. A choice past the panel's
+   * limit is told nobody: the list of what the panel holds opens, saying
+   * to remove some first.
    */
   private pickFromButton(button: string, options: PartsPickOptions): void {
     const life = this.life;
@@ -1525,11 +1648,23 @@ export class FramedPanel implements PanelInstance {
     if (!life || life.token === null || !parts || life.picker !== null || parts.picking()) {
       return;
     }
-    void this.pickParts(life, options).then((picked) => {
-      if (picked !== null && life === this.life) {
-        this.tell('parts-picked', { button, picked });
-      }
-    });
+    void this.pickParts(life, options).then(
+      (picked) => {
+        if (picked !== null && life === this.life) {
+          this.tell('parts-picked', { button, picked });
+        }
+      },
+      () => {
+        if (life === this.life) {
+          this.picksMenu.open(FramedPanel.fullNote(this.panel.spec.title));
+        }
+      },
+    );
+  }
+
+  /** What the title bar's list says when the user chose more than the panel may hold. */
+  static fullNote(title: string): string {
+    return `${title} can use at most ${PanelPicks.MAX} parts here. Remove some, then choose again.`;
   }
 
   /**

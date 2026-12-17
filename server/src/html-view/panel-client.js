@@ -14,6 +14,8 @@
 //   panel.document.write(text)     a promise; puts `text` in that file, as the editor saves it
 //   panel.parts.pick(options)      a promise of { picked: [{ path, exportName, kind, name, quantity? }] }, or null
 //   panel.parts.describe(part)     a promise of a picked part's parameters, configuration rows and picture
+//   panel.parts.picked()           a promise of { picked: [...] }: the parts the panel may use now, as parts.pick answered them
+//   panel.parts.forget(parts)      a promise; the panel no longer uses those parts (left out, any of them)
 //   panel.model.screenshot(opts)   a promise of { png }: a picture of the model on screen, as a data URL
 //   panel.model.parameters()       a promise of the model on screen's parameters, rows and the project's parameters
 //   panel.model.build(options)     a promise of a model built off screen, once it is built (see below)
@@ -39,8 +41,18 @@
 // user activation), and resolves when the user closes it, with no time limit.
 // A title bar button the manifest declares with `pick` opens it too, and the
 // page hears 'parts-picked' with { button, picked }. What the page was told it
-// picked, it may describe with panel.parts.describe(part), for as long as the
-// frame lives; nothing else.
+// picked, it may describe with panel.parts.describe(part) and build (below);
+// nothing else.
+//
+// What the user picked for a panel stays the panel's past the page: FluidCAD
+// keeps it for the panel and the document it was opened on, until the user
+// removes it from the panel's title bar, where FluidCAD lists it, or the page
+// calls panel.parts.forget(parts) (each { path, exportName }; left out, all).
+// A page that starts asks panel.parts.picked() for what it may use, and hears
+// 'picks-changed' with { picked }, the whole list, when it changes by anything
+// but its own pick or forget: a removal in the title bar, a picked file
+// renamed (its path is the new one) or deleted (it is gone). A panel holds at
+// most 256 picks for a document: a pick past that is refused ('busy').
 //
 // A panel with "scene:read" may also take a picture of the model on screen,
 // panel.model.screenshot({ width, height, view, transparent, fitToModel }),
@@ -327,6 +339,20 @@
       describe: function (part) {
         var given = record(part);
         return request('parts.describe', { path: given.path, exportName: given.exportName });
+      },
+      picked: function () {
+        return request('parts.picked');
+      },
+      forget: function (parts) {
+        if (parts === undefined || parts === null) {
+          return request('parts.forget', {});
+        }
+        // Each by its file and its export, whatever else the object holds; anything but a list the host refuses.
+        var picks = Array.isArray(parts) ? parts.map(function (part) {
+          var given = record(part);
+          return { path: given.path, exportName: given.exportName };
+        }) : parts;
+        return request('parts.forget', { picks: picks });
       }
     },
     model: {

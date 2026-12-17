@@ -23,7 +23,7 @@ type Panel = {
   session: { get(key: string, fallback?: unknown): any; set(key: string, value: unknown): Promise<any> };
   command(id: string): { set(look: { pressed?: boolean; hidden?: boolean }): Promise<any> };
   document: { read(): Promise<{ text: string }>; write(text: string): Promise<any> };
-  parts: { pick(options?: unknown): Promise<any>; describe(part: unknown): Promise<any> };
+  parts: { pick(options?: unknown): Promise<any>; describe(part: unknown): Promise<any>; picked(): Promise<any>; forget(parts?: unknown): Promise<any> };
   model: { screenshot(options?: unknown): Promise<any>; parameters(options?: unknown): Promise<any>; build(options?: unknown): Promise<any> };
   theme: any;
   layout: any;
@@ -373,6 +373,32 @@ describe('panel-client.js', () => {
     const data = { button: 'add', picked: [{ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A' }] };
     tell(envelope({ type: 'event', name: 'parts-picked', data }));
     expect(heard).toEqual([data]);
+  });
+
+  it('lists the parts the panel may use and forgets some or all, each by its path and export; hears picks-changed (WP 5.12)', async () => {
+    const panel = page.fluidcad!.panel;
+    tell(init());
+    const picked = panel.parts.picked();
+    void panel.parts.forget([{ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A', quantity: 2 }, { path: 'parts/b.part.js', exportName: 'b' }]);
+    void panel.parts.forget();
+    void panel.parts.forget(null);
+    // Anything but a list goes as it is: the host refuses it.
+    void panel.parts.forget('all');
+    await settle();
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'parts.picked', params: undefined },
+      { method: 'parts.forget', params: { picks: [{ path: 'parts/a.part.js', exportName: 'a' }, { path: 'parts/b.part.js', exportName: 'b' }] } },
+      { method: 'parts.forget', params: {} },
+      { method: 'parts.forget', params: {} },
+      { method: 'parts.forget', params: { picks: 'all' } },
+    ]);
+    const answer = { picked: [{ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A' }] };
+    tell(envelope({ type: 'response', id: requests()[0].id, ok: true, result: answer }));
+    await expect(picked).resolves.toEqual(answer);
+    const heard: any[] = [];
+    panel.on('picks-changed', data => heard.push(data));
+    tell(envelope({ type: 'event', name: 'picks-changed', data: { picked: [] } }));
+    expect(heard).toEqual([{ picked: [] }]);
   });
 
   it('takes a picture of the model on screen with the options given, and reads its parameters, each in 30 seconds', async () => {

@@ -1158,6 +1158,16 @@ const METHOD_CASES: Record<string, {
     },
     reached: () => page.describes.length === 1,
   },
+  // What the user picked for the panel before this frame: the frame is told it.
+  'parts.picked': {
+    before: () => grantPick(),
+    reached: () => responses().some(response => response.ok && JSON.stringify(response.result) === JSON.stringify({ picked: PICKED_TOLD })),
+  },
+  'parts.forget': {
+    params: { picks: [{ path: 'parts/bracket.part.js', exportName: 'bracket' }] },
+    before: () => grantPick(),
+    reached: () => JSON.stringify(picks.list(SHEETS.id, null)) === JSON.stringify([PICKED[1]]),
+  },
   'model.screenshot': { params: { width: 320, height: 200, view: 'iso-ftr' }, reached: () => page.pictures.length === 1 },
   'model.parameters': { reached: () => page.parameterReads === 1 },
   // A part the user picked for the panel: built with no permission at all.
@@ -1211,6 +1221,8 @@ const EVENT_CASES: Record<string, (own: Window, token: string) => void> = {
     escape();
   },
   'parts-picked': () => ref<HTMLButtonElement>('parts').click(),
+  // Granted by the page, not by the frame's own pick: the frame is told.
+  'picks-changed': () => grantPick(),
   'model-built': (own, token) => {
     grantPick();
     request(own, token, 'model.build', { model: PICKED_MODEL });
@@ -2122,7 +2134,7 @@ describe('FramedPanel: parts.describe', () => {
     expect(page.describes).toEqual([]);
   });
 
-  it('a pick lasts for the frame\'s life: the next frame of the panel, and a frame on another document, hold none', async () => {
+  it('a pick outlives the frame: the next frame of the panel on the same document holds it; a frame on another document holds none of it', async () => {
     let { own, token } = await picked();
     const first = request(own, token, 'parts.describe', { path: 'parts/bracket.part.js', exportName: 'bracket' });
     await settle();
@@ -2133,13 +2145,13 @@ describe('FramedPanel: parts.describe', () => {
     token = hello(own);
     const again = request(own, token, 'parts.describe', { path: 'parts/bracket.part.js', exportName: 'bracket' });
     await settle();
-    expect(responseTo(again).error.code).toBe('denied');
-    // Picked on a document: the frame of another document holds nothing of it.
+    expect(responseTo(again)).toMatchObject({ ok: true });
+    // Picked on a document: the frame of another document holds nothing of it, and the document keeps its own.
     ({ own, token } = await picked(true));
     expect(picks.list(SHEETS.id, JOB).map(pick => pick.exportName)).toEqual(['bracket', 'spacer']);
     const other = openOnDocument('/ws/cuts/other.job.json', { document: 'cuts/other.job.json', subject: null });
     const otherToken = hello(other);
-    expect(picks.list(SHEETS.id, JOB)).toEqual([]);
+    expect(picks.list(SHEETS.id, JOB).map(pick => pick.exportName)).toEqual(['bracket', 'spacer']);
     const elsewhere = request(other, otherToken, 'parts.describe', { path: 'parts/bracket.part.js', exportName: 'bracket' });
     await settle();
     expect(responseTo(elsewhere).error.code).toBe('denied');
@@ -2216,6 +2228,245 @@ describe('FramedPanel: a title bar button that opens the part picker', () => {
     for (const raw of [null, true, 'pick', [], undefined]) {
       expect(FramedPanel.buttonPickOf(raw)).toBeNull();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Picks kept past the frame (WP 5.12)
+// ---------------------------------------------------------------------------
+
+describe('FramedPanel: picks kept past the frame (WP 5.12)', () => {
+  /** The panel open by its launcher and greeted, its frame given the focus. */
+  function greeted(): { own: Window; token: string } {
+    const own = open();
+    const token = hello(own);
+    frame()!.focus();
+    return { own, token };
+  }
+  /** Turns of the event loop until `condition` holds. */
+  async function until(condition: () => boolean): Promise<void> {
+    for (let turn = 0; turn < 200 && !condition(); turn++) {
+      await settle();
+    }
+    expect(condition()).toBe(true);
+  }
+  const changes = () => events('picks-changed').map(event => event.data);
+  const rows = () => [...panel.surface.root.querySelectorAll<HTMLElement>('[data-ref="panel-pick"]')].map(row => [
+    row.querySelector('[data-ref="panel-pick-name"]')!.textContent,
+    row.querySelector('[data-ref="panel-pick-file"]')!.textContent,
+  ]);
+  const removeRow = (at: number) => panel.surface.root.querySelectorAll<HTMLButtonElement>('[data-ref="panel-pick-remove"]')[at].click();
+  const menu = () => panel.surface.root.querySelector<HTMLElement>('[data-ref="panel-picks-menu"]');
+  /** A part of the workspace, as the picker grants it. */
+  const part = (name: string): PartPick => ({ absPath: `/ws/parts/${name}.part.js`, path: `parts/${name}.part.js`, exportName: name, kind: 'part', name });
+
+  it('parts.picked answers what the panel holds for the frame\'s document, as a frame is told it: not another panel\'s, not another document\'s', async () => {
+    grantPick();
+    picks.grant(SHEETS.id, JOB, [part('job')]);
+    picks.grant('@acme/nest:other', null, [part('theirs')]);
+    const { own, token } = greeted();
+    expect(responseTo(request(own, token, 'parts.picked')).result).toEqual({ picked: PICKED_TOLD });
+    for (const never of ['/ws/', '/lib/', '0.1.0', 'absPath', 'job', 'theirs']) {
+      expect(JSON.stringify(sent).includes(never), never).toBe(false);
+    }
+    for (const params of [{}, 7, { picks: [] }]) {
+      expect(responseTo(request(own, token, 'parts.picked', params)).error, JSON.stringify(params))
+        .toEqual({ code: 'bad-params', message: 'parts.picked takes no params.' });
+    }
+    // The frame of the panel opened on the document holds the document's.
+    const onJob = openOnDocument();
+    const jobToken = hello(onJob);
+    expect(responseTo(request(onJob, jobToken, 'parts.picked')).result).toEqual({ picked: [{ path: 'parts/job.part.js', exportName: 'job', kind: 'part', name: 'job' }] });
+  });
+
+  it('the frame taken down keeps the picks and releases its models: the next frame of the panel lists them and builds them again', async () => {
+    let { own, token } = greeted();
+    request(own, token, 'parts.pick', { multiple: true });
+    await settle();
+    request(own, token, 'model.build', { model: PICKED_MODEL });
+    await until(() => events('model-built').length === 1);
+    panel.setOpen(false);
+    expect(page.releases).toBe(1);
+    expect(picks.list(SHEETS.id, null)).toEqual(PICKED);
+    ({ own, token } = greeted());
+    // The handle was the last frame's.
+    expect(responseTo(request(own, token, 'model.release', { model: 1 })).error.code).toBe('bad-params');
+    expect(responseTo(request(own, token, 'parts.picked')).result).toEqual({ picked: PICKED_TOLD });
+    const id = request(own, token, 'model.build', { model: { path: '@acme/kit/spacer.part.js', exportName: 'spacer' } });
+    expect(responseTo(id).result).toEqual({ model: 1 });
+    // From what the host kept: the version the user picked.
+    expect(page.builds.at(-1)).toEqual({ file: '/lib/@acme/kit/0.1.0/spacer.part.js', exportName: 'spacer', base: 'literals' });
+    await until(() => events('model-built').length === 1);
+    // Nothing of its own was told it as a change.
+    expect(changes()).toEqual([]);
+  });
+
+  it('parts.forget removes the picks named, or every one with none named; one not held is passed over; the frame is not told of its own', async () => {
+    grantPick();
+    const { own, token } = greeted();
+    const id = request(own, token, 'parts.forget', {
+      picks: [{ path: 'parts/bracket.part.js', exportName: 'bracket' }, { path: 'parts/none.part.js', exportName: 'none' }],
+    });
+    expect(responseTo(id)).toMatchObject({ ok: true, result: null });
+    expect(picks.list(SHEETS.id, null)).toEqual([PICKED[1]]);
+    // A forgotten pick is the panel's no more.
+    const built = request(own, token, 'model.build', { model: PICKED_MODEL });
+    expect(responseTo(built).error.code).toBe('denied');
+    expect(responseTo(request(own, token, 'parts.forget', { picks: [] }))).toMatchObject({ ok: true });
+    expect(picks.list(SHEETS.id, null)).toEqual([PICKED[1]]);
+    for (const params of [undefined, {}]) {
+      grantPick();
+      expect(responseTo(request(own, token, 'parts.forget', params))).toMatchObject({ ok: true });
+      expect(picks.list(SHEETS.id, null)).toEqual([]);
+    }
+    for (const params of [7, { picks: 'all' }, { picks: [{ path: 'a.part.js' }] }, { picks: [{ path: 'a.part.js', exportName: 'a', kind: 'part' }] }, { picks: [7] }, { all: true }]) {
+      expect(responseTo(request(own, token, 'parts.forget', params)).error.code, JSON.stringify(params)).toBe('bad-params');
+    }
+    // Only the page's own grants were told (grantPick above, the first after the spacer it still held), never the frame's forgets.
+    expect(changes()).toEqual([{ picked: [PICKED_TOLD[1], PICKED_TOLD[0]] }, { picked: PICKED_TOLD }]);
+  });
+
+  it('picks-changed: told when the user removes picks in the title bar, one or all; never for the frame\'s own pick or another panel\'s change', async () => {
+    const { own, token } = greeted();
+    request(own, token, 'parts.pick', { multiple: true });
+    await settle();
+    // The title bar's pick button: the frame is told parts-picked, not a change.
+    ref<HTMLButtonElement>('parts').click();
+    await settle();
+    expect(events('parts-picked')).toHaveLength(1);
+    picks.grant('@acme/nest:other', null, [part('theirs')]);
+    picks.grant(SHEETS.id, JOB, [part('job')]);
+    expect(changes()).toEqual([]);
+    ref<HTMLButtonElement>('panel-picks').click();
+    expect(rows()).toEqual([['Bracket', 'parts/bracket.part.js'], ['Spacer', '@acme/kit/spacer.part.js (0.1.0)']]);
+    removeRow(0);
+    expect(changes()).toEqual([{ picked: [PICKED_TOLD[1]] }]);
+    // The list stays open, one row less.
+    expect(rows()).toEqual([['Spacer', '@acme/kit/spacer.part.js (0.1.0)']]);
+    ref<HTMLButtonElement>('panel-picks-remove-all').click();
+    expect(changes()).toEqual([{ picked: [PICKED_TOLD[1]] }, { picked: [] }]);
+    expect(picks.list(SHEETS.id, null)).toEqual([]);
+    // Nothing left: the list closes, the button hides; the other panel's and document's stay.
+    expect(menu()).toBeNull();
+    expect(hidden(ref('panel-picks'))).toBe(true);
+    expect(picks.list('@acme/nest:other', null)).toHaveLength(1);
+    expect(picks.list(SHEETS.id, JOB)).toHaveLength(1);
+  });
+
+  it('picks-changed: told when a picked file is renamed (its pick is of the new path) or deleted (it is gone), and when it is back on disk', async () => {
+    const { own, token } = greeted();
+    request(own, token, 'parts.pick', { multiple: true });
+    await settle();
+    picks.fileRenamed('/ws/parts/bracket.part.js', '/ws/parts/plate.part.js');
+    const renamed = { ...PICKED_TOLD[0], path: 'parts/plate.part.js' };
+    expect(changes()).toEqual([{ picked: [renamed, PICKED_TOLD[1]] }]);
+    // Built from the new file; the old path is no pick now.
+    expect(responseTo(request(own, token, 'model.build', { model: PICKED_MODEL })).error.code).toBe('denied');
+    request(own, token, 'model.build', { model: { path: 'parts/plate.part.js', exportName: 'bracket' } });
+    expect(page.builds.at(-1)).toMatchObject({ file: '/ws/parts/plate.part.js', exportName: 'bracket' });
+    picks.fileRemoved('/ws/parts/plate.part.js');
+    expect(changes().at(-1)).toEqual({ picked: [PICKED_TOLD[1]] });
+    // A package's file is never the page's to rename or delete: its pick stays as picked.
+    picks.fileRemoved('/lib/@acme/kit/0.1.0/spacer.part.js');
+    picks.fileRenamed('/lib/@acme/kit/0.1.0/spacer.part.js', '/lib/@acme/kit/0.1.0/other.part.js');
+    expect(changes()).toHaveLength(2);
+    // The deleted file back on disk (a checkout): its pick is back where it was.
+    picks.fileAdded('/ws/parts/plate.part.js');
+    expect(changes().at(-1)).toEqual({ picked: [renamed, PICKED_TOLD[1]] });
+  });
+
+  it('a panel\'s document renamed carries its picks to the new name; deleted, they are gone, and the frame on it is told', async () => {
+    const own = openOnDocument();
+    const token = hello(own);
+    frame()!.focus();
+    request(own, token, 'parts.pick', { multiple: true });
+    await settle();
+    picks.fileRenamed(JOB, '/ws/cuts/sheet.job.json');
+    expect(picks.list(SHEETS.id, JOB)).toEqual([]);
+    expect(picks.list(SHEETS.id, '/ws/cuts/sheet.job.json')).toEqual(PICKED);
+    // The page enters the document again under its new name: the panel's next frame holds the picks.
+    const renamed = openOnDocument('/ws/cuts/sheet.job.json', { document: 'cuts/sheet.job.json', subject: null });
+    const renamedToken = hello(renamed);
+    expect(responseTo(request(renamed, renamedToken, 'parts.picked')).result).toEqual({ picked: PICKED_TOLD });
+    picks.fileRemoved('/ws/cuts/sheet.job.json');
+    expect(changes()).toEqual([{ picked: [] }]);
+    expect(picks.list(SHEETS.id, '/ws/cuts/sheet.job.json')).toEqual([]);
+  });
+
+  it(`holds at most ${PanelPicks.MAX} picks for a document: a pick past that is refused busy, nothing granted; from the title bar its list opens, saying so`, async () => {
+    const many = Array.from({ length: PanelPicks.MAX - 1 }, (_, at) => part(`p${at}`));
+    expect(picks.grant(SHEETS.id, null, many)).toBe(true);
+    const { own, token } = greeted();
+    const id = request(own, token, 'parts.pick', { multiple: true });
+    await settle();
+    expect(responseTo(id).error).toEqual({
+      code: 'busy',
+      message: `parts.pick: Sheets can use at most ${PanelPicks.MAX} parts here, and these would take it past that: `
+        + 'remove some first (parts.forget, or the list in the panel\'s title bar), then pick again.',
+    });
+    expect(picks.list(SHEETS.id, null)).toHaveLength(PanelPicks.MAX - 1);
+    // The keyboard is back in the frame.
+    expect(document.activeElement).toBe(frame());
+    // One that fits: the last place.
+    page.picked = [PICKED[0]];
+    const fits = request(own, token, 'parts.pick', {});
+    await settle();
+    expect(responseTo(fits).result).toEqual({ picked: [PICKED_TOLD[0]] });
+    expect(picks.list(SHEETS.id, null)).toHaveLength(PanelPicks.MAX);
+    // Chosen again, one held already takes no place.
+    frame()!.focus();
+    const again = request(own, token, 'parts.pick', {});
+    await settle();
+    expect(responseTo(again)).toMatchObject({ ok: true });
+    // From the title bar: the frame is told nothing, and the list says why.
+    page.picked = [PICKED[1]];
+    ref<HTMLButtonElement>('parts').click();
+    await settle();
+    expect(events('parts-picked')).toEqual([]);
+    expect(ref('panel-picks-note').textContent).toBe(`Sheets can use at most ${PanelPicks.MAX} parts here. Remove some, then choose again.`);
+    expect(picks.list(SHEETS.id, null)).toHaveLength(PanelPicks.MAX);
+  });
+
+  it('the title bar shows how many parts the panel can use for its document, and lists them by name and file, as text only', async () => {
+    const button = ref<HTMLButtonElement>('panel-picks');
+    expect(hidden(button)).toBe(true);
+    expect(button.hasAttribute('aria-label')).toBe(false);
+    grantPick();
+    expect(hidden(button)).toBe(false);
+    expect(ref('panel-picks-count').textContent).toBe('2');
+    expect(button.title).toBe('Parts Sheets can use');
+    expect(button.getAttribute('aria-label')).toBe('Parts Sheets can use: 2');
+    open();
+    button.click();
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(ref('panel-picks-heading').textContent).toBe('Sheets can read these and build them with other values');
+    expect(rows()).toEqual([['Bracket', 'parts/bracket.part.js'], ['Spacer', '@acme/kit/spacer.part.js (0.1.0)']]);
+    // A name is the workspace's text: never markup.
+    picks.grant(SHEETS.id, null, [{ ...part('odd'), name: '<img src=x onerror="window.__picked = 1">', quantity: 3 }]);
+    expect(menu()!.querySelector('img')).toBeNull();
+    expect(rows()[2]).toEqual(['<img src=x onerror="window.__picked = 1"> × 3', 'parts/odd.part.js']);
+    expect(ref('panel-picks-count').textContent).toBe('3');
+    // Esc closes it, once the press that opened it is past.
+    await settle();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(menu()).toBeNull();
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    // A press outside closes it too; the button toggles it.
+    button.click();
+    button.click();
+    expect(menu()).toBeNull();
+    button.click();
+    await settle();
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(menu()).toBeNull();
+    // The panel closed, its list is closed too.
+    button.click();
+    expect(menu()).not.toBeNull();
+    panel.setOpen(false);
+    expect(menu()).toBeNull();
+    // On a document: the document's picks, none here.
+    openOnDocument();
+    expect(hidden(button)).toBe(true);
   });
 });
 
@@ -2626,6 +2877,9 @@ describe('FramedPanel: models built off screen (model.build)', () => {
   it('tells a model-built only the fields the plan lists: never a path, an id, the files read, the parameters, or a compile error\'s source', async () => {
     const { own, token } = await ready();
     grantPick();
+    // The grant, made by the page, is told the frame; what follows is about the builds alone.
+    expect(events('picks-changed')).toHaveLength(1);
+    sent = [];
     page.buildAnswer = (body) => {
       if (body.configuration === 'Broken') {
         return [200, {
@@ -2901,7 +3155,7 @@ describe('PanelPicks: what the host holds of panels\' picks', () => {
     expect(store.list('@acme/nest:other', null)).toHaveLength(1);
   });
 
-  it('is the host\'s: a framed panel keeps what its frame picked there, with the absolute path, and clears it with the frame', async () => {
+  it('is the host\'s: a framed panel keeps what its frame picked there, with the absolute path, and keeps it when the frame goes', async () => {
     const own = open();
     const token = hello(own);
     frame()!.focus();
@@ -2909,7 +3163,9 @@ describe('PanelPicks: what the host holds of panels\' picks', () => {
     await settle();
     expect(picks.list(SHEETS.id, null)).toEqual(PICKED);
     panel.setOpen(false);
-    expect(picks.list(SHEETS.id, null)).toEqual([]);
+    expect(picks.list(SHEETS.id, null)).toEqual(PICKED);
+    panel.dispose();
+    expect(picks.list(SHEETS.id, null)).toEqual(PICKED);
   });
 });
 
@@ -2954,7 +3210,7 @@ describe('the frame bridge', () => {
       'data.query': 'scene:read',
       'selection.get': 'selection', 'selection.clear': 'selection', 'model.highlight': 'selection', 'model.pick': 'selection', 'model.endPick': 'selection',
       'document.read': null, 'document.write': null,
-      'parts.pick': null, 'parts.describe': null,
+      'parts.pick': null, 'parts.describe': null, 'parts.picked': null, 'parts.forget': null,
       'model.screenshot': 'scene:read', 'model.parameters': 'scene:read',
       'model.build': null, 'model.release': null,
     });
@@ -2962,7 +3218,7 @@ describe('the frame bridge', () => {
       show: null, layout: null, theme: null, command: null, state: null, session: null,
       scene: 'scene:read', 'active-row': 'scene:read',
       selection: 'selection', hover: 'selection', pick: 'selection', 'pick-cancelled': 'selection',
-      'parts-picked': null, 'model-built': null, 'model-changed': null,
+      'parts-picked': null, 'picks-changed': null, 'model-built': null, 'model-changed': null,
     });
     // No prototype: a name like "constructor" finds no row.
     expect('constructor' in FRAME_METHODS).toBe(false);

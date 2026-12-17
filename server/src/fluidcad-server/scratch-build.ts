@@ -4,11 +4,83 @@ import { createHash, randomUUID } from 'crypto';
 import type { FluidScriptKind } from '../file-kind.ts';
 import type { LengthUnit } from '../project-config.ts';
 import type { CompileError } from '../ws-protocol.ts';
-import type { SceneValidationReport } from '../../../lib/dist/index.js';
+import type { ParamDefinition, SceneValidationReport } from '../../../lib/dist/index.js';
+import type { ConfigurationRow } from '../../../lib/dist/param-registry.js';
 import type { RenderFingerprint } from '../render-inputs.ts';
 import { SceneMeshes, type MeshPayload } from '../scene-meshes/scene-meshes.ts';
 import type { SerializedAssembly } from './assembly-types.ts';
 import type { ObjectBuildError } from './render-types.ts';
+
+/**
+ * What a scratch build starts from before the request's own `params` and
+ * `configuration` (`docs/offscreen-models-plan.md`, D28):
+ *
+ * - `session`: what a render of the file would show now — the file's
+ *   Parameters-panel overrides and its active `configurations()` row. The
+ *   model on screen, built differently; the chat's candidates and
+ *   `try_build`.
+ * - `literals`: the file's `param()` literals and nothing of any session,
+ *   even when the file is the one on screen — a model a panel was given by
+ *   a pick.
+ */
+export type ScratchBuildBase = 'session' | 'literals';
+
+/**
+ * Which {@link ScratchBuildStore} keeps a build: `scratch`, the chat's
+ * candidates and `try_build`; `panel`, the panels' off-screen models. Two
+ * stores so neither pushes the other's builds out.
+ */
+export type ScratchBuildStoreName = 'scratch' | 'panel';
+
+/**
+ * A provider to ask about a scratch build's scene while it still exists
+ * (`SceneManager.query`): its id, and the arguments a query would send
+ * (parsed JSON; absent for none).
+ */
+export type ScratchBuildQuery = { provider: string; args?: unknown };
+
+/**
+ * What one {@link ScratchBuildQuery} answered, in the order the request
+ * named them: the provider's `value` (plain JSON, copied before the scene
+ * was freed), or why it gave none — `error`, the message, and `name`, the
+ * error's name (`UnknownProviderError` for an id nobody registered,
+ * `ProviderArgsError` for arguments the provider refuses, `Error` for a
+ * provider that failed). A query's failure is its own answer, never the
+ * build's.
+ */
+export type ScratchBuildAnswer =
+  | { provider: string; args?: unknown; value: unknown }
+  | { provider: string; args?: unknown; error: string; name: string };
+
+/**
+ * One parameter a scratch build declared, as the engine's registry holds it
+ * (`ParamDefinition`) without where it was written (`sourceLocation`, `part`):
+ * no workspace path travels with it. `currentValue` is the value the build
+ * ran with; `body` names the `part()` or `assembly()` that declared it (with
+ * the label, its `ParamKey`); `configuredValue` is the active row's cell.
+ */
+export type ScratchBuildParam = Omit<ParamDefinition, 'sourceLocation' | 'part'>;
+
+/** The `configurations()` rows a scratch build declared and the one it ran with (`'Default'`: the literals). */
+export type ScratchBuildConfigurations = {
+  active: string;
+  /** Every row name, in declaration order; empty when no body declared a table. */
+  names: string[];
+  rows: Record<string, ConfigurationRow>;
+};
+
+/**
+ * One export of the built file that a scratch build built: its name, what
+ * it defines, the display name of the part or assembly, and for a part the
+ * id of its root row among the build's meshes (null for an assembly, whose
+ * rows are its parts' templates, and on an engine that cannot say).
+ */
+export type ScratchBuildExport = {
+  exportName: string;
+  kind: 'part' | 'assembly';
+  name: string;
+  rootId: string | null;
+};
 
 /** What `FluidCadServer.scratchBuild` builds. */
 export type ScratchBuildRequest = {
@@ -24,7 +96,9 @@ export type ScratchBuildRequest = {
    * Parameter values for this build only, by label (`{ Width: 80 }`: that
    * label in every part declaring it) or by `ParamKey.id`
    * (`'["Plate","Width"]'`). Each replaces the session's override of the
-   * parameter it names; nothing of them is kept.
+   * parameter it names; nothing of them is kept. A generated definition
+   * built alone (`exportName`) takes its values by id instead, as an
+   * `insert()` does.
    */
   params?: Record<string, unknown>;
   /**
@@ -33,6 +107,38 @@ export type ScratchBuildRequest = {
    * always build.
    */
   reuse?: boolean;
+  /**
+   * The `configurations()` row to build with, by name; `'Default'` is the
+   * literals. It takes the place of the session's row, and — as switching
+   * rows on screen does — the session's overrides go with the switch: they
+   * were tweaks on the row that was showing. A name the build does not
+   * declare is a {@link ScratchBuildRefusal} (422) listing the ones it does.
+   * Absent: the base's row.
+   */
+  configuration?: string;
+  /** What the build starts from ({@link ScratchBuildBase}). Absent: `session`, the behaviour from before the field. */
+  base?: ScratchBuildBase;
+  /**
+   * Build this export of the file alone, not the file: its part, or its
+   * assembly, in a scene of its own, the module evaluated as a render
+   * evaluates it but no other export built — the build of a part a panel
+   * picked (`docs/offscreen-models-plan.md`, Found 1a: it builds what an
+   * `insert()` of it with the same values and row builds). What else the
+   * module builds as it evaluates (top-level statements outside every
+   * `part()`, a part the export reads) builds too. An export that is no
+   * part or assembly definition is a {@link ScratchBuildRefusal} (422).
+   * Absent: the whole file, as a render builds it.
+   */
+  exportName?: string;
+  /**
+   * Providers to ask about the build's scene before it is freed. Their
+   * answers are kept with the build ({@link ScratchBuildStore.answers},
+   * `FluidCadServer.scratchAnswers`), since a scene, once freed, answers
+   * nothing more.
+   */
+  queries?: ScratchBuildQuery[];
+  /** Which store keeps the build, and which one `reuse` looks in ({@link ScratchBuildStoreName}). Absent: `scratch`. */
+  store?: ScratchBuildStoreName;
 };
 
 /** Axis-aligned bounds in the build's unit. */
@@ -64,7 +170,11 @@ export type ScratchBuildFacts = {
   durationMs: number;
   /** What was evaluated as `file`: the request's `source`, the editor's buffer, or the bytes on disk. */
   builtFrom: 'source' | 'buffer' | 'disk';
-  /** The `configurations()` row the build ran with — the one the file's session shows; `'Default'` is the literals. */
+  /**
+   * The `configurations()` row the build ran with — the request's, else the
+   * one the file's session shows (none with `base: 'literals'`); `'Default'`
+   * is the literals.
+   */
   configuration: string;
   /** How many of the session's Parameters-panel overrides the build ran with, beside the request's `params`. */
   sessionOverrides: number;
@@ -93,6 +203,27 @@ export type ScratchBuildFacts = {
    * places, so a change between them moved no geometry.
    */
   geometry: string;
+  /**
+   * Every parameter the build declared, with the value it ran with — a
+   * project parameter (`kind: 'global'`) included. Empty for a generated
+   * definition, whose values go by id and are no `param()`s.
+   */
+  params: ScratchBuildParam[];
+  /** The rows the build declared and the one it ran with. */
+  configurations: ScratchBuildConfigurations;
+  /**
+   * The facts that hold of the built scene (`SceneManager.facts`: the
+   * engine's own, `sheetMetal`, `mates`, `sectionView`, then each provider's
+   * that holds) — what a panel's `when` waits on. Null on an engine that
+   * predates facts, or when they could not be told.
+   */
+  sceneFacts: string[] | null;
+  /**
+   * The exports of the file the build built, in module order: every part
+   * and assembly definition of a whole-file build; the one asked for of a
+   * build of one export (`exportName`).
+   */
+  exports: ScratchBuildExport[];
   /** The answer is a kept build of the same inputs (`reuse`): nothing was built for it. */
   reused?: true;
   /** Assemblies: how many instances the build placed. */
@@ -142,14 +273,91 @@ export type ScratchBuildMeshes = {
 };
 
 /**
- * A scratch build that could not start, with the HTTP status its route
- * answers: the file is no model, cannot be read, or the host cannot
- * evaluate text it does not hold.
+ * A scratch build that could not start, or that evaluated to something the
+ * request cannot be built from, with the HTTP status its route answers: the
+ * file is no model or cannot be read, the host cannot evaluate text it does
+ * not hold, the row the request names is not declared, or the export it
+ * names is no part or assembly definition. Nothing is kept of a refused
+ * build.
+ *
+ * `details` carry what the caller can choose from instead:
+ * `configurations`, the rows the build declares (for an unknown row);
+ * `exports`, the exports it could build alone (for an unknown export).
  */
 export class ScratchBuildRefusal extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly details: { configurations?: string[]; exports?: string[] } = {},
+  ) {
     super(message);
     this.name = 'ScratchBuildRefusal';
+  }
+}
+
+/**
+ * The providers a scratch build asks about its scene before freeing it
+ * ({@link ScratchBuildRequest.queries}): each answered on its own, and the
+ * text a request's queries add to its reuse key.
+ */
+export class ScratchBuildQueries {
+
+  /**
+   * Ask each of `queries` through `ask` (the engine's `query` on the
+   * build's scene), in order. Each answer is copied as JSON at once — a
+   * provider's answer is plain JSON by contract, and the copy is what
+   * outlives the scene, whose disposal hands the provider its own answers
+   * back. Anything a query throws is that query's answer.
+   */
+  static answer(queries: readonly ScratchBuildQuery[], ask: (provider: string, args: unknown) => unknown): ScratchBuildAnswer[] {
+    return queries.map((query) => {
+      const asked = { provider: query.provider, ...(query.args !== undefined ? { args: ScratchBuildQueries.plainOrNull(query.args) } : {}) };
+      try {
+        if (typeof query.provider !== 'string' || query.provider.length === 0) {
+          throw new Error('A query names its provider by id: a non-empty string.');
+        }
+        return { ...asked, value: ScratchBuildQueries.plain(ask(query.provider, query.args)) };
+      } catch (error) {
+        const failure = error instanceof Error ? error : new Error(String(error));
+        return { ...asked, error: failure.message, name: failure.name || 'Error' };
+      }
+    });
+  }
+
+  /**
+   * The text `queries` add to a request's reuse key: each provider and its
+   * arguments, in the request's order, every object's keys sorted, so two
+   * spellings of the same arguments are one request. Empty for none.
+   */
+  static keyOf(queries: readonly ScratchBuildQuery[] | undefined): string {
+    if (!queries || queries.length === 0) {
+      return '';
+    }
+    return JSON.stringify(queries.map(query => [query.provider, query.args ?? null]), (_key, value) => {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        return value;
+      }
+      const sorted: Record<string, unknown> = {};
+      for (const key of Object.keys(value).sort()) {
+        sorted[key] = value[key];
+      }
+      return sorted;
+    });
+  }
+
+  /** `value` as plain JSON, a copy; nothing (undefined) reads as null. Throws for what JSON cannot hold (a cycle, a BigInt). */
+  private static plain(value: unknown): unknown {
+    const text = JSON.stringify(value);
+    return text === undefined ? null : JSON.parse(text);
+  }
+
+  /** {@link plain}, or null for what JSON cannot hold: the arguments echoed beside an answer never fail it. */
+  private static plainOrNull(value: unknown): unknown {
+    try {
+      return ScratchBuildQueries.plain(value);
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -231,6 +439,16 @@ export class ScratchBuildReport {
     return hash.digest('hex');
   }
 
+  /**
+   * The parameters a build declared as it reports them: each definition
+   * without where its `param()` and its part were written, so no workspace
+   * path travels with the outcome (as `CatalogParamDef` cuts them for the
+   * Insert dialog).
+   */
+  static params(definitions: readonly ParamDefinition[]): ScratchBuildParam[] {
+    return definitions.map(({ sourceLocation: _sourceLocation, part: _part, ...param }) => param);
+  }
+
   /** The validator's report as a scratch build carries it. */
   static validation(report: SceneValidationReport | null): ScratchBuildValidation | null {
     if (!report) {
@@ -248,8 +466,10 @@ export class ScratchBuildReport {
 /** What makes a kept build answer a later request for the same inputs (see {@link ScratchBuildStore.find}). */
 export type ScratchBuildReuse = {
   /**
-   * The inputs a request names: the file, the text evaluated as it, the
-   * session's overrides and configuration, and the request's own params.
+   * The inputs a request names: the file, the text evaluated as it, its
+   * base (with `session`, the session's overrides and configuration), the
+   * request's own params and row, the export it builds and the providers
+   * it asks.
    */
   key: string;
   outcome: Exclude<ScratchBuildOutcome, { state: 'compile-error' }>;
@@ -261,7 +481,7 @@ export type ScratchBuildReuse = {
   fingerprint: RenderFingerprint;
 };
 
-type StoredBuild = { meshes: ScratchBuildMeshes; weight: number; storedAt: number; reuse?: ScratchBuildReuse };
+type StoredBuild = { meshes: ScratchBuildMeshes; weight: number; storedAt: number; reuse?: ScratchBuildReuse; answers: ScratchBuildAnswer[] };
 
 /**
  * The meshes of the scratch builds most recently made, by build id: what
@@ -279,6 +499,13 @@ type StoredBuild = { meshes: ScratchBuildMeshes; weight: number; storedAt: numbe
  * request for the same inputs ({@link find}) for as long as it is kept: a
  * reused build is one whose meshes can still be drawn. Reusing one makes it
  * the newest ({@link touch}).
+ *
+ * A build keeps the answers its request's queries got ({@link answers}) as
+ * long as its meshes: they are small beside them, and not weighed.
+ *
+ * The server holds two: the chat's candidates and `try_build`'s, and the
+ * panels' off-screen models (`FluidCadServer.panelBuilds`), so neither
+ * pushes the other's builds out; the limits apply to each.
  */
 export class ScratchBuildStore {
   /** How many builds are kept at most, the newest included. */
@@ -303,15 +530,29 @@ export class ScratchBuildStore {
     return typeof id === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
   }
 
-  /** A build was made: its meshes become the newest. With `reuse`, it answers later requests for the same inputs. */
-  put(meshes: ScratchBuildMeshes, reuse?: ScratchBuildReuse): void {
-    this.admit({ meshes, weight: ScratchBuildStore.weightOf(meshes.objects), storedAt: this.now(), ...(reuse ? { reuse } : {}) });
+  /**
+   * A build was made: its meshes become the newest. With `reuse`, it
+   * answers later requests for the same inputs; `answers` are what its
+   * queries answered.
+   */
+  put(meshes: ScratchBuildMeshes, reuse?: ScratchBuildReuse, answers: ScratchBuildAnswer[] = []): void {
+    this.admit({ meshes, weight: ScratchBuildStore.weightOf(meshes.objects), storedAt: this.now(), answers, ...(reuse ? { reuse } : {}) });
   }
 
   /** The meshes of build `id`, or null when it was never made or is no longer kept. */
   get(id: string): ScratchBuildMeshes | null {
     this.dropOld();
     return this.builds.find(build => build.meshes.id === id)?.meshes ?? null;
+  }
+
+  /**
+   * What the queries of build `id` answered, in the order its request named
+   * them (empty when it named none), or null when it was never made or is
+   * no longer kept.
+   */
+  answers(id: string): ScratchBuildAnswer[] | null {
+    this.dropOld();
+    return this.builds.find(build => build.meshes.id === id)?.answers ?? null;
   }
 
   /** The kept build made from the inputs `key` names, newest first, or null. The caller checks its fingerprint. */

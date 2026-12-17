@@ -4,7 +4,7 @@ import { createHash } from 'crypto';
 import { basename, join, relative } from 'path';
 import { existsSync, readFileSync, realpathSync } from 'fs';
 import { readFile } from 'fs/promises';
-import type { LoadModuleOptions, SceneHost } from '../host/scene-host.ts';
+import { isAssemblyDefinition, isPartDefinition, type LoadModuleOptions, type SceneHost } from '../host/scene-host.ts';
 import { LocalSceneHost } from '../host/local-scene-host.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { findLibIdentityMismatch } from '../lib-identity.ts';
@@ -50,6 +50,8 @@ import {
   type OutputRunRequest,
   type OutputSnapshot,
   FeatureKey,
+  GeneratedSchemas,
+  ModuleExports,
 } from '../../../lib/dist/index.js';
 import { scanFileForParts, type PartScanResult, type ScanOptions } from '../part-catalog/scan.ts';
 import { GeneratedRows } from '../generated-rows.ts';
@@ -102,14 +104,18 @@ import { SessionWrites } from './session-writes.ts';
 import { CompileErrors } from './compile-errors.ts';
 import {
   ModelBuildTimes,
+  ScratchBuildQueries,
   ScratchBuildRefusal,
   ScratchBuildReport,
   ScratchBuildStore,
+  type ScratchBuildAnswer,
   type ScratchBuildCost,
+  type ScratchBuildExport,
   type ScratchBuildFacts,
   type ScratchBuildMeshes,
   type ScratchBuildOutcome,
   type ScratchBuildRequest,
+  type ScratchBuildStoreName,
 } from './scratch-build.ts';
 import type { RenderClock } from './render-clock.ts';
 import type { SceneManager } from './scene-manager.ts';
@@ -158,6 +164,17 @@ type RenderRun = {
   clock?: RenderClock;
   /** Set by a preview's failed render: the package imports it refused (a preview never sets the session's). */
   packageProblems?: PackageResolveError[];
+};
+
+/**
+ * What a scratch build's evaluation leaves for its facts: the module's
+ * exports as a render resolved them (a factory called), and, for a build of
+ * one export, that export and what building it returned (the part's
+ * variant; null for an assembly).
+ */
+type ScratchEvaluation = {
+  exports: [string, unknown][];
+  only: { exportName: string; value: unknown; root: unknown } | null;
 };
 
 /**
@@ -311,8 +328,14 @@ export class FluidCadServer {
    * {@link previewTokenOf}); weak, so a replaced scene takes its mark along.
    */
   private readonly previewScenes = new WeakMap<object, string>();
-  /** The meshes of the scratch builds most recently made ({@link scratchBuild}), by build id. */
+  /** The meshes of the scratch builds most recently made ({@link scratchBuild}), by build id: the chat's candidates and `try_build`'s. */
   readonly scratchBuilds = new ScratchBuildStore();
+  /**
+   * The panels' off-screen models ({@link scratchBuild} with `store:
+   * 'panel'`), by build id: a store of their own, so they and the chat's
+   * candidates never push each other out.
+   */
+  readonly panelBuilds = new ScratchBuildStore();
   /** How long each model file last took to build here ({@link scratchBuildCost}). */
   readonly buildTimes = new ModelBuildTimes();
 
@@ -2885,20 +2908,38 @@ export class FluidCadServer {
    *
    * The candidate is `request.source`, evaluated as `request.file` through
    * the render overlay (`SceneHost.setRenderOverlay`) — or, without one, the
-   * file as a render would read it now. It builds as a render of that file
-   * would at this moment: the file's session overrides and active
+   * file as a render would read it now. By default it builds as a render of
+   * that file would at this moment: the file's session overrides and active
    * configuration apply (read, never settled — an override the candidate's
    * literal makes stale is dropped for the build only), with
-   * `request.params` on top for this build.
+   * `request.params` on top for this build. `request.base: 'literals'`
+   * leaves the session out (the file's literals), and
+   * `request.configuration` builds another row (see
+   * {@link scratchBase}).
+   *
+   * `request.exportName` builds that export alone instead of the whole
+   * file: the module is evaluated as a render evaluates it, its exports
+   * resolved and the part rules applied, and only the named definition is
+   * built — what an `insert()` of it with the same values and row builds
+   * (`docs/offscreen-models-plan.md`, Found 1a).
+   *
+   * Before the scene is freed the providers `request.queries` name are
+   * asked about it; their answers are kept with the build
+   * ({@link scratchAnswers}), each query's failure its own answer. The
+   * outcome tells the parameters the build ran with, its rows, the scene's
+   * facts and the exports it built.
    *
    * Like a render it holds the engine's lock and its event loop for as long
    * as the build takes, and a kernel abort ends the engine process. The
    * scratch scene is freed before the answer; its rendered rows — plain
-   * arrays — are kept in {@link scratchBuilds} under the answered `id`.
+   * arrays — are kept under the answered `id`, in {@link scratchBuilds} or,
+   * with `request.store: 'panel'`, in {@link panelBuilds}.
    *
-   * Null without an engine. A file that is no model or cannot be read, or a
-   * host that cannot evaluate text it does not hold, is a
-   * {@link ScratchBuildRefusal}.
+   * Null without an engine. A file that is no model or cannot be read, a
+   * row or an export the build does not have, and a host that cannot
+   * evaluate text it does not hold — the hub's, which has no render overlay
+   * (`setRenderOverlay`) and is refused with 501 whatever the request — are
+   * a {@link ScratchBuildRefusal}.
    */
   async scratchBuild(request: ScratchBuildRequest): Promise<ScratchBuildOutcome | null> {
     const file = normalizePath(request.file).replace('virtual:live-render:', '');
@@ -2913,13 +2954,17 @@ export class FluidCadServer {
       if (typeof this.host.setRenderOverlay !== 'function') {
         throw new ScratchBuildRefusal(501, 'This host cannot build a candidate: it evaluates only the text it holds.');
       }
+      if (request.exportName !== undefined && typeof this.host.loadModuleRaw !== 'function') {
+        throw new ScratchBuildRefusal(501, 'This host cannot build one export of a file: it evaluates a model only as a render does.');
+      }
       const manager = this.sceneManager;
+      const store = this.scratchStore(request.store);
       const candidate = await this.scratchSource(file, request.source);
-      const key = this.scratchKey(file, candidate.code, request.params);
+      const key = this.scratchKey(file, candidate.code, request);
       if (request.reuse === true) {
-        const kept = this.scratchReusable(key, true);
+        const kept = this.scratchReusable(store, key, true);
         if (kept) {
-          this.scratchBuilds.touch(kept.id);
+          store.touch(kept.id);
           return kept;
         }
       }
@@ -2942,24 +2987,24 @@ export class FluidCadServer {
         this.invalidateModules();
 
         const registry = createParamRegistry();
-        const session = this.paramSessions.get(file);
+        const base = this.scratchBase(file, request);
         const extra = new Map(Object.entries(request.params ?? {}));
-        if (session) {
-          session.install(registry, extra);
+        if (base.session) {
+          base.session.install(registry, extra);
         } else if (extra.size > 0) {
           registry.setOverrides(extra);
         }
-        registry.setActiveConfiguration(this.activeConfigurations.get(file) ?? null);
+        registry.setActiveConfiguration(base.row);
 
         // A breakpoint() stops the scratch build where it stops a render:
         // what ran before it is what is built.
         let breakpointHit = false;
+        const evaluated: ScratchEvaluation = { exports: [], only: null };
         try {
-          // The live-render id: the engine reads it as the file, and the
-          // session's next render loads it again whichever text this left.
-          await this.host.loadModule(`virtual:live-render:${file}`, FluidCadServer.entryExports(scene, file));
-          if (sceneKind !== 'assembly') {
-            (scene as { materializeLeftoverDefinitions?: () => void }).materializeLeftoverDefinitions?.();
+          if (request.exportName === undefined) {
+            await this.scratchEvaluateFile(scene, file, sceneKind, evaluated);
+          } else {
+            await this.scratchEvaluateExport(scene, file, request.exportName, request.params ?? {}, evaluated);
           }
         } catch (e) {
           if (!(e instanceof BreakpointHit)) {
@@ -2967,11 +3012,21 @@ export class FluidCadServer {
           }
           breakpointHit = true;
         }
-        const dangling: string[] | undefined = breakpointHit
+        // Built alone, the export is the one definition that has to run:
+        // the file's other assemblies are left unrun on purpose.
+        const dangling: string[] | undefined = breakpointHit || evaluated.only
           ? undefined
           : (scene as { getDanglingDefinitionNames?: () => string[] }).getDanglingDefinitionNames?.();
         if (dangling && dangling.length > 0) {
           throw new Error(`assembly('${dangling[0]}') is defined but never rendered — export it, or insert() it from another assembly.`);
+        }
+        const summary = registry.getConfigurations();
+        // A row the request named and the build does not declare. A row the
+        // session asked for that the source no longer declares builds the
+        // literals, as a render falls back to them; a build a breakpoint
+        // stopped may not have reached the table.
+        if (request.configuration !== undefined && base.row !== null && !breakpointHit && !summary.names.includes(base.row)) {
+          throw new ScratchBuildRefusal(422, FluidCadServer.unknownConfiguration(base.row, summary.names), { configurations: summary.names });
         }
 
         manager.renderScene(scene);
@@ -2983,14 +3038,17 @@ export class FluidCadServer {
         }
         this.stampPackageRows(objects);
         const assembly = manager.getAssemblyData(scene);
+        // Asked while the scene exists: once it is freed it answers nothing.
+        const answers = ScratchBuildQueries.answer(request.queries ?? [], (provider, args) => {
+          if (typeof manager.query !== 'function') {
+            throw new Error("This workspace's FluidCAD engine cannot answer queries: it predates providers. Update the fluidcad package the workspace uses.");
+          }
+          return manager.query(scene, provider, args);
+        });
 
         const validated = manager.validate?.(scene, {});
         const report = validated?.kind === 'report' ? validated.report : null;
-        const declared = registry.getDefinitions().filter(def => def.kind !== 'global');
-        const unusedParams = [...extra.keys()].filter((name) => {
-          const key = ParamKey.parse(name);
-          return !declared.some(def => def.label === key.label && (key.labelOnly || def.body === key.body));
-        });
+        const unusedParams = FluidCadServer.unusedScratchParams([...extra.keys()], registry, evaluated);
         const objectErrors = FluidCadServer.collectObjectErrors(objects);
         const id = ScratchBuildStore.newId();
         const unit = FluidCadServer.sceneUnitOf(scene);
@@ -3001,13 +3059,17 @@ export class FluidCadServer {
           unit,
           durationMs: Math.round(performance.now() - startedAt),
           builtFrom: candidate.from,
-          configuration: registry.getConfigurations().active,
-          sessionOverrides: session?.size ?? 0,
+          configuration: summary.active,
+          sessionOverrides: base.session?.size ?? 0,
           unusedParams,
           ...ScratchBuildReport.solids(objects, report, assembly !== null),
           bounds: manager.getRenderedBounds?.(scene) ?? null,
           validation: ScratchBuildReport.validation(report),
           geometry: ScratchBuildReport.geometryOf(objects, assembly ? { instances: assembly.instances, mates: assembly.mates, connectors: assembly.connectors ?? [] } : null),
+          params: ScratchBuildReport.params(registry.getDefinitions()),
+          configurations: { active: summary.active, names: summary.names, rows: summary.rows },
+          sceneFacts: this.scratchSceneFacts(scene),
+          exports: FluidCadServer.scratchExports(scene, evaluated),
           ...(assembly ? { instanceCount: assembly.instances.length } : {}),
           ...(breakpointHit ? { breakpointHit: true as const } : {}),
         };
@@ -3032,10 +3094,17 @@ export class FluidCadServer {
         } catch {
           // Its inputs could not be listed: the build answers, and is not reused.
         }
-        this.scratchBuilds.put(meshes, fingerprint ? { key, outcome, fingerprint } : undefined);
-        this.buildTimes.noteFull(file, facts.durationMs);
+        store.put(meshes, fingerprint ? { key, outcome, fingerprint } : undefined, answers);
+        // One export costs less than the file: only a whole-file build says
+        // what a build of the file takes.
+        if (!evaluated.only) {
+          this.buildTimes.noteFull(file, facts.durationMs);
+        }
         return outcome;
       } catch (error) {
+        if (error instanceof ScratchBuildRefusal) {
+          throw error;
+        }
         // The candidate did not evaluate. Read before the modules are
         // invalidated: that starts the resolver over.
         const problems = FluidCadServer.problemsOf(this.host.packageProblems?.() ?? []);
@@ -3077,9 +3146,11 @@ export class FluidCadServer {
   /**
    * What a scratch build of `request` would cost, without building it and
    * without waiting for the engine: nothing when a build of the same inputs
-   * is kept (`reusable`, its outcome — what `reuse: true` would answer), else
-   * about `lastBuildMs`, how long the file's last build took here. Null
-   * without an engine; the refusals of {@link scratchBuild}.
+   * is kept in the store the request names (`reusable`, its outcome — what
+   * `reuse: true` would answer), else about `lastBuildMs`, how long the
+   * file's last whole build took here (a bound from above for a build of
+   * one export). Null without an engine; the refusals of
+   * {@link scratchBuild} that need no build.
    */
   async scratchBuildCost(request: ScratchBuildRequest): Promise<ScratchBuildCost | null> {
     const file = normalizePath(request.file).replace('virtual:live-render:', '');
@@ -3094,39 +3165,203 @@ export class FluidCadServer {
     }
     const candidate = await this.scratchSource(file, request.source);
     return {
-      reusable: this.scratchReusable(this.scratchKey(file, candidate.code, request.params), false),
+      reusable: this.scratchReusable(this.scratchStore(request.store), this.scratchKey(file, candidate.code, request), false),
       lastBuildMs: this.buildTimes.of(file),
     };
   }
 
   /**
-   * The inputs a scratch build request names, as one key: the file, the
-   * text evaluated as it, the session's overrides under its configuration
-   * (as a render's dedup keys them) and the request's own params. The files
-   * the build reads beside its own are not in it: they are the kept build's
-   * fingerprint, checked when it is asked for.
+   * What the queries of scratch build `id` answered
+   * ({@link ScratchBuildRequest.queries}), in the order its request named
+   * them — empty when it named none — from the store `store` names. Null
+   * once that store let the build go, or for an id it never held: build it
+   * again (with `reuse`, a kept build of the same inputs answers).
    */
-  private scratchKey(file: string, code: string, params: Record<string, unknown> | undefined): string {
-    const own = Object.entries(params ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  scratchAnswers(id: string, store: ScratchBuildStoreName = 'scratch'): ScratchBuildAnswer[] | null {
+    return this.scratchStore(store).answers(id);
+  }
+
+  /** The store `name` names: the panels' ({@link panelBuilds}) or, by default, the chat's ({@link scratchBuilds}). */
+  private scratchStore(name: ScratchBuildStoreName | undefined): ScratchBuildStore {
+    return name === 'panel' ? this.panelBuilds : this.scratchBuilds;
+  }
+
+  /**
+   * What a scratch build of `file` starts from before the request's own
+   * params (`docs/offscreen-models-plan.md`, D28): the session overrides to
+   * install, and the row to build with (null: the literals).
+   *
+   * - `base: 'session'` (the default): the file's session overrides and its
+   *   active row, as a render shows them now.
+   * - `base: 'literals'`: neither — a file the user picked is built from
+   *   its source alone, even when it is the file on screen.
+   * - `configuration` takes the place of the base's row. Naming a row other
+   *   than the session's also leaves its overrides out, as switching rows
+   *   on screen drops them (`selectConfiguration`): they were tweaks on the
+   *   row that was showing.
+   */
+  private scratchBase(file: string, request: Pick<ScratchBuildRequest, 'base' | 'configuration'>): { session: SessionParamOverrides | null; row: string | null } {
+    const literals = request.base === 'literals';
+    const sessionRow = literals ? null : this.activeConfigurations.get(file) ?? null;
+    const asked = request.configuration;
+    const row = asked === undefined ? sessionRow : asked === DEFAULT_CONFIGURATION ? null : asked;
+    const session = literals || row !== sessionRow ? null : this.paramSessions.get(file) ?? null;
+    return { session, row };
+  }
+
+  /**
+   * Evaluate `file` into `scene` as a render does — its exports resolved
+   * and every exported definition built, then, in a part scene, the
+   * definitions it declares that nothing built (`materializeLeftoverDefinitions`)
+   * — keeping the resolved exports in `evaluated` for the facts. Under the
+   * live-render id: the engine reads it as the file, and the session's next
+   * render loads it again whichever text this left.
+   */
+  private async scratchEvaluateFile(scene: any, file: string, sceneKind: FluidScriptKind, evaluated: ScratchEvaluation): Promise<void> {
+    const entry = FluidCadServer.entryExports(scene, file);
+    await this.host.loadModule(`virtual:live-render:${file}`, {
+      onExports: (exports) => {
+        evaluated.exports = exports;
+        entry.onExports?.(exports);
+      },
+    });
+    if (sceneKind !== 'assembly') {
+      (scene as { materializeLeftoverDefinitions?: () => void }).materializeLeftoverDefinitions?.();
+    }
+  }
+
+  /**
+   * Evaluate `file` and build its export `exportName` alone into `scene`:
+   * the module loaded without the render's export pass, every export
+   * resolved as a render resolves it (a factory called for what it returns)
+   * and the part rules applied to them (`refuseUnexportedParts`), then the
+   * one definition built as the entry path builds it — a `part()` through
+   * the registry the build installed (its overrides and row), an
+   * `assembly()` run at root. A generated definition takes `values` by id
+   * (`materializeInto` for a `definePart`, `runScoped` for a
+   * `defineAssembly`), as the browser host builds one. An export that is
+   * no part or assembly definition is a {@link ScratchBuildRefusal} listing
+   * the ones that are.
+   */
+  private async scratchEvaluateExport(
+    scene: any,
+    file: string,
+    exportName: string,
+    values: Record<string, unknown>,
+    evaluated: ScratchEvaluation,
+  ): Promise<void> {
+    const mod = await this.host.loadModuleRaw!(`virtual:live-render:${file}`);
+    const exports: [string, unknown][] = [];
+    for (const [name, value] of Object.entries(mod)) {
+      exports.push([name, await ModuleExports.resolve(value)]);
+    }
+    evaluated.exports = exports;
+    (scene as { refuseUnexportedParts?: (exports: [string, unknown][], file: string) => void }).refuseUnexportedParts?.(exports, file);
+    const target = exports.find(([name]) => name === exportName)?.[1];
+    if (!isPartDefinition(target) && !isAssemblyDefinition(target)) {
+      const buildable = exports.filter(([, value]) => isPartDefinition(value) || isAssemblyDefinition(value)).map(([name]) => name);
+      const listed = buildable.length > 0 ? ` It exports ${buildable.map(name => `'${name}'`).join(', ')}.` : ' It exports no part or assembly.';
+      throw new ScratchBuildRefusal(422, `${file} has no part or assembly exported as '${exportName}'.${listed}`, { exports: buildable });
+    }
+    const only: NonNullable<ScratchEvaluation['only']> = { exportName, value: target, root: null };
+    evaluated.only = only;
+    const generated = GeneratedSchemas.isGenerated(target);
+    if (isPartDefinition(target)) {
+      only.root = generated
+        ? (target as unknown as { materializeInto(scene: unknown, values: Record<string, unknown>): unknown }).materializeInto(scene, values)
+        : target.materialize();
+    } else if (generated && Object.keys(values).length > 0) {
+      (target as unknown as { runScoped(values: Record<string, unknown>): unknown }).runScoped(values);
+    } else {
+      target.run();
+    }
+  }
+
+  /**
+   * The exports a scratch build built ({@link ScratchBuildFacts.exports}):
+   * the one built alone, or every part and assembly definition the module
+   * exported. A part's root row is the variant built alone, else the first
+   * variant of the definition built into `scene` (the default one, which a
+   * render's export pass builds); null on an engine that cannot list them.
+   */
+  private static scratchExports(scene: unknown, evaluated: ScratchEvaluation): ScratchBuildExport[] {
+    const listed: [string, unknown][] = evaluated.only ? [[evaluated.only.exportName, evaluated.only.value]] : evaluated.exports;
+    const exports: ScratchBuildExport[] = [];
+    for (const [exportName, value] of listed) {
+      if (isPartDefinition(value)) {
+        const definition = value as { getDisplayName?: () => string; partName?: string; builtVariantsIn?: (scene: unknown) => { id?: unknown }[] };
+        const root = (evaluated.only?.root ?? definition.builtVariantsIn?.(scene)?.[0]) as { id?: unknown } | null | undefined;
+        exports.push({
+          exportName,
+          kind: 'part',
+          name: definition.getDisplayName?.() ?? definition.partName ?? exportName,
+          rootId: typeof root?.id === 'string' ? root.id : null,
+        });
+      } else if (isAssemblyDefinition(value)) {
+        exports.push({ exportName, kind: 'assembly', name: value.assemblyName ?? exportName, rootId: null });
+      }
+    }
+    return exports;
+  }
+
+  /**
+   * The request's `params` nothing of the build declared: no `param()` of
+   * that label (in that body, for a `ParamKey.id`), or, for a generated
+   * definition built alone, no value of that id in its schema.
+   */
+  private static unusedScratchParams(names: string[], registry: ParamRegistry, evaluated: ScratchEvaluation): string[] {
+    const target = evaluated.only?.value;
+    if (GeneratedSchemas.isGenerated(target)) {
+      const values = target.getSchema().params;
+      return names.filter(name => !Object.hasOwn(values, name));
+    }
+    const declared = registry.getDefinitions().filter(def => def.kind !== 'global');
+    return names.filter((name) => {
+      const key = ParamKey.parse(name);
+      return !declared.some(def => def.label === key.label && (key.labelOnly || def.body === key.body));
+    });
+  }
+
+  /** The facts of a scratch build's scene, or null from an engine that predates facts (or that could not tell them). */
+  private scratchSceneFacts(scene: unknown): string[] | null {
+    const told = this.sceneFactsOf(scene).facts;
+    return told ?? null;
+  }
+
+  /**
+   * The inputs a scratch build request names, as one key: the file, the
+   * text evaluated as it, its base — with `session`, the session's
+   * overrides under its configuration (as a render's dedup keys them) —
+   * the request's own params and row, the export it builds alone and the
+   * providers it asks. The files the build reads beside its own are not in
+   * it: they are the kept build's fingerprint, checked when it is asked for.
+   */
+  private scratchKey(file: string, code: string, request: ScratchBuildRequest): string {
+    const own = Object.entries(request.params ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return createHash('sha1')
       .update(file)
       .update('\0')
       .update(code)
       .update('\0')
-      .update(this.overridesKey(file))
+      .update(request.base === 'literals' ? 'literals' : this.overridesKey(file))
       .update('\0')
       .update(JSON.stringify(own))
+      .update('\0')
+      .update(JSON.stringify([request.configuration ?? null, request.exportName ?? null]))
+      .update('\0')
+      .update(ScratchBuildQueries.keyOf(request.queries))
       .digest('hex');
   }
 
   /**
-   * The kept build of the inputs `key` names, when every other file it read
-   * is still what it read; marked `reused`. `refreshSeeds`: bring the
-   * disk-seeded buffers among those files up to date first, as a render's
-   * cache check does — only under the engine's lock, since it writes them.
+   * The kept build of the inputs `key` names in `store`, when every other
+   * file it read is still what it read; marked `reused`. `refreshSeeds`:
+   * bring the disk-seeded buffers among those files up to date first, as a
+   * render's cache check does — only under the engine's lock, since it
+   * writes them.
    */
-  private scratchReusable(key: string, refreshSeeds: boolean): (Exclude<ScratchBuildOutcome, { state: 'compile-error' }> & { reused: true }) | null {
-    const kept = this.scratchBuilds.find(key);
+  private scratchReusable(store: ScratchBuildStore, key: string, refreshSeeds: boolean): (Exclude<ScratchBuildOutcome, { state: 'compile-error' }> & { reused: true }) | null {
+    const kept = store.find(key);
     if (!kept) {
       return null;
     }

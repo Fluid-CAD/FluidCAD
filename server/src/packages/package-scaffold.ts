@@ -36,7 +36,7 @@ export class PackageScaffold extends ProjectScaffold {
   static readonly README_FILE = 'README.md';
 
   /** The layout folders created empty: the ones the starter part doesn't already make. */
-  static readonly EMPTY_FOLDERS: readonly PackageFolder[] = PackageLayout.FOLDERS.filter((folder) => folder !== 'parts');
+  static readonly EMPTY_FOLDERS: readonly PackageFolder[] = PackageLayout.EXPORT_FOLDERS.filter((folder) => folder !== 'parts');
 
   /** What a fresh folder gets, in the order it is written; a folder ends with `/`. */
   static plan(): string[] {

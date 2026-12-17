@@ -517,7 +517,7 @@ describe('what pack refuses', () => {
     const err = await refused();
     expect(err.code).toBe('outside-layout');
     expect(err.message).toBe(
-      'parts/helpers/sizes.js imports lib/x.js, which is outside features/, parts/ and assemblies/: ' +
+      'parts/helpers/sizes.js imports lib/x.js, which is outside features/, parts/, assemblies/ and providers/: ' +
         'a package ships only what those folders hold. Move lib/x.js into one of them.',
     );
   });
@@ -779,7 +779,7 @@ describe('what pack refuses in docs/ (layout rules, never missing docs)', () => 
     const error = await refused();
     expect(error.code).toBe('outside-layout');
     expect(error.message).toBe(
-      'docs/examples/run.js is outside features/, parts/ and assemblies/: a package ships only what those folders hold. Move docs/examples/run.js into one of them.',
+      'docs/examples/run.js is outside features/, parts/, assemblies/ and providers/: a package ships only what those folders hold. Move docs/examples/run.js into one of them.',
     );
   });
 
@@ -1276,7 +1276,7 @@ describe('what pack refuses in ui/ and in the block\'s panels', () => {
     prependToHelper("import { SHEET } from '../../ui/shared.js';");
     const error = await refused();
     expect(error.code).toBe('outside-layout');
-    expect(error.message).toContain('parts/helpers/sizes.js imports ui/shared.js, which is outside features/, parts/ and assemblies/');
+    expect(error.message).toContain('parts/helpers/sizes.js imports ui/shared.js, which is outside features/, parts/, assemblies/ and providers/');
   });
 
   it('a package with a panel and nothing in the three folders: no-exports, as before', async () => {
@@ -1544,5 +1544,126 @@ describe('what pack warns about, and packs anyway (package-docs DOC5, DOC6)', ()
     expect(standoff.message).toBe(
       'features/standoff.feature.js: 1 field without a description — standoff: hole (repeats its label). Give it a `description`.',
     );
+  });
+});
+
+/** A provider that tells a fact and an output writing from it, as a package's `providers/` module defines them. */
+const SHEETS_PROVIDER = [
+  `import { defineProvider, defineOutput } from 'fluidcad';`,
+  `import { SHEET } from './sheet-size.js';`,
+  ``,
+  `export const sheets = defineProvider({`,
+  `  id: 'sheets',`,
+  `  compute: ({ scene }) => ({ sheets: 1, size: SHEET, objects: scene.getAllSceneObjects().length }),`,
+  `  fact: (scene) => scene.getAllSceneObjects().length > 0,`,
+  `});`,
+  ``,
+  `export const stock = defineProvider({ id: 'stock', compute: () => [] });`,
+  ``,
+  `export const sheetsCsv = defineOutput({`,
+  `  id: 'sheets-csv', title: 'Sheets as CSV', formats: ['csv'], from: sheets,`,
+  `  write: (data, _options, _format, { baseName }) => ({ files: [{ fileName: baseName + '.csv', data: String(data.sheets), mime: 'text/csv' }] }),`,
+  `});`,
+  ``,
+].join('\n');
+
+/** The workspace with one provider module in providers/ and the plain helper it imports. */
+function writeProviders(source = SHEETS_PROVIDER): void {
+  write('providers/sheets.provider.js', source);
+  write('providers/sheet-size.js', 'export const SHEET = [1000, 500];\n');
+}
+
+describe('providers/: pack evaluates a package\'s providers and outputs (workspace-panels-plan WP 5.7a, check 11)', () => {
+  it('lists them in the manifest by plain id, ships the module and its helper, and leaves them out of index.js', async () => {
+    writeProviders();
+    const { manifest, files } = await pack();
+    expect(manifest.files).toEqual([...SHIPPED, 'providers/sheet-size.js', 'providers/sheets.provider.js'].sort());
+    expect(manifest.providers).toEqual([
+      { id: 'sheets', exportName: 'sheets', module: 'providers/sheets.provider.js', fact: true },
+      { id: 'stock', exportName: 'stock', module: 'providers/sheets.provider.js', fact: false },
+    ]);
+    expect(manifest.outputs).toEqual([
+      { id: 'sheets-csv', exportName: 'sheetsCsv', module: 'providers/sheets.provider.js', title: 'Sheets as CSV', formats: ['csv'], from: 'sheets' },
+    ]);
+    expect(files['index.js'].toString('utf8')).not.toContain('providers/');
+    // What the engine that installs it loads, and what a reader that runs no code knows of it.
+    expect(PackageLayout.providerModulesOf(manifest)).toEqual(['providers/sheets.provider.js']);
+    expect(PackageLayout.providersProblem(manifest, manifest.files)).toBeNull();
+    expect(PackageLayout.contentsOf(manifest)).toMatchObject({
+      providers: [{ id: 'sheets', module: 'providers/sheets.provider.js', fact: true }, { id: 'stock', module: 'providers/sheets.provider.js', fact: false }],
+      outputs: [{ id: 'sheets-csv', module: 'providers/sheets.provider.js', title: 'Sheets as CSV', formats: ['csv'] }],
+    });
+  });
+
+  it('packs a package without providers/ to the manifest it always did: no providers or outputs key', async () => {
+    const { manifest } = await pack();
+    expect(manifest).not.toHaveProperty('providers');
+    expect(manifest).not.toHaveProperty('outputs');
+  });
+
+  it('takes a panel waiting on a fact one of its providers tells, by its plain id, and refuses one no provider of it tells', async () => {
+    writeProviders();
+    writePanel((block) => { block.panels[0].when = 'sheets'; });
+    expect((await pack()).manifest.panels![0].when).toBe('sheets');
+
+    writePanel((block) => { block.panels[0].when = 'stock'; });
+    const error = await refused();
+    expect(error.code).toBe('bad-config');
+    expect(error.message).toBe(
+      'fluidcad.json has a "package" whose panel "sheets" has a "when" "stock" that is neither a fact FluidCAD tells (sheetMetal, mates, sectionView) '
+        + 'nor a fact one of its own providers tells: the providers in its providers/ folder that tell one are sheets. Fix it, then try again.',
+    );
+  });
+
+  it('refuses a provider module in another folder, and a feature module in providers/: wrong-folder', async () => {
+    write('features/sheets.provider.js', SHEETS_PROVIDER);
+    let error = await refused();
+    expect(error.code).toBe('wrong-folder');
+    expect(error.message).toBe('features/sheets.provider.js is a provider module in features/, but provider modules belong in providers/: move it there.');
+
+    fs.rmSync(at('features/sheets.provider.js'));
+    write('providers/standoff.feature.js', fs.readFileSync(at('features/standoff.feature.js'), 'utf8'));
+    error = await refused();
+    expect(error.code).toBe('wrong-folder');
+    expect(error.message).toBe('providers/standoff.feature.js is a feature module in providers/, but feature modules belong in features/: move it there.');
+  });
+
+  it('refuses a provider module that does not evaluate, or exports neither a provider nor an output', async () => {
+    writeProviders(`import { defineProvider } from 'fluidcad';\nexport const broken = defineProvider({ id: 'broken' });\n`);
+    expect(await refusal()).toMatch(/^providers\/sheets\.provider\.js doesn't evaluate: /);
+
+    writeProviders(`export const SIZE = 3;\n`);
+    expect(await refusal()).toBe(
+      'providers/sheets.provider.js exports no provider or output: export each provider (defineProvider) and output (defineOutput) it defines by name.',
+    );
+  });
+
+  it('refuses an id that is not plain, one declared twice, and an output writing from a provider no module of providers/ exports', async () => {
+    writeProviders(SHEETS_PROVIDER.replace("id: 'stock'", "id: '@acme/kit:stock'"));
+    expect(await refusal()).toContain("providers/sheets.provider.js: the provider 'stock' has the id \"@acme/kit:stock\", which is not a plain id");
+
+    writeProviders();
+    write('providers/more.provider.js', `import { defineProvider } from 'fluidcad';\nexport const again = defineProvider({ id: 'sheets', compute: () => 1 });\n`);
+    expect(await refusal()).toBe(
+      "providers/more.provider.js and providers/sheets.provider.js both declare the provider id 'sheets': give each provider its own id.",
+    );
+
+    fs.rmSync(at('providers/more.provider.js'));
+    writeProviders(SHEETS_PROVIDER.replace('export const sheets = defineProvider', 'const sheets = defineProvider'));
+    expect(await refusal()).toBe(
+      "providers/sheets.provider.js: the output 'sheets-csv' writes from the provider 'sheets', which no module of providers/ exports: "
+        + 'export that provider from one of them, as the engine registers only what they export.',
+    );
+  });
+
+  it('packs a package whose only modules are in providers/', async () => {
+    for (const folder of ['features', 'parts']) {
+      fs.rmSync(at(folder), { recursive: true });
+    }
+    writeProviders();
+    const { manifest } = await pack();
+    expect(manifest.features).toEqual([]);
+    expect(manifest.parts).toEqual([]);
+    expect(manifest.providers!.map((provider) => provider.id)).toEqual(['sheets', 'stock']);
   });
 });

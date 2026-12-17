@@ -76,7 +76,7 @@ function printLayout(PackageLayout, exports) {
     );
     return;
   }
-  const counts = PackageLayout.FOLDERS.map((folder) => {
+  const counts = PackageLayout.EXPORT_FOLDERS.map((folder) => {
     const n = exports.filter((rel) => PackageLayout.folderOf(rel) === folder).length;
     return `${folder}/ ${n === 0 ? 'none' : `${n} module${n === 1 ? '' : 's'}`}`;
   });

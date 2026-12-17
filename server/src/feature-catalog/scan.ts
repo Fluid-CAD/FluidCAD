@@ -141,9 +141,10 @@ export class FeatureScanner {
   /**
    * Run `fn` with the manager on a throwaway scene and a fresh param
    * registry, so a module that builds geometry at its top level can't touch
-   * the live session; both are restored before returning.
+   * the live session; both are restored before returning. The provider
+   * modules' evaluation (`ProviderScanner`) runs inside it too.
    */
-  private static async isolated<T>(
+  static async isolated<T>(
     sceneManager: FeatureScanSceneManager,
     absPath: string,
     fn: () => Promise<T>,

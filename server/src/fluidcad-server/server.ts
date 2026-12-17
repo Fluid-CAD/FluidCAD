@@ -55,6 +55,7 @@ import { scanFileForParts, type PartScanResult, type ScanOptions } from '../part
 import { GeneratedRows } from '../generated-rows.ts';
 import { FeatureScanner, type FeatureScanResult } from '../feature-catalog/scan.ts';
 import { FeatureModules } from '../feature-catalog/walk.ts';
+import { ProviderScanner, type ProviderModuleLoad, type ProviderScanResult } from '../packages/provider-scan.ts';
 import { FeatureRebuilds, type OwedRebuilds } from './feature-rebuilds.ts';
 import { collectRenderedPartProperties, collectSceneProperties, type RenderedPartProperties } from './properties.ts';
 import { MeasureEntityResolver, type MeasureEntity } from '../measure-entities.ts';
@@ -1630,6 +1631,45 @@ export class FluidCadServer {
   }
 
   /**
+   * Evaluate one `*.provider.js` module and list the providers and outputs
+   * it exports, as plain data (`fluidcad pack`'s manifest). Serialized with
+   * renders on the OCC mutex, in a throwaway scene, like the feature scan;
+   * nothing is registered. Returns null before init.
+   */
+  async scanProvidersInFile(filePath: string): Promise<ProviderScanResult | null> {
+    return this.serialized(async () => {
+      if (!this.sceneManager) {
+        return null;
+      }
+      // The scan re-evaluates the workspace modules.
+      this.forgetGhostBuilders();
+      this.seatEngine();
+      return ProviderScanner.scanFile(this.host, this.sceneManager, normalizePath(filePath));
+    });
+  }
+
+  /**
+   * Evaluate provider modules for the engine to register what they export
+   * (`PackageProviders`): the providers and outputs each module's
+   * evaluation made, or why it did not evaluate. Through the host's module
+   * runner, so a provider an installed package's module defines is keyed by
+   * that package (the evaluation scope names it); serialized with renders
+   * on the OCC mutex, each module in a throwaway scene, the modules marked
+   * stale once before the first (`ProviderScanner.load`). Returns null
+   * before init.
+   */
+  async loadProviderModules(files: readonly string[]): Promise<ProviderModuleLoad[] | null> {
+    return this.serialized(async () => {
+      if (!this.sceneManager) {
+        return null;
+      }
+      this.forgetGhostBuilders();
+      this.seatEngine();
+      return ProviderScanner.load(this.host, this.sceneManager, files.map((file) => normalizePath(file)));
+    });
+  }
+
+  /**
    * The unit the current file's last render is in — what every length the
    * measure/properties commands return is expressed in. `mm` before the
    * first render, matching what those commands' callers assumed pre-units.
@@ -2629,6 +2669,18 @@ export class FluidCadServer {
       return [];
     }
     return this.sceneManager.providers();
+  }
+
+  /**
+   * The package each package's provider belongs to, by its key
+   * (`SceneManager.providerPackages`); empty without an engine, and for one
+   * that predates package providers.
+   */
+  listProviderPackages(): Record<string, string> {
+    if (!this.sceneManager || typeof this.sceneManager.providerPackages !== 'function') {
+      return {};
+    }
+    return this.sceneManager.providerPackages();
   }
 
   /**

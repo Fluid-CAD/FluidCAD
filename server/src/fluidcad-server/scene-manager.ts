@@ -279,6 +279,9 @@ export type SceneManager = {
   query?(scene: any, id: string, args?: unknown): unknown;
   // Optional: may predate providers. The ids a query may name, sorted.
   providers?(): string[];
+  // Optional: may predate package providers. The package each package's
+  // provider belongs to, by its key (`@acme/nest:sheets` → `@acme/nest`).
+  providerPackages?(): Record<string, string>;
   // Optional: may predate scene facts. The names of the facts that hold of
   // the scene (`sheetMetal`, `mates`, `sectionView`, then each provider's
   // whose fact holds, by its id), read off what the render built: sent with

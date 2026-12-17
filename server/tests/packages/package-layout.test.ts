@@ -59,7 +59,8 @@ describe('PackageLayout: the suffix ↔ folder table', () => {
   });
 
   it('words the folders for a sentence', () => {
-    expect(PackageLayout.describeFolders()).toBe('features/, parts/ and assemblies/');
+    expect(PackageLayout.describeFolders()).toBe('features/, parts/, assemblies/ and providers/');
+    expect(PackageLayout.describeFolders(PackageLayout.EXPORT_FOLDERS)).toBe('features/, parts/ and assemblies/');
     expect(PackageLayout.describeFolders(['features', 'parts'])).toBe('features/ and parts/');
     expect(PackageLayout.describeFolders(['parts'])).toBe('parts/');
   });
@@ -187,9 +188,9 @@ describe('PackageLayout: docs/ (package-docs DOC6)', () => {
     expect(PackageLayout.docsIn(ws)).toEqual(['docs/a/b/deep.md', 'docs/images/standoff.svg', 'docs/standoff.md']);
   });
 
-  it('keeps the three module folders as they were: docs/ exports nothing and is not one of them', () => {
+  it('keeps the module folders as they were: docs/ exports nothing and is not one of them', () => {
     write('docs/standoff.md', '# Standoff\n');
-    expect(PackageLayout.FOLDERS).toEqual(['features', 'parts', 'assemblies']);
+    expect(PackageLayout.FOLDERS).toEqual(['features', 'parts', 'assemblies', 'providers']);
     expect(PackageLayout.folderOf('docs/standoff.md')).toBeNull();
     expect(PackageLayout.foldersIn(ws)).toEqual([]);
   });
@@ -212,7 +213,7 @@ describe('PackageLayout: docs/ (package-docs DOC6)', () => {
       "docs/cad.zip can't ship: docs/ holds markdown pages (.md) and the images they show (.svg, .png, .jpg, .jpeg, .webp) only. Move it out of docs/ or remove it.",
     );
     expect(PackageLayout.describeOutsideLayout('docs/run.js')).toBe(
-      'docs/run.js is outside features/, parts/ and assemblies/: a package ships only what those folders hold. Move docs/run.js into one of them.',
+      'docs/run.js is outside features/, parts/, assemblies/ and providers/: a package ships only what those folders hold. Move docs/run.js into one of them.',
     );
     expect(PackageLayout.describeDocsFileTooLarge('docs/big.md', 300 * 1024)).toBe(
       'docs/big.md is 300 KB; a page in docs/ can be at most 256 KB. Split it into smaller pages.',
@@ -239,10 +240,10 @@ describe('PackageLayout: ui/ (package panels)', () => {
     expect(PackageLayout.uiIn(ws)).toEqual(['ui/app/sheets.js', 'ui/icons/sheets.svg', 'ui/sheets.html']);
   });
 
-  it('keeps the three module folders as they were: ui/ exports nothing and is not one of them', () => {
+  it('keeps the module folders as they were: ui/ exports nothing and is not one of them', () => {
     write('ui/sheets.part.js');
     write('ui/sheets.feature.js');
-    expect(PackageLayout.FOLDERS).toEqual(['features', 'parts', 'assemblies']);
+    expect(PackageLayout.FOLDERS).toEqual(['features', 'parts', 'assemblies', 'providers']);
     expect(PackageLayout.exportsOf(ws)).toEqual([]);
     expect(PackageLayout.misplacedIn(ws)).toEqual([]);
     expect(PackageLayout.folderOf('ui/sheets.js')).toBeNull();

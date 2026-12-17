@@ -2,8 +2,9 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import JSZip from 'jszip';
-import { SDK_VERSION } from '../../../lib/dist/sdk/version.js';
+import { WORKSPACE_API_VERSION, SDK_VERSION } from '../../../lib/dist/sdk/version.js';
 import { BlockedImports } from '../host/blocked-imports.ts';
+import { PackageContributions } from './package-contributions.ts';
 import { PackageName } from './package-name.ts';
 import { GeneratedManifestEntry, PackageLayout, type PackageManifest } from './package-manifest.ts';
 import { PackageScratch } from './package-scratch.ts';
@@ -29,7 +30,7 @@ export class PackageArchiveError extends Error {
   }
 }
 
-export type PackageWarningCode = 'min-engine' | 'sdk-version';
+export type PackageWarningCode = 'min-engine' | 'sdk-version' | 'workspace-api';
 
 /** Something the consent summary says before an install (research §3, "The install flow"). */
 export type PackageWarning = { code: PackageWarningCode; message: string };
@@ -74,7 +75,9 @@ export type PackageInspectOptions = {
  * climbs out with `..`, or is a link; an archive without `manifest.json`;
  * the old model packer's archive (its manifest has `schemaVersion`, not
  * `manifestVersion`), which `fluidcad publish` still writes; a manifest a
- * newer FluidCAD wrote, or one whose identity or file list doesn't hold up;
+ * newer FluidCAD wrote, or one whose identity or file list doesn't hold up,
+ * or whose workspaces or commands name a page or an icon the archive lacks, or
+ * whose `workspaceApi` is no whole number;
  * and any `.js` file importing a blocked Node built-in.
  *
  * Fields the manifest has beyond the ones checked are accepted and kept
@@ -289,6 +292,9 @@ export class PackageArchive {
     if (typeof raw.sdkVersion !== 'number' || !Number.isInteger(raw.sdkVersion)) {
       throw new PackageArchiveError('bad-manifest', `${raw.name}'s sdkVersion ${JSON.stringify(raw.sdkVersion)} is not a whole number.`);
     }
+    if (raw.workspaceApi !== undefined && !PackageContributions.isWorkspaceApi(raw.workspaceApi)) {
+      throw new PackageArchiveError('bad-manifest', `${raw.name}'s workspaceApi ${JSON.stringify(raw.workspaceApi)} is not a whole number above zero.`);
+    }
     for (const key of ['features', 'parts', 'files'] as const) {
       if (!Array.isArray(raw[key])) {
         throw new PackageArchiveError('bad-manifest', `${raw.name}'s ${PackageLayout.MANIFEST} has no "${key}" list.`);
@@ -300,6 +306,10 @@ export class PackageArchive {
       if (problem !== null) {
         throw new PackageArchiveError('bad-manifest', `${raw.name}'s ${PackageLayout.MANIFEST} is malformed: ${problem}.`);
       }
+    }
+    const contributed = PackageContributions.manifestProblem(raw, raw.files) ?? PackageLayout.providersProblem(raw, raw.files);
+    if (contributed !== null) {
+      throw new PackageArchiveError('bad-manifest', `${raw.name}'s ${PackageLayout.MANIFEST} is malformed: ${contributed}.`);
     }
     return raw as PackageManifest;
   }
@@ -319,7 +329,7 @@ export class PackageArchive {
     }
   }
 
-  /** Every `.js` file of the package, scanned like a workspace module (research M5). */
+  /** Every `.js` file of the package, scanned like a project module (research M5). */
   private static scanImports(tree: string, files: string[]): void {
     for (const file of files) {
       if (!/\.(?:js|mjs|cjs)$/.test(file)) {
@@ -347,6 +357,18 @@ export class PackageArchive {
       warnings.push({
         code: 'sdk-version',
         message: `Built against ${which} feature SDK (version ${manifest.sdkVersion}); this engine has version ${SDK_VERSION}.`,
+      });
+    }
+    // Not a refusal of the package (`PackageResolver.engineRefusal` never
+    // asks it): its features and parts do not depend on its workspaces, which
+    // alone stay off. That the rest works is said only when nothing above
+    // says otherwise.
+    const workspaceApi = PackageContributions.newerWorkspaceApi(manifest, WORKSPACE_API_VERSION);
+    if (workspaceApi !== null) {
+      const rest = warnings.length === 0 ? '; the rest of the package works' : '';
+      warnings.push({
+        code: 'workspace-api',
+        message: `Its workspaces need a newer FluidCAD (workspace API ${workspaceApi}; this one has ${WORKSPACE_API_VERSION})${rest}.`,
       });
     }
     return warnings;

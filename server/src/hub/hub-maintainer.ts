@@ -26,7 +26,7 @@ import { HubTransport } from './hub-transport.ts';
  * Manage page does the same in the browser.
  *
  * Every command names its package as `fluidcad publish` does: the public
- * name `@scope/name` when given, else the workspace's `package.name` as
+ * name `@scope/name` when given, else the project's `package.name` as
  * written (H8d). Before any write the account is checked: signed in to this
  * hub, a handle that is the package's scope (a package under another handle
  * is refused here, before any request to it), and a token that may change
@@ -75,10 +75,10 @@ export class HubMaintainer {
 
   /**
    * The package a command acts on: `spec` when given (a public name), else
-   * the workspace's `package.name`. A name that isn't one, or a workspace
+   * the project's `package.name`. A name that isn't one, or a project
    * that isn't a package, is refused with the way to name it.
    */
-  static packageName(spec: string | null | undefined, workspacePath: string): string {
+  static packageName(spec: string | null | undefined, projectPath: string): string {
     if (spec) {
       if (!PackageName.isValid(spec)) {
         throw HubMaintainError.local('bad-name', `${JSON.stringify(spec)} is not a package name: ${PackageName.RULE}.`);
@@ -86,10 +86,10 @@ export class HubMaintainer {
       return spec;
     }
     try {
-      return PackageBuilder.packageOf(readProjectConfig(workspacePath)).name;
+      return PackageBuilder.packageOf(readProjectConfig(projectPath)).name;
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
-      throw HubMaintainError.local('bad-name', `Name the package (@scope/name), or run this in its workspace. ${why}`);
+      throw HubMaintainError.local('bad-name', `Name the package (@scope/name), or run this in its project. ${why}`);
     }
   }
 

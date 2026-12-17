@@ -23,7 +23,7 @@ const THEME_NAME = /^[\w-]+$/;
  * window. In a browser the project opens in a tab of its own, which shows the
  * overlay alone (`project-tab-screen.ts`) while this page stays as it is.
  *
- * New Package makes a package workspace (U2): with native dialogs the page
+ * New Package makes a package project (U2): with native dialogs the page
  * asks the `@handle/name` in a small dialog of its own first, then the native
  * folder dialog follows; the browser's folder picker asks both at once.
  *

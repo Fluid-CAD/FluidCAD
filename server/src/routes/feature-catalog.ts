@@ -3,12 +3,12 @@ import type { FeatureCatalog } from '../feature-catalog/catalog.ts';
 import { ImageAssets } from '../files/image-assets.ts';
 
 /**
- * The feature catalog's backend: the features the workspace offers (its
+ * The feature catalog's backend: the features the project offers (its
  * `*.feature.js` modules' builders and the engine's own, as metadata
  * snapshots — the UI never runs feature code), and each feature's declared
  * images: its icon and its options' images.
  */
-export function createFeatureCatalogRouter(catalog: FeatureCatalog, workspacePath: string): Router {
+export function createFeatureCatalogRouter(catalog: FeatureCatalog, projectPath: string): Router {
   const router = Router();
 
   router.get('/features/catalog', async (_req, res) => {
@@ -20,7 +20,7 @@ export function createFeatureCatalogRouter(catalog: FeatureCatalog, workspacePat
       }
       // Whether a feature reaches raw OpenCascade stays in the engine: it
       // only names the likeliest cause when the kernel traps.
-      res.json({ workspacePath, features: features.map(({ usesOcct: _, ...entry }) => entry) });
+      res.json({ projectPath, features: features.map(({ usesOcct: _, ...entry }) => entry) });
     } catch (err: any) {
       res.status(500).json({ error: err?.message ?? String(err) });
     }

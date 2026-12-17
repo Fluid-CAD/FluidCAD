@@ -8,21 +8,21 @@ import { FakeHub, type FakeHubVersion } from '../fixtures/fake-hub.ts';
 /**
  * `fluidcad publish`, run as the user runs it: the real `bin/fluidcad.js` in
  * a child process, against the in-process `FakeHub`, over a copy of
- * fixtures/package-workspace (`@acme/kit` 0.1.0). FLUIDCAD_HOME and
+ * fixtures/package-project (`@acme/kit` 0.1.0). FLUIDCAD_HOME and
  * FLUIDCAD_PACKAGES are temp directories, and `FLUIDCAD_NO_BROWSER=1` keeps
  * the CLI from opening the wizard. The CLI imports the compiled server out of
  * `server/dist`, so these need `npm run build:server` after a server change;
  * the publisher's rules are covered against the sources in
  * `server/tests/hub/hub-publisher.test.ts`.
  *
- * Each publish packs the workspace for real (the engine boots in the child),
+ * Each publish packs the project for real (the engine boots in the child),
  * so only a few tests here go that far.
  */
 
 const REPO = path.resolve(import.meta.dirname, '../../..');
 const CLI = path.join(REPO, 'bin', 'fluidcad.js');
 const COMPILED = path.join(REPO, 'server', 'dist', 'hub', 'hub-publisher.js');
-const FIXTURE = path.join(REPO, 'server', 'tests', 'fixtures', 'package-workspace');
+const FIXTURE = path.join(REPO, 'server', 'tests', 'fixtures', 'package-project');
 const PROXY_KEYS = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy'];
 const NAME = '@acme/kit';
 
@@ -30,7 +30,7 @@ type Run = { status: number | null; stdout: string; stderr: string };
 
 let hub: FakeHub;
 let scratch: string;
-let workspace: string;
+let project: string;
 let home: string;
 let library: string;
 let token: string;
@@ -49,7 +49,7 @@ function cli(args: string[], extraEnv: Record<string, string> = {}): Promise<Run
     ...extraEnv,
   });
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [CLI, ...args], { cwd: workspace, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [CLI, ...args], { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8');
@@ -82,8 +82,8 @@ beforeAll(async () => {
   expect(fs.existsSync(COMPILED), 'server/dist is not built: run `npm run build:server`').toBe(true);
   hub = await FakeHub.start();
   scratch = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'fluidcad-cli-publish-'));
-  workspace = path.join(scratch, 'kit');
-  fs.cpSync(FIXTURE, workspace, { recursive: true });
+  project = path.join(scratch, 'kit');
+  fs.cpSync(FIXTURE, project, { recursive: true });
 });
 
 afterAll(async () => {
@@ -141,8 +141,8 @@ describe('fluidcad publish', () => {
   }, 120_000);
 
   it('sends ?dryRun=1 for --dry-run and stores nothing', async () => {
-    fs.mkdirSync(path.join(workspace, 'docs'), { recursive: true });
-    fs.writeFileSync(path.join(workspace, 'docs', 'spacer.md'), '# Spacer\n\nSee [the washer](./washer.md).\n');
+    fs.mkdirSync(path.join(project, 'docs'), { recursive: true });
+    fs.writeFileSync(path.join(project, 'docs', 'spacer.md'), '# Spacer\n\nSee [the washer](./washer.md).\n');
     const run = await cli(['publish', '--dry-run']);
     expect(run.stderr).toBe('');
     expect(run.status).toBe(0);
@@ -219,7 +219,7 @@ describe('fluidcad publish', () => {
     config.package.name = '@bea-tools/kit';
     fs.writeFileSync(path.join(theirs, 'fluidcad.json'), JSON.stringify(config, null, 2));
 
-    for (const args of [['publish', '-y', '-w', theirs], ['publish', '--dry-run', '-w', theirs]]) {
+    for (const args of [['publish', '-y', '--project', theirs], ['publish', '--dry-run', '--project', theirs]]) {
       const run = await cli(args);
       expect(run.status).toBe(1);
       expect(run.stderr.trim()).toBe(

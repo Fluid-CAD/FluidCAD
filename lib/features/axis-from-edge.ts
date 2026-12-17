@@ -5,6 +5,7 @@ import { EdgeOps } from "../oc/edge-ops.js";
 import { Edge } from "../common/edge.js";
 import { SceneObject } from "../common/scene-object.js";
 import { requireShapes } from "../common/operand-check.js";
+import { info } from "../common/log.js";
 
 export class AxisFromEdge extends AxisObjectBase {
 
@@ -35,7 +36,7 @@ export class AxisFromEdge extends AxisObjectBase {
     let axis: Axis;
     if (this.sourceObject instanceof SelectSceneObject) {
       const shapes = this.sourceObject.getShapes({ excludeGuide: false });
-      console.log(`Axis: Retrieved ${shapes.length} shapes from selection`);
+      info(`Axis: Retrieved ${shapes.length} shapes from selection`);
       if (shapes.length === 0) {
         throw new Error("Axis: Selected object has no shapes to extract axis from");
       }
@@ -61,7 +62,7 @@ export class AxisFromEdge extends AxisObjectBase {
     }
     else if (this.sourceObject instanceof SceneObject) {
       const shapes = this.sourceObject.getShapes({ excludeGuide: false });
-      console.log(`Axis: Retrieved ${shapes.length} shapes from source object`);
+      info(`Axis: Retrieved ${shapes.length} shapes from source object`);
       if (shapes.length === 0) {
         throw new Error("Axis: Source object has no shapes to extract axis from");
       }

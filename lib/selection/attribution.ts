@@ -38,6 +38,13 @@ export type PickAttribution = {
    * face. Creation provenance only; never feeds selector synthesis.
    */
   creator: SceneObject | null;
+  /**
+   * The consumer reads only the plane the pick lies on (a sketch, a plane):
+   * set where the pick's bucket was checked to name that one plane whole,
+   * so a bucket that is named whole or not at all (`BucketDef.args`, a
+   * fold's wall) may name it by a pick of part of it.
+   */
+  planeOnly?: boolean;
   error?: string;
 };
 

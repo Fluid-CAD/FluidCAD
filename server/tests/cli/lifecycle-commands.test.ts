@@ -25,7 +25,7 @@ type Run = { status: number | null; stdout: string; stderr: string };
 
 let hub: FakeHub;
 let tmp: string;
-let workspace: string;
+let project: string;
 let token: string;
 
 function cli(args: string[], options: { cwd?: string; token?: string | null } = {}): Promise<Run> {
@@ -47,7 +47,7 @@ function cli(args: string[], options: { cwd?: string; token?: string | null } = 
     env.FLUIDCAD_HUB_TOKEN = chosen;
   }
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [CLI, ...args], { cwd: options.cwd ?? workspace, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [CLI, ...args], { cwd: options.cwd ?? project, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8');
@@ -77,9 +77,9 @@ afterAll(async () => {
 beforeEach(async () => {
   hub.reset();
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lifecycle-cli-'));
-  workspace = path.join(tmp, 'kit');
-  fs.mkdirSync(workspace);
-  fs.writeFileSync(path.join(workspace, 'fluidcad.json'), JSON.stringify({ package: { name: '@acme/kit', version: '0.2.0' } }, null, 2));
+  project = path.join(tmp, 'kit');
+  fs.mkdirSync(project);
+  fs.writeFileSync(path.join(project, 'fluidcad.json'), JSON.stringify({ package: { name: '@acme/kit', version: '0.2.0' } }, null, 2));
   token = hub.issueToken({ kind: 'cli', scopes: ['publish'] }).token;
   for (const version of ['0.1.0', '0.2.0']) {
     await hub.addArchive(await ArchiveFixture.zip({ version }));
@@ -91,7 +91,7 @@ afterEach(() => {
 });
 
 describe('fluidcad deprecate', () => {
-  it('deprecates the workspace’s package with a message, names another by its name, and clears with --clear', async () => {
+  it('deprecates the project’s package with a message, names another by its name, and clears with --clear', async () => {
     const set = await cli(['deprecate', 'Use', '@acme/other', 'instead.']);
     expect(set.status).toBe(0);
     expect(set.stdout).toBe(

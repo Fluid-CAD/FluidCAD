@@ -8,7 +8,7 @@ export type CameraStateGetter = () => CameraStateMessage | null;
  * One project parameter as `GET /scene/summary` lists it under
  * `globalParams` — enough for an agent to read the project's dimensions
  * without opening the `*.params.js` files (`docs/global-parameters-plan.md`
- * §3.6). `file` is workspace-relative: what an import of the value names.
+ * §3.6). `file` is project-relative: what an import of the value names.
  */
 export type SceneSummaryGlobalParam = {
   name: string;
@@ -31,7 +31,7 @@ export function createSceneRouter(
     try {
       const summary = fluidCadServer.getSceneSummary();
       if (!summary) {
-        res.status(404).json({ error: 'No scene available — the workspace has not rendered a file yet.' });
+        res.status(404).json({ error: 'No scene available — the project has not rendered a file yet.' });
         return;
       }
       // The file's `configurations()` table and the row on screen, as the
@@ -59,7 +59,7 @@ export function createSceneRouter(
     try {
       const shapes = fluidCadServer.getShapesList();
       if (!shapes) {
-        res.status(404).json({ error: 'No scene available — the workspace has not rendered a file yet.' });
+        res.status(404).json({ error: 'No scene available — the project has not rendered a file yet.' });
         return;
       }
       res.json(shapes);

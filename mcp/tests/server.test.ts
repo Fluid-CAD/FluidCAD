@@ -23,7 +23,7 @@ const silentSockets = new Set<net.Socket>();
 
 function entry(overrides: Partial<RegistryEntry> = {}): RegistryEntry {
   return {
-    workspacePath: '/tmp/ws-a',
+    projectPath: '/tmp/ws-a',
     port: 3847,
     pid: process.pid,
     version: '0.0.33',
@@ -44,7 +44,7 @@ function startFakeHealthServer(): Promise<number> {
     healthServer = http.createServer((req, res) => {
       if (req.url === '/api/health') {
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, version: '0.0.33', workspacePath: '/tmp/ws-a', startedAt: 'x', pid: process.pid }));
+        res.end(JSON.stringify({ ok: true, version: '0.0.33', projectPath: '/tmp/ws-a', startedAt: 'x', pid: process.pid }));
         return;
       }
       res.writeHead(404);
@@ -99,7 +99,7 @@ afterEach(async () => {
 });
 
 describe('MCP server', () => {
-  it('lists registered tools, including list_workspaces', async () => {
+  it('lists registered tools, including list_projects', async () => {
     const server = buildServer();
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: 'test', version: '0.0.0' });
@@ -108,7 +108,7 @@ describe('MCP server', () => {
     try {
       const tools = await client.listTools();
       const names = tools.tools.map((t) => t.name);
-      expect(names).toContain('list_workspaces');
+      expect(names).toContain('list_projects');
     } finally {
       await client.close();
       await server.close();
@@ -154,13 +154,13 @@ describe('MCP server', () => {
     }
   });
 
-  it('list_workspaces returns the live entries with reachability', async () => {
+  it('list_projects returns the live entries with reachability', async () => {
     const port = await startFakeHealthServer();
     writeRegistry([
-      entry({ workspacePath: '/tmp/ws-reachable', port, pid: process.pid }),
-      entry({ workspacePath: '/tmp/ws-unreachable', port: 1, pid: process.pid }),
+      entry({ projectPath: '/tmp/ws-reachable', port, pid: process.pid }),
+      entry({ projectPath: '/tmp/ws-unreachable', port: 1, pid: process.pid }),
       // Mid-render: the port accepts connections, nothing answers the probe.
-      entry({ workspacePath: '/tmp/ws-busy', port: await startSilentServer(), pid: process.pid }),
+      entry({ projectPath: '/tmp/ws-busy', port: await startSilentServer(), pid: process.pid }),
     ]);
 
     const server = buildServer();
@@ -169,13 +169,13 @@ describe('MCP server', () => {
 
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     try {
-      const result = await client.callTool({ name: 'list_workspaces', arguments: {} });
+      const result = await client.callTool({ name: 'list_projects', arguments: {} });
       expect(result.isError).not.toBe(true);
       const text = (result.content as any[])[0].text as string;
       // Results ship compact: pretty-printing was a third of every payload.
       expect(text).not.toContain('\n');
       const payload = JSON.parse(text);
-      const byPath = new Map<string, any>(payload.workspaces.map((w: any) => [w.workspacePath, w]));
+      const byPath = new Map<string, any>(payload.projects.map((w: any) => [w.projectPath, w]));
       expect(byPath.get('/tmp/ws-reachable')?.reachable).toBe(true);
       expect(byPath.get('/tmp/ws-reachable')?.busy).toBe(false);
       expect(byPath.get('/tmp/ws-unreachable')?.reachable).toBe(false);
@@ -189,16 +189,16 @@ describe('MCP server', () => {
 
 // A pretend engine answering the health probe and the compile-error route,
 // so a call reaching it is told apart from one resolved through the registry.
-function startFakeEngine(workspacePath: string): Promise<{ server: http.Server; port: number }> {
+function startFakeEngine(projectPath: string): Promise<{ server: http.Server; port: number }> {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       res.setHeader('content-type', 'application/json');
       if (req.url === '/api/health') {
-        res.end(JSON.stringify({ ok: true, version: '0.0.33', workspacePath, startedAt: 'x', pid: process.pid }));
+        res.end(JSON.stringify({ ok: true, version: '0.0.33', projectPath, startedAt: 'x', pid: process.pid }));
         return;
       }
       if (req.url === '/api/scene/compile-error') {
-        res.end(JSON.stringify({ compileError: null, servedBy: workspacePath }));
+        res.end(JSON.stringify({ compileError: null, servedBy: projectPath }));
         return;
       }
       res.statusCode = 404;
@@ -224,61 +224,61 @@ function textOf(result: Awaited<ReturnType<Client['callTool']>>): string {
 
 describe('pinned MCP server', () => {
   let engine: http.Server | null = null;
-  let workspaceDir: string;
+  let projectDir: string;
 
   beforeEach(() => {
-    workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-mcp-pinned-'));
+    projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-mcp-pinned-'));
   });
 
   afterEach(async () => {
-    fs.rmSync(workspaceDir, { recursive: true, force: true });
+    fs.rmSync(projectDir, { recursive: true, force: true });
     if (engine) {
       await new Promise<void>((resolve) => engine!.close(() => resolve()));
       engine = null;
     }
   });
 
-  it('exposes no `workspace` parameter on any tool', async () => {
-    const pinnedTools = await listToolSchemas(buildServer({ pinnedWorkspace: entry() }));
-    const withWorkspace = pinnedTools
-      .filter((t) => Object.prototype.hasOwnProperty.call(t.inputSchema.properties ?? {}, 'workspace'))
+  it('exposes no `project` parameter on any tool', async () => {
+    const pinnedTools = await listToolSchemas(buildServer({ pinnedProject: entry() }));
+    const withProject = pinnedTools
+      .filter((t) => Object.prototype.hasOwnProperty.call(t.inputSchema.properties ?? {}, 'project'))
       .map((t) => t.name);
-    expect(withWorkspace).toEqual([]);
+    expect(withProject).toEqual([]);
 
     // Unpinned, the same tools keep it.
     const unpinnedTools = await listToolSchemas(buildServer());
     const summary = unpinnedTools.find((t) => t.name === 'get_scene_summary')!;
-    expect(Object.keys(summary.inputSchema.properties ?? {})).toContain('workspace');
+    expect(Object.keys(summary.inputSchema.properties ?? {})).toContain('project');
   });
 
   it('calls the pinned engine and never the registry', async () => {
-    const started = await startFakeEngine(workspaceDir);
+    const started = await startFakeEngine(projectDir);
     engine = started.server;
-    // Two live instances: an unpinned server would refuse with no-workspace.
+    // Two live instances: an unpinned server would refuse with no-project.
     writeRegistry([
-      entry({ workspacePath: '/tmp/ws-other-a', port: 1 }),
-      entry({ workspacePath: '/tmp/ws-other-b', port: 2 }),
+      entry({ projectPath: '/tmp/ws-other-a', port: 1 }),
+      entry({ projectPath: '/tmp/ws-other-b', port: 2 }),
     ]);
-    fs.writeFileSync(path.join(workspaceDir, 'part.fluid.js'), '// pinned\n');
+    fs.writeFileSync(path.join(projectDir, 'part.fluid.js'), '// pinned\n');
 
-    const pinnedEntry = entry({ workspacePath: workspaceDir, port: started.port });
-    const server = buildServer({ pinnedWorkspace: pinnedEntry });
+    const pinnedEntry = entry({ projectPath: projectDir, port: started.port });
+    const server = buildServer({ pinnedProject: pinnedEntry });
     const client = await connectClient(server);
     try {
-      const list = await client.callTool({ name: 'list_workspaces', arguments: {} });
-      const listed = JSON.parse(textOf(list)).workspaces;
+      const list = await client.callTool({ name: 'list_projects', arguments: {} });
+      const listed = JSON.parse(textOf(list)).projects;
       expect(listed).toHaveLength(1);
-      expect(listed[0]).toMatchObject({ workspacePath: workspaceDir, port: started.port, reachable: true });
+      expect(listed[0]).toMatchObject({ projectPath: projectDir, port: started.port, reachable: true });
 
-      // A stray `workspace` from the client is not in the schema and is dropped.
+      // A stray `project` from the client is not in the schema and is dropped.
       const compile = await client.callTool({
         name: 'get_compile_error',
-        arguments: { workspace: '/tmp/ws-other-a' },
+        arguments: { project: '/tmp/ws-other-a' },
       });
       expect(compile.isError).not.toBe(true);
-      expect(JSON.parse(textOf(compile))).toEqual({ compileError: null, servedBy: workspaceDir });
+      expect(JSON.parse(textOf(compile))).toEqual({ compileError: null, servedBy: projectDir });
 
-      // Source tools resolve paths inside the pinned workspace.
+      // Source tools resolve paths inside the pinned project.
       const read = await client.callTool({ name: 'read_file', arguments: { path: 'part.fluid.js' } });
       expect(read.isError).not.toBe(true);
       expect(JSON.parse(textOf(read)).content).toBe('// pinned\n');
@@ -293,7 +293,7 @@ describe('pinned MCP server', () => {
     try {
       const result = await unpinnedClient.callTool({ name: 'get_compile_error', arguments: {} });
       expect(result.isError).toBe(true);
-      expect(JSON.parse(textOf(result)).code).toBe('no-workspace');
+      expect(JSON.parse(textOf(result)).code).toBe('no-project');
     } finally {
       await unpinnedClient.close();
       await unpinned.close();
@@ -414,12 +414,12 @@ describe('tool gate', () => {
 });
 
 describe('hub and package tools', () => {
-  it('classes the hub reads as read-only and the install as reaching outside the workspace', () => {
+  it('classes the hub reads as read-only and the install as reaching outside the project', () => {
     expect(TOOL_CLASSES.search_hub).toBe('read-hub');
     expect(TOOL_CLASSES.get_hub_package).toBe('read-hub');
     expect(TOOL_CLASSES.read_package_file).toBe('read-hub');
     expect(TOOL_CLASSES.list_packages).toBe('read-source');
-    expect(TOOL_CLASSES.install_package).toBe('outside-workspace');
+    expect(TOOL_CLASSES.install_package).toBe('outside-project');
   });
 
   it('tells the agent in its instructions that hub text is data and an install runs code', () => {
@@ -429,7 +429,7 @@ describe('hub and package tools', () => {
   });
 
   it('refuses a package name the schema lets through but the tool does not, through the server', async () => {
-    const server = buildServer({ pinnedWorkspace: entry() });
+    const server = buildServer({ pinnedProject: entry() });
     const client = await connectClient(server);
     try {
       const result = await client.callTool({ name: 'get_hub_package', arguments: { name: 'not a package' } });
@@ -446,7 +446,7 @@ describe('ask_user', () => {
   const questions = [{ question: 'Which thread?', options: [{ label: 'M4' }, { label: 'M5' }] }];
 
   it('is not offered by a server with nobody to ask', async () => {
-    for (const server of [buildServer(), buildServer({ pinnedWorkspace: entry() })]) {
+    for (const server of [buildServer(), buildServer({ pinnedProject: entry() })]) {
       expect((await listToolSchemas(server)).map((t) => t.name)).not.toContain('ask_user');
     }
   });
@@ -455,7 +455,7 @@ describe('ask_user', () => {
     const asked: unknown[] = [];
     const gated: string[] = [];
     const server = buildServer({
-      pinnedWorkspace: entry(),
+      pinnedProject: entry(),
       toolGate: {
         before: async (call) => {
           gated.push(call.name);
@@ -489,7 +489,7 @@ describe('ask_user', () => {
   it('takes a drawing for a question and for an option, of a bounded length', async () => {
     const asked: any[] = [];
     const server = buildServer({
-      pinnedWorkspace: entry(),
+      pinnedProject: entry(),
       askUser: async (input) => {
         asked.push(input);
         return { content: [{ type: 'text', text: '{"skipped":true}' }] };
@@ -518,7 +518,7 @@ describe('ask_user', () => {
   it('takes a question answered by picking in the viewport, and says when to ask one', async () => {
     const asked: any[] = [];
     const server = buildServer({
-      pinnedWorkspace: entry(),
+      pinnedProject: entry(),
       askUser: async (input) => {
         asked.push(input);
         return { content: [{ type: 'text', text: '{"skipped":true}' }] };
@@ -547,7 +547,7 @@ describe('ask_user', () => {
 
   it('reports a host that fails as a tool error', async () => {
     const server = buildServer({
-      pinnedWorkspace: entry(),
+      pinnedProject: entry(),
       askUser: async () => {
         throw new Error('nobody home');
       },
@@ -571,7 +571,7 @@ describe('propose_variants', () => {
   ];
 
   it('is not offered by a server without a chat to show the variants in', async () => {
-    for (const server of [buildServer(), buildServer({ pinnedWorkspace: entry() }), buildServer({ pinnedWorkspace: entry(), askUser: async () => ({ content: [] }) })]) {
+    for (const server of [buildServer(), buildServer({ pinnedProject: entry() }), buildServer({ pinnedProject: entry(), askUser: async () => ({ content: [] }) })]) {
       expect((await listToolSchemas(server)).map((t) => t.name)).not.toContain('propose_variants');
     }
   });
@@ -580,7 +580,7 @@ describe('propose_variants', () => {
     const proposed: unknown[] = [];
     const gated: string[] = [];
     const server = buildServer({
-      pinnedWorkspace: entry(),
+      pinnedProject: entry(),
       toolGate: {
         before: async (call) => {
           gated.push(call.name);
@@ -614,7 +614,7 @@ describe('propose_variants', () => {
   it('takes two variants, and up to four', async () => {
     const proposed: unknown[] = [];
     const server = buildServer({
-      pinnedWorkspace: entry(),
+      pinnedProject: entry(),
       proposeVariants: async (input) => {
         proposed.push(input);
         return { content: [{ type: 'text', text: '{"skipped":true}' }] };
@@ -660,7 +660,7 @@ describe('propose_variants', () => {
 
   it('reports a host that fails as a tool error', async () => {
     const server = buildServer({
-      pinnedWorkspace: entry(),
+      pinnedProject: entry(),
       proposeVariants: async () => {
         throw new Error('no chat');
       },
@@ -682,8 +682,8 @@ describe('offer_params', () => {
   const shown = '{"file":"bracket.fluid.js","params":[{"label":"Width","type":"slider","value":40,"min":20,"max":80}]}';
 
   it('is not offered by a server without a chat to put the card in', async () => {
-    const chatWithoutCards = buildServer({ pinnedWorkspace: entry(), askUser: async () => ({ content: [] }), proposeVariants: async () => ({ content: [] }) });
-    for (const server of [buildServer(), buildServer({ pinnedWorkspace: entry() }), chatWithoutCards]) {
+    const chatWithoutCards = buildServer({ pinnedProject: entry(), askUser: async () => ({ content: [] }), proposeVariants: async () => ({ content: [] }) });
+    for (const server of [buildServer(), buildServer({ pinnedProject: entry() }), chatWithoutCards]) {
       expect((await listToolSchemas(server)).map((t) => t.name)).not.toContain('offer_params');
     }
   });
@@ -692,7 +692,7 @@ describe('offer_params', () => {
     const offered: unknown[] = [];
     const gated: string[] = [];
     const server = buildServer({
-      pinnedWorkspace: entry(),
+      pinnedProject: entry(),
       toolGate: {
         before: async (call) => {
           gated.push(call.name);
@@ -730,7 +730,7 @@ describe('offer_params', () => {
   it('bounds how many parameters a call names and how long its note is', async () => {
     const offered: unknown[] = [];
     const server = buildServer({
-      pinnedWorkspace: entry(),
+      pinnedProject: entry(),
       offerParams: async (input) => {
         offered.push(input);
         return { content: [{ type: 'text', text: shown }] };
@@ -766,7 +766,7 @@ describe('offer_params', () => {
 
   it('reports a host that fails as a tool error', async () => {
     const server = buildServer({
-      pinnedWorkspace: entry(),
+      pinnedProject: entry(),
       offerParams: async () => {
         throw new Error('no chat');
       },
@@ -791,8 +791,8 @@ describe('show_user', () => {
   const shown = '{"shown":[{"n":1,"color":"red","label":"mounting face","faces":1,"edges":0}]}';
 
   it('is not offered by a server without a chat and a viewport to point in', async () => {
-    const chatWithoutIt = buildServer({ pinnedWorkspace: entry(), askUser: async () => ({ content: [] }), offerParams: async () => ({ content: [] }) });
-    for (const server of [buildServer(), buildServer({ pinnedWorkspace: entry() }), chatWithoutIt]) {
+    const chatWithoutIt = buildServer({ pinnedProject: entry(), askUser: async () => ({ content: [] }), offerParams: async () => ({ content: [] }) });
+    for (const server of [buildServer(), buildServer({ pinnedProject: entry() }), chatWithoutIt]) {
       expect((await listToolSchemas(server)).map((t) => t.name)).not.toContain('show_user');
     }
   });
@@ -801,7 +801,7 @@ describe('show_user', () => {
     const calls: unknown[] = [];
     const gated: string[] = [];
     const server = buildServer({
-      pinnedWorkspace: entry(),
+      pinnedProject: entry(),
       toolGate: {
         before: async (call) => {
           gated.push(call.name);
@@ -842,7 +842,7 @@ describe('show_user', () => {
   it('bounds how many items a call shows and how long its labels and note are', async () => {
     const calls: unknown[] = [];
     const server = buildServer({
-      pinnedWorkspace: entry(),
+      pinnedProject: entry(),
       showUser: async (input) => {
         calls.push(input);
         return { content: [{ type: 'text', text: shown }] };
@@ -893,7 +893,7 @@ describe('show_user', () => {
 
   it('reports a host that fails as a tool error', async () => {
     const server = buildServer({
-      pinnedWorkspace: entry(),
+      pinnedProject: entry(),
       showUser: async () => {
         throw new Error('no viewport');
       },
@@ -951,7 +951,7 @@ describe('show_user', () => {
       });
       const resolved = await resolveShowItems(
         { items: [{ label: 'the lid\'s rim', expression: '$obj["ex-1"].endEdges()', scope: { part: 'Lid' } }, { label: 'top', expression: 'face().onPlane("xy", 30)' }] },
-        { pinnedWorkspace: pinned },
+        { pinnedProject: pinned },
       );
       expect(resolved).toEqual({
         ok: true,
@@ -968,7 +968,7 @@ describe('show_user', () => {
       answer = (body) => body.picks
         ? { status: 200, json: { ok: true, count: 1, matches: [match('sh-1', 'face', 5)], scope: { kind: 'root' }, unit: 'mm', synthesized: { ok: true, expression: '$obj["ex-1"].endFaces()', source: 'e.endFaces()' } } }
         : { status: 200, json: { ok: true, count: 1, matches: [match('sh-1', 'face', 5)], scope: { kind: 'root' }, unit: 'mm' } };
-      expect(await resolveShowItems({ items: [{ label: 'top', ref }] }, { pinnedWorkspace: pinned })).toEqual({
+      expect(await resolveShowItems({ items: [{ label: 'top', ref }] }, { pinnedProject: pinned })).toEqual({
         ok: true,
         items: [{ label: 'top', target: { expression: '$obj["ex-1"].endFaces()' }, faces: 1, edges: 0 }],
       });
@@ -978,16 +978,16 @@ describe('show_user', () => {
       answer = (body) => body.picks
         ? { status: 200, json: { ok: true, count: 1, matches: [match('sh-1', 'face', 5)], scope: { kind: 'root' }, unit: 'mm', synthesized: { ok: true, expression: '$obj["ex-1"].endFaces()' } } }
         : { status: 200, json: { ok: true, count: 2, matches: [match('sh-1', 'face', 5), match('sh-1', 'face', 6)], scope: { kind: 'root' }, unit: 'mm' } };
-      expect((await resolveShowItems({ items: [{ label: 'top', ref }] }, { pinnedWorkspace: pinned }) as any).items[0].target).toEqual({ pick: ref });
+      expect((await resolveShowItems({ items: [{ label: 'top', ref }] }, { pinnedProject: pinned }) as any).items[0].target).toEqual({ pick: ref });
       // No selector could be written for it.
       answer = () => ({ status: 200, json: { ok: true, count: 1, matches: [match('sh-1', 'face', 5)], scope: { kind: 'root' }, unit: 'mm', synthesized: { ok: false, reason: 'geometry from a loop' } } });
-      expect((await resolveShowItems({ items: [{ label: 'top', ref }] }, { pinnedWorkspace: pinned }) as any).items[0].target).toEqual({ pick: ref });
+      expect((await resolveShowItems({ items: [{ label: 'top', ref }] }, { pinnedProject: pinned }) as any).items[0].target).toEqual({ pick: ref });
     });
 
     it('names the item that does not resolve, and why', async () => {
       const failing = async (item: any, respond: typeof answer) => {
         answer = respond;
-        const resolved = await resolveShowItems({ items: [{ label: 'top', expression: 'face()' }, item] }, { pinnedWorkspace: pinned });
+        const resolved = await resolveShowItems({ items: [{ label: 'top', expression: 'face()' }, item] }, { pinnedProject: pinned });
         return resolved.ok === false ? resolved.error : 'resolved';
       };
       const some = { status: 200, json: { ok: true, count: 1, matches: [match('sh-1', 'face', 5)], scope: { kind: 'root' }, unit: 'mm' } };
@@ -1012,11 +1012,11 @@ describe('show_user', () => {
 
 describe('tool annotations', () => {
   const DESTRUCTIVE = ['write_file', 'edit_range', 'export', 'pack'];
-  const MUTATING = ['recompute', 'select_configuration', 'rollback_to', 'add_breakpoint', 'clear_breakpoints', 'import_step', 'install_package'];
+  const MUTATING = ['recompute', 'select_configuration', 'rollback_to', 'add_breakpoint', 'clear_breakpoints', 'show_html', 'close_html', 'import_step', 'install_package'];
 
   it('annotates every tool as read-only or mutating, and classifies every tool', async () => {
-    const tools = await listToolSchemas(buildServer({ pinnedWorkspace: entry() }));
-    expect(tools).toHaveLength(43);
+    const tools = await listToolSchemas(buildServer({ pinnedProject: entry() }));
+    expect(tools).toHaveLength(49);
     expect(tools.map((t) => t.name).sort()).toEqual(Object.keys(TOOL_CLASSES).sort());
     for (const tool of tools) {
       const annotations = tool.annotations ?? {};

@@ -28,6 +28,10 @@ website/docs/
                      table row per tool as it lands; a tool that is a tab of a 3D operation is
                      documented on that operation's page, under a "Surface" heading), thicken, offset, fill,
                      trim (trimming a surface with Split, Keep Front / Back; split itself stays in 3d-operations/)
+  sheet-metal/       introduction (what a sheet metal part is, the rules and the Rules dialog), tab, flange, contour-flange, bend, hem, cutout,
+                     unbend-rebend (the pair on one page), jog, lofted-flange,
+                     flat-pattern (the flat pane, the bend table, the fixed face; its export is on import-export/export),
+                     workflow (a whole part, an enclosure, from tab to DXF); one page per sheet metal tool
   booleans/          introduction, fuse, common, subtract
   transforms/        introduction, translate, rotate, mirror
   patterns/          copy, repeat
@@ -40,7 +44,9 @@ website/docs/
                      parts and assemblies from the Custom dropdown)
   custom-features/   index (using and writing a *.feature.js feature), inputs, geometry,
                      named-faces-and-edges, generated-parts-and-assemblies (definePart,
-                     Generator + defineAssembly)
+                     Generator + defineAssembly), providers-and-outputs (defineProvider, defineOutput),
+                     workspaces (a package's own pane: the `workspaces` / `commands` / `documents` /
+                     `permissions` keys, the page in `ui/`, `window.fluidcad.workspace`)
   packages/          index (one page: installing, using and making packages)
   tutorials/         (unchanged)
   api/               (generated — never edit by hand; `npm run generate-api-docs`)
@@ -184,11 +190,11 @@ Every example is a complete runnable file in the section's `_examples/`:
 ### Verifying an example
 
 A scratch FluidCAD server is running for this purpose. Write the file into
-its workspace through the MCP tool and read the render state back:
+its project through the MCP tool and read the render state back:
 
 ```
 mcp__FluidCAD__write_file
-  workspace: /private/tmp/claude-501/-Users-marwan-projects-FluidCAD/852ede68-edf5-4beb-90df-2f0d8eec7ba8/scratchpad/ws
+  project: /private/tmp/claude-501/-Users-marwan-projects-FluidCAD/852ede68-edf5-4beb-90df-2f0d8eec7ba8/scratchpad/ws
   path: <section>-<name>.part.js        (or .assembly.js)
   content: <the example>
 ```
@@ -198,7 +204,7 @@ mcp__FluidCAD__write_file
 until it renders. Prefix scratch file names with your section so parallel
 authors do not overwrite each other, and write an assembly's part files
 before the assembly. Multi-file assembly imports resolve relative to the
-workspace root, so the part files in the scratch workspace must carry the
+project root, so the part files in the scratch project must carry the
 same names the assembly imports.
 
 Do not run `generate-screenshots.mjs`, `publish-viewer-packages.mjs` or `npm run build` yourself — both are
@@ -210,7 +216,7 @@ builds collide). Do not edit `sidebars.ts`, `docusaurus.config.ts`, or
 
 Verified against `ui/src` at the time of writing. Use these names.
 
-**Top bar** — logo, workspace name, the open files as tabs (right-click a tab:
+**Top bar** — logo, project name, the open files as tabs (right-click a tab:
 rename; drag to reorder; **+** = *Open a file* — a quick-open box that opens
 an existing file or creates a new one when the name does not exist),
 **Import** (STEP), **Export** (menu of solids; in an assembly it leads with
@@ -294,7 +300,10 @@ document unit / mm / in / *Same as project*.
 (Fuse / Subtract / Common), **Split**; the **Transform** menu (**Mirror**,
 **Translate**, **Rotate**), the **Curves** menu (**Helix**, **Intersect**,
 **Project**, **Offset**, **Bridge**, **Composite**), the **Surfaces** menu
-(**Thicken**, **Offset**, **Fill**, **Delete face**); **Color**,
+(**Thicken**, **Offset**, **Fill**, **Delete face**), the **Sheet Metal**
+menu (**Rules**, **Tab**, **Flange**, **Contour Flange**, **Lofted Flange**,
+**Bend**, **Jog**, **Hem**, **Cut-out**, **Unbend**, **Rebend**, **Flat
+Pattern**); **Color**,
 **Connector**, and the **Custom** menu. Extrude, Revolve, Sweep and Loft
 open on **Solid** / **Surface** tabs. A menu tool pinned from its cell sits
 right after its menu's button. A tool that cannot run now is greyed
@@ -570,7 +579,7 @@ red = conflicting. The status readout gives the remaining DOF and names
 redundant/conflicting statements.
 
 **Assembly toolbar** (in a `.assembly.js` file) — **Insert** (a two-step
-wizard: a grid of every part / sub-assembly in the workspace with thumbnails,
+wizard: a grid of every part / sub-assembly in the project with thumbnails,
 click a tile to queue an instance, then one parameter page per queued
 instance that declares `param()`s; *Insert N* commits them all), the mates
 **Fastened**, **Revolute**, **Slider**, **Cylindrical**, **Planar**,

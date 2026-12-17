@@ -1,0 +1,162 @@
+---
+sidebar_position: 1
+title: "Introduction"
+---
+
+import {UiFigure} from '@site/src/components/docs/UiFigure';
+
+# Sheet metal
+
+A sheet metal part is made of one sheet of constant thickness, folded along straight bends. Its flat regions are **walls** and the rounded regions that join them are **bends**. Because the sheet keeps its thickness everywhere, the part can be unfolded into a flat outline to cut.
+
+Every sheet metal tool needs the same few values: how thick the sheet is, how tightly it bends and how much it stretches when it does. They are stated once per part, as its **rules**, and every tool of the part follows them.
+
+:::note
+A sheet metal part starts with a [Tab](/docs/sheet-metal/tab): a flat wall filled from a sketch, which is the part's base. A [Flange](/docs/sheet-metal/flange) bends a new wall up from an edge of a wall. A [Contour Flange](/docs/sheet-metal/contour-flange) folds an open sketch profile into walls and bends: it starts a part from an L, a Z or a hat, or runs along edges of a wall. A [Bend](/docs/sheet-metal/bend) folds a flat wall along a line drawn on it. A [Hem](/docs/sheet-metal/hem) folds the border of a wall back on itself to stiffen it and hide its sharp edge. A [Cut-out](/docs/sheet-metal/cutout) cuts a sketch's profile through the walls it meets, square to the sheet, wherever the sketch is drawn. An [Unbend and a Rebend](/docs/sheet-metal/unbend-rebend) lay bends flat and fold them back, so a cut can cross a bend line. A [Jog](/docs/sheet-metal/jog) steps a wall along a line drawn on it, with two opposite bends. A [Lofted Flange](/docs/sheet-metal/lofted-flange) joins two sketch profiles with a sheet that unfolds: a square-to-round, a cone, a hopper. The [Flat Pattern](/docs/sheet-metal/flat-pattern) shows the part unfolded beside the model, with its bend table, and exports it as a DXF or SVG for cutting.
+
+[From tab to DXF](/docs/sheet-metal/workflow) walks through a whole part, an enclosure, in the order the tools are used.
+:::
+
+## The rules
+
+![A bend in section: two walls joined by a bend, with the thickness, the bend radius and the neutral layer](/img/docs/sheet-metal/bend-rules.png)
+
+| Rule | What it is | Default |
+|------|------------|---------|
+| **Thickness** | The thickness of the sheet. The one value that must be given | none |
+| **Bend radius** | The radius of every bend, measured to its **inside** face | The thickness |
+| **K-factor** | Where through the thickness the sheet keeps its length in a bend: 0 is the inside face, 1 the outside face | 0.45 |
+| **Bend relief** | The shape of the cut at the end of a bend that is narrower than its edge: **Rectangle**, **Obround** (a rounded end) or **Tear** (a slit as wide as the minimal gap, removing no more material than the cut) | Rectangle |
+| **Relief depth** | How far a bend relief runs past the bend | Half the bend radius |
+| **Relief width** | The width of a bend relief | The thickness |
+| **Corner relief** | The shape of the cut where two or more bends meet: **Square**, **Round** or **Closed** (the walls brought together) | Square |
+| **Minimal gap** | The gap kept between two walls that would otherwise touch, at a mitred corner or a rip | 0.1 mm |
+
+### Reliefs
+
+A bend that stops short of the end of its wall needs the sheet beside it cut free: the **bend relief** (pictures on the [Flange](/docs/sheet-metal/flange#bend-relief) page). Where two bends meet at a corner, the corner of the sheet between them is cut away: the **corner relief**. The tools cut both on their own, with the shapes the rules state.
+
+| | | |
+|---|---|---|
+| ![A square corner relief at the inside of a mitred corner](/img/docs/sheet-metal/flange-corner-square.png) | ![A round corner relief at the inside of a mitred corner](/img/docs/sheet-metal/flange-corner-round.png) | ![A closed corner: the mitred walls and bends meet](/img/docs/sheet-metal/flange-corner-closed.png) |
+| **Square** | **Round** | **Closed** |
+
+The relief is centred where the lines the two bends start on cross and reaches the bend's outside radius (bend radius + thickness) each way. Walls meeting at a corner are mitred, the **minimal gap** apart (see [Corners](/docs/sheet-metal/flange#corners)).
+
+### The K-factor
+
+Bending stretches the outside of the sheet and compresses the inside. One layer in between, the neutral layer, keeps its length. The K-factor places it: the neutral layer lies `K-factor × thickness` from the inside face.
+
+The flat length of a bend is the length of the neutral layer through it:
+
+```
+flat length = angle × (bend radius + K-factor × thickness)      (angle in radians)
+```
+
+For a 90° bend of a 2 mm sheet with a bend radius of 2 mm and a K-factor of 0.45, that is `π/2 × (2 + 0.45 × 2) = 4.555 mm`. A lower K-factor gives a shorter flat pattern. Soft materials and tight bends sit near 0.33, most sheet near 0.45; use the value your shop bends to.
+
+## Set the rules
+
+1. Open the part. On the toolbar, open the **Sheet Metal** menu and click **Rules**. The **Sheet Metal Rules** dialog opens.
+2. Type the **Thickness**.
+3. Change any other rule, or leave it blank: a blank field shows the value that will be used, and nothing is written for it.
+4. Click **Apply**. The rules are written at the top of the part, and the timeline gains a **Rules** row.
+
+<UiFigure
+  src="/img/docs/ui/sheet-metal-rules-dialog.png"
+  alt="The Sheet Metal Rules dialog with a thickness of 2"
+  markers={[
+    {n: 1, x: 10, y: 11, label: 'Thickness', description: 'The thickness of the sheet: a number or an expression. Required.'},
+    {n: 2, x: 10, y: 22, label: 'Bend radius, K-factor', description: 'Blank, the bend radius follows the thickness and the K-factor is 0.45. The grey number is the value in use.'},
+    {n: 3, x: 10, y: 33, label: 'Bend relief', description: 'The cut at the end of a bend, with its depth and width below.'},
+    {n: 4, x: 10, y: 58, label: 'Corner relief', description: 'The cut where two or more bends meet.'},
+    {n: 5, x: 10, y: 72.5, label: 'Minimal gap', description: 'The gap kept where two walls would touch.'},
+    {n: 6, x: 10, y: 87, label: 'Apply', description: 'Writes sheetMetal(…) at the top of the part. Exit closes the dialog without writing anything.'},
+  ]}
+/>
+
+<details>
+<summary>The code behind it</summary>
+
+```js
+import { part } from 'fluidcad/core';
+// The sheet metal tools have a module of their own.
+import { sheetMetal } from 'fluidcad/sheet-metal';
+
+export const bracket = part('Bracket', () => {
+  // Sheet Metal › Rules: a 2 mm sheet. Nothing else was set, so the bend
+  // radius is 2 (the thickness) and the K-factor 0.45. The statement builds
+  // no geometry: the sheet metal tools written after it follow it.
+  sheetMetal(2);
+});
+```
+
+Each rule that was set is a chained method:
+
+```js
+sheetMetal(1.5)
+  .radius(2)                               // inside radius of every bend
+  .kFactor(0.4)
+  .relief('obround')                       // 'rectangle' | 'obround' | 'tear'
+  .reliefSize({ depth: 0.5, width: 1.5 })  // either one, or both
+  .cornerRelief('round')                   // 'square' | 'round' | 'closed'
+  .gap(0.2);
+```
+
+</details>
+
+## Change the rules
+
+Click **Sheet Metal** › **Rules** again, or double-click the **Rules** row in the timeline. The dialog opens on the part's rules with the values they state. **Apply** rewrites the statement, and every sheet metal feature of the part rebuilds with the new values.
+
+A part that already has rules gets no second statement from the menu: **Rules** always opens the ones it has.
+
+## More than one set of rules
+
+A part can state its rules more than once in code. A tool follows the nearest rules **before it in the same part**; rules stated in one part are not seen from another.
+
+```js
+sheetMetal(2);            // followed by the tools written here
+sheetMetal(3).radius(1);  // followed by the tools written from here on
+```
+
+## Values that are refused
+
+The dialog holds **Apply** on a value no sheet has and says which. Typed in code, the same value is a build error on the **Rules** row:
+
+| Value | Message |
+|-------|---------|
+| A thickness, bend radius, relief width or gap that is not greater than 0 | `sheetMetal: the thickness must be greater than 0; got -1.` |
+| A K-factor outside 0 to 1 | `sheetMetal: the K-factor must be between 0 and 1; got 1.2.` |
+| A negative relief depth | `sheetMetal: the relief depth must be 0 or more; got -1.` |
+| A relief that is not one of the three | `sheetMetal: "oval" is not a bend relief.` |
+
+`sheetMetal()` belongs in a part: at the top level of an assembly file it is refused.
+
+## Ordinary features work too
+
+A sheet metal part is an ordinary solid whose walls and bends were recorded by the tools that built them. The features you use on any part work on it and keep it a sheet metal part:
+
+- [**Extrude**](/docs/3d-operations/extrude) on its **Remove** tab and [**Hole**](/docs/3d-operations/hole), with a sketch or a point on a wall: the hole goes through the sheet and shows in the flat pattern. A cut made at an angle to the wall leaves slanted edges, and the flat pattern shows only what is open through the sheet; for a sketch that is not on the wall, use [Cut-out](/docs/sheet-metal/cutout), which cuts square to the sheet.
+- [**Fillet**](/docs/3d-operations/fillet) and [**Chamfer**](/docs/3d-operations/chamfer) on the corners of a wall's outline (the short edges through the thickness): the flat pattern shows the rounded or cut corners.
+- **Repeat** rebuilds the features it repeats, sheet metal ones included, so their copies are walls and bends too.
+- **Mirror** of a body, as a new body (see below).
+
+A feature that **adds** material, such as an extruded boss fused to a wall, still builds, and the sheet metal tools still work on the walls around it, but the part no longer unfolds: the Flat Pattern names the feature that added the material.
+
+## What is not a sheet metal part
+
+A part is sheet metal because its sheet metal tools built it, never because of its shape. A plate made with **Extrude**, a box hollowed with **Shell**, a surface thickened with **Thicken** or a folded part imported from a STEP file are ordinary solids, even in a part that states rules and even when they are one constant thickness. The sheet metal tools refuse them:
+
+```
+This body was not made with sheet metal tools.
+Hint: Start it with tab() or contourFlange().
+```
+
+and the Flat Pattern offers nothing for them. To make such a part in sheet metal, build it again from a [Tab](/docs/sheet-metal/tab), a [Contour Flange](/docs/sheet-metal/contour-flange) or a [Lofted Flange](/docs/sheet-metal/lofted-flange): its outline can be drawn over the imported part, or projected from it.
+
+## Moving and copying a sheet metal part
+
+A part that states rules is a sheet metal part. **Translate**, **Rotate** and **Copy** are greyed in it, and `translate()`, `rotate()` and `copy()` of its bodies are build errors: draw the part's first sketch where the part belongs, repeat its features with **Repeat**, or place the part in an assembly. **Mirror** stays available, as a new body only: the dialog opens on **New** with **Add** greyed, and `mirror(plane, body).new()` gives a second sheet metal body with the same walls and bends. Without `.new()` the statement is a build error; to mirror material into the same body, mirror its features with **Repeat**. In the **History** panel a sheet metal part wears a copper cube, so it is told from an ordinary part at a glance.
+
+See the [`sheetMetal()` reference](/docs/api/features/sheet-metal/sheetMetal) for the full signature.

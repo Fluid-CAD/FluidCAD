@@ -163,7 +163,7 @@ describe('fluidcad init writes what it always has', () => {
 });
 
 describe('fluidcad init --package', () => {
-  it('scaffolds a package workspace: the project files in the layout, the README, the block, and prints what it wrote', async () => {
+  it('scaffolds a package project: the project files in the layout, the README, the block, and prints what it wrote', async () => {
     const run = await init(project, ['--package', '@acme/kit']);
 
     expect(run.stderr).toBe('');

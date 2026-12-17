@@ -1,0 +1,349 @@
+---
+sidebar_position: 12.79965
+title: "ContourFlange"
+description: "The ContourFlange type. Extends SceneObject."
+---
+
+# ContourFlange
+
+Extends [`SceneObject`](/docs/api/types/scene-object)
+
+
+<details>
+<summary>Inherited from [`SceneObject`](/docs/api/types/scene-object)</summary>
+
+### name()
+
+```ts
+name(value: string): this
+```
+
+Sets a custom display name for this object, overriding the default type-based name.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `value` | string | The display name to assign. |
+
+
+</details>
+
+## Methods
+
+### distance()
+
+```ts
+distance(distance: number, distance2?: number): this
+```
+
+Sets how far a contour flange that starts a part is swept along its
+sketch plane's normal; with a second distance, how far against it too.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `distance` | number | Along the normal, greater than 0 (0 or more with a second distance). |
+| `distance2` | number | Against the normal, 0 or more. *(optional)* |
+
+---
+
+### symmetric()
+
+```ts
+symmetric(): this
+```
+
+Splits the distance in two, half along the sketch plane's normal and
+half against it.
+
+---
+
+### side()
+
+```ts
+side(side: "left" | "right" | "center"): this
+```
+
+Sets which side of the profile the sheet goes to, looking along it
+from its start with the sketch's normal towards you: `"left"` (the
+default), `"right"`, or `"center"` for half the thickness each side.
+The profile is that face of the sheet: on the inside of a corner it is
+rounded by the bend radius, on the outside by the radius and the
+thickness. Along edges the side is the wall's and this is refused.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `side` | "left" \| "right" \| "center" | `"left"`, `"right"` or `"center"`. |
+
+---
+
+### radius()
+
+```ts
+radius(radius: number): this
+```
+
+Sets the inside radius of the bends at the profile's sharp corners,
+instead of the rules'. Drawn arcs keep their own radius.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `radius` | number | Greater than 0. |
+
+---
+
+### kFactor()
+
+```ts
+kFactor(kFactor: number): this
+```
+
+Sets the K-factor of every bend of the statement, instead of the rules'.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `kFactor` | number | Between 0 and 1. |
+
+---
+
+### width()
+
+```ts
+width(width: number): this
+```
+
+Along edges: makes the contour flange narrower than its edge. Alone,
+it is centred on the edge; chain `.offset()` to place it from one end.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `width` | number | The width along the edge. |
+
+---
+
+### offset()
+
+```ts
+offset(offset: number, from?: "start" | "end"): this
+```
+
+Along edges, with `.width()`: the distance from an end of the edge.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `offset` | number | The distance, 0 or more. |
+| `from` | "start" \| "end" | `"start"` (the default) or `"end"`. *(optional)* |
+
+---
+
+### inset()
+
+```ts
+inset(fromStart: number, fromEnd: number): this
+```
+
+Along edges: leaves a distance at each end of the edge; the contour
+flange takes what remains.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `fromStart` | number | The distance from the edge's start. |
+| `fromEnd` | number | The distance from the edge's end. |
+
+---
+
+### miter()
+
+```ts
+miter(on?: boolean): this
+```
+
+Along several edges: whether the walls of two edges meeting at an
+outside corner are mitred (on, the default) or end square.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `on` | boolean | `false` for square ends. *(optional)* |
+
+---
+
+### gap()
+
+```ts
+gap(gap: number): this
+```
+
+Along several edges: the gap left between two walls that meet at a
+corner, instead of the rules' minimal gap.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `gap` | number | Greater than 0. |
+
+---
+
+### cornerRelief()
+
+```ts
+cornerRelief(type: "square" | "round" | "closed"): this
+```
+
+Along edges: the corner relief where the first bend meets a
+neighbouring bend at a corner of the wall, instead of the rules'.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `type` | "square" \| "round" \| "closed" | `"square"`, `"round"` or `"closed"`. |
+
+---
+
+### rules()
+
+```ts
+rules(rules: SheetMetalRules): this
+```
+
+Follows these rules instead of the nearest `sheetMetal()` before the
+statement.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `rules` | [SheetMetalRules](/docs/api/types/sheet-metal-rules) | What `sheetMetal()` returned. |
+
+---
+
+### add()
+
+```ts
+add(): this
+```
+
+Fuses the contour flange with the bodies it touches, or along edges
+joins it to the part they are on (the default).
+
+---
+
+### 'new'()
+
+```ts
+'new'(): this
+```
+
+Keeps the contour flange as a body of its own.
+
+---
+
+### startFaces()
+
+```ts
+startFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the walls' faces on the profile's side: the faces the drawn
+segments lie on (for `"center"`, the side `"left"` would put there).
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### endFaces()
+
+```ts
+endFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the walls' faces on the other side of the sheet.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### sideFaces()
+
+```ts
+sideFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the narrow faces round the thickness: the profile's two ends
+and the sweep's two ends.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### bendFaces()
+
+```ts
+bendFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the faces of the bends, both sides of the sheet.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### startEdges()
+
+```ts
+startEdges(...args: (number | EdgeFilter)[]): ISelection
+```
+
+Selects the edges of the start faces, except those at the profile's far end.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| EdgeFilter)[] | Numeric indices or `EdgeFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### endEdges()
+
+```ts
+endEdges(...args: (number | EdgeFilter)[]): ISelection
+```
+
+Selects the two long edges of the profile's far end, where a flange or
+a hem goes next: `endEdges(0)` on the profile's side, `endEdges(1)` on
+the other. Along n edges, `endEdges(0)` to `endEdges(n - 1)` are on the
+profile's side, in the order of the edges, and `endEdges(n)` to
+`endEdges(2n - 1)` on the other.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| EdgeFilter)[] | Numeric indices or `EdgeFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### sideEdges()
+
+```ts
+sideEdges(...args: (number | EdgeFilter)[]): ISelection
+```
+
+Selects the other edges of the narrow faces.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| EdgeFilter)[] | Numeric indices or `EdgeFilterBuilder` instances to filter the selection. *(optional)* |
+

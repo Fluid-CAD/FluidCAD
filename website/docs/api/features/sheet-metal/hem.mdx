@@ -1,0 +1,80 @@
+---
+sidebar_position: 6
+title: "hem"
+description: "Folds the border of a wall of a sheet metal part back on itself along a straight edge, to stiffen it and hide the sharp edge. By default the hem is closed — it lies flat over the wall, the rules' minimal gap from it (`sheetMetal()`) — folds towards the face the edge belongs to, and keeps the part's size: the wall is shortened so the outside of the fold lies where the edge was."
+---
+
+import hem_basicExample from '!!raw-loader!../../_examples/hem-basic.js';
+import CodeBlock from '@theme/CodeBlock';
+
+# hem()
+
+Folds the border of a wall of a sheet metal part back on itself along a
+straight edge, to stiffen it and hide the sharp edge. By default the
+hem is closed — it lies flat over the wall, the rules' minimal gap from
+it (`sheetMetal()`) — folds towards the face the edge belongs to, and
+keeps the part's size: the wall is shortened so the outside of the fold
+lies where the edge was.
+
+Chain `.type("open")` with `.gap()`, `.type("teardrop")` with
+`.radius()` and `.gap()`, or `.type("rolled")` with `.radius()` and
+`.angle()` for the other shapes; `.flip()` to fold to the other side;
+`.position("outside")` to add the fold beyond the edge.
+
+Give several edges — a list, or a selection that holds several — for a
+hem on each, all alike; where two meet at an outside corner they are
+mitred. `.width()`, `.offset()` and `.inset()` make a hem narrower than
+its edge, with a bend relief at each end of the fold that stops inside
+the wall.
+
+**Returns**: [**`Hem`**](/docs/api/types/hem)
+
+:::tip
+See the [guide](/docs/sheet-metal/hem) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+hem(length: NumberParam, edges: SceneObject | SceneObject[]): Hem
+```
+
+Folds the border of a wall of a sheet metal part back on itself along a
+straight edge, to stiffen it and hide the sharp edge. By default the
+hem is closed — it lies flat over the wall, the rules' minimal gap from
+it (`sheetMetal()`) — folds towards the face the edge belongs to, and
+keeps the part's size: the wall is shortened so the outside of the fold
+lies where the edge was.
+
+Chain `.type("open")` with `.gap()`, `.type("teardrop")` with
+`.radius()` and `.gap()`, or `.type("rolled")` with `.radius()` and
+`.angle()` for the other shapes; `.flip()` to fold to the other side;
+`.position("outside")` to add the fold beyond the edge.
+
+Give several edges — a list, or a selection that holds several — for a
+hem on each, all alike; where two meet at an outside corner they are
+mitred. `.width()`, `.offset()` and `.inset()` make a hem narrower than
+its edge, with a bend relief at each end of the fold that stops inside
+the wall.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `length` | NumberParam | From the outside of the fold to the end of the hem, greater than 0. |
+| `edges` | [SceneObject](/docs/api/types/scene-object) \| SceneObject[] | One or more straight edges on the outline of a wall, e.g. `base.endEdges(0)`, `[e1, e2]` or `fg.endEdges(0)`; a narrow face of the wall is taken as its upper edge. |
+
+---
+
+```ts
+hem(edges: SceneObject | SceneObject[]): Hem
+```
+
+Rolls the border of a wall into a curl, with no flat: chain
+`.type("rolled").radius(r)` and, for another turn than 270°, `.angle()`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `edges` | [SceneObject](/docs/api/types/scene-object) \| SceneObject[] | One or more straight edges on the outline of a wall. |
+
+## Examples
+
+<CodeBlock language="js">{hem_basicExample}</CodeBlock>

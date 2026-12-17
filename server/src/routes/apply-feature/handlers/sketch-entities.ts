@@ -90,13 +90,13 @@ export async function handleSketchEntities(ctx: ApplyFeatureRequestContext, req:
         res.status(422).json({ success: false, reason: synthesis.reason });
         return;
       }
-      // A workspace kernel predating the 'copy' kind falls through to the
+      // A project kernel predating the 'copy' kind falls through to the
       // accessor synthesis, which reports no operand slots.
       const slots = synthesis.copySlots;
       if (!slots) {
         res.status(422).json({
           success: false,
-          reason: "the workspace's FluidCAD version does not support the 2D copy dialog — update its fluidcad dependency",
+          reason: "the project's FluidCAD version does not support the 2D copy dialog — update its fluidcad dependency",
         });
         return;
       }
@@ -200,13 +200,13 @@ export async function handleSketchEntities(ctx: ApplyFeatureRequestContext, req:
         res.status(422).json({ success: false, reason: synthesis.reason });
         return;
       }
-      // A workspace kernel predating the 'mirror' kind falls through to
+      // A project kernel predating the 'mirror' kind falls through to
       // the accessor synthesis, which reports no operand slots.
       const slots = synthesis.copySlots;
       if (!slots) {
         res.status(422).json({
           success: false,
-          reason: "the workspace's FluidCAD version does not support the 2D mirror dialog — update its fluidcad dependency",
+          reason: "the project's FluidCAD version does not support the 2D mirror dialog — update its fluidcad dependency",
         });
         return;
       }
@@ -321,12 +321,12 @@ export async function handleSketchEntities(ctx: ApplyFeatureRequestContext, req:
     if (feature === 'text' && !/^[A-Za-z_$][\w$]*$/.test(synthesis.args)) {
       res.status(422).json({
         success: false,
-        reason: "the workspace's FluidCAD version does not support picking a text path — update its fluidcad dependency",
+        reason: "the project's FluidCAD version does not support picking a text path — update its fluidcad dependency",
       });
       return;
     }
     // The toggles are statement shape, not selection knowledge: re-attach
-    // them here so a workspace kernel predating them still writes (and
+    // them here so a project kernel predating them still writes (and
     // previews) the form the dialog asked for.
     const statement = offsetOptions
       ? renderOffsetStatement(value, synthesis.args, offsetOptions)

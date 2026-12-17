@@ -7,8 +7,8 @@ import path from 'path';
  *
  * - `server/dist/index.js` speaks the engine's startup handshake over IPC and
  *   answers the few routes a launcher calls. It writes its pid to
- *   `<workspace>/.engine-pid`, and reports the dirty buffers listed in
- *   `<workspace>/.dirty.json`. `FAKE_ENGINE_FAIL=1` makes it fail to start.
+ *   `<project>/.engine-pid`, and reports the dirty buffers listed in
+ *   `<project>/.dirty.json`. `FAKE_ENGINE_FAIL=1` makes it fail to start.
  * - `bin/fluidcad.js init` writes the scaffold a real `init` writes, pinned to
  *   this package's version; `init --package <name>` the package layout.
  * - `ui/dist-start/` is a start page with the theme literal, and an asset.
@@ -20,9 +20,9 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const port = Number(process.env.FLUIDCAD_SERVER_PORT);
-const workspace = process.env.FLUIDCAD_WORKSPACE_PATH;
-fs.writeFileSync(path.join(workspace, '.engine-pid'), String(process.pid));
-fs.writeFileSync(path.join(workspace, '.engine-host'), process.env.FLUIDCAD_SERVER_HOST || '');
+const project = process.env.FLUIDCAD_PROJECT_PATH;
+fs.writeFileSync(path.join(project, '.engine-pid'), String(process.pid));
+fs.writeFileSync(path.join(project, '.engine-host'), process.env.FLUIDCAD_SERVER_HOST || '');
 const server = http.createServer((request, response) => {
   const send = (body) => {
     response.setHeader('content-type', 'application/json');
@@ -32,7 +32,7 @@ const server = http.createServer((request, response) => {
   // What the proxy forwards, echoed: the page, and a call that says how it arrived.
   if (route === '/') {
     response.setHeader('content-type', 'text/html; charset=utf-8');
-    return response.end('<!DOCTYPE html><html><body>engine page for ' + path.basename(workspace) + '</body></html>');
+    return response.end('<!DOCTYPE html><html><body>engine page for ' + path.basename(project) + '</body></html>');
   }
   if (route === '/api/echo') {
     let body = '';
@@ -42,10 +42,10 @@ const server = http.createServer((request, response) => {
   }
   if (route === '/api/editor/dirty-files') {
     let dirty = [];
-    try { dirty = JSON.parse(fs.readFileSync(path.join(workspace, '.dirty.json'), 'utf8')); } catch {}
+    try { dirty = JSON.parse(fs.readFileSync(path.join(project, '.dirty.json'), 'utf8')); } catch {}
     return send(dirty);
   }
-  if (route === '/api/workspace/editor-state') return send({ activeTab: null });
+  if (route === '/api/project/editor-state') return send({ activeTab: null });
   if (route === '/api/files/tree') return send({ files: [] });
   if (route === '/api/scene/shapes') return send({ shapes: [] });
   if (route === '/api/files/open') return send({ ok: true });
@@ -129,16 +129,16 @@ export function writeFakePackage(packageRoot: string, version: string): void {
   write('ui/dist-start/logo.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>');
 }
 
-/** The pid the fake engine for `workspace` wrote, once it is up. */
-export function fakeEnginePid(workspace: string): number {
-  return Number(fs.readFileSync(path.join(workspace, '.engine-pid'), 'utf8'));
+/** The pid the fake engine for `project` wrote, once it is up. */
+export function fakeEnginePid(project: string): number {
+  return Number(fs.readFileSync(path.join(project, '.engine-pid'), 'utf8'));
 }
 
-/** Make the fake engine for `workspace` report these files as unsaved. */
-export function setDirtyFiles(workspace: string, files: string[]): void {
+/** Make the fake engine for `project` report these files as unsaved. */
+export function setDirtyFiles(project: string, files: string[]): void {
   fs.writeFileSync(
-    path.join(workspace, '.dirty.json'),
-    JSON.stringify(files.map((file) => ({ path: path.join(workspace, file), lastModifiedMs: 1 }))),
+    path.join(project, '.dirty.json'),
+    JSON.stringify(files.map((file) => ({ path: path.join(project, file), lastModifiedMs: 1 }))),
   );
 }
 

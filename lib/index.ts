@@ -8,6 +8,7 @@ import { SelectSceneObject } from "./features/select.js";
 import { Sketch } from "./features/2d/sketch.js";
 import { Extrudable } from "./helpers/types.js";
 import { StackFrames } from "./common/stack-frames.js";
+import { projectPathFromEnv } from "./common/project-env.js";
 import { getActiveUnit, getUnitRegistry } from "./units/registry.js";
 // After the kernel's own modules: the feature base extends SceneObject.
 import { FeatureMetas, type FeatureMeta } from "./sdk/meta.js";
@@ -262,7 +263,15 @@ export type {
   SceneInterferenceReport, SceneInterferenceRefusalCode, SceneInterferenceOutcome,
 } from './validation/scene-interference.js';
 export type { AssemblyExportPose, AssemblyExportPosesSource } from './io/assembly-export/index.js';
-export type { ExportOptions, ExportResult, SolidExportOptions, DrawingExportOptions } from './io/file-export.js';
+export type { ExportOptions, ExportResult, SolidExportOptions, DrawingExportOptions, FlatExportOptions } from './io/file-export.js';
+export { FlatLayers, FlatLayerError } from './io/drawing/flat-layers.js';
+export type { FlatLayerOverride, FlatLayerOverrides, FlatLayerRow, FlatLineKind, FlatLineType, LayerOverrides, LayerRow, LayerTable } from './io/drawing/flat-layers.js';
+export { Aci } from './io/drawing/aci.js';
+export type { FlatPatternView, FlatWallView, FlatBendView, FlatPoint } from './features/sheet-metal/flat-pattern-view.js';
+export type { FlatFacePick, FlatFaceRef, FlatFaceRequest } from './features/sheet-metal/flat-face-request.js';
+export type { FlatPatternsOptions } from './features/sheet-metal/flat-pattern-service.js';
+export type { FlatPatternExportRequest, FlatPatternExportOutcome, OutputRunRequest, OutputRunOutcome } from './scene-manager.js';
+export type { OutputFile, OutputScene, OutputSnapshot, OutputOptionSnapshot, LayerTableOptionSnapshot } from './sdk/output.js';
 export { STANDARD_PLANES, isStandardPlane, standardPlaneView } from './math/plane.js';
 export type { StandardPlane, StandardView } from './math/plane.js';
 export type {
@@ -291,7 +300,7 @@ export interface FluidCADOptions {
   };
   /**
    * Programmatic project-unit override (hosts and tests) — takes precedence
-   * over the workspace's `fluidcad.json` "unit". Any name parseLengthUnit
+   * over the project's `fluidcad.json` "unit". Any name parseLengthUnit
    * accepts. Files without unit() run in this unit.
    */
   unit?: string;
@@ -303,8 +312,8 @@ export async function init(options?: FluidCADOptions) {
   if (existing) {
     return existing;
   }
-  // No `process` in the browser (BrowserEngineHost); workspace paths are
+  // No `process` in the browser (BrowserEngineHost); project paths are
   // meaningless there anyway — assets come from the AssetProvider.
-  const resolvedPath = (typeof process !== 'undefined' && process.env.FLUIDCAD_WORKSPACE_PATH) || '';
+  const resolvedPath = (typeof process !== 'undefined' && projectPathFromEnv(process.env)) || '';
   return createManager(resolvedPath, options);
 }

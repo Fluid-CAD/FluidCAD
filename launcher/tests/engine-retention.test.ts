@@ -20,7 +20,7 @@ import { EngineScratch } from '../src/engine/scratch';
 const ENV_KEYS = ['FLUIDCAD_HOME', 'FLUIDCAD_BUILTIN_ENGINE', 'FLUIDCAD_ENGINE_BASE_URL'];
 
 let home: string;
-let workspace: string;
+let project: string;
 const savedEnv: Record<string, string | undefined> = {};
 
 /** A directory `describeEngineAt` accepts as engine `version`, with a relative `.bin` link like a real install. */
@@ -56,7 +56,7 @@ async function closedPort(): Promise<number> {
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-retention-home-'));
-  workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-retention-ws-'));
+  project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-retention-ws-'));
   for (const key of ENV_KEYS) {
     savedEnv[key] = process.env[key];
   }
@@ -75,7 +75,7 @@ afterEach(() => {
     }
   }
   fs.rmSync(home, { recursive: true, force: true });
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 describe('BuiltinEngineRetention.ensure', () => {
@@ -123,13 +123,13 @@ describe('BuiltinEngineRetention.ensure', () => {
 
 describe('opening a project after an app update, offline', () => {
   it('runs the previous built-in engine from the cache, with no download and no repin', async () => {
-    writeProjectPin(workspace, '0.0.45');
+    writeProjectPin(project, '0.0.45');
     await BuiltinEngineRetention.ensure('0.0.45');
     updateAppTo('0.0.46');
     process.env.FLUIDCAD_ENGINE_BASE_URL = `http://127.0.0.1:${await closedPort()}`;
 
     let downloads = 0;
-    const engine = await resolveEngine(workspace, {
+    const engine = await resolveEngine(project, {
       onDownloadStart: () => {
         downloads += 1;
       },
@@ -137,16 +137,16 @@ describe('opening a project after an app update, offline', () => {
 
     expect(engine).toMatchObject({ version: '0.0.45', source: 'cache', pin: '0.0.45' });
     expect(downloads).toBe(0);
-    expect(readProjectPin(workspace).engine).toBe('0.0.45');
+    expect(readProjectPin(project).engine).toBe('0.0.45');
   });
 
   it('without the kept copy, has to download, and offline moves the project to the new engine', async () => {
-    writeProjectPin(workspace, '0.0.45');
+    writeProjectPin(project, '0.0.45');
     updateAppTo('0.0.46');
     process.env.FLUIDCAD_ENGINE_BASE_URL = `http://127.0.0.1:${await closedPort()}`;
 
     let downloads = 0;
-    const engine = await resolveEngine(workspace, {
+    const engine = await resolveEngine(project, {
       onDownloadStart: () => {
         downloads += 1;
       },
@@ -154,7 +154,7 @@ describe('opening a project after an app update, offline', () => {
 
     expect(downloads).toBe(1);
     expect(engine).toMatchObject({ version: '0.0.46', source: 'builtin' });
-    expect(readProjectPin(workspace).engine).toBe('0.0.46');
+    expect(readProjectPin(project).engine).toBe('0.0.46');
   });
 });
 

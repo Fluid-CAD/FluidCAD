@@ -10,7 +10,7 @@ import { PartsPanel } from './ui/parts-panel';
 import { JointsPanel } from './ui/joints-panel';
 import { ConnectorsPanel } from './ui/connectors-panel';
 import { DragReadout } from './ui/drag-readout';
-import { AnimateBar } from './ui/animate-bar';
+import { ANIMATE_WORKSPACE, AnimateBar } from './ui/animate-bar';
 import { ParamsPanel } from './ui/params-panel';
 import { openConfigurationsGrid } from './ui/configurations-grid-dialog';
 import { ParamEditorDialog } from './ui/param-editor-dialog';
@@ -28,11 +28,15 @@ import { PublishDialog } from './ui/publish/publish-dialog';
 import { PublishState } from './ui/publish/publish-state';
 import { PanelRail } from './ui/panel-rail';
 import { DEFAULT_PARAMS_FILE, GlobalParamsPanel } from './ui/global-params-panel';
-import { listWorkspaceFiles, rawWorkspaceFileUrl } from './editor/editor-api';
+import {
+  fetchFileKinds, listProjectFiles, openDocumentFile, rawProjectFileUrl, readProjectFile, writeProjectFile,
+} from './editor/editor-api';
+import { FileKinds } from './editor/file-kinds';
 import { Navbar } from './ui/navbar';
 import { TOOLBAR_BTN_BASE, TOOLBAR_BTN_LABEL } from './ui/toolbar-styles';
 import { AssemblyToolbar } from './ui/assembly-toolbar';
 import { InsertPartDialog } from './ui/insert-part/insert-part-dialog';
+import { PartPickerDialog } from './ui/insert-part/part-picker-dialog';
 import { EditParamsDialog } from './ui/edit-params-dialog';
 import { HISTORY_SHORTCUTS, HistoryToolbar } from './ui/history-toolbar';
 import { ShortcutManager } from './ui/shortcut-manager';
@@ -69,6 +73,31 @@ import { BooleanFeatureService } from './interactive/create-feature/boolean-serv
 import { ColorFeatureService } from './interactive/create-feature/color-service';
 import { CompositeCurveFeatureService } from './interactive/create-feature/composite-curve-service';
 import { ThickenFeatureService } from './interactive/create-feature/thicken-service';
+import { SheetMetalRulesService, SHEET_METAL_RULES_ROW } from './interactive/create-feature/sheet-metal-rules-service';
+import { SheetMetalToolLock } from './interactive/create-feature/sheet-metal-tool-lock';
+import { FLAT_WORKSPACE } from './interactive/flat-view/flat-view-pane';
+import { HTML_PAGE_WORKSPACE, HTML_WORKSPACE, HtmlPageWorkspace, HtmlViewWorkspace } from './workspace/html-view-workspace';
+import { FlatViewService } from './interactive/flat-view/flat-view-service';
+import { WorkspaceHost } from './workspace/workspace-host';
+import { ModelBuilds } from './workspace/model-builds';
+import { commandRegistry } from './workspace/commands';
+import { ContributedWorkspaces } from './workspace/contributed-workspaces';
+import { DocumentWorkspaces } from './workspace/document-workspaces';
+import { PackageToolbar } from './workspace/package-toolbar';
+import type { WorkspaceHandle } from './workspace/workspace';
+import { TabFeatureService, type TabPlace } from './interactive/create-feature/tab-service';
+import { FlangeFeatureService } from './interactive/create-feature/flange-service';
+import { ContourFlangeFeatureService } from './interactive/create-feature/contour-flange-service';
+import { LoftedFlangeFeatureService } from './interactive/create-feature/lofted-flange-service';
+import { RipMarkerOverlay } from './interactive/create-feature/rip-marker-overlay';
+import { HemFeatureService } from './interactive/create-feature/hem-service';
+import { CutoutFeatureService } from './interactive/create-feature/cutout-service';
+import { UnbendFeatureService } from './interactive/create-feature/unbend-service';
+import { RebendFeatureService } from './interactive/create-feature/rebend-service';
+import { FlangeSpanOverlay } from './interactive/create-feature/flange-span-overlay';
+import { BendFeatureService } from './interactive/create-feature/bend-service';
+import { BendSideOverlay } from './interactive/create-feature/bend-side-overlay';
+import { JogFeatureService } from './interactive/create-feature/jog-service';
 import { PlaneFeatureService } from './interactive/create-feature/plane-service';
 import { isPlaneStatementRow } from './interactive/create-feature/plane-bases';
 import { FinishSketchButton } from './interactive/create-feature/finish-sketch-button';
@@ -80,16 +109,18 @@ import { PartToolButton } from './interactive/create-feature/part-tool';
 import { ActivePartTracker } from './interactive/active-part-tracker';
 import { SolidPickSelection } from './interactive/solid-pick';
 import { MeasureController } from './ui/measure/measure-controller';
-import { captureScreenshot, captureScreenshotMulti } from './screenshot';
+import { captureScreenshot, captureScreenshotMulti, ScreenshotPng } from './screenshot';
 import { LiveHighlight } from './scene/live-highlight';
 import { RenderedInstance, SerializedAssembly, SerializedAssemblyConnector, SerializedAssemblyInstance, SerializedAssemblyMate, SerializedAssemblyRelation } from './types';
 import { onThemeChange } from './scene/theme-colors';
+import { fetchWorkspaceCatalog, listHtmlViews, packageUiUrl, workspaceAssetUrl, queryProvider, reportHtmlView, showHtmlFile } from './api';
 import { loadPreferences, savePreference, savePreferenceNow, resetPreferences, gotoSource, parseFeatureAt, addBreakpoint, pauseAfterStatement, removeFeature, setSketchClosed, applyInstancePose, renameInstance, setInstanceTransparency, getInstancePoseExpressions, getScopeVariables, setActivePartProvider, explainSelection, getEngineVersion, applyAssemblyConnectorCopy, restartEngine, getGlobalParams, setGlobalParam, EVERY_SOLID, type PauseAfterResult, type ShapeSelection, type UserPreferences } from './api';
 import { SceneIndex } from './helpers/scene-index';
-import { setActivePartLocationProvider, isRollbackViewTruncated, sourceLocKey, findActiveSketch } from './helpers/scene-utils';
+import { setActivePartLocationProvider, isRollbackViewTruncated, sourceLocKey, findActiveSketch, isHideableRow } from './helpers/scene-utils';
 import { renderVersions } from './render-versions';
 import { consumedReveal } from './interactive/create-feature/consumed-reveal';
 import { AssemblyGizmoDriver } from './interactive/gizmo/assembly-gizmo-driver';
+import { AssemblyMoveTool } from './interactive/assembly-move/move-tool';
 import { GeneratedDialog, type GeneratedEditTarget } from './interactive/generated/generated-dialog';
 import { GeneratedDefinitionsMenu } from './interactive/generated/generated-menu';
 import type { GeneratedDefinition } from './interactive/generated/generated-definition';
@@ -194,10 +225,33 @@ function startEditorSurface(): void {
     editorSurface = await EditorSurface.install({
       container,
       send: sendToServer,
-      setTabs: (tabs, activePath, currentModelPath) => topBar.setTabs(tabs, activePath, currentModelPath),
-      setWorkspaceName: (name) => topBar.setWorkspaceName(name),
+      setTabs: (tabs, activePath, currentModelPath, shownPath) => topBar.setTabs(tabs, activePath, currentModelPath, shownPath),
+      setProjectName: (name) => topBar.setProjectName(name),
       onEditRefused: (message) => showToast(message),
-      onOpenParamsFile: (absPath) => globalParamsPanel.showFile(absPath),
+      // A document's tab opens its kind's workspace: one of the workspace host's, in
+      // the model's place — an `.html` file's page, shown however the tab was
+      // activated, its code beside it on a jump to it — or beside the model
+      // the document is about, which the server renders first (a package's
+      // document); or, a `*.params.js` file, the Parameters column, which is
+      // the page's own and opens only on a tab click or a quick-open pick.
+      // The host is told either way, so it leaves the last document. The
+      // page in the model's place makes its tab the one the main area shows.
+      onOpenDocument: (absPath, kind, activation) => {
+        if (documentWorkspaces.open(absPath, kind)) {
+          return true;
+        }
+        if (kind.workspace === 'parameters' && activation.reveal === undefined) {
+          globalParamsPanel.showFile(absPath);
+        }
+        return false;
+      },
+      onLeaveDocument: () => documentWorkspaces.leave(),
+      // A model renamed from its tab keeps the workspaces open beside it; a
+      // picked file or a workspace's document renamed keeps the workspaces' picks.
+      onFileRenamed: (fromAbsPath, toAbsPath) => {
+        workspaceHost.handleFileRenamed(fromAbsPath, toAbsPath);
+        contributedWorkspaces.picks.fileRenamed(fromAbsPath, toAbsPath);
+      },
       slot: leftSlot,
       occupant: editorOccupant,
       initialOpen: editorPaneOpenOnArrival || editorPreferences.open,
@@ -212,6 +266,8 @@ function startEditorSurface(): void {
     if (editorSceneFile) {
       editorSurface.setSceneFile(editorSceneFile);
     }
+    // The kinds came with the editor: a package's kind of document left unused is said now.
+    tellRefusedFileKinds();
     editorSurface.onSocketOpen();
     const queued = pendingEditorActions.splice(0);
     for (const action of queued) {
@@ -222,7 +278,7 @@ function startEditorSurface(): void {
   });
 }
 
-// A workspace with nothing to render never emits `scene-rendered`, so the
+// A project with nothing to render never emits `scene-rendered`, so the
 // editor must not depend on one to exist.
 setTimeout(startEditorSurface, 3000);
 
@@ -477,13 +533,13 @@ for (const panel of [paramsPanel, assemblyParamsPanel]) {
 // ---------------------------------------------------------------------------
 // Left-rail abstraction. The same DOM container hosts either the part-design
 // rail (TimelinePanel, History + Shapes + Parameters) or the assembly rail
-// (PartsPanel + JointsPanel + AnimateBar). `ensureRailFor(kind)` swaps them
+// (PartsPanel + JointsPanel + the AnimateBar panel). `ensureRailFor(kind)` swaps them
 // when the current scene's `sceneKind` changes.
 // ---------------------------------------------------------------------------
 
 type LeftRail =
   | { kind: 'part'; timeline: TimelinePanel }
-  | { kind: 'assembly'; parts: PartsPanel; connectors: ConnectorsPanel; joints: JointsPanel; dragReadout: DragReadout; animateBar: AnimateBar; instanceVisibility: Map<string, boolean> };
+  | { kind: 'assembly'; parts: PartsPanel; connectors: ConnectorsPanel; joints: JointsPanel; dragReadout: DragReadout; animateWorkspace: WorkspaceHandle<AnimateBar>; instanceVisibility: Map<string, boolean> };
 
 let currentRail: LeftRail | null = null;
 
@@ -542,7 +598,7 @@ function disposeRail(): void {
     currentRail.connectors.dispose();
     currentRail.joints.dispose();
     currentRail.dragReadout.dispose();
-    currentRail.animateBar.dispose();
+    currentRail.animateWorkspace.dispose();
   }
   currentRail = null;
 }
@@ -810,7 +866,7 @@ function buildAssemblyRail(): LeftRail {
         // animating; the bar itself carries no label.
         joints.setSelected(id);
         viewer.highlightMate(mate);
-        animateBar.open({ mateId: id, kind: state.kind, limits: mate.options?.limits });
+        animateWorkspace.open({ mateId: id, kind: state.kind, limits: mate.options?.limits });
       },
       // Relation rows: the two coupled joints highlight together; the ⋮
       // menu edits the statement in the relation dialog or drops it.
@@ -840,19 +896,18 @@ function buildAssemblyRail(): LeftRail {
     },
   );
   const dragReadout = new DragReadout(container);
-  const animateBar = new AnimateBar(
-    container,
-    {
-      getMateDriveState: (id) => viewer.getAssemblyController()?.getMateDriveState(id) ?? null,
-      driveMateValue: (id, value) => {
-        const out = viewer.getAssemblyController()?.driveMateValue(id, value);
-        return out !== null && out !== undefined;
-      },
-      settle: () => viewer.getAssemblyController()?.refreshSolve(),
+  // The animate bar is the workspace of the host's bottom slot, for as long as
+  // this rail lives: a joint row's Animate… opens it on that mate.
+  const animateWorkspace = workspaceHost.register(ANIMATE_WORKSPACE, AnimateBar.module({
+    getMateDriveState: (id) => viewer.getAssemblyController()?.getMateDriveState(id) ?? null,
+    driveMateValue: (id, value) => {
+      const out = viewer.getAssemblyController()?.driveMateValue(id, value);
+      return out !== null && out !== undefined;
     },
-    () => {},
-  );
-  dragReadout.setObstacle(() => animateBar.openElement());
+    settle: () => viewer.getAssemblyController()?.refreshSolve(),
+  }));
+  // A drag's readout lifts above the open bar.
+  dragReadout.setObstacle(() => workspaceHost.openElement('bottom'));
   assemblyParamsPanel.mount(parts.getParamsHost());
   assemblyParamsPanel.setVisible(true);
   // The assembly's own connectors, between Parts and Joints: a connector's
@@ -894,7 +949,7 @@ function buildAssemblyRail(): LeftRail {
     onToggleVisibility: (label, visible) => viewer.getAssemblyController()?.setWorldConnectorHidden(label, !visible),
     isHidden: (label) => viewer.getAssemblyController()?.isWorldConnectorHidden(label) ?? false,
   });
-  return { kind: 'assembly', parts, connectors, joints, dragReadout, animateBar, instanceVisibility: visibility };
+  return { kind: 'assembly', parts, connectors, joints, dragReadout, animateWorkspace, instanceVisibility: visibility };
 }
 
 function ensureRailFor(kind: 'part' | 'assembly'): LeftRail {
@@ -1072,9 +1127,9 @@ function applyAssemblyToRail(rail: LeftRail & { kind: 'assembly' }, assembly: Se
   );
   // The animated mate vanished from the source (deleted / renamed) — the
   // bar would keep driving a ghost.
-  const animated = rail.animateBar.mateId();
+  const animated = rail.animateWorkspace.instance.mateId();
   if (animated !== null && !assembly.mates.find(m => m.mateId === animated)) {
-    rail.animateBar.close();
+    rail.animateWorkspace.setOpen(false);
   }
 }
 
@@ -1094,7 +1149,7 @@ function matesWithStatus(
 const initialRail = buildPartRail();
 currentRail = initialRail;
 
-// Top application bar (logo, workspace, file tabs) and the secondary tool bar
+// Top application bar (logo, project, file tabs) and the secondary tool bar
 // below it (host for conditionally-visible tool groups).
 // Packages: one copy of what the library and the project hold, and the
 // project's Packages dialog. Packages install only from the hub (HD31),
@@ -1109,12 +1164,44 @@ const hubClient = new HttpHubClient();
 function packagesChanged(options: { fromHubPanel?: boolean } = {}): void {
   void packagesState.refresh();
   void featureCatalog.refresh();
+  void contributedWorkspaces.refresh();
+  void reloadFileKinds();
   if (generatedMenu.isLoaded) {
     void generatedMenu.refresh();
   }
   recompute();
   if (!options.fromHubPanel && hubPanel.isOpen()) {
     hubPanel.packagesChanged();
+  }
+}
+/**
+ * The kinds of file again (`FileKinds.reload`), when the packages or the
+ * pins may have changed: a package's kinds of document come and go with
+ * it, without a reload of the page. A tab already open is read against the
+ * new table the next time it is activated. Nothing before the editor loads,
+ * which reads them then.
+ */
+async function reloadFileKinds(): Promise<void> {
+  if (!editorSurface) {
+    return;
+  }
+  await FileKinds.reload(fetchFileKinds);
+  tellRefusedFileKinds();
+}
+/** The refusals of a package's kind of document already said on this page. */
+const toldFileKindRefusals = new Set<string>();
+/**
+ * Say once a page each kind of document a package declares that the server
+ * leaves unused, with why: another package opens files of its suffix, or
+ * its package can't be used here. The sentence is the server's.
+ */
+function tellRefusedFileKinds(): void {
+  for (const refusal of FileKinds.refused()) {
+    const key = `${refusal.id}\n${refusal.reason}`;
+    if (!toldFileKindRefusals.has(key)) {
+      toldFileKindRefusals.add(key);
+      showToast(refusal.reason);
+    }
   }
 }
 /** Whether this page shows a project (pins, the project install target); assumed until the first overview says. */
@@ -1247,7 +1334,7 @@ const shareAction: TopBarAction = {
   label: 'Share',
   onClick: () => shareDialog.show(currentSceneAbsPath, renderedConfigurations?.active ?? null),
 };
-// Publish (ui-packages-plan U6/U7): in a package workspace — a `package`
+// Publish (ui-packages-plan U6/U7): in a package project — a `package`
 // block in fluidcad.json, readable or not — Share's seat is Publish, which
 // runs `fluidcad publish` through the engine (PublishDialog). The overview
 // says which, and refreshes on every fluidcad.json change, so a block that
@@ -1276,7 +1363,7 @@ const publishAction: TopBarAction = {
 const shareButton = topBar.addAction(shareAction);
 let publishShown = false;
 packagesState.subscribe(() => {
-  const publish = packagesState.isPackageWorkspace;
+  const publish = packagesState.isPackageProject;
   if (publish !== publishShown) {
     publishShown = publish;
     topBar.setAction(shareButton, publish ? publishAction : shareAction);
@@ -1335,9 +1422,9 @@ const hubPanel = new HubPanel({
 const bugReportPanel = new BugReportPanel({
   container,
   slot: leftSlot,
-  listFiles: async () => (await listWorkspaceFiles()).files,
+  listFiles: async () => (await listProjectFiles()).files,
   readFile: async (file) => {
-    const res = await fetch(rawWorkspaceFileUrl(file.absPath));
+    const res = await fetch(rawProjectFileUrl(file.absPath));
     if (!res.ok) {
       throw new Error(res.status === 413 ? 'it is too large' : `the engine answered ${res.status}`);
     }
@@ -1377,7 +1464,7 @@ const bugReportPanel = new BugReportPanel({
 // same column in both workbenches — it is not part of the rail that
 // ensureRailFor() swaps. Declaration edits go through the part dialog in its
 // params-file mode; the + with no params file yet creates project.params.js
-// at the workspace root.
+// at the project root.
 const globalParamsPanel = new GlobalParamsPanel(container, {
   fetch: getGlobalParams,
   setValue: setGlobalParam,
@@ -1389,7 +1476,7 @@ const globalParamsPanel = new GlobalParamsPanel(container, {
       paramEditorDialog.openForCreateInFile(file);
       return;
     }
-    void workspaceRoot().then((root) => {
+    void projectRoot().then((root) => {
       paramEditorDialog.openForCreateInFile(root ? `${root}/${DEFAULT_PARAMS_FILE}` : DEFAULT_PARAMS_FILE);
     });
   },
@@ -1399,19 +1486,22 @@ const globalParamsPanel = new GlobalParamsPanel(container, {
 });
 
 /**
- * The workspace's absolute root: what the editor learned from the file
+ * The project's absolute root: what the editor learned from the file
  * tree, or — the editor not loaded yet — the tree itself. Null when the
  * server cannot be reached; the caller then sends a relative path for the
  * server to resolve.
  */
-async function workspaceRoot(): Promise<string | null> {
-  const known = editorSurface?.models.workspacePath;
+async function projectRoot(): Promise<string | null> {
+  const known = editorSurface?.models.projectPath;
   if (known) {
     return known;
   }
-  const listing = await listWorkspaceFiles().catch(() => null);
-  return listing?.workspacePath ?? null;
+  const listing = await listProjectFiles().catch(() => null);
+  knownProjectRoot = listing?.projectPath ?? knownProjectRoot;
+  return listing?.projectPath ?? null;
 }
+/** The project's root as last learned, for what must answer at once (a package workspace's file path); null until then. */
+let knownProjectRoot: string | null = null;
 
 // The panel rail on the window's left edge: one latch button per surface it
 // opens. Its tree button covers whichever rail the scene kind mounted — the
@@ -1479,7 +1569,7 @@ function loadAgentPanel(): Promise<ChatPanel> {
       // Where an install card puts a package is the project's choice, as the Hub panel's Install dropdown keeps it.
       onInstallTargetChosen: (target) => hubPanel.setInstallTarget(target),
       // `@` in the composer names a project file: the `+` picker's listing.
-      listFiles: async () => (await listWorkspaceFiles()).files,
+      listFiles: async () => (await listProjectFiles()).files,
       openSource: editorSurfaceEnabled
         ? (filePath, line, column) => withEditorSurface((surface) => {
             // The render reports 1-based columns; the editor counts from 0.
@@ -1682,17 +1772,22 @@ installDesktopMenu({
   redo: () => runEditorHistory('redo'),
   'report-bug': () => bugReportPanel.show(),
   import: () => fileImporter.openPicker(),
-  // An assembly exports whole, where its parts sit; a part scene offers
-  // every solid of the scene exported — the server collects them from the
-  // configuration's own render, so a row that adds a body exports it.
-  export: () => exportDialog.show(
-    currentRail?.kind === 'assembly' ? { kind: 'assembly' } : shapesExportTarget(EVERY_SOLID),
-  ),
+  export: () => exportDialog.show(sceneExportTarget()),
 });
 
 /** An export of `shapeIds` in the scene on screen — see {@link ExportDialog.shapesTarget}. */
 function shapesExportTarget(shapeIds: ShapeSelection): ExportTarget {
   return ExportDialog.shapesTarget(shapeIds, sceneDocument.current);
+}
+
+/**
+ * What File ▸ Export exports, and what a workspace's output is written from:
+ * an assembly whole, where its parts sit; a part scene every solid of the
+ * scene exported — the server collects them from the configuration's own
+ * render, so a row that adds a body exports it.
+ */
+function sceneExportTarget(): ExportTarget {
+  return currentRail?.kind === 'assembly' ? { kind: 'assembly' } : shapesExportTarget(EVERY_SOLID);
 }
 
 // The tools pinned to the toolbar from its dropdowns (Curves, Surfaces,
@@ -1715,11 +1810,15 @@ const insertPartDialog = new InsertPartDialog(container);
 const editParamsDialog = new EditParamsDialog(container);
 // The Insert dialog reuses `currentSceneAbsPath` (declared with the history
 // toolbar above) to exclude the open assembly from inserting into itself.
-new AssemblyToolbar(navbar, {
+const assemblyToolbar = new AssemblyToolbar(navbar, {
   onInsert: () => {
     generatedDialog.cancel();
+    assemblyMoveTool.exit();
     insertPartDialog.show(currentSceneAbsPath);
   },
+  // The tool is constructed later (it needs the gizmo driver); toolbar
+  // clicks only ever fire after startup completes.
+  onMove: () => assemblyMoveTool.toggle(),
   onConnector: () => void assemblyConnectorService.enter(),
   // The service is constructed later (it needs the gizmo driver); toolbar
   // clicks only ever fire after startup completes.
@@ -1748,6 +1847,7 @@ const generatedMenu = new GeneratedDefinitionsMenu(navbar, undefined, toolbarPin
 const generatedDialog = new GeneratedDialog(container, {
   onEnter: () => {
     // One assembly dialog at a time, and the viewport free of selection.
+    assemblyMoveTool.exit();
     assemblyGizmo.handleSelection(null);
     viewer.clearHighlight();
     viewer.clearInstanceHighlight();
@@ -1985,24 +2085,39 @@ function wireTimelinePanel(panel: TimelinePanel): void {
     if (changed) {
       paramsPanel.syncParts();
       refreshActivePartScope();
+      sheetMetalToolLock.sync();
+      sheetMetalWallToolLock.sync();
       // The Shape Properties panel's Part mode shows the timeline's part.
       shapePropertiesModal.syncSelectedPart();
+      // The workspaces follow the timeline's active row (the flat pane shows that part's flat).
+      workspaceHost.handleActiveRow(activeTimelineRow());
     }
     return changed;
   };
   panel.isPartRowActive = (obj) => activePartTracker.isActive(obj);
   panel.onSetMaterial = (obj) => setMaterialDialog.open(obj);
   panel.onSetAppearance = (obj) => setAppearanceDialog.open(obj);
-  // The eye on a consumed sketch, plane or axis row: view state in the
-  // viewer, keyed by source location so it survives re-renders. Never
-  // written to the file.
-  panel.isRowShown = (obj) => obj.sourceLocation !== undefined && viewer.isShown(sourceLocKey(obj.sourceLocation));
+  // The eye on a sketch, plane or axis row: view state in the viewer, keyed
+  // by source location so it survives re-renders. Never written to the
+  // file. A row a feature used is hidden until shown; one no feature used
+  // is shown until hidden.
+  panel.isRowShown = (obj) => {
+    if (!obj.sourceLocation) {
+      return false;
+    }
+    const key = sourceLocKey(obj.sourceLocation);
+    return isHideableRow(obj) ? !viewer.isRowHidden(key) : viewer.isShown(key);
+  };
   panel.onToggleRowShown = (obj) => {
     if (!obj.sourceLocation) {
       return;
     }
     const key = sourceLocKey(obj.sourceLocation);
-    viewer.setShown(key, !viewer.isShown(key));
+    if (isHideableRow(obj)) {
+      viewer.setRowHidden(key, !viewer.isRowHidden(key));
+    } else {
+      viewer.setShown(key, !viewer.isShown(key));
+    }
   };
   // The eye on an `image()` row: whether its reference picture draws. View
   // state like the one above, never written to the file.
@@ -2059,7 +2174,7 @@ function wireTimelinePanel(panel: TimelinePanel): void {
   // trailing sketch is active — the dialog suspends the sketch UI itself. A
   // plane row only qualifies when it is a plane() statement's own: the plane a
   // sketch builds for itself opens that sketch, and sketch rows stay blocked
-  // while another sketch is being edited. (A workspace kernel new enough to
+  // while another sketch is being edited. (A project kernel new enough to
   // flag its internal objects leaves that row out of the timeline entirely.)
   // A row an installed package made is read-only (K8): its double-click
   // says so instead of placing a breakpoint in the package's file.
@@ -2081,7 +2196,10 @@ function wireTimelinePanel(panel: TimelinePanel): void {
   // statement at the top of the body (see enterImageEdit).
   panel.managesOwnBreakpoint = (obj) =>
     (obj.type != null && PAUSE_BEFORE_ROW_TYPES.has(obj.type)) || isCopy2DRow(obj) || isMirror2DRow(obj)
-    || (obj.type === 'sketch' && obj.closed === true) || obj.type === 'image';
+    || (obj.type === 'sketch' && obj.closed === true) || obj.type === 'image'
+    // The sheet metal rules pick nothing: their dialog opens over the whole
+    // model, with no pause at the statement.
+    || obj.type === SHEET_METAL_RULES_ROW;
 }
 
 /** Rows whose edit dialog pauses the build before its own statement. */
@@ -2811,15 +2929,20 @@ const mirrorService = new MirrorFeatureService(container, viewer, navbar,
     onActiveChange: syncSketchButtonBlocked,
     onSuspendSketchUI: suspendSketchForFeature,
     onResumeSketchUI: resumeSketchForFeature,
+    // A sheet metal part mirrors a body as a new body only: the dialog's
+    // Add tab is ruled out there, for a new statement and an edited one.
+    inSheetMetalPart: (target) => target
+      ? sheetMetalRulesService.statesRulesAround(target)
+      : sheetMetalRulesService.partStatesRules,
   });
-const translateService = new TranslateFeatureService(container, viewer, navbar,
-  transformMenu.add({
-    id: 'translate',
-    label: 'Translate',
-    iconSrc: iconUrl('translate'),
-    tip: 'Translate solids along the world axes',
-    order: 10,
-  }),
+const translateCell = transformMenu.add({
+  id: 'translate',
+  label: 'Translate',
+  iconSrc: iconUrl('translate'),
+  tip: 'Translate solids along the world axes',
+  order: 10,
+});
+const translateService = new TranslateFeatureService(container, viewer, navbar, translateCell,
   {
     // The current selection seeds the dialog: every selected face/edge
     // resolves to its owning solid, opening as a target chip. enterPartDialog
@@ -2832,14 +2955,14 @@ const translateService = new TranslateFeatureService(container, viewer, navbar,
     onSuspendSketchUI: suspendSketchForFeature,
     onResumeSketchUI: resumeSketchForFeature,
   });
-const rotateService = new RotateFeatureService(container, viewer, navbar,
-  transformMenu.add({
-    id: 'rotate',
-    label: 'Rotate',
-    iconSrc: iconUrl('rotate'),
-    tip: 'Rotate solids around an axis',
-    order: 20,
-  }),
+const rotateCell = transformMenu.add({
+  id: 'rotate',
+  label: 'Rotate',
+  iconSrc: iconUrl('rotate'),
+  tip: 'Rotate solids around an axis',
+  order: 20,
+});
+const rotateService = new RotateFeatureService(container, viewer, navbar, rotateCell,
   {
     // The current selection seeds the dialog: every selected face/edge
     // resolves to its owning solid, opening as a target chip. enterPartDialog
@@ -2876,6 +2999,439 @@ const surfacesMenu = new ToolMenu(navbar, {
   emptyText: 'No tools yet',
   pins: toolbarPins,
 });
+// The Sheet Metal dropdown follows Surfaces; each sheet metal tool adds its cell.
+const sheetMetalMenu = new ToolMenu(navbar, {
+  group: 'sheet-metal',
+  label: 'Sheet Metal',
+  icon: 'sheet-metal',
+  tip: 'Sheet metal tools',
+  tool: 'sheet-metal',
+  bench: 'Sheet Metal',
+  quickFindPrefix: 'part',
+  emptyText: 'No tools yet',
+  pins: toolbarPins,
+});
+const sheetMetalRulesService = new SheetMetalRulesService(container, viewer,
+  sheetMetalMenu.add({
+    id: 'sheet-metal-rules',
+    label: 'Rules',
+    iconSrc: iconUrl('sheet-metal-rules'),
+    tip: 'Set the sheet thickness, bend radius, K-factor and reliefs of the part',
+    order: 0,
+  }),
+  {
+    onEnter: () => {
+      enterPartDialog('sheet-metal-rules');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    activePart: () => activePartTracker.location,
+    // A part that states its rules already has them edited, not stated twice.
+    onEditRow: (row) => openSheetMetalRules(row),
+  });
+/** Open the Rules dialog over `rules`, the row of a part's own statement, or for a new statement without one. */
+function openSheetMetalRules(rules: SceneObjectRender | null): void {
+  if (!rules || currentRail?.kind !== 'part' || !currentRail.timeline.editRow(rules)) {
+    sheetMetalRulesService.enter();
+  }
+}
+const tabService = new TabFeatureService(container, viewer,
+  sheetMetalMenu.add({
+    id: 'tab',
+    label: 'Tab',
+    iconSrc: iconUrl('tab'),
+    tip: 'Make a flat wall of the sheet from a sketch',
+    order: 10,
+  }),
+  {
+    onEnter: () => {
+      enterPartDialog('tab');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    // The thickness is the rules': the dialog shows what the part states and links to where it is stated.
+    rulesFor: (tab) => rulesOfTab(tab),
+    onEditRules: (tab) => openSheetMetalRules(rulesOfTab(tab)),
+  });
+/** The rules row a tab follows: those around an existing statement, or of the part a new one lands in. */
+function rulesOfTab(tab: TabPlace): SceneObjectRender | null {
+  return 'statement' in tab ? sheetMetalRulesService.rulesAround(tab.statement) : sheetMetalRulesService.rulesInPart(tab.part);
+}
+const flangeCell = sheetMetalMenu.add({
+  id: 'flange',
+  label: 'Flange',
+  iconSrc: iconUrl('flange'),
+  tip: 'Bend a wall up from an edge of a wall',
+  order: 20,
+});
+const flangeService = new FlangeFeatureService(container, viewer, flangeCell,
+  {
+    onEnter: () => {
+      enterPartDialog('flange');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    // The thickness and what a bend follows are the rules': the dialog shows what the part states and links to where it is stated.
+    rulesFor: (flange) => rulesOfTab(flange),
+    onEditRules: (flange) => openSheetMetalRules(rulesOfTab(flange)),
+  });
+// A flange narrower than its edge wears its distances on the model while
+// its dialog is open: each a dimension to type into, each end an arrow to drag.
+const flangeSpanOverlay = new FlangeSpanOverlay(viewer, container, flangeService);
+flangeService.onFrameChanged = () => flangeSpanOverlay.refresh();
+const contourFlangeService = new ContourFlangeFeatureService(container, viewer,
+  sheetMetalMenu.add({
+    id: 'contour-flange',
+    label: 'Contour Flange',
+    iconSrc: iconUrl('contour-flange'),
+    tip: 'Fold an open sketch profile into walls and bends',
+    order: 30,
+  }),
+  {
+    onEnter: () => {
+      enterPartDialog('contour-flange');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    // The thickness is the rules': the dialog shows what the part states, or asks for it to start a part without rules.
+    rulesFor: (place) => rulesOfTab(place),
+    onEditRules: (place) => openSheetMetalRules(rulesOfTab(place)),
+  });
+// Along edges a contour flange is placed on them as a flange is: the same dimensions on the model.
+const contourFlangeSpanOverlay = new FlangeSpanOverlay(viewer, container, contourFlangeService);
+contourFlangeService.onFrameChanged = () => contourFlangeSpanOverlay.refresh();
+const loftedFlangeService = new LoftedFlangeFeatureService(container, viewer,
+  sheetMetalMenu.add({
+    id: 'lofted-flange',
+    label: 'Lofted Flange',
+    iconSrc: iconUrl('lofted-flange'),
+    tip: 'Join two sketch profiles with a sheet that unfolds: a square-to-round, a cone, a hopper',
+    order: 35,
+  }),
+  {
+    onEnter: () => {
+      enterPartDialog('lofted-flange');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    // The thickness is the rules': the dialog shows what the part states, or asks for it to start a part without rules.
+    rulesFor: (place) => rulesOfTab(place),
+    onEditRules: (place) => openSheetMetalRules(rulesOfTab(place)),
+  });
+// Where a lofted flange's sheet is split wears a marker on the first profile while its dialog is open.
+const loftedFlangeRipMarker = new RipMarkerOverlay(viewer, loftedFlangeService);
+loftedFlangeService.onRipChanged = () => loftedFlangeRipMarker.refresh();
+const bendCell = sheetMetalMenu.add({
+  id: 'bend',
+  label: 'Bend',
+  iconSrc: iconUrl('bend'),
+  tip: 'Fold a wall along a line drawn on it',
+  order: 40,
+});
+const bendService = new BendFeatureService(container, viewer, bendCell,
+  {
+    onEnter: () => {
+      enterPartDialog('bend');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    // The thickness and what a bend follows are the rules': the dialog shows what the part states and links to where it is stated.
+    rulesFor: (place) => rulesOfTab(place),
+    onEditRules: (place) => openSheetMetalRules(rulesOfTab(place)),
+  });
+// The side a bend keeps wears an arrow on each line while its dialog is
+// open: a click on one keeps the other side.
+const bendSideOverlay = new BendSideOverlay(viewer, container, bendService);
+bendService.onFrameChanged = () => bendSideOverlay.refresh();
+const jogCell = sheetMetalMenu.add({
+  id: 'jog',
+  label: 'Jog',
+  iconSrc: iconUrl('jog'),
+  tip: 'Step a wall along a line drawn on it: two opposite bends',
+  order: 45,
+});
+const jogService = new JogFeatureService(container, viewer, jogCell,
+  {
+    onEnter: () => {
+      enterPartDialog('jog');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    // The thickness and what both bends follow are the rules': the dialog shows what the part states and links to where it is stated.
+    rulesFor: (place) => rulesOfTab(place),
+    onEditRules: (place) => openSheetMetalRules(rulesOfTab(place)),
+  });
+// The side a jog keeps wears an arrow on its line, as a bend's does: a
+// click on it keeps the other side.
+const jogSideOverlay = new BendSideOverlay(viewer, container, jogService);
+jogService.onFrameChanged = () => jogSideOverlay.refresh();
+const hemCell = sheetMetalMenu.add({
+  id: 'hem',
+  label: 'Hem',
+  iconSrc: iconUrl('hem'),
+  tip: 'Fold the border of a wall back on itself',
+  order: 50,
+});
+const hemService = new HemFeatureService(container, viewer, hemCell,
+  {
+    onEnter: () => {
+      enterPartDialog('hem');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+    // The thickness and what a hem follows are the rules': the dialog shows what the part states and links to where it is stated.
+    rulesFor: (place) => rulesOfTab(place),
+    onEditRules: (place) => openSheetMetalRules(rulesOfTab(place)),
+  });
+// A hem narrower than its edge is placed on it as a flange is: the same dimensions on the model.
+const hemSpanOverlay = new FlangeSpanOverlay(viewer, container, hemService);
+hemService.onFrameChanged = () => hemSpanOverlay.refresh();
+const cutoutCell = sheetMetalMenu.add({
+  id: 'cutout',
+  label: 'Cut-out',
+  iconSrc: iconUrl('cutout'),
+  tip: 'Cut a sketch profile out of the walls, square to the sheet',
+  order: 60,
+});
+const cutoutService = new CutoutFeatureService(container, viewer, cutoutCell,
+  {
+    onEnter: () => {
+      enterPartDialog('cutout');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const unbendCell = sheetMetalMenu.add({
+  id: 'unbend',
+  label: 'Unbend',
+  iconSrc: iconUrl('unbend'),
+  tip: 'Lay bends flat to cut across them, then fold them back with Rebend',
+  order: 70,
+});
+const unbendService = new UnbendFeatureService(container, viewer, unbendCell,
+  {
+    onEnter: () => {
+      enterPartDialog('unbend');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+const rebendCell = sheetMetalMenu.add({
+  id: 'rebend',
+  label: 'Rebend',
+  iconSrc: iconUrl('rebend'),
+  tip: 'Fold back the bends an unbend laid flat',
+  order: 71,
+});
+const rebendService = new RebendFeatureService(container, viewer, rebendCell,
+  {
+    onEnter: () => {
+      enterPartDialog('rebend');
+    },
+    onActiveChange: syncSketchButtonBlocked,
+    onSuspendSketchUI: suspendSketchForFeature,
+    onResumeSketchUI: resumeSketchForFeature,
+  });
+// A sheet metal part's body cannot be moved, turned or copied as it is: the
+// three tools are off, saying why, while such a part is the active one.
+const sheetMetalToolLock = new SheetMetalToolLock(
+  [translateCell, rotateCell, copyService],
+  () => sheetMetalRulesService.partStatesRules,
+);
+// A flange grows from a wall of a sheet metal part, a bend and a hem fold
+// one, a jog steps one, a cut-out cuts one, and an unbend and a rebend lay
+// its bends flat and fold them back: their cells are off, saying so, while
+// the part new statements land in states no rules.
+const sheetMetalWallToolLock = new SheetMetalToolLock(
+  [flangeCell, bendCell, jogCell, hemCell, cutoutCell, unbendCell, rebendCell],
+  () => !sheetMetalRulesService.partStatesRules,
+  FlangeFeatureService.NEEDS_RULES,
+);
+/**
+ * The facts the engine told of the scene on screen (`scene-rendered`'s
+ * `facts`: `sheetMetal`, `mates`, `sectionView`, a provider's id): what a
+ * workspace waits on (`WorkspaceSpec.when`). Null before the first scene, and for
+ * a scene told with none (an engine that predates facts).
+ */
+let sceneFacts: readonly string[] | null = null;
+// Models a workspace builds off screen (docs/offscreen-models-plan.md): the model on
+// screen with other values, or a part the user picked, built one at a time for
+// every workspace behind the user's renders, and drawn by one thumbnail renderer;
+// the scene, its camera and the session's values are never touched.
+const modelBuilds = new ModelBuilds();
+// The workspaces: each beside the model with its own title bar and
+// buttons, seated, opened and remembered by the host (docs/workspace-panels-plan.md).
+// The buttons are the page's commands, in Quick Find while their workspace is open.
+// A workspace waits on a fact of the scene (the flat pane on `sheetMetal`), and its
+// launcher is off, saying why, while the scene does not hold it. A split workspace
+// belongs to the model file it was opened beside: it goes when another model is
+// on screen and comes back with its own (the files remembered from the
+// project's root, which `projectKey` gives).
+const workspaceHost = new WorkspaceHost({
+  container,
+  scene: document.getElementById('fluidcad-scene') ?? container,
+  highlight: new LiveHighlight(() => viewer.sceneContext),
+  sceneKind: () => sceneDocument.current?.kind ?? null,
+  sceneFacts: () => sceneFacts,
+  projectKey: () => projectRoot(),
+  refitModel: (coverLeft) => viewer.fitViewBeside(coverLeft),
+  commands: commandRegistry,
+  // A document's page in the model's place (an `.html` tab) takes the bar over: its buttons only.
+  toolbar: navbar,
+  // What a workspace reads of the model's selection: the measure selection, as the chat's scene host lends it.
+  selection: {
+    selection: () => measureController.selection,
+    addSelectionListener: (fn) => measureController.addSelectionListener(() => fn()),
+    clearSelection: () => measureController.clearSelection(),
+  },
+  // A workspace's session values are the file's on screen, each file keeping its own while another tab shows.
+  filePath: () => sceneDocument.current?.absPath ?? null,
+  // What a workspace asks the engine's providers (the flat pane its flat patterns).
+  query: queryProvider,
+  // What a workspace builds off screen: one line of builds for the page, shared by every workspace.
+  models: modelBuilds,
+  // A workspace's Export (the flat pane's): the Export dialog on one of the engine's outputs, for the scene on screen.
+  openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),
+  // A workspace that asks for one has a button in the side rail, after the app's.
+  rail: panelRail,
+});
+// The flat pattern of the sheet metal parts on screen, in a workspace beside the
+// model (under it on a narrow window) with the bend table; its cell toggles it.
+const flatWorkspace = workspaceHost.register(FLAT_WORKSPACE, FlatViewService.module());
+flatWorkspace.bindLauncher(
+  sheetMetalMenu.add({
+    id: 'flat-pattern',
+    label: 'Flat Pattern',
+    iconSrc: iconUrl('flat-pattern'),
+    tip: 'Show the part unfolded beside the model, with its bend table',
+    order: 90,
+  }),
+);
+// A flat pattern exported from anywhere lies on the face the pane shows it on:
+// read from the workspace's session for the file on screen, open or not.
+exportDialog.setFlatFaces(() => FlatViewService.fixedFacesIn(flatWorkspace.session()));
+// The Page workspace: an agent's HTML page beside the model, shown through the
+// server (/api/html-view) in a sandboxed frame of its own. Only an agent
+// opens it (MCP's show_html with `reveal`); no toolbar or rail button, and
+// Quick Find's "Page" brings it back while the server holds a page an agent
+// showed. It shares the split slot with the flat pane, one at a time.
+const htmlWorkspace = workspaceHost.register(HTML_WORKSPACE, HtmlViewWorkspace.module({
+  list: listHtmlViews,
+  report: reportHtmlView,
+  // "Open source" of a file an agent showed: its tab with its code in the
+  // in-page editor (the page in the model's place), or the file in the host's.
+  openSource: (absPath) => {
+    if (editorSurfaceEnabled) {
+      withEditorSurface((surface) => {
+        void surface.gotoSource({ filePath: absPath, line: 1, column: 0 });
+      });
+    } else {
+      gotoSource({ filePath: absPath, line: 1, column: 0 });
+    }
+  },
+}));
+HtmlViewWorkspace.registerQuickFind(commandRegistry, htmlWorkspace);
+// An `.html` / `.htm` file's tab: its page in the model's place (the full
+// slot), served the same way, while the tab is active. The `html` file kind
+// names it; the Code editor button shows the file's code beside it. It never
+// touches the Page workspace, which stays beside it when an agent has it open.
+const htmlPageWorkspace = workspaceHost.register(HTML_PAGE_WORKSPACE, HtmlPageWorkspace.module({
+  list: listHtmlViews,
+  report: reportHtmlView,
+  showFile: showHtmlFile,
+}));
+// The workspaces and commands the project's packages add (the workspace catalog):
+// each workspace a sandboxed page of its package beside the model, toggled from
+// Quick Find and, when it asks, the side rail; each command in Quick Find
+// and, when it names a group, on the toolbar. Read again when the packages,
+// the pins or the project's own fluidcad.json change; what is the same is
+// left as it is.
+const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRegistry, {
+  fetchCatalog: () => fetchWorkspaceCatalog(),
+  pageUrl: packageUiUrl,
+  iconUrl: (key, packagePath, ref) => workspaceAssetUrl(key, packagePath, ref?.version),
+  relativePath: (absPath) => ContributedWorkspaces.relativeTo(editorSurface?.models.projectPath ?? knownProjectRoot, absPath),
+  sceneKind: () => sceneDocument.current?.kind ?? null,
+  sceneFacts: () => sceneFacts,
+  openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),
+  toolbar: new PackageToolbar(navbar, commandRegistry),
+  // A workspace a document's tab opened reads and writes that file through the
+  // routes the editor uses: the editor's buffer and the file watcher see a
+  // write. A buffer with unsaved changes is the user's: the workspace's write
+  // waits for it to be saved or undone.
+  documents: {
+    read: async (absPath) => (await readProjectFile(absPath)).content,
+    write: async (absPath, text) => {
+      if (editorSurface?.models.isDirty(absPath)) {
+        throw new Error('The document has changes in the code editor that are not saved: save or undo them, then try again.');
+      }
+      await writeProjectFile(absPath, text);
+    },
+  },
+  // A workspace asks the user to choose parts and assemblies with the Insert
+  // dialog's grid (WP 5.10), from a click: it is told what was chosen, and
+  // may describe only that.
+  parts: new PartPickerDialog(container).workspaceParts(),
+  // A workspace granted scene:read takes pictures of the model on screen and
+  // reads its parameters (WP 5.11a). A picture is drawn off screen as an
+  // agent's screenshot is, without what the agent pointed at, and the
+  // user's camera is left exactly as it was. The parameters are what the
+  // last render told the Parameters panel (each value as the user sees it:
+  // the active row's, a value set for the session), with the project's
+  // parameters read from the server each time.
+  model: {
+    picture: async ({ width, height, view, transparent, fitToModel }) => {
+      if (!currentSceneAbsPath) {
+        throw new Error('No model is on screen.');
+      }
+      const png = await agentHighlight.hidden(() => captureScreenshot(viewer.sceneContext, {
+        width,
+        height,
+        transparent,
+        fitToModel,
+        view: view === null ? { kind: 'current' } : { kind: 'named', name: view },
+      }));
+      return ScreenshotPng.dataUrlOf(png);
+    },
+    parameters: async () => {
+      const file = currentSceneAbsPath;
+      return {
+        file,
+        kind: file ? sceneDocument.current?.kind ?? null : null,
+        unit: file ? sceneUnit.current : null,
+        params: file ? renderedParams : [],
+        configurations: file ? renderedConfigurations : null,
+        globals: await getGlobalParams().catch(() => null),
+      };
+    },
+  },
+  onApplied: () => documentWorkspaces.workspacesChanged(),
+});
+void contributedWorkspaces.refresh();
+// A document's tab and its workspace: the server finds and renders the model a
+// package's document is about, and the workspace opens on the document beside it.
+const documentWorkspaces = new DocumentWorkspaces({
+  host: workspaceHost,
+  relativePath: (absPath) => ContributedWorkspaces.relativeTo(editorSurface?.models.projectPath ?? knownProjectRoot, absPath),
+  openSubject: async (absPath) => {
+    const opened = await openDocumentFile(absPath);
+    return { document: opened.path, subject: opened.subject?.path ?? null };
+  },
+  isFramed: (workspaceId) => contributedWorkspaces.workspace(workspaceId) !== null,
+});
+sceneRenderedListeners.add(() => workspaceHost.handleSceneRendered(lastPartRender
+  ? { rows: lastPartRender.result, filePath: lastPartRender.absPath, complete: lastPartRender.complete, activeRow: activeTimelineRow() }
+  : undefined));
 const helixService = new HelixFeatureService(container, viewer, navbar,
   curvesMenu.add({
     id: 'helix',
@@ -3107,6 +3663,17 @@ PartFeatureDialogs.register(featureDialogs, {
   offsetSurface: offsetSurfaceService,
   fill: fillService,
   deleteFace: deleteFaceService,
+  sheetMetalRules: sheetMetalRulesService,
+  tab: tabService,
+  flange: flangeService,
+  contourFlange: contourFlangeService,
+  loftedFlange: loftedFlangeService,
+  bend: bendService,
+  jog: jogService,
+  hem: hemService,
+  cutout: cutoutService,
+  unbend: unbendService,
+  rebend: rebendService,
   repeat: repeatService,
   copy: copyService,
   mirror: mirrorService,
@@ -3120,7 +3687,7 @@ PartFeatureDialogs.register(featureDialogs, {
   text: textEditService,
 });
 
-// The workspace's custom features (its `*.feature.js` builders): one schema
+// The project's custom features (its `*.feature.js` builders): one schema
 // dialog per feature the catalog offers, registered after the built-ins and
 // rebuilt whenever a feature module changes (`features-changed`). They open
 // from the toolbar's Custom dropdown, a group of its own that this, built
@@ -3152,6 +3719,7 @@ const finishSketchButton = new FinishSketchButton(navbar.getGroup('create')!, ()
   featureCatalog.menu,
   curvesMenu,
   surfacesMenu,
+  sheetMetalMenu,
   modifyService.sketchButton,
   partTool.button,
 ]);
@@ -3199,6 +3767,12 @@ const quickFind = new QuickFindPopover({
 });
 globalShortcuts.register('s', () => quickFind.toggleAtPointer(), { when: () => !sketchService.chordsActive });
 sketchService.registerShortcut('s', () => quickFind.toggleAtPointer());
+// The commands' own keys (the toolbar dropdowns' tools, the workspaces' buttons)
+// live on the same page manager; a letter stands down while the sketch
+// chords are live, as `s` does. A command of one bench is offered on that
+// bench only.
+commandRegistry.bindShortcuts(globalShortcuts, { chordsWhen: () => !sketchService.chordsActive });
+commandRegistry.setContext(() => currentRail?.kind ?? null);
 // The mouse's way in: a toolbar group of its own, just before the Part
 // button (`Undo Redo | Find | Part | Sketch …`). `mode: 'all'` keeps it in
 // both benches and `immune` keeps it reachable while the sketch toolbar owns
@@ -3315,11 +3889,43 @@ const assemblyGizmo = new AssemblyGizmoDriver({
   },
 });
 
+// The assembly Move tool (toolbar Move, the M key): pick a vertex of a free
+// part or of an inserted sub-assembly, click where it goes — its insert()
+// gets the new .translate() through /api/instance-pose, the gizmo's
+// endpoint. No joint is written.
+const assemblyMoveTool = new AssemblyMoveTool({
+  viewer,
+  assembly: () => lastAssemblyPayload,
+  applyInstancePose,
+  getPoseExpressions: getInstancePoseExpressions,
+  readout: () => (currentRail?.kind === 'assembly' ? currentRail.dragReadout : null),
+  currentFile: () => currentSceneAbsPath,
+  onEnter: () => {
+    // The tool owns the viewport: no triad, no selection, no other dialog.
+    assemblyGizmo.handleSelection(null);
+    viewer.clearHighlight();
+    viewer.clearInstanceHighlight();
+    selectionInfoOverlay.hide();
+    assemblyMateService.exit();
+    assemblyReplicateService.exit();
+    assemblyConnectorCopyService.exit();
+    assemblyRelationService.exit();
+    assemblyConnectorService.exit();
+    generatedDialog.cancel();
+  },
+  onActiveChange: (active) => assemblyToolbar.setMoveActive(active),
+});
+// SketchUp's key for its move. Assembly only: a part scene's letters are the sketcher's.
+globalShortcuts.register('m', () => assemblyMoveTool.toggle(), {
+  when: () => currentRail?.kind === 'assembly' && !sketchService.chordsActive,
+});
+
 // The section views: the viewport's section button lists the scene's
 // section() statements; one clips the scene live, its arrow rewrites the
 // statement's offset, and "New section view…" writes a new statement.
 const sectionViewService = new SectionViewService(container, viewer, {
   onEnter: () => {
+    assemblyMoveTool.exit();
     enterPartDialog(null, { clearPendingPlane: true });
   },
   onActiveChange: syncSketchButtonBlocked,
@@ -3344,6 +3950,7 @@ const assemblyMateService = new AssemblyMateService(container, viewer, {
   onEnter: () => {
     // The dialog owns the viewport: dismiss the transform gizmo and any
     // face/edge selection so picks read unambiguously as connector picks.
+    assemblyMoveTool.exit();
     assemblyGizmo.handleSelection(null);
     viewer.clearHighlight();
     viewer.clearInstanceHighlight();
@@ -3390,6 +3997,7 @@ const connectorPropsEditor = new ConnectorPropsEditor(container, viewer, {
 const assemblyRelationService = new AssemblyRelationService(container, viewer, {
   getAssembly: () => lastAssemblyPayload,
   onEnter: () => {
+    assemblyMoveTool.exit();
     assemblyGizmo.handleSelection(null);
     viewer.clearHighlight();
     viewer.clearInstanceHighlight();
@@ -3418,6 +4026,7 @@ const assemblyConnectorService = new AssemblyConnectorService(container, viewer,
   getAssembly: () => lastAssemblyPayload,
   getCurrentFile: () => currentSceneAbsPath,
   onEnter: () => {
+    assemblyMoveTool.exit();
     assemblyGizmo.handleSelection(null);
     viewer.clearHighlight();
     viewer.clearInstanceHighlight();
@@ -3435,6 +4044,7 @@ const assemblyConnectorCopyService = new AssemblyConnectorCopyService(container,
   getAssembly: () => lastAssemblyPayload,
   getCurrentFile: () => currentSceneAbsPath,
   onEnter: () => {
+    assemblyMoveTool.exit();
     assemblyGizmo.handleSelection(null);
     viewer.clearHighlight();
     viewer.clearInstanceHighlight();
@@ -3470,6 +4080,7 @@ const assemblyConnectorCopyService = new AssemblyConnectorCopyService(container,
 const assemblyReplicateService = new AssemblyReplicateService(container, viewer, {
   getAssembly: () => lastAssemblyPayload,
   onEnter: () => {
+    assemblyMoveTool.exit();
     assemblyGizmo.handleSelection(null);
     viewer.clearHighlight();
     viewer.clearInstanceHighlight();
@@ -3540,10 +4151,20 @@ function failedSetsDiffer(a: Set<string>, b: Set<string>): boolean {
 // the armed connector tool and the hole dialog float their anchor suggestion
 // at the hovered face/edge — the gizmo nearest the cursor.
 viewer.setHoverHandler((shapeId, sub, clientX, clientY) => {
+  // The open workspaces are told what is under the pointer (the flat pane lights its wall or bend); they take nothing from the tools.
+  workspaceHost.handleModelHover(shapeId, sub);
   if (modifyService.isActive) {
     modifyService.handleHover(shapeId, sub, clientX, clientY);
   } else {
     featureDialogs.routeHover(shapeId, sub, clientX, clientY);
+  }
+});
+
+// Resting on one of a dialog's own picks: a flange over several edges shows
+// the distances of the edge under the pointer.
+viewer.setSelectedHoverHandler((shapeId, sub) => {
+  if (!modifyService.isActive) {
+    featureDialogs.routeSelectedHover(shapeId, sub);
   }
 });
 
@@ -3566,9 +4187,11 @@ const createDialogPicking = () => featureDialogs.isPicking || projectionService.
 viewer.setContextMenuHandler((shapeId, sub, clientX, clientY, instanceId) => {
   if (currentRail?.kind === 'assembly') {
     // The multi-select menu over an instance's face/edge; members inherit
-    // the seed's instance. Nothing while the mate dialog owns the viewport.
+    // the seed's instance. Nothing while the mate dialog or the Move tool
+    // owns the viewport.
     if (!assemblyMateService.isPicking && !assemblyReplicateService.isPicking
-      && !assemblyConnectorCopyService.isPicking && !assemblyRelationService.isPicking) {
+      && !assemblyConnectorCopyService.isPicking && !assemblyRelationService.isPicking
+      && !assemblyMoveTool.isActive) {
       measureController.handleContextMenu(shapeId, sub, clientX, clientY, instanceId);
     }
     return;
@@ -3713,6 +4336,11 @@ viewer.setSelectionHandler((shapeId, sub, instanceId, modifiers) => {
       }
       modifyService.handlePlanePick(shapeId);
     }
+    return;
+  }
+  // A workspace's pick owns the clicks while armed (the flat pane's Set Face: the face clicked lies on the bench).
+  if (workspaceHost.isPicking) {
+    workspaceHost.handleClick(shapeId, sub);
     return;
   }
   // Any other click drops a neutral-mode pending plane.
@@ -3959,6 +4587,10 @@ function runSceneServices(result: SceneObjectRender[], renderStop: number, isRol
   projectionService.handleSceneRendered(result, renderStop, isRollback);
   // Then every registered dialog, in registration order.
   featureDialogs.handleSceneRendered(result, renderStop, isRollback);
+  // The rules dialog now holds this render's rows: the tools a sheet metal
+  // part cannot take, and those only one can, follow the part at hand.
+  sheetMetalToolLock.sync();
+  sheetMetalWallToolLock.sync();
   // A full render with no edit session open is the bar's resting state:
   // release a freeze the last session left (its exit scheduled this render)
   // and remember the layout for the next one. A full render that lands
@@ -3975,7 +4607,32 @@ function runSceneServices(result: SceneObjectRender[], renderStop: number, isRol
  * it: activation changes the active scope without a new render arriving.
  * Cleared on assembly renders (their rail has no part rows to click).
  */
-let lastPartRender: { result: SceneObjectRender[]; isRollback: boolean; rollbackStop?: number } | null = null;
+let lastPartRender: {
+  result: SceneObjectRender[];
+  isRollback: boolean;
+  rollbackStop?: number;
+  /** The file the scene is of. */
+  absPath: string | null;
+  /** The whole build is on screen: not rolled back, not stopped at a breakpoint. */
+  complete: boolean;
+} | null = null;
+
+/**
+ * The row the timeline has active, as the workspaces are told it: the row a
+ * rollback (or a breakpoint) stopped at, else the active part's row. Null
+ * for a whole build at the file's top level, and on an assembly. One of the
+ * last render's rows.
+ */
+function activeTimelineRow(): SceneObjectRender | null {
+  if (!lastPartRender) {
+    return null;
+  }
+  const rows = lastPartRender.result;
+  if (lastPartRender.isRollback && lastPartRender.rollbackStop != null) {
+    return rows[lastPartRender.rollbackStop] ?? null;
+  }
+  return rows.find(row => activePartTracker.isActive(row)) ?? null;
+}
 
 /**
  * A part-row click repointed the active part (or stepped out of it to the
@@ -3993,7 +4650,6 @@ function refreshActivePartScope(): void {
     return;
   }
   const { result, rollbackStop } = lastPartRender;
-  viewer.isDrawing = sketchService.hasActiveDrawingTool;
   viewer.updateView(result, false, rollbackStop);
   runSceneServices(result, rollbackStop ?? result.length - 1, false);
 }
@@ -4058,6 +4714,9 @@ function applySceneRendered(msg: any): void {
     const units = msg as { unit?: LengthUnit; declaredUnit?: LengthUnit | null; projectUnit?: LengthUnit };
     const declaredUnit = units.declaredUnit === undefined ? sceneUnit.current : units.declaredUnit;
     sceneDocument.set(msg.absPath, sceneKind, declaredUnit, units.projectUnit ?? 'mm');
+    // What the scene holds, as the engine tells it with every render: the
+    // workspaces gate on it when the render's listeners tell them.
+    sceneFacts = Array.isArray(msg.facts) ? msg.facts.filter((fact: unknown): fact is string => typeof fact === 'string') : null;
     // Re-resolve the active part BEFORE the viewer or any service reads
     // this render — the scope helpers (findActiveObject & co.) consult the
     // tracker, so a stale activation would derive the sketch-mode entry
@@ -4069,7 +4728,6 @@ function applySceneRendered(msg: any): void {
     } else {
       activePartTracker.clear();
     }
-    viewer.isDrawing = !isRollback && sketchService.hasActiveDrawingTool;
     if (sceneKind === 'assembly') {
       const assembly: SerializedAssembly = msg.assembly ?? { instances: [], mates: [] };
       // Template serialize payloads (name, params, paramValues) keyed by
@@ -4086,7 +4744,10 @@ function applySceneRendered(msg: any): void {
       lastPartRender = null;
       sceneRolledBack = false;
     } else {
-      lastPartRender = { result: msg.result, isRollback, rollbackStop: msg.rollbackStop };
+      lastPartRender = {
+        result: msg.result, isRollback, rollbackStop: msg.rollbackStop,
+        absPath: msg.absPath ?? null, complete: !isRollback && msg.breakpointHit !== true,
+      };
       sceneRolledBack = isRollback;
       const viewStart = performance.now();
       viewer.updateView(msg.result, isRollback, msg.rollbackStop);
@@ -4184,6 +4845,9 @@ function applySceneRendered(msg: any): void {
     // The mate dialog re-resolves its picks against the re-minted scene
     // ids (or closes, when the render switched to a part scene).
     assemblyMateService.handleSceneRendered(sceneKind);
+    // The Move tool closes on a part scene or another file, and re-reads
+    // which parts may move (a render can ground or mate one).
+    assemblyMoveTool.handleSceneRendered(sceneKind);
     assemblyConnectorService.handleSceneRendered(sceneKind);
     assemblyReplicateService.handleSceneRendered(sceneKind);
     assemblyConnectorCopyService.handleSceneRendered(sceneKind);
@@ -4292,6 +4956,9 @@ function connectWebSocket() {
     // A fresh connection: an engine still suspect says so again at once, a
     // restarted one never does.
     engineSuspectBanner.hide();
+    // The server's HTML views, which a restarted one no longer holds.
+    void htmlWorkspace.instance.refresh();
+    void htmlPageWorkspace.instance.refresh();
   });
 
   ws.addEventListener('message', (event) => {
@@ -4308,17 +4975,18 @@ function connectWebSocket() {
       case 'init-complete':
         // The engine is up; nothing is rendering yet. A model that is about to
         // open announces itself with `processing-file` (replayed on connect
-        // while it is in flight), so a workspace with nothing to open — an
+        // while it is in flight), so a project with nothing to open — an
         // empty folder — lands on an empty scene instead of a spinner that
         // waits for a render that never comes.
         if (msg.success === false) {
           loadingOverlay.fail(`FluidCAD failed to start: ${msg.error ?? 'unknown error'}`);
         } else {
           loadingOverlay.hide();
-          // The engine is up: the workspace's custom features can be listed,
-          // and the project's packages.
+          // The engine is up: the project's custom features can be listed,
+          // and the project's packages, and the workspaces they add.
           void featureCatalog.refresh();
           void packagesState.refresh();
+          void contributedWorkspaces.refresh();
         }
         break;
       case 'features-changed':
@@ -4327,6 +4995,10 @@ function connectWebSocket() {
         // and the generated definitions a feature or a pin may change.
         void featureCatalog.refresh({ changed: true });
         void packagesState.refresh();
+        // The workspaces and commands the pins and the project's own package
+        // declare, and the kinds of document they add.
+        void contributedWorkspaces.refresh();
+        void reloadFileKinds();
         if (generatedMenu.isLoaded) {
           void generatedMenu.refresh();
         }
@@ -4378,6 +5050,7 @@ function connectWebSocket() {
           projectUnit: sceneDocument.current?.projectUnit ?? 'mm',
           rollbackStop: -1,
           breakpointHit: false,
+          facts: [],
         });
         topBar.setFileName('');
         currentSceneAbsPath = null;
@@ -4420,6 +5093,33 @@ function connectWebSocket() {
       case 'file-removed':
         // An edit made outside the page: an agent through MCP, a git checkout.
         void editorSurface?.onFileEvent(msg);
+        // The active document may name another model now.
+        if (msg.type === 'file-changed') {
+          documentWorkspaces.fileChanged(msg.absPath);
+          // A model a workspace built off screen from this file may be out of date: its holder is told.
+          modelBuilds.fileChanged(msg.path, msg.absPath);
+        }
+        // A file's page on screen loads again, beside the model or in its tab.
+        htmlWorkspace.instance.handleFileEvent(msg);
+        htmlPageWorkspace.instance.handleFileEvent(msg);
+        // A model deleted takes the workspaces remembered open beside it, and a
+        // file deleted the workspaces' picks of it (and for it, a document's);
+        // one back on disk this page's life (a checkout) gets them back.
+        if (msg.type === 'file-removed') {
+          workspaceHost.handleFileRemoved(msg.absPath);
+          contributedWorkspaces.picks.fileRemoved(msg.absPath);
+        } else if (msg.type === 'file-added') {
+          workspaceHost.handleFileAdded(msg.absPath);
+          contributedWorkspaces.picks.fileAdded(msg.absPath);
+        }
+        break;
+      case 'html-view':
+      case 'html-view-closed':
+        // A page shown beside the model, or gone: the Page workspace lists it,
+        // and opens on one shown with `reveal` without taking the keyboard.
+        // A file tab's own view, replaced or gone, is its page's business.
+        HtmlViewWorkspace.receive(htmlWorkspace, msg);
+        HtmlPageWorkspace.receive(htmlPageWorkspace, msg);
         break;
       case 'global-params':
         // The params catalog changed — a value written from the column, a

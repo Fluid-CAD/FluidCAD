@@ -52,7 +52,7 @@ import { eventually, setDirtyFiles, writeFakePackage } from './fake-package';
 const appThumbnailUrl = (stamp: ThumbnailStamp) => `fluidcad-app://thumbnails/${stamp.fileName}?v=${Math.round(stamp.mtimeMs)}`;
 
 let home: string;
-let workspaces: string[] = [];
+let projectFolders: string[] = [];
 const savedEnv: Record<string, string | undefined> = {};
 
 function fakeEngine(root: string, version: string): void {
@@ -62,11 +62,11 @@ function fakeEngine(root: string, version: string): void {
   fs.writeFileSync(path.join(packageRoot, 'server', 'dist', 'index.js'), '');
 }
 
-function workspace(name: string): string {
+function projectFolder(name: string): string {
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-contract-ws-')), name);
   fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, 'part.part.js'), '');
-  workspaces.push(path.dirname(dir));
+  projectFolders.push(path.dirname(dir));
   return dir;
 }
 
@@ -89,16 +89,16 @@ afterEach(() => {
     }
   }
   fs.rmSync(home, { recursive: true, force: true });
-  for (const dir of workspaces) {
+  for (const dir of projectFolders) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  workspaces = [];
+  projectFolders = [];
 });
 
 describe('the start screen contract', () => {
   it('has one protocol number on both sides', () => {
     expect(SHELL_PROTOCOL).toBe(PAGE_PROTOCOL);
-    expect(PAGE_PROTOCOL).toBe(4);
+    expect(PAGE_PROTOCOL).toBe(5);
     const app = { version: '0.0.45', platform: 'linux', home: '/home/you', projectsRoot: null };
     expect(checkHello(helloReply(PAGE_PROTOCOL, app))).toEqual({
       ok: true,
@@ -112,13 +112,13 @@ describe('the start screen contract', () => {
   });
 
   it('lists recents in the shape the page reads, previews as scheme URLs', () => {
-    const lagging = workspace('lantern');
+    const lagging = projectFolder('lantern');
     writeProjectPin(lagging, '0.0.42');
     rememberProject(lagging, '0.0.42');
-    const current = workspace('bracket');
+    const current = projectFolder('bracket');
     writeProjectPin(current, '0.0.45');
     rememberProject(current, '0.0.45');
-    const unpinned = workspace('scratch');
+    const unpinned = projectFolder('scratch');
     rememberProject(unpinned, null);
     fs.mkdirSync(path.dirname(thumbnailFileFor(current)), { recursive: true });
     fs.writeFileSync(thumbnailFileFor(current), 'png');
@@ -139,7 +139,7 @@ describe('the start screen contract', () => {
   });
 
   it("describes a project's engine choices", () => {
-    const lagging = workspace('lantern');
+    const lagging = projectFolder('lantern');
     writeProjectPin(lagging, '0.0.42');
     expect(checkEngineOptions(engineOptionsFor(lagging))).toEqual({
       current: '0.0.42',
@@ -204,7 +204,7 @@ describe('the start screen contract', () => {
   });
 
   it('sends comparisons, progress and pin results the page accepts', async () => {
-    const lagging = workspace('lantern');
+    const lagging = projectFolder('lantern');
     writeProjectPin(lagging, '0.0.42');
     const snapshot = (version: string, volumeMm3: number): EngineSnapshot => ({
       version,
@@ -218,7 +218,7 @@ describe('the start screen contract', () => {
       error: expect.stringContaining('open it once first'),
     });
 
-    const progress: UpgradeProgressMessage = { workspacePath: lagging, message: 'Building with engine 0.0.45…' };
+    const progress: UpgradeProgressMessage = { projectPath: lagging, message: 'Building with engine 0.0.45…' };
     expect(checkUpgradeProgress(progress)).toEqual(progress);
 
     const switched = await EngineUpgrade.apply(lagging, '0.0.45', { openProjectFor: () => null });
@@ -241,7 +241,7 @@ describe('the start screen contract', () => {
       log: () => undefined,
     });
     try {
-      const parent = workspace('cad');
+      const parent = projectFolder('cad');
       const created = path.join(parent, 'bracket');
       registry.open(created, { create: true });
       await eventually(() => events.some((event) => event.view.phase === 'running'));

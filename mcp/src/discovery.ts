@@ -27,9 +27,9 @@ export function listLiveInstances(): RegistryEntry[] {
   return file.instances.filter((entry) => isPidAlive(entry.pid));
 }
 
-export function findByWorkspace(workspacePath: string): RegistryEntry | null {
+export function findByProject(projectPath: string): RegistryEntry | null {
   for (const entry of listLiveInstances()) {
-    if (entry.workspacePath === workspacePath) {
+    if (entry.projectPath === projectPath) {
       return entry;
     }
   }
@@ -55,37 +55,50 @@ const EMPTY: RegistryFile = { schemaVersion: 1, instances: [] };
 function readRegistryFile(): RegistryFile {
   try {
     const raw = fs.readFileSync(registryFilePath(), 'utf8');
-    const parsed = JSON.parse(raw);
-    if (isRegistryFile(parsed)) {
-      return parsed;
-    }
-    return EMPTY;
+    return parseRegistryFile(JSON.parse(raw)) ?? EMPTY;
   } catch {
     return EMPTY;
   }
 }
 
-function isRegistryFile(value: unknown): value is RegistryFile {
+function parseRegistryFile(value: unknown): RegistryFile | null {
   if (typeof value !== 'object' || value === null) {
-    return false;
+    return null;
   }
   const v = value as Record<string, unknown>;
   if (v.schemaVersion !== 1 || !Array.isArray(v.instances)) {
-    return false;
+    return null;
   }
-  return v.instances.every(isRegistryEntry);
+  const instances: RegistryEntry[] = [];
+  for (const item of v.instances) {
+    const entry = parseRegistryEntry(item);
+    if (!entry) {
+      return null;
+    }
+    instances.push(entry);
+  }
+  return { schemaVersion: 1, instances };
 }
 
-function isRegistryEntry(value: unknown): value is RegistryEntry {
+/**
+ * An entry, its project read from `projectPath`, else from the
+ * `workspacePath` an engine of 0.1.0 or earlier writes alone: engines of
+ * every version share the registry (`server/src/global-registry.ts`).
+ */
+function parseRegistryEntry(value: unknown): RegistryEntry | null {
   if (typeof value !== 'object' || value === null) {
-    return false;
+    return null;
   }
   const v = value as Record<string, unknown>;
-  return (
-    typeof v.workspacePath === 'string' &&
-    typeof v.port === 'number' &&
-    typeof v.pid === 'number' &&
-    typeof v.version === 'string' &&
-    typeof v.startedAt === 'string'
-  );
+  const projectPath = typeof v.projectPath === 'string' ? v.projectPath : v.workspacePath;
+  if (
+    typeof projectPath !== 'string' ||
+    typeof v.port !== 'number' ||
+    typeof v.pid !== 'number' ||
+    typeof v.version !== 'string' ||
+    typeof v.startedAt !== 'string'
+  ) {
+    return null;
+  }
+  return { projectPath, port: v.port, pid: v.pid, version: v.version, startedAt: v.startedAt };
 }

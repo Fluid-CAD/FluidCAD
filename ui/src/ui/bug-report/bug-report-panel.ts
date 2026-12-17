@@ -6,7 +6,7 @@ import { BugReport, type BugReportDraft } from './bug-report';
 
 /** A project file the report can carry. */
 export type BugReportFile = {
-  /** Workspace-relative, forward slashes: its name in the list and in the archive. */
+  /** Project-relative, forward slashes: its name in the list and in the archive. */
   path: string;
   /** Absolute, as the scene names its file. */
   absPath: string;

@@ -6,6 +6,7 @@ import { ColorTransfer, type CarriedColor } from "../oc/color-transfer.js";
 import { refuseSurfaceParts, requireShapes } from "../common/operand-check.js";
 import { recordModifierHistory, trackReplaced } from "../helpers/scene-helpers.js";
 import { ShapeHistory } from "../common/shape-history-tracker.js";
+import { info } from "../common/log.js";
 
 export class Chamfer extends SceneObject {
   private _selections: SceneObject[] = [];
@@ -71,20 +72,20 @@ export class Chamfer extends SceneObject {
       }
 
       for (const shape of shapes) {
-        console.log('Chamfer: Mapping shape to object:', shape.getType(), obj.id);
+        info('Chamfer: Mapping shape to object:', shape.getType(), obj.id);
         shapeObjectMap.set(shape, obj);
       }
     }
 
     const allTargetShapes = Array.from(shapeObjectMap.keys());
-    console.log('Chamfer: All target shapes count:', allTargetShapes.length);
-    console.log('Fillet: Target shapes count:', allTargetShapes.length);
+    info('Chamfer: All target shapes count:', allTargetShapes.length);
+    info('Fillet: Target shapes count:', allTargetShapes.length);
 
     for (const shape of allTargetShapes) {
       const solid = shape as Solid;
-      console.log('Chamfer: Processing solid:', solid.getType(), solid.id);
+      info('Chamfer: Processing solid:', solid.getType(), solid.id);
       const targetEdges = edges.filter(e => solid.hasEdge(e.getShape()));
-      console.log('Fillet: Target edges count:', targetEdges.length);
+      info('Fillet: Target edges count:', targetEdges.length);
       if (!targetEdges.length) {
         continue;
       }

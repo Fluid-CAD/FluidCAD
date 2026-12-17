@@ -19,11 +19,11 @@ import { LoadFile } from "../../features/load.js";
 
 const IN3 = 25.4 ** 3;
 
-let workspace: string;
+let project: string;
 let stepBytes: Uint8Array;
 
 function importBox(name: string): void {
-  FileImport.importFile(workspace, `${name}.step`, stepBytes);
+  FileImport.importFile(project, `${name}.step`, stepBytes);
 }
 
 function loadedSolids(): Solid[] {
@@ -35,19 +35,19 @@ describe("load() units", () => {
   setupOC();
 
   beforeAll(() => {
-    workspace = fs.mkdtempSync(join(os.tmpdir(), "fluidcad-load-units-"));
-    fs.mkdirSync(join(workspace, "imports"));
+    project = fs.mkdtempSync(join(os.tmpdir(), "fluidcad-load-units-"));
+    fs.mkdirSync(join(project, "imports"));
     // load() reads assets through the provider, so the scene manager's root
     // path (a shared /tmp dir) never sees these files.
     setAssetProvider(rel => {
-      const file = join(workspace, rel);
+      const file = join(project, rel);
       return fs.existsSync(file) ? fs.readFileSync(file) : null;
     });
   });
 
   afterAll(() => {
     setAssetProvider(null);
-    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
   });
 
   beforeEach(() => {
@@ -70,23 +70,23 @@ describe("load() units", () => {
   });
 
   it("caches the import in mm with a sidecar naming the file's units", () => {
-    const result = FileImport.importFile(workspace, "meta.step", stepBytes);
+    const result = FileImport.importFile(project, "meta.step", stepBytes);
     expect(result.unit).toBe("mm");
     expect(result.contents).toEqual({ solids: 1, surfaces: 0, curves: 0 });
     expect(result.sourceUnits).toEqual({ length: ["MILLIMETRE"], angle: ["RADIAN"] });
 
-    const meta = JSON.parse(fs.readFileSync(join(workspace, "imports", "meta.import.json"), "utf8"));
+    const meta = JSON.parse(fs.readFileSync(join(project, "imports", "meta.import.json"), "utf8"));
     expect(meta.schemaVersion).toBe(1);
     expect(meta.unit).toBe("mm");
     expect(meta.sourceUnits).toEqual(result.sourceUnits);
     expect(typeof meta.importedAt).toBe("string");
     // The colour sidecar is a bare array indexed by body.
-    const colors = JSON.parse(fs.readFileSync(join(workspace, "imports", "meta.colors.json"), "utf8"));
+    const colors = JSON.parse(fs.readFileSync(join(project, "imports", "meta.colors.json"), "utf8"));
     expect(Array.isArray(colors)).toBe(true);
     expect(FileImport.readAssetUnit("meta")).toBe("mm");
   });
 
-  it("creates the imports folder when a fresh workspace has none", () => {
+  it("creates the imports folder when a fresh project has none", () => {
     const fresh = fs.mkdtempSync(join(os.tmpdir(), "fluidcad-fresh-import-"));
     try {
       expect(fs.existsSync(join(fresh, "imports"))).toBe(false);
@@ -130,7 +130,7 @@ describe("load() units", () => {
 
   it("treats an asset without a sidecar as mm", () => {
     importBox("legacy");
-    fs.rmSync(join(workspace, "imports", "legacy.import.json"));
+    fs.rmSync(join(project, "imports", "legacy.import.json"));
     expect(FileImport.readAssetUnit("legacy")).toBe("mm");
     getUnitRegistry().projectUnit = "in";
     load("legacy");

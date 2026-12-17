@@ -1,30 +1,50 @@
 import { existsSync, writeFileSync } from 'fs';
 import { basename, dirname, resolve } from 'path';
 import open from 'open';
-import { findEntry } from '../lib/workspace.js';
 import {
   allConfigurationTargets,
   collectConfigurationExports,
   defaultSelector,
   parseConfigurationOptions,
 } from '../lib/export-configurations.js';
-import { DRAWING_PLANES, SVG_PAGE_HELP, drawingPlanesHelp, exportWarnings, parseDrawingOptions } from '../lib/export-drawing.js';
 import {
-  discoverInstance,
-  getFreePort,
-  getJson,
-  postForBuffer,
-  probeHealth,
-  responseError,
-  sleep,
-  startEphemeralServer,
-} from '../lib/server-client.js';
+  DRAWING_PLANES,
+  FLAT_HELP,
+  SVG_PAGE_HELP,
+  collectOption,
+  drawingPlanesHelp,
+  exportWarnings,
+  flatManifestOutPath,
+  flatOutPaths,
+  manifestWithFiles,
+  parseDrawingOptions,
+} from '../lib/export-drawing.js';
+import {
+  FLAT_MANIFEST_OUTPUT,
+  FLAT_PATTERN_OUTPUT,
+  flatPatternListing,
+  formatList,
+  formatOutputList,
+  olderFlatBody,
+  outputExportBody,
+  outputOptions,
+  outputsHelp,
+  readOutputFlags,
+} from '../lib/export-outputs.js';
+import { parseIntegerOption, parseNumberOption, projectOption, workspaceOption } from '../lib/options.js';
+import { getJson, postForBuffer, responseError, sleep, withServer } from '../lib/server-client.js';
 
 /**
  * `fluidcad export step|stl|dxf|svg|png` — the export and screenshot HTTP APIs from a
  * terminal. Against a running server the scene it already serves is the one
  * exported; with nothing running the CLI forks a server, renders the entry
  * file, exports, and reaps it.
+ *
+ * `--output <id>` writes one of the engine's outputs instead (`GET
+ * /api/outputs` lists them, `fluidcad export --list-outputs` prints that
+ * list), in the format of the command it is given to, or in a format of
+ * its own: `fluidcad export json --output <id>`. `--flat` is `--output
+ * flat-pattern`.
  *
  * PNG is the exception to "fully headless": the screenshot pipeline renders in
  * a connected browser, so a UI client must be on the other end.
@@ -35,6 +55,12 @@ const NAMED_VIEWS = [
   'iso-ftr', 'iso-fbr', 'iso-ftl', 'iso-fbl',
   'iso-btr', 'iso-bbr', 'iso-btl', 'iso-bbl',
 ];
+
+/** How the shared server resolution words its messages for this command. */
+const EXPORT_TASK = { verb: 'export', doing: 'exporting' };
+
+/** Why a part of `GET /api/flat-pattern?slabs=true` has no flat: it was asked for as a plain slab and is not one. */
+const NOT_A_SLAB = 'not-a-slab';
 
 const STL_RESOLUTIONS = ['coarse', 'medium', 'fine', 'custom'];
 /** STL has no unit; slicers assume mm, so that is the default target. */
@@ -49,20 +75,27 @@ const UI_PROBE = { width: 64, height: 64, autoCrop: false, fitToModel: false, tr
 // ─── Command wiring ─────────────────────────────────────────────────────
 
 export function registerExportCommand(program) {
-  const exportCommand = program
-    .command('export')
-    .description('Export the model to a STEP, STL, DXF, SVG, or PNG file');
+  // The export command's own flags are read wherever they are typed, before
+  // the format or after it: each format's command declares the ones it
+  // shares for its help, and reads their values through optsWithGlobals().
+  // None has a default here, so only a flag typed reaches a format's command.
+  const exportCommand = withSlabsOption(withOutputOptions(withServerOptions(program.command('export'))))
+    .description('Export the model to a STEP, STL, DXF, SVG, or PNG file, or write one of the engine\'s outputs')
+    .argument('[format]', 'with --output: a format the output writes that has no command of its own, such as json')
+    .addHelpText('after', EXPORT_HELP)
+    .action(runner(runExportCommand));
 
-  withCommonOptions(exportCommand.command('step'))
+  withOutputOptions(withCommonOptions(exportCommand.command('step')))
     .description('Export the model as a STEP file (an assembly exports as one STEP assembly)')
     .option('--shapes <ids...>', 'shapes to export by position, feature name, or id (defaults to every solid and surface; on an assembly, to the whole assembly)')
     .option('--list-shapes', 'print the scene\'s shapes and exit without exporting')
     .option('--no-colors', 'write plain geometry instead of per-shape colors')
     .option('--all-configurations', 'export every configurations() row: <model>.step for Default, <model>-<Row>.step per row')
     .addHelpText('after', CONFIGURATION_HELP)
-    .action(runner(runStepExport));
+    .addHelpText('after', outputsHelp('step'))
+    .action(formatRunner('step', runStepExport));
 
-  withCommonOptions(exportCommand.command('stl'))
+  withOutputOptions(withCommonOptions(exportCommand.command('stl')))
     .description('Export the model as an STL mesh (an assembly exports as one mesh of every placed part)')
     .option('--shapes <ids...>', 'shapes to export by position, feature name, or id (defaults to every solid and surface; on an assembly, to the whole assembly)')
     .option('--list-shapes', 'print the scene\'s shapes and exit without exporting')
@@ -72,9 +105,10 @@ export function registerExportCommand(program) {
     .option('--scale-to <target>', 'write the mesh in mm (what slicers expect) or in the document\'s units: mm, document', 'mm')
     .option('--all-configurations', 'export every configurations() row: <model>.stl for Default, <model>-<Row>.stl per row')
     .addHelpText('after', CONFIGURATION_HELP)
-    .action(runner(runStlExport));
+    .addHelpText('after', outputsHelp('stl'))
+    .action(formatRunner('stl', runStlExport));
 
-  withCommonOptions(exportCommand.command('dxf'))
+  withOutputOptions(withCommonOptions(exportCommand.command('dxf')))
     .description('Export a 2D drawing of the model\'s view on a standard plane as a DXF file (an assembly is drawn whole, every part where it sits)')
     .option('--plane <name>', `the plane the model is drawn on (required): ${Object.keys(DRAWING_PLANES).join(', ')}`)
     .option('--hidden-lines', 'draw the edges behind the model too, dashed, on their own HIDDEN layer')
@@ -82,11 +116,18 @@ export function registerExportCommand(program) {
     .option('--shapes <ids...>', 'shapes to draw by position, feature name, or id (defaults to every solid and surface; on an assembly, to the whole assembly)')
     .option('--list-shapes', 'print the scene\'s shapes and exit without exporting')
     .option('--all-configurations', 'export every configurations() row: <model>-<view>.dxf for Default, <model>-<Row>-<view>.dxf per row')
+    .option('--flat', 'the flat pattern of every sheet metal part, one file each, instead of a view on a plane (--output flat-pattern); on an assembly each part once')
+    .option('--manifest', 'with --flat: also write <model>-flat-manifest.json, each part\'s file with how many to cut, its material and properties (--output flat-manifest)')
+    .option('--slabs', 'with --flat: also unfold the plain flat plates, solids of one thickness that no sheet metal tool built (a laser-cut panel modelled as an extrude)')
+    .option('--layer <kind=changes>', 'with --flat: one kind of line\'s layer, e.g. bend-up=color:5,linetype:dashed (repeatable)', collectOption)
+    .option('--bend-lines <on|off>', 'with --flat: write the bend lines or leave them out (default: the layer table\'s)')
     .addHelpText('after', drawingPlanesHelp('dxf'))
+    .addHelpText('after', FLAT_HELP)
     .addHelpText('after', CONFIGURATION_HELP)
-    .action(runner((opts) => runDrawingExport('dxf', opts)));
+    .addHelpText('after', outputsHelp('dxf'))
+    .action(formatRunner('dxf', (opts) => runDrawingExport('dxf', opts)));
 
-  withCommonOptions(exportCommand.command('svg'))
+  withOutputOptions(withCommonOptions(exportCommand.command('svg')))
     .description('Export a 2D drawing of the model\'s view on a standard plane as an SVG file (an assembly is drawn whole, every part where it sits)')
     .option('--plane <name>', `the plane the model is drawn on (required): ${Object.keys(DRAWING_PLANES).join(', ')}`)
     .option('--hidden-lines', 'draw the edges behind the model too, dashed, in their own "hidden" layer')
@@ -96,12 +137,19 @@ export function registerExportCommand(program) {
     .option('--shapes <ids...>', 'shapes to draw by position, feature name, or id (defaults to every solid and surface; on an assembly, to the whole assembly)')
     .option('--list-shapes', 'print the scene\'s shapes and exit without exporting')
     .option('--all-configurations', 'export every configurations() row: <model>-<view>.svg for Default, <model>-<Row>-<view>.svg per row')
+    .option('--flat', 'the flat pattern of every sheet metal part, one file each, instead of a view on a plane (--output flat-pattern); on an assembly each part once')
+    .option('--manifest', 'with --flat: also write <model>-flat-manifest.json, each part\'s file with how many to cut, its material and properties (--output flat-manifest)')
+    .option('--slabs', 'with --flat: also unfold the plain flat plates, solids of one thickness that no sheet metal tool built (a laser-cut panel modelled as an extrude)')
+    .option('--layer <kind=changes>', 'with --flat: one kind of line\'s layer, e.g. bend-up=color:5,linetype:dashed (repeatable)', collectOption)
+    .option('--bend-lines <on|off>', 'with --flat: write the bend lines or leave them out (default: the layer table\'s)')
     .addHelpText('after', drawingPlanesHelp('svg'))
     .addHelpText('after', SVG_PAGE_HELP)
+    .addHelpText('after', FLAT_HELP)
     .addHelpText('after', CONFIGURATION_HELP)
-    .action(runner((opts) => runDrawingExport('svg', opts)));
+    .addHelpText('after', outputsHelp('svg'))
+    .action(formatRunner('svg', (opts) => runDrawingExport('svg', opts)));
 
-  withCommonOptions(exportCommand.command('png'))
+  withOutputOptions(withCommonOptions(exportCommand.command('png')))
     .description('Capture the model as a PNG (renders in a connected browser)')
     .option('--width <px>', 'image width in pixels', '800')
     .option('--height <px>', 'image height in pixels', '800')
@@ -113,18 +161,58 @@ export function registerExportCommand(program) {
     .option('--no-fit', 'do not fit the camera to the model')
     .option('--margin <px>', 'crop/fit margin in pixels', '20')
     .option('--open', 'open the viewport in the default browser to render the capture')
-    .action(runner(runPngExport));
+    .action(formatRunner('png', runPngExport));
 }
 
 function withCommonOptions(command) {
   return command
-    .option('-w, --workspace <path>', 'workspace directory (defaults to cwd)')
+    .addOption(projectOption('project directory (defaults to cwd)'))
+    .addOption(workspaceOption())
     .option('-e, --entry <file>', 'entry model file: .part.js, .assembly.js or .fluid.js (auto-detected if only one exists)')
     .option('-o, --out <path>', 'output file (defaults to <entry>.<ext> in the current directory)')
     .option('-p, --port <port>', 'export from the running server on this port instead of discovering one')
     .option('--timeout <sec>', 'seconds to wait for the server to come up (and for a UI client, for png)', '60')
     .option('--configuration <name>', 'the configurations() row to export (Default for the param() literals); defaults to the row on screen');
 }
+
+/**
+ * The export command's own flags for finding the server and naming the
+ * file: those of a format's command, without defaults, so a flag left out
+ * here leaves the format's own value alone.
+ */
+function withServerOptions(command) {
+  return command
+    .addOption(projectOption('project directory (defaults to cwd)'))
+    .addOption(workspaceOption())
+    .option('-e, --entry <file>', 'entry model file: .part.js, .assembly.js or .fluid.js (auto-detected if only one exists)')
+    .option('-o, --out <path>', 'output file (defaults to the name the engine gives it, in the current directory)')
+    .option('-p, --port <port>', 'export from the running server on this port instead of discovering one')
+    .option('--timeout <sec>', 'seconds to wait for the server to come up (default: 60)');
+}
+
+/** The flags that write one of the engine's outputs instead of the model's own file. */
+function withOutputOptions(command) {
+  return command
+    .option('--output <id>', 'write one of the engine\'s outputs in this format instead, e.g. flat-pattern (see --list-outputs)')
+    .option('--option <name=value>', 'with --output: one of its options, e.g. bendLines=off (repeatable)', collectOption)
+    .option('--list-outputs', 'print the outputs the engine writes, with their formats and options, and exit');
+}
+
+/** `--slabs` on the export command itself, for the flat outputs written in a format with no command of its own (`fluidcad export json --output flat-manifest --slabs`). */
+function withSlabsOption(command) {
+  return command
+    .option('--slabs', 'with --output flat-pattern or flat-manifest: also unfold the plain flat plates, solids of one thickness that no sheet metal tool built');
+}
+
+const EXPORT_HELP = `
+Outputs:
+  fluidcad export --list-outputs prints the outputs the engine writes: kinds
+  of file beside the model's own formats, such as a sheet metal part's flat
+  pattern, and those installed packages add. Write one with the command of
+  its format, or, for a format with no command of its own, with the format
+  here:
+    fluidcad export dxf --output flat-pattern --option bendLines=off
+    fluidcad export json --output <id> -o build/<file>.json`;
 
 const CONFIGURATION_HELP = `
 Configurations:
@@ -141,16 +229,65 @@ Configurations:
 /**
  * Every failure reaches the user as one line, never a stack trace. The `await`
  * matters: flag validation throws before its command returns a promise.
+ * `fn` gets the options with the export command's own merged in, the
+ * command, and the command's arguments.
  */
 function runner(fn) {
-  return async (opts) => {
+  return async (...args) => {
+    // Commander passes the arguments, the options, then the command.
+    const command = args[args.length - 1];
     try {
-      await fn(opts);
+      await fn(command.optsWithGlobals(), command, ...args.slice(0, -2));
     } catch (err) {
       console.error(err?.message ?? err);
       process.exit(1);
     }
   };
+}
+
+/**
+ * The action of a format's command: `--list-outputs` lists the outputs that
+ * write `format`, `--output` (or `--flat`) writes one, and otherwise `run`
+ * exports the model as the command does.
+ */
+function formatRunner(format, run) {
+  return runner((opts, command) => {
+    if (opts.listOutputs) {
+      return runListOutputs(opts, format);
+    }
+    if (opts.output !== undefined || opts.flat === true) {
+      return runOutputExport(format, opts, command);
+    }
+    if (opts.option !== undefined) {
+      throw new Error('--option sets an option of an output: add --output <id> (fluidcad export --list-outputs lists them).');
+    }
+    if (opts.slabs !== undefined && format !== 'dxf' && format !== 'svg') {
+      throw new Error('--slabs unfolds plain flat plates as flat patterns: it goes with fluidcad export dxf --flat, or svg, or with --output flat-manifest.');
+    }
+    return run(opts, command);
+  });
+}
+
+/**
+ * `fluidcad export` itself: `--list-outputs`, or an output in a format that
+ * has no command of its own (`fluidcad export json --output <id>`). With
+ * neither it shows its help.
+ */
+function runExportCommand(opts, command, format) {
+  const wanted = typeof format === 'string' ? format.trim().toLowerCase() : undefined;
+  if (opts.listOutputs) {
+    return runListOutputs(opts, wanted ?? null);
+  }
+  if (wanted === undefined) {
+    if (opts.output !== undefined || opts.option !== undefined) {
+      throw new Error('--output needs a format first: fluidcad export <format> --output <id>, e.g. fluidcad export dxf --output flat-pattern.');
+    }
+    command.help({ error: true });
+  }
+  if (opts.output === undefined) {
+    throw new Error(`No format "${format}": FluidCAD exports step, stl, dxf, svg and png, and writes an output's other formats with --output <id> (fluidcad export --list-outputs lists them).`);
+  }
+  return runOutputExport(wanted, opts, command);
 }
 
 // ─── step / stl ─────────────────────────────────────────────────────────
@@ -171,6 +308,9 @@ function runStlExport(opts) {
  * several planes.
  */
 function runDrawingExport(format, opts) {
+  if (opts.layer !== undefined || opts.bendLines !== undefined || opts.manifest !== undefined || opts.slabs !== undefined) {
+    throw new Error('--layer, --bend-lines, --manifest and --slabs are flat pattern options: add --flat (or --output flat-pattern).');
+  }
   // --list-shapes prints the scene and exports nothing: it needs no plane.
   if (opts.listShapes && opts.plane === undefined) {
     return runShapeExport(format, opts, {});
@@ -188,7 +328,7 @@ async function runShapeExport(format, opts, formatBody, nameSuffix = '') {
   const configurations = parseConfigurationOptions(opts);
   const configurationBody = configurations?.kind === 'one' ? { configuration: configurations.name } : {};
 
-  await withServer(opts, async (ctx) => {
+  await withServer(opts, EXPORT_TASK, async (ctx) => {
     const extension = `.${format}`;
     const assembly = isAssemblyFile(ctx.file);
     // No --shapes: an assembly exports as a whole — every instance where it
@@ -244,6 +384,204 @@ async function runShapeExport(format, opts, formatBody, nameSuffix = '') {
     writeOutput(outPath, result.buffer, detail);
     printWarnings(result.headers);
   });
+}
+
+// ─── outputs (--output, --flat) ─────────────────────────────────────────
+
+/**
+ * `--output <id>` (and `--flat`, which is `--output flat-pattern`): one of
+ * the engine's outputs, as `GET /api/outputs` lists it, written in
+ * `format`. The flags are read before anything is spawned, then against
+ * the output's listing: its formats, and its options by name and type.
+ *
+ * The flat pattern writes every sheet metal part, one request each, and
+ * with `--manifest` the manifest beside them, one more (see
+ * {@link exportEachFlatPattern}); any other output is one request, one
+ * file. `--slabs` is the `slabs` argument of the flat pattern and of its
+ * manifest: the plain flat plates are parts too. A server, or a
+ * project's engine, that predates outputs writes the flat pattern
+ * alone: it gets the older body (`flat: true`), which writes the same
+ * file, and has no manifest to write and no slab to unfold.
+ */
+async function runOutputExport(format, opts, command) {
+  const flags = readOutputFlags(opts, format, givenFlags(command));
+  // The engine's own reader of a --layer option: the CLI and the server agree on the words.
+  const { FlatLayers } = await import('../../lib/dist/io/drawing/flat-layers.js');
+  const parseLayer = (text, rows) => FlatLayers.parseOption(text, FlatLayers.tableOf(rows));
+  await withServer(opts, EXPORT_TASK, async (ctx) => {
+    const listed = await fetchOutputs(ctx);
+    const output = listed?.find((candidate) => candidate.id === flags.output) ?? null;
+    if (!output && flags.output !== FLAT_PATTERN_OUTPUT) {
+      throw new Error(listed === null
+        ? `The server on port ${ctx.port} predates outputs: it writes the flat pattern alone (--flat).`
+        : listed.length > 0
+          ? `No output "${flags.output}". The outputs are: ${listed.map((known) => known.id).join(', ')} (fluidcad export --list-outputs).`
+          : `No output "${flags.output}": the engine lists none.`);
+    }
+    const known = output ?? flatPatternListing(
+      FlatLayers.DEFAULTS.map((row) => ({ ...row, label: FlatLayers.LABELS[row.kind] })),
+      [...FlatLayers.LINE_TYPES],
+    );
+    if (!known.formats.includes(format)) {
+      throw new Error(`${known.title} (${known.id}) is written as ${formatList(known.formats)}: fluidcad export ${known.formats[0]} --output ${known.id}.`);
+    }
+    const options = outputOptions(flags, known, parseLayer);
+    if (known.id === FLAT_PATTERN_OUTPUT) {
+      if (flags.manifest && !listed?.some((candidate) => candidate.id === FLAT_MANIFEST_OUTPUT)) {
+        throw new Error(`The server on port ${ctx.port} does not write the flat patterns' manifest: its fluidcad predates it. Drop --manifest, or update fluidcad.`);
+      }
+      if (flags.slabs && !output) {
+        throw new Error(`The server on port ${ctx.port} does not unfold plain slabs: its fluidcad predates them. Drop --slabs, or update fluidcad.`);
+      }
+      const slabs = flags.slabs ? { slabs: true } : {};
+      await exportEachFlatPattern(ctx, opts, format, output
+        ? (part) => outputExportBody(FLAT_PATTERN_OUTPUT, format, options, { part, ...slabs })
+        : (part) => ({ ...olderFlatBody(format, options), part }), flags);
+      return;
+    }
+    const result = await postForBuffer(ctx.port, '/api/export', outputExportBody(known.id, format, options, flags.slabs ? { slabs: true } : undefined));
+    if (!result.ok) {
+      throw new Error(`Export failed: ${exportFailure(ctx, result)}`);
+    }
+    // The engine's name, kept in the current directory whatever it holds.
+    const fileName = basename(fileNameOf(result.headers) ?? `${slugOf(ctx.modelName)}-${slugOf(known.id)}.${format}`);
+    writeOutput(opts.out ? resolve(opts.out) : resolve(process.cwd(), fileName), result.buffer, known.title);
+    printWarnings(result.headers);
+  });
+}
+
+/**
+ * The flat pattern of every sheet metal part the server's scene holds
+ * (`GET /api/flat-pattern`), one export request each, `bodyOf(part)` the
+ * request for a part's shape id. On an assembly that is each part once,
+ * whatever it holds of it: the quantity is said beside each file. With
+ * `manifest`, the flat patterns' manifest too (`flat-manifest`, naming
+ * files in `format`), its files naming the ones written here. Every file
+ * is exported before any is written, so a part that cannot be unfolded
+ * leaves no partial set behind, and is named in the failure.
+ *
+ * With `slabs` the plain flat plates are parts too
+ * (`GET /api/flat-pattern?slabs=true`). The scene's other solids come back
+ * with why each is no slab: they are no parts to cut, so each is left out
+ * with a note on stderr, and the export fails only when nothing is left.
+ */
+async function exportEachFlatPattern(ctx, opts, format, bodyOf, { manifest = false, slabs = false } = {}) {
+  const listed = await getJson(ctx.port, `/api/flat-pattern${slabs ? '?slabs=true' : ''}`);
+  if (!listed.ok) {
+    throw new Error(listed.status === 404
+      ? `The server on port ${ctx.port} has not rendered a model yet, or it cannot unfold sheet metal.`
+      : `Could not read the model's sheet metal parts: ${listed.body?.error ?? `HTTP ${listed.status}`}`);
+  }
+  const every = Array.isArray(listed.body?.parts) ? listed.body.parts : [];
+  if (every.length === 0) {
+    throw new Error(slabs
+      ? 'The model has no sheet metal part and no solid to unfold as a plain slab.'
+      : 'The model has no sheet metal part to unfold.');
+  }
+  const leftOut = every.filter((part) => part.error?.reason === NOT_A_SLAB);
+  const parts = every.filter((part) => !leftOut.includes(part));
+  if (parts.length === 0) {
+    throw new Error(`Export failed: no body of the model is a flat sheet.\n${leftOut.map((part) => `${part.label}: ${part.error.message}`).join('\n')}`);
+  }
+  for (const part of leftOut) {
+    process.stderr.write(`Note: ${part.label} is left out: ${part.error.message}\n`);
+  }
+  const files = [];
+  for (const part of parts) {
+    const name = parts.length > 1 ? `${part.label}: ` : '';
+    if (part.error) {
+      throw new Error(`Export failed: ${name}${part.error.message}`);
+    }
+    const result = await postForBuffer(ctx.port, '/api/export', bodyOf(part.shapeId));
+    if (!result.ok) {
+      throw new Error(`Export failed: ${name}${exportFailure(ctx, result)}`);
+    }
+    files.push({
+      label: part.label,
+      quantity: Number.isInteger(part.quantity) ? part.quantity : null,
+      fileName: basename(fileNameOf(result.headers) ?? `${ctx.modelName}-flat.${format}`),
+      buffer: result.buffer,
+      headers: result.headers,
+    });
+  }
+  let list = null;
+  if (manifest) {
+    const result = await postForBuffer(ctx.port, '/api/export', outputExportBody(FLAT_MANIFEST_OUTPUT, 'json', { files: format }, slabs ? { slabs: true } : undefined));
+    if (!result.ok) {
+      throw new Error(`Export failed: the manifest: ${exportFailure(ctx, result)}`);
+    }
+    list = { fileName: basename(fileNameOf(result.headers) ?? `${slugOf(ctx.modelName)}-flat-manifest.json`), buffer: result.buffer };
+  }
+  const extension = `.${format}`;
+  const outPaths = flatOutPaths(files, { outOption: opts.out, modelSlug: slugOf(ctx.modelName), extension });
+  files.forEach((file, index) => {
+    writeOutput(outPaths[index], file.buffer, `flat pattern of ${file.label}${file.quantity !== null ? `, quantity ${file.quantity}` : ''}`);
+    printWarnings(file.headers);
+  });
+  if (list) {
+    const outPath = flatManifestOutPath(list.fileName, { outOption: opts.out, extension });
+    const text = manifestWithFiles(list.buffer.toString('utf-8'), files.map((file, index) => ({ part: file.label, path: outPaths[index] })), outPath);
+    writeOutput(outPath, Buffer.from(text, 'utf-8'), `manifest of ${files.length} part${files.length === 1 ? '' : 's'}`);
+  }
+}
+
+/**
+ * `--list-outputs`: the outputs the engine writes, or those that write
+ * `format`. The list does not depend on the model, so a server the CLI
+ * starts for it renders nothing.
+ */
+async function runListOutputs(opts, format = null) {
+  await withServer(opts, EXPORT_TASK, async (ctx) => {
+    const listed = await fetchOutputs(ctx);
+    if (listed === null) {
+      console.log(`The server on port ${ctx.port} predates outputs: it writes the flat pattern alone, with --flat.`);
+      return;
+    }
+    if (listed.length === 0) {
+      console.log('The engine lists no outputs: the project\'s fluidcad predates them. --flat still writes the flat pattern.');
+      return;
+    }
+    console.log(formatOutputList(listed, format));
+  }, { render: false });
+}
+
+/**
+ * The outputs the server lists (`GET /api/outputs`), or null for a server
+ * that predates them: it has no such route, and answers with its page or a
+ * 404.
+ */
+async function fetchOutputs(ctx) {
+  const listed = await getJson(ctx.port, '/api/outputs');
+  if (listed.ok && Array.isArray(listed.body?.outputs)) {
+    return listed.body.outputs;
+  }
+  if (!listed.ok && listed.status !== 404) {
+    throw new Error(`Could not list the engine's outputs: ${listed.body?.error ?? `HTTP ${listed.status}`}`);
+  }
+  return null;
+}
+
+/**
+ * The flags of `command` typed on the command line, as `{ key, flag }`: an
+ * output export refuses the ones it has no use for. The export command's
+ * own flags are never the format command's, and are all an output's.
+ */
+function givenFlags(command) {
+  return command.options
+    .filter((option) => command.getOptionValueSource(option.attributeName()) === 'cli')
+    .map((option) => ({ key: option.attributeName(), flag: option.long ?? option.short }));
+}
+
+/** The file name a response's Content-Disposition gives, or null. */
+function fileNameOf(headers) {
+  const disposition = headers?.get?.('content-disposition') ?? '';
+  const match = /filename="([^"]+)"/i.exec(disposition);
+  return match ? match[1] : null;
+}
+
+/** A name as the server writes it into a file name. */
+function slugOf(text) {
+  return String(text).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
 /**
@@ -455,7 +793,7 @@ async function runPngExport(opts) {
   const configuration = parseConfigurationOptions(opts, { allowAll: false });
   const body = { ...screenshotBody(opts), ...(configuration ? { configuration: configuration.name } : {}) };
 
-  await withServer(opts, async (ctx) => {
+  await withServer(opts, EXPORT_TASK, async (ctx) => {
     const png = await capturePng(ctx, opts, body);
     const outPath = resolveOut(opts.out, ctx.modelName, '.png');
     writeOutput(outPath, png, `${body.view.kind === 'named' ? body.view.name : 'current'} view`);
@@ -536,104 +874,7 @@ async function waitForUiClient(ctx, opts, url) {
   }
 }
 
-// ─── Server resolution ──────────────────────────────────────────────────
-
-/**
- * Hand `run` a server to export from: the one already serving this workspace,
- * or a fresh one that dies with the command.
- */
-async function withServer(opts, run) {
-  const workspace = resolve(opts.workspace ?? process.cwd());
-  const timeoutMs = parseTimeout(opts.timeout);
-
-  const attachedPort = await resolveAttachedPort(workspace, opts.port);
-  if (attachedPort !== null) {
-    const served = await attachedModel(attachedPort, workspace, opts.entry);
-    return run({ mode: 'attached', port: attachedPort, workspace, timeoutMs, file: served.file, modelName: served.modelName });
-  }
-
-  const entry = findEntry(workspace, opts.entry);
-  const port = await getFreePort();
-  process.stderr.write(`Starting FluidCAD and rendering ${basename(entry)}...\n`);
-  const server = await startEphemeralServer({
-    workspacePath: workspace,
-    entry,
-    port,
-    deadlineAt: Date.now() + timeoutMs,
-  });
-
-  try {
-    return await run({
-      mode: 'ephemeral',
-      port,
-      workspace,
-      timeoutMs,
-      entry,
-      file: entry,
-      modelName: modelName(entry),
-    });
-  } finally {
-    server.kill();
-  }
-}
-
-async function resolveAttachedPort(workspace, portOption) {
-  if (portOption !== undefined) {
-    const port = parseIntegerOption(portOption, '--port', { min: 1, max: 65535 });
-    if (!(await probeHealth(port))) {
-      throw new Error(
-        `No FluidCAD server is responding on port ${port}. ` +
-          'Start one with `fluidcad serve`, or drop --port to let the CLI spawn its own.',
-      );
-    }
-    return port;
-  }
-  const instance = await discoverInstance(workspace);
-  return instance ? instance.port : null;
-}
-
-/**
- * The file the running server is serving and the output name derived from it
- * — that scene is what gets exported, whether or not `--entry` agrees.
- */
-async function attachedModel(port, workspace, entryOption) {
-  const summary = await getJson(port, '/api/scene/summary');
-  const served = summary.ok && typeof summary.body?.file === 'string' ? summary.body.file : null;
-
-  if (entryOption) {
-    const entry = findEntry(workspace, entryOption);
-    if (served && resolve(served) !== entry) {
-      process.stderr.write(
-        `Warning: a FluidCAD server is already running on port ${port} — exporting ${basename(served)}, ` +
-          `not ${basename(entry)}. Stop that server to export a different file.\n`,
-      );
-    }
-    const file = served ?? entry;
-    return { file, modelName: modelName(file) };
-  }
-  if (served) {
-    return { file: served, modelName: modelName(served) };
-  }
-  const entry = tryFindEntry(workspace);
-  return { file: entry, modelName: entry ? modelName(entry) : 'model' };
-}
-
-function tryFindEntry(workspace) {
-  try {
-    return findEntry(workspace);
-  } catch {
-    // Zero or several candidates: the running server's scene is what counts,
-    // and we only wanted a name for the output file.
-    return null;
-  }
-}
-
 // ─── Output ─────────────────────────────────────────────────────────────
-
-function modelName(filePath) {
-  const base = basename(filePath).replace(/\.(fluid|assembly|part)\.js$/i, '').replace(/\.js$/i, '');
-  return base || 'model';
-}
 
 function resolveOut(outOption, name, extension) {
   return outOption ? resolve(outOption) : resolve(process.cwd(), `${name}${extension}`);
@@ -646,39 +887,4 @@ function writeOutput(outPath, bytes, detail) {
   }
   writeFileSync(outPath, bytes);
   console.log(`Wrote ${outPath} (${bytes.length} bytes, ${detail})`);
-}
-
-// ─── Option parsing ─────────────────────────────────────────────────────
-
-function parseTimeout(value) {
-  const seconds = parseNumberOption(value, '--timeout', { min: 0, exclusive: true }) ?? 60;
-  return seconds * 1000;
-}
-
-function parseNumberOption(value, flag, { min, exclusive = false } = {}) {
-  if (value === undefined) {
-    return undefined;
-  }
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) {
-    throw new Error(`Invalid ${flag} "${value}": expected a number.`);
-  }
-  if (min !== undefined && (exclusive ? parsed <= min : parsed < min)) {
-    throw new Error(`Invalid ${flag} "${value}": expected a number ${exclusive ? 'greater than' : 'of at least'} ${min}.`);
-  }
-  return parsed;
-}
-
-function parseIntegerOption(value, flag, { min, max } = {}) {
-  if (value === undefined) {
-    return undefined;
-  }
-  const parsed = Number(value);
-  if (!Number.isInteger(parsed)) {
-    throw new Error(`Invalid ${flag} "${value}": expected a whole number.`);
-  }
-  if ((min !== undefined && parsed < min) || (max !== undefined && parsed > max)) {
-    throw new Error(`Invalid ${flag} "${value}": expected a whole number between ${min} and ${max}.`);
-  }
-  return parsed;
 }

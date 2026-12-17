@@ -1,0 +1,108 @@
+---
+sidebar_position: 12.799677
+title: "Cutout"
+description: "The Cutout type. Extends SceneObject."
+---
+
+# Cutout
+
+Extends [`SceneObject`](/docs/api/types/scene-object)
+
+
+<details>
+<summary>Inherited from [`SceneObject`](/docs/api/types/scene-object)</summary>
+
+### name()
+
+```ts
+name(value: string): this
+```
+
+Sets a custom display name for this object, overriding the default type-based name.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `value` | string | The display name to assign. |
+
+
+</details>
+
+## Methods
+
+### extent()
+
+```ts
+extent(extent: "middle" | "union" | "near" | "far"): this
+```
+
+Chooses which footprint is cut where the sketch is tilted to the wall:
+the profile then lands differently on the wall's two faces. A sketch
+parallel to the wall lands the same on both, and the choice changes
+nothing.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `extent` | "middle" \| "union" \| "near" \| "far" | `"union"` (the default): everything a straight cut along the sketch's normal would touch. `"near"`: the footprint on the face nearer the sketch. `"far"`: the footprint on the other face. `"middle"`: the footprint half way through the sheet. |
+
+---
+
+### through()
+
+```ts
+through(through: "all" | "first"): this
+```
+
+Chooses which walls along the projection are cut.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `through` | "all" \| "first" | `"all"` (the default): every wall the projection meets, on both sides of the sketch. `"first"`: only the wall nearest the sketch. |
+
+---
+
+### scope()
+
+```ts
+scope(...objects: SceneObject[]): this
+```
+
+Limits the parts the cut-out goes through.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...objects` | [SceneObject](/docs/api/types/scene-object)[] | The bodies it may cut. *(optional)* |
+
+---
+
+### sideFaces()
+
+```ts
+sideFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the faces the cut-out made round each hole, through the
+thickness: the new rim of the sheet, square to it.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### sideEdges()
+
+```ts
+sideEdges(...args: (number | EdgeFilter)[]): ISelection
+```
+
+Selects the edges the cut-out made: round each hole on both faces of
+the sheet, and where the faces round a hole meet.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| EdgeFilter)[] | Numeric indices or `EdgeFilterBuilder` instances to filter the selection. *(optional)* |
+

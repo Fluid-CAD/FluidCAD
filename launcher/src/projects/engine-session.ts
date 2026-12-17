@@ -44,7 +44,7 @@ export type EngineSessionEvents = {
 export type EngineStartOptions = {
   /** Set the project up first (`fluidcad init`), unless its folder already holds one. */
   create?: boolean;
-  /** With `create`: set a package workspace named `@handle/name` up (`fluidcad init --package`). */
+  /** With `create`: set a package project named `@handle/name` up (`fluidcad init --package`). */
   package?: string;
   /** Start on this port when it is free, so a page left from an earlier engine finds the new one. */
   preferredPort?: number;
@@ -69,7 +69,7 @@ export class EngineSession {
   private restarting = false;
 
   constructor(
-    readonly workspacePath: string,
+    readonly projectPath: string,
     private readonly events: EngineSessionEvents = {},
   ) {}
 
@@ -111,14 +111,14 @@ export class EngineSession {
     try {
       if (options.create) {
         onStatus(creatingStatus(options.package));
-        await scaffoldProject(this.workspacePath, { package: options.package });
+        await scaffoldProject(this.projectPath, { package: options.package });
         if (cancelled()) {
           throw new OpenCancelledError();
         }
       }
 
       onStatus({ step: 'resolving' });
-      const engine = await resolveEngine(this.workspacePath, {
+      const engine = await resolveEngine(this.projectPath, {
         signal,
         onDownloadStart: (version) => onStatus({ step: 'downloading', version, receivedBytes: 0, totalBytes: null }),
         onProgress: (progress) =>
@@ -134,9 +134,9 @@ export class EngineSession {
       }
       this.engine = engine;
 
-      const written = pinProjectIfNeeded(this.workspacePath, engine);
+      const written = pinProjectIfNeeded(this.projectPath, engine);
       this.pinned = written ?? engine.pin;
-      rememberProject(this.workspacePath, this.pinned);
+      rememberProject(this.projectPath, this.pinned);
 
       onStatus({ step: 'starting', version: engine.version, source: engine.source });
       await this.spawn(engine, options.preferredPort);
@@ -167,7 +167,7 @@ export class EngineSession {
       return;
     }
     try {
-      const state = await fetch(`${url}/api/workspace/editor-state`).then((r) => r.json());
+      const state = await EngineSession.editorState(url);
       const candidate: string | null = state?.activeTab ?? null;
       const target = candidate ?? (await this.firstModel(url));
       if (!target) {
@@ -179,7 +179,7 @@ export class EngineSession {
         body: JSON.stringify({ path: target }),
       });
     } catch {
-      // A workspace with nothing to open is a legitimate state — the page shows
+      // A project with nothing to open is a legitimate state — the page shows
       // its empty editor and the user creates a file.
     }
   }
@@ -190,7 +190,7 @@ export class EngineSession {
       // No engine, no page worth photographing — keep the previous preview.
       return false;
     }
-    return captureThumbnail(this.url, this.workspacePath);
+    return captureThumbnail(this.url, this.projectPath);
   }
 
   /** Stop the engine for good. Idempotent; an engine still starting is reaped when it appears. */
@@ -266,7 +266,7 @@ export class EngineSession {
       onLog: this.events.onLog ?? logToConsole,
       onExit: (code, signal) => this.onEngineExit(code, signal),
     };
-    const started = await startEngine(engine, this.workspacePath, events, { preferredPort });
+    const started = await startEngine(engine, this.projectPath, events, { preferredPort });
     if (this.stopped) {
       stopEngine(started.child);
       this.child = null;
@@ -277,7 +277,19 @@ export class EngineSession {
     this.url = started.url;
   }
 
-  /** The shallowest model (part or assembly file) in the workspace — a first-open fallback. */
+  /** The shallowest model (part or assembly file) in the project — a first-open fallback. */
+  /**
+   * The project's tabs, as the engine records them. An engine of 0.1.0 or
+   * earlier (a project may pin one) serves them under the route's old name.
+   */
+  static async editorState(url: string): Promise<{ activeTab?: string | null } | null> {
+    const response = await fetch(`${url}/api/project/editor-state`);
+    if (response.status === 404) {
+      return fetch(`${url}/api/workspace/editor-state`).then((r) => r.json());
+    }
+    return response.json();
+  }
+
   private async firstModel(url: string): Promise<string | null> {
     try {
       const tree = await fetch(`${url}/api/files/tree`).then((r) => r.json());

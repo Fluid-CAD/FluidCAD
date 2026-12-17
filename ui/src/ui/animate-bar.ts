@@ -1,19 +1,26 @@
 // Animate bar — drives a 1-DOF mate (revolute angle / slider travel)
 // from a start value to an end value in N steps, once or looping.
 //
-// Opened from a joint row's "Animate…" menu entry. Two stacked chips at
-// the bottom-center of the scene — the fields card over the transport
-// pill. The drag readout sits one row above them during a pointer drag;
-// the two never show together: driving a mate refuses while a drag owns
-// the assembly, and a drag can't start from the bar's inputs. The bar carries no mate label: the selected joints row
+// Opened from a joint row's "Animate…" menu entry, as the workspace in the
+// host's bottom slot (ANIMATE_WORKSPACE): two stacked chips at the
+// bottom-center of the scene — the fields card over the transport pill.
+// Where it sits is the slot's (WorkspaceHost.seatBottom); the bar has no
+// placement of its own. The drag readout sits one row above them during a
+// pointer drag; the two never show together: driving a mate refuses while
+// a drag owns the assembly, and a drag can't start from the bar's inputs.
+// The bar carries no mate label: the selected joints row
 // and the mate highlight already say which mate is animating. Values are
 // in the readout's units — degrees / mm, the same numbers `.limits()`
 // takes — and the unit suffixes the Start and End captions.
 //
-// Narrow screens (under Tailwind's `lg`): the chips sit one row above the
-// scale bar and unit chips that own the bottom edge, and the fields wrap
-// onto a second row inside a card that never exceeds the scene's width.
-// Each caption sits above its field at every width, so a row stays short.
+// Narrow screens (under Tailwind's `lg`): the slot lifts the chips one row
+// above the scale bar and unit chips that own the bottom edge, and the
+// fields wrap onto a second row inside a card that never exceeds the
+// scene's width (the slot caps it). Each caption sits above its field at
+// every width, so a row stays short.
+//
+// A page with no workspace host (the read-only viewer, `fluidcad/viewer-ui`)
+// shows the bar with StandaloneAnimateBar, seated the same way.
 //
 // Manual test plan:
 //  1. Right-click a revolute row → Animate… → bar appears with Start 0°,
@@ -31,6 +38,9 @@
 import { ICON_CLOSE, ICON_PAUSE, ICON_PLAY, ICON_STOP } from './icons';
 import { sceneUnit } from '../units/scene-unit';
 import type { MateReadout } from '../../../lib/assembly-solver/index.js';
+import type { WorkspaceContext, WorkspaceInstance, WorkspaceModule, WorkspaceSpec } from '../workspace/workspace';
+import { WorkspaceFrame } from '../workspace/workspace-frame';
+import { WorkspaceHost } from '../workspace/workspace-host';
 
 const STEP_INTERVAL_MS = 40;
 const DEFAULT_STEPS = 30;
@@ -63,7 +73,38 @@ export interface AnimateTarget {
 
 type Playback = 'single' | 'loop' | 'reciprocate';
 
-export class AnimateBar {
+/** How a bar opened again treats the fields it holds. */
+export interface AnimateOptions {
+  /** Keep the fields as they are when it is opened again on the same mate (a rebuild of it). */
+  preserveSettings?: boolean;
+  /** The playback to start with, in place of the one for the mate's kind. */
+  playback?: Playback;
+}
+
+/** What the bar is opened with (`WorkspaceHandle.open`): the mate, and how to treat the fields. */
+export type AnimateOpening = AnimateTarget & AnimateOptions;
+
+/**
+ * The bar as a workspace: a strip over the bottom of an assembly,
+ * with no title bar (its × is its own), opened on a mate and never
+ * reopened by itself.
+ */
+export const ANIMATE_WORKSPACE: WorkspaceSpec = {
+  id: 'animate',
+  title: 'Animate',
+  slot: 'bottom',
+  scenes: ['assembly'],
+  chrome: 'none',
+  remember: false,
+};
+
+/**
+ * The bar's fields, transport and playback, filling the body of its workspace
+ * ({@link ANIMATE_WORKSPACE}). Opened ({@link onShow}) on a mate, or on another
+ * while open. Leaving the screen stops playback where it is; Stop and ×
+ * drive the mate back to where it was when the bar opened.
+ */
+export class AnimateBar implements WorkspaceInstance {
   private bar: HTMLDivElement;
   private unitSuffixes: HTMLSpanElement[];
   private startInput: HTMLInputElement;
@@ -83,22 +124,12 @@ export class AnimateBar {
   private step = 0;
   private direction: 1 | -1 = 1;
 
-  constructor(
-    container: HTMLElement,
-    private readonly host: AnimateBarHost,
-    private readonly onClose: () => void,
-  ) {
+  constructor(workspace: WorkspaceContext, private readonly host: AnimateBarHost) {
     this.bar = document.createElement('div');
     // Two stacked chips — the fields card, then the transport pill — in a
-    // column centered on the scene rather than the window (the panel rail
-    // and the editor pane take real width off the left) and capped to the
-    // scene's width so a narrow screen wraps the fields instead of clipping
-    // them. Under `lg` the scale bar and unit chips would meet the column
-    // in the bottom row, so it sits one row up there.
-    // Bare embeds can use the bottom edge when there are no status chips.
-    this.bar.className = 'absolute bottom-[var(--fluidcad-animation-bottom,1.5rem)] max-lg:bottom-[var(--fluidcad-animation-bottom,68px)] left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 z-[115] '
-      + 'w-max max-w-[calc(100%-var(--fluidcad-scene-left,0px)-1rem)] '
-      + 'flex flex-col items-center gap-1.5 text-xs text-base-content/80 select-none cursor-default hidden';
+    // column as wide as the slot lets it be: the card wraps its fields when
+    // the slot caps the width.
+    this.bar.className = 'flex flex-col items-center gap-1.5 text-xs text-base-content/80 select-none cursor-default';
     this.bar.innerHTML = `
       <span class="${CHIP} rounded-2xl px-3 py-1.5 flex items-end flex-wrap justify-center gap-x-3 gap-y-1.5">
         <label class="${FIELD}"><span class="${CAPTION}">Start <span data-ref="unit"></span></span><input data-ref="start" type="number" step="any" class="input input-xs input-bordered w-[4.5rem] sm:w-20 tabular-nums" /></label>
@@ -118,7 +149,7 @@ export class AnimateBar {
         <button data-ref="close" class="btn btn-ghost btn-square btn-sm text-base-content/50 [&>svg]:size-5" title="Close"></button>
       </span>
     `;
-    container.appendChild(this.bar);
+    workspace.body.appendChild(this.bar);
 
     const ref = <T extends HTMLElement>(name: string) => this.bar.querySelector<T>(`[data-ref="${name}"]`)!;
     this.unitSuffixes = Array.from(this.bar.querySelectorAll<HTMLSpanElement>('[data-ref="unit"]'));
@@ -139,7 +170,10 @@ export class AnimateBar {
       }
     });
     this.stopButton.addEventListener('click', () => this.stop());
-    ref('close').addEventListener('click', () => this.close());
+    ref('close').addEventListener('click', () => {
+      this.stop();
+      workspace.close();
+    });
     // Typing in the inputs must not reach the viewer's keyboard shortcuts.
     this.bar.addEventListener('keydown', (e) => e.stopPropagation());
     this.bar.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -147,8 +181,30 @@ export class AnimateBar {
     this.renderPlayButton();
   }
 
-  /** Open (or retarget) the bar for a mate. Stops any running animation first. */
-  open(target: AnimateTarget, { preserveSettings = false, playback }: { preserveSettings?: boolean; playback?: Playback } = {}): void {
+  static module(host: AnimateBarHost): WorkspaceModule<AnimateBar> {
+    return { mount: workspace => new AnimateBar(workspace, host) };
+  }
+
+  /** Opened (or opened again) on a mate ({@link AnimateOpening}); with none, it keeps what it holds. */
+  onShow(args?: unknown): void {
+    const opening = AnimateBar.opening(args);
+    if (opening) {
+      this.retarget(opening, opening);
+    }
+  }
+
+  /** Off the screen: playback stops where it is and the mate is let go. */
+  onHide(): void {
+    this.pause();
+    this.target = null;
+  }
+
+  dispose(): void {
+    this.pause();
+  }
+
+  /** Point the bar at a mate. Stops any running animation first. */
+  private retarget(target: AnimateTarget, { preserveSettings = false, playback }: AnimateOptions): void {
     this.pause();
     const settings = preserveSettings && this.target?.mateId === target.mateId
       && this.target.kind === target.kind
@@ -178,35 +234,12 @@ export class AnimateBar {
     if (settings) {
       [this.startInput.value, this.endInput.value, this.stepsInput.value, this.playbackSelect.value] = settings;
     }
-    this.bar.classList.remove('hidden');
     this.renderPlayButton();
-  }
-
-  isOpen(): boolean {
-    return !this.bar.classList.contains('hidden');
-  }
-
-  /** The bar's root while open (for overlays that must clear it), else null. */
-  openElement(): HTMLElement | null {
-    return this.isOpen() ? this.bar : null;
   }
 
   /** The mate the bar is driving, or null. */
   mateId(): string | null {
     return this.target?.mateId ?? null;
-  }
-
-  close(): void {
-    if (!this.isOpen()) return;
-    this.stop();
-    this.target = null;
-    this.bar.classList.add('hidden');
-    this.onClose();
-  }
-
-  dispose(): void {
-    this.pause();
-    this.bar.remove();
   }
 
   isPlaying(): boolean {
@@ -218,7 +251,6 @@ export class AnimateBar {
     if (this.timer !== null) window.cancelAnimationFrame(this.timer);
     this.timer = null;
     this.target = null;
-    this.bar.classList.add('hidden');
     this.renderPlayButton();
   }
 
@@ -263,7 +295,8 @@ export class AnimateBar {
     this.renderPlayButton();
   }
 
-  private stop(): void {
+  /** Stop: halt, and drive the mate back to where it was when the bar opened. */
+  stop(): void {
     this.pause();
     this.step = 0;
     this.direction = 1;
@@ -334,6 +367,115 @@ export class AnimateBar {
     const playing = this.timer !== null;
     this.playButton.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
     this.playButton.title = playing ? 'Pause' : 'Play';
+  }
+
+  private static opening(args: unknown): AnimateOpening | null {
+    if (!args || typeof args !== 'object') {
+      return null;
+    }
+    const opening = args as Partial<AnimateOpening>;
+    return typeof opening.mateId === 'string' && typeof opening.kind === 'string' ? opening as AnimateOpening : null;
+  }
+}
+
+/**
+ * The animate bar on its own, for a page with no workspace host: the read-only
+ * viewer library exports it as `AnimateBar`, built as it always was
+ * (`new AnimateBar(container, host, onClose)`). It seats the bar where the
+ * host's bottom slot would ({@link WorkspaceHost.seatBottom}) and opens and
+ * closes it itself; the bar inside is the same.
+ */
+export class StandaloneAnimateBar {
+  private readonly frame: WorkspaceFrame;
+  private readonly bar: AnimateBar;
+
+  constructor(container: HTMLElement, host: AnimateBarHost, private readonly onClose: () => void) {
+    this.frame = new WorkspaceFrame(container, ANIMATE_WORKSPACE);
+    WorkspaceHost.seatBottom(this.frame.root);
+    const frame = this.frame;
+    const context: WorkspaceContext = {
+      spec: ANIMATE_WORKSPACE,
+      root: frame.root,
+      header: frame.header,
+      body: frame.body,
+      command: id => frame.command(id),
+      get isOpen() {
+        return frame.visible;
+      },
+      document: null,
+      close: () => this.shut(),
+      state: { get: <T>(_key: string, fallback: T): T => fallback, set: () => {} },
+      session: { get: <T>(_key: string, fallback: T): T => fallback, set: () => {} },
+      selection: { get: () => [], subscribe: () => () => {}, clear: () => {} },
+      data: { query: async () => null },
+      models: WorkspaceHost.NO_MODELS,
+      outputs: { open: () => {} },
+      model: { highlight: () => {}, pick: () => ({ end: () => {} }) },
+    };
+    this.bar = new AnimateBar(context, host);
+  }
+
+  /** Open (or retarget) the bar for a mate. Stops any running animation first. */
+  open(target: AnimateTarget, options: AnimateOptions = {}): void {
+    this.frame.setVisible(true);
+    this.bar.onShow({ ...target, ...options });
+  }
+
+  isOpen(): boolean {
+    return this.frame.visible;
+  }
+
+  /** The bar's root while open (for overlays that must clear it), else null. */
+  openElement(): HTMLElement | null {
+    return this.isOpen() ? this.frame.root : null;
+  }
+
+  /** The mate the bar is driving, or null. */
+  mateId(): string | null {
+    return this.bar.mateId();
+  }
+
+  /** Stop, driving the mate back to where it was, and close. */
+  close(): void {
+    if (!this.isOpen()) {
+      return;
+    }
+    this.bar.stop();
+    this.shut();
+  }
+
+  dispose(): void {
+    this.bar.dispose();
+    this.frame.dispose();
+  }
+
+  isPlaying(): boolean {
+    return this.bar.isPlaying();
+  }
+
+  /** Discard a scene's target without restoring a pose on its replacement. */
+  clear(): void {
+    this.bar.clear();
+    this.frame.setVisible(false);
+  }
+
+  /** Start or resume playback. Repeated calls do not create extra frame loops. */
+  play(): void {
+    this.bar.play();
+  }
+
+  pause(): void {
+    this.bar.pause();
+  }
+
+  /** Hidden, the bar let go of its mate, and the page told. */
+  private shut(): void {
+    if (!this.isOpen()) {
+      return;
+    }
+    this.frame.setVisible(false);
+    this.bar.onHide();
+    this.onClose();
   }
 }
 

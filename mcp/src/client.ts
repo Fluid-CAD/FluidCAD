@@ -1,6 +1,6 @@
 // HTTP+WS client against a running FluidCadServer.
 //
-// Owned by the MCP process, one instance per workspace it talks to. Holds an
+// Owned by the MCP process, one instance per project it talks to. Holds an
 // undici Pool keyed by the server's origin and a lazily-opened WebSocket for
 // streaming notifications. The future per-instance auth header would land
 // here (and only here).
@@ -28,7 +28,7 @@ export type IdleResult = {
 export type HealthResponse = {
   ok: boolean;
   version: string;
-  workspacePath: string;
+  projectPath: string;
   startedAt: string;
   pid: number;
 };
@@ -120,6 +120,16 @@ export class FluidCadClient {
       ...(options.timeoutMs !== undefined ? { headersTimeout: options.timeoutMs, bodyTimeout: options.timeoutMs } : {}),
     });
     return readRawBody(res);
+  }
+
+  /** A DELETE whose answer is read whatever its status: the bytes, the status and the headers. */
+  async deleteRaw(path: string): Promise<{
+    statusCode: number;
+    data: Buffer;
+    contentType: string;
+    headers: Record<string, string>;
+  }> {
+    return readRawBody(await this.pool.request({ path, method: 'DELETE' }));
   }
 
   async ensureWebSocket(): Promise<WebSocket> {

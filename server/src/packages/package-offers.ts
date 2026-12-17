@@ -37,7 +37,7 @@ export type PackageOffer = PackageRef & {
  *   installed nowhere offers nothing: there is no manifest to list, and the
  *   project's missing-package problem says so;
  * - for each package in the user library the project doesn't pin, its
- *   newest version — except the package the open workspace is itself (a
+ *   newest version — except the package the open project is itself (a
  *   package's author tries its own modules, not an installed copy).
  */
 export class PackageOffers {

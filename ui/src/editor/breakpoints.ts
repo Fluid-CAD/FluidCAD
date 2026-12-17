@@ -1,5 +1,5 @@
 import { monaco } from './monaco-setup';
-import type { WorkspaceModels } from './models';
+import type { ProjectModels } from './models';
 import { postCodeEdit } from './host/transforms';
 
 /**
@@ -18,7 +18,7 @@ const BREAKPOINT_LINE = /^\s*breakpoint\s*\(\s*\)\s*;?\s*$/;
 const GLYPH_CLASS = 'fluidcad-breakpoint-glyph';
 
 export interface BreakpointsDeps {
-  models: WorkspaceModels;
+  models: ProjectModels;
   /** Apply `newCode` the same way every other transform result is applied. */
   applyCode(absPath: string, newCode: string): void;
 }
@@ -38,7 +38,8 @@ export class Breakpoints {
       }
       const line = event.target.position?.lineNumber;
       const model = editor.getModel();
-      const entry = model ? this.deps.models.findByModel(model) : undefined;
+      // A breakpoint is a `breakpoint()` call: only JavaScript holds one, never an `.html` page's code.
+      const entry = model && model.getLanguageId() === 'javascript' ? this.deps.models.findByModel(model) : undefined;
       if (line && entry) {
         void this.toggle(entry.absPath, line);
       }

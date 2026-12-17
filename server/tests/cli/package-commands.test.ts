@@ -24,7 +24,7 @@ const REPO = path.resolve(import.meta.dirname, '../../..');
 const CLI = path.join(REPO, 'bin', 'fluidcad.js');
 const COMPILED = path.join(REPO, 'server', 'dist', 'packages', 'package-authoring.js');
 
-let workspace: string;
+let project: string;
 let library: string;
 let home: string;
 let hub: FakeHub;
@@ -39,14 +39,14 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
 }
 
 function cli(...args: string[]): Run {
-  const result = spawnSync(process.execPath, [CLI, ...args], { cwd: workspace, encoding: 'utf8', env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
+  const result = spawnSync(process.execPath, [CLI, ...args], { cwd: project, encoding: 'utf8', env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
 /** The CLI spawned, not run synchronously: the in-process FakeHub must keep answering. */
 function cliAsync(args: string[], extra: Record<string, string> = {}): Promise<Run> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [CLI, ...args], { cwd: workspace, env: env(extra), stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [CLI, ...args], { cwd: project, env: env(extra), stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8');
@@ -77,13 +77,13 @@ async function closedPort(): Promise<string> {
 }
 
 function write(rel: string, contents = ''): void {
-  const abs = path.join(workspace, rel);
+  const abs = path.join(project, rel);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, contents);
 }
 
 function readConfig(): Record<string, any> {
-  return JSON.parse(fs.readFileSync(path.join(workspace, 'fluidcad.json'), 'utf8'));
+  return JSON.parse(fs.readFileSync(path.join(project, 'fluidcad.json'), 'utf8'));
 }
 
 beforeAll(async () => {
@@ -97,7 +97,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   hub.reset();
-  workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-cli-package-'));
+  project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-cli-package-'));
   library = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-cli-library-'));
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-cli-home-'));
   write('fluidcad.json', JSON.stringify({ engine: '0.0.46', unit: 'in' }, null, 2) + '\n');
@@ -108,7 +108,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
   fs.rmSync(library, { recursive: true, force: true });
   fs.rmSync(home, { recursive: true, force: true });
 });
@@ -127,12 +127,12 @@ describe('fluidcad package init', () => {
     expect(run.stdout).toContain('The package exports what features/, parts/ and assemblies/ hold. Today: features/ 1 module, parts/ none, assemblies/ none.');
     expect(readConfig().package.exports).toBeUndefined();
     // Nothing is written next to the block, and no handle was looked up.
-    expect(fs.existsSync(path.join(workspace, 'package.json'))).toBe(false);
+    expect(fs.existsSync(path.join(project, 'package.json'))).toBe(false);
     expect(hub.requests).toEqual([]);
   });
 
   it('says where modules go when the folders hold nothing yet', () => {
-    fs.rmSync(path.join(workspace, 'features'), { recursive: true });
+    fs.rmSync(path.join(project, 'features'), { recursive: true });
 
     const run = cli('package', 'init', '--name', '@acme/demo');
 
@@ -142,10 +142,10 @@ describe('fluidcad package init', () => {
     );
   });
 
-  it('takes the workspace from --workspace', () => {
+  it('takes the project from --project', () => {
     const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-cli-cwd-'));
     try {
-      const result = spawnSync(process.execPath, [CLI, 'package', 'init', '-n', '@acme/demo', '-w', workspace], {
+      const result = spawnSync(process.execPath, [CLI, 'package', 'init', '-n', '@acme/demo', '--project', project], {
         cwd: elsewhere, encoding: 'utf8', env: env(),
       });
       expect(result.status).toBe(0);
@@ -232,7 +232,7 @@ describe('fluidcad package init', () => {
     expect(readConfig().package).toBeUndefined();
   });
 
-  it('refuses a workspace that is already a package', () => {
+  it('refuses a project that is already a package', () => {
     expect(cli('package', 'init', '--name', '@acme/demo').status).toBe(0);
 
     const run = cli('package', 'init', '--name', '@acme/other');
@@ -271,7 +271,7 @@ describe('fluidcad version', () => {
     const run = cli('version', 'patch');
 
     expect(run.status).toBe(1);
-    expect(run.stderr.trim()).toBe("This workspace isn't a package — run `fluidcad package init` first.");
+    expect(run.stderr.trim()).toBe("This project isn't a package — run `fluidcad package init` first.");
   });
 
   it('refuses a spec that is neither a bump nor a version', () => {

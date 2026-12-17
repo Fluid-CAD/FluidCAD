@@ -158,7 +158,7 @@ async function connectMcp(url: string): Promise<Client> {
   return client;
 }
 
-let workspace: string;
+let project: string;
 let server: http.Server;
 let base: string;
 let runtime: AgentRuntime;
@@ -213,11 +213,11 @@ async function start(options: { idleMs?: number } = {}): Promise<void> {
   base = `http://127.0.0.1:${port}/api/agent`;
   runtime = new AgentRuntime(
     {
-      workspacePath: workspace,
+      projectPath: project,
       port,
       version: '0.0.0',
       startedAt: new Date(0).toISOString(),
-      currentFile: () => path.join(workspace, 'plate.part.js'),
+      currentFile: () => path.join(project, 'plate.part.js'),
       renderState: () => ({ state: 'rendered' }),
       unit: () => 'mm',
       loadPreferences: async () => prefs,
@@ -229,7 +229,7 @@ async function start(options: { idleMs?: number } = {}): Promise<void> {
 }
 
 beforeEach(async () => {
-  workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-agent-runtime-')));
+  project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-agent-runtime-')));
   dirtyFiles = [];
   scratchBuild = null;
   scratchCost = null;
@@ -243,7 +243,7 @@ afterEach(async () => {
   await runtime.shutdown();
   server.closeAllConnections();
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 async function json(method: string, url: string, body?: unknown): Promise<{ status: number; body: any }> {
@@ -334,13 +334,13 @@ describe('agent sessions API', () => {
     const done = await idle(id);
     const sse = await stream;
 
-    // The CLI got the user's words and the workspace state, and the instructions.
+    // The CLI got the user's words and the project state, and the instructions.
     const run = backend.runs[0];
     expect(run.sent[0]).toBe(
-      `what is in this model? one sentence\n\n<workspace_state file="${path.join(workspace, 'plate.part.js')}" render="rendered" unit="mm"/>`,
+      `what is in this model? one sentence\n\n<project_state file="${path.join(project, 'plate.part.js')}" render="rendered" unit="mm"/>`,
     );
     const opened = backend.opened[0];
-    expect(opened).toMatchObject({ cwd: workspace, resume: null, model: 'haiku' });
+    expect(opened).toMatchObject({ cwd: project, resume: null, model: 'haiku' });
     expect(opened.instructions).toContain('You are running inside the FluidCAD app');
     expect(opened.mcpUrl).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:\\d+/api/agent/mcp/[A-Za-z0-9_-]{43}$`));
     // Claude Code runs on the subscription only: the engine's key never reaches it.
@@ -381,7 +381,7 @@ describe('agent sessions API', () => {
     expect(types[types.length - 1]).toBe('status');
 
     // Saved to disk.
-    const stored = new SessionStore(path.join(workspace, '.fluidcad', 'agent', 'sessions')).read(id)!;
+    const stored = new SessionStore(path.join(project, '.fluidcad', 'agent', 'sessions')).read(id)!;
     expect(stored.messages).toEqual(done.messages);
     expect(stored.agent).toEqual({ kind: 'claude', ref: run.ref, model: 'haiku' });
 
@@ -459,7 +459,7 @@ describe('agent sessions API', () => {
     // Every stream is told, and the session's file has them (an engine restart keeps them).
     const told = await readSse(`${base}/sessions/${id}/events?after=0`, (s) => s.events.filter((e) => e.event.type === 'queue').length >= 2);
     expect(told.events.filter((e) => e.event.type === 'queue').map((e) => (e.event as any).queued.length)).toEqual([1, 2]);
-    expect(SessionStore.forWorkspace(workspace).read(id)!.queued!.map((q) => q.text)).toEqual(['second', 'third']);
+    expect(SessionStore.forProject(project).read(id)!.queued!.map((q) => q.text)).toEqual(['second', 'third']);
 
     // The turn ends done: the two have their turns, one after the other, in the order they were sent.
     backend.runs[0].release();
@@ -476,7 +476,7 @@ describe('agent sessions API', () => {
     expect(backend.runs[0].sent.map((t) => t.split('\n')[0])).toEqual(['hold one', 'second', 'third']);
     expect(backend.runs[0].images.map((i) => i.length)).toEqual([0, 1, 0]);
     expect(fs.readFileSync(backend.runs[0].images[1][0].path).equals(PNG_BYTES)).toBe(true);
-    expect(SessionStore.forWorkspace(workspace).read(id)!.queued).toBeUndefined();
+    expect(SessionStore.forProject(project).read(id)!.queued).toBeUndefined();
   });
 
   it('a turn that was stopped leaves the waiting messages until they are sent or taken back', async () => {
@@ -504,7 +504,7 @@ describe('agent sessions API', () => {
     expect(backend.runs[0].sent).toHaveLength(1);
 
     // One is taken back: its image goes with it.
-    const files = () => fs.readdirSync(SessionStore.forWorkspace(workspace).filesDir(id));
+    const files = () => fs.readdirSync(SessionStore.forProject(project).filesDir(id));
     expect(files()).toHaveLength(1);
     expect((await json('DELETE', `${queue}/${two}`)).status).toBe(204);
     expect(files()).toHaveLength(0);
@@ -678,7 +678,7 @@ describe('agent sessions API', () => {
 
     expect((await json('DELETE', `${base}/sessions/${id}`)).status).toBe(204);
     expect((await json('GET', `${base}/sessions/${id}`)).status).toBe(404);
-    expect(fs.existsSync(path.join(workspace, '.fluidcad', 'agent', 'sessions', id))).toBe(false);
+    expect(fs.existsSync(path.join(project, '.fluidcad', 'agent', 'sessions', id))).toBe(false);
     expect(runtime.endpoints.size).toBe(0);
   });
 
@@ -731,7 +731,7 @@ describe('the MCP endpoint', () => {
 
 describe('restart recovery', () => {
   it('marks a session whose last turn never ended as interrupted, with its running tools failed', async () => {
-    const store = new SessionStore(path.join(workspace, '.fluidcad', 'agent', 'sessions'));
+    const store = new SessionStore(path.join(project, '.fluidcad', 'agent', 'sessions'));
     const id = '7a1d2c3e-0000-4000-8000-000000000001';
     const record: SessionRecord = {
       schemaVersion: 1,
@@ -749,9 +749,9 @@ describe('restart recovery', () => {
           createdAt: '',
           parts: [
             { type: 'tool', id: 'x', source: 'fluidcad', name: 'get_scene_summary', title: 't', kind: 'read', state: 'done', input: {} },
-            { type: 'tool', id: 'w', source: 'fluidcad', name: 'write_file', title: 't', kind: 'edit', state: 'done', input: { path: path.join(workspace, 'notes.part.js') } },
+            { type: 'tool', id: 'w', source: 'fluidcad', name: 'write_file', title: 't', kind: 'edit', state: 'done', input: { path: path.join(project, 'notes.part.js') } },
             { type: 'tool', id: 'v', source: 'fluidcad', name: 'measure', title: 't', kind: 'read', state: 'error', input: {}, error: 'No such shape.\nmore detail' },
-            { type: 'tool', id: 'y', source: 'fluidcad', name: 'write_file', title: 't', kind: 'edit', state: 'running', input: { path: path.join(workspace, 'plate.part.js') } },
+            { type: 'tool', id: 'y', source: 'fluidcad', name: 'write_file', title: 't', kind: 'edit', state: 'running', input: { path: path.join(project, 'plate.part.js') } },
             {
               type: 'tool',
               id: 'z',
@@ -803,7 +803,7 @@ describe('restart recovery', () => {
         "- edit_range — not run: it was waiting for the user's approval when the app restarted",
       ].join('\n'),
     );
-    expect(sent.indexOf('<interrupted_turn>')).toBeLessThan(sent.indexOf('<workspace_state'));
+    expect(sent.indexOf('<interrupted_turn>')).toBeLessThan(sent.indexOf('<project_state'));
     // The transcript shows the short message only.
     const user = done.messages.filter((m) => m.role === 'user').at(-1)!;
     expect(user.parts).toEqual([{ type: 'text', id: expect.any(String), text: expect.stringMatching(/^The app restarted while you were working\./) }]);
@@ -818,13 +818,13 @@ const write = (file: string, content: string) => ({ name: 'write_file', argument
 const toolParts = (snap: SessionSnapshot) => snap.messages.flatMap((m) => m.parts).filter((p): p is ToolPart => p.type === 'tool');
 const awaitingApproval = (id: string) => until(() => snapshot(id), (s) => s.status.state === 'awaiting-approval');
 const textOf = (result: any) => (result.content as any[]).map((b) => b.text).join('');
-const inWorkspace = (name: string) => path.join(workspace, name);
-const readFile = (name: string) => fs.readFileSync(inWorkspace(name), 'utf8');
-const checkpointDir = (id: string, turnId: string) => path.join(workspace, '.fluidcad', 'agent', 'sessions', id, 'checkpoints', turnId);
+const inProject = (name: string) => path.join(project, name);
+const readFile = (name: string) => fs.readFileSync(inProject(name), 'utf8');
+const checkpointDir = (id: string, turnId: string) => path.join(project, '.fluidcad', 'agent', 'sessions', id, 'checkpoints', turnId);
 
 describe('approval, checkpoints and revert', () => {
   it('asks before an edit, applies it on allow, and keeps a checkpoint', async () => {
-    fs.writeFileSync(inWorkspace('plate.part.js'), 'a\nb\nc\n');
+    fs.writeFileSync(inProject('plate.part.js'), 'a\nb\nc\n');
     const id = (await json('POST', `${base}/sessions`, { agent: 'claude' })).body.id;
     const sent = await json('POST', `${base}/sessions/${id}/messages`, {
       text: calls({ name: 'edit_range', arguments: { path: 'plate.part.js', start: { line: 1, column: 0 }, end: { line: 1, column: 1 }, newText: 'B' } }),
@@ -853,7 +853,7 @@ describe('approval, checkpoints and revert', () => {
     expect(toolParts(done)[0]).toMatchObject({ state: 'done', approval: { id: approvalId, decision: 'allow' } });
     expect(done.turns[0]).toMatchObject({ id: turnId, revertible: true, files: ['plate.part.js'] });
     expect(JSON.parse(fs.readFileSync(path.join(checkpointDir(id, turnId), '1.json'), 'utf8'))).toEqual({
-      path: inWorkspace('plate.part.js'),
+      path: inProject('plate.part.js'),
       existed: true,
       content: 'a\nb\nc\n',
     });
@@ -862,7 +862,7 @@ describe('approval, checkpoints and revert', () => {
   });
 
   it('keeps one checkpoint per file per turn, reverts later turns too, newest first, and tells the CLI once', async () => {
-    fs.writeFileSync(inWorkspace('plate.part.js'), 'v1');
+    fs.writeFileSync(inProject('plate.part.js'), 'v1');
     const id = (await json('POST', `${base}/sessions`, { agent: 'claude' })).body.id;
 
     // Turn 1, edits applied without asking: the plate twice, and a new file.
@@ -899,7 +899,7 @@ describe('approval, checkpoints and revert', () => {
     expect([...reverted.body.restored].sort()).toEqual(['new.fluid.js', 'plate.part.js']);
     expect(reverted.body.failed).toBeUndefined();
     expect(readFile('plate.part.js')).toBe('v1');
-    expect(fs.existsSync(inWorkspace('new.fluid.js'))).toBe(false);
+    expect(fs.existsSync(inProject('new.fluid.js'))).toBe(false);
 
     const sse = await stream;
     const revertEvents = sse.events.map((e) => e.event).filter((e) => e.type === 'reverted');
@@ -925,7 +925,7 @@ describe('approval, checkpoints and revert', () => {
     expect(told.startsWith('hello\n\n<reverted_changes>\n')).toBe(true);
     expect(told).toContain('- plate.part.js\n');
     expect(told).toContain('- new.fluid.js\n');
-    expect(told).toContain('</reverted_changes>\n<workspace_state');
+    expect(told).toContain('</reverted_changes>\n<project_state');
     await json('POST', `${base}/sessions/${id}/messages`, { text: 'again' });
     await idle(id);
     expect(backend.runs[0].sent[3]).not.toContain('reverted_changes');
@@ -940,16 +940,16 @@ describe('approval, checkpoints and revert', () => {
     await until(() => snapshot(id), (s) => s.status.state === 'running');
     const refused = await json('POST', `${base}/sessions/${id}/revert`, { turnId: t1 });
     expect(refused.status).toBe(409);
-    expect(fs.existsSync(inWorkspace('a.fluid.js'))).toBe(true);
+    expect(fs.existsSync(inProject('a.fluid.js'))).toBe(true);
     await json('POST', `${base}/sessions/${id}/cancel`);
   });
 
   it('keeps a turn revertible when a file cannot be put back, and says which', async () => {
-    fs.writeFileSync(inWorkspace('plate.part.js'), 'v1');
+    fs.writeFileSync(inProject('plate.part.js'), 'v1');
     const id = (await json('POST', `${base}/sessions`, { agent: 'claude' })).body.id;
     const t1 = (await json('POST', `${base}/sessions/${id}/messages`, { text: calls(write('plate.part.js', 'v2')), mode: 'auto-edits' })).body.turnId;
     await idle(id);
-    dirtyFiles = [inWorkspace('plate.part.js')];
+    dirtyFiles = [inProject('plate.part.js')];
     const blocked = await json('POST', `${base}/sessions/${id}/revert`, { turnId: t1 });
     expect(blocked.body).toEqual({ restored: [], failed: [{ path: 'plate.part.js', error: expect.stringContaining('unsaved changes') }] });
     expect(readFile('plate.part.js')).toBe('v2');
@@ -978,7 +978,7 @@ describe('approval, checkpoints and revert', () => {
     // A call that arrives late (Codex keeps one pending through an interrupt) is refused.
     const late = await run.client!.callTool({ name: 'write_file', arguments: { path: 'a.fluid.js', content: 'late' } });
     expect(textOf(late)).toBe(NO_TURN_MESSAGE);
-    expect(fs.existsSync(inWorkspace('a.fluid.js'))).toBe(false);
+    expect(fs.existsSync(inProject('a.fluid.js'))).toBe(false);
     expect((await snapshot(id)).turns[0].revertible).toBe(false);
   });
 
@@ -990,12 +990,12 @@ describe('approval, checkpoints and revert', () => {
     const stored = runtime.store.read(id)!;
     const part = stored.messages[1].parts.find((p): p is ToolPart => p.type === 'tool')!;
     expect(part).toMatchObject({ state: 'denied', error: 'The app closed before you answered.', approval: { decision: 'deny' } });
-    expect(fs.existsSync(inWorkspace('a.fluid.js'))).toBe(false);
+    expect(fs.existsSync(inProject('a.fluid.js'))).toBe(false);
 
-    // A new engine process on the same workspace (read before this one's turn goes on to end).
+    // A new engine process on the same project (read before this one's turn goes on to end).
     const restarted = new AgentRuntime(
       {
-        workspacePath: workspace,
+        projectPath: project,
         port: 1,
         version: '0.0.0',
         startedAt: new Date(0).toISOString(),
@@ -1019,8 +1019,8 @@ describe('approval, checkpoints and revert', () => {
   });
 
   it('shows a dirty-buffer refusal as a card naming the file, and the turn has nothing to revert', async () => {
-    fs.writeFileSync(inWorkspace('bracket.fluid.js'), 'v1');
-    dirtyFiles = [inWorkspace('bracket.fluid.js')];
+    fs.writeFileSync(inProject('bracket.fluid.js'), 'v1');
+    dirtyFiles = [inProject('bracket.fluid.js')];
     const id = (await json('POST', `${base}/sessions`, { agent: 'claude' })).body.id;
     await json('POST', `${base}/sessions/${id}/messages`, { text: calls(write('bracket.fluid.js', 'v2')), mode: 'auto-edits' });
     const done = await idle(id);
@@ -1061,7 +1061,7 @@ describe('questions (ask_user, §22)', () => {
     // The card is the question's own: no tool card beside it.
     expect(toolParts(waiting)).toEqual([]);
     // Saved while it waits.
-    const store = new SessionStore(path.join(workspace, '.fluidcad', 'agent', 'sessions'));
+    const store = new SessionStore(path.join(project, '.fluidcad', 'agent', 'sessions'));
     expect(store.read(id)!.messages.flatMap((m) => m.parts).some((p) => p.type === 'question' && p.state === 'awaiting-answer')).toBe(true);
 
     const url = `${base}/sessions/${id}/questions/${part.id}`;
@@ -1104,7 +1104,7 @@ describe('questions (ask_user, §22)', () => {
   });
 
   it('a question nobody answered before a restart is settled, and the continue note says so', async () => {
-    const store = new SessionStore(path.join(workspace, '.fluidcad', 'agent', 'sessions'));
+    const store = new SessionStore(path.join(project, '.fluidcad', 'agent', 'sessions'));
     const id = '7a1d2c3e-0000-4000-8000-000000000002';
     store.write({
       schemaVersion: 1,
@@ -1177,7 +1177,7 @@ describe('variants (propose_variants, §24)', () => {
   const awaitingChoice = (id: string) => until(() => snapshot(id), (s) => s.status.state === 'awaiting-answer');
 
   beforeEach(() => {
-    fs.writeFileSync(path.join(workspace, 'plate.part.js'), BASE);
+    fs.writeFileSync(path.join(project, 'plate.part.js'), BASE);
     scratchBuild = (source) => (source === RIB ? built(RIB_ID, 41200) : built(GUSSET_ID, 44000));
   });
 
@@ -1200,7 +1200,7 @@ describe('variants (propose_variants, §24)', () => {
     expect(waiting.status).toEqual({ state: 'awaiting-answer', turnId, questionIds: [part.id] });
     expect(toolParts(waiting)).toEqual([]);
     // Saved while it waits.
-    const store = new SessionStore(path.join(workspace, '.fluidcad', 'agent', 'sessions'));
+    const store = new SessionStore(path.join(project, '.fluidcad', 'agent', 'sessions'));
     expect(store.read(id)!.messages.flatMap((m) => m.parts).some((p) => p.type === 'variants' && p.state === 'awaiting-choice')).toBe(true);
 
     // The page draws each tile and hands the picture over: it is kept with the session and named on the tile.
@@ -1228,7 +1228,7 @@ describe('variants (propose_variants, §24)', () => {
     const done = await idle(id);
     expect((await json('POST', url, { skip: true })).status).toBe(409);
 
-    expect(fs.readFileSync(path.join(workspace, 'plate.part.js'), 'utf8')).toBe(GUSSET);
+    expect(fs.readFileSync(path.join(project, 'plate.part.js'), 'utf8')).toBe(GUSSET);
     expect(variantsParts(done)[0]).toMatchObject({ state: 'picked', picked: 'Gusset' });
     expect(variantsParts(done)[0].variants[0].image).toBe(drawn.variants[0].image);
     const [write] = toolParts(done);
@@ -1241,7 +1241,7 @@ describe('variants (propose_variants, §24)', () => {
     expect(done.turns[0]).toMatchObject({ id: turnId, revertible: true, files: ['plate.part.js'] });
     const reverted = await json('POST', `${base}/sessions/${id}/revert`, { turnId });
     expect(reverted.body.restored).toEqual(['plate.part.js']);
-    expect(fs.readFileSync(path.join(workspace, 'plate.part.js'), 'utf8')).toBe(BASE);
+    expect(fs.readFileSync(path.join(project, 'plate.part.js'), 'utf8')).toBe(BASE);
     // A picture can still come after the card settled (a tab that opened late, while the engine has the build).
     expect((await json('POST', pictures, { label: 'Gusset', image: png })).status).toBe(204);
     expect(variantsParts(await snapshot(id))[0].variants[1].image).toMatch(/\.png$/);
@@ -1263,11 +1263,11 @@ describe('variants (propose_variants, §24)', () => {
     const stopped = await idle(id);
     expect(variantsParts(stopped)[1]).toMatchObject({ id: second.id, state: 'unanswered', reason: 'Stopped before you chose.' });
     expect((await json('POST', `${base}/sessions/${id}/variants/${second.id}`, { pick: 'Rib' })).status).toBe(409);
-    expect(fs.readFileSync(path.join(workspace, 'plate.part.js'), 'utf8')).toBe(BASE);
+    expect(fs.readFileSync(path.join(project, 'plate.part.js'), 'utf8')).toBe(BASE);
   });
 
   it('cards cut off by a restart are settled with the pictures they had, and the continue note says how each ended', async () => {
-    const store = new SessionStore(path.join(workspace, '.fluidcad', 'agent', 'sessions'));
+    const store = new SessionStore(path.join(project, '.fluidcad', 'agent', 'sessions'));
     const id = '7a1d2c3e-0000-4000-8000-000000000003';
     const ready = { state: 'ready' as const, buildId: RIB_ID, sceneKind: 'part' as const, facts: { solidCount: 1, size: [80, 40, 30] as [number, number, number], volume: 41200, unit: 'mm' } };
     store.write({
@@ -1336,7 +1336,7 @@ describe('parameter cards (offer_params, §26)', () => {
       min: 20,
       max: 80,
       // Declared in a file the model imports.
-      sourceLocation: { filePath: `virtual:live-render:${path.join(workspace, 'lib', 'sizes.part.js')}`, line: 3, column: 16 },
+      sourceLocation: { filePath: `virtual:live-render:${path.join(project, 'lib', 'sizes.part.js')}`, line: 3, column: 16 },
     },
     { label: 'Style', kind: 'part', body: 'Plate', defaultValue: 'round', currentValue: 'round', controlType: 'select', options: [{ label: 'Round', value: 'round' }, { label: 'Square', value: 'square' }] },
     { label: 'Ribbed', kind: 'part', body: 'Plate', defaultValue: false, currentValue: false, controlType: 'checkbox' },
@@ -1355,7 +1355,7 @@ describe('parameter cards (offer_params, §26)', () => {
       type: 'params',
       id: expect.any(String),
       file: 'plate.part.js',
-      absPath: path.join(workspace, 'plate.part.js'),
+      absPath: path.join(project, 'plate.part.js'),
       note: 'Try it wider.',
       params: [
         { label: 'Width', part: 'Plate' },
@@ -1430,7 +1430,7 @@ describe('parameter cards (offer_params, §26)', () => {
       '- lib/sizes.part.js: "Width" of "Plate" = 60\n' +
         '- plate.part.js: "Ribbed" of "Plate" = true\n' +
         '- plate.part.js: "Style" of "Plate" = "square" (configuration "Large")\n' +
-        '</param_changes>\n<workspace_state',
+        '</param_changes>\n<project_state',
     );
     expect(told).not.toContain('= 55');
     await json('POST', `${base}/sessions/${id}/messages`, { text: 'again' });
@@ -1440,13 +1440,13 @@ describe('parameter cards (offer_params, §26)', () => {
   });
 
   it('a stored card is as usable after a restart, and a cut-off turn\'s continue note lists the offer', async () => {
-    const store = new SessionStore(path.join(workspace, '.fluidcad', 'agent', 'sessions'));
+    const store = new SessionStore(path.join(project, '.fluidcad', 'agent', 'sessions'));
     const id = '7a1d2c3e-0000-4000-8000-000000000026';
     const card: ParamsPart = {
       type: 'params',
       id: 'params-old',
       file: 'plate.part.js',
-      absPath: path.join(workspace, 'plate.part.js'),
+      absPath: path.join(project, 'plate.part.js'),
       params: [{ label: 'Width', part: 'Plate' }],
       kept: [{ label: 'Width', part: 'Plate', value: 44 }],
     };
@@ -1509,7 +1509,7 @@ describe('pointing at the model (show_user, §27)', () => {
       type: 'show',
       id: expect.any(String),
       file: 'plate.part.js',
-      absPath: path.join(workspace, 'plate.part.js'),
+      absPath: path.join(project, 'plate.part.js'),
       note: 'The holes go here.',
       items: [{ n: 1, color: 'red', label: 'the mounting face', target: { expression: 'face().onPlane("xy", 5)' }, faces: 1, edges: 0 }],
     });
@@ -1525,13 +1525,13 @@ describe('pointing at the model (show_user, §27)', () => {
   });
 
   it('a stored card is left as it is by a restart, and a cut-off turn\'s continue note lists the call', async () => {
-    const store = new SessionStore(path.join(workspace, '.fluidcad', 'agent', 'sessions'));
+    const store = new SessionStore(path.join(project, '.fluidcad', 'agent', 'sessions'));
     const id = '7a1d2c3e-0000-4000-8000-000000000027';
     const card: ShowPart = {
       type: 'show',
       id: 'show-old',
       file: 'plate.part.js',
-      absPath: path.join(workspace, 'plate.part.js'),
+      absPath: path.join(project, 'plate.part.js'),
       items: [{ n: 1, color: 'red', label: 'the mounting face', target: { pick: { shapeId: 'sh-1', kind: 'face', index: 5 } }, faces: 1, edges: 0 }],
     };
     store.write({
@@ -1620,7 +1620,7 @@ describe('images attached to a message', () => {
     expect(run.images[0].map((image) => image.mediaType)).toEqual(['image/jpeg', 'image/webp', 'image/png']);
     expect(run.images[0].map((image) => path.basename(image.path))).toEqual([front.file, second.file, capture.file]);
     expect(fs.readFileSync(run.images[0][1].path).equals(WEBP_BYTES)).toBe(true);
-    expect(run.sent[0]).toContain('model this\n\n<attached_images count="2">\n  1: front view.jpg\n  2: image\n</attached_images>\n<workspace_state ');
+    expect(run.sent[0]).toContain('model this\n\n<attached_images count="2">\n  1: front view.jpg\n  2: image\n</attached_images>\n<project_state ');
   });
 
   it('runs a message of images only, titled by the first of them', async () => {
@@ -1629,7 +1629,7 @@ describe('images attached to a message', () => {
     const snap = await idle(id);
     expect(snap.title).toBe('hinge.gif');
     expect(snap.messages[0].parts.map((p) => p.type)).toEqual(['image']);
-    expect(backend.runs[0].sent[0].startsWith('<attached_images count="1">\n  1: hinge.gif\n</attached_images>\n<workspace_state ')).toBe(true);
+    expect(backend.runs[0].sent[0].startsWith('<attached_images count="1">\n  1: hinge.gif\n</attached_images>\n<project_state ')).toBe(true);
     expect(backend.runs[0].images[0]).toHaveLength(1);
 
     // A message without images goes as before: no image, no block.
@@ -1666,7 +1666,7 @@ describe('what a change does to the model (§25)', () => {
   const withPreview = (id: string, state: string) => until(() => snapshot(id), (s) => previewOf(s)?.state === state);
 
   beforeEach(() => {
-    fs.writeFileSync(inWorkspace('plate.part.js'), BEFORE);
+    fs.writeFileSync(inProject('plate.part.js'), BEFORE);
     scratchBuild = (source) => (source === BEFORE ? built(BEFORE_ID, 30, 96000) : built(AFTER_ID, 36, 97500));
     scratchCost = () => ({ reusable: null, lastBuildMs: 120 });
   });
@@ -1688,7 +1688,7 @@ describe('what a change does to the model (§25)', () => {
       },
     });
     // Saved with the card: a restart finds it.
-    const store = new SessionStore(path.join(workspace, '.fluidcad', 'agent', 'sessions'));
+    const store = new SessionStore(path.join(project, '.fluidcad', 'agent', 'sessions'));
     expect(store.read(id)!.messages.flatMap((m) => m.parts).some((p) => p.type === 'tool' && p.preview?.state === 'ready')).toBe(true);
     // It was not offered: there is nothing to ask for.
     const approval = `${base}/sessions/${id}/approvals/${part.approval!.id}`;
@@ -1755,7 +1755,7 @@ describe('what a change does to the model (§25)', () => {
   });
 
   it('a preview a restart cut off is not built, and one that was ready keeps its pictures', async () => {
-    const store = new SessionStore(path.join(workspace, '.fluidcad', 'agent', 'sessions'));
+    const store = new SessionStore(path.join(project, '.fluidcad', 'agent', 'sessions'));
     const id = '7a1d2c3e-0000-4000-8000-000000000004';
     const side = (buildId: string, image?: string) => ({ state: 'built' as const, buildId, sceneKind: 'part' as const, facts: { solidCount: 1, size: [80, 40, 30] as [number, number, number], volume: 96000, unit: 'mm' }, ...(image ? { image } : {}) });
     const tool = (partId: string, preview: ToolPart['preview']): ToolPart => ({

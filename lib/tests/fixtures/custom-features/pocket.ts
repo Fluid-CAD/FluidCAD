@@ -189,7 +189,7 @@ function standardOf({ floorFaces: _floor, wallFaces: _walls, wallEdges: _edges, 
 
 /**
  * The pocket class, its builder and its metadata, made anew on every call — a
- * workspace module is evaluated again on every render, so its class is a new
+ * project module is evaluated again on every render, so its class is a new
  * class each time.
  */
 export function definePocket(): PocketDefinition {

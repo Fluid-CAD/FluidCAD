@@ -3,7 +3,7 @@ import { FeatureKey } from './feature-key.js';
 /**
  * Answers which installed package's module the engine is evaluating at this
  * moment: its public name (`@acme/feature-tests`), or null for anything else
- * — a workspace module, the engine itself, or no module at all.
+ * — a project module, the engine itself, or no module at all.
  */
 export type FeatureNamespaceSource = () => string | null;
 
@@ -35,10 +35,14 @@ type NamespaceState = {
  * a package's file — a feature module or a helper beside it — is the
  * package's. No source installed (the browser host, the packer's in-process
  * engine, the tests) keys every feature by its plain id, as the author's
- * own workspace does.
+ * own project does.
  *
  * The state sits on a registry symbol, so a kernel copy other than the
  * server's own reads the same source and claims.
+ *
+ * Providers and outputs read the same source ({@link current}) where they
+ * are defined: a provider defined in a package's module is keyed by the
+ * package (`@acme/nest:sheets`) as its features are.
  */
 export class FeatureNamespaces {
   private static readonly SLOT: unique symbol = Symbol.for('fluidcad.feature-namespaces') as never;
@@ -72,6 +76,27 @@ export class FeatureNamespaces {
   }
 
   /**
+   * The public name of the installed package whose module is evaluating
+   * now, by asking the host's source; null for anything else (a project
+   * module, no module, or no source installed). What a provider or an
+   * output records where it is defined (`Provider.define`,
+   * `Output.define`), so the engine keys it by its package as it keys a
+   * feature class it claims.
+   */
+  static current(): string | null {
+    const source = FeatureNamespaces.state().source;
+    if (source === null) {
+      return null;
+    }
+    try {
+      const owner = source();
+      return typeof owner === 'string' && owner !== '' ? owner : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Install the host's stamp source (null removes it); answers the one it
    * replaces. While an installed package's module evaluates, it answers
    * that package's stamp — its name, version and tree hash
@@ -87,7 +112,7 @@ export class FeatureNamespaces {
 
   /**
    * The stamp of the installed package whose module is evaluating now (see
-   * {@link useStamp}), or null: a workspace module, no module, or no
+   * {@link useStamp}), or null: a project module, no module, or no
    * stamp source installed (the browser host, the tests).
    */
   static currentStamp(): string | null {

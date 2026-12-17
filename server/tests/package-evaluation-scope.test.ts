@@ -52,7 +52,7 @@ afterEach(() => {
 });
 
 describe('PackageEvaluationScope', () => {
-  it('holds each module\'s owner while its code runs: a package file\'s package, null for a workspace file', async () => {
+  it('holds each module\'s owner while its code runs: a package file\'s package, null for a project file', async () => {
     const base = new FakeEvaluator();
     const seen: string[] = [];
     base.modules.set('/ws/model.part.js', async ({ evaluate }) => {
@@ -100,11 +100,11 @@ describe('PackageEvaluationScope', () => {
     };
     base.modules.set('/library/@acme/kit/0.1.0/features/standoff.feature.js', slow('acme'));
     base.modules.set('/library/@bea-tools/kit/0.1.0/index.js', slow('bea'));
-    base.modules.set('/ws/other.js', slow('workspace'));
+    base.modules.set('/ws/other.js', slow('project'));
     const evaluator = scoped(base);
     await Promise.all(Object.keys(OWNERS).filter((f) => !f.includes('helpers')).concat('/ws/other.js')
       .map((file) => evaluator.runInlinedModule({} as ModuleRunnerContext, file, FakeEvaluator.node(file))));
-    expect(seen.sort()).toEqual(['acme:@acme/kit', 'bea:@bea-tools/kit', 'workspace:null']);
+    expect(seen.sort()).toEqual(['acme:@acme/kit', 'bea:@bea-tools/kit', 'project:null']);
   });
 
   it('evaluates modules it leaves to Node with no owner, and keeps the base evaluator\'s line offset', async () => {

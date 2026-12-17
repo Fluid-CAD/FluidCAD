@@ -47,7 +47,7 @@ function definePost(extra = 0) {
   return defineFeature(Post, { label: 'Post', group: 'create', call: ['height'] });
 }
 
-/** Another workspace feature, unchanged: a Ø8 pad under the prism, `thickness` thick. */
+/** Another project feature, unchanged: a Ø8 pad under the prism, `thickness` thick. */
 function definePad() {
   class Pad extends Feature.with({ thickness: { type: 'length', default: 1, min: 0 } }) {
     static id = 'acme.pad';

@@ -58,12 +58,12 @@ function validPartLocation(input: unknown): (PropertyPartTarget & { filePath: st
 export function createPropertyEditsRouter(
   fluidCadServer: FluidCadServer,
   dispatcher: FeatureEditDispatcher,
-  workspacePath = '',
+  projectPath = '',
 ): Router {
   const router = Router();
   // A rename or delete reaches every file that reads the property through
   // `.properties.<name>`, sent ahead of the declaring file's own edit.
-  const refactor = new DeclarationRefactor(fluidCadServer, workspacePath, dispatcher);
+  const refactor = new DeclarationRefactor(fluidCadServer, projectPath, dispatcher);
 
   async function dispatchPropertyEdit(res: Response, propertyEdit: PropertyEditSpec, declaringFile?: string): Promise<void> {
     // The edit follows the declaration's file, not the file on screen; a

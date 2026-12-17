@@ -48,6 +48,7 @@ function fake(index: ToolIndex, id: string, label: string, extra: Partial<QuickF
     iconSrc: extra.iconSrc ?? `icons/${label.toLowerCase()}.png`,
     shortcut: extra.shortcut,
     keywords: extra.keywords,
+    ...(extra.shortcutUnbound ? { shortcutUnbound: extra.shortcutUnbound } : {}),
     isAvailable: () => state.available,
     isDisabled: () => state.disabled,
     disabledReason: () => (state.disabled ? `${label} is busy` : null),
@@ -179,6 +180,113 @@ describe('ToolIndex', () => {
     ]));
   });
 
+  it('finds the sheet metal Tab by what other CAD tools call a first wall', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:tab', 'Tab', { tip: 'Make a flat wall of the sheet from a sketch', bench: 'Sheet Metal' });
+    fake(index, 'part:sheet-metal-rules', 'Rules', { tip: 'Set the sheet thickness, bend radius, K-factor and reliefs of the part', bench: 'Sheet Metal' });
+    for (const query of ['tab', 'base', 'base flange', 'face', 'plate', 'wall']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:tab');
+    }
+  });
+
+  it('finds the sheet metal Flange by what other CAD tools call a wall bent up from an edge', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:flange', 'Flange', { tip: 'Bend a wall up from an edge of a wall', bench: 'Sheet Metal' });
+    fake(index, 'part:sheet-metal-rules', 'Rules', { tip: 'Set the sheet thickness, bend radius, K-factor and reliefs of the part', bench: 'Sheet Metal' });
+    for (const query of ['flange', 'edge flange', 'wall', 'bend up', 'lip']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:flange');
+    }
+  });
+
+  it('finds the sheet metal Contour Flange by what other CAD tools call a sheet folded from a profile', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:contour-flange', 'Contour Flange', { tip: 'Fold an open sketch profile into walls and bends', bench: 'Sheet Metal' });
+    fake(index, 'part:flange', 'Flange', { tip: 'Bend a wall up from an edge of a wall', bench: 'Sheet Metal' });
+    for (const query of ['contour flange', 'profile', 'extrude sheet', 'channel', 'hat']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:contour-flange');
+    }
+  });
+
+  it('finds the sheet metal Lofted Flange by what it makes, Loft still first for a loft', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:lofted-flange', 'Lofted Flange', { tip: 'Join two sketch profiles with a sheet that unfolds: a square-to-round, a cone, a hopper', bench: 'Sheet Metal' });
+    fake(index, 'part:loft', 'Loft', { tip: 'Loft between profiles' });
+    fake(index, 'part:contour-flange', 'Contour Flange', { tip: 'Fold an open sketch profile into walls and bends', bench: 'Sheet Metal' });
+    fake(index, 'part:flange', 'Flange', { tip: 'Bend a wall up from an edge of a wall', bench: 'Sheet Metal' });
+    for (const query of ['lofted flange', 'transition', 'square to round', 'cone', 'hopper', 'duct']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:lofted-flange');
+    }
+    expect(index.search('loft').map(m => m.tool.id)[0]).toBe('part:loft');
+  });
+
+  it('finds the sheet metal Bend by what other CAD tools call a wall folded along a line drawn on it', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:bend', 'Bend', { tip: 'Fold a wall along a line drawn on it', bench: 'Sheet Metal' });
+    fake(index, 'part:contour-flange', 'Contour Flange', { tip: 'Fold an open sketch profile into walls and bends', bench: 'Sheet Metal' });
+    fake(index, 'part:flange', 'Flange', { tip: 'Bend a wall up from an edge of a wall', bench: 'Sheet Metal' });
+    fake(index, 'part:sheet-metal-rules', 'Rules', { tip: 'Set the sheet thickness, bend radius, K-factor and reliefs of the part', bench: 'Sheet Metal' });
+    for (const query of ['bend', 'fold', 'sketched bend', 'bend line', 'crease']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:bend');
+    }
+  });
+
+  it('finds the sheet metal Jog by what other CAD tools call a step of two opposite bends, Bend still first for a fold', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:jog', 'Jog', { tip: 'Step a wall along a line drawn on it: two opposite bends', bench: 'Sheet Metal' });
+    fake(index, 'part:bend', 'Bend', { tip: 'Fold a wall along a line drawn on it', bench: 'Sheet Metal' });
+    fake(index, 'part:flange', 'Flange', { tip: 'Bend a wall up from an edge of a wall', bench: 'Sheet Metal' });
+    fake(index, 'part:offset-curve', 'Offset', { tip: 'Offset a curve' });
+    fake(index, 'part:sheet-metal-rules', 'Rules', { tip: 'Set the sheet thickness, bend radius, K-factor and reliefs of the part', bench: 'Sheet Metal' });
+    for (const query of ['jog', 'joggle', 'offset bend', 'step', 'z bend']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:jog');
+    }
+    expect(index.search('fold').map(m => m.tool.id)[0]).toBe('part:bend');
+    expect(index.search('bend').map(m => m.tool.id)[0]).toBe('part:bend');
+  });
+
+  it('finds the sheet metal Hem by what other CAD tools call a border folded back on itself, Bend still first for a fold', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:hem', 'Hem', { tip: 'Fold the border of a wall back on itself', bench: 'Sheet Metal' });
+    fake(index, 'part:bend', 'Bend', { tip: 'Fold a wall along a line drawn on it', bench: 'Sheet Metal' });
+    fake(index, 'part:flange', 'Flange', { tip: 'Bend a wall up from an edge of a wall', bench: 'Sheet Metal' });
+    for (const query of ['hem', 'fold back', 'safe edge', 'curl', 'rolled edge']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:hem');
+    }
+    expect(index.search('fold').map(m => m.tool.id)[0]).toBe('part:bend');
+  });
+
+  it('finds the sheet metal Cut-out by its function name and by what other CAD tools call a cut through the sheet', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:cutout', 'Cut-out', { tip: 'Cut a sketch profile out of the walls, square to the sheet', bench: 'Sheet Metal' });
+    fake(index, 'part:hem', 'Hem', { tip: 'Fold the border of a wall back on itself', bench: 'Sheet Metal' });
+    fake(index, 'part:flat-pattern', 'Flat Pattern', { tip: 'Show the part unfolded beside the model, with its bend table', bench: 'Sheet Metal' });
+    fake(index, 'part:split', 'Split', { tip: 'Cut bodies in two with a plane, a surface or a curve' });
+    for (const query of ['cut-out', 'cutout', 'cut', 'normal cut', 'punch', 'laser cut', 'slot']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:cutout');
+    }
+    // The flat pattern is still what the laser cuts from.
+    expect(index.search('unfold').map(m => m.tool.id)[0]).toBe('part:flat-pattern');
+  });
+
+  it('finds the sheet metal Unbend and Rebend by what other CAD tools call laying bends flat and folding them back, Flat Pattern still first for an unfold and Bend for a fold', () => {
+    const index = new ToolIndex();
+    fake(index, 'part:unbend', 'Unbend', { tip: 'Lay bends flat to cut across them, then fold them back with Rebend', bench: 'Sheet Metal' });
+    fake(index, 'part:rebend', 'Rebend', { tip: 'Fold back the bends an unbend laid flat', bench: 'Sheet Metal' });
+    fake(index, 'part:flat-pattern', 'Flat Pattern', { tip: 'Show the part unfolded beside the model, with its bend table', bench: 'Sheet Metal' });
+    fake(index, 'part:bend', 'Bend', { tip: 'Fold a wall along a line drawn on it', bench: 'Sheet Metal' });
+    fake(index, 'part:hem', 'Hem', { tip: 'Fold the border of a wall back on itself', bench: 'Sheet Metal' });
+    for (const query of ['unbend', 'flatten bend', 'flatten', 'lay flat']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:unbend');
+    }
+    for (const query of ['rebend', 'refold', 'fold again']) {
+      expect(index.search(query).map(m => m.tool.id)[0], query).toBe('part:rebend');
+    }
+    expect(index.search('unfold').map(m => m.tool.id).slice(0, 2)).toEqual(['part:flat-pattern', 'part:unbend']);
+    expect(index.search('fold').map(m => m.tool.id)[0]).toBe('part:bend');
+    expect(index.search('fold').map(m => m.tool.id)).toContain('part:rebend');
+    expect(index.search('fold back').map(m => m.tool.id)[0]).toBe('part:hem');
+  });
+
   it('a second registration under an id replaces the first, and only the live entry can remove it', () => {
     const index = new ToolIndex();
     const a = fake(index, 'part:x', 'Old');
@@ -294,6 +402,29 @@ describe('QuickFindPopover', () => {
     sketch.click();
     expect(tools.sketch.runs).not.toHaveBeenCalled();
     expect(popover.isOpen).toBe(true);
+  });
+
+  // A package's shortcut that the app's keys, or another package's, hold (D19).
+  it('a tool whose shortcut is not bound says so, and why, in place of its keys', () => {
+    const index = new ToolIndex();
+    let unbound: string | null = 'Ctrl+K is not bound: FluidCAD uses it.';
+    fake(index, 'command:@acme/nest:nest', 'Nest <b>parts</b>', { bench: '@acme/nest', shortcut: 'mod+k', shortcutUnbound: () => unbound });
+    const { popover, type, el } = mount({ index });
+    popover.openAt({ x: 100, y: 100 });
+    type('nest');
+    const row = () => el()!.querySelector<HTMLElement>('[data-tool="command:@acme/nest:nest"]')!;
+    const note = row().querySelector<HTMLElement>('[data-ref="shortcut-unbound"]')!;
+    expect(note.textContent).toBe('Ctrl+K is not bound: FluidCAD uses it.');
+    expect(note.title).toBe('Ctrl+K is not bound: FluidCAD uses it.');
+    expect(row().querySelector('kbd')).toBeNull();
+    // A package's title is text, never markup.
+    expect(row().querySelector('b')).toBeNull();
+    expect(row().textContent).toContain('Nest <b>parts</b>');
+
+    unbound = null;
+    type('nes');
+    expect(row().querySelector('[data-ref="shortcut-unbound"]')).toBeNull();
+    expect(row().querySelector('kbd')!.textContent).toBe('mod+k');
   });
 
   it('typing lists the matching tools with their chord; Enter runs the first, the arrows move the highlight', () => {

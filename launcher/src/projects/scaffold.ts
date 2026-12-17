@@ -11,7 +11,7 @@ import type { FolderState } from '../start/contract.ts';
  * (`init.js`, an empty `part1.part.js`, `jsconfig.json`, a `fluidcad.json` pin,
  * and a `.gitignore` keeping `.fluidcad/` out of git) —
  * and the folder may not exist yet: it is created first. A new package
- * workspace is `fluidcad init --package @handle/name` in the same folder: the
+ * project is `fluidcad init --package @handle/name` in the same folder: the
  * engine lays its package layout out, and this launcher knows nothing of it
  * beyond the flag it passes.
  *
@@ -85,14 +85,14 @@ export class ScaffoldError extends Error {
 }
 
 export type ScaffoldOptions = {
-  /** Set a package workspace up, named `@handle/name`, instead of a plain project. */
+  /** Set a package project up, named `@handle/name`, instead of a plain project. */
   package?: string;
 };
 
 /**
  * Set a project up in `folder`: create the folder if it does not exist, then
  * run `fluidcad init` in it (`fluidcad init --package <name>` for a package
- * workspace). A folder that already holds a project is left as
+ * project). A folder that already holds a project is left as
  * it is — asking twice (a retry after the engine failed to start, a reloaded
  * tab) must not fail on the project the first call made. Any other non-empty
  * folder is refused: `init` would scatter its files among someone else's.

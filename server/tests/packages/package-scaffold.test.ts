@@ -14,14 +14,14 @@ import { readProjectConfig } from '../../src/project-config.ts';
 // the way a package ships (U4), with the block; and the refusals that keep
 // it from touching a folder it shouldn't.
 
-let workspace: string;
+let project: string;
 
 const OPTIONS = { name: '@acme/kit', unit: null, engineVersion: '0.0.47' };
 
-const read = (rel: string) => fs.readFileSync(path.join(workspace, rel), 'utf8');
+const read = (rel: string) => fs.readFileSync(path.join(project, rel), 'utf8');
 
-/** Every entry under the workspace, workspace-relative POSIX, folders with a trailing slash, sorted. */
-function tree(dir = workspace, prefix = ''): string[] {
+/** Every entry under the project, project-relative POSIX, folders with a trailing slash, sorted. */
+function tree(dir = project, prefix = ''): string[] {
   const out: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const rel = `${prefix}${entry.name}`;
@@ -50,16 +50,16 @@ function refusal(run: () => unknown): ProjectScaffoldError {
 }
 
 beforeEach(() => {
-  workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-package-scaffold-'));
+  project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-package-scaffold-'));
 });
 
 afterEach(() => {
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 describe('PackageScaffold.write', () => {
   it('writes the project files in the package layout, the README and the block, and returns the plan', () => {
-    const written = PackageScaffold.write(workspace, OPTIONS);
+    const written = PackageScaffold.write(project, OPTIONS);
 
     expect(written).toEqual(PackageScaffold.plan());
     expect(written).toEqual(['init.js', 'fluidcad.json', 'parts/part1.part.js', 'features/', 'assemblies/', 'README.md', 'jsconfig.json', '.gitignore']);
@@ -74,21 +74,21 @@ describe('PackageScaffold.write', () => {
   });
 
   it('is a package the engine reads, whose one export is the starter part', () => {
-    PackageScaffold.write(workspace, OPTIONS);
+    PackageScaffold.write(project, OPTIONS);
 
-    const config = readProjectConfig(workspace);
+    const config = readProjectConfig(project);
     expect(config.package).toEqual({ name: '@acme/kit', version: PackageAuthoring.INITIAL_VERSION });
     expect(config.problems).toBeUndefined();
-    expect(PackageLayout.exportsOf(workspace)).toEqual(['parts/part1.part.js']);
-    expect(PackageLayout.misplacedIn(workspace)).toEqual([]);
+    expect(PackageLayout.exportsOf(project)).toEqual(['parts/part1.part.js']);
+    expect(PackageLayout.misplacedIn(project)).toEqual([]);
   });
 
   it('writes the unit between the pin and the block when one is asked for', () => {
-    PackageScaffold.write(workspace, { ...OPTIONS, unit: 'in' });
+    PackageScaffold.write(project, { ...OPTIONS, unit: 'in' });
 
     expect(JSON.parse(read('fluidcad.json'))).toEqual({ engine: '0.0.47', unit: 'in', package: { name: '@acme/kit', version: '1.0.0' } });
     expect(Object.keys(JSON.parse(read('fluidcad.json')))).toEqual(['engine', 'unit', 'package']);
-    expect(readProjectConfig(workspace).unit).toBe('in');
+    expect(readProjectConfig(project).unit).toBe('in');
   });
 
   it('starts at the version package init starts at', () => {
@@ -97,47 +97,47 @@ describe('PackageScaffold.write', () => {
   });
 
   it('refuses a name without its scope with the sentence saying to add the handle, writing nothing', () => {
-    const err = refusal(() => PackageScaffold.write(workspace, { ...OPTIONS, name: 'kit' }));
+    const err = refusal(() => PackageScaffold.write(project, { ...OPTIONS, name: 'kit' }));
 
     expect(err.message).toBe('"name" "kit" needs your hub handle as its scope: write "@<your-handle>/kit".');
     expect(tree()).toEqual([]);
   });
 
   it('refuses a name that follows neither grammar with the rule, writing nothing', () => {
-    const err = refusal(() => PackageScaffold.write(workspace, { ...OPTIONS, name: '@acme/3d-kit' }));
+    const err = refusal(() => PackageScaffold.write(project, { ...OPTIONS, name: '@acme/3d-kit' }));
 
     expect(err.message).toBe(`"@acme/3d-kit" is not a package name: ${PackageName.RULE}.`);
     expect(tree()).toEqual([]);
   });
 
   it('refuses a folder that holds anything visible, naming it, and writes nothing', () => {
-    fs.writeFileSync(path.join(workspace, 'notes.txt'), 'x');
+    fs.writeFileSync(path.join(project, 'notes.txt'), 'x');
 
-    const err = refusal(() => PackageScaffold.write(workspace, OPTIONS));
+    const err = refusal(() => PackageScaffold.write(project, OPTIONS));
 
     expect(err.message).toBe('This directory is not empty (notes.txt). A new package needs an empty directory.');
     expect(tree()).toEqual(['notes.txt']);
   });
 
   it('refuses a project folder the same way, listing three entries and counting the rest', () => {
-    ProjectScaffold.write(workspace, { unit: null, engineVersion: '0.0.47' });
+    ProjectScaffold.write(project, { unit: null, engineVersion: '0.0.47' });
     const before = tree();
 
-    const err = refusal(() => PackageScaffold.write(workspace, OPTIONS));
+    const err = refusal(() => PackageScaffold.write(project, OPTIONS));
 
     expect(err.message).toBe('This directory is not empty (fluidcad.json, init.js, jsconfig.json and 1 more). A new package needs an empty directory.');
     expect(tree()).toEqual(before);
   });
 
   it('lets dot-entries be: a .git folder stays, and a .gitignore gains the line', () => {
-    fs.mkdirSync(path.join(workspace, '.git'));
-    fs.writeFileSync(path.join(workspace, '.gitignore'), 'node_modules/\n');
+    fs.mkdirSync(path.join(project, '.git'));
+    fs.writeFileSync(path.join(project, '.gitignore'), 'node_modules/\n');
 
-    const written = PackageScaffold.write(workspace, OPTIONS);
+    const written = PackageScaffold.write(project, OPTIONS);
 
     expect(written).toEqual(PackageScaffold.plan());
     expect(read('.gitignore')).toBe('node_modules/\n.fluidcad/\n');
-    expect(fs.existsSync(path.join(workspace, '.git'))).toBe(true);
+    expect(fs.existsSync(path.join(project, '.git'))).toBe(true);
   });
 
   it('names the layout folders from PackageLayout', () => {

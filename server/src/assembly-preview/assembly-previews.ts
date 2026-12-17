@@ -8,7 +8,7 @@ import type { GeneratedRenderReport } from '../../../lib/dist/index.js';
 import { CompileErrors } from '../fluidcad-server/compile-errors.ts';
 import { RenderClock } from '../fluidcad-server/render-clock.ts';
 import type { SceneRenderedData } from '../fluidcad-server/render-types.ts';
-import { scenePreviewFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/scene-summary.ts';
+import { sceneFactFields, scenePreviewFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/scene-summary.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { PackageAdoption, type PackageAdoptionPlan } from '../packages/package-adoption.ts';
 import type { PackageDependencies } from '../project-config.ts';
@@ -32,7 +32,7 @@ export type AssemblyPreviewDeps = {
   /** Applies a writer's spec in memory exactly as the editor's round trip will (`FeatureEditDispatcher.applyInMemory`). */
   edits: Pick<FeatureEditDispatcher, 'applyInMemory'>;
   /** The project (empty: no packages to pin). */
-  workspacePath: string;
+  projectPath: string;
   /** Hand a message to every page; answers its size in bytes when it can (the core's broadcast). */
   broadcast: (msg: ServerToUIMessage) => number | void;
   versions: RenderVersions;
@@ -345,7 +345,7 @@ export class AssemblyPreviews {
    * or why the writer (or the pin its Apply writes) would refuse it.
    */
   private async edited(request: AssemblyPreviewBody, active: ActivePreview): Promise<{ code: string; pins: PackageDependencies } | DispatchRefusal> {
-    const plan = AssemblyPreviewRequest.plan(request, active.file, this.deps.workspacePath);
+    const plan = AssemblyPreviewRequest.plan(request, active.file, this.deps.projectPath);
     if ('status' in plan) {
       return plan;
     }
@@ -364,14 +364,14 @@ export class AssemblyPreviews {
     }
     const pins: PackageDependencies = {};
     for (const owner of plan.adoptions) {
-      if (!this.deps.workspacePath) {
+      if (!this.deps.projectPath) {
         break;
       }
       const key = `${owner.name}@${owner.version}`;
       let pin = active.pins.get(key);
       if (!pin) {
         try {
-          pin = await PackageAdoption.planForUse(this.deps.workspacePath, owner.name, owner.version);
+          pin = await PackageAdoption.planForUse(this.deps.projectPath, owner.name, owner.version);
         } catch (err) {
           const refusal = PackageAdoption.refusal(err);
           if (refusal) {
@@ -433,6 +433,7 @@ export class AssemblyPreviews {
       breakpointHit: data.breakpointHit,
       objectWarnings: data.objectWarnings,
       ...(data.assembly ? { assembly: data.assembly } : {}),
+      ...sceneFactFields(data),
       ...scenePreviewFields(data),
     };
   }

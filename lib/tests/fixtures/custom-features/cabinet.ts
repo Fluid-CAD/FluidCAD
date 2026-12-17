@@ -48,7 +48,7 @@ export type CabinetVariant = {
 };
 
 /**
- * The cabinet class, made anew on every call — a workspace module is
+ * The cabinet class, made anew on every call — a project module is
  * evaluated again on every render — with the count of its builds by part
  * type, and each build's part type and detail tier in build order
  * (`'door:preview'`).

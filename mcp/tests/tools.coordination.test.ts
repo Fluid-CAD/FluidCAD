@@ -20,7 +20,7 @@ let fakePort = 0;
 
 function entry(overrides: Partial<RegistryEntry> = {}): RegistryEntry {
   return {
-    workspacePath: '/tmp/ws-mcp-coord',
+    projectPath: '/tmp/ws-mcp-coord',
     port: fakePort,
     pid: process.pid,
     version: '0.0.33',
@@ -43,7 +43,7 @@ function startFakeServer(): Promise<number> {
         res.end(JSON.stringify({
           ok: true,
           version: '0.0.33',
-          workspacePath: '/tmp/ws-mcp-coord',
+          projectPath: '/tmp/ws-mcp-coord',
           startedAt: 'x',
           pid: process.pid,
         }));

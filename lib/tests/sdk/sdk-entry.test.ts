@@ -4,7 +4,11 @@ import path from "path";
 import * as sdk from "../../sdk/index.js";
 import * as kernel from "../../sdk/kernel.js";
 import * as occt from "../../sdk/occt.js";
+import * as root from "../../index.js";
 import { registerBuilder } from "../../index.js";
+import { Provider } from "../../sdk/provider.js";
+import { Output } from "../../sdk/output.js";
+import { SDK_MINOR, SDK_MINOR_SINCE, SDK_REVISION_SINCE, SDK_SINCE } from "../../sdk/version.js";
 import { ENGINE_NAMESPACE_SPECIFIERS, engineShimModuleSource } from "../../browser/index.js";
 
 const PACKAGE_JSON = path.resolve(import.meta.dirname, "../../../package.json");
@@ -13,15 +17,53 @@ const PACKAGE_JSON = path.resolve(import.meta.dirname, "../../../package.json");
 const HOST_ONLY_EXPORTS = ["./server", "./server/api", "./browser", "./viewer-ui", "./viewer-ui/style.css"];
 
 describe("the fluidcad/sdk entry points", () => {
-  it("export Feature, defineFeature, definePart, Generator, defineAssembly, registerBuilder, parseCall and SDK_VERSION, never SceneObject", () => {
-    expect(Object.keys(sdk).sort()).toEqual(["Feature", "Generator", "SDK_VERSION", "defineAssembly", "defineFeature", "definePart", "parseCall", "registerBuilder"]);
+  it("export Feature, defineFeature, definePart, Generator, defineAssembly, registerBuilder, parseCall, SDK_VERSION, and the provider and output API, never SceneObject", () => {
+    expect(Object.keys(sdk).sort()).toEqual([
+      "Feature", "Generator", "OutputRefusal", "ProviderArgsError", "SDK_VERSION", "defineAssembly", "defineFeature", "defineOutput",
+      "definePart", "defineProvider", "parseCall", "registerBuilder",
+    ]);
     expect(sdk.registerBuilder).toBe(registerBuilder);
     expect(Object.keys(kernel)).not.toContain("SceneObject");
+  });
+
+  it("export what a package's provider modules write with, and never the registries: the engine registers what a module exports", () => {
+    const provider = sdk.defineProvider({ id: "object-count", compute: ({ scene }) => scene.getAllSceneObjects().length });
+    expect(Provider.is(provider)).toBe(true);
+    const output = sdk.defineOutput({
+      id: "object-list", title: "Object list", formats: ["json"], from: provider,
+      write: (data, _options, _format, { baseName }) => ({ files: [{ fileName: `${baseName}.json`, data: JSON.stringify(data), mime: "application/json" }] }),
+    });
+    expect(Output.is(output)).toBe(true);
+    expect(new sdk.ProviderArgsError("no").name).toBe("ProviderArgsError");
+    expect(new sdk.OutputRefusal("no", 422).status).toBe(422);
+    for (const internal of ["Providers", "Outputs", "Provider", "Output", "UnknownProviderError", "UnknownOutputError"]) {
+      expect(Object.keys(sdk)).not.toContain(internal);
+    }
+  });
+
+  it("leave the root entry to the engine and its hosts: the provider API is the SDK's alone", () => {
+    for (const name of ["defineProvider", "defineOutput", "ProviderArgsError", "OutputRefusal", "Provider", "Output"]) {
+      expect(Object.keys(root), name).not.toContain(name);
+    }
   });
 
   it("name the SDK version a package records: a positive integer, bumped only on a breaking SDK change", () => {
     expect(Number.isInteger(sdk.SDK_VERSION)).toBe(true);
     expect(sdk.SDK_VERSION).toBeGreaterThanOrEqual(1);
+  });
+
+  it("name the first FluidCAD of every minor revision, the current one's SDK_MINOR_SINCE, none older than the one before it", () => {
+    const revisions = Object.keys(SDK_REVISION_SINCE).map(Number).sort((a, b) => a - b);
+    expect(revisions).toEqual(Array.from({ length: SDK_MINOR + 1 }, (_, revision) => revision));
+    expect(SDK_REVISION_SINCE[0]).toBe(SDK_SINCE);
+    expect(SDK_REVISION_SINCE[SDK_MINOR]).toBe(SDK_MINOR_SINCE);
+    const parts = (version: string) => version.split(".").map(Number);
+    for (const revision of revisions.slice(1)) {
+      const [before, since] = [parts(SDK_REVISION_SINCE[revision - 1]), parts(SDK_REVISION_SINCE[revision])];
+      const order = before.map((n, i) => n - since[i]).find(d => d !== 0) ?? 0;
+      expect(order, `revision ${revision}`).toBeLessThanOrEqual(0);
+    }
+    expect(Object.isFrozen(SDK_REVISION_SINCE)).toBe(true);
   });
 
   it("keep the unstable kernel to the surface the standoff builds with, and the wrappers raw shapes come back into", () => {
@@ -46,6 +88,8 @@ describe("the fluidcad/sdk entry points", () => {
     expect(engineShimModuleSource("fluidcad/sdk")).toContain("export const Generator =");
     expect(engineShimModuleSource("fluidcad/sdk")).toContain("export const defineAssembly =");
     expect(engineShimModuleSource("fluidcad/sdk")).toContain("export const SDK_VERSION =");
+    expect(engineShimModuleSource("fluidcad/sdk")).toContain("export const defineProvider =");
+    expect(engineShimModuleSource("fluidcad/sdk")).toContain("export const defineOutput =");
     expect(engineShimModuleSource("fluidcad/sdk/kernel")).toContain("export const Primitives =");
     expect(engineShimModuleSource("fluidcad/sdk/occt")).toContain("export const OccScope =");
   });

@@ -1,7 +1,7 @@
 import { join } from 'path';
 import { readFile } from 'fs/promises';
 import { normalizePath } from '../normalize-path.ts';
-import { WorkspaceFiles } from '../files/workspace-files.ts';
+import { ProjectFiles } from '../files/project-files.ts';
 import { isScriptPath, readDeclaredUnit } from '../file-unit.ts';
 import type { LengthUnit } from '../project-config.ts';
 import { PackageOffers, type PackageRef } from '../packages/package-offers.ts';
@@ -16,7 +16,7 @@ const EXPORT_DECL = /\bexport\b/;
 const GENERATED_CALL = /\b(?:definePart|defineAssembly)\s*\(/;
 
 export type CatalogFileEntry = {
-  /** Workspace-relative path, for display; a package's file reads `@scope/name/<module>`. */
+  /** Project-relative path, for display; a package's file reads `@scope/name/<module>`. */
   path: string;
   absPath: string;
   /**
@@ -30,13 +30,13 @@ export type CatalogFileEntry = {
    * The installed package the file belongs to, and whether the project
    * pins it (`dependency`) or it is a library offer (`library`, K7) —
    * inserting a part from one pins the package first. Absent for the
-   * workspace's own files.
+   * project's own files.
    */
   package?: PackageRef;
 };
 
 /**
- * The workspace's candidate files: every FluidCAD script (gitignore honored,
+ * The project's candidate files: every FluidCAD script (gitignore honored,
  * node_modules/dot-dirs pruned) that can hold something insertable — a
  * part-kind file mentioning `part(` or `definePart(`, or an `.assembly.js`
  * file declaring exports (exported factories and `defineAssembly`
@@ -49,18 +49,18 @@ export type CatalogFileEntry = {
  * a generated part or assembly (the assembly toolbar's Custom dropdown).
  */
 export async function listCandidateFiles(
-  workspacePath: string,
+  projectPath: string,
   readContent?: (absPath: string) => string | null,
   projectUnit: LengthUnit = 'mm',
   options: { generatedOnly?: boolean } = {},
 ): Promise<CatalogFileEntry[]> {
-  const relFiles = await WorkspaceFiles.collect(workspacePath);
+  const relFiles = await ProjectFiles.collect(projectPath);
   const out: CatalogFileEntry[] = [];
   for (const rel of relFiles) {
     if (!isScriptPath(rel)) {
       continue;
     }
-    const absPath = normalizePath(join(workspacePath, rel));
+    const absPath = normalizePath(join(projectPath, rel));
     let content = readContent?.(absPath) ?? null;
     if (content === null) {
       try {
@@ -85,7 +85,7 @@ export async function listCandidateFiles(
 
 /**
  * The installed packages' part files the Insert dialog lists beside the
- * workspace's (research §5): every module holding a part or assembly the
+ * project's (research §5): every module holding a part or assembly the
  * package exports, of each package the project's catalogs offer
  * ({@link PackageOffers}: the pinned ones, then the library's newest
  * unpinned ones). Read from the manifests — nothing is evaluated until the
@@ -99,9 +99,9 @@ export class PackagePartFiles {
    * generated definition (`definitionKind: 'generated'`) — what the
    * assembly toolbar's Custom dropdown lists.
    */
-  static list(workspacePath: string, options: { generatedOnly?: boolean } = {}): CatalogFileEntry[] {
+  static list(projectPath: string, options: { generatedOnly?: boolean } = {}): CatalogFileEntry[] {
     const out: CatalogFileEntry[] = [];
-    for (const offer of PackageOffers.of(workspacePath || null)) {
+    for (const offer of PackageOffers.of(projectPath || null)) {
       if (offer.problem !== undefined) {
         continue;
       }

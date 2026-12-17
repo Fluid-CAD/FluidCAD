@@ -20,11 +20,11 @@ export type ViewerAnimation = {
 };
 
 export type ViewerModel = {
-  /** Workspace files by path. One entry is enough for a single-file model. */
+  /** Project files by path. One entry is enough for a single-file model. */
   files: Record<string, string>;
   /** Which file the scene is built from. The suffix picks part vs assembly. */
   entry: string;
-  /** Optional workspace label, shown only by hosts that mount the top bar. */
+  /** Optional project label, shown only by hosts that mount the top bar. */
   name?: string;
   /** Omission clears animation when switching models. */
   animation?: ViewerAnimation | null;

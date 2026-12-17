@@ -162,8 +162,8 @@ describe('the start page', () => {
   });
 
   it('serves a preview by its hashed name only', async () => {
-    const workspace = path.join(root, 'projects', 'bracket');
-    const file = thumbnailFileFor(workspace);
+    const project = path.join(root, 'projects', 'bracket');
+    const file = thumbnailFileFor(project);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, 'png');
     const ok = await api(`/thumbnails/${path.basename(file)}?v=1`);
@@ -180,11 +180,11 @@ describe('projects', () => {
     const check = await (await post('/api/folders/check', { parent, name: 'bracket' })).json();
     expect(check).toEqual({ path: path.join(parent, 'bracket'), state: 'missing' });
 
-    const workspace = check.path;
+    const project = check.path;
     const events = readEvents((seen) => seen.some((entry) => entry.event === 'session' && entry.data.view.phase === 'running'));
     // The stream is listening before the open, as a project's tab makes sure it is.
     await new Promise((resolve) => setTimeout(resolve, 100));
-    const opened = await (await post('/api/sessions', { path: workspace, create: true })).json();
+    const opened = await (await post('/api/sessions', { path: project, create: true })).json();
     expect(opened).toMatchObject({ phase: 'opening', status: { step: 'creating' } });
 
     const seen = await events;
@@ -194,40 +194,40 @@ describe('projects', () => {
     expect(steps).toEqual(['creating', 'resolving', 'starting']);
     expect(seen.some((entry) => entry.event === 'changed')).toBe(true);
 
-    const view = await (await api(`/api/sessions?${new URLSearchParams({ path: workspace })}`)).json();
+    const view = await (await api(`/api/sessions?${new URLSearchParams({ path: project })}`)).json();
     expect(view).toMatchObject({ phase: 'running', version: '0.0.50' });
     const { projects } = await (await api('/api/start/projects')).json();
-    expect(projects).toMatchObject([{ path: workspace, open: true, engine: '0.0.50', latest: true }]);
+    expect(projects).toMatchObject([{ path: project, open: true, engine: '0.0.50', latest: true }]);
 
-    const pid = fakeEnginePid(workspace);
+    const pid = fakeEnginePid(project);
     await server.close();
     await processGone(pid);
   });
 
-  it('sets a new package workspace up when the create request names one, and badges it', async () => {
+  it('sets a new package project up when the create request names one, and badges it', async () => {
     const parent = path.join(root, 'projects');
     fs.mkdirSync(parent, { recursive: true });
-    const workspace = path.join(parent, 'kit');
+    const project = path.join(parent, 'kit');
     const events = readEvents((seen) => seen.some((entry) => entry.event === 'session' && entry.data.view.phase === 'running'));
     await new Promise((resolve) => setTimeout(resolve, 100));
-    const opened = await (await post('/api/sessions', { path: workspace, create: true, package: '@acme/kit' })).json();
+    const opened = await (await post('/api/sessions', { path: project, create: true, package: '@acme/kit' })).json();
     expect(opened).toMatchObject({ phase: 'opening', status: { step: 'creating', package: '@acme/kit' } });
     await events;
-    expect(JSON.parse(fs.readFileSync(path.join(workspace, 'fluidcad.json'), 'utf8')).package).toEqual({ name: '@acme/kit', version: '0.1.0' });
-    expect(fs.existsSync(path.join(workspace, 'parts', 'part1.part.js'))).toBe(true);
+    expect(JSON.parse(fs.readFileSync(path.join(project, 'fluidcad.json'), 'utf8')).package).toEqual({ name: '@acme/kit', version: '0.1.0' });
+    expect(fs.existsSync(path.join(project, 'parts', 'part1.part.js'))).toBe(true);
     const { projects } = await (await api('/api/start/projects')).json();
-    expect(projects).toMatchObject([{ path: workspace, open: true, package: { name: '@acme/kit', version: '0.1.0' } }]);
-    const pid = fakeEnginePid(workspace);
+    expect(projects).toMatchObject([{ path: project, open: true, package: { name: '@acme/kit', version: '0.1.0' } }]);
+    const pid = fakeEnginePid(project);
     await server.close();
     await processGone(pid);
   });
 
   it('refuses a package name that is not @handle/name before anything is created', async () => {
-    const workspace = path.join(root, 'projects', 'kit');
-    const response = await post('/api/sessions', { path: workspace, create: true, package: 'kit' });
+    const project = path.join(root, 'projects', 'kit');
+    const response = await post('/api/sessions', { path: project, create: true, package: 'kit' });
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: '"kit" is not a package name: expected @handle/name.' });
-    expect(fs.existsSync(workspace)).toBe(false);
+    expect(fs.existsSync(project)).toBe(false);
   });
 
   it('refuses paths that are not absolute, and says why', async () => {
@@ -301,7 +301,7 @@ describe('a projects folder', () => {
     }
     fs.mkdirSync(path.join(projectsDir, 'notes'));
     expect(server.projectsRoot).toBe(projectsDir);
-    const hello = await (await post('/api/start/hello', { protocol: 4 })).json();
+    const hello = await (await post('/api/start/hello', { protocol: 5 })).json();
     expect(hello).toMatchObject({ ok: true, projectsRoot: projectsDir });
     const { projects } = await (await api('/api/start/projects')).json();
     expect(projects).toMatchObject([
@@ -314,22 +314,22 @@ describe('a projects folder', () => {
     await restartWithRoot();
     const elsewhere = path.join(root, 'elsewhere');
     const nested = path.join(projectsDir, 'bracket', 'inner');
-    for (const workspace of [elsewhere, nested, projectsDir, path.join(projectsDir, '..', 'elsewhere')]) {
+    for (const project of [elsewhere, nested, projectsDir, path.join(projectsDir, '..', 'elsewhere')]) {
       const responses = [
-        await post('/api/sessions', { path: workspace, create: true }),
-        await post('/api/sessions', { path: workspace }),
-        await api(`/api/sessions?${new URLSearchParams({ path: workspace })}`),
-        await post('/api/sessions/retry', { path: workspace }),
-        await post('/api/sessions/cancel', { path: workspace }),
-        await post('/api/start/close', { path: workspace }),
-        await post('/api/start/forget', { path: workspace }),
-        await post('/api/start/apply-pin', { path: workspace, version: '0.0.50' }),
-        await post('/api/start/preview-upgrade', { path: workspace, version: '0.0.50' }),
-        await api(`/api/start/engine-options?${new URLSearchParams({ path: workspace })}`),
-        await post('/api/folders/check', { path: workspace }),
+        await post('/api/sessions', { path: project, create: true }),
+        await post('/api/sessions', { path: project }),
+        await api(`/api/sessions?${new URLSearchParams({ path: project })}`),
+        await post('/api/sessions/retry', { path: project }),
+        await post('/api/sessions/cancel', { path: project }),
+        await post('/api/start/close', { path: project }),
+        await post('/api/start/forget', { path: project }),
+        await post('/api/start/apply-pin', { path: project, version: '0.0.50' }),
+        await post('/api/start/preview-upgrade', { path: project, version: '0.0.50' }),
+        await api(`/api/start/engine-options?${new URLSearchParams({ path: project })}`),
+        await post('/api/folders/check', { path: project }),
       ];
       for (const response of responses) {
-        expect(response.status, `${response.url} for ${workspace}`).toBe(400);
+        expect(response.status, `${response.url} for ${project}`).toBe(400);
         expect((await response.json()).error).toContain('is not a project in the projects folder');
       }
     }
@@ -371,17 +371,17 @@ describe('a projects folder', () => {
 
   it('creates a new project in the folder by its name, and lists it as opened', async () => {
     await restartWithRoot();
-    const workspace = path.join(projectsDir, 'bracket');
+    const project = path.join(projectsDir, 'bracket');
     const events = readEvents((seen) => seen.some((entry) => entry.event === 'session' && entry.data.view.phase === 'running'));
     await new Promise((resolve) => setTimeout(resolve, 100));
-    const opened = await (await post('/api/sessions', { path: workspace, create: true })).json();
+    const opened = await (await post('/api/sessions', { path: project, create: true })).json();
     expect(opened).toMatchObject({ phase: 'opening', status: { step: 'creating' } });
     await events;
-    expect(fs.existsSync(path.join(workspace, 'init.js'))).toBe(true);
+    expect(fs.existsSync(path.join(project, 'init.js'))).toBe(true);
     const { projects } = await (await api('/api/start/projects')).json();
-    expect(projects).toMatchObject([{ path: workspace, name: 'bracket', open: true, engine: '0.0.50' }]);
+    expect(projects).toMatchObject([{ path: project, name: 'bracket', open: true, engine: '0.0.50' }]);
     expect(projects[0].lastOpenedAt).not.toBe('');
-    const pid = fakeEnginePid(workspace);
+    const pid = fakeEnginePid(project);
     await server.close();
     await processGone(pid);
   });
@@ -389,20 +389,20 @@ describe('a projects folder', () => {
 
 describe('the proxy in front of each engine', () => {
   /** Open `name` under `parent` on the fake engine, and wait until it runs. */
-  async function openProject(parent: string, name: string): Promise<{ workspace: string; id: string }> {
+  async function openProject(parent: string, name: string): Promise<{ project: string; id: string }> {
     fs.mkdirSync(parent, { recursive: true });
-    const workspace = path.join(parent, name);
+    const project = path.join(parent, name);
     const running = readEvents((seen) => seen.some((entry) => entry.event === 'session' && entry.data.view.phase === 'running'));
     await new Promise((resolve) => setTimeout(resolve, 100));
-    await post('/api/sessions', { path: workspace, create: true });
+    await post('/api/sessions', { path: project, create: true });
     const seen = await running;
     const view = seen.find((entry) => entry.event === 'session' && entry.data.view.phase === 'running')!.data.view;
     const id = decodeURIComponent(/^\/p\/([^/]+)\/$/.exec(view.url)![1]);
-    return { workspace, id };
+    return { project, id };
   }
 
   it('sends a project\'s tab to /p/<id>/, and forwards the page and its calls to the engine on loopback', async () => {
-    const { workspace, id } = await openProject(path.join(root, 'projects'), 'bracket');
+    const { project, id } = await openProject(path.join(root, 'projects'), 'bracket');
     expect(id).toMatch(/^bracket-[0-9a-f]{8}$/);
     const page = await api(`/p/${id}/`);
     expect(page.status).toBe(200);
@@ -415,7 +415,7 @@ describe('the proxy in front of each engine', () => {
     expect(bare.status).toBe(302);
     expect(bare.headers.get('location')).toBe(`/p/${id}/?file=a`);
     // The engine's environment does not expose it, whatever the launcher's says.
-    expect(fs.readFileSync(path.join(workspace, '.engine-host'), 'utf8')).toBe('');
+    expect(fs.readFileSync(path.join(project, '.engine-host'), 'utf8')).toBe('');
   });
 
   it('refuses what the start server refuses: no cookie, or a change from another site', async () => {
@@ -435,13 +435,13 @@ describe('the proxy in front of each engine', () => {
   });
 
   it('sends a tab whose project is not running back to the start page for it, and answers a call with 503', async () => {
-    const { workspace, id } = await openProject(path.join(root, 'projects'), 'bracket');
-    expect(await (await post('/api/start/close', { path: workspace })).json()).toEqual({ ok: true });
+    const { project, id } = await openProject(path.join(root, 'projects'), 'bracket');
+    expect(await (await post('/api/start/close', { path: project })).json()).toEqual({ ok: true });
     const call = await api(`/p/${id}/api/files/tree`);
     expect(call.status).toBe(503);
     const navigation = await api(`/p/${id}/`, { redirect: 'manual', headers: { accept: 'text/html', 'sec-fetch-dest': 'document' } });
     expect(navigation.status).toBe(302);
-    expect(navigation.headers.get('location')).toBe(`/?${new URLSearchParams({ project: workspace })}`);
+    expect(navigation.headers.get('location')).toBe(`/?${new URLSearchParams({ project: project })}`);
     const unknown = await api('/p/nobody/', { redirect: 'manual', headers: { accept: 'text/html', 'sec-fetch-dest': 'document' } });
     expect(unknown.status).toBe(503);
   });

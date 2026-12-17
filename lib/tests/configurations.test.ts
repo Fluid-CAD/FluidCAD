@@ -773,7 +773,7 @@ describe("BrowserEngineHost.setConfiguration", () => {
 
   it("mirrors setParam: the row on the next pass, overrides on top, the table in the result", async () => {
     await host.init();
-    host.setWorkspace({ "plate.part.js": "unused-by-this-evaluator" }, "plate.part.js");
+    host.setProject({ "plate.part.js": "unused-by-this-evaluator" }, "plate.part.js");
     host.setModuleEvaluator(evaluator);
 
     // The literals by default, the table reported next to params.

@@ -90,7 +90,7 @@ describe("BrowserEngineHost", () => {
   });
 
   it("renders a model with params and no object errors", async () => {
-    host.setWorkspace({ "model.fluid.js": "unused-by-this-evaluator" }, "model.fluid.js");
+    host.setProject({ "model.fluid.js": "unused-by-this-evaluator" }, "model.fluid.js");
     host.setModuleEvaluator(modelEvaluator);
     const outcome = await host.render();
     expect(outcome.compileError).toBeNull();
@@ -156,7 +156,7 @@ describe("BrowserEngineHost", () => {
 
   it("runs an exported assembly() definition at root scope — a sub-assembly file renders standalone", async () => {
     host.unloadModel();
-    host.setWorkspace({ "piston.assembly.js": "unused" }, "piston.assembly.js");
+    host.setProject({ "piston.assembly.js": "unused" }, "piston.assembly.js");
     const defineParts = () => ({
       base: part("Base", () => {
         sketch("xy", () => { testRect(60, 40, { at: [-30, -20] }); });
@@ -181,7 +181,7 @@ describe("BrowserEngineHost", () => {
 
     // A bare, unexported definition is still the "never rendered" error.
     host.unloadModel();
-    host.setWorkspace({ "piston.assembly.js": "unused" }, "piston.assembly.js");
+    host.setProject({ "piston.assembly.js": "unused" }, "piston.assembly.js");
     host.setModuleEvaluator(async () => {
       const { base } = defineParts();
       assembly("piston", () => { insert(base).grounded(); });
@@ -193,7 +193,7 @@ describe("BrowserEngineHost", () => {
 
   it("renders an .assembly.js entry as an assembly scene with its payload", async () => {
     host.unloadModel();
-    host.setWorkspace({ "rig.assembly.js": "unused" }, "rig.assembly.js");
+    host.setProject({ "rig.assembly.js": "unused" }, "rig.assembly.js");
     host.setModuleEvaluator(async () => {
       const base = part("Base", () => {
         sketch("xy", () => { testRect(60, 40, { at: [-30, -20] }); });
@@ -220,7 +220,7 @@ describe("BrowserEngineHost", () => {
 
     // Switching back to a part entry drops the assembly payload.
     host.unloadModel();
-    host.setWorkspace({ "model.fluid.js": "unused" }, "model.fluid.js");
+    host.setProject({ "model.fluid.js": "unused" }, "model.fluid.js");
     host.setModuleEvaluator(modelEvaluator);
     const partOutcome = await host.render();
     expect(partOutcome.sceneKind).toBe("part");
@@ -233,7 +233,7 @@ describe("BrowserEngineHost", () => {
   // scene doesn't carry over is released, and dispose() frees the rest once.
   it("keeps no replaced assembly scene's shapes alive across re-renders of an edited insert", async () => {
     host.unloadModel();
-    host.setWorkspace({ "rack.assembly.js": "unused" }, "rack.assembly.js");
+    host.setProject({ "rack.assembly.js": "unused" }, "rack.assembly.js");
     // Each render evaluates the module as the code now stands: the first
     // insert's length is what the last edit typed.
     let length = 40;

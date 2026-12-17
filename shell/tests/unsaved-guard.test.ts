@@ -11,7 +11,7 @@ import {
   type TeardownPrompt,
 } from '../src/window/unsaved-guard';
 
-const context = { workspacePath: '/home/you/cad/bracket', action: 'close-project' as const };
+const context = { projectPath: '/home/you/cad/bracket', action: 'close-project' as const };
 const dirty = (...names: string[]): DirtyProbe => ({
   reachable: true,
   files: names.map((name) => ({ path: `/home/you/cad/bracket/${name}`, lastModifiedMs: 1 })),

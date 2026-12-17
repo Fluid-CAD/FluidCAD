@@ -2,7 +2,7 @@
 
 Guide for adding new tutorials to the FluidCAD documentation website.
 
-Tutorials are **UI-first** since 2026-09-08 (`desk-organizer.mdx` is the model): the reader builds the part in the FluidCAD workspace and every step is a short click-level instruction with a full-workspace screenshot of that moment — the tool armed, the picks, the ghost preview when the operation has one, the result. The code the dialogs wrote appears once, at the end, inside a `<details>` accordion. The older code-per-step pages remain until converted.
+Tutorials are **UI-first** since 2026-09-08 (`desk-organizer.mdx` is the model): the reader builds the part in the FluidCAD interface and every step is a short click-level instruction with a full-window screenshot of that moment — the tool armed, the picks, the ghost preview when the operation has one, the result. The code the dialogs wrote appears once, at the end, inside a `<details>` accordion. The older code-per-step pages remain until converted.
 
 ## Directory Structure
 
@@ -75,11 +75,11 @@ import {ViewerEmbed} from '@site/src/components/docs/ViewerEmbed';
 
 <ViewerEmbed code={finalCode} entry="<name>.fluid.js" />
 
-In this tutorial, you'll build ... based on the [original design by <Author>](<url>). You build it entirely from the FluidCAD workspace ... the [full code](#full-code) at the end is what the UI produced.
+In this tutorial, you'll build ... based on the [original design by <Author>](<url>). You build it entirely from the FluidCAD interface ... the [full code](#full-code) at the end is what the UI produced.
 
 ## Before you start
 
-Open a workspace and create `<name>.fluid.js` with **+** in the top bar. Then the UI habits used throughout:
+Open a project and create `<name>.fluid.js` with **+** in the top bar. Then the UI habits used throughout:
 - **Ctrl+click** adds to a selection; a plain click replaces it.
 - The **constraint bar** appears while sketching; hover a button for its name.
 - The **DOF pill** counts what is left; *Fully constrained* when done.

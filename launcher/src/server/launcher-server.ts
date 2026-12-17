@@ -135,12 +135,12 @@ export function publicOriginOf(publicUrl: string): string {
  * project's name is unique and reads well in the address bar; anywhere else
  * two folders may share a name, so a hash of the path tells them apart.
  */
-export function projectIdFor(workspacePath: string, projectsRoot: ProjectsRoot | null): string {
-  const name = path.basename(workspacePath);
+export function projectIdFor(projectPath: string, projectsRoot: ProjectsRoot | null): string {
+  const name = path.basename(projectPath);
   if (projectsRoot) {
     return name;
   }
-  return `${name}-${crypto.createHash('sha256').update(workspacePath).digest('hex').slice(0, 8)}`;
+  return `${name}-${crypto.createHash('sha256').update(projectPath).digest('hex').slice(0, 8)}`;
 }
 
 function listen(server: http.Server, port: number, host: string): Promise<void> {
@@ -222,16 +222,16 @@ export async function startLauncherServer(options: LauncherServerOptions): Promi
   });
   const events = new EventStream();
   const sessions = new SessionRegistry({
-    idFor: (workspacePath) => projectIdFor(workspacePath, projectsRoot),
-    onView: (workspacePath, view) => events.send('session', { path: workspacePath, view }),
+    idFor: (projectPath) => projectIdFor(projectPath, projectsRoot),
+    onView: (projectPath, view) => events.send('session', { path: projectPath, view }),
     changed: () => events.send('changed'),
     log: (project, line, stream) => log(`[${project.name}] ${line}`, stream),
   });
   const api = new StartApi({
     appVersion: version,
-    isOpen: (workspacePath) => sessions.isOpen(workspacePath),
+    isOpen: (projectPath) => sessions.isOpen(projectPath),
     thumbnailUrl,
-    openProjectFor: (workspacePath) => sessions.reopenTarget(workspacePath),
+    openProjectFor: (projectPath) => sessions.reopenTarget(projectPath),
     changed: () => events.send('changed'),
     projectsRoot,
   });
@@ -240,6 +240,7 @@ export async function startLauncherServer(options: LauncherServerOptions): Promi
     startPageFor: (id) => sessions.startPageFor(id),
     signedIn: (request) => auth.signedIn(request),
     sameOrigin: (request) => auth.sameOrigin(request),
+    pageOrigins: (request) => auth.pageOrigins(request),
   });
 
   const app = express();

@@ -1,60 +1,60 @@
 // Source-editing tools — let the agent read, write, and walk `.fluid.js`
-// sources inside a workspace. Writes are gated by a dirty-buffer check
+// sources inside a project. Writes are gated by a dirty-buffer check
 // against the editor extension, atomic via tmp+rename, and confined to the
-// workspace root (symlinks that escape are rejected).
+// project root (symlinks that escape are rejected).
 
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { findByWorkspace, listLiveInstances } from '../discovery.ts';
+import { findByProject, listLiveInstances } from '../discovery.ts';
 import { FluidCadClient, HttpError } from '../client.ts';
 import { err, ok, type ToolResult } from '../types.ts';
 import type { RegistryEntry } from '../types.ts';
-import type { WorkspaceArg } from './inspection.ts';
+import type { ProjectArg } from './inspection.ts';
 
-export type { WorkspaceArg } from './inspection.ts';
+export type { ProjectArg } from './inspection.ts';
 
 /**
- * Resolve a workspace argument to a `RegistryEntry`. Distinct from the
+ * Resolve a project argument to a `RegistryEntry`. Distinct from the
  * inspection-tools variant: source tools rarely need an HTTP client (only
  * `write_file`/`edit_range` do, and only to probe dirty buffers), so we
  * return the entry directly and let callers open a client when required.
  */
-function resolveEntry(input: WorkspaceArg): ToolResult<RegistryEntry> {
-  if (input?.pinnedWorkspace) {
-    return ok(input.pinnedWorkspace);
+function resolveEntry(input: ProjectArg): ToolResult<RegistryEntry> {
+  if (input?.pinnedProject) {
+    return ok(input.pinnedProject);
   }
-  if (input?.workspace) {
-    const entry = findByWorkspace(input.workspace);
+  if (input?.project) {
+    const entry = findByProject(input.project);
     if (!entry) {
       return err(
-        'workspace-not-found',
-        `No running FluidCAD workspace at "${input.workspace}". Call list_workspaces to see what's available.`,
+        'project-not-found',
+        `No running FluidCAD project at "${input.project}". Call list_projects to see what's available.`,
       );
     }
     return ok(entry);
   }
   const instances = listLiveInstances();
   if (instances.length === 0) {
-    return err('no-server', 'No running FluidCAD workspaces. Start one with `fluidcad serve`.');
+    return err('no-server', 'No running FluidCAD projects. Start one with `fluidcad serve`.');
   }
   if (instances.length > 1) {
     return err(
-      'no-workspace',
-      `Multiple FluidCAD workspaces are running (${instances.length}). Pass \`workspace\` to disambiguate.`,
-      { workspaces: instances.map((e) => e.workspacePath) },
+      'no-project',
+      `Multiple FluidCAD projects are running (${instances.length}). Pass \`project\` to disambiguate.`,
+      { projects: instances.map((e) => e.projectPath) },
     );
   }
   return ok(instances[0]);
 }
 
 /**
- * Resolve a user-supplied path against the workspace root, then verify the
- * result still lives under the workspace (symlinks included). Returns the
+ * Resolve a user-supplied path against the project root, then verify the
+ * result still lives under the project (symlinks included). Returns the
  * canonical absolute path on success.
  */
-function resolveWithinWorkspace(
-  workspaceRoot: string,
+function resolveWithinProject(
+  projectRoot: string,
   userPath: string,
   { mustExist }: { mustExist: boolean },
 ): ToolResult<{ absPath: string; rootReal: string }> {
@@ -63,9 +63,9 @@ function resolveWithinWorkspace(
   }
   const rootReal = (() => {
     try {
-      return fs.realpathSync(workspaceRoot);
+      return fs.realpathSync(projectRoot);
     } catch {
-      return path.resolve(workspaceRoot);
+      return path.resolve(projectRoot);
     }
   })();
   const candidate = path.resolve(rootReal, userPath);
@@ -92,7 +92,7 @@ function resolveWithinWorkspace(
   }
   const rel = path.relative(rootReal, canonical);
   if (rel.startsWith('..') || path.isAbsolute(rel)) {
-    return err('invalid-input', `Path escapes workspace root: ${userPath}`);
+    return err('invalid-input', `Path escapes project root: ${userPath}`);
   }
   return ok({ absPath: canonical, rootReal });
 }
@@ -573,7 +573,7 @@ async function atomicWrite(absPath: string, content: string): Promise<void> {
 // read_file
 // ---------------------------------------------------------------------------
 
-export type ReadFileInput = WorkspaceArg & { path: string };
+export type ReadFileInput = ProjectArg & { path: string };
 export type ReadFileOutput = { path: string; content: string };
 
 export async function readFile(input: ReadFileInput): Promise<ToolResult<ReadFileOutput>> {
@@ -581,7 +581,7 @@ export async function readFile(input: ReadFileInput): Promise<ToolResult<ReadFil
   if (entry.ok === false) {
     return entry as ToolResult<ReadFileOutput>;
   }
-  const resolved = resolveWithinWorkspace(entry.data.workspacePath, input?.path, { mustExist: true });
+  const resolved = resolveWithinProject(entry.data.projectPath, input?.path, { mustExist: true });
   if (resolved.ok === false) {
     return resolved as ToolResult<ReadFileOutput>;
   }
@@ -597,7 +597,7 @@ export async function readFile(input: ReadFileInput): Promise<ToolResult<ReadFil
 // write_file
 // ---------------------------------------------------------------------------
 
-export type WriteFileInput = WorkspaceArg & {
+export type WriteFileInput = ProjectArg & {
   path: string;
   content: string;
   force?: boolean;
@@ -624,7 +624,7 @@ export async function writeFile(input: WriteFileInput): Promise<ToolResult<Write
   if (entry.ok === false) {
     return entry as ToolResult<WriteFileOutput>;
   }
-  const resolved = resolveWithinWorkspace(entry.data.workspacePath, input?.path, { mustExist: false });
+  const resolved = resolveWithinProject(entry.data.projectPath, input?.path, { mustExist: false });
   if (resolved.ok === false) {
     return resolved as ToolResult<WriteFileOutput>;
   }
@@ -664,7 +664,7 @@ export async function writeFile(input: WriteFileInput): Promise<ToolResult<Write
 // ---------------------------------------------------------------------------
 
 export type Position = { line: number; column: number };
-export type EditRangeInput = WorkspaceArg & {
+export type EditRangeInput = ProjectArg & {
   path: string;
   start: Position;
   end: Position;
@@ -786,7 +786,7 @@ export async function previewSourceEdit(
   if (entry.ok === false) {
     return entry as ToolResult<SourceEditPreview>;
   }
-  const resolved = resolveWithinWorkspace(entry.data.workspacePath, input?.path, { mustExist: tool === 'edit_range' });
+  const resolved = resolveWithinProject(entry.data.projectPath, input?.path, { mustExist: tool === 'edit_range' });
   if (resolved.ok === false) {
     return resolved as ToolResult<SourceEditPreview>;
   }
@@ -817,7 +817,7 @@ export async function editRange(input: EditRangeInput): Promise<ToolResult<EditR
   if (entry.ok === false) {
     return entry as ToolResult<EditRangeOutput>;
   }
-  const resolved = resolveWithinWorkspace(entry.data.workspacePath, input?.path, { mustExist: true });
+  const resolved = resolveWithinProject(entry.data.projectPath, input?.path, { mustExist: true });
   if (resolved.ok === false) {
     return resolved as ToolResult<EditRangeOutput>;
   }
@@ -898,7 +898,7 @@ export function applyRangeEdits(original: string, edits: RangeEdit[]): ToolResul
   return ok(text);
 }
 
-export type TryBuildInput = WorkspaceArg & {
+export type TryBuildInput = ProjectArg & {
   path: string;
   /** The whole candidate text of the file, as `write_file` takes it. */
   content?: string;
@@ -940,6 +940,17 @@ export type TryBuildFacts = {
    * Absent from an engine that predates it.
    */
   geometry?: string;
+  /**
+   * What the engine adds for a workspace's off-screen model
+   * (`docs/offscreen-models-plan.md`, WP 5.11b.1): the parameters the build
+   * ran with, its rows, the scene's facts and the exports it built.
+   * `try_build` leaves them out of what the model reads, which stays as it
+   * was. Absent from an engine that predates them.
+   */
+  params?: unknown[];
+  configurations?: unknown;
+  sceneFacts?: string[] | null;
+  exports?: unknown[];
   /** The answer is a build the engine kept of the same inputs (`reuse`): nothing was built for it. */
   reused?: true;
   instanceCount?: number;
@@ -957,7 +968,7 @@ export type TryBuildOutput =
     };
 
 /** A candidate version of a model file, as `try_build` and `propose_variants` take one. */
-export type CandidateInput = WorkspaceArg & {
+export type CandidateInput = ProjectArg & {
   path: string;
   /** The whole candidate text of the file, as `write_file` takes it. */
   content?: string;
@@ -984,7 +995,7 @@ export type Candidate = {
 
 /**
  * The candidate an input names, checked as a write of it would be: the path
- * confined to the workspace, a model file, `content` or `edits` (applied to
+ * confined to the project, a model file, `content` or `edits` (applied to
  * the file on disk) or neither for the file as it is, then the lint guards
  * `write_file` applies (`missing-imports`, `part-rules`, `unit-statement`).
  * The dirty-buffer guard runs only on `refuseDirty`. Nothing is built or
@@ -1005,7 +1016,7 @@ export async function resolveCandidate(input: CandidateInput, tool: string = 'tr
     return entry as ToolResult<Candidate>;
   }
   // Only a whole candidate may be of a file that does not exist yet.
-  const resolved = resolveWithinWorkspace(entry.data.workspacePath, input?.path, { mustExist: input.content === undefined });
+  const resolved = resolveWithinProject(entry.data.projectPath, input?.path, { mustExist: input.content === undefined });
   if (resolved.ok === false) {
     return resolved as ToolResult<Candidate>;
   }
@@ -1056,7 +1067,7 @@ export async function resolveCandidate(input: CandidateInput, tool: string = 'tr
  * engine still keeps is the answer (`reused: true`) and nothing is built.
  */
 export async function buildCandidate(
-  input: WorkspaceArg & { absPath: string; text: string; params?: TryBuildInput['params']; reuse?: boolean },
+  input: ProjectArg & { absPath: string; text: string; params?: TryBuildInput['params']; reuse?: boolean },
 ): Promise<ToolResult<TryBuildOutput>> {
   const entry = resolveEntry(input);
   if (entry.ok === false) {
@@ -1099,7 +1110,7 @@ export type CandidateCost = {
 
 /** Ask the engine what building `text` as `absPath` would cost. Nothing is built. */
 export async function candidateCost(
-  input: WorkspaceArg & { absPath: string; text: string },
+  input: ProjectArg & { absPath: string; text: string },
 ): Promise<ToolResult<CandidateCost>> {
   const entry = resolveEntry(input);
   if (entry.ok === false) {
@@ -1135,15 +1146,16 @@ export async function tryBuild(input: TryBuildInput): Promise<ToolResult<TryBuil
     return candidate as ToolResult<TryBuildOutput>;
   }
   const built = await buildCandidate({
-    ...(input.pinnedWorkspace ? { pinnedWorkspace: input.pinnedWorkspace } : {}),
-    ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
+    ...(input.pinnedProject ? { pinnedProject: input.pinnedProject } : {}),
+    ...(input.project !== undefined ? { project: input.project } : {}),
     absPath: candidate.data.absPath,
     text: candidate.data.text,
     ...(input.params !== undefined ? { params: input.params } : {}),
   });
-  if (built.ok && built.data.state !== 'compile-error' && built.data.geometry !== undefined) {
-    // A digest for a host comparing two builds: nothing the model can read.
-    const { geometry: _geometry, ...facts } = built.data;
+  if (built.ok && built.data.state !== 'compile-error') {
+    // A digest for a host comparing two builds, and what the engine tells a
+    // workspace's off-screen model: nothing the model reads.
+    const { geometry: _geometry, params: _params, configurations: _configurations, sceneFacts: _sceneFacts, exports: _exports, ...facts } = built.data;
     return ok(facts);
   }
   return built;
@@ -1158,7 +1170,7 @@ const SKIP_DIRS = new Set(['node_modules', '.git', '.fluidcad', 'dist', 'build']
 const FLUID_SUFFIXES = ['.fluid.js', '.part.js', '.assembly.js', '.feature.js'];
 const WALK_FILE_LIMIT = 5000;
 
-export type ListFluidFilesInput = WorkspaceArg;
+export type ListFluidFilesInput = ProjectArg;
 export type ListFluidFilesOutput = { files: string[] };
 
 export async function listFluidFiles(
@@ -1170,9 +1182,9 @@ export async function listFluidFiles(
   }
   const root = (() => {
     try {
-      return fs.realpathSync(entry.data.workspacePath);
+      return fs.realpathSync(entry.data.projectPath);
     } catch {
-      return path.resolve(entry.data.workspacePath);
+      return path.resolve(entry.data.projectPath);
     }
   })();
   const files: string[] = [];

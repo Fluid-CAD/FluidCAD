@@ -74,7 +74,7 @@ export const ICON_SCISSORS = iconScissors;
 export const ICON_LIST_TREE = iconListTree;
 export const ICON_FILE_IMPORT = iconFileImport;
 export const ICON_SHARE = iconShare;
-/** The top bar's Publish action in a package workspace (Share's seat). */
+/** The top bar's Publish action in a package project (Share's seat). */
 export const ICON_CLOUD_UPLOAD = iconCloudUpload;
 export const ICON_DOWNLOAD = iconDownload;
 /** The top bar's collapsed actions menu on a narrow window. */

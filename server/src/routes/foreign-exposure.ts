@@ -103,7 +103,7 @@ export class ForeignPickResolver {
   /**
    * Split the picks by owner without synthesizing anything: the parts other
    * than the consumer's that own picks, by name. Empty when every pick is
-   * the consumer's own or lies outside every part (or the workspace kernel
+   * the consumer's own or lies outside every part (or the project kernel
    * predates the lookup).
    */
   async classify(picks: Pick[], consumer: ReferenceConsumer): Promise<

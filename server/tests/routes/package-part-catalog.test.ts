@@ -84,7 +84,7 @@ afterEach(async () => {
 });
 
 describe('the Insert dialog lists packages’ parts', () => {
-  it('lists a pinned package’s part files after the workspace’s, under the package, in its unit', async () => {
+  it('lists a pinned package’s part files after the project’s, under the package, in its unit', async () => {
     const { dir, integrity } = await project.install('@acme/kit', '0.1.0');
     project.config({ '@acme/kit': { version: '0.1.0', integrity } });
     expect(await files()).toEqual([

@@ -3,6 +3,7 @@ import type { LengthUnit } from './units/units';
 import type { ContactEntity } from '../../lib/assembly-solver/types.js';
 import type { FontMeasure, FontMeasureRequest } from '../../lib/io/drawing/imported-text.js';
 import type { MeshLookup } from './scene/scene-meshes';
+import type { HtmlViewEntry, HtmlViewFileRequest, HtmlViewReport } from './workspace/html-view-workspace';
 import type {
   GlobalParamsSnapshot,
   SceneObjectMesh,
@@ -395,7 +396,7 @@ export interface AgentPreferences {
   apiEffort?: string;
   /** The `api` agent's custom (OpenAI-compatible) servers; the built-in providers are implicit. Keys are never here. */
   providers?: AgentProviderConfig[];
-  /** Ask before every edit (default), or apply workspace edits without asking. */
+  /** Ask before every edit (default), or apply project edits without asking. */
   permissionMode: 'ask' | 'auto-edits';
   /** The agent installs hub packages without asking ("Always" on an install's card). Absent: it asks. */
   alwaysAllowInstalls?: boolean;
@@ -603,7 +604,7 @@ export type TextPreviewRequest = {
 
 /** Sorted system font family names, or [] when the lookup fails. */
 /**
- * One file of a share tree: its text, or a binary file (a workspace font) as
+ * One file of a share tree: its text, or a binary file (a project font) as
  * `{ b64: <standard base64> }` — the form the viewer link's `#files=` map
  * carries it in.
  */
@@ -619,7 +620,7 @@ export interface ShareFiles {
 /**
  * The currently rendered model as a viewer link carries it. Throws with the
  * server's reason when the model cannot travel by link (no scene, an npm
- * import, a file outside the workspace) — the share dialog shows it.
+ * import, a file outside the project) — the share dialog shows it.
  */
 export async function getShareFiles(): Promise<ShareFiles> {
   const res = await fetch('api/share-files');
@@ -687,6 +688,16 @@ export async function getTextPreview(
 export type FeatureGhostRequest =
   | ExtrudeGhostRequest
   | RibGhostRequest
+  | TabGhostRequest
+  | FlangeGhostRequest
+  | ContourFlangeGhostRequest
+  | LoftedFlangeGhostRequest
+  | HemGhostRequest
+  | CutoutGhostRequest
+  | UnbendGhostRequest
+  | RebendGhostRequest
+  | BendGhostRequest
+  | JogGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
   | SweepGhostRequest
@@ -840,6 +851,295 @@ export type RibGhostRequest = {
    * Edit mode: the edited rib's own call site — the scene already contains
    * that rib, so the kernel unwinds its fusion before conforming the ghost.
    */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The flat wall a tab would build: the sketch's regions, as thick as the
+ * rules of the part the statement lands in. `thickness` stands in for those
+ * rules while the part states none (the dialog's own Thickness field, which
+ * Apply writes as the `sheetMetal(…)` statement ahead of the tab).
+ */
+export type TabGhostRequest = {
+  feature: 'tab';
+  op: 'add' | 'new';
+  side: TabSide;
+  /** The producing statement of the profile sketch. */
+  profile: { filePath: string; line: number };
+  /** The region picks, as an extrude's: absent builds every region. */
+  regions?: RegionPick[];
+  /** The thickness to build with while the part has no rules; absent or null otherwise. */
+  thickness?: string | null;
+  /** Edit mode: the edited tab's own call site, whose material the scene already holds. */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The bends and the walls a flange would build along straight edges of a
+ * wall, each over the span its width options describe, with their corners
+ * as the build makes them (mitred or square, the bends cut back where a
+ * corner relief takes them) but no trim of the base and no relief cut from
+ * it. Every length, the angle and the K-factor go as the fields hold them —
+ * a number or an expression the server resolves where the statement sits.
+ * `width`, `offset` (from `offsetFrom`) and `inset` are the width options as
+ * the statement writes them, on every edge: all null is the whole edge.
+ *
+ * The answer's `derived` carries each edge as the flange reads it, all
+ * numbers: `edgeCount`, then per edge `i`, in the request's order,
+ * `frame<i>.originX/Y/Z` (the edge's start, on the side the flange bends
+ * to), `frame<i>.alongX/Y/Z` (unit, start to end), `frame<i>.outwardX/Y/Z`,
+ * `frame<i>.upX/Y/Z`, `frame<i>.edgeLength`, `frame<i>.spanStart` and
+ * `frame<i>.spanLength`; the first edge's also without the prefix.
+ */
+export type FlangeGhostRequest = {
+  feature: 'flange';
+  op: 'add' | 'new';
+  /** The picked edges of a wall, or narrow faces of one, by their viewport addresses on the rendered (edit mode: rolled-back) scene: one or more. */
+  edges: FlangeEdgeRef[];
+  /** The length; null for a flange that ends on `upTo`. */
+  length: ValueExpr | null;
+  /** The target the wall ends on; null for a flange with a length. */
+  upTo: GhostPlaneRef | null;
+  angle: ValueExpr;
+  flip: boolean;
+  position: FlangePosition;
+  from: FlangeMeasure;
+  /** The statement's own radius and K-factor; null follows the rules. */
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  width: ValueExpr | null;
+  offset: ValueExpr | null;
+  offsetFrom: 'start' | 'end';
+  inset: [ValueExpr, ValueExpr] | null;
+  /** The statement's own bend relief; null follows the rules. */
+  relief: BendRelief | null;
+  reliefDepth: ValueExpr | null;
+  reliefWidth: ValueExpr | null;
+  /** Whether walls meeting at an outside corner are mitred (the default) or end square. */
+  miter: boolean;
+  /** The statement's own gap between walls that meet at a corner; null follows the rules. */
+  gap: ValueExpr | null;
+  /** The statement's own corner relief; null follows the rules. */
+  cornerRelief: CornerRelief | null;
+};
+
+/**
+ * The fold and the returning flat a hem would sweep along straight edges
+ * of a wall, each over the span its width options describe, with their
+ * corners as the build makes them, but no trim of the wall and no relief
+ * cut from it. `length` is null for a rolled hem; `gap`, `radius` and
+ * `angle` are the statement's own, null for the type's default — the
+ * server ignores one the type does not use. The answer's `derived` carries
+ * each edge's frame as a flange's does.
+ */
+export type HemGhostRequest = {
+  feature: 'hem';
+  /** The picked edges of a wall, or narrow faces of one, by their viewport addresses: one or more. */
+  edges: FlangeEdgeRef[];
+  length: ValueExpr | null;
+  type: HemType;
+  gap: ValueExpr | null;
+  radius: ValueExpr | null;
+  angle: ValueExpr | null;
+  flip: boolean;
+  position: HemPosition;
+  /** The statement's own K-factor; null follows the rules. */
+  kFactor: ValueExpr | null;
+  width: ValueExpr | null;
+  offset: ValueExpr | null;
+  offsetFrom: 'start' | 'end';
+  inset: [ValueExpr, ValueExpr] | null;
+  /** The statement's own bend relief; null follows the rules. */
+  relief: BendRelief | null;
+  reliefDepth: ValueExpr | null;
+  reliefWidth: ValueExpr | null;
+  miter: boolean;
+};
+
+/** Which footprint a cut-out cuts where its sketch is tilted to the wall, the default first: everything a straight cut would touch, the face nearer the sketch, the one away from it, or half way through. */
+export type CutoutExtent = 'union' | 'near' | 'far' | 'middle';
+
+/** Which walls along the projection a cut-out cuts, the default first: all of them, or only the one nearest the sketch. */
+export type CutoutThrough = 'all' | 'first';
+
+/**
+ * The material a cut-out would remove: the profile projected along its
+ * sketch's normal onto the walls it meets and cut through each square to
+ * the sheet. The answer's `derived` carries `tilted`: whether the sketch is
+ * tilted to a wall the cut goes through, where the dialog shows its Extent.
+ */
+export type CutoutGhostRequest = {
+  feature: 'cutout';
+  /** The producing statement of the profile sketch. */
+  profile: { filePath: string; line: number };
+  extent: CutoutExtent;
+  through: CutoutThrough;
+  /** The `.scope(…)` solids by producing statement; empty cuts every part it meets. */
+  scope: { filePath: string; line: number }[];
+  /** Edit mode: the edited cut-out's own call site, whose hole the scene already holds. */
+  exclude?: { filePath: string; line: number };
+};
+
+/** A picked face of a solid, as the unbend's rows carry it. */
+export type FaceRef = { shapeId: string; index: number };
+
+/**
+ * The part an unbend would lay flat: the picked bends' — or, with `all`,
+ * every bend of the part — laid flat as the build lays them, with the
+ * wall of `fixed` kept in place (the part's first wall when null). The
+ * answer's `derived` carries `bendCount`, the bends laid flat; a refusal
+ * (a face that is no bend's, a fixed face that is no wall's) is the
+ * build's.
+ */
+export type UnbendGhostRequest = {
+  feature: 'unbend';
+  /** The curved faces of the bends to lay flat; empty with `all`. */
+  bends: FaceRef[];
+  /** Every bend of the part. */
+  all: boolean;
+  /** The face of the wall that stays in place; null for the part's first wall. */
+  fixed: FaceRef | null;
+  /** Edit mode: the edited unbend's own call site, whose part the scene already holds flat. */
+  exclude?: { filePath: string; line: number };
+};
+
+/** The part a rebend would fold back: the bends `unbend` laid flat, folded back as the build folds them. */
+export type RebendGhostRequest = {
+  feature: 'rebend';
+  /** The unbend it folds back, by call site; null is refused, as the build refuses a rebend with nothing to fold. */
+  unbend: { filePath: string; line: number } | null;
+  /** Edit mode: the edited rebend's own call site, whose part the scene already holds folded. */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The walls and bends a contour flange would fold from its open profile:
+ * swept along the sketch plane's normal for one that starts a part (by
+ * `distance`, with `distance2` against the normal, or split in two with
+ * `symmetric`, the sheet to `side` of the profile), or along the picked
+ * edges with their corners as the build makes them. `thickness` stands in
+ * for the rules while the part states none (only starting a part). The
+ * answer's `derived` carries each edge's frame along edges, as a flange's
+ * does.
+ */
+export type ContourFlangeGhostRequest = {
+  feature: 'contour-flange';
+  op: 'add' | 'new';
+  /** The producing statement of the profile sketch. */
+  profile: { filePath: string; line: number };
+  /** The picked edges of a wall, or narrow faces of one; empty for one that starts a part. */
+  edges: FlangeEdgeRef[];
+  distance: ValueExpr | null;
+  distance2: ValueExpr | null;
+  symmetric: boolean;
+  side: ContourSide | null;
+  /** The statement's own radius of the sharp corners; null follows the rules. */
+  radius: ValueExpr | null;
+  thickness: string | null;
+  width: ValueExpr | null;
+  offset: ValueExpr | null;
+  offsetFrom: 'start' | 'end';
+  inset: [ValueExpr, ValueExpr] | null;
+  miter: boolean;
+  gap: ValueExpr | null;
+  cornerRelief: CornerRelief | null;
+};
+
+/**
+ * A lofted flange as the build makes it: the transition between two profile
+ * sketches, its walls, its bends and its rip. `facets` or `tolerance` say
+ * how curved regions are cut (neither: the engine's default tolerance),
+ * `thickness` stands in for the rules while the part states none. The
+ * answer's `derived` carries `ripX`, `ripY`, `ripZ`, the point of the first
+ * profile where the sheet is split — the default place while `rip` is null,
+ * none for open profiles — and `warning` when a region asked rolled stays
+ * faceted.
+ */
+export type LoftedFlangeGhostRequest = {
+  feature: 'lofted-flange';
+  op: 'add' | 'new';
+  /** The producing statement of the first profile's sketch. */
+  profile: { filePath: string; line: number };
+  /** The producing statement of the second profile's sketch. */
+  second: { filePath: string; line: number };
+  facets: ValueExpr | null;
+  tolerance: ValueExpr | null;
+  rolled: boolean;
+  side: LoftSide | null;
+  rip: RipPoint | null;
+  thickness: string | null;
+};
+
+/**
+ * The folds a bend would make along its lines, as the build makes them: the
+ * faces it makes or moves (the bends and the sides that moved, in their
+ * folded place), as one body; the rest of the part is the scene's. The
+ * angle, the radius and the K-factor go as the fields hold them — a number
+ * or an expression the server resolves where the statement sits; the angle
+ * is 90 where the dialog leaves it blank. Bend takes no operation. An edit
+ * sends the edited statement's call site (`exclude`), so the lines and the
+ * wall are read as they were just before it: the applied bend took the
+ * lines and folded the wall the scene holds.
+ *
+ * The answer's `derived` carries each line as the build read it, for the
+ * arrow on the model that shows the side that stays: `lineCount`, then per
+ * line `i` `line<i>.middleX/Y/Z` (the middle of the line carried across the
+ * wall), `line<i>.fixedX/Y/Z` (unit, in the wall's plane, square to the
+ * line, towards the side that stays), `line<i>.normalX/Y/Z` (out of the face
+ * the line is drawn on) and `line<i>.length`; the first line's also without
+ * the prefix. A build the engine refuses — a line that does not cross the
+ * wall, a strip too near an edge — comes back as a `surface` refusal in its
+ * words.
+ */
+export type BendGhostRequest = {
+  feature: 'bend';
+  /** The lines row's picks, in pick order: a sketch line by its own statement, a curve whole by its statement, a straight edge by its viewport address. */
+  lines: GhostOperandRef[];
+  angle: ValueExpr;
+  flip: boolean;
+  keep: BendKeep;
+  align: BendAlign;
+  /** The statement's own radius and K-factor; null follows the rules. */
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  /** Edit mode: the edited bend's own call site. */
+  exclude?: { filePath: string; line: number };
+};
+
+/**
+ * The step a jog would make along its line, as the build makes it: the
+ * faces it makes or moves (the two bends, the middle wall and the far side,
+ * in their place), as one body; the rest of the part is the scene's. The
+ * offset, the angle, the radius and the K-factor go as the fields hold them
+ * — a number or an expression the server resolves where the statement
+ * sits; the angle is 90 where the dialog leaves it blank. Jog takes no
+ * operation. An edit sends the edited statement's call site (`exclude`), so
+ * the line and the wall are read as they were just before it: the applied
+ * jog took the line and stepped the wall the scene holds.
+ *
+ * The answer's `derived` carries the line as the build read it, as a bend's
+ * does for one line ({@link BendGhostRequest}): `lineCount` (1), then
+ * `middleX/Y/Z`, `fixedX/Y/Z`, `normalX/Y/Z` and `length`, also with the
+ * `line0.` prefix; and the layout: `minimum`, the smallest offset of this
+ * measure, angle and radius, and `added`, how much longer the flat gets (0
+ * while material is preserved). A build the engine refuses — an offset too
+ * small for the two bends, a jog that runs off its wall — comes back as a
+ * `surface` refusal in the dialog's words.
+ */
+export type JogGhostRequest = {
+  feature: 'jog';
+  /** The line row's one pick: a sketch line by its own statement, a curve whole by its statement, a straight edge by its viewport address. */
+  line: GhostOperandRef[];
+  offset: ValueExpr;
+  measure: JogMeasure;
+  angle: ValueExpr;
+  flip: boolean;
+  keep: JogKeep;
+  fixedLength: boolean;
+  /** The statement's own radius and K-factor; null follows the rules. */
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  /** Edit mode: the edited jog's own call site. */
   exclude?: { filePath: string; line: number };
 };
 
@@ -3485,6 +3785,593 @@ export async function applyRib(options: RibApplyOptions): Promise<ApplyFeatureRe
 }
 
 // ---------------------------------------------------------------------------
+// Tab (sheet metal)
+// ---------------------------------------------------------------------------
+
+/** The side of the sketch plane a tab's thickness goes to: the sketch normal's, the other (`.flip()`), or half each (`.symmetric()`). */
+export type TabSide = 'one' | 'flip' | 'symmetric';
+
+/** The tab options the dialog edits, shared by create and edit applies. A tab removes nothing. */
+export type TabOptionValues = {
+  op: 'add' | 'new';
+  side: TabSide;
+};
+
+export type TabApplyOptions = TabOptionValues & {
+  profile: ExtrudeSketchProfileRef;
+  /** The picked profile regions, as an extrude's; empty writes no chain. */
+  regions?: RegionPick[];
+  /** The solid statements the `.scope(…)` chain names; empty writes no chain. */
+  scope?: SketchSourceRef[];
+  /**
+   * The sheet's thickness, as an expression: sent only when the part the
+   * statement lands in states no rules. The server then writes
+   * `sheetMetal(<thickness>)` first and the tab after it, in one edit.
+   */
+  thickness?: string;
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a `tab(…)`
+ * statement consuming a sketch profile. Same endpoint and response shape as
+ * {@link applyFeature}.
+ */
+export async function applyTab(options: TabApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'tab',
+    op: options.op,
+    side: options.side,
+    profile: options.profile,
+    regions: options.regions,
+    scope: options.scope,
+    thickness: options.thickness,
+    preview: options.preview,
+  }, options.signal);
+}
+
+// ---------------------------------------------------------------------------
+// Contour flange (sheet metal)
+// ---------------------------------------------------------------------------
+
+/** Which side of its profile a contour flange's sheet goes to, looking along it from its start. */
+export type ContourSide = 'left' | 'right' | 'center';
+
+/** How far a contour flange that starts a part is swept: one distance, two (along the normal, then against it), or one split in two. */
+export type ContourFlangeExtent =
+  | { kind: 'one'; distance: ValueExpr }
+  | { kind: 'two'; distance: ValueExpr; distance2: ValueExpr }
+  | { kind: 'symmetric'; distance: ValueExpr };
+
+/**
+ * The contour flange options the dialog edits, restated whole by a create
+ * and by an edit: starting a part an extent and a side; along edges a
+ * placement and the corners' options. A contour flange removes nothing.
+ */
+export type ContourFlangeOptionValues = {
+  op: 'add' | 'new';
+  /** Starting a part: how far it is swept; null along edges. */
+  extent: ContourFlangeExtent | null;
+  /** Starting a part: the side of the profile; `left` (never written) along edges. */
+  side: ContourSide;
+  /** The radius of the sharp corners' bends, and the K-factor of every bend; null follows the rules. */
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  /** Along edges: how much of each edge it takes; `full` starting a part. */
+  placement: FlangePlacement;
+  miter: boolean;
+  gap: ValueExpr | null;
+  cornerRelief: CornerRelief | null;
+  /** Declarations the dialog's expression fields committed (`d = 120`). */
+  newVariables?: NewVariable[];
+};
+
+export type ContourFlangeApplyOptions = ContourFlangeOptionValues & {
+  /** The profile sketch; it is always bound to a variable. */
+  profile: { filePath: string; line: number; column: number };
+  /** The picked edges, in the order picked; empty for one that starts a part. */
+  edges: FlangeEdgeRef[];
+  /**
+   * Starting a part that states no rules: the sheet's thickness, as an
+   * expression. The server then writes `sheetMetal(<thickness>)` first.
+   */
+  thickness?: string;
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a contour
+ * flange: `contourFlange(s)` or `contourFlange(s, edges)`, then its chains.
+ * Same endpoint and response shape as {@link applyFeature}.
+ */
+export async function applyContourFlange(options: ContourFlangeApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'contour-flange',
+    op: options.op,
+    profile: options.profile,
+    edges: options.edges,
+    extent: options.extent,
+    side: options.side,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    placement: options.placement,
+    miter: options.miter,
+    gap: options.gap,
+    cornerRelief: options.cornerRelief,
+    thickness: options.thickness,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+// ---------------------------------------------------------------------------
+// Lofted flange (sheet metal)
+// ---------------------------------------------------------------------------
+
+/** Which side of its profiles a lofted flange's thickness goes to. */
+export type LoftSide = 'outside' | 'inside' | 'center';
+
+/** A point of the model, as `.rip([x, y, z])` writes it. */
+export type RipPoint = [number, number, number];
+
+/**
+ * The lofted flange options the dialog edits, restated whole by a create
+ * and by an edit. A lofted flange removes nothing.
+ */
+export type LoftedFlangeOptionValues = {
+  op: 'add' | 'new';
+  /** The bends per curved region — `.facets(n)`; null takes them from the tolerance. Never beside a tolerance. */
+  facets: ValueExpr | null;
+  /** How far a facet may stand off its curve — `.tolerance(t)`; null is the engine's default. */
+  tolerance: ValueExpr | null;
+  /** Curved regions kept smooth where they are a cone or a cylinder — `.rolled()`. */
+  rolled: boolean;
+  side: LoftSide;
+  /** The K-factor of every bend; null follows the rules. */
+  kFactor: ValueExpr | null;
+  /** Declarations the dialog's expression fields committed (`n = 12`). */
+  newVariables?: NewVariable[];
+};
+
+export type LoftedFlangeApplyOptions = LoftedFlangeOptionValues & {
+  /** The two profile sketches, in the statement's order; each is always bound to a variable. */
+  profile: { filePath: string; line: number; column: number };
+  second: { filePath: string; line: number; column: number };
+  /** Where closed profiles are split — `.rip([x, y, z])`; null is the engine's default place. */
+  rip: RipPoint | null;
+  /**
+   * In a part that states no rules: the sheet's thickness, as an
+   * expression. The server then writes `sheetMetal(<thickness>)` first.
+   */
+  thickness?: string;
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a lofted
+ * flange: `loftedFlange(a, b)`, then its chains. Same endpoint and response
+ * shape as {@link applyFeature}.
+ */
+export async function applyLoftedFlange(options: LoftedFlangeApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'lofted-flange',
+    op: options.op,
+    profile: options.profile,
+    second: options.second,
+    facets: options.facets,
+    tolerance: options.tolerance,
+    rolled: options.rolled,
+    rip: options.rip,
+    side: options.side,
+    kFactor: options.kFactor,
+    thickness: options.thickness,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+// ---------------------------------------------------------------------------
+// Flange (sheet metal)
+// ---------------------------------------------------------------------------
+
+/** Where a flange sits relative to the plane of its edge: its outer face in it, its inner face in it, or the bend starting at it. */
+export type FlangePosition = 'material-inside' | 'material-outside' | 'bend-outside';
+
+/** What a flange's length is measured from: the outer virtual corner, the inner one, or the end of the bend. */
+export type FlangeMeasure = 'outer' | 'inner' | 'bend';
+
+/** An edge a flange grows from, or the narrow face picked for it: one viewport pick. */
+export type FlangeEdgeRef = { kind: 'edge' | 'face'; shapeId: string; index: number };
+
+/**
+ * How much of its edge a flange takes: all of it, a width centred on it
+ * (`.width(w)`), a width at a distance from the edge's start or end
+ * (`.width(w).offset(o)` / `.offset(o, "end")`), or what two distances from
+ * the ends leave (`.inset(a, b)`).
+ */
+export type FlangePlacement =
+  | { kind: 'full' }
+  | { kind: 'centred'; width: ValueExpr }
+  | { kind: 'start' | 'end'; width: ValueExpr; offset: ValueExpr }
+  | { kind: 'both'; start: ValueExpr; end: ValueExpr };
+
+/** A flange's own bend relief, overriding the rules': its type, and the sizes given — a tear takes none. */
+export type FlangeRelief = { type: BendRelief; depth?: ValueExpr | null; width?: ValueExpr | null };
+
+/** The flange options the dialog edits, restated whole by a create and by an edit. A flange removes nothing. */
+export type FlangeOptionValues = {
+  op: 'add' | 'new';
+  /** Null writes no `.angle()`, as a literal 90 does. */
+  angle: ValueExpr | null;
+  flip: boolean;
+  position: FlangePosition;
+  /** Never anything but `'outer'` beside an up-to target (refused, 400). */
+  from: FlangeMeasure;
+  /** This bend's own radius and K-factor; null follows the rules. */
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  placement: FlangePlacement;
+  /** Null follows the rules. */
+  relief: FlangeRelief | null;
+  /** Whether walls meeting at an outside corner are mitred; false writes `.miter(false)`. */
+  miter: boolean;
+  /** The gap between walls that meet at a corner; null follows the rules. */
+  gap: ValueExpr | null;
+  /** The corner relief; null follows the rules. */
+  cornerRelief: CornerRelief | null;
+  /** Declarations the dialog's expression fields committed (`w = 50`). */
+  newVariables?: NewVariable[];
+};
+
+export type FlangeApplyOptions = FlangeOptionValues & {
+  /** The picked edges, in the order picked: one or more. */
+  edges: FlangeEdgeRef[];
+  /** The length; null exactly when `upTo` is given. */
+  length: ValueExpr | null;
+  /** The target the wall ends on — the mirror's plane shapes; a face is written as its selector, an origin plane as its name. */
+  upTo: RepeatPlaneRef | null;
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a flange:
+ * `flange(length, edges)`, or `flange(edges).upTo(target)`, then its chains
+ * in canonical order, each only when set. The edges are written as
+ * accessors of the statements that made them (one, or a list), which gain
+ * a `const` when unnamed. Same endpoint and response shape as
+ * {@link applyFeature}.
+ */
+export async function applyFlange(options: FlangeApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'flange',
+    op: options.op,
+    edges: options.edges,
+    length: options.length,
+    upTo: options.upTo,
+    angle: options.angle,
+    flip: options.flip,
+    position: options.position,
+    from: options.from,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    placement: options.placement,
+    relief: options.relief,
+    miter: options.miter,
+    gap: options.gap,
+    cornerRelief: options.cornerRelief,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+// ---------------------------------------------------------------------------
+// Hem (sheet metal)
+// ---------------------------------------------------------------------------
+
+/** The shape of a hem's fold: flat over the wall, a gap apart, curled with its flat back down, or curled alone. */
+export type HemType = 'closed' | 'open' | 'teardrop' | 'rolled';
+
+/** Where a hem sits against the plane of its edge: the fold's outside in it (the part keeps its size), or the fold starting at it. */
+export type HemPosition = 'inside' | 'outside';
+
+/** The hem options the dialog edits, restated whole by a create and by an edit. A hem takes no operation. */
+export type HemOptionValues = {
+  type: HemType;
+  /** The distance between the wall and the returning flat; null for the type's default. Never sent for a roll. */
+  gap: ValueExpr | null;
+  /** A teardrop's or a roll's inside radius; null takes the rules' (a roll needs one). Never sent for a closed or open hem. */
+  radius: ValueExpr | null;
+  /** How far a roll turns; null writes no `.angle()` (270). Only for a roll. */
+  angle: ValueExpr | null;
+  flip: boolean;
+  position: HemPosition;
+  /** This hem's own K-factor; null follows the rules. */
+  kFactor: ValueExpr | null;
+  placement: FlangePlacement;
+  /** Null follows the rules. */
+  relief: FlangeRelief | null;
+  /** Whether hems meeting at an outside corner are mitred; false writes `.miter(false)`. */
+  miter: boolean;
+  /** Declarations the dialog's expression fields committed (`w = 50`). */
+  newVariables?: NewVariable[];
+};
+
+export type HemApplyOptions = HemOptionValues & {
+  /** The picked edges, in the order picked: one or more. */
+  edges: FlangeEdgeRef[];
+  /** The length; null exactly for a roll. */
+  length: ValueExpr | null;
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a hem:
+ * `hem(length, edges)`, or `hem(edges)` for a roll, then its chains in
+ * canonical order, each only when set. The edges are written as a
+ * flange's. Same endpoint and response shape as {@link applyFeature}.
+ */
+export async function applyHem(options: HemApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'hem',
+    edges: options.edges,
+    length: options.length,
+    ...hemOptionFields(options),
+    preview: options.preview,
+  }, options.signal);
+}
+
+/**
+ * The cut-out options the dialog edits, shared by create and edit applies:
+ * each one of the statement's words, sent only when it is not the default
+ * — the server reads one left out as the default, and writes no chain for it.
+ */
+export type CutoutOptionValues = {
+  /** Omitted for 'union'. */
+  extent?: CutoutExtent;
+  /** Omitted for 'all'. */
+  through?: CutoutThrough;
+};
+
+export type CutoutApplyOptions = CutoutOptionValues & {
+  /** The profile sketch; it is always bound to a variable. */
+  profile: SketchSourceRef;
+  /** Solid statements the removal is scoped to; empty or omitted cuts every part it meets. */
+  scope?: SketchSourceRef[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a cut-out:
+ * `cutout(s)`, then `.extent(…)` and `.through(…)` when not the default,
+ * and `.scope(…)`. Same endpoint and response shape as {@link applyFeature}.
+ */
+export async function applyCutout(options: CutoutApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'cutout',
+    profile: options.profile,
+    extent: options.extent,
+    through: options.through,
+    scope: options.scope,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type UnbendApplyOptions = {
+  /** The curved faces of the bends to lay flat, or `all` for every bend of the part (`unbend()`). */
+  bends: FaceRef[] | 'all';
+  /** The face of the wall that stays in place (`.fixed(…)`); omitted or null keeps the part's first wall there. */
+  fixed?: FaceRef | null;
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) an unbend:
+ * `unbend()` for every bend of the part, else `unbend(<bends>)` with the
+ * picked faces synthesized into selectors, then `.fixed(<face>)`. Same
+ * endpoint and response shape as {@link applyFeature}.
+ */
+export async function applyUnbend(options: UnbendApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'unbend',
+    bends: options.bends,
+    fixed: options.fixed ?? null,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type RebendApplyOptions = {
+  /** The unbend statement to fold back; it is always bound to a variable. */
+  unbend: SketchSourceRef;
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a rebend:
+ * `rebend(ub)`, the unbend bound to its variable. Same endpoint and
+ * response shape as {@link applyFeature}.
+ */
+export async function applyRebend(options: RebendApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'rebend',
+    unbend: options.unbend,
+    preview: options.preview,
+  }, options.signal);
+}
+
+/** The option fields a hem create and edit both send. */
+function hemOptionFields(options: HemOptionValues) {
+  return {
+    type: options.type,
+    gap: options.gap,
+    radius: options.radius,
+    angle: options.angle,
+    flip: options.flip,
+    position: options.position,
+    kFactor: options.kFactor,
+    placement: options.placement,
+    relief: options.relief,
+    miter: options.miter,
+    newVariables: options.newVariables,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Bend (sheet metal)
+// ---------------------------------------------------------------------------
+
+/** Which side of a bend's line stays where it is: the one with more material, or the other. */
+export type BendKeep = 'larger' | 'other';
+
+/** Where a bend sits on its line: centred on it, starting at it (the strip on the side that moves), or ending at it. */
+export type BendAlign = 'center' | 'start' | 'end';
+
+/** The sides a bend keeps, the default first. */
+export const BEND_KEEPS: readonly BendKeep[] = ['larger', 'other'];
+
+/** The alignments of a bend on its line, the default first. */
+export const BEND_ALIGNS: readonly BendAlign[] = ['center', 'start', 'end'];
+
+/** The bend options the dialog edits, restated whole by a create and by an edit: each left at its default writes no chain. */
+export type BendOptionValues = {
+  /** Null writes no `.angle()`, as a literal 90 does. */
+  angle: ValueExpr | null;
+  flip: boolean;
+  keep: BendKeep;
+  align: BendAlign;
+  /** This bend's own radius and K-factor; null follows the rules. */
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  /** Declarations the dialog's expression fields committed (`a = 45`). */
+  newVariables?: NewVariable[];
+};
+
+export type BendApplyOptions = BendOptionValues & {
+  /**
+   * The lines row's picks, in pick order: a line of a sketch on its own (its
+   * sketch and its own statement), a curve or a sketch whole by statement, a
+   * straight edge by viewport address. At least one.
+   */
+  lines: OperandInputRef[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a bend —
+ * `bend(line)`, or `bend([l1, l2])` for several, named `Bend n`, then
+ * `.angle()`, `.flip()`, `.keep('other')`, `.align()`, `.radius()` and
+ * `.kFactor()`, each only when set. A line of a sketch is exported from its
+ * sketch first and written through it (`s.geometries.l1`); edges are written
+ * as a selector of the statement that made them. Same endpoint and response
+ * shape as {@link applyFeature}; a face among the lines is refused (400).
+ */
+export async function applyBend(options: BendApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'bend',
+    lines: options.lines,
+    angle: options.angle,
+    flip: options.flip,
+    keep: options.keep,
+    align: options.align,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+// ---------------------------------------------------------------------------
+// Jog (sheet metal)
+// ---------------------------------------------------------------------------
+
+/** Which side of a jog's line stays where it is: the one with more material, or the other. */
+export type JogKeep = 'larger' | 'other';
+
+/**
+ * What a jog's offset is measured between: the two skins that face each
+ * other across the step (inside), the skins on the same side of the sheet —
+ * how far the sheet moves — (outside), or the two outermost skins (overall).
+ */
+export type JogMeasure = 'inside' | 'outside' | 'overall';
+
+/** The sides a jog keeps, the default first. */
+export const JOG_KEEPS: readonly JogKeep[] = ['larger', 'other'];
+
+/** What a jog's offset may be measured between, the default first. */
+export const JOG_MEASURES: readonly JogMeasure[] = ['inside', 'outside', 'overall'];
+
+/** The jog options the dialog edits, restated whole by a create and by an edit: each left at its default writes no chain. */
+export type JogOptionValues = {
+  /** How far the far side steps — the call's second argument, always written. */
+  offset: ValueExpr;
+  measure: JogMeasure;
+  /** Null writes no `.angle()`, as a literal 90 does. */
+  angle: ValueExpr | null;
+  flip: boolean;
+  keep: JogKeep;
+  /** The far side keeps its place and the flat grows (`.fixedLength()`); false preserves material. */
+  fixedLength: boolean;
+  /** This jog's own radius and K-factor; null follows the rules. */
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  /** Declarations the dialog's expression fields committed (`o = 5`). */
+  newVariables?: NewVariable[];
+};
+
+export type JogApplyOptions = JogOptionValues & {
+  /**
+   * The line row's one pick: a line of a sketch on its own (its sketch and
+   * its own statement), a curve whole by statement, a straight edge by
+   * viewport address. Exactly one: the server refuses two (400).
+   */
+  line: OperandInputRef[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a jog —
+ * `jog(line, offset)`, named `Jog n`, then `.measure()`, `.angle()`,
+ * `.flip()`, `.keep('other')`, `.fixedLength()`, `.radius()` and
+ * `.kFactor()`, each only when set. A line of a sketch is exported from its
+ * sketch first and written through it (`s.geometries.l1`); an edge is
+ * written as a selector of the statement that made it. Same endpoint and
+ * response shape as {@link applyFeature}.
+ */
+export async function applyJog(options: JogApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'jog',
+    line: options.line,
+    offset: options.offset,
+    measure: options.measure,
+    angle: options.angle,
+    flip: options.flip,
+    keep: options.keep,
+    fixedLength: options.fixedLength,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+// ---------------------------------------------------------------------------
 // Hole
 // ---------------------------------------------------------------------------
 
@@ -4812,6 +5699,40 @@ export type FeatureSourcesResult =
    * — empty when the rib fuses with the whole scene.
    */
   | { ok: true; feature: 'rib'; spine: SourceSlotRef; scope: SourceSlotRef[] }
+  /** A tab: its profile sketch, plus the solid statements its `.scope(…)` names. */
+  | { ok: true; feature: 'tab'; profile: SourceSlotRef; scope: SourceSlotRef[] }
+  /**
+   * A flange: the edges it grows from — or the narrow faces picked for
+   * them —, every edge of its argument, as viewport entities on the
+   * pre-statement solid, and the target of its
+   * `.upTo(…)` when the scene holds it: a `plane()` by its call site, a face
+   * as an entity, else `opaque`.
+   */
+  | { ok: true; feature: 'flange'; edge: SourceSlotRef; target?: SourceSlotRef }
+  /** A contour flange: its profile sketch, and along edges the edges it runs along as viewport entities on the pre-statement solid. */
+  | { ok: true; feature: 'contour-flange'; profile: SourceSlotRef; edges?: SourceSlotRef }
+  /** A lofted flange: its two profile sketches, in the statement's order. */
+  | { ok: true; feature: 'lofted-flange'; profile: SourceSlotRef; second: SourceSlotRef }
+  /** A hem: the edges it folds, as a flange's, as viewport entities on the pre-statement solid. */
+  | { ok: true; feature: 'hem'; edges: SourceSlotRef }
+  /** A cut-out: its profile sketch, and the solid statements its `.scope(…)` names. */
+  | { ok: true; feature: 'cutout'; profile: SourceSlotRef; scope: SourceSlotRef[] }
+  /**
+   * An unbend: the bends it laid flat — one face per bend as viewport
+   * entities on the pre-statement solid —, `all` when it wrote none (every
+   * bend), and the face its `.fixed(…)` names, or null.
+   */
+  | { ok: true; feature: 'unbend'; bends: SourceSlotRef; all: boolean; fixed: SourceSlotRef | null }
+  /** A rebend: the unbend it folds back, by call site; null when there was none. */
+  | { ok: true; feature: 'rebend'; unbend: SourceSlotRef | null }
+  /**
+   * A bend: one slot per line operand, in argument order — a sketch line by
+   * its own statement, a curve by its statement, edges as viewport entities
+   * on the pre-statement solid.
+   */
+  | { ok: true; feature: 'bend'; lines: SourceSlotRef[] }
+  /** A jog: its line, one slot in a list as a bend's lines are — a sketch line by its own statement, a curve by its statement, an edge as viewport entities on the pre-statement solid. */
+  | { ok: true; feature: 'jog'; line: SourceSlotRef[] }
   /**
    * A hole: its placements in argument order — a connector by its statement,
    * anything else opaque — plus the solid statements its `.scope(…)` names.
@@ -4906,7 +5827,7 @@ export type FeatureSourcesResult =
     /**
      * Whole sketch statements the projection references (`project(s1)`), by
      * call site, in argument order; `selection` covers the other sources.
-     * Absent on a workspace kernel predating sketch sources.
+     * Absent on a project kernel predating sketch sources.
      */
     sketches?: SourceSlotRef[];
   }
@@ -5328,6 +6249,195 @@ export type ParsedFeatureStatement =
       guidesRefs: ({ line: number; column: number } | null)[];
       /** The `.guides(…)` arguments as written, empty when the chain is absent. */
       guidesArg: string;
+    }
+  | ({ feature: 'sheet-metal-rules' } & SheetMetalRulesValues)
+  | (ParsedScopeChain & ParsedRegionChain & {
+      feature: 'tab';
+      op: 'add' | 'new';
+      side: TabSide;
+      /** The profile argument as written, or null for the last sketch, taken implicitly. */
+      profileText: string | null;
+      /** The `.rules(…)` argument as written, or null when the tab follows the part's rules. */
+      rulesText: string | null;
+    })
+  | {
+      feature: 'flange';
+      op: 'add' | 'new';
+      /** The edge argument, verbatim: one edge's selector, a selection of several, or a list. */
+      edgeText: string;
+      /** The length as written; null for a flange that ends on its `.upTo(…)` target. */
+      lengthText: string | null;
+      /** The `.upTo(…)` argument, verbatim; null for a flange with a length. */
+      upToText: string | null;
+      /** The `.angle(…)` argument as written; null at the default 90. */
+      angleText: string | null;
+      flip: boolean;
+      position: FlangePosition;
+      from: FlangeMeasure;
+      radiusText: string | null;
+      kFactorText: string | null;
+      placement:
+        | { kind: 'full' }
+        | { kind: 'centred'; widthText: string }
+        | { kind: 'start' | 'end'; widthText: string; offsetText: string }
+        | { kind: 'both'; startText: string; endText: string };
+      /** The statement's own `.relief(…)`: its type and the sizes its object gives; null when it follows the rules. */
+      relief: { type: BendRelief; depthText: string | null; widthText: string | null } | null;
+      /** False for `.miter(false)`. */
+      miter: boolean;
+      /** The `.gap(…)` argument as written; null when the flange follows the rules. */
+      gapText: string | null;
+      /** The `.cornerRelief(…)` type; null when the flange follows the rules. */
+      cornerRelief: CornerRelief | null;
+      /** The `.rules(…)` argument as written, or null when the flange follows the part's rules. */
+      rulesText: string | null;
+    }
+  | {
+      feature: 'contour-flange';
+      op: 'add' | 'new';
+      /** The profile argument as written. */
+      profileText: string;
+      /** The edge argument, verbatim; null for one that starts a part. */
+      edgeText: string | null;
+      /** The distance chains as the one extent they make, each value as written; null along edges. */
+      extent:
+        | { kind: 'one'; distanceText: string }
+        | { kind: 'two'; distanceText: string; distance2Text: string }
+        | { kind: 'symmetric'; distanceText: string }
+        | null;
+      side: ContourSide;
+      radiusText: string | null;
+      kFactorText: string | null;
+      placement:
+        | { kind: 'full' }
+        | { kind: 'centred'; widthText: string }
+        | { kind: 'start' | 'end'; widthText: string; offsetText: string }
+        | { kind: 'both'; startText: string; endText: string };
+      miter: boolean;
+      gapText: string | null;
+      cornerRelief: CornerRelief | null;
+      rulesText: string | null;
+    }
+  | {
+      /** The lofted flange, `loftedFlange(a, b)`. */
+      feature: 'lofted-flange';
+      op: 'add' | 'new';
+      /** The two profile arguments as written. */
+      profileText: string;
+      secondText: string;
+      /** The arguments of `.facets(…)` and `.tolerance(…)` as written; null when the chain is absent. Never both. */
+      facetsText: string | null;
+      toleranceText: string | null;
+      rolled: boolean;
+      /** The argument of `.rip(…)` as written; null when the chain is absent. */
+      ripText: string | null;
+      /** The rip as the point it names when written as three plain numbers; null otherwise. */
+      rip: RipPoint | null;
+      side: LoftSide;
+      kFactorText: string | null;
+      rulesText: string | null;
+    }
+  | {
+      /** The hem, `hem(length, edges)` or `hem(edges)` for a roll. */
+      feature: 'hem';
+      /** The edge argument, verbatim: one edge's selector, a selection of several, or a list. */
+      edgeText: string;
+      /** The length as written; null for a roll, which takes none. */
+      lengthText: string | null;
+      /** 'closed' when `.type()` is absent. */
+      type: HemType;
+      gapText: string | null;
+      radiusText: string | null;
+      /** The `.angle(…)` argument as written; null when absent (270). */
+      angleText: string | null;
+      flip: boolean;
+      /** 'inside' when `.position()` is absent. */
+      position: HemPosition;
+      kFactorText: string | null;
+      placement:
+        | { kind: 'full' }
+        | { kind: 'centred'; widthText: string }
+        | { kind: 'start' | 'end'; widthText: string; offsetText: string }
+        | { kind: 'both'; startText: string; endText: string };
+      /** The statement's own `.relief(…)`; null when it follows the rules. */
+      relief: { type: BendRelief; depthText: string | null; widthText: string | null } | null;
+      /** False for `.miter(false)`. */
+      miter: boolean;
+      /** The `.rules(…)` argument as written, or null when the hem follows the part's rules. */
+      rulesText: string | null;
+    }
+  | (ParsedScopeChain & {
+      /** The cut-out, `cutout(s)` or `cutout()` for the last sketch. */
+      feature: 'cutout';
+      /** The profile argument as written, or null for the last sketch, taken implicitly. */
+      profileText: string | null;
+      /** 'union' when `.extent()` is absent. */
+      extent: CutoutExtent;
+      /** 'all' when `.through()` is absent. */
+      through: CutoutThrough;
+    })
+  | {
+      /** The unbend, `unbend()` or `unbend(<bends>)`. */
+      feature: 'unbend';
+      /** The bends argument as written, or null for every bend. */
+      bendsText: string | null;
+      /** The `.fixed(…)` face as written, or null without the chain. */
+      fixedText: string | null;
+      /** The `.rules(…)` argument as written, or null when the unbend follows the part's rules. */
+      rulesText: string | null;
+    }
+  | {
+      /** The rebend, `rebend(ub)` or `rebend()` for the nearest open unbend. */
+      feature: 'rebend';
+      /** The unbend argument as written, or null. */
+      unbendText: string | null;
+    }
+  | {
+      /** The bend, `bend(line)` or `bend([l1, l2])`. */
+      feature: 'bend';
+      /** The lines, verbatim: the one argument, or a list's elements. */
+      linesTexts: string[];
+      /** The statement each line operand names, by call site, or null (same length). */
+      linesRefs: ({ line: number; column: number } | null)[];
+      /** The argument as written — what a kept row writes back. */
+      linesArg: string;
+      /** The `.angle()` argument as written; null when absent (90). */
+      angleText: string | null;
+      flip: boolean;
+      /** The side that stays: 'larger' when `.keep()` is absent. */
+      keep: BendKeep;
+      /** Where the bend sits on the line: 'center' when `.align()` is absent. */
+      align: BendAlign;
+      radiusText: string | null;
+      kFactorText: string | null;
+      /** The `.rules(…)` argument as written, or null when the bend follows the part's rules. */
+      rulesText: string | null;
+    }
+  | {
+      /** The jog, `jog(line, offset)`. */
+      feature: 'jog';
+      /** The line, verbatim: the first argument, one operand. */
+      lineTexts: string[];
+      /** The statement the line names, by call site, or null (same length). */
+      lineRefs: ({ line: number; column: number } | null)[];
+      /** The argument as written — what a kept row writes back. */
+      lineArg: string;
+      /** The offset — a number, or the expression computing it — and as written. */
+      offset: ValueExpr;
+      offsetArg: string;
+      /** What the offset is measured between: 'inside' when `.measure()` is absent. */
+      measure: JogMeasure;
+      /** The `.angle()` argument as written; null when absent (90). */
+      angleText: string | null;
+      flip: boolean;
+      /** The side that stays: 'larger' when `.keep()` is absent. */
+      keep: JogKeep;
+      /** `.fixedLength()`; false preserves material. */
+      fixedLength: boolean;
+      radiusText: string | null;
+      kFactorText: string | null;
+      /** The `.rules(…)` argument as written, or null when the jog follows the part's rules. */
+      rulesText: string | null;
     }
   | {
       feature: 'bridge';
@@ -5823,6 +6933,315 @@ export async function applyRibEdit(
   }, options.signal);
 }
 
+export type TabEditOptions = TabOptionValues & EditSessionFields & {
+  /** Re-sourced profile sketch; omitted keeps the statement's own. */
+  profile?: BoundSketchProfileRef;
+  /** Full replacement scope list, as an extrude edit's: an empty list drops the chain. */
+  scope?: ScopeTargetRef[];
+  /** Full replacement region pick list, as an extrude edit's: an empty list drops the chain. */
+  regions?: RegionPick[];
+  /** The profile sketch the picks belong to — needed when the list changes. */
+  regionSketch?: { filePath: string; line: number };
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the tab statement at `edit` in place. */
+export async function applyTabEdit(
+  edit: FeatureEditTarget,
+  options: TabEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'tab',
+    edit,
+    expectedStatement: options.expectedStatement,
+    op: options.op,
+    side: options.side,
+    profile: options.profile,
+    scope: options.scope,
+    regions: options.regions,
+    regionSketch: options.regionSketch,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type FlangeEditOptions = FlangeOptionValues & EditSessionFields & {
+  /** The re-picked edges (needs `before`); omitted keeps the statement's own edge argument as written. */
+  edges?: FlangeEdgeRef[];
+  /** The new length; omitted keeps the statement's own as written, which only a statement that has one can. */
+  length?: ValueExpr;
+  /** The target: `keep` its text as written, a new one, or null for a flange with a length. */
+  upTo: RepeatEditPlaneRef | null;
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the flange statement at `edit` in place; its `.rules(…)` and its trailing `.name(…)` stay as written. */
+export async function applyFlangeEdit(
+  edit: FeatureEditTarget,
+  options: FlangeEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'flange',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    op: options.op,
+    edges: options.edges,
+    length: options.length,
+    upTo: options.upTo,
+    angle: options.angle,
+    flip: options.flip,
+    position: options.position,
+    from: options.from,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    placement: options.placement,
+    relief: options.relief,
+    miter: options.miter,
+    gap: options.gap,
+    cornerRelief: options.cornerRelief,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type LoftedFlangeEditOptions = LoftedFlangeOptionValues & EditSessionFields & {
+  /** Another sketch for either profile; omitted keeps the statement's own. */
+  profile?: { filePath: string; line: number; column: number };
+  second?: { filePath: string; line: number; column: number };
+  /** The rip: a picked point, none, or `'keep'` for the statement's own `.rip(…)` as written. */
+  rip: RipPoint | null | 'keep';
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the lofted flange statement at `edit` in place; its `.rules(…)` and its trailing `.name(…)` stay as written. */
+export async function applyLoftedFlangeEdit(
+  edit: FeatureEditTarget,
+  options: LoftedFlangeEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'lofted-flange',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    op: options.op,
+    profile: options.profile,
+    second: options.second,
+    facets: options.facets,
+    tolerance: options.tolerance,
+    rolled: options.rolled,
+    rip: options.rip,
+    side: options.side,
+    kFactor: options.kFactor,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type ContourFlangeEditOptions = ContourFlangeOptionValues & EditSessionFields & {
+  /** Another profile sketch; omitted keeps the statement's own. */
+  profile?: { filePath: string; line: number; column: number };
+  /** The re-picked edges (needs `before`); omitted keeps the statement's own edge argument as written. */
+  edges?: FlangeEdgeRef[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the contour flange statement at `edit` in place; its `.rules(…)` and its trailing `.name(…)` stay as written. */
+export async function applyContourFlangeEdit(
+  edit: FeatureEditTarget,
+  options: ContourFlangeEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'contour-flange',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    op: options.op,
+    profile: options.profile,
+    edges: options.edges,
+    extent: options.extent,
+    side: options.side,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    placement: options.placement,
+    miter: options.miter,
+    gap: options.gap,
+    cornerRelief: options.cornerRelief,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type HemEditOptions = HemOptionValues & EditSessionFields & {
+  /** The re-picked edges (needs `before`); omitted keeps the statement's own edge argument as written. */
+  edges?: FlangeEdgeRef[];
+  /** The new length; omitted keeps the statement's own as written. Never sent for a roll, which writes none. */
+  length?: ValueExpr;
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the hem statement at `edit` in place; its `.rules(…)` and its trailing `.name(…)` stay as written. */
+export async function applyHemEdit(
+  edit: FeatureEditTarget,
+  options: HemEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'hem',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    edges: options.edges,
+    length: options.length,
+    ...hemOptionFields(options),
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type CutoutEditOptions = CutoutOptionValues & EditSessionFields & {
+  /** Another profile sketch; omitted keeps the statement's own. */
+  profile?: SketchSourceRef;
+  /** The whole new `.scope(…)` list; omitted keeps the statement's own chain, `[]` drops it. */
+  scope?: ScopeTargetRef[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+export type UnbendEditOptions = EditSessionFields & {
+  /** Re-picked bend faces, or `all` for `unbend()`; omitted keeps the statement's own argument. */
+  bends?: FaceRef[] | 'all';
+  /** A re-picked fixed face, or `{kind: 'none'}` to drop `.fixed(…)`; omitted keeps the statement's own. */
+  fixed?: FaceRef | { kind: 'none' };
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the unbend statement at `edit` in place; its `.rules(…)` and its trailing `.name(…)` stay as written. */
+export async function applyUnbendEdit(
+  edit: FeatureEditTarget,
+  options: UnbendEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'unbend',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    bends: options.bends,
+    fixed: options.fixed,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type RebendEditOptions = EditSessionFields & {
+  /** Another unbend statement; omitted keeps the statement's own. */
+  unbend?: SketchSourceRef;
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the rebend statement at `edit` in place; its trailing `.name(…)` stays as written. */
+export async function applyRebendEdit(
+  edit: FeatureEditTarget,
+  options: RebendEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'rebend',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    unbend: options.unbend,
+    preview: options.preview,
+  }, options.signal);
+}
+
+/** Rewrite the cut-out statement at `edit` in place; its trailing `.name(…)` stays as written. */
+export async function applyCutoutEdit(
+  edit: FeatureEditTarget,
+  options: CutoutEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'cutout',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    profile: options.profile,
+    extent: options.extent,
+    through: options.through,
+    scope: options.scope,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type BendEditOptions = BendOptionValues & EditSessionFields & {
+  /**
+   * The whole new list of lines: the statement's own kept by their place
+   * (`verbatim`) mixed with new picks; omitted keeps the statement's own
+   * argument as written. An edge needs `before`.
+   */
+  lines?: OperandEditRef[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the bend statement at `edit` in place: every option restated; its `.rules(…)` and its trailing `.name(…)` stay as written. */
+export async function applyBendEdit(
+  edit: FeatureEditTarget,
+  options: BendEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'bend',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    lines: options.lines,
+    angle: options.angle,
+    flip: options.flip,
+    keep: options.keep,
+    align: options.align,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
+export type JogEditOptions = JogOptionValues & EditSessionFields & {
+  /**
+   * The line picked anew, exactly one; omitted keeps the statement's own
+   * argument as written. An edge needs `before`.
+   */
+  line?: OperandEditRef[];
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** Rewrite the jog statement at `edit` in place: the offset and every option restated; its `.rules(…)` and its trailing `.name(…)` stay as written. */
+export async function applyJogEdit(
+  edit: FeatureEditTarget,
+  options: JogEditOptions,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    feature: 'jog',
+    edit,
+    expectedStatement: options.expectedStatement,
+    before: options.before,
+    line: options.line,
+    offset: options.offset,
+    measure: options.measure,
+    angle: options.angle,
+    flip: options.flip,
+    keep: options.keep,
+    fixedLength: options.fixedLength,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  }, options.signal);
+}
+
 export type SweepEditOptions = SweepOptionValues & EditSessionFields & {
   /**
    * Re-sourced path; omitted keeps the statement's own. The extend amounts
@@ -5966,6 +7385,74 @@ export async function applyRevolveEdit(
     regions: options.regions,
     regionSketch: options.regionSketch,
     preview: options.preview,
+  }, options.signal);
+}
+
+/** The shape of the cut at the end of a bend; `'rectangle'` is what a statement leaves out. */
+export type BendRelief = 'rectangle' | 'obround' | 'tear';
+
+/** The shape of the cut where bends meet; `'square'` is what a statement leaves out. */
+export type CornerRelief = 'square' | 'round' | 'closed';
+
+/**
+ * A part's sheet metal rules as `sheetMetal(thickness)` and its chains
+ * state them. A null value is left out of the statement, and the engine's
+ * default applies: the radius follows the thickness, the K-factor is 0.45.
+ */
+export type SheetMetalRulesValues = {
+  thickness: ValueExpr;
+  radius: ValueExpr | null;
+  kFactor: ValueExpr | null;
+  relief: BendRelief;
+  reliefDepth: ValueExpr | null;
+  reliefWidth: ValueExpr | null;
+  cornerRelief: CornerRelief;
+  gap: ValueExpr | null;
+};
+
+export type SheetMetalRulesApplyOptions = SheetMetalRulesValues & {
+  /** Declarations the dialog's expression fields committed (`t = 2`). */
+  newVariables?: NewVariable[];
+  /** Render the statement preview without applying. */
+  preview?: boolean;
+  signal?: AbortSignal;
+};
+
+/** The request fields a rules statement is written from, a create's and an edit's alike. */
+function sheetMetalRulesFields(options: SheetMetalRulesApplyOptions): Record<string, unknown> {
+  return {
+    feature: 'sheet-metal-rules',
+    thickness: options.thickness,
+    radius: options.radius,
+    kFactor: options.kFactor,
+    relief: options.relief,
+    reliefDepth: options.reliefDepth,
+    reliefWidth: options.reliefWidth,
+    cornerRelief: options.cornerRelief,
+    gap: options.gap,
+    newVariables: options.newVariables,
+    preview: options.preview,
+  };
+}
+
+/**
+ * Ask the server to write (or, with `preview`, just render) a
+ * `sheetMetal(…)` statement at the top of the active part. Same endpoint
+ * and response shape as {@link applyFeature}.
+ */
+export async function applySheetMetalRules(options: SheetMetalRulesApplyOptions): Promise<ApplyFeatureResponse> {
+  return postApplyFeature(sheetMetalRulesFields(options), options.signal);
+}
+
+/** Rewrite the rules statement at `edit` in place. */
+export async function applySheetMetalRulesEdit(
+  edit: FeatureEditTarget,
+  options: SheetMetalRulesApplyOptions & EditSessionFields,
+): Promise<ApplyFeatureResponse> {
+  return postApplyFeature({
+    ...sheetMetalRulesFields(options),
+    edit,
+    expectedStatement: options.expectedStatement,
   }, options.signal);
 }
 
@@ -7586,6 +9073,285 @@ export async function exportShapes(body: ExportRequestBody): Promise<ExportResul
   return { blob: await res.blob(), warnings: parseExportWarnings(res.headers.get(EXPORT_WARNINGS_HEADER)) };
 }
 
+// ---------------------------------------------------------------------------
+// Flat pattern (sheet metal step 15)
+// ---------------------------------------------------------------------------
+
+/** A point of a flat, in the document's unit: x to the right, y up, the flat's lower-left corner at the origin. */
+export type FlatPoint = [number, number];
+
+/** A wall of a flat: where it lies, and its faces in the folded part (the viewer's face indices of the part's solid). */
+export type FlatWallView = { id: number; label: string; loops: FlatPoint[][]; faces: number[] };
+
+/** A bend of a flat: one row of the bend table. Up when the flange rises toward the viewer, the fixed face on the bench. */
+export type FlatBendView = {
+  id: number;
+  number: number;
+  angle: number;
+  direction: 'up' | 'down';
+  radius: number;
+  kFactor: number;
+  allowance: number;
+  /** Set for a bend rolled on a cone: angle about the cone's axis, radius and allowance where it is widest. */
+  conical?: true;
+  length: number;
+  lines: FlatPoint[][];
+  extents: FlatPoint[][];
+  loops: FlatPoint[][];
+  faces: number[];
+};
+
+/**
+ * A face of a sheet metal part that lies on the bench, named so that it is
+ * found again after a rebuild: the statement that built its wall, which of
+ * that statement's walls, and the side. What an answer's `fixed.face`
+ * carries and the next request sends back. Never a scene id or a face
+ * index: those are new with every render.
+ */
+export type FlatFaceRef = { statement: { filePath: string; line: number; column: number }; wall: number; side: 'a' | 'b' };
+
+/** A face picked on the folded part, by its index among the faces of the part's solid (`part`: the solid's id). */
+export type FlatFacePick = { part?: string; face: number };
+
+/** The face a request puts on the bench for one part: just picked, or as an answer named it. */
+export type FlatFaceRequest = FlatFacePick | FlatFaceRef;
+
+/** One sheet metal part's flat pattern, seen from above with the fixed face on the bench — `GET /api/flat-pattern`. */
+export type FlatPatternView = {
+  shapeId: string;
+  partName: string | null;
+  label: string;
+  /** On an assembly: how many of the part it holds (its instances, nested ones and replicas counted). Absent on a part. */
+  quantity?: number;
+  /** On an assembly: the configuration the part was inserted with; absent for the literals. */
+  configuration?: string;
+  /** On an assembly: the part's instances, in insert order. */
+  instances?: { id: string; name: string }[];
+  unit: string;
+  thickness: number;
+  /**
+   * The wall that stays fixed: `explicit` when the request chose it (false
+   * for the default, the part's first wall), and then `face`, how the next
+   * request names that face.
+   */
+  fixed: { wall: number | null; label: string | null; explicit: boolean; face: FlatFaceRef | null };
+  error: { reason: string; message: string; hint: string | null; faces: number[] } | null;
+  size: { width: number; height: number } | null;
+  area: number | null;
+  loops: FlatPoint[][];
+  cuts: FlatPoint[][];
+  walls: FlatWallView[];
+  bends: FlatBendView[];
+};
+
+/** The kinds of line a flat pattern export writes, each on its own layer. */
+export type FlatLineKind = 'outer' | 'inner' | 'bend-up' | 'bend-down' | 'bend-extent';
+export type FlatLineType = 'continuous' | 'dashed' | 'chain';
+
+/** One row of the layer table. `color` is an AutoCAD colour index, 1–255. */
+export type FlatLayerRow = { kind: FlatLineKind; name: string; color: number; lineType: FlatLineType; export: boolean };
+
+/** Changes to the default table, by kind and cell. */
+export type FlatLayerOverrides = Partial<Record<FlatLineKind, Partial<Omit<FlatLayerRow, 'kind'>>>>;
+
+/** `GET /api/project/flat-export`: the table the export uses, the project's saved changes and the defaults. */
+export type FlatExportTable = {
+  layers: FlatLayerRow[];
+  overrides: FlatLayerOverrides;
+  defaults?: FlatLayerRow[];
+  labels?: Record<FlatLineKind, string>;
+  /** Why the project's saved table could not be used (the defaults then are). */
+  problem?: string;
+};
+
+/**
+ * Every sheet metal part's flat pattern of the scene on screen; null when
+ * there is none to ask (no scene, an older engine). `fixed` puts a face on
+ * the bench for the parts it names, at most one a part; the server keeps
+ * none of it, so every request says it again. Throws with the server's
+ * reason when a picked face is not in the scene (a 400).
+ */
+export async function getFlatPatterns(signal?: AbortSignal, fixed: readonly FlatFaceRequest[] = []): Promise<FlatPatternView[] | null> {
+  const query = fixed.length > 0 ? `?fixed=${encodeURIComponent(JSON.stringify(fixed))}` : '';
+  let res: Response;
+  try {
+    res = await fetch(`api/flat-pattern${query}`, { signal });
+  } catch {
+    return null;
+  }
+  const body = await res.json().catch(() => null);
+  if (res.status === 400) {
+    // A face the scene cannot find: the reason is for whoever picked it.
+    throw new Error(body?.error || 'The face could not be found in the model.');
+  }
+  return res.ok && Array.isArray(body?.parts) ? body.parts : null;
+}
+
+/**
+ * What provider `id` answers about the scene on screen for `args`
+ * (`GET /api/query/:id`), plain JSON. The engine keeps each answer per
+ * render and arguments, so asking again before the next render costs
+ * nothing. Null when there is none to ask (nothing rendered, an engine that
+ * predates providers, the server out of reach or the request aborted), and
+ * when the provider answers null. Throws with the server's reason for
+ * arguments the provider refuses (a 400) and for a provider nobody
+ * registered (a 404 that lists the ids there are).
+ */
+export async function queryProvider<T = unknown>(id: string, args?: unknown, signal?: AbortSignal): Promise<T | null> {
+  const query = args === undefined ? '' : `?args=${encodeURIComponent(JSON.stringify(args))}`;
+  let res: Response;
+  try {
+    res = await fetch(`api/query/${encodeURIComponent(id)}${query}`, { signal });
+  } catch {
+    return null;
+  }
+  const body = await res.json().catch(() => null);
+  if (res.status === 400 || (res.status === 404 && Array.isArray(body?.providers))) {
+    throw new Error(body?.error || `The engine could not answer "${id}".`);
+  }
+  return res.ok && body !== null && typeof body === 'object' && 'value' in body ? (body.value ?? null) as T | null : null;
+}
+
+/** The layer table the flat pattern export uses; null when the server cannot say. */
+export async function getFlatExportLayers(): Promise<FlatExportTable | null> {
+  try {
+    const res = await fetch('api/project/flat-export');
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Save the layer table's changes in the project (null: back to the defaults). Throws with the server's reason. */
+export async function saveFlatExportLayers(layers: FlatLayerOverrides | null): Promise<FlatExportTable> {
+  const res = await fetch('api/project/flat-export', { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ layers }) });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(body?.error || 'The layer table could not be saved');
+  }
+  return body;
+}
+
+// ---------------------------------------------------------------------------
+// Outputs: the files the engine writes from a rendered scene, such as a sheet
+// metal part's flat pattern (docs/workspace-panels-plan.md §2.7)
+// ---------------------------------------------------------------------------
+
+/** The kinds of scene an output writes from. */
+export type OutputScene = 'part' | 'assembly';
+
+/**
+ * A layer table option of an output, as `GET /api/outputs` lists it: the
+ * default rows, each with what the table calls its kind of line, and the
+ * line types a row can take. A request sets it as changes to the rows by
+ * kind (`{ "bend-up": { "color": 5 } }`), which the server lays over the
+ * table the project saved, cell by cell.
+ */
+export type OutputLayerTableOption = {
+  type: 'layer-table';
+  label: string;
+  description?: string;
+  rows: { kind: string; name: string; color: number; lineType: string; export: boolean; label: string }[];
+  lineTypes: string[];
+  /** The formats it applies to, when not all. */
+  formats?: string[];
+};
+
+/** A typed-in option of an output: a value as a feature declares one, and the formats it applies to when not all. */
+export type OutputValueOption = FeatureScalarParam & { formats?: string[] };
+
+export type OutputOption = OutputValueOption | OutputLayerTableOption;
+
+/**
+ * An output as `GET /api/outputs` lists it (the engine's `OutputSnapshot`):
+ * what the Export dialog offers under each format it writes, with a form of
+ * its options. `from` is the provider it writes from; `options` are in the
+ * order a dialog lists them.
+ */
+export type OutputSnapshot = {
+  id: string;
+  title: string;
+  description?: string;
+  formats: string[];
+  from: string;
+  options: Record<string, OutputOption>;
+  scenes: OutputScene[];
+  /** The package that registers it (`@acme/nest`); absent for FluidCAD's own. */
+  package?: string;
+};
+
+/**
+ * The body of an output export (`POST /api/export`): which output, the
+ * format, and its arguments and options by name, which the engine checks.
+ * An option left out is the output's default; a layer table is sent as
+ * changes, laid over the project's saved table.
+ */
+export type OutputExportRequestBody = {
+  output: string;
+  format: string;
+  args?: Record<string, unknown>;
+  options?: Record<string, unknown>;
+};
+
+/**
+ * What an output export answers: the file and what the server had to say
+ * about it, the name the server gave it (null when it sent none), and what
+ * the output says about what it wrote (`info`: the part a flat pattern
+ * unfolded, `{ part }`).
+ */
+export type OutputExportResult = ExportResult & { fileName: string | null; info: Record<string, unknown> };
+
+/** The response header an output export's `info` travels in: a URI-encoded JSON object. */
+const OUTPUT_INFO_HEADER = 'X-FluidCAD-Output-Info';
+
+/**
+ * Every output the engine writes (`GET /api/outputs`), the same whatever the
+ * scene. Empty for an engine that predates outputs, whose server still
+ * writes the flat pattern; null when the server cannot say (out of reach, or
+ * a server without the route).
+ */
+export async function listOutputs(): Promise<OutputSnapshot[] | null> {
+  try {
+    const res = await fetch('api/outputs');
+    if (!res.ok) {
+      return null;
+    }
+    const body = await res.json().catch(() => null);
+    return Array.isArray(body?.outputs) ? body.outputs : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One file of an output, written from the scene on screen; throws with the server's reason. */
+export async function exportOutput(body: OutputExportRequestBody): Promise<OutputExportResult> {
+  const res = await fetch('api/export', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.error || 'Export failed');
+  }
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  return {
+    blob: await res.blob(),
+    warnings: parseExportWarnings(res.headers.get(EXPORT_WARNINGS_HEADER)),
+    fileName: /filename="([^"]+)"/.exec(disposition)?.[1] ?? null,
+    info: parseOutputInfo(res.headers.get(OUTPUT_INFO_HEADER)),
+  };
+}
+
+/** What an output said about its file; nothing when the header is absent or is not the object it should be. */
+export function parseOutputInfo(header: string | null): Record<string, unknown> {
+  if (!header) {
+    return {};
+  }
+  try {
+    const parsed: unknown = JSON.parse(decodeURIComponent(header));
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
 /**
  * The Part tool: append an empty `part('Part N', () => {})` statement to the
  * current part file — the server allocates the name past every part already
@@ -7892,7 +9658,7 @@ export function setGlobalParam(file: string, label: string, value: unknown): Pro
 
 /**
  * Declare a new project parameter at the top level of the params file at
- * `file` (absolute; a workspace-relative path is resolved server-side). The
+ * `file` (absolute; a project-relative path is resolved server-side). The
  * file is created when it does not exist yet. `param.name` is the exported
  * identifier.
  */
@@ -7971,10 +9737,10 @@ export function removeProperty(target: PropertyTarget): Promise<ParamEditRespons
 // ---------------------------------------------------------------------------
 
 export type CatalogFileEntry = {
-  /** Workspace-relative path, for display; `@scope/name/<module>` for a package's file. */
+  /** Project-relative path, for display; `@scope/name/<module>` for a package's file. */
   path: string;
   absPath: string;
-  /** The installed package the file belongs to; absent for the workspace's own. */
+  /** The installed package the file belongs to; absent for the project's own. */
   package?: PackageRef;
   /**
    * The unit the file's parts are authored in (its `unit()` statement, else
@@ -8015,7 +9781,7 @@ export type CatalogParamDef = {
 
 export type CatalogPart = {
   exportName: string;
-  /** The `part('name', …)` display name — NOT unique across the workspace. */
+  /** The `part('name', …)` display name — NOT unique across the project. */
   partName: string;
   kind: 'value' | 'factory';
   /** Id of the part's own container within `objects`. */
@@ -8079,14 +9845,14 @@ export type GeneratedAssetUrls = Record<'definition' | 'class', Record<string, s
 export type GeneratedCatalogEntry = {
   /** The defining module, absolute — what an insert names. */
   file: string;
-  /** Workspace-relative, or `@scope/name/<module>` for a package's file. */
+  /** Project-relative, or `@scope/name/<module>` for a package's file. */
   path: string;
   exportName: string;
   kind: 'part' | 'assembly';
   schema: GeneratedSchema;
   assetUrls: GeneratedAssetUrls;
   unit: LengthUnit;
-  /** The installed package it comes from (a library offer pins on Apply); absent for the workspace's own. */
+  /** The installed package it comes from (a library offer pins on Apply); absent for the project's own. */
   package?: PackageRef;
 };
 
@@ -8148,7 +9914,7 @@ export type CatalogScanResult = {
   errors: { exportName: string | null; message: string }[];
 };
 
-/** The workspace's candidate part files (content mentions `part(`). */
+/** The project's candidate part files (content mentions `part(`). */
 export async function getPartCatalogFiles(
   signal?: AbortSignal,
 ): Promise<CatalogFileEntry[] | null> {
@@ -8209,7 +9975,7 @@ export async function insertCatalogParts(
 /**
  * Rename an inserted instance or occurrence: its `insert()` statement's
  * `.name('…')` chain, the variable the statement binds — named after the
- * new name — and every read of it, in the other files of the workspace too.
+ * new name — and every read of it, in the other files of the project too.
  * `defaultName` is what the row shows without a `.name()`; renaming to it
  * drops the chain.
  */
@@ -9122,7 +10888,7 @@ export async function fetchInterference(body: InterferenceRequestBody, signal?: 
 }
 
 // ---------------------------------------------------------------------------
-// Custom features: the workspace's `*.feature.js` builders, described by data
+// Custom features: the project's `*.feature.js` builders, described by data
 // ---------------------------------------------------------------------------
 
 /** A typed-in value a custom feature's `visibleWhen` can compare. */
@@ -9380,7 +11146,7 @@ export type FeatureLayoutTabs = { tabs: FeatureLayoutTab[] };
 export type FeatureLayoutItem = string | FeatureLayoutRow | FeatureLayoutSection | FeatureLayoutTabs | FeatureStaticItem;
 
 /**
- * One entry of the workspace's feature catalog. A module that fails to load,
+ * One entry of the project's feature catalog. A module that fails to load,
  * a builder whose id another shares, or a module exporting no feature is an
  * entry with an `error` (and, for the first and last, no id or metadata).
  */
@@ -9393,7 +11159,7 @@ export type FeatureCatalogEntry = {
   error?: string;
   /**
    * The installed package the feature comes from; absent for the
-   * workspace's own and the engine's. `library`: in the user library but
+   * project's own and the engine's. `library`: in the user library but
    * not used by this project yet — using it pins it first.
    */
   package?: PackageRef;
@@ -9419,7 +11185,7 @@ export async function restartEngine(): Promise<{ ok: true } | { ok: false; error
 }
 
 /**
- * `GET /api/features/catalog` — the features the workspace offers. Null
+ * `GET /api/features/catalog` — the features the project offers. Null
  * while the engine is not up, or when the server can't answer.
  */
 export async function getFeatureCatalog(signal?: AbortSignal): Promise<FeatureCatalogEntry[] | null> {
@@ -9438,6 +11204,110 @@ export function featureAssetUrl(id: string, path: string, revision = 0): string 
     qs.set('v', String(revision));
   }
   return `api/features/asset?${qs.toString()}`;
+}
+
+/** A button of a package workspace's title bar, as the workspace catalog lists it. */
+export type WorkspaceCatalogButton = {
+  id: string;
+  /** The tooltip. */
+  title: string;
+  label?: string;
+  /** A package path under `ui/` to its picture. */
+  icon: string;
+  toggle?: boolean;
+  keywords?: string[];
+  shortcut?: string;
+  /**
+   * The button opens the part picker (WP 5.10), asking for this: a press
+   * opens it, and the workspace's page is told what the user chose.
+   */
+  pick?: { kinds?: ('part' | 'assembly')[]; multiple?: boolean; quantities?: boolean; hint?: string };
+};
+
+/** Where a catalog entry comes from, and what its package's workspaces may ask of the host. */
+export type WorkspaceCatalogSource = {
+  /** The installed package it comes from; null for the open project's own, read from its `fluidcad.json`. */
+  package: PackageRef | null;
+  permissions: string[];
+  /** Why the package can't be used here: its workspace is offered refused, saying this. */
+  problem?: string;
+};
+
+/** A package's workspace, as `GET /api/workspaces/catalog` lists it: its id keyed by the package (`@acme/nest:sheets`). */
+export type WorkspaceCatalogEntry = WorkspaceCatalogSource & {
+  id: string;
+  title: string;
+  /** Its page: a package path under `ui/`. */
+  entry: string;
+  slot: 'split' | 'full';
+  scenes?: ('part' | 'assembly')[];
+  when?: string;
+  whenMissing?: string;
+  /** A package path under `ui/` to its picture. */
+  icon?: string;
+  /** A button in the side rail. */
+  rail?: boolean;
+  split?: { ratio?: number; stackedRatio?: number };
+  commands?: WorkspaceCatalogButton[];
+};
+
+/** A package's command, as `GET /api/workspaces/catalog` lists it: keyed by the package (`@acme/nest:nest`), and so the workspace its `run` opens. */
+export type CommandCatalogEntry = WorkspaceCatalogSource & {
+  id: string;
+  title: string;
+  tip?: string;
+  icon?: string;
+  keywords?: string[];
+  context?: 'part' | 'assembly';
+  /** The toolbar group its button sits in. */
+  toolbar?: string;
+  shortcut?: string;
+  run: { workspace: string; args?: unknown } | { output: string; args?: unknown };
+};
+
+/**
+ * The workspaces and commands the project's packages add to the page, and the
+ * workspace API the engine speaks (its `WORKSPACE_API_VERSION`, kept equal to
+ * `FRAME_API_VERSION`; absent from an engine older than the number).
+ */
+export type WorkspaceCatalog = { workspaces: WorkspaceCatalogEntry[]; commands: CommandCatalogEntry[]; api?: number };
+
+/**
+ * `GET /api/workspaces/catalog` — the workspaces and commands the project's
+ * packages and the project's own declare. Null when the server can't
+ * answer.
+ */
+export async function fetchWorkspaceCatalog(signal?: AbortSignal): Promise<WorkspaceCatalog | null> {
+  const data = await getJson<Partial<WorkspaceCatalog>>('api/workspaces/catalog', undefined, signal);
+  if (!data || !Array.isArray(data.workspaces) || !Array.isArray(data.commands)) {
+    return null;
+  }
+  return { workspaces: data.workspaces, commands: data.commands, ...(typeof data.api === 'number' ? { api: data.api } : {}) };
+}
+
+/**
+ * Where a package workspace's page is served (`/api/package-ui/…`, the
+ * sandboxed route): an installed package's at its version, the open
+ * project's own read from its `ui/` folder. `packagePath` is under `ui/`.
+ */
+export function packageUiUrl(ref: PackageRef | null, packagePath: string): string {
+  const inUi = packagePath.replace(/^ui\//, '').split('/').map(encodeURIComponent).join('/');
+  // The name goes in as it is, `@` and all: the page's policy names the same prefix.
+  return ref ? `api/package-ui/${ref.name}/${encodeURIComponent(ref.version)}/${inUi}` : `api/package-ui/project/${inUi}`;
+}
+
+/**
+ * Where an icon of a package's workspace or command is served: `key` the
+ * workspace's or the command's keyed id, `packagePath` as its declaration names
+ * it. `version` keeps a newer version's picture from being one cached for
+ * an older.
+ */
+export function workspaceAssetUrl(key: string, packagePath: string, version?: string): string {
+  const qs = new URLSearchParams({ workspace: key, path: packagePath });
+  if (version) {
+    qs.set('v', version);
+  }
+  return `api/workspaces/asset?${qs.toString()}`;
 }
 
 /** One thing a custom feature dialog picked for a value. */
@@ -9561,11 +11431,35 @@ export type PackageManifest = {
   sdkVersion: number;
   features: PackageManifestFeature[];
   parts: PackageManifestPart[];
+  /**
+   * The workspace API its workspaces were packed against, when it has workspaces; an
+   * engine whose own (`FRAME_API_VERSION`) is lower refuses the workspaces and
+   * loads the rest.
+   */
+  workspaceApi?: number;
+  /**
+   * What its workspaces' pages may ask of the app, by name, as the manifest
+   * declares them. Written by the package's author: the page reads only
+   * the names it knows (`PackageText.workspaceAccess`).
+   */
+  permissions?: unknown[];
+  /** The workspaces it adds, as the manifest declares them; read leniently, every title set as text (`PackageText.workspacesOf`). */
+  workspaces?: unknown[];
+  /** The commands it adds, as the manifest declares them. */
+  commands?: unknown[];
+  /**
+   * The providers its `providers/` folder exports, as the manifest lists
+   * them: their code runs in FluidCAD whenever a project is open
+   * (`PackageText.providerCode`).
+   */
+  providers?: unknown[];
+  /** The outputs its `providers/` folder exports, as the manifest lists them. */
+  outputs?: unknown[];
   files: string[];
 };
 
 /** Something the consent dialog says before an install. */
-export type PackageWarning = { code: 'min-engine' | 'sdk-version' | string; message: string };
+export type PackageWarning = { code: 'min-engine' | 'sdk-version' | 'workspace-api' | string; message: string };
 
 /**
  * A package archive the engine checked and extracted, waiting for its
@@ -9618,13 +11512,13 @@ export type PackagesOverview = {
   pins: PinnedPackage[] | null;
   pinsProblem?: string;
   /**
-   * The package this workspace is (the `package` block of its
+   * The package this project is (the `package` block of its
    * `fluidcad.json`): what the top bar's Publish button is about. Null for
    * a plain project and outside a project.
    */
   package: { name: string; version: string } | null;
   /**
-   * Why the `package` block couldn't be read. The workspace still counts as
+   * Why the `package` block couldn't be read. The project still counts as
    * a package (the button is Publish, and the dialog opens on this sentence).
    */
   packageProblem?: string;
@@ -10047,7 +11941,7 @@ export interface HubClient {
 /** {@link HubClient} over the engine's `/api/hub/*` routes. */
 /**
  * Per-project UI choices the engine keeps in the project's
- * `.fluidcad/ui-state.json` (H12: `GET`/`PATCH api/workspace/ui-state`):
+ * `.fluidcad/ui-state.json` (H12: `GET`/`PATCH api/project/ui-state`):
  * what a surface remembers for this project across reloads and restarts,
  * in every host (the desktop shell, a browser tab, VS Code's webview and
  * Neovim's page all talk to the same engine). Failures read as nothing
@@ -10058,7 +11952,7 @@ export type ProjectUiState = { hubInstallTarget: PackageTarget | null };
 export class ProjectUiStateClient {
   async load(): Promise<ProjectUiState | null> {
     try {
-      const res = await fetch('api/workspace/ui-state');
+      const res = await fetch('api/project/ui-state');
       return res.ok ? ((await res.json()) as ProjectUiState) : null;
     } catch {
       return null;
@@ -10067,7 +11961,7 @@ export class ProjectUiStateClient {
 
   async save(patch: Partial<ProjectUiState>): Promise<boolean> {
     try {
-      const res = await fetch('api/workspace/ui-state', { method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify(patch) });
+      const res = await fetch('api/project/ui-state', { method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify(patch) });
       return res.ok;
     } catch {
       return false;
@@ -10195,7 +12089,7 @@ export class HttpHubClient implements HubClient {
 }
 
 // ---------------------------------------------------------------------------
-// Publishing the workspace's package (ui-packages-plan N3/N4): the Publish
+// Publishing the project's package (ui-packages-plan N3/N4): the Publish
 // dialog over the engine's `/api/publish/*` routes, which run `fluidcad
 // publish`'s own `HubPublisher` and pack once.
 // ---------------------------------------------------------------------------
@@ -10308,7 +12202,7 @@ export type HubAppPublishState = {
 /** `POST api/publish`'s body. */
 export type HubAppPublishRequest = { notes?: string | null; dryRun?: boolean };
 
-/** `GET api/publish/package`: the dialog's header (U7: a broken block is still a package workspace, with its problem). */
+/** `GET api/publish/package`: the dialog's header (U7: a broken block is still a package project, with its problem). */
 export type HubAppPublishPackage = {
   package: { name: string; version: string } | null;
   problem: string | null;
@@ -10379,7 +12273,7 @@ export type PublishResult<T> = ({ ok: true } & T) | PublishRefusal;
  * `ok` with `publish.status === 'failed'` and the refusal in `publish.error`.
  */
 export interface PublishClient {
-  /** The workspace's `package` block, or its problem. */
+  /** The project's `package` block, or its problem. */
   packageInfo(): Promise<PublishResult<{ package: HubAppPublishPackage }>>;
   /** Where the package stands on the hub; `signed-out` (401) without credentials. */
   status(): Promise<PublishResult<{ status: HubPublishStatus }>>;
@@ -10456,4 +12350,54 @@ export class HttpPublishClient implements PublishClient {
       return { ok: false, status: 0, error: `The engine didn't answer: ${err?.message ?? String(err)}`, code: 'engine-unreachable' };
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// HTML views: the pages agents show in the Page workspace and the pages of
+// `.html` files' tabs, which the server holds and serves isolated under
+// `/api/html-view/<id>/` (docs/workspace-panels-plan.md, 2.9).
+// ---------------------------------------------------------------------------
+
+/** The HTML views the server holds, the newest first (`GET /api/html-view`). Throws when it cannot be read. */
+export async function listHtmlViews(): Promise<HtmlViewEntry[]> {
+  const res = await fetch('api/html-view');
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const body = await res.json();
+  return Array.isArray(body) ? body : [];
+}
+
+/**
+ * Show a project `.html` / `.htm` file as its tab's view (`POST
+ * /api/html-view` with its path and `tab`): the page of the file whose tab
+ * is active. The server keeps one such view per file, replaced in place,
+ * and answers it as it lists it. Throws, with the server's sentence when it
+ * gave one, when the file cannot be shown (gone, too large, outside the
+ * project).
+ */
+export async function showHtmlFile(request: HtmlViewFileRequest): Promise<HtmlViewEntry> {
+  const res = await fetch('api/html-view', {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(request),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(typeof body?.error === 'string' && body.error !== '' ? body.error : `HTTP ${res.status}`);
+  }
+  return body;
+}
+
+/**
+ * What a view's frame said — it loaded, a script error — passed to the
+ * server (`POST /api/html-view/:id/report`), which answers an agent's
+ * `show_html` with it. A refusal (the view gone) is no error here.
+ */
+export async function reportHtmlView(id: string, report: HtmlViewReport): Promise<void> {
+  await fetch(`api/html-view/${encodeURIComponent(id)}/report`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(report),
+  });
 }

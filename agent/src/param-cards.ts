@@ -58,7 +58,7 @@ export type ReadOffer =
  * call in words the model can correct it from: a label the model does not
  * declare (with the ones it does), a label two parts declare named without
  * its part, a project parameter, more parameters than a card shows.
- * `relative` makes a path workspace-relative.
+ * `relative` makes a path project-relative.
  */
 export function readOffer(input: OfferParamsInput, model: ParamCardModel, relative: (absPath: string) => string): ReadOffer {
   if (!model.file) {

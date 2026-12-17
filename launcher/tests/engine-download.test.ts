@@ -133,7 +133,7 @@ function abortOnFirstBytes(abort: AbortController) {
 let fixtures: string;
 let releases: FakeReleases;
 let home: string;
-let workspace: string;
+let project: string;
 const savedEnv: Record<string, string | undefined> = {};
 
 beforeAll(async () => {
@@ -148,7 +148,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-download-home-'));
-  workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-download-ws-'));
+  project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-download-ws-'));
   for (const key of ENV_KEYS) {
     savedEnv[key] = process.env[key];
   }
@@ -168,7 +168,7 @@ afterEach(() => {
     }
   }
   fs.rmSync(home, { recursive: true, force: true });
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 describe('downloadEngine', () => {
@@ -256,13 +256,13 @@ describe('resolveEngine with a pinned engine to download', () => {
     // The app ships 0.0.44; the project pins the older 0.0.43, which is not on disk.
     process.env.FLUIDCAD_BUILTIN_ENGINE = path.join(home, 'builtin');
     fakeEngine(path.join(home, 'builtin'), '0.0.44');
-    writeProjectPin(workspace, VERSION);
+    writeProjectPin(project, VERSION);
   });
 
   it('falls back to the shipped engine as soon as the manifest limit passes', async () => {
     releases.behaviour = 'silent-manifest';
 
-    const engine = await resolveEngine(workspace, { timeouts: FAST });
+    const engine = await resolveEngine(project, { timeouts: FAST });
 
     expect(engine).toMatchObject({ version: '0.0.44', source: 'builtin' });
   });
@@ -271,13 +271,13 @@ describe('resolveEngine with a pinned engine to download', () => {
     releases.behaviour = 'stall-tarball';
     const abort = new AbortController();
 
-    const error = await resolveEngine(workspace, {
+    const error = await resolveEngine(project, {
       timeouts: { stallMs: 10_000 },
       signal: abort.signal,
       onProgress: abortOnFirstBytes(abort),
     }).catch((err) => err);
 
     expect(error).toBeInstanceOf(EngineDownloadError);
-    expect(readProjectPin(workspace).engine).toBe(VERSION);
+    expect(readProjectPin(project).engine).toBe(VERSION);
   });
 });

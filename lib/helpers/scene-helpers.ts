@@ -27,6 +27,13 @@ import { FuseAttribution, type FuseHistory } from "../oc/fuse-attribution.js";
 export type FuseRefusal = (result: readonly Shape<any>[], maker: FuseHistory) => Error | null;
 
 /**
+ * State key set (to true) on a feature whose own material a fuse merged
+ * into solids the scene already held: it added material to them. A feature
+ * that made a body apart, or only cut, rounded or moved one, has none.
+ */
+export const FUSED_INTO_STOCK_KEY = 'fused-into-stock';
+
+/**
  * Fuses `extrusions` into the scope's solids. Each consumed solid comes back
  * in `modifiedShapes` with the object holding it and, as `successors`, the
  * result it was fused into — for the caller's `removeShape`. `refuse`, when
@@ -133,6 +140,9 @@ export function fuseWithSceneObjects(
     p ? p.record('Clean fuse result', runCleanups) : runCleanups();
 
     const consumed = modified.filter(m => m.object).map(m => m.shape);
+    if (opts?.recordHistoryFor && consumed.length > 0) {
+      opts.recordHistoryFor.setState(FUSED_INTO_STOCK_KEY, true);
+    }
     const successors = fusedInto(consumed, shapesToAdd, cleanedShapesToAdd, maker);
     for (const entry of modified) {
       entry.successors = successors.get(entry.shape);

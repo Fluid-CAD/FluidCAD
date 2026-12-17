@@ -133,6 +133,28 @@ export type ObjectType =
   | 'image'
   /** A saved section view — never a timeline row. */
   | 'section'
+  /** A part's sheet metal rules — `sheetMetal(thickness)`; it builds nothing. */
+  | 'sheet-metal-rules'
+  /** A sheet metal flat wall filled from a sketch profile — `tab(profile)`. */
+  | 'tab'
+  /** A sheet metal wall along an edge of a wall, joined to it by a bend — `flange(length, edge)`. */
+  | 'flange'
+  /** Walls and bends folded from an open sketch profile — `contourFlange(profile[, edges])`. */
+  | 'contour-flange'
+  /** A sheet metal transition between two sketch profiles on parallel planes, made of flat walls and bends — `loftedFlange(a, b)`. */
+  | 'lofted-flange'
+  /** A flat wall of a sheet metal part folded along lines drawn on it — `bend(lines)`. */
+  | 'bend'
+  /** A step in a flat wall of a sheet metal part along a line drawn on it, two opposite bends — `jog(line, offset)`. */
+  | 'jog'
+  /** The border of a wall folded back on itself along straight edges — `hem(length, edges)`. */
+  | 'hem'
+  /** A hole cut through the walls of a sheet metal part, square to the sheet, along a sketch profile's projection — `cutout(profile)`. */
+  | 'cutout'
+  /** The bends of a sheet metal part laid flat, as in its flat pattern — `unbend()` / `unbend(bends)`. */
+  | 'unbend'
+  /** The bends an unbend laid flat folded back — `rebend(unbend)`. */
+  | 'rebend'
   // Selection overlay
   | 'select'
   // Primitives
@@ -409,7 +431,7 @@ export type SceneObjectRender = {
   /**
    * The object serves another statement's build (a sketch's own plane) rather
    * than being a feature the code wrote — the timeline leaves it out. Absent
-   * on renders from a workspace kernel that predates the flag.
+   * on renders from a project kernel that predates the flag.
    */
   internal?: boolean;
   type?: ObjectType;
@@ -527,7 +549,7 @@ export type ProjectUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
 export type GlobalParam = {
   /** Absolute, normalized. */
   file: string;
-  /** Workspace-relative — what the import names. */
+  /** Project-relative — what the import names. */
   relPath: string;
   /** The exported identifier — the token to type in an expression. */
   name: string;

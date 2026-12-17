@@ -91,45 +91,74 @@ function isLeadingDeclarationCall(node: TSNode): boolean {
   return fn?.type === 'identifier' && (fn.text === 'param' || fn.text === 'configurations');
 }
 
+/** A place statements can be spliced in at: where, the indent of that line, and the text around what goes in. */
+export type StatementSlot = { index: number; indent: string; wrap: (text: string) => string };
+
 /**
- * Put `statements` at the top of a part's callback `body`. Declarations read
- * as a block at the top of the body, so they go after the last of the body's
- * leading `param()` declarations (and its `configurations()` table) when it
- * has any, and above the first statement otherwise — never at the end, where the features that should
- * read them have already run. An empty body opens up around them, a
- * one-line `{}` included.
+ * The top of a part's callback `body`: after the last of its leading
+ * `param()` declarations (and its `configurations()` table) when it has
+ * any, and above the first statement otherwise — never at the end, where
+ * the features that should read what lands here have already run. With
+ * `reads`, the names what lands here reads, the slot moves below the last
+ * statement of the body that declares one of them, so it never reads a
+ * name before its declaration. An empty body opens up around what goes
+ * in, a one-line `{}` included.
+ */
+export function partBodyTopSlot(lines: string[], body: TSNode, reads: Set<string> = new Set()): StatementSlot {
+  const existing = body.namedChildren.filter((c) => c.type !== 'comment');
+  if (existing.length === 0) {
+    const baseIndent = indentOf(lines, body.startPosition.row);
+    const indent = baseIndent + '  ';
+    const singleLine = body.startPosition.row === body.endPosition.row;
+    return {
+      index: body.startIndex + 1,
+      indent,
+      wrap: (text) => (singleLine ? `\n${indent}${text}\n${baseIndent}` : `\n${indent}${text}`),
+    };
+  }
+  let anchor: TSNode | null = null;
+  for (const node of existing) {
+    if (!isLeadingDeclarationStatement(node)) {
+      break;
+    }
+    anchor = node;
+  }
+  return slotBelow(lines, existing, anchor, reads);
+}
+
+/**
+ * The slot directly below `anchor` among `statements` — moved below the
+ * last of them that declares one of `reads` — or above the first of them
+ * when nothing anchors it.
+ */
+export function slotBelow(lines: string[], statements: TSNode[], anchor: TSNode | null, reads: Set<string>): StatementSlot {
+  let below = anchor;
+  if (reads.size > 0) {
+    for (const node of statements) {
+      if (declaresAnyOf(node, reads) && (!below || node.endIndex > below.endIndex)) {
+        below = node;
+      }
+    }
+  }
+  if (below) {
+    const indent = indentOf(lines, below.startPosition.row);
+    return { index: below.endIndex, indent, wrap: (text) => `\n${indent}${text}` };
+  }
+  const first = statements[0];
+  const indent = indentOf(lines, first.startPosition.row);
+  return { index: first.startIndex, indent, wrap: (text) => `${text}\n${indent}` };
+}
+
+/**
+ * Put `statements` at the top of a part's callback `body`
+ * ({@link partBodyTopSlot}): declarations read as a block there.
  */
 export function declareInPartBody(code: string, lines: string[], body: TSNode, statements: string[]): string {
   if (statements.length === 0) {
     return code;
   }
-  const existing = body.namedChildren.filter((c) => c.type !== 'comment');
-  if (existing.length === 0) {
-    const baseIndent = indentOf(lines, body.startPosition.row);
-    const indent = baseIndent + '  ';
-    const text = statements.join(`\n${indent}`);
-    const singleLine = body.startPosition.row === body.endPosition.row;
-    const opened = singleLine
-      ? `\n${indent}${text}\n${baseIndent}`
-      : `\n${indent}${text}`;
-    return spliceCode(code, body.startIndex + 1, body.startIndex + 1, opened);
-  }
-  let lastParam: TSNode | null = null;
-  for (const node of existing) {
-    if (!isLeadingDeclarationStatement(node)) {
-      break;
-    }
-    lastParam = node;
-  }
-  if (lastParam) {
-    const indent = indentOf(lines, lastParam.startPosition.row);
-    const text = statements.join(`\n${indent}`);
-    return spliceCode(code, lastParam.endIndex, lastParam.endIndex, `\n${indent}${text}`);
-  }
-  const first = existing[0];
-  const indent = indentOf(lines, first.startPosition.row);
-  const text = statements.join(`\n${indent}`);
-  return spliceCode(code, first.startIndex, first.startIndex, `${text}\n${indent}`);
+  const slot = partBodyTopSlot(lines, body);
+  return spliceCode(code, slot.index, slot.index, slot.wrap(statements.join(`\n${slot.indent}`)));
 }
 
 /**

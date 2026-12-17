@@ -40,6 +40,8 @@ The plane is any plane-like value: a name or alias (`"xy"`, `"top"`, `"-xz"` …
 
 Named targets follow the same rule as [translate](/docs/transforms/translate#code-forms): the target's bodies plus any curves it holds. A mirrored solid fuses, cuts or stays separate by the tab as above. A surface or a curve — from an [imported STEP file](/docs/import-export/import) — has no material to join, so its image is always added as a separate body, whichever tab is chosen.
 
+In a [sheet metal part](/docs/sheet-metal/introduction#moving-and-copying-a-sheet-metal-part) a mirrored solid is kept as a new body only: **Add** is greyed, and the statement is written `.new()`.
+
 ## Mirror versus mirror repeat
 
 `mirror()` reflects **finished solids**. `repeat("mirror", plane, feature)` re-applies a **feature** on the other side — a cut mirrored this way cuts the far side too. For symmetric parts modelled as one half, the repeat is usually the right tool: see [Repeat](/docs/patterns/repeat#mirror-repeat).

@@ -51,6 +51,16 @@ import { OffsetSurface } from '../../lib/features/offset-surface.js';
 import { Bridge } from '../../lib/features/bridge.js';
 import { CompositeCurve } from '../../lib/features/composite-curve.js';
 import { Thicken } from '../../lib/features/thicken.js';
+import { Tab } from '../../lib/features/sheet-metal/tab.js';
+import { Flange } from '../../lib/features/sheet-metal/flange.js';
+import { ContourFlange } from '../../lib/features/sheet-metal/contour-flange.js';
+import { Bend } from '../../lib/features/sheet-metal/bend.js';
+import { Hem } from '../../lib/features/sheet-metal/hem.js';
+import { Cutout } from '../../lib/features/sheet-metal/cutout.js';
+import { Unbend } from '../../lib/features/sheet-metal/unbend.js';
+import { Rebend } from '../../lib/features/sheet-metal/rebend.js';
+import { Jog } from '../../lib/features/sheet-metal/jog.js';
+import { LoftedFlange } from '../../lib/features/sheet-metal/lofted-flange.js';
 import { Fill } from '../../lib/features/fill.js';
 import { DeleteFace } from '../../lib/features/delete-face.js';
 import { PlaneObject } from '../../lib/features/plane.js';
@@ -119,6 +129,16 @@ describe('DISPLAY_TYPE_BY_CALLEE', () => {
       bridge: [{ cls: Bridge }],
       curve: [{ cls: CompositeCurve }],
       thicken: [{ cls: Thicken }],
+      tab: [{ cls: Tab }],
+      flange: [{ cls: Flange }],
+      contourFlange: [{ cls: ContourFlange }],
+      bend: [{ cls: Bend }],
+      hem: [{ cls: Hem }],
+      cutout: [{ cls: Cutout }],
+      unbend: [{ cls: Unbend }],
+      rebend: [{ cls: Rebend }],
+      jog: [{ cls: Jog }],
+      loftedFlange: [{ cls: LoftedFlange }],
       fill: [{ cls: Fill }],
       deleteFace: [{ cls: DeleteFace }],
       plane: [{ cls: PlaneObject }],

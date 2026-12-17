@@ -7,37 +7,38 @@ import {UiFigure} from '@site/src/components/docs/UiFigure';
 
 # User Interface
 
-The workspace is one browser tab: a top bar with the open files, a toolbar, a panel column on the left, and the viewport. The same layout serves parts and assemblies; the toolbar and the panels change with the kind of file that is open.
+The app is one browser tab: a top bar with the open files, a toolbar, a panel column on the left, and the viewport. The same layout serves parts and assemblies; the toolbar and the panels change with the kind of file that is open.
 
-## The part workspace
+## Working on a part
 
 <UiFigure
   src="/img/docs/ui/overview.png"
   alt="FluidCAD with a hinge leaf open: top bar, toolbar, panels and viewport"
   markers={[
-    {n: 1, x: 18.1, y: 2.4, label: 'File tabs', description: 'Every open file is a tab. The current model tab owns the viewport; drag to reorder, right-click to rename.'},
-    {n: 2, x: 31.7, y: 2.4, label: '+ (Open a file)', description: 'Opens a box listing every file in the workspace. Pick one to open it as a tab, or type a name that does not exist to create it.'},
-    {n: 3, x: 85.0, y: 2.4, label: 'Share', description: 'Publishes the model, the files it imports and the STEP geometry it loads to the FluidCAD viewer and gives you the public link; anyone with it sees the model and its source. Everything travels in the link itself, so a model past the link’s size limit is refused, most often for a large STEP import. In a package this seat reads Publish and opens the Publish dialog (see Packages).'},
-    {n: 4, x: 87.6, y: 2.4, label: 'Packages', description: 'The packages the project uses, with Copy into project (see Packages).'},
-    {n: 5, x: 90.2, y: 2.4, label: 'Import', description: 'Imports a STEP file into imports/ and appends a load() statement.'},
+    {n: 1, x: 18.2, y: 2.4, label: 'File tabs', description: 'Every open file is a tab. The current model tab owns the viewport; drag to reorder, right-click to rename.'},
+    {n: 2, x: 31.8, y: 2.4, label: '+ (Open a file)', description: 'Opens a box listing every file in the project. Pick one to open it as a tab, or type a name that does not exist to create it.'},
+    {n: 3, x: 85.4, y: 2.4, label: 'Share', description: 'Publishes the model, the files it imports and the STEP geometry it loads to the FluidCAD viewer and gives you the public link; anyone with it sees the model and its source. Everything travels in the link itself, so a model past the link’s size limit is refused, most often for a large STEP import. In a package this seat reads Publish and opens the Publish dialog (see Packages).'},
+    {n: 4, x: 87.7, y: 2.4, label: 'Packages', description: 'The packages the project uses, with Copy into project (see Packages).'},
+    {n: 5, x: 89.9, y: 2.4, label: 'Import', description: 'Imports a STEP file into imports/ and appends a load() statement.'},
     {n: 6, x: 92.6, y: 2.4, label: 'Export', description: 'Lists the scene’s solids and surfaces; pick one for the STEP / STL / DXF / SVG / PNG dialog. In an assembly the list leads with Whole assembly; a part with several solids adds Whole part.'},
     {n: 7, x: 96.0, y: 2.4, label: 'Settings', description: 'Appearance, Editor, Sketch, Timeline, Units, Materials and Advanced. The sun and moon button beside it switches between the light and dark themes.'},
-    {n: 8, x: 7.7, y: 7.3, label: 'Find', description: 'Quick Find: search every tool by name, or by what other CAD tools call it (S in the viewport). See Finding a tool.'},
-    {n: 9, x: 35.6, y: 7.3, label: 'Toolbar', description: 'Undo and Redo, Find, Part, then Sketch, Plane and the create features (Extrude, Revolve, Sweep, Loft, Shell), the modify tools (Fillet, Chamfer, Draft), Wrap, Rib and Hole, Repeat and Copy, Boolean and Split, the Transform menu (Mirror, Translate, Rotate), the Curves and Surfaces menus, Color, Connector and the Custom menu of custom features.'},
-    {n: 10, x: 72.6, y: 7.3, label: 'Curves', description: 'Helix, Intersect, Project, Offset, Bridge and Composite: curves to sweep along, loft through or fill between (see Curves).'},
-    {n: 11, x: 77.1, y: 7.3, label: 'Surfaces', description: 'Thicken, Offset, Fill and Delete face. Extrude, Revolve, Sweep and Loft make surfaces too, on the Surface tab of their dialogs (see Surfaces).'},
-    {n: 12, x: 1.5, y: 12.8, label: 'Feature tree', description: 'Shows or hides the panel column.'},
-    {n: 13, x: 1.5, y: 16.4, label: 'Code editor', description: 'Docks the source editor on the left (Ctrl+B). The editor takes width from the viewport rather than covering it.'},
-    {n: 14, x: 1.5, y: 20.0, label: 'Global Parameters', description: 'Opens the project parameters column (see Project parameters).'},
-    {n: 15, x: 1.5, y: 23.6, label: 'FluidCAD Hub', description: 'Search the hub for packages and install them (see Packages).'},
-    {n: 16, x: 1.5, y: 27.2, label: 'Agent', description: 'A chat with an AI agent that works on the open project (see Agent).'},
-    {n: 17, x: 7.8, y: 13.6, label: 'History', description: 'One row per feature, in file order, named Sketch 1, Extrude 1, … until you rename one. See below for what clicks do.'},
-    {n: 18, x: 15.9, y: 13.6, label: 'History menu', description: 'Recompute scene (clears the cache and rebuilds everything) and Show execution time.'},
-    {n: 19, x: 7.8, y: 61.2, label: 'Shapes', description: 'The solids, surfaces and curves the model produced, grouped by part, each named Solid 1, Surface 1, Curve 1, … with the feature that holds it beneath. Click a row to select it; the row menu hides it, sets transparency, or exports it.'},
-    {n: 20, x: 9.7, y: 74.2, label: 'Part Parameters', description: 'One control per param() and one row per property(). + adds a parameter or a property, the arrow resets all values to their defaults.'},
-    {n: 21, x: 96.8, y: 15.2, label: 'View cube', description: 'Click a face or an axis dot for that view. Below it: the view menu (grid, projection and connector toggles), section views, and fit to view.'},
-    {n: 22, x: 93.8, y: 95.9, label: 'Unit', description: 'The document unit. Readouts and dialogs use it; the menu switches the display to mm / in / same as project.'},
-    {n: 23, x: 96.9, y: 95.9, label: 'Shape properties', description: 'Volume, surface area, mass and centre of mass of a solid or of a whole part, from the part’s material.'},
+    {n: 8, x: 7.8, y: 7.6, label: 'Find', description: 'Quick Find: search every tool by name, or by what other CAD tools call it (S in the viewport). See Finding a tool.'},
+    {n: 9, x: 35.6, y: 7.6, label: 'Toolbar', description: 'Undo and Redo, Find, Part, then Sketch, Plane and the create features (Extrude, Revolve, Sweep, Loft, Shell), the modify tools (Fillet, Chamfer, Draft), Wrap, Rib and Hole, Repeat and Copy, Boolean and Split, the Transform menu (Mirror, Translate, Rotate), the Curves, Surfaces and Sheet Metal menus, Color, Connector and the Custom menu of custom features.'},
+    {n: 10, x: 72.7, y: 7.6, label: 'Curves', description: 'Helix, Intersect, Project, Offset, Bridge and Composite: curves to sweep along, loft through or fill between (see Curves).'},
+    {n: 11, x: 77.3, y: 7.6, label: 'Surfaces', description: 'Thicken, Offset, Fill and Delete face. Extrude, Revolve, Sweep and Loft make surfaces too, on the Surface tab of their dialogs (see Surfaces).'},
+    {n: 12, x: 82.6, y: 7.6, label: 'Sheet Metal', description: 'Rules, Tab, Flange, Contour Flange, Lofted Flange, Bend, Jog, Hem, Cut-out, Unbend, Rebend and Flat Pattern: parts folded from one sheet of constant thickness, and the part unfolded for cutting (see Sheet metal).'},
+    {n: 13, x: 1.5, y: 12.8, label: 'Feature tree', description: 'Shows or hides the panel column.'},
+    {n: 14, x: 1.5, y: 16.4, label: 'Code editor', description: 'Docks the source editor on the left (Ctrl+B). The editor takes width from the viewport rather than covering it.'},
+    {n: 15, x: 1.5, y: 20.0, label: 'Global Parameters', description: 'Opens the project parameters column (see Project parameters).'},
+    {n: 16, x: 1.5, y: 23.6, label: 'FluidCAD Hub', description: 'Search the hub for packages and install them (see Packages).'},
+    {n: 17, x: 1.5, y: 27.2, label: 'Agent', description: 'A chat with an AI agent that works on the open project (see Agent).'},
+    {n: 18, x: 7.8, y: 13.7, label: 'History', description: 'One row per feature, in file order, named Sketch 1, Extrude 1, … until you rename one. See below for what clicks do.'},
+    {n: 19, x: 15.9, y: 13.7, label: 'History menu', description: 'Recompute scene (clears the cache and rebuilds everything) and Show execution time.'},
+    {n: 20, x: 7.8, y: 61.3, label: 'Shapes', description: 'The solids, surfaces and curves the model produced, grouped by part, each named Solid 1, Surface 1, Curve 1, … with the feature that holds it beneath. Click a row to select it; the row menu hides it, sets transparency, or exports it.'},
+    {n: 21, x: 9.7, y: 74.2, label: 'Part Parameters', description: 'One control per param() and one row per property(). + adds a parameter or a property, the arrow resets all values to their defaults.'},
+    {n: 22, x: 96.9, y: 15.4, label: 'View cube', description: 'Click a face or an axis dot for that view. Below it: the view menu (grid, projection and connector toggles), section views, and fit to view.'},
+    {n: 23, x: 93.9, y: 96.0, label: 'Unit', description: 'The document unit. Readouts and dialogs use it; the menu switches the display to mm / in / same as project.'},
+    {n: 24, x: 97.0, y: 96.0, label: 'Shape properties', description: 'Volume, surface area, mass and centre of mass of a solid or of a whole part, from the part’s material.'},
   ]}
 />
 
@@ -45,11 +46,11 @@ A tool that cannot run now is greyed out, such as Thicken in a scene that holds 
 
 **Extrude**, **Revolve**, **Sweep** and **Loft** make solids or surfaces: the **Solid** / **Surface** tabs at the top of each dialog choose which (see [Surfaces](/docs/surfaces/introduction)).
 
-The **Curves**, **Surfaces**, **Transform** and **Custom** menus each open a grid of tools. Hover a tool and click the pin at its corner to put it on the toolbar as a button of its own: a Curves, Surfaces or Transform tool sits right after its menu's button, a custom feature before **Custom**, beside the other pinned features of its package. Right-click a pinned tool and choose **Unpin** to put it back in its menu. Pins are yours and follow you into every project.
+The **Curves**, **Surfaces**, **Sheet Metal**, **Transform** and **Custom** menus each open a grid of tools. Hover a tool and click the pin at its corner to put it on the toolbar as a button of its own: a Curves, Surfaces or Transform tool sits right after its menu's button, a custom feature before **Custom**, beside the other pinned features of its package. Right-click a pinned tool and choose **Unpin** to put it back in its menu. Pins are yours and follow you into every project.
 
 With the code editor open, the file sits between the rail and the panels. Edits in the editor re-render on save, and features applied from the dialogs appear in the editor as they are written:
 
-![The workspace with the code editor open](/img/docs/ui/overview-editor.png)
+![FluidCAD with the code editor open](/img/docs/ui/overview-editor.png)
 
 ## Settings
 
@@ -149,13 +150,13 @@ A project carries exactly the custom materials it uses: applying one of these to
 
 ## Parameters
 
-The **Part Parameters** panel (**Assembly Parameters** in the assembly workspace) shows one control per `param()` in the file: a number field, slider, text box, dropdown, checkbox or color swatch, according to the declared type. Changing a control writes the new value into the source once you finish with it (<kbd>Enter</kbd> or leaving a field, letting go of a slider, a pick, a click), as one undo step, and re-renders: into the configuration on screen when the file has [configurations](/docs/part/configurations), otherwise into the `param()` default itself. A value outside the parameter's range or options is refused with a message. Below the controls, a **Properties** list shows each `property()` of the part by its label, with the value the last render computed. **+** opens a menu: **New parameter** or **New property**, each declared through a dialog; the pencil on a row edits or deletes its declaration. Renaming a declaration renames the variable it binds and every read of it, in other files too; deleting one puts its value in place of its reads, or refuses when the value would not mean the same where it is read. See [Param](/docs/part/param) and [Property](/docs/part/property).
+The **Part Parameters** panel (**Assembly Parameters** in an assembly) shows one control per `param()` in the file: a number field, slider, text box, dropdown, checkbox or color swatch, according to the declared type. Changing a control writes the new value into the source once you finish with it (<kbd>Enter</kbd> or leaving a field, letting go of a slider, a pick, a click), as one undo step, and re-renders: into the configuration on screen when the file has [configurations](/docs/part/configurations), otherwise into the `param()` default itself. A value outside the parameter's range or options is refused with a message. Below the controls, a **Properties** list shows each `property()` of the part by its label, with the value the last render computed. **+** opens a menu: **New parameter** or **New property**, each declared through a dialog; the pencil on a row edits or deletes its declaration. Renaming a declaration renames the variable it binds and every read of it, in other files too; deleting one puts its value in place of its reads, or refuses when the value would not mean the same where it is read. See [Param](/docs/part/param) and [Property](/docs/part/property).
 
-The **Configuration** row under the panel's header holds the file's configurations: [part](/docs/part/configurations) or [assembly](/docs/assembly/configurations). In the part workspace it sits above **Part**, the row whose dropdown picks the part a new parameter goes into. With no configurations yet it shows **Add configuration**, which names the values on screen as a configuration. Once the file has a `configurations()` table the row shows a dropdown under its label — **Default**, then each row of the table — that switches the configuration on screen without editing the source and without asking anything. A value changed with a row on screen is written into that row; on **Default** it is written into the `param()` default. Beside the label, a ⋮ menu holds **Add configuration…**, **Duplicate…**, **Rename…**, **Delete** and **Manage…**, which opens every configuration and its values as one grid. While a row is active, a parameter it sets has a bold label, with a ↺ on hover that hands the parameter back to its default, and one it leaves out says *default*. In a file with several parts the dropdown lists the rows of every part's table, and the grid groups its columns by part.
+The **Configuration** row under the panel's header holds the file's configurations: [part](/docs/part/configurations) or [assembly](/docs/assembly/configurations). In a part it sits above **Part**, the row whose dropdown picks the part a new parameter goes into. With no configurations yet it shows **Add configuration**, which names the values on screen as a configuration. Once the file has a `configurations()` table the row shows a dropdown under its label — **Default**, then each row of the table — that switches the configuration on screen without editing the source and without asking anything. A value changed with a row on screen is written into that row; on **Default** it is written into the `param()` default. Beside the label, a ⋮ menu holds **Add configuration…**, **Duplicate…**, **Rename…**, **Delete** and **Manage…**, which opens every configuration and its values as one grid. While a row is active, a parameter it sets has a bold label, with a ↺ on hover that hands the parameter back to its default, and one it leaves out says *default*. In a file with several parts the dropdown lists the rows of every part's table, and the grid groups its columns by part.
 
 ### Project parameters
 
-The third button on the left rail, **Global Parameters** below **Code**, opens a column docked beside the rail that lists the project's shared parameters — the `export const x = param(…)` declarations of every `*.params.js` file — with one section per file. It is available in the part and the assembly workspace, latches like the feature-tree button, and works with no model open. A section's header carries the file name, **+** to add a parameter to that file, and a code icon that opens the file in a tab; with no params file yet, **+** creates `project.params.js`. Each row shows the label, its control, a chip with the identifier to type in expressions (`wall`) and a pencil that opens the declaration dialog with an extra **Identifier** field. Derived exports (`export const inner = width - 2 * wall`) are not listed; edit them in the file. Changing a control writes the new literal into the declaration once you finish with it, like the model's panel, and re-renders the open model — a project parameter has no session override and no reset. Every expression input offers these parameters with a **G** chip and writes the import when you pick one. See [Project parameters](/docs/extra/global-parameters).
+The third button on the left rail, **Global Parameters** below **Code**, opens a column docked beside the rail that lists the project's shared parameters — the `export const x = param(…)` declarations of every `*.params.js` file — with one section per file. It is there for parts and assemblies alike, latches like the feature-tree button, and works with no model open. A section's header carries the file name, **+** to add a parameter to that file, and a code icon that opens the file in a tab; with no params file yet, **+** creates `project.params.js`. Each row shows the label, its control, a chip with the identifier to type in expressions (`wall`) and a pencil that opens the declaration dialog with an extra **Identifier** field. Derived exports (`export const inner = width - 2 * wall`) are not listed; edit them in the file. Changing a control writes the new literal into the declaration once you finish with it, like the model's panel, and re-renders the open model — a project parameter has no session override and no reset. Every expression input offers these parameters with a **G** chip and writes the import when you pick one. See [Project parameters](/docs/extra/global-parameters).
 
 ## Edges in the viewport
 
@@ -176,17 +177,17 @@ Click **Show all measurements** on the status bar for the full panel, with one c
 
 Measuring works the same in an assembly: click any part's face or edge, and the live pose of the instance is taken into account.
 
-## The assembly workspace
+## Working on an assembly
 
 Opening a `.assembly.js` file swaps the toolbar for the assembly tools and the panels for the assembly rail.
 
-![The assembly workspace](/img/docs/ui/assembly-overview.png)
+![An assembly open in FluidCAD](/img/docs/ui/assembly-overview.png)
 
-- **Toolbar**: **Insert** (a dialog listing every part and sub-assembly in the workspace), the joints **Fastened**, **Revolute**, **Slider**, **Cylindrical**, **Planar**, **Tangent**, then **Replicate** and **Connector** (a free frame in assembly space).
+- **Toolbar**: **Insert** (a dialog listing every part and sub-assembly in the project), the joints **Fastened**, **Revolute**, **Slider**, **Cylindrical**, **Planar**, **Tangent**, then **Replicate**, **Connector** (a free frame in assembly space) and **Move** (snaps a vertex of a part or a sub-assembly onto a vertex of another part and writes the offset into its `insert()`'s `.translate()`).
 - **Parts**: one row per inserted instance, its name over the part it was inserted from; the eye hides it, the menu offers **Show in source**, **Toggle grounded**, **Transparency…** (a slider that writes `.transparent(v)` onto the `insert()`), **Rename** (which renames the instance's variable too) and **Delete**. Sub-assemblies group their members under a header.
 - **Connectors**: the assembly-level connectors declared in this file. A connector with [copies](/docs/assembly/introduction#copying-an-assembly-connector) heads a family: the row shows its size and a chevron that folds out one `instance(k)` row per copy. The menu offers **Show in source**, **Copy…** (**Edit copy…** once copied) and **Delete**; on a copy, **Show in source**, **Edit copy…** and **Remove copies**.
 - **Joints**: one row per `mate()`, with the two parts and the limits. Click a row to highlight both connectors; the menu offers **Animate…** (revolute and slider), **Edit mate…**, **Suppress**, **Delete** and **Show in source**.
-- Instances are moved by dragging them, or with the gizmo's arrows and rings; the new pose is written back to the `insert()` statement. Dragging a jointed part moves it within the joint's freedom.
+- Instances are moved by dragging them, with the gizmo's arrows and rings, or vertex to vertex with [**Move**](/docs/assembly/introduction#snapping-a-part-onto-another) (<kbd>M</kbd>); the new pose is written back to the `insert()` statement. Dragging a jointed part moves it within the joint's freedom.
 
 See [Assembly](/docs/assembly/introduction) for the joints and the [Getting started](/docs/getting-started) chain for the full flow.
 

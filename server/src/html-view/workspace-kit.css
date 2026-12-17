@@ -1,0 +1,114 @@
+/*
+ * The workspace kit's stylesheet, which FluidCAD lends every package workspace's
+ * page beside its own files: the page links it as
+ * `_fluidcad/workspace-kit.css` (`../_fluidcad/workspace-kit.css` from a folder of
+ * `ui/`), a name no package may use (`WorkspaceKit`).
+ *
+ * It gives text, buttons, fields, selects and tables the look of the app's
+ * workspaces. Every colour is one of the theme's variables the workspace client sets
+ * on the frame's root (`FrameThemes.VARIABLES`), so the page follows the
+ * app's theme as they change; nothing here knows dark from light. Every rule
+ * is wrapped in :where(), so it weighs nothing against the page's own rules.
+ * No fonts are loaded: the text is the system's.
+ */
+
+:where(html) {
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  font: 13px/1.45 ui-sans-serif, system-ui, sans-serif;
+}
+
+:where(body) {
+  margin: 0;
+  padding: 12px;
+}
+
+/* Buttons, plain and primary (`<button class="primary">`). */
+
+:where(button, input, select) {
+  font: inherit;
+  font-size: 12px;
+}
+
+:where(button) {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 15%, transparent);
+  border-radius: 4px;
+  background: var(--color-base-200);
+  color: var(--color-base-content);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+:where(button:hover) {
+  background: var(--color-base-300);
+}
+
+:where(button.primary) {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-primary-content);
+}
+
+:where(button.primary:hover) {
+  background: color-mix(in oklab, var(--color-primary) 85%, var(--color-base-content));
+}
+
+:where(button:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Fields and selects. */
+
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select) {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 20%, transparent);
+  border-radius: 4px;
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+}
+
+:where(input::placeholder) {
+  color: color-mix(in oklab, var(--color-base-content) 45%, transparent);
+}
+
+:where(input[type="checkbox"], input[type="radio"], input[type="range"]) {
+  accent-color: var(--color-primary);
+}
+
+:where(button:focus-visible, input:focus-visible, select:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+/* Tables: compact rows, figures in columns. */
+
+:where(table) {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+:where(th, td) {
+  padding: 4px 12px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+:where(th) {
+  font-weight: 400;
+  color: color-mix(in oklab, var(--color-base-content) 55%, transparent);
+}
+
+:where(tbody tr) {
+  border-top: 1px solid color-mix(in oklab, var(--color-base-content) 8%, transparent);
+}
+
+:where(tbody tr:hover) {
+  background: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+}

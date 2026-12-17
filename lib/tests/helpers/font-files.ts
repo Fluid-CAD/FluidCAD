@@ -3,7 +3,7 @@ import getSystemFonts from "get-system-fonts";
 import { openSync } from "fontkit";
 import type { Font, FontCollection } from "fontkit";
 
-/** A system `.ttf` file to copy into a workspace, with the family fontkit reads from it. */
+/** A system `.ttf` file to copy into a project, with the family fontkit reads from it. */
 export interface FontFile {
   path: string;
   family: string;
@@ -11,7 +11,7 @@ export interface FontFile {
 
 /**
  * The two smallest system `.ttf` files of different families that render
- * 'A', or null when the machine has fewer — what a test of a workspace font
+ * 'A', or null when the machine has fewer — what a test of a project font
  * file being swapped for another needs. A test given null has nothing to
  * copy and skips.
  */

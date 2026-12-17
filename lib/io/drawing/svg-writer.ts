@@ -1,7 +1,8 @@
 import type { LengthUnit } from "../../units/units.js";
 import { MM_PER_UNIT } from "../../units/units.js";
 import type { Curve2D, Drawing2D, DrawingLayer, Vec2 } from "./drawing.js";
-import { Curves, DRAWING_LAYERS, DRAWING_TOLERANCE_MM } from "./drawing.js";
+import { Curves, DRAWING_TOLERANCE_MM, DrawingLayers } from "./drawing.js";
+import { Aci } from "./aci.js";
 import { BSplineCurve2D } from "./bspline.js";
 import { DrawingCleanup } from "./cleanup.js";
 import type { DrawingChain, DrawingChainItem } from "./cleanup.js";
@@ -23,13 +24,21 @@ export const SVG_DEFAULT_MARGIN_MM = 5;
 const PAGE_UNIT: Record<LengthUnit, 'mm' | 'in'> = { mm: 'mm', cm: 'mm', m: 'mm', in: 'in', ft: 'in' };
 const MM_PER_PAGE_UNIT = { mm: 1, in: 25.4 } as const;
 
-/** The DXF layers' own colours (AutoCAD index 7, 9 and 8), so both files of one view read alike. */
-const LAYER_STROKES: Record<DrawingLayer, string> = { visible: '#000000', tangent: '#c0c0c0', hidden: '#808080' };
-const LAYER_LABELS: Record<DrawingLayer, string> = { visible: 'Visible', tangent: 'Tangent', hidden: 'Hidden' };
+/** A model view's layers as a drawing program lists them, when their style gives no `label`. */
+const LAYER_LABELS: ReadonlyMap<DrawingLayer, string> = new Map([['visible', 'Visible'], ['tangent', 'Tangent'], ['hidden', 'Hidden']]);
 
-/** A hidden line's dash and gap, in visible stroke widths: 3 mm and 1 mm at the default width. */
-const HIDDEN_DASH_WIDTHS = 12;
-const HIDDEN_GAP_WIDTHS = 4;
+/**
+ * The built-in kinds of line stroked at half the width, when their style
+ * does not say (`thin`): what is behind, beside or around the main lines.
+ */
+const THIN_LAYERS: ReadonlySet<DrawingLayer> = new Set(['tangent', 'hidden', 'bend-extent']);
+
+/**
+ * Each broken line type's dashes and gaps, in visible stroke widths: a
+ * hidden or dashed line 3 mm and 1 mm at the default width, a chain 6, 1,
+ * 1, 1.
+ */
+const DASH_WIDTHS: Record<'hidden' | 'dashed' | 'chain', number[]> = { hidden: [12, 4], dashed: [12, 4], chain: [24, 4, 4, 4] };
 
 /**
  * Decimals a length is written with, per unit — the same physical fineness
@@ -70,9 +79,11 @@ type Format = (value: number) => string;
  *   match) rather than put right by a `transform`: cutting software reads
  *   plain coordinates most reliably. X is the model's own.
  * - **Layers** are one `<g>` each — `hidden`, `tangent`, `visible`, in that
- *   order so the visible edges paint last — carrying Inkscape's layer
- *   attributes and nothing but presentation attributes: no `<style>`, no
- *   script, nothing fetched. The file is safe behind an `<img>`.
+ *   order so the visible edges paint last; any drawing's in its layer order
+ *   reversed — carrying Inkscape's layer attributes and nothing but
+ *   presentation attributes: no `<style>`, no script, nothing fetched. The
+ *   file is safe behind an `<img>`. A layer's style may ask for a `label`
+ *   and a `thin` stroke.
  * - **Curves** are native: one `<path>` per chain (`L`, `A`, `Q`, `C`,
  *   a loop closed with `Z`), a lone circle a `<circle>`. A spline of degree three
  *   or less is its exact Bézier segments; a higher or rational one is first
@@ -136,20 +147,28 @@ export class SvgWriter {
       `  <title>${SvgWriter.escape(options.title ?? 'Drawing')}</title>`,
     ];
 
-    const chains = DrawingCleanup.chain(drawing.entities, tolerance);
-    // Painted back to front: what is visible goes on last.
-    for (const layer of [...DRAWING_LAYERS].reverse()) {
-      const ofLayer = chains.filter((chain) => chain.layer === layer);
-      if (ofLayer.length === 0) {
-        continue;
-      }
-      const layerStroke = layer === 'visible' ? stroke : stroke / 2;
-      const dash = layer === 'hidden'
-        ? ` stroke-dasharray="${n(stroke * HIDDEN_DASH_WIDTHS)} ${n(stroke * HIDDEN_GAP_WIDTHS)}"`
-        : '';
+    const chains = DrawingCleanup.chain(drawing.entities, tolerance, DrawingLayers.order(drawing));
+    // One group per layer, painted back to front: what wins an overlap goes
+    // on last. A kind of line with a named style is on the layer of that
+    // name, with the kinds that share it; a model view's are its own.
+    const written = DrawingLayers.written(drawing);
+    const usedIds = new Set<string>();
+    for (const layer of [...written].reverse()) {
+      const ofLayer = chains.filter((chain) => layer.layers.includes(chain.layer));
+      const first = layer.layers[0];
+      const named = DrawingLayers.ownStyle(drawing, first) !== undefined;
+      const id = SvgWriter.uniqueId(named ? layer.style.name : first, usedIds);
+      const label = layer.style.label ?? (named ? layer.style.name : (LAYER_LABELS.get(first) ?? layer.style.name));
+      const thin = layer.style.thin ?? THIN_LAYERS.has(first);
+      const layerStroke = thin ? stroke / 2 : stroke;
+      const { lineType } = layer.style;
+      const dash = lineType === 'continuous'
+        ? ''
+        : ` stroke-dasharray="${DASH_WIDTHS[lineType].map((widths) => n(stroke * widths)).join(' ')}"`;
+      const kinds = named ? ` class="${SvgWriter.escape(layer.layers.join(' '))}"` : '';
       lines.push(
-        `  <g id="${layer}" inkscape:groupmode="layer" inkscape:label="${LAYER_LABELS[layer]}"`
-        + ` fill="none" stroke="${LAYER_STROKES[layer]}" stroke-width="${n(layerStroke)}"`
+        `  <g id="${SvgWriter.escape(id)}"${kinds} inkscape:groupmode="layer" inkscape:label="${SvgWriter.escape(label)}"`
+        + ` fill="none" stroke="${Aci.paper(layer.style.color)}" stroke-width="${n(layerStroke)}"`
         + ` stroke-linecap="round" stroke-linejoin="round"${dash}>`,
       );
       for (const chain of ofLayer) {
@@ -180,7 +199,21 @@ export class SvgWriter {
   }
 
   private static escape(text: string): string {
-    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  /** An XML id made of a layer name: letters, digits, `-`, `_` and `.` kept, the rest `_`, never starting with a digit, unique in the file. */
+  private static uniqueId(name: string, used: Set<string>): string {
+    let base = name.replace(/[^A-Za-z0-9_.-]/g, '_');
+    if (!/^[A-Za-z_]/.test(base)) {
+      base = `layer_${base}`;
+    }
+    let id = base;
+    for (let i = 2; used.has(id); i++) {
+      id = `${base}_${i}`;
+    }
+    used.add(id);
+    return id;
   }
 
   // ─── Elements ───────────────────────────────────────────────────────────

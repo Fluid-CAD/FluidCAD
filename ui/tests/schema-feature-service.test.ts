@@ -1380,7 +1380,7 @@ describe('the feature catalog on the page', () => {
     const { registry, dialogs, changes } = catalog();
     dialogs.apply([entry(STANDOFF), entry(BRACKET)]);
     expect(registry.ids).toEqual(['feature:acme.standoff', 'feature:acme.bracket']);
-    // A workspace feature opens from the Custom dropdown, so no button on the bar to hide in a sketch.
+    // A project feature opens from the Custom dropdown, so no button on the bar to hide in a sketch.
     expect(registry.toolbarButtons).toEqual([]);
     expect(changes).toHaveBeenCalledOnce();
     expect(ObjectIcons.srcFor(undefined, 'acme.standoff')).toBe('api/features/asset?id=acme.standoff&path=.%2Fstandoff.svg');
@@ -1395,7 +1395,7 @@ describe('the feature catalog on the page', () => {
     menuButton.click();
     const panel = document.querySelector<HTMLElement>('[data-role="custom-features-menu"]')!;
     const headings = [...panel.querySelectorAll<HTMLElement>('[data-group-heading]')];
-    expect(headings.map(h => h.dataset.groupHeading)).toEqual(['workspace', '@acme/kit']);
+    expect(headings.map(h => h.dataset.groupHeading)).toEqual(['project', '@acme/kit']);
     expect(headings[0].textContent).toBe('This project');
     // The pins are per feature, on the cells, never on a heading.
     expect(headings[1].querySelector('[data-ref="pin"]')).toBeNull();
@@ -1519,7 +1519,7 @@ describe('the feature catalog on the page', () => {
     expect(buttons()).toEqual(['Custom features']);
   });
 
-  it("lists only the workspace's features under the Custom button, create ones first, each by label", () => {
+  it("lists only the project's features under the Custom button, create ones first, each by label", () => {
     const { dialogs, container, menuGroup, menuButton, cells, navbar, modify } = catalog();
     expect(menuGroup.classList.contains('hidden')).toBe(true);
     // The last group on the bar, after every tool group.

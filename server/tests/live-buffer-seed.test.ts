@@ -43,19 +43,19 @@ const fakeSceneManager = () => ({
   getAssemblyData: () => null,
 });
 
-let workspace: string;
+let project: string;
 let file: string;
 let server: FluidCadServer;
 
 beforeEach(() => {
-  workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-live-buffer-'));
-  file = path.join(workspace, 'bracket.fluid.js');
+  project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-live-buffer-'));
+  file = path.join(project, 'bracket.fluid.js');
   server = new FluidCadServer(new FakeHost());
   server.setSceneManager(fakeSceneManager() as any);
 });
 
 afterEach(() => {
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 describe('the current code after a raw-path render', () => {
@@ -82,7 +82,7 @@ describe('the current code after a raw-path render', () => {
   });
 
   it('stays null when the file cannot be read', async () => {
-    await server.processFile(path.join(workspace, 'missing.fluid.js'));
+    await server.processFile(path.join(project, 'missing.fluid.js'));
     expect(server.getCurrentCode()).toBeNull();
   });
 });

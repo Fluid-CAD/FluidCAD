@@ -9,6 +9,7 @@ import type { LengthUnit } from "../units/units.js";
 import type { StepFileUnits } from "../oc/step-units.js";
 import { AssetRoots, type AssetRoot } from "./asset-roots.js";
 import { describeImportContents, type ImportContents } from "./import-contents.js";
+import { info } from "../common/log.js";
 
 export type { ImportContents } from "./import-contents.js";
 
@@ -46,12 +47,12 @@ export interface ImportFileResult {
 
 /**
  * Override hook for hub mode (and tests). When set, asset reads consult
- * the provider instead of the filesystem — paths are workspace-relative
+ * the provider instead of the filesystem — paths are project-relative
  * (e.g. `imports/foo.brep`), an installed package's under its root's key
  * (`packages/@acme/kit/1.2.0/imports/foo.brep`). Returning null falls back
  * to disk.
  */
-export type AssetProvider = (workspaceRelPath: string) => Uint8Array | null;
+export type AssetProvider = (projectRelPath: string) => Uint8Array | null;
 
 let assetProvider: AssetProvider | null = null;
 
@@ -60,11 +61,11 @@ export function setAssetProvider(provider: AssetProvider | null): void {
 }
 
 /**
- * The workspace's `imports/` folder, created on first use. A fresh project
+ * The project's `imports/` folder, created on first use. A fresh project
  * has no such folder, and every import writer below lands its cache there.
  */
-function ensureImportsDir(workspacePath: string): string {
-  const dir = join(workspacePath, 'imports');
+function ensureImportsDir(projectPath: string): string {
+  const dir = join(projectPath, 'imports');
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -72,7 +73,7 @@ function ensureImportsDir(workspacePath: string): string {
 export class FileImport {
   /**
    * The bodies of an imported asset's `.brep` cache, in body order, read
-   * under `root` (the workspace for null). A missing one is an error that
+   * under `root` (the project for null). A missing one is an error that
    * names where it was looked for — never a read of another root's file of
    * the same name.
    */
@@ -81,38 +82,38 @@ export class FileImport {
       fileName += '.brep';
     }
 
-    const relPath = FileImport.workspacePath(join('imports', fileName));
+    const relPath = FileImport.projectPath(join('imports', fileName));
 
-    console.log(`Reading file ${fileName}`);
+    info(`Reading file ${fileName}`);
     const result = FileImport.readAssetText(relPath, root);
     if (!result.exists) {
       throw new Error(root
         ? AssetRoots.describeMissing('Imported asset not found', relPath, root, "load(name, { from: 'project' })")
         : `Imported asset not found: ${relPath}`);
     }
-    console.log(`File ${relPath} read successfully, size: ${result.text.length} bytes`);
+    info(`File ${relPath} read successfully, size: ${result.text.length} bytes`);
 
     return OcIO.readBRepBodies(fileName, result.text);
   }
 
-  static serializeShape(shape: Shape, workspacePath: string, fileName: string) {
+  static serializeShape(shape: Shape, projectPath: string, fileName: string) {
     const file = OcIO.writeBRep(shape, fileName);
 
-    console.log(`Writing file ${fileName} to actual filesystem at ${workspacePath}`);
+    info(`Writing file ${fileName} to actual filesystem at ${projectPath}`);
     fs.writeFileSync(
-      join(ensureImportsDir(workspacePath), fileName.replace(/\.(step|stp)$/i, '.brep')),
+      join(ensureImportsDir(projectPath), fileName.replace(/\.(step|stp)$/i, '.brep')),
       file);
   }
 
   /**
-   * Imports a STEP file into the workspace's `imports/` cache: its solids,
+   * Imports a STEP file into the project's `imports/` cache: its solids,
    * its surfaces (shells outside solids, loose faces) and its curves (wires
    * outside faces, loose edges), in body order, with the face colours of
    * solids and surfaces. Anything else the file holds (points, meshes,
    * annotations) is not imported.
    */
-  static importFile(workspacePath: string, fileName: string, data: Uint8Array): ImportFileResult {
-    console.log(`Importing file: ${fileName}, size: ${data.length} bytes`);
+  static importFile(projectPath: string, fileName: string, data: Uint8Array): ImportFileResult {
+    info(`Importing file: ${fileName}, size: ${data.length} bytes`);
 
     const sourceUnits = OcIO.readStepFileUnits(data);
     const { docHandle, cleanup } = OcIO.readStepXCAF(fileName, data);
@@ -137,7 +138,7 @@ export class FileImport {
       contents[CONTENTS_KEY[entry.kind]]++;
     }
 
-    const importsDir = ensureImportsDir(workspacePath);
+    const importsDir = ensureImportsDir(projectPath);
     const brepFileName = fileName.replace(/\.(step|stp)$/i, '.brep');
     const brepContent = OcIO.writeBodiesAsBRep(bodies.map(b => b.shape), brepFileName);
     fs.writeFileSync(join(importsDir, brepFileName), brepContent);
@@ -145,7 +146,7 @@ export class FileImport {
     const jsonFileName = fileName.replace(/\.(step|stp)$/i, '.colors.json');
     const jsonPath = join(importsDir, jsonFileName);
     fs.writeFileSync(jsonPath, JSON.stringify(colorData, null, 2));
-    console.log(`Written color metadata to ${jsonPath}`);
+    info(`Written color metadata to ${jsonPath}`);
 
     // The reader converts every file unit into mm, so the cache is mm
     // whatever the source declared; load() scales into the loading document.
@@ -159,15 +160,15 @@ export class FileImport {
     const metaPath = join(importsDir, fileName.replace(/\.(step|stp)$/i, '.import.json'));
     fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
 
-    console.log(`Imported ${describeImportContents(contents) ?? 'nothing'} with color metadata (file units: ${sourceUnits.length.join(', ') || 'undeclared'})`);
+    info(`Imported ${describeImportContents(contents) ?? 'nothing'} with color metadata (file units: ${sourceUnits.length.join(', ') || 'undeclared'})`);
     return { bodies, contents, unit: 'mm', sourceUnits };
   }
 
   /**
    * Reads an asset as text: from the asset provider under the root's key
    * ({@link providerKey}), else from disk under the root's directory — the
-   * workspace for null. Paths are relative in any spelling
-   * ({@link workspacePath}) and confined to the root: one that leads out of
+   * project for null. Paths are relative in any spelling
+   * ({@link projectPath}) and confined to the root: one that leads out of
    * it is refused ({@link leavesRoot}).
    */
   static readAssetText(relPath: string, root: AssetRoot | null = null): { text: string; exists: true } | { exists: false } {
@@ -191,7 +192,7 @@ export class FileImport {
   /**
    * Reads an asset as raw bytes (e.g. a font file), as {@link readAssetText}
    * reads it: the asset provider first, then disk under the root (the
-   * workspace for null). A path leading out of the root is refused. Returns
+   * project for null). A path leading out of the root is refused. Returns
    * null when the asset cannot be found.
    */
   static readAssetBytes(relPath: string, root: AssetRoot | null = null): Uint8Array | null {
@@ -215,7 +216,7 @@ export class FileImport {
   }
 
   /**
-   * Whether a relative asset path ({@link workspacePath}'s spelling) leads
+   * Whether a relative asset path ({@link projectPath}'s spelling) leads
    * out of the root it is read under: an absolute path, a drive, or `..`
    * segments climbing above the root. A `..` that stays inside is fine.
    * Read off the path alone, so a provider's tree is confined as the disk is.
@@ -238,9 +239,9 @@ export class FileImport {
     return false;
   }
 
-  /** `relPath` in {@link workspacePath}'s spelling, refused when it leads out of the root. */
+  /** `relPath` in {@link projectPath}'s spelling, refused when it leads out of the root. */
   private static confined(relPath: string, root: AssetRoot | null): string {
-    const normalized = FileImport.workspacePath(relPath);
+    const normalized = FileImport.projectPath(relPath);
     if (FileImport.leavesRoot(normalized)) {
       throw new Error(`Asset path ${normalized} leads outside ${AssetRoots.describe(root)}`);
     }
@@ -248,7 +249,7 @@ export class FileImport {
   }
 
   /**
-   * The path the asset provider is asked for: the workspace-relative path,
+   * The path the asset provider is asked for: the project-relative path,
    * under the root's key for an installed package — null when no provider's
    * tree carries the package (a library package), which is then read from
    * disk alone.
@@ -261,13 +262,13 @@ export class FileImport {
   }
 
   /**
-   * A workspace-relative asset path as the asset provider and the render's
+   * A project-relative asset path as the asset provider and the render's
    * inputs key it: forward slashes, no `.` segments or doubled slashes, so
    * `./fonts/Brand.ttf` and `fonts\Brand.ttf` are both `fonts/Brand.ttf` —
    * the path a share link's tree carries the file under. `..` segments are
    * left as written.
    */
-  static workspacePath(relPath: string): string {
+  static projectPath(relPath: string): string {
     const slashed = relPath.trim().replace(/\\/g, '/');
     const segments = slashed.split('/').filter((segment) => segment !== '' && segment !== '.');
     return (slashed.startsWith('/') ? '/' : '') + segments.join('/');
@@ -275,7 +276,7 @@ export class FileImport {
 
   /**
    * The on-disk identity of an imported asset — the `.brep` cache and its
-   * sidecars under `root` (the workspace for null) — as {@link diskStamp}
+   * sidecars under `root` (the project for null) — as {@link diskStamp}
    * takes it. A load() compares it, so a re-imported asset rebuilds instead
    * of matching the previous render's geometry.
    */
@@ -286,7 +287,7 @@ export class FileImport {
 
   /**
    * The on-disk identity of files a statement reads under `root` — an
-   * installed package's directory, the workspace for null — mtime + size
+   * installed package's directory, the project for null — mtime + size
    * each, `-` for a missing one, and the note to the scene manager that
    * this render depends on them, missing or not, by absolute path. A
    * statement takes it when it is constructed, which every render does (a
@@ -306,7 +307,7 @@ export class FileImport {
     const base = root ? root.dir : sceneManager.rootPath;
     const stamps: string[] = [];
     for (const relPath of relPaths) {
-      const normalized = FileImport.workspacePath(relPath);
+      const normalized = FileImport.projectPath(relPath);
       if (FileImport.leavesRoot(normalized)) {
         stamps.push('-');
         continue;
@@ -323,7 +324,7 @@ export class FileImport {
     return stamps.join('|');
   }
 
-  /** The `<name>.import.json` sidecar under `root` (the workspace for null), or null when the asset has none (or it is unreadable). */
+  /** The `<name>.import.json` sidecar under `root` (the project for null), or null when the asset has none (or it is unreadable). */
   static readImportMeta(fileName: string, root: AssetRoot | null = null): ImportMeta | null {
     const baseName = fileName.replace(/\.(step|stp|brep)$/i, '');
     const result = FileImport.readAssetText(join('imports', baseName + '.import.json'), root);
@@ -357,7 +358,7 @@ export class FileImport {
   /**
    * The asset's bodies — solids, surfaces and curves, in body order — with
    * the sidecar's colours resolved to their faces (none with `noColors`),
-   * read under `options.root` (the workspace for none). `include` and
+   * read under `options.root` (the project for none). `include` and
    * `exclude` name bodies by their index in that order. The caller (`load`)
    * holds the bodies and records the colours as its own paint.
    */
@@ -375,7 +376,7 @@ export class FileImport {
       const result = FileImport.readAssetText(relPath, root);
       if (result.exists) {
         colorData = JSON.parse(result.text);
-        console.log(`Loaded color metadata from ${relPath}`);
+        info(`Loaded color metadata from ${relPath}`);
       }
     }
 
@@ -405,7 +406,7 @@ export class FileImport {
       bodies.push({ body, colors });
     }
 
-    console.log(`Deserialized ${bodies.length} bodies with color metadata`);
+    info(`Deserialized ${bodies.length} bodies with color metadata`);
     return bodies;
   }
 

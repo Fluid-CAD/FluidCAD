@@ -25,7 +25,7 @@ type PanelState =
 
 /** The project the prompt is about, and the window whose page it is drawn on. */
 export type UpgradePromptTarget = {
-  readonly workspacePath: string;
+  readonly projectPath: string;
   readonly browserWindow: BrowserWindow;
 };
 
@@ -46,7 +46,7 @@ export class UpgradePrompt {
 
   /** Show the prompt if this project has an upgrade it hasn't declined. */
   async offer(): Promise<void> {
-    const candidate = EngineUpgrade.promptFor(this.window.workspacePath);
+    const candidate = EngineUpgrade.promptFor(this.window.projectPath);
     if (!candidate) {
       return;
     }
@@ -66,13 +66,13 @@ export class UpgradePrompt {
         return;
       }
       case 'keep': {
-        rememberUpgradeChoice(this.window.workspacePath, { declinedUpgradeTo: candidate.to });
+        rememberUpgradeChoice(this.window.projectPath, { declinedUpgradeTo: candidate.to });
         this.candidate = null;
         await this.clear();
         return;
       }
       case 'never': {
-        rememberUpgradeChoice(this.window.workspacePath, { muted: true });
+        rememberUpgradeChoice(this.window.projectPath, { muted: true });
         this.candidate = null;
         await this.clear();
         return;
@@ -92,7 +92,7 @@ export class UpgradePrompt {
     this.busy = true;
     try {
       await this.render({ phase: 'working', ...candidate, message: 'Preparing…' });
-      const result = await EngineUpgrade.preview(this.window.workspacePath, candidate.to, (message) => {
+      const result = await EngineUpgrade.preview(this.window.projectPath, candidate.to, (message) => {
         if (message) {
           void this.render({ phase: 'working', ...candidate, message });
         }
@@ -114,7 +114,7 @@ export class UpgradePrompt {
     }
     this.busy = true;
     await this.render({ phase: 'working', ...candidate, message: `Switching to engine ${candidate.to}…` });
-    const result = await EngineUpgrade.apply(this.window.workspacePath, candidate.to, deps);
+    const result = await EngineUpgrade.apply(this.window.projectPath, candidate.to, deps);
     // On success this page is gone — the window reopened the project on the
     // new engine — and only a failure has anything left to draw on.
     this.busy = false;

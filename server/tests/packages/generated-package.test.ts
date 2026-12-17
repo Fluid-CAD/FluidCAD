@@ -17,7 +17,7 @@ import { ArchiveFixture } from './archive-fixture.ts';
 import { PackageProject } from './package-project.ts';
 
 // A package of generated definitions (generators S4): fixtures/generated-
-// workspace packed — a definePart in parts/, a defineAssembly beside an
+// project packed — a definePart in parts/, a defineAssembly beside an
 // exported generator class in assemblies/ — carries each in its manifest
 // with its schema, the modules its images resolve against and the images
 // themselves, shipped. Its minEngine is no older than the first engine to
@@ -26,7 +26,7 @@ import { PackageProject } from './package-project.ts';
 // package's generated definitions are listed and their images served,
 // confined to the package.
 
-const FIXTURE = path.resolve(__dirname, '../fixtures/generated-workspace');
+const FIXTURE = path.resolve(__dirname, '../fixtures/generated-project');
 
 let scratch: string;
 let ws: string;
@@ -47,7 +47,7 @@ async function quietly<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 function pack(fluidcadVersion = '0.0.48'): Promise<PackPackageResult> {
-  return quietly(() => packPackage({ workspacePath: ws, fluidcadVersion, engine: engine.server }));
+  return quietly(() => packPackage({ projectPath: ws, fluidcadVersion, engine: engine.server }));
 }
 
 async function refusal(fluidcadVersion = '0.0.48'): Promise<string> {
@@ -170,20 +170,20 @@ describe('packing generated definitions', () => {
       });
       fs.writeFileSync(path.join(scratch, 'outside.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>\n');
       await editing('assemblies/crate.assembly.js', withAside('../../outside.svg'), async () => {
-        expect(await refusal()).toBe(`assemblies/crate.assembly.js: 'crate' declares the image ../../outside.svg, which leads outside the workspace: a package ships only its own files.`);
+        expect(await refusal()).toBe(`assemblies/crate.assembly.js: 'crate' declares the image ../../outside.svg, which leads outside the project: a package ships only its own files.`);
       });
     } finally {
       fs.rmSync(at('features/img/crate-size.svg'), { force: true });
     }
   });
 
-  it('refuses an image a schema declares that is missing, or that climbs out of the workspace', async () => {
+  it('refuses an image a schema declares that is missing, or that climbs out of the project', async () => {
     await editing('parts/spur.part.js', source => source.replace('../features/icons/spur.svg', '../features/icons/none.svg'), async () => {
       expect(await refusal()).toBe(`parts/spur.part.js: 'spurPart' declares the image ../features/icons/none.svg, which doesn't exist next to parts/spur.part.js.`);
     });
     fs.writeFileSync(path.join(scratch, 'outside.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>\n');
     await editing('assemblies/crate.assembly.js', source => source.replace('../features/icons/crate.svg', '../../outside.svg'), async () => {
-      expect(await refusal()).toBe(`assemblies/crate.assembly.js: 'crate' declares the image ../../outside.svg, which leads outside the workspace: a package ships only its own files.`);
+      expect(await refusal()).toBe(`assemblies/crate.assembly.js: 'crate' declares the image ../../outside.svg, which leads outside the project: a package ships only its own files.`);
     });
   });
 });

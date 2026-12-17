@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { scenePreviewFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
+import { sceneFactFields, scenePreviewFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import { FeatureEditDispatcher } from '../edit-dispatch.ts';
 import { FeatureCallees, type ApplyFeatureEditSpec, type FeatureCalleeSource } from '../apply-feature-edit/index.ts';
@@ -11,8 +11,8 @@ import { PartRename } from '../part-rename.ts';
 import { DeclarationRefactor } from '../declaration-refactor.ts';
 import type { ProjectMaterials } from '../project-config.ts';
 import { RemoveFeature } from '../remove-feature.ts';
-import { WorkspaceConnectorReads } from '../hole-connectors.ts';
-import { WorkspaceScripts } from '../workspace-scripts.ts';
+import { ProjectConnectorReads } from '../hole-connectors.ts';
+import { ProjectScripts } from '../project-scripts.ts';
 import { TimelineBreakpoint } from '../timeline-breakpoint.ts';
 
 /** A finite number, or undefined for an absent optional field. */
@@ -79,8 +79,8 @@ export function createTimelineRouter(
     /** The user's global materials (Settings → Materials); tests inject a map, the app reads the preferences file. */
     loadGlobalMaterials?: () => Promise<ProjectMaterials>;
     /** Where the other model files live — the ones that may read a removed hole's connectors by name. */
-    workspacePath?: string;
-    /** The workspace's custom features, whose statements a move carries along like the built-ins'. */
+    projectPath?: string;
+    /** The project's custom features, whose statements a move carries along like the built-ins'. */
     callees?: FeatureCalleeSource;
     /**
      * The newest render pass's version (the `render-version` lifecycle
@@ -91,12 +91,12 @@ export function createTimelineRouter(
   } = {},
 ): Router {
   const router = Router();
-  const connectorReads = new WorkspaceConnectorReads(new WorkspaceScripts(fluidCadServer, options.workspacePath ?? ''));
+  const connectorReads = new ProjectConnectorReads(new ProjectScripts(fluidCadServer, options.projectPath ?? ''));
   // A part's rename reaches every file that imports it, not just its own:
-  // the refactor finds them across the workspace and sends their edits
+  // the refactor finds them across the project and sends their edits
   // ahead of the declaring file's.
   const refactor = options.dispatcher
-    ? new DeclarationRefactor(fluidCadServer, options.workspacePath ?? '', options.dispatcher)
+    ? new DeclarationRefactor(fluidCadServer, options.projectPath ?? '', options.dispatcher)
     : null;
 
   router.post('/rollback', async (req, res) => {
@@ -142,6 +142,7 @@ export function createTimelineRouter(
       // scene message went out last, and the indicator must survive it.
       breakpointHit: data.breakpointHit,
       objectWarnings: data.objectWarnings,
+      ...sceneFactFields(data),
       ...scenePreviewFields(data),
     });
     // Features inside the rollback scope that failed to build are still

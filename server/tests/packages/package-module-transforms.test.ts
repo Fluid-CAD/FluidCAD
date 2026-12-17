@@ -13,7 +13,7 @@ import { PackageProject } from './package-project.ts';
 // to the next while their package tree and their own file are unchanged —
 // and are evaluated again on every render all the same (K9), so whatever
 // their evaluation registers for a scene happens for every render exactly as
-// before. A workspace's own modules are transformed and evaluated again on
+// before. A project's own modules are transformed and evaluated again on
 // every render.
 
 describe('PackageModuleTransforms', () => {
@@ -67,7 +67,7 @@ describe('PackageModuleTransforms', () => {
     expect(transforms.isPackageModule('/ws/model.part.js')).toBe(false);
   });
 
-  it('never keeps a workspace module, nor a package module it saw no transform of', () => {
+  it('never keeps a project module, nor a package module it saw no transform of', () => {
     const { transforms } = rule();
     transforms.startPass();
     transforms.noteTransformed('/ws/model.part.js');
@@ -143,7 +143,7 @@ function rectangle(x: number, y: number, w: number, h: number): string {
   ].join('\n');
 }
 
-/** A `width` × 30 × 5 plate with the kit's standoff 12 tall on top; `probe.js` is a workspace module the model imports. */
+/** A `width` × 30 × 5 plate with the kit's standoff 12 tall on top; `probe.js` is a project module the model imports. */
 function model(width = 40, extra = ''): string {
   return [
     `import { standoff } from '@acme/kit';`,
@@ -271,7 +271,7 @@ afterEach(async () => {
 });
 
 describe('an installed package\'s modules across renders', () => {
-  it('are transformed once and evaluated again on every render, while the workspace\'s own modules are transformed again too', async () => {
+  it('are transformed once and evaluated again on every render, while the project\'s own modules are transformed again too', async () => {
     const kit = await pinKit('0.1.0', countingEvaluations);
     await boot();
 
@@ -290,7 +290,7 @@ describe('an installed package\'s modules across renders', () => {
       expect(next.inside).toEqual([]);
       // …every module of it evaluated again…
       expect((globalThis as any)[EVALUATIONS]).toBe(n);
-      // …and the workspace's own modules transformed again: the live buffer and what it imports.
+      // …and the project's own modules transformed again: the live buffer and what it imports.
       expect(next.all).toContain(`virtual:live-render:${project.at('model.part.js')}`);
       expect(next.all).toContain(project.at('probe.js'));
     }

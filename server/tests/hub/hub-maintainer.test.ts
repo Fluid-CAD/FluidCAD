@@ -71,14 +71,14 @@ function packageRequests(): string[] {
 }
 
 describe('naming the package', () => {
-  it('takes @scope/name, the package workspace\'s name, and refuses the rest with the way to name it', () => {
-    const workspace = path.join(tmp, 'ws');
-    fs.mkdirSync(workspace);
-    fs.writeFileSync(path.join(workspace, 'fluidcad.json'), JSON.stringify({ package: { name: '@acme/kit', version: '0.2.0' } }));
+  it('takes @scope/name, the package project\'s name, and refuses the rest with the way to name it', () => {
+    const project = path.join(tmp, 'ws');
+    fs.mkdirSync(project);
+    fs.writeFileSync(path.join(project, 'fluidcad.json'), JSON.stringify({ package: { name: '@acme/kit', version: '0.2.0' } }));
     expect(HubMaintainer.packageName('@acme/kit', tmp)).toBe('@acme/kit');
-    expect(HubMaintainer.packageName(null, workspace)).toBe('@acme/kit');
-    expect(() => HubMaintainer.packageName('@Acme/kit', workspace)).toThrow('is not a package name');
-    expect(() => HubMaintainer.packageName(null, tmp)).toThrow('Name the package (@scope/name), or run this in its workspace.');
+    expect(HubMaintainer.packageName(null, project)).toBe('@acme/kit');
+    expect(() => HubMaintainer.packageName('@Acme/kit', project)).toThrow('is not a package name');
+    expect(() => HubMaintainer.packageName(null, tmp)).toThrow('Name the package (@scope/name), or run this in its project.');
   });
 
   it('names a screenshot by its number, its id, or a unique start of its id', () => {

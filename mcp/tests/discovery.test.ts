@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { listLiveInstances, findByWorkspace, registryFilePath } from '../src/discovery.ts';
+import { listLiveInstances, findByProject, registryFilePath } from '../src/discovery.ts';
 import type { RegistryEntry } from '../src/types.ts';
 
 let fakeHome: string;
@@ -10,7 +10,7 @@ let homeSpy: ReturnType<typeof vi.spyOn>;
 
 function entry(overrides: Partial<RegistryEntry> = {}): RegistryEntry {
   return {
-    workspacePath: '/tmp/ws-a',
+    projectPath: '/tmp/ws-a',
     port: 3847,
     pid: process.pid,
     version: '0.0.33',
@@ -42,16 +42,16 @@ describe('listLiveInstances', () => {
 
   it('returns only entries whose PID is alive', () => {
     writeRegistry([
-      entry({ workspacePath: '/tmp/ws-live', pid: process.pid }),
-      entry({ workspacePath: '/tmp/ws-dead', pid: 2 ** 22 - 1 }),
+      entry({ projectPath: '/tmp/ws-live', pid: process.pid }),
+      entry({ projectPath: '/tmp/ws-dead', pid: 2 ** 22 - 1 }),
     ]);
     const result = listLiveInstances();
-    expect(result.map((e) => e.workspacePath)).toEqual(['/tmp/ws-live']);
+    expect(result.map((e) => e.projectPath)).toEqual(['/tmp/ws-live']);
   });
 
   it('does NOT write back the pruned list (MCP is read-only)', () => {
     writeRegistry([
-      entry({ workspacePath: '/tmp/ws-dead', pid: 2 ** 22 - 1 }),
+      entry({ projectPath: '/tmp/ws-dead', pid: 2 ** 22 - 1 }),
     ]);
     listLiveInstances();
     const raw = JSON.parse(fs.readFileSync(registryFilePath(), 'utf8'));
@@ -66,24 +66,38 @@ describe('listLiveInstances', () => {
   });
 });
 
-describe('findByWorkspace', () => {
-  it('returns the entry that matches the workspace path', () => {
+describe('entries an engine of 0.1.0 or earlier wrote', () => {
+  it('reads the project from the workspacePath such an engine writes alone', () => {
+    const { projectPath: _projectPath, ...old } = entry({ projectPath: '/tmp/ws-old', pid: process.pid });
+    const dir = path.dirname(registryFilePath());
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(registryFilePath(), JSON.stringify({
+      schemaVersion: 1,
+      instances: [{ ...old, workspacePath: '/tmp/ws-old' }, { ...entry({ projectPath: '/tmp/ws-new' }), workspacePath: '/tmp/ws-new' }],
+    }));
+    expect(listLiveInstances()).toEqual([entry({ projectPath: '/tmp/ws-old' }), entry({ projectPath: '/tmp/ws-new' })]);
+    expect(findByProject('/tmp/ws-old')?.port).toBe(3847);
+  });
+});
+
+describe('findByProject', () => {
+  it('returns the entry that matches the project path', () => {
     writeRegistry([
-      entry({ workspacePath: '/tmp/ws-a', pid: process.pid }),
-      entry({ workspacePath: '/tmp/ws-b', port: 4000, pid: process.pid }),
+      entry({ projectPath: '/tmp/ws-a', pid: process.pid }),
+      entry({ projectPath: '/tmp/ws-b', port: 4000, pid: process.pid }),
     ]);
-    const found = findByWorkspace('/tmp/ws-b');
+    const found = findByProject('/tmp/ws-b');
     expect(found).not.toBeNull();
     expect(found!.port).toBe(4000);
   });
 
   it('returns null when no entry matches', () => {
-    writeRegistry([entry({ workspacePath: '/tmp/ws-a', pid: process.pid })]);
-    expect(findByWorkspace('/tmp/missing')).toBeNull();
+    writeRegistry([entry({ projectPath: '/tmp/ws-a', pid: process.pid })]);
+    expect(findByProject('/tmp/missing')).toBeNull();
   });
 
   it('skips dead entries even if path matches', () => {
-    writeRegistry([entry({ workspacePath: '/tmp/ws-a', pid: 2 ** 22 - 1 })]);
-    expect(findByWorkspace('/tmp/ws-a')).toBeNull();
+    writeRegistry([entry({ projectPath: '/tmp/ws-a', pid: 2 ** 22 - 1 })]);
+    expect(findByProject('/tmp/ws-a')).toBeNull();
   });
 });

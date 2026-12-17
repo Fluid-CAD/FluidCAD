@@ -1,10 +1,10 @@
-import { resolve } from 'path';
 import { HubCli } from '../lib/hub.js';
 import { openBrowser } from '../lib/browser.js';
 import { confirm, isInteractive } from '../lib/prompt.js';
+import { projectDirectory, projectOption, workspaceOption } from '../lib/options.js';
 
 /**
- * `fluidcad publish` (HD10, HD26–HD28): packs this workspace's package and
+ * `fluidcad publish` (HD10, HD26–HD28): packs this project's package and
  * uploads it to the hub in one command.
  * - A package's first version becomes a draft: the command opens the
  *   first-publish wizard in the browser (screenshots, license, release
@@ -22,7 +22,7 @@ async function runPublish(opts) {
   }
   const mods = await HubCli.loadPublisher();
   const config = HubCli.config(mods, opts);
-  const workspace = resolve(opts.workspace ?? process.cwd());
+  const project = projectDirectory(opts);
   const publisher = new mods.HubPublisher({
     config,
     credential: mods.HubCredentials.read(config.origin),
@@ -30,13 +30,13 @@ async function runPublish(opts) {
     pack: (inputs) => PublishView.quietly(() => mods.packPackage(inputs)),
   });
   try {
-    const { name } = mods.HubPublisher.packageIn(workspace);
+    const { name } = mods.HubPublisher.packageIn(project);
     if (opts.status) {
       PublishView.printStatus(await publisher.status(name), config);
     } else if (opts.withdraw) {
       await withdraw(publisher, name, opts);
     } else {
-      await publish(publisher, workspace, opts);
+      await publish(publisher, project, opts);
     }
   } catch (err) {
     if (err instanceof mods.HubPublishError || err instanceof mods.PackageBuildError || err instanceof NotInteractive) {
@@ -47,9 +47,9 @@ async function runPublish(opts) {
   }
 }
 
-async function publish(publisher, workspace, opts) {
+async function publish(publisher, project, opts) {
   const result = await publisher.publish({
-    workspacePath: workspace,
+    projectPath: project,
     notes: opts.notes ?? null,
     dryRun: Boolean(opts.dryRun),
     onProgress: (progress) => PublishView.progress(progress),
@@ -278,8 +278,9 @@ class PublishView {
 export function registerPublishCommand(program) {
   program
     .command('publish')
-    .description("Publish this workspace's package to the FluidCAD hub (the first version finishes in your browser)")
-    .option('-w, --workspace <path>', 'Workspace directory (defaults to cwd)')
+    .description("Publish this project's package to the FluidCAD hub (the first version finishes in your browser)")
+    .addOption(projectOption())
+    .addOption(workspaceOption())
     .option('--notes <text>', 'Release notes (at most 280 characters); else the CHANGELOG section for the version')
     .option('--dry-run', 'Let the hub check everything without storing anything')
     .option('--status', 'Show where the package stands on the hub')

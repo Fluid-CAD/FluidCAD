@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { detectKind, isFeatureFile, isFluidScriptFile, isParamsFile, newFeatureFileContent, newFileContent, PARAMS_FILE_TEMPLATE } from '../src/file-kind.ts';
+import { detectKind, isDocumentFile, isFeatureFile, isFluidScriptFile, isParamsFile, newFeatureFileContent, newFileContent, PARAMS_FILE_TEMPLATE } from '../src/file-kind.ts';
 import { classifyFile, describeFile } from '../src/files/file-tree.ts';
 
 describe('detectKind', () => {
@@ -126,6 +126,19 @@ describe('isParamsFile', () => {
     expect(describeFile('project.params.js')).toEqual({ kind: 'source', params: true });
     expect(describeFile('helper.js')).toEqual({ kind: 'source' });
     expect(describeFile('a.part.js')).toEqual({ kind: 'model' });
+  });
+});
+
+describe('isDocumentFile', () => {
+  it('is a params file or an html page, which never render as the scene', () => {
+    expect(isDocumentFile('project.params.js')).toBe(true);
+    expect(isDocumentFile('/abs/site/report.html')).toBe(true);
+    expect(isDocumentFile('old.htm')).toBe(true);
+    expect(isDocumentFile('a.part.js')).toBe(false);
+    expect(isDocumentFile('a.fluid.js')).toBe(false);
+    expect(isDocumentFile('rig.assembly.js')).toBe(false);
+    expect(isDocumentFile('bolt.feature.js')).toBe(false);
+    expect(isDocumentFile('init.js')).toBe(false);
   });
 });
 

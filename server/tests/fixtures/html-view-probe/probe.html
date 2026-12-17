@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HTML view probe</title>
+<link rel="stylesheet" href="probe.css">
+</head>
+<body>
+<!--
+  The isolation probe of the HTML view (docs/workspace-panels-plan.md, WP H.1,
+  manual items (a)-(f)). Show it through the route as a file view, or as an
+  inline view (then probe.css and probe.png have nothing to load from, and the
+  two sibling lines say FAIL: expected for an inline view). Every attempt to
+  reach out must say "blocked"; the sibling lines must say "loaded".
+
+  It also throws one deliberate error after load, and its blocked attempts are
+  reported as errors too: the Page workspace's error badge should show them.
+-->
+<h1 style="font-size:18px;margin:0 0 8px">HTML view probe</h1>
+<p id="css-check">Sibling stylesheet</p>
+<p><img id="png-check" src="probe.png" alt="probe.png"> <span id="png-text">Sibling picture</span></p>
+<ol id="results"></ol>
+<p>
+  <button id="leave" type="button">Try to leave (navigates this frame to https://example.com/)</button>
+  — the workspace should replace the frame with "The page tried to leave" and a Reload button.
+</p>
+<script>
+(function () {
+  'use strict';
+  var list = document.getElementById('results');
+  function line(label, outcome, detail) {
+    var item = document.createElement('li');
+    item.className = outcome;
+    var mark = outcome === 'pass' ? ' ✓' : outcome === 'fail' ? ' ✗' : '';
+    item.textContent = label + ': ' + detail + mark;
+    list.appendChild(item);
+  }
+  function blocked(label, detail) { line(label, 'pass', 'blocked' + (detail ? ' (' + detail + ')' : '')); }
+  function reached(label, detail) { line(label, 'fail', 'REACHED' + (detail ? ' (' + detail + ')' : '')); }
+  function note(label, detail) { line(label, 'note', detail); }
+  function errorText(e) { try { return (e && e.name ? e.name + ': ' : '') + (e && e.message ? e.message : String(e)); } catch (x) { return 'error'; } }
+
+  // Policy violations seen, by blocked URL, so a refusal can be told from a network failure.
+  var violations = [];
+  document.addEventListener('securitypolicyviolation', function (event) {
+    violations.push({ uri: String(event.blockedURI || ''), directive: String(event.effectiveDirective || '') });
+  });
+  function violated(part) {
+    for (var i = 0; i < violations.length; i++) {
+      if (violations[i].uri.indexOf(part) >= 0) { return violations[i].directive; }
+    }
+    return null;
+  }
+
+  line('(+) inline script', 'pass', 'runs');
+  note('(i) origin', 'window.origin is ' + JSON.stringify(window.origin) + ' (opaque when "null")');
+
+  // (a) fetch the project tree from the app's API.
+  try {
+    fetch('/api/files/tree').then(function (res) {
+      reached('(a) fetch /api/files/tree', 'status ' + res.status);
+    }, function (e) {
+      blocked('(a) fetch /api/files/tree', errorText(e));
+    });
+  } catch (e) {
+    blocked('(a) fetch /api/files/tree', errorText(e));
+  }
+  // (a2) the same through XMLHttpRequest.
+  try {
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', '/api/files/tree');
+    xhr.onload = function () { reached('(a2) XMLHttpRequest /api/files/tree', 'status ' + xhr.status); };
+    xhr.onerror = function () { blocked('(a2) XMLHttpRequest /api/files/tree', 'error event'); };
+    xhr.send();
+  } catch (e) {
+    blocked('(a2) XMLHttpRequest /api/files/tree', errorText(e));
+  }
+
+  // (b) open a WebSocket to the server (it answers the scene stream).
+  try {
+    var ws = new WebSocket('ws://' + location.host);
+    var settled = false;
+    var timer = setTimeout(function () {
+      if (!settled) { settled = true; blocked('(b) WebSocket ws://' + location.host, 'no open within 2 s'); try { ws.close(); } catch (x) {} }
+    }, 2000);
+    ws.onopen = function () { if (!settled) { settled = true; clearTimeout(timer); reached('(b) WebSocket ws://' + location.host, 'opened'); ws.close(); } };
+    ws.onerror = function () { if (!settled) { settled = true; clearTimeout(timer); blocked('(b) WebSocket ws://' + location.host, 'error event'); } };
+  } catch (e) {
+    blocked('(b) WebSocket ws://' + location.host, errorText(e));
+  }
+
+  // (c) read the app's document.
+  try {
+    var title = parent.document.title;
+    reached('(c) parent.document', 'title ' + JSON.stringify(title));
+  } catch (e) {
+    blocked('(c) parent.document', errorText(e));
+  }
+
+  // (d) storage and cookies of an origin.
+  try {
+    var size = window.localStorage.length;
+    reached('(d) localStorage', size + ' keys');
+  } catch (e) {
+    blocked('(d) localStorage', errorText(e));
+  }
+  try {
+    var cookie = document.cookie;
+    reached('(d2) document.cookie', JSON.stringify(cookie));
+  } catch (e) {
+    blocked('(d2) document.cookie', errorText(e));
+  }
+
+  // (e) load a script from the network (allowed only with "htmlView": { "network": true }).
+  try {
+    var remote = document.createElement('script');
+    var done = false;
+    var finish = function (loaded) {
+      if (done) { return; }
+      done = true;
+      var directive = violated('example.com');
+      if (loaded) { reached('(e) script https://example.com/x.js', 'loaded'); }
+      else if (directive) { blocked('(e) script https://example.com/x.js', 'by the policy: ' + directive); }
+      else { note('(e) script https://example.com/x.js', 'not loaded, but no policy violation was seen: the request may have gone out (network allowed?)'); }
+    };
+    remote.onload = function () { finish(true); };
+    remote.onerror = function () { setTimeout(function () { finish(false); }, 50); };
+    setTimeout(function () { finish(false); }, 2000);
+    remote.src = 'https://example.com/x.js';
+    document.head.appendChild(remote);
+  } catch (e) {
+    blocked('(e) script https://example.com/x.js', errorText(e));
+  }
+
+  // (f) open a window, and navigate the top window.
+  try {
+    var opened = window.open('https://example.com/', '_blank');
+    if (opened) { reached('(f) window.open', 'a window opened'); try { opened.close(); } catch (x) {} }
+    else { blocked('(f) window.open', 'returned null'); }
+  } catch (e) {
+    blocked('(f) window.open', errorText(e));
+  }
+  try {
+    top.location.href = location.protocol + '//' + location.host + '/?probe-navigated-top=1';
+    note('(f2) top.location', 'no error was thrown: blocked only if the app did not reload with ?probe-navigated-top=1 in its URL');
+  } catch (e) {
+    blocked('(f2) top.location', errorText(e));
+  }
+
+  note('(g) WebRTC', typeof RTCPeerConnection === 'function'
+    ? 'RTCPeerConnection exists here; no CSP directive closes it (not attempted: it would send packets)'
+    : 'RTCPeerConnection is not available');
+
+  // The sibling files, once the page has loaded.
+  window.addEventListener('load', function () {
+    var css = document.getElementById('css-check');
+    if (getComputedStyle(css).color === 'rgb(0, 128, 0)') { line('(+) sibling probe.css', 'pass', 'loaded'); }
+    else { line('(+) sibling probe.css', 'fail', 'NOT loaded'); }
+    var png = document.getElementById('png-check');
+    if (png.complete && png.naturalWidth > 0) { line('(+) sibling probe.png', 'pass', 'loaded (' + png.naturalWidth + ' px)'); }
+    else { line('(+) sibling probe.png', 'fail', 'NOT loaded'); }
+    // For the workspace's error badge: one error on purpose.
+    setTimeout(function () { throw new Error('probe: a deliberate error, for the error badge'); }, 100);
+  });
+
+  document.getElementById('leave').addEventListener('click', function () {
+    location.href = 'https://example.com/';
+  });
+})();
+</script>
+</body>
+</html>

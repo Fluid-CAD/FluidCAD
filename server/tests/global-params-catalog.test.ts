@@ -1,5 +1,5 @@
 // The global-parameters catalog (`docs/global-parameters-plan.md` §2.6): a
-// static scan of every `*.params.js` file in the workspace — rows read off
+// static scan of every `*.params.js` file in the project — rows read off
 // `param()` literals, derived exports evaluated across files, the §2.2 rules
 // as problems — cached until a file changes.
 
@@ -43,7 +43,7 @@ const PROJECT = [
 describe('GlobalParamCatalog — scan', () => {
   it('lists every exported declaration of a params file with its literals, and evaluates a derived export', async () => {
     const file = write('project.params.js', PROJECT);
-    const catalog = new GlobalParamCatalog({ workspacePath: ws, projectUnit: () => 'cm' });
+    const catalog = new GlobalParamCatalog({ projectPath: ws, projectUnit: () => 'cm' });
     const snapshot = await catalog.snapshot();
 
     expect(snapshot.projectUnit).toBe('cm');
@@ -81,7 +81,7 @@ describe('GlobalParamCatalog — scan', () => {
       `export const title = name + '-v2';`,
       `export const half = param('Width', 10) / 2;`,
     ].join('\n'));
-    const catalog = new GlobalParamCatalog({ workspacePath: ws });
+    const catalog = new GlobalParamCatalog({ projectPath: ws });
     const [title, half] = (await catalog.list()).filter((p) => p.derived);
     expect(title).toMatchObject({ name: 'title', value: null, defaultValue: `name + '-v2'`, numeric: false, controlType: 'text' });
     expect(half).toMatchObject({ name: 'half', value: 5, numeric: true });
@@ -93,7 +93,7 @@ describe('GlobalParamCatalog — scan', () => {
       `import { wall } from '../base.params.js';`,
       `export const doubleWall = wall * 2;`,
     ].join('\n'));
-    const catalog = new GlobalParamCatalog({ workspacePath: ws });
+    const catalog = new GlobalParamCatalog({ projectPath: ws });
     expect(await catalog.valueOf(join(ws, 'sub/derived.params.js'), 'doubleWall')).toBe(4);
     expect(await catalog.valueOf(join(ws, 'base.params.js'), 'wall')).toBe(2);
     expect(await catalog.valueOf(join(ws, 'base.params.js'), 'nope')).toBeNull();
@@ -111,7 +111,7 @@ describe('GlobalParamCatalog — scan', () => {
       `unit('mm');`,
       `param('Loose', 5);`,
     ].join('\n'));
-    const catalog = new GlobalParamCatalog({ workspacePath: ws });
+    const catalog = new GlobalParamCatalog({ projectPath: ws });
     const [file] = (await catalog.snapshot()).files;
 
     expect(file.problems).toEqual([
@@ -131,7 +131,7 @@ describe('GlobalParamCatalog — scan', () => {
     write('build/gen.params.js', `export const x = 1;`);
     write('node_modules/dep/dep.params.js', `export const y = 1;`);
     write('keep.params.js', `export const z = 1;`);
-    const catalog = new GlobalParamCatalog({ workspacePath: ws });
+    const catalog = new GlobalParamCatalog({ projectPath: ws });
     expect(await catalog.listFiles()).toEqual([normalizePath(join(ws, 'keep.params.js'))]);
   });
 });
@@ -139,7 +139,7 @@ describe('GlobalParamCatalog — scan', () => {
 describe('GlobalParamCatalog — cache', () => {
   it('serves the cached scan until a file changes, and rescans after noteFileChange', async () => {
     const file = write('p.params.js', `import { param } from 'fluidcad/core';\nexport const w = param('W', 1);\n`);
-    const catalog = new GlobalParamCatalog({ workspacePath: ws });
+    const catalog = new GlobalParamCatalog({ projectPath: ws });
     const first = await catalog.snapshot();
     expect(first.files[0].params[0].value).toBe(1);
     const again = await catalog.snapshot();
@@ -156,7 +156,7 @@ describe('GlobalParamCatalog — cache', () => {
   it('reads the live buffer over the disk and follows the buffer as it changes', async () => {
     const file = write('p.params.js', `import { param } from 'fluidcad/core';\nexport const w = param('W', 1);\n`);
     let buffer: string | null = null;
-    const catalog = new GlobalParamCatalog({ workspacePath: ws, readBuffer: (abs) => (abs === file ? buffer : null) });
+    const catalog = new GlobalParamCatalog({ projectPath: ws, readBuffer: (abs) => (abs === file ? buffer : null) });
     expect((await catalog.list())[0].value).toBe(1);
 
     buffer = `import { param } from 'fluidcad/core';\nexport const w = param('W', 7);\n`;
@@ -174,7 +174,7 @@ describe('GlobalParamCatalog — cache', () => {
       `export const w = param('W', 1);`,
       `export const odd = param('Odd', base);`,
     ].join('\n'));
-    const catalog = new GlobalParamCatalog({ workspacePath: ws });
+    const catalog = new GlobalParamCatalog({ projectPath: ws });
     catalog.noteRendered([
       { label: 'W', currentValue: 99, sourceLocation: { filePath: `virtual:live-render:${file}`, line: 3, column: 0 } },
       { label: 'Odd', currentValue: 2, sourceLocation: { filePath: file, line: 4, column: 0 } },

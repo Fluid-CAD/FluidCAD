@@ -1,9 +1,9 @@
 ---
 id: concepts/packages
 title: Packages — sharing custom features and parts through the hub
-summary: "A package is a workspace whose fluidcad.json has a \"package\" block (name @<handle>/<name>, the author's own hub handle as its scope; semver version) and whose features/, parts/ and assemblies/ folders hold what it exports (*.feature.js, *.part.js or *.fluid.js, *.assembly.js; no exports list). That one name is the archive's, the hub's, the pin's, the library folder's and every import's. A new package is made from the start screen (New Package: the name, then the folder) or with fluidcad init --package @scope/name, which lays the folders out with the block at 1.0.0; fluidcad package init adds the block to an existing project. Publishing is the top bar's Publish button (Share's seat in a package workspace: a Publish as field proposing the next major above the hub's latest, Check, Publish, the summary, Upload; a first version opens the hub's wizard in the browser, later ones go to review; Withdraw) or fluidcad publish: both check the layout and the code on the engine, build <scope>-<name>-<version>.fluidpkg (the exported modules and what they import, verbatim, plus a generated index.js, manifest.json and a reduced fluidcad.json) and upload it. fluidcad pack (MCP pack) runs the same checks and writes that archive to look at, without publishing; it is never a step before publishing. Packages install only from the hub, never from a .fluidpkg file: fluidcad install @scope/name downloads, verifies and installs into the user library (the home directory's ~/.fluidcad/packages by default) or a project's packages/ folder; a project pins each package it uses in fluidcad.json \"dependencies\" as { version, integrity } and imports it by name. Features from a package are imported into any model; its parts reach a scene only through insert() in an assembly. A load() or .font() written in a package's files reads the package's own imports/ and font files (pack ships what the parts read), never the consumer's; load(name, { from: 'project' }) / .font(name, { from: 'project' }) reads a name the consumer passes in from the consumer's project, and a package's missing file fails naming the package, with no fallback. Installed packages are read-only; a missing, changed, unpinned or too-new package fails the render with a sentence. Generated definitions ship like parts and assemblies: definePart exports in parts/*.part.js, defineAssembly exports in assemblies/*.assembly.js, the generator class beside its images in features/; each manifest entry carries definitionKind 'generated', the schema, assetModules and images (pack check 9: every declared image exists inside the workspace), and a package with one needs minEngine 0.0.49 or later. An agent finds and installs packages through MCP, with no terminal: list_packages (what the project uses and the library holds), search_hub, get_hub_package (the import line, each feature's call and values, each part's parameters, the doc pages), read_package_file, and install_package (downloads, verifies, pins; the package's code then runs with the user's permissions, and the app asks the user before every install)."
+summary: "A package is a project whose fluidcad.json has a \"package\" block (name @<handle>/<name>, the author's own hub handle as its scope; semver version) and whose features/, parts/ and assemblies/ folders hold what it exports (*.feature.js, *.part.js or *.fluid.js, *.assembly.js; no exports list). That one name is the archive's, the hub's, the pin's, the library folder's and every import's. A new package is made from the start screen (New Package: the name, then the folder) or with fluidcad init --package @scope/name, which lays the folders out with the block at 1.0.0; fluidcad package init adds the block to an existing project. Publishing is the top bar's Publish button (Share's seat in a package project: a Publish as field proposing the next major above the hub's latest, Check, Publish, the summary, Upload; a first version opens the hub's wizard in the browser, later ones go to review; Withdraw) or fluidcad publish: both check the layout and the code on the engine, build <scope>-<name>-<version>.fluidpkg (the exported modules and what they import, verbatim, plus a generated index.js, manifest.json and a reduced fluidcad.json) and upload it. fluidcad pack (MCP pack) runs the same checks and writes that archive to look at, without publishing; it is never a step before publishing. Packages install only from the hub, never from a .fluidpkg file: fluidcad install @scope/name downloads, verifies and installs into the user library (the home directory's ~/.fluidcad/packages by default) or a project's packages/ folder; a project pins each package it uses in fluidcad.json \"dependencies\" as { version, integrity } and imports it by name. Features from a package are imported into any model; its parts reach a scene only through insert() in an assembly. A load() or .font() written in a package's files reads the package's own imports/ and font files (pack ships what the parts read), never the consumer's; load(name, { from: 'project' }) / .font(name, { from: 'project' }) reads a name the consumer passes in from the consumer's project, and a package's missing file fails naming the package, with no fallback. Installed packages are read-only; a missing, changed, unpinned or too-new package fails the render with a sentence. Generated definitions ship like parts and assemblies: definePart exports in parts/*.part.js, defineAssembly exports in assemblies/*.assembly.js, the generator class beside its images in features/; each manifest entry carries definitionKind 'generated', the schema, assetModules and images (pack check 9: every declared image exists inside the project), and a package with one needs minEngine 0.0.49 or later. An agent finds and installs packages through MCP, with no terminal: list_packages (what the project uses and the library holds), search_hub, get_hub_package (the import line, each feature's call and values, each part's parameters, the doc pages), read_package_file, and install_package (downloads, verifies, pins; the package's code then runs with the user's permissions, and the app asks the user before every install)."
 tags: [concept, package, custom-feature, sdk, project, generated]
-seeAlso: [concepts/custom-features, concepts/assemblies, concepts/units, api/insert, api/part, api/define-feature, api/define-part, api/define-assembly, api/generator]
+seeAlso: [concepts/custom-features, concepts/assemblies, concepts/units, api/insert, api/part, api/define-feature, api/define-part, api/define-assembly, api/generator, concepts/providers-and-outputs, api/define-provider, api/define-output]
 ---
 
 # Packages
@@ -49,7 +49,7 @@ import { standoff } from '@acme/mounting-hardware';
   a model. The engine keys an installed package's features by the package at
   load time — `@acme/mounting-hardware:standoff` is the type of their
   timeline rows and `get_scene_summary` entries — so two packages'
-  `standoff` never collide. In the author's own workspace the type stays
+  `standoff` never collide. In the author's own project the type stays
   `standoff`.
 - An archive packed while package names had no scope (its manifest names
   `mounting-hardware`) is refused when it arrives from a hub, never
@@ -59,9 +59,9 @@ import { standoff } from '@acme/mounting-hardware';
   in its fluidcad.json." Trees already installed keep working: their folder
   names them.
 
-## Making a workspace a package
+## Making a project a package
 
-A workspace is a package when its `fluidcad.json` holds a `package` block,
+A project is a package when its `fluidcad.json` holds a `package` block,
 and it keeps what it shares in three folders. It is still an ordinary
 project: its test models render, and it keeps its `engine`, `unit` and
 `materials`.
@@ -80,6 +80,8 @@ mounting-hardware/
     pcb-plate.part.js
   assemblies/
     plate-stack.assembly.js      # inserts ../parts/pcb-plate.part.js
+  providers/                     # optional: providers and outputs
+    parts-summary.provider.js
   bench.part.js                  # a test model: outside the folders, never ships
 ```
 
@@ -113,21 +115,22 @@ sync:
 | `features/` | `*.feature.js` modules, their images, helpers | every feature builder each module exports |
 | `parts/` | `*.part.js` and `*.fluid.js` models, helpers | every `part()` or `definePart()` definition, or factory, each module exports |
 | `assemblies/` | `*.assembly.js` models, helpers | every `assembly()` or `defineAssembly()` definition, or factory, each module exports |
+| `providers/` | `*.provider.js` modules, helpers | not imported by models: the engine registers every `defineProvider()` and `defineOutput()` each module exports, keyed by the package ([[concepts/providers-and-outputs]]) |
 
 - Nested folders are fine (`parts/brackets/l-bracket.part.js`), and plain
-  `.js` helpers may sit in any of the three. A helper ships only when a
+  `.js` helpers may sit in any of the folders. A helper ships only when a
   module imports it.
 - **Models import the package's features relatively**, as any module inside
   a package does: `import { boltCircle } from '../features/bolt-circle.feature.js'`.
   An assembly inserts the package's parts the same way
   (`../parts/pcb-plate.part.js`).
-- Everything outside the three folders is the workspace's own: test models
+- Everything outside the three folders is the project's own: test models
   at the root (they import `./features/…`), `init.js`, notes. None of it
   ships.
 - A block that still lists `exports` (an older layout) is refused: "fluidcad.json
   has a "package" with an "exports" list, but a package exports its
   features/, parts/ and assemblies/ folders: remove "exports" (this
-  workspace has features/ and parts/)." Move the modules it listed into the
+  project has features/ and parts/)." Move the modules it listed into the
   folders, then delete the key.
 - **Feature ids are plain** (`standoff`); no two features of a package may
   share one.
@@ -170,9 +173,9 @@ sync:
   (`@acme/mounting-hardware 1.0.0 → 1.0.1`). Packing never bumps.
 - A broken block is reported at startup ("FluidCAD: fluidcad.json has a
   "package" whose "name" "@acme/3d-gears" is not a package name (…). Treating this
-  workspace as a plain project, not a package.") and never costs the
+  project as a plain one, not a package.") and never costs the
   `engine`, `unit` or `materials` keys.
-- **Test a package in its own workspace**, with its own models (test models
+- **Test a package in its own project**, with its own models (test models
   at the root, the parts and assemblies in its folders). There is no step
   that installs the author's own archive into another project.
 
@@ -184,7 +187,7 @@ by itself.
 
 ## Publishing from the editor
 
-In a package workspace (a `package` block in `fluidcad.json`, even a broken
+In a package project (a `package` block in `fluidcad.json`, even a broken
 one) the top bar's Share button is **Publish** instead, in every host; a
 plain project keeps Share. Publish opens the Publish dialog, which runs
 `fluidcad publish`'s steps through the running engine:
@@ -232,14 +235,14 @@ stops nothing: an upload goes on, and reopening it picks the session up.
 
 ## Packing
 
-**Publish** and `fluidcad publish` pack the workspace themselves, with the
+**Publish** and `fluidcad publish` pack the project themselves, with the
 checks below, and upload the result: publishing is one step. `fluidcad pack`
 is optional: it builds the same archive and writes it out, to look at what
 would be published (its files, `manifest.json`, the contents) without
 publishing.
 
 ```bash
-npx fluidcad pack                    # → acme-mounting-hardware-0.1.0.fluidpkg in the workspace
+npx fluidcad pack                    # → acme-mounting-hardware-0.1.0.fluidpkg in the project
 npx fluidcad pack -o dist/           # -o takes a file or a directory
 npx fluidcad pack --json             # the result as JSON (contents by folder)
 ```
@@ -266,14 +269,14 @@ into the installed folder:
 |---|---|
 | the exported modules and every file they import | verbatim, paths kept (`features/standoff.feature.js`): real modules, not a bundle |
 | the images the features declare (icons, option pictures) | next to their modules |
-| the files the exported parts and assemblies read as they build | at their workspace paths: a `load()`'s `imports/<name>.brep` with its `.colors.json` and `.import.json`, a `text()`'s font file (`fonts/Brand.ttf`); an import no part loads stays out |
-| `README.md`, `LICENSE*`, `CHANGELOG.md` | when present at the workspace root |
+| the files the exported parts and assemblies read as they build | at their project paths: a `load()`'s `imports/<name>.brep` with its `.colors.json` and `.import.json`, a `text()`'s font file (`fonts/Brand.ttf`); an import no part loads stays out |
+| `README.md`, `LICENSE*`, `CHANGELOG.md` | when present at the project root |
 | `index.js` | generated: `export { standoff } from "./features/standoff.feature.js";`, one named re-export per exported name |
 | `manifest.json` | generated: identity, `engine` packed on, `minEngine`, `sdkVersion`, `unit`, `fileUnits`, `contents`, each feature's metadata snapshot, each part's and assembly's name, `kind` and params (a generated one's schema too, below), `files` |
 | `fluidcad.json` | generated: only `unit` (always explicit) and `materials` |
 
 Test models outside the folders, `init.js`, `jsconfig.json` and anything
-not imported stay out. Pack writes nothing to the workspace except the
+not imported stay out. Pack writes nothing to the project except the
 archive, and the same sources always pack to the same bytes (no timestamp
 anywhere; zip entries are dated 1980-01-01), so the same version packed
 twice has the same hash.
@@ -282,7 +285,7 @@ twice has the same hash.
 part and assembly with its default parameters first. Each refusal is one
 sentence naming the file (`pack-refused` from MCP, with `details.code`):
 
-- the workspace has no `package` block ("This workspace isn't a package —
+- the project has no `package` block ("This project isn't a package —
   run `fluidcad package init` first."), its block still lists `exports`, or
   `fluidcad.json` is broken;
 - **`wrong-folder`**: a module whose suffix belongs in another folder
@@ -299,10 +302,10 @@ sentence naming the file (`pack-refused` from MCP, with `details.code`):
 - two modules export one name, or two features share an id;
 - a part or assembly fails to build with its default parameters (any object
   in error);
-- an import reaches `node_modules`, a file outside the workspace, `init.js`,
+- an import reaches `node_modules`, a file outside the project, `init.js`,
   a blocked Node built-in, or another package;
 - a file a part reads as it builds lies in `node_modules`, outside the
-  workspace (through a link), or in an installed package — a project copy
+  project (through a link), or in an installed package — a project copy
   under `packages/` included ("parts/badge.part.js: 'badge' reads
   packages/@acme/kit/1.0.0/fonts/brand.ttf, which belongs to `@acme/kit`
   1.0.0: a package ships only its own files.");
@@ -310,6 +313,15 @@ sentence naming the file (`pack-refused` from MCP, with `details.code`):
   'standoff'), which doesn't exist next to the module."), a generated
   definition's included (below);
 - a generated definition with a `minEngine` below 0.0.49 (below);
+- a provider module that doesn't evaluate or exports neither a provider nor
+  an output, an id that isn't plain or is declared twice, or an output
+  `from` a provider no module of `providers/` exports
+  ([[concepts/providers-and-outputs]]);
+- a package with providers whose `minEngine` is below 0.2.0, the first
+  FluidCAD that loads them ("@acme/parts-summary can't declare minEngine
+  0.1.0: providers/parts-summary.provider.js exports 'parts', a provider
+  (defineProvider), which FluidCAD 0.2.0 is the first to load. Set
+  "minEngine" in the package block to 0.2.0 or later, then try again.");
 - an authored `index.js`, `manifest.json` or `fluidcad.json` at the root sits
   in the closure (those three are generated);
 - a shipped file has unsaved editor changes (the route and MCP; save first).
@@ -366,12 +378,12 @@ gears/
   - `assetModules: { definition, class }`: the package-relative modules its
     images resolve against (null for a base with no image);
   - `images`: every image the schema declares, package-relative, sorted;
-    each ships at its workspace path.
-- **Check 9: every declared image exists inside the workspace.** Refused:
+    each ships at its project path.
+- **Check 9: every declared image exists inside the project.** Refused:
   "`parts/generated/gear.part.js: 'gearPart' declares the image
   ../../features/icons/gear.png, which doesn't exist next to
   parts/generated/gear.part.js.`", or "`…, which leads outside the
-  workspace: a package ships only its own files.`"
+  project: a package ships only its own files.`"
 - **`minEngine` 0.0.49 or later.** FluidCAD 0.0.49 is the first engine that
   runs `definePart`, frames and `defineAssembly`. A package that exports a
   generated definition and declares (or defaults to) an older `minEngine` is
@@ -407,7 +419,7 @@ Packages install only from the hub. Two places hold installed packages, as
 
 An installed folder is recognised by location plus its `manifest.json`;
 anything else in a user's `packages/` folder (their own models) is ordinary
-workspace code.
+project code.
 
 ```bash
 npx fluidcad install @acme/mounting-hardware          # the hub's latest this FluidCAD runs; pins it when run in a project
@@ -462,7 +474,7 @@ hub through the running FluidCAD:
 | `list_packages` | What the project uses (`uses`, with `installedIn: "missing"` for one installed nowhere), the project's own copies and everything in the user's library. With `name`: that installed package's exports in full, read offline. |
 | `search_hub` | Searches the hub: name, version, description, contents, installs, `compatible`, `deprecated`, and what this machine already has. |
 | `get_hub_package` | One package and one version in full: the `import` line, each feature's `usage` and `values`, each part's `usage` and `params`, its `docs` pages and README. Installs nothing. |
-| `read_package_file` | A doc page (`docs/standoff.md`), the README or a source file, from the installed copy or else the hub. `read_file` can't: the library lies outside the workspace. |
+| `read_package_file` | A doc page (`docs/standoff.md`), the README or a source file, from the installed copy or else the hub. `read_file` can't: the library lies outside the project. |
 | `install_package` | `fluidcad install @scope/name[@version]` in one call: an installed copy is used without a download, anything else is downloaded and verified, then recorded in `fluidcad.json`. Answers the same export summary. |
 
 - **Look before building something standard** (fasteners, standoffs, gears,
@@ -515,7 +527,7 @@ hub through the running FluidCAD:
 ## Using a package in a model
 
 **Features** are imported by the package's name into any model and
-called like the workspace's own (the Custom dropdown writes the import):
+called like the project's own (the Custom dropdown writes the import):
 
 ```js
 // tray.part.js
@@ -530,7 +542,7 @@ export const tray = part('Electronics tray', () => {
 ```
 
 **Parts** (generated ones included) reach a scene only through `insert()`
-in an assembly, as for another part file of the workspace
+in an assembly, as for another part file of the project
 ([[concepts/assemblies]]):
 
 ```js
@@ -553,7 +565,7 @@ package that also exports parts never adds them to `tray.part.js`.
   materials then the built-ins, never the consumer's map, so its mass is the
   same in every project ([[concepts/units]]).
 - A package's statements in a model are attributed to the model's call line
-  (feature modules are skipped like workspace ones).
+  (feature modules are skipped like the project's own).
 - **A package reads its own files.** A `load("motor")` or `.font("fonts/Brand.ttf")`
   written in a package's files — a part body, a feature, a helper — reads
   the package's `imports/motor.brep` or `fonts/Brand.ttf` (pack ships them),
@@ -566,7 +578,7 @@ package that also exports parts never adds them to `tray.part.js`.
   not found: imports/mine.brep in @acme/labels@1.2.0. If the name comes from
   the model using the package, read it with load(name, { from: 'project' })."
   (fonts: "Font file not found: … read it with .font(name, { from: 'project' }).").
-  In the package's own workspace both read the workspace.
+  In the package's own project both read that project.
 - Share links refuse a model that imports a package ("Links can't carry
   packages yet (`@acme/mounting-hardware`).").
 
@@ -580,7 +592,7 @@ Installed packages never change:
   0.1.0 and is read-only.";
 - timeline rows that come from a package file carry a package mark and no
   edit, rename, remove or source jump;
-- to change a package, change its workspace, bump the version and publish again.
+- to change a package, change its project, bump the version and publish again.
 
 ## Errors when a package can't load
 
@@ -602,7 +614,7 @@ Startup warnings list missing pins too. An unpinned scoped name that a
 
 ## Editor types
 
-Pinned, installed packages complete and hover like workspace code, typed from
+Pinned, installed packages complete and hover like project code, typed from
 their own JavaScript (no `.d.ts` needed), with no setup:
 
 - the in-page editor gets the package sources from the engine;

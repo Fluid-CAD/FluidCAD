@@ -78,7 +78,9 @@ export const bracket = part("Bracket", () => {
 }).material("fluidcad-aluminum-6061");
 ```
 
-The id is one of:
+The id is one of (the MCP `list_materials` tool returns the whole list —
+built-ins, the project's and the user's own from Settings → Materials —
+with each entry's name, density and `source`):
 
 - a **built-in** — `fluidcad-steel-1020`, `fluidcad-stainless-304`,
   `fluidcad-aluminum-6061`, `fluidcad-aluminum-1060`,

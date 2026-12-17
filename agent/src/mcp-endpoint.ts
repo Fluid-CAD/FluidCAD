@@ -3,7 +3,7 @@
 // The CLI reaches it at `http://127.0.0.1:<engine port>/api/agent/mcp/<secret>`.
 // The secret is 32 random bytes, made per session and handed to the child
 // alone; a request with any other path segment gets 404. The server is
-// pinned to this engine's workspace and gated by the session's ToolGate.
+// pinned to this engine's project and gated by the session's ToolGate.
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
@@ -41,7 +41,7 @@ export class SharedMcpIndexes {
 }
 
 export type McpEndpointOptions = {
-  pinnedWorkspace: RegistryEntry;
+  pinnedProject: RegistryEntry;
   toolGate: McpToolGate;
   /** Answers `ask_user` (§22): the session's gate shows the question and waits. */
   askUser: McpAskUser;
@@ -70,7 +70,7 @@ export class McpEndpoint {
     this.handler = createMcpHttpHandler({
       buildServer: () =>
         buildServer({
-          pinnedWorkspace: options.pinnedWorkspace,
+          pinnedProject: options.pinnedProject,
           toolGate: options.toolGate,
           askUser: options.askUser,
           proposeVariants: options.proposeVariants,

@@ -42,9 +42,9 @@ export type PackageLocation = PackageRootDir & {
  * A package root is recognised by **location plus marker**: a
  * `<root>/@scope/name/<version>/` directory under one of those roots that
  * holds `manifest.json`. The marker alone makes nothing special — a fork
- * copied to `vendor/gears/` with its `manifest.json` is ordinary workspace
- * code — and the open workspace's root is never a package root. The rest
- * of a user's own `packages/` folder stays ordinary workspace code too.
+ * copied to `vendor/gears/` with its `manifest.json` is ordinary project
+ * code — and the open project's root is never a package root. The rest
+ * of a user's own `packages/` folder stays ordinary project code too.
  */
 export class PackageRoots {
   /** The project copy's folder, next to the project's `fluidcad.json`. */
@@ -165,7 +165,7 @@ export class PackageRoots {
    * aimed at one of their files is refused with
    * {@link PackageRoots.readOnlySentence}. Same answer as
    * {@link containing}: location plus marker, so a fork elsewhere in the
-   * workspace is never claimed.
+   * project is never claimed.
    */
   static owner(file: string, project?: string | null): PackageLocation | null {
     return PackageRoots.containing(file, project);
@@ -185,7 +185,7 @@ export class PackageRoots {
   /**
    * True for anything the installer owns inside a root: an installed
    * package's files, and the root's scratch (`<root>/.tmp`, where archives
-   * are extracted and removed packages step aside). The workspace walks,
+   * are extracted and removed packages step aside). The project walks,
    * the editor tree and the watcher prune exactly these.
    */
   static isManaged(file: string, project?: string | null): boolean {

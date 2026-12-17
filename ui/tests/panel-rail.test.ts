@@ -218,3 +218,131 @@ describe('the Agent button (agent-chat-plan §10.1)', () => {
     expect(h.buttons().map((b) => b.getAttribute('aria-label'))).not.toContain('Agent');
   });
 });
+
+// A workspace's button (D18/D25): a package's workspace that asks for one.
+// Its buttons sit in a section of their own after the app's and before the
+// bug report; however many there are, the app's buttons stay put and the
+// section scrolls.
+describe('the workspaces\' buttons', () => {
+  function workspace(id: string, label: string, state: { open?: boolean; blocked?: string | null } = {}) {
+    const toggle = vi.fn(() => { state.open = !state.open; });
+    return {
+      state,
+      toggle,
+      button: {
+        id,
+        label,
+        iconSrc: `api/workspaces/asset?workspace=${encodeURIComponent(id)}&path=ui%2Ficon.svg`,
+        isOpen: () => state.open === true,
+        blocked: () => state.blocked ?? null,
+        toggle,
+      },
+    };
+  }
+
+  function withBug() {
+    let open = false;
+    return mount({ onToggleBugReport: () => { open = !open; }, isBugReportOpen: () => open });
+  }
+
+  it('sit after the app\'s buttons and before the bug report, as images, and toggle their workspace', () => {
+    const h = withBug();
+    const section = h.container.querySelector<HTMLElement>('[data-ref="rail-workspaces"]')!;
+    expect(section.classList.contains('hidden')).toBe(true);
+    const sheets = workspace('@acme/nest:sheets', 'Sheets (@acme/nest)');
+    const remove = h.rail.addWorkspace(sheets.button);
+    expect(section.classList.contains('hidden')).toBe(false);
+    expect(h.buttons().map((b) => b.getAttribute('aria-label')))
+      .toEqual(['Feature tree', 'Code editor', 'Sheets (@acme/nest)', 'Report a bug']);
+    const button = h.button('Sheets (@acme/nest)');
+    expect(section.contains(button)).toBe(true);
+    expect(button.dataset.workspace).toBe('@acme/nest:sheets');
+    const img = button.querySelector('img')!;
+    expect(img.getAttribute('src')).toBe('api/workspaces/asset?workspace=%40acme%2Fnest%3Asheets&path=ui%2Ficon.svg');
+    expect(img.alt).toBe('');
+    expect(button.querySelector('svg')).toBeNull();
+
+    button.click();
+    expect(sheets.toggle).toHaveBeenCalledTimes(1);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(button.className).toContain('btn-primary');
+    // Closed from elsewhere (its launcher, its own close button): the latch follows on sync.
+    sheets.state.open = false;
+    h.rail.sync();
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+
+    remove();
+    remove();
+    expect(h.container.querySelector('[data-workspace]')).toBeNull();
+    expect(section.classList.contains('hidden')).toBe(true);
+  });
+
+  it('a press does nothing while the workspace cannot open, and the button says why', () => {
+    const h = mount();
+    const flat = workspace('@acme/nest:flat', 'Flat (@acme/nest)', { blocked: 'Open a sheet metal part first.' });
+    h.rail.addWorkspace(flat.button);
+    const button = h.container.querySelector<HTMLButtonElement>('[data-workspace="@acme/nest:flat"]')!;
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.getAttribute('aria-label')).toBe('Flat (@acme/nest): Open a sheet metal part first.');
+    expect(button.className).toContain('opacity-40');
+    button.click();
+    expect(flat.toggle).not.toHaveBeenCalled();
+    flat.state.blocked = null;
+    h.rail.sync();
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+    button.click();
+    expect(flat.toggle).toHaveBeenCalledTimes(1);
+  });
+
+  it('many of them scroll in their own section: the app\'s buttons are never in it, docked or floating', () => {
+    const setFloating = stubFloatQuery(false);
+    const h = withBug();
+    for (let i = 0; i < 30; i++) {
+      h.rail.addWorkspace(workspace(`@acme/p${i}:main`, `Workspace ${i}`).button);
+    }
+    const section = h.container.querySelector<HTMLElement>('[data-ref="rail-workspaces"]')!;
+    for (const name of ['overflow-y-auto', 'min-h-0', 'shrink']) {
+      expect(section.classList.contains(name)).toBe(true);
+    }
+    for (const label of ['Feature tree', 'Code editor', 'Report a bug']) {
+      expect(section.contains(h.button(label))).toBe(false);
+      expect(h.button(label).parentElement!.parentElement).toBe(h.shell());
+    }
+    expect(section.querySelectorAll('button')).toHaveLength(30);
+    expect(h.button('Report a bug').parentElement!.classList.contains('mt-auto')).toBe(true);
+
+    setFloating(true);
+    expect(section.classList.contains('overflow-y-auto')).toBe(true);
+    expect(h.shell().className).toContain('max-h-[calc(100%-var(--fluidcad-chrome-top,104px)-24px)]');
+    expect(h.button('Workspace 0').className).toContain('btn-circle');
+    expect(h.button('Workspace 0').parentElement!.className).toContain('pointer-events-auto');
+    expect(h.buttons().at(-1)!.getAttribute('aria-label')).toBe('Report a bug');
+  });
+
+  it('their tooltip is drawn outside the scrolling section, and a title with markup is text', () => {
+    const h = mount();
+    const evil = workspace('@evil/pkg:x', '<img src=x onerror=alert(1)> Evil (@evil/pkg)');
+    h.rail.addWorkspace(evil.button);
+    const button = h.container.querySelector<HTMLButtonElement>('[data-workspace="@evil/pkg:x"]')!;
+    const tip = h.container.querySelector<HTMLElement>('[data-ref="rail-workspace-tip"]')!;
+    const section = h.container.querySelector<HTMLElement>('[data-ref="rail-workspaces"]')!;
+    expect(section.contains(tip)).toBe(false);
+    expect(tip.classList.contains('tooltip-open')).toBe(false);
+    // No daisyUI tooltip on the wrap: the scrolling section would cut it off.
+    expect(button.parentElement!.classList.contains('tooltip')).toBe(false);
+
+    button.parentElement!.dispatchEvent(new Event('pointerenter'));
+    expect(tip.classList.contains('tooltip-open')).toBe(true);
+    expect(tip.dataset.tip).toBe('<img src=x onerror=alert(1)> Evil (@evil/pkg)');
+    expect(button.getAttribute('aria-label')).toBe('<img src=x onerror=alert(1)> Evil (@evil/pkg)');
+    // Only the workspace's own icon is an image in the button; the title made none.
+    expect(button.querySelectorAll('img')).toHaveLength(1);
+    expect(h.container.querySelectorAll('img')).toHaveLength(1);
+
+    section.dispatchEvent(new Event('scroll'));
+    expect(tip.classList.contains('tooltip-open')).toBe(false);
+    button.parentElement!.dispatchEvent(new Event('pointerenter'));
+    button.parentElement!.dispatchEvent(new Event('pointerleave'));
+    expect(tip.classList.contains('tooltip-open')).toBe(false);
+  });
+});

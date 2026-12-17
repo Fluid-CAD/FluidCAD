@@ -257,7 +257,7 @@ export class PackageTypeShims {
       fs.writeFileSync(path.join(dir, PackageTypeLinks.DECLARATION), declaration);
       result.written.push(pin.name);
     } catch (err: any) {
-      // A read-only workspace, or a filesystem without links (issue #66):
+      // A read-only project, or a filesystem without links (issue #66):
       // the editors just don't know the package. Nothing half-made stays.
       PackageTypeShims.remove(dir);
       result.skipped.push({ folder, reason: err?.message ?? String(err) });

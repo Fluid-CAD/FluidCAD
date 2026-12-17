@@ -33,7 +33,7 @@ function catalog(modules: Record<string, ScannedFeature[]> = {
   return {
     scans,
     catalog: new FeatureCatalog({
-      workspacePath: '/ws',
+      projectPath: '/ws',
       scan: async (absPath) => {
         scans.push(absPath);
         return modules[absPath]

@@ -2,7 +2,7 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import express from 'express';
-import { FluidCadServer, scenePreviewFields, sceneStopFields, sceneUnitFields } from './fluidcad-server/index.ts';
+import { FluidCadServer, sceneFactFields, scenePreviewFields, sceneStopFields, sceneUnitFields } from './fluidcad-server/index.ts';
 import { CompileErrors } from './fluidcad-server/compile-errors.ts';
 import { AssemblyPreviews } from './assembly-preview/assembly-previews.ts';
 import { createAssemblyPreviewRouter } from './routes/assembly-preview.ts';
@@ -23,6 +23,10 @@ import { createTimelineRouter } from './routes/timeline.ts';
 import { createSketchEditsRouter } from './routes/sketch-edits.ts';
 import { createApplyFeatureRouter } from './routes/apply-feature/index.ts';
 import { createExportRouter } from './routes/export.ts';
+import { createFlatPatternRouter } from './routes/flat-pattern.ts';
+import { createQueryRouter } from './routes/query.ts';
+import { createHtmlViewRouter } from './routes/html-view.ts';
+import { HtmlViews } from './html-view/html-views.ts';
 import { createScreenshotRouter } from './routes/screenshot.ts';
 import { createConfigurationScreenshot } from './routes/screenshot-configuration.ts';
 import { createPreferencesRouter } from './routes/preferences.ts';
@@ -40,12 +44,17 @@ import { createHostActionsRouter } from './routes/host-actions.ts';
 import { HubReleases } from './hub/hub-releases.ts';
 import { PackageInstaller } from './packages/package-installer.ts';
 import { PackageEditGuard } from './packages/package-edit-guard.ts';
+import { PackageFileKinds } from './packages/package-file-kinds.ts';
+import { PackageProviders } from './packages/package-providers.ts';
 import { PackagePins } from './packages/package-pins.ts';
 import { PackageRoots } from './packages/package-roots.ts';
 import { createShareRouter } from './routes/share.ts';
 import { createPartCatalogRouter } from './routes/part-catalog.ts';
 import { createScratchBuildRouter } from './routes/scratch-build.ts';
+import { createModelBuildsRouter } from './routes/model-builds.ts';
 import { createFeatureCatalogRouter } from './routes/feature-catalog.ts';
+import { createWorkspaceCatalogRouter } from './routes/workspace-catalog.ts';
+import { createPackageUiRouter } from './routes/package-ui.ts';
 import { FeatureCatalog } from './feature-catalog/catalog.ts';
 import { createInstancePoseRouter } from './routes/instance-pose.ts';
 import { createSectionRouter } from './routes/section.ts';
@@ -55,14 +64,15 @@ import { createAssemblyReplicateRouter } from './routes/assembly-replicate.ts';
 import { createTextRouter } from './routes/text.ts';
 import { createFeatureGhostRouter } from './routes/feature-ghost/index.ts';
 import { createFilesRouter } from './routes/files.ts';
+import { createFileKindsRouter } from './routes/file-kinds.ts';
 import { createEngineTypesRouter } from './routes/engine-types.ts';
-import { createWorkspaceStateRouter, WorkspaceUiStateStore } from './routes/workspace-state.ts';
+import { createProjectStateRouter, ProjectUiStateStore } from './routes/project-state.ts';
 import { createAgentRoutes } from './routes/agent.ts';
 import type { AgentRenderState } from './agent-host.ts';
-import { createUnitRouter } from './routes/unit.ts';
+import { broadcastProjectRecompute, createUnitRouter } from './routes/unit.ts';
 import { createGlobalParamsRouter, type GlobalParamsRouterDeps } from './routes/global-params.ts';
 import { GlobalParamCatalog } from './global-params/catalog.ts';
-import { createWorkspaceWatcher, type WorkspaceWatcher } from './files/workspace-watcher.ts';
+import { createProjectWatcher, type ProjectWatcher } from './files/project-watcher.ts';
 import { RenderInputChanges } from './files/render-input-changes.ts';
 import { ParamsDiskEdits } from './files/params-disk-edits.ts';
 import { FeatureEditDispatcher } from './edit-dispatch.ts';
@@ -80,8 +90,8 @@ import {
   type LengthUnit,
 } from './project-config.ts';
 import { PageWriteLedger } from './files/page-write-ledger.ts';
-import type { CompileError, ExportPosesSource, SerializedAssembly, ServerToUIMessage } from './ws-protocol.ts';
-import { detectKind, isParamsFile } from './file-kind.ts';
+import { importFileProject, type CompileError, type ExportPosesSource, type SerializedAssembly, type ServerToUIMessage } from './ws-protocol.ts';
+import { detectKind, isDocumentFile, isParamsFile } from './file-kind.ts';
 import type { FluidScriptKind } from './file-kind.ts';
 import { writeInstanceFile, deleteInstanceFile } from './instance-file.ts';
 import { addInstance, removeInstance } from './global-registry.ts';
@@ -89,6 +99,7 @@ import { describeOcException, KernelTraps } from '../../lib/dist/index.js';
 import { EngineHealth } from './engine-health.ts';
 import { createEngineRouter } from './routes/engine.ts';
 import { setMaxWorkers } from '../../lib/dist/oc/init.js';
+import { projectPathFromEnv } from '../../lib/dist/common/project-env.js';
 import { STANDARD_PLANES, isStandardPlane } from '../../lib/dist/math/plane.js';
 
 // Load-bearing for every sourceLocation the engine reports: user modules run
@@ -104,7 +115,7 @@ const PORT = parseInt(process.env.FLUIDCAD_SERVER_PORT || '3100', 10);
 // is the security boundary (host-guard.ts). Set FLUIDCAD_SERVER_HOST to
 // expose it deliberately, which also lifts the Host header check.
 const HOST = process.env.FLUIDCAD_SERVER_HOST || '127.0.0.1';
-const WORKSPACE_PATH = normalizePath(process.env.FLUIDCAD_WORKSPACE_PATH || '');
+const PROJECT_PATH = normalizePath(projectPathFromEnv(process.env));
 const UI_DIST = path.resolve(import.meta.dirname, '../../ui/dist');
 
 function readPackageVersion(): string {
@@ -125,12 +136,12 @@ const PACKAGE_VERSION = readPackageVersion();
 const STARTED_AT = new Date().toISOString();
 // Read once at startup: the pin describes the project, and a project doesn't
 // change which engine it was authored against while its server is running.
-const PROJECT_CONFIG = readProjectConfig(WORKSPACE_PATH);
+const PROJECT_CONFIG = readProjectConfig(PROJECT_PATH);
 // What an error replay reports as the scene's unit when no render of that
 // file has succeeded yet: the project unit, which is what a file without its
 // own `unit()` statement resolves to anyway. Read live, not from the startup
 // snapshot: the unit chip can rewrite fluidcad.json while the server runs.
-const projectUnitNow = (): LengthUnit => readProjectConfig(WORKSPACE_PATH).unit ?? 'mm';
+const projectUnitNow = (): LengthUnit => readProjectConfig(PROJECT_PATH).unit ?? 'mm';
 
 
 // ---------------------------------------------------------------------------
@@ -165,7 +176,7 @@ const fluidCadServer = new FluidCadServer();
 // files. A refused send throws, and the error handler below answers the
 // route's request with the sentence.
 const packageEdits = new PackageEditGuard(
-  () => WORKSPACE_PATH || null,
+  () => PROJECT_PATH || null,
   () => fluidCadServer.getCurrentFileName() || null,
   () => fluidCadServer.getGeneratedRows(),
 );
@@ -200,12 +211,12 @@ let assemblyPreviews: AssemblyPreviews | null = null;
 const requestScreenshot = core.requestScreenshot;
 const getLastCameraState = core.getLastCameraState;
 
-// The workspace's custom features: the `*.feature.js` modules' builders. The
+// The project's custom features: the `*.feature.js` modules' builders. The
 // toolbar lists them, and every transform and synthesis probe follows a
 // file's imports through it, so their calls bind, repeat and move like the
 // built-ins'.
 const featureCatalog = new FeatureCatalog({
-  workspacePath: WORKSPACE_PATH,
+  projectPath: PROJECT_PATH,
   scan: (absPath) => fluidCadServer.scanFeaturesInFile(absPath),
   hasLiveBuffer: (absPath) => fluidCadServer.hasLiveBuffer(absPath),
 });
@@ -231,7 +242,7 @@ engineHealth.watch(KernelTraps);
 // ---------------------------------------------------------------------------
 
 const globalParamCatalog = new GlobalParamCatalog({
-  workspacePath: WORKSPACE_PATH,
+  projectPath: PROJECT_PATH,
   readBuffer: (absPath) => fluidCadServer.getLiveBuffer(absPath),
   projectUnit: projectUnitNow,
 });
@@ -252,7 +263,7 @@ const editDispatcher = new FeatureEditDispatcher(fluidCadServer, sendToHost, {
 const previews = new AssemblyPreviews({
   engine: fluidCadServer,
   edits: editDispatcher,
-  workspacePath: WORKSPACE_PATH,
+  projectPath: PROJECT_PATH,
   broadcast: (msg) => core.broadcastToUI(msg),
   versions: { next: () => ++renderVersion, isLatest: (version) => version === renderVersion },
   renderSaved: (file, code) => runLiveRender(file, code),
@@ -302,7 +313,7 @@ function noteParamsFileChange(absPath: string): Promise<void> {
 const globalParamsDeps: GlobalParamsRouterDeps = {
   catalog: globalParamCatalog,
   dispatcher: editDispatcher,
-  workspacePath: WORKSPACE_PATH,
+  projectPath: PROJECT_PATH,
   // An announced host applies the edit to its buffer; an IPC channel alone
   // (`fluidcad serve`) is not an editor, so the route writes the disk then.
   hasEditorHost: () => hosts.effectiveCapabilities() !== null,
@@ -320,30 +331,32 @@ const globalParamsDeps: GlobalParamsRouterDeps = {
 
 app.use('/api', createHealthRouter({
   version: PACKAGE_VERSION,
-  workspacePath: WORKSPACE_PATH,
+  projectPath: PROJECT_PATH,
   startedAt: STARTED_AT,
   enginePin: PROJECT_CONFIG.engine,
   unit: PROJECT_CONFIG.unit,
   readUnit: projectUnitNow,
 }));
 app.use('/api', createPropertiesRouter(fluidCadServer));
-app.use('/api', createParamsRouter(fluidCadServer, sendToHost, broadcastToUI, editDispatcher, core.awaitLatestSceneApplied, WORKSPACE_PATH, globalParamsDeps));
+app.use('/api', createParamsRouter(fluidCadServer, sendToHost, broadcastToUI, editDispatcher, core.awaitLatestSceneApplied, PROJECT_PATH, globalParamsDeps));
 app.use('/api', createConfigurationsRouter(fluidCadServer, sendToHost, broadcastToUI, editDispatcher));
-app.use('/api', createPropertyEditsRouter(fluidCadServer, editDispatcher, WORKSPACE_PATH));
+app.use('/api', createPropertyEditsRouter(fluidCadServer, editDispatcher, PROJECT_PATH));
 app.use('/api', createHitTestRouter(fluidCadServer));
 app.use('/api', createMeasureRouter(fluidCadServer));
 app.use('/api', createResolveSelectionRouter(fluidCadServer, featureCatalog));
 app.use('/api', createValidateRouter(fluidCadServer));
 app.use('/api', createInterfereRouter(fluidCadServer));
 app.use('/api', createTimelineRouter(fluidCadServer, sendToHost, broadcastToUI, {
-  dispatcher: editDispatcher, workspacePath: WORKSPACE_PATH, callees: featureCatalog, renderVersion: () => renderVersion,
+  dispatcher: editDispatcher, projectPath: PROJECT_PATH, callees: featureCatalog, renderVersion: () => renderVersion,
 }));
-app.use('/api', createSketchEditsRouter(fluidCadServer, sendToHost, WORKSPACE_PATH, editDispatcher, globalParamCatalog));
+app.use('/api', createSketchEditsRouter(fluidCadServer, sendToHost, PROJECT_PATH, editDispatcher, globalParamCatalog));
 app.use('/api', createApplyFeatureRouter(fluidCadServer, sendToHost, {
   dispatcher: editDispatcher, callees: sceneCallees, catalog: featureCatalog, globals: globalParamCatalog,
 }));
-app.use('/api', createExportRouter(fluidCadServer, WORKSPACE_PATH));
-app.use('/api', createShareRouter(fluidCadServer, WORKSPACE_PATH, PACKAGE_VERSION));
+app.use('/api', createExportRouter(fluidCadServer, PROJECT_PATH));
+app.use('/api', createFlatPatternRouter(fluidCadServer, PROJECT_PATH));
+app.use('/api', createQueryRouter(fluidCadServer));
+app.use('/api', createShareRouter(fluidCadServer, PROJECT_PATH, PACKAGE_VERSION));
 app.use('/api', createScreenshotRouter(
   requestScreenshot,
   request => fluidCadServer.resolveSelection(request),
@@ -364,10 +377,18 @@ app.use('/api', createLintRouter({ projectUnit: projectUnitNow, globals: () => g
 app.use('/api', createTextRouter(fluidCadServer));
 app.use('/api', createFeatureGhostRouter(fluidCadServer, { catalog: featureCatalog, globals: globalParamCatalog }));
 app.use('/api', createFilesRouter({
-  workspacePath: WORKSPACE_PATH,
+  projectPath: PROJECT_PATH,
   openFile: (absPath) => processFile(absPath),
   closeFile: (absPath) => closeFile(absPath),
+  currentFile: () => currentFile,
   onWrite: (absPath, content) => pageWrites.record(absPath, content),
+}));
+// The packages' kinds of document are brought up to date before the page
+// reads the kinds: a pin another process wrote, or a package installed into
+// the library, is seen then.
+app.use('/api', createFileKindsRouter({
+  sync: () => projectPackagesChanged(),
+  refused: () => PackageFileKinds.refused(),
 }));
 app.use('/api', createEngineTypesRouter(PACKAGE_VERSION));
 app.use('/api', createEngineRouter(engineHealth, {
@@ -376,18 +397,24 @@ app.use('/api', createEngineRouter(engineHealth, {
     process.exit(code);
   },
 }));
-app.use('/api', createWorkspaceStateRouter(WORKSPACE_PATH));
+app.use('/api', createProjectStateRouter(PROJECT_PATH));
 app.use('/api', createUnitRouter({
-  workspacePath: WORKSPACE_PATH,
+  projectPath: PROJECT_PATH,
   fluidCadServer,
   sendToExtension: sendToHost,
   broadcastToUI,
 }));
-app.use('/api', createPackRouter(fluidCadServer, WORKSPACE_PATH, PACKAGE_VERSION));
-app.use('/api', createPublishRouter({ workspacePath: WORKSPACE_PATH, engineVersion: PACKAGE_VERSION, engine: fluidCadServer }));
-app.use('/api', createPackagesRouter({ workspacePath: WORKSPACE_PATH, releases: new HubReleases({ engineVersion: PACKAGE_VERSION }) }));
+app.use('/api', createPackRouter(fluidCadServer, PROJECT_PATH, PACKAGE_VERSION));
+app.use('/api', createPublishRouter({ projectPath: PROJECT_PATH, engineVersion: PACKAGE_VERSION, engine: fluidCadServer }));
+app.use('/api', createPackagesRouter({
+  projectPath: PROJECT_PATH,
+  releases: new HubReleases({ engineVersion: PACKAGE_VERSION }),
+  // A package installed, copied or removed: the packages' kinds of document,
+  // providers and outputs follow.
+  onChanged: () => projectPackagesChanged(),
+}));
 app.use('/api', createHubRouter({
-  workspacePath: WORKSPACE_PATH,
+  projectPath: PROJECT_PATH,
   engineVersion: PACKAGE_VERSION,
   // An agent installed or pinned a package (`POST /api/hub/install`). The
   // page didn't do it, so it is told what it tells itself after its own
@@ -396,21 +423,25 @@ app.use('/api', createHubRouter({
   // watcher as well; this also covers an install that left the pin alone
   // (a missing package downloaded) and a project the watcher doesn't cover.
   onInstalled: () => {
-    if (!WORKSPACE_PATH) {
+    if (!PROJECT_PATH) {
       return;
     }
-    const config = `${normalizePath(WORKSPACE_PATH)}/${PROJECT_CONFIG_FILENAME}`;
+    const config = `${normalizePath(PROJECT_PATH)}/${PROJECT_CONFIG_FILENAME}`;
     featureCatalog.noteFileChange(config);
     fluidCadServer.refreshEditorTypes();
+    projectPackagesChanged();
     broadcastToUI({ type: 'features-changed', absPath: config });
   },
 }));
 app.use('/api', createHostActionsRouter({ send: sendToHost, hasHost: () => hosts.effectiveCapabilities() !== null }));
-app.use('/api', createPartCatalogRouter(fluidCadServer, WORKSPACE_PATH, editDispatcher));
-app.use('/api', createScratchBuildRouter(fluidCadServer, WORKSPACE_PATH));
-app.use('/api', createFeatureCatalogRouter(featureCatalog, WORKSPACE_PATH));
+app.use('/api', createPartCatalogRouter(fluidCadServer, PROJECT_PATH, editDispatcher));
+app.use('/api', createScratchBuildRouter(fluidCadServer, PROJECT_PATH));
+// The workspaces' off-screen builds: no model text, a store of their own, behind the user's renders.
+app.use('/api', createModelBuildsRouter(fluidCadServer, PROJECT_PATH));
+app.use('/api', createFeatureCatalogRouter(featureCatalog, PROJECT_PATH));
+app.use('/api', createWorkspaceCatalogRouter(PROJECT_PATH));
 app.use('/api', createGlobalParamsRouter(globalParamsDeps));
-app.use('/api', createInstancePoseRouter(fluidCadServer, editDispatcher, WORKSPACE_PATH));
+app.use('/api', createInstancePoseRouter(fluidCadServer, editDispatcher, PROJECT_PATH));
 app.use('/api', createSectionRouter(fluidCadServer, editDispatcher));
 app.use('/api', createAssemblyMateRouter(fluidCadServer, editDispatcher, featureCatalog));
 app.use('/api', createAssemblyReplicateRouter(fluidCadServer, editDispatcher));
@@ -418,7 +449,7 @@ app.use('/api', createAssemblyConnectorRouter(fluidCadServer, editDispatcher));
 app.use('/api', createAssemblyPreviewRouter(previews));
 // The in-app agent (agent/), loaded on its first request.
 app.use('/api', createAgentRoutes({
-  workspacePath: WORKSPACE_PATH,
+  projectPath: PROJECT_PATH,
   port: PORT,
   version: PACKAGE_VERSION,
   startedAt: STARTED_AT,
@@ -429,11 +460,25 @@ app.use('/api', createAgentRoutes({
   updateAgentPreferences,
   // The Hub panel's choice for this project first, as its Install dropdown starts.
   installTarget: async () => {
-    const target = WorkspaceUiStateStore.read(WORKSPACE_PATH).hubInstallTarget ?? (await loadPreferences()).packageInstallTarget;
-    return target === 'project' && WORKSPACE_PATH ? 'project' : 'library';
+    const target = ProjectUiStateStore.read(PROJECT_PATH).hubInstallTarget ?? (await loadPreferences()).packageInstallTarget;
+    return target === 'project' && PROJECT_PATH ? 'project' : 'library';
   },
   modelParams: () => fluidCadServer.getParamDefinitions(),
 }));
+// HTML views (docs/workspace-panels-plan.md, 2.9): pages shown in the page's
+// Page workspace beside the model, by an agent or from a project .html file,
+// each served isolated under /api/html-view/<id>/. Held in memory: a
+// restart forgets them.
+app.use('/api', createHtmlViewRouter({
+  projectPath: PROJECT_PATH,
+  views: new HtmlViews(),
+  broadcast: (msg) => broadcastToUI(msg),
+  pages: () => [...core.uiClients].filter(client => client.ws.readyState === client.ws.OPEN).length,
+}));
+// The pages of package workspaces (docs/workspace-panels-plan.md, 2.11): a
+// package's ui/ folder, served isolated under /api/package-ui/ as an HTML
+// view is.
+app.use('/api', createPackageUiRouter(PROJECT_PATH));
 app.use('/api', MeshesRoute.router(core.meshes));
 app.use('/api', PackageEditGuard.errorHandler());
 
@@ -486,7 +531,7 @@ app.get('*splat', (_req, res) => {
 
 let currentFile: string | null = null;
 let renderVersion = 0;
-let workspaceWatcher: WorkspaceWatcher | null = null;
+let projectWatcher: ProjectWatcher | null = null;
 
 // A file the open model is built from changed on disk — an imported
 // `*.feature.js` or helper saved in any editor, `fluidcad.json`, a part file
@@ -514,6 +559,61 @@ const renderInputChanges = new RenderInputChanges({
  * (a PART the assembly's mate dialog just wrote a connector into).
  */
 const pageWrites = new PageWriteLedger();
+
+/**
+ * The project's packages' kinds of document into the file kinds registry
+ * (`PackageFileKinds`): at start, and wherever the pins or the installed
+ * packages may have changed while the server runs.
+ */
+function syncPackageFileKinds(): void {
+  try {
+    PackageFileKinds.sync(PROJECT_PATH || null);
+  } catch (err) {
+    // Never out of a route or the watcher: the kinds stay as they were.
+    console.warn('FluidCAD: the packages\' document kinds could not be brought up to date:', err);
+  }
+}
+
+/**
+ * The project's packages may have changed (its pins written, a package
+ * installed, copied or removed, the page about to read the kinds): their
+ * kinds of document follow at once, their providers and outputs as soon as
+ * the engine has evaluated them (`syncPackageProviders`).
+ */
+function projectPackagesChanged(): void {
+  syncPackageFileKinds();
+  void syncPackageProviders();
+}
+
+/**
+ * The project's packages' providers and outputs into the engine's
+ * registries (`PackageProviders`, workspace-panels WP 5.7a): after the
+ * engine starts, and wherever the packages, or the project's own
+ * provider modules, may have changed. When anything changed, the page
+ * reads the workspace catalog again (a package whose module did not load has
+ * its workspaces closed) and the current model renders again, for the facts
+ * its scene tells (`SceneFacts`), which name the providers'. Never throws.
+ */
+async function syncPackageProviders(): Promise<void> {
+  let changed = false;
+  try {
+    changed = await PackageProviders.sync(PROJECT_PATH || null, fluidCadServer);
+  } catch (err) {
+    console.warn('FluidCAD: the packages\' providers could not be brought up to date:', err);
+  }
+  if (!changed || !PROJECT_PATH) {
+    return;
+  }
+  broadcastToUI({ type: 'features-changed', absPath: `${normalizePath(PROJECT_PATH)}/${PROJECT_CONFIG_FILENAME}` });
+  try {
+    const data = await fluidCadServer.recomputeCurrentFile();
+    if (data) {
+      broadcastProjectRecompute({ sendToExtension: sendToHost, broadcastToUI }, data);
+    }
+  } catch (err) {
+    console.warn('FluidCAD: the model could not render again after the packages\' providers changed:', err);
+  }
+}
 // A params file edited on disk under a buffer the server still holds for it.
 const paramsDiskEdits = new ParamsDiskEdits({
   getBuffer: (absPath) => fluidCadServer.getLiveBuffer(absPath),
@@ -531,6 +631,8 @@ const lastSceneByFile = new Map<string, {
   unit: LengthUnit;
   declaredUnit: LengthUnit | null;
   assembly?: SerializedAssembly;
+  /** The render's facts, replayed with a compile error: the scene on screen is still this one. */
+  facts?: string[];
 }>();
 
 attachEditorHostTransport({ core, hosts, dispatcher: editDispatcher, dirtyBufferState, replay: (send) => engineHealth.replay(send) });
@@ -546,7 +648,7 @@ function emitSuccess(version: number, data: SceneRenderedData, { fitView = false
   // error replay keeps showing the file's own last scene.
   const preview = data.preview !== undefined;
   if (!preview) {
-    lastSceneByFile.set(absPath, { result, ...sceneStopFields(data), sceneKind, unit, declaredUnit, assembly });
+    lastSceneByFile.set(absPath, { result, ...sceneStopFields(data), sceneKind, unit, declaredUnit, assembly, ...sceneFactFields(data) });
     fluidCadServer.setCompileError(null);
   }
   // A global registers with the render's registry like any param, but it is
@@ -582,6 +684,7 @@ function emitSuccess(version: number, data: SceneRenderedData, { fitView = false
     objectWarnings,
     ...(data.configurations ? { configurations: data.configurations } : {}),
     ...(assembly ? { assembly } : {}),
+    ...sceneFactFields(data),
     ...(fitView ? { fitView: true } : {}),
     ...scenePreviewFields(data),
   });
@@ -629,13 +732,15 @@ function emitCompileError(version: number, filePath: string, err: any): CompileE
     ...stop,
     compileError,
     ...(assembly ? { assembly } : {}),
+    // The last good scene's facts with its rows; none with no rows to show.
+    ...sceneFactFields(prev ?? { facts: [] }),
   });
   broadcastToUI({ type: 'render-version', version, state: 'error', absPath: key });
   return compileError;
 }
 
 /**
- * Report a render that could not even be attempted, because the workspace has
+ * Report a render that could not even be attempted, because the project has
  * no engine — no `init.js`, so nothing to build the model with.
  *
  * Emitted as a compile error on purpose: the UI already hides its loading
@@ -661,7 +766,8 @@ function emitMissingEngine(version: number, filePath: string): boolean {
   };
   fluidCadServer.setCompileError(compileError);
   sendToExtension({ type: 'scene-rendered', absPath: key, sceneKind, ...units, result: [], rollbackStop: -1, compileError });
-  broadcastToUI({ type: 'scene-rendered', result: [], absPath: key, sceneKind, ...units, rollbackStop: -1, compileError });
+  // Nothing rendered: no fact holds of an empty scene.
+  broadcastToUI({ type: 'scene-rendered', result: [], absPath: key, sceneKind, ...units, rollbackStop: -1, compileError, facts: [] });
   broadcastToUI({ type: 'render-version', version, state: 'error', absPath: key });
   return true;
 }
@@ -767,9 +873,10 @@ async function runLiveRender(
  * behaviour, so they land on identical code.
  */
 async function processFile(filePath: string): Promise<void> {
-  if (isParamsFile(filePath)) {
-    // Opening a params file shows its code, never a scene — the editor's
-    // business; nothing here changes.
+  if (isDocumentFile(filePath)) {
+    // A document (a params file, an `.html` page) is never the scene:
+    // opening one opens the Parameters column or a workspace, or its code —
+    // the editor's business; nothing here changes.
     return;
   }
   const myVersion = ++renderVersion;
@@ -830,10 +937,10 @@ async function handleExtensionMessage(msg: any) {
         // disk watcher announcing one (`fluidcad serve`'s, as Copy into
         // project or an install renames a tree into `packages/`) is the
         // installer moving it, not a model to switch the scene to.
-        if (PackageRoots.isManaged(msg.fileName, WORKSPACE_PATH)) {
+        if (PackageRoots.isManaged(msg.fileName, PROJECT_PATH)) {
           break;
         }
-        // The CLI watcher announcing a params file the workspace watcher has
+        // The CLI watcher announcing a params file the project watcher has
         // already folded in (`ParamsDiskEdits`): the buffer is this text.
         if (isParamsFile(msg.fileName) && fluidCadServer.getLiveBuffer(msg.fileName) === msg.code) {
           break;
@@ -858,7 +965,7 @@ async function handleExtensionMessage(msg: any) {
 
       case 'import-file': {
         try {
-          const report = await fluidCadServer.importFile(msg.workspacePath, msg.fileName, msg.data);
+          const report = await fluidCadServer.importFile(importFileProject(msg), msg.fileName, msg.data);
           // Older engines return nothing — the payload fields are optional for them.
           sendToExtension({
             type: 'import-complete',
@@ -985,6 +1092,9 @@ process.on('message', (msg: any) => {
 // Start
 // ---------------------------------------------------------------------------
 
+// The project's packages' kinds of document are file kinds before the first request.
+syncPackageFileKinds();
+
 httpServer.listen(PORT, HOST, () => {
   const url = `http://localhost:${PORT}`;
   // Name the engine that is actually running, not just the port. A project can
@@ -1011,14 +1121,14 @@ httpServer.listen(PORT, HOST, () => {
   if (dependenciesWarning) {
     console.warn(dependenciesWarning);
   }
-  for (const warning of PackagePins.describeProblems(WORKSPACE_PATH || null)) {
+  for (const warning of PackagePins.describeProblems(PROJECT_PATH || null)) {
     console.warn(warning);
   }
 
   // What an install killed mid-way left in the package roots' scratch
   // (`<root>/.tmp/<pid>-…` of a process that is gone). Housekeeping only.
   try {
-    PackageInstaller.sweep(WORKSPACE_PATH || null);
+    PackageInstaller.sweep(PROJECT_PATH || null);
   } catch {
     // An unreadable root sweeps on a later start.
   }
@@ -1026,22 +1136,30 @@ httpServer.listen(PORT, HOST, () => {
   // Tell the page about edits made outside it. Announcement only — the CLI's
   // watcher still owns re-rendering on an external change, so nothing here
   // changes what an existing host sees.
-  if (WORKSPACE_PATH) {
+  if (PROJECT_PATH) {
     try {
-      workspaceWatcher = createWorkspaceWatcher(WORKSPACE_PATH, (event) => {
+      projectWatcher = createProjectWatcher(PROJECT_PATH, (event) => {
         broadcastToUI(event);
         // Feature code saved (a `*.feature.js`, or a module one imports):
         // what was built with the old code rebuilds on the next render — the
         // re-render below — and the next ghost draws the new code.
         fluidCadServer.noteFileChange(event.absPath);
+        // One of the project's own provider modules (or a file one
+        // imports) changed: the engine loads them again.
+        if (PackageProviders.noteFileChange(event.absPath)) {
+          void syncPackageProviders();
+        }
         // A feature module (or a file one imports) changed: the toolbar's
         // catalog is stale. UI-only — editor hosts never see this message.
         if (featureCatalog.noteFileChange(event.absPath)) {
           broadcastToUI({ type: 'features-changed', absPath: event.absPath });
         }
-        // The pins may have changed: tsserver's package types follow.
-        if (normalizePath(event.absPath) === `${normalizePath(WORKSPACE_PATH)}/${PROJECT_CONFIG_FILENAME}`) {
+        // The pins, or the project's own package block, may have changed:
+        // tsserver's package types, the packages' kinds of document and
+        // their providers and outputs follow.
+        if (normalizePath(event.absPath) === `${normalizePath(PROJECT_PATH)}/${PROJECT_CONFIG_FILENAME}`) {
           fluidCadServer.refreshEditorTypes();
+          projectPackagesChanged();
         }
         // A params file saved from outside first replaces the buffer a column
         // edit left for it; the catalog and the render below read that buffer.
@@ -1053,20 +1171,20 @@ httpServer.listen(PORT, HOST, () => {
         });
       });
     } catch (err: any) {
-      console.warn(`Failed to watch the workspace: ${err?.message ?? err}`);
+      console.warn(`Failed to watch the project: ${err?.message ?? err}`);
     }
   }
 
   // Publish this instance so a standalone MCP process can discover us.
   // Discovery is best-effort: an MCP-less workflow must keep working even if
   // we can't write the file (read-only FS, permissions, …).
-  if (WORKSPACE_PATH) {
+  if (PROJECT_PATH) {
     try {
       writeInstanceFile({
         schemaVersion: 1,
         port: PORT,
         pid: process.pid,
-        workspacePath: WORKSPACE_PATH,
+        projectPath: PROJECT_PATH,
         version: PACKAGE_VERSION,
         startedAt: STARTED_AT,
         unit: PROJECT_CONFIG.unit,
@@ -1076,7 +1194,7 @@ httpServer.listen(PORT, HOST, () => {
     }
     try {
       addInstance({
-        workspacePath: WORKSPACE_PATH,
+        projectPath: PROJECT_PATH,
         port: PORT,
         pid: process.pid,
         version: PACKAGE_VERSION,
@@ -1091,11 +1209,11 @@ httpServer.listen(PORT, HOST, () => {
   sendToExtension({ type: 'ready', port: PORT, url });
 
   // Initialize FluidCAD server in the background. The stored worker count
-  // reaches the kernel first: loading it (from the workspace's init.js) fixes
+  // reaches the kernel first: loading it (from the project's init.js) fixes
   // how many workers it starts with.
   loadPreferences().then((prefs) => {
     setMaxWorkers(prefs.maxWorkers);
-    return fluidCadServer.init(WORKSPACE_PATH);
+    return fluidCadServer.init(PROJECT_PATH);
   }).then(() => {
     // Starting without an engine is legal — the UI and the editor still work —
     // but it is never what someone wants silently, so it lands in the terminal
@@ -1104,6 +1222,9 @@ httpServer.listen(PORT, HOST, () => {
     if (missingEngine) {
       console.warn(`FluidCAD: ${missingEngine}`);
     }
+    // The packages' providers and outputs answer from the first render on.
+    return syncPackageProviders();
+  }).then(() => {
     sendToExtension({ type: 'init-complete', success: true });
     broadcastToUI({ type: 'init-complete', success: true });
   }).catch((err: any) => {
@@ -1119,16 +1240,16 @@ httpServer.listen(PORT, HOST, () => {
 
 let cleanedUp = false;
 function cleanupDiscovery(): void {
-  if (cleanedUp || !WORKSPACE_PATH) {
+  if (cleanedUp || !PROJECT_PATH) {
     return;
   }
   cleanedUp = true;
-  workspaceWatcher?.close();
-  workspaceWatcher = null;
+  projectWatcher?.close();
+  projectWatcher = null;
   renderInputChanges.dispose();
-  deleteInstanceFile(WORKSPACE_PATH, process.pid);
+  deleteInstanceFile(PROJECT_PATH, process.pid);
   try {
-    removeInstance(WORKSPACE_PATH, process.pid);
+    removeInstance(PROJECT_PATH, process.pid);
   } catch {
     // Registry cleanup is best-effort; stale entries are pruned by readers.
   }

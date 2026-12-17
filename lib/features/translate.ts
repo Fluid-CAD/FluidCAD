@@ -5,6 +5,7 @@ import { LazyVertex } from "./lazy-vertex.js";
 import { requireShapes } from "../common/operand-check.js";
 import { transformTargets } from "../helpers/transform-targets.js";
 import { PointResolver } from "./point-resolver.js";
+import { SheetMetalPart } from "./sheet-metal/sheet-metal-part.js";
 
 export class Translate extends SceneObject {
   private _targetObjects: SceneObject[] | null = null;
@@ -41,7 +42,9 @@ export class Translate extends SceneObject {
 
     // A named target's body is moved from wherever the features since left
     // it: the holder loses it, not the variable's object.
-    for (const { holder, shape } of transformTargets("translate", targets, exclude(context.getSceneObjects()), context.getSceneObjects())) {
+    const held = transformTargets("translate", targets, exclude(context.getSceneObjects()), context.getSceneObjects());
+    SheetMetalPart.refuseTaking("translate", this.copy ? 'copied' : 'moved', held, context.getSceneObjects());
+    for (const { holder, shape } of held) {
       const colors = holder.getFaceColors(shape);
       try {
         const { shape: transformed, colors: carried } = ShapeOps.transformColored({ shape, colors }, matrix);

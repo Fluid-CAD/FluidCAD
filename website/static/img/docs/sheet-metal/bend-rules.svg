@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15">
+  <defs>
+    <marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#4B5563"/>
+    </marker>
+  </defs>
+  <rect width="640" height="400" fill="#FFFFFF"/>
+  <!-- the sheet, in section: a wall, a bend, a wall -->
+  <path d="M180 50H230V200A70 70 0 0 0 300 270H500V320H300A120 120 0 0 1 180 200Z" fill="#F0F1F2" stroke="#8A939E" stroke-width="2" stroke-linejoin="round"/>
+  <!-- the bend region -->
+  <path d="M230 200A70 70 0 0 0 300 270V320A120 120 0 0 1 180 200Z" fill="#4DA5DF" fill-opacity="0.28"/>
+  <path d="M180 200H230M300 270V320" stroke="#4DA5DF" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <!-- the layer that keeps its length -->
+  <path d="M207.5 50V200A92.5 92.5 0 0 0 300 292.5H500" fill="none" stroke="#4DA5DF" stroke-width="2.5" stroke-dasharray="9 6"/>
+  <!-- the bend's axis and the inside radius -->
+  <path d="M292 200H308M300 192V208" stroke="#4B5563" stroke-width="1.5"/>
+  <path d="M300 200L252 248" stroke="#4B5563" stroke-width="1.5" marker-end="url(#tip)"/>
+  <text x="314" y="178" fill="#111827">Bend radius</text>
+  <text x="314" y="197" fill="#6B7280" font-size="13">measured to the inside face</text>
+  <!-- the thickness -->
+  <path d="M470 272V318" stroke="#4B5563" stroke-width="1.5" marker-start="url(#tip)" marker-end="url(#tip)"/>
+  <path d="M470 318L520 350" stroke="#4B5563" stroke-width="1"/>
+  <text x="526" y="356" fill="#111827">Thickness</text>
+  <!-- the K-factor -->
+  <path d="M400 244V269" stroke="#4B5563" stroke-width="1.5" marker-end="url(#tip)"/>
+  <path d="M400 316V295" stroke="#4B5563" stroke-width="1.5" marker-end="url(#tip)"/>
+  <text x="334" y="236" fill="#111827">K-factor × thickness</text>
+  <!-- labels -->
+  <text x="246" y="80" fill="#4DA5DF">Neutral layer:</text>
+  <text x="246" y="99" fill="#4DA5DF">keeps its length in the bend</text>
+  <path d="M242 84L212 110" stroke="#4DA5DF" stroke-width="1"/>
+  <text x="60" y="300" fill="#111827">Bend</text>
+  <path d="M100 296L196 262" stroke="#4B5563" stroke-width="1"/>
+  <text x="100" y="130" fill="#111827">Wall</text>
+  <path d="M136 126L186 126" stroke="#4B5563" stroke-width="1"/>
+  <text x="372" y="372" fill="#111827">Wall</text>
+  <path d="M388 356L388 322" stroke="#4B5563" stroke-width="1"/>
+</svg>

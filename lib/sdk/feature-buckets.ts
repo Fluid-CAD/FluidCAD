@@ -127,7 +127,7 @@ export class FeatureBucketSet {
 
   /**
    * Marks an accessor a set installed. A registry symbol, so a second kernel
-   * reading the same class (a server snapshotting a workspace feature)
+   * reading the same class (a server snapshotting a project feature)
    * recognises it rather than taking it for a hand-written method.
    */
   private static readonly INSTALLED: symbol = Symbol.for('fluidcad.bucket-accessor');

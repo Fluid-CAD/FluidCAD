@@ -18,7 +18,7 @@ The server uses [Vite](https://vitejs.dev/) internally to resolve and execute us
 | Environment Variable       | Default | Description                        |
 | -------------------------- | ------- | ---------------------------------- |
 | `FLUIDCAD_SERVER_PORT`     | `3100`  | HTTP & WebSocket port              |
-| `FLUIDCAD_WORKSPACE_PATH`  | `""`    | Root path of the user's workspace  |
+| `FLUIDCAD_PROJECT_PATH`    | `""`    | Root path of the user's project    |
 
 ## Starting the Server
 
@@ -33,7 +33,7 @@ On startup it:
 1. Starts an Express HTTP server on the configured port.
 2. Serves the UI static build from `../ui/dist`.
 3. Opens a WebSocket server on the same port.
-4. Initializes the CAD engine via the workspace's `init.js` file.
+4. Initializes the CAD engine via the project's `init.js` file.
 5. Sends `ready` and `init-complete` messages back to the parent process over IPC.
 
 ## REST API
@@ -159,7 +159,7 @@ Rolls the scene back to a specific object index (undo step).
 
 #### `POST /api/import-file`
 
-Imports a CAD file (e.g. STEP/STP) into the workspace.
+Imports a CAD file (e.g. STEP/STP) into the project.
 
 **Request body:**
 

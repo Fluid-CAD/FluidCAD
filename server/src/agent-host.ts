@@ -17,8 +17,8 @@ export type AgentRenderState = {
 };
 
 export type AgentHostDeps = {
-  /** The engine's workspace, absolute. */
-  workspacePath: string;
+  /** The engine's project, absolute. */
+  projectPath: string;
   /** This engine's own port: the agent's MCP endpoint is reached on loopback through it. */
   port: number;
   /** The engine's package version. */

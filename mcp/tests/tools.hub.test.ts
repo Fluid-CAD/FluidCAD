@@ -6,6 +6,7 @@ import http from 'http';
 import { registryFilePath } from '../src/discovery.ts';
 import {
   PackageApi,
+  WorkspaceAccess,
   getHubPackage,
   installPackage,
   listPackages,
@@ -13,6 +14,7 @@ import {
   searchHub,
 } from '../src/tools/hub.ts';
 import type { RegistryEntry } from '../src/types.ts';
+import { PackageContributions } from '../../server/src/packages/package-contributions.ts';
 
 /**
  * The hub and package tools (docs/agent-hub-plan.md) against a fake engine:
@@ -34,7 +36,7 @@ let requests: { method: string; url: string; body: string }[] = [];
 let routes: Record<string, Reply | ((url: URL, body: string) => Reply)> = {};
 
 function entry(): RegistryEntry {
-  return { workspacePath: '/tmp/ws-hub', port, pid: process.pid, version: '0.0.51', startedAt: '2026-11-18T12:00:00.000Z' };
+  return { projectPath: '/tmp/ws-hub', port, pid: process.pid, version: '0.0.51', startedAt: '2026-11-18T12:00:00.000Z' };
 }
 
 function startEngine(): Promise<number> {
@@ -297,6 +299,45 @@ describe('PackageApi', () => {
     expect(PackageApi.of(KIT, { features: [{ id: 1 }, null], parts: 'x' })).toEqual({ import: null, features: [], parts: [] });
   });
 
+  it('lists the workspaces a package adds, the permissions they declare and what their pages may do, in the engine\'s words', () => {
+    const sheets = { id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' };
+    const api = PackageApi.of(KIT, { ...manifest(), workspaceApi: 1, permissions: ['selection', 'scene:read'], workspaces: [sheets] });
+    expect(api.workspaces).toEqual([{ id: 'sheets', title: 'Cut sheets' }]);
+    expect(api.permissions).toEqual(['selection', 'scene:read']);
+    expect(api.workspaceAccess).toEqual(PackageContributions.accessOf({ permissions: ['selection', 'scene:read'], workspaces: [sheets] })!.lines);
+    expect(api.workspaceAccess).toEqual([
+      'Its workspace can read the model on screen: which file is open, the name and type of each feature, '
+        + 'its parameters, pictures of it, and what FluidCAD and installed packages work out from it, such as flat patterns.',
+      'Its workspace can see what you point at and select in the 3D view, clear the selection, '
+        + 'light up faces and edges there, and ask you to click on the model to pick something.',
+    ]);
+    // None asked for, and one this FluidCAD does not know.
+    const two = PackageApi.of(KIT, { workspaces: [sheets, { ...sheets, id: 'stock', title: 'Stock' }], permissions: ['files'] });
+    expect(two.workspaceAccess).toEqual([PackageContributions.noPermissionSentence(2), PackageContributions.permissionSentence('files', 2)]);
+    // A package without workspaces says nothing of them.
+    expect(PackageApi.of(KIT, manifest())).not.toHaveProperty('workspaces');
+    expect(PackageApi.of(KIT, { permissions: ['scene:read'], workspaces: [{ id: 'x' }] })).not.toHaveProperty('workspaceAccess');
+  });
+
+  it('says a package with providers or outputs runs code whenever a project is open, in the engine\'s words', () => {
+    const api = PackageApi.of(KIT, { ...manifest(), providers: [{ id: 'sheets', exportName: 'sheets', module: 'providers/sheets.provider.js', fact: true }] });
+    expect(api.engineCode).toBe(PackageContributions.providerCodeSentence());
+    expect(PackageApi.of(KIT, { ...manifest(), outputs: [{ id: 'csv' }] }).engineCode).toBe(PackageContributions.providerCodeSentence());
+    expect(WorkspaceAccess.providerCode()).toBe(PackageContributions.providerCodeSentence());
+    expect(PackageApi.of(KIT, manifest())).not.toHaveProperty('engineCode');
+    expect(PackageApi.of(KIT, { ...manifest(), providers: [] })).not.toHaveProperty('engineCode');
+  });
+
+  it('keeps the engine\'s words for what a workspace may do, for one workspace and for several', () => {
+    expect([...WorkspaceAccess.PERMISSIONS]).toEqual([...PackageContributions.PERMISSIONS]);
+    for (const workspaces of [1, 2]) {
+      for (const name of [...PackageContributions.PERMISSIONS, 'files']) {
+        expect(WorkspaceAccess.sentence(name, workspaces)).toBe(PackageContributions.permissionSentence(name, workspaces));
+      }
+      expect(WorkspaceAccess.none(workspaces)).toBe(PackageContributions.noPermissionSentence(workspaces));
+    }
+  });
+
   it('finds the doc pages and the README in a file list', () => {
     expect(PackageApi.docs(manifest().files)).toEqual(['docs/guide/holes.md', 'docs/standoff.md']);
     expect(PackageApi.readme(manifest().files)).toBe('README.md');
@@ -488,6 +529,24 @@ describe('install_package', () => {
     expect(result.data).not.toHaveProperty('directory');
     expect(result.data.features).toHaveLength(1);
     expect(result.data.parts).toHaveLength(4);
+    expect(result.data).not.toHaveProperty('workspaces');
+  });
+
+  it('says what an installed package\'s workspaces may do, with the engine\'s note of a newer workspace API', async () => {
+    const note = 'Its workspaces need a newer FluidCAD (workspace API 2; this one has 1); the rest of the package works.';
+    routes['POST /api/hub/install'] = {
+      json: {
+        name: KIT, version: '0.2.0', source: 'hub', status: 'installed', target: 'library', pin: null, upgradedFrom: null, notes: [note],
+        manifest: { ...manifest(), workspaceApi: 2, permissions: ['scene:read'], workspaces: [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' }] },
+      },
+    };
+    const result = await installPackage({ name: KIT });
+    expect(result.ok && result.data).toMatchObject({
+      notes: [note],
+      workspaces: [{ id: 'sheets', title: 'Cut sheets' }],
+      permissions: ['scene:read'],
+      workspaceAccess: [PackageContributions.permissionSentence('scene:read', 1)],
+    });
   });
 
   it('passes version, target and upgrade on, and reports the version the project moved from', async () => {

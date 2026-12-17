@@ -8,7 +8,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 // The real setup module pulls in Vite `?worker` imports that have no meaning
 // under vitest; the provider needs Range, the CompletionItemKind enum, and
-// `editor.getModels` (backed per test by `openModels`) for workspace exports.
+// `editor.getModels` (backed per test by `openModels`) for project exports.
 const openModels: any[] = [];
 vi.mock('../src/editor/monaco-setup', () => ({
   monaco: {
@@ -91,7 +91,7 @@ function complete(text: string, position = caretAtEnd(text)) {
   return provider.provideCompletionItems(model, position as any);
 }
 
-/** Like `complete`, with sibling workspace files open as models. */
+/** Like `complete`, with sibling project files open as models. */
 function completeAmong(
   current: { text: string; path: string },
   others: Array<{ text: string; path: string }>,
@@ -175,7 +175,7 @@ describe('AutoImportCompletions', () => {
     expect(complete(importLine).suggestions).toHaveLength(0);
   });
 
-  it('offers exports of other workspace models with a relative specifier', () => {
+  it('offers exports of other project models with a relative specifier', () => {
     const current = { text: 'const w = WA', path: '/ws/model.fluid.js' };
     const sibling = {
       text: 'export const WALL = 2;\nexport function bracket() {}\nconst hidden = 1;',
@@ -214,7 +214,7 @@ describe('AutoImportCompletions', () => {
     expect(suggestion(list, 'WALL')).toBeUndefined();
   });
 
-  it('merges a workspace export into an existing relative import', () => {
+  it('merges a project export into an existing relative import', () => {
     const current = {
       text: 'import { WALL } from "./constants.js";\nbra',
       path: '/ws/model.fluid.js',

@@ -36,7 +36,7 @@ const ENTRIES: FeatureCatalogEntry[] = [
 
 function callees(): FeatureCatalog {
   return new FeatureCatalog({
-    workspacePath: '/ws',
+    projectPath: '/ws',
     scan: async (absPath) => MODULES[absPath]
       ? { file: absPath, features: MODULES[absPath], deps: [] }
       : { file: absPath, features: [], error: `cannot load ${absPath}`, deps: [] },

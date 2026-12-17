@@ -11,8 +11,8 @@
 // second hole, a `copy()`, a returned object), and by name off the part that
 // declares it — `<instance>.connectors.<name>`, in this file or in any
 // assembly that inserts the part. `HoleConnectors` answers the first and the
-// same-file half of the second from one tree; `WorkspaceConnectorReads`
-// answers for the other files of the workspace.
+// same-file half of the second from one tree; `ProjectConnectorReads`
+// answers for the other files of the project.
 
 import {
   LexicalBindings,
@@ -29,7 +29,7 @@ import { findDeclarationCalls, isSameNode, outermostExpression } from './code-ed
 import { enclosingDefinition, specifierReaches, type DeclarationRef } from './declaration-usages.ts';
 import { normalizePath } from './normalize-path.ts';
 import { StatementAnalysis } from './statement-analysis.ts';
-import type { WorkspaceScripts } from './workspace-scripts.ts';
+import type { ProjectScripts } from './project-scripts.ts';
 
 /**
  * How the model outside a connector's own scope addresses it: by name, off
@@ -384,13 +384,13 @@ export class ConnectorReads {
   }
 }
 
-/** The by-name reads of a file's connectors in the rest of the workspace. */
-export class WorkspaceConnectorReads {
-  constructor(private readonly scripts: WorkspaceScripts) {}
+/** The by-name reads of a file's connectors in the rest of the project. */
+export class ProjectConnectorReads {
+  constructor(private readonly scripts: ProjectScripts) {}
 
   /**
    * `connectors` — declared in `declaringFile` — without the ones another
-   * workspace script reads by name. A script that never says `connectors`
+   * project script reads by name. A script that never says `connectors`
    * is not even parsed.
    */
   async unread(declaringFile: string, connectors: HoleConnector[]): Promise<HoleConnector[]> {

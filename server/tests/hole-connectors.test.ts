@@ -4,8 +4,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { getJavaScriptParser } from '../src/code-editor/index.ts';
-import { ConnectorReads, WorkspaceConnectorReads, type ConnectorOwner, type HoleConnector } from '../src/hole-connectors.ts';
-import type { WorkspaceScripts } from '../src/workspace-scripts.ts';
+import { ConnectorReads, ProjectConnectorReads, type ConnectorOwner, type HoleConnector } from '../src/hole-connectors.ts';
+import type { ProjectScripts } from '../src/project-scripts.ts';
 
 const PLATE_FILE = '/ws/parts/plate.part.js';
 const H1: ConnectorOwner = { name: 'h1', definition: { localName: 'plate', exportName: 'plate' } };
@@ -123,35 +123,35 @@ describe('ConnectorReads — another file', () => {
   });
 });
 
-describe('WorkspaceConnectorReads.unread', () => {
+describe('ProjectConnectorReads.unread', () => {
   const connector = (name: string): HoleConnector => ({
     statement: null as never,
     variable: name,
     owner: { name, definition: { localName: 'plate', exportName: 'plate' } },
   });
 
-  function reads(files: Record<string, string>): WorkspaceConnectorReads {
+  function reads(files: Record<string, string>): ProjectConnectorReads {
     const scripts = {
       others: async (filePath: string) => Object.entries(files)
         .filter(([path]) => path !== filePath)
         .map(([path, code]) => ({ filePath: path, code })),
-    } as unknown as WorkspaceScripts;
-    return new WorkspaceConnectorReads(scripts);
+    } as unknown as ProjectScripts;
+    return new ProjectConnectorReads(scripts);
   }
 
   it('drops the connectors any other script reads and keeps the rest', async () => {
-    const workspace = reads({
+    const project = reads({
       [PLATE_FILE]: `const p = insert(plate); p.connectors.h2;`,
       '/ws/frame.assembly.js': `import { plate } from './parts/plate.part.js';\nconst p1 = insert(plate);\nmate('fastened', p1.connectors.h1, x);`,
       '/ws/other.assembly.js': `import { cover } from './parts/cover.part.js';\nconst c = insert(cover);\nmate('fastened', c.connectors.h2, x);`,
       '/ws/notes.fluid.js': `const text = 'h2 h3';`,
     });
-    const unread = await workspace.unread(PLATE_FILE, [connector('h1'), connector('h2'), connector('h3')]);
+    const unread = await project.unread(PLATE_FILE, [connector('h1'), connector('h2'), connector('h3')]);
     expect(unread.map((c) => c.variable)).toEqual(['h2', 'h3']);
   });
 
-  it('has nothing to ask the workspace for no connectors', async () => {
-    const scripts = { others: async () => { throw new Error('the workspace was read'); } } as unknown as WorkspaceScripts;
-    expect(await new WorkspaceConnectorReads(scripts).unread(PLATE_FILE, [])).toEqual([]);
+  it('has nothing to ask the project for no connectors', async () => {
+    const scripts = { others: async () => { throw new Error('the project was read'); } } as unknown as ProjectScripts;
+    expect(await new ProjectConnectorReads(scripts).unread(PLATE_FILE, [])).toEqual([]);
   });
 });

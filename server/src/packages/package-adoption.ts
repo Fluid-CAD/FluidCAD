@@ -79,8 +79,7 @@ export class PackageAdoption {
    */
   static refusal(err: unknown): DispatchRefusal | null {
     if (err instanceof PackagePinError) {
-      const conflict = err.code === 'version-change' || err.code === 'integrity-mismatch';
-      return { status: conflict ? 409 : 422, reason: err.message, code: err.code };
+      return { status: err.conflict ? 409 : 422, reason: err.message, code: err.code };
     }
     if (err instanceof PackageInstallError) {
       return { status: 422, reason: err.message, code: err.code };

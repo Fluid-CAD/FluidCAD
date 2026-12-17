@@ -11,7 +11,7 @@ import type { PartThumbnailRenderer } from '../insert-part/part-thumbnails';
 
 /** What `POST api/scratch-build` builds — mirrored from the engine's `ScratchBuildRequest`. */
 export type ScratchBuildRequest = {
-  /** The model file the build is of, absolute or workspace-relative. */
+  /** The model file the build is of, absolute or project-relative. */
   file: string;
   /** The whole candidate text of `file`; absent, the file as a render would read it now. */
   source?: string;
@@ -92,7 +92,7 @@ export class ScratchBuilds {
    * Build a candidate. The answer is held for as long as the build takes,
    * behind any render in progress; a candidate that fails is an outcome
    * (`build-error`, `compile-error`), not a refusal. A refusal — a file
-   * outside the workspace or that is no model, no engine — is its `error`.
+   * outside the project or that is no model, no engine — is its `error`.
    */
   static async build(request: ScratchBuildRequest, signal?: AbortSignal): Promise<ScratchBuildOutcome | { error: string }> {
     try {

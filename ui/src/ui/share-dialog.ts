@@ -18,7 +18,7 @@ const MODEL_SUFFIXES = ['.fluid.js', '.part.js', '.assembly.js'];
 const SCRIPT_SUFFIXES = ['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'];
 /** An imported STEP file's cache in `imports/`: the `.brep` a `load()` reads, and its colour and unit sidecars. */
 const GEOMETRY_SUFFIXES = ['.brep', '.colors.json', '.import.json'];
-/** A font file a `text().font(...)` names — the extensions the engine reads as a workspace file. */
+/** A font file a `text().font(...)` names — the extensions the engine reads as a project file. */
 const FONT_SUFFIXES = ['.ttf', '.otf', '.ttc', '.woff', '.woff2', '.dfont'];
 
 /**
@@ -30,7 +30,7 @@ const ASSET_KINDS: ReadonlySet<ShareFileKind> = new Set(['geometry', 'font']);
 /**
  * Model files render, scripts are their helpers, `fluidcad.json` is the
  * rebuilt project unit, `imports/` geometry is an imported STEP file a
- * `load()` read, a font file is a workspace font a `text()` used — and
+ * `load()` read, a font file is a project font a `text()` used — and
  * anything else is data the model imported (JSON, text), which is the one
  * kind the user has to look at: it travels verbatim and nothing here knows
  * whether it holds something private.
@@ -58,7 +58,7 @@ export function classifyShareFile(path: string): ShareFileKind {
  * The message for a link past {@link MAX_LINK_CHARS}, or null when it fits.
  * Given the tree the link was built from (with the `base` and
  * `configuration` it was built with), it also says why when the reason is
- * the assets the render read (imported geometry, workspace fonts): if the
+ * the assets the render read (imported geometry, project fonts): if the
  * same link without them would fit, they are what makes the model too
  * large, and the message names them. A large STEP import is often past the
  * limit on its own.
@@ -93,7 +93,7 @@ export async function linkSizeProblem(
     subjects.push(`${models.length === 1 ? 'the imported model' : 'the imported models'} ${models.join(', ')}`);
   }
   if (fonts.length > 0) {
-    subjects.push(`${fonts.length === 1 ? 'the workspace font' : 'the workspace fonts'} ${fonts.join(', ')}`);
+    subjects.push(`${fonts.length === 1 ? 'the project font' : 'the project fonts'} ${fonts.join(', ')}`);
   }
   if (subjects.length === 0) {
     subjects.push(`the imported files ${assets.join(', ')}`);
@@ -107,7 +107,7 @@ export async function linkSizeProblem(
  * The viewer's fragment link for a source tree — the inverse of the
  * viewer's loaders.js decoders: one file travels as `#code=<source>`, a
  * tree as `#files=<JSON { path: source }>` with its file names, both
- * base64url(deflate-raw(text)). A binary file (a workspace font) is a
+ * base64url(deflate-raw(text)). A binary file (a project font) is a
  * `{ b64 }` value in that JSON, so a tree holding one is always `#files=`.
  * `configuration` is the `configurations()` row on screen: a row other than
  * Default rides along as `configuration=<name>`, so the link opens on what
@@ -152,7 +152,7 @@ const KIND_NOTE: Record<ShareFileKind, string> = {
   script: '',
   unit: 'project unit only',
   geometry: 'imported geometry',
-  font: 'workspace font',
+  font: 'project font',
   data: 'Data file: check that it holds nothing private',
 };
 

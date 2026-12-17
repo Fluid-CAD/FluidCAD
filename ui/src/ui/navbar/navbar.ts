@@ -39,6 +39,8 @@ interface ToolbarGroup {
   immune: boolean;
   /** Workbench this group belongs to — hidden while the bar is in another mode ('all' always shows). */
   mode: NavbarGroupMode;
+  /** Where another contributor's buttons go, after the owner's ({@link Navbar.groupEnd}); null until one is asked for. */
+  end: HTMLDivElement | null;
 }
 
 /**
@@ -69,6 +71,8 @@ export class Navbar {
   private layout: Map<HTMLElement, string | null> | null = null;
   /** A feature edit session owns the view — see {@link freeze}. */
   private frozen = false;
+  /** Where the tools covering the bar's own sit ({@link cover}), before the groups' track. */
+  private readonly coverHost: HTMLDivElement;
 
   constructor(container: HTMLElement) {
     this.el = document.createElement('div');
@@ -87,7 +91,30 @@ export class Navbar {
         e.preventDefault();
       }
     });
+    this.coverHost = document.createElement('div');
+    this.coverHost.dataset.ref = 'navbar-cover';
+    this.coverHost.className = 'hidden flex items-center gap-0.5 shrink-0';
+    this.el.appendChild(this.coverHost);
     this.scroller = new ToolbarScroller(this.el);
+  }
+
+  /**
+   * Show `tools` on the bar in place of every group of its own, whatever the
+   * mode, an exclusive group or a freeze says: a document's page in the
+   * model's place shows its own buttons only. The groups stay as their
+   * owners set them underneath, out of sight (so Quick Find offers none of
+   * them meanwhile), and null gives the bar back to them as they stand then.
+   */
+  cover(tools: HTMLElement | null): void {
+    this.coverHost.replaceChildren(...(tools ? [tools] : []));
+    this.coverHost.classList.toggle('hidden', tools === null);
+    this.scroller.track.classList.toggle('hidden', tools !== null);
+    this.scroller.refresh();
+  }
+
+  /** Whether {@link cover} has tools on the bar in place of its own. */
+  get isCovered(): boolean {
+    return !this.coverHost.classList.contains('hidden');
   }
 
   /**
@@ -121,6 +148,7 @@ export class Navbar {
       anchor: opts.anchor ?? 'start',
       immune: opts.immune ?? false,
       mode: opts.mode ?? 'part',
+      end: null,
     };
 
     // Keep 'end'-anchored groups after every 'start' group in both the array
@@ -161,7 +189,35 @@ export class Navbar {
     this.groups.splice(this.groups.indexOf(group), 1);
     group.divider.remove();
     group.host.remove();
+    group.end?.remove();
     this.reflow();
+  }
+
+  /**
+   * The end of a group: a host right after everything its owner puts in the
+   * group, for buttons another contributor adds there (a package's
+   * commands). The owner's rebuilds of its own host never reach it. It
+   * shows with the group, except while an exclusive group owns the bar: a
+   * group immune to that keeps only its owner's tools through it. Null for
+   * a group that is not registered.
+   */
+  groupEnd(key: string): HTMLElement | null {
+    const group = this.groups.find((g) => g.key === key);
+    if (!group) {
+      return null;
+    }
+    if (!group.end) {
+      const end = document.createElement('div');
+      end.dataset.groupEnd = key;
+      end.className = 'flex items-center gap-0.5 shrink-0 ml-0.5 empty:hidden';
+      group.host.after(end);
+      group.end = end;
+      if (this.frozen) {
+        end.setAttribute('inert', '');
+      }
+      this.reflow();
+    }
+    return group.end;
   }
 
   /** Content host of an already-registered group, for a second contributor. */
@@ -200,9 +256,11 @@ export class Navbar {
     };
     for (const group of this.groups) {
       record(group.divider);
-      record(group.host);
-      for (const child of group.host.children) {
-        record(child as HTMLElement);
+      for (const host of Navbar.hostsOf(group)) {
+        record(host);
+        for (const child of host.children) {
+          record(child as HTMLElement);
+        }
       }
     }
     this.layout = layout;
@@ -228,7 +286,9 @@ export class Navbar {
       }
     }
     for (const group of this.groups) {
-      group.host.setAttribute('inert', '');
+      for (const host of Navbar.hostsOf(group)) {
+        host.setAttribute('inert', '');
+      }
     }
     this.scroller.refresh();
   }
@@ -246,13 +306,20 @@ export class Navbar {
       }
     }
     for (const group of this.groups) {
-      group.host.removeAttribute('inert');
+      for (const host of Navbar.hostsOf(group)) {
+        host.removeAttribute('inert');
+      }
     }
     this.reflow();
   }
 
   get isFrozen(): boolean {
     return this.frozen;
+  }
+
+  /** A group's buttons: its owner's host, and its end when it has one. */
+  private static hostsOf(group: ToolbarGroup): HTMLElement[] {
+    return group.end ? [group.host, group.end] : [group.host];
   }
 
   /** An exclusive group of the current mode is up — it owns the bar. */
@@ -287,9 +354,12 @@ export class Navbar {
   private reflow(): void {
     let seenVisible = false;
     const visibleKeys: string[] = [];
+    const takenOver = this.exclusiveActive();
     for (const group of this.groups) {
       const visible = this.isEffectivelyVisible(group);
       group.host.classList.toggle('hidden', !visible);
+      // Another contributor's buttons step aside while an exclusive group owns the bar, whatever the group's immunity.
+      group.end?.classList.toggle('hidden', !visible || (takenOver && !group.exclusive));
       group.divider.classList.toggle('hidden', !(visible && seenVisible));
       if (visible) {
         seenVisible = true;

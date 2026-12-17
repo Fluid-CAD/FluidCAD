@@ -26,7 +26,7 @@ import { tmpdir } from 'os';
 const selfPath = fileURLToPath(import.meta.url);
 const repoRoot = dirname(dirname(selfPath));
 const tmpDir = join(repoRoot, '.corpus-tmp');
-process.env.FLUIDCAD_WORKSPACE_PATH = tmpDir;
+process.env.FLUIDCAD_PROJECT_PATH = tmpDir;
 
 const args = process.argv.slice(2);
 function argValue(name, fallback) {

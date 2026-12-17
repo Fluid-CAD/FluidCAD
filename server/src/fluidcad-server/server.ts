@@ -4,14 +4,14 @@ import { createHash } from 'crypto';
 import { basename, join, relative } from 'path';
 import { existsSync, readFileSync, realpathSync } from 'fs';
 import { readFile } from 'fs/promises';
-import type { LoadModuleOptions, SceneHost } from '../host/scene-host.ts';
+import { isAssemblyDefinition, isPartDefinition, type LoadModuleOptions, type SceneHost } from '../host/scene-host.ts';
 import { LocalSceneHost } from '../host/local-scene-host.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { findLibIdentityMismatch } from '../lib-identity.ts';
 import { detectKind, type FluidScriptKind } from '../file-kind.ts';
 import { BreakpointHit } from '../../../lib/dist/common/breakpoint-hit.js';
 import { DEFAULT_CONFIGURATION, type ConfigurationsSummary } from '../../../lib/dist/param-registry.js';
-import { readWorkspaceConfiguration, rememberWorkspaceConfiguration } from '../routes/workspace-state.ts';
+import { readProjectConfiguration, rememberProjectConfiguration } from '../routes/project-state.ts';
 import { listBreakpoints, type BreakpointSite } from '../code-editor/index.ts';
 import {
   createParamRegistry,
@@ -42,12 +42,22 @@ import {
   type SceneValidationOutcome,
   type ValidateSceneRequest,
   type RenderDetail,
+  type FlatPatternView,
+  type FlatFaceRequest,
+  type FlatPatternExportRequest,
+  type FlatPatternExportOutcome,
+  type OutputRunOutcome,
+  type OutputRunRequest,
+  type OutputSnapshot,
   FeatureKey,
+  GeneratedSchemas,
+  ModuleExports,
 } from '../../../lib/dist/index.js';
 import { scanFileForParts, type PartScanResult, type ScanOptions } from '../part-catalog/scan.ts';
 import { GeneratedRows } from '../generated-rows.ts';
 import { FeatureScanner, type FeatureScanResult } from '../feature-catalog/scan.ts';
 import { FeatureModules } from '../feature-catalog/walk.ts';
+import { ProviderScanner, type ProviderModuleLoad, type ProviderScanResult } from '../packages/provider-scan.ts';
 import { FeatureRebuilds, type OwedRebuilds } from './feature-rebuilds.ts';
 import { collectRenderedPartProperties, collectSceneProperties, type RenderedPartProperties } from './properties.ts';
 import { MeasureEntityResolver, type MeasureEntity } from '../measure-entities.ts';
@@ -92,16 +102,21 @@ import type {
 } from './render-types.ts';
 import { SessionWrites } from './session-writes.ts';
 import { CompileErrors } from './compile-errors.ts';
+import { EngineTurns } from './engine-turns.ts';
 import {
   ModelBuildTimes,
+  ScratchBuildQueries,
   ScratchBuildRefusal,
   ScratchBuildReport,
   ScratchBuildStore,
+  type ScratchBuildAnswer,
   type ScratchBuildCost,
+  type ScratchBuildExport,
   type ScratchBuildFacts,
   type ScratchBuildMeshes,
   type ScratchBuildOutcome,
   type ScratchBuildRequest,
+  type ScratchBuildStoreName,
 } from './scratch-build.ts';
 import type { RenderClock } from './render-clock.ts';
 import type { SceneManager } from './scene-manager.ts';
@@ -111,7 +126,7 @@ import { PackageRoots } from '../packages/package-roots.ts';
 import { PackageAssetRoots } from '../packages/package-asset-roots.ts';
 import { PackageManifests } from '../packages/package-manifests.ts';
 import type { PackageResolveError, ResolvedPackage } from '../packages/resolver.ts';
-import { AssemblySummary, sceneShapeKindOf } from './scene-summary.ts';
+import { AssemblySummary, sceneShapeKindOf, sheetMetalOf } from './scene-summary.ts';
 import type { SceneSummary, SceneSummaryObject, SceneSummaryShape, ShapeList, ShapeListEntry } from './scene-summary.ts';
 import { ShapeLabels } from '../../../lib/dist/rendering/shape-labels.js';
 import { ShapeExportSelection, type ShapeExportRefusal, type ShapeSelection } from './shape-export-selection.ts';
@@ -153,6 +168,17 @@ type RenderRun = {
 };
 
 /**
+ * What a scratch build's evaluation leaves for its facts: the module's
+ * exports as a render resolved them (a factory called), and, for a build of
+ * one export, that export and what building it returned (the part's
+ * variant; null for an assembly).
+ */
+type ScratchEvaluation = {
+  exports: [string, unknown][];
+  only: { exportName: string; value: unknown; root: unknown } | null;
+};
+
+/**
  * `sessionId` is the per-renderer state key. In desktop mode it equals the
  * file path being edited (so per-file state survives switching files). In
  * hub mode it's a WebSocket connection UUID (so concurrent viewers stay
@@ -163,8 +189,8 @@ export class FluidCadServer {
   private host: SceneHost;
   private sceneManager: SceneManager | undefined;
   private initDiagnostic: string | null = null;
-  /** Set by `init`; empty on the hub path, which has no workspace on disk. */
-  private workspacePath = '';
+  /** Set by `init`; empty on the hub path, which has no project on disk. */
+  private projectPath = '';
 
   // Per-session render output, scene cache, and param overrides. Desktop's
   // sessionId is the normalized filePath; hub mode's sessionId is the WS
@@ -196,7 +222,7 @@ export class FluidCadServer {
   private renderFingerprints = new Map<string, RenderFingerprint | null>();
   // The files the engine read during each session's last successful render
   // that no module import shows (a load()'s asset and its sidecars, a
-  // text()'s workspace font), as the engine named them. The fingerprint holds
+  // text()'s project font), as the engine named them. The fingerprint holds
   // them too, mixed with the module graph; kept apart here for what a share
   // link carries (getRenderAssets).
   private renderAssets = new Map<string, readonly string[]>();
@@ -248,13 +274,13 @@ export class FluidCadServer {
 
   /**
    * Custom feature builders loaded for ghosts, by module and export name.
-   * Kept until a render or a scan re-evaluates the workspace modules, so a
+   * Kept until a render or a scan re-evaluates the project modules, so a
    * dialog's keystrokes don't each load the feature's module again.
    */
   private ghostBuilders = new Map<string, Function>();
   /**
    * A feature module (or a module one imports) changed on disk since the
-   * workspace modules were last evaluated: the next ghost evaluates them
+   * project modules were last evaluated: the next ghost evaluates them
    * again before it loads a builder, so it draws the saved code.
    */
   private ghostCodeStale = false;
@@ -280,7 +306,7 @@ export class FluidCadServer {
   /**
    * The project's `fluidcad.json` materials map as of the last scene start
    * (`reseedProjectConfig`); null for a project without one and for the hub
-   * path, which has no workspace to read.
+   * path, which has no project to read.
    */
   private projectMaterials: ProjectMaterials | null = null;
   /**
@@ -303,10 +329,24 @@ export class FluidCadServer {
    * {@link previewTokenOf}); weak, so a replaced scene takes its mark along.
    */
   private readonly previewScenes = new WeakMap<object, string>();
-  /** The meshes of the scratch builds most recently made ({@link scratchBuild}), by build id. */
+  /** The meshes of the scratch builds most recently made ({@link scratchBuild}), by build id: the chat's candidates and `try_build`'s. */
   readonly scratchBuilds = new ScratchBuildStore();
+  /**
+   * The workspaces' off-screen models ({@link scratchBuild} with `store:
+   * 'workspace'`), by build id: a store of their own, so they and the chat's
+   * candidates never push each other out.
+   */
+  readonly workspaceBuilds = new ScratchBuildStore();
   /** How long each model file last took to build here ({@link scratchBuildCost}). */
   readonly buildTimes = new ModelBuildTimes();
+  /**
+   * The renders asked for and the tasks on the engine's lock, counted
+   * ({@link serialized}, {@link processFileInternal}, {@link processFile}):
+   * what an off-screen build waits for before it is handed to the lock, so
+   * the user's renders go first (`docs/offscreen-models-plan.md`, D34; see
+   * `EngineTurns.takeTurn`).
+   */
+  readonly engineTurns = new EngineTurns();
 
   constructor(host: SceneHost = new LocalSceneHost()) {
     this.host = host;
@@ -386,19 +426,19 @@ export class FluidCadServer {
     return collectRenderedPartProperties(scene);
   }
 
-  async init(workspacePath: string) {
-    this.workspacePath = workspacePath;
-    await this.host.init(workspacePath);
+  async init(projectPath: string) {
+    this.projectPath = projectPath;
+    await this.host.init(projectPath);
 
-    const initFilePath = normalizePath(join(workspacePath, 'init.js'));
+    const initFilePath = normalizePath(join(projectPath, 'init.js'));
     if (!existsSync(initFilePath)) {
       // No engine to build with. Recorded rather than thrown so the server
       // still starts — the UI comes up, the file opens in the editor, and the
       // one thing that can't work says why. Reported by every render path;
       // see `describeMissingEngine`.
       this.initDiagnostic =
-        'This workspace has no init.js, so there is no engine to build the model with. '
-        + `Run \`npx fluidcad init\` in ${workspacePath}, then reload.`;
+        'This project has no init.js, so there is no engine to build the model with. '
+        + `Run \`npx fluidcad init\` in ${projectPath}, then reload.`;
       return;
     }
 
@@ -407,25 +447,25 @@ export class FluidCadServer {
     this.initDiagnostic = null;
     this.rootEngine();
 
-    // Only meaningful once a workspace `init.js` has actually imported the
+    // Only meaningful once a project `init.js` has actually imported the
     // kernel — the hub path installs its manager via `setSceneManager` and
     // never comes through here. Deliberately fatal: the failure it catches
     // is silent, and a half-working session is worse than a clear stop.
-    const mismatch = findLibIdentityMismatch(workspacePath, this.host.steeredEngineEntry?.() ?? null);
+    const mismatch = findLibIdentityMismatch(projectPath, this.host.steeredEngineEntry?.() ?? null);
     if (mismatch) {
       throw new Error(mismatch.message);
     }
   }
 
   /**
-   * Why this workspace cannot render anything, or null when it can.
+   * Why this project cannot render anything, or null when it can.
    *
    * Every render path returns null when there is no `SceneManager`, and a null
    * that reaches the UI as *nothing at all* leaves it waiting on a spinner
    * forever. Callers turn this into a visible error instead.
    */
   describeMissingEngine(): string | null {
-    return this.sceneManager ? null : this.initDiagnostic ?? 'This workspace has no FluidCAD engine loaded.';
+    return this.sceneManager ? null : this.initDiagnostic ?? 'This project has no FluidCAD engine loaded.';
   }
 
   /**
@@ -439,18 +479,22 @@ export class FluidCadServer {
   /**
    * Run `fn` with exclusive access to the OCC engine. The mutex is process-
    * wide: in hub mode concurrent client sessions land here too. Order is
-   * first-come, first-served via Promise chain.
+   * first-come, first-served via Promise chain. Each call counts on
+   * {@link engineTurns} from the moment it is made until it settles — what
+   * an off-screen build waits out before it joins the chain.
    */
   private async serialized<T>(fn: () => Promise<T>): Promise<T> {
     const prev = this.renderMutex;
     let release: () => void = () => {};
     const next = new Promise<void>((resolve) => { release = resolve; });
     this.renderMutex = next;
+    const queued = this.engineTurns.taskQueued();
     try {
       await prev;
       return await fn();
     } finally {
       release();
+      queued();
     }
   }
 
@@ -500,7 +544,7 @@ export class FluidCadServer {
   // ---------------------------------------------------------------------------
 
   /**
-   * Make the engine this workspace's before it evaluates anything for this
+   * Make the engine this project's before it evaluates anything for this
    * server — a render, a scratch render, a part or feature scan: rooted here
    * ({@link rootEngine}), with the project config read again
    * ({@link reseedProjectConfig}).
@@ -511,49 +555,49 @@ export class FluidCadServer {
   }
 
   /**
-   * Root the engine at this server's workspace: where a `load()` reads its
+   * Root the engine at this server's project: where a `load()` reads its
    * `imports/` and a `text()` its font file, and where the unit lookup stops
    * walking up — and where an installed package's own calls read theirs
-   * instead: its own directory, by this workspace's package roots
+   * instead: its own directory, by this project's package roots
    * ({@link PackageAssetRoots}). The engine is one per process — `init()`
    * hands back the manager that exists — and roots itself once, when it is
-   * made, at `FLUIDCAD_WORKSPACE_PATH`, which only a served workspace's
+   * made, at `FLUIDCAD_PROJECT_PATH`, which only a served project's
    * process sets. Without this an engine booted in process (`fluidcad
    * pack`, `publish`) reads its assets against the process's working
    * directory, and a second server in one process against whichever
-   * workspace made the engine (and its packages). So {@link init} roots it,
+   * project made the engine (and its packages). So {@link init} roots it,
    * and every evaluation roots it again ({@link seatEngine}). The hub path
-   * has no workspace: its assets come from an asset provider, whatever the
+   * has no project: its assets come from an asset provider, whatever the
    * root.
    */
   private rootEngine(): void {
-    if (!this.workspacePath || !this.sceneManager) {
+    if (!this.projectPath || !this.sceneManager) {
       return;
     }
-    if (this.sceneManager.rootPath !== this.workspacePath) {
-      this.sceneManager.rootPath = this.workspacePath;
+    if (this.sceneManager.rootPath !== this.projectPath) {
+      this.sceneManager.rootPath = this.projectPath;
     }
-    PackageAssetRoots.install(this.workspacePath);
+    PackageAssetRoots.install(this.projectPath);
   }
 
   /**
    * Re-read `fluidcad.json` before every scene start: the project unit and
-   * the project materials. The workspace's SceneManager seeds `projectUnit`
+   * the project materials. The project's SceneManager seeds `projectUnit`
    * once, from init.js — without this a unit edited while the server runs
    * (the unit chip's "Project unit" menu) would only show up after a
    * restart; the materials map is the server's own (lib never reads it),
    * so a material added by hand is resolvable on the next render. The
    * file is part of the render fingerprint (`captureFingerprint`), so an
    * edit also misses the render cache. The unit seed is guarded for a
-   * workspace engine that predates the field, and the hub path, which
-   * installs its manager without a workspace, keeps whatever unit it was
+   * project engine that predates the field, and the hub path, which
+   * installs its manager without a project, keeps whatever unit it was
    * built with and the built-in materials alone.
    */
   private reseedProjectConfig(): void {
-    if (!this.workspacePath || !this.sceneManager) {
+    if (!this.projectPath || !this.sceneManager) {
       return;
     }
-    const config = readProjectConfig(this.workspacePath);
+    const config = readProjectConfig(this.projectPath);
     this.projectMaterials = config.materials;
     if ('projectUnit' in this.sceneManager) {
       (this.sceneManager as { projectUnit: LengthUnit }).projectUnit = config.unit ?? 'mm';
@@ -567,8 +611,8 @@ export class FluidCadServer {
    * resolve their `.material(id)` against.
    */
   getProjectMaterials(): ProjectMaterials | null {
-    if (this.projectMaterials === null && this.workspacePath) {
-      this.projectMaterials = readProjectConfig(this.workspacePath).materials;
+    if (this.projectMaterials === null && this.projectPath) {
+      this.projectMaterials = readProjectConfig(this.projectPath).materials;
     }
     return this.projectMaterials;
   }
@@ -579,27 +623,27 @@ export class FluidCadServer {
    * when no render (the usual re-seed) follows.
    */
   reloadProjectMaterials(): void {
-    this.projectMaterials = this.workspacePath ? readProjectConfig(this.workspacePath).materials : null;
+    this.projectMaterials = this.projectPath ? readProjectConfig(this.projectPath).materials : null;
   }
 
   /**
    * Copy one material into the project's `fluidcad.json` map (every other
    * key and entry kept) — what a pick of a global material does before the
    * part's source names its id. Answers the config path, or null without a
-   * workspace to write into.
+   * project to write into.
    */
   adoptProjectMaterial(id: string, entry: ProjectMaterial): string | null {
-    if (!this.workspacePath) {
+    if (!this.projectPath) {
       return null;
     }
-    const configPath = writeProjectMaterials(this.workspacePath, { ...(this.getProjectMaterials() ?? {}), [id]: entry });
+    const configPath = writeProjectMaterials(this.projectPath, { ...(this.getProjectMaterials() ?? {}), [id]: entry });
     this.reloadProjectMaterials();
     return configPath;
   }
 
   /**
    * The unit a rendered scene's lengths are in. Optional read: the
-   * workspace's fluidcad install may predate units, and a scene without the
+   * project's fluidcad install may predate units, and a scene without the
    * accessor is an mm scene — exactly what every file was before units.
    */
   private static sceneUnitOf(scene: unknown): LengthUnit {
@@ -651,6 +695,8 @@ export class FluidCadServer {
     run: RenderRun = {},
   ): Promise<SceneRenderedData | null> {
     const queuedAt = performance.now();
+    // A render asked for: off-screen builds wait until it is over (D34).
+    const rendered = this.engineTurns.renderAsked();
     return this.serialized(async () => {
       run.clock?.add('wait', performance.now() - queuedAt);
       if (!this.sceneManager) {
@@ -667,7 +713,7 @@ export class FluidCadServer {
 
       const sceneKind: FluidScriptKind = detectKind(normalizedFileName) ?? 'part';
       // Before the cache check: the configuration is part of what a cached
-      // render was built with, and a reopened workspace shows what was left.
+      // render was built with, and a reopened project shows what was left.
       this.seedActiveConfiguration(sessionId, normalizedFileName);
 
       // A session that owes a feature rebuild has a cached render built with
@@ -747,7 +793,7 @@ export class FluidCadServer {
         // the definitions the entry file declares but nothing exported or
         // inserted, so the open file stays WYSIWYG; parts other modules
         // declare are left out. Assembly scenes build strictly via insert().
-        // (Optional call: the workspace's fluidcad install may predate lazy
+        // (Optional call: the project's fluidcad install may predate lazy
         // definitions.)
         if (sceneKind !== 'assembly') {
           try {
@@ -786,7 +832,7 @@ export class FluidCadServer {
         // definition nothing runs — without this check the render is a
         // silently empty scene. Skipped on a breakpoint hit (the file
         // stopped early, so an unrun definition is expected). (Optional
-        // call: the workspace's fluidcad install may predate tracking.)
+        // call: the project's fluidcad install may predate tracking.)
         const dangling: string[] | undefined = breakpointHit
           ? undefined
           : (scene as { getDanglingDefinitionNames?: () => string[] }).getDanglingDefinitionNames?.();
@@ -929,7 +975,7 @@ export class FluidCadServer {
         const declaredUnit = FluidCadServer.sceneDeclaredUnitOf(scene);
 
         // The last row — or, paused inside a part, that part's paused row
-        // (the rest of the file stays live). A workspace lib predating the
+        // (the rest of the file stays live). A project lib predating the
         // stop reports the last row.
         const { stop, scopePartId } = this.sceneManager.renderStop?.(scene)
           ?? { stop: result.length - 1, scopePartId: null };
@@ -980,6 +1026,7 @@ export class FluidCadServer {
           objectErrors: FluidCadServer.collectObjectErrors(result),
           objectWarnings: this.collectObjectWarnings(result),
           ...(assembly ? { assembly } : {}),
+          ...this.sceneFactsOf(scene),
         };
 
         // No other session's cache is touched: a dependent's cached render
@@ -1003,13 +1050,16 @@ export class FluidCadServer {
           run.packageProblems = packageProblems;
         } else {
           this.packageProblems = packageProblems;
+          // Recorded here so a script driving the class reads it too; the
+          // server program reports the same description to its pages.
+          this.compileError = CompileErrors.describe(normalizedFileName, error, FluidCadServer.problemsOf(packageProblems));
         }
         if (owed && !compared) {
           // The cached scene is still the one built with the old code.
           this.featureRebuilds.restore(sessionId, owed);
         }
         this.invalidateModules();
-        console.log('Error processing file:', error);
+        console.error('Error processing file:', error);
         throw error;
       }
       finally {
@@ -1018,14 +1068,14 @@ export class FluidCadServer {
           setParamRegistry(liveRegistry!);
         }
       }
-    });
+    }).finally(rendered);
   }
 
   /**
    * Mark every row a package file's statement made with that package's
    * name and version (`row.package`): installed packages are read-only
    * (K8), so the UI hides a row's edit affordances by it. A fork of a
-   * package elsewhere in the workspace is ordinary code and stays unmarked.
+   * package elsewhere in the project is ordinary code and stays unmarked.
    */
   private stampPackageRows(rows: any[]): void {
     const owners = new Map<string, { name: string; version: string } | null>();
@@ -1048,12 +1098,12 @@ export class FluidCadServer {
     }
   }
 
-  /** The installed package that owns `file` in this workspace (`PackageRoots.owner`), or null; always null without a workspace. */
+  /** The installed package that owns `file` in this project (`PackageRoots.owner`), or null; always null without a project. */
   packageOwnerOf(file: string) {
-    if (!this.workspacePath) {
+    if (!this.projectPath) {
       return null;
     }
-    return PackageRoots.owner(file, this.workspacePath);
+    return PackageRoots.owner(file, this.projectPath);
   }
 
   /**
@@ -1143,7 +1193,7 @@ export class FluidCadServer {
 
   /**
    * The files the engine read while building the render that just ran
-   * (optional call — the workspace's fluidcad install may predate it).
+   * (optional call — the project's fluidcad install may predate it).
    */
   private engineRenderInputs(): string[] {
     return (this.sceneManager as { getRenderInputs?: () => string[] } | null)?.getRenderInputs?.() ?? [];
@@ -1161,8 +1211,8 @@ export class FluidCadServer {
     contents?: ReadonlyMap<string, string>,
   ): RenderFingerprint | null {
     const extraFiles: string[] = [];
-    if (this.workspacePath) {
-      extraFiles.push(join(this.workspacePath, PROJECT_CONFIG_FILENAME));
+    if (this.projectPath) {
+      extraFiles.push(join(this.projectPath, PROJECT_CONFIG_FILENAME));
     }
     extraFiles.push(...engineInputs);
     return this.renderInputs.capture({ entryFile, extraFiles, params: this.overridesKey(sessionId), ...(contents ? { contents } : {}) });
@@ -1272,14 +1322,14 @@ export class FluidCadServer {
     return (this.paramSessions.get(sessionId)?.size ?? 0) > 0;
   }
 
-  /** `fileName` as the editor state keys it: workspace-relative, forward slashes. */
-  private workspaceRelative(fileName: string): string {
-    return normalizePath(relative(this.workspacePath, fileName.replace('virtual:live-render:', '')));
+  /** `fileName` as the editor state keys it: project-relative, forward slashes. */
+  private projectRelative(fileName: string): string {
+    return normalizePath(relative(this.projectPath, fileName.replace('virtual:live-render:', '')));
   }
 
   /**
    * The first render of a desktop session reads back the configuration the
-   * workspace remembers for the file. Hub sessions have no workspace on disk
+   * project remembers for the file. Hub sessions have no project on disk
    * and start on Default; an explicit {@link selectConfiguration} counts as
    * seeded, so a later render never overwrites the choice.
    */
@@ -1288,29 +1338,29 @@ export class FluidCadServer {
       return;
     }
     this.configurationSeeded.add(sessionId);
-    if (!this.workspacePath) {
+    if (!this.projectPath) {
       return;
     }
-    const remembered = readWorkspaceConfiguration(this.workspacePath, this.workspaceRelative(fileName));
+    const remembered = readProjectConfiguration(this.projectPath, this.projectRelative(fileName));
     if (remembered !== null && remembered !== DEFAULT_CONFIGURATION) {
       this.activeConfigurations.set(sessionId, remembered);
     }
   }
 
-  /** Write the session's active configuration (or its absence) to the workspace's editor state. */
+  /** Write the session's active configuration (or its absence) to the project's editor state. */
   private persistActiveConfiguration(sessionId: string, fileName: string): void {
-    if (!this.workspacePath) {
+    if (!this.projectPath) {
       return;
     }
     try {
-      rememberWorkspaceConfiguration(
-        this.workspacePath,
-        this.workspaceRelative(fileName),
+      rememberProjectConfiguration(
+        this.projectPath,
+        this.projectRelative(fileName),
         this.activeConfigurations.get(sessionId) ?? null,
       );
     } catch (error) {
       // Forgetting which row was showing is a papercut — a read-only
-      // workspace still switches fine.
+      // project still switches fine.
       console.warn('Could not remember the active configuration:', error);
     }
   }
@@ -1323,8 +1373,15 @@ export class FluidCadServer {
     filePath = normalizePath(filePath);
     const sessionId = filePath.replace('virtual:live-render:', '');
     this.sessionFiles.set(sessionId, sessionId);
-    await this.seedLiveBufferFromDisk(sessionId);
-    return this.processFileInternal(sessionId, filePath, ignoreCache);
+    // Asked for now, though the file is read before the render joins the
+    // lock: off-screen builds wait from here (D34).
+    const rendered = this.engineTurns.renderAsked();
+    try {
+      await this.seedLiveBufferFromDisk(sessionId);
+      return await this.processFileInternal(sessionId, filePath, ignoreCache);
+    } finally {
+      rendered();
+    }
   }
 
   /**
@@ -1593,7 +1650,7 @@ export class FluidCadServer {
       if (!this.sceneManager) {
         return null;
       }
-      // The scan re-evaluates the workspace modules.
+      // The scan re-evaluates the project modules.
       this.forgetGhostBuilders();
       this.seatEngine();
       return scanFileForParts(this.host, this.sceneManager, normalizePath(filePath), { projectUnit, ...options });
@@ -1611,10 +1668,49 @@ export class FluidCadServer {
       if (!this.sceneManager) {
         return null;
       }
-      // The scan re-evaluates the workspace modules.
+      // The scan re-evaluates the project modules.
       this.forgetGhostBuilders();
       this.seatEngine();
       return FeatureScanner.scanFile(this.host, this.sceneManager, normalizePath(filePath));
+    });
+  }
+
+  /**
+   * Evaluate one `*.provider.js` module and list the providers and outputs
+   * it exports, as plain data (`fluidcad pack`'s manifest). Serialized with
+   * renders on the OCC mutex, in a throwaway scene, like the feature scan;
+   * nothing is registered. Returns null before init.
+   */
+  async scanProvidersInFile(filePath: string): Promise<ProviderScanResult | null> {
+    return this.serialized(async () => {
+      if (!this.sceneManager) {
+        return null;
+      }
+      // The scan re-evaluates the project modules.
+      this.forgetGhostBuilders();
+      this.seatEngine();
+      return ProviderScanner.scanFile(this.host, this.sceneManager, normalizePath(filePath));
+    });
+  }
+
+  /**
+   * Evaluate provider modules for the engine to register what they export
+   * (`PackageProviders`): the providers and outputs each module's
+   * evaluation made, or why it did not evaluate. Through the host's module
+   * runner, so a provider an installed package's module defines is keyed by
+   * that package (the evaluation scope names it); serialized with renders
+   * on the OCC mutex, each module in a throwaway scene, the modules marked
+   * stale once before the first (`ProviderScanner.load`). Returns null
+   * before init.
+   */
+  async loadProviderModules(files: readonly string[]): Promise<ProviderModuleLoad[] | null> {
+    return this.serialized(async () => {
+      if (!this.sceneManager) {
+        return null;
+      }
+      this.forgetGhostBuilders();
+      this.seatEngine();
+      return ProviderScanner.load(this.host, this.sceneManager, files.map((file) => normalizePath(file)));
     });
   }
 
@@ -1693,7 +1789,7 @@ export class FluidCadServer {
       return null;
     }
 
-    // The manager may come from an older workspace install whose
+    // The manager may come from an older project install whose
     // rollbackScene returns the scene and knows no options — that renders
     // the classic global prefix, so report it as one.
     const rollbackResult = this.sceneManager.rollbackScene(scene, index, { partScoped: scope === 'part' });
@@ -1725,18 +1821,20 @@ export class FluidCadServer {
       objectErrors: FluidCadServer.collectObjectErrors(result),
       objectWarnings: this.collectObjectWarnings(result),
       ...(assembly ? { assembly } : {}),
+      // Of the whole scene, which a rollback only shows less of.
+      ...this.sceneFactsOf(scene),
       ...(this.previewScenes.has(scene) ? { preview: { token: this.previewScenes.get(scene)! } } : {}),
     };
   }
 
-  async importFile(workspacePath: string, fileName: string, data: string): Promise<ImportReport | void> {
+  async importFile(projectPath: string, fileName: string, data: string): Promise<ImportReport | void> {
     if (!this.sceneManager) {
       throw new Error('SceneManager not initialized');
     }
 
     const binaryData = Buffer.from(data, 'base64');
     // Older lib installs return nothing here; the import route tolerates that.
-    return await this.sceneManager.importFile(workspacePath, fileName, binaryData);
+    return await this.sceneManager.importFile(projectPath, fileName, binaryData);
   }
 
   getShapeProperties(shapeId: string): any {
@@ -1775,6 +1873,26 @@ export class FluidCadServer {
       this.getSceneUnit(),
       (file) => this.packageMaterialsFor(file),
     );
+  }
+
+  /**
+   * The scene's facts as a render's data carries them (`SceneRenderedData.facts`):
+   * `{ facts }`, or nothing from an engine that predates facts. A fact the
+   * engine could not tell is logged and leaves the field out; it never
+   * fails the render, and a page without facts gates no workspace on them.
+   */
+  private sceneFactsOf(scene: unknown): Pick<SceneRenderedData, 'facts'> {
+    const manager = this.sceneManager;
+    if (!manager || typeof manager.facts !== 'function') {
+      return {};
+    }
+    try {
+      const facts = manager.facts(scene);
+      return Array.isArray(facts) ? { facts: facts.filter((fact): fact is string => typeof fact === 'string') } : {};
+    } catch (error) {
+      console.warn('Could not tell the scene facts:', error);
+      return {};
+    }
   }
 
   /** The render's non-fatal notices — see `PartPropertiesAggregator.collectWarnings`. */
@@ -1875,7 +1993,7 @@ export class FluidCadServer {
    * SelectionResolver owns the scoping rule. With synthesis options the
    * result also carries the selector the language would write for the
    * matches. `no-scene` before the first render, `unsupported` on a
-   * workspace engine that predates the resolver.
+   * project engine that predates the resolver.
    */
   resolveSelection(
     request: ResolveSelectionRequest,
@@ -1885,7 +2003,7 @@ export class FluidCadServer {
       return { ok: false, code: 'no-scene', reason: this.describeMissingEngine() ?? 'No engine loaded' };
     }
     if (!this.sceneManager.resolveSelection) {
-      return { ok: false, code: 'unsupported', reason: 'This workspace engine predates filter-expression resolution; update its fluidcad install.' };
+      return { ok: false, code: 'unsupported', reason: 'This project\'s engine predates filter-expression resolution; update its fluidcad install.' };
     }
     const scene = this.previousScenes.get(this.currentFileName);
     if (!scene) {
@@ -1897,14 +2015,14 @@ export class FluidCadServer {
   /**
    * Kernel soundness of the shapes the current scene renders — the lib's
    * SceneValidator owns the checks and the addressing. `no-scene` before
-   * the first render, `unsupported` on a workspace engine that predates it.
+   * the first render, `unsupported` on a project engine that predates it.
    */
   validate(request: ValidateSceneRequest): SceneValidationOutcome | ValidateUnavailable {
     if (!this.sceneManager) {
       return { kind: 'refused', code: 'no-scene', reason: this.describeMissingEngine() ?? 'No engine loaded' };
     }
     if (!this.sceneManager.validate) {
-      return { kind: 'refused', code: 'unsupported', reason: 'This workspace engine predates geometry validation; update its fluidcad install.' };
+      return { kind: 'refused', code: 'unsupported', reason: 'This project\'s engine predates geometry validation; update its fluidcad install.' };
     }
     const scene = this.previousScenes.get(this.currentFileName);
     if (!scene) {
@@ -1916,7 +2034,7 @@ export class FluidCadServer {
   /**
    * Shared volume between bodies of the current scene — the lib's
    * SceneInterference owns the pairing rule and the verdict. `no-scene`
-   * before the first render, `unsupported` on a workspace engine that
+   * before the first render, `unsupported` on a project engine that
    * predates it.
    */
   interfere(request: InterferenceRequest): SceneInterferenceOutcome | InterfereUnavailable {
@@ -1924,7 +2042,7 @@ export class FluidCadServer {
       return { kind: 'refused', code: 'no-scene', reason: this.describeMissingEngine() ?? 'No engine loaded' };
     }
     if (!this.sceneManager.interfere) {
-      return { kind: 'refused', code: 'unsupported', reason: 'This workspace engine predates interference checking; update its fluidcad install.' };
+      return { kind: 'refused', code: 'unsupported', reason: 'This project\'s engine predates interference checking; update its fluidcad install.' };
     }
     const scene = this.previousScenes.get(this.currentFileName);
     if (!scene) {
@@ -1966,7 +2084,7 @@ export class FluidCadServer {
         return { status: 200, reason: 'Superseded by a newer preview.' };
       }
       if (!this.sceneManager?.buildFeatureGhost) {
-        return { status: 422, reason: 'This workspace kernel has no live geometry preview.' };
+        return { status: 422, reason: 'This project\'s kernel has no live geometry preview.' };
       }
       const scene = this.previousScenes.get(this.currentFileName);
       if (!scene) {
@@ -2008,7 +2126,7 @@ export class FluidCadServer {
   /**
    * A custom feature's ghost as the kernel takes it: its builder in place of
    * the module and export that name it — the module loaded through the
-   * workspace loader (see FeatureScanner.loadBuilder), once per render.
+   * project loader (see FeatureScanner.loadBuilder), once per render.
    * Runs with the OCC mutex held.
    */
   private async customGhostRequest(request: CustomGhostRequest): Promise<KernelCustomGhostRequest | { error: string }> {
@@ -2031,13 +2149,13 @@ export class FluidCadServer {
     return { ...rest, builder };
   }
 
-  /** Mark the workspace modules stale for the next load, and the builders loaded from them. */
+  /** Mark the project modules stale for the next load, and the builders loaded from them. */
   private invalidateModules(): void {
     this.forgetGhostBuilders();
     this.host.invalidateModule();
   }
 
-  /** The workspace modules are about to be evaluated again: every builder a ghost loaded from them is stale. */
+  /** The project modules are about to be evaluated again: every builder a ghost loaded from them is stale. */
   private forgetGhostBuilders(): void {
     this.ghostBuilders.clear();
     this.ghostCodeStale = false;
@@ -2052,7 +2170,7 @@ export class FluidCadServer {
   async sketchRegions(request: SketchRegionsRequest): Promise<SketchRegionsOutcome> {
     return this.serialized(async () => {
       if (!this.sceneManager?.buildSketchRegions) {
-        return { status: 422, reason: 'This workspace kernel has no region picker.' };
+        return { status: 422, reason: 'This project\'s kernel has no region picker.' };
       }
       const scene = this.previousScenes.get(this.currentFileName);
       if (!scene) {
@@ -2079,7 +2197,7 @@ export class FluidCadServer {
   async sketchOffsetPlan(request: SketchOffsetPlanRequest): Promise<SketchOffsetPlanOutcome> {
     return this.serialized(async () => {
       if (!this.sceneManager?.planSketchOffset) {
-        return { status: 422, reason: 'This workspace kernel has no constrained offset.' };
+        return { status: 422, reason: 'This project\'s kernel has no constrained offset.' };
       }
       const scene = this.previousScenes.get(this.currentFileName);
       if (!scene) {
@@ -2104,7 +2222,7 @@ export class FluidCadServer {
 
   synthesizeApplyFeature(
     refs: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } }[],
-    feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'connector' | 'expose' | 'hole' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split' | 'delete-face',
+    feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'connector' | 'expose' | 'hole' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split' | 'delete-face' | 'flange',
     value: number | string | undefined,
     chains: {
       seed: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } };
@@ -2138,7 +2256,7 @@ export class FluidCadServer {
    * slot in one pass and checked against its picker — kind-agnostic, so no
    * feature names its own arm here. An edit's picks resolve against the
    * world before its statement. Null without a scene; a refusal on a
-   * workspace kernel that predates custom feature pickers.
+   * project kernel that predates custom feature pickers.
    */
   synthesizeFeatureSlots(
     request: FeatureSlotRequest,
@@ -2153,7 +2271,7 @@ export class FluidCadServer {
       return null;
     }
     if (!this.sceneManager.synthesizeFeatureSlots) {
-      return { ok: false, reason: "This workspace's FluidCAD version predates custom feature pickers — update its fluidcad dependency." };
+      return { ok: false, reason: "This project's FluidCAD version predates custom feature pickers — update its fluidcad dependency." };
     }
     return this.sceneManager.synthesizeFeatureSlots(scene, request, options, before);
   }
@@ -2206,7 +2324,7 @@ export class FluidCadServer {
    * Consumer-side pick resolution: the picked geometry's enclosing part and
    * that part's matching exposure, for the cross-part reference flow.
    * Read-only over the rendered scene. Null when there is no scene or the
-   * workspace kernel predates the query — callers fall back to the ordinary
+   * project kernel predates the query — callers fall back to the ordinary
    * same-part flow.
    */
   resolvePickExposure(
@@ -2226,7 +2344,7 @@ export class FluidCadServer {
    * The part whose body holds the statement at `loc` — the consumer side of
    * a cross-part reference (the sketch a projection lands in), in the same
    * scene-captured terms as a pick's donor. Null when there is no scene, the
-   * statement lies outside every part, or the workspace kernel predates the
+   * statement lies outside every part, or the project kernel predates the
    * query — callers fall back to the ordinary same-part flow.
    */
   resolveStatementPart(
@@ -2246,7 +2364,7 @@ export class FluidCadServer {
    * What the statement at `loc` left in the rendered scene: a curve of its
    * own (what a wire slot may name whole), a surface (what a surface slot
    * may). Null when there is no scene, the scene built nothing at that
-   * site, or the workspace kernel predates the question — the code-writing
+   * site, or the project kernel predates the question — the code-writing
    * layer then reads the call itself.
    */
   statementProduct(
@@ -2266,7 +2384,7 @@ export class FluidCadServer {
    * Whether the part at `from` builds from the part at `to`: the chain of
    * part names between them (`from` first, `to` last), or null when it does
    * not — also when there is no scene, either site is not a rendered part,
-   * or the workspace kernel predates the query. The consumer-side guard of
+   * or the project kernel predates the query. The consumer-side guard of
    * a cross-part pick: a donor that already builds from the consumer must
    * not be read by it, or the two parts would depend on each other.
    */
@@ -2288,7 +2406,7 @@ export class FluidCadServer {
    * Tangent-mate pick resolution: exposure find-or-create data plus the
    * picked face/edge's contact classification (seed + G1 chain + bounds).
    * Read-only over the rendered scene; null when there is no scene or the
-   * workspace kernel predates the query.
+   * project kernel predates the query.
    */
   resolveContactPick(
     ref: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } },
@@ -2303,7 +2421,7 @@ export class FluidCadServer {
     return this.sceneManager.resolveContactPick(scene, ref);
   }
 
-  /** Whether the workspace kernel answers synthesis-free hover anchors ({@link suggestConnectorFrames}). */
+  /** Whether the project kernel answers synthesis-free hover anchors ({@link suggestConnectorFrames}). */
   hasConnectorFrames(): boolean {
     return typeof this.sceneManager?.suggestConnectorFrames === 'function';
   }
@@ -2347,8 +2465,8 @@ export class FluidCadServer {
       return null;
     }
     if (!this.sceneManager.suggestConnectorAnchors) {
-      // Workspace kernel predates connector anchor suggestions.
-      return { ok: false, reason: 'the workspace fluidcad version does not support connector suggestions — update fluidcad' };
+      // Project kernel predates connector anchor suggestions.
+      return { ok: false, reason: 'the project fluidcad version does not support connector suggestions — update fluidcad' };
     }
     const scene = this.previousScenes.get(this.currentFileName);
     if (!scene) {
@@ -2401,7 +2519,7 @@ export class FluidCadServer {
 
   /**
    * Glyph outlines laid along a picked path geometry — the text dialogs'
-   * preview. Null without a scene; a `reason` result when the workspace's
+   * preview. Null without a scene; a `reason` result when the project's
    * fluidcad predates the preview builder or the layout refuses.
    */
   buildTextPathPreview(request: {
@@ -2419,7 +2537,7 @@ export class FluidCadServer {
     flip?: boolean;
   }): { polylines: number[][] } | { reason: string } | null {
     if (!this.sceneManager?.buildTextPathPreview) {
-      return { reason: "the workspace's FluidCAD version does not support the text path preview — update its fluidcad dependency" };
+      return { reason: "the project's FluidCAD version does not support the text path preview — update its fluidcad dependency" };
     }
     const scene = this.previousScenes.get(this.currentFileName);
     if (!scene) {
@@ -2458,7 +2576,7 @@ export class FluidCadServer {
 
   /**
    * Whether a picked edge is on a surface's open rim, and its rim loop when
-   * it is — the double-click on an edge. A workspace kernel predating it
+   * it is — the double-click on an edge. A project kernel predating it
    * answers with a reason.
    */
   expandLoop(
@@ -2469,7 +2587,7 @@ export class FluidCadServer {
       return null;
     }
     if (!this.sceneManager.expandLoop) {
-      return { ok: false, reason: "the workspace's FluidCAD version does not support loop selection — update its fluidcad dependency" };
+      return { ok: false, reason: "the project's FluidCAD version does not support loop selection — update its fluidcad dependency" };
     }
     const scene = this.previousScenes.get(this.currentFileName);
     if (!scene) {
@@ -2541,11 +2659,133 @@ export class FluidCadServer {
     if (drawing && !String(exported?.fileName ?? '').toLowerCase().endsWith(`.${options.format}`)) {
       return {
         status: 422,
-        reason: `This workspace's FluidCAD engine cannot export ${options.format.toUpperCase()}: it predates the format. `
-          + 'Update the fluidcad package the workspace uses.',
+        reason: `This project's FluidCAD engine cannot export ${options.format.toUpperCase()}: it predates the format. `
+          + 'Update the fluidcad package the project uses.',
       };
     }
     return exported;
+  }
+
+  /**
+   * The flat pattern of every sheet metal part of the current scene, as the
+   * flat pane draws it (`SceneManager.flatPatterns`, which asks the engine's
+   * `flat-patterns` provider, as `query` does); null when nothing is
+   * rendered, and for an engine that predates flat patterns. `fixed` is
+   * the request's: the faces it puts on the bench. Nothing of it is kept —
+   * the next call without it gives the defaults again. `options.slabs`
+   * lists the plain slabs too, flat plates no sheet metal tool built; an
+   * engine that predates them lists the sheet metal parts alone.
+   */
+  getFlatPatterns(fixed: readonly FlatFaceRequest[] = [], options: { slabs?: boolean } = {}): FlatPatternView[] | null {
+    const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
+    if (!scene || !this.sceneManager || typeof this.sceneManager.flatPatterns !== 'function') {
+      return null;
+    }
+    return options.slabs === true
+      ? this.sceneManager.flatPatterns(scene, fixed, { slabs: true })
+      : this.sceneManager.flatPatterns(scene, fixed);
+  }
+
+  /**
+   * What provider `id` answers about the current scene for `args` (the
+   * request's, parsed JSON; undefined for none), as `{ value }`, so an
+   * answer that is null still reads as one. The engine keeps each answer
+   * per scene and arguments (`SceneManager.query`): asked again before the
+   * next render, it gives the same one without computing it. Null when
+   * nothing is rendered, and for an engine that predates providers. Throws
+   * the engine's `UnknownProviderError` and `ProviderArgsError`, which a
+   * route tells apart by their names.
+   */
+  query(id: string, args?: unknown): { value: unknown } | null {
+    const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
+    if (!scene || !this.sceneManager || typeof this.sceneManager.query !== 'function') {
+      return null;
+    }
+    return { value: this.sceneManager.query(scene, id, args) };
+  }
+
+  /**
+   * The ids a query may name, sorted (`SceneManager.providers`). They do
+   * not depend on the scene. Empty without an engine, and for one that
+   * predates providers.
+   */
+  listProviders(): string[] {
+    if (!this.sceneManager || typeof this.sceneManager.providers !== 'function') {
+      return [];
+    }
+    return this.sceneManager.providers();
+  }
+
+  /**
+   * The package each package's provider belongs to, by its key
+   * (`SceneManager.providerPackages`); empty without an engine, and for one
+   * that predates package providers.
+   */
+  listProviderPackages(): Record<string, string> {
+    if (!this.sceneManager || typeof this.sceneManager.providerPackages !== 'function') {
+      return {};
+    }
+    return this.sceneManager.providerPackages();
+  }
+
+  /**
+   * One sheet metal part's flat pattern of the current scene as a DXF or
+   * SVG (`SceneManager.exportFlatPattern`), named after the current file.
+   * Null when nothing is rendered; a refusal for an engine that predates
+   * flat patterns.
+   */
+  exportFlatPattern(request: Omit<FlatPatternExportRequest, 'baseName'>): FlatPatternExportOutcome | null {
+    const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
+    if (!scene || !this.sceneManager) {
+      return null;
+    }
+    if (typeof this.sceneManager.exportFlatPattern !== 'function') {
+      return {
+        ok: false,
+        status: 422,
+        reason: "This project's FluidCAD engine cannot export flat patterns: it predates them. Update the fluidcad package the project uses.",
+      };
+    }
+    return this.sceneManager.exportFlatPattern(scene, { ...request, baseName: this.exportBaseName() });
+  }
+
+  /**
+   * Every output a run may name, as plain data (`SceneManager.outputs`):
+   * what `GET /api/outputs` lists. They do not depend on the scene. Null
+   * without an engine, and for one that predates outputs, which writes the
+   * flat pattern alone, through `exportFlatPattern`.
+   */
+  listOutputs(): OutputSnapshot[] | null {
+    if (!this.sceneManager || typeof this.sceneManager.outputs !== 'function') {
+      return null;
+    }
+    return this.sceneManager.outputs();
+  }
+
+  /**
+   * Output `id` written from the current scene (`SceneManager.runOutput`),
+   * its files named after the current file: the files, or why not. Null
+   * when nothing is rendered; a refusal for an engine that predates
+   * outputs (ask `listOutputs` first: it is null for one).
+   */
+  runOutput(id: string, request: Omit<OutputRunRequest, 'baseName' | 'unit'>): OutputRunOutcome | null {
+    const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
+    if (!scene || !this.sceneManager) {
+      return null;
+    }
+    if (typeof this.sceneManager.runOutput !== 'function') {
+      return {
+        ok: false,
+        status: 422,
+        reason: "This project's FluidCAD engine cannot run outputs: it predates them. Update the fluidcad package the project uses.",
+      };
+    }
+    return this.sceneManager.runOutput(scene, id, { ...request, baseName: this.exportBaseName() });
+  }
+
+  /** What an export of the current file is named after: the file's name without its `.part.js`, `.fluid.js` or `.js`. */
+  private exportBaseName(): string {
+    return basename(this.currentFileName ?? '').replace(/(\.(part|assembly|fluid))?\.js$/, '') || 'export';
   }
 
   /**
@@ -2577,8 +2817,8 @@ export class FluidCadServer {
     if (drawing && outcome && !('reason' in outcome) && !String(outcome.fileName ?? '').toLowerCase().endsWith(`.${options.format}`)) {
       return {
         ok: false,
-        reason: `This workspace's FluidCAD engine cannot export a ${options.format.toUpperCase()} drawing of an assembly: it predates it. `
-          + 'Update the fluidcad package the workspace uses.',
+        reason: `This project's FluidCAD engine cannot export a ${options.format.toUpperCase()} drawing of an assembly: it predates it. `
+          + 'Update the fluidcad package the project uses.',
       };
     }
     return outcome;
@@ -2690,20 +2930,38 @@ export class FluidCadServer {
    *
    * The candidate is `request.source`, evaluated as `request.file` through
    * the render overlay (`SceneHost.setRenderOverlay`) — or, without one, the
-   * file as a render would read it now. It builds as a render of that file
-   * would at this moment: the file's session overrides and active
+   * file as a render would read it now. By default it builds as a render of
+   * that file would at this moment: the file's session overrides and active
    * configuration apply (read, never settled — an override the candidate's
    * literal makes stale is dropped for the build only), with
-   * `request.params` on top for this build.
+   * `request.params` on top for this build. `request.base: 'literals'`
+   * leaves the session out (the file's literals), and
+   * `request.configuration` builds another row (see
+   * {@link scratchBase}).
+   *
+   * `request.exportName` builds that export alone instead of the whole
+   * file: the module is evaluated as a render evaluates it, its exports
+   * resolved and the part rules applied, and only the named definition is
+   * built — what an `insert()` of it with the same values and row builds
+   * (`docs/offscreen-models-plan.md`, Found 1a).
+   *
+   * Before the scene is freed the providers `request.queries` name are
+   * asked about it; their answers are kept with the build
+   * ({@link scratchAnswers}), each query's failure its own answer. The
+   * outcome tells the parameters the build ran with, its rows, the scene's
+   * facts and the exports it built.
    *
    * Like a render it holds the engine's lock and its event loop for as long
    * as the build takes, and a kernel abort ends the engine process. The
    * scratch scene is freed before the answer; its rendered rows — plain
-   * arrays — are kept in {@link scratchBuilds} under the answered `id`.
+   * arrays — are kept under the answered `id`, in {@link scratchBuilds} or,
+   * with `request.store: 'workspace'`, in {@link workspaceBuilds}.
    *
-   * Null without an engine. A file that is no model or cannot be read, or a
-   * host that cannot evaluate text it does not hold, is a
-   * {@link ScratchBuildRefusal}.
+   * Null without an engine. A file that is no model or cannot be read, a
+   * row or an export the build does not have, and a host that cannot
+   * evaluate text it does not hold — the hub's, which has no render overlay
+   * (`setRenderOverlay`) and is refused with 501 whatever the request — are
+   * a {@link ScratchBuildRefusal}.
    */
   async scratchBuild(request: ScratchBuildRequest): Promise<ScratchBuildOutcome | null> {
     const file = normalizePath(request.file).replace('virtual:live-render:', '');
@@ -2718,13 +2976,17 @@ export class FluidCadServer {
       if (typeof this.host.setRenderOverlay !== 'function') {
         throw new ScratchBuildRefusal(501, 'This host cannot build a candidate: it evaluates only the text it holds.');
       }
+      if (request.exportName !== undefined && typeof this.host.loadModuleRaw !== 'function') {
+        throw new ScratchBuildRefusal(501, 'This host cannot build one export of a file: it evaluates a model only as a render does.');
+      }
       const manager = this.sceneManager;
+      const store = this.scratchStore(request.store);
       const candidate = await this.scratchSource(file, request.source);
-      const key = this.scratchKey(file, candidate.code, request.params);
+      const key = this.scratchKey(file, candidate.code, request);
       if (request.reuse === true) {
-        const kept = this.scratchReusable(key, true);
+        const kept = this.scratchReusable(store, key, true);
         if (kept) {
-          this.scratchBuilds.touch(kept.id);
+          store.touch(kept.id);
           return kept;
         }
       }
@@ -2747,24 +3009,24 @@ export class FluidCadServer {
         this.invalidateModules();
 
         const registry = createParamRegistry();
-        const session = this.paramSessions.get(file);
+        const base = this.scratchBase(file, request);
         const extra = new Map(Object.entries(request.params ?? {}));
-        if (session) {
-          session.install(registry, extra);
+        if (base.session) {
+          base.session.install(registry, extra);
         } else if (extra.size > 0) {
           registry.setOverrides(extra);
         }
-        registry.setActiveConfiguration(this.activeConfigurations.get(file) ?? null);
+        registry.setActiveConfiguration(base.row);
 
         // A breakpoint() stops the scratch build where it stops a render:
         // what ran before it is what is built.
         let breakpointHit = false;
+        const evaluated: ScratchEvaluation = { exports: [], only: null };
         try {
-          // The live-render id: the engine reads it as the file, and the
-          // session's next render loads it again whichever text this left.
-          await this.host.loadModule(`virtual:live-render:${file}`, FluidCadServer.entryExports(scene, file));
-          if (sceneKind !== 'assembly') {
-            (scene as { materializeLeftoverDefinitions?: () => void }).materializeLeftoverDefinitions?.();
+          if (request.exportName === undefined) {
+            await this.scratchEvaluateFile(scene, file, sceneKind, evaluated);
+          } else {
+            await this.scratchEvaluateExport(scene, file, request.exportName, request.params ?? {}, evaluated);
           }
         } catch (e) {
           if (!(e instanceof BreakpointHit)) {
@@ -2772,11 +3034,21 @@ export class FluidCadServer {
           }
           breakpointHit = true;
         }
-        const dangling: string[] | undefined = breakpointHit
+        // Built alone, the export is the one definition that has to run:
+        // the file's other assemblies are left unrun on purpose.
+        const dangling: string[] | undefined = breakpointHit || evaluated.only
           ? undefined
           : (scene as { getDanglingDefinitionNames?: () => string[] }).getDanglingDefinitionNames?.();
         if (dangling && dangling.length > 0) {
           throw new Error(`assembly('${dangling[0]}') is defined but never rendered — export it, or insert() it from another assembly.`);
+        }
+        const summary = registry.getConfigurations();
+        // A row the request named and the build does not declare. A row the
+        // session asked for that the source no longer declares builds the
+        // literals, as a render falls back to them; a build a breakpoint
+        // stopped may not have reached the table.
+        if (request.configuration !== undefined && base.row !== null && !breakpointHit && !summary.names.includes(base.row)) {
+          throw new ScratchBuildRefusal(422, FluidCadServer.unknownConfiguration(base.row, summary.names), { configurations: summary.names });
         }
 
         manager.renderScene(scene);
@@ -2788,14 +3060,17 @@ export class FluidCadServer {
         }
         this.stampPackageRows(objects);
         const assembly = manager.getAssemblyData(scene);
+        // Asked while the scene exists: once it is freed it answers nothing.
+        const answers = ScratchBuildQueries.answer(request.queries ?? [], (provider, args) => {
+          if (typeof manager.query !== 'function') {
+            throw new Error("This project's FluidCAD engine cannot answer queries: it predates providers. Update the fluidcad package the project uses.");
+          }
+          return manager.query(scene, provider, args);
+        });
 
         const validated = manager.validate?.(scene, {});
         const report = validated?.kind === 'report' ? validated.report : null;
-        const declared = registry.getDefinitions().filter(def => def.kind !== 'global');
-        const unusedParams = [...extra.keys()].filter((name) => {
-          const key = ParamKey.parse(name);
-          return !declared.some(def => def.label === key.label && (key.labelOnly || def.body === key.body));
-        });
+        const unusedParams = FluidCadServer.unusedScratchParams([...extra.keys()], registry, evaluated);
         const objectErrors = FluidCadServer.collectObjectErrors(objects);
         const id = ScratchBuildStore.newId();
         const unit = FluidCadServer.sceneUnitOf(scene);
@@ -2806,13 +3081,17 @@ export class FluidCadServer {
           unit,
           durationMs: Math.round(performance.now() - startedAt),
           builtFrom: candidate.from,
-          configuration: registry.getConfigurations().active,
-          sessionOverrides: session?.size ?? 0,
+          configuration: summary.active,
+          sessionOverrides: base.session?.size ?? 0,
           unusedParams,
           ...ScratchBuildReport.solids(objects, report, assembly !== null),
           bounds: manager.getRenderedBounds?.(scene) ?? null,
           validation: ScratchBuildReport.validation(report),
           geometry: ScratchBuildReport.geometryOf(objects, assembly ? { instances: assembly.instances, mates: assembly.mates, connectors: assembly.connectors ?? [] } : null),
+          params: ScratchBuildReport.params(registry.getDefinitions()),
+          configurations: { active: summary.active, names: summary.names, rows: summary.rows },
+          sceneFacts: this.scratchSceneFacts(scene),
+          exports: FluidCadServer.scratchExports(scene, evaluated),
           ...(assembly ? { instanceCount: assembly.instances.length } : {}),
           ...(breakpointHit ? { breakpointHit: true as const } : {}),
         };
@@ -2837,10 +3116,17 @@ export class FluidCadServer {
         } catch {
           // Its inputs could not be listed: the build answers, and is not reused.
         }
-        this.scratchBuilds.put(meshes, fingerprint ? { key, outcome, fingerprint } : undefined);
-        this.buildTimes.noteFull(file, facts.durationMs);
+        store.put(meshes, fingerprint ? { key, outcome, fingerprint } : undefined, answers);
+        // One export costs less than the file: only a whole-file build says
+        // what a build of the file takes.
+        if (!evaluated.only) {
+          this.buildTimes.noteFull(file, facts.durationMs);
+        }
         return outcome;
       } catch (error) {
+        if (error instanceof ScratchBuildRefusal) {
+          throw error;
+        }
         // The candidate did not evaluate. Read before the modules are
         // invalidated: that starts the resolver over.
         const problems = FluidCadServer.problemsOf(this.host.packageProblems?.() ?? []);
@@ -2882,9 +3168,11 @@ export class FluidCadServer {
   /**
    * What a scratch build of `request` would cost, without building it and
    * without waiting for the engine: nothing when a build of the same inputs
-   * is kept (`reusable`, its outcome — what `reuse: true` would answer), else
-   * about `lastBuildMs`, how long the file's last build took here. Null
-   * without an engine; the refusals of {@link scratchBuild}.
+   * is kept in the store the request names (`reusable`, its outcome — what
+   * `reuse: true` would answer), else about `lastBuildMs`, how long the
+   * file's last whole build took here (a bound from above for a build of
+   * one export). Null without an engine; the refusals of
+   * {@link scratchBuild} that need no build.
    */
   async scratchBuildCost(request: ScratchBuildRequest): Promise<ScratchBuildCost | null> {
     const file = normalizePath(request.file).replace('virtual:live-render:', '');
@@ -2899,39 +3187,215 @@ export class FluidCadServer {
     }
     const candidate = await this.scratchSource(file, request.source);
     return {
-      reusable: this.scratchReusable(this.scratchKey(file, candidate.code, request.params), false),
+      reusable: this.scratchReusable(this.scratchStore(request.store), this.scratchKey(file, candidate.code, request), false),
       lastBuildMs: this.buildTimes.of(file),
     };
   }
 
   /**
-   * The inputs a scratch build request names, as one key: the file, the
-   * text evaluated as it, the session's overrides under its configuration
-   * (as a render's dedup keys them) and the request's own params. The files
-   * the build reads beside its own are not in it: they are the kept build's
-   * fingerprint, checked when it is asked for.
+   * What the queries of scratch build `id` answered
+   * ({@link ScratchBuildRequest.queries}), in the order its request named
+   * them — empty when it named none — from the store `store` names. Null
+   * once that store let the build go, or for an id it never held: build it
+   * again (with `reuse`, a kept build of the same inputs answers).
    */
-  private scratchKey(file: string, code: string, params: Record<string, unknown> | undefined): string {
-    const own = Object.entries(params ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  scratchAnswers(id: string, store: ScratchBuildStoreName = 'scratch'): ScratchBuildAnswer[] | null {
+    return this.scratchStore(store).answers(id);
+  }
+
+  /**
+   * Every other file scratch build `id` read beside its own, absolute — the
+   * modules it imported, the project's `fluidcad.json`, the assets the
+   * engine loaded — as the fingerprint its reuse is checked against lists
+   * them ({@link ScratchBuildStore.reads}), from the store `store` names.
+   * Empty for a build whose inputs could not be listed; null once that
+   * store let the build go, or for an id it never held.
+   */
+  scratchReads(id: string, store: ScratchBuildStoreName = 'scratch'): string[] | null {
+    return this.scratchStore(store).reads(id);
+  }
+
+  /** The store `name` names: the workspaces' ({@link workspaceBuilds}) or, by default, the chat's ({@link scratchBuilds}). */
+  private scratchStore(name: ScratchBuildStoreName | undefined): ScratchBuildStore {
+    return name === 'workspace' ? this.workspaceBuilds : this.scratchBuilds;
+  }
+
+  /**
+   * What a scratch build of `file` starts from before the request's own
+   * params (`docs/offscreen-models-plan.md`, D28): the session overrides to
+   * install, and the row to build with (null: the literals).
+   *
+   * - `base: 'session'` (the default): the file's session overrides and its
+   *   active row, as a render shows them now.
+   * - `base: 'literals'`: neither — a file the user picked is built from
+   *   its source alone, even when it is the file on screen.
+   * - `configuration` takes the place of the base's row. Naming a row other
+   *   than the session's also leaves its overrides out, as switching rows
+   *   on screen drops them (`selectConfiguration`): they were tweaks on the
+   *   row that was showing.
+   */
+  private scratchBase(file: string, request: Pick<ScratchBuildRequest, 'base' | 'configuration'>): { session: SessionParamOverrides | null; row: string | null } {
+    const literals = request.base === 'literals';
+    const sessionRow = literals ? null : this.activeConfigurations.get(file) ?? null;
+    const asked = request.configuration;
+    const row = asked === undefined ? sessionRow : asked === DEFAULT_CONFIGURATION ? null : asked;
+    const session = literals || row !== sessionRow ? null : this.paramSessions.get(file) ?? null;
+    return { session, row };
+  }
+
+  /**
+   * Evaluate `file` into `scene` as a render does — its exports resolved
+   * and every exported definition built, then, in a part scene, the
+   * definitions it declares that nothing built (`materializeLeftoverDefinitions`)
+   * — keeping the resolved exports in `evaluated` for the facts. Under the
+   * live-render id: the engine reads it as the file, and the session's next
+   * render loads it again whichever text this left.
+   */
+  private async scratchEvaluateFile(scene: any, file: string, sceneKind: FluidScriptKind, evaluated: ScratchEvaluation): Promise<void> {
+    const entry = FluidCadServer.entryExports(scene, file);
+    await this.host.loadModule(`virtual:live-render:${file}`, {
+      onExports: (exports) => {
+        evaluated.exports = exports;
+        entry.onExports?.(exports);
+      },
+    });
+    if (sceneKind !== 'assembly') {
+      (scene as { materializeLeftoverDefinitions?: () => void }).materializeLeftoverDefinitions?.();
+    }
+  }
+
+  /**
+   * Evaluate `file` and build its export `exportName` alone into `scene`:
+   * the module loaded without the render's export pass, every export
+   * resolved as a render resolves it (a factory called for what it returns)
+   * and the part rules applied to them (`refuseUnexportedParts`), then the
+   * one definition built as the entry path builds it — a `part()` through
+   * the registry the build installed (its overrides and row), an
+   * `assembly()` run at root. A generated definition takes `values` by id
+   * (`materializeInto` for a `definePart`, `runScoped` for a
+   * `defineAssembly`), as the browser host builds one. An export that is
+   * no part or assembly definition is a {@link ScratchBuildRefusal} listing
+   * the ones that are.
+   */
+  private async scratchEvaluateExport(
+    scene: any,
+    file: string,
+    exportName: string,
+    values: Record<string, unknown>,
+    evaluated: ScratchEvaluation,
+  ): Promise<void> {
+    const mod = await this.host.loadModuleRaw!(`virtual:live-render:${file}`);
+    const exports: [string, unknown][] = [];
+    for (const [name, value] of Object.entries(mod)) {
+      exports.push([name, await ModuleExports.resolve(value)]);
+    }
+    evaluated.exports = exports;
+    (scene as { refuseUnexportedParts?: (exports: [string, unknown][], file: string) => void }).refuseUnexportedParts?.(exports, file);
+    const target = exports.find(([name]) => name === exportName)?.[1];
+    if (!isPartDefinition(target) && !isAssemblyDefinition(target)) {
+      const buildable = exports.filter(([, value]) => isPartDefinition(value) || isAssemblyDefinition(value)).map(([name]) => name);
+      const listed = buildable.length > 0 ? ` It exports ${buildable.map(name => `'${name}'`).join(', ')}.` : ' It exports no part or assembly.';
+      throw new ScratchBuildRefusal(422, `${file} has no part or assembly exported as '${exportName}'.${listed}`, { exports: buildable });
+    }
+    const only: NonNullable<ScratchEvaluation['only']> = { exportName, value: target, root: null };
+    evaluated.only = only;
+    const generated = GeneratedSchemas.isGenerated(target);
+    if (isPartDefinition(target)) {
+      only.root = generated
+        ? (target as unknown as { materializeInto(scene: unknown, values: Record<string, unknown>): unknown }).materializeInto(scene, values)
+        : target.materialize();
+    } else if (generated && Object.keys(values).length > 0) {
+      (target as unknown as { runScoped(values: Record<string, unknown>): unknown }).runScoped(values);
+    } else {
+      target.run();
+    }
+  }
+
+  /**
+   * The exports a scratch build built ({@link ScratchBuildFacts.exports}):
+   * the one built alone, or every part and assembly definition the module
+   * exported. A part's root row is the variant built alone, else the first
+   * variant of the definition built into `scene` (the default one, which a
+   * render's export pass builds); null on an engine that cannot list them.
+   */
+  private static scratchExports(scene: unknown, evaluated: ScratchEvaluation): ScratchBuildExport[] {
+    const listed: [string, unknown][] = evaluated.only ? [[evaluated.only.exportName, evaluated.only.value]] : evaluated.exports;
+    const exports: ScratchBuildExport[] = [];
+    for (const [exportName, value] of listed) {
+      if (isPartDefinition(value)) {
+        const definition = value as { getDisplayName?: () => string; partName?: string; builtVariantsIn?: (scene: unknown) => { id?: unknown }[] };
+        const root = (evaluated.only?.root ?? definition.builtVariantsIn?.(scene)?.[0]) as { id?: unknown } | null | undefined;
+        exports.push({
+          exportName,
+          kind: 'part',
+          name: definition.getDisplayName?.() ?? definition.partName ?? exportName,
+          rootId: typeof root?.id === 'string' ? root.id : null,
+        });
+      } else if (isAssemblyDefinition(value)) {
+        exports.push({ exportName, kind: 'assembly', name: value.assemblyName ?? exportName, rootId: null });
+      }
+    }
+    return exports;
+  }
+
+  /**
+   * The request's `params` nothing of the build declared: no `param()` of
+   * that label (in that body, for a `ParamKey.id`), or, for a generated
+   * definition built alone, no value of that id in its schema.
+   */
+  private static unusedScratchParams(names: string[], registry: ParamRegistry, evaluated: ScratchEvaluation): string[] {
+    const target = evaluated.only?.value;
+    if (GeneratedSchemas.isGenerated(target)) {
+      const values = target.getSchema().params;
+      return names.filter(name => !Object.hasOwn(values, name));
+    }
+    const declared = registry.getDefinitions().filter(def => def.kind !== 'global');
+    return names.filter((name) => {
+      const key = ParamKey.parse(name);
+      return !declared.some(def => def.label === key.label && (key.labelOnly || def.body === key.body));
+    });
+  }
+
+  /** The facts of a scratch build's scene, or null from an engine that predates facts (or that could not tell them). */
+  private scratchSceneFacts(scene: unknown): string[] | null {
+    const told = this.sceneFactsOf(scene).facts;
+    return told ?? null;
+  }
+
+  /**
+   * The inputs a scratch build request names, as one key: the file, the
+   * text evaluated as it, its base — with `session`, the session's
+   * overrides under its configuration (as a render's dedup keys them) —
+   * the request's own params and row, the export it builds alone and the
+   * providers it asks. The files the build reads beside its own are not in
+   * it: they are the kept build's fingerprint, checked when it is asked for.
+   */
+  private scratchKey(file: string, code: string, request: ScratchBuildRequest): string {
+    const own = Object.entries(request.params ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return createHash('sha1')
       .update(file)
       .update('\0')
       .update(code)
       .update('\0')
-      .update(this.overridesKey(file))
+      .update(request.base === 'literals' ? 'literals' : this.overridesKey(file))
       .update('\0')
       .update(JSON.stringify(own))
+      .update('\0')
+      .update(JSON.stringify([request.configuration ?? null, request.exportName ?? null]))
+      .update('\0')
+      .update(ScratchBuildQueries.keyOf(request.queries))
       .digest('hex');
   }
 
   /**
-   * The kept build of the inputs `key` names, when every other file it read
-   * is still what it read; marked `reused`. `refreshSeeds`: bring the
-   * disk-seeded buffers among those files up to date first, as a render's
-   * cache check does — only under the engine's lock, since it writes them.
+   * The kept build of the inputs `key` names in `store`, when every other
+   * file it read is still what it read; marked `reused`. `refreshSeeds`:
+   * bring the disk-seeded buffers among those files up to date first, as a
+   * render's cache check does — only under the engine's lock, since it
+   * writes them.
    */
-  private scratchReusable(key: string, refreshSeeds: boolean): (Exclude<ScratchBuildOutcome, { state: 'compile-error' }> & { reused: true }) | null {
-    const kept = this.scratchBuilds.find(key);
+  private scratchReusable(store: ScratchBuildStore, key: string, refreshSeeds: boolean): (Exclude<ScratchBuildOutcome, { state: 'compile-error' }> & { reused: true }) | null {
+    const kept = store.find(key);
     if (!kept) {
       return null;
     }
@@ -2951,8 +3415,8 @@ export class FluidCadServer {
    */
   private scratchFingerprint(file: string): RenderFingerprint | null {
     const extraFiles: string[] = [];
-    if (this.workspacePath) {
-      extraFiles.push(join(this.workspacePath, PROJECT_CONFIG_FILENAME));
+    if (this.projectPath) {
+      extraFiles.push(join(this.projectPath, PROJECT_CONFIG_FILENAME));
     }
     extraFiles.push(...this.engineRenderInputs());
     const captured = this.renderInputs.capture({ entryFile: file, extraFiles, params: '' });
@@ -3110,7 +3574,7 @@ export class FluidCadServer {
    * Show the configuration row `name` (`'Default'` for the literals) on the
    * session's next render. The session's overrides go with the switch — they
    * were tweaks on the row that was showing — and the choice is remembered
-   * in the workspace's editor state. A name the file does not declare is
+   * in the project's editor state. A name the file does not declare is
    * accepted here (the render is what knows the table) and falls back to
    * Default with a notice when it renders; see `settleConfiguration`.
    */
@@ -3219,7 +3683,7 @@ export class FluidCadServer {
   /**
    * The files the current file's last successful render read that no module
    * import shows — a `load()`'s imported `.brep` and its sidecars, a
-   * `text()`'s workspace font, in an inserted part's body as much as in the
+   * `text()`'s project font, in an inserted part's body as much as in the
    * file itself — as absolute paths.
    * Each is listed whether or not it exists: the engine notes a sidecar it
    * looked for and did not find. Empty while nothing has rendered. A share
@@ -3241,7 +3705,7 @@ export class FluidCadServer {
    *
    * A render that failed keeps the inputs of the last one that succeeded, so
    * fixing a module that broke it renders again. While the current file does
-   * not compile, a change to any workspace script retries it too: the import
+   * not compile, a change to any project script retries it too: the import
    * that failed may be the file that just appeared. A render that owes a
    * feature rebuild (see {@link noteFileChange}) is behind, whatever its
    * inputs hash to.
@@ -3270,21 +3734,21 @@ export class FluidCadServer {
   }
 
   /**
-   * A workspace file changed on disk. When it is feature code — a
-   * `*.feature.js` module, or a workspace module one imports — the features
+   * A project file changed on disk. When it is feature code — a
+   * `*.feature.js` module, or a project module one imports — the features
    * built with the old code rebuild: every session whose last render read
    * that module rebuilds the statements of the features it defines on its
    * next render (see {@link FeatureRebuilds}), though their values are
    * unchanged, and the next ghost loads the saved code. So does generator
    * code: a module that defines a generated assembly (`defineAssembly`) or a
    * generated part (`definePart`, or its feature class's module), or a
-   * workspace module one imports — the definitions it reaches take a new
+   * project module one imports — the definitions it reaches take a new
    * code version (see {@link generatedDefinitionsChangedBy}), and every
    * session whose last render read the file rebuilds their parts. Answers
    * whether it was feature or generator code. Any other file changes
    * nothing here, so a render costs nothing more until such code is saved.
    *
-   * The workspace watcher calls this for every change, whichever host saved
+   * The project watcher calls this for every change, whichever host saved
    * the file (the in-page editor, VS Code, Neovim, any other program); an
    * unsaved editor buffer of a feature module reaches no render.
    */
@@ -3323,7 +3787,7 @@ export class FluidCadServer {
    * The generated definitions a change to `absPath` reaches — generated
    * assemblies (`defineAssembly`) and generated parts (`definePart`, whose
    * id is its feature's): those defined in the file itself or in a
-   * workspace module that imports it, directly or through another, as the
+   * project module that imports it, directly or through another, as the
    * module graph knows them — the engine knows which module defined which
    * (a generated part is noted under its `definePart()` module and its
    * feature class's). The engine gives each a new code version as it
@@ -3361,7 +3825,7 @@ export class FluidCadServer {
   /**
    * Rebuild every statement of these features on each session's next
    * render, though their values are unchanged — for a feature whose code
-   * changed without a workspace module being saved (an installed package
+   * changed without a project module being saved (an installed package
    * upgraded: its ids stay while its modules move). Render again afterwards
    * (`recomputeCurrentFile`) for the open model to show it.
    */
@@ -3587,12 +4051,14 @@ export class FluidCadServer {
   private static summaryShape(shape: any, labels: ReadonlyMap<string, { label: string; part: string | null }>): SceneSummaryShape {
     const labelled = labels.get(shape.shapeId);
     const kind = sceneShapeKindOf(shape.shapeType);
+    const sheetMetal = sheetMetalOf(shape);
     return {
       shapeId: shape.shapeId,
       type: shape.shapeType,
       ...(kind ? { kind } : {}),
       ...(labelled ? { label: labelled.label, part: labelled.part } : {}),
       ...(typeof shape.lineageKey === 'string' ? { lineageKey: shape.lineageKey } : {}),
+      ...(sheetMetal ? { sheetMetal } : {}),
       ...(shape.isMetaShape ? { isMetaShape: true as const } : {}),
     };
   }

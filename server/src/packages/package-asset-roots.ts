@@ -9,12 +9,12 @@ import { PackageRoots, type PackageLocation } from './package-roots.ts';
  * (`AssetRoots`); this answers with the installed package that owns it —
  * `PackageRoots.owner`, location plus marker, so a project copy and a
  * library copy each read their own directory and a fork elsewhere in the
- * workspace is ordinary workspace code. Every other file reads under the
- * workspace, as it always has.
+ * project is ordinary project code. Every other file reads under the
+ * project, as it always has.
  *
  * The engine is one per process, so the source is one per process too:
  * the server installs its project's whenever it roots the engine at its
- * workspace (`FluidCadServer.rootEngine`), before every evaluation.
+ * project (`FluidCadServer.rootEngine`), before every evaluation.
  */
 export class PackageAssetRoots {
   /** Make `project`'s installed packages the engine's asset-root source; null removes it. */

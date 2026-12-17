@@ -104,8 +104,8 @@ export class GeneratedCatalog {
  * - It resolves against the base's module, and may climb out of that
  *   module's directory (`'../features/icons/gear.png'`, as `definePart`'s
  *   meta allows) — but never out of the **root that owns the module**: the
- *   installed package's directory for a package's module, the workspace for
- *   the workspace's own. Both sides are compared with their links resolved,
+ *   installed package's directory for a package's module, the project for
+ *   the project's own. Both sides are compared with their links resolved,
  *   so neither a `..` nor a link on disk leads beyond it.
  */
 export class GeneratedAssets {
@@ -113,7 +113,7 @@ export class GeneratedAssets {
   /**
    * The file behind `path`, one of `entry`'s images under `base`.
    * `rootOf` answers the root a module may read images in (null: none —
-   * a module outside every package and the workspace).
+   * a module outside every package and the project).
    */
   static locate(
     entry: Pick<ScannedGeneratedFields, 'schema' | 'assetModules'>,
@@ -131,7 +131,7 @@ export class GeneratedAssets {
     }
     const root = rootOf(module);
     if (root === null) {
-      return { status: 403, error: `${label}: its ${GeneratedAssets.describeBase(base)} (${basename(module)}) lies outside the workspace and every installed package` };
+      return { status: 403, error: `${label}: its ${GeneratedAssets.describeBase(base)} (${basename(module)}) lies outside the project and every installed package` };
     }
     return GeneratedAssets.resolveIn(module, path, root, label);
   }
@@ -162,7 +162,7 @@ export class GeneratedAssets {
     return { file: realFile };
   }
 
-  /** Whether `file` lies inside `root` once both are read with their links resolved (a symlinked workspace names its files either way). */
+  /** Whether `file` lies inside `root` once both are read with their links resolved (a symlinked project names its files either way). */
   static isInside(file: string, root: string): boolean {
     try {
       const realRoot = realpathSync(root);
@@ -178,14 +178,14 @@ export class GeneratedAssets {
   }
 
   private static describeRoot(root: string): string {
-    return `its package or workspace (${basename(root)})`;
+    return `its package or project (${basename(root)})`;
   }
 }
 
 /** One file the generated listing reads: where it is, how the page names it, its unit and its package. */
 export type GeneratedListingFile = {
   absPath: string;
-  /** Workspace-relative, or `@scope/name/<module>` for a package's file. */
+  /** Project-relative, or `@scope/name/<module>` for a package's file. */
   path: string;
   unit: string;
   package?: { name: string; version: string; availability: 'dependency' | 'library' };
@@ -217,7 +217,7 @@ export type GeneratedListingEntry = {
  * never built: {@link GeneratedCatalog}).
  *
  * The rules:
- * - The files are the workspace's that call `definePart(` or
+ * - The files are the project's that call `definePart(` or
  *   `defineAssembly(`, then the packages' modules whose manifests list a
  *   generated definition — the project's pins, then the library's offers.
  * - A file that fails to scan is left out (its problems are the Insert
@@ -225,7 +225,7 @@ export type GeneratedListingEntry = {
  * - A library offer whose definition id the project already lists (its own
  *   module, a pinned package) is left out, as the feature catalog leaves
  *   out a library feature the project has: it is only an offer.
- * - Workspace files first, in path order, then the packages' in the order
+ * - Project files first, in path order, then the packages' in the order
  *   given; each file's parts before its assemblies, in export order.
  */
 export class GeneratedListing {

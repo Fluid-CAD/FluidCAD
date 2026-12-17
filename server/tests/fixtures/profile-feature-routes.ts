@@ -8,6 +8,7 @@ import { getSceneManager } from '../../../lib/scene-manager.js';
 import * as core from '../../../lib/core/index.js';
 import * as filters from '../../../lib/filters/index.js';
 import * as math from '../../../lib/math/index.js';
+import * as sheetMetal from '../../../lib/core/sheet-metal/index.js';
 import { Explorer } from '../../../lib/oc/explorer.js';
 import { EdgeOps } from '../../../lib/oc/edge-ops.js';
 import { ShapeOps } from '../../../lib/oc/shape-ops.js';
@@ -108,6 +109,7 @@ export class ProfileFeatureRoutes {
             status: 200,
             solids: result.solids,
             ...(result.warnings?.length ? { warnings: result.warnings } : {}),
+            ...(result.derived ? { derived: result.derived } : {}),
             ...(typeof result.approximate === 'string' ? { approximate: result.approximate } : {}),
           }
           : { status: 422, reason: result.reason, surface: result.surface === true || undefined };
@@ -211,7 +213,7 @@ const IMPORT_LINE_RE = /^\s*import\s[\s\S]*?from\s+['"][^'"]+['"]\s*;?\s*$/gm;
 /** Executes a .fluid.js source string against the real runtime (a fresh scene). */
 export function runFluid(source: string): Scene {
   getSceneManager()!.startScene();
-  const globals: Record<string, unknown> = { ...core, ...filters, ...math };
+  const globals: Record<string, unknown> = { ...core, ...filters, ...math, ...sheetMetal };
   const names = Object.keys(globals);
   const fn = new Function(...names, `"use strict";\n${source.replace(IMPORT_LINE_RE, '')}`);
   fn(...names.map(name => globals[name]));

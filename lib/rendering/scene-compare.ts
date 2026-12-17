@@ -5,6 +5,7 @@ import { Sketch } from "../features/2d/sketch.js";
 import type { Part } from "../features/part.js";
 import type { RenderChangeTracker } from "./render-changes.js";
 import { ActorRecords } from "./actor-records.js";
+import { info } from "../common/log.js";
 
 /**
  * What a compare is told beyond the two scenes.
@@ -42,10 +43,10 @@ export class SceneCompare {
       const newObj = newScene.getSceneObjectAt(i);
       const oldObj = oldScene.getSceneObjectAt(i);
 
-      console.log('Checking:', newObj?.getUniqueType());
+      info('Checking:', newObj?.getUniqueType());
 
       if (!oldObj || !SceneCompare.matches(oldObj, newObj, options)) {
-        console.log('NO MATCH:', newObj.getUniqueType());
+        info('NO MATCH:', newObj.getUniqueType());
         break;
       }
 
@@ -58,19 +59,19 @@ export class SceneCompare {
         const newRun = SceneCompare.subtreeRun(newScene, i);
         const oldRun = SceneCompare.subtreeRun(oldScene, i);
         if (!SceneCompare.runsMatch(oldRun, newRun, options)) {
-          console.log('NO MATCH (solved sketch subtree):', newObj.getUniqueType());
+          info('NO MATCH (solved sketch subtree):', newObj.getUniqueType());
           break;
         }
         for (let j = 0; j < newRun.length; j++) {
           newScene.markCached(newRun[j]);
           map.set(oldRun[j], newRun[j]);
         }
-        console.log('MATCHED (atomic):', newObj.getUniqueType());
+        info('MATCHED (atomic):', newObj.getUniqueType());
         i += newRun.length;
         continue;
       }
 
-      console.log('MATCHED:', oldObj.getUniqueType());
+      info('MATCHED:', oldObj.getUniqueType());
 
       newScene.markCached(newObj);
       map.set(oldObj, newObj);

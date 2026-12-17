@@ -92,7 +92,7 @@ describe('global parameter routes', () => {
     app.use('/api', createGlobalParamsRouter({
       get catalog() { return catalog; },
       dispatcher,
-      get workspacePath() { return ws; },
+      get projectPath() { return ws; },
       hasEditorHost: () => hasHost,
       readFile: async (absPath) => fakeServer.getLiveBuffer(absPath) ?? readFileSync(absPath, 'utf8'),
       writeFile: async (absPath, code) => {
@@ -125,7 +125,7 @@ describe('global parameter routes', () => {
     writeFileSync(file, PROJECT);
     buffer = null;
     catalog = new GlobalParamCatalog({
-      workspacePath: ws,
+      projectPath: ws,
       readBuffer: (p) => fakeServer.getLiveBuffer(p),
       projectUnit: () => 'mm',
     });

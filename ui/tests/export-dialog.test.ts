@@ -8,6 +8,9 @@ import { EVERY_SOLID, type ExportResult, type MeasurePose } from '../src/api';
 import type { ExportViewProvider } from '../src/ui/export-drawing-views';
 import { PREVIEW_DEBOUNCE_MS } from '../src/ui/export-drawing-preview';
 import type { SceneDocument } from '../src/units/scene-document';
+import type { FlatFaceRef, FlatFaceRequest, FlatPatternView, OutputExportRequestBody, OutputExportResult, OutputSnapshot } from '../src/api';
+import { SAVE_DELAY_MS } from '../src/ui/flat-layer-table';
+import { FlatLayers } from '../../lib/io/drawing/flat-layers';
 
 // The export dialog's two targets. Shapes: the listed solids, as before.
 // Assembly: the whole assembly where its parts sit — the body carries one
@@ -1276,5 +1279,516 @@ describe('exportBaseName', () => {
     expect(exportBaseName('/work/plate.part.js')).toBe('plate');
     expect(exportBaseName('/work/hinge.fluid.js')).toBe('hinge');
     expect(exportBaseName('')).toBe('');
+  });
+});
+
+// The flat pattern (step 15): "Drawing: Model view | Flat pattern" under DXF
+// and SVG for a part scene with a sheet metal part, the Part select with "All
+// sheet metal parts (one file each)", the layer table saved in the project,
+// and the flat pane's Export opening the dialog on the part. It is the
+// engine's `flat-pattern` output: each file is one `{ output, format, args,
+// options }` request. The client here lists no outputs — as against an
+// engine that predates them — so the dialog offers the flat pattern from its
+// own copy of the listing.
+
+function flatPart(shapeId: string, label: string, error: FlatPatternView['error'] = null): FlatPatternView {
+  return {
+    shapeId, partName: label, label, unit: 'mm', thickness: 2,
+    fixed: { wall: 0, label: 'Tab 1', explicit: false, face: null },
+    error, size: error ? null : { width: 76.555, height: 40 }, area: error ? null : 3062.2,
+    loops: [], cuts: [], walls: [], bends: [],
+  };
+}
+
+const FLAT_PART_TARGET = { kind: 'shapes' as const, shapeIds: ['s-1', 's-2'] as string[], fileBase: 'two' };
+
+function mountFlat(parts: FlatPatternView[]) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const exportShapes = vi.fn(async (_body: unknown) => new Blob(['model']));
+  const exportOutput = vi.fn(async (body: OutputExportRequestBody): Promise<OutputExportResult> => ({
+    blob: new Blob([`flat ${body.args?.part}`]),
+    fileName: `two-${body.args?.part}-flat.${body.format}`,
+    info: { part: body.args?.part ?? null },
+    warnings: [],
+  }));
+  const saveFlatExportLayers = vi.fn(async (overrides: unknown) => ({ layers: FlatLayers.resolve(overrides as never ?? {}), overrides: overrides ?? {} }));
+  const client = {
+    exportShapes,
+    getFlatPatterns: vi.fn(async (_signal?: AbortSignal, _fixed?: readonly FlatFaceRequest[]) => parts),
+    getFlatExportLayers: vi.fn(async () => ({ layers: FlatLayers.resolve({ outer: { name: 'CUT' } }), overrides: { outer: { name: 'CUT' } } })),
+    saveFlatExportLayers,
+    exportOutput,
+  } as unknown as EngineClient;
+  const dialog = new ExportDialog(container, client, {} as SceneContext, null, null);
+  mounted.push(dialog);
+  const q = <T extends HTMLElement>(ref: string): T => container.querySelector<T>(`[data-ref="${ref}"]`)!;
+  const pickFormat = (format: string): void => {
+    const pill = container.querySelector<HTMLInputElement>(`[data-format="${format}"]`)!;
+    pill.checked = true;
+    pill.dispatchEvent(new Event('change'));
+  };
+  const tab = (label: string) => [...q('drawing-kind').querySelectorAll('button')].find(button => button.textContent === label)!;
+  return { dialog, container, q, pickFormat, tab, client, exportShapes, exportOutput, saveFlatExportLayers };
+}
+
+const settleFlat = () => new Promise(resolve => setTimeout(resolve, 0));
+
+describe('ExportDialog — flat pattern', () => {
+  it('offers Model view | Flat pattern under DXF and SVG; Flat pattern widens the dialog and trades the view options for the part and the layers', async () => {
+    const { dialog, q, pickFormat, tab } = mountFlat([flatPart('l', 'L bracket'), flatPart('u', 'U channel')]);
+    dialog.show(FLAT_PART_TARGET);
+    await settleFlat();
+    pickFormat('dxf');
+    expect(q('drawing-kind-section').classList.contains('hidden')).toBe(false);
+    expect(q('view-options').classList.contains('hidden')).toBe(false);
+    expect(q('flat-section').classList.contains('hidden')).toBe(true);
+    tab('Flat pattern').click();
+    expect(q('view-options').classList.contains('hidden')).toBe(true);
+    expect(q('flat-section').classList.contains('hidden')).toBe(false);
+    expect(q('card').classList.contains('w-[468px]')).toBe(true);
+    expect(q('card').classList.contains('w-[380px]')).toBe(false);
+    const select = q<HTMLSelectElement>('flat-part');
+    expect([...select.options].map(option => option.textContent)).toEqual(['L bracket', 'U channel', 'All sheet metal parts (one file each)']);
+    expect(select.value).toBe('*');
+    // The project's saved table.
+    expect(q('flat-layers').querySelector<HTMLInputElement>('[data-kind="outer"][data-cell="name"]')!.value).toBe('CUT');
+    tab('Model view').click();
+    expect(q('card').classList.contains('w-[380px]')).toBe(true);
+  });
+
+  it('the flat pane\'s Export opens it on DXF, Flat pattern, its part chosen', async () => {
+    const { dialog, q, tab } = mountFlat([flatPart('l', 'L bracket'), flatPart('u', 'U channel')]);
+    dialog.showFlat(FLAT_PART_TARGET, 'u');
+    expect(tab('Flat pattern').className).toContain('btn-primary');
+    await settleFlat();
+    expect(document.body.querySelector<HTMLInputElement>('[data-format="dxf"]')!.checked).toBe(true);
+    expect(q('flat-section').classList.contains('hidden')).toBe(false);
+    expect(q<HTMLSelectElement>('flat-part').value).toBe('u');
+  });
+
+  it('writes the part chosen, named as the server names it', async () => {
+    const { dialog, q, pickFormat, tab, exportOutput, exportShapes } = mountFlat([flatPart('l', 'L bracket'), flatPart('u', 'U channel')]);
+    dialog.show(FLAT_PART_TARGET);
+    await settleFlat();
+    pickFormat('svg');
+    tab('Flat pattern').click();
+    const select = q<HTMLSelectElement>('flat-part');
+    select.value = 'l';
+    select.dispatchEvent(new Event('change'));
+    q<HTMLButtonElement>('export-btn').click();
+    await vi.waitFor(() => expect(deliverFileMock).toHaveBeenCalledTimes(1));
+    expect(exportOutput.mock.calls.map(call => call[0]).filter(body => !('preview' in body))).toContainEqual(
+      expect.objectContaining({ output: 'flat-pattern', format: 'svg', args: { part: 'l' } }),
+    );
+    expect(deliverFileMock.mock.calls[0][1]).toBe('two-l-flat.svg');
+    expect(exportShapes.mock.calls.filter(call => (call[0] as { format?: string }).format === 'svg' && !(call[0] as { preview?: boolean }).preview)).toHaveLength(0);
+  });
+
+  it('All sheet metal parts writes one file each', async () => {
+    const { dialog, q, pickFormat, tab } = mountFlat([flatPart('l', 'L bracket'), flatPart('u', 'U channel')]);
+    dialog.show(FLAT_PART_TARGET);
+    await settleFlat();
+    pickFormat('dxf');
+    tab('Flat pattern').click();
+    q<HTMLButtonElement>('export-btn').click();
+    await vi.waitFor(() => expect(deliverFileMock).toHaveBeenCalledTimes(2));
+    expect(deliverFileMock.mock.calls.map(call => call[1])).toEqual(['two-l-flat.dxf', 'two-u-flat.dxf']);
+  });
+
+  it('exports each part on the face the flat pane set for it: the pane\'s faces go with the parts\' request, each part\'s own with its file', async () => {
+    const onFlange: FlatFaceRef = { statement: { filePath: '/ws/two.part.js', line: 12, column: 3 }, wall: 0, side: 'b' };
+    // The engine's answer to the pane's faces: the L fixed on its flange, the U on its default.
+    const parts = [
+      { ...flatPart('l', 'L bracket'), fixed: { wall: 1, label: 'Flange 1', explicit: true, face: onFlange } },
+      flatPart('u', 'U channel'),
+    ];
+    const { dialog, q, pickFormat, tab, client, exportOutput } = mountFlat(parts);
+    dialog.setFlatFaces(() => [onFlange]);
+    dialog.show(FLAT_PART_TARGET);
+    await settleFlat();
+    expect((client.getFlatPatterns as ReturnType<typeof vi.fn>).mock.calls[0][1]).toEqual([onFlange]);
+    pickFormat('dxf');
+    tab('Flat pattern').click();
+    // All sheet metal parts, one file each.
+    q<HTMLButtonElement>('export-btn').click();
+    await vi.waitFor(() => expect(deliverFileMock).toHaveBeenCalledTimes(2));
+    const written = exportOutput.mock.calls.map(call => call[0]).filter(body => body.format === 'dxf');
+    // The project's table on screen goes with each file, as its changes to the default table.
+    const options = { layers: { outer: { name: 'CUT' } } };
+    expect(written).toEqual([
+      { output: 'flat-pattern', format: 'dxf', args: { part: 'l', fixed: onFlange }, options },
+      { output: 'flat-pattern', format: 'dxf', args: { part: 'u' }, options },
+    ]);
+    // The preview shows the part the same way.
+    const previewed = exportOutput.mock.calls.map(call => call[0]).filter(body => body.format === 'svg');
+    expect(previewed.every(body => body.args?.part !== 'l' || body.args?.fixed === onFlange)).toBe(true);
+  });
+
+  it('with no face set in the pane, a flat export names none: the first wall, as before', async () => {
+    const { dialog, pickFormat, tab, q, client, exportOutput } = mountFlat([flatPart('l', 'L bracket')]);
+    dialog.show(FLAT_PART_TARGET);
+    await settleFlat();
+    expect((client.getFlatPatterns as ReturnType<typeof vi.fn>).mock.calls[0][1]).toEqual([]);
+    pickFormat('dxf');
+    tab('Flat pattern').click();
+    q<HTMLButtonElement>('export-btn').click();
+    await vi.waitFor(() => expect(deliverFileMock).toHaveBeenCalledTimes(1));
+    expect(exportOutput.mock.calls.map(call => call[0]).every(body => !('fixed' in (body.args ?? {})))).toBe(true);
+  });
+
+  it('a part that cannot be unfolded is not offered; with no sheet metal part Flat pattern says why and stays on Model view', async () => {
+    const one = mountFlat([flatPart('l', 'L bracket'), flatPart('x', 'Broken', { reason: 'overlap', message: 'm', hint: null, faces: [] })]);
+    one.dialog.show(FLAT_PART_TARGET);
+    await settleFlat();
+    one.pickFormat('dxf');
+    one.tab('Flat pattern').click();
+    expect([...one.q<HTMLSelectElement>('flat-part').options].map(option => option.textContent)).toEqual(['L bracket']);
+    one.dialog.hide();
+    document.body.innerHTML = '';
+
+    const none = mountFlat([]);
+    none.dialog.show(FLAT_PART_TARGET);
+    await settleFlat();
+    none.pickFormat('dxf');
+    expect(none.tab('Flat pattern').title).toBe('This model has no sheet metal part to unfold.');
+    none.tab('Flat pattern').click();
+    expect(none.q('flat-section').classList.contains('hidden')).toBe(true);
+    expect(none.q('view-options').classList.contains('hidden')).toBe(false);
+  });
+
+  it('is not offered for an assembly', async () => {
+    const { dialog, q, pickFormat } = mountFlat([flatPart('l', 'L bracket')]);
+    dialog.show({ kind: 'assembly' });
+    await settleFlat();
+    pickFormat('dxf');
+    expect(q('drawing-kind-section').classList.contains('hidden')).toBe(true);
+  });
+
+  it('saves the layer table in the project a moment after the last edit', async () => {
+    const { dialog, q, pickFormat, tab, saveFlatExportLayers } = mountFlat([flatPart('l', 'L bracket')]);
+    dialog.show(FLAT_PART_TARGET);
+    await settleFlat();
+    pickFormat('dxf');
+    tab('Flat pattern').click();
+    vi.useFakeTimers();
+    const color = q('flat-layers').querySelector<HTMLButtonElement>('[data-kind="bend-up"][data-cell="color"]')!;
+    color.click();
+    q('flat-layers').querySelector<HTMLButtonElement>('[data-aci="3"]')!.click();
+    expect(saveFlatExportLayers).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(saveFlatExportLayers).toHaveBeenCalledWith({ outer: { name: 'CUT' }, 'bend-up': { color: 3 } });
+  });
+});
+
+// The engine's outputs (docs/workspace-panels-plan.md §2.7), as GET
+// /api/outputs lists them: under each format, the Drawing choice lists Model
+// view and every output that writes the format and applies to the scene;
+// an output with no view of its own gets a form generated from its options,
+// and each file is one { output, format, args, options } request.
+
+/** A package's output: every sheet metal part laid out on stock sheets, as a drawing or a cut list. */
+const NEST: OutputSnapshot = {
+  id: '@acme/nest:sheets',
+  title: 'Nested sheets',
+  description: 'Every sheet metal part laid out on stock sheets',
+  formats: ['dxf', 'svg', 'csv'],
+  from: '@acme/nest:layout',
+  scenes: ['part'],
+  options: {
+    gap: { type: 'length', label: 'Gap', default: 2, min: 0 },
+    labels: { type: 'boolean', label: 'Part labels', default: true },
+    margin: { type: 'number', label: 'Margin', default: 5, min: 0, formats: ['svg'] },
+    strokeWidth: { type: 'number', label: 'Stroke width', default: 0.25, min: 0, formats: ['svg'] },
+  },
+};
+
+/** An output for assemblies only. */
+const LAYOUT: OutputSnapshot = {
+  id: 'layout', title: 'Layout drawing', formats: ['dxf'], from: 'layout', scenes: ['assembly'], options: {},
+};
+
+/** The flat pattern as an engine with outputs lists it. */
+const FLAT: OutputSnapshot = {
+  id: 'flat-pattern',
+  title: 'Flat pattern',
+  description: 'A sheet metal part unfolded: its outline, cut-outs and bend lines, each on its own layer',
+  formats: ['dxf', 'svg'],
+  from: 'flat-patterns',
+  scenes: ['part'],
+  options: {
+    layers: {
+      type: 'layer-table', label: 'Layers',
+      rows: FlatLayers.DEFAULTS.map(row => ({ ...row, label: FlatLayers.LABELS[row.kind] })),
+      lineTypes: ['continuous', 'dashed', 'chain'],
+    },
+    bendLines: { type: 'boolean', label: 'Bend lines', default: true },
+    strokeWidth: { type: 'number', label: 'Stroke width', default: 0.25, min: 0, formats: ['svg'] },
+    margin: { type: 'number', label: 'Margin', default: 5, min: 0, formats: ['svg'] },
+  },
+};
+
+const PART_TARGET = { kind: 'shapes' as const, shapeIds: EVERY_SOLID, fileBase: 'two' };
+
+function mountOutputs(outputs: OutputSnapshot[] | null, flatParts: FlatPatternView[] | null = null, assembly: ExportAssemblyProvider | null = null) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const exportShapes = vi.fn(async (_body: unknown) => new Blob(['model']));
+  const exportOutput = vi.fn(async (body: OutputExportRequestBody): Promise<OutputExportResult> => ({
+    blob: new Blob([`${body.output} ${body.format}`]),
+    fileName: `two-${body.output.replace(/\W+/g, '-')}.${body.format}`,
+    info: {},
+    warnings: [],
+  }));
+  const listOutputs = vi.fn(async () => outputs);
+  const client = {
+    exportShapes,
+    listOutputs,
+    exportOutput,
+    ...(flatParts ? {
+      getFlatPatterns: vi.fn(async () => flatParts),
+      getFlatExportLayers: vi.fn(async () => ({ layers: FlatLayers.resolve({ outer: { name: 'CUT' } }), overrides: { outer: { name: 'CUT' } } })),
+      saveFlatExportLayers: vi.fn(async (overrides: unknown) => ({ layers: FlatLayers.resolve(overrides as never ?? {}), overrides: overrides ?? {} })),
+    } : {}),
+  } as unknown as EngineClient;
+  const dialog = new ExportDialog(container, client, {} as SceneContext, assembly, null);
+  mounted.push(dialog);
+  const q = <T extends HTMLElement>(ref: string): T => container.querySelector<T>(`[data-ref="${ref}"]`)!;
+  const pickFormat = (format: string): void => {
+    const pill = container.querySelector<HTMLInputElement>(`[data-format="${format}"]`)!;
+    pill.checked = true;
+    pill.dispatchEvent(new Event('change'));
+  };
+  const tabs = (): string[] => [...q('drawing-kind').querySelectorAll('button')].map(button => button.textContent ?? '');
+  const tab = (label: string) => [...q('drawing-kind').querySelectorAll('button')].find(button => button.textContent === label)!;
+  const pills = (): string[] => [...container.querySelectorAll<HTMLInputElement>('[data-format]')].map(pill => pill.getAttribute('aria-label') ?? '');
+  const form = (id: string): HTMLElement => container.querySelector<HTMLElement>(`[data-ref="output-form"][data-output="${id}"]`)!;
+  const row = (id: string, name: string): HTMLElement => form(id).querySelector<HTMLElement>(`[data-param="${name}"]`)!;
+  const type = (id: string, name: string, value: string): void => {
+    const input = row(id, name).querySelector<HTMLInputElement>(`[data-role="value-${name}"]`)!;
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+  };
+  /** The requests posted in `format`; the preview's are SVGs, a moment after the options rest. */
+  const posted = (format?: string): OutputExportRequestBody[] => exportOutput.mock.calls.map(call => call[0]).filter(body => format === undefined || body.format === format);
+  return { dialog, container, client, q, pickFormat, tabs, tab, pills, form, row, type, posted, exportOutput, exportShapes, listOutputs };
+}
+
+describe('ExportDialog — outputs', () => {
+  it('lists a second output under its format with a form of its options, and posts { output, format, options } with what the user set', async () => {
+    const { dialog, q, pickFormat, tabs, tab, form, row, type, posted, exportShapes, listOutputs } = mountOutputs([NEST]);
+    dialog.show(PART_TARGET);
+    await settleFlat();
+    expect(listOutputs).toHaveBeenCalledTimes(1);
+    pickFormat('dxf');
+    expect(q('drawing-kind-section').classList.contains('hidden')).toBe(false);
+    expect(tabs()).toEqual(['Model view', 'Nested sheets']);
+    expect(tab('Nested sheets').title).toBe('Every sheet metal part laid out on stock sheets');
+    expect(form(NEST.id).classList.contains('hidden')).toBe(true);
+    tab('Nested sheets').click();
+    expect(form(NEST.id).classList.contains('hidden')).toBe(false);
+    expect(q('view-options').classList.contains('hidden')).toBe(true);
+    // Each typed-in option a row, opening on its default; the stroke width is the dialog's own field.
+    expect([...form(NEST.id).querySelectorAll('[data-param]')].map(element => element.getAttribute('data-param'))).toEqual(['gap', 'labels', 'margin']);
+    expect(row(NEST.id, 'gap').querySelector<HTMLInputElement>('[data-role="value-gap"]')!.value).toBe('2');
+    // No expression in an export's options.
+    expect(row(NEST.id, 'labels').querySelector('[data-role="expression-labels"]')!.classList.contains('hidden')).toBe(true);
+    type(NEST.id, 'gap', '3');
+    await clickExport(q);
+    // What the user left alone is the output's default: not sent.
+    expect(posted('dxf')).toEqual([{ output: NEST.id, format: 'dxf', options: { gap: 3 } }]);
+    expect(deliverFileMock.mock.calls[0][1]).toBe('two--acme-nest-sheets.dxf');
+    expect(deliverFileMock.mock.calls[0][2]).toEqual([{ name: 'DXF Files', extensions: ['dxf'] }]);
+    expect(exportShapes).not.toHaveBeenCalled();
+  });
+
+  it('names the package an output comes from, on its tab and atop its form; FluidCAD\'s own names none', async () => {
+    const { dialog, pickFormat, tab, form } = mountOutputs([{ ...NEST, package: '@acme/nest' }, LAYOUT]);
+    dialog.show(PART_TARGET);
+    await settleFlat();
+    pickFormat('dxf');
+    expect(tab('Nested sheets').title).toBe('Every sheet metal part laid out on stock sheets (from @acme/nest)');
+    expect(form(NEST.id).querySelector('[data-ref="output-source"]')!.textContent).toBe('Nested sheets, from @acme/nest');
+    // Set as text: a package's title and name are its author's.
+    expect(form(NEST.id).querySelector('[data-ref="output-source"] *')).toBeNull();
+  });
+
+  it('hides an option for a format it does not apply to, and gives an SVG the dialog\'s stroke width', async () => {
+    const { dialog, q, pickFormat, tab, row, type, posted } = mountOutputs([NEST]);
+    dialog.show(PART_TARGET);
+    await settleFlat();
+    pickFormat('dxf');
+    tab('Nested sheets').click();
+    expect(row(NEST.id, 'margin').classList.contains('hidden')).toBe(true);
+    expect(q('stroke-section').classList.contains('hidden')).toBe(true);
+    type(NEST.id, 'margin', '8');
+    pickFormat('svg');
+    expect(row(NEST.id, 'margin').classList.contains('hidden')).toBe(false);
+    expect(q('stroke-section').classList.contains('hidden')).toBe(false);
+    q<HTMLInputElement>('stroke-width').value = '0.5';
+    // The preview draws the same options, its lines a pixel wide whatever the stroke.
+    await vi.waitFor(() => expect(posted('svg')).toEqual([{ output: NEST.id, format: 'svg', options: { margin: 8 } }]));
+    await clickExport(q);
+    expect(posted('svg')).toContainEqual({ output: NEST.id, format: 'svg', options: { margin: 8, strokeWidth: 0.5 } });
+  });
+
+  it('a margin set under SVG stays out of a DXF', async () => {
+    const { dialog, q, pickFormat, tab, type, posted } = mountOutputs([NEST]);
+    dialog.show(PART_TARGET);
+    await settleFlat();
+    pickFormat('svg');
+    tab('Nested sheets').click();
+    type(NEST.id, 'margin', '8');
+    pickFormat('dxf');
+    await clickExport(q);
+    expect(posted('dxf')).toEqual([{ output: NEST.id, format: 'dxf' }]);
+  });
+
+  it('gives a format only outputs write a pill of its own, with no preview and no view', async () => {
+    const { dialog, q, pills, pickFormat, form, posted } = mountOutputs([NEST]);
+    dialog.show(PART_TARGET);
+    await settleFlat();
+    expect(pills()).toEqual(['STEP', 'STL', 'DXF', 'SVG', 'CSV', 'PNG']);
+    pickFormat('csv');
+    expect(q('drawing-section').classList.contains('hidden')).toBe(false);
+    // One output writes it: nothing to choose between.
+    expect(q('drawing-kind-section').classList.contains('hidden')).toBe(true);
+    expect(q('preview-section').classList.contains('hidden')).toBe(true);
+    expect(q('view-options').classList.contains('hidden')).toBe(true);
+    expect(form(NEST.id).classList.contains('hidden')).toBe(false);
+    await clickExport(q);
+    expect(posted()).toEqual([{ output: NEST.id, format: 'csv' }]);
+    expect(deliverFileMock.mock.calls[0][2]).toEqual([{ name: 'CSV Files', extensions: ['csv'] }]);
+    // An assembly is not a scene it writes from: no pill, and the dialog is back on STEP.
+    dialog.show({ kind: 'assembly' });
+    await settleFlat();
+    expect(pills()).toEqual(['STEP', 'STL', 'DXF', 'SVG', 'PNG']);
+    expect(q('step-section').classList.contains('hidden')).toBe(false);
+  });
+
+  it('does not offer an output for assemblies only on a part, and offers it on the assembly', async () => {
+    const { dialog, q, pickFormat, tabs, tab, posted } = mountOutputs([NEST, LAYOUT], null, {
+      instances: () => [{ instanceId: 'inst-a', name: 'Housing' }],
+      poseOf: (id) => POSES[id] ?? null,
+      fileBaseName: () => 'rig',
+    });
+    dialog.show(PART_TARGET);
+    await settleFlat();
+    pickFormat('dxf');
+    expect(tabs()).toEqual(['Model view', 'Nested sheets']);
+    dialog.show({ kind: 'assembly' });
+    await settleFlat();
+    expect(tabs()).toEqual(['Model view', 'Layout drawing']);
+    tab('Layout drawing').click();
+    await clickExport(q);
+    expect(posted('dxf')).toEqual([{ output: 'layout', format: 'dxf' }]);
+    // An assembly part's solids name no file: no output writes from them.
+    dialog.show({ kind: 'shapes', shapeIds: ['s-1'] });
+    await settleFlat();
+    expect(q('drawing-kind-section').classList.contains('hidden')).toBe(true);
+  });
+
+  it('opens on an output asked for once the listing names it, on a format it writes, and sends its arguments', async () => {
+    const { dialog, q, tab, posted, container } = mountOutputs([NEST]);
+    dialog.showOutput(PART_TARGET, NEST.id, { sheet: 'A' });
+    await settleFlat();
+    expect(container.querySelector<HTMLInputElement>('[data-format="dxf"]')!.checked).toBe(true);
+    expect(tab('Nested sheets').className).toContain('btn-primary');
+    await clickExport(q);
+    expect(posted('dxf')).toEqual([{ output: NEST.id, format: 'dxf', args: { sheet: 'A' } }]);
+  });
+
+  it('keeps the flat pattern beside Model view ahead of a package\'s, and posts its body: the part, the layer table, never bendLines', async () => {
+    const { dialog, q, pickFormat, tabs, tab, posted } = mountOutputs([NEST, FLAT], [flatPart('l', 'L bracket')]);
+    dialog.show(PART_TARGET);
+    await settleFlat();
+    pickFormat('svg');
+    expect(tabs()).toEqual(['Model view', 'Flat pattern', 'Nested sheets']);
+    tab('Flat pattern').click();
+    expect(q('flat-section').classList.contains('hidden')).toBe(false);
+    // Its own view: no form of its options.
+    expect(q('flat-section').querySelector('[data-param]')).toBeNull();
+    await clickExport(q);
+    const written = posted('svg').filter(body => body.options !== undefined);
+    expect(written).toEqual([{
+      output: 'flat-pattern', format: 'svg', args: { part: 'l' }, options: { layers: { outer: { name: 'CUT' } }, strokeWidth: 0.25 },
+    }]);
+    expect(written[0].options).not.toHaveProperty('bendLines');
+    expect(deliverFileMock.mock.calls[0][1]).toBe('two-flat-pattern.svg');
+  });
+
+  it('against an engine that lists no outputs, still offers the flat pattern and posts the same body', async () => {
+    const { dialog, q, pickFormat, tabs, tab, posted } = mountOutputs([], [flatPart('l', 'L bracket')]);
+    dialog.show(PART_TARGET);
+    await settleFlat();
+    pickFormat('dxf');
+    expect(tabs()).toEqual(['Model view', 'Flat pattern']);
+    tab('Flat pattern').click();
+    // The preview: the part, drawn with the project's table.
+    await vi.waitFor(() => expect(posted('svg')).toEqual([{ output: 'flat-pattern', format: 'svg', args: { part: 'l' } }]));
+    await clickExport(q);
+    expect(posted('dxf')).toEqual([
+      { output: 'flat-pattern', format: 'dxf', args: { part: 'l' }, options: { layers: { outer: { name: 'CUT' } } } },
+    ]);
+  });
+
+  it('on an assembly offers the flat pattern, a file a part with its quantity, and the manifest under JSON', async () => {
+    const both = { ...FLAT, scenes: ['part', 'assembly'] } as OutputSnapshot;
+    const manifest: OutputSnapshot = {
+      id: 'flat-manifest',
+      title: 'Flat pattern manifest',
+      formats: ['json'],
+      from: 'flat-patterns',
+      scenes: ['part', 'assembly'],
+      options: {
+        files: { type: 'radio', label: 'Flat pattern files', default: 'dxf', options: [{ value: 'dxf', label: 'DXF' }, { value: 'svg', label: 'SVG' }] } as never,
+      },
+    };
+    const parts = [
+      { ...flatPart('t', 'tray'), quantity: 2, instances: [{ id: 'inst-0', name: 'tray' }, { id: 'inst-1', name: 'spare' }] },
+      { ...flatPart('p', 'plate (Wide)'), quantity: 1, configuration: 'Wide', instances: [{ id: 'inst-2', name: 'plate' }] },
+    ];
+    const { dialog, q, pickFormat, tabs, tab, pills, form, posted } = mountOutputs([both, manifest], parts, {
+      instances: () => [{ instanceId: 'inst-a', name: 'Housing' }],
+      poseOf: (id) => POSES[id] ?? null,
+      fileBaseName: () => 'rig',
+    });
+    dialog.show({ kind: 'assembly' });
+    await settleFlat();
+    expect(pills()).toEqual(['STEP', 'STL', 'DXF', 'SVG', 'JSON', 'PNG']);
+    pickFormat('dxf');
+    expect(tabs()).toEqual(['Model view', 'Flat pattern']);
+    tab('Flat pattern').click();
+    const select = q<HTMLSelectElement>('flat-part');
+    expect([...select.options].map(option => option.textContent)).toEqual(['tray × 2', 'plate (Wide) × 1', 'All sheet metal parts (one file each)']);
+    q<HTMLButtonElement>('export-btn').click();
+    await vi.waitFor(() => expect(deliverFileMock).toHaveBeenCalledTimes(2));
+    expect(posted('dxf').map(body => body.args)).toEqual([{ part: 't' }, { part: 'p' }]);
+
+    deliverFileMock.mockClear();
+    dialog.show({ kind: 'assembly' });
+    await settleFlat();
+    pickFormat('json');
+    expect(form('flat-manifest').classList.contains('hidden')).toBe(false);
+    await clickExport(q);
+    expect(posted('json')).toEqual([{ output: 'flat-manifest', format: 'json' }]);
+
+    // On a part, the manifest lists the parts unfolded about the faces the flat pane set, as their files are.
+    const onFlange = { part: 't', face: 4 };
+    dialog.setFlatFaces(() => [onFlange]);
+    deliverFileMock.mockClear();
+    dialog.show(PART_TARGET);
+    await settleFlat();
+    pickFormat('json');
+    await clickExport(q);
+    expect(posted('json')[1]).toEqual({ output: 'flat-manifest', format: 'json', args: { fixed: [onFlange] } });
+  });
+
+  it('offers no output to a host that cannot export one', async () => {
+    const { dialog, q, pickFormat } = mount();
+    dialog.show(PART_TARGET);
+    await settleFlat();
+    pickFormat('dxf');
+    expect(q('drawing-kind-section').classList.contains('hidden')).toBe(true);
   });
 });

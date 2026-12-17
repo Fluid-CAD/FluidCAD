@@ -10,9 +10,9 @@ import type { SceneRenderedData } from '../src/fluidcad-server/render-types.ts';
 // rebuilds those statements on the re-render the save triggers, and the next
 // ghost draws the new code. The render cache matches a statement by its type
 // and its values, so without the save's word the old geometry would stay
-// until a value changed or the engine restarted. Over a real workspace: the
+// until a value changed or the engine restarted. Over a real project: the
 // Vite host renders the model with this repo's kernel, the way every editor
-// host's engine does, and the save is what the workspace watcher does with
+// host's engine does, and the save is what the project watcher does with
 // it (index.ts): note the file, then re-render when the render is behind.
 
 const FIXTURES = path.resolve(__dirname, 'fixtures/custom-features');
@@ -24,7 +24,7 @@ const STANDOFF_TALLER = STANDOFF_SOURCE.replace(
   'const { outer, hole } = this.values;\n    const height = this.values.height + 5;',
 );
 
-/** Another workspace feature: a ring beside the plate, its wall from a helper module. */
+/** Another project feature: a ring beside the plate, its wall from a helper module. */
 const COLLAR_SOURCE = [
   `import { Feature, defineFeature } from 'fluidcad/sdk';`,
   `import { BooleanOps, Primitives, ShapeOps } from 'fluidcad/sdk/kernel';`,
@@ -113,7 +113,7 @@ function render(code = modelSource()): Promise<SceneRenderedData | null> {
 }
 
 /**
- * Save a workspace file as the watcher sees it (index.ts): the server hears
+ * Save a project file as the watcher sees it (index.ts): the server hears
  * of it, then the model renders again from the same buffer when the render
  * is behind. Answers that render, or null when none ran.
  */
@@ -328,7 +328,7 @@ describe('a feature module saved with new code', () => {
     expect(topOf((await ghost()).solids)).toBeCloseTo(5 + 17, 4);
   });
 
-  it('rebuilds features named by id, for a feature whose code changed with no workspace module saved', async () => {
+  it('rebuilds features named by id, for a feature whose code changed with no project module saved', async () => {
     await render();
     server.rebuildFeatures(['acme.collar']);
     const rebuilt = await server.recomputeCurrentFile();

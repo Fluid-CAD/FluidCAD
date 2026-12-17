@@ -29,8 +29,11 @@ import { KernelTraps } from "../oc/kernel-traps.js";
 import { BuildError } from "../common/build-error.js";
 import { withUnit } from "../units/registry.js";
 import type { LengthUnit } from "../units/units.js";
-import { debug } from "../common/log.js";
+import { debug, info } from "../common/log.js";
 import { topologyFaceVertices, topologyVertices } from "../selection/vertex-pick.js";
+import type { Solid } from "../common/solid.js";
+import { SheetMetalRules } from "../features/sheet-metal/rules.js";
+import { SheetModel } from "../features/sheet-metal/sheet-model.js";
 
 type RenderEmit = {
   sceneShapes: RenderedShape[];
@@ -127,6 +130,8 @@ export class SceneRenderer {
   private occurrenceIndexes: Map<SceneObject, number> = new Map();
   /** One walk per render pass, once every object has built — see BodyLineage. */
   private lineageKeys: Map<Shape, string> = new Map();
+  /** The scene being rendered when it states sheet metal rules, else null: see `sheetMetalOf`. */
+  private sheetScene: Scene | null = null;
   /** The `<DisplayType> <n>` label of every unnamed row, one pass per render — see DefaultNames. */
   private defaultLabels: Map<SceneObject, string> = new Map();
 
@@ -138,7 +143,7 @@ export class SceneRenderer {
   render(scene: Scene): Scene {
     scene.renderStarting();
     const sceneObjects = scene.getAllSceneObjects();
-    console.log("============ Rendering ==============", sceneObjects.length);
+    info("============ Rendering ==============", sceneObjects.length);
     this.occurrenceIndexes = computeCallSiteOccurrences(sceneObjects);
 
     // Generated parts (generator templates, generated parts' variants) the
@@ -227,6 +232,7 @@ export class SceneRenderer {
     // which call getShapes() scope-less, keep seeing those shapes.
     const renderScope = new Set<SceneObject>(sceneObjects);
     this.lineageKeys = BodyLineage.keysFor(scene.getTimelineObjects(), this.occurrenceIndexes, renderScope);
+    this.readSheetMetalIn(scene);
     this.defaultLabels = DefaultNames.labelsFor(scene.getTimelineObjects());
 
     const prepared = new Map<SceneObject, PreparedShapes>();
@@ -274,7 +280,7 @@ export class SceneRenderer {
    * their own set.
    */
   renderRollback(scene: Scene, rollbackIndex: number, scope?: Set<SceneObject>): Scene {
-    console.log("============ Rollback Rendering ==============", rollbackIndex);
+    info("============ Rollback Rendering ==============", rollbackIndex);
 
     this.occurrenceIndexes = computeCallSiteOccurrences(scene.getAllSceneObjects());
     const rows = scene.getTimelineObjects();
@@ -282,6 +288,7 @@ export class SceneRenderer {
       scope = new Set<SceneObject>(rows.slice(0, rollbackIndex + 1));
     }
     this.lineageKeys = BodyLineage.keysFor(rows, this.occurrenceIndexes, scope);
+    this.readSheetMetalIn(scene);
     this.defaultLabels = DefaultNames.labelsFor(rows);
 
     scene.clearRenderedObjects();
@@ -386,7 +393,7 @@ export class SceneRenderer {
         compound.delete();
       }
     }
-    console.log(`Batched mesh: ${total} shapes in ${buckets.size} bucket(s) in ${(performance.now() - t0).toFixed(1)}ms`);
+    info(`Batched mesh: ${total} shapes in ${buckets.size} bucket(s) in ${(performance.now() - t0).toFixed(1)}ms`);
   }
 
   private prepareRenderedShapes(
@@ -648,7 +655,28 @@ export class SceneRenderer {
       role: shape.role,
       roleIndex: shape.roleIndex,
       provenance: shape.provenance,
+      sheetMetal: this.sheetMetalOf(shape),
     };
+  }
+
+  /**
+   * The sheet metal line of a solid: its thickness and how many walls and
+   * bends it has, as the sheet model reads them. Undefined for a solid that
+   * is no sheet metal part, and in a scene that states no rules at all.
+   */
+  private sheetMetalOf(shape: Shape): RenderedShape['sheetMetal'] {
+    if (!this.sheetScene || !shape.isSolid() || shape.isMetaShape() || shape.isGuideShape()) {
+      return undefined;
+    }
+    const model = SheetModel.of(shape as Solid, this.sheetScene);
+    return SheetModel.isFailure(model)
+      ? undefined
+      : { thickness: model.thickness, walls: model.walls.length, bends: model.bends.length };
+  }
+
+  /** Keep `scene` as the one sheet models are read in, when any of its statements is a `sheetMetal()`. */
+  private readSheetMetalIn(scene: Scene): void {
+    this.sheetScene = scene.getAllSceneObjects().some(object => object instanceof SheetMetalRules) ? scene : null;
   }
 
   private computeVisibility(

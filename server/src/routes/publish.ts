@@ -16,11 +16,11 @@ import { PackageAuthoring, type PackageVersionChange } from '../packages/package
 import type { PackEngine, PackPackageInputs, PackPackageResult } from '../packages/package-builder.ts';
 
 export type PublishRouterOptions = {
-  /** The open workspace, whose package is published. */
-  workspacePath: string;
+  /** The open project, whose package is published. */
+  projectPath: string;
   /** This engine's FluidCAD version. */
   engineVersion: string;
-  /** The workspace's running engine: it evaluates the exports, as `POST /api/pack` packs. */
+  /** The project's running engine: it evaluates the exports, as `POST /api/pack` packs. */
   engine?: PackEngine;
   /** Where the hub URL and the token are read; defaults to `process.env` (tests pass their own). */
   env?: NodeJS.ProcessEnv;
@@ -63,7 +63,7 @@ export type PublishRefusalResponse = { error: string; code: string; details?: un
  * so a sign-in from the Hub panel is seen at once.
  *
  * - `GET /api/publish/package` → `{ package: { name, version } | null,
- *   problem }`: the workspace's block for the dialog's header (U7: the
+ *   problem }`: the project's block for the dialog's header (U7: the
  *   problem sentence when the block can't be read).
  * - `GET /api/publish/status` → `HubPublishStatus` (`{ name, package,
  *   latest }`): the open version, the latest rejection, the latest
@@ -92,14 +92,14 @@ export type PublishRefusalResponse = { error: string; code: string; details?: un
 export function createPublishRouter(options: PublishRouterOptions): Router {
   const router = Router();
   const bridge = new HubBridge({
-    project: options.workspacePath || null,
+    project: options.projectPath || null,
     engineVersion: options.engineVersion,
     env: options.env,
     client: PublishRoutes.CLIENT,
     transport: options.transport,
   });
   const session = new PublishSession({
-    workspacePath: options.workspacePath,
+    projectPath: options.projectPath,
     config: () => bridge.config(),
     version: options.engineVersion,
     env: options.env,
@@ -112,7 +112,7 @@ export function createPublishRouter(options: PublishRouterOptions): Router {
 
   router.get('/publish/package', (_req, res) => {
     try {
-      PublishRoutes.answer(res, PublishSession.packageIn(options.workspacePath) satisfies PublishPackageResponse);
+      PublishRoutes.answer(res, PublishSession.packageIn(options.projectPath) satisfies PublishPackageResponse);
     } catch (err) {
       PublishRoutes.refuse(res, err, bridge);
     }
@@ -120,7 +120,7 @@ export function createPublishRouter(options: PublishRouterOptions): Router {
 
   router.get('/publish/status', async (_req, res) => {
     try {
-      const { package: info, problem } = PublishSession.packageIn(options.workspacePath);
+      const { package: info, problem } = PublishSession.packageIn(options.projectPath);
       if (!info) {
         PublishRoutes.notAPackage(res, problem);
         return;
@@ -171,7 +171,7 @@ export function createPublishRouter(options: PublishRouterOptions): Router {
       return;
     }
     try {
-      const { package: info, problem } = PublishSession.packageIn(options.workspacePath);
+      const { package: info, problem } = PublishSession.packageIn(options.projectPath);
       if (!info) {
         PublishRoutes.notAPackage(res, problem);
         return;
@@ -192,7 +192,7 @@ export function createPublishRouter(options: PublishRouterOptions): Router {
       return;
     }
     try {
-      PublishRoutes.answer(res, PackageAuthoring.bumpVersion(options.workspacePath, spec.trim()) satisfies PublishVersionResponse);
+      PublishRoutes.answer(res, PackageAuthoring.bumpVersion(options.projectPath, spec.trim()) satisfies PublishVersionResponse);
     } catch (err) {
       PublishRoutes.refuse(res, err, bridge);
     }
@@ -238,7 +238,7 @@ class PublishRoutes {
     res.json(body);
   }
 
-  /** The status and withdraw routes outside a package workspace: the pack's own codes, so the dialog reads one rule. */
+  /** The status and withdraw routes outside a package project: the pack's own codes, so the dialog reads one rule. */
   static notAPackage(res: Response, problem: string | null): void {
     const body: PublishRefusalResponse = problem
       ? { error: `${problem} Fix it, then try again.`, code: 'bad-config' }

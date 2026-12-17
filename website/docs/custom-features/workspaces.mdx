@@ -1,0 +1,456 @@
+---
+sidebar_label: "Workspaces"
+title: "Custom Workspaces"
+sidebar_position: 6
+---
+
+# Custom Workspaces
+
+A workspace is a pane of the app that a package fills with its own page: a table of the model's parts, a nesting layout, a step list. FluidCAD seats it beside the model, draws its title bar, and runs the page in a sandboxed frame. The page talks to FluidCAD through one object, `window.fluidcad.workspace`.
+
+A workspace has three pieces:
+
+- **A declaration** in the `package` block of the package's `fluidcad.json`: the title, the page, the title bar's buttons, and what the page may read. FluidCAD reads it without running any of the package's code, so the buttons exist before the page loads.
+- **A page**: an HTML file in the package's `ui/` folder, with its scripts, styles and pictures beside it.
+- **The engine side**, when the page needs data about the model: a [provider](/docs/custom-features/providers-and-outputs) the page asks, and an output it opens in the Export dialog. The page computes nothing about the geometry itself.
+
+This page adds a **Parts list** workspace to `@acme/parts-summary`, the package of [Providers and Outputs](/docs/custom-features/providers-and-outputs): a table of the model's parts, drawn from the `parts` provider and refreshed on every render.
+
+Workspaces need FluidCAD 0.2.0 or newer.
+
+## Where it lives
+
+```
+parts-summary/
+├── fluidcad.json                    ← the package block, with "workspaces"
+├── providers/
+│   └── parts-summary.provider.js
+├── ui/                              ← the pages, and everything they load
+│   ├── parts-list.html
+│   ├── parts-list.js
+│   └── icons/
+│       ├── list.svg
+│       └── refresh.svg
+└── bench.part.js                    ← a test model: never packed
+```
+
+- `ui/` holds HTML, CSS, JavaScript, JSON, pictures (SVG, PNG, JPEG, GIF, WebP, AVIF) and fonts (WOFF, WOFF2, TTF, OTF), in subfolders if you like. A file of another type stops packing.
+- One file may be up to 4 MB, and the folder 16 MB and 500 files.
+- The whole folder ships when the package declares a workspace. A page names its scripts and pictures in HTML, so nothing is left out by an import scan.
+- The scripts in `ui/` are page code. A feature, part or provider can't import one.
+- Nothing directly in `ui/` may be named `_fluidcad`. That name is FluidCAD's: every page finds the [stylesheet FluidCAD lends it](#the-stylesheet) there.
+
+## The declaration
+
+```json title="fluidcad.json"
+{
+  "package": {
+    "name": "@acme/parts-summary",
+    "version": "1.1.0",
+    "permissions": ["scene:read"],
+    "workspaces": [
+      {
+        "id": "list",
+        "title": "Parts list",
+        "entry": "ui/parts-list.html",
+        "icon": "ui/icons/list.svg",
+        "rail": true,
+        "scenes": ["part"],
+        "when": "parts",
+        "whenMissing": "This model has no solid to list.",
+        "commands": [
+          { "id": "refresh", "title": "Read the model again", "label": "Refresh", "icon": "ui/icons/refresh.svg" }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "export-table",
+        "title": "Export parts table",
+        "icon": "ui/icons/list.svg",
+        "toolbar": "detail",
+        "context": "part",
+        "run": { "output": "parts-table" }
+      }
+    ]
+  }
+}
+```
+
+A misspelt key, a file the package doesn't ship, or an id used twice stops packing with a sentence that names it.
+
+### `workspaces`
+
+| Key | Meaning |
+|---|---|
+| `id` | Required. A plain id: letters, digits, `-` and `_`, starting with a letter (dots may join several such words). Unique among the package's workspaces. Outside the package it is `@acme/parts-summary:list`. |
+| `title` | Required. The title bar's text, at most 60 characters. |
+| `entry` | Required. The page: a path under `ui/` ending in `.html` or `.htm`. |
+| `slot` | `split` (the default) seats the workspace beside the model. `full` puts it in the model's place; only a [document](#documents) opens a `full` workspace. |
+| `scenes` | The models it applies to: `["part"]`, `["assembly"]`, or both when left out. |
+| `when` | A fact the model must hold for the workspace to open: one FluidCAD tells (`sheetMetal`, `mates`, `sectionView`), or the plain id of one of the package's own providers that has a [`fact`](/docs/custom-features/providers-and-outputs#a-provider). |
+| `whenMissing` | What the launcher says while `when` doesn't hold. |
+| `icon` | The launcher's picture: a path under `ui/` to an SVG or PNG. |
+| `rail` | `true` gives the workspace a button in the side rail. It needs an `icon`. |
+| `split` | `{ "ratio": 0.6, "stackedRatio": 0.5 }`: the model's share of the width side by side, and of the height when stacked. Each from 0.22 to 0.78. |
+| `commands` | The title bar's buttons, at most 8 ([below](#title-bar-buttons)). |
+
+A `split` workspace opens from **Find**, where it is listed by its title under the package's name, and from its rail button when it has one. While the package can't be used, or `when` doesn't hold, the launcher is greyed and says why.
+
+### Title bar buttons
+
+FluidCAD draws the title bar: the title, the buttons declared here, and the close button. The page is the body only.
+
+| Key | Meaning |
+|---|---|
+| `id` | Required. Plain, unique among the workspace's buttons. |
+| `title` | Required. The tooltip. |
+| `icon` | Required. A path under `ui/` to an SVG or PNG. |
+| `label` | Text shown beside the icon. |
+| `toggle` | `true` for a button that stays pressed. The page sets its look with `command(id).set({ pressed })`. |
+| `keywords` | Extra words **Find** matches. |
+| `shortcut` | The keys that press it: lowercase letters typed in turn (`fp`), or modifiers and a key joined by `+` (`mod+shift+e`; `mod` is Ctrl or ⌘). The app's own shortcuts win over a package's. |
+| `pick` | Makes the button open the [part picker](#parts-the-user-picks): `{ "kinds": ["part"], "multiple": true, "quantities": true, "hint": "…" }`. |
+
+A press is sent to the page as the `command` event. A button with `pick` opens the picker instead, and the page hears `parts-picked`.
+
+### `commands`
+
+A command exists while the workspace is closed. It runs no package code: `run` names what FluidCAD does.
+
+| Key | Meaning |
+|---|---|
+| `id` | Required. Plain, unique among the package's commands. |
+| `title` | Required. Its name in **Find**, and the caption of its toolbar button. |
+| `run` | Required. `{ "workspace": "list", "args": { … } }` opens that workspace of the package and hands the page the command's id and `args`. `{ "output": "parts-table", "args": { … } }` opens the Export dialog on an [output](/docs/custom-features/providers-and-outputs#an-output). |
+| `tip` | The tooltip. |
+| `icon` | A path under `ui/` to an SVG or PNG. |
+| `keywords` | Extra words **Find** matches. |
+| `context` | `part` or `assembly`: the kind of model it is offered in. Both when left out. |
+| `toolbar` | The toolbar group its button sits in. It needs an `icon`. Left out, the command is reached from **Find** only. |
+| `shortcut` | As for a title bar button. |
+
+`toolbar` takes one of the app's groups, and the button goes at the end of it: `create`, `modify`, `detail`, `repeat`, `boolean`, `transform`, `curves`, `surfaces`, `sheet-metal` in a part, and `insert`, `mate`, `relation` in an assembly. Any other plain name makes a group of the package's own, after the app's groups.
+
+### `permissions`
+
+One list for the package. Every workspace of it gets the same.
+
+| Name | What the page may do |
+|---|---|
+| (none) | Draw in its frame, drive its title bar buttons, close itself, keep its own state, follow the theme, open the Export dialog on an output, read and write the [document](#documents) it was opened on, and ask the user to [pick parts](#parts-the-user-picks). |
+| `scene:read` | Be told of each render (the file on screen and each feature's id, type and name), ask any provider, take pictures of the model on screen and read its parameters. |
+| `selection` | See what the user points at and selects in the 3D view, clear the selection, light up faces and edges, and ask the user to click on the model. |
+
+`source:write`, `files` and `network` are reserved names: declaring one stops packing.
+
+Whoever installs the package reads these as sentences in the install dialog, under **Workspaces**, and again in **Settings ▸ Packages** and the project's **Packages** dialog.
+
+:::caution
+Permissions bound the page, not the package. A package's features, parts and providers run in the FluidCAD engine with the user's permissions, whatever its workspaces may do.
+:::
+
+## The page
+
+```html title="ui/parts-list.html"
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Parts list</title>
+  <link rel="stylesheet" href="_fluidcad/workspace-kit.css">
+</head>
+<body>
+  <table>
+    <thead><tr><th>Part</th><th>Solids</th><th>Size</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p id="note"></p>
+  <script src="parts-list.js"></script>
+</body>
+</html>
+```
+
+```js title="ui/parts-list.js"
+const workspace = window.fluidcad.workspace;
+const rows = document.getElementById('rows');
+const note = document.getElementById('note');
+
+// Ask the package's provider about the model on screen, and draw its answer.
+async function refresh() {
+  try {
+    const parts = await workspace.request('data.query', { provider: '@acme/parts-summary:parts' });
+    rows.replaceChildren(...(parts ?? []).map((part) => {
+      const row = document.createElement('tr');
+      for (const text of [part.name, part.solids, part.size.join(' × ')]) {
+        row.insertCell().textContent = text;
+      }
+      return row;
+    }));
+    note.textContent = '';
+  } catch (error) {
+    // error.code is 'failed', 'denied', 'busy', …; error.message is a sentence.
+    note.textContent = error.message;
+  }
+}
+
+// `ready` resolves once FluidCAD has answered the page's hello.
+workspace.ready.then(refresh);
+// A render: the model changed.
+workspace.on('scene', refresh);
+// The title bar's Refresh button.
+workspace.on('command', ({ id }) => {
+  if (id === 'refresh') {
+    refresh();
+  }
+});
+```
+
+- **Nothing to import.** FluidCAD puts its client first in every page it serves, before the page's own scripts. It always matches the FluidCAD the page runs in.
+- **Paths are relative to the page.** `parts-list.js` and `icons/list.svg` load from the package's own `ui/`.
+- **The page runs only while the workspace is open.** Closing the workspace removes the frame. What the page wants back next time, it keeps with [`state` or `session`](#keeping-values).
+- **No `hide` or `resize` event.** A page learns its size from its own window (`innerWidth`, the `resize` event).
+
+### What the frame can't do
+
+The page runs in a sandboxed frame with an opaque origin and no network:
+
+- No `fetch`, `XMLHttpRequest`, `WebSocket` or `EventSource`, to FluidCAD's server or anywhere else.
+- No `localStorage`, `IndexedDB` or cookies.
+- No frames, no workers, no new windows, no form posts.
+- No file of another package, and nothing from the network: scripts, styles, pictures and fonts load from the package's own `ui/` only. Inline scripts and styles, and `data:` pictures and fonts, are allowed.
+- A page that navigates its frame elsewhere is taken down, and the workspace shows **The page tried to leave** with a **Reload** button.
+- A page that doesn't start within 5 seconds shows **The workspace did not start**.
+
+A script error or a blocked load is shown as the workspace's error badge.
+
+### The stylesheet
+
+`_fluidcad/workspace-kit.css` (`../_fluidcad/workspace-kit.css` from a subfolder of `ui/`) gives text, buttons (`<button class="primary">` for the main one), fields, selects and tables the look of the app. It loads no font and every rule is wrapped in `:where()`, so the page's own rules always win.
+
+FluidCAD sets the app's colour variables (`--color-base-100`, `--color-base-content`, `--color-primary`, …) and `color-scheme` on the page's root, and sets them again when the user changes the theme. A page styled with those variables follows the app, with or without the stylesheet.
+
+## `window.fluidcad.workspace`
+
+| Member | What it does |
+|---|---|
+| `ready` | A promise of `{ api, workspace: { id, title }, permissions, theme, layout, show, scene }`: everything the page needs for its first draw. `scene` is the last render, or `null` without `scene:read`. |
+| `request(method, params)` | A call. Resolves to the answer, or rejects with an `Error` that carries a `code`. |
+| `on(name, listener)` | Listens to an event. Returns the function that stops listening. |
+| `close()` | Closes the workspace. |
+| `state.get(key, fallback)` / `state.set(key, value)` | Values kept for the project. |
+| `session.get(key, fallback)` / `session.set(key, value)` | Values kept for the model file on screen. |
+| `command(id).set({ pressed, hidden })` | Changes how a title bar button looks. |
+| `document.read()` / `document.write(text)` | The [document](#documents) the workspace was opened on. |
+| `parts.pick(options)`, `parts.describe(part)`, `parts.picked()`, `parts.forget(parts)` | [Parts the user picks](#parts-the-user-picks). |
+| `model.screenshot(options)`, `model.parameters()`, `model.build(options)` | [Pictures, parameters and builds](#pictures-parameters-and-builds). |
+| `theme`, `layout` | As last told: `{ name, scheme, vars }` and `{ stacked }`. |
+
+`ready.show` is `{ args }`, what the workspace was opened with:
+
+- `null` from the launcher.
+- `{ command, args }` from a command of the package: its plain id and the `args` of its `run`.
+- `{ document, subject }` from a document's tab.
+
+A workspace already open hears the `show` event instead.
+
+### Requests
+
+| Method | Params → answer | Permission |
+|---|---|---|
+| `workspace.close` | none | |
+| `command.set` | `{ id, pressed?, hidden? }` | |
+| `state.set`, `session.set` | `{ key, value }` | |
+| `outputs.open` | `{ id, args? }`: the Export dialog on that output | |
+| `data.query` | `{ provider, args? }` → the provider's answer, or `null` | `scene:read` |
+| `selection.get` | → `[{ shapeId, sub: { type, index }, instanceId }]` | `selection` |
+| `selection.clear` | none | `selection` |
+| `model.highlight` | `{ entries: [{ shapeId, kind, index, instanceId?, color?, dim? }] }` | `selection` |
+| `model.pick` | `{ hint }` → `{ pick }` | `selection` |
+| `model.endPick` | `{ pick }` | `selection` |
+| `document.read`, `document.write` | → `{ text }`; `{ text }` | |
+| `parts.pick`, `parts.describe`, `parts.picked`, `parts.forget` | [below](#parts-the-user-picks) | |
+| `model.screenshot`, `model.parameters` | [below](#pictures-parameters-and-builds) | `scene:read` |
+| `model.build`, `model.release` | [below](#building-off-screen) | |
+
+The members of `window.fluidcad.workspace` send these for you; `request` is there for the ones without a member.
+
+- `data.query` takes a provider's full id, `@acme/parts-summary:parts`. It can ask any registered provider, FluidCAD's own (`flat-patterns`) and other packages' included.
+- `model.highlight` lights faces and edges in the 3D view: `kind` is `face` or `edge`, `color` a hex colour (`#e5484d`), `dim` draws it faint. At most 2,000 entries; an empty list clears them.
+- `model.pick` shows `hint` over the model under the workspace's title and sends each click as a `pick` event. A frame holds one pick at a time. It stays armed until `model.endPick`, <kbd>Esc</kbd> (`pick-cancelled`) or the workspace closing.
+
+A refusal's `code`:
+
+| Code | Meaning |
+|---|---|
+| `denied` | The package didn't declare the permission. |
+| `unknown-method` | This FluidCAD has no such method. |
+| `bad-params` | The params don't read; the message says which. |
+| `busy` | Too much at once: more than 32 requests in flight or 200 in a second. |
+| `failed` | FluidCAD couldn't do it; the message is its sentence, such as a provider refusing its arguments. |
+| `timeout` | No answer in 30 seconds. |
+
+### Events
+
+| Event | Data | Permission |
+|---|---|---|
+| `show` | `{ args }`: opened again while open | |
+| `layout` | `{ stacked }`: beside the model, or under it on a narrow window | |
+| `theme` | `{ name, scheme, vars }` | |
+| `command` | `{ id }`: a title bar button was pressed | |
+| `state` | `{ state }`: the project's values were restored | |
+| `session` | `{ sessionValues }`: another model file came on screen | |
+| `scene` | The render, or `null` | `scene:read` |
+| `active-row` | `{ id }` or `null`: the timeline's active row | `scene:read` |
+| `selection` | As `selection.get` answers | `selection` |
+| `hover` | `{ shapeId, sub }` | `selection` |
+| `pick` | `{ pick, shapeId, sub }` | `selection` |
+| `pick-cancelled` | `{ pick }` | `selection` |
+| `parts-picked` | `{ button, picked }` | |
+| `picks-changed` | `{ picked }` | |
+| `model-built`, `model-changed` | [Building off screen](#building-off-screen) | |
+
+A `scene` is:
+
+```js
+{
+  filePath: 'bench.part.js',        // from the project's root; null when not known
+  kind: 'part',                     // or 'assembly'
+  facts: ['@acme/parts-summary:parts'],
+  complete: true,                   // false when rolled back or stopped at a breakpoint
+  activeRow: null,
+  rows: [{ id, type, name, parentId }]   // the file's statements; empty for an assembly
+}
+```
+
+A page is told ids, types and names, never shapes or meshes. What it needs of the geometry, a provider computes. A page is never told an absolute path.
+
+### Keeping values
+
+- `state` is kept for the project, on this computer, across restarts.
+- `session` is kept for the model file on screen while the app is open. When another file comes on screen the page hears `session`, and `session.get` reads that file's values from then on.
+
+`get` is synchronous: the client holds the values. Each store holds at most 256 KB as JSON, and a key at most 128 characters.
+
+## Parts the user picks
+
+A workspace reads the project's other parts only when the user hands them over. No permission is needed: as with a browser's file dialog, the page learns only what was chosen.
+
+```js
+button.addEventListener('click', async () => {
+  const answer = await workspace.parts.pick({ kinds: ['part'], multiple: true, quantities: true, hint: 'Choose the parts to list' });
+  if (answer) {
+    // [{ path, exportName, kind, name, quantity }]
+    show(answer.picked);
+  }
+});
+```
+
+- `parts.pick` opens the part picker and resolves when the user closes it, to `{ picked }` or `null` when cancelled. Call it in a click's handler: it is refused anywhere else.
+- A title bar button declared with `pick` opens the same picker; the page hears `parts-picked` with `{ button, picked }`.
+- `parts.describe({ path, exportName })` answers a picked part's `parameters`, `configurations`, `unit` and `thumbnail` (a PNG data URL, or `null`).
+- FluidCAD keeps the picks for the workspace and the document it was opened on, across restarts. The title bar lists them, and the user can remove any there. A page that starts asks `parts.picked()` for what it still holds.
+- `parts.forget(parts)` gives picks up; with no argument, all of them.
+- `picks-changed` carries the whole list when it changes by anything but the page's own pick or forget: a removal in the title bar, a picked file renamed or deleted.
+- A workspace holds at most 256 picks for a document.
+
+## Pictures, parameters and builds
+
+With `scene:read`:
+
+- `model.screenshot({ width, height, view, transparent, fitToModel })` resolves to `{ png }`, a `data:image/png;base64,` URL an `<img>` shows as it is. Each side is 16 to 2048 pixels. `view` is `front`, `back`, `left`, `right`, `top`, `bottom` or an isometric (`iso-ftr`, `iso-fbr`, `iso-ftl`, `iso-fbl`, `iso-btr`, `iso-bbr`, `iso-btl`, `iso-bbl`); left out, the picture looks the way the user does. The user's view doesn't move.
+- `model.parameters()` resolves to `{ file, kind, unit, parameters, configuration, configurations, globals }`: each `param()` of the model with the value the user sees, its [configuration](/docs/part/configurations) rows and the one showing, and the [project's parameters](/docs/extra/global-parameters).
+
+Neither changes anything.
+
+### Building off screen
+
+`model.build(options)` builds a model without changing what the user sees: the scene, the camera and the files stay as they are.
+
+```js
+const model = await workspace.model.build({
+  params: { Width: 60 },
+  configuration: 'Large',
+  queries: [{ provider: '@acme/parts-summary:parts' }],
+});
+if (model.state === 'rendered') {
+  const parts = await model.query('@acme/parts-summary:parts');
+  const { png } = await model.screenshot({ width: 320, height: 240 });
+}
+model.release();
+```
+
+| Option | Meaning |
+|---|---|
+| `model` | `{ path, exportName }` of a part the user picked for the workspace. It is built from its file's own values and needs no permission. Left out, the model on screen is built from what the user sees, which needs `scene:read`. |
+| `params` | Values by `param()` name, put on top. At most 200. |
+| `configuration` | A row of the model's configurations, or `Default`. |
+| `queries` | Up to 8 providers, `[{ provider, args }]`, answered while the model is built, so that asking them afterwards costs nothing. |
+
+- `build()` waits with no time limit: builds run one at a time, behind the user's own renders.
+- It resolves to the outcome. With `state` `rendered` or `build-error` (it built, some features failed): `kind`, `unit`, `facts`, `complete`, `configuration`, `unusedParams`, `bounds`, `solidCount`, `durationMs` and `errors`. With `compile-error`: `message`.
+- It rejects with `code` `refused` (a row or export the model doesn't have, a file no longer there) or `cancelled`.
+- The built model has `screenshot(options)`, `parameters()`, `query(provider, args)` and `release()`. A query not named in `queries` builds the model again with it added.
+- The page hears `model-changed` with `{ model }` when a file the model was built from changes on disk. Build again for the new files.
+- A frame holds at most 64 built models, 16 of them waiting. Release the ones you are done with; all go with the frame.
+
+## Documents
+
+A package can declare a kind of file that opens one of its workspaces: a nesting job, a build guide.
+
+```json
+"documents": [
+  {
+    "id": "job",
+    "suffix": ".cutjob.json",
+    "title": "Cut job",
+    "workspace": "job",
+    "subject": "none",
+    "template": "ui/templates/new.cutjob.json"
+  }
+]
+```
+
+| Key | Meaning |
+|---|---|
+| `id` | Required. Plain, unique among the package's documents. |
+| `suffix` | Required. `.<word>.js` for a code document or `.<word>.json` for a data document, the word in lowercase letters, digits and `-`. Never one of FluidCAD's own (`.part.js`, `.assembly.js`, …). |
+| `title` | Required. What one file of the kind is called: "Cut job". At most 60 characters. |
+| `workspace` | Required. The workspace it opens, by its plain id. |
+| `subject` | How a file names the model it is about: `import` (a code document, by its first import of a model file), `field` (a data document, by the path in its `"model"` field) or `none` (the default). |
+| `icon` | A path under `ui/` to an SVG or PNG. |
+| `template` | What a new file starts as: a path under `ui/`, of the document's own type. |
+
+- A file with the suffix is listed among the project's files, and the top bar's **+** offers to create one from the template.
+- Opening its tab opens the workspace on it. The page is shown `{ document, subject }`, each a path from the project's root.
+- A document about a model (`import`, `field`) opens a `split` workspace, and FluidCAD puts that model on screen beside it. A document about no model opens a `full` workspace, in the model's place. The other pairings stop packing.
+- `document.read()` resolves to `{ text }`, and `document.write(text)` saves the file as the editor does, up to 8 MB. They reach that one file only, and are refused in a workspace no document opened.
+- Two packages can't take the same suffix. The first keeps it.
+
+## Trying it
+
+A workspace is tried in the package's own project, before it is packed:
+
+1. Open the package. FluidCAD reads the `package` block of its `fluidcad.json` and serves the pages from its `ui/` folder as they are on disk.
+2. Open the workspace from **Find**, or from its rail button.
+3. Edit a file in `ui/`, then press **Reload** in the workspace's title bar. That button is FluidCAD's and shows only in the package's own project.
+
+Open a test model at the root (`bench.part.js`) to have a scene to read.
+
+## Packing
+
+Packing a package that declares a workspace ([Making a package](/docs/packages#making-a-package)):
+
+- Checks the declaration: every key, every id, every path under `ui/`, and that `when` names a fact FluidCAD tells or one of the package's providers with a `fact`.
+- Ships the whole `ui/` folder, within its limits.
+- Writes the workspace API version the package was packed against into the manifest. A FluidCAD with an older API leaves that package's workspaces closed, saying a newer FluidCAD is needed; its features and parts still work.
+- Needs a `minEngine` of 0.2.0 or newer, and refuses a lower one.
+- Adds a line to the summary:
+
+```text
+  ui/         1 workspace: list
+```
+
+A `ui/` folder in a package that declares no workspace is a warning, and stays out of the package.
+
+A workspace's pages are also left closed while one of the package's provider modules fails to load: they would ask what it can't answer.

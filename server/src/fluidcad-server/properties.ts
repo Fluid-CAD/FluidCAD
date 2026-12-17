@@ -52,7 +52,7 @@ function stripVirtual(location: SourceLocation): SourceLocation {
  * Every property of every part the scene built, in build order. Only a part
  * the render located can carry properties the panel can edit, so parts
  * without a source location are skipped. Duck-typed on `getType() === 'part'`
- * like every other server read of a workspace's own fluidcad objects.
+ * like every other server read of a project's own fluidcad objects.
  */
 export function collectSceneProperties(scene: { getAllSceneObjects?: () => unknown[] }): ScenePropertyDefinition[] {
   const out: ScenePropertyDefinition[] = [];

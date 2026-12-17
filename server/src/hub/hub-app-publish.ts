@@ -33,7 +33,7 @@ import { HubTransport } from './hub-transport.ts';
  * The archive is packed once: the publisher's `confirm` callback is
  * parked on a promise the page's confirm or cancel settles, and the
  * publisher's own `finally` removes the scratch directory when the
- * session ends, whichever way. Packing goes through the workspace's
+ * session ends, whichever way. Packing goes through the project's
  * running engine (`engine`, as `POST /api/pack` packs), so an unsaved
  * editor buffer is refused with the pack route's sentence
  * (`unsaved-changes`). One session at a time per engine: a second
@@ -120,7 +120,7 @@ export type HubAppPublishRequest = {
   dryRun?: boolean;
 };
 
-/** `GET /api/publish/package`: the dialog's header (U7: a broken block is still a package workspace, with its problem as the first refusal). */
+/** `GET /api/publish/package`: the dialog's header (U7: a broken block is still a package project, with its problem as the first refusal). */
 export type HubAppPublishPackage = {
   /** The `package` block's identity, when it reads. */
   package: { name: string; version: string } | null;
@@ -129,15 +129,15 @@ export type HubAppPublishPackage = {
 };
 
 export type HubAppPublishOptions = {
-  /** The open workspace: whose package is published. */
-  workspacePath: string;
+  /** The open project: whose package is published. */
+  projectPath: string;
   /** Which hub, resolved at each call (the bridge's own `config()`); a bad URL throws `HubConfigError`. */
   config: () => HubConfig;
   /** This FluidCAD's version: the manifest's `engine`, the user agent, the hub's `minCliVersion` check. */
   version: string;
   /** Where the token is read (`HubCredentials.read`); defaults to `process.env`. */
   env?: NodeJS.ProcessEnv;
-  /** The workspace's running engine, which evaluates the exports (and refuses an unsaved buffer); omitted, one boots in process. */
+  /** The project's running engine, which evaluates the exports (and refuses an unsaved buffer); omitted, one boots in process. */
   engine?: PackEngine;
   /** Tests: packs instead of {@link packPackage}. */
   pack?: (inputs: PackPackageInputs) => Promise<PackPackageResult>;
@@ -185,13 +185,13 @@ export class PublishSession {
   constructor(private readonly options: HubAppPublishOptions) {}
 
   /**
-   * The workspace's package identity for the dialog's header, read as the
+   * The project's package identity for the dialog's header, read as the
    * packages overview reads it (`ProjectPackages.identity`): the block's
    * name and version, else its problem sentence, neither for a plain
    * project.
    */
-  static packageIn(workspacePath: string): HubAppPublishPackage {
-    const config = readProjectConfig(workspacePath);
+  static packageIn(projectPath: string): HubAppPublishPackage {
+    const config = readProjectConfig(projectPath);
     if (config.package) {
       return { package: { name: config.package.name, version: config.package.version }, problem: null };
     }
@@ -332,7 +332,7 @@ export class PublishSession {
         return result;
       });
       const result = await publisher.publish({
-        workspacePath: this.options.workspacePath,
+        projectPath: this.options.projectPath,
         notes: run.state.notes,
         dryRun: run.state.dryRun,
         onProgress: (progress) => PublishSession.advance(run, progress),
@@ -441,7 +441,7 @@ export class PublishSession {
     });
   }
 
-  /** Packing with the workspace's running engine, as `POST /api/pack` packs. */
+  /** Packing with the project's running engine, as `POST /api/pack` packs. */
   private pack(inputs: PackPackageInputs): Promise<PackPackageResult> {
     if (this.options.pack) {
       return this.options.pack(inputs);

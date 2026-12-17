@@ -4,32 +4,32 @@ import os from 'os';
 import path from 'path';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
 
-// A workspace with no `init.js` has no engine, so every render path returns
+// A project with no `init.js` has no engine, so every render path returns
 // null. That null used to reach the UI as *nothing at all* — no
 // `scene-rendered`, no error — leaving the page on "Loading model…" forever
 // with nothing to act on. The server has to be able to say why instead.
 
-describe('a workspace with no engine', () => {
+describe('a project with no engine', () => {
   it('explains itself instead of failing silently', async () => {
-    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-no-init-'));
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-no-init-'));
     try {
       const server = new FluidCadServer();
-      await server.init(workspace);
+      await server.init(project);
 
       const reason = server.describeMissingEngine();
       expect(reason).toBeTruthy();
       expect(reason).toContain('init.js');
       // Actionable, not just descriptive: it names the command and the place.
       expect(reason).toContain('fluidcad init');
-      expect(reason).toContain(workspace);
+      expect(reason).toContain(project);
 
       // And the render that follows still answers null, which is what the
       // caller turns into the visible error.
-      const file = path.join(workspace, 'part.fluid.js');
+      const file = path.join(project, 'part.fluid.js');
       fs.writeFileSync(file, '// nothing to build\n');
       expect(await server.processFile(file)).toBeNull();
     } finally {
-      fs.rmSync(workspace, { recursive: true, force: true });
+      fs.rmSync(project, { recursive: true, force: true });
     }
   });
 });

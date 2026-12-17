@@ -18,7 +18,7 @@ import { PackageProject } from './package-project.ts';
 // files is refused with one sentence, whichever path it takes — the edit
 // dispatch, a route's own host message, a route with a side effect before
 // its edit, or the file routes writing into a project copy. A fork of a
-// package elsewhere in the workspace stays ordinary, editable code.
+// package elsewhere in the project stays ordinary, editable code.
 
 let project: PackageProject;
 let kit: string;
@@ -82,7 +82,7 @@ beforeEach(async () => {
     loadGlobalMaterials: async () => ({ 'house-pla': { name: 'House PLA', density: 1.3 } }),
   }));
   app.use('/api', createSketchEditsRouter(fakeServer, send, project.root, dispatcher));
-  app.use('/api', createFilesRouter({ workspacePath: project.root, openFile: async () => {} }));
+  app.use('/api', createFilesRouter({ projectPath: project.root, openFile: async () => {} }));
   app.use('/api', PackageEditGuard.errorHandler());
   server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -115,7 +115,7 @@ describe('the edit dispatch', () => {
     expect(await dispatcher.send(spec(`${kit}/parts/spacer.part.js`))).toEqual({ error: SENTENCE });
     expect(await dispatcher.send(spec(`${copy}/parts/spacer.part.js`))).toEqual({ error: SENTENCE });
     expect(relayed).toEqual([]);
-    // A workspace file, and a fork, go through.
+    // A project file, and a fork, go through.
     expect(await dispatcher.send(spec(project.at('model.part.js')))).toEqual({});
     expect(await dispatcher.send(spec(project.at('vendor/kit/parts/spacer.part.js')))).toEqual({});
     expect(relayed.map(msg => msg.spec.filePath)).toEqual([project.at('model.part.js'), project.at('vendor/kit/parts/spacer.part.js')]);

@@ -15,7 +15,7 @@ import {
   type ParamRowDefinition,
 } from './param-row';
 
-/** The file a workspace with no params file yet gets from the +. */
+/** The file a project with no params file yet gets from the +. */
 export const DEFAULT_PARAMS_FILE = 'project.params.js';
 
 const PANEL_TITLE = 'Global Parameters';
@@ -248,7 +248,7 @@ export class GlobalParamsPanel {
   }
 
   /**
-   * Nothing to list — before the first fetch answers, or in a workspace
+   * Nothing to list — before the first fetch answers, or in a project
    * with no params file. The + is still there: it creates the file.
    */
   private renderEmpty(loading: boolean): void {

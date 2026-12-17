@@ -1,25 +1,26 @@
 import { ICON_CUBE, ICON_FILE_CODE, ICON_FOLDER, ICON_PUZZLE, ICON_SLIDERS } from '../ui/icons';
-import { listWorkspaceFiles, type FileKind, type WorkspaceFileEntry } from './editor-api';
+import { listProjectFiles, type FileKind, type ProjectFileEntry } from './editor-api';
+import { FileKinds } from './file-kinds';
 import { fuzzyScore } from './fuzzy-score';
 import { ASSEMBLY_ACCENT, splitModelName } from './model-name';
 
 /**
- * The `+` picker: a fuzzy filter over the workspace's source files, plus an
+ * The `+` picker: a fuzzy filter over the project's source files, plus an
  * offer to create a name that doesn't exist yet. This is the whole
  * file-opening surface — there is no tree
  * (`docs/desktop/05-editor-surface-design.md`).
  *
- * Deliberately workspace-only. The spec floated a "Browse…" row for files
- * outside the workspace; dropped (2026-08-15) — `api/files/*` enforces a
- * workspace boundary on purpose, and a model importing an outside file
- * wouldn't resolve through Vite's workspace root anyway.
+ * Deliberately project-only. The spec floated a "Browse…" row for files
+ * outside the project; dropped (2026-08-15) — `api/files/*` enforces a
+ * project boundary on purpose, and a model importing an outside file
+ * wouldn't resolve through Vite's project root anyway.
  *
  * Built on the dropdown idiom `timeline-panel.ts` and `shapes-panel.ts`
  * already use, rather than a third popover style.
  */
 
 export interface QuickOpenHandlers {
-  /** Open an existing workspace file as a tab. */
+  /** Open an existing project file as a tab. */
   onOpen(entry: { path: string; absPath: string; kind: FileKind }): void;
   /** Create `relPath` and open it. */
   onCreate(relPath: string): void;
@@ -30,28 +31,19 @@ export interface QuickOpenHandlers {
 /**
  * What the query offers to create when nothing answers to it yet. A bare
  * name is offered as each kind of file a project is made of — `type` says
- * which — while a name spelled with its extension is created as typed.
+ * which: a file kind's id (`FileKinds`) — while a name spelled with its
+ * extension is created as typed.
  */
-type CreateTarget = { kind: 'file' | 'folder'; path: string; type?: CreateType };
-
-type CreateType = 'part' | 'assembly' | 'params' | 'feature';
+type CreateTarget = { kind: 'file' | 'folder'; path: string; type?: string };
 
 /** A row of the list: an existing file to open, or a name to create. */
-type Row = { kind: 'open'; file: WorkspaceFileEntry } | { kind: 'create'; target: CreateTarget };
+type Row = { kind: 'open'; file: ProjectFileEntry } | { kind: 'create'; target: CreateTarget };
 
-/** The file each offer for a bare name creates, in the order they are listed. */
-const CREATE_TYPES: ReadonlyArray<{ type: CreateType; suffix: string; label: string }> = [
-  { type: 'part', suffix: '.part.js', label: 'part' },
-  { type: 'assembly', suffix: '.assembly.js', label: 'assembly' },
-  { type: 'params', suffix: '.params.js', label: 'global params' },
-  { type: 'feature', suffix: '.feature.js', label: 'feature' },
-];
-
-/** A custom feature module (`*.feature.js`): the server's `FeatureModules.SUFFIX`. */
-const FEATURE_SUFFIX = '.feature.js';
-
-/** A global params file (`*.params.js`), the Parameters column's sliders. */
-const PARAMS_SUFFIX = '.params.js';
+/**
+ * An offer to create a file of a kind from a bare name: the kind, the suffix
+ * the file takes, its name in the row, and whether it is a model (a cube).
+ */
+type CreateType = { type: string; suffix: string; label: string; model: boolean };
 
 const MAX_RESULTS = 12;
 
@@ -90,7 +82,7 @@ const ROW_BG_HIGHLIGHTED = 'color-mix(in srgb, var(--color-base-content) 8%, var
 export class QuickOpen {
   private popover: HTMLDivElement | null = null;
   private input: HTMLInputElement | null = null;
-  private files: WorkspaceFileEntry[] = [];
+  private files: ProjectFileEntry[] = [];
   private folders: string[] = [];
   private query = '';
   private highlighted = 0;
@@ -166,7 +158,7 @@ export class QuickOpen {
     document.addEventListener('pointerdown', this.onDocumentPointerDown, true);
 
     input.addEventListener('input', () => {
-      // Paths are workspace-relative, so a leading slash means nothing here —
+      // Paths are project-relative, so a leading slash means nothing here —
       // drop it as typed rather than offering to create "/x".
       if (input.value.startsWith('/')) {
         input.value = input.value.replace(/^\/+/, '');
@@ -180,7 +172,7 @@ export class QuickOpen {
 
     this.renderResults(list); // Something to look at while the listing loads.
     try {
-      const { files, folders } = await listWorkspaceFiles();
+      const { files, folders } = await listProjectFiles();
       this.files = files.filter((file) => file.kind !== 'other');
       this.folders = folders;
     } catch {
@@ -244,7 +236,7 @@ export class QuickOpen {
     }
     const targets: CreateTarget[] = /\.[a-z0-9]+$/i.test(name)
       ? [{ kind: 'file', path: name }]
-      : CREATE_TYPES.map(({ type, suffix }) => ({ kind: 'file', path: `${name}${suffix}`, type }));
+      : QuickOpen.createTypes().map(({ type, suffix }) => ({ kind: 'file', path: `${name}${suffix}`, type }));
     return targets.filter((target) => !this.files.some((file) => file.path === target.path));
   }
 
@@ -257,8 +249,22 @@ export class QuickOpen {
    */
   private createFirst(): boolean {
     const name = this.query.trim();
-    return !this.files.some((file) =>
-      file.path === `${name}.part.js` || file.path === `${name}.assembly.js`);
+    const models = FileKinds.list().filter((kind) => kind.role === 'model').map((kind) => `${name}${kind.suffix}`);
+    return !this.files.some((file) => models.includes(file.path));
+  }
+
+  /**
+   * The file each offer for a bare name creates, in the order they are
+   * listed: the kinds a new file starts from a template for (a part, an
+   * assembly, global params, a feature), named as a sentence says them.
+   */
+  private static createTypes(): CreateType[] {
+    return FileKinds.creatable().map((kind) => ({
+      type: kind.id,
+      suffix: kind.suffix,
+      label: kind.title.toLowerCase(),
+      model: kind.role === 'model',
+    }));
   }
 
   private activate(index: number, list: HTMLElement): void {
@@ -310,14 +316,14 @@ export class QuickOpen {
     // A dot means the user is spelling out a file name, not filtering: offer
     // only Create — except a name an existing file already answers to, which
     // shows that file so a fully typed name still opens it.
-    let results: WorkspaceFileEntry[];
+    let results: ProjectFileEntry[];
     if (this.query.includes('.')) {
       const name = this.query.trim();
       results = this.files.filter((file) => file.path === name);
     } else {
       results = this.files
         .map((file) => ({ file, score: fuzzyScore(file.path, this.query) }))
-        .filter((row): row is { file: WorkspaceFileEntry; score: number } => row.score !== null)
+        .filter((row): row is { file: ProjectFileEntry; score: number } => row.score !== null)
         // Models before helpers, then by match quality: opening a part is the
         // common case and a model should not lose to a same-named helper.
         .sort((a, b) =>
@@ -371,7 +377,7 @@ export class QuickOpen {
       const folder = name.endsWith('/') && this.folders.includes(name.replace(/\/+$/, '')) ? name : null;
       empty.textContent = folder
         ? `Type a name to create a file in ${folder}`
-        : this.files.length === 0 ? 'No files in this workspace.' : 'No matches.';
+        : this.files.length === 0 ? 'No files in this project.' : 'No matches.';
       list.appendChild(empty);
     }
 
@@ -411,10 +417,11 @@ export class QuickOpen {
     if (kind === 'model') {
       return ICON_CUBE;
     }
-    if (basename.endsWith(FEATURE_SUFFIX)) {
+    const id = FileKinds.of(basename)?.id;
+    if (id === 'feature') {
       return ICON_PUZZLE;
     }
-    return basename.endsWith(PARAMS_SUFFIX) ? ICON_SLIDERS : ICON_FILE_CODE;
+    return id === 'params' ? ICON_SLIDERS : ICON_FILE_CODE;
   }
 
   /**
@@ -426,11 +433,12 @@ export class QuickOpen {
     if (target.kind === 'folder') {
       return ICON_FOLDER;
     }
-    const type = target.type ?? CREATE_TYPES.find(({ suffix }) => target.path.endsWith(suffix))?.type;
+    const offers = QuickOpen.createTypes();
+    const type = target.type ?? offers.find(({ suffix }) => target.path.endsWith(suffix))?.type;
+    if (offers.find((entry) => entry.type === type)?.model) {
+      return ICON_CUBE;
+    }
     switch (type) {
-      case 'part':
-      case 'assembly':
-        return ICON_CUBE;
       case 'params':
         return ICON_SLIDERS;
       case 'feature':
@@ -453,7 +461,7 @@ export class QuickOpen {
     if (target.kind === 'folder') {
       return { icon, label: `Create folder ${target.path}/` };
     }
-    const offer = CREATE_TYPES.find((entry) => entry.type === target.type);
+    const offer = QuickOpen.createTypes().find((entry) => entry.type === target.type);
     if (!offer) {
       return { icon, label: `Create ${target.path}` };
     }
@@ -500,10 +508,11 @@ export class QuickOpen {
     if (splitModelName(basename)?.type === 'Part') {
       return 'text-primary';
     }
-    if (basename.endsWith(PARAMS_SUFFIX)) {
+    const id = FileKinds.of(basename)?.id;
+    if (id === 'params') {
       return 'text-accent';
     }
-    if (basename.endsWith(FEATURE_SUFFIX)) {
+    if (id === 'feature') {
       return 'text-feature';
     }
     return 'text-base-content/40';
@@ -511,7 +520,7 @@ export class QuickOpen {
 
   /**
    * One result row: the label, with an optional second line underneath for
-   * the workspace-relative path — file rows read as name-over-path so a name
+   * the project-relative path — file rows read as name-over-path so a name
    * is scannable and the path still disambiguates same-named files.
    */
   private buildRow(options: {

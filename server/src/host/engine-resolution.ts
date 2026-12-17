@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 
 /**
- * Lets a workspace with no `node_modules/fluidcad` of its own run against the
+ * Lets a project with no `node_modules/fluidcad` of its own run against the
  * engine that is executing it.
  *
  * A model imports the kernel as the bare specifier `fluidcad`. Vite
@@ -15,7 +15,7 @@ import path from 'path';
  *
  * - Loading the model never waits on a write into the project:
  *   `EngineImportResolver` answers the runner's fetch of `fluidcad` with this
- *   package's files whenever `runtimeUsesThisEngine` says the workspace has no
+ *   package's files whenever `runtimeUsesThisEngine` says the project has no
  *   usable install of its own.
  * - Making the path exist is for everything else — tsserver, `npm ls`, a user
  *   looking in `node_modules`: `ensureEngineLink` plants a marked symlink to
@@ -38,10 +38,10 @@ import path from 'path';
 export const ENGINE_PACKAGE_ROOT = path.resolve(import.meta.dirname, '../../..');
 const PACKAGE_ROOT = ENGINE_PACKAGE_ROOT;
 
-/** The `skipped` reason of the hub path, which has no workspace to link into. */
-export const NO_WORKSPACE_REASON = 'no workspace';
+/** The `skipped` reason of the hub path, which has no project to link into. */
+export const NO_PROJECT_REASON = 'no project';
 
-/** The `skipped` reason of a host that leaves the workspace's files alone ({@link probeEngineLink}). */
+/** The `skipped` reason of a host that leaves the project's files alone ({@link probeEngineLink}). */
 export const LINK_NOT_WANTED_REASON = 'the host does not link the engine';
 
 /**
@@ -55,12 +55,12 @@ export const ENGINE_LINK_MARKER = '.fluidcad-engine-link';
 type ResolvedEngineCopy = {
   /** The `node_modules/fluidcad` the walk landed on. */
   root: string;
-  /** True when it sits in the workspace's own `node_modules`, not an ancestor's. */
+  /** True when it sits in the project's own `node_modules`, not an ancestor's. */
   own: boolean;
 };
 
 /**
- * The `fluidcad` that `workspacePath` resolves on its own — decided by the
+ * The `fluidcad` that `projectPath` resolves on its own — decided by the
  * same `node_modules` walk every resolver performs, not by
  * `createRequire().resolve()`, which also consults CJS-only global folders
  * (`$NODE_PATH`, `~/node_modules`) that Node ESM and Vite ignore.
@@ -69,8 +69,8 @@ type ResolvedEngineCopy = {
  * the name. Only a root carrying `lib/dist/index.js` is an engine (the same
  * guard `lib-identity.ts` applies).
  */
-function resolveEngineFrom(workspacePath: string): ResolvedEngineCopy | null {
-  const start = path.resolve(workspacePath);
+function resolveEngineFrom(projectPath: string): ResolvedEngineCopy | null {
+  const start = path.resolve(projectPath);
   let dir = start;
   for (;;) {
     const candidate = path.join(dir, 'node_modules', 'fluidcad');
@@ -97,7 +97,7 @@ function isThisEngine(root: string): boolean {
 export type EngineLinkResult =
   | { state: 'linked'; linkPath: string }
   /**
-   * `own`: the workspace's own install stands — a real directory or an
+   * `own`: the project's own install stands — a real directory or an
    * `npm link` the user made, never a managed link or an ancestor's copy.
    */
   | { state: 'already-resolvable'; own: boolean }
@@ -105,13 +105,13 @@ export type EngineLinkResult =
 
 /**
  * True when this engine, not a `node_modules` walk, decides what the
- * workspace's `import 'fluidcad'` loads — every case except a workspace with
- * a usable install of its own, and the hub path, which loads no workspace.
+ * project's `import 'fluidcad'` loads — every case except a project with
+ * a usable install of its own, and the hub path, which loads no project.
  * The link is a courtesy to other tools; this is what keeps the model loading
  * when the link cannot be made (`EngineImportResolver`).
  */
 export function runtimeUsesThisEngine(link: EngineLinkResult): boolean {
-  if (link.state === 'skipped' && link.reason === NO_WORKSPACE_REASON) {
+  if (link.state === 'skipped' && link.reason === NO_PROJECT_REASON) {
     return false;
   }
   return !(link.state === 'already-resolvable' && link.own);
@@ -119,18 +119,18 @@ export function runtimeUsesThisEngine(link: EngineLinkResult): boolean {
 
 /**
  * What {@link ensureEngineLink} would find, without planting, re-pointing or
- * writing anything: for a one-shot host that must leave the workspace as it
- * found it (`fluidcad pack` writes nothing but its archive). The workspace's
+ * writing anything: for a one-shot host that must leave the project as it
+ * found it (`fluidcad pack` writes nothing but its archive). The project's
  * own install, or an ancestor's copy that is this engine, is
  * `already-resolvable`; everything else is skipped — a managed link
- * included, wherever it points — so the engine answers the workspace's
+ * included, wherever it points — so the engine answers the project's
  * `import 'fluidcad'` itself (`runtimeUsesThisEngine`).
  */
-export function probeEngineLink(workspacePath: string): EngineLinkResult {
-  if (!workspacePath) {
-    return { state: 'skipped', reason: NO_WORKSPACE_REASON };
+export function probeEngineLink(projectPath: string): EngineLinkResult {
+  if (!projectPath) {
+    return { state: 'skipped', reason: NO_PROJECT_REASON };
   }
-  const nodeModules = path.join(workspacePath, 'node_modules');
+  const nodeModules = path.join(projectPath, 'node_modules');
   if (fs.existsSync(path.join(nodeModules, ENGINE_LINK_MARKER))) {
     let managed = false;
     try {
@@ -142,7 +142,7 @@ export function probeEngineLink(workspacePath: string): EngineLinkResult {
       return { state: 'skipped', reason: LINK_NOT_WANTED_REASON };
     }
   }
-  const resolved = resolveEngineFrom(workspacePath);
+  const resolved = resolveEngineFrom(projectPath);
   if (resolved && (resolved.own || isThisEngine(resolved.root))) {
     return { state: 'already-resolvable', own: resolved.own };
   }
@@ -150,24 +150,24 @@ export function probeEngineLink(workspacePath: string): EngineLinkResult {
 }
 
 /**
- * Ensure `workspacePath` can resolve the engine, linking this server's own
+ * Ensure `projectPath` can resolve the engine, linking this server's own
  * package in when it cannot. Idempotent, and called on every server start, so
  * a link left behind by another engine version is re-pointed at the one that
  * is actually running.
  */
-export function ensureEngineLink(workspacePath: string): EngineLinkResult {
-  if (!workspacePath) {
-    return { state: 'skipped', reason: NO_WORKSPACE_REASON }; // The hub path.
+export function ensureEngineLink(projectPath: string): EngineLinkResult {
+  if (!projectPath) {
+    return { state: 'skipped', reason: NO_PROJECT_REASON }; // The hub path.
   }
 
-  const nodeModules = path.join(workspacePath, 'node_modules');
+  const nodeModules = path.join(projectPath, 'node_modules');
   const linkPath = path.join(nodeModules, 'fluidcad');
 
   // A marked link is ours regardless of where it points. It has to be handled
   // *before* the resolvability walk: a link left behind by another engine
   // version still resolves, so the walk would report "already resolvable",
   // the stale link would stand — and the lib-identity check would then fail
-  // this very startup for running against a workspace that imports the other
+  // this very startup for running against a project that imports the other
   // copy. Re-pointing is what makes the link follow the pin.
   if (fs.existsSync(path.join(nodeModules, ENGINE_LINK_MARKER))) {
     let managed = false;
@@ -197,7 +197,7 @@ export function ensureEngineLink(workspacePath: string): EngineLinkResult {
   // The project's own install always stands, whatever it is. An ancestor's
   // stands only when it is this engine; another copy up the tree is shadowed
   // by the link planted below, in the project's own `node_modules`.
-  const resolved = resolveEngineFrom(workspacePath);
+  const resolved = resolveEngineFrom(projectPath);
   if (resolved && (resolved.own || isThisEngine(resolved.root))) {
     return { state: 'already-resolvable', own: resolved.own };
   }
@@ -235,7 +235,7 @@ export function ensureEngineLink(workspacePath: string): EngineLinkResult {
     );
     return { state: 'linked', linkPath };
   } catch (err: any) {
-    // A read-only workspace, or a filesystem without symlinks (EPERM from
+    // A read-only project, or a filesystem without symlinks (EPERM from
     // `symlink(2)` on exFAT, FAT32 and SMB — issue #66). The model still
     // loads through `EngineImportResolver`; only the on-disk courtesy is lost.
     return { state: 'skipped', reason: err?.message ?? String(err) };

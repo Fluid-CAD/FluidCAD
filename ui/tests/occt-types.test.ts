@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // Raw OpenCascade's declarations — the binding's whole API, about 2 MB —
-// load the first time a workspace file reaches raw OpenCascade, never
+// load the first time a project file reaches raw OpenCascade, never
 // before: an import of `fluidcad/sdk/occt`, or a feature opening its scope
 // with `this.occ(`.
 

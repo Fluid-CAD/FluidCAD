@@ -1,0 +1,210 @@
+---
+sidebar_position: 12.7996795
+title: "Jog"
+description: "The Jog type. Extends SceneObject."
+---
+
+# Jog
+
+Extends [`SceneObject`](/docs/api/types/scene-object)
+
+
+<details>
+<summary>Inherited from [`SceneObject`](/docs/api/types/scene-object)</summary>
+
+### name()
+
+```ts
+name(value: string): this
+```
+
+Sets a custom display name for this object, overriding the default type-based name.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `value` | string | The display name to assign. |
+
+
+</details>
+
+## Methods
+
+### angle()
+
+```ts
+angle(degrees: number): this
+```
+
+Sets the angle of both bends. 90 (the default) makes a square step; a
+smaller angle slopes the wall between them.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `degrees` | number | More than 0 and at most 90. |
+
+---
+
+### flip()
+
+```ts
+flip(): this
+```
+
+Steps away from the face the line is drawn on instead of towards it.
+
+---
+
+### keep()
+
+```ts
+keep(side: "larger" | "other"): this
+```
+
+Sets which side of the line stays where it is. `"larger"` (the default)
+keeps the side with more material; `"other"` keeps the other one.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `side` | "larger" \| "other" | `"larger"` or `"other"`. |
+
+---
+
+### measure()
+
+```ts
+measure(measure: "inside" | "outside" | "overall"): this
+```
+
+Sets what the offset is measured between. `"inside"` (the default):
+the two skins that face each other across the step; `"outside"`: the
+skins on the same side of the sheet, so the offset is how far the sheet
+moves; `"overall"`: the two outermost skins.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `measure` | "inside" \| "outside" \| "overall" | `"inside"`, `"outside"` or `"overall"`. |
+
+---
+
+### fixedLength()
+
+```ts
+fixedLength(): this
+```
+
+Keeps the far side where it is seen square to the walls: material is
+added and the flat pattern gets longer. By default material is
+preserved: the flat pattern is unchanged and the far side comes closer.
+
+---
+
+### radius()
+
+```ts
+radius(radius: number): this
+```
+
+Sets the inside radius of both bends, instead of the rules'.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `radius` | number | Greater than 0. |
+
+---
+
+### kFactor()
+
+```ts
+kFactor(kFactor: number): this
+```
+
+Sets the K-factor of both bends, instead of the rules'.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `kFactor` | number | Between 0 and 1. |
+
+---
+
+### rules()
+
+```ts
+rules(rules: SheetMetalRules): this
+```
+
+Follows these rules instead of the nearest `sheetMetal()` before the
+statement.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `rules` | [SheetMetalRules](/docs/api/types/sheet-metal-rules) | What `sheetMetal()` returned. |
+
+---
+
+### bendFaces()
+
+```ts
+bendFaces(...args: (number | FaceFilter)[]): ISelection
+```
+
+Selects the faces of the jog's two bends, both sides of the sheet: four faces.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `...args` | (number \| FaceFilter)[] | Numeric indices or `FaceFilterBuilder` instances to filter the selection. *(optional)* |
+
+---
+
+### fixedWall()
+
+```ts
+fixedWall(side?: "back"): ISelection
+```
+
+Selects the wall on the side of the line that stayed, as one face of
+the sheet: the skin on the side the line was drawn on, or the other
+with `"back"`. After a jog the face the line was drawn on is three
+faces on different planes; this names one of them, e.g. to sketch on.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `side` | "back" | `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on. *(optional)* |
+
+---
+
+### middleWall()
+
+```ts
+middleWall(side?: "back"): ISelection
+```
+
+Selects the wall between the jog's two bends: the skin on the side the
+line was drawn on, or the other with `"back"`.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `side` | "back" | `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on. *(optional)* |
+
+---
+
+### farWall()
+
+```ts
+farWall(side?: "back"): ISelection
+```
+
+Selects the wall beyond the jog, where it stepped to: the skin on the
+side the line was drawn on, or the other with `"back"`.
+
+**Returns**: `ISelection`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `side` | "back" | `"back"` for the skin on the other side of the sheet; nothing for the side the line was drawn on. *(optional)* |
+

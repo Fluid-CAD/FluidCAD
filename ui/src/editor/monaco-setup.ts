@@ -1,11 +1,12 @@
 // Monaco, assembled by hand rather than imported wholesale. The default
 // `monaco-editor` entry registers every language it ships with (~5 MB); this
-// page only ever edits JavaScript.
+// page edits JavaScript, and shows the code of a project `.html` page.
 //
 // The pieces, in the order they have to load:
 import 'monaco-editor/features/register.all.js';                     // editor contributions: find, folding, suggest, hover…
 import 'monaco-editor/languages/definitions/javascript/register.js'; // JS tokenizer + language configuration
 import 'monaco-editor/languages/definitions/typescript/register.js'; // …and TS, which `.d.ts` extra-libs are parsed as
+import 'monaco-editor/languages/definitions/html/register.js';       // HTML tokenizer only (a lazy ~8 KB chunk): colours, no language service
 
 // The TS language service. Imported for its values, not just its side effect:
 // `monaco.languages.typescript` is deprecated in 0.56 and the defaults objects

@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from "vitest";
 import { BrowserEngineHost, ENGINE_NAMESPACE_SPECIFIERS, engineShimModuleSource } from "../../browser/index.js";
-import { resolveWorkspaceUnit } from "../../browser/host.js";
+import { resolveProjectUnit } from "../../browser/host.js";
 import { unit, sketch, extrude } from "../../core/index.js";
 import { testRect } from "../helpers/profiles.js";
 
@@ -19,7 +19,7 @@ describe("BrowserEngineHost unit field", () => {
 
   it("reports mm for a model without unit()", async () => {
     await host.init();
-    host.setWorkspace({ "model.fluid.js": "" }, "model.fluid.js");
+    host.setProject({ "model.fluid.js": "" }, "model.fluid.js");
     host.setModuleEvaluator(async () => {
       sketch("xy", () => { testRect(10, 10); });
       extrude(5);
@@ -39,8 +39,8 @@ describe("BrowserEngineHost unit field", () => {
     expect(rolled?.projectUnit).toBe("mm");
   });
 
-  it("follows the workspace's fluidcad.json when it names a unit", async () => {
-    host.setWorkspace({ "model.fluid.js": "", "fluidcad.json": '{ "unit": "in" }' }, "model.fluid.js");
+  it("follows the project's fluidcad.json when it names a unit", async () => {
+    host.setProject({ "model.fluid.js": "", "fluidcad.json": '{ "unit": "in" }' }, "model.fluid.js");
     host.setModuleEvaluator(async () => {
       sketch("xy", () => { testRect(1, 1); });
       extrude(0.5);
@@ -53,25 +53,39 @@ describe("BrowserEngineHost unit field", () => {
     expect(outcome.unit).toBe("in");
     expect((outcome.result[0] as { unit?: string }).unit).toBe("in");
 
-    // The next workspace without a descriptor goes back to the boot unit.
-    host.setWorkspace({ "model.fluid.js": "" }, "model.fluid.js");
+    // The next project without a descriptor goes back to the boot unit.
+    host.setProject({ "model.fluid.js": "" }, "model.fluid.js");
+    expect((await host.render()).projectUnit).toBe("mm");
+  });
+
+  it("still installs a project through setWorkspace, setProject's name through 0.1.0", async () => {
+    host.setWorkspace({ "model.fluid.js": "", "fluidcad.json": '{ "unit": "in" }' }, "model.fluid.js");
+    host.setModuleEvaluator(async () => {
+      sketch("xy", () => { testRect(1, 1); });
+      extrude(0.5);
+      return {};
+    });
+    expect((await host.render()).projectUnit).toBe("in");
+    host.setWorkspace({ "model.fluid.js": "" }, "model.fluid.js", { unit: "cm" });
+    expect((await host.render()).projectUnit).toBe("cm");
+    host.setProject({ "model.fluid.js": "" }, "model.fluid.js");
     expect((await host.render()).projectUnit).toBe("mm");
   });
 
   it("resolves the project unit: explicit option, then fluidcad.json, then the boot unit", () => {
     const enc = (text: string) => new TextEncoder().encode(text);
-    expect(resolveWorkspaceUnit("cm", enc('{ "unit": "in" }'), "mm")).toBe("cm");
-    expect(resolveWorkspaceUnit("inches", undefined, "mm")).toBe("in");
-    expect(resolveWorkspaceUnit(undefined, enc('{ "unit": "ft", "engine": "0.0.42" }'), "mm")).toBe("ft");
-    expect(resolveWorkspaceUnit(null, enc('{ "engine": "0.0.42" }'), "cm")).toBe("cm");
-    expect(resolveWorkspaceUnit(undefined, enc('{ "unit": "furlong" }'), "mm")).toBe("mm");
-    expect(resolveWorkspaceUnit(undefined, enc("not json"), "mm")).toBe("mm");
-    expect(resolveWorkspaceUnit("furlong", undefined, "mm")).toBe("mm");
-    expect(resolveWorkspaceUnit(undefined, undefined, "m")).toBe("m");
+    expect(resolveProjectUnit("cm", enc('{ "unit": "in" }'), "mm")).toBe("cm");
+    expect(resolveProjectUnit("inches", undefined, "mm")).toBe("in");
+    expect(resolveProjectUnit(undefined, enc('{ "unit": "ft", "engine": "0.0.42" }'), "mm")).toBe("ft");
+    expect(resolveProjectUnit(null, enc('{ "engine": "0.0.42" }'), "cm")).toBe("cm");
+    expect(resolveProjectUnit(undefined, enc('{ "unit": "furlong" }'), "mm")).toBe("mm");
+    expect(resolveProjectUnit(undefined, enc("not json"), "mm")).toBe("mm");
+    expect(resolveProjectUnit("furlong", undefined, "mm")).toBe("mm");
+    expect(resolveProjectUnit(undefined, undefined, "m")).toBe("m");
   });
 
   it("takes a manifest's fileUnits for the entry: its unit, its declaration, and its unit() accepted", async () => {
-    host.setWorkspace({ "parts/inch.part.js": "" }, "parts/inch.part.js", { unit: "mm", fileUnits: { "parts/inch.part.js": "in" } });
+    host.setProject({ "parts/inch.part.js": "" }, "parts/inch.part.js", { unit: "mm", fileUnits: { "parts/inch.part.js": "in" } });
     host.setModuleEvaluator(async () => {
       // A bundled model: unit() can't find its file, and the manifest's
       // static read of this same statement stands in for it.
@@ -87,8 +101,8 @@ describe("BrowserEngineHost unit field", () => {
     expect(outcome.projectUnit).toBe("mm");
     expect((outcome.result[0] as { unit?: string }).unit).toBe("in");
 
-    // Another entry of the same workspace that declares nothing follows the project unit.
-    host.setWorkspace({ "parts/inch.part.js": "", "parts/metric.part.js": "" }, "parts/metric.part.js", { unit: "mm", fileUnits: { "parts/inch.part.js": "in" } });
+    // Another entry of the same project that declares nothing follows the project unit.
+    host.setProject({ "parts/inch.part.js": "", "parts/metric.part.js": "" }, "parts/metric.part.js", { unit: "mm", fileUnits: { "parts/inch.part.js": "in" } });
     host.setModuleEvaluator(async () => {
       sketch("xy", () => { testRect(10, 10); });
       extrude(5);
@@ -110,7 +124,7 @@ describe("BrowserEngineHost unit field", () => {
   });
 
   it("carries the unit on the compile-error path", async () => {
-    host.setWorkspace({ "model.fluid.js": "" }, "model.fluid.js");
+    host.setProject({ "model.fluid.js": "" }, "model.fluid.js");
     host.setModuleEvaluator(async () => {
       // Outside a model file unit() cannot find its caller — the error is
       // surfaced as a compile error, and the result still names a unit.

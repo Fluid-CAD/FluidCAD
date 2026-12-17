@@ -812,7 +812,12 @@ export class BooleanOps {
     }
   }
 
-  static fuse(args: Shape[], opts?: { glue?: 'full' | 'shift' }): {
+  /**
+   * `keepFaces` leaves the faces as the fuse made them: no merge of faces on
+   * one surface — for a caller whose seams between such faces carry meaning
+   * (an unbent strip between its two walls).
+   */
+  static fuse(args: Shape[], opts?: { glue?: 'full' | 'shift'; keepFaces?: boolean }): {
     result: Shape[];
     modifiedShapes: Shape[];
     newShapes: Shape[];
@@ -853,7 +858,7 @@ export class BooleanOps {
     // kernel gives up on a periodic group (see simplifyResult); its history
     // is folded into the builder's, so the lineage queries below follow it.
     const builtShape = builder.Shape();
-    const simplifiedShape = BooleanOps.simplifyResult(builder, builtShape, oc.Precision.Confusion());
+    const simplifiedShape = opts?.keepFaces ? builtShape : BooleanOps.simplifyResult(builder, builtShape, oc.Precision.Confusion());
     const resultShape = BooleanOps.unifyEdgesSplitByBoolean(
       builder,
       inputs.raws,

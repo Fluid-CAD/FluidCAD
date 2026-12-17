@@ -1,0 +1,29 @@
+/* The probe's sibling stylesheet: if this loads, the line below turns green and says so. */
+body {
+  font: 14px/1.5 system-ui, sans-serif;
+  margin: 16px;
+  color: #222;
+  background: #fff;
+}
+
+#css-check {
+  color: rgb(0, 128, 0);
+  font-weight: 600;
+}
+
+#css-check::after {
+  content: ' — probe.css loaded ✓';
+}
+
+#png-check {
+  width: 64px;
+  height: 64px;
+  image-rendering: pixelated;
+  border: 1px solid #999;
+  vertical-align: middle;
+}
+
+li.pass { color: #0a7a2f; }
+li.fail { color: #b3261e; font-weight: 600; }
+li.note { color: #7a5a00; }
+code { background: #f2f2f2; padding: 0 3px; border-radius: 3px; }

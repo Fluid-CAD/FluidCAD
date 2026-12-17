@@ -248,6 +248,59 @@ describe('fluidcad install <@scope/name> from the hub', () => {
     );
   });
 
+  it('names a package\'s workspaces and what their pages may do, as the install dialog words it, and a newer workspace API (WP 5.4)', async () => {
+    const files = { ...ArchiveFixture.defaultFiles(), 'ui/sheets.html': '<!doctype html>\n', 'ui/stock.html': '<!doctype html>\n' };
+    const workspace = (id: string, title: string) => ({ id, title, entry: `ui/${id}.html`, slot: 'split' });
+    await hub.addArchive(Buffer.from(await ArchiveFixture.zip({
+      name: KIT, version: '0.1.0', files,
+      manifest: { workspaceApi: 1, permissions: ['scene:read', 'selection'], workspaces: [workspace('sheets', 'Cut sheets')] },
+    })), {});
+    const run = await cli(outside, ['install', `${KIT}@0.1.0`]);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe(
+      '✓ Installed @acme/kit@0.1.0 into your library · 1 feature, 1 workspace\n' +
+        '  Workspace: Cut sheets\n' +
+        '  Its workspace can read the model on screen: which file is open, the name and type of each feature, '
+        + 'its parameters, pictures of it, and what FluidCAD and installed packages work out from it, such as flat patterns.\n' +
+        '  Its workspace can see what you point at and select in the 3D view, clear the selection, '
+        + 'light up faces and edges there, and ask you to click on the model to pick something.\n',
+    );
+
+    await hub.addArchive(Buffer.from(await ArchiveFixture.zip({
+      name: KIT, version: '0.2.0', files,
+      manifest: { workspaceApi: 2, workspaces: [workspace('sheets', 'Cut sheets'), workspace('stock', 'Stock')] },
+    })), {});
+    const newer = await cli(outside, ['install', `${KIT}@0.2.0`]);
+    expect(newer.status).toBe(0);
+    expect(newer.stdout).toBe(
+      '✓ Installed @acme/kit@0.2.0 into your library · 1 feature, 2 workspaces\n' +
+        '  Workspaces: Cut sheets, Stock\n' +
+        '  Its workspaces draw in their own frame and read nothing of the model.\n' +
+        '  ! Its workspaces need a newer FluidCAD (workspace API 2; this one has 1); the rest of the package works.\n',
+    );
+
+    // Already there: the same lines, read from the installed manifest.
+    const again = await cli(outside, ['install', `${KIT}@0.1.0`]);
+    expect(again.stdout.split('\n').slice(1, 2)).toEqual(['  Workspace: Cut sheets']);
+  });
+
+  it('says a package with providers or outputs runs its code whenever a project is open, as the install dialog words it (WP 5.7a)', async () => {
+    const files = { ...ArchiveFixture.defaultFiles(), 'providers/sheets.provider.js': 'export {};\n' };
+    await hub.addArchive(Buffer.from(await ArchiveFixture.zip({
+      name: KIT, version: '0.1.0', files,
+      manifest: {
+        providers: [{ id: 'sheets', exportName: 'sheets', module: 'providers/sheets.provider.js', fact: true }],
+        outputs: [{ id: 'sheets-csv', exportName: 'sheetsCsv', module: 'providers/sheets.provider.js', title: 'Sheets', formats: ['csv'], from: 'sheets' }],
+      },
+    })), {});
+    const run = await cli(outside, ['install', `${KIT}@0.1.0`]);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe(
+      '✓ Installed @acme/kit@0.1.0 into your library · 1 feature\n' +
+        '  Its code runs in FluidCAD whenever a project is open, to work out what its workspaces and exports show.\n',
+    );
+  });
+
   it('a removed exact version refuses with the reason', async () => {
     await publish(KIT, '0.2.0', { removed: { at: '2026-10-10T00:00:00.000Z', reason: 'malware' } });
     await publish(KIT, '0.3.0');

@@ -14,18 +14,27 @@ export type { SerializedAssembly } from './assembly-types.ts';
 export type { ObjectBuildError, ObjectBuildWarning, PreviewRender, PreviewRendered, RenderOptions, SceneConfigurations, SceneConfigurationTable, SceneRenderedData, ScratchRender } from './render-types.ts';
 export {
   ModelBuildTimes,
+  ScratchBuildQueries,
   ScratchBuildRefusal,
   ScratchBuildReport,
   ScratchBuildStore,
+  type ScratchBuildAnswer,
+  type ScratchBuildBase,
   type ScratchBuildBounds,
+  type ScratchBuildConfigurations,
   type ScratchBuildCost,
+  type ScratchBuildExport,
   type ScratchBuildFacts,
   type ScratchBuildMeshes,
   type ScratchBuildOutcome,
+  type ScratchBuildParam,
+  type ScratchBuildQuery,
   type ScratchBuildRequest,
   type ScratchBuildReuse,
+  type ScratchBuildStoreName,
   type ScratchBuildValidation,
 } from './scratch-build.ts';
+export { EngineTurns } from './engine-turns.ts';
 export { RenderClock, type RenderPhase } from './render-clock.ts';
 export { ShapeExportSelection, type ShapeExportRefusal, type ShapeSelection, type UnmappedShape } from './shape-export-selection.ts';
 export { PartPropertiesAggregator, type PartMaterialSummary, type PartProperties } from './part-properties.ts';
@@ -64,6 +73,16 @@ export type {
   BridgeGhostRequest,
   CompositeCurveGhostRequest,
   ThickenGhostRequest,
+  TabGhostRequest,
+  FlangeGhostRequest,
+  ContourFlangeGhostRequest,
+  LoftedFlangeGhostRequest,
+  HemGhostRequest,
+  CutoutGhostRequest,
+  UnbendGhostRequest,
+  RebendGhostRequest,
+  BendGhostRequest,
+  JogGhostRequest,
   OffsetSurfaceGhostRequest,
   FillGhostRequest,
   DeleteFaceGhostRequest,
@@ -94,6 +113,7 @@ export type {
   SweepGhostRequest,
 } from './ghost-requests.ts';
 export {
+  sceneFactFields,
   scenePreviewFields,
   sceneStopFields,
   sceneUnitFields,

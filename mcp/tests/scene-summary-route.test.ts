@@ -1,4 +1,4 @@
-// get_scene_summary's assembly instances end to end, short of a workspace:
+// get_scene_summary's assembly instances end to end, short of a project:
 // the MCP tools call the real /api routes, which read a real FluidCadServer
 // holding a real kernel render. Nothing between the tool and the engine is
 // stubbed — a hand-written summary is how the tool descriptions came to
@@ -39,7 +39,7 @@ import { buildServer } from '../src/server.ts';
 import { registryFilePath } from '../src/discovery.ts';
 import { getSceneSummary, interfere, resolveSelection, validate } from '../src/tools/inspection.ts';
 
-const WORKSPACE = '/tmp/ws-scene-summary-route';
+const PROJECT = '/tmp/ws-scene-summary-route';
 
 let fakeHome: string;
 let homeSpy: ReturnType<typeof vi.spyOn>;
@@ -120,7 +120,7 @@ async function startEngine(fileName: string, scene: unknown): Promise<void> {
   fs.mkdirSync(path.dirname(registryFilePath()), { recursive: true });
   fs.writeFileSync(registryFilePath(), JSON.stringify({
     schemaVersion: 1,
-    instances: [{ workspacePath: WORKSPACE, port, pid: process.pid, version: '0.0.46', startedAt: 'x' }],
+    instances: [{ projectPath: PROJECT, port, pid: process.pid, version: '0.0.46', startedAt: 'x' }],
   }));
 }
 
@@ -210,15 +210,15 @@ describe('get_scene_summary instances through the real routes', () => {
     const client = new Client({ name: 'test', version: '0.0.0' });
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     try {
-      const listed = await client.callTool({ name: 'get_scene_summary', arguments: { workspace: WORKSPACE } });
+      const listed = await client.callTool({ name: 'get_scene_summary', arguments: { project: PROJECT } });
       expect(listed.isError).not.toBe(true);
       const summary = JSON.parse((listed.content as any[])[0].text) as SceneSummary;
       expect(summary.instances!.map((i) => i.instanceId)).toEqual(['inst-0', 'inst-1', 'inst-2']);
 
-      const plain = await client.callTool({ name: 'interfere', arguments: { workspace: WORKSPACE } });
+      const plain = await client.callTool({ name: 'interfere', arguments: { project: PROJECT } });
       const posed = await client.callTool({
         name: 'interfere',
-        arguments: { workspace: WORKSPACE, poses: summary.instances!.map((i) => i.pose) },
+        arguments: { project: PROJECT, poses: summary.instances!.map((i) => i.pose) },
       });
       expect(posed.isError).not.toBe(true);
       expect(JSON.parse((posed.content as any[])[0].text)).toEqual(JSON.parse((plain.content as any[])[0].text));
@@ -235,7 +235,7 @@ describe('get_scene_summary instances through the real routes', () => {
     const client = new Client({ name: 'test', version: '0.0.0' });
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     try {
-      const listed = await client.callTool({ name: 'get_scene_summary', arguments: { workspace: WORKSPACE } });
+      const listed = await client.callTool({ name: 'get_scene_summary', arguments: { project: PROJECT } });
       expect(listed.isError).not.toBe(true);
       const summary = JSON.parse((listed.content as any[])[0].text) as SceneSummary;
 
@@ -275,7 +275,7 @@ describe('get_scene_summary instances through the real routes', () => {
       expect(doorSide.kind).toBe('connector');
       const checked = await client.callTool({
         name: 'validate',
-        arguments: { workspace: WORKSPACE, instanceId: (doorSide as { instanceId: string }).instanceId },
+        arguments: { project: PROJECT, instanceId: (doorSide as { instanceId: string }).instanceId },
       });
       expect(checked.isError).not.toBe(true);
     } finally {

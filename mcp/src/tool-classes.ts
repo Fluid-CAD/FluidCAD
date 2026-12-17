@@ -13,19 +13,19 @@ export type McpToolClass =
   | 'read-scene'
   /** Renders or reads the view without moving the user's camera. */
   | 'read-view'
-  /** Reads workspace files. */
+  /** Reads project files. */
   | 'read-source'
   /** Reads the FluidCAD hub through the engine: packages, their docs and files. Changes nothing. */
   | 'read-hub'
-  /** Writes workspace files. */
+  /** Writes project files. */
   | 'edit-files'
   /** Changes the session's render or view state; files are untouched. */
   | 'edit-session'
-  /** Reads or writes paths that may lie outside the workspace. */
-  | 'outside-workspace';
+  /** Reads or writes paths that may lie outside the project. */
+  | 'outside-project';
 
 export const TOOL_CLASSES: Readonly<Record<string, McpToolClass>> = {
-  list_workspaces: 'read-docs',
+  list_projects: 'read-docs',
   list_docs: 'read-docs',
   read_doc: 'read-docs',
   search_docs: 'read-docs',
@@ -38,12 +38,20 @@ export const TOOL_CLASSES: Readonly<Record<string, McpToolClass>> = {
   list_shapes: 'read-scene',
   get_compile_error: 'read-scene',
   list_global_params: 'read-scene',
+  list_materials: 'read-scene',
   get_shape_properties: 'read-scene',
   get_face_properties: 'read-scene',
   get_edge_properties: 'read-scene',
   resolve_selection: 'read-scene',
   validate: 'read-scene',
   interfere: 'read-scene',
+  get_flat_pattern: 'read-scene',
+  // Asks a provider (a named question about the rendered scene); the
+  // engine computes and keeps the answer, and changes nothing else.
+  query: 'read-scene',
+  // The kinds of file the engine writes (GET /api/outputs): a read of the
+  // engine, whatever the scene.
+  list_outputs: 'read-scene',
   measure: 'read-scene',
   hit_test: 'read-scene',
   // Builds a candidate in a throwaway scene and reads that: the rendered
@@ -72,16 +80,20 @@ export const TOOL_CLASSES: Readonly<Record<string, McpToolClass>> = {
   rollback_to: 'edit-session',
   add_breakpoint: 'edit-session',
   clear_breakpoints: 'edit-session',
+  // A page beside the model: held by the engine for the session, shown in
+  // the page's Page workspace. No file is written.
+  show_html: 'edit-session',
+  close_html: 'edit-session',
 
-  import_step: 'outside-workspace',
-  export: 'outside-workspace',
-  pack: 'outside-workspace',
+  import_step: 'outside-project',
+  export: 'outside-project',
+  pack: 'outside-project',
   // Downloads a publisher's code into the user's library (or the project)
   // and pins it: it then runs in the engine with the user's permissions.
-  install_package: 'outside-workspace',
+  install_package: 'outside-project',
 };
 
-/** Tools that overwrite files: workspace sources, or an export / pack target. */
+/** Tools that overwrite files: project sources, or an export / pack target. */
 const DESTRUCTIVE_TOOLS: ReadonlySet<string> = new Set(['write_file', 'edit_range', 'export', 'pack']);
 
 export function isReadOnlyClass(toolClass: McpToolClass): boolean {

@@ -1,5 +1,5 @@
 /**
- * The name a new package workspace is given on the start screen, checked
+ * The name a new package project is given on the start screen, checked
  * before it is sent to the launcher: `@handle/name`, the grammar the engine
  * requires of a package (K11, HD30). The launcher holds the same pattern in
  * `launcher/src/projects/project-package.ts` — the badge's reader — and

@@ -1,13 +1,15 @@
 import { Navbar } from './navbar';
 import { ICON_IMG_FALLBACK } from './object-icons';
 import { isShownOnBar, toolIndex, toolSlug } from './quick-find/tool-index';
-import { TOOLBAR_BTN_BASE, TOOLBAR_BTN_ICON, TOOLBAR_BTN_LABEL } from './toolbar-styles';
+import { TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE, TOOLBAR_BTN_ICON, TOOLBAR_BTN_LABEL } from './toolbar-styles';
 import type { AssemblyMateType, AssemblyRelationType } from '../api';
 import { iconUrl } from './icon-url';
 
 /** The click handlers main.ts wires the implemented assembly tools to. */
 export type AssemblyToolbarHandlers = {
   onInsert?: () => void;
+  /** The Move button — opens (or closes) the snap-move tool. */
+  onMove?: () => void;
   /** The Connector button — opens the assembly-connector dialog. */
   onConnector?: () => void;
   /** The Replicate button — opens the replicate dialog on the selection, or arms a seed pick. */
@@ -26,12 +28,15 @@ export type AssemblyToolbarHandlers = {
  *
  * Insert opens the part-catalog dialog; the mate buttons open the mate
  * dialog with a type preselected; Replicate the replicate dialog on the
- * selected seed; Connector (last) the assembly-connector dialog (a mate
- * frame placed freely in the assembly's space). Buttons without a
+ * selected seed; Connector the assembly-connector dialog (a mate frame
+ * placed freely in the assembly's space); Move (last) the snap-move tool
+ * (pick a vertex of a part, click where it goes). Buttons without a
  * handler are placeholders that render like the real tools but only
  * announce themselves as unimplemented when clicked.
  */
 export class AssemblyToolbar {
+  private moveButton: HTMLButtonElement | null = null;
+
   constructor(navbar: Navbar, handlers: AssemblyToolbarHandlers = {}) {
     const insertGroup = navbar.addGroup('assembly-insert', { mode: 'assembly' });
     if (handlers.onInsert) {
@@ -80,7 +85,7 @@ export class AssemblyToolbar {
     }
 
     // Last group, the occasional tools after the daily mates: Replicate
-    // (copies of a mated seed onto new targets) then Connector.
+    // (copies of a mated seed onto new targets), Connector, then Move.
     const connectorGroup = navbar.addGroup('assembly-connector', { mode: 'assembly' });
     const replicateOpts = { icon: 'replicate', label: 'Replicate', tip: 'Replicate a mated part or sub-assembly onto new targets' };
     if (handlers.onReplicate) {
@@ -94,6 +99,20 @@ export class AssemblyToolbar {
     } else {
       this.addPlaceholder(connectorGroup, connectorOpts);
     }
+    const moveOpts = { icon: 'snap-move', label: 'Move', tip: 'Move a part by snapping one of its vertices onto another part (M)' };
+    if (handlers.onMove) {
+      this.moveButton = this.addButton(connectorGroup, moveOpts, handlers.onMove);
+    } else {
+      this.addPlaceholder(connectorGroup, moveOpts);
+    }
+  }
+
+  /** The Move button shows the tool open. */
+  setMoveActive(active: boolean): void {
+    if (this.moveButton) {
+      this.moveButton.className = active ? TOOLBAR_BTN_ACTIVE : TOOLBAR_BTN_BASE;
+      this.moveButton.setAttribute('aria-pressed', String(active));
+    }
   }
 
   /** Standard toolbar button markup: icon over muted caption in a tooltip wrapper. */
@@ -102,7 +121,7 @@ export class AssemblyToolbar {
     opts: { icon: string; label: string; tip: string },
     onClick: () => void,
     tipSuffix = '',
-  ): void {
+  ): HTMLButtonElement {
     const button = document.createElement('button');
     button.className = TOOLBAR_BTN_BASE;
     button.setAttribute('aria-label', opts.tip);
@@ -124,6 +143,7 @@ export class AssemblyToolbar {
       isAvailable: () => isShownOnBar(wrap),
       run: onClick,
     });
+    return button;
   }
 
   /** A not-yet-implemented tool: real-looking button that only warns on click. */

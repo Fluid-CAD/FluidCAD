@@ -37,6 +37,12 @@ export type FitOptions = {
    * one box the fit was given.
    */
   parts?: readonly Box3[];
+  /**
+   * CSS pixels of the canvas's left edge a panel lies over. A `sphere` fit
+   * frames the model in the rest — fitted to the free width and slid right
+   * by half the cover, a camera move like the fit itself. Defaults to 0.
+   */
+  coverLeft?: number;
 };
 
 /** The canvas a fit is computed against, in CSS pixels. */
@@ -52,6 +58,45 @@ export type FitViewport = {
   shiftX?: number;
   shiftY?: number;
 };
+
+/**
+ * How much larger a `sphere` fit's sphere has to be for the model to fill a
+ * canvas less `cover` px on its left as a plain sphere fit fills the whole
+ * canvas. A sphere fit is solved against the narrower side — for a
+ * perspective lens, as camera-controls does: the vertical field of view on a
+ * wide canvas, the horizontal one on a tall one — and the cover may have
+ * made the width the narrower side.
+ */
+export function sphereCoverScale(lens: FitLens, width: number, height: number, cover: number): number {
+  if (cover <= 0) {
+    return 1;
+  }
+  const free = width - cover;
+  if (lens.kind === 'perspective') {
+    const vertical = MathUtils.degToRad(lens.fovDeg);
+    const fov = (aspect: number) => aspect > 1 ? vertical : 2 * Math.atan(Math.tan(vertical / 2) * aspect);
+    return Math.sin(fov(width / height) / 2) / Math.sin(fov(free / height) / 2);
+  }
+  return Math.min(width, height) / Math.min(free, height);
+}
+
+/**
+ * World units per CSS pixel at the target once a `sphere` fit of `radius`
+ * has arrived — what slides a fitted model a given number of pixels. The
+ * orthographic window keeps the canvas's aspect.
+ */
+export function sphereFitWorldPerPixel(lens: FitLens, width: number, height: number, radius: number): number {
+  if (lens.kind === 'perspective') {
+    const vertical = MathUtils.degToRad(lens.fovDeg);
+    const fov = width / height > 1 ? vertical : 2 * Math.atan(Math.tan(vertical / 2) * width / height);
+    const distance = radius / Math.sin(fov / 2);
+    return 2 * distance * Math.tan(vertical / 2) / height;
+  }
+  const frustumWidth = lens.frustumHeight * width / height;
+  // camera-controls' orthographic sphere fit: the zoom at which the sphere fills the narrower side.
+  const zoom = Math.min(frustumWidth, lens.frustumHeight) / (2 * radius);
+  return lens.frustumHeight / zoom / height;
+}
 
 /** The lens the fit is solved for. */
 export type FitLens =

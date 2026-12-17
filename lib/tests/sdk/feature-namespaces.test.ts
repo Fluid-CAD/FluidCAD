@@ -23,7 +23,7 @@ class FakeHost {
     FeatureNamespaces.use(() => this.evaluating.getStore() ?? null);
   }
 
-  /** Run `body` as the evaluation of a module `owner` owns (null: a workspace module). */
+  /** Run `body` as the evaluation of a module `owner` owns (null: a project module). */
   evaluate<T>(owner: string | null, body: () => T): T {
     return this.evaluating.run(owner, body);
   }
@@ -59,6 +59,16 @@ describe("FeatureNamespaces", () => {
     FeatureNamespaces.use(null);
   });
 
+  it("tells the package whose module is evaluating now, for a provider or an output defined there", () => {
+    expect(FeatureNamespaces.current()).toBeNull();
+    const host = new FakeHost();
+    host.install();
+    expect(host.evaluate('@acme/nest', () => FeatureNamespaces.current())).toBe('@acme/nest');
+    expect(host.evaluate(null, () => FeatureNamespaces.current())).toBeNull();
+    FeatureNamespaces.use(() => { throw new Error('no context'); });
+    expect(FeatureNamespaces.current()).toBeNull();
+  });
+
   it("keys every feature by its plain id when no host source is installed", () => {
     const { standoff, Standoff, meta } = defineStandoff();
     expect(meta.id).toBe('acme.standoff');
@@ -87,7 +97,7 @@ describe("FeatureNamespaces", () => {
     expect(meta.id).toBe('@acme/kit:acme.standoff');
   });
 
-  it("leaves a class registered by a workspace module plain", () => {
+  it("leaves a class registered by a project module plain", () => {
     const host = new FakeHost();
     host.install();
     const { meta } = host.evaluate(null, () => defineStandoff());

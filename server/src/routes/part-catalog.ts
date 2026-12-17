@@ -29,7 +29,7 @@ import { PackageRoots, type PackageLocation } from '../packages/package-roots.ts
  *
  * Generated definitions (`definePart`, `defineAssembly`) are listed from
  * their schemas, never built ({@link GeneratedCatalog}); their images are
- * served by `GET /part-catalog/asset`, confined to the package or workspace
+ * served by `GET /part-catalog/asset`, confined to the package or project
  * that owns the module each resolves against ({@link GeneratedAssets}).
  * Inserting one writes its values by id through the same planner
  * ({@link CatalogInsertRequest}) every insert uses. `GET
@@ -39,22 +39,22 @@ import { PackageRoots, type PackageLocation } from '../packages/package-roots.ts
  */
 export function createPartCatalogRouter(
   fluidCadServer: FluidCadServer,
-  workspacePath: string,
+  projectPath: string,
   dispatcher: FeatureEditDispatcher,
 ): Router {
   const router = Router();
   const cache = new PartScanCache();
 
-  const inWorkspace = (absPath: string): boolean =>
-    workspacePath !== '' && (absPath === workspacePath || absPath.startsWith(workspacePath + '/'));
+  const inProject = (absPath: string): boolean =>
+    projectPath !== '' && (absPath === projectPath || absPath.startsWith(projectPath + '/'));
   // A file of an installed package — the project copy (inside the
-  // workspace anyway) or the library — by location plus marker.
+  // project anyway) or the library — by location plus marker.
   const packageOf = (absPath: string): PackageLocation | null =>
-    workspacePath !== '' ? PackageRoots.owner(absPath, workspacePath) : null;
+    projectPath !== '' ? PackageRoots.owner(absPath, projectPath) : null;
 
   // Read per request: `fluidcad.json` may change while the server runs, and
   // a stale project unit would mislabel every file without its own `unit()`.
-  const projectUnit = () => readProjectConfig(workspacePath).unit ?? 'mm';
+  const projectUnit = () => readProjectConfig(projectPath).unit ?? 'mm';
 
   // One file's scan: the cached answer while no editor buffer overlays any
   // file it read (a live buffer changes without touching disk, so mtimes
@@ -76,26 +76,26 @@ export function createPartCatalogRouter(
   };
 
   // Where a module's images may be read: inside the installed package that
-  // owns it, else inside the workspace; nowhere for a module beyond both.
+  // owns it, else inside the project; nowhere for a module beyond both.
   const imageRoot = (module: string): string | null => {
     const owner = packageOf(module);
     if (owner) {
       return owner.directory;
     }
-    return workspacePath !== '' && (inWorkspace(module) || GeneratedAssets.isInside(module, workspacePath)) ? workspacePath : null;
+    return projectPath !== '' && (inProject(module) || GeneratedAssets.isInside(module, projectPath)) ? projectPath : null;
   };
 
   router.get('/part-catalog/files', async (_req, res) => {
-    if (!workspacePath) {
-      res.status(404).json({ error: 'No workspace path configured' });
+    if (!projectPath) {
+      res.status(404).json({ error: 'No project path configured' });
       return;
     }
     try {
       const files = [
-        ...await listCandidateFiles(workspacePath, p => fluidCadServer.getLiveBuffer(p), projectUnit()),
-        ...PackagePartFiles.list(workspacePath),
+        ...await listCandidateFiles(projectPath, p => fluidCadServer.getLiveBuffer(p), projectUnit()),
+        ...PackagePartFiles.list(projectPath),
       ];
-      res.json({ workspacePath, files });
+      res.json({ projectPath, files });
     } catch (err: any) {
       res.status(500).json({ error: err?.message ?? String(err) });
     }
@@ -106,14 +106,14 @@ export function createPartCatalogRouter(
   // files that call definePart( / defineAssembly( (and the packages' modules
   // whose manifests list one) are scanned, each through the scan cache.
   router.get('/part-catalog/generated', async (_req, res) => {
-    if (!workspacePath) {
-      res.status(404).json({ error: 'No workspace path configured' });
+    if (!projectPath) {
+      res.status(404).json({ error: 'No project path configured' });
       return;
     }
     try {
       const files = [
-        ...await listCandidateFiles(workspacePath, p => fluidCadServer.getLiveBuffer(p), projectUnit(), { generatedOnly: true }),
-        ...PackagePartFiles.list(workspacePath, { generatedOnly: true }),
+        ...await listCandidateFiles(projectPath, p => fluidCadServer.getLiveBuffer(p), projectUnit(), { generatedOnly: true }),
+        ...PackagePartFiles.list(projectPath, { generatedOnly: true }),
       ];
       let engineDown = false;
       const entries = await GeneratedListing.collect(files, async (file) => {
@@ -139,8 +139,8 @@ export function createPartCatalogRouter(
     }
     const absPath = normalizePath(file);
     const owner = packageOf(absPath);
-    if (!inWorkspace(absPath) && owner === null) {
-      res.status(400).json({ error: 'File is outside the workspace' });
+    if (!inProject(absPath) && owner === null) {
+      res.status(400).json({ error: 'File is outside the project' });
       return;
     }
     try {
@@ -175,17 +175,17 @@ export function createPartCatalogRouter(
       res.status(422).json({ success: false, reason: 'Insert targets an assembly — open a *.assembly.js file first.' });
       return;
     }
-    const plan = CatalogInsertRequest.plan(currentFile, request.inserts, workspacePath, request.newVariables);
+    const plan = CatalogInsertRequest.plan(currentFile, request.inserts, projectPath, request.newVariables);
     if ('reason' in plan) {
       res.status(422).json({ success: false, reason: plan.reason });
       return;
     }
     // Each library package a part comes from, pinned before the edit lands.
-    await dispatcher.dispatch(res, plan.spec, { success: true }, plan.adoptions.length > 0 && workspacePath
+    await dispatcher.dispatch(res, plan.spec, { success: true }, plan.adoptions.length > 0 && projectPath
       ? {
         beforeSend: PackageAdoption.step(async () => {
           for (const owner of plan.adoptions) {
-            await PackageAdoption.adoptForUse(workspacePath, owner.name, owner.version);
+            await PackageAdoption.adoptForUse(projectPath, owner.name, owner.version);
           }
         }),
       }
@@ -195,7 +195,7 @@ export function createPartCatalogRouter(
   // `?file=…&export=…&base=definition|class&path=…` — one image a generated
   // definition's schema declares (its icon, an option's picture, a layout
   // image), `path` exactly as declared under `base` (the URLs the scan's
-  // `assetUrls` list). Served from inside the package or workspace that
+  // `assetUrls` list). Served from inside the package or project that
   // owns the module the path resolves against, never beyond
   // (`GeneratedAssets`); the feature asset route's headers keep an SVG inert.
   router.get('/part-catalog/asset', async (req, res) => {
@@ -207,8 +207,8 @@ export function createPartCatalogRouter(
     }
     const absPath = normalizePath(file);
     const owner = packageOf(absPath);
-    if (!inWorkspace(absPath) && owner === null) {
-      res.status(400).json({ error: 'File is outside the workspace' });
+    if (!inProject(absPath) && owner === null) {
+      res.status(400).json({ error: 'File is outside the project' });
       return;
     }
     try {

@@ -692,7 +692,7 @@ export class FeatureMetas {
 
   /**
    * The property a builder carries its metadata under. A registry symbol, so
-   * a server that loads the kernel apart from the workspace's still finds it.
+   * a server that loads the kernel apart from the project's still finds it.
    */
   static readonly KEY: symbol = Symbol.for('fluidcad.feature-meta');
 

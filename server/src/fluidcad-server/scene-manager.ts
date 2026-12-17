@@ -6,6 +6,13 @@ import type {
   AssemblySolution,
   ExportOptions,
   ExportResult,
+  FlatFaceRequest,
+  FlatPatternExportOutcome,
+  FlatPatternExportRequest,
+  FlatPatternView,
+  OutputRunOutcome,
+  OutputRunRequest,
+  OutputSnapshot,
   FeatureSlotRequest,
   FeatureSlotSynthesis,
   GeneratedRenderReport,
@@ -25,7 +32,7 @@ import type { KernelGhostRequest, SketchOffsetPlanRequest, SketchRegionsRequest 
 import type { MeasureRef, SelectionBoundary, SelectionSynthesisOptions } from './query-types.ts';
 
 export type SceneManager = {
-  // The workspace a `load()`'s `imports/` and a `text()`'s font file are
+  // The project a `load()`'s `imports/` and a `text()`'s font file are
   // read under. Every engine has it; optional so the structural type never
   // refuses a manager — see `FluidCadServer.rootEngine`.
   rootPath?: string;
@@ -39,7 +46,7 @@ export type SceneManager = {
   // (layouts, templates built / kept / cached, times) and the template
   // cache's state.
   getGeneratedReport?(scene: any): GeneratedRenderReport;
-  // Optional: may predate generated parts. Workspace modules changed (a
+  // Optional: may predate generated parts. Project modules changed (a
   // saved file and its importers): the generated definitions they define
   // take a new code version; answers their ids.
   noteCodeChanged?(files: Iterable<string>): string[];
@@ -60,14 +67,14 @@ export type SceneManager = {
   // was built — their statements rebuild though their values match. An
   // engine that predates it ignores the argument.
   compare(previousScene: any, currentScene: any, changes?: RenderChangeTracker, options?: SceneCompareOptions): any;
-  // Optional: the manager comes from the workspace's fluidcad install, which
+  // Optional: the manager comes from the project's fluidcad install, which
   // may predate scene disposal.
   disposeScene?(scene: any): void;
   // Optional: may predate render change summaries. Only a render flagged
   // `changes` (the MCP's writes) asks for one — see `RenderOptions`.
   trackRenderChanges?(): RenderChangeTracker;
   setCurrentFile(filePath: string): void;
-  importFile(workspacePath: string, fileName: string, data: Uint8Array): any;
+  importFile(projectPath: string, fileName: string, data: Uint8Array): any;
   getShapeProperties(scene: any, shapeId: string): any;
   getFaceProperties(scene: any, shapeId: string, faceIndex: number): any;
   getEdgeProperties(scene: any, shapeId: string, edgeIndex: number): any;
@@ -76,7 +83,7 @@ export type SceneManager = {
   // Optional: may predate feature picks on geometry (the features whose buckets hold a face or an edge).
   getShapeOwners?(scene: any, shapeId: string, sub: { type: 'face' | 'edge'; index: number }): { id: string; type: string; uniqueType: string; name: string }[];
   measure(scene: any, refs: MeasureRef[]): any;
-  // Optional: the manager comes from the workspace's fluidcad install, which
+  // Optional: the manager comes from the project's fluidcad install, which
   // may predate filter-expression resolution.
   resolveSelection?(scene: any, request: ResolveSelectionRequest, synthesis?: SelectionSynthesisOptions): ResolveSelectionResult;
   // Optional: may predate geometry validation.
@@ -99,7 +106,7 @@ export type SceneManager = {
   synthesizeApplyFeature(
     scene: any,
     refs: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } }[],
-    feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'connector' | 'expose' | 'hole' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split' | 'delete-face',
+    feature: 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'connector' | 'expose' | 'hole' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'split' | 'delete-face' | 'flange',
     value: number | string | undefined,
     chains?: {
       seed: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } };
@@ -119,7 +126,7 @@ export type SceneManager = {
     options?: SelectionSynthesisOptions,
     before?: SelectionBoundary,
   ): FeatureSlotSynthesis | { ok: false; reason: string };
-  // Optional: the manager comes from the workspace's fluidcad install, which
+  // Optional: the manager comes from the project's fluidcad install, which
   // may predate consumer-side exposure resolution.
   resolvePickExposure?(
     scene: any,
@@ -154,7 +161,7 @@ export type SceneManager = {
     ref: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } },
     purpose?: 'connector' | 'hole',
   ): any;
-  // Optional: the manager comes from the workspace's fluidcad install, which
+  // Optional: the manager comes from the project's fluidcad install, which
   // may predate connector anchor suggestions.
   suggestConnectorAnchors?(
     scene: any,
@@ -166,7 +173,7 @@ export type SceneManager = {
     },
     purpose?: 'connector' | 'hole',
   ): any;
-  // Optional: the manager comes from the workspace's fluidcad install, which
+  // Optional: the manager comes from the project's fluidcad install, which
   // may predate the 2D target resolver (offset edit seeding). The options
   // arg (text-path seeding needs guides) is ignored by kernels predating it.
   resolveSketchStatementTargets?(scene: any, descriptors: unknown[]): any;
@@ -187,7 +194,7 @@ export type SceneManager = {
     startAt?: number;
     flip?: boolean;
   }): { polylines: number[][] } | { reason: string };
-  // Optional: the manager comes from the workspace's fluidcad install, which
+  // Optional: the manager comes from the project's fluidcad install, which
   // may predate sketch-scoped selection synthesis.
   synthesizeSketchApplyFeature?(
     scene: any,
@@ -201,7 +208,7 @@ export type SceneManager = {
       /** Copy: one pick per edge-picked direction, in direction order. Mirror: the single line pick. */
       axisRefs?: { shapeId: string }[];
       /**
-       * Offset only: the dialog's `.close()` chain. A workspace kernel
+       * Offset only: the dialog's `.close()` chain. A project kernel
        * predating it ignores the field — the route re-attaches the payload
        * to the returned spec, so the statement the transform writes carries
        * the toggle either way.
@@ -255,4 +262,37 @@ export type SceneManager = {
     scene: any,
     options: ExportOptions & { name: string; livePoses?: AssemblyExportPose[] },
   ): AssemblyExportOutcome;
+  // Optional: may predate flat patterns. Every sheet metal part's flat
+  // pattern, as the flat pane draws it and the bend table lists it, with
+  // the faces the request puts on the bench (`fixed`, at most one a part).
+  // `options.slabs` lists the plain slabs too (flat plates no sheet metal
+  // tool built); an engine that predates them does not read it.
+  flatPatterns?(scene: any, fixed?: readonly FlatFaceRequest[], options?: { slabs?: boolean }): FlatPatternView[];
+  // Optional: may predate flat patterns. One part's flat pattern as a DXF
+  // or SVG, or why it cannot be written.
+  exportFlatPattern?(scene: any, request: FlatPatternExportRequest): FlatPatternExportOutcome;
+  // Optional: may predate providers. What provider `id` answers about the
+  // scene for the arguments a query sent (parsed JSON; undefined for none),
+  // kept per scene and arguments until the scene is disposed. Throws an
+  // error named `UnknownProviderError` (with `known`, the ids there are) or
+  // `ProviderArgsError` for a request it cannot answer.
+  query?(scene: any, id: string, args?: unknown): unknown;
+  // Optional: may predate providers. The ids a query may name, sorted.
+  providers?(): string[];
+  // Optional: may predate package providers. The package each package's
+  // provider belongs to, by its key (`@acme/nest:sheets` → `@acme/nest`).
+  providerPackages?(): Record<string, string>;
+  // Optional: may predate scene facts. The names of the facts that hold of
+  // the scene (`sheetMetal`, `mates`, `sectionView`, then each provider's
+  // whose fact holds, by its id), read off what the render built: sent with
+  // every `scene-rendered`, for the page's workspaces to wait on.
+  facts?(scene: any): string[];
+  // Optional: may predate outputs. Every output a run may name, as plain
+  // data (`GET /api/outputs`), by id.
+  outputs?(): OutputSnapshot[];
+  // Optional: may predate outputs. Output `id` written from the scene, or
+  // why not (400 for a request that does not read, 422 for one the scene
+  // cannot satisfy). An engine without it still writes the flat pattern
+  // through `exportFlatPattern`.
+  runOutput?(scene: any, id: string, request: OutputRunRequest): OutputRunOutcome;
 };

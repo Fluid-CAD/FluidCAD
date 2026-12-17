@@ -12,6 +12,8 @@ import { resolveAppearance } from '../../../lib/common/appearances';
 
 /** Ids of the consumed rows (sketches, planes, axes) to draw anyway — the viewer's eye and dialog reveals. */
 const NO_SHOWN_ROWS: ReadonlySet<string> = new Set();
+/** Ids of the rows that still draw (unconsumed sketches, planes, axes) the viewer's eye hid. */
+const NO_HIDDEN_ROWS: ReadonlySet<string> = new Set();
 
 
 // ---------------------------------------------------------------------------
@@ -97,7 +99,14 @@ export function buildObjectMesh(
   inherited?: MeshRenderOptions,
   isRollback: boolean = false,
   shownIds: ReadonlySet<string> = NO_SHOWN_ROWS,
+  hiddenIds: ReadonlySet<string> = NO_HIDDEN_ROWS,
 ): Object3D {
+  // A row the timeline eye hid draws nothing — except the sketch being
+  // edited, which sketch mode needs on screen.
+  if (hiddenIds.has(obj.id) && obj.id !== activeSketchId) {
+    return new Group();
+  }
+
   // Drop invisible objects (e.g. children of a part hidden by `remove(part)`).
   // The container types — connector/plane/axis/sketch — build their visuals
   // from `obj.object` rather than `obj.sceneShapes`, so they need this guard
@@ -138,7 +147,7 @@ export function buildObjectMesh(
       group.add(new ShapeGroup(obj, options));
     }
     for (const child of children) {
-      group.add(buildObjectMesh(child, allObjects, activeSketchId, camera, options, isRollback, shownIds));
+      group.add(buildObjectMesh(child, allObjects, activeSketchId, camera, options, isRollback, shownIds, hiddenIds));
 
     }
     result = group;
@@ -164,6 +173,7 @@ export function buildSceneMesh(
   camera: Camera,
   isRollback: boolean = false,
   shownIds: ReadonlySet<string> = NO_SHOWN_ROWS,
+  hiddenIds: ReadonlySet<string> = NO_HIDDEN_ROWS,
 ): Object3D {
   const container = new Group();
   container.name = 'compiledMesh';
@@ -171,7 +181,7 @@ export function buildSceneMesh(
   for (const obj of sceneObjects) {
     if (obj.parentId) continue;
     if (!isDrawn(obj, activeSketchId, shownIds.has(obj.id))) continue;
-    container.add(buildObjectMesh(obj, sceneObjects, activeSketchId, camera, undefined, isRollback, shownIds));
+    container.add(buildObjectMesh(obj, sceneObjects, activeSketchId, camera, undefined, isRollback, shownIds, hiddenIds));
   }
 
 

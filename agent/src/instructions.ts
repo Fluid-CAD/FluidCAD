@@ -20,15 +20,15 @@ function toolsIntro(kind: AgentKind): string[] {
   if (kind === 'api') {
     // FluidCAD's own agent loop: its tools are FluidCAD's and nothing else.
     return [
-      'Your tools are FluidCAD\'s, and they are all you have. Their workspace is fixed to this project: there is no',
-      '`workspace` argument, and list_workspaces returns this project only.',
+      'Your tools are FluidCAD\'s, and they are all you have. They work on this project only: there is no',
+      '`project` argument, and list_projects returns this project only.',
       'Read and change the project only with these tools; there is no shell and no file access of your own.',
       'Read files with read_file.',
     ];
   }
   return [
-    'Your FluidCAD tools are the `fluidcad_app` MCP server. Its workspace is fixed to this project: there is no',
-    '`workspace` argument, and list_workspaces returns this project only.',
+    'Your FluidCAD tools are the `fluidcad_app` MCP server. It works on this project only: there is no',
+    '`project` argument, and list_projects returns this project only.',
     'Read and change the project only with the `fluidcad_app` tools. Shell commands and direct file edits are',
     OWN_TOOLS[kind],
   ];
@@ -72,12 +72,19 @@ export function inAppPreamble(kind: AgentKind = 'claude'): string {
     'a question, a proposal touching particular geometry. Never after every edit, to illustrate what you just built, for a whole',
     'body, or again in the same turn unless what you point at changed; show the few items your text refers to.',
     '',
+    'show_html puts a page of your own beside the model, in the Page workspace: a table, a chart, a report, a comparison of',
+    'variants. Not by default: only when the content is clearer as a page than as text; never for what fits in a few lines of',
+    'chat, after every edit, to show the model itself, or to ask something (the page cannot answer you). The page is isolated',
+    'and starts bare: write self-contained HTML (inline <style> and <script>, pictures as `data:` URLs or inline SVG, no',
+    'network), at most 1 MiB. Pass the `id` it returned to update that page in place. You cannot see the page: its `errors`',
+    'are the script errors and blocked loads it reported; fix them.',
+    '',
     '`@path` in the user\'s text names a file of the project by its path from the project\'s root (in quotes when',
     'it has a space: `@"my parts/plate.part.js"`): that file is what they mean. Read it when what they ask depends',
     'on its contents.',
     '',
     'Each user message ends with facts about the app at the moment it was sent:',
-    '- `<workspace_state file="…" render="…" unit="…"/>`: the model file on screen (absolute path; absent when',
+    '- `<project_state file="…" render="…" unit="…"/>`: the model file on screen (absolute path; absent when',
     '  none is open), how its last render went (`rendered`, `build-error`, `compile-error`, `none`) and the',
     '  project\'s length unit.',
     '- `<attached_images>`, when the user attached images of their own (a drawing, a photo, a screenshot): they',
@@ -115,7 +122,7 @@ export function composeInstructions(kind: AgentKind = 'claude'): string {
   return `${inAppPreamble(kind)}\n\n---\n\n${SERVER_INSTRUCTIONS}`;
 }
 
-export type WorkspaceState = {
+export type ProjectState = {
   file: string | null;
   render: AgentRenderState['state'];
   unit: string;
@@ -320,7 +327,7 @@ function quoted(value: unknown): string {
 /** One tool call of an interrupted turn, as the continue note lists it. */
 export type InterruptedToolCall = {
   name: string;
-  /** What it worked on (a workspace-relative path), when it says. */
+  /** What it worked on (a project-relative path), when it says. */
   target?: string;
   /** How it ended: "done", "result unknown (…)", "failed: …", "declined by the user", … */
   outcome: string;
@@ -367,7 +374,7 @@ export function buildCliText(input: {
   references?: SceneReference[];
   /** The references capture goes with the message, after the user's images. */
   imageAttached?: boolean;
-  workspace: WorkspaceState;
+  project: ProjectState;
   /** Files reverted since the CLI was last told (§12.2). */
   revertedFiles?: string[];
   /** Values kept from a parameter card since the CLI was last told (§26). */
@@ -394,7 +401,7 @@ export function buildCliText(input: {
   if (references) {
     tail.push(references);
   }
-  tail.push(workspaceStateTag(input.workspace));
+  tail.push(projectStateTag(input.project));
   blocks.push(tail.join('\n'));
   return blocks.join('\n\n');
 }
@@ -409,13 +416,13 @@ export function attachedImagesTag(names: string[]): string {
   ].join('\n');
 }
 
-export function workspaceStateTag(state: WorkspaceState): string {
+export function projectStateTag(state: ProjectState): string {
   const attrs = [
     ...(state.file ? [`file="${escapeAttr(state.file)}"`] : []),
     `render="${escapeAttr(state.render)}"`,
     `unit="${escapeAttr(state.unit)}"`,
   ];
-  return `<workspace_state ${attrs.join(' ')}/>`;
+  return `<project_state ${attrs.join(' ')}/>`;
 }
 
 function escapeAttr(value: string): string {

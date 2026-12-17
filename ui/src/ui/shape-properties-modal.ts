@@ -110,7 +110,7 @@ export class ShapePropertiesModal {
 
   constructor(container: HTMLElement, private client: EngineClient) {
     this.btn = document.createElement('button');
-    this.btn.className = 'btn btn-ghost btn-square btn-sm rounded-md absolute bottom-6 right-8 z-[100] panel-bg border border-base-content/10 text-base-content/60';
+    this.btn.className = 'btn btn-ghost btn-square btn-sm rounded-md absolute bottom-[calc(var(--fluidcad-scene-bottom,0px)+1.5rem)] right-[calc(var(--fluidcad-scene-right,0px)+2rem)] z-[100] panel-bg border border-base-content/10 text-base-content/60';
     this.btn.title = 'Shape Properties';
     this.btn.innerHTML = ICON_SCALE;
     container.appendChild(this.btn);
@@ -118,6 +118,8 @@ export class ShapePropertiesModal {
     this.panel = document.createElement('div');
     this.panel.className = 'absolute bottom-[68px] right-6 w-[300px] bg-base-100/95 backdrop-blur-xl border border-base-content/10 rounded-lg p-4 z-[200] shadow-[0_4px_24px_rgba(0,0,0,0.5)] text-base-content text-[13px] hidden';
     this.panel.innerHTML = this.buildHTML();
+    // About the scene: hidden with it under a page in the model's place (styles.css).
+    this.panel.dataset.sceneOverlay = '';
     container.appendChild(this.panel);
 
     this.bindRefs();
@@ -316,7 +318,7 @@ export class ShapePropertiesModal {
   private open(): void {
     this.openHandler?.();
     this.panel.classList.remove('hidden');
-    this.btn.className = 'btn btn-soft btn-primary btn-square btn-sm rounded-md absolute bottom-6 right-8 z-[100] panel-bg border border-base-content/10';
+    this.btn.className = 'btn btn-soft btn-primary btn-square btn-sm rounded-md absolute bottom-[calc(var(--fluidcad-scene-bottom,0px)+1.5rem)] right-[calc(var(--fluidcad-scene-right,0px)+2rem)] z-[100] panel-bg border border-base-content/10';
     if (this.mode === 'part' && this.partRow === null) {
       this.syncSelectedPart();
     }
@@ -324,7 +326,7 @@ export class ShapePropertiesModal {
 
   private close(): void {
     this.panel.classList.add('hidden');
-    this.btn.className = 'btn btn-ghost btn-square btn-sm rounded-md absolute bottom-6 right-8 z-[100] panel-bg border border-base-content/10 text-base-content/60';
+    this.btn.className = 'btn btn-ghost btn-square btn-sm rounded-md absolute bottom-[calc(var(--fluidcad-scene-bottom,0px)+1.5rem)] right-[calc(var(--fluidcad-scene-right,0px)+2rem)] z-[100] panel-bg border border-base-content/10 text-base-content/60';
   }
 
   private async loadMaterials(): Promise<void> {

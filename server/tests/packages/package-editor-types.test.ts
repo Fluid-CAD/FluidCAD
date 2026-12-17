@@ -39,7 +39,7 @@ async function pin(version = '0.1.0', target: 'library' | 'project' = 'library')
 async function serve(): Promise<string> {
   const app = express();
   app.use(express.json());
-  app.use('/api', createPackagesRouter({ workspacePath: project.root }));
+  app.use('/api', createPackagesRouter({ projectPath: project.root }));
   const server = http.createServer(app);
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -380,7 +380,7 @@ describe('the scene host keeps the shims', () => {
     expect(PackageTypeLinks.isShim(project.at(SHIM))).toBe(true);
   });
 
-  it('writes no shim for a host that must leave the workspace alone', async () => {
+  it('writes no shim for a host that must leave the project alone', async () => {
     await pin();
     await start({ linkEngine: false });
     expect(fs.existsSync(project.at('node_modules'))).toBe(false);

@@ -24,6 +24,7 @@ import { readSavedTheme, themeBackground } from '../../../launcher/src/start/the
 import { START_URL, isStartPageUrl } from '../start/protocol';
 import type { UpgradeChoice } from '../upgrade-prompt';
 import { OpenCancelledError, ProjectSession } from './project-session';
+import { FrameNavigation } from './frame-navigation';
 import type { WindowSnapshot } from './registry';
 import { confirmTeardown, type TeardownAction, type TeardownPrompt } from './unsaved-guard';
 
@@ -75,8 +76,8 @@ export type AppWindowHooks = {
   onChanged(): void;
 };
 
-function projectFor(workspacePath: string): OpeningProject {
-  return { path: workspacePath, name: path.basename(workspacePath) };
+function projectFor(projectPath: string): OpeningProject {
+  return { path: projectPath, name: path.basename(projectPath) };
 }
 
 function isHttpUrl(url: string): boolean {
@@ -107,7 +108,7 @@ export class AppWindow implements ReopenTarget {
   private session: ProjectSession | null = null;
   /** Set the project up before opening it: a New Project, until it has been scaffolded. */
   private create = false;
-  /** With `create`: the package workspace to set up, by name. */
+  /** With `create`: the package project to set up, by name. */
   private packageName: string | null = null;
   /** A command for the start page that arrived before the page said hello; sent then. */
   private pendingStartCommand: StartCommand | null = null;
@@ -148,14 +149,14 @@ export class AppWindow implements ReopenTarget {
     return focused ? AppWindow.all().find((window) => window.browserWindow === focused) : undefined;
   }
 
-  /** The window that holds `workspacePath` — opening it, failed on it, or showing it. */
-  static holding(workspacePath: string): AppWindow | undefined {
-    return AppWindow.all().find((window) => projectOf(window.state)?.path === workspacePath);
+  /** The window that holds `projectPath` — opening it, failed on it, or showing it. */
+  static holding(projectPath: string): AppWindow | undefined {
+    return AppWindow.all().find((window) => projectOf(window.state)?.path === projectPath);
   }
 
-  /** The window showing `workspacePath` as a running project, if any. */
-  static showing(workspacePath: string): AppWindow | undefined {
-    return AppWindow.all().find((window) => window.state.phase === 'project' && window.state.project.path === workspacePath);
+  /** The window showing `projectPath` as a running project, if any. */
+  static showing(projectPath: string): AppWindow | undefined {
+    return AppWindow.all().find((window) => window.state.phase === 'project' && window.state.project.path === projectPath);
   }
 
   static snapshots(): WindowSnapshot[] {
@@ -289,17 +290,17 @@ export class AppWindow implements ReopenTarget {
   // -------------------------------------------------------------------------
 
   /**
-   * Open `workspacePath` in this window, from its start screen (home, or after
-   * a failure). `create` sets a new project up first — the package workspace
+   * Open `projectPath` in this window, from its start screen (home, or after
+   * a failure). `create` sets a new project up first — the package project
    * `package` names, when it does. Returns once the open has begun — its
    * progress, and its failure, show on the start page's overlay, and success
    * replaces the page with the project's.
    */
-  openProject(workspacePath: string, options: { create?: boolean; package?: string } = {}): void {
+  openProject(projectPath: string, options: { create?: boolean; package?: string } = {}): void {
     const create = options.create === true;
     const packageName = create ? options.package ?? null : null;
     const status = create ? creatingStatus(packageName ?? undefined) : { step: 'resolving' as const };
-    if (this.dispatch({ type: 'open', project: projectFor(workspacePath), status })) {
+    if (this.dispatch({ type: 'open', project: projectFor(projectPath), status })) {
       this.create = create;
       this.packageName = packageName;
       void this.runOpen();
@@ -392,7 +393,7 @@ export class AppWindow implements ReopenTarget {
         saveAll: () => this.sendMenuCommand('save-all'),
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       },
-      { workspacePath: this.state.project.path, action },
+      { projectPath: this.state.project.path, action },
     );
   }
 
@@ -730,10 +731,14 @@ export class AppWindow implements ReopenTarget {
         void shell.openExternal(url);
       }
     });
-    // No frame may load a shell document. The start page's CSP already
-    // refuses to be framed; this stops the request from being made at all.
+    // A frame stays on the origin of the window's own document. The engine's
+    // page frames only pages the engine serves (an HTML view, a package
+    // workspace's page), so a frame asking for anything else is leaving: another
+    // site, a `data:` or `blob:` document, a shell document. The start
+    // page's CSP already refuses to be framed; this stops the request from
+    // being made at all.
     contents.on('will-frame-navigate', (event) => {
-      if (!event.isMainFrame && !isHttpUrl(event.url)) {
+      if (!event.isMainFrame && !FrameNavigation.allowed(event.url, contents.getURL())) {
         event.preventDefault();
       }
     });

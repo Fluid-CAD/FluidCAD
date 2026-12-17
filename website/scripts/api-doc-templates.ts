@@ -706,6 +706,7 @@ export function renderIndexPage(): string {
   lines.push('- **3D Operations** - Extrude, revolve, loft, sweep, booleans, and modifications');
   lines.push('- **Transforms** - Translate, rotate, mirror, copy, and repeat');
   lines.push('- **Utilities** - Select, color, remove, load, and other utilities');
+  lines.push('- **Sheet Metal** - The rules of a sheet metal part, imported from `fluidcad/sheet-metal`');
   lines.push('');
   lines.push('## Types');
   lines.push('');
@@ -729,6 +730,12 @@ export function renderIndexPage(): string {
   lines.push('Solver constraint statements for 2D sketches.');
   lines.push('');
   lines.push('- [**Constraints**](/docs/api/constraints) - Geometric constraints (`coincident()`, `tangent()`, `symmetric()`, ...) and dimensions (`distance()`, `angle()`, `radius()`, `diameter()`)');
+  lines.push('');
+  lines.push('## Node API');
+  lines.push('');
+  lines.push('Driving FluidCAD from your own Node script.');
+  lines.push('');
+  lines.push('- [**FluidCadServer**](/docs/node-api) - Render, inspect, check and export models without the editor, imported from `fluidcad/server/api`');
   lines.push('');
 
   return lines.join('\n');

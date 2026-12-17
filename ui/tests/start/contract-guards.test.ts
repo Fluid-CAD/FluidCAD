@@ -60,7 +60,7 @@ describe('contract guards', () => {
     expect(contractError(() => checkFeed({ tutorials: {}, notifications: [] })).where).toBe('feed().tutorials');
   });
 
-  it("carries a package workspace's identity, and lets a launcher that predates it leave it out", () => {
+  it("carries a package project's identity, and lets a launcher that predates it leave it out", () => {
     const pkg = { ...project, package: { name: '@acme/gears', version: '1.2.0' } };
     expect(checkProjectList({ projects: [pkg] }).projects[0].package).toEqual({ name: '@acme/gears', version: '1.2.0' });
     expect(checkProjectList({ projects: [{ ...project, package: null }] }).projects[0].package).toBeNull();

@@ -11,7 +11,9 @@ import { count, InstallLine, loadPackages, size } from './packages.js';
  * its files hash to what the hub (and the project's pin) lists.
  *
  * Each package is one line (`InstallLine`): what happened, what it holds,
- * what happened to the pin, then a short line per warning. On a terminal a
+ * what happened to the pin; then, for a package with workspaces, their titles
+ * and what their pages may do, as the app's install dialog says it; then a
+ * short line per warning. On a terminal a
  * `Downloading …` line shows while it downloads, then gives way to it.
  *
  * Reads carry the token when signed in (`HubCredentials.read`: the
@@ -76,7 +78,7 @@ export class HubInstallCli {
       ? [`Couldn't reach ${this.config.origin}: this is the newest version in ${this.where(location.target)}; the hub may have a newer one.`]
       : resolved ? this.notices(resolved) : [];
     if (!project) {
-      InstallLine.print(`${name}@${version} is already in ${this.where(location.target)}`, mods.PackageManifests.of(location.directory), null, warnings);
+      this.print(`${name}@${version} is already in ${this.where(location.target)}`, mods.PackageManifests.of(location.directory), null, warnings);
       return;
     }
     const outcome = await mods.ProjectPackages.useInstalled(`${name}@${version}`, project, { copy: opts.project === true });
@@ -88,7 +90,7 @@ export class HubInstallCli {
     } else {
       head = `Using ${name}@${version} from ${this.where(outcome.location.target)}`;
     }
-    InstallLine.print(head, mods.PackageManifests.of(outcome.location.directory), outcome.pin, warnings);
+    this.print(head, mods.PackageManifests.of(outcome.location.directory), outcome.pin, warnings);
   }
 
   /** A download from the hub, verified, then installed into `target` and pinned when in a project. */
@@ -116,7 +118,7 @@ export class HubInstallCli {
     } finally {
       this.progress.clear();
     }
-    InstallLine.print(InstallLine.head(outcome, this.where(target)), inspection.manifest, outcome.pin, this.warningsOf(resolved, inspection));
+    this.print(InstallLine.head(outcome, this.where(target)), inspection.manifest, outcome.pin, this.warningsOf(resolved, inspection));
   }
 
   /**
@@ -144,7 +146,7 @@ export class HubInstallCli {
       try {
         // The pin is already there: the line doesn't repeat it.
         const outcome = await this.install(inspection, { target, project, pin: true });
-        InstallLine.print(InstallLine.head(outcome, this.where(target)), inspection.manifest, null, this.warningsOf(resolved, inspection));
+        this.print(InstallLine.head(outcome, this.where(target)), inspection.manifest, null, this.warningsOf(resolved, inspection));
       } catch (err) {
         failures.push({ name, version, message: err?.message ?? String(err) });
       }
@@ -154,6 +156,17 @@ export class HubInstallCli {
       HubInstallCli.printFailures(failures);
       process.exit(1);
     }
+  }
+
+  /**
+   * A package's lines (`InstallLine`), with its workspaces and what their pages
+   * may do when it has any, and that its code runs whenever a project is
+   * open when it has providers or outputs.
+   */
+  print(head, manifest, pin, warnings) {
+    const contributions = this.mods.PackageContributions;
+    InstallLine.print(head, manifest, pin, warnings, manifest ? contributions.accessOf(manifest) : null,
+      manifest ? contributions.providerCodeOf(manifest) : null);
   }
 
   /** Installs a verified inspection; one that doesn't install is dropped from the scratch. */

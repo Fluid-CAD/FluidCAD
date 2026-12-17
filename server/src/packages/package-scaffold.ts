@@ -12,7 +12,7 @@ export type PackageScaffoldOptions = ScaffoldOptions & { name: string };
 
 /**
  * `fluidcad init --package @acme/kit` (ui-packages-plan U3/U4): a new
- * package workspace in one command. Everything a plain project gets, laid
+ * package project in one command. Everything a plain project gets, laid
  * out the way a package ships (HD20): the starter part in `parts/`, since
  * the layout decides what is exported; `features/` and `assemblies/`
  * created empty; a `README.md` with the package's name as its heading; and
@@ -36,7 +36,7 @@ export class PackageScaffold extends ProjectScaffold {
   static readonly README_FILE = 'README.md';
 
   /** The layout folders created empty: the ones the starter part doesn't already make. */
-  static readonly EMPTY_FOLDERS: readonly PackageFolder[] = PackageLayout.FOLDERS.filter((folder) => folder !== 'parts');
+  static readonly EMPTY_FOLDERS: readonly PackageFolder[] = PackageLayout.EXPORT_FOLDERS.filter((folder) => folder !== 'parts');
 
   /** What a fresh folder gets, in the order it is written; a folder ends with `/`. */
   static plan(): string[] {
@@ -51,27 +51,27 @@ export class PackageScaffold extends ProjectScaffold {
     ];
   }
 
-  /** Scaffold a package workspace; the paths it wrote, workspace-relative, as {@link plan} lists them. */
-  static write(workspacePath: string, options: PackageScaffoldOptions): string[] {
+  /** Scaffold a package project; the paths it wrote, project-relative, as {@link plan} lists them. */
+  static write(projectPath: string, options: PackageScaffoldOptions): string[] {
     const problem = PackageAuthoring.nameProblem(options.name);
     if (problem !== null) {
       throw new ProjectScaffoldError(problem);
     }
-    PackageScaffold.refuseNonEmpty(workspacePath);
+    PackageScaffold.refuseNonEmpty(projectPath);
 
     const written = [
-      ...ProjectScaffold.writeInit(workspacePath),
-      ...ProjectScaffold.writeConfig(workspacePath, options),
+      ...ProjectScaffold.writeInit(projectPath),
+      ...ProjectScaffold.writeConfig(projectPath, options),
     ];
-    writePackageInfo(workspacePath, { name: options.name, version: PackageScaffold.INITIAL_VERSION });
-    written.push(...ProjectScaffold.writePart(workspacePath, PackageScaffold.PART_FILE));
+    writePackageInfo(projectPath, { name: options.name, version: PackageScaffold.INITIAL_VERSION });
+    written.push(...ProjectScaffold.writePart(projectPath, PackageScaffold.PART_FILE));
     for (const folder of PackageScaffold.EMPTY_FOLDERS) {
-      fs.mkdirSync(path.join(workspacePath, folder), { recursive: true });
+      fs.mkdirSync(path.join(projectPath, folder), { recursive: true });
       written.push(`${folder}/`);
     }
-    fs.writeFileSync(path.join(workspacePath, PackageScaffold.README_FILE), PackageScaffold.readme(options.name));
+    fs.writeFileSync(path.join(projectPath, PackageScaffold.README_FILE), PackageScaffold.readme(options.name));
     written.push(PackageScaffold.README_FILE);
-    written.push(...ProjectScaffold.writeTooling(workspacePath));
+    written.push(...ProjectScaffold.writeTooling(projectPath));
     return written;
   }
 
@@ -81,8 +81,8 @@ export class PackageScaffold extends ProjectScaffold {
   }
 
   /** The folder must hold nothing visible; dot-entries (`.git`, a `.gitignore`, `.DS_Store`) don't count. */
-  private static refuseNonEmpty(workspacePath: string): void {
-    const visible = fs.readdirSync(workspacePath).filter((entry) => !entry.startsWith('.')).sort();
+  private static refuseNonEmpty(projectPath: string): void {
+    const visible = fs.readdirSync(projectPath).filter((entry) => !entry.startsWith('.')).sort();
     if (visible.length === 0) {
       return;
     }

@@ -328,7 +328,7 @@
      "errorCode": "dirty-buffer",
      "error": "Not written: bracket.fluid.js has unsaved changes in the editor. Save it, then ask again.",
      "output": {
-      "text": "{\"code\":\"dirty-buffer\",\"message\":\"Refusing to write \\\"/workspace/bracket.fluid.js\\\" — the editor has unsaved changes. Save in the editor, or pass `force: true` to overwrite.\",\"details\":{\"dirtyFiles\":[\"/workspace/bracket.fluid.js\"]}}"
+      "text": "{\"code\":\"dirty-buffer\",\"message\":\"Refusing to write \\\"/project/bracket.fluid.js\\\" — the editor has unsaved changes. Save in the editor, or pass `force: true` to overwrite.\",\"details\":{\"dirtyFiles\":[\"/project/bracket.fluid.js\"]}}"
      }
     }
    }
@@ -486,7 +486,7 @@
     "patch": {
      "state": "done",
      "output": {
-      "text": "{\"path\":\"/workspace/bracket.fluid.js\",\"bytesWritten\":2,\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
+      "text": "{\"path\":\"/project/bracket.fluid.js\",\"bytesWritten\":2,\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
      }
     }
    }
@@ -627,7 +627,7 @@
       "errorCode": "dirty-buffer",
       "error": "Not written: bracket.fluid.js has unsaved changes in the editor. Save it, then ask again.",
       "output": {
-       "text": "{\"code\":\"dirty-buffer\",\"message\":\"Refusing to write \\\"/workspace/bracket.fluid.js\\\" — the editor has unsaved changes. Save in the editor, or pass `force: true` to overwrite.\",\"details\":{\"dirtyFiles\":[\"/workspace/bracket.fluid.js\"]}}"
+       "text": "{\"code\":\"dirty-buffer\",\"message\":\"Refusing to write \\\"/project/bracket.fluid.js\\\" — the editor has unsaved changes. Save in the editor, or pass `force: true` to overwrite.\",\"details\":{\"dirtyFiles\":[\"/project/bracket.fluid.js\"]}}"
       }
      },
      {
@@ -670,7 +670,7 @@
       },
       "diff": "--- a/bracket.fluid.js\n+++ b/bracket.fluid.js\n@@ -1,1 +1,1 @@\n-v1\n\\ No newline at end of file\n+v3\n\\ No newline at end of file\n",
       "output": {
-       "text": "{\"path\":\"/workspace/bracket.fluid.js\",\"bytesWritten\":2,\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
+       "text": "{\"path\":\"/project/bracket.fluid.js\",\"bytesWritten\":2,\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
       }
      },
      {

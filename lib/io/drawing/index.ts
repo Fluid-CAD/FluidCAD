@@ -7,12 +7,15 @@ import { Plane, isStandardPlane, toPlane } from "../../math/plane.js";
 import type { StandardPlane } from "../../math/plane.js";
 import type { LengthUnit } from "../../units/units.js";
 import { withUnit } from "../../units/registry.js";
-import type { Drawing2D, DrawingEntity, DrawingLayer } from "./drawing.js";
+import type { Drawing2D, DrawingEntity } from "./drawing.js";
 import { Curves, DRAWING_TOLERANCE_MM } from "./drawing.js";
 import { DrawingCleanup } from "./cleanup.js";
 
-export type { Curve2D, Drawing2D, DrawingBounds, DrawingEntity, DrawingLayer, Vec2 } from "./drawing.js";
-export { Curves, DRAWING_LAYERS, DRAWING_TOLERANCE_MM } from "./drawing.js";
+export type { Curve2D, Drawing2D, DrawingBounds, DrawingEntity, DrawingLayer, LayerStyle, LineType, Vec2, WrittenLayer } from "./drawing.js";
+export { Curves, DRAWING_LAYERS, DRAWING_TOLERANCE_MM, DrawingLayers, MODEL_VIEW_STYLES } from "./drawing.js";
+export { Aci } from "./aci.js";
+export { FlatLayers, FlatLayerError } from "./flat-layers.js";
+export type { FlatLayerOverride, FlatLayerOverrides, FlatLayerRow, FlatLineKind, FlatLineType, LayerOverrides, LayerRow, LayerTable } from "./flat-layers.js";
 export { DrawingCleanup } from "./cleanup.js";
 export type { DrawingChain, DrawingChainItem } from "./cleanup.js";
 export { DxfWriter } from "./dxf-writer.js";
@@ -142,7 +145,7 @@ export class DrawingExport {
     withUnit(options.unit, () => {
       const edges = project();
       try {
-        const layers: DrawingLayer[] = ['visible', 'tangent', 'hidden'];
+        const layers = ['visible', 'tangent', 'hidden'] as const;
         for (const layer of layers) {
           for (const edge of edges[layer]) {
             const projected = EdgeToCurve2D.convert(edge, plane, tolerance);

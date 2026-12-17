@@ -6,10 +6,10 @@ import { PackageAuthoring, PackageAuthoringError } from '../../src/packages/pack
 import { PackageName } from '../../src/packages/package-name.ts';
 import { PROJECT_CONFIG_FILENAME, readProjectConfig } from '../../src/project-config.ts';
 
-let workspace: string;
+let project: string;
 
 function write(rel: string, contents = ''): void {
-  const abs = path.join(workspace, rel);
+  const abs = path.join(project, rel);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, contents);
 }
@@ -19,7 +19,7 @@ function writeConfig(value: unknown): void {
 }
 
 function readStored(): Record<string, any> {
-  return JSON.parse(fs.readFileSync(path.join(workspace, PROJECT_CONFIG_FILENAME), 'utf8'));
+  return JSON.parse(fs.readFileSync(path.join(project, PROJECT_CONFIG_FILENAME), 'utf8'));
 }
 
 async function refusal(run: () => unknown): Promise<PackageAuthoringError> {
@@ -33,11 +33,11 @@ async function refusal(run: () => unknown): Promise<PackageAuthoringError> {
 }
 
 beforeEach(() => {
-  workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-package-authoring-'));
+  project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-package-authoring-'));
 });
 
 afterEach(() => {
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 describe('PackageAuthoring.init', () => {
@@ -46,9 +46,9 @@ describe('PackageAuthoring.init', () => {
     write('init.js');
     write('features/boss.feature.js');
 
-    const { info, configPath } = await PackageAuthoring.init(workspace, '@acme/demo');
+    const { info, configPath } = await PackageAuthoring.init(project, '@acme/demo');
 
-    expect(configPath).toBe(path.join(workspace, PROJECT_CONFIG_FILENAME));
+    expect(configPath).toBe(path.join(project, PROJECT_CONFIG_FILENAME));
     expect(info).toEqual({ name: '@acme/demo', version: '1.0.0' });
     expect(readStored()).toEqual({
       engine: '0.0.46',
@@ -56,7 +56,7 @@ describe('PackageAuthoring.init', () => {
       materials: { pine: { name: 'Pine', density: 0.5 } },
       package: info,
     });
-    expect(readProjectConfig(workspace).package).toEqual(info);
+    expect(readProjectConfig(project).package).toEqual(info);
   });
 
   it('reports what the folders export: features/, parts/ and assemblies/, nothing elsewhere', async () => {
@@ -70,7 +70,7 @@ describe('PackageAuthoring.init', () => {
     write('standoff.feature.js');
     write('helpers/sizes.js');
 
-    const { exports } = await PackageAuthoring.init(workspace, '@acme/demo');
+    const { exports } = await PackageAuthoring.init(project, '@acme/demo');
 
     expect(exports).toEqual([
       'assemblies/stack.assembly.js',
@@ -80,20 +80,20 @@ describe('PackageAuthoring.init', () => {
     ]);
   });
 
-  it('reports no exports in a workspace without the folders', async () => {
+  it('reports no exports in a project without the folders', async () => {
     writeConfig({ engine: '0.0.46' });
     write('standoff.feature.js');
 
-    const { info, exports } = await PackageAuthoring.init(workspace, '@acme/parts');
+    const { info, exports } = await PackageAuthoring.init(project, '@acme/parts');
 
     expect(exports).toEqual([]);
-    expect(readProjectConfig(workspace).package).toEqual(info);
+    expect(readProjectConfig(project).package).toEqual(info);
   });
 
-  it('works in a workspace pinned through init.js alone, creating fluidcad.json', async () => {
+  it('works in a project pinned through init.js alone, creating fluidcad.json', async () => {
     write('init.js');
 
-    await PackageAuthoring.init(workspace, '@acme/demo');
+    await PackageAuthoring.init(project, '@acme/demo');
 
     expect(readStored()).toEqual({ package: { name: '@acme/demo', version: '1.0.0' } });
   });
@@ -101,7 +101,7 @@ describe('PackageAuthoring.init', () => {
   it.each(['@Acme/demo', '@acme/demo_x', '@acme/', '@acme/3d-demo', '@3d/demo', '@acme/demo--x', '@a/demo', ''])('refuses the name %j with the rule', async (name) => {
     writeConfig({ engine: '0.0.46' });
 
-    const err = await refusal(() => PackageAuthoring.init(workspace, name));
+    const err = await refusal(() => PackageAuthoring.init(project, name));
 
     expect(err.message).toBe(`${JSON.stringify(name)} is not a package name: ${PackageName.RULE}.`);
     expect(readStored()).toEqual({ engine: '0.0.46' });
@@ -110,33 +110,33 @@ describe('PackageAuthoring.init', () => {
   it('refuses a name without its scope, saying to add the hub handle (HD30)', async () => {
     writeConfig({ engine: '0.0.46' });
 
-    const err = await refusal(() => PackageAuthoring.init(workspace, 'demo'));
+    const err = await refusal(() => PackageAuthoring.init(project, 'demo'));
 
     expect(err.message).toBe('"name" "demo" needs your hub handle as its scope: write "@<your-handle>/demo".');
     expect(readStored()).toEqual({ engine: '0.0.46' });
   });
 
-  it('refuses a directory that is not a workspace', async () => {
-    const err = await refusal(() => PackageAuthoring.init(workspace, '@acme/demo'));
+  it('refuses a directory that is not a project', async () => {
+    const err = await refusal(() => PackageAuthoring.init(project, '@acme/demo'));
 
-    expect(err.message).toContain('not a FluidCAD workspace');
-    expect(fs.existsSync(path.join(workspace, PROJECT_CONFIG_FILENAME))).toBe(false);
+    expect(err.message).toContain('not a FluidCAD project');
+    expect(fs.existsSync(path.join(project, PROJECT_CONFIG_FILENAME))).toBe(false);
   });
 
-  it('refuses a workspace that is already a package, keeping its identity', async () => {
+  it('refuses a project that is already a package, keeping its identity', async () => {
     const existing = { name: '@acme/demo', version: '1.4.0' };
     writeConfig({ engine: '0.0.46', package: existing });
 
-    const err = await refusal(() => PackageAuthoring.init(workspace, '@acme/other'));
+    const err = await refusal(() => PackageAuthoring.init(project, '@acme/other'));
 
     expect(err.message).toContain('already the package @acme/demo 1.4.0');
     expect(readStored().package).toEqual(existing);
   });
 
-  it('refuses a workspace whose package block is broken, naming the problem', async () => {
+  it('refuses a project whose package block is broken, naming the problem', async () => {
     writeConfig({ engine: '0.0.46', package: { name: '@acme/demo', version: 'one' } });
 
-    const err = await refusal(() => PackageAuthoring.init(workspace, '@acme/demo'));
+    const err = await refusal(() => PackageAuthoring.init(project, '@acme/demo'));
 
     expect(err.message).toContain('"version" "one"');
     expect(readStored().package).toEqual({ name: '@acme/demo', version: 'one' });
@@ -145,10 +145,10 @@ describe('PackageAuthoring.init', () => {
   it('refuses a fluidcad.json that is not JSON instead of overwriting it', async () => {
     write(PROJECT_CONFIG_FILENAME, '{ "engine": "0.0.46", ');
 
-    const err = await refusal(() => PackageAuthoring.init(workspace, '@acme/demo'));
+    const err = await refusal(() => PackageAuthoring.init(project, '@acme/demo'));
 
     expect(err.message).toContain('not valid JSON');
-    expect(fs.readFileSync(path.join(workspace, PROJECT_CONFIG_FILENAME), 'utf8')).toBe('{ "engine": "0.0.46", ');
+    expect(fs.readFileSync(path.join(project, PROJECT_CONFIG_FILENAME), 'utf8')).toBe('{ "engine": "0.0.46", ');
   });
 });
 
@@ -191,10 +191,10 @@ describe('PackageAuthoring.bumpVersion', () => {
   ])('%s takes 0.1.0 to %s, keeping the rest of the block and the file', (spec, to) => {
     writeConfig({ engine: '0.0.46', unit: 'in', package: { ...BLOCK, futureField: 1 } });
 
-    const change = PackageAuthoring.bumpVersion(workspace, spec);
+    const change = PackageAuthoring.bumpVersion(project, spec);
 
     expect(change).toEqual({
-      name: '@acme/demo', from: '0.1.0', to, configPath: path.join(workspace, PROJECT_CONFIG_FILENAME),
+      name: '@acme/demo', from: '0.1.0', to, configPath: path.join(project, PROJECT_CONFIG_FILENAME),
     });
     expect(readStored()).toEqual({ engine: '0.0.46', unit: 'in', package: { ...BLOCK, version: to, futureField: 1 } });
   });
@@ -202,21 +202,21 @@ describe('PackageAuthoring.bumpVersion', () => {
   it('releases a prerelease', () => {
     writeConfig({ package: { ...BLOCK, version: '1.0.0-rc.2' } });
 
-    expect(PackageAuthoring.bumpVersion(workspace, 'major').to).toBe('1.0.0');
+    expect(PackageAuthoring.bumpVersion(project, 'major').to).toBe('1.0.0');
   });
 
-  it('refuses a workspace that is not a package', async () => {
+  it('refuses a project that is not a package', async () => {
     writeConfig({ engine: '0.0.46' });
 
-    const err = await refusal(() => PackageAuthoring.bumpVersion(workspace, 'patch'));
+    const err = await refusal(() => PackageAuthoring.bumpVersion(project, 'patch'));
 
-    expect(err.message).toBe("This workspace isn't a package — run `fluidcad package init` first.");
+    expect(err.message).toBe("This project isn't a package — run `fluidcad package init` first.");
   });
 
   it('refuses a broken package block, naming the problem', async () => {
     writeConfig({ package: { ...BLOCK, keywords: 'standoff' } });
 
-    const err = await refusal(() => PackageAuthoring.bumpVersion(workspace, 'patch'));
+    const err = await refusal(() => PackageAuthoring.bumpVersion(project, 'patch'));
 
     expect(err.message).toContain('"keywords" is not a list of strings');
   });
@@ -224,7 +224,7 @@ describe('PackageAuthoring.bumpVersion', () => {
   it('refuses a block that still lists exports, pointing at the folders', async () => {
     writeConfig({ package: { ...BLOCK, exports: ['standoff.feature.js'] } });
 
-    const err = await refusal(() => PackageAuthoring.bumpVersion(workspace, 'patch'));
+    const err = await refusal(() => PackageAuthoring.bumpVersion(project, 'patch'));
 
     expect(err.message).toContain('a package exports its features/, parts/ and assemblies/ folders: remove "exports"');
     expect(readStored().package.version).toBe('0.1.0');
@@ -233,7 +233,7 @@ describe('PackageAuthoring.bumpVersion', () => {
   it.each(['1.2', 'v1.0.0', 'prerelease', '^1.0.0', ''])('refuses the spec %j', async (spec) => {
     writeConfig({ package: BLOCK });
 
-    const err = await refusal(() => PackageAuthoring.bumpVersion(workspace, spec));
+    const err = await refusal(() => PackageAuthoring.bumpVersion(project, spec));
 
     expect(err.message).toContain('is not a version or a bump');
     expect(readStored().package.version).toBe('0.1.0');
@@ -242,7 +242,7 @@ describe('PackageAuthoring.bumpVersion', () => {
   it('refuses the version it already has', async () => {
     writeConfig({ package: BLOCK });
 
-    const err = await refusal(() => PackageAuthoring.bumpVersion(workspace, '0.1.0'));
+    const err = await refusal(() => PackageAuthoring.bumpVersion(project, '0.1.0'));
 
     expect(err.message).toBe('@acme/demo is already at 0.1.0.');
   });
@@ -250,9 +250,9 @@ describe('PackageAuthoring.bumpVersion', () => {
   it('refuses a fluidcad.json that is not JSON instead of overwriting it', async () => {
     write(PROJECT_CONFIG_FILENAME, 'nope');
 
-    const err = await refusal(() => PackageAuthoring.bumpVersion(workspace, 'patch'));
+    const err = await refusal(() => PackageAuthoring.bumpVersion(project, 'patch'));
 
     expect(err.message).toContain('not valid JSON');
-    expect(fs.readFileSync(path.join(workspace, PROJECT_CONFIG_FILENAME), 'utf8')).toBe('nope');
+    expect(fs.readFileSync(path.join(project, PROJECT_CONFIG_FILENAME), 'utf8')).toBe('nope');
   });
 });

@@ -7,7 +7,7 @@
 
 /** The server's package classes, imported lazily: the rest of the CLI doesn't need them at startup. */
 export async function loadPackages() {
-  const [archive, installer, manifests, pins, roots, project, preferences, names] = await Promise.all([
+  const [archive, installer, manifests, pins, roots, project, preferences, names, contributions] = await Promise.all([
     import('../../server/dist/packages/package-archive.js'),
     import('../../server/dist/packages/package-installer.js'),
     import('../../server/dist/packages/package-manifests.js'),
@@ -16,6 +16,7 @@ export async function loadPackages() {
     import('../../server/dist/packages/project-packages.js'),
     import('../../server/dist/preferences.js'),
     import('../../server/dist/packages/package-name.js'),
+    import('../../server/dist/packages/package-contributions.js'),
   ]);
   return {
     PackageArchive: archive.PackageArchive,
@@ -29,6 +30,7 @@ export async function loadPackages() {
     ProjectPackages: project.ProjectPackages,
     loadPreferences: preferences.loadPreferences,
     PackageName: names.PackageName,
+    PackageContributions: contributions.PackageContributions,
   };
 }
 
@@ -50,11 +52,26 @@ export function exitOnRefusal(err, mods) {
  * What `fluidcad install` prints for a package: one line, with what
  * happened, what the package holds and what happened to the project's pin
  * (`✓ Installed @acme/kit@0.2.0 into your library · 5 features, 5 parts,
- * 1 assembly · pinned in fluidcad.json`), then a short line per warning.
+ * 1 assembly · pinned in fluidcad.json`); for a package with workspaces, their
+ * titles and what their pages may do, a line each, in the words of the
+ * app's install dialog (`access`: `PackageContributions.accessOf`); for a
+ * package with providers or outputs, that their code runs whenever a
+ * project is open (`providerCode`: `PackageContributions.providerCodeOf`);
+ * then a short line per warning.
  */
 export class InstallLine {
-  static print(head, manifest, pin, warnings = []) {
-    console.log(`✓ ${[head, InstallLine.contents(manifest), InstallLine.pinned(pin)].filter(Boolean).join(' · ')}`);
+  static print(head, manifest, pin, warnings = [], access = null, providerCode = null) {
+    const workspaces = access ? count(access.workspaces.length, 'workspace') : '';
+    console.log(`✓ ${[head, [InstallLine.contents(manifest), workspaces].filter(Boolean).join(', '), InstallLine.pinned(pin)].filter(Boolean).join(' · ')}`);
+    if (access) {
+      console.log(`  ${access.workspaces.length === 1 ? 'Workspace' : 'Workspaces'}: ${access.workspaces.map((workspace) => workspace.title).join(', ')}`);
+      for (const line of access.lines) {
+        console.log(`  ${line}`);
+      }
+    }
+    if (providerCode) {
+      console.log(`  ${providerCode}`);
+    }
     for (const warning of warnings) {
       console.log(`  ! ${warning}`);
     }
@@ -111,9 +128,12 @@ export function describeInstalled(entry) {
   if (!entry.manifest) {
     return `${entry.name} ${entry.version}  (${entry.problem})`;
   }
-  const { features, parts } = entry.manifest;
-  const contents = [count(features?.length ?? 0, 'feature'), count(parts?.length ?? 0, 'part')].join(', ');
-  return `${entry.name} ${entry.version}  ${contents}, ${size(entry.bytes)}`;
+  const { features, parts, workspaces } = entry.manifest;
+  const counts = [count(features?.length ?? 0, 'feature'), count(parts?.length ?? 0, 'part')];
+  if (Array.isArray(workspaces) && workspaces.length > 0) {
+    counts.push(count(workspaces.length, 'workspace'));
+  }
+  return `${entry.name} ${entry.version}  ${counts.join(', ')}, ${size(entry.bytes)}`;
 }
 
 /** "your library" or "this project's packages folder", with the path. */

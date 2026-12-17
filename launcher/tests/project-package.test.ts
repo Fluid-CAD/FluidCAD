@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe('ProjectPackage', () => {
-  it("reads a package workspace's name and version, and the engine pin reads the same file as before", () => {
+  it("reads a package project's name and version, and the engine pin reads the same file as before", () => {
     const dir = project({ engine: '0.0.46', package: { name: '@acme/gears', version: '1.2.0', exports: ['gear.feature.js'] } });
     expect(ProjectPackage.read(dir)).toEqual({ name: '@acme/gears', version: '1.2.0' });
     expect(readProjectPin(dir)).toEqual({ engine: '0.0.46', source: 'fluidcad.json' });

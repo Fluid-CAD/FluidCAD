@@ -1,6 +1,7 @@
 import initOpenCascade from "ocjs-fluidcad"
 import type { OpenCascadeInstance } from "ocjs-fluidcad";
 import { clampMaxWorkers, defaultMaxWorkers } from "./workers.js";
+import { info } from "../common/log.js";
 
 let oc: OpenCascadeInstance | null = null;
 /** The worker count asked for through `setMaxWorkers`; null means the default. */
@@ -20,13 +21,14 @@ export async function loadOC() {
   }
 
   const maxWorkers = requestedMaxWorkers ?? defaultMaxWorkers();
-  console.debug("Loading OpenCascade...");
+  info("Loading OpenCascade...");
   // `pthreadPoolSize` is how many workers the runtime starts with; a build
   // without the option starts one per CPU and only the thread cap below holds.
-  oc = await initOpenCascade({ pthreadPoolSize: maxWorkers })
+  // The kernel's own lines (a STEP writer's statistics) are progress like ours.
+  oc = await initOpenCascade({ pthreadPoolSize: maxWorkers, print: (line: string) => info(line) })
   // A count set while the kernel was loading wins over the one it started with.
   applyThreadCount(oc, requestedMaxWorkers ?? maxWorkers);
-  console.debug("OpenCascade loaded successfully.");
+  info("OpenCascade loaded successfully.");
 
   return oc;
 }

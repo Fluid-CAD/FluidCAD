@@ -21,7 +21,7 @@ import { TestSheets } from "../helpers/sheets.js";
 import { TestCurves } from "../helpers/curves.js";
 import { boundsOf, stlBounds } from "./helpers.js";
 
-let workspace: string;
+let project: string;
 
 /** A `size`³ box with its lowest corner at `corner`, built straight from the kernel. */
 function boxAt(corner: [number, number, number], size: number): Solid {
@@ -41,24 +41,24 @@ const plain = (...bodies: BodyShape[]): ColoredBody<BodyShape>[] => bodies.map(b
 
 /** What a STEP file holds once imported again. */
 function reimport(step: string, name: string) {
-  return FileImport.importFile(workspace, `${name}.step`, new TextEncoder().encode(step));
+  return FileImport.importFile(project, `${name}.step`, new TextEncoder().encode(step));
 }
 
 describe("export of solids and surfaces", () => {
   setupOC();
 
   beforeAll(() => {
-    workspace = fs.mkdtempSync(join(os.tmpdir(), "fluidcad-export-bodies-"));
-    fs.mkdirSync(join(workspace, "imports"));
+    project = fs.mkdtempSync(join(os.tmpdir(), "fluidcad-export-bodies-"));
+    fs.mkdirSync(join(project, "imports"));
     setAssetProvider(rel => {
-      const file = join(workspace, rel);
+      const file = join(project, rel);
       return fs.existsSync(file) ? fs.readFileSync(file) : null;
     });
   });
 
   afterAll(() => {
     setAssetProvider(null);
-    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
   });
 
   for (const includeColors of [true, false]) {
@@ -124,8 +124,8 @@ describe("export of solids and surfaces", () => {
       EdgeOps.makeLineEdge(new Point(0, 0, 50), new Point(10, 0, 50)),
     ];
     try {
-      fs.writeFileSync(join(workspace, "imports", "with-curves.brep"), OcIO.writeBodiesAsBRep(shapes, "with-curves.brep"));
-      fs.writeFileSync(join(workspace, "imports", "with-curves.colors.json"), JSON.stringify(shapes.map(() => ({ faces: [] }))));
+      fs.writeFileSync(join(project, "imports", "with-curves.brep"), OcIO.writeBodiesAsBRep(shapes, "with-curves.brep"));
+      fs.writeFileSync(join(project, "imports", "with-curves.colors.json"), JSON.stringify(shapes.map(() => ({ faces: [] }))));
     } finally {
       shapes.forEach(s => s.dispose());
     }

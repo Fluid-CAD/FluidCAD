@@ -6,19 +6,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // list (and Enter creates); one that already is a part or an assembly keeps
 // the matching files on top.
 
-const listWorkspaceFiles = vi.fn();
+const listProjectFiles = vi.fn();
 vi.mock('../src/editor/editor-api', () => ({
-  listWorkspaceFiles: (...args: unknown[]) => listWorkspaceFiles(...args),
+  listProjectFiles: (...args: unknown[]) => listProjectFiles(...args),
 }));
 
 import { QuickOpen } from '../src/editor/quick-open';
+import { FileKinds } from '../src/editor/file-kinds';
 
 function entry(path: string, kind: 'model' | 'module' = 'model') {
   return { path, absPath: `/ws/${path}`, kind };
 }
 
 async function openWith(paths: Array<ReturnType<typeof entry>>, query: string) {
-  listWorkspaceFiles.mockResolvedValue({ files: paths, folders: [] });
+  listProjectFiles.mockResolvedValue({ files: paths, folders: [] });
   const handlers = { onOpen: vi.fn(), onCreate: vi.fn(), onCreateFolder: vi.fn(async () => {}) };
   const picker = new QuickOpen(handlers);
   const anchor = document.createElement('button');
@@ -89,6 +90,47 @@ describe('QuickOpen create rows', () => {
     const { rows } = await openWith([entry('desk.part.js'), entry('desk-box.part.js')], 'desk');
     expect(rows[0].startsWith('Create')).toBe(false);
     expect(rows.at(-1)).toContain('Create feature "desk"');
+  });
+
+  it('offer each kind of file the server says a new one has a template for, in its order and by its name', async () => {
+    // The core kinds as the server lists them — an HTML page among them, with
+    // no template, so not offered — and a document kind of a package's.
+    expect(FileKinds.CORE.find((kind) => kind.id === 'html')).toMatchObject({ role: 'document', workspace: 'html-page', template: false });
+    FileKinds.use([
+      ...FileKinds.CORE,
+      { id: 'guide', suffix: '.guide.js', role: 'document', title: 'Assembly guide', workspace: 'guide', template: true },
+    ]);
+    try {
+      const { rows, handlers, type, enter } = await openWith([], 'desk');
+      expect(rows.map((row) => row.replace(/desk\..*$/, ''))).toEqual([
+        'Create part "desk"', 'Create assembly "desk"', 'Create global params "desk"', 'Create feature "desk"', 'Create assembly guide "desk"',
+      ]);
+      type('desk.guide.js');
+      enter();
+      expect(handlers.onCreate).toHaveBeenCalledWith('desk.guide.js');
+    } finally {
+      FileKinds.reset();
+    }
+  });
+});
+
+describe('QuickOpen create rows for a package\'s kind (WP 4.3)', () => {
+  it('offers a pinned package\'s data document with a template, keyed by its package, named by its title', async () => {
+    FileKinds.use([
+      ...FileKinds.CORE,
+      { id: '@acme/nest:job', suffix: '.job.json', role: 'document', title: 'Nesting job', workspace: '@acme/nest:sheets', subject: 'field', template: true },
+      { id: '@acme/nest:report', suffix: '.report.js', role: 'document', title: 'Cut report', workspace: '@acme/nest:report', subject: 'none', template: false },
+    ]);
+    try {
+      const { rows, handlers, enter, type } = await openWith([], 'plate');
+      expect(rows.at(-1)).toBe('Create nesting job "plate"plate.job.json');
+      expect(rows.some((row) => row.includes('report'))).toBe(false);
+      type('plate.job.json');
+      enter();
+      expect(handlers.onCreate).toHaveBeenCalledWith('plate.job.json');
+    } finally {
+      FileKinds.reset();
+    }
   });
 });
 

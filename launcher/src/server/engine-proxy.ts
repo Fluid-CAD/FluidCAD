@@ -38,7 +38,18 @@ export type EngineProxyOptions = {
   signedIn(request: http.IncomingMessage): boolean;
   /** Whether the request came from the start server's own pages (`auth.ts`). */
   sameOrigin(request: http.IncomingMessage): boolean;
+  /** The origins the start server's pages go by for this request (`auth.ts`): the Host it came to, and the public URL when one is set. */
+  pageOrigins(request: http.IncomingMessage): string[];
 };
+
+/**
+ * The header that tells an engine where its page really is: the project's
+ * address on the start server, once per origin the page goes by
+ * (`http://localhost:3000/p/<id>`), separated by commas. The engine sees only
+ * its own loopback address as Host, so without this it cannot name its own
+ * files in a page's policy or tell its page's origin from a stranger's.
+ */
+export const PUBLIC_BASE_HEADER = 'x-fluidcad-public-base';
 
 /** Where a project's page is, on the start server: `/p/<id>/`. */
 export function projectPageUrl(id: string): string {
@@ -86,10 +97,10 @@ const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'p
  * no use for it, and a secret goes no further than it must), and nothing
  * that describes the connection this came in on.
  */
-function forwardedHeaders(request: http.IncomingMessage, port: number, options: { upgrade: boolean }): http.OutgoingHttpHeaders {
+function forwardedHeaders(request: http.IncomingMessage, port: number, options: { upgrade: boolean; publicBase: string }): http.OutgoingHttpHeaders {
   const headers: http.OutgoingHttpHeaders = {};
   for (const [name, value] of Object.entries(request.headers)) {
-    if (name === 'host' || name === 'cookie' || (HOP_BY_HOP.has(name) && !(options.upgrade && (name === 'connection' || name === 'upgrade')))) {
+    if (name === 'host' || name === 'cookie' || name === PUBLIC_BASE_HEADER || (HOP_BY_HOP.has(name) && !(options.upgrade && (name === 'connection' || name === 'upgrade')))) {
       continue;
     }
     if (value !== undefined) {
@@ -97,6 +108,7 @@ function forwardedHeaders(request: http.IncomingMessage, port: number, options: 
     }
   }
   headers.host = `127.0.0.1:${port}`;
+  headers[PUBLIC_BASE_HEADER] = options.publicBase;
   return headers;
 }
 
@@ -127,6 +139,9 @@ export function createEngineProxy(options: EngineProxyOptions): EngineProxy {
   const refuse = (response: Response, status: number, message: string): void => {
     response.status(status).json({ error: message });
   };
+  /** The project's address under each origin the page goes by, as {@link PUBLIC_BASE_HEADER} carries it. */
+  const publicBase = (request: http.IncomingMessage, id: string): string =>
+    options.pageOrigins(request).map(origin => `${origin}${PROJECT_PAGE_PREFIX}${encodeURIComponent(id)}`).join(', ');
 
   const handler = (request: Request, response: Response, next: NextFunction): void => {
     const parsed = parseProjectPath(request.url);
@@ -169,7 +184,7 @@ export function createEngineProxy(options: EngineProxyOptions): EngineProxy {
         port: target.port,
         method: request.method,
         path: parsed.path,
-        headers: forwardedHeaders(request, target.port, { upgrade: false }),
+        headers: forwardedHeaders(request, target.port, { upgrade: false, publicBase: publicBase(request, parsed.id) }),
       },
       (engineResponse) => {
         const headers: http.OutgoingHttpHeaders = {};
@@ -225,7 +240,7 @@ export function createEngineProxy(options: EngineProxyOptions): EngineProxy {
     }
     const upstream = net.connect(target.port, '127.0.0.1', () => {
       const lines = [`${request.method ?? 'GET'} ${parsed.path} HTTP/1.1`];
-      for (const [name, value] of Object.entries(forwardedHeaders(request, target.port, { upgrade: true }))) {
+      for (const [name, value] of Object.entries(forwardedHeaders(request, target.port, { upgrade: true, publicBase: publicBase(request, parsed.id) }))) {
         for (const each of Array.isArray(value) ? value : [value]) {
           lines.push(`${name}: ${each}`);
         }

@@ -60,32 +60,32 @@ export const part1 = part('Part 1', () => {
     ];
   }
 
-  /** Scaffold a plain project; the paths it wrote or added to, workspace-relative. */
-  static write(workspacePath: string, options: ScaffoldOptions): string[] {
-    ProjectScaffold.refuseProject(workspacePath);
+  /** Scaffold a plain project; the paths it wrote or added to, project-relative. */
+  static write(projectPath: string, options: ScaffoldOptions): string[] {
+    ProjectScaffold.refuseProject(projectPath);
     return [
-      ...ProjectScaffold.writeInit(workspacePath),
-      ...ProjectScaffold.writePart(workspacePath, ProjectScaffold.PART_FILE),
-      ...ProjectScaffold.writeTooling(workspacePath),
-      ...ProjectScaffold.writeConfig(workspacePath, options),
+      ...ProjectScaffold.writeInit(projectPath),
+      ...ProjectScaffold.writePart(projectPath, ProjectScaffold.PART_FILE),
+      ...ProjectScaffold.writeTooling(projectPath),
+      ...ProjectScaffold.writeConfig(projectPath, options),
     ];
   }
 
   /** A folder with an `init.js` is a project already. */
-  protected static refuseProject(workspacePath: string): void {
-    if (fs.existsSync(path.join(workspacePath, ProjectScaffold.INIT_FILE))) {
+  protected static refuseProject(projectPath: string): void {
+    if (fs.existsSync(path.join(projectPath, ProjectScaffold.INIT_FILE))) {
       throw new ProjectScaffoldError(`${ProjectScaffold.INIT_FILE} already exists in this directory.`);
     }
   }
 
-  protected static writeInit(workspacePath: string): string[] {
-    fs.writeFileSync(path.join(workspacePath, ProjectScaffold.INIT_FILE), ProjectScaffold.INIT_JS);
+  protected static writeInit(projectPath: string): string[] {
+    fs.writeFileSync(path.join(projectPath, ProjectScaffold.INIT_FILE), ProjectScaffold.INIT_JS);
     return [ProjectScaffold.INIT_FILE];
   }
 
   /** The empty starter part at `rel` (its folder created), unless a file is already there: that one is the user's. */
-  protected static writePart(workspacePath: string, rel: string): string[] {
-    const partPath = path.join(workspacePath, rel);
+  protected static writePart(projectPath: string, rel: string): string[] {
+    const partPath = path.join(projectPath, rel);
     if (fs.existsSync(partPath)) {
       return [];
     }
@@ -102,14 +102,14 @@ export const part1 = part('Part 1', () => {
    * of git. A .gitignore is written, or gains the one line; nothing else in
    * it changes.
    */
-  protected static writeTooling(workspacePath: string): string[] {
+  protected static writeTooling(projectPath: string): string[] {
     const written: string[] = [];
-    const jsconfigPath = path.join(workspacePath, ProjectJsconfig.FILENAME);
+    const jsconfigPath = path.join(projectPath, ProjectJsconfig.FILENAME);
     if (!fs.existsSync(jsconfigPath)) {
       fs.writeFileSync(jsconfigPath, ProjectJsconfig.text());
       written.push(ProjectJsconfig.FILENAME);
     }
-    if (ProjectGitignore.ensure(workspacePath) !== 'present') {
+    if (ProjectGitignore.ensure(projectPath) !== 'present') {
       written.push(ProjectGitignore.FILENAME);
     }
     return written;
@@ -123,14 +123,14 @@ export const part1 = part('Part 1', () => {
    * the key is an mm project, and that stays the default. Either is a
    * deliberate choice, so it does update an existing fluidcad.json.
    */
-  protected static writeConfig(workspacePath: string, options: ScaffoldOptions): string[] {
+  protected static writeConfig(projectPath: string, options: ScaffoldOptions): string[] {
     let written = false;
-    if (!fs.existsSync(path.join(workspacePath, PROJECT_CONFIG_FILENAME))) {
-      writeEnginePin(workspacePath, options.engineVersion);
+    if (!fs.existsSync(path.join(projectPath, PROJECT_CONFIG_FILENAME))) {
+      writeEnginePin(projectPath, options.engineVersion);
       written = true;
     }
     if (options.unit !== null) {
-      writeProjectUnit(workspacePath, options.unit);
+      writeProjectUnit(projectPath, options.unit);
       written = true;
     }
     return written ? [PROJECT_CONFIG_FILENAME] : [];

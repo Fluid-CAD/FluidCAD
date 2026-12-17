@@ -152,7 +152,7 @@ export class EngineDialog {
 
   /** A progress line from the shell while a comparison or switch runs for this dialog's project. */
   progress(update: UpgradeProgress): void {
-    if (this.state?.working && this.state.project.path === update.workspacePath && update.message) {
+    if (this.state?.working && this.state.project.path === update.projectPath && update.message) {
       this.showResult(diffMessage(update.message, 'progress'));
     }
   }

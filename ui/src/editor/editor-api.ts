@@ -8,8 +8,8 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 export type FileKind = 'model' | 'source' | 'other';
 
-export type WorkspaceFileEntry = {
-  /** Workspace-relative, forward slashes. */
+export type ProjectFileEntry = {
+  /** Project-relative, forward slashes. */
   path: string;
   absPath: string;
   kind: FileKind;
@@ -17,7 +17,7 @@ export type WorkspaceFileEntry = {
   mtimeMs: number;
 };
 
-export type FileContents = WorkspaceFileEntry & { content: string };
+export type FileContents = ProjectFileEntry & { content: string };
 
 export type EngineTypeFile = { uri: string; content: string };
 
@@ -72,23 +72,69 @@ function post<T>(url: string, body: unknown): Promise<T> {
   return request<T>(url, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
 }
 
-export type WorkspaceListing = {
-  workspacePath: string;
-  files: WorkspaceFileEntry[];
-  /** Every folder, workspace-relative — including empty ones, which no file path implies. */
+export type ProjectListing = {
+  projectPath: string;
+  files: ProjectFileEntry[];
+  /** Every folder, project-relative — including empty ones, which no file path implies. */
   folders: string[];
   truncated: boolean;
 };
 
-export function listWorkspaceFiles(): Promise<WorkspaceListing> {
+export function listProjectFiles(): Promise<ProjectListing> {
   return request('api/files/tree');
 }
 
-export function readWorkspaceFile(path: string): Promise<FileContents> {
+/**
+ * One kind of project file, as `GET /api/file-kinds` lists it
+ * (`server/src/file-kinds.ts`): the suffix the server knows it by, what it
+ * is to the project, and — a document — the workspace opening it opens.
+ */
+export type FileKindInfo = {
+  /** Unique: `part`, `params`, a package's `@acme/nest:job`. */
+  id: string;
+  /** What a file of the kind ends in, and what a new one is named with. */
+  suffix: string;
+  /** Other suffixes read as the same kind: the part's legacy `.fluid.js`. */
+  aliases?: string[];
+  /** `model` renders as the scene; `document` opens its workspace; `module` is imported source. */
+  role: 'model' | 'document' | 'module';
+  sceneKind?: 'part' | 'assembly';
+  /** What one file of the kind is called, as at the start of a sentence: "Part", "Global params". */
+  title: string;
+  /** The workspace a document opens, or `parameters`: the Parameters column, the page's own. */
+  workspace?: string;
+  workbench?: string;
+  subject?: 'import' | 'field' | 'none';
+  /** A new file of the kind starts from a template: quick-open offers to create one from a bare name. */
+  template: boolean;
+};
+
+/**
+ * A package's kind of document the server does not use, and why: another
+ * package opens its suffix, or its package can't be used here.
+ */
+export type FileKindRefusal = { id: string; suffix: string; title: string; package: string; reason: string };
+
+/** The kinds of file the project knows by suffix, and the packages' kinds it leaves unused. */
+export function fetchFileKinds(): Promise<{ kinds: FileKindInfo[]; refused?: FileKindRefusal[] }> {
+  return request('api/file-kinds');
+}
+
+/**
+ * Where a document's tab opens it: the server finds the model the document
+ * is about, its subject (`DocumentSubjects`), and renders it as the scene
+ * unless it is on screen already. `subject` is null when there is none: the
+ * scene stays as it is.
+ */
+export function openDocumentFile(path: string): Promise<{ success: boolean; path: string; absPath: string; subject: { path: string; absPath: string } | null }> {
+  return post('api/files/open', { path });
+}
+
+export function readProjectFile(path: string): Promise<FileContents> {
   return request(`api/files/read?path=${encodeURIComponent(path)}`);
 }
 
-export function writeWorkspaceFile(path: string, content: string): Promise<WorkspaceFileEntry> {
+export function writeProjectFile(path: string, content: string): Promise<ProjectFileEntry> {
   return post('api/files/write', { path, content });
 }
 
@@ -99,7 +145,7 @@ export type BinaryWriteResult = { path: string; absPath: string; size: number };
  * `ifExists: 'unique'` an existing file is kept and the new one lands
  * beside it under a numbered name; the result says where it went.
  */
-export function writeWorkspaceBinaryFile(
+export function writeProjectBinaryFile(
   path: string,
   data: string,
   ifExists: 'replace' | 'unique' = 'replace',
@@ -107,27 +153,27 @@ export function writeWorkspaceBinaryFile(
   return post('api/files/write-binary', { path, data, ifExists });
 }
 
-/** The URL that serves a workspace file's bytes (absolute or workspace-relative path). */
-export function rawWorkspaceFileUrl(path: string): string {
+/** The URL that serves a project file's bytes (absolute or project-relative path). */
+export function rawProjectFileUrl(path: string): string {
   return `api/files/raw?path=${encodeURIComponent(path)}`;
 }
 
 /** Render this file as the current model — the scene follows. */
-export function openWorkspaceFile(path: string): Promise<{ success: boolean; absPath: string }> {
+export function openProjectFile(path: string): Promise<{ success: boolean; absPath: string }> {
   return post('api/files/open', { path });
 }
 
 /** The tab for `path` closed with no model tab left; the scene empties if it was showing it. */
-export function closeWorkspaceFile(path: string): Promise<{ success: boolean; absPath: string }> {
+export function closeProjectFile(path: string): Promise<{ success: boolean; absPath: string }> {
   return post('api/files/close', { path });
 }
 
-export function createWorkspaceFile(path: string, content = ''): Promise<WorkspaceFileEntry> {
+export function createProjectFile(path: string, content = ''): Promise<ProjectFileEntry> {
   return post('api/files/create', { path, content });
 }
 
 /** Create an empty folder; one that already exists is left as is. */
-export function createWorkspaceFolder(path: string): Promise<{ success: boolean; path: string; absPath: string }> {
+export function createProjectFolder(path: string): Promise<{ success: boolean; path: string; absPath: string }> {
   return post('api/files/mkdir', { path });
 }
 
@@ -135,7 +181,7 @@ export type SpecifierReplacement = { from: string; to: string };
 
 /** One importer the server re-pointed at a renamed file. */
 export type ImportUpdate = {
-  /** Workspace-relative, as of after the rename. */
+  /** Project-relative, as of after the rename. */
   path: string;
   absPath: string;
   content: string;
@@ -148,46 +194,46 @@ export type ImportUpdateResult = {
   updated: ImportUpdate[];
   /** Importers still naming the old file, and why each was left. */
   skipped: { path: string; reason: string }[];
-  /** The workspace listing hit its cap, so an importer past it went unchecked. */
+  /** The project listing hit its cap, so an importer past it went unchecked. */
   truncated: boolean;
 };
 
-export type RenameResult = WorkspaceFileEntry & { from: string; imports?: ImportUpdateResult };
+export type RenameResult = ProjectFileEntry & { from: string; imports?: ImportUpdateResult };
 
 export type RenameOptions = {
-  /** Re-point every workspace importer at the new name. */
+  /** Re-point every project importer at the new name. */
   updateImports?: boolean;
   /**
-   * Unsaved texts by workspace-relative path. The server rewrites these from
+   * Unsaved texts by project-relative path. The server rewrites these from
    * the text given and returns the result instead of writing over the file.
    */
   buffers?: Record<string, string>;
 };
 
-export function renameWorkspaceFile(path: string, newPath: string, options: RenameOptions = {}): Promise<RenameResult> {
+export function renameProjectFile(path: string, newPath: string, options: RenameOptions = {}): Promise<RenameResult> {
   return post('api/files/rename', { path, newPath, ...options });
 }
 
-export function deleteWorkspaceFile(path: string): Promise<{ success: boolean }> {
+export function deleteProjectFile(path: string): Promise<{ success: boolean }> {
   return post('api/files/delete', { path });
 }
 
-export type WorkspaceEditorState = {
-  /** Open tab paths, workspace-relative, in strip order. */
+export type ProjectEditorState = {
+  /** Open tab paths, project-relative, in strip order. */
   openTabs: string[];
   activeTab: string | null;
 };
 
 /**
- * Which files were open last time. Per-workspace rather than in global
+ * Which files were open last time. Per-project rather than in global
  * preferences: it describes the project, not the window.
  */
-export function fetchWorkspaceEditorState(): Promise<WorkspaceEditorState> {
-  return request('api/workspace/editor-state');
+export function fetchProjectEditorState(): Promise<ProjectEditorState> {
+  return request('api/project/editor-state');
 }
 
-export function saveWorkspaceEditorState(state: WorkspaceEditorState): Promise<WorkspaceEditorState> {
-  return post('api/workspace/editor-state', state);
+export function saveProjectEditorState(state: ProjectEditorState): Promise<ProjectEditorState> {
+  return post('api/project/editor-state', state);
 }
 
 /** The running engine's `.d.ts` files, for the language service. */

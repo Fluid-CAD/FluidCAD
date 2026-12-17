@@ -93,6 +93,11 @@ export class RepeatInstance extends LazySelectionSceneObject {
     return this.forward('capFaces', args);
   }
 
+  /** A repeated sheet metal tool's bends. */
+  bendFaces(...args: FaceAccessorArgs): LazySelectionSceneObject {
+    return this.forward('bendFaces', args);
+  }
+
   /** A repeated hole's walls. */
   faces(...args: FaceAccessorArgs): LazySelectionSceneObject {
     return this.forward('faces', args);

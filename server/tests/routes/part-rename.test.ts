@@ -1,4 +1,4 @@
-// The part row's Rename reaching every file of the workspace that imports
+// The part row's Rename reaching every file of the project that imports
 // the part: the route plans against the declaring file, sends each
 // importing file's edit through the apply-feature round trip ahead of the
 // declaring file's own, and only then renames the part and its variable.
@@ -15,7 +15,7 @@ import { FeatureEditDispatcher } from '../../src/edit-dispatch.ts';
 
 let server: http.Server;
 let baseUrl: string;
-let workspace: string;
+let project: string;
 let relayed: any[];
 /** The host's buffers, keyed by absolute path — what each round trip edits and what it leaves behind. */
 let buffers: Record<string, string>;
@@ -105,11 +105,11 @@ async function actAsEditor(
   return { ...(await settled), order };
 }
 
-describe('part rename across the workspace', () => {
-  const file = (name: string) => join(workspace, name);
+describe('part rename across the project', () => {
+  const file = (name: string) => join(project, name);
 
   beforeAll(async () => {
-    workspace = await mkdtemp(join(tmpdir(), 'fluidcad-part-rename-'));
+    project = await mkdtemp(join(tmpdir(), 'fluidcad-part-rename-'));
     // The importers live on disk only; the part comes from the host's buffer.
     await writeFile(file('cabinet.assembly.js'), CABINET);
     await writeFile(file('showroom.assembly.js'), SHOWROOM);
@@ -122,7 +122,7 @@ describe('part rename across the workspace', () => {
       return true;
     };
     const dispatcher = new FeatureEditDispatcher(fakeServer as any, send, { ackTimeoutMs: 500 });
-    app.use('/api', createTimelineRouter(fakeServer as any, send, () => {}, { dispatcher, workspacePath: workspace }));
+    app.use('/api', createTimelineRouter(fakeServer as any, send, () => {}, { dispatcher, projectPath: project }));
     app.use('/api', createApplyFeatureRouter(fakeServer as any, send, { dispatcher }));
     server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -132,7 +132,7 @@ describe('part rename across the workspace', () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await rm(workspace, { recursive: true, force: true });
+    await rm(project, { recursive: true, force: true });
   });
 
   beforeEach(() => {

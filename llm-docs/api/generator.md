@@ -387,7 +387,7 @@ The engine keeps a template's build across renders, keyed by:
 - the detail tier;
 - the generator's code version: the text of its class chain, its package's
   version when installed, and a count bumped when its defining module, or a
-  workspace module that module reaches through its imports, is saved.
+  project module that module reaches through its imports, is saved.
 
 So:
 

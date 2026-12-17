@@ -1,0 +1,117 @@
+---
+sidebar_position: 4
+title: "Contour Flange"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {UiFigure} from '@site/src/components/docs/UiFigure';
+import contourHat from '!!raw-loader!./_examples/contour-flange-hat.js';
+import contourSides from '!!raw-loader!./_examples/contour-flange-sides.js';
+import contourArc from '!!raw-loader!./_examples/contour-flange-arc.js';
+import contourEdge from '!!raw-loader!./_examples/contour-flange-edge.js';
+import contourCorner from '!!raw-loader!./_examples/contour-flange-corner.js';
+
+# Contour Flange
+
+A contour flange folds an **open** sketch profile into sheet metal: every straight segment of the profile becomes a wall, and every corner a bend. Draw an L, a Z or a hat, and get the folded part. On its own it starts a part; given edges of a wall, it runs along them.
+
+## Starting a part
+
+1. Draw the profile in a sketch: an open chain of lines (and arcs), end to end.
+2. Open the **Sheet Metal** menu on the toolbar and click **Contour Flange**. The sketch you just drew is the **Profile**.
+3. Type the **Distance** the profile is swept, and choose the **Side** the sheet goes to.
+4. Click **Apply**. The timeline gains a **Contour Flange** row.
+
+In a part that has no sheet metal [rules](/docs/sheet-metal/introduction) yet, the dialog asks for the **Thickness** instead of showing the rules': Apply then writes `sheetMetal(thickness)` ahead of the contour flange, as the [Tab](/docs/sheet-metal/tab) dialog does.
+
+<UiFigure
+  src="/img/docs/ui/contour-flange-dialog.png"
+  alt="The Contour Flange dialog with a hat profile picked"
+  markers={[
+    {n: 1, x: 10, y: 10.7, label: 'Add / New', description: 'Add joins the contour flange to what it touches. New keeps it as a body of its own.'},
+    {n: 2, x: 10, y: 20.5, label: 'Profile', description: 'The sketch of the open profile: the one you just drew, or another picked in the timeline or by its lines in the view.'},
+    {n: 3, x: 10, y: 31.7, label: 'Edges', description: 'Empty, the contour flange starts a part. Edges of a wall run the profile along them (see below).'},
+    {n: 4, x: 10, y: 47, label: 'Direction and Distance', description: 'How far the profile is swept along its sketch\'s normal: one direction, symmetric, or two directions with a distance each.'},
+    {n: 5, x: 10, y: 62.7, label: 'Side', description: 'Which side of the profile the sheet goes to.'},
+    {n: 6, x: 10, y: 70.9, label: 'Override rules', description: 'A bend radius for the sharp corners and a K-factor for this contour flange alone. Blank, they follow the rules.'},
+    {n: 7, x: 10, y: 76.3, label: 'Thickness', description: 'The rules\' thickness, with a link to the Rules dialog — or a field, in a part that has no rules yet.'},
+  ]}
+/>
+
+A hat channel, swept 120 mm:
+
+![A hat-shaped channel: two brims, two walls up, a top, four rounded bends](/img/docs/sheet-metal/contour-flange-hat.png)
+
+<ExplainedCode code={contourHat} fileName="channel.part.js">
+The contour flange takes no thickness and no radius: both come from `sheetMetal(2)`. The front plane's normal points towards −y, so the channel runs from y = 0 to y = −120; `.distance(60, 60)` or `.distance(120).symmetric()` centres it on the sketch.
+</ExplainedCode>
+
+## The profile
+
+The profile is **one open chain** of lines and arcs — no branches, not closed (a closed outline is a [Tab](/docs/sheet-metal/tab)).
+
+- Every **sharp corner** between two lines becomes a bend of the rules' bend radius (**Override rules ▸ Bend radius** for another).
+- Every **arc** becomes a bend of its own radius: a drawn fillet, or a large rolled region. Arcs must meet the lines beside them tangentially.
+
+The drawn lines are **one face of the sheet**, so each wall lies exactly on its line. At a corner that face is rounded by the bend radius where it is the inside of the bend, and by the radius plus the thickness where it is the outside: the bend's inside radius is always the one asked for.
+
+## Side
+
+Looking along the profile from its start (where its first drawn line starts), with the sketch facing you:
+
+![Three L profiles seen from the front, each drawn as a line: the sheet inside the L, outside it, and centred on it](/img/docs/sheet-metal/contour-flange-sides.png)
+
+| Side | The sheet | The drawn lines are |
+|---|---|---|
+| **Left** (default) | To the left of the profile | One face of the sheet |
+| **Right** | To the right | The other face |
+| **Center** | Half the thickness each side | The middle of the sheet |
+
+<ExplainedCode code={contourSides} fileName="sides.part.js">
+`.side('right')` and `.side('center')` move the sheet; the drawn L stays where it is. With Left the L drawn here measures 40 × 30 on the outside of the sheet; with Right, on its inside.
+</ExplainedCode>
+
+An arc keeps its radius. Here the sheet is on the inside of the drawn arc of radius 20, so the bend's inside radius is 18:
+
+![An L-shaped sheet whose corner is a wide roll of radius 20](/img/docs/sheet-metal/contour-flange-arc.png)
+
+<ExplainedCode code={contourArc} fileName="roll.part.js">
+No bend is added where the arc meets the lines: it is tangent to both.
+</ExplainedCode>
+
+## Along edges
+
+Instead of starting a part, a contour flange can run along straight edges of a wall, like a [Flange](/docs/sheet-metal/flange) with a whole profile in place of one wall.
+
+1. Draw the profile on a plane square to an edge, **starting on that edge** — usually at one end of it.
+2. Open **Contour Flange**, keep that sketch as the **Profile**, click the **Edges** row and pick the edge (or several).
+3. Click **Apply**.
+
+The profile is the face the edge belongs to, and the sheet continues the wall's thickness: there is no Side and no Distance. Where the profile leaves the edge at an angle, a bend of the rules' radius joins it to the wall, **starting on the edge**: the wall is not trimmed, so the profile stands out from the edge by that bend.
+
+![A plate with a wall standing up along its front edge and a lip turned outward at the top](/img/docs/sheet-metal/contour-flange-edge.png)
+
+<ExplainedCode code={contourEdge} fileName="lip.part.js">
+The sketch is on the side plane, square to the front edge, and starts at that edge's end. A profile that leaves the edge in the plate's own plane carries the plate on before its first bend.
+</ExplainedCode>
+
+The **Width** group places it on part of each edge, as on a [flange](/docs/sheet-metal/flange#partial-width), with the same distances on the model. Since the wall is never trimmed, no bend relief is cut.
+
+### Several edges
+
+Pick more than one edge — or double-click an edge for its whole outline — and each gets the same section. The profile only has to be drawn against one of them. Where two edges meet at an outside corner, the sections are **mitred** the rules' gap apart and a **corner relief** is cut where their first bends meet, with the **Gap**, **Mitre** and **Corner relief** options of the flange's [Corners](/docs/sheet-metal/flange#corners).
+
+![The same lip running along two edges of the plate, mitred at the corner](/img/docs/sheet-metal/contour-flange-corner.png)
+
+<ExplainedCode code={contourCorner} fileName="corner.part.js">
+A list of edges; `base.endEdges()` would run the lip round the whole plate.
+</ExplainedCode>
+
+## When it is refused
+
+The dialog says why it cannot build, and Apply holds until it can:
+
+- The profile is closed, branches, is in several pieces, or holds a spline: only an open chain of lines and arcs can be folded.
+- A line is too short for the bends at its ends: the message names it and the length it needs.
+- An arc meets a line at a corner, turns more than 180°, or is too tight for the sheet on the outside of its bend.
+- Along edges: the sketch is not square to any of the edges, or the profile does not start on one.

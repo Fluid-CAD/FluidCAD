@@ -3,7 +3,7 @@ id: concepts/custom-features
 title: Custom features — your own feature types in *.feature.js modules
 summary: "A custom feature is a feature type a project writes in JavaScript: a Feature.with() class whose buildTool() returns its solids, exported through defineFeature() from a *.feature.js module. The editor finds it by scanning the module's exports (no init.js), lists it under the toolbar's Custom dropdown with a dialog built from its declared values, a live preview (behind a toggle, or always on, as the feature chooses), Apply that writes the import and the call, and timeline edits; models call it like a built-in, and repeat, copy and fillet its buckets — the standard ones and the named buckets its class declares (Feature.with(params, { buckets: { tipEdges: {} } }) → g.tipEdges(), which the editor's picks and right-click menu use too; each bucket is described in the package's docs/ pages). The module re-evaluates on every render, so never instanceof your own class; saving its code rebuilds its statements with no restart. One schema, three hosts: the values a feature declares are also the interface of a generated part (definePart: the feature as an insertable part, its frames its connectors) and the same declarations, in Generator.with(), are the interface of a generated assembly (defineAssembly: parts and joints made by code); both are inserted by id into assemblies, from the assembly toolbar's Generate Parts dropdown with the same dialog."
 tags: [concept, sdk, custom-feature, feature, generated]
-seeAlso: [api/feature, api/feature-buckets, api/feature-frames, api/define-feature, api/define-part, api/define-assembly, api/generator, api/feature-params, api/feature-layout, api/register-builder, api/sdk-kernel, api/sdk-occt, api/draft, api/repeat, concepts/scene-graph, concepts/packages, concepts/assemblies]
+seeAlso: [api/feature, api/feature-buckets, api/feature-frames, api/define-feature, api/define-part, api/define-assembly, api/generator, api/feature-params, api/feature-layout, api/register-builder, api/sdk-kernel, api/sdk-occt, api/draft, api/repeat, concepts/scene-graph, concepts/packages, concepts/assemblies, concepts/providers-and-outputs]
 ---
 
 # Custom features
@@ -325,7 +325,7 @@ shape: {
 
 ## How the editor finds it
 
-- **Discovery is an export scan.** Every `*.feature.js` file in the workspace
+- **Discovery is an export scan.** Every `*.feature.js` file in the project
   (not under `node_modules`, a dot directory, or a gitignored path) is
   evaluated, and each **named** export that is a feature builder becomes a
   catalog entry. A default export is skipped (the dialog writes named
@@ -364,7 +364,7 @@ shape: {
   match the last render's is served from the cache; one whose values changed
   rebuilds, and so does everything after it, as for any feature.
 - **Saving the module rebuilds its features.** When a `*.feature.js` file, or
-  a workspace module it imports, is saved, every model whose last render read
+  a project module it imports, is saved, every model whose last render read
   it rebuilds the statements of its features though their values match;
   statements before the first of them stay cached. An open dialog's preview,
   when on, redraws with the saved code. No engine restart. Unsaved editor buffers of a
@@ -383,15 +383,15 @@ shape: {
 
 ## Sharing as a package
 
-A feature module serves the workspace it lives in. To use it in other
+A feature module serves the project it lives in. To use it in other
 projects, write it in a package and publish it on the hub
 ([[concepts/packages]]): **New Package** on the start screen makes a package
-workspace (`features/`, `parts/`, `assemblies/` and the `package` block),
+project (`features/`, `parts/`, `assemblies/` and the `package` block),
 and the top bar's **Publish** button (Share's seat in a package) packs and
 uploads it. From the terminal:
 
 ```bash
-npx fluidcad init --package @acme/mounting-hardware        # a new package workspace, in an empty directory
+npx fluidcad init --package @acme/mounting-hardware        # a new package project, in an empty directory
 npx fluidcad package init --name @acme/mounting-hardware   # or: the "package" block into an existing project
 npx fluidcad publish                                       # packs it and uploads it; an admin reviews it before it is public
 ```
@@ -421,7 +421,7 @@ to look at without publishing; publishing never needs it first.
   installs). Installed, the feature appears in the Custom dropdown under the
   package's name and version; using it pins the package in the project's
   `fluidcad.json` and writes `import { standoff } from '@acme/mounting-hardware'`.
-- An installed feature module is read-only: change it in its workspace, bump
+- An installed feature module is read-only: change it in its project, bump
   the version (the Publish dialog's **Publish as** field, or `fluidcad version`), and
   publish again.
 

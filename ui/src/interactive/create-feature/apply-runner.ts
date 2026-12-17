@@ -41,7 +41,9 @@ export class ApplyRunner<R extends object, G = GhostSolid[]> {
     /**
      * The current request (edit or create), or the message blocking it —
      * asked `'apply'` when the user pressed Apply, `'preview'` for the
-     * statement preview a change schedules.
+     * statement preview a change schedules. A message marked
+     * `refusesPreview` also shows when a preview is blocked by it, where
+     * any other (a row still empty) only clears the preview.
      */
     build: (purpose: 'apply' | 'preview') => R | { error: string };
     /** The matching API call; `extras` carries the preview flag + signal. */
@@ -163,6 +165,10 @@ export class ApplyRunner<R extends object, G = GhostSolid[]> {
     if ('error' in request) {
       panel.setPreview(null);
       this.opts.ghost?.apply(null);
+      // A value Apply would refuse as it stands: the preview refuses it in the same words.
+      if ('refusesPreview' in request && request.refusesPreview === true) {
+        panel.setMessage(request.error);
+      }
       return;
     }
     const seq = ++this.seq;

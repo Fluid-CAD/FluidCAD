@@ -18,7 +18,7 @@ import { HubRequestError } from './hub-request-error.ts';
 import { HubTransport } from './hub-transport.ts';
 
 /**
- * `fluidcad publish` (HD10, HD26–HD28): the workspace's package, packed and
+ * `fluidcad publish` (HD10, HD26–HD28): the project's package, packed and
  * uploaded in one request. The hub re-checks everything; this class refuses
  * what it can already tell is going to be refused, before the engine boots
  * or a byte is sent, and words each refusal with its next step.
@@ -67,7 +67,7 @@ export type HubPublishProgress =
 export type HubPublishSummary = {
   hub: string;
   handle: string;
-  /** The package's name, `@acme/feature-tests`: the workspace's `package.name`, as the archive holds it. */
+  /** The package's name, `@acme/feature-tests`: the project's `package.name`, as the archive holds it. */
   name: string;
   version: string;
   /** The archive in bytes. */
@@ -89,7 +89,7 @@ export type HubPublishSummary = {
 export type HubPublishResult = { summary: HubPublishSummary; upload: HubUploadResult };
 
 export type HubPublishRequest = {
-  workspacePath: string;
+  projectPath: string;
   /** Release notes (`--notes`); else the hub takes the CHANGELOG section for the version. */
   notes?: string | null;
   /** `?dryRun=1`: the hub checks everything and stores nothing. */
@@ -135,19 +135,19 @@ export class HubPublisher {
   }
 
   /**
-   * The workspace's validated `package` block: its name and version, read
+   * The project's validated `package` block: its name and version, read
    * without packing. Throws `PackageBuildError` for a plain project or a
    * broken block.
    */
-  static packageIn(workspacePath: string): PackageInfo {
-    return PackageBuilder.packageOf(readProjectConfig(workspacePath));
+  static packageIn(projectPath: string): PackageInfo {
+    return PackageBuilder.packageOf(readProjectConfig(projectPath));
   }
 
-  /** Packs and uploads the workspace's package. Null when the caller declined at the confirmation. */
+  /** Packs and uploads the project's package. Null when the caller declined at the confirmation. */
   async publish(request: HubPublishRequest): Promise<HubPublishResult | null> {
     const progress = request.onProgress ?? (() => {});
     const notes = request.notes?.trim() ? request.notes.trim() : null;
-    const info = HubPublisher.packageIn(request.workspacePath);
+    const info = HubPublisher.packageIn(request.projectPath);
     const client = this.client();
 
     progress({ step: 'checking' });
@@ -161,7 +161,7 @@ export class HubPublisher {
     progress({ step: 'packing' });
     const scratch = PackageScratch.create(FluidcadHome.dir());
     try {
-      const packed = await this.packInto(scratch, request.workspacePath);
+      const packed = await this.packInto(scratch, request.projectPath);
       this.checkModels(packed.manifest);
       this.checkLimits(packed, meta.limits, notes);
       const summary: HubPublishSummary = {
@@ -392,8 +392,8 @@ export class HubPublisher {
   // Packing and uploading
 
   /** Step 5: the archive in `scratch`, its integrity and its zip entry count. */
-  private async packInto(scratch: PackageScratch, workspacePath: string): Promise<Packed> {
-    const result = await this.pack({ workspacePath, fluidcadVersion: this.version });
+  private async packInto(scratch: PackageScratch, projectPath: string): Promise<Packed> {
+    const result = await this.pack({ projectPath, fluidcadVersion: this.version });
     const path = scratch.file(PackageLayout.archiveName(result.manifest.name, result.manifest.version));
     fs.writeFileSync(path, result.zip);
     const zip = await JSZip.loadAsync(result.zip);

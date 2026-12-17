@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- A frame in this page (an HTML view, a package workspace's page) stays on this server: it cannot move itself to another site, nor to a data: or blob: document. Written here, not as a response header, so the built page and the dev server's carry it alike. -->
+  <meta http-equiv="Content-Security-Policy" content="frame-src 'self'">
   <title>FluidCAD</title>
   <link rel="icon" type="image/svg+xml" href="logo.svg">
   <link rel="alternate icon" href="favicon.ico">

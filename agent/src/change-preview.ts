@@ -36,7 +36,7 @@ export function isModelFile(absPath: string): boolean {
 
 /** What a preview needs from the gate that started it. */
 export type ChangePreviewHost = {
-  pinnedWorkspace(): RegistryEntry;
+  pinnedProject(): RegistryEntry;
   /** The preview as the transcript holds it now: a page may have added a picture since it was last written. */
   read(): ChangePreview | undefined;
   /** Sets the card's preview. */
@@ -103,12 +103,12 @@ export class ChangePreviewJob {
   }
 
   private async check(): Promise<void> {
-    const pinnedWorkspace = this.host.pinnedWorkspace();
+    const pinnedProject = this.host.pinnedProject();
     const absPath = this.edit.absPath;
     let toBuild = 0;
     let lastBuildMs: number | null = null;
     for (const side of this.sides()) {
-      const cost = await candidateCost({ pinnedWorkspace, absPath, text: this.edit[side] });
+      const cost = await candidateCost({ pinnedProject, absPath, text: this.edit[side] });
       if (this.phase !== 'checking') {
         return;
       }
@@ -131,7 +131,7 @@ export class ChangePreviewJob {
   }
 
   private async build(): Promise<void> {
-    const pinnedWorkspace = this.host.pinnedWorkspace();
+    const pinnedProject = this.host.pinnedProject();
     this.phase = 'building';
     this.host.write({ state: 'building', ...(this.edit.existed ? {} : { before: null }) });
     // Saved before the first build: an engine a build takes down finds the card, and says the preview was not built.
@@ -145,7 +145,7 @@ export class ChangePreviewJob {
         built = last.built;
       } else {
         try {
-          built = await buildCandidate({ pinnedWorkspace, absPath: this.edit.absPath, text, reuse: true });
+          built = await buildCandidate({ pinnedProject, absPath: this.edit.absPath, text, reuse: true });
         } catch (e) {
           built = { ok: false, code: 'internal', message: e instanceof Error ? e.message : String(e) };
         }

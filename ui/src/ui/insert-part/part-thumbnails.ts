@@ -14,7 +14,7 @@ import {
 import { SceneIndex } from '../../helpers/scene-index';
 import { buildObjectMesh, buildSceneMesh } from '../../meshes/mesh-factory';
 import { disposeEnvironmentOf, environmentFor } from '../../meshes/appearance/environment';
-import { computeSceneBounds, eyeTargetForNamedView } from '../../screenshot-view';
+import { NAMED_VIEW_DIRECTIONS, computeSceneBounds, eyeTargetForNamedView, type NamedView } from '../../screenshot-view';
 import { FIT_PADDING } from '../../scene/scene-context';
 import { geometryBoundsOf } from '../../scene/scene-geometry-bounds';
 import { FaceDepthPrepass } from '../../scene/face-depth-prepass';
@@ -30,6 +30,24 @@ import type {
 /** A thumbnail's side in pixels, unless its renderer was made for another. */
 const THUMB_SIZE = 160;
 const CAMERA_FOV = 35;
+/** The camera's up for every view but those that look straight down or up it: Z, the model's up. */
+const Z_UP = new Vector3(0, 0, 1);
+/** The up of a view along Z (`top`, `bottom`): Y up the picture, as a drawing's plan view reads. */
+const PLAN_UP = new Vector3(0, 1, 0);
+
+/**
+ * How one picture is drawn, beside what it shows: its width and height in
+ * pixels, and the named view it looks from (the names
+ * {@link eyeTargetForNamedView} knows). Each is optional: left out, the
+ * renderer's own square side and the `iso-ftr` view, the pictures the
+ * Insert dialog has always drawn. The shared renderer is resized to the
+ * size asked, and back for the next call that asks for none.
+ */
+export type ThumbnailOptions = {
+  width?: number;
+  height?: number;
+  view?: NamedView;
+};
 
 /**
  * What one picture shows: a model's rendered rows — and, for an assembly,
@@ -57,7 +75,10 @@ export type ThumbnailSubject = {
  *
  * `size` is the side of the square picture in pixels: the Insert dialog's
  * tiles take the default, a tile shown larger (a chat card's variant) asks
- * for more.
+ * for more. A call may ask for another width and height, and another named
+ * view ({@link ThumbnailOptions}): a workspace's picture of an off-screen
+ * build (`ModelBuilds.picture`). A call that asks for neither draws exactly
+ * what it drew before those options existed.
  */
 export class PartThumbnailRenderer {
   private renderer: WebGLRenderer | null = null;
@@ -65,6 +86,8 @@ export class PartThumbnailRenderer {
   private readonly faceDepth = new FaceDepthPrepass();
   private solver = new Solver();
   private readonly size: number;
+  /** The size the shared renderer draws at now: another call's size resizes it. */
+  private drawnSize = { width: 0, height: 0 };
   private measured: Box3 | null = null;
 
   constructor(options: { size?: number } = {}) {
@@ -81,15 +104,16 @@ export class PartThumbnailRenderer {
   }
 
   /** A single part: its rendered subtree, camera-framed. */
-  render(objects: SceneObjectRender[], rootId: string): string | null {
+  render(objects: SceneObjectRender[], rootId: string, options: ThumbnailOptions = {}): string | null {
     const root = SceneIndex.of(objects).byId(rootId);
     if (!root) {
       this.measured = null;
       return null;
     }
-    const camera = this.makeCamera();
+    const picture = this.pictureOf(options);
+    const camera = this.makeCamera(picture);
     const group = buildObjectMesh(root, objects, null, camera);
-    return this.renderGroup(group, camera);
+    return this.renderGroup(group, camera, picture);
   }
 
   /**
@@ -97,9 +121,10 @@ export class PartThumbnailRenderer {
    * it — a file's parts, or the bare statements of a model without one (a
    * scratch build's rows).
    */
-  renderScene(objects: SceneObjectRender[]): string | null {
-    const camera = this.makeCamera();
-    return this.renderGroup(buildSceneMesh(objects, null, camera), camera);
+  renderScene(objects: SceneObjectRender[], options: ThumbnailOptions = {}): string | null {
+    const picture = this.pictureOf(options);
+    const camera = this.makeCamera(picture);
+    return this.renderGroup(buildSceneMesh(objects, null, camera), camera, picture);
   }
 
   /**
@@ -109,8 +134,9 @@ export class PartThumbnailRenderer {
    * change of size or shape between them reads at a glance instead of each
    * being zoomed to fit. Null for a subject that shows nothing.
    */
-  renderTogether(subjects: ThumbnailSubject[]): (string | null)[] {
-    const camera = this.makeCamera();
+  renderTogether(subjects: ThumbnailSubject[], options: ThumbnailOptions = {}): (string | null)[] {
+    const picture = this.pictureOf(options);
+    const camera = this.makeCamera(picture);
     const groups = subjects.map(subject => (subject.assembly
       ? this.assemblyGroup(subject.objects, subject.assembly.instances, subject.assembly.mates, subject.assembly.connectors ?? [], camera)
       : buildSceneMesh(subject.objects, null, camera)));
@@ -122,7 +148,7 @@ export class PartThumbnailRenderer {
         frame.union(computeSceneBounds(group));
       }
     }
-    return groups.map(group => (group ? this.renderGroup(group, camera, frame) : null));
+    return groups.map(group => (group ? this.renderGroup(group, camera, picture, frame) : null));
   }
 
   /**
@@ -136,14 +162,16 @@ export class PartThumbnailRenderer {
     instances: SerializedAssemblyInstance[],
     mates: SerializedAssemblyMate[],
     connectors: SerializedAssemblyConnector[] = [],
+    options: ThumbnailOptions = {},
   ): string | null {
-    const camera = this.makeCamera();
+    const picture = this.pictureOf(options);
+    const camera = this.makeCamera(picture);
     const container = this.assemblyGroup(objects, instances, mates, connectors, camera);
     if (!container) {
       this.measured = null;
       return null;
     }
-    return this.renderGroup(container, camera);
+    return this.renderGroup(container, camera, picture);
   }
 
   dispose(): void {
@@ -222,9 +250,14 @@ export class PartThumbnailRenderer {
    * Shared tail: frame the group, light it, render, read back, clean up.
    * `frame` is what the camera is fitted to in place of the group's own
    * bounds (see {@link renderTogether}).
+   *
+   * The model's bounding sphere is fitted to the narrower of the picture's
+   * two angles of view: the vertical one in a square or wide picture (as it
+   * always was), the horizontal one in a tall picture, so the model is
+   * never cut at its sides.
    */
-  private renderGroup(group: Object3D, camera: PerspectiveCamera, frame?: Box3): string | null {
-    const renderer = this.ensureRenderer();
+  private renderGroup(group: Object3D, camera: PerspectiveCamera, picture: Picture, frame?: Box3): string | null {
+    const renderer = this.ensureRenderer(picture);
     const scene = new Scene();
     scene.add(new AmbientLight(0xddeeff, 2.5));
     // An appearance part's thumbnail reflects the same studio the viewport does.
@@ -246,10 +279,12 @@ export class PartThumbnailRenderer {
 
     const center = box.getCenter(new Vector3());
     const diameter = box.getSize(new Vector3()).length() * FIT_PADDING;
-    const halfFov = (CAMERA_FOV * Math.PI) / 360;
+    const verticalHalfFov = (CAMERA_FOV * Math.PI) / 360;
+    const halfFov = camera.aspect >= 1 ? verticalHalfFov : Math.atan(Math.tan(verticalHalfFov) * camera.aspect);
     const distance = Math.max(diameter / 2 / Math.sin(halfFov), 1);
-    const { eye, target } = eyeTargetForNamedView('iso-ftr', center, distance);
+    const { eye, target } = eyeTargetForNamedView(picture.view, center, distance);
 
+    camera.up.copy(PartThumbnailRenderer.upFor(picture.view));
     camera.position.copy(eye);
     camera.near = Math.max(distance / 1000, 0.01);
     camera.far = distance + diameter * 4;
@@ -273,27 +308,74 @@ export class PartThumbnailRenderer {
     return dataUrl;
   }
 
-  private makeCamera(): PerspectiveCamera {
-    const camera = new PerspectiveCamera(CAMERA_FOV, 1, 0.1, 1e7);
-    camera.up.set(0, 0, 1);
+  /**
+   * The camera's up for a named view: Z, except for the two views that
+   * look along Z (`top`, `bottom`), where `lookAt` would have no roll to
+   * work from and Y is up the picture instead (as `exportUpFor` frames the
+   * viewport's captures).
+   */
+  static upFor(view: NamedView): Vector3 {
+    const direction = NAMED_VIEW_DIRECTIONS[view];
+    return (direction.clone().cross(Z_UP).lengthSq() < 1e-9 ? PLAN_UP : Z_UP).clone();
+  }
+
+  /**
+   * What a call asked for, with the renderer's own values for what it left
+   * out. A size is a whole number of pixels, at least 1; a view must be one
+   * of the named views. Anything else throws, before anything is drawn.
+   */
+  private pictureOf(options: ThumbnailOptions): Picture {
+    const width = options.width ?? this.size;
+    const height = options.height ?? this.size;
+    for (const [name, side] of [['width', width], ['height', height]] as const) {
+      if (!Number.isInteger(side) || side < 1) {
+        throw new RangeError(`A thumbnail's ${name} is a whole number of pixels, at least 1: ${side}.`);
+      }
+    }
+    const view = options.view ?? 'iso-ftr';
+    if (!Object.prototype.hasOwnProperty.call(NAMED_VIEW_DIRECTIONS, view)) {
+      throw new RangeError(`"${String(view)}" is not a named view. The views are: ${Object.keys(NAMED_VIEW_DIRECTIONS).join(', ')}.`);
+    }
+    return { width, height, view };
+  }
+
+  private makeCamera(picture: Picture): PerspectiveCamera {
+    const camera = new PerspectiveCamera(CAMERA_FOV, picture.width / picture.height, 0.1, 1e7);
+    camera.up.copy(Z_UP);
     return camera;
   }
 
-  private ensureRenderer(): WebGLRenderer {
+  /**
+   * The shared GL renderer, made on first use. A subclass gives a stand-in
+   * where there is no WebGL to draw with (the UI tests: jsdom has none).
+   */
+  protected createRenderer(): WebGLRenderer {
+    return new WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      preserveDrawingBuffer: true,
+    });
+  }
+
+  /** The shared renderer, made on first use, at the size `picture` is drawn at. */
+  private ensureRenderer(picture: Picture): WebGLRenderer {
     if (!this.renderer) {
-      this.renderer = new WebGLRenderer({
-        antialias: true,
-        alpha: true,
-        preserveDrawingBuffer: true,
-      });
-      this.renderer.setSize(this.size, this.size);
+      this.renderer = this.createRenderer();
+      this.renderer.setSize(picture.width, picture.height);
       this.renderer.setPixelRatio(1);
       this.renderer.toneMapping = ACESFilmicToneMapping;
       this.renderer.outputColorSpace = SRGBColorSpace;
+      this.drawnSize = { width: picture.width, height: picture.height };
+    } else if (this.drawnSize.width !== picture.width || this.drawnSize.height !== picture.height) {
+      this.renderer.setSize(picture.width, picture.height);
+      this.drawnSize = { width: picture.width, height: picture.height };
     }
     return this.renderer;
   }
 }
+
+/** One call's picture: its size in pixels and its view, every option filled in. */
+type Picture = { width: number; height: number; view: NamedView };
 
 function hideConnectors(root: Object3D): void {
   root.traverse(child => {

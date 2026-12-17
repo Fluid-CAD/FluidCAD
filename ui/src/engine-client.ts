@@ -6,12 +6,19 @@ import type {
   EdgeProperties,
   EditorHistoryResult,
   ExportRequestBody,
+  FlatExportTable,
+  FlatLayerOverrides,
+  FlatFaceRequest,
+  FlatPatternView,
   ExportResult,
   FaceProperties,
   Material,
   MeasureEntityRef,
   MeasureResult,
   MoveToPartResult,
+  OutputExportRequestBody,
+  OutputExportResult,
+  OutputSnapshot,
   PartProperties,
   RemoveFeaturePreview,
   RemoveFeatureResult,
@@ -195,6 +202,42 @@ export interface EngineClient {
    * warnings ({@link ExportResult}); `toExportResult` reads either.
    */
   exportShapes(body: ExportRequestBody): Promise<Blob | ExportResult>;
+  /**
+   * The flat pattern of every sheet metal part of the scene on screen: what
+   * the Export dialog lists. Optional: a host without it (the browser
+   * viewer) offers no flat pattern export. The flat pane asks the same of
+   * the `flat-patterns` provider, through its workspace.
+   */
+  getFlatPatterns?(signal?: AbortSignal, fixed?: readonly FlatFaceRequest[]): Promise<FlatPatternView[] | null>;
+  /**
+   * What provider `id` — a named question the engine answers about the
+   * scene, kept per render and arguments — answers for `args`, plain JSON.
+   * Null when there is none to ask (nothing rendered, an older engine) and
+   * when the provider answers null; throws with the engine's reason for
+   * arguments the provider refuses and for an id nobody registered.
+   * Optional, as {@link getFlatPatterns}: a host without it answers no
+   * queries.
+   */
+  query?<T = unknown>(id: string, args?: unknown, signal?: AbortSignal): Promise<T | null>;
+  /** The flat pattern export's layer table, the project's. Optional, as {@link getFlatPatterns}. */
+  getFlatExportLayers?(): Promise<FlatExportTable | null>;
+  /** Save the layer table's changes in the project; null goes back to the defaults. */
+  saveFlatExportLayers?(layers: FlatLayerOverrides | null): Promise<FlatExportTable>;
+  /**
+   * `GET /api/outputs` — every output the engine writes (a sheet metal
+   * part's flat pattern, a package's), what the Export dialog offers under
+   * each format. Empty for an engine that predates outputs; null when the
+   * server cannot say. Optional, as {@link getFlatPatterns}: a host without
+   * it lists none.
+   */
+  listOutputs?(): Promise<OutputSnapshot[] | null>;
+  /**
+   * `POST /api/export` with `output` — one file of an output, written from
+   * the scene on screen: its name and what the output said about it beside
+   * it. Throws with the server's reason. Optional: a host without it
+   * exports no output.
+   */
+  exportOutput?(body: OutputExportRequestBody): Promise<OutputExportResult>;
   loadPreferences(): Promise<UserPreferences | null>;
   savePreference<K extends keyof UserPreferences>(key: K, value: UserPreferences[K]): void;
   /** Editing affordances; null in read-only hosts. */

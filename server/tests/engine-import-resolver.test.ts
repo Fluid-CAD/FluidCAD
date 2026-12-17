@@ -26,7 +26,7 @@ const EXPORTS: Record<string, string> = Object.fromEntries(
 );
 
 function epermSymlink(): never {
-  const err: any = new Error("EPERM: operation not permitted, symlink 'engine' -> 'workspace/node_modules/fluidcad'");
+  const err: any = new Error("EPERM: operation not permitted, symlink 'engine' -> 'project/node_modules/fluidcad'");
   err.code = 'EPERM';
   throw err;
 }
@@ -96,11 +96,11 @@ describe('EngineImportResolver', () => {
   });
 });
 
-describe('a workspace whose node_modules cannot hold a link (issue #66)', () => {
+describe('a project whose node_modules cannot hold a link (issue #66)', () => {
   it('still loads a model through the real host, with the engine answering the import', async () => {
-    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-linkless-'));
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-linkless-'));
     fs.writeFileSync(
-      path.join(workspace, 'model.js'),
+      path.join(project, 'model.js'),
       "import * as engine from 'fluidcad';\n" +
         "import { sketch } from 'fluidcad/core';\n" +
         "import { Feature } from 'fluidcad/sdk';\n" +
@@ -112,37 +112,37 @@ describe('a workspace whose node_modules cannot hold a link (issue #66)', () => 
 
     const host = new LocalSceneHost();
     try {
-      await host.init(workspace);
+      await host.init(project);
       // The link was attempted and refused — the exact failure of the report.
       expect(symlink).toHaveBeenCalled();
-      expect(fs.existsSync(path.join(workspace, 'node_modules', 'fluidcad'))).toBe(false);
+      expect(fs.existsSync(path.join(project, 'node_modules', 'fluidcad'))).toBe(false);
       expect(warn.mock.calls[0]?.[0]).toMatch(/could not link the engine.*EPERM/);
 
       // …and the model still resolves the root and the subpaths, the SDK's included.
-      const mod = await host.loadModuleRaw(path.join(workspace, 'model.js'));
+      const mod = await host.loadModuleRaw(path.join(project, 'model.js'));
       expect(mod.kinds).toEqual({ init: 'function', sketch: 'function', Feature: 'function', Primitives: 'function' });
 
       // What it loaded is the server's own copy: the identity check compares this.
       expect(host.steeredEngineEntry()).toBe(fs.realpathSync(path.join(ROOT, 'lib/dist/index.js')));
     } finally {
       await host.server.close();
-      fs.rmSync(workspace, { recursive: true, force: true });
+      fs.rmSync(project, { recursive: true, force: true });
     }
   });
 
-  it('leaves a workspace with its own install to resolve itself', async () => {
-    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-own-install-'));
-    const dist = path.join(workspace, 'node_modules', 'fluidcad', 'lib', 'dist');
+  it('leaves a project with its own install to resolve itself', async () => {
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-own-install-'));
+    const dist = path.join(project, 'node_modules', 'fluidcad', 'lib', 'dist');
     fs.mkdirSync(dist, { recursive: true });
     fs.writeFileSync(path.join(dist, 'index.js'), 'export const marker = true;\n');
 
     const host = new LocalSceneHost();
     try {
-      await host.init(workspace);
+      await host.init(project);
       expect(host.steeredEngineEntry()).toBeNull();
     } finally {
       await host.server.close();
-      fs.rmSync(workspace, { recursive: true, force: true });
+      fs.rmSync(project, { recursive: true, force: true });
     }
   });
 });

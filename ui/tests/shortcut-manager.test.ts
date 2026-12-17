@@ -236,6 +236,28 @@ describe('ShortcutManager registration', () => {
     m.register('mod+shift+z', () => {});
     expect(m.bindings().sort()).toEqual(['c', 'ca', 'mod+shift+z']);
   });
+
+  it('a binding taken out frees its keys, and taking it out twice does nothing to the next one', () => {
+    const fired: string[] = [];
+    const m = make();
+    const offChord = m.register('c', () => fired.push('c'));
+    const offCombo = m.register('mod+e', () => fired.push('mod+e'));
+    m.enable();
+    offChord();
+    offCombo();
+    press('c');
+    press('e', { ctrlKey: true });
+    expect(fired).toEqual([]);
+    expect(m.bindings()).toEqual([]);
+
+    m.register('c', () => fired.push('c again'));
+    m.register('mod+e', () => fired.push('mod+e again'));
+    offChord();
+    offCombo();
+    press('c');
+    press('e', { ctrlKey: true });
+    expect(fired).toEqual(['c again', 'mod+e again']);
+  });
 });
 
 describe('formatShortcut', () => {
@@ -245,5 +267,68 @@ describe('formatShortcut', () => {
     expect(formatShortcut('mod+shift+z', false)).toBe('Ctrl+Shift+Z');
     expect(formatShortcut('ctrl+y', false)).toBe('Ctrl+Y');
     expect(formatShortcut('mod+shift+z', true)).toBe('⌘⇧Z');
+  });
+});
+
+// A package's keys give way to the app's (D19): a binding that gives way
+// loses its keys to any later one they contend with, and may not take keys
+// a binding that holds its ground has.
+describe('ShortcutManager bindings that give way', () => {
+  it('a later binding of the same keys takes them from one that gives way, which is told, and nothing throws', () => {
+    const fired: string[] = [];
+    const taken: string[] = [];
+    const m = make();
+    m.register('mod+k', () => fired.push('package'), { givesWay: taker => taken.push(taker) });
+    m.enable();
+    press('k', { ctrlKey: true });
+    expect(m.register('ctrl+k', () => fired.push('app'))).toBeTypeOf('function');
+    expect(taken).toEqual(['ctrl+k']);
+    press('k', { ctrlKey: true });
+    expect(fired).toEqual(['package', 'app']);
+    expect(m.bindings()).toEqual(['ctrl+k']);
+  });
+
+  it('a chord that would make the app\'s wait is taken too, and the app\'s keys are refused to one that gives way', () => {
+    const taken: string[] = [];
+    const m = make();
+    m.register('sx', () => {}, { givesWay: taker => taken.push(taker) });
+    m.register('s', () => {});
+    expect(taken).toEqual(['s']);
+    expect(() => m.register('sy', () => {}, { givesWay: () => {} })).toThrow('Shortcut "sy" is already registered');
+    expect(() => m.register('mod+shift+z', () => {}, { givesWay: () => {} })).not.toThrow();
+    m.register('mod+e', () => {});
+    try {
+      m.register('meta+e', () => {}, { givesWay: () => {} });
+      expect.unreachable();
+    } catch (err) {
+      expect((err as Error).message).toBe('Shortcut "meta+e" is already registered');
+      expect((err as { holder: string }).holder).toBe('mod+e');
+    }
+    expect(m.bindings().sort()).toEqual(['mod+e', 'mod+shift+z', 's']);
+  });
+
+  it('two that give way may not share keys; taken out, the keys are free again', () => {
+    const m = make();
+    const off = m.register('alt+q', () => {}, { givesWay: () => {} });
+    expect(() => m.register('alt+q', () => {}, { givesWay: () => {} })).toThrow(/already registered/);
+    off();
+    expect(() => m.register('alt+q', () => {}, { givesWay: () => {} })).not.toThrow();
+  });
+
+  it('tells which keys one press can fire both of', () => {
+    expect(ShortcutManager.contends('mod+s', 'ctrl+s')).toBe(true);
+    expect(ShortcutManager.contends('mod+s', 'meta+s')).toBe(true);
+    expect(ShortcutManager.contends('shift+mod+S', 'mod+shift+s')).toBe(true);
+    expect(ShortcutManager.contends('ctrl+s', 'meta+s')).toBe(false);
+    expect(ShortcutManager.contends('mod+s', 'mod+shift+s')).toBe(false);
+    expect(ShortcutManager.contends('ctrl+meta+s', 'mod+s')).toBe(true);
+    expect(ShortcutManager.contends('ab', 'ab')).toBe(true);
+    expect(ShortcutManager.contends('a', 'ab')).toBe(false);
+    expect(ShortcutManager.overlaps('a', 'ab')).toBe(true);
+    expect(ShortcutManager.overlaps('ab', 'a')).toBe(true);
+    expect(ShortcutManager.overlaps('ab', 'ac')).toBe(false);
+    expect(ShortcutManager.contends('ctrl+', 'ctrl+')).toBe(false);
+    expect(ShortcutManager.isShortcut('mod+shift+k')).toBe(true);
+    expect(ShortcutManager.isShortcut('ctrl+')).toBe(false);
   });
 });

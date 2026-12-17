@@ -9,7 +9,7 @@ import { GeneratedCatalog } from '../src/part-catalog/generated.ts';
 import type { SceneRenderedData } from '../src/fluidcad-server/render-types.ts';
 
 // The part catalog over generated definitions (generators S4), on a real
-// engine over a copy of fixtures/generated-workspace: a `definePart` of the
+// engine over a copy of fixtures/generated-project: a `definePart` of the
 // spur feature in parts/, a `defineAssembly` of the crate generator in
 // assemblies/ — beside an exported generator class. The scan lists each from
 // its schema, with the URLs of the images it declares, and never builds it:
@@ -17,7 +17,7 @@ import type { SceneRenderedData } from '../src/fluidcad-server/render-types.ts';
 // call. Only the packer's scan (`renderGenerated`) builds them. Rendering a
 // module that exports a generator class never calls the class.
 
-const FIXTURE = path.resolve(__dirname, 'fixtures/generated-workspace');
+const FIXTURE = path.resolve(__dirname, 'fixtures/generated-project');
 
 let root: string;
 let host: LocalSceneHost;

@@ -68,7 +68,7 @@ export class StackFrames {
    * percent-encoding undone, and backslashes turned forward. A script frame's
    * path arrives percent-encoded — `file://` URLs always are, and the server
    * encodes the `sourceURL` it hands V8 because V8 drops one holding
-   * whitespace (a workspace under `My Projects`). A path that is not valid
+   * whitespace (a project under `My Projects`). A path that is not valid
    * percent-encoding is kept as it came.
    */
   static filePath(file: string): string {

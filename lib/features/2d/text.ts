@@ -196,7 +196,7 @@ export class Text extends ExtrudableGeometryBase implements IText {
   private _font?: string;
   /**
    * The installed package whose directory a font file name is read under, or
-   * null for the workspace — resolved when `.font()` runs, from the file
+   * null for the project — resolved when `.font()` runs, from the file
    * that wrote the call and its `{ from }` (see AssetRoots).
    */
   private _fontRoot: AssetRoot | null = null;

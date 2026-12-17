@@ -1,10 +1,12 @@
 import { PackageArchive } from './package-archive.ts';
+import { PackageContributions } from './package-contributions.ts';
 import {
   PackageInstallError,
   PackageInstaller,
   type InstalledPackage,
   type PackageInstallResult,
 } from './package-installer.ts';
+import { PackageManifests } from './package-manifests.ts';
 import { PackageName } from './package-name.ts';
 import { PackagePinError, PackagePins, type PinnedPackage, type PinOptions } from './package-pins.ts';
 import { PackageRoots, type PackageLocation, type PackageTarget } from './package-roots.ts';
@@ -57,7 +59,7 @@ export type RemoveOutcome = {
   strandedPin: PinnedPackage | null;
 };
 
-/** A package workspace's identity: the `name` and `version` of its `package` block. */
+/** A package project's identity: the `name` and `version` of its `package` block. */
 export type PackageIdentity = { name: string; version: string };
 
 /** The two roots and a project's pins, as `fluidcad packages` and `GET /api/packages` show them. */
@@ -71,14 +73,14 @@ export type PackagesOverview = {
   /** Why the pins couldn't be read (a broken `dependencies` map). */
   pinsProblem?: string;
   /**
-   * The package this workspace is (the `package` block of its
+   * The package this project is (the `package` block of its
    * `fluidcad.json`, ui-packages-plan N1): what the page's Publish button
    * and dialog are about. Null for a plain project and outside a project.
    */
   package: PackageIdentity | null;
   /**
    * Why the `package` block couldn't be read (`readProjectConfig().problems.package`).
-   * The workspace still counts as a package (U7): the page shows Publish,
+   * The project still counts as a package (U7): the page shows Publish,
    * and the dialog opens on this sentence.
    */
   packageProblem?: string;
@@ -132,6 +134,7 @@ export class ProjectPackages {
         throw new PackagePinError('not-a-project', `There is no open project to pin ${name} ${version} into.`);
       }
       PackagePins.check(project, name, version, inspection.integrity, { upgrade: request.upgrade });
+      ProjectPackages.checkDocuments(project, name, inspection.manifest);
     }
     const result = await PackageInstaller.install(request.token, request.target, { project, replace: request.replace });
     const pin = pinning ? PackagePins.pin(project!, name, version, result.integrity, { upgrade: request.upgrade }) : null;
@@ -176,7 +179,49 @@ export class ProjectPackages {
     }
     const integrity = await TreeHash.ofDirectory(location.directory);
     const pin = PackagePins.check(project, name, version, integrity, options);
+    ProjectPackages.checkDocuments(project, name, PackageManifests.of(location.directory));
     return { name, version, location, integrity, pin };
+  }
+
+  /**
+   * Refuse to pin `name`, whose manifest is `manifest`, when one of its
+   * kinds of document opens a suffix that another package the project pins
+   * already opens: a file of the suffix can open only one workspace. Thrown
+   * (`document-suffix`, a 409) before anything is installed, copied or
+   * written, naming both packages. A package installed into the library
+   * alone is never refused for this: the file kinds then leave the later
+   * package's kind unused (`PackageFileKinds`).
+   */
+  static checkDocuments(project: string, name: string, manifest: unknown): void {
+    const documents = PackageContributions.read(manifest).documents ?? [];
+    if (documents.length === 0) {
+      return;
+    }
+    let pins: ReturnType<typeof PackagePins.of>;
+    try {
+      pins = PackagePins.of(project);
+    } catch (err) {
+      // Pins that can't be read are refused by the pin check itself.
+      if (err instanceof PackagePinError) {
+        return;
+      }
+      throw err;
+    }
+    for (const [other, pin] of Object.entries(pins)) {
+      if (other === name) {
+        continue;
+      }
+      const location = PackageRoots.locate(other, pin.version, project);
+      const theirs = location ? PackageContributions.read(PackageManifests.of(location.directory)).documents ?? [] : [];
+      for (const document of documents) {
+        const held = theirs.find((candidate) => candidate.suffix === document.suffix);
+        if (held) {
+          throw new PackagePinError('document-suffix',
+            `${name} opens ${document.suffix} files (${document.title}), and ${other}, which this project uses, already opens them (${held.title}). ` +
+            `A file can open only one package's workspace, so ${name} was not added to the project. Remove ${other} from the project first to use ${name} here.`);
+        }
+      }
+    }
   }
 
   /**
@@ -227,7 +272,7 @@ export class ProjectPackages {
   }
 
   /**
-   * The workspace's own package identity for the overview: the block's
+   * The project's own package identity for the overview: the block's
    * name and version when it reads, else the problem sentence when the
    * block is there but broken; neither for a plain project.
    */

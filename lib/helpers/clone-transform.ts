@@ -107,6 +107,13 @@ export function cloneWithTransform(
   // actually references. Those get frozen; orphan geometry reachable only as
   // the source curves of another orphan (e.g. the lines behind a fillet) is
   // dropped, since the frozen edges already incorporate it.
+  //
+  // Statements inside a cloned sketch never build: the renderer skips them
+  // and the cloned sketch copies its source's shapes onto them (a cloned
+  // projection carries its source's prepared edges). A frozen stand-in for
+  // what they reference — `project(otherSketch.geometries.edge)` — would
+  // have no reader and stay on screen as a loose curve, so their references
+  // stay on the originals.
   const roots = new Set(objects);
   const frozenSources = new Set<SceneObject>();
   for (const obj of ordered) {
@@ -114,6 +121,9 @@ export function cloneWithTransform(
       if (roots.has(obj)) {
         frozenSources.add(obj);
       }
+      continue;
+    }
+    if (owningSketchInCloneSet(obj)) {
       continue;
     }
     for (const dep of obj.getCloneDependencies()) {

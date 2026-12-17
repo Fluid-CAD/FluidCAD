@@ -2,8 +2,8 @@ import type { PackageRef } from '../../../api';
 import { HubIcons } from '../../../ui/hub/hub-icons';
 import type { Navbar } from '../../../ui/navbar';
 import type { NavbarMode } from '../../../ui/navbar/navbar';
-import type { QuickFindTool } from '../../../ui/quick-find/tool-index';
 import type { ToolbarPins } from '../../../ui/toolbar-pins';
+import type { CommandSpec } from '../../../workspace/commands';
 import { ToolMenuBase, ToolMenuCell, type ToolMenuCellEvents } from '../tool-menu';
 
 /** How one feature shows in the menu. */
@@ -24,13 +24,13 @@ export type CustomFeatureCellSpec = {
   disabled?: boolean;
   /**
    * The installed package the feature comes from; absent for the
-   * workspace's own. The menu groups by it, and its features pinned to the
+   * project's own. The menu groups by it, and its features pinned to the
    * toolbar share a group there.
    */
   package?: PackageRef;
 };
 
-/** A group's heading, once a package's features share the menu with the workspace's. */
+/** A group's heading, once a package's features share the menu with the project's. */
 const GROUP_HEADING = 'flex items-center gap-1.5 px-1 pt-1.5 pb-1 text-[11px] text-base-content/55 min-w-0 first:pt-0.5';
 
 /**
@@ -53,6 +53,14 @@ export class CustomFeatureCell extends ToolMenuCell<CustomFeatureCellSpec> {
   /** The cell's `data-tool`: its own, else `feature:<id>`; none for an entry with no id. */
   static toolOf(spec: CustomFeatureCellSpec): string | undefined {
     return spec.tool ?? (spec.id !== null ? `feature:${spec.id}` : undefined);
+  }
+
+  /**
+   * Whatever greys a feature, Quick Find gives its tip as the reason: for
+   * an entry the catalog can't offer, the tip says why.
+   */
+  protected override commandBlocked(): string | null {
+    return this.disabled ? this.spec.tip : null;
   }
 
   /**
@@ -90,7 +98,7 @@ export type CustomFeaturesMenuOptions = {
   tool?: string;
   /** The dropdown's `data-role` (default `custom-features-menu`). */
   role?: string;
-  /** How a pinned group's toolbar key starts: `<prefix><name>@<version>`, `<prefix>workspace` (default `custom-package:`). */
+  /** How a pinned group's toolbar key starts: `<prefix><name>@<version>`, `<prefix>project` (default `custom-package:`). */
   pinnedPrefix?: string;
   /** The toolbar's pins, shared by every dropdown: given, each feature carries a pin. */
   pins?: ToolbarPins;
@@ -101,7 +109,7 @@ export type CustomFeaturesMenuOptions = {
 };
 
 /**
- * The workspace's own features (its `*.feature.js` builders) under one
+ * The project's own features (its `*.feature.js` builders) under one
  * toolbar button: "Custom", the last group on the part bar (the page builds
  * it after every tool group), opening a dropdown with a three-column grid
  * of the features —
@@ -182,25 +190,18 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
   }
 
   /**
-   * Quick Find finds the feature whether it sits in the dropdown (the
-   * button on the bar) or, pinned, on the bar itself.
+   * The feature as a command: Quick Find finds it whether it sits in the
+   * dropdown (the button on the bar) or, pinned, on the bar itself.
    */
-  protected quickFindEntry(cell: CustomFeatureCell): QuickFindTool {
+  protected commandSpec(cell: CustomFeatureCell): CommandSpec {
     const { spec } = cell;
     return {
       id: `custom:${spec.tool ?? spec.id ?? spec.label}`,
-      label: spec.label,
+      title: spec.label,
       tip: spec.description ?? spec.tip,
-      bench: this.mode === 'assembly' ? 'Generated' : 'Custom',
       iconSrc: spec.iconSrc,
-      isAvailable: () => this.cellShown(cell),
-      isDisabled: () => cell.disabled,
-      disabledReason: () => (cell.disabled ? spec.tip : null),
-      isActive: () => cell.active,
-      run: () => {
-        this.close();
-        cell.onClick?.();
-      },
+      toolbar: this.groupKey,
+      bench: this.mode === 'assembly' ? 'Generated' : 'Custom',
     };
   }
 
@@ -226,7 +227,7 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
    * Order the grid, then bring the bar, the button and an open dropdown in
    * line with it. Each pinned feature goes to its source's toolbar group;
    * the rest stay in the dropdown. With a package's features there, each
-   * source gets its own grid under a heading: the workspace's ("This
+   * source gets its own grid under a heading: the project's ("This
    * project") first, then each package by name.
    */
   protected layout(): void {
@@ -257,7 +258,7 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
           children.push(this.heading(group.pkg));
         }
         const grid = this.grid(group.cells);
-        grid.dataset.group = group.pkg ? group.pkg.name : 'workspace';
+        grid.dataset.group = group.pkg ? group.pkg.name : 'project';
         children.push(grid);
       }
       this.panel.replaceChildren(...children);
@@ -271,7 +272,7 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
    * leave the bar, new ones go in ahead of the next one kept.
    */
   private layoutBar(groups: readonly { pkg: PackageRef | null; cells: CustomFeatureCell[] }[]): void {
-    const keyOf = (pkg: PackageRef | null) => `${this.pinnedPrefix}${pkg ? `${pkg.name}@${pkg.version}` : 'workspace'}`;
+    const keyOf = (pkg: PackageRef | null) => `${this.pinnedPrefix}${pkg ? `${pkg.name}@${pkg.version}` : 'project'}`;
     const keep = new Set(groups.map(group => keyOf(group.pkg)));
     for (const key of [...this.pinnedGroups.keys()]) {
       if (!keep.has(key)) {
@@ -285,7 +286,7 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
       let host = this.pinnedGroups.get(key);
       if (!host) {
         host = this.navbar.addGroup(key, { visible: false, before: next, mode: this.mode });
-        host.dataset.package = group.pkg ? group.pkg.name : 'workspace';
+        host.dataset.package = group.pkg ? group.pkg.name : 'project';
         this.pinnedGroups.set(key, host);
       }
       host.replaceChildren(...group.cells.map(cell => cell.el));
@@ -317,7 +318,7 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
     return box;
   }
 
-  /** The cells by source, in menu order: the workspace's, then each package by name and version. */
+  /** The cells by source, in menu order: the project's, then each package by name and version. */
   private static groupsOf(cells: readonly CustomFeatureCell[]): { pkg: PackageRef | null; cells: CustomFeatureCell[] }[] {
     const groups = new Map<string, { pkg: PackageRef | null; cells: CustomFeatureCell[] }>();
     for (const cell of cells) {
@@ -336,7 +337,7 @@ export class CustomFeaturesMenu extends ToolMenuBase<CustomFeatureCellSpec, Cust
   private heading(pkg: PackageRef | null): HTMLDivElement {
     const heading = document.createElement('div');
     heading.className = GROUP_HEADING;
-    heading.dataset.groupHeading = pkg ? pkg.name : 'workspace';
+    heading.dataset.groupHeading = pkg ? pkg.name : 'project';
     const name = document.createElement('span');
     name.className = 'truncate font-medium text-base-content/70';
     name.textContent = pkg ? pkg.name : 'This project';

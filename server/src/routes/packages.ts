@@ -18,13 +18,19 @@ import type { HubReleases } from '../hub/hub-releases.ts';
 
 export type PackagesRouterOptions = {
   /** The open project; empty when the server runs without one (no project target, no pins). */
-  workspacePath: string;
+  projectPath: string;
   /**
    * The hub's releases of the pinned packages (hub-plan H10, feeding P10),
    * counted in `GET /api/packages`' `updates`; without it only the library
    * is (the tests that never reach a hub).
    */
   releases?: HubReleases;
+  /**
+   * A package was installed, copied or removed, or a pin written: what the
+   * server derives from the installed packages follows (the packages'
+   * kinds of document).
+   */
+  onChanged?(): void;
 };
 
 /**
@@ -56,7 +62,7 @@ export type PackagesRouterOptions = {
  * - `GET /api/packages/file/@scope/name/<version>/<path…>`: a text file of
  *   an installed package (the project copy first, then the library), for an
  *   agent reading its docs, README or sources through the MCP tool
- *   `read_package_file`: the library lies outside the workspace its file
+ *   `read_package_file`: the library lies outside the project its file
  *   tools read. Answers `{ name, version, path, target, content }`. Only a
  *   file the package's manifest lists (or `manifest.json`), of at most
  *   {@link MAX_PACKAGE_FILE_BYTES}, that is text: 404 `not-installed` or
@@ -74,7 +80,7 @@ export const MAX_PACKAGE_FILE_BYTES = 512 * 1024;
 
 export function createPackagesRouter(options: PackagesRouterOptions): Router {
   const router = Router();
-  const project = options.workspacePath || null;
+  const project = options.projectPath || null;
 
   router.post('/packages/install', async (req, res) => {
     const { token, target, replace, pin, upgrade } = req.body ?? {};
@@ -88,6 +94,7 @@ export function createPackagesRouter(options: PackagesRouterOptions): Router {
     }
     try {
       res.json(await ProjectPackages.installInspected({ token, target, project, replace: replace === true, pin: pin === true, upgrade: upgrade === true }));
+      options.onChanged?.();
     } catch (err) {
       PackageRefusal.send(res, err);
     }
@@ -222,6 +229,7 @@ export function createPackagesRouter(options: PackagesRouterOptions): Router {
     }
     try {
       res.json(await PackageInstaller.copy(name, version, to, project));
+      options.onChanged?.();
     } catch (err) {
       PackageRefusal.send(res, err);
     }
@@ -238,6 +246,7 @@ export function createPackagesRouter(options: PackagesRouterOptions): Router {
         LibraryMove.dismiss();
       }
       res.json(copied);
+      options.onChanged?.();
     } catch (err) {
       PackageRefusal.send(res, err);
     }
@@ -262,6 +271,7 @@ export function createPackagesRouter(options: PackagesRouterOptions): Router {
     }
     try {
       res.json(ProjectPackages.remove(name, version, target, project));
+      options.onChanged?.();
     } catch (err) {
       PackageRefusal.send(res, err);
     }
@@ -299,7 +309,7 @@ class PackageRefusal {
       return err.code === 'conflict' || err.code === 'not-a-package-folder' ? 409 : 400;
     }
     if (err instanceof PackagePinError) {
-      return err.code === 'version-change' || err.code === 'integrity-mismatch' ? 409 : 400;
+      return err.conflict ? 409 : 400;
     }
     return null;
   }

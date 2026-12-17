@@ -1,5 +1,5 @@
 import os from 'os';
-import { readPackageVersion } from './workspace.js';
+import { readPackageVersion } from './project.js';
 
 /**
  * Shared by `login`, `logout`, `whoami`, `publish`, `install`, `deprecate` and `listing`: the compiled hub classes they

@@ -1,4 +1,4 @@
-// The parts panel's Rename reaching every file of the workspace that reads
+// The parts panel's Rename reaching every file of the project that reads
 // the instance: the route plans against the declaring file, sends each
 // reading file's edit through the apply-feature round trip ahead of the
 // declaring file's own, and only then renames the binding itself.
@@ -15,7 +15,7 @@ import { FeatureEditDispatcher } from '../../src/edit-dispatch.ts';
 
 let server: http.Server;
 let baseUrl: string;
-let workspace: string;
+let project: string;
 let relayed: any[];
 /** The host's buffers, keyed by absolute path — what each round trip edits and what it leaves behind. */
 let buffers: Record<string, string>;
@@ -118,11 +118,11 @@ async function actAsEditor(
   return { ...(await settled), order };
 }
 
-describe('instance rename across the workspace', () => {
-  const file = (name: string) => join(workspace, name);
+describe('instance rename across the project', () => {
+  const file = (name: string) => join(project, name);
 
   beforeAll(async () => {
-    workspace = await mkdtemp(join(tmpdir(), 'fluidcad-instance-rename-'));
+    project = await mkdtemp(join(tmpdir(), 'fluidcad-instance-rename-'));
     // The readers live on disk only; the files being renamed in come from the host's buffers.
     await writeFile(file('machine.assembly.js'), MACHINE);
     await writeFile(file('fixture.assembly.js'), FIXTURE);
@@ -136,7 +136,7 @@ describe('instance rename across the workspace', () => {
       return true;
     };
     const dispatcher = new FeatureEditDispatcher(fakeServer as any, send, { ackTimeoutMs: 500 });
-    app.use('/api', createInstancePoseRouter(fakeServer as any, dispatcher, workspace));
+    app.use('/api', createInstancePoseRouter(fakeServer as any, dispatcher, project));
     app.use('/api', createApplyFeatureRouter(fakeServer as any, send, { dispatcher }));
     server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -146,7 +146,7 @@ describe('instance rename across the workspace', () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await rm(workspace, { recursive: true, force: true });
+    await rm(project, { recursive: true, force: true });
   });
 
   beforeEach(() => {

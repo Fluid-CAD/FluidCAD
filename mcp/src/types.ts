@@ -17,8 +17,8 @@ export type ToolResult<T> =
 
 export type ToolErrorCode =
   | 'no-server'
-  | 'no-workspace'
-  | 'workspace-not-found'
+  | 'no-project'
+  | 'project-not-found'
   | 'http-error'
   | 'ws-error'
   | 'invalid-input'

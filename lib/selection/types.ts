@@ -157,7 +157,7 @@ export type ExplainResult = {
   picks: PickExplanation[];
 };
 
-export type ApplyFeatureKind = 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'offset' | 'text' | 'copy' | 'mirror' | 'connector' | 'expose' | 'section' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face';
+export type ApplyFeatureKind = 'fillet' | 'chamfer' | 'shell' | 'sketch' | 'extrude' | 'sweep' | 'loft' | 'plane' | 'revolve' | 'wrap' | 'helix' | 'project' | 'offset' | 'text' | 'copy' | 'mirror' | 'connector' | 'expose' | 'section' | 'hole' | 'split' | 'color' | 'intersection-curve' | 'projected-curve' | 'offset-curve' | 'bridge' | 'curve' | 'thicken' | 'offset-surface' | 'fill' | 'delete-face' | 'flange';
 
 /**
  * How a chain is written: `tangent` — the "Select with tangents" gesture —
@@ -459,6 +459,17 @@ export function nameHintFor(featureType: string): string {
     case 'offset-surface': return 'os';
     case 'fill': return 'fl';
     case 'delete-face': return 'df';
+    case 'sheet-metal-rules': return 'sm';
+    case 'tab': return 'tb';
+    case 'flange': return 'fg';
+    case 'contour-flange': return 'cf';
+    case 'bend': return 'bd';
+    case 'hem': return 'hm';
+    case 'cutout': return 'co';
+    case 'unbend': return 'ub';
+    case 'rebend': return 'rb';
+    case 'jog': return 'jg';
+    case 'lofted-flange': return 'lfg';
     // A split, bound when a pick names one of its pieces (`sp.back()`).
     case 'split': return 'sp';
     case 'plane': return 'p';

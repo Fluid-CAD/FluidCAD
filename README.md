@@ -18,7 +18,7 @@
 >
 > FluidCAD is under active development; APIs and features may change.
 
-FluidCAD is an open-source CAD app for designing parts and moving assemblies. Sketch, constrain, and shape your model in a live 3D workspace, with ordinary JavaScript behind every feature. Change a dimension, reuse a part, or automate a pattern. The model rebuilds with you.
+FluidCAD is an open-source CAD app for designing parts and moving assemblies. Sketch, constrain, and shape your model in a live 3D view, with ordinary JavaScript behind every feature. Change a dimension, reuse a part, or automate a pattern. The model rebuilds with you.
 
 <p align="center">
   <img src="website/static/img/region-extrude.gif" alt="Selecting sketch regions and extruding them into a solid in FluidCAD" />
@@ -74,7 +74,7 @@ Save this as `plate.part.js`. Adjust **Thickness** or **Hole diameter** in the P
 Insert parts into an `.assembly.js` file and connect them with mates. Build a hinge with a revolute joint, a carriage with a slider, or a mechanism with several linked parts. Drag it to explore its motion, set joint limits, or animate it from the Joints panel.
 
 <p align="center">
-  <img src="website/static/img/readme/engine-workspace.png" alt="A four-cylinder engine assembly with its parts, connectors, and joints in the FluidCAD workspace" />
+  <img src="website/static/img/readme/engine-workspace.png" alt="A four-cylinder engine assembly with its parts, connectors, and joints in the FluidCAD window" />
 </p>
 
 Reuse sub-assemblies and replicate them across a design, like the piston assemblies in this engine. [Explore assemblies →](https://fluidcad.io/docs/assembly/introduction)
@@ -157,7 +157,7 @@ npx fluidcad init
 npx fluidcad serve
 ```
 
-This creates a project with an empty part, `part1.part.js`, and opens the workspace in your browser. Both the desktop app and browser workspace include a code editor and a live 3D viewport.
+This creates a project with an empty part, `part1.part.js`, and opens FluidCAD in your browser. Both the desktop app and the browser version include a code editor and a live 3D viewport.
 
 Start with the [getting-started guide](https://fluidcad.io/docs/getting-started) to build a hinge, or [choose a tutorial](https://fluidcad.io/docs/tutorials/).
 
@@ -221,7 +221,7 @@ Keep `npx fluidcad serve` running beside any editor; the viewport updates when y
 
 ### AI agents
 
-The bundled MCP server lets agents inspect geometry, take screenshots, edit model files, and look up the API in a running workspace. Configure your MCP client to run:
+The bundled MCP server lets agents inspect geometry, take screenshots, edit model files, and look up the API in a running project. Configure your MCP client to run:
 
 ```bash
 npx -y fluidcad mcp

@@ -20,7 +20,7 @@ export type NewProjectChoice =
   | { path: string; create: false };
 
 export type NewProjectOptions = {
-  /** The new project is a package workspace named `@handle/name`. */
+  /** The new project is a package project named `@handle/name`. */
   package?: string;
 };
 

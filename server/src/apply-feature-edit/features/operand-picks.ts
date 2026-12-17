@@ -274,15 +274,16 @@ export class OperandPicks {
 
   /**
    * What a selector part names, where the part says: a bucket accessor's
-   * name ends in its kind (`sideEdges`, `faces`), a global `select()` leads
-   * with its filter (`edge()…`, `face()…`). Null when it says neither.
+   * name ends in its kind (`sideEdges`, `faces`) — a fold's wall accessor
+   * (`fixedWall`, `farWall`) names faces — a global `select()` leads with
+   * its filter (`edge()…`, `face()…`). Null when it says neither.
    */
   private static namedBy(part: ApplyFeatureEditSpec['parts'][number]): 'edge' | 'face' | null {
     if (part.producer !== null && part.accessor !== '') {
       if (/edges$/i.test(part.accessor)) {
         return 'edge';
       }
-      return /faces$/i.test(part.accessor) ? 'face' : null;
+      return /(faces|wall)$/i.test(part.accessor) ? 'face' : null;
     }
     const filter = (part.filterArgs ?? '').trimStart();
     if (/^edge\s*\(/.test(filter)) {

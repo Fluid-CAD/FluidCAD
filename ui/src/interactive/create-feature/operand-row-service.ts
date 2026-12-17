@@ -1,8 +1,9 @@
 import {
   featureGhostScope, fetchFeatureGhostResult, fetchFeatureSources, getScopeVariables,
   type ApplyFeatureResponse, type EditSessionFields, type FeatureEditTarget, type FeatureGhostRequest,
-  type FeatureSourcesResult, type GhostGuideRef, type GhostOperandRef, type GhostSolid, type GuideEditRef,
-  type GuideInputRef, type OperandEditRef, type OperandInputRef, type ParsedFeatureStatement, type SourceSlotRef,
+  type FeatureScalarValue, type FeatureSourcesResult, type GhostGuideRef, type GhostOperandRef, type GhostSolid,
+  type GuideEditRef, type GuideInputRef, type OperandEditRef, type OperandInputRef, type ParsedFeatureStatement,
+  type SourceSlotRef,
 } from '../../api';
 import { mergeUniqueEntities } from '../../helpers/entities';
 import type { SceneObjectRender, SubSelection } from '../../types';
@@ -48,9 +49,10 @@ export type RowGhosts<R extends string, G extends R = never> =
 /**
  * What a tool answers in place of a request its own values keep from being
  * sent — a distance that does not read, or reads zero: the message Apply
- * shows. The statement preview and the curve wait until it is gone.
+ * shows. The statement preview and the curve wait until it is gone; with
+ * `refusesPreview` the dialog says it then too, as Apply would.
  */
-export type Blocked = { error: string };
+export type Blocked = { error: string; refusesPreview?: true };
 
 /**
  * The wire types of an operand-row tool, each carrying a row under its name
@@ -389,6 +391,14 @@ export abstract class OperandRowService<
    */
   protected previewDrawn(_solids: GhostSolid[] | null): void {}
 
+  /**
+   * What the engine settled from the picks of the preview that just
+   * answered (the answer's `derived`: the edge a flange reads, its span
+   * along it), ahead of {@link previewDrawn}; undefined when it settled
+   * nothing.
+   */
+  protected previewDerived(_derived: Record<string, FeatureScalarValue> | undefined): void {}
+
   /** The statement an edit opened over, or null in create mode. */
   protected get editedStatement(): FeatureEditTarget | null {
     return this.editTarget;
@@ -680,13 +690,19 @@ export abstract class OperandRowService<
    * A double-click on an edge or a face of a body: the operand row the
    * gesture started in grows by an edge's tangent chain or rim loop, or a
    * face's bucket (a sketch's or a surface's pick is whole already), and
-   * one curve of a curve object to the whole object. The
-   * gesture's own two clicks have toggled the pick; the members join either
-   * way. The answer lands only in the row that asked, if it is still armed.
+   * one curve of a curve object to the whole object; a row beside the
+   * operand rows grows when it takes a double-click (a flange's Edge row).
+   * The gesture's own two clicks have toggled the pick; the members join
+   * either way. The answer lands only in the row that asked, if it is still
+   * armed.
    */
   async handleDoubleClick(shapeId: string | null, sub: SubSelection): Promise<void> {
     const armed = this.armedOperandRow();
-    if (!this.armed || !shapeId || !sub || armed === null) {
+    if (!this.armed || !shapeId || !sub) {
+      return;
+    }
+    if (armed === null) {
+      await this.takeExtraDoubleClick(this.armedExtraRow(), shapeId, sub);
       return;
     }
     this.selectionMenu.hide();
@@ -830,6 +846,19 @@ export abstract class OperandRowService<
   private async takeExtraClick(row: X, shapeId: string, sub: NonNullable<SubSelection>): Promise<void> {
     const outcome = await this.tool.extraRows[row].takeClick(shapeId, sub);
     if (this.armed) {
+      this.landExtra(row, outcome);
+    }
+  }
+
+  /** A double-click in the armed row beside the operand rows, when it takes one: its answer lands only while that row is still armed. */
+  private async takeExtraDoubleClick(row: X | null, shapeId: string, sub: NonNullable<SubSelection>): Promise<void> {
+    const extra = row === null ? null : this.tool.extraRows[row];
+    if (row === null || !extra?.takeDoubleClick) {
+      return;
+    }
+    this.selectionMenu.hide();
+    const outcome = await extra.takeDoubleClick(shapeId, sub, this.session.boundary ?? undefined);
+    if (this.armed && this.panel.armedRow === row) {
       this.landExtra(row, outcome);
     }
   }
@@ -999,6 +1028,7 @@ export abstract class OperandRowService<
       }
       // The engine answered for the values on show: the edited row's own warnings are of its old ones.
       this.rowWarnings = NO_WARNINGS;
+      this.previewDerived(result.solids ? result.derived : undefined);
       this.approximate = result.solids ? result.approximate ?? null : null;
       this.refusal = result.notice;
       // A stand-in says, as a warning beside it, what the build refuses.

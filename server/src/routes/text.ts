@@ -33,7 +33,7 @@ function readNumber(value: unknown, fallback: number): number {
  * can draw while the user tweaks options, without touching the code. A
  * request carrying `path` lays the glyphs along a picked sketch geometry
  * instead of a straight baseline; that variant resolves against the rendered
- * scene, so it runs through the workspace's own fluidcad (the scene manager),
+ * scene, so it runs through the project's own fluidcad (the scene manager),
  * never this repo's lib.
  */
 export function createTextRouter(fluidCadServer: FluidCadServer): Router {
@@ -86,7 +86,7 @@ export function createTextRouter(fluidCadServer: FluidCadServer): Router {
     }
 
     // Path variant: lay the glyphs along the picked geometry, resolved
-    // against the rendered scene through the workspace's fluidcad.
+    // against the rendered scene through the project's fluidcad.
     if (path !== undefined && path !== null) {
       if (typeof path.shapeId !== 'string' || path.shapeId.length === 0) {
         res.status(400).json({ error: 'Invalid request body: path must be {shapeId}' });

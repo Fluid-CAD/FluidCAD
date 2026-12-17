@@ -1,0 +1,196 @@
+---
+sidebar_position: 15
+title: "Sheet Metal Bracket"
+---
+
+import CodeBlock from '@theme/CodeBlock';
+import finalCode from '!!raw-loader!./_examples/sheet-metal-bracket-final.js';
+import {OpenInViewer} from '@site/src/components/docs/OpenInViewer';
+import {ViewerEmbed} from '@site/src/components/docs/ViewerEmbed';
+
+# Building a Sheet Metal Bracket
+
+<ViewerEmbed code={finalCode} entry="sheet-metal-bracket.fluid.js" />
+
+Build an L-shaped bracket from a 2 mm sheet: a base with two mounting holes, an upright with a cable pass-through, and a closed hem that stiffens the upright's top edge. Then unfold it and export the flat pattern as a DXF, the file a laser cutter takes.
+
+Every step uses the tools of the **Sheet Metal** menu: **Rules** for the thickness, **Tab** for the base, **Flange** for the upright, **Cut-out** for the holes and **Hem** for the folded edge. The screenshots show the whole window at each moment; the [complete code](#full-code) is at the end.
+
+## Before you start
+
+Click **+** in the top bar and create `sheet-metal-bracket.fluid.js`. Use **mm** as the document unit. The screenshots use the light theme; the sun/moon button at the top right switches it.
+
+The bracket's sizes:
+
+| Feature | Size |
+| --- | --- |
+| Sheet | 2 thick, bend radius 2 |
+| Base | 80 × 50 |
+| Upright | 40 high, measured from the underside of the base |
+| Mounting holes | 2 × Ø6.5, 40 apart, centers 20 from the front and left edges |
+| Pass-through | Ø22.5, centered on the upright, 20 above the underside |
+| Hem | Closed, 6 long, on the inside of the upright's top edge |
+
+A few UI habits you will use throughout:
+
+- All the sheet metal tools are in the **Sheet Metal** menu near the right end of the toolbar.
+- **Ctrl+click** adds an entity to the current selection. A plain click replaces it.
+- The **constraint bar** appears under the toolbar while you sketch. Its buttons are icons; hover one for its name.
+- The **DOF pill** at the bottom of the viewport counts the degrees of freedom left in a sketch and reads *Fully constrained* when you are done.
+- Every feature dialog shows the **statement** it is about to write, just under the dialog. **Apply** writes it; **Exit** closes the dialog without writing anything.
+
+## Step 1: Set the sheet metal rules
+
+A sheet metal part starts with its [rules](/docs/sheet-metal/introduction#the-rules): the sheet's thickness, and the bend radius, K-factor and reliefs that every sheet metal tool of the part shares.
+
+Open the **Sheet Metal** menu. In an empty part, most of its cells are greyed out; they come on once the part has rules and a first wall.
+
+![The Sheet Metal menu open on an empty part, with Rules and Flat Pattern available and the other tools greyed out](/img/docs/tutorials/sheet-metal-bracket-ui-01-sheet-metal-menu.png)
+
+Click **Rules**. The **Sheet Metal Rules** dialog opens. Type `2` in **Thickness** and leave the other fields blank: the grey numbers are the values that will be used, a bend radius of 2 (the thickness), a K-factor of 0.45 and a minimal gap of 0.1. The statement reads `sheetMetal(2)`.
+
+![The Sheet Metal Rules dialog with a thickness of 2 and the statement sheetMetal(2)](/img/docs/tutorials/sheet-metal-bracket-ui-02-rules.png)
+
+Click **Apply**. The rules are written at the top of the file, and the History gains a **Rules 1** row.
+
+## Step 2: Make the base with a Tab
+
+### Sketch an 80 × 50 rectangle
+
+Click **Sketch** in the toolbar and pick the **XY** plane. Pick the **Rectangle** tool, leave **Rounded** and **Centered** off in its option menu, and click the origin for the first corner. Type `80` for the width and press <kbd>Enter</kbd>; the readout moves on to the height.
+
+![The Rectangle tool after typing a width of 80, its dashed preview from the origin and the H readout waiting for the height](/img/docs/tutorials/sheet-metal-bracket-ui-03-base-rectangle.png)
+
+Type `50` and press <kbd>Enter</kbd>. The rectangle arrives as four lines with horizontal, vertical and coincident constraints, the two typed dimensions, and its first corner on the origin. The pill reads *Fully constrained*.
+
+![The 80 by 50 mm rectangle, fully constrained, with its two dimensions](/img/docs/tutorials/sheet-metal-bracket-ui-04-base-sketch.png)
+
+Click **Finish Sketch**.
+
+### Make it a tab
+
+Open the **Sheet Metal** menu and click **Tab**. The [Tab](/docs/sheet-metal/tab) dialog opens with the sketch in its **Profile** row and the plate previewed in green. Keep **Side** on **One side**: the sheet goes up from the sketch plane. The dialog shows **Thickness 2 mm (rules)**, taken from step 1. The statement reads `tab(s)`.
+
+![The Tab dialog with the sketch as Profile, One side, a thickness of 2 mm from the rules, and the plate previewed in green](/img/docs/tutorials/sheet-metal-bracket-ui-05-tab-preview.png)
+
+Click **Apply**. The History gains a **Tab 1** row: the part is a sheet metal part now.
+
+![The 80 by 50 plate, 2 mm thick, with its Tab 1 row](/img/docs/tutorials/sheet-metal-bracket-ui-06-tab.png)
+
+## Step 3: Bend up the upright with a Flange
+
+Open the **Sheet Metal** menu and click **Flange**. Click the long edge at the back of the plate's top face, the one farthest from the red X axis. An edge of the top face bends up. The new wall is previewed in green, with its bend.
+
+Type `40` in **Length** and keep **Angle** at `90`. Leave **Position** on **Material inside** and **Measure from** on **Outer**: the upright stays inside the plate's 50 mm depth, and its 40 mm are measured from the outside of the bend, the underside of the base. The statement reads `flange(40, tb.endEdges(3))`.
+
+![The Flange dialog with the back edge picked, a length of 40, Material inside and Outer, and the upright previewed in green](/img/docs/tutorials/sheet-metal-bracket-ui-07-flange-preview.png)
+
+Click **Apply**. The plate and the upright are one part, joined by a bend with the rules' 2 mm inside radius. See [Flange](/docs/sheet-metal/flange) for the other positions and for flanges on several edges.
+
+![The L-shaped bracket after the flange, with its Flange 1 row](/img/docs/tutorials/sheet-metal-bracket-ui-08-flange.png)
+
+## Step 4: Cut the mounting holes
+
+### Sketch two circles on the base
+
+Click **Sketch**, then click the base's top face. The sketch opens looking down on it.
+
+Pick the **Circle** tool. Click near `(20, 20)` for the center, type `6.5` for the diameter and press <kbd>Enter</kbd>. Draw a second circle near `(60, 20)`, also `6.5`. Then place them with the constraint bar:
+
+1. Click the first circle's center, **Ctrl+click** the vertical axis, click **Dimension** and type `20`.
+2. Click the same center, **Ctrl+click** the horizontal axis, click **Dimension** and type `20`.
+3. Click both centers and click **Horizontal**.
+4. Click both centers again, click **Dimension** and type `40`.
+
+If a diameter label lies over a center and catches your click, turn off **Dimensional** under **Show constraints** in the Sketch dialog while you pick, then turn it on again. The pill reads *Fully constrained*.
+
+![Two 6.5 mm circles on the base, 20 mm from its edges and 40 mm apart, fully constrained](/img/docs/tutorials/sheet-metal-bracket-ui-09-holes-sketch.png)
+
+### Cut them with Cut-out
+
+Click **Finish Sketch**. Open the **Sheet Metal** menu and click **Cut-out**. The [Cut-out](/docs/sheet-metal/cutout) dialog takes the sketch you just finished. Keep **Through** on **All**. What will be cut is previewed in red, and the statement reads `cutout(s2)`.
+
+![The Cut-out dialog with the holes sketch as Profile, Through All, and the two holes previewed in red](/img/docs/tutorials/sheet-metal-bracket-ui-10-holes-preview.png)
+
+A cut-out cuts square to the sheet through the wall the outline lies on, and the flat pattern keeps track of the hole. Click **Apply**.
+
+![The bracket with two mounting holes in its base](/img/docs/tutorials/sheet-metal-bracket-ui-11-holes.png)
+
+## Step 5: Add a pass-through in the upright
+
+Click **Sketch**, then click the upright's inner face, the one facing the base. The sketch opens looking straight at it. Its horizontal axis runs along the underside of the base, and its vertical axis along the bracket's left end.
+
+Pick the **Circle** tool, click near the middle of the upright, type `22.5` and press <kbd>Enter</kbd>. Then:
+
+1. Click the center, **Ctrl+click** the vertical axis, **Dimension**, type `40`. That centers the hole on the 80 mm width.
+2. Click the center, **Ctrl+click** the horizontal axis, **Dimension**, type `20`. That puts the hole halfway up the upright, well clear of the bend below and of the hem you add next.
+
+![A 22.5 mm circle on the upright's inner face, 40 mm from the left end and 20 mm above the underside, fully constrained](/img/docs/tutorials/sheet-metal-bracket-ui-12-pass-through-sketch.png)
+
+Click **Finish Sketch**, then **Sheet Metal ▸ Cut-out**. The dialog takes the new sketch, and the statement reads `cutout(s3)`.
+
+![The Cut-out dialog with the pass-through previewed in red through the upright](/img/docs/tutorials/sheet-metal-bracket-ui-13-pass-through-preview.png)
+
+Click **Apply**.
+
+![The bracket with the pass-through cut in its upright](/img/docs/tutorials/sheet-metal-bracket-ui-14-pass-through.png)
+
+## Step 6: Hem the top edge
+
+A hem folds the border of a wall back on itself. It hides the sharp sheared edge and stiffens the upright.
+
+Open the **Sheet Metal** menu and click **Hem**. Click the upright's top edge on its inner face, the long edge nearer to you. The [Hem](/docs/sheet-metal/hem) dialog shows **Edge 1 Picked edge**, and the fold is previewed in green over the inside of the upright.
+
+Keep **Type** on **Closed**, type `6` in **Length**, and leave **Gap** blank: the hem lies flat against the wall, the rules' 0.1 mm minimal gap from it. Keep **Position** on **Inside**. The statement reads `hem(6, fg.endEdges(0))`.
+
+![The Hem dialog with a closed hem 6 long on the upright's top edge, previewed in green](/img/docs/tutorials/sheet-metal-bracket-ui-15-hem-preview.png)
+
+Click **Apply**. **Inside** keeps the part's size: the upright is still 40 mm high overall, shortened by the fold. To tidy the History, click the arrows of the sketch rows to collapse them.
+
+![The finished bracket: base with two holes, upright with the pass-through, and the closed hem along its top](/img/docs/tutorials/sheet-metal-bracket-ui-16-hem.png)
+
+## Step 7: Unfold it and export the DXF
+
+### Open the flat pattern
+
+Open the **Sheet Metal** menu and click **Flat Pattern**. The view splits: the model stays on the left, and the [flat pattern](/docs/sheet-metal/flat-pattern) opens on the right, with the bend table under it.
+
+The flat is the sheet before it is bent: 91.44 × 80 mm, the base, the upright and the hem laid out in a row with the three holes in them. Bend **1** is the 90° bend between the base and the upright. Bend **2** is the hem's 180° fold, with an inside radius of 0.05 mm, half the gap. Both bend up, drawn as solid blue lines, and the **Fixed** pin marks the base, the wall that stays on the bench.
+
+The table repeats them, with each bend's angle, direction, inside radius, K-factor, bend allowance and length. Its header gives the thickness, the flat size and the area of the sheet, 6 851.21 mm².
+
+![The Flat Pattern pane beside the model: the 91.44 by 80 mm flat with three holes, two numbered bend lines, the Fixed pin, and the bend table](/img/docs/tutorials/sheet-metal-bracket-ui-17-flat-pattern.png)
+
+The pane follows the model. Change the flange length or a hole and the flat is drawn again.
+
+### Export the DXF
+
+Click **Export** in the pane's title bar, the arrow out of a tray between **Fit** and **×**. The export dialog opens on **DXF** with **Flat pattern** chosen under **Drawing**. The **Part** select shows **Tab 1**, the only sheet metal part.
+
+The **Layers** table puts each kind of line on its own DXF layer: **OUTER** for the outline, **INNER** for the holes, **BEND_UP** and **BEND_DOWN** for the bend lines, dashed, and **BEND_EXTENT** for the bend extents, which are left out by default. The [Export](/docs/import-export/export#flat-pattern) page describes each column.
+
+![The export dialog on DXF and Flat pattern, the preview of the flat, and the layer table](/img/docs/tutorials/sheet-metal-bracket-ui-18-export-dxf.png)
+
+Click **Export**. The browser downloads `sheet-metal-bracket-flat.dxf`, the flat outline with its three holes and two bend lines, ready for the cutter.
+
+## Full code
+
+The listing below builds the same bracket. It names the features **Base**, **Upright**, **Mounting holes**, **Pass-through** and **Hem**, and uses longer variable names than the `s`, `tb` and `fg` the dialogs wrote. In the History you see the default names, **Tab 1**, **Flange 1** and so on. The sizes and constraints are the ones you typed.
+
+<details>
+  <summary>Show the full code</summary>
+
+  <CodeBlock language="js">{finalCode}</CodeBlock>
+
+</details>
+
+<OpenInViewer code={finalCode} entry="sheet-metal-bracket.fluid.js" />
+
+## What you practiced
+
+- Setting a part's sheet metal rules once, so every tool shares the thickness and the bend radius.
+- Making the first wall with **Tab** from a fully constrained Rectangle sketch.
+- Bending up a wall with **Flange**, and what **Material inside** and **Measure from Outer** do to the part's size.
+- Sketching on a wall's face and cutting holes square to the sheet with **Cut-out**.
+- Folding a closed **Hem** that keeps the part's size.
+- Reading the flat pattern and its bend table, and exporting the flat as a layered DXF.

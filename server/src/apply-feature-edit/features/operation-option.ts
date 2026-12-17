@@ -43,12 +43,15 @@ export class OperationOption<Op extends ResultChains['op']> {
     return this.requested(raw);
   }
 
+  /** The refusal of a value that is none of the operations. */
+  get refusal(): string {
+    return `op must be ${this.ops.map(op => `"${op}"`).join(' or ')}`;
+  }
+
   private requested(raw: unknown): { value: Op | undefined } | { error: string } {
     if (raw === undefined || raw === null) {
       return { value: undefined };
     }
-    return this.has(raw)
-      ? { value: raw }
-      : { error: `op must be ${this.ops.map(op => `"${op}"`).join(' or ')}` };
+    return this.has(raw) ? { value: raw } : { error: this.refusal };
   }
 }

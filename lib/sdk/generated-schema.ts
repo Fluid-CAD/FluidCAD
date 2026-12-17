@@ -74,7 +74,7 @@ export type GeneratedSchema = {
  * `class`, the module that declared the class's values (`Feature.with()`,
  * `Generator.with()`). Either is null when the engine could not tell (no
  * stack to read). Never part of the schema: a host resolves and serves the
- * images with it, and confines each to the package or workspace that owns
+ * images with it, and confines each to the package or project that owns
  * the module.
  */
 export type GeneratedAssetModules = Readonly<Record<GeneratedAssetBase, string | null>>;

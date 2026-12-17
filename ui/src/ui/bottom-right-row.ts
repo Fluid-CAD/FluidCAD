@@ -34,9 +34,12 @@ export function bottomRightRow(container: HTMLElement): HTMLDivElement {
     return existing;
   }
   const row = document.createElement('div');
-  // The measure panel opens above this row (bottom-[64px] right-[76px]).
-  row.className = 'absolute bottom-6 right-[76px] z-[150] flex items-end gap-2';
+  // The measure panel opens above this row (64px up, 76px in from the scene's corner).
+  // The flat pane (step 15) takes the scene's right or bottom: the row stays on the scene's corner.
+  row.className = 'absolute bottom-[calc(var(--fluidcad-scene-bottom,0px)+1.5rem)] right-[calc(var(--fluidcad-scene-right,0px)+76px)] z-[150] flex items-end gap-2';
   row.dataset.ref = BOTTOM_RIGHT_ROW_REF;
+  // Readouts of the scene: hidden with it under a page in the model's place (styles.css).
+  row.dataset.sceneOverlay = '';
   // Born hidden when the host has already said so, so a chip that arrives
   // later cannot reopen a row that was turned off.
   row.classList.toggle('hidden', container.dataset[HIDDEN_FLAG] === 'true');

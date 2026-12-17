@@ -26,7 +26,7 @@ const width = param('Width', 40, 'number', { min: 30, max: 120, step: 5 });
 
 ## In the viewport
 
-All of this happens in the part workspace's **Part Parameters** panel, in the **Configuration** row under its header. It sits above the **Part** row, whose dropdown still names the part a new parameter goes into.
+All of this happens in the **Part Parameters** panel of an open part, in the **Configuration** row under its header. It sits above the **Part** row, whose dropdown still names the part a new parameter goes into.
 
 ### Creating a configuration
 
@@ -40,7 +40,7 @@ To start from another configuration rather than from Default, show that one and 
 
 <img src="/img/docs/ui/part-configuration-band.png" alt="The Part Parameters panel with the M8 configuration on screen: Screw, Width, Leg and Thickness bold, Width showing its ↺ under the pointer, Gusset at its default" width="232" style={{float: 'right', marginLeft: '1.5rem'}} />
 
-Once the file has a table, the **Configuration** row shows a dropdown: **Default**, then the rows in the order the table declares them. Picking one re-renders the part with that row's values. The choice is not written into the source — switching never creates a diff — and it is remembered per file, so the workspace reopens on the configuration you left.
+Once the file has a table, the **Configuration** row shows a dropdown: **Default**, then the rows in the order the table declares them. Picking one re-renders the part with that row's values. The choice is not written into the source — switching never creates a diff — and it is remembered per file, so the file reopens on the configuration you left.
 
 While a row is active, the label of each parameter the row sets is bold, and a parameter the row leaves out says *default* beside its control: its value is the literal. In the picture, the M8 row sets **Screw**, **Width**, **Leg** and **Thickness**, and leaves **Gusset** at its literal.
 

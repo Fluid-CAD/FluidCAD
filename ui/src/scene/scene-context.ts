@@ -24,7 +24,7 @@ import CameraControls from 'camera-controls';
 import { ViewportGizmo } from 'three-viewport-gizmo';
 import { CameraControlsAdapter } from './camera-controls-adapter';
 import { CameraTransition } from './camera-transition';
-import { computeTightFraming, type FitLens, type FitOptions, type FitViewport } from './camera-fit';
+import { computeTightFraming, sphereCoverScale, sphereFitWorldPerPixel, type FitLens, type FitOptions, type FitViewport } from './camera-fit';
 import { themeColors, onThemeChange } from './theme-colors';
 import { LineResolutionRegistry } from '../meshes/shape-meshes/line-resolution';
 import { runFrameHooks } from '../meshes/frame-hooks';
@@ -465,7 +465,9 @@ export class SceneContext {
       return;
     }
 
-    const sphere = new Sphere(center, radius * padding);
+    const viewport = this.fitViewport();
+    const cover = Math.max(0, Math.min(options.coverLeft ?? 0, viewport.width * 0.6));
+    const sphere = new Sphere(center, radius * padding * sphereCoverScale(this.fitLens(), viewport.width, viewport.height, cover));
     this._cc.fitToSphere(sphere, enableTransition);
     // Clip planes for the fitted view. Perspective fits move the eye to the
     // sphere-fitting distance (known up front, even mid-transition); an
@@ -474,6 +476,12 @@ export class SceneContext {
       ? this._cc.getDistanceToFitSphere(sphere.radius)
       : this._cc.distance;
     this.applyClipPlanes(dist, sphere.radius);
+    if (cover > 0) {
+      // Half the cover to the right: the model centred in what the panel leaves.
+      // `truck` adds to where the fit is heading, so the two arrive together.
+      const perPixel = sphereFitWorldPerPixel(this.fitLens(), viewport.width, viewport.height, sphere.radius);
+      this._cc.truck(-(cover / 2) * perPixel, 0, enableTransition);
+    }
     // The instant form dispatches no transitionstart — wake so the next
     // update() applies and renders it.
     this.wake();

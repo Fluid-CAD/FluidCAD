@@ -28,6 +28,12 @@ export type QuickFindTool = {
   readonly iconSvg?: string;
   /** The letter chord that also fires it, where there is one. */
   readonly shortcut?: string;
+  /**
+   * Why {@link shortcut} does not fire it (other keys of the app's, or of
+   * another package's, hold it), as a short sentence shown in place of the
+   * keys; null while it does.
+   */
+  shortcutUnbound?(): string | null;
   /** More words that find it: what other CAD tools call it. */
   readonly keywords?: readonly string[];
   /** On the bar right now: the bench shows it and nothing hides it. */
@@ -63,6 +69,20 @@ export const TOOL_SYNONYMS: Readonly<Record<string, readonly string[]>> = Object
   'part:offset-curve': ['offset edge', 'parallel curve', 'inset'],
   'part:bridge': ['bridging curve', 'blend curve', 'connect curves'],
   'part:curve': ['composite', 'composite curve', 'join curves', 'chain', 'path'],
+  'part:sheet-metal-rules': ['sheet metal', 'thickness', 'k factor', 'bend radius', 'gauge', 'relief'],
+  'part:tab': ['base', 'base flange', 'face', 'plate', 'wall'],
+  'part:flange': ['edge flange', 'wall', 'bend up', 'lip'],
+  'part:contour-flange': ['profile', 'extrude sheet', 'channel', 'hat'],
+  'part:lofted-flange': ['transition', 'square to round', 'cone', 'hopper', 'duct'],
+  'part:bend': ['fold', 'sketched bend', 'bend line', 'crease'],
+  'part:jog': ['joggle', 'offset bend', 'step', 'z bend'],
+  'part:hem': ['fold back', 'safe edge', 'curl', 'rolled edge'],
+  // Its label is hyphenated; the function name finds it as typed.
+  'part:cutout': ['cutout', 'normal cut', 'cut', 'punch', 'laser cut', 'slot'],
+  // Flat Pattern stays first for an unfold, Bend for a fold: a tie goes to the label.
+  'part:unbend': ['unfold', 'flatten bend', 'flatten', 'lay flat', 'cut across bend'],
+  'part:rebend': ['refold', 'fold', 'fold again', 'fold flat bends back'],
+  'part:flat-pattern': ['unfold', 'unfolded', 'development', 'dxf', 'laser'],
   'part:thicken': ['thickness', 'solidify', 'surface to solid', 'wall'],
   'part:offset-surface': ['offset face', 'copy face', 'parallel surface', 'extract surface'],
   'part:fill': ['patch', 'cap', 'close hole', 'filled surface', 'n-sided'],
@@ -125,6 +145,7 @@ export const TOOL_SYNONYMS: Readonly<Record<string, readonly string[]>> = Object
   'constraint:dimension': ['distance', 'length', 'measure', 'size', 'radius', 'diameter', 'smart dimension'],
   'constraint:angle': ['degrees', 'angular dimension'],
   'assembly:insert': ['place', 'add part', 'import part', 'instance'],
+  'assembly:move': ['snap', 'translate', 'position', 'align', 'place part', 'vertex to vertex'],
   'assembly:fastened': ['fixed', 'rigid', 'lock', 'weld'],
   'assembly:revolute': ['hinge', 'pin', 'rotate', 'revolute joint'],
   'assembly:slider': ['prismatic', 'slide', 'translate', 'linear'],

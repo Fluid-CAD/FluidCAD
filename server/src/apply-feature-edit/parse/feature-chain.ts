@@ -11,6 +11,7 @@ import {
 import { decomposeChain, type ChainSegment } from '../ast/chain.ts';
 import { parseBooleanChain, type BooleanKind } from '../features/boolean.ts';
 import { parseBridgeChain } from '../features/bridge.ts';
+import { parseSheetMetalRulesChain } from '../features/sheet-metal-rules.ts';
 import { parseFillChain } from '../features/fill.ts';
 import { parseDeleteFaceChain } from '../features/delete-face.ts';
 import { parseColorChain } from '../features/color.ts';
@@ -36,6 +37,15 @@ import { SYMMETRIC } from '../features/flag-option.ts';
 import { parseSweepExtendSegments } from '../features/sweep.ts';
 import { parseTextChain } from '../features/text.ts';
 import { parseThickenChain } from '../features/thicken.ts';
+import { parseTabChain } from '../features/tab.ts';
+import { parseFlangeChain } from '../features/flange.ts';
+import { parseContourFlangeChain } from '../features/contour-flange.ts';
+import { parseLoftedFlangeChain } from '../features/lofted-flange.ts';
+import { parseBendChain } from '../features/bend.ts';
+import { parseJogChain } from '../features/jog.ts';
+import { parseHemChain } from '../features/hem.ts';
+import { parseCutoutChain } from '../features/cutout.ts';
+import { parseRebendChain, parseUnbendChain } from '../features/unbend.ts';
 import { parseHoleChain } from '../features/hole.ts';
 import { CustomFeatureStatement } from '../features/custom.ts';
 import { FeatureCallees } from '../producers/callees.ts';
@@ -388,6 +398,54 @@ export function parseFeatureChain(
 
   if (feature === 'bridge') {
     return parseBridgeChain(args, recognized, start, end);
+  }
+
+  if (feature === 'sheet-metal-rules') {
+    return parseSheetMetalRulesChain(args, recognized, start, end);
+  }
+
+  if (feature === 'tab') {
+    const regionParse = parseRegionSegment(recognized);
+    if ('error' in regionParse) {
+      return regionParse;
+    }
+    return parseTabChain(args, recognized, start, end, parseScopeSegment(recognized, start), regionParse);
+  }
+
+  if (feature === 'flange') {
+    return parseFlangeChain(args, recognized, start, end);
+  }
+
+  if (feature === 'contour-flange') {
+    return parseContourFlangeChain(args, recognized, start, end);
+  }
+
+  if (feature === 'lofted-flange') {
+    return parseLoftedFlangeChain(args, recognized, start, end);
+  }
+
+  if (feature === 'bend') {
+    return parseBendChain(args, recognized, start, end);
+  }
+
+  if (feature === 'jog') {
+    return parseJogChain(args, recognized, start, end);
+  }
+
+  if (feature === 'hem') {
+    return parseHemChain(args, recognized, start, end);
+  }
+
+  if (feature === 'cutout') {
+    return parseCutoutChain(args, recognized, start, end, parseScopeSegment(recognized, start));
+  }
+
+  if (feature === 'unbend') {
+    return parseUnbendChain(args, recognized, start, end);
+  }
+
+  if (feature === 'rebend') {
+    return parseRebendChain(args, start, end);
   }
 
   if (feature === COMPOSITE_CURVE_FEATURE) {

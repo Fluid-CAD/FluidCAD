@@ -11,7 +11,7 @@ import type { SketchLoc } from './locations.ts';
 import { makeSynthesisOptionsForFile } from './synthesis.ts';
 import { validateNewVariables } from './validate/common.ts';
 
-/** The feature catalog as the custom feature arms read it: every feature the workspace offers. */
+/** The feature catalog as the custom feature arms read it: every feature the project offers. */
 export type FeatureCatalogReader = {
   /** Every feature, error entries included; null while the engine is not up. */
   list(): Promise<FeatureCatalogEntry[] | null>;

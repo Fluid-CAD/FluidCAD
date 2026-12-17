@@ -1,8 +1,8 @@
 // Chat sessions on disk (docs/agent-chat-plan.md §7.5):
 //
-//   <workspace>/.fluidcad/agent/sessions/<id>/session.json
-//   <workspace>/.fluidcad/agent/sessions/<id>/files/          images
-//   <workspace>/.fluidcad/agent/sessions/<id>/checkpoints/<turnId>/<n>.json
+//   <project>/.fluidcad/agent/sessions/<id>/session.json
+//   <project>/.fluidcad/agent/sessions/<id>/files/          images
+//   <project>/.fluidcad/agent/sessions/<id>/checkpoints/<turnId>/<n>.json
 //                                  a file as it was before the turn changed it (§12.2)
 //
 // `session.json` is written atomically (temp file + rename), so a crash or
@@ -42,7 +42,7 @@ export type SessionRecord = {
   /** Set when an engine restart cut a turn off; cleared by the next turn. */
   interrupted?: { reason: string };
   /**
-   * Files a revert put back since the CLI was last told (workspace-relative).
+   * Files a revert put back since the CLI was last told (project-relative).
    * The next message to the CLI says so, since its history still has the edits.
    */
   revertedFiles?: string[];
@@ -95,13 +95,13 @@ const FILE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 export class SessionStore {
   readonly root: string;
 
-  /** `root` is `<workspace>/.fluidcad/agent/sessions`. */
+  /** `root` is `<project>/.fluidcad/agent/sessions`. */
   constructor(root: string) {
     this.root = root;
   }
 
-  static forWorkspace(workspacePath: string): SessionStore {
-    return new SessionStore(path.join(workspacePath, '.fluidcad', 'agent', 'sessions'));
+  static forProject(projectPath: string): SessionStore {
+    return new SessionStore(path.join(projectPath, '.fluidcad', 'agent', 'sessions'));
   }
 
   static isSessionId(id: string): boolean {

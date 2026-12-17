@@ -15,7 +15,7 @@ import { rememberProject, rememberUpgradeChoice, upgradePromptPreference } from 
  */
 
 let home: string;
-let workspace: string;
+let project: string;
 const savedEnv: Record<string, string | undefined> = {};
 
 /** A directory that `describeEngineAt` accepts as an engine of `version`. */
@@ -28,7 +28,7 @@ function fakeEngine(root: string, version: string): void {
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-upgrade-home-'));
-  workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-upgrade-ws-'));
+  project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-upgrade-ws-'));
   for (const key of ['FLUIDCAD_HOME', 'FLUIDCAD_BUILTIN_ENGINE']) {
     savedEnv[key] = process.env[key];
   }
@@ -46,76 +46,76 @@ afterEach(() => {
     }
   }
   fs.rmSync(home, { recursive: true, force: true });
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 describe('EngineUpgrade.pendingFor', () => {
   it('offers the built-in engine to a project pinned below it', () => {
-    writeProjectPin(workspace, '0.0.44');
-    expect(EngineUpgrade.pendingFor(workspace)).toEqual({ from: '0.0.44', to: '0.0.45' });
+    writeProjectPin(project, '0.0.44');
+    expect(EngineUpgrade.pendingFor(project)).toEqual({ from: '0.0.44', to: '0.0.45' });
   });
 
   it('offers nothing when the pin is the built-in engine or newer', () => {
-    writeProjectPin(workspace, '0.0.45');
-    expect(EngineUpgrade.pendingFor(workspace)).toBeNull();
-    writeProjectPin(workspace, '0.0.46');
-    expect(EngineUpgrade.pendingFor(workspace)).toBeNull();
+    writeProjectPin(project, '0.0.45');
+    expect(EngineUpgrade.pendingFor(project)).toBeNull();
+    writeProjectPin(project, '0.0.46');
+    expect(EngineUpgrade.pendingFor(project)).toBeNull();
   });
 
   it('offers nothing to an unpinned project', () => {
-    expect(EngineUpgrade.pendingFor(workspace)).toBeNull();
+    expect(EngineUpgrade.pendingFor(project)).toBeNull();
   });
 
   it("offers nothing to a project running its own node_modules install", () => {
-    writeProjectPin(workspace, '0.0.44');
-    fakeEngine(workspace, '0.0.44');
-    expect(EngineUpgrade.pendingFor(workspace)).toBeNull();
+    writeProjectPin(project, '0.0.44');
+    fakeEngine(project, '0.0.44');
+    expect(EngineUpgrade.pendingFor(project)).toBeNull();
   });
 
   it('still offers when node_modules/fluidcad is a link the engine planted', () => {
-    writeProjectPin(workspace, '0.0.44');
-    const nodeModules = path.join(workspace, 'node_modules');
+    writeProjectPin(project, '0.0.44');
+    const nodeModules = path.join(project, 'node_modules');
     fs.mkdirSync(nodeModules, { recursive: true });
     fs.writeFileSync(path.join(nodeModules, '.fluidcad-engine-link'), '');
     fs.symlinkSync(path.join(home, 'builtin', 'node_modules', 'fluidcad'), path.join(nodeModules, 'fluidcad'));
-    expect(EngineUpgrade.pendingFor(workspace)).toEqual({ from: '0.0.44', to: '0.0.45' });
+    expect(EngineUpgrade.pendingFor(project)).toEqual({ from: '0.0.44', to: '0.0.45' });
   });
 });
 
 describe('EngineUpgrade.promptFor', () => {
   beforeEach(() => {
-    writeProjectPin(workspace, '0.0.44');
-    rememberProject(workspace, '0.0.44');
+    writeProjectPin(project, '0.0.44');
+    rememberProject(project, '0.0.44');
   });
 
   it('asks by default', () => {
-    expect(EngineUpgrade.promptFor(workspace)).toEqual({ from: '0.0.44', to: '0.0.45' });
+    expect(EngineUpgrade.promptFor(project)).toEqual({ from: '0.0.44', to: '0.0.45' });
   });
 
   it('stays quiet after "keep" until something newer ships', () => {
-    rememberUpgradeChoice(workspace, { declinedUpgradeTo: '0.0.45' });
-    expect(EngineUpgrade.promptFor(workspace)).toBeNull();
+    rememberUpgradeChoice(project, { declinedUpgradeTo: '0.0.45' });
+    expect(EngineUpgrade.promptFor(project)).toBeNull();
     // The card still says an update exists — only the prompt is silenced.
-    expect(EngineUpgrade.pendingFor(workspace)).toEqual({ from: '0.0.44', to: '0.0.45' });
+    expect(EngineUpgrade.pendingFor(project)).toEqual({ from: '0.0.44', to: '0.0.45' });
 
     fakeEngine(path.join(home, 'builtin'), '0.0.46');
-    expect(EngineUpgrade.promptFor(workspace)).toEqual({ from: '0.0.44', to: '0.0.46' });
+    expect(EngineUpgrade.promptFor(project)).toEqual({ from: '0.0.44', to: '0.0.46' });
   });
 
   it('stays quiet for good after "don\'t ask again"', () => {
-    rememberUpgradeChoice(workspace, { muted: true });
+    rememberUpgradeChoice(project, { muted: true });
     fakeEngine(path.join(home, 'builtin'), '0.0.47');
-    expect(EngineUpgrade.promptFor(workspace)).toBeNull();
+    expect(EngineUpgrade.promptFor(project)).toBeNull();
   });
 
   it('keeps the preference across later opens of the project', () => {
-    rememberUpgradeChoice(workspace, { muted: true });
-    rememberProject(workspace, '0.0.44');
-    expect(upgradePromptPreference(workspace)).toEqual({ declinedUpgradeTo: null, muted: true });
+    rememberUpgradeChoice(project, { muted: true });
+    rememberProject(project, '0.0.44');
+    expect(upgradePromptPreference(project)).toEqual({ declinedUpgradeTo: null, muted: true });
   });
 
   it('ignores a choice for a project that is not in the recents', () => {
-    const stranger = path.join(workspace, 'elsewhere');
+    const stranger = path.join(project, 'elsewhere');
     rememberUpgradeChoice(stranger, { muted: true });
     expect(upgradePromptPreference(stranger)).toEqual({ declinedUpgradeTo: null, muted: false });
   });

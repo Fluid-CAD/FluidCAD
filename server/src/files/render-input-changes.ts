@@ -5,7 +5,7 @@
  * helper, the part file an assembly inserts), `fluidcad.json`, a file the
  * engine read — re-renders it. One server-side rule for every host: saving
  * an imported module in VS Code, Neovim, the in-page editor or any other
- * program lands on disk, where the workspace watcher sees it, while no host
+ * program lands on disk, where the project watcher sees it, while no host
  * sends anything for a file that is not a model.
  *
  * The model file's own edits keep their existing paths (an editor host's
@@ -28,7 +28,7 @@ export class RenderInputChanges {
     delayMs?: number;
   }) {}
 
-  /** A workspace file was added, changed or removed on disk. */
+  /** A project file was added, changed or removed on disk. */
   note(absPath: string): void {
     this.pending.add(absPath);
     if (this.timer === null) {

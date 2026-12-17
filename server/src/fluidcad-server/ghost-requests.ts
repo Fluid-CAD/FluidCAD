@@ -1,6 +1,9 @@
 // Feature ghost (live preview) requests, their geometry references, and the sketch-region preview contracts.
 
+import type { BendGhostRequest, ContourFlangeGhostRequest, CutoutGhostRequest, FlangeGhostRequest, HemGhostRequest, JogGhostRequest, LoftedFlangeGhostRequest, RebendGhostRequest, UnbendGhostRequest } from '../../../lib/dist/rendering/feature-ghost.js';
 import type { RegionCrossingRefSpec, RegionItemRefSpec, RegionPickSpec } from '../apply-feature-edit/value-expr.ts';
+
+export type { BendGhostRequest, ContourFlangeGhostRequest, CutoutGhostRequest, FlangeGhostRequest, HemGhostRequest, JogGhostRequest, LoftedFlangeGhostRequest, RebendGhostRequest, UnbendGhostRequest };
 
 /**
  * A live dialog geometry request ("ghost"), every dialog value already
@@ -11,6 +14,16 @@ import type { RegionCrossingRefSpec, RegionItemRefSpec, RegionPickSpec } from '.
 export type FeatureGhostRequest =
   | ExtrudeGhostRequest
   | RibGhostRequest
+  | TabGhostRequest
+  | FlangeGhostRequest
+  | ContourFlangeGhostRequest
+  | LoftedFlangeGhostRequest
+  | HemGhostRequest
+  | CutoutGhostRequest
+  | UnbendGhostRequest
+  | RebendGhostRequest
+  | BendGhostRequest
+  | JogGhostRequest
   | HoleGhostRequest
   | RevolveGhostRequest
   | SweepGhostRequest
@@ -131,6 +144,25 @@ export type RibGhostRequest = {
   /** The `.scope(…)` solids by producing statement; empty means every solid. */
   scope: { filePath: string; line: number }[];
   /** Edit mode: the edited rib's call site — its fusion is unwound. */
+  exclude?: { filePath: string; line: number };
+};
+
+export type TabGhostRequest = {
+  feature: 'tab';
+  op: 'add' | 'new';
+  flip: boolean;
+  symmetric: boolean;
+  /** The producing statement of the profile sketch. */
+  profile: { filePath: string; line: number };
+  /** The dialog's region picks, as an extrude's. */
+  regions?: RegionPickSpec[];
+  /**
+   * The thickness the dialog asks for while the part states no rules: it
+   * will write the `sheetMetal()` with the tab. Null reads the thickness
+   * from the rules the part states.
+   */
+  thickness: number | null;
+  /** Edit mode: the edited tab's own call site — the wall it merged with is read as that tab found it. */
   exclude?: { filePath: string; line: number };
 };
 

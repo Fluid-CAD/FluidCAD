@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 describe('collectEntryFiles — the source tree a viewer link carries', () => {
-  it('gathers the entry and its transitive workspace imports with their paths', async () => {
+  it('gathers the entry and its transitive project imports with their paths', async () => {
     write('main.assembly.js', "import { insert } from 'fluidcad/core';\nimport { leaf } from './parts/leaf.part.js';\ninsert(leaf);\n");
     write('parts/leaf.part.js', "import { hole } from '../lib/hole.js';\nexport const leaf = hole(3);\n");
     write('lib/hole.js', 'export const hole = (d) => d;\n');
@@ -35,7 +35,7 @@ describe('collectEntryFiles — the source tree a viewer link carries', () => {
     expect(files['parts/leaf.part.js']).toContain('export const leaf');
   });
 
-  it('adds init.js when the workspace has one', async () => {
+  it('adds init.js when the project has one', async () => {
     write('init.js', "import { init } from 'fluidcad';\nexport default await init();\n");
     write('model.fluid.js', "import { circle } from 'fluidcad/core';\ncircle(1);\n");
 
@@ -81,13 +81,13 @@ describe('collectEntryFiles — the source tree a viewer link carries', () => {
     expect(JSON.parse(invalid['fluidcad.json'])).toEqual({ unit: 'in' });
   });
 
-  it('collects a workspace reached through a symlink, whichever spelling each path uses', async () => {
+  it('collects a project reached through a symlink, whichever spelling each path uses', async () => {
     write('main.part.js', "import { hole } from './lib/hole.js';\nexport const main = hole(3);\n");
     write('lib/hole.js', 'export const hole = (d) => d;\n');
     const real = realpathSync(ws);
     const links = mkdtempSync(join(tmpdir(), 'fluidshare-link-'));
     try {
-      const link = join(links, 'workspace');
+      const link = join(links, 'project');
       symlinkSync(real, link, 'junction');
       const expected = { 'main.part.js': expect.any(String), 'lib/hole.js': expect.any(String) };
       expect(await collectEntryFiles(join(link, 'main.part.js'), link)).toEqual(expected);
@@ -100,7 +100,7 @@ describe('collectEntryFiles — the source tree a viewer link carries', () => {
     }
   });
 
-  it('carries the asset files the render read that exist, keyed by their workspace path', async () => {
+  it('carries the asset files the render read that exist, keyed by their project path', async () => {
     write('model.fluid.js', "import { load } from 'fluidcad/core';\nload('motor.step');\n");
     write('imports/motor.brep', 'DBRep_DrawableShape\nCASCADE Topology V1\n');
     write('imports/motor.colors.json', '[{"faces":[]}]');
@@ -115,7 +115,7 @@ describe('collectEntryFiles — the source tree a viewer link carries', () => {
     expect(files['imports/motor.colors.json']).toBe('[{"faces":[]}]');
   });
 
-  it('carries a binary asset (a workspace font) as base64, and a UTF-8 one as its text', async () => {
+  it('carries a binary asset (a project font) as base64, and a UTF-8 one as its text', async () => {
     write('label.part.js', "import { text } from 'fluidcad/core';\ntext('xy', 'Hi').font('./fonts/brand.ttf');\n");
     const font = Uint8Array.from([0x00, 0x01, 0x00, 0x00, 0xff, 0xfe, 0x80, 0x41]);
     mkdirSync(join(ws, 'fonts'), { recursive: true });
@@ -131,13 +131,13 @@ describe('collectEntryFiles — the source tree a viewer link carries', () => {
     expect(typeof files['label.part.js']).toBe('string');
   });
 
-  it('keys an asset by its workspace path whichever spelling the engine and the workspace use', async () => {
+  it('keys an asset by its project path whichever spelling the engine and the project use', async () => {
     write('model.fluid.js', "import { load } from 'fluidcad/core';\nload('motor');\n");
     write('imports/motor.brep', 'brep');
     const real = realpathSync(ws);
     const links = mkdtempSync(join(tmpdir(), 'fluidshare-link-'));
     try {
-      const link = join(links, 'workspace');
+      const link = join(links, 'project');
       symlinkSync(real, link, 'junction');
       const viaLink = await collectEntryFiles(join(real, 'model.fluid.js'), real, { assets: [join(link, 'imports', 'motor.brep')] });
       expect(Object.keys(viaLink).sort()).toEqual(['imports/motor.brep', 'model.fluid.js']);
@@ -148,13 +148,13 @@ describe('collectEntryFiles — the source tree a viewer link carries', () => {
     }
   });
 
-  it('refuses an asset outside the workspace or in node_modules', async () => {
+  it('refuses an asset outside the project or in node_modules', async () => {
     write('model.fluid.js', "import { load } from 'fluidcad/core';\nload('../outside');\n");
     const outside = mkdtempSync(join(tmpdir(), 'fluidshare-outside-'));
     try {
       writeFileSync(join(outside, 'outside.brep'), 'brep');
       await expect(collectEntryFiles(join(ws, 'model.fluid.js'), ws, { assets: [join(outside, 'outside.brep')] }))
-        .rejects.toThrow(/outside the workspace/);
+        .rejects.toThrow(/outside the project/);
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }
@@ -165,8 +165,8 @@ describe('collectEntryFiles — the source tree a viewer link carries', () => {
 
   // An installed package's own load() and .font() read its own directory;
   // a link can't carry packages yet, so none of its files travel — not a
-  // project copy's either, though it sits inside the workspace.
-  it('refuses a file of an installed package, a project copy inside the workspace included', async () => {
+  // project copy's either, though it sits inside the project.
+  it('refuses a file of an installed package, a project copy inside the project included', async () => {
     write('label.part.js', "import { text } from 'fluidcad/core';\ntext('xy', 'Hi');\n");
     write('packages/@acme/kit/1.0.0/manifest.json', '{"name":"@acme/kit","version":"1.0.0"}');
     write('packages/@acme/kit/1.0.0/fonts/brand.ttf', 'font');
@@ -194,7 +194,7 @@ describe('collectEntryFiles — the source tree a viewer link carries', () => {
     }
   });
 
-  it('refuses npm dependencies, Node built-ins, and files outside the workspace', async () => {
+  it('refuses npm dependencies, Node built-ins, and files outside the project', async () => {
     mkdirSync(join(ws, 'node_modules', 'dep'), { recursive: true });
     write('node_modules/dep/index.js', 'export const dep = 1;\n');
     write('node_modules/dep/package.json', JSON.stringify({ name: 'dep', main: 'index.js' }));
@@ -208,7 +208,7 @@ describe('collectEntryFiles — the source tree a viewer link carries', () => {
     try {
       writeFileSync(join(outside, 'helper.js'), 'export const h = 1;\n');
       write('escape.fluid.js', `import { h } from '${join(outside, 'helper.js').replace(/\\\\/g, '/')}';\nexport { h };\n`);
-      await expect(collectEntryFiles(join(ws, 'escape.fluid.js'), ws)).rejects.toThrow(/outside the workspace/);
+      await expect(collectEntryFiles(join(ws, 'escape.fluid.js'), ws)).rejects.toThrow(/outside the project/);
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }

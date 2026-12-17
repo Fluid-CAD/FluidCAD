@@ -108,6 +108,14 @@ export type SceneRenderedData = {
   /** Paused history display, separate from the live scene and its indices. */
   timeline?: TimelineEntry[];
   assembly?: SerializedAssembly;
+  /**
+   * The names of the scene's facts that hold (`sheetMetal`, `mates`,
+   * `sectionView`, and each provider's whose fact holds, by its id): what
+   * the page's workspaces wait on (`WorkspaceSpec.when`). Of the whole scene, so a
+   * rollback of it tells the same. Absent from an engine that predates
+   * facts, and when the engine could not tell them.
+   */
+  facts?: string[];
   params?: ParamDefinition[];
   /**
    * The `configurations()` rows the render declared and which one it showed

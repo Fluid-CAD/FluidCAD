@@ -3,7 +3,7 @@ import path from 'path';
 import { PackageFields, type PackageDependencies, type PackageInfo, type PackagePin } from './packages/package-fields.ts';
 
 /**
- * The project descriptor at a workspace root:
+ * The project descriptor at a project root:
  *
  * ```json
  * { "engine": "0.0.41", "unit": "in" }
@@ -16,7 +16,7 @@ import { PackageFields, type PackageDependencies, type PackageInfo, type Package
  * resolves to *latest* whenever the npx cache turns over, can say so out loud
  * instead of silently rebuilding a model on a kernel it has never seen.
  *
- * A package workspace adds its identity under `package`, and a project its
+ * A package project adds its identity under `package`, and a project its
  * package pins under `dependencies` (packages plan, Stage P2):
  *
  * ```json
@@ -41,7 +41,7 @@ export type EnginePinSource = 'fluidcad.json' | 'package.json';
 /**
  * The length units a document can be authored in. Kept as a local union
  * rather than imported from `fluidcad` so this module stays dependency-free
- * (see above) and so the CLI can validate `--unit` against a workspace whose
+ * (see above) and so the CLI can validate `--unit` against a project whose
  * engine predates units; the lib's `LengthUnit` is the identical union.
  */
 export type LengthUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
@@ -115,7 +115,7 @@ export type ProjectConfig = {
    */
   materials: ProjectMaterials | null;
   /**
-   * The package this workspace is (`package` block), or null when it is a
+   * The package this project is (`package` block), or null when it is a
    * plain project. Read from `fluidcad.json` only — a `package.json`'s own
    * name and version belong to npm. A block with any invalid field is
    * dropped as a whole and reported, like `materials`.
@@ -131,7 +131,7 @@ export type ProjectConfig = {
    * Why a config file that exists was not usable (unparseable JSON, an
    * `engine` that isn't a string, a `unit` that isn't one of ours, a
    * `materials` entry that isn't a material, a `package` or `dependencies`
-   * entry that breaks its rules). A workspace with no config at all leaves
+   * entry that breaks its rules). A project with no config at all leaves
    * this undefined — that is the normal case, not a problem.
    */
   error?: string;
@@ -267,13 +267,13 @@ function readMaterialsField(
  */
 function readPackageField(
   record: Record<string, unknown> | null,
-  workspacePath: string,
+  projectPath: string,
 ): { package: PackageInfo | null } | { error: string } {
   const raw = record?.package;
   if (raw === undefined || raw === null) {
     return { package: null };
   }
-  const parsed = PackageFields.parseInfo(raw, workspacePath);
+  const parsed = PackageFields.parseInfo(raw, projectPath);
   if ('problem' in parsed) {
     return { error: `${PROJECT_CONFIG_FILENAME} has a "package" ${parsed.problem}.` };
   }
@@ -305,14 +305,14 @@ function withProblems(problems: ProjectConfigProblems): Pick<ProjectConfig, 'err
 }
 
 /**
- * Read the workspace's project config. `fluidcad.json` wins over
+ * Read the project's config. `fluidcad.json` wins over
  * `package.json`'s `{ "fluidcad": { "engine": "…", "unit": "…", "materials": {…} } }`
- * key by key; a workspace with neither reads back as an empty config, which
+ * key by key; a project with neither reads back as an empty config, which
  * every caller must treat as "behave exactly as before the config existed".
  * `package` and `dependencies` are read from `fluidcad.json` alone.
  */
-export function readProjectConfig(workspacePath: string): ProjectConfig {
-  if (!workspacePath) {
+export function readProjectConfig(projectPath: string): ProjectConfig {
+  if (!projectPath) {
     return EMPTY;
   }
 
@@ -324,7 +324,7 @@ export function readProjectConfig(workspacePath: string): ProjectConfig {
   // Insertion order is the order the sentences join into `error`.
   const problems: ProjectConfigProblems = {};
 
-  const configPath = path.join(workspacePath, PROJECT_CONFIG_FILENAME);
+  const configPath = path.join(projectPath, PROJECT_CONFIG_FILENAME);
   const config = readJson(configPath);
   if (config !== null) {
     if ('error' in config) {
@@ -341,7 +341,7 @@ export function readProjectConfig(workspacePath: string): ProjectConfig {
     // The package keys fail on their own, whatever the rest of the file
     // holds — even a bad `engine`, which (below) still costs the unit and
     // the materials, as it always has.
-    const packageField = readPackageField(record, workspacePath);
+    const packageField = readPackageField(record, projectPath);
     if ('error' in packageField) {
       problems.package = packageField.error;
     } else {
@@ -375,7 +375,7 @@ export function readProjectConfig(workspacePath: string): ProjectConfig {
     }
   }
 
-  const pkgPath = path.join(workspacePath, 'package.json');
+  const pkgPath = path.join(projectPath, 'package.json');
   const pkg = readJson(pkgPath);
   if (pkg && 'value' in pkg) {
     const record = asRecord(asRecord(pkg.value)?.fluidcad);
@@ -400,7 +400,7 @@ export function readProjectConfig(workspacePath: string): ProjectConfig {
       }
     }
   }
-  // An unparseable workspace `package.json` is not ours to complain about.
+  // An unparseable project `package.json` is not ours to complain about.
 
   return {
     ...(engine ?? EMPTY),
@@ -428,7 +428,7 @@ export function isProjectMaterialsError(config: ProjectConfig): boolean {
 
 /**
  * True when `config.error` is about the `package` block — same independence
- * rule: a bad block makes the workspace read as no package, and nothing else.
+ * rule: a bad block makes the project read as no package, and nothing else.
  */
 export function isProjectPackageError(config: ProjectConfig): boolean {
   return config.problems?.package !== undefined;
@@ -440,7 +440,7 @@ export function isProjectDependenciesError(config: ProjectConfig): boolean {
 }
 
 /**
- * True when the workspace's `fluidcad.json` exists but isn't JSON at all.
+ * True when the project's `fluidcad.json` exists but isn't JSON at all.
  * Every writer replaces such a file with just its own patch, so a caller
  * about to write a key the user typed (a package block) should refuse
  * instead.
@@ -458,86 +458,152 @@ function isEnginePinError(config: ProjectConfig): boolean {
   return config.problems?.file !== undefined || config.problems?.engine !== undefined;
 }
 
-/** The workspace's `fluidcad.json` as a plain object, or null when it is absent, unparseable or not an object. */
-function readConfigRecord(workspacePath: string): Record<string, unknown> | null {
-  const existing = readJson(path.join(workspacePath, PROJECT_CONFIG_FILENAME));
+/** The project's `fluidcad.json` as a plain object, or null when it is absent, unparseable or not an object. */
+function readConfigRecord(projectPath: string): Record<string, unknown> | null {
+  const existing = readJson(path.join(projectPath, PROJECT_CONFIG_FILENAME));
   return existing && 'value' in existing ? asRecord(existing.value) : null;
 }
 
 /**
- * Shallow-merge `patch` into the workspace's `fluidcad.json`, preserving any
+ * Shallow-merge `patch` into the project's `fluidcad.json`, preserving any
  * other keys already in the file. A key patched to `undefined` is removed.
  * Writing always targets `fluidcad.json` even when the current values came
  * from `package.json` — we don't rewrite a file whose other contents belong
  * to npm.
  */
-function mergeIntoProjectConfig(workspacePath: string, patch: Record<string, unknown>): string {
-  const configPath = path.join(workspacePath, PROJECT_CONFIG_FILENAME);
-  const next = { ...(readConfigRecord(workspacePath) ?? {}), ...patch };
+function mergeIntoProjectConfig(projectPath: string, patch: Record<string, unknown>): string {
+  const configPath = path.join(projectPath, PROJECT_CONFIG_FILENAME);
+  const next = { ...(readConfigRecord(projectPath) ?? {}), ...patch };
   // JSON.stringify drops the undefined values, which is the removal.
   fs.writeFileSync(configPath, JSON.stringify(next, null, 2) + '\n');
   return configPath;
 }
 
-/** Write `engine` into the workspace's `fluidcad.json`, keeping every other key. */
-export function writeEnginePin(workspacePath: string, version: string): string {
-  return mergeIntoProjectConfig(workspacePath, { engine: version });
+/** Write `engine` into the project's `fluidcad.json`, keeping every other key. */
+export function writeEnginePin(projectPath: string, version: string): string {
+  return mergeIntoProjectConfig(projectPath, { engine: version });
 }
 
-/** Write `unit` into the workspace's `fluidcad.json`, keeping every other key. */
-export function writeProjectUnit(workspacePath: string, unit: LengthUnit): string {
-  return mergeIntoProjectConfig(workspacePath, { unit });
-}
-
-/** Write the whole `materials` map into the workspace's `fluidcad.json`, keeping every other key. */
-export function writeProjectMaterials(workspacePath: string, materials: ProjectMaterials): string {
-  return mergeIntoProjectConfig(workspacePath, { materials });
+/** Write `unit` into the project's `fluidcad.json`, keeping every other key. */
+export function writeProjectUnit(projectPath: string, unit: LengthUnit): string {
+  return mergeIntoProjectConfig(projectPath, { unit });
 }
 
 /**
- * Write the `package` block into the workspace's `fluidcad.json`, keeping
+ * The flat pattern export's layer table the project saved — the changes to
+ * the default table, by kind of line, as `fluidcad.json` holds them beside
+ * the unit:
+ *
+ * ```json
+ * { "unit": "mm", "flatExport": { "layers": { "outer": { "color": 6 }, "bend-up": { "lineType": "chain" } } } }
+ * ```
+ *
+ * Read as it is written: the engine's `FlatLayers.check` is what judges it
+ * (this module stays dependency-free). Null when the project saved none.
+ */
+export function readFlatExportLayers(projectPath: string): unknown {
+  const record = readConfigRecord(projectPath);
+  const flatExport = record ? asRecord(record.flatExport) : null;
+  return flatExport && flatExport.layers !== undefined ? flatExport.layers : null;
+}
+
+/**
+ * The layer table the project saved for output `outputId` — the changes to
+ * the output's default table, by kind of line — as `fluidcad.json` holds
+ * it under `outputs`:
+ *
+ * ```json
+ * { "outputs": { "flat-pattern": { "layers": { "outer": { "name": "CUT" } } } } }
+ * ```
+ *
+ * Read as it is written, like {@link readFlatExportLayers}; the flat
+ * pattern's older place (`flatExport.layers`) is that function's. Null
+ * when the project saved none.
+ */
+export function readOutputLayers(projectPath: string, outputId: string): unknown {
+  const record = readConfigRecord(projectPath);
+  const outputs = record ? asRecord(record.outputs) : null;
+  const output = outputs && Object.hasOwn(outputs, outputId) ? asRecord(outputs[outputId]) : null;
+  return output && output.layers !== undefined ? output.layers : null;
+}
+
+/**
+ * Whether the project lets its HTML views (the Page workspace) load scripts,
+ * styles, pictures and fonts over `https:`, as `fluidcad.json` says:
+ *
+ * ```json
+ * { "htmlView": { "network": true } }
+ * ```
+ *
+ * Off unless it says exactly `true`. Read on every document request, so a
+ * change needs no restart. Connections (fetch, WebSocket) stay closed either
+ * way: this opens loads, not a channel out.
+ */
+export function readHtmlViewNetwork(projectPath: string): boolean {
+  if (!projectPath) {
+    return false;
+  }
+  const record = readConfigRecord(projectPath);
+  const htmlView = record ? asRecord(record.htmlView) : null;
+  return htmlView?.network === true;
+}
+
+/** Save the layer table's changes (null: back to the defaults), keeping every other key of `flatExport` and of the file. */
+export function writeFlatExportLayers(projectPath: string, layers: Record<string, unknown> | null): string {
+  const flatExport = { ...(asRecord(readConfigRecord(projectPath)?.flatExport) ?? {}), layers: layers ?? undefined };
+  const kept = Object.values(flatExport).some(value => value !== undefined);
+  return mergeIntoProjectConfig(projectPath, { flatExport: kept ? flatExport : undefined });
+}
+
+/** Write the whole `materials` map into the project's `fluidcad.json`, keeping every other key. */
+export function writeProjectMaterials(projectPath: string, materials: ProjectMaterials): string {
+  return mergeIntoProjectConfig(projectPath, { materials });
+}
+
+/**
+ * Write the `package` block into the project's `fluidcad.json`, keeping
  * every other key of the file and every key of the old block this engine
  * does not read. Throws on a block that would read back invalid, so the
- * writer never leaves a workspace that is suddenly not a package.
+ * writer never leaves a project that is suddenly not a package.
  */
-export function writePackageInfo(workspacePath: string, info: PackageInfo): string {
-  const parsed = PackageFields.parseInfo(info, workspacePath);
+export function writePackageInfo(projectPath: string, info: PackageInfo): string {
+  const parsed = PackageFields.parseInfo(info, projectPath);
   if ('problem' in parsed) {
     throw new Error(`Refusing to write a "package" ${parsed.problem}.`);
   }
-  const block = PackageFields.mergeInfo(parsed.info, readConfigRecord(workspacePath)?.package);
-  return mergeIntoProjectConfig(workspacePath, { package: block });
+  const block = PackageFields.mergeInfo(parsed.info, readConfigRecord(projectPath)?.package);
+  return mergeIntoProjectConfig(projectPath, { package: block });
 }
 
 /**
- * Pin `name` at `pin` in the workspace's `dependencies`, replacing any pin
+ * Pin `name` at `pin` in the project's `dependencies`, replacing any pin
  * it had and keeping every other entry (sorted by name, for stable diffs)
  * and every other key of the file. Throws on a pin that would read back
  * invalid.
  */
-export function writeDependency(workspacePath: string, name: string, pin: PackagePin): string {
+export function writeDependency(projectPath: string, name: string, pin: PackagePin): string {
   const parsed = PackageFields.parsePin(name, pin);
   if ('problem' in parsed) {
     throw new Error(`Refusing to write "dependencies" ${parsed.problem}.`);
   }
-  const entries = { ...dependencyEntries(workspacePath), [name]: parsed.pin };
-  return mergeIntoProjectConfig(workspacePath, { dependencies: sortedByKey(entries) });
+  const entries = { ...dependencyEntries(projectPath), [name]: parsed.pin };
+  return mergeIntoProjectConfig(projectPath, { dependencies: sortedByKey(entries) });
 }
 
 /**
- * Drop `name` from the workspace's `dependencies`, keeping every other entry
+ * Drop `name` from the project's `dependencies`, keeping every other entry
  * and key; the last pin removed takes the `dependencies` key with it. A
  * name that isn't pinned leaves the file untouched.
  */
-export function removeDependency(workspacePath: string, name: string): string {
-  const configPath = path.join(workspacePath, PROJECT_CONFIG_FILENAME);
-  const entries = dependencyEntries(workspacePath);
+export function removeDependency(projectPath: string, name: string): string {
+  const configPath = path.join(projectPath, PROJECT_CONFIG_FILENAME);
+  const entries = dependencyEntries(projectPath);
   if (!Object.prototype.hasOwnProperty.call(entries, name)) {
     return configPath;
   }
   delete entries[name];
   const remaining = Object.keys(entries).length > 0 ? sortedByKey(entries) : undefined;
-  return mergeIntoProjectConfig(workspacePath, { dependencies: remaining });
+  return mergeIntoProjectConfig(projectPath, { dependencies: remaining });
 }
 
 /**
@@ -545,8 +611,8 @@ export function removeDependency(workspacePath: string, name: string): string {
  * included: a writer changes the one pin it was asked to and never
  * silently deletes the others.
  */
-function dependencyEntries(workspacePath: string): Record<string, unknown> {
-  return { ...(asRecord(readConfigRecord(workspacePath)?.dependencies) ?? {}) };
+function dependencyEntries(projectPath: string): Record<string, unknown> {
+  return { ...(asRecord(readConfigRecord(projectPath)?.dependencies) ?? {}) };
 }
 
 function sortedByKey(entries: Record<string, unknown>): Record<string, unknown> {
@@ -600,15 +666,15 @@ export function describeProjectMaterialsProblem(config: ProjectConfig): string |
 }
 
 /**
- * The one-line warning for a workspace whose `package` block could not be
- * read (the workspace reads as a plain project until it is fixed), or null
+ * The one-line warning for a project whose `package` block could not be
+ * read (it reads as a plain project until it is fixed), or null
  * when it is fine or unset.
  */
 export function describeProjectPackageProblem(config: ProjectConfig): string | null {
   if (!isProjectPackageError(config)) {
     return null;
   }
-  return `FluidCAD: ${config.problems.package} Treating this workspace as a plain project, not a package.`;
+  return `FluidCAD: ${config.problems.package} Treating this project as a plain one, not a package.`;
 }
 
 /**

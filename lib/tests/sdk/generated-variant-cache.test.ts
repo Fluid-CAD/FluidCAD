@@ -33,7 +33,7 @@ import { definePart } from "../../sdk/index.js";
 import type { GeneratedPartDefinition } from "../../sdk/define-part.js";
 import { defineSpur, spurRadius, SPUR_DEFAULTS, type SpurClass } from "../fixtures/custom-features/spur.js";
 
-/** Where the spur part's `definePart()` runs: a part module of the workspace. */
+/** Where the spur part's `definePart()` runs: a part module of the project. */
 const SPUR_PART_FILE = "/ws/parts/spur.part.js";
 
 const cache = GeneratedTemplateCache.shared;

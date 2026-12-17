@@ -36,9 +36,13 @@ const WARNING = 'flex items-start gap-2 rounded-md px-3 py-2 text-xs leading-snu
  *
  * It shows what is about to run: the package's name, version and
  * description, its features (with their icons, served from the inspected
- * archive) and parts, the engine it needs, the engine's warnings (a newer
- * engine or another SDK version), and the plain statement that a package's
- * code runs in the engine with the user's permissions. The user picks where it
+ * archive) and parts, its workspaces with what their pages may do (a sentence
+ * a permission, or that they read nothing of the model) and where they can
+ * be opened (from the library, every project), the engine it needs, the
+ * engine's warnings (a newer engine, another SDK version, a newer workspace
+ * API), and last the plain statement that a package's code runs in the
+ * engine with the user's permissions: the workspaces' lines say what a workspace's
+ * page may do, never what the package may. The user picks where it
  * goes (the user library, or the open project's `packages/` folder) and
  * confirms. A refusal shows the engine's sentence; the same version with
  * other contents already installed offers Replace, which asks the caller
@@ -58,6 +62,8 @@ export class PackageConsentDialog {
   private inspection: PackageInspection | null = null;
   private resolve: ((outcome: PackageInstallOutcome | null) => void) | null = null;
   private target: PackageTarget = 'library';
+  /** Where the package's workspaces can be opened, which follows the target; null without workspaces. */
+  private workspaceScope: HTMLParagraphElement | null = null;
   private _state: ConsentState = 'review';
 
   constructor(container: HTMLElement, private readonly client: PackagesClient) {
@@ -215,6 +221,11 @@ export class PackageConsentDialog {
       }
       this.body.appendChild(list);
     }
+    this.workspaceScope = null;
+    const workspaces = PackageText.workspacesOf(manifest);
+    if (workspaces.length > 0) {
+      this.renderWorkspaces(manifest, workspaces);
+    }
 
     const engine = document.createElement('p');
     engine.dataset.ref = 'engine';
@@ -232,14 +243,64 @@ export class PackageConsentDialog {
       this.body.appendChild(warningList);
     }
 
+    // A package with providers or outputs runs code whenever a project is
+    // open, imported or not: said before the trust line, which it sharpens.
+    const providerCode = PackageText.providerCode(manifest);
+    if (providerCode !== null) {
+      const line = document.createElement('p');
+      line.dataset.ref = 'provider-code';
+      line.className = 'text-xs text-base-content/80 leading-snug mt-3';
+      line.textContent = providerCode;
+      this.body.appendChild(line);
+    }
+
     const trust = document.createElement('p');
     trust.dataset.ref = 'trust';
-    trust.className = 'text-xs text-base-content/80 leading-snug mt-3';
+    trust.className = `text-xs text-base-content/80 leading-snug ${providerCode !== null ? 'mt-1' : 'mt-3'}`;
     trust.textContent = "A package's code runs in the FluidCAD engine with your permissions. Install only packages you trust.";
     this.body.appendChild(trust);
 
     this.body.appendChild(PackageConsentDialog.section('Install into'));
     this.body.appendChild(this.targetChoice(request.projectOpen));
+  }
+
+  /**
+   * "Workspaces (n)": a row a workspace with its title, then what their pages may
+   * do, a line each (`PackageText.workspaceAccess`), then where they can be
+   * opened, which follows the target chosen below.
+   */
+  private renderWorkspaces(manifest: PackageInspection['manifest'], workspaces: { id: string; title: string }[]): void {
+    this.body.appendChild(PackageConsentDialog.section(`Workspaces (${workspaces.length})`));
+    const list = document.createElement('div');
+    list.dataset.ref = 'workspaces';
+    list.className = `${LIST} max-h-[110px]`;
+    for (const workspace of workspaces) {
+      const row = document.createElement('div');
+      row.className = ROW;
+      row.dataset.workspaceId = workspace.id;
+      const label = document.createElement('span');
+      label.className = 'truncate';
+      label.textContent = workspace.title;
+      row.appendChild(label);
+      list.appendChild(row);
+    }
+    this.body.appendChild(list);
+
+    const access = document.createElement('ul');
+    access.dataset.ref = 'permissions';
+    access.className = 'list-disc pl-4 mt-2 flex flex-col gap-1 text-xs text-base-content/80 leading-snug';
+    for (const line of PackageText.workspaceAccess(manifest)) {
+      const item = document.createElement('li');
+      item.textContent = line;
+      access.appendChild(item);
+    }
+    this.body.appendChild(access);
+
+    this.workspaceScope = document.createElement('p');
+    this.workspaceScope.dataset.ref = 'workspace-scope';
+    this.workspaceScope.className = 'text-[11px] text-base-content/55 leading-snug mt-1.5';
+    this.workspaceScope.textContent = PackageText.workspaceScope(this.target, workspaces.length);
+    this.body.appendChild(this.workspaceScope);
   }
 
   private featureRow(feature: PackageInspection['manifest']['features'][number]): HTMLDivElement {
@@ -281,6 +342,7 @@ export class PackageConsentDialog {
       input.addEventListener('change', () => {
         if (input.checked) {
           this.target = value;
+          this.updateWorkspaceScope();
         }
       });
       const text = document.createElement('span');
@@ -300,6 +362,13 @@ export class PackageConsentDialog {
       ? "A copy in this project's packages/ folder, committed with it."
       : 'Needs an open project.', projectOpen));
     return wrap;
+  }
+
+  /** The workspaces' line of where they can be opened, for the target chosen now. */
+  private updateWorkspaceScope(): void {
+    if (this.workspaceScope && this.inspection) {
+      this.workspaceScope.textContent = PackageText.workspaceScope(this.target, PackageText.workspacesOf(this.inspection.manifest).length);
+    }
   }
 
   private static section(text: string): HTMLDivElement {

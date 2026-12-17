@@ -7,11 +7,11 @@ Provenance: maintained in the FluidCAD repo (`https://github.com/Fluid-CAD/Fluid
 
 # FluidCAD modeling workflow
 
-You are driving a live FluidCAD workspace through the FluidCAD MCP. The MCP is the source of truth: for the API, for what is in the scene, and for whether the latest edit compiled and built. Lean on it instead of guessing.
+You are driving a live FluidCAD project through the FluidCAD MCP. The MCP is the source of truth: for the API, for what is in the scene, and for whether the latest edit compiled and built. Lean on it instead of guessing.
 
 ## Before touching the scene
 
-1. **Find the workspace.** Call `list_workspaces` first so you know which workspace and which file you are editing.
+1. **Find the project.** Call `list_projects` first so you know which project and which file you are editing.
 2. **Read the docs for what you intend to use.** Even if you "know" how `sketch`, `extrude`, `cut`, `revolve`, `repeat`, `fillet` or a filter works, call `search_docs` / `read_doc` / `get_api_signature` before using it. The API evolves; assumptions from past sessions are the usual source of compile errors and wasted iterations.
 3. **Resolve unfamiliar types.** When a signature mentions a type you do not fully understand (`PlaneLike`, `AxisLike`, `SceneObject`, `LinearRepeatOptions`), call `get_type_definition` on it. Do not guess at accepted forms.
 4. **Read the concept doc before a new concept.** Sketch constraints, filter chaining, repeats, parameters, units: a few seconds of `read_doc` is cheaper than a failed render.
@@ -46,7 +46,7 @@ Take these unless the user, the drawing, or the project says otherwise. Every on
 
 Ask **one focused question, once, batched with any others**, only when the gap makes the model:
 
-- **impossible** to build as described (contradictory dimensions, a feature that needs sheet metal),
+- **impossible** to build as described (contradictory dimensions, a form no tool makes, such as a sheet metal louvre),
 - **fit-critical** (a bore, a shaft, a mating distance, a hole pattern that must match another part with no number given),
 - **safety-critical** (load-bearing wall thickness, a guard, a pressure boundary), or
 - **compliance-bound** (a standard the user named without the values it fixes).
@@ -108,12 +108,13 @@ Show it. When a user is present, pause for them, and confirm before the first fe
 
 ## Writing the code
 
-- **Import every symbol** from `fluidcad/core`, `fluidcad/filters`, `fluidcad/constraints`, `fluidcad/units`. `write_file` and `edit_range` refuse files with missing imports (code `missing-imports`); the error's `details.suggestion` is a paste-ready import block.
+- **Import every symbol** from `fluidcad/core`, `fluidcad/filters`, `fluidcad/constraints`, `fluidcad/units`, `fluidcad/sheet-metal`. `write_file` and `edit_range` refuse files with missing imports (code `missing-imports`); the error's `details.suggestion` is a paste-ready import block.
 - **Every real dimension is a named `const`** at the top of the file, named after the feature it drives. The file then reads as a specification anyone can diff against the requirements.
 - **Derive dependent dimensions instead of retyping them:** `const boltCircleR = plateDia / 2 - edgeMargin;`.
 - **Shared dimensions go in `project.params.js`, imported, never copied.** A value more than one file reads (a wall thickness, a bolt size, a clearance) is a project parameter: `export const wall = param("Wall thickness", 3)` at the top level of `project.params.js` (only imports and `export const` there, numbers in the project unit, no geometry), and `import { wall } from "./project.params.js"` in every model that uses it. Call `list_global_params` (or read `globalParams` in `get_scene_summary`) before writing a number that may already exist. A `*.params.js` write is linted against the file's own rules (code `params-file`) and re-renders the open model, never the params file; `render.state` is `no-model` when nothing is open.
 - **A named variant is a `configurations()` row, not a copied file.** "M6, M8 and M10 versions", "a short and a long one": `param()` the dimensions that vary, then `configurations({ M8: { Screw: "M8", Width: 50 }, M10: { Screw: "M10", Width: 60 } })` as the **first statement of the part body**, before its `param()` calls; a row lists only the labels it changes, Default is the literals, and anything else a variant changes (a feature on or off, a hole size) is code reading a parameter. To show a row use `select_configuration`; `export` and `screenshot` take `configuration` for one call without switching. In a file with several parts each part has its own table and rows are file-wide. Inserting a row into an assembly is in the **fluidcad-assembly** skill.
 - **Every `part()` is exported, and its name is unique in the file.** Write `export const bracket = part("Bracket", () => { … })` at the top level of the file, never inside another `part()` or `assembly()` body, and give each part of a file its own name. A part that breaks either rule is a build error on its `part()` and does not build; `write_file` / `edit_range` refuse it first with code `part-rules`. A model of bare statements with no `part()` needs neither.
+- **A part's material is an id from `list_materials`, never a guessed one.** `part(…).material(id)` gives the part its material, for mass in `get_shape_properties` with `partId` (`read_doc api/part`). Call `list_materials` and pick the user's material by name: a `builtin` or `project` entry is written as is; a `global` one (the user's own, from Settings → Materials) is copied into the `materials` map of `fluidcad.json` under the same id first, and so is a material in no list, with a density the user gave or confirmed. An id the project does not resolve builds with an `Unknown material` warning and no mass.
 - **Prefer built-ins over hand math.** A circular `repeat` on the `cut()`, not hand-computed hole angles.
 - **Prefer feature repeat over sketch pattern.** Repeating the feature keeps each instance a first-class entity you can filter, fillet or reference later.
 - **No features inside JavaScript loops when `repeat()` or `copy()` can place them.** A `for` loop (or `forEach` / `map`) that calls `sketch`, `extrude`, `cut`, `hole` and the like builds, but the user cannot easily edit the result from the FluidCAD UI: every instance comes from one call site, and `resolve_selection` cannot synthesize a selector for its geometry. Build the feature once and place the rest with `repeat("linear" | "circular" | "mirror" | "rotate", ...)` (a repeat of a repeat covers a row plus its mirror; slots the pattern leaves out are `skip`, not an `if` in a loop), or `copy()` for independent duplicates of a finished shape. Instances that genuinely differ (each with its own diameter or depth) are separate statements, written out. Use a loop only when none of these can express the geometry, and say why in a comment.
@@ -227,6 +228,8 @@ A screenshot serves two purposes with different cadences: a **verification gate 
 
 **Skip the gate when the feature is simple** and sits on geometry you have already seen: an extrude or cut of a rectangle, circle, slot or polygon on a verified plane; a plain through-hole at a known position; a translate or mirror of a body you already looked at. Batch two or three of these and verify them at the next checkpoint; never batch across a plane change or in front of a complex feature.
 
+A screenshot is drawn by the FluidCAD page open on the project. When it fails with `No UI client connected`, no page is open: ask the user to open the project in FluidCAD when one is present; otherwise go on with `measure`, `get_shape_properties`, `resolve_selection` and, for sheet metal, `get_flat_pattern` in place of the gate, and say in the report that nothing was looked at.
+
 When in doubt, screenshot. It is one tool call; unwinding three features built on a bad one is not. When the feature is inside the part (a blind hole, a counterbore, a tapped hole, a shelled wall, a bore another part will sit in), an outside view shows nothing: pass `section` through the feature's axis — a datum plane with an offset, a planar face, or a `plane()` statement's id — and leave `view` out, so the capture looks at the cut from the removed side (a named view may face the kept half and show no cut). Sections through every internal fit are mandatory before "done"; `references/verification.md` lists them and says how to read one.
 
 ### Two or more bodies: run `interfere` before you look
@@ -301,6 +304,31 @@ Show the few items your text refers to, not everything near them. Give an item t
 
 Without the tool, say where the geometry is by what `resolve_selection` returns for it (the feature, the plane and its normal, the size).
 
+## A page beside the model: `show_html`
+
+`show_html` puts an HTML page you write in front of the user, in the Page workspace beside the model in their FluidCAD window: a table (a bill of materials, measurements), a chart (a parameter sweep), a report, a comparison of variants. Every client has it, the in-app chat and a standalone MCP client alike. It writes no file and changes no model; `close_html` takes a page down.
+
+**The default is not to call it.** Most answers belong in the chat.
+
+Call it when the content is clearer as a page than as text:
+
+- a table too wide or too long for the chat;
+- a chart: a parameter sweep, masses or costs side by side;
+- a report the user keeps beside the model while they work.
+
+Do not call it:
+
+- for what fits in a few lines of chat;
+- after every edit;
+- to show the model itself: the user sees the viewport;
+- to ask something: the page cannot answer you. Ask in the chat (with `ask_user` where you have it).
+
+**The page is isolated and starts bare.** It runs in a sandboxed frame with no access to FluidCAD, the project, cookies or storage, and no network: a CDN script, a remote image or font, fetch and WebSocket all fail. Write self-contained HTML: inline <style> and <script>, pictures as `data:` URLs or inline SVG. None of the app's styles reach it, so carry your own CSS (font, colours, table borders). Links to other pages do not work: print a URL as text the user can copy.
+
+**Size, files and updates.** `html` is at most 1 MiB. A larger page, or one meant to outlive the engine (it forgets its pages when it restarts), is an `.html` file in the project, written with `write_file` and shown by `path`: it may load `.css` files, classic scripts and pictures from its own folder, and the workspace reloads it when the file changes. Pass the `id` an earlier call returned to update that page in place, rather than piling up pages.
+
+**Read the answer.** `shown: false` means no FluidCAD window open on the project loaded the page in time, usually because none is open: the page is kept, under "Page" in the window's Quick Find once one is open, so tell the user rather than calling again. `errors` are what the page reported while loading and just after: script errors, unhandled rejections, and loads its isolation blocked. You cannot see the page, so `errors` is your only feedback: fix them and show it again under the same `id`.
+
 ## When something is wrong, roll the scene back and look
 
 When a feature comes out wrong, or a later feature fails because an earlier one was already wrong, do not re-read the source harder. Step the scene back to the state that produced the problem and look.
@@ -361,9 +389,17 @@ Checking them: `list_shapes` and `get_scene_summary` give each shape's `kind` (`
 
 **Select free-form geometry by topology, not coordinates.** A position or size filter on a loft or a fill breaks when a profile moves. After the feature's own accessors (`s.boundaryEdges()`, `s.endEdges()`, `fl.faces()`), use the predicates that read topology: `edge().boundary()` (an open rim), `edge().between(a, b)` (where two face groups meet), `edge().boundaryOf(faces)` (a face group's perimeter), `face().adjacentTo(refs)`, `.ofSurface()` / `.ofSolid()`, and `withChain()` to grow a seed through what is connected to it (`edge().boundary().nearest("z").withChain()`: the rim loop at the bottom). By kind: `edge().spline()`, `.ellipse()`, `.closed()`, `.open()`, `.planar()`; `face().freeform()`, `.revolved()`, `.extruded()`, `.sphere()`, `.facing(direction)`. Each has its line in `api/edge-filter` and `api/face-filter`; `resolve_selection` still decides.
 
-## Known limitations
+## Sheet metal
 
-FluidCAD does not currently support **sheet metal**. If the request fundamentally needs it, say so up front rather than faking it with solids; a thickened surface has no bends or flat pattern.
+A part cut from one sheet and bent (a bracket, an enclosure, a chassis, a duct transition) is built with the sheet metal tools of `fluidcad/sheet-metal`, never with `extrude()` and `shell()`: only a body those tools built has walls, bends and a flat pattern to cut. **`read references/sheet-metal.md` before the first statement**: which tool does what, and the rules that bite.
+
+1. **Rules first.** `sheetMetal(thickness)` at the top of the part (`read_doc api/sheet-metal`): the thickness, inside bend radius (default the thickness), K-factor (default 0.45) and reliefs every tool follows. No tool takes a thickness of its own. Ask for the gauge and the bend radius only when the user's shop or material fixes them; otherwise take the defaults and mark them `// ASSUMPTION:`.
+2. **Start with a tab.** `tab(sketch)` fills a closed sketch to a flat wall (`contourFlange(profile).distance(d)` for a profile folded at once, `loftedFlange(a, b)` for a transition). Constrain the sketch as any other.
+3. **Then flange.** `flange(length, edges)` bends a wall up from straight edges of a wall; take the edges from the feature's accessors (`base.endEdges(0)`, `base.endEdges()` for every edge of the outline), resolved with `resolve_selection` as any pick. Hems, bends along a drawn line, jogs and cut-outs follow the same way, one feature per write.
+4. **Check `get_flat_pattern` after every sheet metal feature**, not only at the end: its size, area and bend table, or `error` naming why the part cannot unfold and the feature in the way. A refusal is fixed at the feature that caused it, before the next one is written.
+5. **Export the flat pattern**, not a view of the folded part: `export` with `flat: true`, the same as `output: "flat-pattern"` (`references/handoff.md`, "Flat pattern"), and report its size and bend count from `get_flat_pattern`.
+
+A part that states `sheetMetal()` refuses `translate()`, `rotate()` and `copy()` of its bodies, and `mirror()` of a body only as `.new()`: position the part by its first sketch, repeat features with `repeat()`, place it in an assembly with `insert()`. Forms (louvres, dimples, embossed ribs), gauge tables and a bend allowance typed in place of the K-factor are not available: say so up front rather than faking them with solids; a thickened surface has no bends or flat pattern.
 
 ## Progressive references
 
@@ -374,7 +410,8 @@ Load only what the task needs, from this skill's `references/` folder. If you ar
 - `references/verification.md`: read before declaring any feature or part done. Screenshot skip list, the visual-concern-to-deterministic-check table, the mandatory `interfere` and section gates and how to read a section, what never to claim, the final report template.
 - `references/modifying.md`: read when the task starts from an existing file rather than a blank one.
 - `references/sketching.md`: read before the first sketch, or when a sketch solves somewhere you did not draw it.
-- `references/handoff.md`: read when the user wants an STL, a STEP, a DXF or SVG drawing, a package, or asks "how do I use this".
+- `references/handoff.md`: read when the user wants an STL, a STEP, a DXF or SVG drawing, a sheet metal flat pattern, a package, or asks "how do I use this".
+- `references/sheet-metal.md`: read before the first sheet metal statement. Every tool of `fluidcad/sheet-metal` with what it needs and its doc page, what is not a sheet metal part, and the flat pattern's refusals.
 
 Assemblies (parts, inserts, mates, connectors) are covered by the separate **fluidcad-assembly** skill; modeling from a drawing by **fluidcad-from-drawing**; writing a custom feature (a reusable feature type in a `*.feature.js` module, offered under the toolbar's Custom dropdown) by **fluidcad-custom-features**. All three are also served by the MCP server (`skill://fluidcad-assembly/SKILL.md`, `skill://fluidcad-from-drawing/SKILL.md`, `skill://fluidcad-custom-features/SKILL.md`, or `read_skill`).
 

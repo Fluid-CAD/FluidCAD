@@ -40,12 +40,14 @@ import {
  * Bumped on any change to the shapes below; the launcher answers `hello` with
  * `ok: false` on a mismatch. 2: a `creating` step while a new project is set
  * up, and closing a project from its card. 3: `projectsRoot` in the hello
- * reply. 4: new package workspaces — `{ package }` on both `create` dialogs
+ * reply. 4: new package projects — `{ package }` on both `create` dialogs
  * and on the `creating` step, and the launcher's commands to the page
  * ({@link StartCommand}: the desktop's File › New Package… opens the name
- * dialog here, since no native dialog can ask for a name).
+ * dialog here, since no native dialog can ask for a name). 5: an engine
+ * upgrade's progress ({@link UpgradeProgress}) names its project
+ * `projectPath`, not `workspacePath`.
  */
-export const START_SCREEN_PROTOCOL = 4;
+export const START_SCREEN_PROTOCOL = 5;
 
 export type HelloReply = {
   ok: boolean;
@@ -68,7 +70,7 @@ export type OpeningProject = { path: string; name: string };
 export type OpeningSource = 'project' | 'cache' | 'builtin' | 'downloaded';
 
 export type OpeningStatus =
-  /** `package` names the package workspace being set up; absent for a plain project. */
+  /** `package` names the package project being set up; absent for a plain project. */
   | { step: 'creating'; package?: string }
   | { step: 'resolving' }
   | { step: 'downloading'; version: string; receivedBytes: number; totalBytes: number | null }
@@ -103,7 +105,7 @@ export type StartProject = {
   /** A `fluidcad-app://thumbnails/…` URL, or null before the first close with a solid up. */
   thumbnail: string | null;
   /**
-   * A package workspace's identity — its `fluidcad.json` `package` block —
+   * A package project's identity — its `fluidcad.json` `package` block —
    * for the card's "Package" badge. Absent from a launcher that predates it.
    */
   package?: { name: string; version: string } | null;
@@ -150,7 +152,7 @@ export type EngineOptions = {
 export type ModelDiffStatus = 'identical' | 'changed' | 'broken' | 'fixed';
 
 export type ModelDiff = {
-  /** Workspace-relative, for display. */
+  /** Project-relative, for display. */
   file: string;
   status: ModelDiffStatus;
   notes: string[];
@@ -172,7 +174,7 @@ export type ActionResult = { ok: boolean; error?: string };
 
 export type ApplyPinResult = ActionResult;
 
-export type UpgradeProgress = { workspacePath: string; message: string };
+export type UpgradeProgress = { projectPath: string; message: string };
 
 /**
  * `npx fluidcad` only: a project it opens in a browser tab, as that tab sees
@@ -215,7 +217,7 @@ export type FolderCheck = { path: string; state: FolderState };
 
 /**
  * What a create asks for beyond the folder: `package` makes the new project a
- * package workspace named `@handle/name` (`fluidcad init --package`), checked
+ * package project named `@handle/name` (`fluidcad init --package`), checked
  * against {@link PackageName} before it leaves the page.
  */
 export type CreateOptions = { package?: string };

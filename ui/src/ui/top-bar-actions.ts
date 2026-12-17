@@ -99,7 +99,7 @@ export interface TopBarActionHandlers {
 /**
  * Below this the buttons collapse into one menu. Same width the panel rail
  * stops docking at (`FLOAT_QUERY` in panel-rail.ts, `styles.css`): past it the
- * top bar has to fit the brand, the workspace and the tabs into what is left,
+ * top bar has to fit the brand, the project and the tabs into what is left,
  * and three labelled buttons is more than it can spare.
  */
 const COLLAPSE_QUERY = '(width < 40rem)';
@@ -253,7 +253,7 @@ export class TopBarActions {
    * lists the new row the next time it opens (an open menu closes, since
    * its rows were built from the old action). The one way to turn one
    * action into another in place — Share into Publish in a package
-   * workspace, and back — rather than adding a second button beside it.
+   * project, and back — rather than adding a second button beside it.
    */
   setAction(button: HTMLButtonElement, action: TopBarAction): void {
     const entry = this.hostActions.find((candidate) => candidate.button === button);

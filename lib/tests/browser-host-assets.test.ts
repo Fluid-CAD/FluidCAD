@@ -1,7 +1,7 @@
 // A share link carries the asset files a model's render read beside its
 // source (GET /api/share-files): the viewer installs the whole tree with
-// setWorkspace, and the engine reads a load()'s imported geometry and a
-// text()'s workspace font out of it through the asset provider — no
+// setProject, and the engine reads a load()'s imported geometry and a
+// text()'s project font out of it through the asset provider — no
 // filesystem, as in the browser.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -77,7 +77,7 @@ describe("BrowserEngineHost — a shared tree's imported geometry", () => {
   it("renders a load() from the .brep and sidecars the tree carries, with no Node Buffer", async () => {
     const host = new BrowserEngineHost();
     await host.init();
-    host.setWorkspace({
+    host.setProject({
       "model.fluid.js": "load('box.step');",
       "imports/box.brep": boxBrep(),
       "imports/box.colors.json": "[]",
@@ -98,7 +98,7 @@ describe("BrowserEngineHost — a shared tree's imported geometry", () => {
   it("fails the load() on its own row when the tree lacks the .brep", async () => {
     const host = new BrowserEngineHost();
     await host.init();
-    host.setWorkspace({ "model.fluid.js": "load('box.step');" }, "model.fluid.js");
+    host.setProject({ "model.fluid.js": "load('box.step');" }, "model.fluid.js");
     host.setModuleEvaluator(loadsBox);
 
     const outcome = await host.render();
@@ -108,7 +108,7 @@ describe("BrowserEngineHost — a shared tree's imported geometry", () => {
   });
 });
 
-describe("BrowserEngineHost — a shared tree's workspace font", () => {
+describe("BrowserEngineHost — a shared tree's project font", () => {
   let fonts: [FontFile, FontFile] | null = null;
 
   beforeAll(async () => {
@@ -133,7 +133,7 @@ describe("BrowserEngineHost — a shared tree's workspace font", () => {
     }
     const host = new BrowserEngineHost();
     await host.init();
-    host.setWorkspace(tree(fonts[0]), "label.part.js");
+    host.setProject(tree(fonts[0]), "label.part.js");
     host.setModuleEvaluator(async () => {
       sketch("xy", () => {
         text("A").size(20).font("./fonts/brand.ttf");
@@ -153,16 +153,16 @@ describe("BrowserEngineHost — a shared tree's workspace font", () => {
     expect(FontRegistry.resolve({ font: "./fonts/brand.ttf" }).familyName).toBe(fonts[0].family);
   });
 
-  it("opens the new font when another workspace holds a different file at the same path", async () => {
+  it("opens the new font when another project holds a different file at the same path", async () => {
     if (!fonts) {
       return; // no two .ttf families on this machine to copy; skip
     }
     const host = new BrowserEngineHost();
     await host.init();
-    host.setWorkspace(tree(fonts[0]), "label.part.js");
+    host.setProject(tree(fonts[0]), "label.part.js");
     expect(FontRegistry.resolve({ font: "fonts/brand.ttf" }).familyName).toBe(fonts[0].family);
 
-    host.setWorkspace(tree(fonts[1]), "label.part.js");
+    host.setProject(tree(fonts[1]), "label.part.js");
     expect(FontRegistry.resolve({ font: "fonts/brand.ttf" }).familyName).toBe(fonts[1].family);
   });
 });

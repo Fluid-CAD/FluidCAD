@@ -15,7 +15,7 @@
 import type { FluidCadClient } from '../client.ts';
 import type { ToolResult } from '../types.ts';
 import { err, ok } from '../types.ts';
-import { resolveClient, type WorkspaceArg } from './inspection.ts';
+import { resolveClient, type ProjectArg } from './inspection.ts';
 
 /** `@handle/name`, as the engine's `PackageName.PATTERN` has it. */
 const PACKAGE_NAME = /^@[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -104,8 +104,8 @@ class Engine {
   }
 }
 
-/** Run `fn` against the workspace's engine, closing the client after. */
-async function withEngine<T>(input: WorkspaceArg, fn: (client: FluidCadClient) => Promise<ToolResult<T>>): Promise<ToolResult<T>> {
+/** Run `fn` against the project's engine, closing the client after. */
+async function withEngine<T>(input: ProjectArg, fn: (client: FluidCadClient) => Promise<ToolResult<T>>): Promise<ToolResult<T>> {
   const resolved = resolveClient(input);
   if (resolved.ok === false) {
     return resolved as ToolResult<T>;
@@ -176,14 +176,69 @@ export type PackagePart = {
   configurations?: string[];
 };
 
-/** What a package exports, as a model uses it. */
+/** What a package exports, as a model uses it, and the workspaces it adds to the app. */
 export type PackageApiSummary = {
   /** The import line naming every export; null when the package exports nothing readable. */
   import: string | null;
   features: PackageFeature[];
   /** Parts, then assemblies. */
   parts: PackagePart[];
+  /** The workspaces it adds to the app, by id and title; absent for a package without any. */
+  workspaces?: { id: string; title: string }[];
+  /** The permissions its workspaces declare, as the manifest names them; with `workspaces`. */
+  permissions?: string[];
+  /** What its workspaces' pages may do, a sentence each, in the words the app's install dialog shows the user; with `workspaces`. */
+  workspaceAccess?: string[];
+  /**
+   * For a package whose manifest lists providers or outputs: that their
+   * code runs in FluidCAD whenever a project is open, in the words the
+   * app's install dialog shows the user ({@link WorkspaceAccess.providerCode}).
+   */
+  engineCode?: string;
 };
+
+/**
+ * What a package's workspaces may do, in the words the app's install dialog
+ * and `fluidcad install` use (`PackageContributions.permissionSentence` in
+ * the engine, which this server does not import): an agent that installs
+ * or recommends a package passes the same sentences on to the user. The
+ * hub tests fail when these differ from the engine's.
+ */
+export class WorkspaceAccess {
+  /** The permissions this FluidCAD grants a workspace, in the order its sentences are told. */
+  static readonly PERMISSIONS: readonly string[] = ['scene:read', 'selection'];
+
+  /** What the workspaces may do with `name`; `workspaces` is how many the package has. */
+  static sentence(name: string, workspaces: number): string {
+    const subject = workspaces === 1 ? 'Its workspace' : 'Its workspaces';
+    switch (name) {
+      case 'scene:read':
+        return `${subject} can read the model on screen: which file is open, the name and type of each feature, `
+          + 'its parameters, pictures of it, and what FluidCAD and installed packages work out from it, such as flat patterns.';
+      case 'selection':
+        return `${subject} can see what you point at and select in the 3D view, clear the selection, `
+          + 'light up faces and edges there, and ask you to click on the model to pick something.';
+      default:
+        return `${subject} ${workspaces === 1 ? 'asks' : 'ask'} for ${JSON.stringify(name)}, which this FluidCAD does not know and will not grant.`;
+    }
+  }
+
+  /** What the workspaces may do when they ask for no permission. */
+  static none(workspaces: number): string {
+    return workspaces === 1
+      ? 'Its workspace draws in its own frame and reads nothing of the model.'
+      : 'Its workspaces draw in their own frame and read nothing of the model.';
+  }
+
+  /**
+   * What the user is told of a package with providers or outputs: their
+   * code runs whenever a project is open, whether a model imports the
+   * package or not (`PackageContributions.providerCodeSentence`).
+   */
+  static providerCode(): string {
+    return 'Its code runs in FluidCAD whenever a project is open, to work out what its workspaces and exports show.';
+  }
+}
 
 /**
  * A manifest's features and parts as an agent needs them: what to import,
@@ -211,7 +266,42 @@ export class PackageApi {
       import: exports.length > 0 ? `import { ${exports.join(', ')} } from '${name}';` : null,
       features,
       parts,
+      ...PackageApi.workspaces(manifest),
+      ...PackageApi.engineCode(manifest),
     };
+  }
+
+  /** {@link PackageApiSummary.engineCode} for a manifest that lists a provider or an output; nothing for any other. */
+  static engineCode(manifest: unknown): Pick<PackageApiSummary, 'engineCode'> {
+    const source = (manifest && typeof manifest === 'object' ? manifest : {}) as { providers?: unknown; outputs?: unknown };
+    const lists = (value: unknown) => Array.isArray(value) && value.length > 0;
+    return lists(source.providers) || lists(source.outputs) ? { engineCode: WorkspaceAccess.providerCode() } : {};
+  }
+
+  /**
+   * The workspaces a manifest declares, the permissions they ask for, and what
+   * their pages may do in the app's words (`workspaceAccess`): nothing for a
+   * package without workspaces. Read leniently: an entry without a string id
+   * and title is left out.
+   */
+  static workspaces(manifest: unknown): Pick<PackageApiSummary, 'workspaces' | 'permissions' | 'workspaceAccess'> {
+    const source = (manifest && typeof manifest === 'object' ? manifest : {}) as { workspaces?: unknown; permissions?: unknown };
+    const workspaces: { id: string; title: string }[] = [];
+    for (const raw of Array.isArray(source.workspaces) ? source.workspaces : []) {
+      if (raw && typeof raw.id === 'string' && typeof raw.title === 'string' && raw.title.trim() !== '' && !workspaces.some((workspace) => workspace.id === raw.id)) {
+        workspaces.push({ id: raw.id, title: raw.title });
+      }
+    }
+    if (workspaces.length === 0) {
+      return {};
+    }
+    const permissions = [...new Set((Array.isArray(source.permissions) ? source.permissions : []).filter((name): name is string => typeof name === 'string'))];
+    const granted = WorkspaceAccess.PERMISSIONS.filter((name) => permissions.includes(name));
+    const unknown = permissions.filter((name) => !WorkspaceAccess.PERMISSIONS.includes(name));
+    const lines = granted.length > 0
+      ? granted.map((name) => WorkspaceAccess.sentence(name, workspaces.length))
+      : [WorkspaceAccess.none(workspaces.length)];
+    return { workspaces, permissions, workspaceAccess: [...lines, ...unknown.map((name) => WorkspaceAccess.sentence(name, workspaces.length))] };
   }
 
   /** The doc pages a file list holds: markdown under `docs/`. */
@@ -353,7 +443,7 @@ export class PackageApi {
 // search_hub
 // ---------------------------------------------------------------------------
 
-export type SearchHubInput = WorkspaceArg & {
+export type SearchHubInput = ProjectArg & {
   query?: string;
   contents?: string[];
   units?: string;
@@ -486,7 +576,7 @@ function clip(text: unknown, max: number): string | null {
 // get_hub_package
 // ---------------------------------------------------------------------------
 
-export type GetHubPackageInput = WorkspaceArg & { name: string; version?: string };
+export type GetHubPackageInput = ProjectArg & { name: string; version?: string };
 
 export type HubPackageVersionView = PackageApiSummary & {
   version: string;
@@ -616,7 +706,7 @@ async function versionView(client: FluidCadClient, name: string, version: any): 
 // install_package
 // ---------------------------------------------------------------------------
 
-export type InstallPackageInput = WorkspaceArg & {
+export type InstallPackageInput = ProjectArg & {
   name: string;
   version?: string;
   target?: 'library' | 'project';
@@ -692,7 +782,7 @@ export async function installPackage(input: InstallPackageInput): Promise<ToolRe
 // list_packages
 // ---------------------------------------------------------------------------
 
-export type ListPackagesInput = WorkspaceArg & { name?: string; version?: string };
+export type ListPackagesInput = ProjectArg & { name?: string; version?: string };
 
 export type PackageRow = {
   name: string;
@@ -854,7 +944,7 @@ function compareVersions(a: string, b: string): number {
 // read_package_file
 // ---------------------------------------------------------------------------
 
-export type ReadPackageFileInput = WorkspaceArg & {
+export type ReadPackageFileInput = ProjectArg & {
   name: string;
   path: string;
   version?: string;

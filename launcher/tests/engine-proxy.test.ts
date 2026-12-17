@@ -27,7 +27,7 @@ function close(server: http.Server): Promise<void> {
 beforeEach(async () => {
   seen = [];
   engine = http.createServer((request, response) => {
-    const entry = { path: request.url ?? '', closed: false };
+    const entry = { path: request.url ?? '', closed: false, headers: request.headers };
     seen.push(entry);
     response.on('close', () => {
       entry.closed = true;
@@ -47,6 +47,7 @@ beforeEach(async () => {
     startPageFor: () => null,
     signedIn: () => true,
     sameOrigin: () => true,
+    pageOrigins: () => ['http://localhost:4100', 'https://cad.example'],
   });
   const app = express();
   app.use(proxy.handler);
@@ -69,6 +70,12 @@ describe('engine proxy', () => {
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('engine says hi');
     expect(seen.map((each) => each.path)).toEqual(['/hello']);
+  });
+
+  it('tells the engine where its page really is, once per origin the page goes by, whatever the caller sent under that name', async () => {
+    await fetch(frontUrl('/p/demo/hello'), { headers: { 'x-fluidcad-public-base': 'http://evil.example/p/demo' } });
+    expect(seen[0].headers['x-fluidcad-public-base']).toBe('http://localhost:4100/p/demo, https://cad.example/p/demo');
+    expect(seen[0].headers.host).toMatch(/^127\.0\.0\.1:\d+$/);
   });
 
   it('closes the engine request when the page goes away from an event stream', async () => {

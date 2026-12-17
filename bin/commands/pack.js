@@ -1,27 +1,28 @@
 import { existsSync, statSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
-import { readPackageVersion } from '../lib/workspace.js';
+import { readPackageVersion } from '../lib/project.js';
+import { projectDirectory, projectOption, workspaceOption } from '../lib/options.js';
 
 /**
- * `fluidcad pack`: pack the workspace's package (the "package" block of its
+ * `fluidcad pack`: pack the project's package (the "package" block of its
  * fluidcad.json, exports from its features/, parts/ and assemblies/
  * folders) into `<scope>-<name>-<version>.fluidpkg`
  * (`@acme/feature-tests` 0.1.0 → `acme-feature-tests-0.1.0.fluidpkg`), to
  * look at what would be published without publishing. It is never a step
- * before publishing: `fluidcad publish` packs the workspace itself, through
+ * before publishing: `fluidcad publish` packs the project itself, through
  * the same builder, and uploads that. Packages install only from the hub
  * (HD31), so nothing installs this file either. The rules and the checks
  * live in the server's `PackageBuilder`; this is the terminal around it.
- * Nothing in the workspace is written but the archive.
+ * Nothing in the project is written but the archive.
  *
  * `--json` prints one JSON object instead of the summary: the archive's
- * identity and path, its contents by folder and its doc pages
- * (`PackageLayout.contentsOf`, what the MCP `pack` tool returns as
- * `contents`), and the pack's `warnings`. A refusal prints
- * `{ "error", "code" }` and exits 1.
+ * identity and path, its contents by folder, its doc pages, its providers and
+ * outputs, its workspaces and its kinds of document (`PackageLayout.contentsOf`,
+ * what the MCP `pack` tool returns as `contents`), and the pack's
+ * `warnings`. A refusal prints `{ "error", "code" }` and exits 1.
  *
- * Warnings — fields without a description, doc links that lead nowhere —
- * are printed under the summary. They never stop the pack or change the
+ * Warnings — fields without a description, doc links that lead nowhere, a
+ * `ui/` folder no workspace uses — are printed under the summary. They never stop the pack or change the
  * exit code.
  */
 async function runPack(opts) {
@@ -30,12 +31,12 @@ async function runPack(opts) {
   const { packPackage, PackageBuildError } = await import('../../server/dist/packages/package-builder.js');
   const { PackageLayout } = await import('../../server/dist/packages/package-manifest.js');
 
-  const workspace = resolve(opts.workspace ?? process.cwd());
+  const project = projectDirectory(opts);
   let result;
   try {
     // The engine narrates every scene it starts; the summary below is the
     // command's output. Warnings and errors still reach the terminal.
-    result = await quietly(() => packPackage({ workspacePath: workspace, fluidcadVersion: readPackageVersion() }));
+    result = await quietly(() => packPackage({ projectPath: project, fluidcadVersion: readPackageVersion() }));
   } catch (err) {
     if (err instanceof PackageBuildError) {
       if (opts.json) {
@@ -50,7 +51,7 @@ async function runPack(opts) {
 
   const { manifest, zip, warnings } = result;
   const archiveName = PackageLayout.archiveName(manifest.name, manifest.version);
-  const outPath = outputPath(opts.out, workspace, archiveName);
+  const outPath = outputPath(opts.out, project, archiveName);
   writeFileSync(outPath, zip);
   const contents = PackageLayout.contentsOf(manifest);
   if (opts.json) {
@@ -72,10 +73,10 @@ async function runPack(opts) {
   printWarnings(warnings);
 }
 
-/** `-o` names the archive, or a directory to write it into; the workspace root by default. */
-function outputPath(out, workspace, archiveName) {
+/** `-o` names the archive, or a directory to write it into; the project root by default. */
+function outputPath(out, project, archiveName) {
   if (!out) {
-    return join(workspace, archiveName);
+    return join(project, archiveName);
   }
   const target = resolve(out);
   if (existsSync(target) && statSync(target).isDirectory()) {
@@ -98,7 +99,11 @@ async function quietly(fn) {
   }
 }
 
-/** The summary, folder by folder: the feature ids, then the parts and assemblies by export name. */
+/**
+ * The summary, folder by folder: the feature ids, the parts and assemblies
+ * by export name, then the doc pages, the providers and outputs by plain id,
+ * the workspaces by id and the kinds of document by suffix.
+ */
 function printSummary(manifest, contents, outPath, bytes) {
   console.log(`Packed ${manifest.name} ${manifest.version} → ${outPath}`);
   const rows = [
@@ -108,6 +113,19 @@ function printSummary(manifest, contents, outPath, bytes) {
   ];
   if (contents.docs.length > 0) {
     rows.push(['docs/', count(contents.docs.length, 'page'), contents.docs.map((page) => page.slice('docs/'.length))]);
+  }
+  const providers = contents.providers ?? [];
+  const outputs = contents.outputs ?? [];
+  if (providers.length + outputs.length > 0) {
+    const counted = [providers.length > 0 ? count(providers.length, 'provider') : '', outputs.length > 0 ? count(outputs.length, 'output') : '']
+      .filter(Boolean).join(', ');
+    rows.push(['providers/', counted, [...providers, ...outputs].map((entry) => entry.id)]);
+  }
+  if (contents.workspaces.length > 0) {
+    rows.push(['ui/', count(contents.workspaces.length, 'workspace'), contents.workspaces.map((workspace) => workspace.id)]);
+  }
+  if (contents.documents && contents.documents.length > 0) {
+    rows.push(['documents', count(contents.documents.length, 'kind'), contents.documents.map((document) => document.suffix)]);
   }
   for (const [folder, counted, names] of rows) {
     console.log(`  ${folder.padEnd(12)}${counted}${names.length ? `: ${names.join(', ')}` : ''}`);
@@ -148,10 +166,11 @@ function size(bytes) {
 export function registerPackCommand(program) {
   program
     .command('pack')
-    .description('Pack this package workspace (its features/, parts/ and assemblies/) into a .fluidpkg archive to look at, without publishing (`fluidcad publish` packs on its own)')
-    .option('-w, --workspace <path>', 'Workspace directory (defaults to cwd)')
-    .option('-o, --out <path>', 'Output file, or a directory to write it into (defaults to <scope>-<name>-<version>.fluidpkg in the workspace)')
-    .option('--json', 'Print the result as JSON: the archive and its features, parts and assemblies by folder')
+    .description('Pack this package project (its features/, parts/ and assemblies/) into a .fluidpkg archive to look at, without publishing (`fluidcad publish` packs on its own)')
+    .addOption(projectOption())
+    .addOption(workspaceOption())
+    .option('-o, --out <path>', 'Output file, or a directory to write it into (defaults to <scope>-<name>-<version>.fluidpkg in the project)')
+    .option('--json', 'Print the result as JSON: the archive and its features, parts, assemblies and workspaces by folder')
     .action((opts) => {
       runPack(opts).catch((err) => {
         console.error(err?.message ?? err);

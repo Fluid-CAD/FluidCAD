@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TimelineHistory } from '../src/fluidcad-server/timeline-history.ts';
 import type { TimelineEntry, TimelineRow } from '../../lib/common/timeline.js';
 
-const FILE = '/workspace/model.part.js';
+const FILE = '/project/model.part.js';
 function row(code: string, text: string, id: string, type = 'extrude', parentId: string | null = null): TimelineRow {
   const offset = code.indexOf(text);
   if (offset < 0) throw new Error(`Missing fixture call ${text}`);

@@ -1,0 +1,158 @@
+---
+sidebar_label: "Providers and Outputs"
+title: "Providers and Outputs"
+sidebar_position: 5
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import partsSummary from '!!raw-loader!./_examples/parts-summary.provider.js';
+
+# Providers and Outputs
+
+A custom feature adds geometry to a model. A provider and an output read a model once it is built:
+
+- A **provider** is a named question FluidCAD answers about the rendered model: the parts it holds and the size of each, the flat patterns of its sheet metal parts. The answer is plain data.
+- An **output** is a kind of file FluidCAD writes from a provider's answer. The Export dialog offers it beside FluidCAD's own exports.
+
+FluidCAD's flat pattern is built this way. The `flat-patterns` provider unfolds each sheet metal part, the flat pattern pane draws its answer, and the `flat-pattern` output writes one part as a DXF or an SVG. A package can add its own.
+
+This page writes a parts summary: a provider that lists each part of a model with the box round its solids, and an output that writes that list as a CSV or JSON table.
+
+## Where they live
+
+Providers and outputs belong to a [package](/docs/packages). They live in its fourth folder, `providers/`, in modules named `*.provider.js`:
+
+```
+parts-summary/
+├── fluidcad.json                    ← the package block
+├── providers/
+│   └── parts-summary.provider.js   ← exports the provider and the output
+└── bench.part.js                    ← a test model: outside the folders, never packed
+```
+
+- **Export each provider and output by name.** FluidCAD loads the module and registers what it exports. A module never registers anything itself, and a model never imports it.
+- **They work on every model.** A model doesn't import the package to be summarised: the provider answers about whatever model is on screen.
+- **They load whenever the project is open.** FluidCAD loads the provider modules of every package the project pins, of the newest version of each package in your library that the project doesn't pin, and of the package you have open. The package's code then runs in FluidCAD with your permissions, as its features do, even in a project whose models never use it.
+- **Their names carry the package's.** The module declares plain ids (`parts`), and FluidCAD asks for them by the package's name and the id: `@acme/parts-summary:parts`. Two packages can each have a `parts`.
+- While you write the package, FluidCAD loads its `providers/` folder again whenever you save one of its files.
+
+## The parts summary
+
+<ExplainedCode code={partsSummary} fileName="providers/parts-summary.provider.js" title="parts-summary.provider.js" open />
+
+On the test model, a plate and a pin, the provider answers:
+
+```json
+[
+  { "name": "Plate", "solids": 1, "min": [0, 0, 0], "max": [40, 20, 5], "size": [40, 20, 5] },
+  { "name": "Pin", "solids": 1, "min": [-3, -3, 0], "max": [3, 3, 12], "size": [6, 6, 12] }
+]
+```
+
+and the output writes `bench-parts.csv`:
+
+```text
+part,solids,x (mm),y (mm),z (mm)
+Plate,1,40.00,20.00,5.00
+Pin,1,6.00,6.00,12.00
+```
+
+## A provider
+
+`defineProvider({ … })` from `fluidcad/sdk` returns a provider. Its fields:
+
+| Field | Meaning |
+|---|---|
+| `id` | Required. The plain id, such as `parts`: letters, digits, `-` and `_`, starting with a letter (dots may join several such words). Installed, it is asked for as `@acme/parts-summary:parts`. |
+| `compute(context, args)` | Required. The answer: plain JSON, since it is sent as it is. `context.scene` is the rendered model, and `context.unit` the unit the answer's numbers are in. |
+| `args(raw)` | Reads the arguments a query sent (parsed JSON, or `undefined` for none) into the ones `compute` takes, and fills in defaults. Left out, `compute` takes them as they came. |
+| `fact(scene)` | Whether the model holds what the provider answers about. Asked after every render, whether anyone asks the provider or not, so it must only look: never compute the answer to find out. A [workspace](/docs/custom-features/workspaces#workspaces) of the package can wait on it to open. |
+| `dispose(value)` | Frees what an answer holds of the kernel when its model is gone. An answer of plain data needs none. |
+
+- **An answer is kept.** FluidCAD computes it once per render, unit and arguments, and gives the same one until the model renders again.
+- **Refuse arguments with `ProviderArgsError`**, in words for whoever sent them: `parts takes only part, the name of one part; name is not one of its arguments.` Whoever asked gets the sentence as a refusal of the request (a 400), not as a failure of FluidCAD. Throw one from `compute` too when the arguments don't fit the model, such as a part it doesn't hold.
+- **Lengths are in `context.unit`.** The model's geometry is in its own unit, `scene.unit`. FluidCAD asks in the model's unit, but an output may be asked for another, so convert with `convertLength(value, scene.unit, unit)` from `fluidcad/units`.
+- Any other error thrown from `compute` fails that query only. A module that throws as it loads registers nothing: FluidCAD logs it with the package and the file, the package's features and parts still work, and its workspaces stay closed until it loads.
+
+### Asking a provider
+
+| From | How |
+|---|---|
+| An agent, through the MCP server | The `query` tool: `{ "provider": "@acme/parts-summary:parts", "args": { "part": "Pin" } }`. |
+| The running server | `GET /api/query/@acme%2Fparts-summary%3Aparts?args={"part":"Pin"}`. `GET /api/query` lists the ids, and which package each belongs to. |
+| A [workspace](/docs/custom-features/workspaces)'s page | `workspace.request('data.query', { provider, args })`, with the `scene:read` permission. |
+| Node | `query(id, args)` on the server ([Node API](/docs/node-api#flat-patterns-and-outputs)). |
+
+The answer is about the model on screen. Each answer is `{ value }`, the provider's answer as `compute` returned it.
+
+## What a provider can read
+
+`context.scene` is FluidCAD's own scene object. Like the [kernel](/docs/custom-features/geometry), it is unstable: its names may change while the SDK settles. These are the parts of it the parts summary relies on:
+
+| Member | What it gives |
+|---|---|
+| `scene.getAllSceneObjects()` | Every object the render made, in model order, the statements inside each `part()` included. |
+| `scene.unit` | The unit the model's geometry is in. |
+| `object.getParent()` | The `part()` (or sketch, or other container) a statement sits in; `null` at the top level. |
+| `object.getType()` | `'part'` for a `part()`, and the statement's type for anything else: `'extrude'`, `'sketch'`. |
+| `object.getName()` | A part's name, `'Plate'`. |
+| `object.getShapes(undefined, 'solid')` | The solids the object holds now, after every later feature. A part's are those of its statements. |
+
+The solids are the kernel's `Solid` wrappers, so `fluidcad/sdk/kernel` measures them: `ShapeOps.getExactBoundingBox(solid)` is the box round one, and `ShapeOps.unionBoundingBoxes(boxes)` the box round several. Never dispose a solid the model holds.
+
+A provider can't read these yet:
+
+- **The parts of an assembly as it places them.** On an assembly, the scene lists each part the assembly inserts once, at the part's own origin. How many times it is inserted, and where, is not readable, nor is whether the model is a part file or an assembly. The parts table is written from part files only (`scenes: ['part']`).
+- **Another provider's answer.** A provider can't ask `flat-patterns` for the outlines of the sheet metal parts, and an output writes only from a provider of its own package.
+- **Volume, area and mass.** The kernel doesn't measure them. Raw OpenCascade ([`fluidcad/sdk/occt`](/docs/custom-features/geometry#raw-opencascade)) can, at the risk that page describes.
+- **A part's material and properties.** The part holds them, but no member for them is documented yet.
+
+## An output
+
+`defineOutput({ … })` from `fluidcad/sdk` returns an output. Its fields:
+
+| Field | Meaning |
+|---|---|
+| `id` | Required. The plain id, asked for as `@acme/parts-summary:parts-table` once installed. |
+| `title` | Required. What the Export dialog calls it: **Parts table**. |
+| `description` | A sentence the dialog shows under the title. |
+| `formats` | Required. The formats it writes, by file extension in lower case: `['csv', 'json']`. |
+| `from` | Required. The provider whose answer it writes: one this package's `providers/` folder exports. |
+| `write(data, options, format, context)` | Required. The files. `data` is the provider's answer; `options` the options the request set; `context` holds `scene`, `unit`, `args` and `baseName`, the model's file name without `.part.js`. |
+| `options` | The options a request may set, by name, in the order the dialog lists them. |
+| `scenes` | The models it writes from: `['part']`, `['assembly']`, or both when left out. |
+| `args(raw)` | Reads the arguments a request sent. Left out, they go to the provider as they came. |
+| `query(args)` | What the provider is asked for those arguments. Left out, the arguments as they are. |
+
+`write` returns `{ files, warnings, info }`:
+
+- `files`: each `{ fileName, data, mime }`, `data` a string or bytes. Name them after `baseName`.
+- `warnings`: sentences the user is shown with the file, such as what was left out.
+- `info`: facts about what was written, as plain data, sent back beside the file.
+
+Refuse a request with `OutputRefusal(message, status)`: status 400 for a request that doesn't read, and 422 for a model the output can't write from, such as a model with no solid. The sentence is what the Export dialog and the agent show.
+
+### Options
+
+An option is a typed-in value, declared as a [custom feature's input](/docs/custom-features/inputs) is, without pickers: `{ type: 'integer', default: 2, min: 0, max: 6, label: 'Decimals' }`. `formats` limits it to some of the output's formats; the parts table's `decimals` applies to CSV only, and a JSON request that sets it is refused. An option the request leaves out is absent from `options`, so `write` applies the default itself, as the parts table does with `options.decimals ?? 2`.
+
+### Writing an output
+
+| From | How |
+|---|---|
+| The Export dialog | The output's formats get a pill each (**CSV**, **JSON**). Under one, the output is offered by its title, and its form reads **Parts table, from @acme/parts-summary**, with its options. |
+| The terminal | `npx fluidcad export csv --output @acme/parts-summary:parts-table --option decimals=1`. `--list-outputs` lists every output ([CLI](/docs/cli#outputs)). |
+| An agent | The MCP `export` tool with `output` and `format`; `list_outputs` lists them. |
+
+## Packing
+
+Packing a package with a `providers/` folder loads each of its modules ([Making a package](/docs/packages#making-a-package)):
+
+- A module must load and export at least one provider or output. Each id is plain and used once in the package, and each output writes from one of the package's own providers.
+- A `*.provider.js` file outside `providers/`, or a feature, part or assembly inside it, stops packing.
+- A package with providers runs on FluidCAD 0.2.0 or newer, and its `minEngine` may not say less. Packing refuses a lower one, naming the provider and the version to set.
+- The manifest lists each provider and output by its plain id, and the summary has a line for them:
+
+```text
+  providers/  1 provider, 1 output: parts, parts-table
+```

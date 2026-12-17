@@ -13,9 +13,9 @@ import { createFeatureCatalogRouter } from '../src/routes/feature-catalog.ts';
 import { newFeatureFileContent } from '../src/file-kind.ts';
 import { getFeatureMeta } from '../../lib/dist/index.js';
 
-// The feature catalog over a real workspace: the JS standoff fixture and a
+// The feature catalog over a real project: the JS standoff fixture and a
 // few small modules, evaluated through the Vite host the engine renders
-// with. The workspace sits under the tmpdir's real path — macOS's /var is a
+// with. The project sits under the tmpdir's real path — macOS's /var is a
 // link, and the host keys modules by real paths.
 
 const FIXTURES = path.resolve(__dirname, 'fixtures/custom-features');
@@ -58,14 +58,14 @@ function sceneManager(): FeatureScanSceneManager & { currentScene?: unknown; cur
 }
 
 let root: string;
-let workspace: string;
+let project: string;
 let host: LocalSceneHost;
 let scans: string[];
 let engineUp: boolean;
 let catalog: FeatureCatalog;
 let manager: ReturnType<typeof sceneManager>;
 
-const at = (rel: string) => path.join(workspace, rel).replace(/\\/g, '/');
+const at = (rel: string) => path.join(project, rel).replace(/\\/g, '/');
 
 /** Write a file and move its mtime forward, so a same-tick rewrite still reads as changed. */
 function write(rel: string, content: string): void {
@@ -88,8 +88,8 @@ async function list(): Promise<FeatureCatalogEntry[]> {
 
 beforeAll(async () => {
   root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'fluidcad-features-'));
-  workspace = path.join(root, 'ws');
-  fs.mkdirSync(workspace);
+  project = path.join(root, 'ws');
+  fs.mkdirSync(project);
   fs.copyFileSync(path.join(FIXTURES, 'standoff.feature.js'), at('standoff.feature.js'));
   fs.copyFileSync(path.join(FIXTURES, 'standoff.svg'), at('standoff.svg'));
   fs.copyFileSync(path.join(FIXTURES, 'fastener.feature.js'), at('fastener.feature.js'));
@@ -116,17 +116,17 @@ beforeAll(async () => {
   fs.writeFileSync(path.join(root, 'secret.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
 
   host = new LocalSceneHost();
-  await host.init(workspace);
+  await host.init(project);
   scans = [];
   engineUp = true;
   manager = sceneManager();
   catalog = new FeatureCatalog({
-    workspacePath: workspace,
+    projectPath: project,
     scan: async (absPath) => {
       if (!engineUp) {
         return null;
       }
-      scans.push(path.relative(workspace, absPath));
+      scans.push(path.relative(project, absPath));
       return FeatureScanner.scanFile(host, manager, absPath);
     },
     builtIns: async () => ({}),
@@ -138,7 +138,7 @@ afterAll(async () => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-describe('the feature catalog over a workspace', () => {
+describe('the feature catalog over a project', () => {
   it('lists the standoff from its module, as metadata only', async () => {
     const entries = await list();
     const standoff = entries.find(entry => entry.id === 'standoff');
@@ -188,8 +188,8 @@ describe('the feature catalog over a workspace', () => {
   });
 
   it('walks like the part catalog: gitignored and node_modules modules stay out', async () => {
-    const modules = await FeatureModules.list(workspace);
-    expect(modules.map(file => path.relative(workspace, file)).sort()).toEqual([
+    const modules = await FeatureModules.list(project);
+    expect(modules.map(file => path.relative(project, file)).sort()).toEqual([
       'broken.feature.js', 'fastener.feature.js', 'helpers.feature.js', 'parts/plate.feature.js', 'standoff.feature.js',
     ]);
     expect((await list()).some(entry => entry.id === 'acme.hidden')).toBe(false);
@@ -444,7 +444,7 @@ describe('the feature catalog routes', () => {
 
   beforeAll(async () => {
     const app = express();
-    app.use('/api', createFeatureCatalogRouter(catalog, workspace));
+    app.use('/api', createFeatureCatalogRouter(catalog, project));
     server = http.createServer(app);
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
     const address = server.address() as { port: number };
@@ -459,7 +459,7 @@ describe('the feature catalog routes', () => {
     const res = await fetch(`${baseUrl}/features/catalog`);
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.workspacePath).toBe(workspace);
+    expect(body.projectPath).toBe(project);
     expect(body.features.map((entry: FeatureCatalogEntry) => entry.id)).toContain('standoff');
     // Raw OpenCascade use stays in the engine (a trap's cause); the page shows no mark for it.
     expect(body.features.every((entry: object) => !('usesOcct' in entry))).toBe(true);

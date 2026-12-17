@@ -22,7 +22,7 @@ export type BindingRenamePlan = {
   variable: string;
   /** The declaring file's edits: the binding, its reads, and the names it leaves the file under. */
   edits: SpliceEdit[];
-  /** How the other files of the workspace read the binding, or null when none can. */
+  /** How the other files of the project read the binding, or null when none can. */
   declaration: DeclarationRef | null;
   /** The name the binding is exported under once renamed, or null when the file keeps it to itself. */
   variableExport: string | null;
@@ -84,7 +84,7 @@ export class BindingRename {
    * object shorthand keeps its key (`{ bracket1: leftBracket }`) — except
    * `renamedKey`, the one shorthand whose key is to take the new name along.
    *
-   * `kind` and `definition` say how the rest of the workspace reads the
+   * `kind` and `definition` say how the rest of the project reads the
    * binding: through an import of its export, and — for an instance — by
    * name off an occurrence of `definition`, the assembly that returns it.
    */

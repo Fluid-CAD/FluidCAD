@@ -1,6 +1,6 @@
 import type { Scene } from 'three';
 import type { PlaneData, SceneObjectRender, SketchImageData } from '../types';
-import { rawWorkspaceFileUrl } from '../editor/editor-api';
+import { rawProjectFileUrl } from '../editor/editor-api';
 import { ReferenceImageLoader, type LoadedImage, type PixelSize } from './reference-image-loader';
 import { SketchReferenceImage } from './sketch-reference-image';
 
@@ -94,6 +94,7 @@ export class ReferenceImageController implements ReferenceImageHost {
     rows: readonly SceneObjectRender[],
     activeSketchId: string | null,
     shownIds: ReadonlySet<string>,
+    hiddenIds: ReadonlySet<string> = new Set(),
   ): ReferenceImageSource[] {
     const byId = new Map(rows.map(row => [row.id, row]));
     const sources: ReferenceImageSource[] = [];
@@ -107,7 +108,7 @@ export class ReferenceImageController implements ReferenceImageHost {
       }
       const onScreen = activeSketchId
         ? sketch.id === activeSketchId
-        : sketch.visible || shownIds.has(sketch.id);
+        : (sketch.visible && !hiddenIds.has(sketch.id)) || shownIds.has(sketch.id);
       const spec = row.object?.image as SketchImageData | undefined;
       const plane = (row.object?.plane ?? sketch.object?.plane) as PlaneData | undefined;
       const loc = row.sourceLocation;
@@ -178,7 +179,7 @@ export class ReferenceImageController implements ReferenceImageHost {
 
   /** The URL that serves `src` as written in the model at `modelFile`. */
   static imageUrl(modelFile: string, src: string): string {
-    return rawWorkspaceFileUrl(ReferenceImageController.resolveSrc(modelFile, src));
+    return rawProjectFileUrl(ReferenceImageController.resolveSrc(modelFile, src));
   }
 
   /**

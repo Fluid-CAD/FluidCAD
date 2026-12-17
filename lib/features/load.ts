@@ -19,7 +19,7 @@ export class LoadFile extends SceneObject {
   private _assetUnit: LengthUnit | null = null;
   /**
    * The installed package whose `imports/` this load reads, or null for the
-   * workspace's — resolved once, when the statement is made, from the file
+   * project's — resolved once, when the statement is made, from the file
    * that wrote the call and its `{ from }` (see AssetRoots).
    */
   private _assetRoot: AssetRoot | null;

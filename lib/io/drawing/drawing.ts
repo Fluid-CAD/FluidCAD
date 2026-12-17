@@ -34,16 +34,128 @@ export type Curve2D =
   | { kind: 'polyline'; points: Vec2[]; closed: boolean };
 
 /**
- * `visible`: sharp edges and silhouettes the viewer sees. `tangent`: smooth
- * (G1) edges between faces, on request. `hidden`: sharp edges and silhouettes
- * behind the model, on request.
+ * The kind of line an entity is: any name. The built-in kinds, in
+ * {@link DRAWING_LAYERS}: a model view's `visible`, sharp edges and
+ * silhouettes the viewer sees; `tangent`, smooth (G1) edges between faces,
+ * on request; `hidden`, sharp edges and silhouettes behind the model, on
+ * request. A flat pattern's `outer`, the outline the sheet is cut along;
+ * `inner`, its cut-outs; `bend-up` and `bend-down`, the bend lines by the
+ * way the flange rises seen from above the flat; `bend-extent`, where each
+ * bend's strip starts and ends. Any other name (an `engrave`, a `label`) is
+ * a kind of its own, cleaned and written like these: its place in the
+ * order is the drawing's `layerOrder`, its look `styles`.
  */
-export type DrawingLayer = 'visible' | 'tangent' | 'hidden';
+export type DrawingLayer = string;
 
-/** Layers from the one that wins an overlap to the one that yields. */
-export const DRAWING_LAYERS: readonly DrawingLayer[] = ['visible', 'tangent', 'hidden'];
+/**
+ * The built-in layers from the one that wins an overlap to the one that
+ * yields: the order of a drawing that gives none (`Drawing2D.layerOrder`).
+ */
+export const DRAWING_LAYERS: readonly DrawingLayer[] = ['visible', 'tangent', 'hidden', 'outer', 'inner', 'bend-up', 'bend-down', 'bend-extent'];
 
 export type DrawingEntity = { layer: DrawingLayer; curve: Curve2D };
+
+/**
+ * How a line is drawn: unbroken, dashed, chain (long dash, short dash — a
+ * centre line), or the model view's hidden-line dashes.
+ */
+export type LineType = 'continuous' | 'dashed' | 'chain' | 'hidden';
+
+/**
+ * The named layer a kind of line is written on and its style: an AutoCAD
+ * colour index (1–255; 7 is black on paper, white on a dark screen) and a
+ * line type. Kinds that share a name share one layer.
+ *
+ * Two hints only an SVG reads: `thin` strokes the layer at half the width,
+ * as a model view's hidden and tangent edges are; `label` is the name a
+ * drawing program lists the layer by. Left out, the built-in kinds keep
+ * the writer's own choice for them and any other kind is drawn full width
+ * under its layer name.
+ */
+export type LayerStyle = { name: string; color: number; lineType: LineType; thin?: boolean; label?: string };
+
+/** The layers a model view is written on when the drawing names none. */
+export const MODEL_VIEW_STYLES: Readonly<Partial<Record<DrawingLayer, LayerStyle>>> = {
+  visible: { name: 'VISIBLE', color: 7, lineType: 'continuous' },
+  tangent: { name: 'TANGENT', color: 9, lineType: 'continuous' },
+  hidden: { name: 'HIDDEN', color: 8, lineType: 'hidden' },
+};
+
+/** One layer of a written file: its style and the kinds of line it holds, in priority order. */
+export type WrittenLayer = { style: LayerStyle; layers: DrawingLayer[] };
+
+/**
+ * The layers a drawing is written on and the order its kinds of line come
+ * in: styles from `styles`, else the model view's, a kind with neither a
+ * layer of its own name; the order from `layerOrder`, else the built-in one.
+ */
+export class DrawingLayers {
+  /**
+   * The style the drawing gives a kind of line itself, or undefined. Own
+   * keys only: a kind is any name, and one called `constructor` is not
+   * styled by `Object`.
+   */
+  static ownStyle(drawing: Pick<Drawing2D, 'styles'>, layer: DrawingLayer): LayerStyle | undefined {
+    return drawing.styles && Object.hasOwn(drawing.styles, layer) ? drawing.styles[layer] : undefined;
+  }
+
+  static styleOf(drawing: Pick<Drawing2D, 'styles'>, layer: DrawingLayer): LayerStyle {
+    return DrawingLayers.ownStyle(drawing, layer)
+      ?? (Object.hasOwn(MODEL_VIEW_STYLES, layer) ? MODEL_VIEW_STYLES[layer] : undefined)
+      ?? { name: layer.toUpperCase(), color: 7, lineType: 'continuous' };
+  }
+
+  /**
+   * Every layer the drawing's entities are on, from the one that wins an
+   * overlap to the one that yields: its `layerOrder`, else the built-in
+   * {@link DRAWING_LAYERS}, then each kind the entities hold that the order
+   * leaves out, in the order they first appear. Every entity has a place
+   * in it, so nothing that walks the layers in this order drops one.
+   */
+  static order(drawing: Pick<Drawing2D, 'layerOrder' | 'entities'>): DrawingLayer[] {
+    return DrawingLayers.complete(drawing.layerOrder ?? DRAWING_LAYERS, drawing.entities);
+  }
+
+  /** `order` without repeats, then each layer of `items` it leaves out, in the order they first appear. */
+  static complete(order: readonly DrawingLayer[], items: readonly { layer: DrawingLayer }[]): DrawingLayer[] {
+    const seen = new Set<DrawingLayer>();
+    const out: DrawingLayer[] = [];
+    for (const layer of order) {
+      if (!seen.has(layer)) {
+        seen.add(layer);
+        out.push(layer);
+      }
+    }
+    for (const item of items) {
+      if (!seen.has(item.layer)) {
+        seen.add(item.layer);
+        out.push(item.layer);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The layers the entities are on, merged by name (as DXF does: case
+   * aside) in priority order: the first kind of a name gives the layer its
+   * spelling, colour and line type.
+   */
+  static written(drawing: Pick<Drawing2D, 'styles' | 'entities' | 'layerOrder'>): WrittenLayer[] {
+    const present = new Set(drawing.entities.map((e) => e.layer));
+    const used = DrawingLayers.order(drawing).filter((layer) => present.has(layer));
+    const out: WrittenLayer[] = [];
+    for (const layer of used) {
+      const style = DrawingLayers.styleOf(drawing, layer);
+      const same = out.find((written) => written.style.name.toUpperCase() === style.name.toUpperCase());
+      if (same) {
+        same.layers.push(layer);
+      } else {
+        out.push({ style, layers: [layer] });
+      }
+    }
+    return out;
+  }
+}
 
 export type DrawingBounds = { min: Vec2; max: Vec2 };
 
@@ -58,6 +170,15 @@ export interface Drawing2D {
   bounds: DrawingBounds | null;
   /** What the reader of the file should know: curves approximated by polylines, … */
   warnings: string[];
+  /** The named layer of each kind of line; a model view names none and is written on its own (`MODEL_VIEW_STYLES`). */
+  styles?: Partial<Record<DrawingLayer, LayerStyle>>;
+  /**
+   * The kinds of line from the one that wins an overlap to the one that
+   * yields, which is also the order they are written in. Left out, the
+   * built-in {@link DRAWING_LAYERS}; a kind the entities hold that the
+   * order leaves out comes after it (see `DrawingLayers.order`).
+   */
+  layerOrder?: DrawingLayer[];
 }
 
 /**

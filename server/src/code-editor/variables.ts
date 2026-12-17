@@ -138,7 +138,7 @@ export function updateDimensionExpressionWithVariable(
  * `alias` when the import renames it.
  */
 export type VariableGlobalInfo = {
-  /** Workspace-relative path of the params file. */
+  /** Project-relative path of the params file. */
   file: string;
   label: string;
   /** The project unit, for a numeric global only (§2.7). */

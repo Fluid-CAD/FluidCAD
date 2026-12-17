@@ -201,7 +201,7 @@
     "patch": {
      "state": "done",
      "output": {
-      "text": "{\"path\":\"/workspace/plate.part.js\",\"bytesWritten\":6,\"replacedRange\":{\"start\":{\"line\":1,\"column\":0},\"end\":{\"line\":1,\"column\":1}},\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
+      "text": "{\"path\":\"/project/plate.part.js\",\"bytesWritten\":6,\"replacedRange\":{\"start\":{\"line\":1,\"column\":0},\"end\":{\"line\":1,\"column\":1}},\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
      }
     }
    }
@@ -608,7 +608,7 @@
     "patch": {
      "state": "done",
      "output": {
-      "text": "{\"path\":\"/workspace/plate.part.js\",\"bytesWritten\":2,\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
+      "text": "{\"path\":\"/project/plate.part.js\",\"bytesWritten\":2,\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
      }
     }
    }
@@ -645,7 +645,7 @@
     "patch": {
      "state": "done",
      "output": {
-      "text": "{\"path\":\"/workspace/plate.part.js\",\"bytesWritten\":2,\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
+      "text": "{\"path\":\"/project/plate.part.js\",\"bytesWritten\":2,\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
      }
     }
    }
@@ -800,7 +800,7 @@
        "decision": "allow"
       },
       "output": {
-       "text": "{\"path\":\"/workspace/plate.part.js\",\"bytesWritten\":6,\"replacedRange\":{\"start\":{\"line\":1,\"column\":0},\"end\":{\"line\":1,\"column\":1}},\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
+       "text": "{\"path\":\"/project/plate.part.js\",\"bytesWritten\":6,\"replacedRange\":{\"start\":{\"line\":1,\"column\":0},\"end\":{\"line\":1,\"column\":1}},\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
       }
      },
      {
@@ -900,7 +900,7 @@
        "decision": "allow-session"
       },
       "output": {
-       "text": "{\"path\":\"/workspace/plate.part.js\",\"bytesWritten\":2,\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
+       "text": "{\"path\":\"/project/plate.part.js\",\"bytesWritten\":2,\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
       }
      },
      {
@@ -917,7 +917,7 @@
       },
       "diff": "--- a/plate.part.js\n+++ b/plate.part.js\n@@ -1,1 +1,1 @@\n-v3\n\\ No newline at end of file\n+v4\n\\ No newline at end of file\n",
       "output": {
-       "text": "{\"path\":\"/workspace/plate.part.js\",\"bytesWritten\":2,\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
+       "text": "{\"path\":\"/project/plate.part.js\",\"bytesWritten\":2,\"render\":{\"state\":\"render-failed\",\"error\":\"Server has no /api/render endpoint (upgrade fluidcad).\"}}"
       }
      },
      {

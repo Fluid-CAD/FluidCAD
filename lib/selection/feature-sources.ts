@@ -12,6 +12,16 @@ import { ExtrudeBase } from "../features/extrude-base.js";
 import { ExtrudeToFace } from "../features/extrude-to-face.js";
 import { Revolve } from "../features/revolve.js";
 import { Wrap } from "../features/wrap.js";
+import { Tab } from "../features/sheet-metal/tab.js";
+import { Flange } from "../features/sheet-metal/flange.js";
+import { LoftedFlange } from "../features/sheet-metal/lofted-flange.js";
+import { ContourFlange } from "../features/sheet-metal/contour-flange.js";
+import { Hem } from "../features/sheet-metal/hem.js";
+import { Cutout } from "../features/sheet-metal/cutout.js";
+import { Bend } from "../features/sheet-metal/bend.js";
+import { Unbend } from "../features/sheet-metal/unbend.js";
+import { Rebend } from "../features/sheet-metal/rebend.js";
+import { Jog } from "../features/sheet-metal/jog.js";
 import { Thicken } from "../features/thicken.js";
 import { Helix } from "../features/helix.js";
 import { AxisObjectBase } from "../features/axis-renderable-base.js";
@@ -116,6 +126,57 @@ export type FeatureSources =
    * `'none'` scope that names no statements).
    */
   | { feature: 'rib'; spine: SourceSlot; scope: SourceSlot[] }
+  /** A tab: its profile sketch by call site, plus the solid statements its `.scope(…)` names. */
+  | { feature: 'tab'; profile: SourceSlot; scope: SourceSlot[] }
+  /**
+   * A flange: the edges it grows from — or the narrow faces picked for
+   * them —, every edge of every operand of its argument in order, as
+   * viewport entities on the pre-statement solid, and the target of its
+   * `.upTo(…)` when it is an object of the scene: a `plane()` by its call
+   * site, a face as an entity (`opaque` for a vertex or an origin plane's
+   * name, which the dialog keeps as written).
+   */
+  | { feature: 'flange'; edge: SourceSlot; target?: SourceSlot }
+  /**
+   * A contour flange: its profile sketch by call site and, along edges,
+   * the edges it runs along — every edge of every operand in order, as
+   * viewport entities on the pre-statement solid; absent for one that
+   * starts a part.
+   */
+  | { feature: 'contour-flange'; profile: SourceSlot; edges?: SourceSlot }
+  /** A lofted flange: its two profile sketches by call site, in argument order. */
+  | { feature: 'lofted-flange'; profile: SourceSlot; second: SourceSlot }
+  /**
+   * A bend: its lines, one slot per operand in argument order, as a curve
+   * tool's operands resolve ({@link SourceResolver.curveOperandSlot}): a
+   * line of a sketch by its own statement's call site, a curve by its
+   * statement, an edge selection as viewport entities on the pre-statement
+   * solid.
+   */
+  | { feature: 'bend'; lines: SourceSlot[] }
+  /**
+   * A jog: its line, one slot in a list as a bend's lines are (the row the
+   * dialog keeps), resolved as a bend's lines resolve
+   * ({@link SourceResolver.curveOperandSlot}).
+   */
+  | { feature: 'jog'; line: SourceSlot[] }
+  /**
+   * A hem: the edges it folds — or the narrow faces picked for them —,
+   * every edge of every operand of its argument in order, as viewport
+   * entities on the pre-statement solid, as a flange's.
+   */
+  | { feature: 'hem'; edges: SourceSlot }
+  /** A cut-out: its profile sketch by call site, plus the solid statements its `.scope(…)` names. */
+  | { feature: 'cutout'; profile: SourceSlot; scope: SourceSlot[] }
+  /**
+   * An unbend: the bends it laid flat — one face per bend as viewport
+   * entities on the pre-statement solid, whatever the statement wrote (a
+   * face, a feature, nothing for every bend); `all` when it wrote nothing —
+   * and the face its `.fixed(…)` names, or null.
+   */
+  | { feature: 'unbend'; bends: SourceSlot; all: boolean; fixed: SourceSlot | null }
+  /** A rebend: the unbend it folds back, by call site; null when there was none. */
+  | { feature: 'rebend'; unbend: SourceSlot | null }
   /**
    * A hole: its placements in argument order — a connector by call site,
    * anything else (a sketch point, an anchored vertex) opaque so the dialog
@@ -340,7 +401,7 @@ export function resolveFeatureSources(
   const feature = objectAtRow(scene, boundary.index);
   const resolver = new SourceResolver(scoped.scene.getAllSceneObjects(), boundary);
   try {
-    // Kernel-side, so `instanceof` holds for a workspace module's class,
+    // Kernel-side, so `instanceof` holds for a project module's class,
     // which is evaluated anew every render.
     if (feature instanceof Feature) {
       return { ok: true, feature: 'custom', id: feature.getType(), slots: resolver.featureSlots(feature.values) };
@@ -465,6 +526,92 @@ export function resolveFeatureSources(
         ok: true,
         feature: 'rib',
         spine: resolver.sketchSlot(feature.spine instanceof Sketch ? feature.spine : null),
+        scope: resolver.statementSlots(feature.scopeObjects()),
+      };
+    }
+    if (feature instanceof Unbend) {
+      return {
+        ok: true,
+        feature: 'unbend',
+        bends: resolver.facesSlot(feature.pickedFaces()),
+        all: feature.targetOperands.length === 0,
+        fixed: feature.fixedOperand ? resolver.faceOperandSlot(feature.fixedOperand) : null,
+      };
+    }
+    if (feature instanceof Rebend) {
+      return {
+        ok: true,
+        feature: 'rebend',
+        unbend: feature.unbendOperand ? resolver.statementSlots([feature.unbendOperand])[0] : null,
+      };
+    }
+    if (feature instanceof Bend) {
+      return {
+        ok: true,
+        feature: 'bend',
+        lines: feature.lineOperands.map(operand => resolver.curveOperandSlot(operand)),
+      };
+    }
+    if (feature instanceof Jog) {
+      return {
+        ok: true,
+        feature: 'jog',
+        line: [resolver.curveOperandSlot(feature.lineOperand)],
+      };
+    }
+    // Hem extends ExtrudeBase — its case must come first.
+    if (feature instanceof Hem) {
+      return {
+        ok: true,
+        feature: 'hem',
+        edges: resolver.entitiesSlot([...feature.edgeOperands]),
+      };
+    }
+    // LoftedFlange extends ExtrudeBase — its case must come first.
+    if (feature instanceof LoftedFlange) {
+      const [first, second] = feature.getSources();
+      return {
+        ok: true,
+        feature: 'lofted-flange',
+        profile: resolver.sketchSlot(first ?? null),
+        second: resolver.sketchSlot(second ?? null),
+      };
+    }
+    // ContourFlange extends ExtrudeBase — its case must come first.
+    if (feature instanceof ContourFlange) {
+      const edges = feature.edgeOperands;
+      return {
+        ok: true,
+        feature: 'contour-flange',
+        profile: resolver.extrudeProfileSlot(feature),
+        ...(edges.length > 0 ? { edges: resolver.entitiesSlot([...edges]) } : {}),
+      };
+    }
+    // Flange extends ExtrudeBase — its case must come first.
+    if (feature instanceof Flange) {
+      const target = feature.target;
+      return {
+        ok: true,
+        feature: 'flange',
+        edge: resolver.entitiesSlot([...feature.edgeOperands]),
+        ...(target ? { target: resolver.directionSlot(target) } : {}),
+      };
+    }
+    // Cutout extends ExtrudeBase — its case must come first.
+    if (feature instanceof Cutout) {
+      return {
+        ok: true,
+        feature: 'cutout',
+        profile: resolver.extrudeProfileSlot(feature),
+        scope: resolver.statementSlots(feature.scopeObjects()),
+      };
+    }
+    // Tab extends ExtrudeBase — its case must come first.
+    if (feature instanceof Tab) {
+      return {
+        ok: true,
+        feature: 'tab',
+        profile: resolver.extrudeProfileSlot(feature),
         scope: resolver.statementSlots(feature.scopeObjects()),
       };
     }
@@ -1104,6 +1251,22 @@ class SourceResolver {
       return this.callSiteSlot(obj);
     }
     return obj ? this.entitiesSlot([obj]) : OPAQUE;
+  }
+
+  /** Faces or edges a feature kept of the pre-statement solids, as viewport entities there; opaque when one is not shown. */
+  facesSlot(shapes: Shape[]): SourceSlot {
+    if (shapes.length === 0) {
+      return OPAQUE;
+    }
+    const entities: PickRef[] = [];
+    for (const shape of shapes) {
+      const ref = this.mapShape(shape);
+      if (!ref) {
+        return OPAQUE;
+      }
+      entities.push(ref);
+    }
+    return { kind: 'entities', entities };
   }
 
   /**

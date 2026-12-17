@@ -60,7 +60,7 @@ async function closedPort(): Promise<string> {
 async function serve(feed: HubReleases): Promise<string> {
   const app = express();
   app.use(express.json());
-  app.use('/api', createPackagesRouter({ workspacePath: project, releases: feed }));
+  app.use('/api', createPackagesRouter({ projectPath: project, releases: feed }));
   const server = http.createServer(app);
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));

@@ -35,14 +35,14 @@ function asVersion(value: unknown): string | null {
 }
 
 /** `fluidcad.json` wins over `package.json`'s `{ "fluidcad": { "engine": … } }`. */
-export function readProjectPin(workspacePath: string): ProjectPin {
-  const config = readJson(path.join(workspacePath, PROJECT_CONFIG_FILENAME));
+export function readProjectPin(projectPath: string): ProjectPin {
+  const config = readJson(path.join(projectPath, PROJECT_CONFIG_FILENAME));
   const configured = asVersion(config?.engine);
   if (configured) {
     return { engine: configured, source: 'fluidcad.json' };
   }
 
-  const pkg = readJson(path.join(workspacePath, 'package.json'));
+  const pkg = readJson(path.join(projectPath, 'package.json'));
   const fromPackage = asVersion(pkg?.fluidcad?.engine);
   if (fromPackage) {
     return { engine: fromPackage, source: 'package.json' };
@@ -55,8 +55,8 @@ export function readProjectPin(workspacePath: string): ProjectPin {
  * Write the pin, preserving every other key in the file. Always targets
  * `fluidcad.json` — a `package.json` belongs to npm, and we don't rewrite it.
  */
-export function writeProjectPin(workspacePath: string, version: string): string {
-  const configPath = path.join(workspacePath, PROJECT_CONFIG_FILENAME);
+export function writeProjectPin(projectPath: string, version: string): string {
+  const configPath = path.join(projectPath, PROJECT_CONFIG_FILENAME);
   const existing = readJson(configPath);
   const base = existing && typeof existing === 'object' && !Array.isArray(existing) ? existing : {};
   fs.writeFileSync(configPath, JSON.stringify({ ...base, engine: version }, null, 2) + '\n');
@@ -64,7 +64,7 @@ export function writeProjectPin(workspacePath: string, version: string): string 
 }
 
 /** The version a project's own `node_modules/fluidcad` reports, if it has one. */
-export function projectInstalledEngine(workspacePath: string): string | null {
-  const pkg = readJson(path.join(workspacePath, 'node_modules', 'fluidcad', 'package.json'));
+export function projectInstalledEngine(projectPath: string): string | null {
+  const pkg = readJson(path.join(projectPath, 'node_modules', 'fluidcad', 'package.json'));
   return asVersion(pkg?.version);
 }

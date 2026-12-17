@@ -1,0 +1,1936 @@
+import type { LiveHighlightEntry } from '../scene/live-highlight';
+import type { GlobalParamsSnapshot, SceneObjectRender, SubSelection, UIConfigurations, UIParamDefinition } from '../types';
+import {
+  FRAME_API_VERSION, FRAME_EVENTS, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS, FRAME_KEY_MAX_CHARS,
+  FRAME_MAX_ARGS_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS,
+  FRAME_MAX_MODEL_QUERIES, FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES,
+  FRAME_MAX_WAITING_MODELS, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_MODEL_NAME_MAX_CHARS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE,
+  FRAME_VIEW_NAMES, FrameJson, WORKSPACE_PERMISSIONS,
+  type FrameErrorCode, type FrameInit, type FrameRequest, type FrameScene, type FrameTheme, type FrameViewName, type WorkspacePermission,
+} from './frame-bridge';
+import { FrameErrors } from './frame-errors';
+import { FrameThemes } from './frame-theme';
+import type { ModelBuild, ModelBuildOutcome, ModelBuildParameters, ModelBuildQuery, ModelParamValue } from './model-builds';
+import type {
+  WorkspaceContext, WorkspaceInstance, WorkspaceLayout, WorkspaceModelRequest, WorkspaceModule, WorkspacePickSession, WorkspaceSceneKind, WorkspaceSceneRender, WorkspaceSelection,
+} from './workspace';
+import {
+  PICK_KINDS, WorkspacePicks, type WorkspaceParts, type PartDescription, type PartPick, type PartPickSession, type PartsPickOptions, type PickRef,
+} from './workspace-picks';
+import { WorkspacePicksMenu } from './workspace-picks-menu';
+import { SandboxedFrame } from './sandboxed-frame';
+
+/**
+ * How the page reads and writes the file whose tab opened a workspace (its
+ * absolute path, never told to the frame): through the files routes the
+ * editor uses, so an open editor buffer and the file watcher see a write.
+ * Each rejects with a sentence the frame is told.
+ */
+export type FramedWorkspaceDocuments = {
+  read(absPath: string): Promise<string>;
+  write(absPath: string, text: string): Promise<void>;
+};
+
+/**
+ * A picture of the model on screen, as `model.screenshot` asked for it and
+ * the workspace checked it: whole pixels within the bridge's limits, a named
+ * view or null for the user's own.
+ */
+export type FramedWorkspacePicture = {
+  width: number;
+  height: number;
+  view: FrameViewName | null;
+  transparent: boolean;
+  fitToModel: boolean;
+};
+
+/**
+ * The parameters of the model on screen as the page holds them, for
+ * `model.parameters`: what the last render told (the page's own shapes,
+ * absolute paths and all), which the workspace makes anew, field by field,
+ * into what the frame is told.
+ */
+export type FramedWorkspaceParameters = {
+  /** The model file on screen, absolute; null with none. */
+  file: string | null;
+  kind: WorkspaceSceneKind | null;
+  /** The unit the model's lengths are in; null when not known. */
+  unit: string | null;
+  /** Its `param()`s, values as the user sees them. */
+  params: readonly UIParamDefinition[];
+  /** Its `configurations()` rows and the one showing; null when it has no table or no render told. */
+  configurations: UIConfigurations | null;
+  /** The project's parameters; null when the server could not list them. */
+  globals: GlobalParamsSnapshot | null;
+};
+
+/**
+ * What the page lends a framed workspace of the model on screen (WP 5.11a).
+ * Each rejects with a sentence the frame is told.
+ */
+export type FramedWorkspaceModel = {
+  /**
+   * A PNG of the model on screen as a `data:image/png;base64,` URL, drawn
+   * off screen as an agent's screenshot is, the user's camera and view left
+   * exactly as they were.
+   */
+  picture(request: FramedWorkspacePicture): Promise<string>;
+  parameters(): Promise<FramedWorkspaceParameters>;
+};
+
+/** What a framed workspace needs of the page. */
+export type FramedWorkspaceDeps = {
+  /** The workspace's page, on the route that serves a package's `ui/` with the isolation headers (`/api/package-ui/…`). */
+  url: string;
+  /** What the workspace was granted: a request or an event that needs more is refused or never sent. */
+  permissions: readonly WorkspacePermission[];
+  /** Where the app's theme is read and watched; default the page's own. */
+  theme?: Pick<typeof FrameThemes, 'read' | 'observe'>;
+  /**
+   * `absPath` from the project's root, with forward slashes; null for a
+   * file that is not under it or while the root is not known. A frame is
+   * never told an absolute path.
+   */
+  relativePath(absPath: string): string | null;
+  /** The kind of scene on screen; null when there is none. */
+  sceneKind(): WorkspaceSceneKind | null;
+  /** The facts the engine told of the scene on screen; null when it told none. */
+  sceneFacts(): readonly string[] | null;
+  /**
+   * A title bar button of the host's own, among the spec's, that loads the
+   * page again (the author's page being written). It is not the page's: a
+   * press is never told to the frame, and `command.set` cannot change it.
+   */
+  reload?: string;
+  /** Reading and writing the workspace's document; absent, `document.read` and `document.write` are refused. */
+  documents?: FramedWorkspaceDocuments;
+  /**
+   * The part picker and the descriptions of picks (WP 5.10); absent,
+   * `parts.pick` and `parts.describe` are refused and a title bar button
+   * that opens the picker does nothing.
+   */
+  parts?: WorkspaceParts;
+  /**
+   * Where what the frame picked is kept, by workspace and by document, out of
+   * the frame's reach; default a store of this workspace's own, for the page's
+   * life. The page lends one store to all its framed workspaces, which keeps
+   * the picks past the frame and the page (D30, WP 5.12) and is what a
+   * build of a picked model is checked against (WP 5.11b.4).
+   */
+  picks?: WorkspacePicks;
+  /**
+   * The title bar buttons that open the part picker, by id, with what each
+   * asks for: the manifest's `pick`, read leniently
+   * ({@link FramedWorkspace.buttonPickOf}). A press of one opens the picker
+   * instead of being told as `command`.
+   */
+  pickButtons?: Readonly<Record<string, unknown>>;
+  /**
+   * Pictures and parameters of the model on screen (WP 5.11a); absent,
+   * `model.screenshot` and `model.parameters` are refused.
+   */
+  model?: FramedWorkspaceModel;
+};
+
+/**
+ * The key, in the workspace's {@link WorkspaceContext.state} and
+ * {@link WorkspaceContext.session}, that holds everything its frame keeps
+ * through `state.set` and `session.set`: one object, so `init` can hand the
+ * frame all of it and its size has one bound.
+ */
+const VALUES_KEY = 'frame';
+
+/** What a handler answers: the request's result (none is null), and what the workspace does once the answer is sent. */
+type FrameAnswer = { result?: unknown; after?(): void };
+
+/** What one method does for the frame that asked (`life`), with `params` already plain JSON. It throws a {@link FrameRefusal} to refuse. */
+type FrameHandler = (workspace: FramedWorkspace, params: unknown, life: FrameLife) => FrameAnswer | Promise<FrameAnswer>;
+
+/** The fields a `model.highlight` entry may have: those of {@link LiveHighlightEntry}. */
+const HIGHLIGHT_FIELDS: readonly (keyof LiveHighlightEntry)[] = ['shapeId', 'kind', 'index', 'instanceId', 'color', 'dim'];
+
+/** A highlight's colour, as the viewport reads one: `#rgb` or `#rrggbb`. */
+const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+/** How a picture crosses the bridge: a PNG's bytes in base64, as a data URL (WP 5.11a; the off-screen pictures of WP 5.11b use the same). */
+const PNG_DATA_URL = 'data:image/png;base64,';
+
+/** What `{"png":""}` adds to a picture's URL as JSON. */
+const ANSWER_PNG_OVERHEAD = '{"png":""}'.length;
+
+/** The fields of `model.screenshot`. */
+const PICTURE_FIELDS = ['width', 'height', 'view', 'transparent', 'fitToModel'] as const;
+
+/** The fields of `model.build`. */
+const BUILD_FIELDS = ['model', 'params', 'configuration', 'queries'] as const;
+
+/** The view an off-screen model's picture looks from when none is named: it has no user's view to take. */
+const MODEL_PICTURE_VIEW: FrameViewName = 'iso-ftr';
+
+/** The configuration row a model shows when no row of its table is: its `param()` literals. */
+const DEFAULT_CONFIGURATION = 'Default';
+
+/** A request refused, with the code and the sentence its response carries. */
+class FrameRefusal extends Error {
+  constructor(readonly code: FrameErrorCode, message: string) {
+    super(message);
+  }
+}
+
+/** A pick as its frame is told it: where the file is, the export, what it is, its name, and how many when counted. */
+type FramePick = { path: string; exportName: string; kind: 'part' | 'assembly'; name: string; quantity?: number };
+
+/**
+ * A model the frame built off screen, under the number it was answered
+ * (`model.build`): the page's build, and the model's file as the frame may
+ * be told it (`model.parameters`): the path it was told for a pick, the
+ * file on screen's from the project's root, null when neither is known.
+ */
+type FrameModel = { build: ModelBuild; file: string | null };
+
+/** What `model.build` builds, checked: the model it names (none: the one on screen) and the frame's path of it. */
+type FrameModelTarget = { model: WorkspaceModelRequest['model'] | null; file: string | null };
+
+/** One frame's life, from built to taken down. */
+type FrameLife = {
+  frame: SandboxedFrame;
+  /**
+   * The file whose tab held the workspace open when the frame was built
+   * (`WorkspaceContext.document`), the only one it may read and write; null for
+   * a frame opened on no document. Another document gets another frame.
+   */
+  document: string | null;
+  /** What every request must echo; null until the frame said `hello`. */
+  token: string | null;
+  /** Requests being worked on. */
+  pending: number;
+  /** The second being counted for the request rate, and the requests in it. */
+  windowStart: number;
+  windowCount: number;
+  /** Aborts the queries the frame is waiting on. */
+  readonly queries: AbortController;
+  /** The pick of the model the frame holds, under the number the frame knows it by. */
+  pick: { id: number; session: WorkspacePickSession } | null;
+  /** The number of the last pick the frame started. */
+  picks: number;
+  /** The frame lit something on the model. */
+  lit: boolean;
+  /** The session values the frame's client holds, as JSON: what `init` or the last `session` event carried, and what it set since. */
+  sessionTold: string;
+  /** What the frame was last told is under the pointer. */
+  hover: string | null;
+  /** Stops the selection being told to the frame; null when the workspace may not see it. */
+  stopSelection: (() => void) | null;
+  /** The part picker the frame opened, while it is on screen. */
+  picker: PartPickSession | null;
+  /** The models the frame built off screen and holds, by the number each was answered; at most {@link FRAME_MAX_MODELS}. */
+  readonly models: Map<number, FrameModel>;
+  /** The number of the last model the frame built: the next is one more, never one the frame was answered before. */
+  modelCount: number;
+  /**
+   * The picks the frame knows it may use, as JSON of what it would be told:
+   * what they were at its `hello`, and after each change it made itself or
+   * was told of. A change that leaves them so is not told.
+   */
+  picksTold: string;
+};
+
+/**
+ * A package's workspace (plan 2.11): an ordinary workspace to the host, whose body
+ * is a {@link SandboxedFrame} on the package's own page. The title bar, its
+ * buttons and the close button are the host's; this class turns the
+ * {@link WorkspaceContext} it was handed into messages for the page, and the
+ * page's requests into calls on it.
+ *
+ * The page is not trusted. It is told nothing before its `hello`, which is
+ * answered once with `init` and a random token; a second `hello`, or a
+ * second load, is the document replaced, and takes the frame down. A
+ * request is dropped unless it echoes the token, then goes through one
+ * gate: the method must be a row of {@link FRAME_METHODS}, its permission
+ * must be granted, the frame must be within its limits, and `params` must
+ * be plain JSON of a bounded size, which each method then checks field by
+ * field. Every request that passes the token gets exactly one response.
+ * Events go through {@link FRAME_EVENTS} the same way.
+ *
+ * What the frame is told of the model is plain data made here, field by
+ * field, and copied once more on its way out ({@link FrameJson}): no object
+ * of the page's crosses, and of a render only each row's id, type, name and
+ * parent. What only some workspaces may know is not made for the others: a
+ * workspace without `selection` never listens to the selection.
+ *
+ * What the frame holds of the model (a pick, a light, queries it waits on)
+ * ends with the frame, whatever takes it down.
+ *
+ * The frame exists only while the workspace is open: a closed workspace runs none
+ * of the package's code. What the page wants kept, it keeps through
+ * `state.set` (per project) and `session.set` (per model file).
+ *
+ * A workspace a document's tab opened reads and writes that one file
+ * (`document.read`, `document.write`), and no other: the frame is built for
+ * the document whose tab holds the workspace ({@link WorkspaceContext.document}),
+ * and another document, or none, gets a new frame. The frame is never told
+ * the file's absolute path; what it is shown with says where the document
+ * is in the project.
+ *
+ * The part picker (WP 5.10) is opened by the user's click: from the page,
+ * `parts.pick` is honoured only while the frame has the focus (the frame
+ * is the page's active element, which a click into it makes it); from the
+ * title bar, a button the manifest declares with `pick` opens it, and the
+ * frame is told `parts-picked`. One picker at a time for the whole page.
+ * What the frame was told it picked is the workspace's grant, kept by the host
+ * ({@link WorkspacePicks}, by workspace and document), never by the frame: it may
+ * describe those picks (`parts.describe`) and build them, and nothing
+ * else. The grant outlives the frame (WP 5.12, D30): the next frame of
+ * the workspace on the same document holds the same picks (`parts.picked`)
+ * until the user removes them from the title bar, where the host shows
+ * them ({@link WorkspacePicksMenu}), or the frame forgets them itself
+ * (`parts.forget`). A change the frame did not make itself — a removal in
+ * the title bar, a picked file renamed or deleted — is told as
+ * `picks-changed`. Taking the frame down closes a picker it opened; the
+ * picks stay.
+ *
+ * A workspace with `scene:read` takes pictures of the model on screen
+ * (`model.screenshot`) and reads its parameters (`model.parameters`,
+ * WP 5.11a), through what the page lends ({@link FramedWorkspaceModel}). A
+ * picture is drawn off screen and leaves the user's camera as it was; the
+ * pictures a workspace asks for are drawn one after the other. Of the
+ * parameters, the frame is told each field made anew, the file on screen
+ * and the project's params files as paths from the project's root, never
+ * where a declaration sits in the source.
+ *
+ * A frame builds models off screen (`model.build`, WP 5.11b.4) through the
+ * page's model builds ({@link WorkspaceContext.models}), as a first-party workspace
+ * does: the model on screen with other values under `scene:read`, or a
+ * model the user picked for it with nothing more. A picked model is built
+ * from the pick the host holds — its absolute path, the version picked —
+ * matched by the path and export the frame was told; the frame never names
+ * a file the page builds, and never sends text. Each build is a handle,
+ * a number answered at once; its outcome is told as `model-built`, cut to
+ * the fields the plan lists, and a change on disk of a file it read as
+ * `model-changed`. Asked with `model`, `model.screenshot`,
+ * `model.parameters` and `data.query` reach that build instead of the
+ * screen, past their row's permission: the one exception to the gate
+ * ({@link FRAME_HANDLE_METHODS}), where the handle is checked instead. A
+ * frame holds at most {@link FRAME_MAX_MODELS} handles, at most
+ * {@link FRAME_MAX_WAITING_MODELS} of them waiting; they go with the frame,
+ * each released, a build still waiting dropped: a later frame builds again,
+ * from the picks the workspace still holds.
+ */
+export class FramedWorkspace implements WorkspaceInstance {
+  /**
+   * What each method does: the rows of {@link FRAME_METHODS} this workspace
+   * answers. A row with no handler here is answered `unknown-method`. No
+   * prototype, as the table it mirrors.
+   */
+  static readonly HANDLERS: Record<string, FrameHandler> = Object.assign(Object.create(null) as Record<string, FrameHandler>, {
+    'workspace.close': (workspace, params) => {
+      if (params !== null) {
+        throw new FrameRefusal('bad-params', 'workspace.close takes no params.');
+      }
+      return { after: () => workspace.workspace.close() };
+    },
+    'command.set': (workspace, params) => {
+      const { id, pressed, hidden } = FramedWorkspace.record(params, ['id', 'pressed', 'hidden']);
+      if (typeof id !== 'string' || !workspace.commandIds.has(id)) {
+        throw new FrameRefusal('bad-params', 'command.set: "id" is not a button this workspace declares.');
+      }
+      for (const flag of [pressed, hidden]) {
+        if (flag !== undefined && typeof flag !== 'boolean') {
+          throw new FrameRefusal('bad-params', 'command.set: "pressed" and "hidden" are true or false.');
+        }
+      }
+      const command = workspace.workspace.command(id);
+      if (typeof pressed === 'boolean') {
+        command.setPressed(pressed);
+      }
+      if (typeof hidden === 'boolean') {
+        command.setHidden(hidden);
+      }
+      return {};
+    },
+    'state.set': (workspace, params) => {
+      workspace.workspace.state.set(VALUES_KEY, FramedWorkspace.withValue('state.set', workspace.values(workspace.workspace.state), params));
+      return {};
+    },
+    'session.set': (workspace, params, life) => {
+      const next = FramedWorkspace.withValue('session.set', workspace.values(workspace.workspace.session), params);
+      workspace.workspace.session.set(VALUES_KEY, next);
+      // The frame's client holds the same now: nothing to tell it at the next render of this file.
+      life.sessionTold = JSON.stringify(next);
+      return {};
+    },
+    'outputs.open': (workspace, params) => {
+      const { id, args } = FramedWorkspace.record(params, ['id', 'args']);
+      if (!FramedWorkspace.isId(id)) {
+        throw new FrameRefusal('bad-params', `outputs.open: "id" is a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
+      }
+      if (args !== undefined && (!FramedWorkspace.isRecord(args) || FrameJson.size(args, FRAME_MAX_ARGS_BYTES) < 0)) {
+        throw new FrameRefusal('bad-params', `outputs.open: "args" is an object of at most ${FRAME_MAX_ARGS_BYTES} bytes.`);
+      }
+      workspace.workspace.outputs.open(id, args as Record<string, unknown> | undefined);
+      return {};
+    },
+    'data.query': async (workspace, params, life) => {
+      const record = FramedWorkspace.record(params, ['provider', 'args', 'model']);
+      const { provider, args, model } = record;
+      // With `model`, a model the frame built off screen is asked instead of the scene on screen.
+      const held = model === undefined ? null : workspace.heldModel(life, model, 'data.query');
+      if (!FramedWorkspace.isId(provider)) {
+        throw new FrameRefusal('bad-params', `data.query: "provider" is a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
+      }
+      if (args !== undefined && FrameJson.size(args, FRAME_MAX_ARGS_BYTES) < 0) {
+        throw new FrameRefusal('bad-params', `data.query: "args" is at most ${FRAME_MAX_ARGS_BYTES} bytes.`);
+      }
+      let answer: unknown;
+      try {
+        // A query the build named is kept with it; any other builds the model again with it added.
+        answer = held
+          ? await workspace.workspace.models.query(held.build, provider, args, life.queries.signal)
+          : await workspace.workspace.data.query(provider, args, life.queries.signal);
+      } catch (err) {
+        // The engine's own sentence: arguments the provider refuses, an id nobody registered.
+        const reason = err instanceof Error && err.message !== '' ? err.message : `The engine could not answer "${provider}".`;
+        throw new FrameRefusal('failed', reason.slice(0, FRAME_MESSAGE_MAX_CHARS));
+      }
+      return { result: answer ?? null };
+    },
+    'selection.get': (workspace, params) => {
+      if (params !== null) {
+        throw new FrameRefusal('bad-params', 'selection.get takes no params.');
+      }
+      return { result: FramedWorkspace.selectionOf(workspace.workspace.selection.get()) };
+    },
+    'selection.clear': (workspace, params) => {
+      if (params !== null) {
+        throw new FrameRefusal('bad-params', 'selection.clear takes no params.');
+      }
+      workspace.workspace.selection.clear();
+      return {};
+    },
+    'model.highlight': (workspace, params, life) => {
+      const entries = FramedWorkspace.highlights(FramedWorkspace.record(params, ['entries']).entries);
+      // An entry that names nothing of the scene on screen lights nothing, and is answered as any other: what the scene holds is not told here.
+      workspace.workspace.model.highlight(entries);
+      life.lit = entries.length > 0;
+      return {};
+    },
+    'model.pick': (workspace, params, life) => {
+      const { hint } = FramedWorkspace.record(params, ['hint']);
+      const text = typeof hint === 'string' ? FramedWorkspace.oneLine(hint).slice(0, FRAME_HINT_MAX_CHARS) : '';
+      if (text === '') {
+        throw new FrameRefusal('bad-params', 'model.pick: "hint" is the line shown over the model, a string that is not empty.');
+      }
+      // One pick a frame: the one it held ends.
+      FramedWorkspace.endPick(life);
+      life.picks += 1;
+      const id = life.picks;
+      const session = workspace.workspace.model.pick({
+        // Under the workspace's name, so the line over the model says who asks.
+        hint: `${workspace.workspace.spec.title}: ${text}`,
+        onPick: (pick) => {
+          if (life.pick?.id === id) {
+            workspace.tell('pick', { pick: id, shapeId: FramedWorkspace.text(pick.shapeId), sub: FramedWorkspace.subOf(pick.sub) });
+          }
+        },
+        onCancel: () => {
+          if (life.pick?.id === id) {
+            life.pick = null;
+            workspace.tell('pick-cancelled', { pick: id });
+          }
+        },
+      });
+      life.pick = { id, session };
+      return { result: { pick: id } };
+    },
+    'model.endPick': (_workspace, params, life) => {
+      const { pick } = FramedWorkspace.record(params, ['pick']);
+      if (!Number.isSafeInteger(pick) || (pick as number) < 1 || (pick as number) > life.picks) {
+        throw new FrameRefusal('bad-params', 'model.endPick: "pick" is not a pick this workspace started.');
+      }
+      // A pick that ended already (Esc, a later pick) ends again without a word, as the host's does.
+      if (life.pick?.id === pick) {
+        FramedWorkspace.endPick(life);
+      }
+      return {};
+    },
+    'document.read': async (workspace, params, life) => {
+      if (params !== null) {
+        throw new FrameRefusal('bad-params', 'document.read takes no params.');
+      }
+      const { file, documents } = workspace.documentOf(life, 'document.read');
+      let text: string;
+      try {
+        text = await documents.read(file);
+      } catch (err) {
+        throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'The document could not be read.'));
+      }
+      return { result: { text } };
+    },
+    'document.write': (workspace, params, life) => {
+      const { text } = FramedWorkspace.record(params, ['text']);
+      if (typeof text !== 'string') {
+        throw new FrameRefusal('bad-params', 'document.write: "text" is the document\'s whole text, a string.');
+      }
+      if (new TextEncoder().encode(text).length > FRAME_MAX_DOCUMENT_BYTES) {
+        throw new FrameRefusal('bad-params', `document.write: "text" is at most ${FRAME_MAX_DOCUMENT_BYTES} bytes as UTF-8.`);
+      }
+      const { file, documents } = workspace.documentOf(life, 'document.write');
+      // One write at a time, in the order the frame asked: the last one asked
+      // is what the file holds. A write asked while the frame held the
+      // document is made even if the workspace closes meanwhile: it is that
+      // document's, and what the user did in the workspace is kept.
+      const written = workspace.writing.then(() => documents.write(file, text));
+      workspace.writing = written.catch(() => undefined);
+      return written.then(
+        () => ({}),
+        (err) => {
+          throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'The document could not be written.'));
+        },
+      );
+    },
+    'parts.pick': (workspace, params, life) => {
+      const options = FramedWorkspace.pickOptions(params);
+      const parts = workspace.deps.parts;
+      if (!parts) {
+        throw new FrameRefusal('failed', 'parts.pick: this FluidCAD has no part picker here.');
+      }
+      // The user starts the picker: only while the frame has the focus a click into it gave it.
+      if (!workspace.hasFocus(life)) {
+        throw new FrameRefusal('denied', 'parts.pick opens the picker only while the workspace has the focus: call it from a click in the workspace.');
+      }
+      if (life.picker !== null || parts.picking()) {
+        throw new FrameRefusal('busy', 'parts.pick: a part picker is open already.');
+      }
+      // The keyboard back where the user clicked, whatever the answer.
+      const refocus = () => {
+        if (life === workspace.life) {
+          life.frame.element.focus();
+        }
+      };
+      return workspace.pickParts(life, options).then(
+        (picked) => {
+          refocus();
+          return { result: picked === null ? null : { picked } };
+        },
+        (err) => {
+          refocus();
+          throw err;
+        },
+      );
+    },
+    'parts.describe': async (workspace, params, life) => {
+      const { path, exportName } = FramedWorkspace.record(params, ['path', 'exportName']);
+      if (typeof path !== 'string' || path === '' || typeof exportName !== 'string' || exportName === '') {
+        throw new FrameRefusal('bad-params', 'parts.describe: "path" and "exportName" are those of a pick, as parts.pick answered them.');
+      }
+      const pick = workspace.picks.find(workspace.workspace.spec.id, life.document, path, exportName);
+      if (!pick) {
+        throw new FrameRefusal('denied', 'parts.describe: that part was not chosen for this workspace in the part picker.');
+      }
+      const parts = workspace.deps.parts;
+      if (!parts) {
+        throw new FrameRefusal('failed', 'parts.describe: this FluidCAD cannot describe parts here.');
+      }
+      let description: PartDescription;
+      try {
+        description = await parts.describe(pick);
+      } catch (err) {
+        throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, `FluidCAD could not describe ${pick.exportName}.`));
+      }
+      return { result: FramedWorkspace.descriptionOf(pick, description) };
+    },
+    'parts.picked': (workspace, params, life) => {
+      if (params !== null) {
+        throw new FrameRefusal('bad-params', 'parts.picked takes no params.');
+      }
+      const picked = workspace.framePicks(life);
+      life.picksTold = JSON.stringify(picked);
+      return { result: { picked } };
+    },
+    'parts.forget': (workspace, params, life) => {
+      const { picks } = FramedWorkspace.record(params === null ? {} : params, ['picks']);
+      let which: PickRef[] | null = null;
+      if (picks !== undefined) {
+        if (!Array.isArray(picks)) {
+          throw new FrameRefusal('bad-params', 'parts.forget: "picks" is a list of { path, exportName }, as parts.picked answers them; left out, every pick.');
+        }
+        which = picks.map((pick) => {
+          const { path, exportName } = FramedWorkspace.record(pick, ['path', 'exportName']);
+          if (typeof path !== 'string' || path === '' || typeof exportName !== 'string' || exportName === '') {
+            throw new FrameRefusal('bad-params', 'parts.forget: each of "picks" is { path, exportName }, as parts.picked answers them.');
+          }
+          return { path, exportName };
+        });
+      }
+      // A pick the workspace does not hold is passed over, as a model released twice.
+      workspace.picks.forget(workspace.workspace.spec.id, life.document, which, life);
+      life.picksTold = JSON.stringify(workspace.framePicks(life));
+      return {};
+    },
+    'model.screenshot': (workspace, params, life) => {
+      const { model: handle, ...fields } = FramedWorkspace.record(params, [...PICTURE_FIELDS, 'model']);
+      const picture = FramedWorkspace.pictureOf(fields);
+      if (handle !== undefined) {
+        return workspace.modelPicture(life, workspace.heldModel(life, handle, 'model.screenshot'), picture);
+      }
+      const model = workspace.deps.model;
+      if (!model) {
+        throw new FrameRefusal('failed', 'model.screenshot: this FluidCAD cannot take pictures of the model here.');
+      }
+      // One picture at a time for the workspace, in the order asked: each is
+      // drawn and written out whole, its pixels let go, before the next is
+      // started, so a page that asks for many at once holds one at a time.
+      // One asked by a frame that is gone by its turn is not drawn.
+      const drawn = workspace.drawing.then(() => {
+        if (life !== workspace.life) {
+          throw new FrameRefusal('failed', 'model.screenshot: the workspace closed before the picture was drawn.');
+        }
+        return model.picture(picture);
+      });
+      workspace.drawing = drawn.catch(() => undefined);
+      return drawn.then(
+        png => FramedWorkspace.pictureAnswer(png),
+        (err) => {
+          throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.screenshot: the picture could not be drawn.'));
+        },
+      );
+    },
+    'model.parameters': async (workspace, params, life) => {
+      // No params, or an empty object: the model on screen. With `model`, a model the frame built.
+      const { model: handle } = FramedWorkspace.record(params === null ? {} : params, ['model']);
+      if (handle !== undefined) {
+        return { result: await workspace.modelParameters(workspace.heldModel(life, handle, 'model.parameters')) };
+      }
+      const model = workspace.deps.model;
+      if (!model) {
+        throw new FrameRefusal('failed', 'model.parameters: this FluidCAD cannot read the model\'s parameters here.');
+      }
+      let source: FramedWorkspaceParameters;
+      try {
+        source = await model.parameters();
+      } catch (err) {
+        throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.parameters: the parameters could not be read.'));
+      }
+      return { result: workspace.parametersOf(source) };
+    },
+    'model.build': (workspace, params, life) => {
+      const { model, params: values, configuration, queries } = FramedWorkspace.record(params === null ? {} : params, BUILD_FIELDS);
+      // The gate first: the model it names, before what it would be built with is read.
+      const target = workspace.modelTargetOf(life, model);
+      const request = FramedWorkspace.buildValuesOf(values, configuration, queries);
+      if (life.models.size >= FRAME_MAX_MODELS) {
+        throw new FrameRefusal('busy', `model.build: this workspace holds ${FRAME_MAX_MODELS} models already; release one with model.release first.`);
+      }
+      const waiting = [...life.models.values()].filter(held => held.build.outcome === null).length;
+      if (waiting >= FRAME_MAX_WAITING_MODELS) {
+        throw new FrameRefusal('busy', `model.build: ${FRAME_MAX_WAITING_MODELS} of this workspace's models wait to be built already; ask again once one is.`);
+      }
+      return { result: { model: workspace.buildModel(life, target, request) } };
+    },
+    'model.release': (workspace, params, life) => {
+      const { model } = FramedWorkspace.record(params, ['model']);
+      if (!Number.isSafeInteger(model) || (model as number) < 1 || (model as number) > life.modelCount) {
+        throw new FrameRefusal('bad-params', 'model.release: "model" is not a model this workspace built: a number model.build answered it.');
+      }
+      // A model released already is released again without a word, as a pick ended twice.
+      const held = life.models.get(model as number);
+      if (held) {
+        life.models.delete(model as number);
+        workspace.workspace.models.release(held.build);
+      }
+      return {};
+    },
+  } satisfies Record<string, FrameHandler>);
+
+  private readonly permissions: ReadonlySet<WorkspacePermission>;
+  private readonly commandIds: ReadonlySet<string>;
+  /** What the frame was told it picked, by workspace and document. */
+  private readonly picks: WorkspacePicks;
+  /** The parts the workspace can use, in its title bar: the host's button and the list it opens. */
+  private readonly picksMenu: WorkspacePicksMenu;
+  /** Stops this workspace being told when the picks change. */
+  private readonly stopPicks: () => void;
+  private readonly themes: Pick<typeof FrameThemes, 'read' | 'observe'>;
+  private readonly errors = new FrameErrors();
+  private readonly stage: HTMLElement;
+  /** "The page tried to leave", and "The workspace did not start": each with a Reload button. */
+  private readonly leftNotice: HTMLElement;
+  private readonly stalledNotice: HTMLElement;
+
+  /** The frame on screen; null while the workspace is closed or a notice shows in the frame's place. */
+  private life: FrameLife | null = null;
+  /** What the workspace was opened with last, as the frame is told it. */
+  private showArgs: unknown = null;
+  private layout: WorkspaceLayout = { stacked: false };
+  private helloTimer: ReturnType<typeof setTimeout> | null = null;
+  private stopTheme: (() => void) | null = null;
+  /** The last render as a frame is told it, kept while the workspace is closed so `init` carries it; null before the first, and always for a workspace that may not read the scene. */
+  private scene: FrameScene | null = null;
+  /** The document writes the frames asked for, one after the other. */
+  private writing: Promise<unknown> = Promise.resolve();
+  /** The pictures of the model the frames asked for, one after the other. */
+  private drawing: Promise<unknown> = Promise.resolve();
+
+  static module(deps: FramedWorkspaceDeps): WorkspaceModule<FramedWorkspace> {
+    return { mount: context => new FramedWorkspace(context, deps) };
+  }
+
+  constructor(private readonly workspace: WorkspaceContext, private readonly deps: FramedWorkspaceDeps) {
+    this.permissions = new Set(deps.permissions.filter(permission => WORKSPACE_PERMISSIONS.includes(permission)));
+    this.commandIds = new Set((workspace.spec.commands ?? []).map(command => command.id).filter(id => id !== deps.reload));
+    this.themes = deps.theme ?? FrameThemes;
+    this.picks = deps.picks ?? new WorkspacePicks();
+
+    workspace.body.innerHTML = `
+      <div data-ref="stage" class="relative flex-1 min-h-0 flex flex-col hidden"></div>
+      <div data-ref="left" class="hidden flex-1 flex flex-col items-center justify-center gap-2 px-6 text-center text-xs text-base-content/70">
+        <p class="text-sm font-medium text-base-content/85">The page tried to leave</p>
+        <p>It moved its frame to another address, so the frame was taken down.</p>
+        <button data-ref="left-reload" type="button" class="btn btn-xs">Reload</button>
+      </div>
+      <div data-ref="stalled" class="hidden flex-1 flex flex-col items-center justify-center gap-2 px-6 text-center text-xs text-base-content/70">
+        <p class="text-sm font-medium text-base-content/85">The workspace did not start</p>
+        <p>Its page did not answer.</p>
+        <button data-ref="stalled-reload" type="button" class="btn btn-xs">Reload</button>
+      </div>
+    `;
+    const ref = <T extends HTMLElement>(name: string) => workspace.body.querySelector<T>(`[data-ref="${name}"]`)!;
+    this.stage = ref('stage');
+    this.leftNotice = ref('left');
+    this.stalledNotice = ref('stalled');
+    // The parts the workspace can use, beside it: the host's too. A removal there is not the frame's doing, so it is told.
+    this.picksMenu = new WorkspacePicksMenu({
+      title: workspace.spec.title,
+      host: workspace.root,
+      list: () => this.picks.list(workspace.spec.id, this.picksDocument),
+      remove: which => void this.picks.forget(workspace.spec.id, this.picksDocument, which, this.picksMenu),
+    });
+    // The badge in the host's title bar, the list over the page: neither is the frame's to draw.
+    workspace.header.append(this.errors.badge, this.picksMenu.button);
+    workspace.body.prepend(this.errors.list);
+    this.stopPicks = this.picks.subscribe(origin => this.picksChanged(origin));
+    this.picksMenu.sync();
+    ref<HTMLButtonElement>('left-reload').addEventListener('click', () => this.load());
+    ref<HTMLButtonElement>('stalled-reload').addEventListener('click', () => this.load());
+
+    // A press of a declared button is the frame's to handle: it is told, and says how the button looks with command.set.
+    // A button that opens the part picker opens it, and the frame is told what was chosen.
+    const pickButtons = deps.pickButtons ?? {};
+    for (const id of this.commandIds) {
+      const pick = Object.hasOwn(pickButtons, id) ? FramedWorkspace.buttonPickOf(pickButtons[id]) : null;
+      workspace.command(id).onRun(pick ? () => this.pickFromButton(id, pick) : () => this.tell('command', { id }));
+    }
+    const declared = new Set((workspace.spec.commands ?? []).map(command => command.id));
+    if (deps.reload !== undefined && declared.has(deps.reload)) {
+      workspace.command(deps.reload).onRun(() => this.load());
+    }
+  }
+
+  /** The `<iframe>` on screen; null while there is none. */
+  get frame(): HTMLIFrameElement | null {
+    return this.life?.frame.element ?? null;
+  }
+
+  /**
+   * The document whose picks the title bar shows: the one the frame on
+   * screen was built for, else the one whose tab holds the workspace now; null
+   * for none.
+   */
+  private get picksDocument(): string | null {
+    return this.life ? this.life.document : this.workspace.document;
+  }
+
+  /**
+   * Opened, or opened again: a frame that is up is told the new arguments;
+   * else one is built. A frame is built anew too when the workspace is now held
+   * open by another document, or by none: a frame reads and writes only the
+   * document it was built for.
+   */
+  onShow(args?: unknown): void {
+    this.showArgs = FramedWorkspace.plain(args);
+    if (this.life && this.life.document === this.workspace.document) {
+      // Before its hello the frame is told nothing: its init carries these.
+      this.tell('show', { args: this.showArgs });
+      return;
+    }
+    this.load();
+  }
+
+  /** A closed workspace has no frame: the package's code stops with it. */
+  onHide(): void {
+    this.picksMenu.close();
+    this.takeDown();
+    this.leftNotice.classList.add('hidden');
+    this.stalledNotice.classList.add('hidden');
+    this.errors.clear();
+  }
+
+  onLayout(layout: WorkspaceLayout): void {
+    this.layout = { stacked: layout.stacked === true };
+    this.tell('layout', this.layout);
+  }
+
+  onStateRestored(): void {
+    this.tell('state', { state: this.values(this.workspace.state) });
+  }
+
+  /**
+   * A render. The frame's session values are those of the model file on
+   * screen: when the render brought another file's, the frame is told them.
+   * A workspace that may read the scene keeps the render, cut down, and tells
+   * the frame.
+   */
+  onSceneRendered(render: WorkspaceSceneRender | undefined): void {
+    const life = this.life;
+    if (life && life.token !== null) {
+      const sessionValues = this.values(this.workspace.session);
+      const told = JSON.stringify(sessionValues);
+      if (told !== life.sessionTold) {
+        life.sessionTold = told;
+        this.tell('session', { sessionValues });
+      }
+    }
+    if (!this.sends('scene')) {
+      return;
+    }
+    this.scene = this.sceneOf(render);
+    this.tell('scene', this.scene);
+  }
+
+  onActiveRow(row: SceneObjectRender | null): void {
+    if (!this.sends('active-row')) {
+      return;
+    }
+    const id = FramedWorkspace.text(row?.id);
+    if (this.scene) {
+      this.scene = { ...this.scene, activeRow: id };
+    }
+    this.tell('active-row', id === null ? null : { id });
+  }
+
+  /** What is under the pointer in the model: told when it changes, not at every move. */
+  onModelHover(shapeId: string | null, sub: SubSelection | null): void {
+    const life = this.life;
+    if (!life || !this.sends('hover')) {
+      return;
+    }
+    const data = { shapeId: FramedWorkspace.text(shapeId), sub: FramedWorkspace.subOf(sub) };
+    const hover = JSON.stringify(data);
+    if (hover !== life.hover) {
+      life.hover = hover;
+      this.tell('hover', data);
+    }
+  }
+
+  dispose(): void {
+    this.takeDown();
+    this.stopPicks();
+    this.picksMenu.dispose();
+  }
+
+  /** A new frame on the workspace's page, in place of the one there and of any notice. */
+  private load(): void {
+    this.takeDown();
+    this.leftNotice.classList.add('hidden');
+    this.stalledNotice.classList.add('hidden');
+    this.errors.clear();
+    if (!this.workspace.isOpen) {
+      return;
+    }
+    this.stage.classList.remove('hidden');
+    const life: FrameLife = {
+      frame: null!, document: this.workspace.document, token: null, pending: 0, windowStart: 0, windowCount: 0,
+      queries: new AbortController(), pick: null, picks: 0, lit: false, sessionTold: '', hover: null, stopSelection: null,
+      picker: null, models: new Map(), modelCount: 0, picksTold: '[]',
+    };
+    life.frame = new SandboxedFrame(this.stage, {
+      url: this.deps.url,
+      title: this.workspace.spec.title,
+      className: 'flex-1 w-full min-h-0 border-0 bg-base-100',
+      handlers: {
+        onError: message => this.errors.add(message),
+        onHello: api => this.greet(life, api),
+        onRequest: request => this.answer(life, request),
+      },
+      onLeft: () => this.left(),
+    });
+    this.life = life;
+    // The title bar shows the picks of the document this frame is for.
+    this.picksMenu.sync();
+    this.helloTimer = setTimeout(() => this.stalled(life), FRAME_HELLO_TIMEOUT_MS);
+    this.stopTheme = this.themes.observe(theme => this.tell('theme', FramedWorkspace.themeOf(theme)));
+    if (this.sends('selection')) {
+      life.stopSelection = this.workspace.selection.subscribe(selection => this.tell('selection', FramedWorkspace.selectionOf(selection)));
+    }
+  }
+
+  /** The frame out of the page, and everything that waited on it or watched for it stopped. */
+  private takeDown(): void {
+    if (this.helloTimer !== null) {
+      clearTimeout(this.helloTimer);
+      this.helloTimer = null;
+    }
+    this.stopTheme?.();
+    this.stopTheme = null;
+    const life = this.life;
+    this.life = null;
+    if (life) {
+      life.frame.dispose();
+      // What the frame held of the model goes with it: its pick, its light, the listening, the queries it waited on.
+      FramedWorkspace.endPick(life);
+      life.stopSelection?.();
+      life.stopSelection = null;
+      life.queries.abort();
+      if (life.lit) {
+        life.lit = false;
+        this.workspace.model.highlight([]);
+      }
+      // And the picker it opened closes. What it picked stays the workspace's, for its next frame on this document (WP 5.12).
+      const picker = life.picker;
+      life.picker = null;
+      picker?.cancel();
+      // And the models it built: each released, a build that still waits dropped; an outcome that comes later is told nobody.
+      const models = [...life.models.values()];
+      life.models.clear();
+      for (const held of models) {
+        this.workspace.models.release(held.build);
+      }
+      this.picksMenu.sync();
+    }
+    this.stage.classList.add('hidden');
+    // How the buttons looked was the page's doing (command.set): the next page starts with them as declared.
+    for (const id of this.commandIds) {
+      const command = this.workspace.command(id);
+      command.setPressed(false);
+      command.setHidden(false);
+    }
+  }
+
+  /** The document was replaced: the frame comes down, and a notice offers the workspace's page again. */
+  private left(): void {
+    this.takeDown();
+    this.leftNotice.classList.remove('hidden');
+  }
+
+  /** No `hello` in time: a page the route refused, or a client that failed. */
+  private stalled(life: FrameLife): void {
+    if (life !== this.life || life.token !== null) {
+      return;
+    }
+    this.takeDown();
+    this.stalledNotice.classList.remove('hidden');
+  }
+
+  /**
+   * The frame's `hello`. The first is answered with `init`, under a new
+   * token. A second is another document in the frame, which must not be
+   * handed anything: the frame is taken down.
+   *
+   * A client that says a newer workspace API than {@link FRAME_API_VERSION} is
+   * answered all the same, and logged: the client is the server's own, put
+   * in the page by the route, so only a page and an engine of different
+   * builds (a stale cache) can disagree, and the frame's own requests are
+   * still checked one by one.
+   */
+  private greet(life: FrameLife, api: number): void {
+    if (life !== this.life) {
+      return;
+    }
+    if (life.token !== null) {
+      this.left();
+      return;
+    }
+    if (api > FRAME_API_VERSION) {
+      console.warn(`FluidCAD: the workspace ${this.workspace.spec.id} says workspace API ${api}, newer than this page's ${FRAME_API_VERSION}: `
+        + 'the page and the engine are of different builds; reloading the page may help.');
+    }
+    if (this.helloTimer !== null) {
+      clearTimeout(this.helloTimer);
+      this.helloTimer = null;
+    }
+    life.token = crypto.randomUUID();
+    const sessionValues = this.values(this.workspace.session);
+    life.sessionTold = JSON.stringify(sessionValues);
+    // What it may use from here: it asks with parts.picked, and is told a change.
+    life.picksTold = JSON.stringify(this.framePicks(life));
+    const init: FrameInit = {
+      type: 'init',
+      api: FRAME_API_VERSION,
+      token: life.token,
+      workspace: { id: this.workspace.spec.id, title: this.workspace.spec.title },
+      permissions: WORKSPACE_PERMISSIONS.filter(permission => this.permissions.has(permission)),
+      theme: FramedWorkspace.themeOf(this.themes.read()),
+      layout: this.layout,
+      state: this.values(this.workspace.state),
+      sessionValues,
+      show: { args: this.showArgs },
+    };
+    if (this.sends('scene')) {
+      init.scene = FramedWorkspace.plain(this.scene, FRAME_MAX_OUT_BYTES) as FrameScene | null;
+    }
+    life.frame.post(init);
+  }
+
+  /**
+   * One request, through the gate. Without this frame's token it is dropped
+   * with no answer. Past that it gets exactly one response: a refusal from
+   * the gate, or what the method's handler answers.
+   */
+  private answer(life: FrameLife, request: FrameRequest): void {
+    if (life !== this.life || life.token === null || request.token !== life.token) {
+      return;
+    }
+    const { id, method } = request;
+    const refuse = (code: FrameErrorCode, message: string) => {
+      life.frame.post({ type: 'response', id, ok: false, error: { code, message } });
+    };
+
+    const now = performance.now();
+    if (now - life.windowStart >= 1000) {
+      life.windowStart = now;
+      life.windowCount = 0;
+    }
+    life.windowCount += 1;
+    if (life.windowCount > FRAME_MAX_REQUESTS_PER_SECOND) {
+      refuse('busy', 'Too many requests in a second.');
+      return;
+    }
+    if (!Object.hasOwn(FRAME_METHODS, method)) {
+      refuse('unknown-method', `There is no method "${method}".`);
+      return;
+    }
+    const needs = FRAME_METHODS[method].permission;
+    const lacks = needs !== null && !this.permissions.has(needs);
+    const denied = () => refuse('denied', `${method} needs the permission "${needs}", which this workspace does not declare.`);
+    // The one exception to the table (FRAME_HANDLE_METHODS, where it says
+    // why): a call about a model the frame built is let past the row's
+    // permission, and its handler checks the handle against the frame's.
+    const byHandle = lacks && FramedWorkspace.namesModel(method, request.params);
+    if (lacks && !byHandle) {
+      denied();
+      return;
+    }
+    if (life.pending >= FRAME_MAX_PENDING) {
+      refuse('busy', `More than ${FRAME_MAX_PENDING} requests are waiting for an answer.`);
+      return;
+    }
+    const maxBytes = FRAME_METHODS[method].maxBytes ?? FRAME_MAX_MESSAGE_BYTES;
+    const params = FrameJson.read(request.params, maxBytes);
+    if (params === null) {
+      refuse('bad-params', `${method}: "params" must be plain JSON of at most ${maxBytes} bytes.`);
+      return;
+    }
+    // What the handler reads must still name a model: else it is a call about the screen, which the row denies.
+    if (byHandle && !FramedWorkspace.namesModel(method, params.value)) {
+      denied();
+      return;
+    }
+    if (!Object.hasOwn(FramedWorkspace.HANDLERS, method)) {
+      refuse('unknown-method', `${method} is not available in this FluidCAD.`);
+      return;
+    }
+
+    life.pending += 1;
+    const done = (answer: FrameAnswer) => {
+      life.pending -= 1;
+      // The answer leaves as plain JSON, copied: nothing of the page's own goes with it.
+      const result = FrameJson.read(answer?.result, FRAME_MAX_OUT_BYTES);
+      const sent = result !== null && life.frame.post({ type: 'response', id, ok: true, result: result.value });
+      if (!sent && life.frame.live) {
+        // A result that cannot cross: the request still gets its one answer.
+        refuse('failed', `${method}: the answer could not be sent.`);
+      }
+      answer?.after?.();
+    };
+    const fail = (err: unknown) => {
+      life.pending -= 1;
+      if (err instanceof FrameRefusal) {
+        refuse(err.code, err.message);
+        return;
+      }
+      console.error(`FluidCAD: the workspace "${this.workspace.spec.id}" could not answer ${method}.`, err);
+      refuse('failed', `${method} failed.`);
+    };
+    let answer: FrameAnswer | Promise<FrameAnswer>;
+    try {
+      answer = FramedWorkspace.HANDLERS[method](this, params.value, life);
+    } catch (err) {
+      fail(err);
+      return;
+    }
+    if (answer instanceof Promise) {
+      answer.then(done, fail);
+    } else {
+      done(answer);
+    }
+  }
+
+  /**
+   * Whether a call of `method` with `params` is about a model the frame
+   * built, and so takes the exception of {@link FRAME_HANDLE_METHODS}: the
+   * method is one of those, and its params an object that holds a `model`.
+   * Asked of the params as they came (to refuse before reading them, as
+   * the table does) and again of the plain copy the handler is handed.
+   */
+  private static namesModel(method: string, params: unknown): boolean {
+    return FRAME_HANDLE_METHODS.includes(method) && FramedWorkspace.isRecord(params)
+      && Object.hasOwn(params, 'model') && params.model !== undefined;
+  }
+
+  /**
+   * Tell the frame something happened, if it may know: the event is a row
+   * of {@link FRAME_EVENTS} whose permission the workspace holds. Nothing
+   * before the frame's `hello`, and nothing once it is down.
+   */
+  private tell(name: string, data?: unknown): void {
+    const life = this.life;
+    if (!life || life.token === null || !this.sends(name)) {
+      return;
+    }
+    if (data === undefined) {
+      life.frame.post({ type: 'event', name });
+      return;
+    }
+    // What is told leaves as plain JSON, copied; what is not, or is too long, is not told.
+    const plain = FrameJson.read(data, FRAME_MAX_OUT_BYTES);
+    if (plain !== null) {
+      life.frame.post({ type: 'event', name, data: plain.value });
+    }
+  }
+
+  /**
+   * Whether this workspace's frame may be told event `name`: a row of
+   * {@link FRAME_EVENTS} whose permission the workspace holds. Also what says
+   * whether the workspace gathers what the event would carry at all.
+   */
+  private sends(name: string): boolean {
+    if (!Object.hasOwn(FRAME_EVENTS, name)) {
+      return false;
+    }
+    const needs = FRAME_EVENTS[name].permission;
+    return needs === null || this.permissions.has(needs);
+  }
+
+  /**
+   * A render as a frame is told it: where the file is in the project, the
+   * scene's kind and facts, and of each row its id, type, name and parent.
+   * Nothing else of a row is read: not its object, not its shapes, not a
+   * mesh. A scene with no part rows (an assembly) is told with its kind and
+   * facts and no rows; null when there is no scene at all.
+   */
+  private sceneOf(render: WorkspaceSceneRender | undefined): FrameScene | null {
+    const kind = this.deps.sceneKind();
+    if (!render && kind === null) {
+      return null;
+    }
+    const facts = this.deps.sceneFacts();
+    return {
+      filePath: render && typeof render.filePath === 'string' ? this.pathOf(render.filePath) : null,
+      kind: kind === 'part' || kind === 'assembly' ? kind : null,
+      facts: Array.isArray(facts) ? facts.filter(fact => typeof fact === 'string') : null,
+      complete: render ? render.complete === true : true,
+      activeRow: FramedWorkspace.text(render?.activeRow?.id),
+      rows: (render?.rows ?? []).map(row => ({
+        id: FramedWorkspace.text(row.id),
+        type: FramedWorkspace.text(row.type),
+        name: FramedWorkspace.text(row.name),
+        parentId: FramedWorkspace.text(row.parentId),
+      })),
+    };
+  }
+
+  /** A file's path from the project's root, as the page says it; null when the page gives none, or one that is not relative. */
+  private pathOf(absPath: string): string | null {
+    const path = this.deps.relativePath(absPath);
+    return FramedWorkspace.isRelative(path) ? path : null;
+  }
+
+  /** A path a frame may be told: a string that is not empty, does not start at a root or a drive, and does not climb. */
+  private static isRelative(path: unknown): path is string {
+    return typeof path === 'string' && path !== '' && !/^([/\\]|[A-Za-z]:)/.test(path) && !path.split(/[/\\]/).includes('..');
+  }
+
+  /**
+   * What `model.parameters` answers: the page's parameters of the model on
+   * screen made anew, field by field. Of a `param()`, its label (`name`),
+   * the body that declares it, its value as the user sees it, its literal,
+   * and how it is edited; never where it was written. The file on screen and
+   * each params file as paths from the project's root.
+   */
+  private parametersOf(source: FramedWorkspaceParameters): Record<string, unknown> {
+    const given = FramedWorkspace.isRecord(source) ? source : ({} as Partial<FramedWorkspaceParameters>);
+    const configurations = FramedWorkspace.isRecord(given.configurations) ? given.configurations : null;
+    const rows = FramedWorkspace.isRecord(configurations?.rows) ? configurations.rows : {};
+    const names = Array.isArray(configurations?.names)
+      ? configurations.names.filter((name): name is string => typeof name === 'string' && Object.hasOwn(rows, name))
+      : [];
+    const parameters = (Array.isArray(given.params) ? given.params : [])
+      // A project parameter is the Parameters column's row, told under `globals`.
+      .filter(param => FramedWorkspace.isRecord(param) && typeof param.label === 'string' && param.kind !== 'global')
+      .map(param => ({
+        name: param.label,
+        body: FramedWorkspace.text(param.body),
+        value: FramedWorkspace.paramValueOf(param.currentValue),
+        default: FramedWorkspace.paramValueOf(param.defaultValue),
+        type: String(param.controlType),
+        ...FramedWorkspace.controlOf(param),
+      }));
+    return {
+      file: typeof given.file === 'string' ? this.pathOf(given.file) : null,
+      kind: given.kind === 'part' || given.kind === 'assembly' ? given.kind : null,
+      unit: FramedWorkspace.text(given.unit),
+      parameters,
+      configuration: typeof configurations?.active === 'string' ? configurations.active : DEFAULT_CONFIGURATION,
+      configurations: names.map(name => ({ name, values: FramedWorkspace.cellsOf(rows[name]) })),
+      globals: FramedWorkspace.globalsOf(given.globals),
+    };
+  }
+
+  /**
+   * The project's parameters as `model.parameters` tells them: each export
+   * of each params file, with its file from the project's root, its label
+   * (`name`), the identifier an expression types (`identifier`), its value,
+   * how it is edited, and whether it is an expression of others
+   * (`derived`, its value null when the server could not work it out);
+   * never its expression or where it sits. Null when the server listed
+   * none.
+   */
+  private static globalsOf(snapshot: GlobalParamsSnapshot | null | undefined): Record<string, unknown> | null {
+    if (!FramedWorkspace.isRecord(snapshot) || !Array.isArray(snapshot.files)) {
+      return null;
+    }
+    const parameters: Record<string, unknown>[] = [];
+    for (const file of snapshot.files) {
+      const path = FramedWorkspace.isRecord(file) ? file.relPath : null;
+      if (!FramedWorkspace.isRelative(path) || !Array.isArray(file.params)) {
+        continue;
+      }
+      for (const param of file.params) {
+        if (FramedWorkspace.isRecord(param) && typeof param.label === 'string' && typeof param.name === 'string') {
+          parameters.push({
+            file: path,
+            name: param.label,
+            identifier: param.name,
+            value: FramedWorkspace.paramValueOf(param.value),
+            type: String(param.controlType),
+            derived: param.derived === true,
+            ...FramedWorkspace.controlOf(param),
+          });
+        }
+      }
+    }
+    return { unit: FramedWorkspace.text(snapshot.projectUnit), parameters };
+  }
+
+  /** What says how a parameter is edited, the fields it has of them: its bounds and step, its choices, whether it takes several, its words and its group. */
+  private static controlOf(param: Partial<Record<'min' | 'max' | 'step' | 'options' | 'multi' | 'description' | 'group', unknown>>): Record<string, unknown> {
+    const made: Record<string, unknown> = {};
+    for (const key of ['min', 'max', 'step'] as const) {
+      if (typeof param[key] === 'number' && Number.isFinite(param[key])) {
+        made[key] = param[key];
+      }
+    }
+    if (Array.isArray(param.options)) {
+      made.options = param.options
+        .filter(option => FramedWorkspace.isRecord(option))
+        .map(option => ({ label: String(option.label), value: FramedWorkspace.paramValueOf(option.value) }));
+    }
+    if (typeof param.multi === 'boolean') {
+      made.multi = param.multi;
+    }
+    for (const key of ['description', 'group'] as const) {
+      if (typeof param[key] === 'string') {
+        made[key] = param[key];
+      }
+    }
+    return made;
+  }
+
+  /** A configuration row's cells, label to value, each made anew. */
+  private static cellsOf(row: unknown): Record<string, unknown> {
+    const cells: Record<string, unknown> = {};
+    if (FramedWorkspace.isRecord(row)) {
+      for (const [label, value] of Object.entries(row)) {
+        if (label !== '__proto__') {
+          cells[label] = FramedWorkspace.paramValueOf(value);
+        }
+      }
+    }
+    return cells;
+  }
+
+  /** A parameter's value as `param()` gives one: a string, a finite number, true or false, or a list of strings and numbers; anything else null. */
+  private static paramValueOf(value: unknown): string | number | boolean | (string | number)[] | null {
+    if (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) {
+      return value;
+    }
+    if (Array.isArray(value)) {
+      return value.filter((item): item is string | number => typeof item === 'string' || (typeof item === 'number' && Number.isFinite(item)));
+    }
+    return null;
+  }
+
+  /**
+   * The params of `model.screenshot`, checked: `width` and `height` whole
+   * pixels within the bridge's limits, `view` one of its names (left out or
+   * null: the user's), `transparent` and `fitToModel` true or false (default
+   * false). Refused otherwise.
+   */
+  private static pictureOf(params: unknown): FramedWorkspacePicture {
+    const { width, height, view, transparent, fitToModel } = FramedWorkspace.record(params, PICTURE_FIELDS);
+    for (const side of [width, height]) {
+      if (!Number.isSafeInteger(side) || (side as number) < FRAME_PICTURE_MIN_SIDE || (side as number) > FRAME_PICTURE_MAX_SIDE) {
+        throw new FrameRefusal('bad-params',
+          `model.screenshot: "width" and "height" are whole numbers of pixels, ${FRAME_PICTURE_MIN_SIDE} to ${FRAME_PICTURE_MAX_SIDE}.`);
+      }
+    }
+    if (view !== undefined && view !== null && !(FRAME_VIEW_NAMES as readonly unknown[]).includes(view)) {
+      throw new FrameRefusal('bad-params',
+        `model.screenshot: "view" is one of ${FRAME_VIEW_NAMES.join(', ')}; left out, the picture looks the way the user does.`);
+    }
+    for (const flag of [transparent, fitToModel]) {
+      if (flag !== undefined && typeof flag !== 'boolean') {
+        throw new FrameRefusal('bad-params', 'model.screenshot: "transparent" and "fitToModel" are true or false.');
+      }
+    }
+    return {
+      width: width as number,
+      height: height as number,
+      view: typeof view === 'string' ? view as FrameViewName : null,
+      transparent: transparent === true,
+      fitToModel: fitToModel === true,
+    };
+  }
+
+  /**
+   * What `model.screenshot` answers with a picture the page drew: `{ png }`
+   * for a PNG data URL short enough to send; refused for anything else.
+   */
+  private static pictureAnswer(png: unknown): FrameAnswer {
+    if (typeof png !== 'string' || !png.startsWith(PNG_DATA_URL)) {
+      throw new FrameRefusal('failed', 'model.screenshot: the picture could not be drawn.');
+    }
+    // Base64 is one byte a character: the answer's length as JSON is the URL's and its few characters around it.
+    if (png.length + ANSWER_PNG_OVERHEAD > FRAME_MAX_OUT_BYTES) {
+      throw new FrameRefusal('failed', `model.screenshot: the picture is longer than ${FRAME_MAX_OUT_BYTES} bytes; ask for a smaller one.`);
+    }
+    return { result: { png } };
+  }
+
+  /**
+   * The model the frame holds under the number `model`, for `method`.
+   * Refused (`bad-params`) for anything else: a number the frame was never
+   * answered, one it released, another frame's, not a number at all. This
+   * is the check {@link FRAME_HANDLE_METHODS} stands for.
+   */
+  private heldModel(life: FrameLife, model: unknown, method: string): FrameModel {
+    const held = Number.isSafeInteger(model) ? life.models.get(model as number) : undefined;
+    if (!held) {
+      throw new FrameRefusal('bad-params', `${method}: "model" is not a model this workspace holds: a number model.build answered it, not released since.`);
+    }
+    return held;
+  }
+
+  /**
+   * The gate of `model.build`, by the model it names. None: the model on
+   * screen, which needs `scene:read`. `{ path, exportName }`: a pick this
+   * frame holds of exactly that file and export, built from what the host
+   * kept of it — its absolute path, the version the user picked — never
+   * from the path the frame sent; it needs no permission. Anything else is
+   * refused: a shape that is not that (`bad-params`), a model the user did
+   * not pick for this workspace (`denied`, whatever the workspace was granted:
+   * `scene:read` is about the screen).
+   */
+  private modelTargetOf(life: FrameLife, model: unknown): FrameModelTarget {
+    if (model === undefined) {
+      if (!this.permissions.has('scene:read')) {
+        throw new FrameRefusal('denied', 'model.build: the model on screen needs the permission "scene:read", which this workspace does not declare. '
+          + 'A model the user picked for the workspace needs none: name it as parts.pick answered it.');
+      }
+      return { model: null, file: null };
+    }
+    if (!FramedWorkspace.isRecord(model)) {
+      throw new FrameRefusal('bad-params', 'model.build: "model" is { path, exportName } of a pick, as parts.pick answered it; left out, the model on screen.');
+    }
+    const { path, exportName } = FramedWorkspace.record(model, ['path', 'exportName']);
+    if (typeof path !== 'string' || path === '' || (exportName !== undefined && (typeof exportName !== 'string' || exportName === ''))) {
+      throw new FrameRefusal('bad-params', 'model.build: "model" is { path, exportName } of a pick, as parts.pick answered it; left out, the model on screen.');
+    }
+    // A pick is always of one export: a file named alone was never picked.
+    const pick = typeof exportName === 'string' ? this.picks.find(this.workspace.spec.id, life.document, path, exportName) : null;
+    if (!pick) {
+      throw new FrameRefusal('denied', 'model.build: that model was not chosen for this workspace in the part picker.');
+    }
+    return { model: { path: pick.absPath, exportName: pick.exportName }, file: FramedWorkspace.pickOf(pick)?.path ?? null };
+  }
+
+  /**
+   * What a `model.build` builds the model with, checked here before any
+   * request leaves the page: `params` an object of at most
+   * {@link FRAME_MAX_MODEL_PARAMS} values, each named by a label (or a
+   * `ParamKey` id) of 1 to {@link FRAME_MODEL_NAME_MAX_CHARS} characters and
+   * a string, a finite number, true or false, or a list of strings and
+   * numbers; `configuration` a row's name; `queries` at most
+   * {@link FRAME_MAX_MODEL_QUERIES} of `{ provider, args? }`, each `args` at
+   * most {@link FRAME_MAX_ARGS_BYTES} bytes. Each made anew; refused
+   * (`bad-params`) otherwise.
+   */
+  private static buildValuesOf(values: unknown, configuration: unknown, queries: unknown): Omit<WorkspaceModelRequest, 'model'> {
+    const request: Omit<WorkspaceModelRequest, 'model'> = {};
+    if (values !== undefined) {
+      if (!FramedWorkspace.isRecord(values) || Object.keys(values).length > FRAME_MAX_MODEL_PARAMS) {
+        throw new FrameRefusal('bad-params', `model.build: "params" is an object of at most ${FRAME_MAX_MODEL_PARAMS} values, by parameter label.`);
+      }
+      const given: Record<string, ModelParamValue> = {};
+      for (const [name, value] of Object.entries(values)) {
+        const made = FramedWorkspace.paramValueOf(value);
+        const whole = made !== null && (!Array.isArray(value) || (made as unknown[]).length === value.length);
+        if (name === '' || name.length > FRAME_MODEL_NAME_MAX_CHARS || !whole) {
+          throw new FrameRefusal('bad-params', `model.build: each of "params" is named by a label of 1 to ${FRAME_MODEL_NAME_MAX_CHARS} characters, `
+            + 'and is a string, a finite number, true or false, or a list of strings and numbers.');
+        }
+        given[name] = made;
+      }
+      request.params = given;
+    }
+    if (configuration !== undefined) {
+      if (typeof configuration !== 'string' || configuration === '' || configuration.length > FRAME_MODEL_NAME_MAX_CHARS) {
+        throw new FrameRefusal('bad-params', 'model.build: "configuration" is the name of a row of the model\'s configurations() table, or "Default".');
+      }
+      request.configuration = configuration;
+    }
+    if (queries !== undefined) {
+      if (!Array.isArray(queries) || queries.length > FRAME_MAX_MODEL_QUERIES) {
+        throw new FrameRefusal('bad-params', `model.build: "queries" is a list of at most ${FRAME_MAX_MODEL_QUERIES} { provider, args? }.`);
+      }
+      request.queries = queries.map((query): ModelBuildQuery => {
+        const { provider, args } = FramedWorkspace.record(query, ['provider', 'args']);
+        if (!FramedWorkspace.isId(provider)) {
+          throw new FrameRefusal('bad-params', `model.build: each query's "provider" is a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
+        }
+        if (args !== undefined && FrameJson.size(args, FRAME_MAX_ARGS_BYTES) < 0) {
+          throw new FrameRefusal('bad-params', `model.build: each query's "args" is at most ${FRAME_MAX_ARGS_BYTES} bytes.`);
+        }
+        return args === undefined ? { provider } : { provider, args };
+      });
+    }
+    return request;
+  }
+
+  /**
+   * Build `target` with `request` for the frame of `life`, through the
+   * page's model builds ({@link WorkspaceContext.models}, the host naming the
+   * model on screen and the base each starts from): its number, the frame's
+   * handle, answered at once. The outcome is told as `model-built` when it
+   * comes, a file it was built from changing as `model-changed`; neither
+   * once the frame released the handle or is gone.
+   */
+  private buildModel(life: FrameLife, target: FrameModelTarget, request: Omit<WorkspaceModelRequest, 'model'>): number {
+    life.modelCount += 1;
+    const number = life.modelCount;
+    const holds = (build: ModelBuild) => life === this.life && life.models.get(number)?.build === build;
+    let build: ModelBuild | null = null;
+    build = this.workspace.models.build({ ...(target.model ? { model: target.model } : {}), ...request }, {
+      onChanged: (changed) => {
+        if (holds(changed)) {
+          this.tell('model-changed', { model: number });
+        }
+      },
+    });
+    const held = build;
+    // The model on screen is the file the host named, which the frame may be told from the project's root.
+    life.models.set(number, { build: held, file: target.model ? target.file : this.pathOf(held.request.file) });
+    void held.built.then((outcome) => {
+      if (holds(held)) {
+        this.tell('model-built', FramedWorkspace.builtOf(number, outcome));
+      }
+    });
+    return number;
+  }
+
+  /**
+   * The picture of a model the frame holds, as `model.screenshot` answers
+   * it: drawn off screen from the build's meshes (the page builds it again
+   * if the server let it go), from the named view or {@link MODEL_PICTURE_VIEW},
+   * always framed on the whole model with its background left out (the
+   * flags are taken and change nothing: an off-screen model has no view of
+   * the user's to keep). Refused when the model has nothing to draw.
+   */
+  private modelPicture(life: FrameLife, held: FrameModel, picture: FramedWorkspacePicture): Promise<FrameAnswer> {
+    const view = picture.view ?? MODEL_PICTURE_VIEW;
+    return this.workspace.models.picture(held.build, { width: picture.width, height: picture.height, view }, life.queries.signal).then(
+      (png) => {
+        if (png === null) {
+          throw new FrameRefusal('failed', 'model.screenshot: that model has nothing to draw: it did not build, or built no shape.');
+        }
+        return FramedWorkspace.pictureAnswer(png);
+      },
+      (err) => {
+        throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.screenshot: the picture could not be drawn.'));
+      },
+    );
+  }
+
+  /**
+   * The parameters of a model the frame holds, as `model.parameters`
+   * answers them, in the shape it answers for the model on screen: each
+   * `param()` with the value the build ran with, the rows and the one it
+   * ran with, its unit; `file` the frame's path of the model; `globals`
+   * null (a build does not report the project's parameters as the
+   * Parameters column lists them). Refused for a model that did not build.
+   */
+  private async modelParameters(held: FrameModel): Promise<Record<string, unknown>> {
+    let source: ModelBuildParameters | null;
+    try {
+      source = await this.workspace.models.parameters(held.build);
+    } catch (err) {
+      throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.parameters: the parameters could not be read.'));
+    }
+    const outcome = held.build.outcome;
+    if (!source || !outcome || (outcome.state !== 'rendered' && outcome.state !== 'build-error')) {
+      throw new FrameRefusal('failed', 'model.parameters: that model did not build: it has no parameters to read.');
+    }
+    const told = this.parametersOf({
+      file: null,
+      kind: outcome.kind,
+      unit: source.unit,
+      params: source.params as unknown as FramedWorkspaceParameters['params'],
+      configurations: source.configurations as unknown as FramedWorkspaceParameters['configurations'],
+      globals: null,
+    });
+    return { ...told, file: held.file };
+  }
+
+  /**
+   * A model's outcome as `model-built` tells it (`docs/offscreen-models-plan.md`
+   * 3.1), made anew field by field: the number and the state; of a model
+   * that built, its kind, unit, facts, whether it ran whole, the row it ran
+   * with, the values nothing declared, its bounds, solids, time and each
+   * failed feature's row and message, cut; of one that did not, its
+   * message, cut. Nothing else of the page's outcome: not its file, its
+   * export, its parameters, rows or ids, nor whether it was reused.
+   */
+  private static builtOf(model: number, outcome: ModelBuildOutcome): Record<string, unknown> {
+    const cut = (text: unknown) => String(text ?? '').slice(0, FRAME_MESSAGE_MAX_CHARS);
+    const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+    const texts = (list: unknown) => (Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : null);
+    if (outcome?.state === 'rendered' || outcome?.state === 'build-error') {
+      return {
+        model,
+        state: outcome.state,
+        kind: outcome.kind === 'part' || outcome.kind === 'assembly' ? outcome.kind : null,
+        unit: FramedWorkspace.text(outcome.unit),
+        facts: texts(outcome.facts),
+        complete: outcome.complete === true,
+        configuration: typeof outcome.configuration === 'string' ? outcome.configuration : DEFAULT_CONFIGURATION,
+        unusedParams: texts(outcome.unusedParams) ?? [],
+        bounds: FramedWorkspace.boundsOf(outcome.bounds),
+        solidCount: number(outcome.solidCount),
+        durationMs: number(outcome.durationMs),
+        errors: (Array.isArray(outcome.errors) ? outcome.errors : []).slice(0, FRAME_MAX_MODEL_ERRORS)
+          .map(error => ({ row: cut(error?.row), message: cut(error?.message) })),
+      };
+    }
+    if (outcome?.state === 'compile-error' || outcome?.state === 'refused') {
+      const message = typeof outcome.message === 'string' && outcome.message !== '' ? outcome.message : 'The model could not be built.';
+      return { model, state: outcome.state, message: cut(message) };
+    }
+    return { model, state: 'cancelled' };
+  }
+
+  /** A build's bounds as a frame is told them: `{ min, max }`, each three finite numbers; null for anything else. */
+  private static boundsOf(bounds: unknown): { min: number[]; max: number[] } | null {
+    const corner = (value: unknown) => (Array.isArray(value) && value.length === 3 && value.every(n => typeof n === 'number' && Number.isFinite(n))
+      ? [...value] as number[]
+      : null);
+    if (!FramedWorkspace.isRecord(bounds)) {
+      return null;
+    }
+    const min = corner(bounds.min);
+    const max = corner(bounds.max);
+    return min && max ? { min, max } : null;
+  }
+
+  /** Whether the frame has the focus: it is the page's active element, as a click into it makes it. */
+  private hasFocus(life: FrameLife): boolean {
+    const element = life.frame.element;
+    return element.isConnected && element.ownerDocument.activeElement === element;
+  }
+
+  /**
+   * Open the part picker for the frame of `life`, under the workspace's title.
+   * Answers what the frame is to be told it picked, null when the user
+   * cancelled or the frame is gone; what is answered is granted to the
+   * workspace first. Rejects (`busy`) when the workspace would hold more picks
+   * than it may ({@link WorkspacePicks.MAX}): nothing is granted.
+   */
+  private pickParts(life: FrameLife, options: PartsPickOptions): Promise<FramePick[] | null> {
+    const session = this.deps.parts!.pick({ ...options, workspace: this.workspace.spec.title });
+    life.picker = session;
+    return session.result.then(
+      picks => this.grant(life, session, picks),
+      () => this.grant(life, session, null),
+    );
+  }
+
+  /**
+   * The picker of `session` closed with `picks`: those a frame may be told,
+   * kept as the workspace's grant for the frame's document while the frame is
+   * the one on screen. The frame is not told of its own grant
+   * (`picks-changed`): it is answered. Refused whole (`busy`) past the
+   * workspace's limit, with a sentence that says to remove some first.
+   */
+  private grant(life: FrameLife, session: PartPickSession, picks: readonly PartPick[] | null): FramePick[] | null {
+    if (life.picker === session) {
+      life.picker = null;
+    }
+    if (life !== this.life || !Array.isArray(picks)) {
+      return null;
+    }
+    const told: FramePick[] = [];
+    const kept: PartPick[] = [];
+    for (const pick of picks) {
+      const one = FramedWorkspace.pickOf(pick);
+      if (one) {
+        told.push(one);
+        kept.push(pick);
+      }
+    }
+    if (told.length === 0) {
+      return null;
+    }
+    if (!this.picks.grant(this.workspace.spec.id, life.document, kept, life)) {
+      throw new FrameRefusal('busy', `parts.pick: ${this.workspace.spec.title} can use at most ${WorkspacePicks.MAX} parts here, `
+        + 'and these would take it past that: remove some first (parts.forget, or the list in the workspace\'s title bar), then pick again.');
+    }
+    life.picksTold = JSON.stringify(this.framePicks(life));
+    return told;
+  }
+
+  /** What the frame of `life` may use now, as it is told it: the workspace's picks for its document, each made anew ({@link pickOf}). */
+  private framePicks(life: FrameLife): FramePick[] {
+    return this.picks.list(this.workspace.spec.id, life.document)
+      .map(pick => FramedWorkspace.pickOf(pick))
+      .filter((pick): pick is FramePick => pick !== null);
+  }
+
+  /**
+   * The picks changed, by `origin`: the title bar shows them as they are,
+   * and the frame on screen is told `picks-changed` when what it may use
+   * is not what it knows — unless it made the change itself (its own
+   * `parts.pick`, `parts-picked` or `parts.forget`, which it was answered).
+   */
+  private picksChanged(origin: unknown): void {
+    this.picksMenu.sync();
+    const life = this.life;
+    if (!life || life.token === null || origin === life) {
+      return;
+    }
+    const picked = this.framePicks(life);
+    const told = JSON.stringify(picked);
+    if (told !== life.picksTold) {
+      life.picksTold = told;
+      this.tell('picks-changed', { picked });
+    }
+  }
+
+  /**
+   * A title bar button declared with `pick` was pressed: the picker opens
+   * for the frame on screen, and the frame is told what the user chose. A
+   * press before the frame's hello, with a picker up, or with no picker
+   * lent, does nothing; a cancel tells nothing. A choice past the workspace's
+   * limit is told nobody: the list of what the workspace holds opens, saying
+   * to remove some first.
+   */
+  private pickFromButton(button: string, options: PartsPickOptions): void {
+    const life = this.life;
+    const parts = this.deps.parts;
+    if (!life || life.token === null || !parts || life.picker !== null || parts.picking()) {
+      return;
+    }
+    void this.pickParts(life, options).then(
+      (picked) => {
+        if (picked !== null && life === this.life) {
+          this.tell('parts-picked', { button, picked });
+        }
+      },
+      () => {
+        if (life === this.life) {
+          this.picksMenu.open(FramedWorkspace.fullNote(this.workspace.spec.title));
+        }
+      },
+    );
+  }
+
+  /** What the title bar's list says when the user chose more than the workspace may hold. */
+  static fullNote(title: string): string {
+    return `${title} can use at most ${WorkspacePicks.MAX} parts here. Remove some, then choose again.`;
+  }
+
+  /**
+   * The document a frame's `document.read` or `document.write` reaches: the
+   * file whose tab opened the workspace when the frame was built, while that
+   * tab still holds it. Refused for a frame no document opened, and for a
+   * page that lends no way to reach one.
+   */
+  private documentOf(life: FrameLife, method: string): { file: string; documents: FramedWorkspaceDocuments } {
+    const documents = this.deps.documents;
+    if (!documents || life.document === null) {
+      throw new FrameRefusal('failed', `${method}: this workspace was not opened on a document.`);
+    }
+    if (life.document !== this.workspace.document) {
+      throw new FrameRefusal('failed', `${method}: the document this workspace was opened on is no longer open.`);
+    }
+    return { file: life.document, documents };
+  }
+
+  /** What went wrong, as a sentence for the frame: the error's own, else `fallback`. */
+  private static reasonOf(err: unknown, fallback: string): string {
+    const reason = err instanceof Error && err.message !== '' ? err.message : fallback;
+    return reason.slice(0, FRAME_MESSAGE_MAX_CHARS);
+  }
+
+  /**
+   * The params of `parts.pick` as options: `kinds` a list of `part` and
+   * `assembly` (default both), `multiple` and `quantities` true or false
+   * (default false), `hint` a line of text, cut. No params is every
+   * default. Refused otherwise.
+   */
+  private static pickOptions(params: unknown): PartsPickOptions {
+    const { kinds, multiple, quantities, hint } = FramedWorkspace.record(params === null ? {} : params, ['kinds', 'multiple', 'quantities', 'hint']);
+    if (kinds !== undefined && (!Array.isArray(kinds) || kinds.length === 0 || !kinds.every(kind => kind === 'part' || kind === 'assembly'))) {
+      throw new FrameRefusal('bad-params', 'parts.pick: "kinds" is a list of "part" and "assembly", not empty.');
+    }
+    for (const flag of [multiple, quantities]) {
+      if (flag !== undefined && typeof flag !== 'boolean') {
+        throw new FrameRefusal('bad-params', 'parts.pick: "multiple" and "quantities" are true or false.');
+      }
+    }
+    if (hint !== undefined && typeof hint !== 'string') {
+      throw new FrameRefusal('bad-params', 'parts.pick: "hint" is the line the picker shows, a string.');
+    }
+    return {
+      kinds: kinds === undefined ? [...PICK_KINDS] : PICK_KINDS.filter(kind => (kinds as unknown[]).includes(kind)),
+      multiple: multiple === true,
+      quantities: quantities === true,
+      hint: FramedWorkspace.hintOf(hint),
+    };
+  }
+
+  /**
+   * A title bar button's `pick`, as the manifest declares it, read
+   * leniently: what it holds of `kinds` (both when nothing), `multiple`,
+   * `quantities` and `hint`; null for one that is not an object.
+   */
+  static buttonPickOf(raw: unknown): PartsPickOptions | null {
+    if (!FramedWorkspace.isRecord(raw)) {
+      return null;
+    }
+    const kinds = Array.isArray(raw.kinds) ? PICK_KINDS.filter(kind => (raw.kinds as unknown[]).includes(kind)) : [];
+    return {
+      kinds: kinds.length > 0 ? kinds : [...PICK_KINDS],
+      multiple: raw.multiple === true,
+      quantities: raw.quantities === true,
+      hint: FramedWorkspace.hintOf(raw.hint),
+    };
+  }
+
+  /** A picker's hint on one line, cut to its limit; null for none. */
+  private static hintOf(hint: unknown): string | null {
+    const text = typeof hint === 'string' ? FramedWorkspace.oneLine(hint).slice(0, FRAME_HINT_MAX_CHARS) : '';
+    return text === '' ? null : text;
+  }
+
+  /**
+   * A pick as its frame is told it, made anew of its fields: never its
+   * absolute path or its package. Null for one whose path is not relative,
+   * climbs, or is not a path at all.
+   */
+  private static pickOf(pick: PartPick): FramePick | null {
+    const { path, exportName, kind, name, quantity } = pick ?? ({} as PartPick);
+    if (!FramedWorkspace.isRelative(path) || typeof exportName !== 'string' || exportName === '' || (kind !== 'part' && kind !== 'assembly')) {
+      return null;
+    }
+    const told: FramePick = { path, exportName, kind, name: typeof name === 'string' && name !== '' ? name : exportName };
+    if (Number.isSafeInteger(quantity) && (quantity as number) > 0) {
+      told.quantity = quantity;
+    }
+    return told;
+  }
+
+  /** What `parts.describe` answers: the pick as its frame knows it, and the description, made anew field by field. */
+  private static descriptionOf(pick: PartPick, description: PartDescription): Record<string, unknown> {
+    const told = FramedWorkspace.pickOf(pick)!;
+    const text = (value: unknown) => (typeof value === 'string' ? value : null);
+    const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+    const parameters = (Array.isArray(description?.parameters) ? description.parameters : []).map((parameter) => {
+      const made: Record<string, unknown> = { name: String(parameter.name), value: parameter.value ?? null, type: String(parameter.type) };
+      for (const key of ['min', 'max', 'step'] as const) {
+        if (number(parameter[key]) !== undefined) {
+          made[key] = parameter[key];
+        }
+      }
+      if (Array.isArray(parameter.options)) {
+        made.options = parameter.options.map(option => ({ label: String(option.label), value: option.value }));
+      }
+      if (typeof parameter.description === 'string') {
+        made.description = parameter.description;
+      }
+      if (typeof parameter.group === 'string') {
+        made.group = parameter.group;
+      }
+      return made;
+    });
+    const configurations = (Array.isArray(description?.configurations) ? description.configurations : []).map(row => ({
+      name: String(row.name),
+      values: FramedWorkspace.isRecord(row.values) ? { ...row.values } : {},
+    }));
+    const thumbnail = text(description?.thumbnail);
+    return {
+      path: told.path,
+      exportName: told.exportName,
+      kind: told.kind,
+      name: told.name,
+      package: pick.package ? { name: String(pick.package.name), version: String(pick.package.version) } : null,
+      unit: text(description?.unit),
+      parameters,
+      configurations,
+      thumbnail: thumbnail !== null && thumbnail.startsWith('data:image/png;base64,') ? thumbnail : null,
+    };
+  }
+
+  /** End the pick the frame holds, if it holds one. The frame is not told: it asked, or it is gone. */
+  private static endPick(life: FrameLife): void {
+    const pick = life.pick;
+    life.pick = null;
+    pick?.session.end();
+  }
+
+  /** The entries of a `model.highlight`, each made anew of the fields {@link LiveHighlightEntry} has; refused when it is anything else. */
+  private static highlights(entries: unknown): LiveHighlightEntry[] {
+    if (!Array.isArray(entries) || entries.length > FRAME_MAX_HIGHLIGHTS) {
+      throw new FrameRefusal('bad-params', `model.highlight: "entries" is a list of at most ${FRAME_MAX_HIGHLIGHTS}.`);
+    }
+    return entries.map((entry) => {
+      const { shapeId, kind, index, instanceId, color, dim } = FramedWorkspace.record(entry, HIGHLIGHT_FIELDS);
+      if (!FramedWorkspace.isId(shapeId) || (kind !== 'face' && kind !== 'edge') || !Number.isSafeInteger(index) || (index as number) < 0) {
+        throw new FrameRefusal('bad-params', 'model.highlight: an entry is { shapeId, kind: "face" or "edge", index }, the index a whole number from 0.');
+      }
+      if (instanceId !== undefined && !FramedWorkspace.isId(instanceId)) {
+        throw new FrameRefusal('bad-params', 'model.highlight: "instanceId" is a string that is not empty.');
+      }
+      if (color !== undefined && (typeof color !== 'string' || !HEX_COLOR.test(color))) {
+        throw new FrameRefusal('bad-params', 'model.highlight: "color" is a hex colour, #rgb or #rrggbb.');
+      }
+      if (dim !== undefined && typeof dim !== 'boolean') {
+        throw new FrameRefusal('bad-params', 'model.highlight: "dim" is true or false.');
+      }
+      const made: LiveHighlightEntry = { shapeId, kind, index: index as number };
+      if (typeof instanceId === 'string') {
+        made.instanceId = instanceId;
+      }
+      if (typeof color === 'string') {
+        made.color = color;
+      }
+      if (typeof dim === 'boolean') {
+        made.dim = dim;
+      }
+      return made;
+    });
+  }
+
+  /** The selection as a frame is told it: each entry made anew of its three fields. */
+  private static selectionOf(selection: readonly WorkspaceSelection[]): WorkspaceSelection[] {
+    const told: WorkspaceSelection[] = [];
+    for (const entry of selection) {
+      const sub = FramedWorkspace.subOf(entry.sub);
+      if (typeof entry.shapeId === 'string' && sub && (sub.type === 'face' || sub.type === 'edge')) {
+        told.push({ shapeId: entry.shapeId, sub: { type: sub.type, index: sub.index }, instanceId: FramedWorkspace.text(entry.instanceId) });
+      }
+    }
+    return told;
+  }
+
+  /** What of a shape was hit, as a frame is told it: its type and index, nothing else it carries. */
+  private static subOf(sub: SubSelection | null | undefined): { type: string; index: number } | null {
+    if (!sub || typeof sub.type !== 'string' || !Number.isSafeInteger(sub.index)) {
+      return null;
+    }
+    return { type: sub.type, index: sub.index };
+  }
+
+  /** A string as it is; anything else null. */
+  private static text(value: unknown): string | null {
+    return typeof value === 'string' ? value : null;
+  }
+
+  /** A string on one line: control characters and runs of white space are one space each, none at the ends. */
+  private static oneLine(text: string): string {
+    return text.replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, ' ').trim();
+  }
+
+  /** A provider's, an output's or a shape's id: a string that is not empty and not long. */
+  private static isId(value: unknown): value is string {
+    return typeof value === 'string' && value !== '' && value.length <= FRAME_ID_MAX_CHARS;
+  }
+
+  /** What the frame kept through `state.set` or `session.set`: one object under {@link VALUES_KEY}, read as plain JSON; empty when there is none or it is not one. */
+  private values(store: { get<T>(key: string, fallback: T): T }): Record<string, unknown> {
+    const kept = FrameJson.read(store.get<unknown>(VALUES_KEY, null), FRAME_MAX_STATE_BYTES)?.value;
+    return FramedWorkspace.isRecord(kept) ? kept : {};
+  }
+
+  /**
+   * `values` with the `{ key, value }` of a `state.set` or `session.set`
+   * request in it. Refused: a key that is not a short string, no value, and
+   * a value that takes the whole past {@link FRAME_MAX_STATE_BYTES}.
+   */
+  private static withValue(method: string, values: Record<string, unknown>, params: unknown): Record<string, unknown> {
+    const record = FramedWorkspace.record(params, ['key', 'value']);
+    const { key } = record;
+    if (typeof key !== 'string' || key === '' || key.length > FRAME_KEY_MAX_CHARS || key === '__proto__') {
+      throw new FrameRefusal('bad-params', `${method}: "key" is a string of 1 to ${FRAME_KEY_MAX_CHARS} characters.`);
+    }
+    if (!Object.hasOwn(record, 'value')) {
+      throw new FrameRefusal('bad-params', `${method}: "value" is missing; null clears a key.`);
+    }
+    const next = { ...values, [key]: record.value };
+    if (FrameJson.size(next, FRAME_MAX_STATE_BYTES) < 0) {
+      throw new FrameRefusal('bad-params', `${method}: the workspace would keep more than ${FRAME_MAX_STATE_BYTES} bytes.`);
+    }
+    return next;
+  }
+
+  /** `params` (or an entry of a list in it) as an object holding no key but `keys`; refused otherwise. */
+  private static record(params: unknown, keys: readonly string[]): Record<string, unknown> {
+    if (!FramedWorkspace.isRecord(params)) {
+      throw new FrameRefusal('bad-params', 'An object was expected: "params", or an entry of a list in it.');
+    }
+    for (const key of Object.keys(params)) {
+      if (!keys.includes(key)) {
+        throw new FrameRefusal('bad-params', `A field this method does not read: "${key.slice(0, FRAME_KEY_MAX_CHARS)}".`);
+      }
+    }
+    return params;
+  }
+
+  private static isRecord(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+  }
+
+  /** A value as a frame may be handed it (what a workspace was opened with, the last render): plain JSON of at most `maxBytes`, or null. */
+  private static plain(value: unknown, maxBytes = FRAME_MAX_MESSAGE_BYTES): unknown {
+    return FrameJson.read(value, maxBytes)?.value ?? null;
+  }
+
+  /** A theme's three fields and nothing else, its variables as strings. */
+  private static themeOf(theme: FrameTheme): FrameTheme {
+    const vars: Record<string, string> = {};
+    for (const [name, value] of Object.entries(theme.vars ?? {})) {
+      if (name.startsWith('--') && typeof value === 'string') {
+        vars[name] = value;
+      }
+    }
+    return { name: String(theme.name), scheme: theme.scheme === 'light' ? 'light' : 'dark', vars };
+  }
+}

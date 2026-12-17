@@ -6,7 +6,7 @@ import { FluidCadServer } from '../src/fluidcad-server/index.ts';
 import { LocalSceneHost } from '../src/host/local-scene-host.ts';
 import type { SceneRenderedData } from '../src/fluidcad-server/render-types.ts';
 
-// A generator's code changed in a plain workspace module — a helper its
+// A generator's code changed in a plain project module — a helper its
 // class imports, no `*.feature.js` in sight — with the insert's values
 // untouched: the save's re-render rebuilds the generated part, and neither
 // the previous render's compare nor the generated-part cache (which outlives
@@ -14,7 +14,7 @@ import type { SceneRenderedData } from '../src/fluidcad-server/render-types.ts';
 // its type and inputs, which a code-only edit changes neither of; the
 // module graph's importers carry the save to the module that defines the
 // generated assembly, and the engine gives that definition a new code
-// version. Over a real workspace, as the watcher drives it (index.ts): note
+// version. Over a real project, as the watcher drives it (index.ts): note
 // the file, then re-render when the render is behind.
 
 /** The crate's depth, from a helper module. */
@@ -130,7 +130,7 @@ function render(width = 20, trailer = ''): Promise<SceneRenderedData | null> {
   return server.updateLiveCode(at('shop.assembly.js'), shopSource(width, trailer));
 }
 
-/** Save a workspace file as the watcher sees it: the server hears of it, then the model renders again when it is behind. */
+/** Save a project file as the watcher sees it: the server hears of it, then the model renders again when it is behind. */
 async function save(rel: string, content: string, width = 20): Promise<{ noted: boolean; rendered: SceneRenderedData | null }> {
   write(rel, content);
   const noted = server.noteFileChange(at(rel));
@@ -237,7 +237,7 @@ function renderGears(radius = 10, trailer = ''): Promise<SceneRenderedData | nul
   return server.updateLiveCode(at('gears.assembly.js'), gearsSource(radius, trailer));
 }
 
-/** Save a workspace file as the watcher sees it, then re-render the disc model when it is behind. */
+/** Save a project file as the watcher sees it, then re-render the disc model when it is behind. */
 async function saveForGears(rel: string, content: string, radius = 10): Promise<{ noted: boolean; rendered: SceneRenderedData | null }> {
   write(rel, content);
   const noted = server.noteFileChange(at(rel));

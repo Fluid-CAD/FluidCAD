@@ -1,5 +1,5 @@
 import { Router, type Response } from 'express';
-import { sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
+import { sceneFactFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
 import type { FluidCadServer, SceneRenderedData } from '../fluidcad-server/index.ts';
 import type { FeatureEditDispatcher } from '../edit-dispatch.ts';
 import type { ApplyFeatureEditSpec } from '../apply-feature-edit/index.ts';
@@ -392,6 +392,7 @@ export function sceneRenderedBroadcaster(
       properties: data.properties,
       ...(data.configurations ? { configurations: data.configurations } : {}),
       ...(data.assembly ? { assembly: data.assembly } : {}),
+      ...sceneFactFields(data),
     });
   };
 }

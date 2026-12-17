@@ -1,0 +1,58 @@
+---
+sidebar_position: 2
+title: "tab"
+description: "Makes a flat wall of sheet metal from the last sketch: its closed profile filled, as thick as the part's rules say."
+---
+
+import tab_basicExample from '!!raw-loader!../../_examples/tab-basic.js';
+import CodeBlock from '@theme/CodeBlock';
+
+# tab()
+
+Makes a flat wall of sheet metal from the last sketch: its closed
+profile filled, as thick as the part's rules say.
+
+**Returns**: [**`Tab`**](/docs/api/types/tab)
+
+:::tip
+See the [guide](/docs/sheet-metal/tab) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+tab(): Tab
+```
+
+Makes a flat wall of sheet metal from the last sketch: its closed
+profile filled, as thick as the part's rules say.
+
+---
+
+```ts
+tab(profile: SceneObject): Tab
+```
+
+Makes a flat wall of sheet metal from a closed sketch profile, as thick
+as the part's rules say (`sheetMetal()`); it takes no thickness of its
+own. The first tab of a part is its base. The thickness goes along the
+sketch plane's normal: chain `.flip()` for the other side,
+`.symmetric()` for half to each side.
+
+A tab whose sketch was drawn on a wall of a sheet metal part
+(`sketch(wall.endFaces(), …)`) is added inside that wall's thickness
+and merges with it: the wall grows an ear. It may bridge two walls
+lying in the same plane.
+
+The tab is fused with the bodies it touches: chain `.new()` to keep it
+apart, `.scope(…)` to limit what it fuses with, `.region(…)` to fill
+only some regions of the sketch, `.rules(sm)` to follow other rules
+than the nearest `sheetMetal()` before it.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `profile` | [SceneObject](/docs/api/types/scene-object) | A sketch with a closed profile; holes are allowed. |
+
+## Examples
+
+<CodeBlock language="js">{tab_basicExample}</CodeBlock>

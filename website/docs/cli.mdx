@@ -5,7 +5,7 @@ title: "CLI Reference"
 
 # CLI Reference
 
-FluidCAD ships a command-line tool alongside the library. It opens FluidCAD's start screen in your browser, scaffolds a project, opens one project in your browser, writes STEP/STL/PNG files without opening the UI, and exposes the MCP server that lets AI agents drive your workspace.
+FluidCAD ships a command-line tool alongside the library. It opens FluidCAD's start screen in your browser, scaffolds a project, opens one project in your browser, writes STEP/STL/PNG files without opening the UI, checks a model for parts that overlap, and exposes the MCP server that lets AI agents drive your project.
 
 FluidCAD is installed per-project, so the CLI is run through `npx` from inside the project:
 
@@ -25,12 +25,13 @@ A global install (`npm install -g fluidcad`) is not supported — the engine and
 |---------|--------------|
 | [`fluidcad`](#fluidcad) | Open the start screen in the browser: your projects, new projects, and the engine each one runs on |
 | [`fluidcad init`](#fluidcad-init) | Scaffold a new project in the current directory, or a new package with `--package` |
-| [`fluidcad serve`](#fluidcad-serve) | Open one project in the browser and watch its workspace |
+| [`fluidcad serve`](#fluidcad-serve) | Open one project in the browser and watch its files |
 | [`fluidcad export step`](#fluidcad-export-step) | Write a STEP file |
 | [`fluidcad export stl`](#fluidcad-export-stl) | Write an STL mesh |
-| [`fluidcad export dxf`](#fluidcad-export-dxf) | Write a 2D drawing of one view as a DXF file |
-| [`fluidcad export svg`](#fluidcad-export-svg) | Write a 2D drawing of one view as an SVG file |
+| [`fluidcad export dxf`](#fluidcad-export-dxf) | Write a 2D drawing of one view, or the [flat pattern](#flat-patterns) of each sheet metal part, as a DXF file |
+| [`fluidcad export svg`](#fluidcad-export-svg) | Write a 2D drawing of one view, or the [flat pattern](#flat-patterns) of each sheet metal part, as an SVG file |
 | [`fluidcad export png`](#fluidcad-export-png) | Capture a PNG of the viewport |
+| [`fluidcad interfere`](#fluidcad-interfere) | Check the model for parts or assembly instances that occupy the same space |
 | [`fluidcad package init`](#fluidcad-package-init) | Make this project a package: write the `package` block of `fluidcad.json` |
 | [`fluidcad version`](#fluidcad-version) | Raise the package's version |
 | [`fluidcad pack`](#fluidcad-pack) | Pack the package into a `.fluidpkg` file to look at, without publishing it |
@@ -252,7 +253,7 @@ npx fluidcad serve
 
 Opens FluidCAD in your browser: the 3D viewport, every interactive modelling
 tool, and a code editor. It renders the model you had open last (or the first
-`.fluid.js` it finds in a new project) and watches the workspace, so an edit
+`.fluid.js` it finds in a new project) and watches the project, so an edit
 made anywhere — the in-page editor, your own editor, an AI agent through MCP —
 rebuilds the model. Press `Ctrl+C` to stop.
 
@@ -263,14 +264,14 @@ scripts. It also pairs with your own editor: see
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `-w, --workspace <path>` | Path to your project | Current directory |
+| `--project <path>` | Path to your project | Current directory |
 | `-p, --port <port>` | Server port — if it's taken, the first free port above it is used | `3100` |
 | `--no-open` | Don't launch a browser — for CI and remote sessions | _opens by default_ |
 
 ```bash
 npx fluidcad serve                     # open FluidCAD in your browser
 npx fluidcad serve --no-open           # start the server only (CI, SSH)
-npx fluidcad serve -w ./my-app         # serve a project in another directory
+npx fluidcad serve --project ./my-app  # serve a project in another directory
 npx fluidcad serve -p 4000             # start at port 4000 (4001, 4002, … if busy)
 ```
 
@@ -294,15 +295,16 @@ npx fluidcad export stl --resolution fine -o parts/bracket.stl
 npx fluidcad export dxf --plane top               # the top view → <entry>-top.dxf
 npx fluidcad export svg --plane front             # the front view → <entry>-front.svg
 npx fluidcad export png --view front --open
+npx fluidcad export dxf --output flat-pattern     # every sheet metal part unfolded → <entry>-flat.dxf
 ```
 
-Writes a STEP, STL, DXF, SVG, or PNG file straight from the terminal — the same exports the [Export dialog](/docs/import-export/export) produces, without opening the UI.
+Writes a STEP, STL, DXF, SVG, or PNG file straight from the terminal — the same exports the [Export dialog](/docs/import-export/export) produces, without opening the UI — or one of the engine's [outputs](#outputs), such as a sheet metal part's flat pattern.
 
 ### How the model gets rendered
 
 The CLI works in one of two modes, chosen automatically:
 
-- **Attached** — a FluidCAD server is already running for the workspace (started by `fluidcad serve` or an editor extension). The CLI finds it through `.fluidcad/instance.json` and exports **the scene that server is currently showing**. Nothing is re-rendered, and no second server is started.
+- **Attached** — a FluidCAD server is already running for the project (started by `fluidcad serve` or an editor extension). The CLI finds it through `.fluidcad/instance.json` and exports **the scene that server is currently showing**. Nothing is re-rendered, and no second server is started.
 - **Ephemeral** — nothing is running. The CLI forks its own server on a free port, renders your entry file, exports, and shuts the server down again.
 
 Because an attached server's scene wins, passing `--entry` while one is running only prints a warning — what the server shows is what gets exported. Stop the server to export a different file.
@@ -313,13 +315,16 @@ These apply to all five formats:
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `-w, --workspace <path>` | Path to your project | Current directory |
-| `-e, --entry <file>` | Which `.fluid.js` to render | The workspace's only one |
+| `--project <path>` | Path to your project | Current directory |
+| `-e, --entry <file>` | Which `.fluid.js` to render | The project's only one |
 | `-o, --out <path>` | Output file | `<entry>.<ext>` in the current directory (`dxf` and `svg`: `<entry>-<view>.<ext>`) |
 | `-p, --port <port>` | Export from the running server on this port instead of discovering one | Auto-discovered |
 | `--timeout <sec>` | Seconds to wait for the server (and, for `png`, for a browser) | `60` |
+| `--output <id>` | Write one of the engine's [outputs](#outputs) instead of the model | — |
+| `--option <name=value>` | With `--output`: set one of its options. Repeatable | The output's defaults |
+| `--list-outputs` | Print the engine's outputs, with their formats and options, and exit | — |
 
-If the workspace holds more than one `.fluid.js` file, `--entry` is required — the CLI won't guess.
+If the project holds more than one `.fluid.js` file, `--entry` is required — the CLI won't guess.
 
 ### `fluidcad export step`
 
@@ -364,13 +369,18 @@ Writes a 2D drawing: the model as it looks from one side, drawn flat on a standa
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `--plane <name>` | The plane the model is drawn on, by view name or axis name. Required | — |
+| `--plane <name>` | The plane the model is drawn on, by view name or axis name. Required, unless `--flat` | — |
 | `--hidden-lines` | Draw the edges behind the model too, dashed, on the `HIDDEN` layer | _off_ |
 | `--tangent-edges` | Draw smooth edges, such as a fillet's borders, on the `TANGENT` layer | _off_ |
 | `--shapes <ids...>` | Draw a subset of the scene's shapes | Every solid and surface (an assembly: the [whole assembly](#assemblies)) |
 | `--list-shapes` | Print the scene's shapes and exit without exporting | — |
 | `--configuration <name>` | Draw this [configuration](/docs/part/configurations) (`Default` for the `param()` literals) | The one on screen |
 | `--all-configurations` | Write one file per configuration: `<model>-<view>.dxf` for Default, `<model>-<Row>-<view>.dxf` per row | — |
+| `--flat` | Write the [flat pattern](#flat-patterns) of every sheet metal part instead of a view, one file each; on an assembly each part it inserts once. The same as `--output flat-pattern` | _off_ |
+| `--manifest` | With `--flat`: also write the [manifest](#the-manifest), a JSON list of the files with each part's quantity, material and properties | _off_ |
+| `--slabs` | With `--flat`: also write the [plain slabs](#plain-slabs), the flat plates that were not built with the sheet metal tools | _off_ |
+| `--layer <kind=changes>` | With `--flat`: change one kind of line's layer for this export. Repeatable | The project's table |
+| `--bend-lines <on\|off>` | With `--flat`: write the bend lines or leave them out. The same as `--option bendLines=on` or `off` | The project's table |
 
 `--plane` takes one of six planes, each under two names:
 
@@ -397,7 +407,7 @@ Writes the same 2D drawing as [`export dxf`](#fluidcad-export-dxf), as an SVG si
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `--plane <name>` | The plane the model is drawn on, by view name or axis name, as for [`export dxf`](#fluidcad-export-dxf). Required | — |
+| `--plane <name>` | The plane the model is drawn on, by view name or axis name, as for [`export dxf`](#fluidcad-export-dxf). Required, unless `--flat` | — |
 | `--hidden-lines` | Draw the edges behind the model too, dashed, in the `hidden` group | _off_ |
 | `--tangent-edges` | Draw smooth edges, such as a fillet's borders, in the `tangent` group | _off_ |
 | `--stroke-width <mm>` | Width of the lines on paper, in millimetres | `0.25` |
@@ -406,6 +416,7 @@ Writes the same 2D drawing as [`export dxf`](#fluidcad-export-dxf), as an SVG si
 | `--list-shapes` | Print the scene's shapes and exit without exporting | — |
 | `--configuration <name>` | Draw this [configuration](/docs/part/configurations) (`Default` for the `param()` literals) | The one on screen |
 | `--all-configurations` | Write one file per configuration: `<model>-<view>.svg` for Default, `<model>-<Row>-<view>.svg` per row | — |
+| `--flat`, `--manifest`, `--slabs`, `--layer`, `--bend-lines` | The [flat pattern](#flat-patterns), as for `export dxf`; `--stroke-width` and `--margin` set its page too | — |
 
 ```bash
 npx fluidcad export svg --plane top                        # bracket-top.svg
@@ -414,6 +425,140 @@ npx fluidcad export svg --plane top --stroke-width 0.01 --margin 0 -o build/brac
 ```
 
 The file name follows the view as for `export dxf`, and an assembly file cannot be drawn as a whole yet: pass `--shapes` to draw one of its parts.
+
+### Flat patterns
+
+`export dxf --flat` and `export svg --flat` write the [flat pattern](/docs/sheet-metal/flat-pattern) of every sheet metal part of the model, one file each, as the [export dialog](/docs/import-export/export#flat-pattern) does with **All sheet metal parts**. The flat pattern is an [output](#outputs), `flat-pattern`, and `--flat` is short for `--output flat-pattern`: the two write the same files.
+
+```bash
+npx fluidcad export dxf --flat                                   # tray-flat.dxf
+npx fluidcad export svg --flat -o build/parts.svg                # build/parts-l-bracket.svg, build/parts-u-channel.svg
+npx fluidcad export dxf --flat --layer outer=name:CUT,color:6 --layer inner=name:CUT,color:6
+npx fluidcad export dxf --flat --layer bend-extent=export:on --bend-lines off
+npx fluidcad export dxf --output flat-pattern --option bendLines=off    # the same as --flat --bend-lines off
+```
+
+Without `-o`, a file is named `<model>-flat.dxf`, or `<model>-<part>-flat.dxf` when the model has several sheet metal parts. With `-o` and one part, the file is that path; with several, the path minus its extension is the base name and each part's name follows it. Each flat is seen from above with the part's first wall fixed, its sketch-plane side on the bench. Another face is chosen in the app, with **Set Face** in the [flat pane](/docs/sheet-metal/flat-pattern#choosing-the-fixed-wall), and applies to exports from the app only. A part that cannot be unfolded fails the export with its message, and no file is written.
+
+The layers are the project's table (saved by the export dialog in `fluidcad.json`), over the defaults. `--layer` changes one kind for this export and may be given once per kind:
+
+| Kind | Default layer | Keys |
+|------|---------------|------|
+| `outer` | `OUTER`, color 7, continuous | `name:<text>` |
+| `inner` | `INNER`, color 7, continuous | `color:<1-255>` (an AutoCAD Color Index) |
+| `bend-up` | `BEND_UP`, color 5, dashed | `linetype:continuous`, `dashed` or `chain` |
+| `bend-down` | `BEND_DOWN`, color 1, dashed | `export:on` or `off` |
+| `bend-extent` | `BEND_EXTENT`, color 8, continuous, not exported | |
+
+`--bend-lines off` leaves out both bend lines, as `--layer bend-up=export:off --layer bend-down=export:off` would. `--plane`, `--hidden-lines`, `--tangent-edges`, `--shapes`, `--list-shapes`, `--configuration` and `--all-configurations` are views of the model and are refused with `--flat`.
+
+The flat pattern's options, as [`--list-outputs`](#outputs) names them, are `layers`, `bendLines`, `strokeWidth` and `margin`. `--layer` sets `layers`, `--bend-lines` sets `bendLines`, and an SVG's `--stroke-width` and `--margin` set the last two; `--option bendLines=off`, `--option strokeWidth=0.5` and `--option margin=2` set the same. An option set both ways is refused.
+
+#### An assembly's flats
+
+On an assembly file, `--flat` writes each sheet metal part the assembly inserts once, however many times it is inserted, in the part's own frame and on its default face. A part inserted with a [configuration](/docs/assembly/configurations) is a part of its own, named after both, and a part a sub-assembly inserts counts with the rest:
+
+```bash
+npx fluidcad export dxf --flat              # rig-tray-flat.dxf, rig-tray-long-flat.dxf, rig-plate-flat.dxf
+```
+
+Each line of the CLI's report gives the quantity: `Wrote …/rig-tray-flat.dxf (… bytes, flat pattern of tray, quantity 2)`. Only sheet metal parts have a flat pattern; the assembly's other parts are left out.
+
+#### The manifest
+
+`--manifest` writes, after the flat patterns, a JSON file that lists them: `<model>-flat-manifest.json`, or with `-o` the path minus its extension then `-manifest.json`. It works on a part file too, with a quantity of 1.
+
+```bash
+npx fluidcad export dxf --flat --manifest                     # rig-*-flat.dxf, rig-flat-manifest.json
+npx fluidcad export svg --flat --manifest -o build/rig.svg    # build/rig-tray.svg, …, build/rig-manifest.json
+```
+
+```json
+{
+  "unit": "mm",
+  "parts": [
+    {
+      "part": "tray",
+      "file": "rig-tray-flat.dxf",
+      "quantity": 2,
+      "instances": [{ "id": "inst-0", "name": "tray" }, { "id": "inst-1", "name": "right tray" }],
+      "material": "fluidcad-steel-1020",
+      "properties": { "finish": "powder" },
+      "thickness": 2,
+      "size": { "width": 133.1106, "height": 93.1106 },
+      "origin": [-16.5553, -16.5553]
+    }
+  ]
+}
+```
+
+Each row gives the part's file as the CLI wrote it, relative to the manifest; the quantity (on an assembly the number of its instances, nested sub-assemblies and replicas counted) and the instances; the part's [material](/docs/part/part-definition#material) or `null`; its [`property()`](/docs/part/property) values; the sheet thickness; the flat's size; and `origin`, where the flat's lower-left corner sits from the part's own origin along the flat's x and y. Adding `origin` to a point of the flat file gives the point in the part's frame, seen from above the fixed face. `configuration` is added for a part inserted with one.
+
+The manifest is the output `flat-manifest`, format `json`: `fluidcad export json --output flat-manifest` writes it alone, its `files` option (`dxf` or `svg`) naming the files as the engine would.
+
+#### Plain slabs
+
+A flat plate that was modelled with ordinary features, such as a laser-cut panel extruded from its outline, is not a sheet metal part, and `--flat` leaves it out. `--slabs` writes such plates too. A plain slab is a solid with two parallel flat sides and every other face square to them: its flat pattern is its outline with its holes, notches and fingers, and it has no bend line.
+
+```bash
+npx fluidcad export dxf --flat --slabs                  # panel-flat.dxf
+npx fluidcad export dxf --flat --slabs --manifest       # box-side-flat.dxf, box-base-flat.dxf, box-flat-manifest.json
+npx fluidcad export json --output flat-manifest --slabs # the manifest alone
+```
+
+A plate is named after its part, or outside a part after the feature that made it (`Extrude 1`). On an assembly each plate is written once with its quantity, as a sheet metal part is, and the manifest gives each one's thickness as it was measured on the model. The model's sheet metal parts are written as they are without `--slabs`.
+
+With `--slabs` every solid of the model is looked at, and one that is not a flat plate is left out with a note that says why:
+
+```text
+Note: standoff is left out: This body is not a flat sheet: it has rounded faces that do not run straight through it, as a bend or a rounded edge has.
+```
+
+The reasons are a face tilted against the plate (a taper, a draft, a chamfer), a step or a pocket that is not cut through, a curved face that does not run straight through the plate (a bend, a rounded edge, a countersink), and a body thicker than it is wide (a rod, a standoff). A bent part has a flat pattern only when it is built with the [sheet metal tools](/docs/sheet-metal/flat-pattern). The export fails when the model has no flat plate and no sheet metal part at all.
+
+`--slabs` is the `slabs` argument of the `flat-pattern` and `flat-manifest` outputs.
+
+### Outputs
+
+An output is a kind of file the engine writes from the model, besides the exports above. FluidCAD has two: the [flat pattern](#flat-patterns), with the id `flat-pattern`, and its [manifest](#the-manifest), `flat-manifest`; an installed [package](/docs/packages) may add more. `--list-outputs` prints the ones the engine has, each with its formats and options:
+
+```bash
+npx fluidcad export --list-outputs          # every output
+npx fluidcad export dxf --list-outputs      # the outputs that write DXF
+```
+
+```text
+2 outputs:
+
+  flat-manifest  Flat pattern manifest
+    The flat pattern files as a JSON list: each part's file, quantity, material, properties, thickness, size and origin
+    Formats: json. Written from a part or an assembly.
+    Options:
+      files  Flat pattern files: one of dxf, svg, default dxf.
+
+  flat-pattern  Flat pattern
+    A sheet metal part unfolded: its outline, cut-outs and bend lines, each on its own layer
+    Formats: dxf, svg. Written from a part or an assembly.
+    Options:
+      layers       Layers: a layer table of outer, inner, bend-up, bend-down, bend-extent. Also --layer kind=changes.
+      bendLines    Bend lines: on or off, default on. Also --bend-lines on|off.
+      strokeWidth  Stroke width: a number in mm, default 0.25, SVG only. Also --stroke-width <mm>.
+      margin       Margin: a number in mm, default 5, SVG only. Also --margin <mm>.
+
+Write one with: fluidcad export <format> --output <id> [--option name=value ...]
+```
+
+`--output <id>` writes one, in the format given before it. `--option <name>=<value>` sets one of its options, and may be given once per option:
+
+```bash
+npx fluidcad export dxf --output flat-pattern --option bendLines=off
+npx fluidcad export svg --output flat-pattern --option strokeWidth=0.5 --option margin=2
+npx fluidcad export json --output <id> -o build/<file>.json     # a format with no command of its own
+```
+
+A value is read as its option's type: a number, `on` or `off`, or one of its choices, by value or by label. An option left out keeps its default. An id the engine does not list, a format the output does not write and an option it does not have are refused, with what it has. Without `-o`, the engine names the file. The flags of a view, a selection or a mesh (`--plane`, `--shapes`, `--resolution`, `--configuration`, …) are refused with `--output`: an output writes what it writes, and takes its options with `--option`.
+
+A server started by a FluidCAD older than outputs lists none. It still writes the flat pattern, with `--flat` or `--output flat-pattern`.
 
 ### Picking shapes
 
@@ -505,6 +650,83 @@ If a server is already attached and no browser is on it, the command fails immed
 
 ---
 
+## `fluidcad interfere`
+
+```bash
+npx fluidcad interfere                            # every part against every other
+npx fluidcad interfere -e enclosure.assembly.js --tolerance 0.01
+npx fluidcad interfere --instances inst-0,inst-1   # only these two instances
+npx fluidcad interfere --json > interference.json
+```
+
+Checks the model for interference: two parts, or two instances of an assembly, that occupy the same space. The check is exact, on the solids themselves, and its exit code says how it went, so it fits a `Makefile`, a CI job, or a step before an export.
+
+The model is rendered the way [`fluidcad export`](#how-the-model-gets-rendered) renders it: the scene of the server already running for the project, or a server the CLI starts for the entry file and shuts down again. An assembly is checked with every part where its mates put it.
+
+| Flag | Description | Default |
+|------|-------------|---------|
+| `--project <path>` | Path to your project | Current directory |
+| `-e, --entry <file>` | Which model file to render | The project's only one |
+| `-p, --port <port>` | Check the scene of the running server on this port instead of discovering one | Auto-discovered |
+| `--timeout <sec>` | Seconds to wait for the server | `60` |
+| `--tolerance <volume>` | The smallest shared volume that counts as a clash, in the document's units cubed | 1 mm³ |
+| `--instances <ids...>` | Assembly instances to check: one is checked against every other instance, several only among themselves | Every instance |
+| `--shapes <ids...>` | Shapes to check among themselves, by id | Every solid |
+| `--json` | Print the report as JSON | _off_ |
+
+`--instances` and `--shapes` take ids separated by spaces, commas, or both. The ids are the ones the `--json` report gives each body (`instanceId`, `shapeId`): an assembly's own instances are `inst-0`, `inst-1`, … in the order they are inserted.
+
+A model that passes prints what was compared and the tolerance applied:
+
+```
+No interference (4 bodies in 4 parts or instances, 3 pairs checked, tolerance 1 mm³).
+```
+
+A model with clashes lists each pair with the volume the two share, the largest first:
+
+```
+Interference: 2 clashes (4 bodies in 4 parts or instances, 5 pairs checked, tolerance 1 mm³).
+  Lid (inst-1) <-> Base (inst-0): 40 mm³
+  Pin (inst-2) <-> Base (inst-0): 2.25 mm³
+```
+
+The report also lists the pairs the check could not compare, and says when it was inconclusive: a model with fewer than two parts has nothing to compare, which is not a pass. Bodies of one part that overlap each other are listed as information and never fail the check.
+
+### Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | No clash: every pair was compared and none shares more than the tolerance |
+| `1` | Clashes were found, a pair could not be compared, or the check was inconclusive |
+| `2` | The command failed: a flag it cannot use, a server that did not start, a model that did not render, or a check the server refused (an id the scene does not hold, `--instances` on a file that is not an assembly) |
+
+```bash
+npx fluidcad interfere && npx fluidcad export step
+```
+
+### JSON output
+
+`--json` prints the full report on stdout and everything else (progress, warnings, errors) on stderr, also when the command exits with `1`, so a script can read the report whatever the verdict:
+
+```bash
+npx fluidcad interfere --json | jq '.clashes[] | {a: .a.instanceId, b: .b.instanceId, volume}'
+```
+
+| Field | Description |
+|-------|-------------|
+| `ok` | `true` only when at least two parts were compared, no pair clashed and no pair failed |
+| `inconclusive` | Why the check could not decide, when it could not |
+| `bodies`, `units` | The solids compared, and the parts (in an assembly: instances) they belong to |
+| `checked`, `rejectedByBounds` | Pairs compared, and pairs skipped because their bounding boxes do not meet |
+| `clashes` | Pairs from two different parts sharing more than the tolerance: `a`, `b`, `volume` |
+| `intraPart` | Pairs inside one part sharing space; never a failure |
+| `failed` | Pairs that could not be compared: `a`, `b`, `message` |
+| `tolerance`, `unit` | The volume threshold applied, in `unit` cubed |
+
+Each `a` and `b` names a body: `shapeId`, `sceneObjectId`, `sceneObjectName`, `part`, and in an assembly `instanceId`.
+
+---
+
 ## Packages
 
 A [package](/docs/packages) is a project's custom features and parts, which `fluidcad publish` packs into one `.fluidpkg` file and uploads to the hub, from which other projects install it. These commands make one, install one from the hub, and list what is installed. A `.fluidpkg` file itself never installs. Packages are installed into your library, the home directory's `~/.fluidcad/packages` unless **Settings ▸ Packages ▸ Library folder** names another folder (the `FLUIDCAD_PACKAGES` environment variable overrides both), or into a project's own `packages/` folder.
@@ -531,7 +753,7 @@ The package exports what features/, parts/ and assemblies/ hold. Today: features
 |------|-------------|---------|
 | `-n, --name <@handle/name>` | The package name, each part in lowercase letters, digits and single dashes, starting with a letter. Signed in, a name without the scope takes your handle | asked for in a terminal |
 | `--hub <url>` | The hub whose handle scopes a name without one | `FLUIDCAD_HUB_URL`, else `https://hub.fluidcad.io` |
-| `-w, --workspace <path>` | Path to the project | Current directory |
+| `--project <path>` | Path to the project | Current directory |
 
 Asked in a terminal, the prompt shows your handle when you are signed in (`Package name: @acme/`); a name typed with a scope is taken as typed.
 
@@ -543,7 +765,7 @@ It refuses a project that already has a `package` block, and a `fluidcad.json` i
 npx fluidcad version minor
 ```
 
-Raises the package's version in `fluidcad.json`: `major`, `minor` or `patch`, or an exact version such as `1.2.0`. It prints the change, `@acme/mounting-hardware 0.1.0 → 0.2.0`, and refuses the version the package already has. `-w, --workspace <path>` points it at another project.
+Raises the package's version in `fluidcad.json`: `major`, `minor` or `patch`, or an exact version such as `1.2.0`. It prints the change, `@acme/mounting-hardware 0.1.0 → 0.2.0`, and refuses the version the package already has. `--project <path>` points it at another project.
 
 ### `fluidcad pack`
 
@@ -565,7 +787,7 @@ Packed @acme/mounting-hardware 0.1.0 → …/acme-mounting-hardware-0.1.0.fluidp
 | Flag | Description | Default |
 |------|-------------|---------|
 | `-o, --out <path>` | The output file, or a folder to write it into | `<scope>-<name>-<version>.fluidpkg` in the project |
-| `-w, --workspace <path>` | Path to the project | Current directory |
+| `--project <path>` | Path to the project | Current directory |
 | `--json` | Print the result as JSON: `name`, `version`, `fileName`, `savedTo`, `bytes`, `files`, `unit`, and `contents` (the features, parts and assemblies by folder, with `models`, their count). A refused pack prints `{ "error", "code" }`. | off |
 
 The file holds what the [`features/`, `parts/` and `assemblies/` folders](/docs/packages#making-a-package) hold, the files they import, the pictures their features declare and the files the parts read as they build (the `imports/` geometry of a STEP file a part loads, a font file its text uses), unchanged, plus `README.md`, `LICENSE` and `CHANGELOG.md` when the project has them, and three generated files: `index.js`, `manifest.json` (what the package holds, read by the installer) and a `fluidcad.json` with only the unit and materials. Test models outside the folders, `init.js`, imports no part loads and anything else not imported stay out, and nothing else is written to the project. The same project packs to the same bytes every time. A package with no part or assembly packs, and the summary notes that the hub needs at least one to publish it.
@@ -576,7 +798,7 @@ Before writing, the engine loads every file the folders export, builds every par
 features/hub-flange.part.js is a part in features/, but parts belong in parts/: move it there.
 ```
 
-The checks: the `package` block is valid (its name has your handle as its scope) and has no `exports` list; every file sits in the folder for its kind (`wrong-folder`) and the folders hold something (`no-exports`); nothing is imported from outside the three folders (`outside-layout`); no two files export the same name and no two features share an id; every part and assembly builds without an error; nothing is imported from `node_modules`, from outside the project, from `init.js`, from a blocked Node built-in or from another package; every picture a feature declares exists. A project without a `package` block is refused with "This workspace isn't a package — run `fluidcad package init` first."
+The checks: the `package` block is valid (its name has your handle as its scope) and has no `exports` list; every file sits in the folder for its kind (`wrong-folder`) and the folders hold something (`no-exports`); nothing is imported from outside the three folders (`outside-layout`); no two files export the same name and no two features share an id; every part and assembly builds without an error; nothing is imported from `node_modules`, from outside the project, from `init.js`, from a blocked Node built-in or from another package; every picture a feature declares exists. A project without a `package` block is refused with "This project isn't a package — run `fluidcad package init` first."
 
 To release a new version: edit, `npx fluidcad version minor`, `npx fluidcad publish`.
 
@@ -656,7 +878,7 @@ Pinned in fluidcad.json:
 npx fluidcad mcp
 ```
 
-Runs the FluidCAD [MCP](https://modelcontextprotocol.io) server over stdio, so an LLM agent can drive your workspace: take screenshots, inspect geometry, measure, edit source, look up the API, and search the hub and install [packages](/docs/packages) (your MCP client asks you before an install, as it does for any tool that changes something). It's bundled with the `fluidcad` package — there's nothing extra to install.
+Runs the FluidCAD [MCP](https://modelcontextprotocol.io) server over stdio, so an LLM agent can drive your project: take screenshots, inspect geometry, measure, edit source, look up the API, and search the hub and install [packages](/docs/packages) (your MCP client asks you before an install, as it does for any tool that changes something). It's bundled with the `fluidcad` package — there's nothing extra to install.
 
 You don't normally run this by hand; you register it with an MCP client.
 
@@ -702,6 +924,6 @@ npx skills add Fluid-CAD/FluidCAD
 
 An installed copy is frozen at install time, so re-run that after upgrading `fluidcad`.
 
-The agent drives a **running** workspace, so start one first — with `fluidcad serve` or an editor extension — and the MCP server attaches to it.
+The agent drives a **running** project, so start one first — with `fluidcad serve` or an editor extension — and the MCP server attaches to it.
 
 See the [MCP README](https://github.com/Fluid-CAD/FluidCAD/blob/main/mcp/README.md) for the full tool surface and transport details.

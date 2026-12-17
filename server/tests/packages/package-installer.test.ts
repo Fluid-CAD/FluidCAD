@@ -13,9 +13,9 @@ import { ProjectPackages } from '../../src/packages/project-packages.ts';
 import { TreeHash } from '../../src/packages/tree-hash.ts';
 import { FeatureModules } from '../../src/feature-catalog/walk.ts';
 import { listCandidateFiles } from '../../src/part-catalog/walk.ts';
-import { WorkspaceFiles } from '../../src/files/workspace-files.ts';
-import { listWorkspaceFiles } from '../../src/files/file-tree.ts';
-import { createWorkspaceIgnore } from '../../src/files/workspace-ignore.ts';
+import { ProjectFiles } from '../../src/files/project-files.ts';
+import { listProjectFiles } from '../../src/files/file-tree.ts';
+import { createProjectIgnore } from '../../src/files/project-ignore.ts';
 import { normalizePath } from '../../src/normalize-path.ts';
 import { readProjectConfig } from '../../src/project-config.ts';
 
@@ -140,6 +140,39 @@ describe('PackageArchive.inspect', () => {
     expect(inspection.warnings.map((w) => w.message).join(' ')).not.toMatch(/OpenCascade/);
     expect(inspection.warnings[0].message).toContain('Needs FluidCAD 0.1.0 or newer; this is 0.0.46');
     PackageArchive.discard(inspection.token);
+  });
+
+  it('warns that a newer workspace API keeps the workspaces off and the rest of the package works, refusing nothing (WP 5.4)', async () => {
+    const files = { ...ArchiveFixture.defaultFiles(), 'ui/sheets.html': '<!doctype html>\n' };
+    const workspaces = [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' }];
+    const newer = await inspect({ files, manifest: { workspaceApi: 2, workspaces } });
+    expect(newer.warnings).toEqual([{
+      code: 'workspace-api',
+      message: 'Its workspaces need a newer FluidCAD (workspace API 2; this one has 1); the rest of the package works.',
+    }]);
+    // Installed as any other package: the workspaces alone stay off.
+    const installed = await PackageInstaller.install(newer.token, 'library', { project });
+    expect(installed.status).toBe('installed');
+
+    // Packed against this engine's version, or before workspaceApi was written: nothing to say.
+    for (const manifest of [{ workspaceApi: 1, workspaces }, { workspaces }]) {
+      const same = await inspect({ files, manifest: { ...manifest, version: '0.2.0' } });
+      expect(same.warnings).toEqual([]);
+      PackageArchive.discard(same.token);
+    }
+
+    // Beside a warning that keeps the whole package off, the rest is not said to work.
+    const both = await inspect({ files, manifest: { workspaceApi: 3, workspaces, version: '0.3.0', minEngine: '9.0.0' } });
+    expect(both.warnings.map((w) => w.code)).toEqual(['min-engine', 'workspace-api']);
+    expect(both.warnings[1].message).toBe('Its workspaces need a newer FluidCAD (workspace API 3; this one has 1).');
+    PackageArchive.discard(both.token);
+  });
+
+  it('refuses a workspaceApi that is no whole number above zero', async () => {
+    for (const workspaceApi of ['2', 0, 1.5]) {
+      const err = await expectRefusal(inspect({ manifest: { workspaceApi } }), PackageArchiveError, 'bad-manifest');
+      expect(err.message).toBe(`@acme/kit's workspaceApi ${JSON.stringify(workspaceApi)} is not a whole number above zero.`);
+    }
   });
 
   it('refuses an archive of the old model packer', async () => {
@@ -464,16 +497,16 @@ describe('the walks prune installed copies by marker, not by folder name', () =>
   it('the editor tree and its ignore list hide the copy and keep the rest of packages/', async () => {
     await withProjectCopyAndOwnFolder();
 
-    const listed = listWorkspaceFiles(project).files.map((f) => f.path);
+    const listed = listProjectFiles(project).files.map((f) => f.path);
     expect(listed).toContain('packages/models/bracket.part.js');
     expect(listed.filter((p) => p.startsWith('packages/@acme'))).toEqual([]);
-    const ignore = createWorkspaceIgnore(project);
+    const ignore = createProjectIgnore(project);
     expect(ignore.isIgnored('packages/@acme/kit/0.1.0', true)).toBe(true);
     expect(ignore.isIgnored('packages/@acme/kit/0.1.0/parts/spacer.part.js', false)).toBe(true);
     expect(ignore.isIgnored('packages/models/bracket.part.js', false)).toBe(false);
   });
 
-  it('a fork copied to vendor/, manifest.json included, is ordinary editable workspace code', async () => {
+  it('a fork copied to vendor/, manifest.json included, is ordinary editable project code', async () => {
     const installed = await install({}, 'project');
     const fork = path.join(project, 'vendor', 'gears');
     fs.cpSync(installed.directory, fork, { recursive: true });
@@ -481,12 +514,12 @@ describe('the walks prune installed copies by marker, not by folder name', () =>
       fs.chmodSync(path.join(fork, file), 0o644);
     }
 
-    expect(await WorkspaceFiles.collect(project)).toEqual(expect.arrayContaining([
+    expect(await ProjectFiles.collect(project)).toEqual(expect.arrayContaining([
       'vendor/gears/index.js', 'vendor/gears/manifest.json', 'vendor/gears/standoff.feature.js',
     ]));
     expect((await FeatureModules.list(project)).map((abs) => path.posix.relative(project, abs))).toEqual(['vendor/gears/standoff.feature.js']);
-    expect(listWorkspaceFiles(project).files.map((f) => f.path)).toContain('vendor/gears/standoff.feature.js');
-    expect(createWorkspaceIgnore(project).isIgnored('vendor/gears/standoff.feature.js', false)).toBe(false);
+    expect(listProjectFiles(project).files.map((f) => f.path)).toContain('vendor/gears/standoff.feature.js');
+    expect(createProjectIgnore(project).isIgnored('vendor/gears/standoff.feature.js', false)).toBe(false);
     expect(PackageRoots.containing(path.join(fork, 'standoff.feature.js'), project)).toBeNull();
   });
 });

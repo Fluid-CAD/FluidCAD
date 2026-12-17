@@ -48,12 +48,78 @@ export const SDK_SINCE = '0.0.45';
  *   `this.setFrames()`, `feature.frame(name)`), and generated assemblies
  *   (`Generator`, `defineAssembly`: a sub-assembly made by code, inserted
  *   with its values by id).
+ * - 2: providers and outputs (`defineProvider`, `defineOutput`,
+ *   `ProviderArgsError`, `OutputRefusal` and their types): named questions
+ *   the engine answers about a rendered scene, and the files it writes from
+ *   their answers, which a package exports from the modules of its
+ *   `providers/` folder and the engine loads whenever a project that can
+ *   use the package is open.
  */
-export const SDK_MINOR = 1;
+export const SDK_MINOR = 2;
 
 /**
  * The first FluidCAD version whose engine speaks {@link SDK_MINOR}: the
  * lowest `minEngine` a package using what that revision added may declare.
- * Set it to the new engine's version whenever `SDK_MINOR` is bumped.
+ * Set it to the new engine's version whenever `SDK_MINOR` is bumped, and
+ * give the revision its line in {@link SDK_REVISION_SINCE}.
+ *
+ * For SDK minor 2 it is 0.2.0. Package providers came after the 0.1.0
+ * release, and the next release is 0.2.0, the first to load them: the
+ * version is set ahead of that release, as {@link WORKSPACE_API_SINCE} is.
  */
-export const SDK_MINOR_SINCE = '0.0.49';
+export const SDK_MINOR_SINCE = '0.2.0';
+
+/**
+ * The first FluidCAD version of each minor revision of SDK
+ * {@link SDK_VERSION}, by revision: the lowest `minEngine` a package that
+ * uses what that revision added may declare. `fluidcad pack` tells which
+ * revision a package's code needs from what it exports (a generated
+ * definition, `definePart` or `defineAssembly`, needs 1; a provider or an
+ * output needs 2) and refuses a `minEngine` below that revision's line.
+ *
+ * Add the new revision's line whenever {@link SDK_MINOR} is bumped. A line
+ * already here never changes: a package that uses only what an older
+ * revision added is never asked for a newer engine than that revision's.
+ */
+export const SDK_REVISION_SINCE: Readonly<Record<number, string>> = Object.freeze({
+  0: SDK_SINCE,
+  1: '0.0.49',
+  2: SDK_MINOR_SINCE,
+});
+
+/**
+ * The version of what a package's workspace may rely on: the frame protocol a
+ * workspace's page speaks with the app (the methods it may call, the events it
+ * is told, what `init` carries; `ui/src/workspace/frame-bridge.ts`) and
+ * the manifest keys that declare workspaces and commands. `fluidcad pack`
+ * writes it into the manifest of a package with workspaces (`workspaceApi`), and
+ * an engine whose version is lower refuses that package's workspaces, saying
+ * a newer FluidCAD is needed, and loads the rest of it: a package's
+ * features and parts do not depend on its workspaces.
+ *
+ * Bump it when a workspace written for the old version could fail on the new
+ * one: a removed or renamed method or event, a field that changed meaning.
+ * An added method, event or field is not a bump: a page that does not use
+ * it never sees it, and one that does finds it missing on an older engine
+ * and is told so (`unknown-method`).
+ *
+ * The page keeps the same number as `FRAME_API_VERSION`, and the frame's
+ * client (`server/src/html-view/workspace-client.js`) says it in its `hello`;
+ * `server/tests/workspace-api-version.test.ts` fails when the three differ.
+ */
+export const WORKSPACE_API_VERSION = 1;
+
+/**
+ * The first FluidCAD version that reads a package's workspaces: the lowest
+ * `minEngine` a package with workspaces may declare, since an older engine
+ * shows none of them and cannot say why. `fluidcad pack` refuses an older
+ * one, so a package's `minEngine` alone says which FluidCAD it needs.
+ *
+ * Set it to the version of the release that first ships workspaces when that
+ * release is cut, as {@link SDK_MINOR_SINCE} was set. It stays as it is
+ * when {@link WORKSPACE_API_VERSION} is bumped: from this version on, an
+ * engine reads `workspaceApi` and refuses only the workspaces of a package whose
+ * workspace API it lacks, so raising this floor with each bump would turn
+ * that into a refusal of the whole package on every older engine.
+ */
+export const WORKSPACE_API_SINCE = '0.2.0';

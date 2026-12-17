@@ -1,7 +1,7 @@
 import { statSync } from 'fs';
 import type { PartScanResult } from './scan.ts';
 
-/** A scan's answer, with the workspace files it was read from (itself included). */
+/** A scan's answer, with the project files it was read from (itself included). */
 export type DependencyScan = { deps: string[] };
 
 type CacheEntry<T> = {
@@ -12,7 +12,7 @@ type CacheEntry<T> = {
 
 /**
  * In-memory scan cache keyed by file path, invalidated by dependency mtimes:
- * an entry is served only while every workspace file the scanned module
+ * an entry is served only while every project file the scanned module
  * imported (itself included) is byte-identical on disk by mtime. A scan that
  * reported no dependencies (host without module-graph access, or a module
  * that failed to load) is never cached. Files with live editor buffers

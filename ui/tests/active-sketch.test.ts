@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect } from 'vitest';
-import { findActiveObject, findActiveSketch, setActivePartLocationProvider } from '../src/helpers/scene-utils';
+import { findActiveObject, findActiveSketch, setActivePartLocationProvider, sketchIdentityKey } from '../src/helpers/scene-utils';
 import { collectSketchProfiles } from '../src/interactive/create-feature/sketch-profiles';
 import type { SceneObjectRender } from '../src/types';
 
@@ -93,5 +93,27 @@ describe('active scope at the top level', () => {
     ];
     expect(findActiveObject(scene)?.id).toBe('s9');
     expect(findActiveSketch(scene)).toBeUndefined();
+  });
+});
+
+// The viewer frames the scene when a sketch opens, and only then: an edit to
+// the open sketch re-renders it with fresh row ids, and often at a new line
+// (an emission adds an import above it), yet must read as the same sketch.
+describe('sketchIdentityKey', () => {
+  it('names the same sketch across a rebuild that re-mints ids and shifts its line', () => {
+    const before = [extrudeRow('e1', 3), sketchRow('s1', 5)];
+    const after = [extrudeRow('x1', 4), sketchRow('x2', 6), extrudeRow('x3', 7, { parentId: 'x2' })];
+    expect(sketchIdentityKey(after, after[1])).toBe(sketchIdentityKey(before, before[1]));
+  });
+
+  it('tells two sketches of a file apart', () => {
+    const scene = [sketchRow('s1', 1), extrudeRow('e2', 3), sketchRow('s3', 5)];
+    expect(sketchIdentityKey(scene, scene[2])).not.toBe(sketchIdentityKey(scene, scene[0]));
+  });
+
+  it('tells sketches in different files apart', () => {
+    const a = sketchRow('s1', 1);
+    const b = sketchRow('s2', 1, { sourceLocation: { filePath: '/ws/other.fluid.js', line: 1, column: 1 } });
+    expect(sketchIdentityKey([b], b)).not.toBe(sketchIdentityKey([a], a));
   });
 });

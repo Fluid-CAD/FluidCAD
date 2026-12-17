@@ -276,7 +276,7 @@ export function registerSelectionEndpoints(router: Router, services: ApplyFeatur
     const framesOnly = req.body?.frames === true;
     try {
       if (!fluidCadServer.hasConnectorFrames()) {
-        // A workspace kernel predating synthesis-free anchors: the full
+        // A project kernel predating synthesis-free anchors: the full
         // answer, two-pass — the bare pass learns the statement's target
         // file, the real pass builds namer/params over it.
         const probe = fluidCadServer.suggestConnectorAnchors(pick, undefined, purpose);

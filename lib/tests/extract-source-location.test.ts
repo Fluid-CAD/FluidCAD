@@ -126,7 +126,7 @@ describe("extractSourceLocation", () => {
   });
 
   // The server percent-encodes the sourceURL it hands V8, which drops one
-  // holding whitespace — a workspace under `My Projects` shows up encoded.
+  // holding whitespace — a project under `My Projects` shows up encoded.
   it("decodes a percent-encoded frame path", () => {
     const stack = `Error
     at eval (/home/user/My%20Projects/100%25/widget.part.js:12:3)`;

@@ -251,7 +251,7 @@ describe('feature-ghost route — custom features', () => {
 
   it('refuses a feature it cannot offer', async () => {
     expect(await post({ feature: 'custom', id: 'acme.gone' })).toMatchObject({
-      status: 422, body: { success: false, reason: "no feature 'acme.gone' in this workspace — is its module still there?" },
+      status: 422, body: { success: false, reason: "no feature 'acme.gone' in this project — is its module still there?" },
     });
     expect(await post({ feature: 'custom', id: 'acme.quiet' })).toMatchObject({
       status: 422, body: { success: false, reason: 'Quiet draws no preview.' },

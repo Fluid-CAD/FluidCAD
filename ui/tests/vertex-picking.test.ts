@@ -389,6 +389,55 @@ describe('vertex picking channel', () => {
     expect(picker.pick(240, 230)).toBeNull();
   });
 
+  it('narrows the candidates to the instances a filter names', () => {
+    const { scene, picker } = setup();
+    for (const id of ['a', 'b']) {
+      const instance = new Group(); instance.userData.instanceId = id;
+      instance.add(vertices('shared-shape', [0, 0, 0]));
+      scene.add(instance);
+    }
+    picker.setActive(true);
+    expect(picker.pick(240, 230)?.sub.alternates).toHaveLength(1);
+    picker.setInstanceFilter({ candidates: new Set(['b']) });
+    const narrowed = picker.pick(240, 230)!;
+    expect(narrowed.instanceId).toBe('b');
+    expect(narrowed.sub.alternates).toBeUndefined();
+    picker.setInstanceFilter({ candidates: new Set() });
+    expect(picker.pick(240, 230)).toBeNull();
+    picker.setInstanceFilter(null);
+    expect(picker.pick(240, 230)?.sub.alternates).toHaveLength(1);
+  });
+
+  it('leaves an ignored instance out of the candidates and the occluders', () => {
+    const { scene, picker, occlusion } = setup();
+    // A part carried in front of the vertex it is moved onto.
+    const mover = new Group(); mover.userData.instanceId = 'mover';
+    const wall = wallAt(2);
+    wall.userData.shapeId = 'wall';
+    wall.userData.topologyVertices = [0, 0, 0];
+    mover.add(wall);
+    const target = new Group(); target.userData.instanceId = 'target';
+    target.add(vertices('pin', [0, 0, 0]));
+    scene.add(mover, target);
+    picker.setActive(true);
+    expect(picker.pick(240, 230)?.instanceId).toBe('mover');
+    picker.setInstanceFilter({ ignored: new Set(['mover']) });
+    expect(picker.pick(240, 230)?.instanceId).toBe('target');
+    picker.refresh();
+    expect(occlusion.updates.at(-1)).toEqual([]);
+    picker.setInstanceFilter(null);
+    picker.refresh();
+    expect(occlusion.updates.at(-1)).toEqual([wall]);
+  });
+
+  it('takes a wider radius when the caller asks for one', () => {
+    const { scene, picker } = setup();
+    scene.add(vertices('a', [0, 0, 0]));
+    picker.setActive(true);
+    expect(picker.pick(254, 230)).toBeNull();
+    expect(picker.pick(254, 230, 15)?.shapeId).toBe('a');
+  });
+
   it('refreshes dots when geometry disappears and frees everything on disposal', () => {
     const { scene, picker, renderer, camera, occlusion } = setup();
     const shape = vertices('a', [0, 0, 0]); scene.add(shape);

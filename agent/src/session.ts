@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { TurnFailure, type AgentBackend, type AgentInstall, type AgentRun, type BackendEvent, type TurnError, type TurnImage } from './backend.ts';
 import { EventLog } from './event-log.ts';
-import { buildCliText, CONTINUE_TEXT, interruptedTurnNote, type InterruptedToolCall, type WorkspaceState } from './instructions.ts';
+import { buildCliText, CONTINUE_TEXT, interruptedTurnNote, type InterruptedToolCall, type ProjectState } from './instructions.ts';
 import { addParamChanges, mergeKept, readKept, withoutTold, type ParamCardModel } from './param-cards.ts';
 import { McpEndpoint, type McpEndpoints, type SharedMcpIndexes } from './mcp-endpoint.ts';
 import { SessionStore, type Checkpoint, type QueuedTurn, type SessionRecord } from './session-store.ts';
@@ -66,14 +66,14 @@ export type TurnSetup = {
 export type SessionDeps = {
   store: SessionStore;
   epoch: string;
-  workspacePath: string;
+  projectPath: string;
   port: number;
   backend: AgentBackend;
   endpoints: McpEndpoints;
   indexes: SharedMcpIndexes;
-  pinnedWorkspace(): RegistryEntry;
+  pinnedProject(): RegistryEntry;
   prepareTurn(): Promise<TurnSetup>;
-  workspaceState(): WorkspaceState;
+  projectState(): ProjectState;
   /** The model on screen and the parameters its last render declared, for `offer_params` (§26). */
   model(): ParamCardModel;
   instructions(): string;
@@ -107,7 +107,7 @@ export class RevertError extends Error {
 }
 
 export type RevertResult = {
-  /** Workspace-relative paths put back (or deleted, for a file a turn created). */
+  /** Project-relative paths put back (or deleted, for a file a turn created). */
   restored: string[];
   /** Files that could not be put back; the turn that holds them stays revertible. */
   failed?: { path: string; error: string }[];
@@ -145,8 +145,8 @@ export class AgentSession {
     this.statusValue = record.interrupted ? { state: 'interrupted', reason: record.interrupted.reason } : { state: 'idle' };
     this.gate = new ToolGate(
       {
-        workspacePath: deps.workspacePath,
-        pinnedWorkspace: () => deps.pinnedWorkspace(),
+        projectPath: deps.projectPath,
+        pinnedProject: () => deps.pinnedProject(),
         activeTurn: () => (this.turn && !this.turn.stopping ? { turnId: this.turn.turnId, mode: this.turn.mode } : null),
         assistantMessageId: () => this.assistantMessageId(),
         emit: (event) => this.emit(event),
@@ -411,7 +411,7 @@ export class AgentSession {
 
   /**
    * Begins the turn of `message`: the user message goes into the transcript
-   * and the CLI gets its text, written now, so it says how the workspace
+   * and the CLI gets its text, written now, so it says how the project
    * stands as the turn starts (a message that waited was sent earlier).
    * `fromQueue`: the message waited, and is no longer among those that do.
    */
@@ -469,7 +469,7 @@ export class AgentSession {
       references: message.references,
       attachedImages,
       imageAttached: message.capture !== undefined,
-      workspace: this.deps.workspaceState(),
+      project: this.deps.projectState(),
       revertedFiles,
       paramChanges,
       ...(extra.interruptedTurn ? { interruptedTurn: extra.interruptedTurn } : {}),
@@ -532,14 +532,14 @@ export class AgentSession {
     return text && text.type === 'text' ? text.text : null;
   }
 
-  /** What a tool call worked on, workspace-relative: its `path` (or `file_path`), when it has one. */
+  /** What a tool call worked on, project-relative: its `path` (or `file_path`), when it has one. */
   private toolTarget(part: ToolPart): { target?: string } {
     const input = (part.input && typeof part.input === 'object' ? part.input : {}) as Record<string, unknown>;
     const raw = typeof input.path === 'string' ? input.path : typeof input.file_path === 'string' ? input.file_path : null;
     if (!raw) {
       return {};
     }
-    return { target: path.isAbsolute(raw) ? relativeTo(this.deps.workspacePath, raw) : raw };
+    return { target: path.isAbsolute(raw) ? relativeTo(this.deps.projectPath, raw) : raw };
   }
 
   /**
@@ -707,7 +707,7 @@ export class AgentSession {
       return { result: 'invalid', error: read.error };
     }
     this.record.paramChanges = addParamChanges(this.record.paramChanges, found.part, read.kept, this.deps.model(), (absPath) =>
-      relativeTo(this.deps.workspacePath, absPath),
+      relativeTo(this.deps.projectPath, absPath),
     );
     this.emit({ type: 'part-update', messageId: found.messageId, partId: found.part.id, patch: { kept: mergeKept(found.part.kept, read.kept) } });
     this.persist();
@@ -854,7 +854,7 @@ export class AgentSession {
     const run = await this.deps.backend.open({
       install: setup.install,
       resume: this.record.agent.ref,
-      cwd: this.deps.workspacePath,
+      cwd: this.deps.projectPath,
       mcpUrl: endpoint.url,
       instructions: this.deps.instructions(),
       ...(model ? { model } : {}),
@@ -876,7 +876,7 @@ export class AgentSession {
   private ensureEndpoint(): McpEndpoint {
     if (!this.endpoint) {
       this.endpoint = new McpEndpoint({
-        pinnedWorkspace: this.deps.pinnedWorkspace(),
+        pinnedProject: this.deps.pinnedProject(),
         toolGate: this.gate,
         askUser: (input, signal) => this.gate.ask(input, signal),
         proposeVariants: (input, signal) => this.gate.propose(input, signal),
@@ -1177,7 +1177,7 @@ export class AgentSession {
   private checkpointsChanged(turnId: string): void {
     const files = this.deps.store
       .readCheckpoints(this.record.id, turnId)
-      .map((c) => relativeTo(this.deps.workspacePath, c.path));
+      .map((c) => relativeTo(this.deps.projectPath, c.path));
     const record = this.record.turns.find((t) => t.id === turnId);
     if (record) {
       record.revertible = files.length > 0;
@@ -1225,7 +1225,7 @@ export class AgentSession {
       for (const turn of turns) {
         const done: string[] = [];
         for (const checkpoint of this.deps.store.readCheckpoints(this.record.id, turn.id).reverse()) {
-          const rel = relativeTo(this.deps.workspacePath, checkpoint.path);
+          const rel = relativeTo(this.deps.projectPath, checkpoint.path);
           const error = await this.restore(checkpoint);
           if (error) {
             failed.push({ path: rel, error });
@@ -1258,8 +1258,8 @@ export class AgentSession {
 
   /** Puts one file back; returns an error message, or null. */
   private async restore(checkpoint: Checkpoint): Promise<string | null> {
-    if (!isInside(this.deps.workspacePath, checkpoint.path)) {
-      return 'The file is outside the workspace.';
+    if (!isInside(this.deps.projectPath, checkpoint.path)) {
+      return 'The file is outside the project.';
     }
     if (!checkpoint.existed) {
       try {
@@ -1271,7 +1271,7 @@ export class AgentSession {
     }
     const write = (force: boolean) =>
       writeFile({
-        pinnedWorkspace: this.deps.pinnedWorkspace(),
+        pinnedProject: this.deps.pinnedProject(),
         path: checkpoint.path,
         content: checkpoint.content,
         force,

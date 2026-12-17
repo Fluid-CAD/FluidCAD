@@ -334,7 +334,7 @@ describe('export route', () => {
       expect(JSON.parse(decodeURIComponent(header!))).toEqual(warnings);
     });
 
-    it('writes the drawing inside the workspace with saveAsPath, the warnings beside savedTo', async () => {
+    it('writes the drawing inside the project with saveAsPath, the warnings beside savedTo', async () => {
       const dir = realpathSync(mkdtempSync(join(tmpdir(), 'fluidcad-export-route-')));
       const app = express();
       app.use(express.json());

@@ -44,13 +44,13 @@ const RIG_ASSEMBLY = [
 
 const MOTOR_ASSETS = ['imports/motor.brep', 'imports/motor.colors.json', 'imports/motor.import.json'];
 
-let workspace: string;
+let project: string;
 let host: LocalSceneHost;
 let server: FluidCadServer;
 let http_: http.Server;
 let baseUrl: string;
 
-const at = (rel: string) => path.join(workspace, rel);
+const at = (rel: string) => path.join(project, rel);
 
 function errorsOf(data: SceneRenderedData | null): string[] {
   const rows = data!.result as { type: string; hasError?: boolean; errorMessage?: string }[];
@@ -64,14 +64,14 @@ async function shareFiles(): Promise<ShareFilesResponse> {
 }
 
 beforeAll(async () => {
-  workspace = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'fluidcad-share-'));
+  project = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'fluidcad-share-'));
   fs.writeFileSync(at('init.js'), `import { init } from 'fluidcad'\n\nexport default await init()\n`);
   fs.writeFileSync(at('block.part.js'), BLOCK_PART);
   host = new LocalSceneHost();
   server = new FluidCadServer(host);
   // The test files share one engine (init() hands back the one that
   // exists): the server roots it here, wherever it was first made.
-  await server.init(workspace);
+  await server.init(project);
 
   // A STEP file to import: the block, exported, then imported as motor.step.
   const block = await server.processFile(at('block.part.js'));
@@ -80,13 +80,13 @@ beforeAll(async () => {
   if (!step || !('data' in step)) {
     throw new Error('the block did not export');
   }
-  await server.importFile(workspace, 'motor.step', Buffer.from(step.data as string).toString('base64'));
+  await server.importFile(project, 'motor.step', Buffer.from(step.data as string).toString('base64'));
   fs.copyFileSync(at('imports/motor.brep'), at('imports/spare.brep'));
   fs.writeFileSync(at('motor.part.js'), MOTOR_PART);
   fs.writeFileSync(at('rig.assembly.js'), RIG_ASSEMBLY);
 
   const app = express();
-  app.use('/api', createShareRouter(server, workspace, '0.0.48'));
+  app.use('/api', createShareRouter(server, project, '0.0.48'));
   http_ = http.createServer(app);
   await new Promise<void>((resolve) => {
     http_.listen(0, '127.0.0.1', () => resolve());
@@ -98,7 +98,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await new Promise<void>((resolve) => http_?.close(() => resolve()));
   await host?.server.close();
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
 describe('GET /api/share-files — imported geometry travels with the model', () => {

@@ -34,7 +34,7 @@ let requestedPaths: string[] = [];
 
 function entry(overrides: Partial<RegistryEntry> = {}): RegistryEntry {
   return {
-    workspacePath: '/tmp/ws-mcp-shot',
+    projectPath: '/tmp/ws-mcp-shot',
     port: fakePort,
     pid: process.pid,
     version: '0.0.33',
@@ -70,7 +70,7 @@ function startFakeServer(
             JSON.stringify({
               ok: true,
               version: '0.0.33',
-              workspacePath: '/tmp/ws-mcp-shot',
+              projectPath: '/tmp/ws-mcp-shot',
               startedAt: 'x',
               pid: process.pid,
             }),
@@ -340,7 +340,7 @@ describe('screenshot tools (over MCP)', () => {
     try {
       const result = await client.callTool({
         name: 'screenshot',
-        arguments: { workspace: '/tmp/ws-mcp-shot', view: { kind: 'named', name: 'front' } },
+        arguments: { project: '/tmp/ws-mcp-shot', view: { kind: 'named', name: 'front' } },
       });
       expect(result.isError).not.toBe(true);
       const block = (result.content as any[])[0];

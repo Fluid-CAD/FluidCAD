@@ -12,7 +12,7 @@ import {ViewerEmbed} from '@site/src/components/docs/ViewerEmbed';
 
 <ViewerEmbed code={lanternFinal} entry="lantern.fluid.js" />
 
-In this tutorial, you'll build a hexagonal lantern, based on the [original design by TooTallToby](https://www.youtube.com/watch?v=F2C5cfJ2PrQ). You build almost all of it from the FluidCAD workspace: the toolbar, the sketch tools, the constraint bar and the feature dialogs. Every dialog writes a line of code into your file as you apply it, so the [full code](#full-code) at the end is what the UI produced, not something you type.
+In this tutorial, you'll build a hexagonal lantern, based on the [original design by TooTallToby](https://www.youtube.com/watch?v=F2C5cfJ2PrQ). You build almost all of it from the FluidCAD interface: the toolbar, the sketch tools, the constraint bar and the feature dialogs. Every dialog writes a line of code into your file as you apply it, so the [full code](#full-code) at the end is what the UI produced, not something you type.
 
 It covers the Polygon tool and its Inscribed option, construction planes stacked up the Z axis, a drafted extrusion kept as a separate solid, shelling by picking the faces to remove, projecting a model face into a sketch as fixed reference geometry, an inward Offset to make a window, a circular Repeat of a whole cut, sketching on faces the model already has, and a Loft between two faces for the roof.
 
@@ -221,7 +221,7 @@ Click **Apply**. Nothing about the roof was dimensioned — its slope falls out 
 
 ## Step 5: The finial and the ring (code only)
 
-The last two features have no tool in the workspace yet: there is no primitive tool for a sphere, no move tool for `translate()`, and no way to create an offset `axis()` for a revolve to turn around. So this step is typed, not clicked.
+The last two features have no tool in the interface yet: there is no primitive tool for a sphere, no move tool for `translate()`, and no way to create an offset `axis()` for a revolve to turn around. So this step is typed, not clicked.
 
 Open the code editor with the `</>` button on the left rail and add these lines at the end of the file:
 

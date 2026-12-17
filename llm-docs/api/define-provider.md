@@ -45,7 +45,7 @@ class ProviderArgsError extends Error {      // name 'ProviderArgsError': a 400 
   fails that query only.
 - **`fact(scene)`** runs after every render whether anyone asks or not:
   look, don't compute. Its value is a scene fact named by the provider's key
-  (`@acme/parts-summary:parts`), what a package panel waits on with `when`.
+  (`@acme/parts-summary:parts`), what a package workspace waits on with `when`.
 
 What `context.scene` offers (the engine's scene; unstable) and what it does
 not, with a whole provider and output: [[concepts/providers-and-outputs]].
@@ -56,6 +56,6 @@ not, with a whole provider and output: [[concepts/providers-and-outputs]].
 |---|---|
 | MCP | `query` `{ provider: "@acme/parts-summary:parts", args: { part: "Pin" } }` → `{ value }` |
 | HTTP | `GET /api/query` lists the ids and their packages; `GET /api/query/<id>?args=<json>` |
-| a panel | `data.query` `{ provider, args? }` (permission `scene:read`) |
+| a workspace | `data.query` `{ provider, args? }` (permission `scene:read`) |
 | Node | `server.listProviders()`, `server.query(id, args)` |
 | an output | `defineOutput({ from: provider, … })` ([[api/define-output]]) |

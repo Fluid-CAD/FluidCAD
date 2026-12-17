@@ -80,8 +80,8 @@ const deep = insert(frame, "Wide", { Depth: 1000 }).translate(0, 900, 0);
 - **Project parameters** (`*.params.js`) cannot be set by a row; a cell
   naming one warns and is ignored. See [[concepts/global-parameters]].
 - One table per body, before the body's first `param()`, in a `part()` or
-  an `assembly()` body alike. The Part Parameters panel and the Assembly
-  Parameters panel edit it in their workspaces.
+  an `assembly()` body alike. The Part Parameters panel (in a part file)
+  and the Assembly Parameters panel (in an assembly file) edit it.
 
 ## Several parts in one file
 
@@ -111,7 +111,7 @@ const deep = insert(frame, "Wide", { Depth: 1000 }).translate(0, 900, 0);
 Which row the open file renders is chosen in the Part Parameters (or
 Assembly Parameters) panel's
 **Configuration** dropdown (the labelled row under the panel header, in
-the part and the assembly workspace alike) (or `select_configuration` / `?configuration=`
+a part file and an assembly file alike) (or `select_configuration` / `?configuration=`
 on a share link) and remembered per file in `.fluidcad/editor-state.json`.
 Switching never edits the source. Two tabs or two users can show two rows.
 

@@ -23,11 +23,11 @@ const wheelTeeth = param('Wheel teeth', 12, 'number', { min: 8, max: 48, step: 1
 
 **Default** is always there: it is the `param()` literals, the values the declarations themselves carry. A row leaves a parameter out to keep its literal.
 
-A part declares configurations the same way, in its own body; [Part configurations](/docs/part/configurations) covers them in the part workspace.
+A part declares configurations the same way, in its own body; [Part configurations](/docs/part/configurations) covers them in a part file.
 
 ## In the viewport
 
-All of this happens in the assembly workspace's **Assembly Parameters** panel, in the **Configuration** row under its header.
+All of this happens in the **Assembly Parameters** panel of an open assembly, in the **Configuration** row under its header.
 
 ### Creating a configuration
 
@@ -39,7 +39,7 @@ To start from another configuration rather than from Default, show that one and 
 
 ### Switching
 
-Once the file has a table, the **Configuration** row shows a dropdown: **Default**, then the rows in the order the table declares them. Picking one re-renders the assembly with that row's values. The choice is not written into the source — switching never creates a diff — and it is remembered per file, so the workspace reopens on the configuration you left.
+Once the file has a table, the **Configuration** row shows a dropdown: **Default**, then the rows in the order the table declares them. Picking one re-renders the assembly with that row's values. The choice is not written into the source — switching never creates a diff — and it is remembered per file, so the file reopens on the configuration you left.
 
 While a row is active, the label of each parameter the row sets is bold, and a parameter the row leaves out says *default* beside its control: its value is the literal.
 

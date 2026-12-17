@@ -123,7 +123,7 @@ fixture package: `server/tests/fixtures/parts-summary-project/`.
 | MCP | `query` `{ provider: "@acme/parts-summary:parts", args: { part: "Pin" } }` → `{ value }` | `list_outputs`; `export` with `output: "@acme/parts-summary:parts-table"`, `format: "csv"`, `options` |
 | HTTP | `GET /api/query` (ids and their packages), `GET /api/query/<id>?args=<json>` | `GET /api/outputs`; `POST /api/export` with `{ output, format, args, options }` |
 | CLI | — | `fluidcad export csv --output @acme/parts-summary:parts-table --option decimals=1`; `fluidcad export --list-outputs` |
-| UI | a panel's `data.query` (permission `scene:read`), or waits on its fact | the Export dialog: a pill per format the engine has none of (**CSV**, **JSON**), the output by its title, "from @acme/parts-summary", a form of its options |
+| UI | a workspace's `data.query` (permission `scene:read`), or waits on its fact | the Export dialog: a pill per format the engine has none of (**CSV**, **JSON**), the output by its title, "from @acme/parts-summary", a form of its options |
 | Node | `server.query(id, args)`, `server.listProviders()` | `server.listOutputs()`, `server.runOutput(id, { format, args, options })` |
 
 - An answer is about the rendered model, kept per render, unit and

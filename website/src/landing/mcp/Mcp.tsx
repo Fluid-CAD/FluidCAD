@@ -13,7 +13,7 @@ export default function Mcp() {
     <Section>
       <div className={styles.layout}>
         <div>
-          <h2 className={styles.title}>Your agent, in the same workspace</h2>
+          <h2 className={styles.title}>Your agent, in the same window</h2>
           <p className={styles.lead}>
             Connect an AI agent through MCP. It can read and edit your model, inspect geometry,
             measure a face, and check its work with screenshots. You keep the source and see the

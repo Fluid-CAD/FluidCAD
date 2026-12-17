@@ -4,7 +4,7 @@ Read before writing `defineProvider` or `defineOutput`. The API is in `read_doc 
 
 ## Which one
 
-- **A provider** answers a question about the rendered model with plain JSON: each part with its box, the flat patterns of the sheet metal parts, a count. Agents ask it with `query`, panels with `data.query`, outputs write from it.
+- **A provider** answers a question about the rendered model with plain JSON: each part with its box, the flat patterns of the sheet metal parts, a count. Agents ask it with `query`, workspaces with `data.query`, outputs write from it.
 - **An output** is a kind of file written from one provider's answer: a CSV table, a JSON list, a nesting sheet. The Export dialog offers it under each of its formats, `fluidcad export <format> --output <id>` writes it, and so does `export` with `output`.
 - **Neither**: geometry is a feature (sections 1 to 7); a value read once is `measure` or `get_scene_summary`, not a provider.
 

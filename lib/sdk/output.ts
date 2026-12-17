@@ -174,7 +174,7 @@ export class UnknownOutputError extends Error {
  * It belongs to a package as a provider does (`Provider`): one defined
  * while an installed package's module evaluates is keyed by the package
  * (`@acme/nest:sheets`), and the host may register one of no package as
- * the open workspace's own package's. It carries a registry-symbol brand,
+ * the open project's own package's. It carries a registry-symbol brand,
  * read by {@link is}, so an output made by one copy of the kernel is one to
  * every other.
  */

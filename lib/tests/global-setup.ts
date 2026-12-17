@@ -5,7 +5,7 @@ import { getSceneManager } from "../scene-manager.js";
 import type { Scene } from "../rendering/scene.js";
 
 beforeAll(async () => {
-  process.env.FLUIDCAD_WORKSPACE_PATH = "/tmp/fluidcad-test";
+  process.env.FLUIDCAD_PROJECT_PATH = "/tmp/fluidcad-test";
   await init();
 });
 

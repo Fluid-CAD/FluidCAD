@@ -910,7 +910,7 @@ export class SchemaValidator {
    * An image a field names by a path that may climb out of the module's
    * directory (`../features/icons/gear.png`) but stays relative: no scheme,
    * no leading slash, no backslash, no empty segment. What reads it serves
-   * it only from inside the package or the workspace.
+   * it only from inside the package or the project.
    */
   protected relativeImage(value: unknown, field: string, where = ''): string {
     const path = this.text(value, `${where}'${field}'`);

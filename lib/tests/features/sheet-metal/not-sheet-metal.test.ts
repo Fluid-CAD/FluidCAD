@@ -55,13 +55,13 @@ function solidsOf(scene: Scene): Solid[] {
  */
 describe("what is not a sheet metal part", () => {
   setupOC();
-  let workspace: string;
+  let project: string;
 
   beforeAll(() => {
-    workspace = fs.mkdtempSync(join(os.tmpdir(), "fluidcad-not-sheet-metal-"));
-    fs.mkdirSync(join(workspace, "imports"));
+    project = fs.mkdtempSync(join(os.tmpdir(), "fluidcad-not-sheet-metal-"));
+    fs.mkdirSync(join(project, "imports"));
     setAssetProvider(rel => {
-      const file = join(workspace, rel);
+      const file = join(project, rel);
       return fs.existsSync(file) ? fs.readFileSync(file) : null;
     });
     // A folded L made with the sheet metal tools, exported to STEP: the file keeps the shape, not the record.
@@ -72,13 +72,13 @@ describe("what is not a sheet metal part", () => {
     const folded = solidsOf(render());
     expect(folded).toHaveLength(1);
     const bytes = new TextEncoder().encode(FileExport.exportShapes(exportable(folded), { format: "step" }).data as string);
-    expect(FileImport.importFile(workspace, "folded-l.step", bytes).contents).toEqual({ solids: 1, surfaces: 0, curves: 0 });
+    expect(FileImport.importFile(project, "folded-l.step", bytes).contents).toEqual({ solids: 1, surfaces: 0, curves: 0 });
     getSceneManager().startScene();
   });
 
   afterAll(() => {
     setAssetProvider(null);
-    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
   });
 
   /** The two bodies, each in a part that states rules: a 60 × 40 plate 2 thick, its top face at z = 2. */

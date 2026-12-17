@@ -30,7 +30,7 @@ class Evaluating {
     FeatureNamespaces.use(() => Evaluating.owner.getStore() ?? null);
   }
 
-  /** Run `body` as the evaluation of a module `owner` owns (null: a workspace module). */
+  /** Run `body` as the evaluation of a module `owner` owns (null: a project module). */
   static as<T>(owner: string | null, body: () => T): T {
     return Evaluating.owner.run(owner, body);
   }

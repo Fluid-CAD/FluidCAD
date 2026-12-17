@@ -40,11 +40,11 @@ function declareIn(sourceURL: string, name: string): PartDefinition {
 const scratchDirs: string[] = [];
 
 /**
- * A real workspace directory holding mount.part.js and bracket.part.js, and
+ * A real project directory holding mount.part.js and bracket.part.js, and
  * a symlink to it, both as forward-slash paths. The temp directory is left
  * unresolved (macOS's /var), as a host may be handed it.
  */
-function linkedWorkspace(): { real: string; link: string } {
+function linkedProject(): { real: string; link: string } {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "fluidcad-leftover-"));
   scratchDirs.push(scratch);
   const real = path.join(scratch, "real");
@@ -132,7 +132,7 @@ describe("leftover part definitions", () => {
   });
 
   it("matches a file reached through a symlinked directory against its real path, either way round", () => {
-    const { real, link } = linkedWorkspace();
+    const { real, link } = linkedProject();
     const scene = startPartScene(`${link}/mount.part.js`);
     declareIn(`${real}/mount.part.js`, "Base");
     declareIn(`${real}/bracket.part.js`, "Bracket");
@@ -148,7 +148,7 @@ describe("leftover part definitions", () => {
 
   it("matches macOS's /private/var spelling of the temp directory against /var", () => {
     // os.tmpdir() is /var/folders/… on macOS; modules load as /private/var/….
-    const { real } = linkedWorkspace();
+    const { real } = linkedProject();
     const resolved = fs.realpathSync(real).replace(/\\/g, "/");
     const scene = startPartScene(`${real}/mount.part.js`);
     declareIn(`${resolved}/mount.part.js`, "Base");

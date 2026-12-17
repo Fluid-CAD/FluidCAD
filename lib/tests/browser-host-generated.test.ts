@@ -88,7 +88,7 @@ describe("BrowserEngineHost generated values", () => {
 
     it("renders its defaults, reported as the export's completed values", async () => {
       host.unloadModel();
-      host.setWorkspace({ "parts/spur.part.js": "unused" }, "parts/spur.part.js");
+      host.setProject({ "parts/spur.part.js": "unused" }, "parts/spur.part.js");
       host.setModuleEvaluator(async () => spurModule(Spur));
       const outcome = await host.render();
       expect(outcome.compileError).toBeNull();
@@ -155,7 +155,7 @@ describe("BrowserEngineHost generated values", () => {
 
     it("keeps a part() beside the definePart: params stay, one generated entry", async () => {
       host.unloadModel();
-      host.setWorkspace({ "parts/spur.part.js": "unused" }, "parts/spur.part.js");
+      host.setProject({ "parts/spur.part.js": "unused" }, "parts/spur.part.js");
       host.setModuleEvaluator(async () => new Function(
         "definePart", "Spur", "part", "param", "sketch", "extrude", "testRect",
         `return {
@@ -184,7 +184,7 @@ describe("BrowserEngineHost generated values", () => {
 
     it("opens on a configurations() row with generated values in one pass (setConfiguration takes the render's options)", async () => {
       host.unloadModel();
-      host.setWorkspace({ "parts/spur.part.js": "unused" }, "parts/spur.part.js");
+      host.setProject({ "parts/spur.part.js": "unused" }, "parts/spur.part.js");
       host.setModuleEvaluator(async () => new Function(
         "definePart", "Spur", "part", "param", "configurations", "sketch", "extrude", "testRect",
         `return {
@@ -213,7 +213,7 @@ describe("BrowserEngineHost generated values", () => {
 
     it("forgets the values on unloadModel()", async () => {
       host.unloadModel();
-      host.setWorkspace({ "parts/spur.part.js": "unused" }, "parts/spur.part.js");
+      host.setProject({ "parts/spur.part.js": "unused" }, "parts/spur.part.js");
       host.setModuleEvaluator(async () => spurModule(Spur));
       const outcome = await host.render();
       expect(outcome.objectErrors).toEqual([]);
@@ -223,7 +223,7 @@ describe("BrowserEngineHost generated values", () => {
 
     it("reports no generated export for a plain part entry", async () => {
       host.unloadModel();
-      host.setWorkspace({ "model.fluid.js": "unused" }, "model.fluid.js");
+      host.setProject({ "model.fluid.js": "unused" }, "model.fluid.js");
       host.setModuleEvaluator(async () => {
         part("Plate", () => {
           sketch("xy", () => { testRect(20, 10); });
@@ -244,7 +244,7 @@ describe("BrowserEngineHost generated values", () => {
 
     it("renders its defaults at the root, reported as the export's completed values", async () => {
       host.unloadModel();
-      host.setWorkspace({ "assemblies/cabinet.assembly.js": "unused" }, "assemblies/cabinet.assembly.js");
+      host.setProject({ "assemblies/cabinet.assembly.js": "unused" }, "assemblies/cabinet.assembly.js");
       host.setModuleEvaluator(async () => cabinetModule(Cabinet));
       const outcome = await host.render();
       expect(outcome.compileError).toBeNull();
@@ -312,7 +312,7 @@ describe("BrowserEngineHost generated values", () => {
     it("drops the generated values with the model on unloadModel()", async () => {
       await host.setGeneratedValues("cabinet", { drawers: 0 });
       host.unloadModel();
-      host.setWorkspace({ "assemblies/cabinet.assembly.js": "unused" }, "assemblies/cabinet.assembly.js");
+      host.setProject({ "assemblies/cabinet.assembly.js": "unused" }, "assemblies/cabinet.assembly.js");
       host.setModuleEvaluator(async () => cabinetModule(Cabinet));
       const outcome = await host.render();
       expect(outcome.objectErrors).toEqual([]);
@@ -322,7 +322,7 @@ describe("BrowserEngineHost generated values", () => {
 
     it("renders a load's values in the load's own pass (render({ generated, detail })), kept for the passes after", async () => {
       host.unloadModel();
-      host.setWorkspace({ "assemblies/cabinet.assembly.js": "unused" }, "assemblies/cabinet.assembly.js");
+      host.setProject({ "assemblies/cabinet.assembly.js": "unused" }, "assemblies/cabinet.assembly.js");
       host.setModuleEvaluator(async () => cabinetModule(Cabinet));
       details.length = 0;
       const loaded = await host.render({ generated: { cabinet: { drawers: 1 } }, detail: "preview" });

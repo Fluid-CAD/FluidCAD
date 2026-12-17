@@ -401,7 +401,7 @@ export function resolveFeatureSources(
   const feature = objectAtRow(scene, boundary.index);
   const resolver = new SourceResolver(scoped.scene.getAllSceneObjects(), boundary);
   try {
-    // Kernel-side, so `instanceof` holds for a workspace module's class,
+    // Kernel-side, so `instanceof` holds for a project module's class,
     // which is evaluated anew every render.
     if (feature instanceof Feature) {
       return { ok: true, feature: 'custom', id: feature.getType(), slots: resolver.featureSlots(feature.values) };

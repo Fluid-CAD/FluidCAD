@@ -108,13 +108,13 @@ function slabOf(scene: Scene): SheetModel | SlabRefusal {
 
 describe("plain slabs", () => {
   setupOC();
-  let workspace: string;
+  let project: string;
 
   beforeAll(() => {
-    workspace = fs.mkdtempSync(join(os.tmpdir(), "fluidcad-plain-slabs-"));
-    fs.mkdirSync(join(workspace, "imports"));
+    project = fs.mkdtempSync(join(os.tmpdir(), "fluidcad-plain-slabs-"));
+    fs.mkdirSync(join(project, "imports"));
     setAssetProvider(rel => {
-      const file = join(workspace, rel);
+      const file = join(project, rel);
       return fs.existsSync(file) ? fs.readFileSync(file) : null;
     });
     const keep = (name: string, build: () => void) => {
@@ -123,7 +123,7 @@ describe("plain slabs", () => {
       const solids = solidsOf(render());
       expect(solids).toHaveLength(1);
       const bytes = new TextEncoder().encode(FileExport.exportShapes(exportable(solids), { format: "step" }).data as string);
-      expect(FileImport.importFile(workspace, name, bytes).contents).toEqual({ solids: 1, surfaces: 0, curves: 0 });
+      expect(FileImport.importFile(project, name, bytes).contents).toEqual({ solids: 1, surfaces: 0, curves: 0 });
     };
     // A folded L made with the sheet metal tools: the STEP file keeps the shape, not the record.
     keep("folded-l.step", () => {
@@ -138,7 +138,7 @@ describe("plain slabs", () => {
   afterAll(() => {
     FlatPattern.clearCache();
     setAssetProvider(null);
-    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
   });
 
   describe("an extruded panel with holes, a finger and a notch", () => {

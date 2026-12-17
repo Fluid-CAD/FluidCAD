@@ -23,7 +23,7 @@ interface FontVariant {
 }
 
 /**
- * A `.font(...)` argument is treated as a local workspace file when it ends in a
+ * A `.font(...)` argument is treated as a local project file when it ends in a
  * font extension; otherwise it is a system family name (e.g. "Arial").
  */
 const FONT_FILE_RE = /\.(ttf|otf|ttc|woff2?|dfont)$/i;
@@ -140,7 +140,7 @@ export class FontRegistry {
 
   /**
    * Resolves a font request into a ready fontkit `Font`. A font file name is
-   * read under `root` — an installed package's directory, the workspace for
+   * read under `root` — an installed package's directory, the project for
    * null (see `AssetRoots`) — and a missing one throws, naming where it was
    * looked for. A family name never fails: it falls back through aliases ->
    * default families -> any available font, and only throws if the machine
@@ -196,7 +196,7 @@ export class FontRegistry {
   }
 
   /**
-   * Whether a `.font(...)` argument names a workspace font file (by its
+   * Whether a `.font(...)` argument names a project font file (by its
    * extension) rather than a system family.
    */
   static isLocalFile(name: string | undefined): name is string {
@@ -206,7 +206,7 @@ export class FontRegistry {
 
   /**
    * For a `.font(...)` argument naming a font file, the file's on-disk
-   * identity under `root` (the workspace for null), noting it as an input of
+   * identity under `root` (the project for null), noting it as an input of
    * the render being evaluated ({@link FileImport.diskStamp}); null for a
    * system family name, or when fonts come from an asset provider. `text()`
    * takes it when `.font()` runs — every render, even one whose text build
@@ -221,8 +221,8 @@ export class FontRegistry {
   }
 
   /**
-   * Forget the workspace font files opened so far. A host that installs a
-   * new workspace through an asset provider (a viewer opening another link)
+   * Forget the project font files opened so far. A host that installs a
+   * new project through an asset provider (a viewer opening another link)
    * calls it: the same path may now hold another font, and provider files
    * carry no on-disk identity to tell them apart.
    */
@@ -354,16 +354,16 @@ export class FontRegistry {
   }
 
   /**
-   * Opens a font file under `root` (the workspace for null), cached by its
+   * Opens a font file under `root` (the project for null), cached by its
    * root, its relative path and its on-disk identity: a file edited on disk
-   * opens again, and the workspace's `fonts/Brand.ttf` and a package's never
+   * opens again, and the project's `fonts/Brand.ttf` and a package's never
    * share an entry — not even behind an asset provider, which gives no
    * on-disk identity. Resolving notes the file as an input of the render,
    * like {@link localFileStamp}. A missing file is never looked for under
    * another root.
    */
   private static loadLocalFile(name: string, root: AssetRoot | null): Font {
-    const relPath = FileImport.workspacePath(name);
+    const relPath = FileImport.projectPath(name);
     const cacheKey = `file:${root?.dir ?? ""}|${relPath}|${FileImport.diskStamp([relPath], root) ?? ""}`;
     const cached = this.fontCache.get(cacheKey);
     if (cached) {
@@ -373,7 +373,7 @@ export class FontRegistry {
     if (!bytes) {
       throw new Error(root
         ? AssetRoots.describeMissing('Font file not found', relPath, root, ".font(name, { from: 'project' })")
-        : `Font file not found in workspace: ${relPath}`);
+        : `Font file not found in project: ${relPath}`);
     }
     // The bytes as they are: fontkit 2 parses a plain Uint8Array (its types
     // still say Buffer), and a viewer's browser worker has no Buffer.

@@ -8,6 +8,7 @@ import { SelectSceneObject } from "./features/select.js";
 import { Sketch } from "./features/2d/sketch.js";
 import { Extrudable } from "./helpers/types.js";
 import { StackFrames } from "./common/stack-frames.js";
+import { projectPathFromEnv } from "./common/project-env.js";
 import { getActiveUnit, getUnitRegistry } from "./units/registry.js";
 // After the kernel's own modules: the feature base extends SceneObject.
 import { FeatureMetas, type FeatureMeta } from "./sdk/meta.js";
@@ -299,7 +300,7 @@ export interface FluidCADOptions {
   };
   /**
    * Programmatic project-unit override (hosts and tests) — takes precedence
-   * over the workspace's `fluidcad.json` "unit". Any name parseLengthUnit
+   * over the project's `fluidcad.json` "unit". Any name parseLengthUnit
    * accepts. Files without unit() run in this unit.
    */
   unit?: string;
@@ -311,8 +312,8 @@ export async function init(options?: FluidCADOptions) {
   if (existing) {
     return existing;
   }
-  // No `process` in the browser (BrowserEngineHost); workspace paths are
+  // No `process` in the browser (BrowserEngineHost); project paths are
   // meaningless there anyway — assets come from the AssetProvider.
-  const resolvedPath = (typeof process !== 'undefined' && process.env.FLUIDCAD_WORKSPACE_PATH) || '';
+  const resolvedPath = (typeof process !== 'undefined' && projectPathFromEnv(process.env)) || '';
   return createManager(resolvedPath, options);
 }

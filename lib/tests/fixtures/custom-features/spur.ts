@@ -77,7 +77,7 @@ export type SpurVariant = {
 };
 
 /**
- * The spur class and its builder, made anew on every call — a workspace
+ * The spur class and its builder, made anew on every call — a project
  * module is evaluated again on every render, so its class is a new class
  * each time (see {@link SpurVariant}).
  */

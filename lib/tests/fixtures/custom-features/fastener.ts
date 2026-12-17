@@ -87,7 +87,7 @@ export type FastenerDefinition = { Fastener: new (values: FastenerValues) => Fas
 
 /**
  * The fastener class, its builder and its metadata, made anew on every call —
- * a workspace module is evaluated again on every render, so its class is a
+ * a project module is evaluated again on every render, so its class is a
  * new class each time.
  */
 export function defineFastener(): FastenerDefinition {

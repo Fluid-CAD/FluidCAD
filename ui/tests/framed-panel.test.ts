@@ -3,11 +3,13 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { ToolIndex } from '../src/ui/quick-find/tool-index';
 import { CommandRegistry } from '../src/workspace/commands';
 import {
-  FRAME_API_VERSION, FRAME_CHANNEL, FRAME_EVENTS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_MAX_ARGS_BYTES,
-  FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND,
-  FRAME_MAX_STATE_BYTES, FRAME_METHODS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_VIEW_NAMES, FrameBridge, FrameJson, PANEL_PERMISSIONS,
+  FRAME_API_VERSION, FRAME_CHANNEL, FRAME_EVENTS, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_MAX_ARGS_BYTES,
+  FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES,
+  FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS,
+  FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_VIEW_NAMES, FrameBridge, FrameJson, PANEL_PERMISSIONS,
   type FrameTheme, type PanelPermission,
 } from '../src/workspace/frame-bridge';
+import { ModelBuilds, type ModelBuild, type ModelBuildRequest, type ModelPictureRenderer } from '../src/workspace/model-builds';
 import { FrameThemes } from '../src/workspace/frame-theme';
 import { FramedPanel, type FramedPanelParameters, type FramedPanelPicture } from '../src/workspace/framed-panel';
 import { NAMED_VIEW_DIRECTIONS } from '../src/screenshot-view';
@@ -183,10 +185,90 @@ let page: {
   /** How often the page was asked for the model's parameters, and what it answers (a function is called). */
   parameterReads: number;
   parameters: unknown;
+  /**
+   * The page's off-screen model builds (a real {@link ModelBuilds} over a
+   * fake server): every build the host asked of them, what was asked of a
+   * build since (pictures, parameters, queries), the builds released; the
+   * bodies the server was sent, what it answers a build with (a function
+   * of the body: status and body), whether it holds every build until the
+   * test answers it (`heldBuilds`), and what the named providers answered.
+   */
+  builds: ModelBuildRequest[];
+  buildAsks: number;
+  releases: number;
+  posted: any[];
+  buildAnswer: (body: any) => [number, unknown];
+  holdBuilds: boolean;
+  heldBuilds: (() => void)[];
+  answers: unknown[];
 };
 /** How often the page was asked for anything of the model a permission covers. */
 const modelTouches = () => page.queries.length + page.draws.length + page.selectionReads + page.selectionClears
-  + page.subscriptions + page.picksStarted + page.picksEnded + page.pictures.length + page.parameterReads;
+  + page.subscriptions + page.picksStarted + page.picksEnded + page.pictures.length + page.parameterReads + page.builds.length + page.buildAsks;
+
+/** The page's off-screen model builds, one for the page as in the app. */
+let models: ModelBuilds;
+let builtCount = 0;
+/** What the route answers about a build that ran: every field it has, some no frame may be told. */
+function builtAnswer(body: any, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  builtCount += 1;
+  return {
+    state: 'rendered',
+    id: `00000000-0000-4000-8000-${String(builtCount).padStart(12, '0')}`,
+    file: body.file.startsWith('/ws/') ? body.file.slice('/ws/'.length) : body.file,
+    exportName: body.exportName ?? null,
+    kind: 'part',
+    unit: 'mm',
+    facts: ['sheetMetal'],
+    complete: true,
+    configuration: body.configuration ?? 'Default',
+    configurations: { active: body.configuration ?? 'Default', names: ['Long'], rows: { Long: { Length: 80 } } },
+    params: [{ label: 'Length', kind: 'part', body: 'Bracket', defaultValue: 50, currentValue: body.params?.Length ?? 50, controlType: 'number', min: 10 }],
+    unusedParams: [],
+    exports: [{ exportName: body.exportName ?? 'bracket', kind: 'part', name: 'Bracket', rootId: 'root-1' }],
+    bounds: { min: [0, 0, 0], max: [80, 40, 2] },
+    solidCount: 1,
+    durationMs: 42,
+    errors: [],
+    reads: ['helpers/sizes.js', body.file.startsWith('/ws/') ? body.file.slice('/ws/'.length) : body.file],
+    ...extra,
+  };
+}
+/** The route and its two reads, as the page's model builds fetch them. */
+function modelServer(url: string, init: RequestInit = {}): Promise<Response> {
+  const respond = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body }) as Response;
+  if ((init.method ?? 'GET') === 'POST' && url === 'api/model-builds') {
+    const body = JSON.parse(String(init.body));
+    page.posted.push(body);
+    return new Promise((resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new DOMException('The user aborted a request.', 'AbortError')));
+      const answer = () => {
+        const [status, json] = page.buildAnswer(body);
+        resolve(respond(status, json));
+      };
+      if (page.holdBuilds) {
+        page.heldBuilds.push(answer);
+      } else {
+        answer();
+      }
+    });
+  }
+  if (url.endsWith('/answers')) {
+    return Promise.resolve(respond(200, { answers: page.answers }));
+  }
+  if (url.endsWith('/meshes')) {
+    const id = url.split('/')[2];
+    return Promise.resolve(respond(200, { id, file: '/ws/parts/bracket.part.js', sceneKind: 'part', unit: 'mm', objects: [{ id: 'root-1', sceneShapes: [], ownShapes: [] }] }));
+  }
+  return Promise.resolve(respond(404, { error: 'No such route' }));
+}
+/** A thumbnail renderer that draws nothing, and says which entry was called. */
+const renderer = {
+  render: vi.fn((_objects: unknown, _root: string, _options: unknown): string | null => PNG),
+  renderScene: vi.fn((_objects: unknown, _options: unknown): string | null => PNG),
+  renderAssembly: vi.fn((): string | null => PNG),
+  dispose: vi.fn(),
+};
 /** Forget the calls counted so far. */
 function forget(): void {
   page.queries = [];
@@ -204,6 +286,10 @@ function forget(): void {
   page.pickerCancels = 0;
   page.pictures = [];
   page.parameterReads = 0;
+  page.builds = [];
+  page.buildAsks = 0;
+  page.releases = 0;
+  page.posted = [];
 }
 const pickHint = () => document.querySelector<HTMLElement>('[data-ref="panel-pick-hint"]');
 
@@ -383,8 +469,16 @@ beforeEach(async () => {
     documents: { [JOB]: '{"model":"../parts/bracket.fluid.js"}' }, documentReads: [], documentWrites: [],
     pickRequests: [], picker: null, picked: PICKED, holdPicker: false, pickerCancels: 0, describes: [], description: DESCRIPTION,
     pictures: [], png: PNG, parameterReads: 0, parameters: PARAMETERS,
+    builds: [], buildAsks: 0, releases: 0, posted: [], buildAnswer: body => [200, builtAnswer(body)], holdBuilds: false, heldBuilds: [],
+    answers: [{ provider: 'flat-patterns', value: [{ partName: 'Bracket', bends: 2 }] }],
   };
   picks = new PanelPicks();
+  builtCount = 0;
+  vi.stubGlobal('fetch', vi.fn(modelServer));
+  for (const draw of [renderer.render, renderer.renderScene, renderer.renderAssembly]) {
+    draw.mockClear();
+  }
+  models = new ModelBuilds({ renderer: () => renderer as unknown as ModelPictureRenderer });
   host = new PanelHost({
     container,
     scene,
@@ -415,6 +509,29 @@ beforeEach(async () => {
       return typeof page.answer === 'function' ? page.answer(id, args, signal) : page.answer;
     }) as PanelData['query'],
     openOutput: (id, args) => void page.outputs.push({ id, args }),
+    // The page's one line of off-screen builds, every call counted.
+    models: {
+      build: (request, options) => {
+        page.builds.push(request);
+        return models.build(request, options);
+      },
+      picture: (build, options, signal) => {
+        page.buildAsks += 1;
+        return models.picture(build, options, signal);
+      },
+      parameters: (build) => {
+        page.buildAsks += 1;
+        return models.parameters(build);
+      },
+      query: ((build: ModelBuild, id: string, args?: unknown, signal?: AbortSignal) => {
+        page.buildAsks += 1;
+        return models.query(build, id, args, signal);
+      }) as ModelBuilds['query'],
+      release: (build) => {
+        page.releases += 1;
+        models.release(build);
+      },
+    },
   });
   // Every pick a panel starts and ends is counted.
   const startPick = host.startPick.bind(host);
@@ -438,6 +555,7 @@ afterEach(() => {
   }
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   document.body.innerHTML = '';
   localStorage.clear();
 });
@@ -1042,7 +1160,29 @@ const METHOD_CASES: Record<string, {
   },
   'model.screenshot': { params: { width: 320, height: 200, view: 'iso-ftr' }, reached: () => page.pictures.length === 1 },
   'model.parameters': { reached: () => page.parameterReads === 1 },
+  // A part the user picked for the panel: built with no permission at all.
+  'model.build': {
+    params: { model: { path: 'parts/bracket.part.js', exportName: 'bracket' }, params: { Length: 80 } },
+    before: () => grantPick(),
+    reached: () => page.builds.length === 1 && page.builds[0].file === '/ws/parts/bracket.part.js',
+  },
+  'model.release': {
+    params: { model: 1 },
+    before: async (own, token) => {
+      grantPick();
+      request(own, token, 'model.build', { model: { path: 'parts/bracket.part.js', exportName: 'bracket' } });
+      await settle();
+    },
+    reached: () => page.releases === 1,
+  },
 };
+
+/** What the user picked for the panel's frame on screen (as the picker grants it): {@link PICKED}. */
+function grantPick(document: string | null = null): void {
+  picks.grant(SHEETS.id, document, PICKED);
+}
+/** The first of {@link PICKED} as a frame names it in `model.build`. */
+const PICKED_MODEL = { path: 'parts/bracket.part.js', exportName: 'bracket' };
 
 /** One case for every row of FRAME_EVENTS: what happens in the page that the event tells of. */
 const EVENT_CASES: Record<string, (own: Window, token: string) => void> = {
@@ -1071,6 +1211,15 @@ const EVENT_CASES: Record<string, (own: Window, token: string) => void> = {
     escape();
   },
   'parts-picked': () => ref<HTMLButtonElement>('parts').click(),
+  'model-built': (own, token) => {
+    grantPick();
+    request(own, token, 'model.build', { model: PICKED_MODEL });
+  },
+  'model-changed': (own, token) => {
+    grantPick();
+    request(own, token, 'model.build', { model: PICKED_MODEL });
+    models.fileChanged('parts/bracket.part.js', '/ws/parts/bracket.part.js');
+  },
 };
 
 describe('FramedPanel: the permission table', () => {
@@ -2225,7 +2374,9 @@ describe('FramedPanel: model.parameters, with scene:read', () => {
     expect(responseTo(empty)).toMatchObject({ ok: true });
     expect(page.parameterReads).toBe(2);
     for (const [params, message] of [
-      [{ model: 1 }, 'A field this method does not read: "model".'],
+      // A model the frame built is read by its handle: this frame holds none.
+      [{ model: 1 }, 'model.parameters: "model" is not a model this panel holds: a number model.build answered it, not released since.'],
+      [{ other: 1 }, 'A field this method does not read: "other".'],
       [7, 'An object was expected: "params", or an entry of a list in it.'],
       [[], 'An object was expected: "params", or an entry of a list in it.'],
     ] as const) {
@@ -2267,6 +2418,467 @@ describe('FramedPanel: model.parameters, with scene:read', () => {
     const id = request(again, next, 'model.parameters');
     await settle();
     expect(responseTo(id)).toMatchObject({ ok: false, error: { code: 'failed', message: 'model.parameters: this FluidCAD cannot read the model\'s parameters here.' } });
+  });
+});
+
+describe('FramedPanel: models built off screen (model.build)', () => {
+  /** A panel granted `grant`, open by its launcher on the bracket, its frame greeted; the calls counted from here. */
+  async function ready(grant: readonly PanelPermission[] = []): Promise<{ own: Window; token: string }> {
+    panel.dispose();
+    page.file = '/ws/parts/bracket.fluid.js';
+    await register(grant);
+    const own = open();
+    const token = hello(own);
+    forget();
+    return { own, token };
+  }
+  /** Turns of the event loop until `condition` holds. */
+  async function until(condition: () => boolean): Promise<void> {
+    for (let turn = 0; turn < 200 && !condition(); turn++) {
+      await settle();
+    }
+    expect(condition()).toBe(true);
+  }
+  const answered = (id: number) => responses().some(response => response.id === id);
+  const built = () => events('model-built').map(event => event.data);
+
+  it('builds a part the user picked with no permission, from the pick the host keeps: its absolute path, its own values; a number at once, the outcome as model-built', async () => {
+    const { own, token } = await ready();
+    grantPick();
+    const id = request(own, token, 'model.build', { model: PICKED_MODEL, params: { Length: 80 }, configuration: 'Long', queries: [{ provider: 'flat-patterns' }] });
+    // Answered at once, before the build has run.
+    expect(responseTo(id)).toEqual(envelope({ type: 'response', id, ok: true, result: { model: 1 } }));
+    expect(page.builds).toEqual([{
+      file: '/ws/parts/bracket.part.js', exportName: 'bracket', base: 'literals', params: { Length: 80 }, configuration: 'Long', queries: [{ provider: 'flat-patterns' }],
+    }]);
+    await until(() => built().length === 1);
+    expect(page.posted).toEqual([{
+      file: '/ws/parts/bracket.part.js', exportName: 'bracket', base: 'literals', params: { Length: 80 }, configuration: 'Long', queries: [{ provider: 'flat-patterns' }],
+    }]);
+    expect(built()).toEqual([{
+      model: 1, state: 'rendered', kind: 'part', unit: 'mm', facts: ['sheetMetal'], complete: true, configuration: 'Long', unusedParams: [],
+      bounds: { min: [0, 0, 0], max: [80, 40, 2] }, solidCount: 1, durationMs: 42, errors: [],
+    }]);
+    // The answer went before the event.
+    expect(sent.findIndex(message => message.type === 'response' && message.id === id))
+      .toBeLessThan(sent.findIndex(message => message.type === 'event' && message.name === 'model-built'));
+
+    // A package's part: the version the user picked, by the path the page kept.
+    const spacer = request(own, token, 'model.build', { model: { path: '@acme/kit/spacer.part.js', exportName: 'spacer' } });
+    expect(responseTo(spacer).result).toEqual({ model: 2 });
+    expect(page.builds[1]).toEqual({ file: '/lib/@acme/kit/0.1.0/spacer.part.js', exportName: 'spacer', base: 'literals' });
+    await until(() => built().length === 2);
+    // Nothing of the screen was asked.
+    expect(page.queries).toEqual([]);
+    expect(page.pictures).toEqual([]);
+    expect(page.parameterReads).toBe(0);
+  });
+
+  it('builds the model on screen with other values under scene:read, from what the user sees; without it, denied and nothing built', async () => {
+    let { own, token } = await ready();
+    for (const params of [undefined, null, {}, { params: { Length: 80 } }, { configuration: 'Long' }]) {
+      const id = request(own, token, 'model.build', params);
+      expect(responseTo(id), JSON.stringify(params)).toMatchObject({ ok: false, error: { code: 'denied' } });
+      expect(responseTo(id).error.message).toContain('"scene:read"');
+    }
+    expect(page.builds).toEqual([]);
+
+    ({ own, token } = await ready(['scene:read']));
+    const id = request(own, token, 'model.build', { params: { Length: 80 }, configuration: 'Long' });
+    expect(responseTo(id).result).toEqual({ model: 1 });
+    expect(page.builds).toEqual([{ file: '/ws/parts/bracket.fluid.js', base: 'session', params: { Length: 80 }, configuration: 'Long' }]);
+    await until(() => built().length === 1);
+    expect(built()[0]).toMatchObject({ model: 1, state: 'rendered', configuration: 'Long' });
+    // Its parameters name the file on screen from the workspace's root.
+    const parameters = request(own, token, 'model.parameters', { model: 1 });
+    await until(() => answered(parameters));
+    expect(responseTo(parameters).result).toMatchObject({ file: 'parts/bracket.fluid.js', configuration: 'Long', globals: null });
+
+    // No model on screen: refused by the page, told as the outcome.
+    page.file = null;
+    const none = request(own, token, 'model.build', {});
+    expect(responseTo(none).result).toEqual({ model: 2 });
+    await until(() => built().length === 2);
+    expect(built()[1]).toEqual({ model: 2, state: 'refused', message: 'No model is on screen to build.' });
+  });
+
+  it('denies a named model the user did not pick for this panel, with or without scene:read: never a path the frame sends', async () => {
+    for (const grant of [[], ['scene:read']] as PanelPermission[][]) {
+      const { own, token } = await ready(grant);
+      grantPick();
+      // A pick of the same panel for a document this frame was not opened on, and another panel's, grant nothing here.
+      picks.grant(SHEETS.id, JOB, [{ ...PICKED[0], path: 'parts/job.part.js', exportName: 'job' }]);
+      picks.grant('@acme/nest:other', null, [{ ...PICKED[0], path: 'parts/theirs.part.js', exportName: 'theirs' }]);
+      for (const model of [
+        { path: 'parts/other.part.js', exportName: 'other' },
+        { path: 'parts/bracket.part.js', exportName: 'other' },
+        // A file alone was never picked: a pick is of one export.
+        { path: 'parts/bracket.part.js' },
+        // The absolute path the page keeps, and paths that climb or wander to the picked file.
+        { path: '/ws/parts/bracket.part.js', exportName: 'bracket' },
+        { path: '../ws/parts/bracket.part.js', exportName: 'bracket' },
+        { path: 'parts/../parts/bracket.part.js', exportName: 'bracket' },
+        { path: './parts/bracket.part.js', exportName: 'bracket' },
+        { path: 'parts/job.part.js', exportName: 'job' },
+        { path: 'parts/theirs.part.js', exportName: 'theirs' },
+        { path: '@acme/kit/0.1.0/spacer.part.js', exportName: 'spacer' },
+      ]) {
+        const id = request(own, token, 'model.build', { model });
+        expect(responseTo(id), `${grant.join()} ${JSON.stringify(model)}`).toEqual(envelope({
+          type: 'response', id, ok: false,
+          error: { code: 'denied', message: 'model.build: that model was not chosen for this panel in the part picker.' },
+        }));
+      }
+      await settle();
+      expect(page.builds).toEqual([]);
+      expect(page.posted).toEqual([]);
+    }
+  });
+
+  it('refuses what it does not read before any request leaves the page: source, text, shapes and sizes', async () => {
+    const { own, token } = await ready(['scene:read']);
+    grantPick();
+    const many = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, at) => [`p${at}`, at]));
+    const bad: unknown[] = [
+      7, 'parts/bracket.part.js', [],
+      { model: PICKED_MODEL, source: 'export const bracket = 1;' },
+      { source: 'export const bracket = 1;' },
+      { model: 'parts/bracket.part.js' },
+      { model: { path: 'parts/bracket.part.js', exportName: 'bracket', source: 'x' } },
+      { model: { path: 'parts/bracket.part.js', exportName: 'bracket', absPath: '/ws/elsewhere.part.js' } },
+      { model: { path: 7, exportName: 'bracket' } },
+      { model: { path: '', exportName: 'bracket' } },
+      { model: { path: 'parts/bracket.part.js', exportName: '' } },
+      { model: null },
+      { model: PICKED_MODEL, params: [] },
+      { model: PICKED_MODEL, params: 'Length=80' },
+      { model: PICKED_MODEL, params: { Length: {} } },
+      { model: PICKED_MODEL, params: { Length: null } },
+      { model: PICKED_MODEL, params: { Holes: [1, true] } },
+      { model: PICKED_MODEL, params: { '': 1 } },
+      { model: PICKED_MODEL, params: { ['x'.repeat(301)]: 1 } },
+      { model: PICKED_MODEL, params: many(FRAME_MAX_MODEL_PARAMS + 1) },
+      { model: PICKED_MODEL, configuration: '' },
+      { model: PICKED_MODEL, configuration: 7 },
+      { model: PICKED_MODEL, configuration: 'c'.repeat(301) },
+      { model: PICKED_MODEL, queries: { provider: 'flat-patterns' } },
+      { model: PICKED_MODEL, queries: Array.from({ length: FRAME_MAX_MODEL_QUERIES + 1 }, (_, at) => ({ provider: `p${at}` })) },
+      { model: PICKED_MODEL, queries: [{ provider: '' }] },
+      { model: PICKED_MODEL, queries: [{ provider: 'p'.repeat(129) }] },
+      { model: PICKED_MODEL, queries: [{ provider: 'flat-patterns', args: { big: 'x'.repeat(FRAME_MAX_ARGS_BYTES) } }] },
+      { model: PICKED_MODEL, queries: [{ provider: 'flat-patterns', source: 'x' }] },
+      { model: PICKED_MODEL, queries: ['flat-patterns'] },
+    ];
+    for (const [at, params] of bad.entries()) {
+      const id = request(own, token, 'model.build', params);
+      expect(responseTo(id), `row ${at}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    }
+    await settle();
+    expect(page.builds).toEqual([]);
+    expect(page.posted).toEqual([]);
+    // At the limits, taken.
+    const id = request(own, token, 'model.build', {
+      model: PICKED_MODEL,
+      params: { ...many(FRAME_MAX_MODEL_PARAMS - 1), Holes: [1, 'two'] },
+      configuration: 'c'.repeat(300),
+      queries: Array.from({ length: FRAME_MAX_MODEL_QUERIES }, (_, at) => ({ provider: `p${at}`, args: { at } })),
+    });
+    expect(responseTo(id)).toMatchObject({ ok: true, result: { model: 1 } });
+    expect(page.builds[0].params?.Holes).toEqual([1, 'two']);
+    expect(page.builds[0].queries).toHaveLength(FRAME_MAX_MODEL_QUERIES);
+  });
+
+  it(`holds at most ${FRAME_MAX_MODELS} models and ${FRAME_MAX_WAITING_MODELS} waiting builds a frame: one more is busy`, async () => {
+    const { own, token } = await ready();
+    grantPick();
+    page.holdBuilds = true;
+    for (let n = 1; n <= FRAME_MAX_WAITING_MODELS; n++) {
+      expect(responseTo(request(own, token, 'model.build', { model: PICKED_MODEL, params: { Length: n } })).result).toEqual({ model: n });
+    }
+    const waiting = request(own, token, 'model.build', { model: PICKED_MODEL });
+    expect(responseTo(waiting)).toEqual(envelope({
+      type: 'response', id: waiting, ok: false,
+      error: { code: 'busy', message: `model.build: ${FRAME_MAX_WAITING_MODELS} of this panel's models wait to be built already; ask again once one is.` },
+    }));
+    expect(page.builds).toHaveLength(FRAME_MAX_WAITING_MODELS);
+    // Built, they wait no more: more may be asked, up to the handles a frame may hold.
+    page.holdBuilds = false;
+    page.heldBuilds.splice(0).forEach(answer => answer());
+    await until(() => built().length === FRAME_MAX_WAITING_MODELS);
+    while (page.builds.length < FRAME_MAX_MODELS) {
+      const batch = Math.min(FRAME_MAX_WAITING_MODELS, FRAME_MAX_MODELS - page.builds.length);
+      for (let n = 0; n < batch; n++) {
+        expect(responseTo(request(own, token, 'model.build', { model: PICKED_MODEL }))).toMatchObject({ ok: true });
+      }
+      const want = page.builds.length;
+      await until(() => built().length === want);
+    }
+    const over = request(own, token, 'model.build', { model: PICKED_MODEL });
+    expect(responseTo(over)).toEqual(envelope({
+      type: 'response', id: over, ok: false,
+      error: { code: 'busy', message: `model.build: this panel holds ${FRAME_MAX_MODELS} models already; release one with model.release first.` },
+    }));
+    // One released: one more may be built, under a number never answered before.
+    expect(responseTo(request(own, token, 'model.release', { model: 3 }))).toMatchObject({ ok: true });
+    expect(responseTo(request(own, token, 'model.build', { model: PICKED_MODEL })).result).toEqual({ model: FRAME_MAX_MODELS + 1 });
+  });
+
+  it('tells a model-built only the fields the plan lists: never a path, an id, the files read, the parameters, or a compile error\'s source', async () => {
+    const { own, token } = await ready();
+    grantPick();
+    page.buildAnswer = (body) => {
+      if (body.configuration === 'Broken') {
+        return [200, {
+          state: 'compile-error', file: '/ws/NEVER-abs/bracket.part.js', exportName: 'bracket', durationMs: 3,
+          message: 'Unexpected token (3:12)', excerpt: 'NEVER-source const x = ;', frame: '> 3 | NEVER-frame', sourceLocation: { filePath: '/ws/NEVER-loc' },
+        }];
+      }
+      if (body.configuration === 'Missing') {
+        return [422, { error: 'Unknown configuration \'Missing\': the rows are Long.', configurations: ['NEVER-row-list'] }];
+      }
+      return [200, builtAnswer(body, {
+        state: 'build-error', file: '/ws/NEVER-abs/bracket.part.js', reused: true, instanceCount: 3, sourceLocation: { filePath: '/ws/NEVER-loc' },
+        params: [{ label: 'NEVER-param', kind: 'part', defaultValue: 1, currentValue: 1, controlType: 'number' }],
+        configurations: { active: 'Default', names: ['NEVER-row'], rows: { 'NEVER-row': {} } },
+        exports: [{ exportName: 'bracket', kind: 'part', name: 'NEVER-export', rootId: 'NEVER-root' }],
+        reads: ['NEVER-helpers/sizes.js'],
+        errors: Array.from({ length: 25 }, (_, at) => ({ row: `Fillet ${at}`, message: 'y'.repeat(1500), stack: 'NEVER-stack' })),
+        extra: 'NEVER-extra',
+      })];
+    };
+    request(own, token, 'model.build', { model: PICKED_MODEL });
+    request(own, token, 'model.build', { model: PICKED_MODEL, configuration: 'Broken' });
+    request(own, token, 'model.build', { model: PICKED_MODEL, configuration: 'Missing' });
+    await until(() => built().length === 3);
+    const [failed, broken, missing] = built();
+    expect(Object.keys(failed).sort()).toEqual(
+      ['bounds', 'complete', 'configuration', 'durationMs', 'errors', 'facts', 'kind', 'model', 'solidCount', 'state', 'unit', 'unusedParams']);
+    expect(failed).toMatchObject({ model: 1, state: 'build-error', kind: 'part', unit: 'mm', complete: true });
+    expect(failed.errors).toHaveLength(FRAME_MAX_MODEL_ERRORS);
+    expect(failed.errors[0]).toEqual({ row: 'Fillet 0', message: 'y'.repeat(FRAME_MESSAGE_MAX_CHARS) });
+    expect(broken).toEqual({ model: 2, state: 'compile-error', message: 'Unexpected token (3:12)' });
+    expect(missing).toEqual({ model: 3, state: 'refused', message: 'Unknown configuration \'Missing\': the rows are Long.' });
+    const said = JSON.stringify(sent);
+    for (const never of ['NEVER', '/ws/', 'reads', 'rootId', 'reused', 'instanceCount', '00000000-0000-4000', 'exportName']) {
+      expect(said.includes(never), never).toBe(false);
+    }
+  });
+
+  it('asks a model it built for its picture, its parameters and its providers\' answers, with no permission: the handle is the grant', async () => {
+    const { own, token } = await ready();
+    grantPick();
+    request(own, token, 'model.build', { model: PICKED_MODEL, params: { Length: 80 }, configuration: 'Long', queries: [{ provider: 'flat-patterns' }] });
+    await until(() => built().length === 1);
+
+    // Its picture, drawn off screen: the export built alone by its root, iso-ftr when no view is named.
+    const picture = request(own, token, 'model.screenshot', { model: 1, width: 320, height: 200 });
+    const top = request(own, token, 'model.screenshot', { model: 1, width: 64, height: 48, view: 'top', transparent: false, fitToModel: false });
+    await until(() => answered(picture) && answered(top));
+    expect(responseTo(picture)).toEqual(envelope({ type: 'response', id: picture, ok: true, result: { png: PNG } }));
+    expect(responseTo(top).result).toEqual({ png: PNG });
+    expect(renderer.render.mock.calls.map(call => [call[1], call[2]])).toEqual([
+      ['root-1', { width: 320, height: 200, view: 'iso-ftr' }],
+      ['root-1', { width: 64, height: 48, view: 'top' }],
+    ]);
+    // Its sizes are checked as the screen's are.
+    const tiny = request(own, token, 'model.screenshot', { model: 1, width: 8, height: 8 });
+    expect(responseTo(tiny)).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+
+    // Its parameters, in the shape the screen's are told, with the values it was built with.
+    const parameters = request(own, token, 'model.parameters', { model: 1 });
+    await until(() => answered(parameters));
+    expect(responseTo(parameters).result).toEqual({
+      file: 'parts/bracket.part.js',
+      kind: 'part',
+      unit: 'mm',
+      parameters: [{ name: 'Length', body: 'Bracket', value: 80, default: 50, type: 'number', min: 10 }],
+      configuration: 'Long',
+      configurations: [{ name: 'Long', values: { Length: 80 } }],
+      globals: null,
+    });
+
+    // A query named when it was built costs no build.
+    const flat = request(own, token, 'data.query', { provider: 'flat-patterns', model: 1 });
+    await until(() => answered(flat));
+    expect(responseTo(flat).result).toEqual([{ partName: 'Bracket', bends: 2 }]);
+    expect(page.posted).toHaveLength(1);
+    // One not named builds the model again with it added.
+    page.answers = [{ provider: 'flat-patterns', value: [{ partName: 'Bracket', bends: 2 }] }, { provider: 'bend-table', args: { k: 0.4 }, value: { rows: 3 } }];
+    const bends = request(own, token, 'data.query', { provider: 'bend-table', args: { k: 0.4 }, model: 1 });
+    await until(() => answered(bends));
+    expect(responseTo(bends).result).toEqual({ rows: 3 });
+    expect(page.posted).toHaveLength(2);
+    expect(page.posted[1]).toEqual({ ...page.posted[0], queries: [{ provider: 'flat-patterns' }, { provider: 'bend-table', args: { k: 0.4 } }] });
+    // Nothing of it reached the screen, and the frame was told no second outcome.
+    expect(page.queries).toEqual([]);
+    expect(page.pictures).toEqual([]);
+    expect(page.parameterReads).toBe(0);
+    expect(built()).toHaveLength(1);
+  });
+
+  it('answers no picture and no parameters of a model that did not build, and null to its queries', async () => {
+    const { own, token } = await ready();
+    grantPick();
+    page.buildAnswer = () => [200, { state: 'compile-error', file: 'parts/bracket.part.js', exportName: 'bracket', durationMs: 2, message: 'Unexpected token' }];
+    request(own, token, 'model.build', { model: PICKED_MODEL });
+    await until(() => built().length === 1);
+    const picture = request(own, token, 'model.screenshot', { model: 1, width: 64, height: 64 });
+    const parameters = request(own, token, 'model.parameters', { model: 1 });
+    const query = request(own, token, 'data.query', { provider: 'flat-patterns', model: 1 });
+    await until(() => answered(picture) && answered(parameters) && answered(query));
+    expect(responseTo(picture)).toMatchObject({ ok: false, error: { code: 'failed', message: 'model.screenshot: that model has nothing to draw: it did not build, or built no shape.' } });
+    expect(responseTo(parameters)).toMatchObject({ ok: false, error: { code: 'failed', message: 'model.parameters: that model did not build: it has no parameters to read.' } });
+    expect(responseTo(query)).toMatchObject({ ok: true, result: null });
+  });
+
+  it('is the one exception to the gate: only data.query, model.screenshot and model.parameters, only with model, the handle checked instead', async () => {
+    expect([...FRAME_HANDLE_METHODS].sort()).toEqual(['data.query', 'model.parameters', 'model.screenshot']);
+    for (const method of FRAME_HANDLE_METHODS) {
+      expect(FRAME_METHODS[method].permission).toBe('scene:read');
+    }
+    const { own, token } = await ready();
+    // Every other method a permission gates is denied, a model or not.
+    for (const [method, gate] of Object.entries(FRAME_METHODS)) {
+      if (gate.permission !== null && !FRAME_HANDLE_METHODS.includes(method)) {
+        expect(responseTo(request(own, token, method, { model: 1 })), method).toMatchObject({ ok: false, error: { code: 'denied' } });
+      }
+    }
+    // The three: denied about the screen; past the gate with a model, where a number the frame does not hold is bad-params.
+    const cases: [string, Record<string, unknown> | null][] = [
+      ['data.query', { provider: 'flat-patterns' }],
+      ['model.screenshot', { width: 64, height: 64 }],
+      ['model.parameters', null],
+    ];
+    for (const [method, params] of cases) {
+      expect(responseTo(request(own, token, method, params)), method).toMatchObject({ ok: false, error: { code: 'denied' } });
+      expect(responseTo(request(own, token, method, { ...params, model: undefined })), method).toMatchObject({ ok: false, error: { code: 'denied' } });
+      for (const model of [1, 0, '1', null, { id: 1 }]) {
+        const id = request(own, token, method, { ...params, model });
+        await settle();
+        expect(responseTo(id), `${method} ${JSON.stringify(model)}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+      }
+    }
+    // Params whose model is gone by the time they are read (a getter: no real message carries one) are a call about the screen: denied.
+    let reads = 0;
+    const tricky = { provider: 'flat-patterns', get model() {
+      reads += 1;
+      return reads === 1 ? 1 : undefined;
+    } };
+    expect(responseTo(request(own, token, 'data.query', tricky))).toMatchObject({ ok: false, error: { code: 'denied' } });
+    await settle();
+    expect(modelTouches()).toBe(0);
+  });
+
+  it('tells model-changed when a file the model was built from changes: its own, or a helper it read; not for another, not once released', async () => {
+    const { own, token } = await ready();
+    grantPick();
+    request(own, token, 'model.build', { model: PICKED_MODEL });
+    await until(() => built().length === 1);
+    models.fileChanged('helpers/sizes.js', '/ws/helpers/sizes.js');
+    expect(events('model-changed')).toEqual([envelope({ type: 'event', name: 'model-changed', data: { model: 1 } })]);
+    models.fileChanged('parts/bracket.part.js', '/ws/parts/bracket.part.js');
+    expect(events('model-changed')).toHaveLength(2);
+    models.fileChanged('parts/other.part.js', '/ws/parts/other.part.js');
+    expect(events('model-changed')).toHaveLength(2);
+    request(own, token, 'model.release', { model: 1 });
+    models.fileChanged('helpers/sizes.js', '/ws/helpers/sizes.js');
+    expect(events('model-changed')).toHaveLength(2);
+  });
+
+  it('releases a model: a waiting build is dropped and told nothing; again does nothing; a number never answered is bad-params', async () => {
+    const { own, token } = await ready();
+    grantPick();
+    page.holdBuilds = true;
+    request(own, token, 'model.build', { model: PICKED_MODEL, params: { Length: 1 } });
+    request(own, token, 'model.build', { model: PICKED_MODEL, params: { Length: 2 } });
+    await settle();
+    expect(page.posted).toHaveLength(1);
+    expect(responseTo(request(own, token, 'model.release', { model: 2 }))).toMatchObject({ ok: true });
+    expect(responseTo(request(own, token, 'model.release', { model: 2 }))).toMatchObject({ ok: true });
+    expect(page.releases).toBe(1);
+    for (const model of [3, 0, -1, 1.5, '1', null]) {
+      expect(responseTo(request(own, token, 'model.release', { model })), JSON.stringify(model)).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    }
+    expect(responseTo(request(own, token, 'model.release', {}))).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    // The one running: its request is aborted, its answer goes nowhere.
+    request(own, token, 'model.release', { model: 1 });
+    expect(page.releases).toBe(2);
+    page.heldBuilds.splice(0).forEach(answer => answer());
+    await settle();
+    await settle();
+    expect(page.posted).toHaveLength(1);
+    expect(built()).toEqual([]);
+    expect(models.stats()).toMatchObject({ held: 0, waiting: 0 });
+    // Asked after: not the frame's any more.
+    expect(responseTo(request(own, token, 'model.screenshot', { model: 1, width: 64, height: 64 }))).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+  });
+
+  it('releases every model with the frame, a waiting build dropped: the panel closed, the document replaced; the next frame holds none', async () => {
+    let { own, token } = await ready();
+    grantPick();
+    page.holdBuilds = true;
+    for (let n = 0; n < 3; n++) {
+      request(own, token, 'model.build', { model: PICKED_MODEL, params: { Length: n } });
+    }
+    await settle();
+    expect(models.stats()).toMatchObject({ held: 3, waiting: 2, running: true });
+    panel.setOpen(false);
+    expect(page.releases).toBe(3);
+    expect(models.stats()).toMatchObject({ held: 0, waiting: 0 });
+    page.heldBuilds.splice(0).forEach(answer => answer());
+    own = open();
+    token = hello(own);
+    await settle();
+    expect(page.posted).toHaveLength(1);
+    expect(built()).toEqual([]);
+    const lost = request(own, token, 'model.parameters', { model: 1 });
+    await settle();
+    expect(responseTo(lost)).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    // The next frame picks again, builds, and loses it when its document is replaced.
+    page.holdBuilds = false;
+    grantPick();
+    request(own, token, 'model.build', { model: PICKED_MODEL });
+    await until(() => built().length === 1);
+    say(own, envelope({ type: 'hello', api: 1 }));
+    expect(page.releases).toBe(4);
+    expect(models.stats()).toMatchObject({ held: 0 });
+  });
+
+  it('answers bad-params for another frame\'s model: another panel\'s, and the last frame\'s of this one', async () => {
+    const { own, token } = await ready();
+    grantPick();
+    for (let n = 0; n < 3; n++) {
+      request(own, token, 'model.build', { model: PICKED_MODEL });
+    }
+    await until(() => built().length === 3);
+    // Another panel on the same page (under the model, so both stay open), with its own frame and nothing built.
+    const other = host.register({ id: '@acme/nest:other', title: 'Other', slot: 'bottom' }, FramedPanel.module({
+      url: URL, permissions: ['scene:read'], picks, relativePath: () => null, sceneKind: () => page.kind, sceneFacts: () => page.facts,
+    }));
+    await settle();
+    other.open();
+    const otherFrame = other.surface.root.querySelector<HTMLIFrameElement>('[data-ref="frame"]')!;
+    const theirs: any[] = [];
+    vi.spyOn(otherFrame.contentWindow!, 'postMessage').mockImplementation(((data: unknown) => void theirs.push(data)) as typeof window.postMessage);
+    say(otherFrame.contentWindow, envelope({ type: 'hello', api: 1 }));
+    const otherToken = theirs.find(message => message.type === 'init').token;
+    say(otherFrame.contentWindow, envelope({ type: 'request', id: 900, token: otherToken, method: 'model.screenshot', params: { model: 2, width: 64, height: 64 } }));
+    say(otherFrame.contentWindow, envelope({ type: 'request', id: 901, token: otherToken, method: 'model.release', params: { model: 2 } }));
+    expect(theirs.filter(message => message.type === 'response').map(message => [message.id, message.error?.code])).toEqual([[900, 'bad-params'], [901, 'bad-params']]);
+    // This frame still holds its own.
+    expect(panel.isOpen).toBe(true);
+    expect(page.releases).toBe(0);
+    const mine = request(own, token, 'model.parameters', { model: 2 });
+    await until(() => answered(mine));
+    expect(responseTo(mine)).toMatchObject({ ok: true });
+    other.dispose();
+    // This panel's next frame: the numbers were the last frame's.
+    panel.setOpen(false);
+    const again = open();
+    const next = hello(again);
+    const stale = request(again, next, 'data.query', { provider: 'flat-patterns', model: 2 });
+    await settle();
+    expect(responseTo(stale)).toMatchObject({ ok: false, error: { code: 'bad-params' } });
   });
 });
 
@@ -2344,12 +2956,13 @@ describe('the frame bridge', () => {
       'document.read': null, 'document.write': null,
       'parts.pick': null, 'parts.describe': null,
       'model.screenshot': 'scene:read', 'model.parameters': 'scene:read',
+      'model.build': null, 'model.release': null,
     });
     expect(Object.fromEntries(Object.entries(FRAME_EVENTS).map(([name, gate]) => [name, gate.permission]))).toEqual({
       show: null, layout: null, theme: null, command: null, state: null, session: null,
       scene: 'scene:read', 'active-row': 'scene:read',
       selection: 'selection', hover: 'selection', pick: 'selection', 'pick-cancelled': 'selection',
-      'parts-picked': null,
+      'parts-picked': null, 'model-built': null, 'model-changed': null,
     });
     // No prototype: a name like "constructor" finds no row.
     expect('constructor' in FRAME_METHODS).toBe(false);

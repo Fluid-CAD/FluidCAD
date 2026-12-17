@@ -1,16 +1,18 @@
 import type { LiveHighlightEntry } from '../scene/live-highlight';
 import type { GlobalParamsSnapshot, SceneObjectRender, SubSelection, UIConfigurations, UIParamDefinition } from '../types';
 import {
-  FRAME_API_VERSION, FRAME_EVENTS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS, FRAME_KEY_MAX_CHARS,
-  FRAME_MAX_ARGS_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING,
-  FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE,
+  FRAME_API_VERSION, FRAME_EVENTS, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS, FRAME_KEY_MAX_CHARS,
+  FRAME_MAX_ARGS_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS,
+  FRAME_MAX_MODEL_QUERIES, FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES,
+  FRAME_MAX_WAITING_MODELS, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_MODEL_NAME_MAX_CHARS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE,
   FRAME_VIEW_NAMES, FrameJson, PANEL_PERMISSIONS,
   type FrameErrorCode, type FrameInit, type FrameRequest, type FrameScene, type FrameTheme, type FrameViewName, type PanelPermission,
 } from './frame-bridge';
 import { FrameErrors } from './frame-errors';
 import { FrameThemes } from './frame-theme';
+import type { ModelBuild, ModelBuildOutcome, ModelBuildParameters, ModelBuildQuery, ModelParamValue } from './model-builds';
 import type {
-  PanelContext, PanelInstance, PanelLayout, PanelModule, PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSelection,
+  PanelContext, PanelInstance, PanelLayout, PanelModelRequest, PanelModule, PanelPickSession, PanelSceneKind, PanelSceneRender, PanelSelection,
 } from './panel';
 import { PICK_KINDS, PanelPicks, type PanelParts, type PartDescription, type PartPick, type PartPickSession, type PartsPickOptions } from './panel-picks';
 import { SandboxedFrame } from './sandboxed-frame';
@@ -155,6 +157,12 @@ const ANSWER_PNG_OVERHEAD = '{"png":""}'.length;
 /** The fields of `model.screenshot`. */
 const PICTURE_FIELDS = ['width', 'height', 'view', 'transparent', 'fitToModel'] as const;
 
+/** The fields of `model.build`. */
+const BUILD_FIELDS = ['model', 'params', 'configuration', 'queries'] as const;
+
+/** The view an off-screen model's picture looks from when none is named: it has no user's view to take. */
+const MODEL_PICTURE_VIEW: FrameViewName = 'iso-ftr';
+
 /** The configuration row a model shows when no row of its table is: its `param()` literals. */
 const DEFAULT_CONFIGURATION = 'Default';
 
@@ -167,6 +175,17 @@ class FrameRefusal extends Error {
 
 /** A pick as its frame is told it: where the file is, the export, what it is, its name, and how many when counted. */
 type FramePick = { path: string; exportName: string; kind: 'part' | 'assembly'; name: string; quantity?: number };
+
+/**
+ * A model the frame built off screen, under the number it was answered
+ * (`model.build`): the page's build, and the model's file as the frame may
+ * be told it (`model.parameters`): the path it was told for a pick, the
+ * file on screen's from the workspace's root, null when neither is known.
+ */
+type FrameModel = { build: ModelBuild; file: string | null };
+
+/** What `model.build` builds, checked: the model it names (none: the one on screen) and the frame's path of it. */
+type FrameModelTarget = { model: PanelModelRequest['model'] | null; file: string | null };
 
 /** One frame's life, from built to taken down. */
 type FrameLife = {
@@ -200,6 +219,10 @@ type FrameLife = {
   stopSelection: (() => void) | null;
   /** The part picker the frame opened, while it is on screen. */
   picker: PartPickSession | null;
+  /** The models the frame built off screen and holds, by the number each was answered; at most {@link FRAME_MAX_MODELS}. */
+  readonly models: Map<number, FrameModel>;
+  /** The number of the last model the frame built: the next is one more, never one the frame was answered before. */
+  modelCount: number;
 };
 
 /**
@@ -258,6 +281,23 @@ type FrameLife = {
  * parameters, the frame is told each field made anew, the file on screen
  * and the project's params files as paths from the workspace's root, never
  * where a declaration sits in the source.
+ *
+ * A frame builds models off screen (`model.build`, WP 5.11b.4) through the
+ * page's model builds ({@link PanelContext.models}), as a first-party panel
+ * does: the model on screen with other values under `scene:read`, or a
+ * model the user picked for it with nothing more. A picked model is built
+ * from the pick the host holds — its absolute path, the version picked —
+ * matched by the path and export the frame was told; the frame never names
+ * a file the page builds, and never sends text. Each build is a handle,
+ * a number answered at once; its outcome is told as `model-built`, cut to
+ * the fields the plan lists, and a change on disk of a file it read as
+ * `model-changed`. Asked with `model`, `model.screenshot`,
+ * `model.parameters` and `data.query` reach that build instead of the
+ * screen, past their row's permission: the one exception to the gate
+ * ({@link FRAME_HANDLE_METHODS}), where the handle is checked instead. A
+ * frame holds at most {@link FRAME_MAX_MODELS} handles, at most
+ * {@link FRAME_MAX_WAITING_MODELS} of them waiting; they go with the frame,
+ * each released, a build still waiting dropped.
  */
 export class FramedPanel implements PanelInstance {
   /**
@@ -314,8 +354,10 @@ export class FramedPanel implements PanelInstance {
       return {};
     },
     'data.query': async (panel, params, life) => {
-      const record = FramedPanel.record(params, ['provider', 'args']);
-      const { provider, args } = record;
+      const record = FramedPanel.record(params, ['provider', 'args', 'model']);
+      const { provider, args, model } = record;
+      // With `model`, a model the frame built off screen is asked instead of the scene on screen.
+      const held = model === undefined ? null : panel.heldModel(life, model, 'data.query');
       if (!FramedPanel.isId(provider)) {
         throw new FrameRefusal('bad-params', `data.query: "provider" is a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
       }
@@ -324,7 +366,10 @@ export class FramedPanel implements PanelInstance {
       }
       let answer: unknown;
       try {
-        answer = await panel.panel.data.query(provider, args, life.queries.signal);
+        // A query the build named is kept with it; any other builds the model again with it added.
+        answer = held
+          ? await panel.panel.models.query(held.build, provider, args, life.queries.signal)
+          : await panel.panel.data.query(provider, args, life.queries.signal);
       } catch (err) {
         // The engine's own sentence: arguments the provider refuses, an id nobody registered.
         const reason = err instanceof Error && err.message !== '' ? err.message : `The engine could not answer "${provider}".`;
@@ -469,7 +514,11 @@ export class FramedPanel implements PanelInstance {
       return { result: FramedPanel.descriptionOf(pick, description) };
     },
     'model.screenshot': (panel, params, life) => {
-      const picture = FramedPanel.pictureOf(params);
+      const { model: handle, ...fields } = FramedPanel.record(params, [...PICTURE_FIELDS, 'model']);
+      const picture = FramedPanel.pictureOf(fields);
+      if (handle !== undefined) {
+        return panel.modelPicture(life, panel.heldModel(life, handle, 'model.screenshot'), picture);
+      }
       const model = panel.deps.model;
       if (!model) {
         throw new FrameRefusal('failed', 'model.screenshot: this FluidCAD cannot take pictures of the model here.');
@@ -486,24 +535,18 @@ export class FramedPanel implements PanelInstance {
       });
       panel.drawing = drawn.catch(() => undefined);
       return drawn.then(
-        (png) => {
-          if (typeof png !== 'string' || !png.startsWith(PNG_DATA_URL)) {
-            throw new FrameRefusal('failed', 'model.screenshot: the picture could not be drawn.');
-          }
-          // Base64 is one byte a character: the answer's length as JSON is the URL's and its few characters around it.
-          if (png.length + ANSWER_PNG_OVERHEAD > FRAME_MAX_OUT_BYTES) {
-            throw new FrameRefusal('failed', `model.screenshot: the picture is longer than ${FRAME_MAX_OUT_BYTES} bytes; ask for a smaller one.`);
-          }
-          return { result: { png } };
-        },
+        png => FramedPanel.pictureAnswer(png),
         (err) => {
           throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedPanel.reasonOf(err, 'model.screenshot: the picture could not be drawn.'));
         },
       );
     },
-    'model.parameters': async (panel, params) => {
-      // No params; an empty object is none as well, so a later field (the model a panel built, WP 5.11b.4) can join it.
-      FramedPanel.record(params === null ? {} : params, []);
+    'model.parameters': async (panel, params, life) => {
+      // No params, or an empty object: the model on screen. With `model`, a model the frame built.
+      const { model: handle } = FramedPanel.record(params === null ? {} : params, ['model']);
+      if (handle !== undefined) {
+        return { result: await panel.modelParameters(panel.heldModel(life, handle, 'model.parameters')) };
+      }
       const model = panel.deps.model;
       if (!model) {
         throw new FrameRefusal('failed', 'model.parameters: this FluidCAD cannot read the model\'s parameters here.');
@@ -515,6 +558,33 @@ export class FramedPanel implements PanelInstance {
         throw new FrameRefusal('failed', FramedPanel.reasonOf(err, 'model.parameters: the parameters could not be read.'));
       }
       return { result: panel.parametersOf(source) };
+    },
+    'model.build': (panel, params, life) => {
+      const { model, params: values, configuration, queries } = FramedPanel.record(params === null ? {} : params, BUILD_FIELDS);
+      // The gate first: the model it names, before what it would be built with is read.
+      const target = panel.modelTargetOf(life, model);
+      const request = FramedPanel.buildValuesOf(values, configuration, queries);
+      if (life.models.size >= FRAME_MAX_MODELS) {
+        throw new FrameRefusal('busy', `model.build: this panel holds ${FRAME_MAX_MODELS} models already; release one with model.release first.`);
+      }
+      const waiting = [...life.models.values()].filter(held => held.build.outcome === null).length;
+      if (waiting >= FRAME_MAX_WAITING_MODELS) {
+        throw new FrameRefusal('busy', `model.build: ${FRAME_MAX_WAITING_MODELS} of this panel's models wait to be built already; ask again once one is.`);
+      }
+      return { result: { model: panel.buildModel(life, target, request) } };
+    },
+    'model.release': (panel, params, life) => {
+      const { model } = FramedPanel.record(params, ['model']);
+      if (!Number.isSafeInteger(model) || (model as number) < 1 || (model as number) > life.modelCount) {
+        throw new FrameRefusal('bad-params', 'model.release: "model" is not a model this panel built: a number model.build answered it.');
+      }
+      // A model released already is released again without a word, as a pick ended twice.
+      const held = life.models.get(model as number);
+      if (held) {
+        life.models.delete(model as number);
+        panel.panel.models.release(held.build);
+      }
+      return {};
     },
   } satisfies Record<string, FrameHandler>);
 
@@ -692,7 +762,7 @@ export class FramedPanel implements PanelInstance {
     const life: FrameLife = {
       frame: null!, document: this.panel.document, token: null, pending: 0, windowStart: 0, windowCount: 0,
       queries: new AbortController(), pick: null, picks: 0, lit: false, sessionTold: '', hover: null, stopSelection: null,
-      picker: null,
+      picker: null, models: new Map(), modelCount: 0,
     };
     life.frame = new SandboxedFrame(this.stage, {
       url: this.deps.url,
@@ -739,6 +809,12 @@ export class FramedPanel implements PanelInstance {
       life.picker = null;
       picker?.cancel();
       this.picks.clear(this.panel.spec.id, life.document);
+      // And the models it built: each released, a build that still waits dropped; an outcome that comes later is told nobody.
+      const models = [...life.models.values()];
+      life.models.clear();
+      for (const held of models) {
+        this.panel.models.release(held.build);
+      }
     }
     this.stage.classList.add('hidden');
     // How the buttons looked was the page's doing (command.set): the next page starts with them as declared.
@@ -841,8 +917,14 @@ export class FramedPanel implements PanelInstance {
       return;
     }
     const needs = FRAME_METHODS[method].permission;
-    if (needs !== null && !this.permissions.has(needs)) {
-      refuse('denied', `${method} needs the permission "${needs}", which this panel does not declare.`);
+    const lacks = needs !== null && !this.permissions.has(needs);
+    const denied = () => refuse('denied', `${method} needs the permission "${needs}", which this panel does not declare.`);
+    // The one exception to the table (FRAME_HANDLE_METHODS, where it says
+    // why): a call about a model the frame built is let past the row's
+    // permission, and its handler checks the handle against the frame's.
+    const byHandle = lacks && FramedPanel.namesModel(method, request.params);
+    if (lacks && !byHandle) {
+      denied();
       return;
     }
     if (life.pending >= FRAME_MAX_PENDING) {
@@ -853,6 +935,11 @@ export class FramedPanel implements PanelInstance {
     const params = FrameJson.read(request.params, maxBytes);
     if (params === null) {
       refuse('bad-params', `${method}: "params" must be plain JSON of at most ${maxBytes} bytes.`);
+      return;
+    }
+    // What the handler reads must still name a model: else it is a call about the screen, which the row denies.
+    if (byHandle && !FramedPanel.namesModel(method, params.value)) {
+      denied();
       return;
     }
     if (!Object.hasOwn(FramedPanel.HANDLERS, method)) {
@@ -893,6 +980,18 @@ export class FramedPanel implements PanelInstance {
     } else {
       done(answer);
     }
+  }
+
+  /**
+   * Whether a call of `method` with `params` is about a model the frame
+   * built, and so takes the exception of {@link FRAME_HANDLE_METHODS}: the
+   * method is one of those, and its params an object that holds a `model`.
+   * Asked of the params as they came (to refuse before reading them, as
+   * the table does) and again of the plain copy the handler is handed.
+   */
+  private static namesModel(method: string, params: unknown): boolean {
+    return FRAME_HANDLE_METHODS.includes(method) && FramedPanel.isRecord(params)
+      && Object.hasOwn(params, 'model') && params.model !== undefined;
   }
 
   /**
@@ -1118,6 +1217,255 @@ export class FramedPanel implements PanelInstance {
       transparent: transparent === true,
       fitToModel: fitToModel === true,
     };
+  }
+
+  /**
+   * What `model.screenshot` answers with a picture the page drew: `{ png }`
+   * for a PNG data URL short enough to send; refused for anything else.
+   */
+  private static pictureAnswer(png: unknown): FrameAnswer {
+    if (typeof png !== 'string' || !png.startsWith(PNG_DATA_URL)) {
+      throw new FrameRefusal('failed', 'model.screenshot: the picture could not be drawn.');
+    }
+    // Base64 is one byte a character: the answer's length as JSON is the URL's and its few characters around it.
+    if (png.length + ANSWER_PNG_OVERHEAD > FRAME_MAX_OUT_BYTES) {
+      throw new FrameRefusal('failed', `model.screenshot: the picture is longer than ${FRAME_MAX_OUT_BYTES} bytes; ask for a smaller one.`);
+    }
+    return { result: { png } };
+  }
+
+  /**
+   * The model the frame holds under the number `model`, for `method`.
+   * Refused (`bad-params`) for anything else: a number the frame was never
+   * answered, one it released, another frame's, not a number at all. This
+   * is the check {@link FRAME_HANDLE_METHODS} stands for.
+   */
+  private heldModel(life: FrameLife, model: unknown, method: string): FrameModel {
+    const held = Number.isSafeInteger(model) ? life.models.get(model as number) : undefined;
+    if (!held) {
+      throw new FrameRefusal('bad-params', `${method}: "model" is not a model this panel holds: a number model.build answered it, not released since.`);
+    }
+    return held;
+  }
+
+  /**
+   * The gate of `model.build`, by the model it names. None: the model on
+   * screen, which needs `scene:read`. `{ path, exportName }`: a pick this
+   * frame holds of exactly that file and export, built from what the host
+   * kept of it — its absolute path, the version the user picked — never
+   * from the path the frame sent; it needs no permission. Anything else is
+   * refused: a shape that is not that (`bad-params`), a model the user did
+   * not pick for this panel (`denied`, whatever the panel was granted:
+   * `scene:read` is about the screen).
+   */
+  private modelTargetOf(life: FrameLife, model: unknown): FrameModelTarget {
+    if (model === undefined) {
+      if (!this.permissions.has('scene:read')) {
+        throw new FrameRefusal('denied', 'model.build: the model on screen needs the permission "scene:read", which this panel does not declare. '
+          + 'A model the user picked for the panel needs none: name it as parts.pick answered it.');
+      }
+      return { model: null, file: null };
+    }
+    if (!FramedPanel.isRecord(model)) {
+      throw new FrameRefusal('bad-params', 'model.build: "model" is { path, exportName } of a pick, as parts.pick answered it; left out, the model on screen.');
+    }
+    const { path, exportName } = FramedPanel.record(model, ['path', 'exportName']);
+    if (typeof path !== 'string' || path === '' || (exportName !== undefined && (typeof exportName !== 'string' || exportName === ''))) {
+      throw new FrameRefusal('bad-params', 'model.build: "model" is { path, exportName } of a pick, as parts.pick answered it; left out, the model on screen.');
+    }
+    // A pick is always of one export: a file named alone was never picked.
+    const pick = typeof exportName === 'string' ? this.picks.find(this.panel.spec.id, life.document, path, exportName) : null;
+    if (!pick) {
+      throw new FrameRefusal('denied', 'model.build: that model was not chosen for this panel in the part picker.');
+    }
+    return { model: { path: pick.absPath, exportName: pick.exportName }, file: FramedPanel.pickOf(pick)?.path ?? null };
+  }
+
+  /**
+   * What a `model.build` builds the model with, checked here before any
+   * request leaves the page: `params` an object of at most
+   * {@link FRAME_MAX_MODEL_PARAMS} values, each named by a label (or a
+   * `ParamKey` id) of 1 to {@link FRAME_MODEL_NAME_MAX_CHARS} characters and
+   * a string, a finite number, true or false, or a list of strings and
+   * numbers; `configuration` a row's name; `queries` at most
+   * {@link FRAME_MAX_MODEL_QUERIES} of `{ provider, args? }`, each `args` at
+   * most {@link FRAME_MAX_ARGS_BYTES} bytes. Each made anew; refused
+   * (`bad-params`) otherwise.
+   */
+  private static buildValuesOf(values: unknown, configuration: unknown, queries: unknown): Omit<PanelModelRequest, 'model'> {
+    const request: Omit<PanelModelRequest, 'model'> = {};
+    if (values !== undefined) {
+      if (!FramedPanel.isRecord(values) || Object.keys(values).length > FRAME_MAX_MODEL_PARAMS) {
+        throw new FrameRefusal('bad-params', `model.build: "params" is an object of at most ${FRAME_MAX_MODEL_PARAMS} values, by parameter label.`);
+      }
+      const given: Record<string, ModelParamValue> = {};
+      for (const [name, value] of Object.entries(values)) {
+        const made = FramedPanel.paramValueOf(value);
+        const whole = made !== null && (!Array.isArray(value) || (made as unknown[]).length === value.length);
+        if (name === '' || name.length > FRAME_MODEL_NAME_MAX_CHARS || !whole) {
+          throw new FrameRefusal('bad-params', `model.build: each of "params" is named by a label of 1 to ${FRAME_MODEL_NAME_MAX_CHARS} characters, `
+            + 'and is a string, a finite number, true or false, or a list of strings and numbers.');
+        }
+        given[name] = made;
+      }
+      request.params = given;
+    }
+    if (configuration !== undefined) {
+      if (typeof configuration !== 'string' || configuration === '' || configuration.length > FRAME_MODEL_NAME_MAX_CHARS) {
+        throw new FrameRefusal('bad-params', 'model.build: "configuration" is the name of a row of the model\'s configurations() table, or "Default".');
+      }
+      request.configuration = configuration;
+    }
+    if (queries !== undefined) {
+      if (!Array.isArray(queries) || queries.length > FRAME_MAX_MODEL_QUERIES) {
+        throw new FrameRefusal('bad-params', `model.build: "queries" is a list of at most ${FRAME_MAX_MODEL_QUERIES} { provider, args? }.`);
+      }
+      request.queries = queries.map((query): ModelBuildQuery => {
+        const { provider, args } = FramedPanel.record(query, ['provider', 'args']);
+        if (!FramedPanel.isId(provider)) {
+          throw new FrameRefusal('bad-params', `model.build: each query's "provider" is a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
+        }
+        if (args !== undefined && FrameJson.size(args, FRAME_MAX_ARGS_BYTES) < 0) {
+          throw new FrameRefusal('bad-params', `model.build: each query's "args" is at most ${FRAME_MAX_ARGS_BYTES} bytes.`);
+        }
+        return args === undefined ? { provider } : { provider, args };
+      });
+    }
+    return request;
+  }
+
+  /**
+   * Build `target` with `request` for the frame of `life`, through the
+   * page's model builds ({@link PanelContext.models}, the host naming the
+   * model on screen and the base each starts from): its number, the frame's
+   * handle, answered at once. The outcome is told as `model-built` when it
+   * comes, a file it was built from changing as `model-changed`; neither
+   * once the frame released the handle or is gone.
+   */
+  private buildModel(life: FrameLife, target: FrameModelTarget, request: Omit<PanelModelRequest, 'model'>): number {
+    life.modelCount += 1;
+    const number = life.modelCount;
+    const holds = (build: ModelBuild) => life === this.life && life.models.get(number)?.build === build;
+    let build: ModelBuild | null = null;
+    build = this.panel.models.build({ ...(target.model ? { model: target.model } : {}), ...request }, {
+      onChanged: (changed) => {
+        if (holds(changed)) {
+          this.tell('model-changed', { model: number });
+        }
+      },
+    });
+    const held = build;
+    // The model on screen is the file the host named, which the frame may be told from the workspace's root.
+    life.models.set(number, { build: held, file: target.model ? target.file : this.pathOf(held.request.file) });
+    void held.built.then((outcome) => {
+      if (holds(held)) {
+        this.tell('model-built', FramedPanel.builtOf(number, outcome));
+      }
+    });
+    return number;
+  }
+
+  /**
+   * The picture of a model the frame holds, as `model.screenshot` answers
+   * it: drawn off screen from the build's meshes (the page builds it again
+   * if the server let it go), from the named view or {@link MODEL_PICTURE_VIEW},
+   * always framed on the whole model with its background left out (the
+   * flags are taken and change nothing: an off-screen model has no view of
+   * the user's to keep). Refused when the model has nothing to draw.
+   */
+  private modelPicture(life: FrameLife, held: FrameModel, picture: FramedPanelPicture): Promise<FrameAnswer> {
+    const view = picture.view ?? MODEL_PICTURE_VIEW;
+    return this.panel.models.picture(held.build, { width: picture.width, height: picture.height, view }, life.queries.signal).then(
+      (png) => {
+        if (png === null) {
+          throw new FrameRefusal('failed', 'model.screenshot: that model has nothing to draw: it did not build, or built no shape.');
+        }
+        return FramedPanel.pictureAnswer(png);
+      },
+      (err) => {
+        throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedPanel.reasonOf(err, 'model.screenshot: the picture could not be drawn.'));
+      },
+    );
+  }
+
+  /**
+   * The parameters of a model the frame holds, as `model.parameters`
+   * answers them, in the shape it answers for the model on screen: each
+   * `param()` with the value the build ran with, the rows and the one it
+   * ran with, its unit; `file` the frame's path of the model; `globals`
+   * null (a build does not report the project's parameters as the
+   * Parameters column lists them). Refused for a model that did not build.
+   */
+  private async modelParameters(held: FrameModel): Promise<Record<string, unknown>> {
+    let source: ModelBuildParameters | null;
+    try {
+      source = await this.panel.models.parameters(held.build);
+    } catch (err) {
+      throw new FrameRefusal('failed', FramedPanel.reasonOf(err, 'model.parameters: the parameters could not be read.'));
+    }
+    const outcome = held.build.outcome;
+    if (!source || !outcome || (outcome.state !== 'rendered' && outcome.state !== 'build-error')) {
+      throw new FrameRefusal('failed', 'model.parameters: that model did not build: it has no parameters to read.');
+    }
+    const told = this.parametersOf({
+      file: null,
+      kind: outcome.kind,
+      unit: source.unit,
+      params: source.params as unknown as FramedPanelParameters['params'],
+      configurations: source.configurations as unknown as FramedPanelParameters['configurations'],
+      globals: null,
+    });
+    return { ...told, file: held.file };
+  }
+
+  /**
+   * A model's outcome as `model-built` tells it (`docs/offscreen-models-plan.md`
+   * 3.1), made anew field by field: the number and the state; of a model
+   * that built, its kind, unit, facts, whether it ran whole, the row it ran
+   * with, the values nothing declared, its bounds, solids, time and each
+   * failed feature's row and message, cut; of one that did not, its
+   * message, cut. Nothing else of the page's outcome: not its file, its
+   * export, its parameters, rows or ids, nor whether it was reused.
+   */
+  private static builtOf(model: number, outcome: ModelBuildOutcome): Record<string, unknown> {
+    const cut = (text: unknown) => String(text ?? '').slice(0, FRAME_MESSAGE_MAX_CHARS);
+    const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+    const texts = (list: unknown) => (Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : null);
+    if (outcome?.state === 'rendered' || outcome?.state === 'build-error') {
+      return {
+        model,
+        state: outcome.state,
+        kind: outcome.kind === 'part' || outcome.kind === 'assembly' ? outcome.kind : null,
+        unit: FramedPanel.text(outcome.unit),
+        facts: texts(outcome.facts),
+        complete: outcome.complete === true,
+        configuration: typeof outcome.configuration === 'string' ? outcome.configuration : DEFAULT_CONFIGURATION,
+        unusedParams: texts(outcome.unusedParams) ?? [],
+        bounds: FramedPanel.boundsOf(outcome.bounds),
+        solidCount: number(outcome.solidCount),
+        durationMs: number(outcome.durationMs),
+        errors: (Array.isArray(outcome.errors) ? outcome.errors : []).slice(0, FRAME_MAX_MODEL_ERRORS)
+          .map(error => ({ row: cut(error?.row), message: cut(error?.message) })),
+      };
+    }
+    if (outcome?.state === 'compile-error' || outcome?.state === 'refused') {
+      const message = typeof outcome.message === 'string' && outcome.message !== '' ? outcome.message : 'The model could not be built.';
+      return { model, state: outcome.state, message: cut(message) };
+    }
+    return { model, state: 'cancelled' };
+  }
+
+  /** A build's bounds as a frame is told them: `{ min, max }`, each three finite numbers; null for anything else. */
+  private static boundsOf(bounds: unknown): { min: number[]; max: number[] } | null {
+    const corner = (value: unknown) => (Array.isArray(value) && value.length === 3 && value.every(n => typeof n === 'number' && Number.isFinite(n))
+      ? [...value] as number[]
+      : null);
+    if (!FramedPanel.isRecord(bounds)) {
+      return null;
+    }
+    const min = corner(bounds.min);
+    const max = corner(bounds.max);
+    return min && max ? { min, max } : null;
   }
 
   /** Whether the frame has the focus: it is the page's active element, as a click into it makes it. */

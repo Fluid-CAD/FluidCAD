@@ -62,11 +62,16 @@
  * parts.describe   { path, exportName } → { path, exportName, kind, name, package, unit,
  *                  parameters: [{ name, value, type, min?, max?, step?, options?, description?, group? }],
  *                  configurations: [{ name, values }], thumbnail }: of a pick the frame was told
- * model.screenshot { width, height, view?, transparent?, fitToModel? } → { png }: a picture of the model on screen
- * model.parameters none → { file, kind, unit,
+ * model.screenshot { width, height, view?, transparent?, fitToModel?, model? } → { png }: a picture of the model on screen,
+ *                  or of a model the frame built
+ * model.parameters { model? } | none → { file, kind, unit,
  *                  parameters: [{ name, body, value, default, type, min?, max?, step?, options?, multi?, description?, group? }],
  *                  configuration, configurations: [{ name, values }],
  *                  globals: { unit, parameters: [{ file, name, identifier, value, type, derived, min?, … }] } | null }
+ * model.build      { model?: { path, exportName }, params?, configuration?, queries?: [{ provider, args? }] }
+ *                  → { model: 3 }: a handle at once; the outcome comes as `model-built`
+ * model.release    { model } → none
+ * data.query       { provider, args?, model } → the answer about a model the frame built, or null
  *
  * show            { args }
  * layout          { stacked }
@@ -81,6 +86,8 @@
  * pick            { pick, shapeId, sub: { type, index } | null }
  * pick-cancelled  { pick }
  * parts-picked    { button, picked }: a title bar button declared with `pick` opened the picker, and the user chose these
+ * model-built     { model, state, … }: how a model the frame asked for was built (see below)
+ * model-changed   { model }: a file that model was built from changed on disk
  * ```
  *
  * `parts.pick` opens the part picker (WP 5.10), and is answered when the
@@ -115,6 +122,60 @@
  * is null when the server could not list them. With no model on screen,
  * `file` and `kind` are null and the model's lists empty. Nothing is
  * written.
+ *
+ * `model.build` builds a model off screen (`docs/offscreen-models-plan.md`,
+ * WP 5.11b.4) without changing anything the user sees: the scene, its
+ * camera, the session's values and row, the files. With no `model`, the
+ * model on screen, from what the user sees (the session's values and row),
+ * with `params` and `configuration` on top; it needs `scene:read`. With
+ * `model`, a part or an assembly the user picked for this panel (`parts.pick`,
+ * `parts-picked`), named by the `path` and `exportName` it was told,
+ * built from its file's own values (nothing of any session) with `params`
+ * and `configuration` on top; it needs no permission, and any model not
+ * picked is denied. `params` are values by `param()` label (or `ParamKey`
+ * id), each a string, a finite number, true or false, or a list of strings
+ * and numbers, at most {@link FRAME_MAX_MODEL_PARAMS}; `configuration` a
+ * row of the model's `configurations()` table, or `Default` for the
+ * literals; `queries` at most {@link FRAME_MAX_MODEL_QUERIES} providers,
+ * asked while the model is built so that asking them later costs nothing.
+ * The answer comes at once: `model`, a number for the frame's life, its
+ * handle. A frame holds at most {@link FRAME_MAX_MODELS} handles and at
+ * most {@link FRAME_MAX_WAITING_MODELS} of its builds wait at a time; more
+ * is `busy`. The page builds one model at a time for every panel, each
+ * behind the user's renders.
+ *
+ * The outcome is told as `model-built`, to that frame only: `model` and
+ * `state` — `rendered`, `build-error` (it built, some features failed),
+ * `compile-error` (the file did not run), `refused` (a row or an export it
+ * does not have, a file no longer there, the page could not build it) or
+ * `cancelled`. With `rendered` and `build-error`: `kind`, `unit`, `facts`,
+ * `complete` (false when a `breakpoint()` stopped it), `configuration` (the
+ * row it ran with), `unusedParams` (the `params` nothing declared),
+ * `bounds` (`{ min, max }` or null), `solidCount`, `durationMs` and
+ * `errors`, each failed feature's `{ row, message }`, at most
+ * {@link FRAME_MAX_MODEL_ERRORS}, each cut to {@link FRAME_MESSAGE_MAX_CHARS}.
+ * With `compile-error` and `refused`: `message`, cut, paths from the
+ * workspace's root, no source text. Nothing else: never a path of the
+ * page's, a build's id, or a mesh. A handle released before its outcome is
+ * told nothing.
+ *
+ * A handle is asked as the model on screen is, with `model` added:
+ * `model.screenshot` (a picture drawn off screen from the build, from the
+ * named `view`, `iso-ftr` when none is named, always framed on the whole
+ * model, its background always left out), `model.parameters` (the
+ * parameters and rows with the values the build ran with; `file` the path
+ * the frame was told for a picked model, the file on screen's path for the
+ * model on screen; `globals` null) and `data.query` (a query named in
+ * `queries` costs nothing; any other builds the model again with it
+ * added). These need no permission of their own: the handle is the grant
+ * ({@link FRAME_HANDLE_METHODS}). A number the frame was not answered, or
+ * released, is `bad-params`. `model.release` lets one go (a build still
+ * waiting is dropped); releasing it again does nothing. Every handle goes
+ * with the frame.
+ *
+ * `model-changed` says a file the model was built from changed on disk:
+ * its own, or a workspace file it read (a helper it imports). The outcome
+ * describes the files as they were; build again for the new.
  */
 
 /** What a frame said, as the page reads it. */
@@ -186,6 +247,23 @@ export const FRAME_PICTURE_MIN_SIDE = 16;
 export const FRAME_PICTURE_MAX_SIDE = 2048;
 
 /**
+ * The handles of models built off screen one frame may hold
+ * (`docs/offscreen-models-plan.md`, 3.2 and D32): small on the page, each
+ * its request and its outcome; one more `model.build` is `busy`.
+ */
+export const FRAME_MAX_MODELS = 64;
+/** The builds of one frame that may wait for their outcome at a time; one more `model.build` is `busy`. */
+export const FRAME_MAX_WAITING_MODELS = 16;
+/** The providers one `model.build` may name in `queries` (the route's cap). */
+export const FRAME_MAX_MODEL_QUERIES = 8;
+/** The values one `model.build` may give in `params` (the route's cap). */
+export const FRAME_MAX_MODEL_PARAMS = 200;
+/** A parameter's label or `ParamKey` id in `params`, and a row's name in `configuration`, are at most this long (the route's cap). */
+export const FRAME_MODEL_NAME_MAX_CHARS = 300;
+/** The failed features a `model-built` lists. */
+export const FRAME_MAX_MODEL_ERRORS = 20;
+
+/**
  * The sides a `model.screenshot` may look from: the named views an agent's
  * screenshot knows (`NAMED_VIEW_DIRECTIONS` in `ui/src/screenshot-view.ts`,
  * which `eyeTargetForNamedView` reads; a test keeps the two lists equal).
@@ -234,6 +312,13 @@ export type FrameGate = { permission: PanelPermission | null; maxBytes?: number 
  * `model.screenshot` and `model.parameters` need `scene:read`: a picture of
  * the model on screen and its parameters are what that permission's
  * sentence names. Neither changes anything the user sees or keeps.
+ *
+ * `model.build` and `model.release` need no permission in the table: the
+ * gate of a build is per call, by the model it names (the model on screen
+ * needs `scene:read`, a model the user picked for the panel needs nothing
+ * more), and a release reaches only the frame's own handles. Asking about
+ * a model the frame built is the one exception to this table: see
+ * {@link FRAME_HANDLE_METHODS}.
  */
 export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(Object.assign(Object.create(null) as Record<string, FrameGate>, {
   'panel.close': { permission: null },
@@ -253,7 +338,30 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'parts.describe': { permission: null },
   'model.screenshot': { permission: 'scene:read' },
   'model.parameters': { permission: 'scene:read' },
+  'model.build': { permission: null },
+  'model.release': { permission: null },
 } satisfies Record<string, FrameGate>));
+
+/**
+ * The one exception to the gate of {@link FRAME_METHODS}: the methods that,
+ * called with `model` (the handle `model.build` answered the frame), are
+ * let past the permission of their row, and checked instead against the
+ * handles the frame holds (`FramedPanel`, the only reader; a number it
+ * does not hold is `bad-params`). Without `model`, each is gated by its row
+ * as every other method is.
+ *
+ * Why: a handle is a grant of its own. What the frame built, it was let
+ * build — the model on screen only under `scene:read`, a part or an
+ * assembly only when the user picked it for this panel (D29: the pick is
+ * the grant, `scene:read` is about the screen) — so a picture of it, its
+ * parameters and its providers' answers, asked by that frame, reach no
+ * more than the build did. Asking them under `scene:read` instead would
+ * make a picked part's flat pattern need a permission about the screen.
+ *
+ * These three and no other (a test holds it); written here once, beside
+ * the table it bends.
+ */
+export const FRAME_HANDLE_METHODS: readonly string[] = Object.freeze(['data.query', 'model.screenshot', 'model.parameters']);
 
 /**
  * Every event a frame may be told, with the permission it needs: an event
@@ -274,6 +382,9 @@ export const FRAME_EVENTS: Readonly<Record<string, FrameGate>> = Object.freeze(O
   pick: { permission: 'selection' },
   'pick-cancelled': { permission: 'selection' },
   'parts-picked': { permission: null },
+  // Told only the frame that holds the model: its own outcome and its own files.
+  'model-built': { permission: null },
+  'model-changed': { permission: null },
 } satisfies Record<string, FrameGate>));
 
 /** Why a request was refused. `failed` carries the engine's sentence. */

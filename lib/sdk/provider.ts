@@ -202,17 +202,21 @@ export class Provider<A = unknown, R = unknown> {
  * A provider: a named question the engine answers about a rendered scene,
  * once per scene and arguments, registered to make it queryable.
  *
- * ```ts
- * const objectCount = defineProvider({
+ * ```js
+ * // providers/objects.provider.js
+ * import { defineProvider } from 'fluidcad/sdk';
+ *
+ * export const objectCount = defineProvider({
  *   id: 'object-count',
  *   compute: ({ scene }) => ({ count: scene.getAllSceneObjects().length }),
  * });
- * Providers.register(objectCount);
  * ```
  *
  * A package does not register its providers: it exports them from a module
  * of its `providers/` folder (`*.provider.js`), and the engine evaluates
- * those modules and registers what they export, keyed by the package.
+ * those modules and registers what they export, keyed by the package
+ * (`@acme/kit:object-count`). The engine's own register theirs with
+ * `Providers.register`, which `fluidcad/sdk` does not export.
  */
 export function defineProvider<A, R>(spec: ProviderSpec<A, R>): Provider<A, R> {
   return Provider.define(spec);

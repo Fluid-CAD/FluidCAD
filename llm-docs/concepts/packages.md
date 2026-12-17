@@ -3,7 +3,7 @@ id: concepts/packages
 title: Packages — sharing custom features and parts through the hub
 summary: "A package is a workspace whose fluidcad.json has a \"package\" block (name @<handle>/<name>, the author's own hub handle as its scope; semver version) and whose features/, parts/ and assemblies/ folders hold what it exports (*.feature.js, *.part.js or *.fluid.js, *.assembly.js; no exports list). That one name is the archive's, the hub's, the pin's, the library folder's and every import's. A new package is made from the start screen (New Package: the name, then the folder) or with fluidcad init --package @scope/name, which lays the folders out with the block at 1.0.0; fluidcad package init adds the block to an existing project. Publishing is the top bar's Publish button (Share's seat in a package workspace: a Publish as field proposing the next major above the hub's latest, Check, Publish, the summary, Upload; a first version opens the hub's wizard in the browser, later ones go to review; Withdraw) or fluidcad publish: both check the layout and the code on the engine, build <scope>-<name>-<version>.fluidpkg (the exported modules and what they import, verbatim, plus a generated index.js, manifest.json and a reduced fluidcad.json) and upload it. fluidcad pack (MCP pack) runs the same checks and writes that archive to look at, without publishing; it is never a step before publishing. Packages install only from the hub, never from a .fluidpkg file: fluidcad install @scope/name downloads, verifies and installs into the user library (the home directory's ~/.fluidcad/packages by default) or a project's packages/ folder; a project pins each package it uses in fluidcad.json \"dependencies\" as { version, integrity } and imports it by name. Features from a package are imported into any model; its parts reach a scene only through insert() in an assembly. A load() or .font() written in a package's files reads the package's own imports/ and font files (pack ships what the parts read), never the consumer's; load(name, { from: 'project' }) / .font(name, { from: 'project' }) reads a name the consumer passes in from the consumer's project, and a package's missing file fails naming the package, with no fallback. Installed packages are read-only; a missing, changed, unpinned or too-new package fails the render with a sentence. Generated definitions ship like parts and assemblies: definePart exports in parts/*.part.js, defineAssembly exports in assemblies/*.assembly.js, the generator class beside its images in features/; each manifest entry carries definitionKind 'generated', the schema, assetModules and images (pack check 9: every declared image exists inside the workspace), and a package with one needs minEngine 0.0.49 or later. An agent finds and installs packages through MCP, with no terminal: list_packages (what the project uses and the library holds), search_hub, get_hub_package (the import line, each feature's call and values, each part's parameters, the doc pages), read_package_file, and install_package (downloads, verifies, pins; the package's code then runs with the user's permissions, and the app asks the user before every install)."
 tags: [concept, package, custom-feature, sdk, project, generated]
-seeAlso: [concepts/custom-features, concepts/assemblies, concepts/units, api/insert, api/part, api/define-feature, api/define-part, api/define-assembly, api/generator]
+seeAlso: [concepts/custom-features, concepts/assemblies, concepts/units, api/insert, api/part, api/define-feature, api/define-part, api/define-assembly, api/generator, concepts/providers-and-outputs, api/define-provider, api/define-output]
 ---
 
 # Packages
@@ -80,6 +80,8 @@ mounting-hardware/
     pcb-plate.part.js
   assemblies/
     plate-stack.assembly.js      # inserts ../parts/pcb-plate.part.js
+  providers/                     # optional: providers and outputs
+    parts-summary.provider.js
   bench.part.js                  # a test model: outside the folders, never ships
 ```
 
@@ -113,9 +115,10 @@ sync:
 | `features/` | `*.feature.js` modules, their images, helpers | every feature builder each module exports |
 | `parts/` | `*.part.js` and `*.fluid.js` models, helpers | every `part()` or `definePart()` definition, or factory, each module exports |
 | `assemblies/` | `*.assembly.js` models, helpers | every `assembly()` or `defineAssembly()` definition, or factory, each module exports |
+| `providers/` | `*.provider.js` modules, helpers | not imported by models: the engine registers every `defineProvider()` and `defineOutput()` each module exports, keyed by the package ([[concepts/providers-and-outputs]]) |
 
 - Nested folders are fine (`parts/brackets/l-bracket.part.js`), and plain
-  `.js` helpers may sit in any of the three. A helper ships only when a
+  `.js` helpers may sit in any of the folders. A helper ships only when a
   module imports it.
 - **Models import the package's features relatively**, as any module inside
   a package does: `import { boltCircle } from '../features/bolt-circle.feature.js'`.
@@ -310,6 +313,15 @@ sentence naming the file (`pack-refused` from MCP, with `details.code`):
   'standoff'), which doesn't exist next to the module."), a generated
   definition's included (below);
 - a generated definition with a `minEngine` below 0.0.49 (below);
+- a provider module that doesn't evaluate or exports neither a provider nor
+  an output, an id that isn't plain or is declared twice, or an output
+  `from` a provider no module of `providers/` exports
+  ([[concepts/providers-and-outputs]]);
+- a package with providers whose `minEngine` is below 0.2.0, the first
+  FluidCAD that loads them ("@acme/parts-summary can't declare minEngine
+  0.1.0: providers/parts-summary.provider.js exports 'parts', a provider
+  (defineProvider), which FluidCAD 0.2.0 is the first to load. Set
+  "minEngine" in the package block to 0.2.0 or later, then try again.");
 - an authored `index.js`, `manifest.json` or `fluidcad.json` at the root sits
   in the closure (those three are generated);
 - a shipped file has unsaved editor changes (the route and MCP; save first).

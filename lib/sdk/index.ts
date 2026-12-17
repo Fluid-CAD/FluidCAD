@@ -55,6 +55,23 @@
  * export const cabinet = defineAssembly(Cabinet, { label: 'Cabinet' });
  * ```
  *
+ * `defineProvider` and `defineOutput` work on the rendered model rather
+ * than build it. A provider is a named question the engine answers about a
+ * rendered scene (its parts and their sizes, its flat patterns), asked by
+ * id from a panel, the MCP `query` tool or `GET /api/query`; an output is
+ * a kind of file the engine writes from a provider's answer, listed in the
+ * Export dialog beside FluidCAD's own. A package exports them from the
+ * modules of its `providers/` folder, and the engine loads those modules
+ * whenever a project that can use the package is open, and registers what
+ * they export under the package's name (`@acme/parts-summary:parts`): a
+ * module never registers anything itself.
+ *
+ * ```js
+ * // providers/parts-summary.provider.js
+ * export const parts = defineProvider({ id: 'parts', compute: ({ scene, unit }) => … });
+ * export const partsTable = defineOutput({ id: 'parts-table', title: 'Parts table', formats: ['csv'], from: parts, write: … });
+ * ```
+ *
  * The geometry a tool is built from lives in `fluidcad/sdk/kernel`.
  */
 // The engine's root entry first: it evaluates the kernel's modules in the
@@ -84,6 +101,13 @@ export type { FeatureParams, ValuesOf, ValueOf, FeatureCallShape, FeatureArgs } 
 export type { FeatureValue, FeatureValues, FeatureScalar, FeatureReferenceSummary } from "./feature-inputs.js";
 export { parseCall } from "./meta.js";
 export { SDK_VERSION } from "./version.js";
+// A package's `providers/*.provider.js` modules define these and export
+// them; the engine registers what they export (never `Providers` or
+// `Outputs`, which stay the engine's).
+export { defineProvider, ProviderArgsError } from "./provider.js";
+export type { ProviderSpec, ProviderContext } from "./provider.js";
+export { defineOutput, OutputRefusal } from "./output.js";
+export type { OutputSpec, OutputContext, OutputFile, OutputWritten, OutputOptionSpec, LayerTableOptionSpec } from "./output.js";
 export type {
   FeatureLayout, FeatureLayoutItem, FeatureLayoutRow, FeatureLayoutSection, FeatureLayoutTabs, FeatureLayoutTab,
   FeatureLayoutNote, FeatureLayoutImage, FeatureLayoutDivider, FeatureStaticItem, FeatureDialogWidth,

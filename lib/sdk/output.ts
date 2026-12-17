@@ -474,19 +474,23 @@ export class Output<A = unknown, O = Record<string, unknown>> {
  * An output: a kind of file the engine writes from a rendered scene, out of
  * a provider's answer, registered to make it listed and runnable.
  *
- * ```ts
- * const objectList = defineOutput({
+ * ```js
+ * // providers/objects.provider.js, beside the provider it writes from
+ * import { defineOutput } from 'fluidcad/sdk';
+ *
+ * export const objectList = defineOutput({
  *   id: 'object-list', title: 'Object list', formats: ['json'],
  *   from: objectCount,
  *   write: (data, _options, _format, { baseName }) => ({
  *     files: [{ fileName: `${baseName}-objects.json`, data: JSON.stringify(data), mime: 'application/json' }],
  *   }),
  * });
- * Outputs.register(objectList);
  * ```
  *
  * A package exports its outputs from a module of its `providers/` folder,
- * beside the providers they write from, and the engine registers them.
+ * beside the providers they write from, and the engine registers them,
+ * keyed by the package. The engine's own register theirs with
+ * `Outputs.register`, which `fluidcad/sdk` does not export.
  */
 export function defineOutput<A, O>(spec: OutputSpec<A, O>): Output<A, O> {
   return Output.define(spec);

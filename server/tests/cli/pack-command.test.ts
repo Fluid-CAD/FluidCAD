@@ -4,7 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import JSZip from 'jszip';
-import { PANEL_API_SINCE } from '../../../lib/sdk/version.ts';
+import { PANEL_API_SINCE, SDK_MINOR_SINCE } from '../../../lib/sdk/version.ts';
 import { Semver } from '../../src/packages/semver.ts';
 
 /**
@@ -354,8 +354,13 @@ describe('fluidcad pack', () => {
   });
 
   it('lists the providers and outputs of providers/ in the summary and in --json, by plain id', async () => {
+    // A package with providers needs the first FluidCAD that loads them, or the packing one when that is older.
+    const config = JSON.parse(fs.readFileSync(path.join(workspace, 'fluidcad.json'), 'utf8'));
+    const packing = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).version;
+    config.package.minEngine = Semver.compare(Semver.parse(packing)!, Semver.parse(SDK_MINOR_SINCE)!) < 0 ? packing : SDK_MINOR_SINCE;
+    write('fluidcad.json', JSON.stringify(config, null, 2) + '\n');
     write('providers/sheets.provider.js', [
-      "import { defineProvider, defineOutput } from 'fluidcad';",
+      "import { defineProvider, defineOutput } from 'fluidcad/sdk';",
       "export const sheets = defineProvider({ id: 'sheets', compute: ({ scene }) => ({ objects: scene.getAllSceneObjects().length }), fact: (scene) => scene.getAllSceneObjects().length > 0 });",
       "export const sheetsCsv = defineOutput({ id: 'sheets-csv', title: 'Sheet count', formats: ['csv'], from: sheets, write: (data, _o, _f, { baseName }) => ({ files: [{ fileName: baseName + '.csv', data: String(data.objects), mime: 'text/csv' }] }) });",
       '',

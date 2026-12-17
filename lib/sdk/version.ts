@@ -122,4 +122,4 @@ export const PANEL_API_VERSION = 1;
  * panel API it lacks, so raising this floor with each bump would turn
  * that into a refusal of the whole package on every older engine.
  */
-export const PANEL_API_SINCE = '0.1.1';
+export const PANEL_API_SINCE = '0.2.0';

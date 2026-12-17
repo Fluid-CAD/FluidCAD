@@ -3203,6 +3203,18 @@ export class FluidCadServer {
     return this.scratchStore(store).answers(id);
   }
 
+  /**
+   * Every other file scratch build `id` read beside its own, absolute — the
+   * modules it imported, the project's `fluidcad.json`, the assets the
+   * engine loaded — as the fingerprint its reuse is checked against lists
+   * them ({@link ScratchBuildStore.reads}), from the store `store` names.
+   * Empty for a build whose inputs could not be listed; null once that
+   * store let the build go, or for an id it never held.
+   */
+  scratchReads(id: string, store: ScratchBuildStoreName = 'scratch'): string[] | null {
+    return this.scratchStore(store).reads(id);
+  }
+
   /** The store `name` names: the panels' ({@link panelBuilds}) or, by default, the chat's ({@link scratchBuilds}). */
   private scratchStore(name: ScratchBuildStoreName | undefined): ScratchBuildStore {
     return name === 'panel' ? this.panelBuilds : this.scratchBuilds;

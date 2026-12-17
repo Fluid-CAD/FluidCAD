@@ -83,7 +83,8 @@ export type ModelBuildExport = {
 /**
  * A build that evaluated, as `POST api/model-builds` answers it
  * (`ModelBuiltOutcome` in `server/src/routes/model-build-answers.ts`)
- * without the server's build id, which is the page's to keep: files are
+ * without the server's build id and the list of files it read (`reads`),
+ * which are the page's to keep: files are
  * named (workspace-relative, or `@scope/name@version/<path>`), never
  * absolute, and no source text travels.
  */
@@ -209,10 +210,12 @@ export type ModelBuildOptions = {
   /** Aborted: the build is released (dropped if it waits; if it runs, its answer goes nowhere). */
   signal?: AbortSignal;
   /**
-   * Told when a `file-changed` reaches the page for the build's own file
-   * (the `model-changed` of `docs/offscreen-models-plan.md` 3.2): what the
-   * outcome describes may be out of date. Changes of the files it imports
-   * are not told; building again finds them.
+   * Told when a `file-changed` reaches the page for the build's own file,
+   * or for any workspace file the server says the build read — a helper it
+   * imports, the project's `fluidcad.json` (the `model-changed` of
+   * `docs/offscreen-models-plan.md` 3.2): what the outcome describes may be
+   * out of date. Not told for a file of an installed package, which never
+   * changes in place.
    */
   onChanged?: (build: ModelBuild) => void;
 };
@@ -247,6 +250,13 @@ class HeldModel implements ModelBuild {
   queries: ModelBuildQuery[];
   /** What the named providers answered, the request's and those added since. */
   answers: ModelBuildAnswer[] = [];
+  /**
+   * The workspace files the newest build of these inputs read, by their
+   * workspace-relative paths, as the server listed them (`reads`): what a
+   * file change is matched against beside the build's own file. The page's
+   * alone: never part of the outcome a holder is handed.
+   */
+  reads: ReadonlySet<string> = new Set();
   /** Aborted on release: a waiting turn of this build is dropped, a running one's requests are aborted. */
   readonly life = new AbortController();
   /** The meshes being fetched by server id, shared by every picture that waits for them. */
@@ -318,8 +328,9 @@ class HeldModel implements ModelBuild {
  * context is scarce.
  *
  * **Staleness.** An outcome describes the files as they were. A
- * `file-changed` for a held build's own file ({@link fileChanged}) tells
- * its holder (`onChanged`); the build is not redone.
+ * `file-changed` for a held build's own file, or for a workspace file the
+ * server says it read (`reads`: a helper it imports), tells its holder
+ * (`onChanged`, {@link fileChanged}); the build is not redone.
  */
 export class ModelBuilds {
   /** A picture's sides, in pixels (D32). */
@@ -330,6 +341,8 @@ export class ModelBuilds {
   static readonly KEPT_MESHES = 4;
   /** Providers one build may ask (the route's cap). */
   static readonly MAX_QUERIES = 8;
+  /** How many of the files a build read are kept to match file changes against (the route's cap). */
+  static readonly MAX_READS = 500;
 
   private counter = 0;
   private readonly held = new Map<number, HeldModel>();
@@ -480,13 +493,16 @@ export class ModelBuilds {
   /**
    * A workspace file changed on disk (the page's `file-changed`, which
    * names it by its workspace-relative `path` and its `absPath`): every
-   * held build of that file tells its holder.
+   * held build of that file, or that read it (a helper it imports, the
+   * project's `fluidcad.json`: the server's `reads`), tells its holder.
    */
   fileChanged(path: string, absPath?: string): void {
     const names = new Set([path, absPath].filter((name): name is string => typeof name === 'string').map(ModelBuilds.plain));
     for (const held of [...this.held.values()]) {
       const built = held.outcome && 'file' in held.outcome ? held.outcome.file : null;
-      const same = names.has(ModelBuilds.plain(held.request.file)) || (built !== null && names.has(ModelBuilds.plain(built)));
+      const same = names.has(ModelBuilds.plain(held.request.file))
+        || (built !== null && names.has(ModelBuilds.plain(built)))
+        || [...names].some(name => held.reads.has(name));
       if (same) {
         try {
           held.onChanged?.(held);
@@ -603,8 +619,10 @@ export class ModelBuilds {
     if (answer.state === 'compile-error') {
       return { outcome: answer as ModelBuildCompileError, meshes: null };
     }
-    const { id, ...outcome } = answer as ModelBuilt & { id: string };
+    // The server's id and what the build read are the page's to keep: the holder is handed neither.
+    const { id, reads, ...outcome } = answer as ModelBuilt & { id: string; reads?: unknown };
     held.serverId = id;
+    held.reads = ModelBuilds.readsOf(reads);
     held.queries = queries;
     if (queries.length > 0) {
       const answers = await this.fetchAnswers(id, signal);
@@ -827,6 +845,14 @@ export class ModelBuilds {
   /** A path as compared: forward slashes, no leading `./`. */
   private static plain(path: string): string {
     return path.replace(/\\/g, '/').replace(/^\.\//, '');
+  }
+
+  /** A build's `reads` as the server answered them: the strings of the list, as compared, at most {@link MAX_READS}; none for anything else. */
+  private static readsOf(reads: unknown): ReadonlySet<string> {
+    if (!Array.isArray(reads)) {
+      return new Set();
+    }
+    return new Set(reads.filter((name): name is string => typeof name === 'string' && name !== '').slice(0, ModelBuilds.MAX_READS).map(ModelBuilds.plain));
   }
 
   private static copyOf(request: ModelBuildRequest): ModelBuildRequest {

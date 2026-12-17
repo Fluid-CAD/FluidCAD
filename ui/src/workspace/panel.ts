@@ -246,7 +246,9 @@ export interface PanelData {
  *
  * - `model`: a part or assembly by its path (workspace-relative, or an
  *   installed package's module as the part catalog spells it,
- *   `@scope/name/<module>`: what the part picker answers) and an export of
+ *   `@scope/name/<module>`: what the part picker answers; or absolute, as
+ *   the page keeps a pick, which names the very version picked: what a
+ *   framed panel's builds of its picks send) and an export of
  *   it, built from the file's own values, nothing of any session (D28).
  *   Left out: the model on screen, built from what is on screen (its
  *   session overrides and active row), the values below on top.
@@ -278,8 +280,9 @@ export type PanelModelRequest = {
 export interface PanelModels {
   /**
    * Build `request`. The handle is answered at once; `options.onChanged`
-   * is told when the model's own file changes on disk afterwards (the
-   * outcome may be out of date), and `options.signal` aborted releases it.
+   * is told when the model's own file, or a workspace file it read (a
+   * helper it imports), changes on disk afterwards (the outcome may be out
+   * of date), and `options.signal` aborted releases it.
    * Refused at once (outcome `refused`) on a page that builds no models off
    * screen, and for the model on screen while none is.
    */

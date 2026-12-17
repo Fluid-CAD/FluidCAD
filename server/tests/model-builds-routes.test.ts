@@ -186,6 +186,8 @@ describe('the model build route', () => {
       solidCount: 1,
       durationMs: 12,
       errors: [],
+      // The stub kept no fingerprint: the build read its own file, as far as the route knows.
+      reads: ['parts/plate.part.js'],
     });
 
     answer = request => rendered(request.file, { breakpointHit: true, reused: true, sceneKind: 'assembly', instanceCount: 3 });
@@ -852,6 +854,19 @@ const TRAY = [
   ``,
 ].join('\n');
 
+/** A helper the next part takes its sizes from. */
+const SIZES = `export const RADIUS = 4;\nexport const HEIGHT = 9;\n`;
+
+/** A peg whose sizes come from {@link SIZES}. */
+const SIZED_PEG = [
+  `import { cylinder, part } from 'fluidcad/core';`,
+  `import { RADIUS, HEIGHT } from './helpers/sizes.js';`,
+  `export const peg = part('Sized peg', () => {`,
+  `  cylinder(RADIUS, HEIGHT);`,
+  `});`,
+  ``,
+].join('\n');
+
 describe('model builds over a workspace and an installed package', () => {
   let project: PackageProject;
   let spacer: string;
@@ -866,6 +881,8 @@ describe('model builds over a workspace and an installed package', () => {
     project.write('parts.part.js', PARTS);
     project.write('tray.part.js', TRAY);
     project.write('broken.part.js', `import { cylinder, part } from 'fluidcad/core';\nexport const a = part('A', () => {\n  const SECRET_SOURCE = ;\n  cylinder(5, 3);\n});\n`);
+    project.write('helpers/sizes.js', SIZES);
+    project.write('peg.part.js', SIZED_PEG);
     const { dir } = await project.install('@acme/kit', '0.2.0');
     spacer = `${dir}/parts/spacer.part.js`;
     host = new LocalSceneHost();
@@ -939,6 +956,23 @@ describe('model builds over a workspace and an installed package', () => {
     expect((await post({ file: `${project.library}/@acme/kit/0.2.0/helpers/sizes.js` })).status).toBe(422);
   });
 
+  it('lists the workspace files a build read, a helper it imports among them, and no installed package\'s', async () => {
+    const { status, body } = await post({ file: 'peg.part.js', exportName: 'peg' });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ state: 'rendered', bounds: { min: [-4, -4, 0], max: [4, 4, 9] } });
+    // Its own file and the helper, by their workspace-relative paths, sorted; nothing absolute.
+    expect(body.reads).toEqual(expect.arrayContaining(['helpers/sizes.js', 'peg.part.js']));
+    expect(body.reads).toEqual([...body.reads].sort());
+    expect(body.reads.every((name: string) => !name.startsWith('/') && !name.includes('..'))).toBe(true);
+    // A kept build answers with the same list.
+    expect((await post({ file: 'peg.part.js', exportName: 'peg' })).body).toMatchObject({ id: body.id, reused: true, reads: body.reads });
+    // A part that imports nothing lists no helper.
+    expect((await post({ file: 'parts.part.js', exportName: 'peg' })).body.reads).not.toContain('helpers/sizes.js');
+    // An installed package's part: none of its files is the workspace's.
+    const spacerBuild = await post({ file: '@acme/kit/parts/spacer.part.js', exportName: 'spacer' });
+    expect(spacerBuild.body.reads.some((name: string) => name.includes('spacer') || name.includes('@acme'))).toBe(false);
+  });
+
   it('tells a compile error without its source text', async () => {
     const { status, body } = await post({ file: 'broken.part.js' });
     expect(status).toBe(200);
@@ -957,6 +991,34 @@ describe('ModelBuildPaths and ModelBuildAnswers', () => {
     expect(ModelBuildPaths.relativize(`read ${workspace}/x.js and ${workspace} and ${home}/elsewhere/y.js`, workspace))
       .toBe('read x.js and . and ~/elsewhere/y.js');
     expect(ModelBuildPaths.relativize(`${workspace}x/z.js`, workspace)).toBe('~/models/wsx/z.js');
+  });
+
+  it('lists what a build read by the workspace\'s own files only: relative, once each, sorted, at most 500', async () => {
+    const project = new PackageProject('fluidcad-model-builds-reads-');
+    try {
+      const ws = project.root;
+      await project.install('@acme/kit', '0.2.0', { target: 'project' });
+      await project.install('@acme/kit', '0.2.0');
+      const read = [
+        `${ws}/parts/b.part.js`,
+        `${ws}/helpers/sizes.js`,
+        `${ws}/parts/b.part.js`,
+        `${ws}/node_modules/fluidcad/dist/core.js`,
+        `${ws}/packages/@acme/kit/0.2.0/parts/spacer.part.js`,
+        `${project.library}/@acme/kit/0.2.0/parts/spacer.part.js`,
+        '/elsewhere/x.js',
+        `${ws}x/sibling.js`,
+      ];
+      expect(ModelBuildAnswers.reads(read, ws)).toEqual(['helpers/sizes.js', 'parts/b.part.js']);
+      expect(ModelBuildPaths.workspaceName(`${ws}/fluidcad.json`, ws)).toBe('fluidcad.json');
+      expect(ModelBuildPaths.workspaceName(`${ws}/a.js`, '')).toBeNull();
+      const many = Array.from({ length: 600 }, (_, i) => `${ws}/f${String(i).padStart(3, '0')}.js`);
+      const listed = ModelBuildAnswers.reads(many, ws);
+      expect(listed).toHaveLength(500);
+      expect(listed[0]).toBe('f000.js');
+    } finally {
+      project.dispose();
+    }
   });
 
   it('cuts a message to 1,000 characters and never answers an empty one', () => {

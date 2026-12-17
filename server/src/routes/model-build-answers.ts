@@ -19,7 +19,8 @@ import type { LengthUnit } from '../project-config.ts';
  * What `POST /api/model-builds` answers about a build that evaluated: the
  * outcome of section 3.1 of `docs/offscreen-models-plan.md`, and what the
  * page needs beside it to draw the build and tell its parameters — its id,
- * its parameters and rows, its exports. Nothing in it is a path outside the
+ * its parameters and rows, its exports — and to know when it may be out of
+ * date: the workspace files it read. Nothing in it is a path outside the
  * workspace's names ({@link ModelBuildPaths}), a source location, or source
  * text.
  */
@@ -58,6 +59,17 @@ export type ModelBuiltOutcome = {
   reused?: true;
   /** Each feature that failed to build: its row's name and the message, at most {@link ModelBuildAnswers.MAX_ERRORS}, each message cut. */
   errors: { row: string; message: string }[];
+  /**
+   * The workspace files the build read, its own among them, by their
+   * workspace-relative paths, sorted, at most {@link ModelBuildAnswers.MAX_READS}:
+   * the modules it imported, the project's `fluidcad.json`, the assets the
+   * engine loaded ({@link ModelBuildPaths.workspaceName}). A file outside
+   * the workspace, or an installed package's anywhere, is not listed. For
+   * the page alone, which tells a build's holder when one of them changes
+   * on disk: it is no field of section 3.1, and is never told a panel's
+   * page.
+   */
+  reads: string[];
 };
 
 /** A build whose file did not evaluate: its message only, cut, with no source text (D33). */
@@ -106,6 +118,28 @@ export class ModelBuildPaths {
       }
     }
     return path.basename(file);
+  }
+
+  /**
+   * `absPath` from the workspace's root, with forward slashes, when it is a
+   * file of the workspace's own (by the root as given or with its links
+   * resolved); null for any other: outside the workspace, under a
+   * `node_modules`, or what the package installer owns (`PackageRoots.isManaged`:
+   * an installed package's files, the project's copy of the packages in
+   * `<workspace>/packages` included, and the installer's scratch), which
+   * the file watcher never reports either.
+   */
+  static workspaceName(absPath: string, workspacePath: string): string | null {
+    const file = normalizePath(path.resolve(absPath));
+    if (!workspacePath || file.includes('/node_modules/') || PackageRoots.isManaged(file, workspacePath)) {
+      return null;
+    }
+    for (const root of ModelBuildPaths.spellings(workspacePath)) {
+      if (file.startsWith(`${root}/`)) {
+        return file.slice(root.length + 1);
+      }
+    }
+    return null;
   }
 
   /**
@@ -173,6 +207,8 @@ export class ModelBuildAnswers {
   static readonly MAX_MESSAGE = 1_000;
   /** How many failed features an answer lists. */
   static readonly MAX_ERRORS = 20;
+  /** How many files a build's `reads` lists. */
+  static readonly MAX_READS = 500;
 
   /**
    * A line of a code frame: `3: const x = ;` (Rollup), `> 3 | const x`
@@ -183,8 +219,12 @@ export class ModelBuildAnswers {
   /** A line of carets alone: it marks the line above it, which is source text however it is spelled. */
   private static readonly CARET_LINE = /^\s*\^+\s*$/;
 
-  /** The 200 answer of a build that ran: {@link ModelBuildOutcome}. */
-  static outcome(outcome: ScratchBuildOutcome, workspacePath: string, exportName: string | null = null): ModelBuildOutcome {
+  /**
+   * The 200 answer of a build that ran: {@link ModelBuildOutcome}. `reads`:
+   * every other file the build read, absolute (`FluidCadServer.scratchReads`),
+   * which with the build's own file becomes its {@link ModelBuiltOutcome.reads}.
+   */
+  static outcome(outcome: ScratchBuildOutcome, workspacePath: string, exportName: string | null = null, reads: readonly string[] = []): ModelBuildOutcome {
     const file = ModelBuildPaths.nameOf(outcome.file, workspacePath);
     if (outcome.state === 'compile-error') {
       return {
@@ -219,7 +259,20 @@ export class ModelBuildAnswers {
         row: ModelBuildAnswers.cut(error.name || error.uniqueKind || 'Feature'),
         message: ModelBuildAnswers.message(error.message, workspacePath),
       })),
+      reads: ModelBuildAnswers.reads([outcome.file, ...reads], workspacePath),
     };
+  }
+
+  /** `files` as a build's `reads`: the workspace's own, by their workspace-relative paths, once each, sorted, at most {@link MAX_READS}. */
+  static reads(files: readonly string[], workspacePath: string): string[] {
+    const names = new Set<string>();
+    for (const file of files) {
+      const name = typeof file === 'string' ? ModelBuildPaths.workspaceName(file, workspacePath) : null;
+      if (name !== null) {
+        names.add(name);
+      }
+    }
+    return [...names].sort().slice(0, ModelBuildAnswers.MAX_READS);
   }
 
   /** The body of a refused build: its message, and the rows or exports it lists. */

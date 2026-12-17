@@ -16,6 +16,7 @@
 //   panel.parts.describe(part)     a promise of a picked part's parameters, configuration rows and picture
 //   panel.model.screenshot(opts)   a promise of { png }: a picture of the model on screen, as a data URL
 //   panel.model.parameters()       a promise of the model on screen's parameters, rows and the project's parameters
+//   panel.model.build(options)     a promise of a model built off screen, once it is built (see below)
 //   panel.theme, panel.layout      as last told
 //
 // The methods and events, and the permission each needs, are listed in
@@ -49,6 +50,26 @@
 // does not move. panel.model.parameters() resolves to the parameters of the
 // model on screen with the values the user sees, its configuration rows and
 // the one showing, and the project's parameters. Neither changes anything.
+//
+// panel.model.build({ model, params, configuration, queries }) builds a model
+// off screen, without changing what the user sees: with no `model`, the model
+// on screen (it needs "scene:read") from what the user sees, `params` (values
+// by parameter name) and `configuration` (a row, or 'Default') on top; with
+// `model`, a part the user picked for the panel, { path, exportName } as
+// parts.pick answered it (no permission needed), from its file's own values.
+// `queries` names up to 8 providers, [{ provider, args }], answered while it
+// is built, so that asking them later costs nothing. The host answers a
+// number at once and tells the outcome later as 'model-built'; build() waits
+// for that, with no time limit (builds wait one at a time behind the user's
+// work), and resolves to the outcome, { model, state, kind, unit, facts,
+// complete, configuration, unusedParams, bounds, solidCount, durationMs,
+// errors } ('rendered' or 'build-error') or { model, state, message }
+// ('compile-error'), with model.screenshot(opts), model.parameters(),
+// model.query(provider, args) and model.release(); it rejects with an Error
+// whose `code` is 'refused' (or 'cancelled') and whose message says why, or
+// as the request was refused ('denied', 'bad-params', 'busy'). The asks of a
+// built model wait with no time limit too: one may build it again. The page
+// hears 'model-changed' with { model } when a file it was built from changes.
 //
 // What it says to the host, with postMessage:
 //
@@ -181,6 +202,64 @@
   function record(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   }
+  // The models build() waits for, by the number the host answered: until 'model-built' tells their outcome.
+  var building = {};
+  // A copy of `options` with the model's number in it.
+  function withModel(options, number) {
+    var given = record(options);
+    var params = {};
+    Object.keys(given).forEach(function (key) {
+      params[key] = given[key];
+    });
+    params.model = number;
+    return params;
+  }
+  // A request about a model built off screen waits as long as the build does: it may have to be built again.
+  function aboutModel(params) {
+    return own(record(params), 'model') && record(params).model !== undefined;
+  }
+  // A model built off screen, as build() resolves to it: the outcome's fields, and what can be asked of it.
+  function modelOf(number, outcome) {
+    var made = {};
+    Object.keys(outcome).forEach(function (key) {
+      made[key] = outcome[key];
+    });
+    made.model = number;
+    made.screenshot = function (options) {
+      return request('model.screenshot', withModel(options, number), true);
+    };
+    made.parameters = function () {
+      return request('model.parameters', { model: number }, true);
+    };
+    made.query = function (provider, args) {
+      var params = { provider: provider, model: number };
+      if (args !== undefined) {
+        params.args = args;
+      }
+      return request('data.query', params, true);
+    };
+    made.release = function () {
+      return request('model.release', { model: number });
+    };
+    return made;
+  }
+  // The host told how model `data.model` was built: the build() that waits for it settles.
+  function built(data) {
+    var outcome = record(data);
+    var number = outcome.model;
+    var entry = (typeof number === 'number' && own(building, number)) ? building[number] : null;
+    if (!entry) {
+      return;
+    }
+    delete building[number];
+    if (outcome.state === 'refused' || outcome.state === 'cancelled') {
+      var error = refusal(outcome.state, typeof outcome.message === 'string' ? outcome.message : 'The model was not built.');
+      error.model = number;
+      entry.reject(error);
+    } else {
+      entry.resolve(modelOf(number, outcome));
+    }
+  }
   function store(kind, method) {
     return {
       get: function (key, fallback) {
@@ -252,10 +331,23 @@
     },
     model: {
       screenshot: function (options) {
-        return request('model.screenshot', options === undefined || options === null ? {} : options);
+        var params = options === undefined || options === null ? {} : options;
+        return request('model.screenshot', params, aboutModel(params));
       },
-      parameters: function () {
-        return request('model.parameters');
+      parameters: function (options) {
+        if (options === undefined || options === null) {
+          return request('model.parameters');
+        }
+        return request('model.parameters', options, aboutModel(options));
+      },
+      build: function (options) {
+        // The host answers the number at once; the wait for the outcome is the event's, with no time limit.
+        return request('model.build', options === undefined || options === null ? {} : options).then(function (answer) {
+          var number = record(answer).model;
+          return new Promise(function (resolve, reject) {
+            building[number] = { resolve: resolve, reject: reject };
+          });
+        });
       }
     },
     theme: null,
@@ -309,6 +401,8 @@
       values.state = record(record(data.data).state);
     } else if (data.name === 'session') {
       values.session = record(record(data.data).sessionValues);
+    } else if (data.name === 'model-built') {
+      built(data.data);
     }
     emit(data.name, data.data);
   }

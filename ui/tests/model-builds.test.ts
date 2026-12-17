@@ -447,4 +447,49 @@ describe('ModelBuilds', () => {
     builds.fileChanged('parts/plate.part.js', '/ws/parts/plate.part.js');
     expect(told).toHaveLength(2);
   });
+
+  it('tells the holder when a workspace file the build read changes, a helper it imports, and keeps that list from the holder', async () => {
+    let posted = 0;
+    server((call) => {
+      if (call.method !== 'POST') {
+        return [200, { answers: [{ provider: 'flat-patterns', value: [] }] }];
+      }
+      posted += 1;
+      if (call.body.file === 'parts/plate.part.js') {
+        // Built again with a query added: the newest build read another helper.
+        const reads = posted === 1 ? ['fluidcad.json', 'helpers/sizes.js', 'parts/plate.part.js'] : ['helpers/holes.js', 'parts/plate.part.js'];
+        return [200, built(posted === 1 ? ID_1 : ID_2, { reads })];
+      }
+      return [200, built(ID_2, { file: 'parts/peg.part.js', reads: ['parts/peg.part.js'] })];
+    });
+    const builds = new ModelBuilds();
+    const told: number[] = [];
+    const onChanged = (build: ModelBuild) => told.push(build.id);
+    const plate = builds.build({ file: 'parts/plate.part.js' }, { onChanged });
+    const peg = builds.build({ file: 'parts/peg.part.js' }, { onChanged });
+    const outcome = await plate.built;
+    await peg.built;
+    // The list is the page's: the holder's outcome has none.
+    expect(outcome).not.toHaveProperty('reads');
+
+    builds.fileChanged('helpers/sizes.js', '/ws/helpers/sizes.js');
+    expect(told).toEqual([plate.id]);
+    builds.fileChanged('fluidcad.json', '/ws/fluidcad.json');
+    expect(told).toEqual([plate.id, plate.id]);
+    // A file neither read: nobody is told.
+    builds.fileChanged('helpers/other.js', '/ws/helpers/other.js');
+    expect(told).toHaveLength(2);
+
+    // A build again (a query it was not asked) reads what its newest build read.
+    await expect(builds.query(plate, 'flat-patterns')).resolves.toEqual([]);
+    builds.fileChanged('helpers/holes.js', '/ws/helpers/holes.js');
+    expect(told).toEqual([plate.id, plate.id, plate.id]);
+    builds.fileChanged('helpers/sizes.js', '/ws/helpers/sizes.js');
+    expect(told).toHaveLength(3);
+
+    // Released: told nothing more.
+    builds.release(plate);
+    builds.fileChanged('helpers/holes.js', '/ws/helpers/holes.js');
+    expect(told).toHaveLength(3);
+  });
 });

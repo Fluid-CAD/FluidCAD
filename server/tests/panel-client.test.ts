@@ -24,7 +24,7 @@ type Panel = {
   command(id: string): { set(look: { pressed?: boolean; hidden?: boolean }): Promise<any> };
   document: { read(): Promise<{ text: string }>; write(text: string): Promise<any> };
   parts: { pick(options?: unknown): Promise<any>; describe(part: unknown): Promise<any> };
-  model: { screenshot(options?: unknown): Promise<any>; parameters(): Promise<any> };
+  model: { screenshot(options?: unknown): Promise<any>; parameters(options?: unknown): Promise<any>; build(options?: unknown): Promise<any> };
   theme: any;
   layout: any;
 };
@@ -402,6 +402,103 @@ describe('panel-client.js', () => {
     const late = panel.model.screenshot({ width: 64, height: 64 }).catch((error: any) => error.code);
     await vi.advanceTimersByTimeAsync(30_000);
     await expect(late).resolves.toBe('timeout');
+  });
+
+  it('builds a model off screen: the number answered at once, the outcome waited for with no time limit, then what can be asked of it', async () => {
+    const panel = page.fluidcad!.panel;
+    tell(init());
+    await settle();
+    vi.useFakeTimers();
+    const options = { model: { path: 'parts/a.part.js', exportName: 'a' }, params: { Length: 80 }, configuration: 'Long', queries: [{ provider: 'flat-patterns' }] };
+    let model: any = null;
+    const building = panel.model.build(options).then((value) => {
+      model = value;
+      return value;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([{ method: 'model.build', params: options }]);
+    tell(envelope({ type: 'response', id: requests()[0].id, ok: true, result: { model: 3 } }));
+    // Builds wait one at a time behind the user's work: a minute later it still waits, and the outcome of another model settles nothing.
+    await vi.advanceTimersByTimeAsync(60_000);
+    tell(envelope({ type: 'event', name: 'model-built', data: { model: 4, state: 'rendered' } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(model).toBeNull();
+    const outcome = {
+      model: 3, state: 'rendered', kind: 'part', unit: 'mm', facts: ['sheetMetal'], complete: true, configuration: 'Long', unusedParams: [],
+      bounds: { min: [0, 0, 0], max: [80, 40, 2] }, solidCount: 1, durationMs: 42, errors: [],
+    };
+    const heard: any[] = [];
+    panel.on('model-built', data => heard.push(data));
+    tell(envelope({ type: 'event', name: 'model-built', data: outcome }));
+    await building;
+    expect(model).toMatchObject(outcome);
+    // The page's own listeners hear it too.
+    expect(heard).toEqual([outcome]);
+
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    const shot = model.screenshot({ width: 64, height: 48, view: 'top' }).catch((error: any) => error.code);
+    void model.parameters();
+    void model.query('flat-patterns', { part: 'A' });
+    void model.query('bend-table');
+    const released = model.release().catch((error: any) => error.code);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests().slice(1).map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'model.screenshot', params: { width: 64, height: 48, view: 'top', model: 3 } },
+      { method: 'model.parameters', params: { model: 3 } },
+      { method: 'data.query', params: { provider: 'flat-patterns', model: 3, args: { part: 'A' } } },
+      { method: 'data.query', params: { provider: 'bend-table', model: 3 } },
+      { method: 'model.release', params: { model: 3 } },
+    ]);
+    // What is asked of a model may build it again: no time limit. A release is answered at once: it has one.
+    await vi.advanceTimersByTimeAsync(45_000);
+    await expect(released).resolves.toBe('timeout');
+    tell(envelope({ type: 'response', id: requests()[1].id, ok: true, result: { png } }));
+    await expect(shot).resolves.toEqual({ png });
+
+    // The same through panel.model, the model named by its number; the screen's picture keeps its time limit.
+    const named = panel.model.screenshot({ width: 64, height: 64, model: 3 }).catch((error: any) => error.code);
+    const screen = panel.model.screenshot({ width: 64, height: 64 }).catch((error: any) => error.code);
+    void panel.model.parameters({ model: 3 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests().slice(-3).map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'model.screenshot', params: { width: 64, height: 64, model: 3 } },
+      { method: 'model.screenshot', params: { width: 64, height: 64 } },
+      { method: 'model.parameters', params: { model: 3 } },
+    ]);
+    const namedRequest = requests().at(-3);
+    await vi.advanceTimersByTimeAsync(45_000);
+    await expect(screen).resolves.toBe('timeout');
+    tell(envelope({ type: 'response', id: namedRequest.id, ok: true, result: { png } }));
+    await expect(named).resolves.toEqual({ png });
+  });
+
+  it('rejects a build the host refused or cancelled, and a request it refused; a compile error resolves with its message; hears model-changed', async () => {
+    const panel = page.fluidcad!.panel;
+    tell(init({ permissions: ['scene:read'] }));
+    await settle();
+    const refused = panel.model.build().catch((error: any) => error);
+    const denied = panel.model.build({ model: { path: 'parts/b.part.js', exportName: 'b' } }).catch((error: any) => error);
+    const broken = panel.model.build({ model: { path: 'parts/a.part.js', exportName: 'a' } });
+    const dropped = panel.model.build({ configuration: 'Long' }).catch((error: any) => error);
+    await settle();
+    const [one, two, three, four] = requests();
+    expect(one.params).toEqual({});
+    tell(envelope({ type: 'response', id: one.id, ok: true, result: { model: 1 } }));
+    tell(envelope({ type: 'response', id: two.id, ok: false, error: { code: 'denied', message: 'model.build: that model was not chosen for this panel in the part picker.' } }));
+    tell(envelope({ type: 'response', id: three.id, ok: true, result: { model: 2 } }));
+    tell(envelope({ type: 'response', id: four.id, ok: true, result: { model: 3 } }));
+    await settle();
+    tell(envelope({ type: 'event', name: 'model-built', data: { model: 1, state: 'refused', message: 'No model is on screen to build.' } }));
+    tell(envelope({ type: 'event', name: 'model-built', data: { model: 2, state: 'compile-error', message: 'Unexpected token' } }));
+    tell(envelope({ type: 'event', name: 'model-built', data: { model: 3, state: 'cancelled' } }));
+    expect(await refused).toMatchObject({ code: 'refused', message: 'No model is on screen to build.', model: 1 });
+    expect(await denied).toMatchObject({ code: 'denied', message: 'model.build: that model was not chosen for this panel in the part picker.' });
+    expect(await broken).toMatchObject({ model: 2, state: 'compile-error', message: 'Unexpected token' });
+    expect(await dropped).toMatchObject({ code: 'cancelled', model: 3 });
+    const changed: any[] = [];
+    panel.on('model-changed', data => changed.push(data));
+    tell(envelope({ type: 'event', name: 'model-changed', data: { model: 2 } }));
+    expect(changed).toEqual([{ model: 2 }]);
   });
 
   it('opened on its own, with no parent, posts nothing and refuses requests', async () => {

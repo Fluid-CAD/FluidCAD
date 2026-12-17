@@ -11217,6 +11217,11 @@ export type PanelCatalogButton = {
   toggle?: boolean;
   keywords?: string[];
   shortcut?: string;
+  /**
+   * The button opens the part picker (WP 5.10), asking for this: a press
+   * opens it, and the panel's page is told what the user chose.
+   */
+  pick?: { kinds?: ('part' | 'assembly')[]; multiple?: boolean; quantities?: boolean; hint?: string };
 };
 
 /** Where a catalog entry comes from, and what its package's panels may ask of the host. */

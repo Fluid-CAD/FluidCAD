@@ -934,6 +934,22 @@ describe('ui/: pack ships a package\'s panels (workspace-panels-plan WP 5.1, che
     expect(error.message).toBe('fluidcad.json has a "package" whose panel "sheets" asks for a button in the side rail ("rail") without an "icon" to show there. Fix it, then try again.');
   });
 
+  it('carries a title bar button\'s pick into the manifest, and refuses one that does not hold together (WP 5.10)', async () => {
+    const pick = { kinds: ['part', 'assembly'], multiple: true, quantities: true, hint: 'The parts to nest' };
+    writePanel((block) => {
+      block.panels[0].commands[0].pick = pick;
+    });
+    const { manifest } = await pack();
+    expect(manifest.panels?.[0].commands?.[0]).toEqual({ ...PANEL_BLOCK.panels[0].commands[0], pick });
+
+    writePanel((block) => {
+      block.panels[0].commands[0].pick = { kinds: ['sketch'] };
+    });
+    const error = await refused();
+    expect(error.code).toBe('bad-config');
+    expect(error.message).toBe('fluidcad.json has a "package" whose panel "sheets" has a button "fit" whose "pick" has "kinds" that is a list of: part, assembly, not empty. Fix it, then try again.');
+  });
+
   it('writes the panel API it packs against (panelApi) for a package with panels only, before the keys it versions', async () => {
     expect((await pack()).manifest).not.toHaveProperty('panelApi');
     writePanel();

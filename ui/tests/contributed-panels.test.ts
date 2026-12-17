@@ -13,6 +13,7 @@ import { HTML_PANEL } from '../src/workspace/html-view-panel';
 import { PackageToolbar } from '../src/workspace/package-toolbar';
 import type { PanelSceneKind } from '../src/workspace/panel';
 import { PanelHost } from '../src/workspace/panel-host';
+import type { PartPick, PartPickRequest } from '../src/workspace/panel-picks';
 
 // The workspace's packages' panels and commands on the page (docs/
 // workspace-panels-plan.md, 2.11, WP 5.3c): read from the panel catalog,
@@ -78,6 +79,9 @@ let contributed: ContributedPanels;
 let quickFind: ReturnType<typeof vi.fn<() => void>>;
 /** The documents the panels read and wrote through the page, and how often the catalog was put on the page. */
 let documents: { reads: string[]; writes: { absPath: string; text: string }[]; applied: number };
+/** What each opening of the page's part picker asked for; the user chooses {@link PICK}. */
+let partsAsked: PartPickRequest[];
+const PICK: PartPick = { absPath: '/ws/parts/bracket.part.js', path: 'parts/bracket.part.js', exportName: 'bracket', kind: 'part', name: 'Bracket', quantity: 2 };
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 const MEMORY_KEY = 'fluidcad.panel:@acme/nest:sheets:/ws';
@@ -142,6 +146,14 @@ function build(): void {
       },
       write: async (absPath, text) => void documents.writes.push({ absPath, text }),
     },
+    parts: {
+      picking: () => false,
+      pick: (request) => {
+        partsAsked.push(request);
+        return { result: Promise.resolve([PICK]), cancel: () => {} };
+      },
+      describe: async () => ({ unit: 'mm', parameters: [], configurations: [], thumbnail: null }),
+    },
     onApplied: () => {
       documents.applied += 1;
     },
@@ -162,6 +174,7 @@ beforeEach(() => {
   page = { kind: 'part', facts: ['sheetMetal'], outputs: [] };
   catalog = { panels: [sheetsPanel()], commands: [nestCommand()] };
   documents = { reads: [], writes: [], applied: 0 };
+  partsAsked = [];
   build();
 });
 
@@ -639,5 +652,45 @@ describe('a package\'s panel a document opens (WP 4.3)', () => {
     host.leaveDocument();
     expect(panel.isOpen).toBe(false);
     expect(localStorage.getItem(MEMORY_KEY)).toBeNull();
+  });
+});
+
+describe('a title bar button that opens the part picker (WP 5.10)', () => {
+  it('a press opens the page\'s picker with the button\'s pick under the panel\'s title; the frame hears parts-picked, and the pick is in the store the page shares', async () => {
+    catalog = {
+      panels: [sheetsPanel({
+        commands: [
+          { id: 'fit', title: 'Fit the sheet', icon: 'ui/fit.svg' },
+          { id: 'add', title: 'Add parts', icon: 'ui/add.svg', pick: { kinds: ['part'], quantities: true, hint: 'Nest these' } },
+        ],
+      })],
+      commands: [],
+    };
+    await refresh();
+    const panel = panelOf()!;
+    panel.open();
+    const own = frame()!.contentWindow!;
+    const sent: any[] = [];
+    vi.spyOn(own, 'postMessage').mockImplementation(((data: unknown) => void sent.push(data)) as typeof own.postMessage);
+    window.dispatchEvent(new MessageEvent('message', { data: { channel: 'fluidcad-frame', version: 1, type: 'hello', api: 1 }, source: own }));
+    panel.surface.root.querySelector<HTMLButtonElement>('[data-ref="add"]')!.click();
+    panel.surface.root.querySelector<HTMLButtonElement>('[data-ref="fit"]')!.click();
+    await settle();
+    expect(partsAsked).toEqual([{ panel: 'Sheets', kinds: ['part'], multiple: false, quantities: true, hint: 'Nest these' }]);
+    const events = sent.filter(message => message.type === 'event');
+    expect(events.map(message => [message.name, message.data])).toEqual([
+      ['command', { id: 'fit' }],
+      ['parts-picked', { button: 'add', picked: [{ path: 'parts/bracket.part.js', exportName: 'bracket', kind: 'part', name: 'Bracket', quantity: 2 }] }],
+    ]);
+    expect(contributed.picks.list('@acme/nest:sheets', null)).toEqual([PICK]);
+    panel.setOpen(false);
+    expect(contributed.picks.list('@acme/nest:sheets', null)).toEqual([]);
+  });
+
+  it('lists a button\'s pick by its id, and no button without one', () => {
+    expect(ContributedPanels.pickButtonsOf(sheetsPanel({
+      commands: [{ id: 'fit', title: 'Fit', icon: 'ui/fit.svg' }, { id: 'add', title: 'Add', icon: 'ui/add.svg', pick: { multiple: true } }],
+    }))).toEqual({ add: { multiple: true } });
+    expect(ContributedPanels.pickButtonsOf(sheetsPanel({ commands: undefined }))).toEqual({});
   });
 });

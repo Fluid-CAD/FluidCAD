@@ -57,6 +57,11 @@
  * model.endPick    { pick } → none
  * document.read    none → { text }: the file whose tab opened the panel
  * document.write   { text } → none: that file's whole text, as the editor saves it
+ * parts.pick       { kinds?: ['part', 'assembly'], multiple?, quantities?, hint? }
+ *                  → { picked: [{ path, exportName, kind, name, quantity? }] } | null (cancelled)
+ * parts.describe   { path, exportName } → { path, exportName, kind, name, package, unit,
+ *                  parameters: [{ name, value, type, min?, max?, step?, options?, description?, group? }],
+ *                  configurations: [{ name, values }], thumbnail }: of a pick the frame was told
  *
  * show            { args }
  * layout          { stacked }
@@ -70,7 +75,18 @@
  * hover           { shapeId, sub: { type, index } | null }
  * pick            { pick, shapeId, sub: { type, index } | null }
  * pick-cancelled  { pick }
+ * parts-picked    { button, picked }: a title bar button declared with `pick` opened the picker, and the user chose these
  * ```
+ *
+ * `parts.pick` opens the part picker (WP 5.10), and is answered when the
+ * user closes it: what they chose, each export once in the order chosen,
+ * its path from the workspace's root (`@scope/name/<module>` for a
+ * package's part), with `quantity` when the panel asked for counts; null
+ * when they cancelled. It opens only while the panel's frame has the focus
+ * (the user clicked into it), one picker at a time for the whole page. What
+ * a frame was told it picked is its grant for its life: `parts.describe`
+ * answers it (`thumbnail` a `data:image/png;base64,` URL, or null) and
+ * refuses anything else.
  */
 
 /** What a frame said, as the page reads it. */
@@ -159,6 +175,11 @@ export type FrameGate = { permission: PanelPermission | null; maxBytes?: number 
  * document opened. A document's text, escapes counted, may be twice
  * {@link FRAME_MAX_DOCUMENT_BYTES} long as JSON; the handler holds the text
  * itself to that.
+ *
+ * `parts.pick` and `parts.describe` need no permission either: as with a
+ * browser's file dialog, the panel learns only what the user chose for it
+ * in the picker, which opens only from a click in the panel's page or on
+ * its title bar, and describes only that.
  */
 export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(Object.assign(Object.create(null) as Record<string, FrameGate>, {
   'panel.close': { permission: null },
@@ -174,6 +195,8 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'model.endPick': { permission: 'selection' },
   'document.read': { permission: null },
   'document.write': { permission: null, maxBytes: 2 * FRAME_MAX_DOCUMENT_BYTES },
+  'parts.pick': { permission: null },
+  'parts.describe': { permission: null },
 } satisfies Record<string, FrameGate>));
 
 /**
@@ -194,6 +217,7 @@ export const FRAME_EVENTS: Readonly<Record<string, FrameGate>> = Object.freeze(O
   hover: { permission: 'selection' },
   pick: { permission: 'selection' },
   'pick-cancelled': { permission: 'selection' },
+  'parts-picked': { permission: null },
 } satisfies Record<string, FrameGate>));
 
 /** Why a request was refused. `failed` carries the engine's sentence. */

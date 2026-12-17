@@ -100,9 +100,11 @@ export class ContributedPanels {
    * What the packages' panels were given by the part picker, by panel and
    * document: the one store every framed panel keeps its frame's picks in
    * (WP 5.10), where the off-screen build (WP 5.11b.4) finds a panel's
-   * grant and a later package keeps picks past the frame (WP 5.12).
+   * grant. It keeps them past the frame and the page (WP 5.12), in the
+   * page's `localStorage` for the workspace, read once its root is known.
+   * The page tells it of the files renamed and deleted.
    */
-  readonly picks = new PanelPicks();
+  readonly picks = new PanelPicks(PanelPicks.pageStorage());
   private readonly panels = new Map<string, HeldPanel>();
   private readonly commandsHeld = new Map<string, HeldCommand>();
   /** Counts refreshes: only the last one asked for is put on the page. */
@@ -116,6 +118,8 @@ export class ContributedPanels {
   ) {
     // A panel's launcher refused or let go: the commands that open the panel follow it.
     commands.subscribe(() => this.syncBlocks());
+    // The picks the workspace's panels hold, read before any panel's memory is (the host reads those once the root is known too).
+    void host.workspaceRoot.then(root => this.picks.load(root));
   }
 
   /** The command id of a panel's launcher: `panel:@acme/nest:sheets`. */

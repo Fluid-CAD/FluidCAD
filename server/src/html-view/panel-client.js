@@ -14,6 +14,8 @@
 //   panel.document.write(text)     a promise; puts `text` in that file, as the editor saves it
 //   panel.parts.pick(options)      a promise of { picked: [{ path, exportName, kind, name, quantity? }] }, or null
 //   panel.parts.describe(part)     a promise of a picked part's parameters, configuration rows and picture
+//   panel.model.screenshot(opts)   a promise of { png }: a picture of the model on screen, as a data URL
+//   panel.model.parameters()       a promise of the model on screen's parameters, rows and the project's parameters
 //   panel.theme, panel.layout      as last told
 //
 // The methods and events, and the permission each needs, are listed in
@@ -38,6 +40,15 @@
 // page hears 'parts-picked' with { button, picked }. What the page was told it
 // picked, it may describe with panel.parts.describe(part), for as long as the
 // frame lives; nothing else.
+//
+// A panel with "scene:read" may also take a picture of the model on screen,
+// panel.model.screenshot({ width, height, view, transparent, fitToModel }),
+// each side 16 to 2048 whole pixels, `view` a named side such as 'iso-ftr' or
+// 'top' (left out, the user's own view); it resolves to { png }, a
+// 'data:image/png;base64,' URL an <img> shows as it is, and the user's view
+// does not move. panel.model.parameters() resolves to the parameters of the
+// model on screen with the values the user sees, its configuration rows and
+// the one showing, and the project's parameters. Neither changes anything.
 //
 // What it says to the host, with postMessage:
 //
@@ -237,6 +248,14 @@
       describe: function (part) {
         var given = record(part);
         return request('parts.describe', { path: given.path, exportName: given.exportName });
+      }
+    },
+    model: {
+      screenshot: function (options) {
+        return request('model.screenshot', options === undefined || options === null ? {} : options);
+      },
+      parameters: function () {
+        return request('model.parameters');
       }
     },
     theme: null,

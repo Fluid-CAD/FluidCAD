@@ -24,6 +24,7 @@ type Panel = {
   command(id: string): { set(look: { pressed?: boolean; hidden?: boolean }): Promise<any> };
   document: { read(): Promise<{ text: string }>; write(text: string): Promise<any> };
   parts: { pick(options?: unknown): Promise<any>; describe(part: unknown): Promise<any> };
+  model: { screenshot(options?: unknown): Promise<any>; parameters(): Promise<any> };
   theme: any;
   layout: any;
 };
@@ -372,6 +373,35 @@ describe('panel-client.js', () => {
     const data = { button: 'add', picked: [{ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A' }] };
     tell(envelope({ type: 'event', name: 'parts-picked', data }));
     expect(heard).toEqual([data]);
+  });
+
+  it('takes a picture of the model on screen with the options given, and reads its parameters, each in 30 seconds', async () => {
+    const panel = page.fluidcad!.panel;
+    tell(init({ permissions: ['scene:read'] }));
+    await settle();
+    vi.useFakeTimers();
+    const picture = panel.model.screenshot({ width: 640, height: 480, view: 'iso-ftr', transparent: true, fitToModel: true });
+    const bare = panel.model.screenshot();
+    const parameters = panel.model.parameters();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'model.screenshot', params: { width: 640, height: 480, view: 'iso-ftr', transparent: true, fitToModel: true } },
+      { method: 'model.screenshot', params: {} },
+      { method: 'model.parameters', params: undefined },
+    ]);
+    const [first, second, third] = requests();
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    tell(envelope({ type: 'response', id: first.id, ok: true, result: { png } }));
+    tell(envelope({ type: 'response', id: second.id, ok: false, error: { code: 'bad-params', message: 'model.screenshot: "width" and "height" are whole numbers of pixels, 16 to 2048.' } }));
+    const told = { file: 'parts/a.part.js', kind: 'part', unit: 'mm', parameters: [], configuration: 'Default', configurations: [], globals: null };
+    tell(envelope({ type: 'response', id: third.id, ok: true, result: told }));
+    await expect(picture).resolves.toEqual({ png });
+    await expect(bare).rejects.toMatchObject({ code: 'bad-params' });
+    await expect(parameters).resolves.toEqual(told);
+    // A picture not answered in time is a timeout, as any request.
+    const late = panel.model.screenshot({ width: 64, height: 64 }).catch((error: any) => error.code);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(late).resolves.toBe('timeout');
   });
 
   it('opened on its own, with no parent, posts nothing and refuses requests', async () => {

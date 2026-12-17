@@ -62,6 +62,11 @@
  * parts.describe   { path, exportName } → { path, exportName, kind, name, package, unit,
  *                  parameters: [{ name, value, type, min?, max?, step?, options?, description?, group? }],
  *                  configurations: [{ name, values }], thumbnail }: of a pick the frame was told
+ * model.screenshot { width, height, view?, transparent?, fitToModel? } → { png }: a picture of the model on screen
+ * model.parameters none → { file, kind, unit,
+ *                  parameters: [{ name, body, value, default, type, min?, max?, step?, options?, multi?, description?, group? }],
+ *                  configuration, configurations: [{ name, values }],
+ *                  globals: { unit, parameters: [{ file, name, identifier, value, type, derived, min?, … }] } | null }
  *
  * show            { args }
  * layout          { stacked }
@@ -87,6 +92,29 @@
  * a frame was told it picked is its grant for its life: `parts.describe`
  * answers it (`thumbnail` a `data:image/png;base64,` URL, or null) and
  * refuses anything else.
+ *
+ * `model.screenshot` draws the model on screen as an agent's screenshot is
+ * drawn (`take-screenshot`), off screen in a renderer of its own, and puts
+ * the user's camera back exactly as it was: what the user sees does not
+ * move. `width` and `height` are whole pixels, each
+ * {@link FRAME_PICTURE_MIN_SIDE} to {@link FRAME_PICTURE_MAX_SIDE}. `view`
+ * is one of {@link FRAME_VIEW_NAMES}, the model framed from that side; left
+ * out, the picture looks the way the user does. `transparent` leaves the
+ * background out; `fitToModel` frames the whole model from the user's side
+ * (a named view always does). `png` is a `data:image/png;base64,` URL.
+ *
+ * `model.parameters` reads the parameters of the model on screen as its
+ * last render told them: each `param()` of its parts or its assembly with
+ * the value the user sees (the active configuration row's, and any value
+ * set for the session), its literal (`default`), how it is edited (`type`)
+ * and the part or assembly that declares it (`body`, the name given to
+ * `part()` or `assembly()`); the rows of its `configurations()` table and
+ * the one showing (`configuration`, `Default` for the literals); the unit
+ * its lengths are in. Then the project's parameters (`*.params.js`), each
+ * with its file from the workspace's root, in the project's unit; `globals`
+ * is null when the server could not list them. With no model on screen,
+ * `file` and `kind` are null and the model's lists empty. Nothing is
+ * written.
  */
 
 /** What a frame said, as the page reads it. */
@@ -149,6 +177,28 @@ export const FRAME_MAX_OUT_BYTES = 32 * 1024 * 1024;
  * what the panel wrote.
  */
 export const FRAME_MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
+/**
+ * The sides of a `model.screenshot` picture, in whole pixels. At the most,
+ * a picture of 2,048 by 2,048 is 16 MiB of pixels before PNG packs it, well
+ * inside {@link FRAME_MAX_OUT_BYTES} once written out in base64.
+ */
+export const FRAME_PICTURE_MIN_SIDE = 16;
+export const FRAME_PICTURE_MAX_SIDE = 2048;
+
+/**
+ * The sides a `model.screenshot` may look from: the named views an agent's
+ * screenshot knows (`NAMED_VIEW_DIRECTIONS` in `ui/src/screenshot-view.ts`,
+ * which `eyeTargetForNamedView` reads; a test keeps the two lists equal).
+ * Front looks along +Y, top down -Z; `iso-ftr` is from the front, top and
+ * right.
+ */
+export const FRAME_VIEW_NAMES = Object.freeze([
+  'front', 'back', 'left', 'right', 'top', 'bottom',
+  'iso-ftr', 'iso-fbr', 'iso-ftl', 'iso-fbl', 'iso-btr', 'iso-bbr', 'iso-btl', 'iso-bbl',
+] as const);
+
+/** One of {@link FRAME_VIEW_NAMES}. */
+export type FrameViewName = typeof FRAME_VIEW_NAMES[number];
 
 /** What a package's panel may be allowed, beyond drawing in its own frame (plan 2.11, "Permissions"). */
 export type PanelPermission = 'scene:read' | 'selection';
@@ -180,6 +230,10 @@ export type FrameGate = { permission: PanelPermission | null; maxBytes?: number 
  * browser's file dialog, the panel learns only what the user chose for it
  * in the picker, which opens only from a click in the panel's page or on
  * its title bar, and describes only that.
+ *
+ * `model.screenshot` and `model.parameters` need `scene:read`: a picture of
+ * the model on screen and its parameters are what that permission's
+ * sentence names. Neither changes anything the user sees or keeps.
  */
 export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(Object.assign(Object.create(null) as Record<string, FrameGate>, {
   'panel.close': { permission: null },
@@ -197,6 +251,8 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'document.write': { permission: null, maxBytes: 2 * FRAME_MAX_DOCUMENT_BYTES },
   'parts.pick': { permission: null },
   'parts.describe': { permission: null },
+  'model.screenshot': { permission: 'scene:read' },
+  'model.parameters': { permission: 'scene:read' },
 } satisfies Record<string, FrameGate>));
 
 /**

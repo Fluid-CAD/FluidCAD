@@ -108,7 +108,7 @@ import { PartToolButton } from './interactive/create-feature/part-tool';
 import { ActivePartTracker } from './interactive/active-part-tracker';
 import { SolidPickSelection } from './interactive/solid-pick';
 import { MeasureController } from './ui/measure/measure-controller';
-import { captureScreenshot, captureScreenshotMulti } from './screenshot';
+import { captureScreenshot, captureScreenshotMulti, ScreenshotPng } from './screenshot';
 import { LiveHighlight } from './scene/live-highlight';
 import { RenderedInstance, SerializedAssembly, SerializedAssemblyConnector, SerializedAssemblyInstance, SerializedAssemblyMate, SerializedAssemblyRelation } from './types';
 import { onThemeChange } from './scene/theme-colors';
@@ -3370,6 +3370,39 @@ const contributedPanels = new ContributedPanels(panelHost, commandRegistry, {
   // dialog's grid (WP 5.10), from a click: it is told what was chosen, and
   // may describe only that.
   parts: new PartPickerDialog(container).panelParts(),
+  // A panel granted scene:read takes pictures of the model on screen and
+  // reads its parameters (WP 5.11a). A picture is drawn off screen as an
+  // agent's screenshot is, without what the agent pointed at, and the
+  // user's camera is left exactly as it was. The parameters are what the
+  // last render told the Parameters panel (each value as the user sees it:
+  // the active row's, a value set for the session), with the project's
+  // parameters read from the server each time.
+  model: {
+    picture: async ({ width, height, view, transparent, fitToModel }) => {
+      if (!currentSceneAbsPath) {
+        throw new Error('No model is on screen.');
+      }
+      const png = await agentHighlight.hidden(() => captureScreenshot(viewer.sceneContext, {
+        width,
+        height,
+        transparent,
+        fitToModel,
+        view: view === null ? { kind: 'current' } : { kind: 'named', name: view },
+      }));
+      return ScreenshotPng.dataUrlOf(png);
+    },
+    parameters: async () => {
+      const file = currentSceneAbsPath;
+      return {
+        file,
+        kind: file ? sceneDocument.current?.kind ?? null : null,
+        unit: file ? sceneUnit.current : null,
+        params: file ? renderedParams : [],
+        configurations: file ? renderedConfigurations : null,
+        globals: await getGlobalParams().catch(() => null),
+      };
+    },
+  },
   onApplied: () => documentPanels.panelsChanged(),
 });
 void contributedPanels.refresh();

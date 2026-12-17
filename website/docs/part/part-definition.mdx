@@ -106,7 +106,7 @@ An assembly can only insert what the part file exports:
 export const bracket = part('Bracket', () => { /* … */ });
 ```
 
-The Insert dialog scans the workspace for exported definitions and lists each with a thumbnail and the file it came from. Two files may each export a `part` — the assembly's import gets a local alias automatically when the dialog writes it.
+The Insert dialog scans the project for exported definitions and lists each with a thumbnail and the file it came from. Two files may each export a `part` — the assembly's import gets a local alias automatically when the dialog writes it.
 
 ## Fusion boundary
 

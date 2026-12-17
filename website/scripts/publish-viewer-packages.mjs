@@ -19,7 +19,7 @@
 //      in the package; relative imports are staged unchanged), `name` the
 //      package's display name.
 //   2. Stages the entry plus its transitive `./x.js` imports in a temp
-//      workspace (screenshot directives stripped), packs it with the same
+//      project (screenshot directives stripped), packs it with the same
 //      packer as `npx fluidcad pack`, pinned to this repo's fluidcad version.
 //   3. The package id is a hash of the staged sources + version, so an
 //      unchanged example maps to the same id run after run; an id already in
@@ -145,14 +145,14 @@ try {
       const name = item.name ?? key;
       const id = stableId(files, name);
 
-      const workspace = join(stagingRoot, key);
-      mkdirSync(workspace, { recursive: true });
+      const project = join(stagingRoot, key);
+      mkdirSync(project, { recursive: true });
       for (const [fileName, source] of files) {
-        writeFileSync(join(workspace, fileName), source);
+        writeFileSync(join(project, fileName), source);
       }
       const { zip, manifest } = await packModel({
-        entryPath: join(workspace, entryAs),
-        workspacePath: workspace,
+        entryPath: join(project, entryAs),
+        projectPath: project,
         fluidcadVersion,
         name,
         unit: 'mm',

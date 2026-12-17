@@ -221,7 +221,7 @@ Keep `npx fluidcad serve` running beside any editor; the viewport updates when y
 
 ### AI agents
 
-The bundled MCP server lets agents inspect geometry, take screenshots, edit model files, and look up the API in a running workspace. Configure your MCP client to run:
+The bundled MCP server lets agents inspect geometry, take screenshots, edit model files, and look up the API in a running project. Configure your MCP client to run:
 
 ```bash
 npx -y fluidcad mcp

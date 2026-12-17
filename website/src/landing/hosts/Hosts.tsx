@@ -20,7 +20,7 @@ type Host = {
  * One server, several front doors.
  *
  * The honest shape of this section is a list, not a grid of tiles: these are
- * not four products, they are four ways into the same running workspace, and a
+ * not four products, they are four ways into the same running project, and a
  * list is what says that. Ordered by how most people arrive.
  */
 const HOSTS: Host[] = [
@@ -62,7 +62,7 @@ const HOSTS: Host[] = [
     name: 'An agent',
     line: (
       <>
-        An MCP server ships with the package. An agent connected to it drives the workspace you have
+        An MCP server ships with the package. An agent connected to it drives the project you have
         open: it reads and edits the source, recomputes, takes screenshots, measures geometry,
         inspects a face, and looks up the API. It is how a model gets built by conversation without
         anyone giving up the file.

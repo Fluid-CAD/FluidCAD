@@ -1,26 +1,26 @@
 // Assembly load timings, no browser: drives the real FluidCadServer over a
-// workspace and reports what each way of arriving at the assembly costs.
+// project and reports what each way of arriving at the assembly costs.
 //
 //   npm run build:lib && npm run build:server
-//   node --enable-source-maps scripts/perf/assembly-load.mjs <workspace> <assembly-file> [dependency-file] > /dev/null
+//   node --enable-source-maps scripts/perf/assembly-load.mjs <project> <assembly-file> [dependency-file] > /dev/null
 //
 // Timings go to stderr; the engine's own console output goes to stdout, so
 // redirect it. `dependency-file` is any file the assembly imports (a part):
 // opening it and coming back is the "switch back" scenario. Paths may be
-// relative to the workspace. STEPS=cold,warm,dep,back,recompute picks steps.
+// relative to the project. STEPS=cold,warm,dep,back,recompute picks steps.
 import { resolve } from 'node:path';
 import { FluidCadServer } from '../../server/dist/api.js';
 
 process.setSourceMapsEnabled(true);
 
-const [workspaceArg, assemblyArg, dependencyArg] = process.argv.slice(2);
-if (!workspaceArg || !assemblyArg) {
-  process.stderr.write('usage: assembly-load.mjs <workspace> <assembly-file> [dependency-file]\n');
+const [projectArg, assemblyArg, dependencyArg] = process.argv.slice(2);
+if (!projectArg || !assemblyArg) {
+  process.stderr.write('usage: assembly-load.mjs <project> <assembly-file> [dependency-file]\n');
   process.exit(2);
 }
-const WORKSPACE = resolve(workspaceArg);
-const ASSEMBLY = resolve(WORKSPACE, assemblyArg);
-const DEPENDENCY = dependencyArg ? resolve(WORKSPACE, dependencyArg) : null;
+const PROJECT = resolve(projectArg);
+const ASSEMBLY = resolve(PROJECT, assemblyArg);
+const DEPENDENCY = dependencyArg ? resolve(PROJECT, dependencyArg) : null;
 
 function report(label, ms, extra = '') {
   process.stderr.write(`${label.padEnd(44)} ${ms.toFixed(0).padStart(8)} ms  ${extra}\n`);
@@ -41,7 +41,7 @@ async function timed(label, fn) {
 
 const server = new FluidCadServer();
 const initStart = performance.now();
-await server.init(WORKSPACE);
+await server.init(PROJECT);
 report('init (vite + OCCT wasm)', performance.now() - initStart);
 
 const steps = (process.env.STEPS ?? 'cold,warm,dep,back,recompute').split(',');

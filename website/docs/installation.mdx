@@ -82,11 +82,11 @@ my-hinge/
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `-w, --workspace <path>` | Path to your project | Current directory |
+| `--project <path>` | Path to your project | Current directory |
 | `-p, --port <port>` | Server port — if it's already taken, the next free one is used | `3100` |
 | `--no-open` | Don't launch a browser — for CI and remote sessions | _opens by default_ |
 
-To run from elsewhere, point `-w` at your project: `npx fluidcad serve -w ./my-app`.
+To run from elsewhere, pass the project's path: `npx fluidcad serve --project ./my-app`.
 
 `fluidcad.json` records which FluidCAD version the project was authored against and, optionally, its default length unit. See [Project configuration](/docs/project-configuration).
 
@@ -127,7 +127,7 @@ Rename the file and the part to what you are building; [Parts](/docs/part/introd
 
 ## Beyond `serve`
 
-The same CLI writes STEP, STL, and PNG files without opening the UI, and runs the MCP server that lets AI agents drive your workspace:
+The same CLI writes STEP, STL, and PNG files without opening the UI, and runs the MCP server that lets AI agents drive your project:
 
 ```bash
 npx fluidcad export step                     # every shape → <entry>.step
@@ -285,7 +285,7 @@ The code editor stays hidden until you ask for it. Open it from the ☰ menu or
 with <kbd>Ctrl</kbd>+<kbd>B</kbd>; it takes width from the left, so the model
 narrows rather than being covered. Files are tabs in the top bar, added with
 `+` — there's no file tree, because the editor already knows about every file
-in the workspace.
+in the project.
 
 ### Any other editor
 

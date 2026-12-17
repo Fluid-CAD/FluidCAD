@@ -44,7 +44,7 @@ parts-summary/
   engine's own ids (`flat-patterns`, `flat-pattern`) have no prefix.
 - **A model never imports them.** The engine loads the provider modules of
   every package the project pins, of the newest version of each package in
-  the library that the project doesn't pin, and of the package workspace
+  the library that the project doesn't pin, and of the package project
   that is open. They answer about whatever model is rendered, and their code
   runs with the user's permissions whenever such a project is open.
 - In the open package, a save of a `providers/` file loads the folder again.
@@ -114,7 +114,7 @@ export const partsTable = defineOutput({
 
 The repository keeps the full module (rows with `min`, `max` and `size`, a
 "Model" row for solids outside every `part()`, CSV quoting) as a tested
-fixture package: `server/tests/fixtures/parts-summary-workspace/`.
+fixture package: `server/tests/fixtures/parts-summary-project/`.
 
 ## Asking and writing
 

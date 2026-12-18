@@ -27,7 +27,8 @@ export interface PackageDataRouterDeps {
  *
  * `package` is `@scope/name`, `scope` is `project` or `user`, and every
  * path is from the package's folder. The package must be one the project
- * uses (`PackageData.assertUsed`); anything else is 403. A refusal is
+ * uses whose workspaces declare the permission `files`
+ * (`PackageData.assertUsed`); anything else is 403. A refusal is
  * `{ error, code }` with its status (`PackageDataErrorCode`); the
  * sentence is written to be shown to the person as it is.
  */

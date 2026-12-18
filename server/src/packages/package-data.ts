@@ -56,6 +56,7 @@ export type PackageDataErrorCode =
   | 'bad-path'
   | 'no-project'
   | 'not-used'
+  | 'no-permission'
   | 'outside'
   | 'not-found'
   | 'not-a-file'
@@ -86,8 +87,10 @@ export class PackageDataError extends Error {
  * | `project` | `<project>/data/@scope/name/` | what belongs to this project (saved quotes, nesting jobs): visible, committed with the project |
  * | `user` | `~/.fluidcad/data/@scope/name/` (`FluidcadHome`) | what belongs to the person (a price list, shop rates): shared by every project on the machine |
  *
- * The open project's own package uses the folders of its package block's
- * name, the ones an installed copy uses, so authoring and use share data.
+ * Only a package the project uses, whose workspaces declare the permission
+ * `files`, has its folders lent ({@link assertUsed}). The open project's
+ * own package uses the folders of its package block's name, the ones an
+ * installed copy uses, so authoring and use share data.
  * `data/` is no folder of the package layout, so `fluidcad pack` never ships
  * it, and the project's `.gitignore` is left alone: the project folder is
  * committed with the project.
@@ -408,18 +411,24 @@ export class PackageData {
   }
 
   /**
-   * Refuse (`not-used`) a package `project` does not use. Its own are the
-   * ones its workspace catalog and its providers read (`PackageOffers`):
-   * each package it pins, the newest copy in the user library of each one
-   * it does not pin, and the open project's own package. One of those that
-   * can't be used here (its files differ from the pin, this engine is too
-   * old) is refused with the reason. With no project, none is used.
+   * Refuse a package whose folders `project` does not lend: one it does not
+   * use (`not-used`), or one that does not declare the permission `files`
+   * (`no-permission`). The packages it uses are the ones its workspace
+   * catalog and its providers read (`PackageOffers`): each package it pins,
+   * the newest copy in the user library of each one it does not pin, and
+   * the open project's own package. One of those that can't be used here
+   * (its files differ from the pin, this engine is too old) is refused with
+   * the reason. With no project, none is used. The page asks only for a
+   * workspace granted `files`; this holds the server to the same, whoever
+   * asks.
    */
   static assertUsed(project: string | null, packageName: string, resolver?: PackageResolver): void {
     if (!project) {
       throw new PackageDataError('This server has no project open, so no package is in use.', 'not-used', 403);
     }
-    if (readProjectConfig(project).package?.name === packageName) {
+    const own = readProjectConfig(project).package;
+    if (own?.name === packageName) {
+      PackageData.assertPermitted(packageName, own.contributions?.permissions);
       return;
     }
     const offers = resolver ? PackageOffers.of(project, resolver) : PackageOffers.of(project);
@@ -432,23 +441,33 @@ export class PackageData {
     if (offer.problem !== undefined) {
       throw new PackageDataError(offer.problem, 'not-used', 403);
     }
+    PackageData.assertPermitted(packageName, PackageContributions.read(offer.manifest).permissions);
   }
 
   /**
    * The packages whose folders the page is told about
    * (`PackageDataWatcher`): each package of `project`'s workspace catalog
-   * that declares a workspace, since only a workspace's page reads its
-   * folders. Sorted; none without a project.
+   * whose workspaces declare the permission `files`, since only such a
+   * workspace's page reads its folders. Sorted; none without a project.
    */
   static packagesInUse(project: string | null, resolver?: PackageResolver): string[] {
     const names = new Set<string>();
     for (const workspace of WorkspaceCatalog.of(project, resolver).workspaces) {
       const { packageName } = PackageContributions.parseKey(workspace.id);
-      if (packageName !== null) {
+      if (packageName !== null && workspace.permissions.includes('files')) {
         names.add(packageName);
       }
     }
     return [...names].sort();
+  }
+
+  /** Refuse (`no-permission`) a package whose `permissions` do not hold `files`: its workspaces keep no files. */
+  private static assertPermitted(packageName: string, permissions: readonly string[] | undefined): void {
+    if (!permissions?.includes('files')) {
+      throw new PackageDataError(
+        `${packageName} does not declare the permission "files", so its workspaces keep no files: add it to the package's permissions.`,
+        'no-permission', 403);
+    }
   }
 
   /**

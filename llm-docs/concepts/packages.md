@@ -687,6 +687,36 @@ declaration, the page and every method.
   each, `source` being `builtin`, `project` or `global` (the user's own).
   A provider reads the same table as `context.materials`
   ([[concepts/providers-and-outputs]]): work a mass out there.
+- **Files.** With the `files` permission, a page keeps files of its
+  package's own in two folders, and reaches no other: `scope` `project` is
+  `data/@acme/nest/` in the project, committed with it (saved quotes,
+  nesting jobs); `user` is `data/@acme/nest/` in the FluidCAD folder,
+  shared by every project on the computer (a price list, shop rates). A
+  page never names a package. `workspace.files.list(scope, dir)` resolves
+  to `{ entries: [{ path, size, mtimeMs, dir }] }`;
+  `files.read(scope, path)` to `{ text }` (`{ as: 'base64' }` for
+  `{ base64 }`); `files.write(scope, path, content)` replaces the whole
+  file, `content` the text or `{ base64 }`; `files.delete(scope, path)`;
+  `files.url(scope, path)` resolves to `{ url }`, a `data:` URL an `<img>`
+  shows. A path is from the package's folder, with forward slashes; a file
+  is data (`.json`, `.csv`, `.txt`, `.md`, or a type `ui/` ships; no pages
+  and no scripts), at most 8 MB, and a folder holds at most 64 MB and
+  2,000 files. The page hears `files-changed` with `{ scope, paths }` when
+  files of a folder change on disk by anything but its own writes. Use
+  `state` for what nobody minds losing, such as a folded section or the
+  last tab; use files for what the user would miss: saved work, settings
+  they typed, anything to commit or share. `data/` is not packed.
+- **Making documents.** With the `files` permission, a page makes new
+  documents of its package's own kinds (`documents` in the `package`
+  block): `workspace.documents.create({ id, name, text, open })`. `id` is
+  one of the package's documents, by its plain id. The file is
+  `<name><suffix>`, in the folder of the model on screen, or at the
+  project's root with none; `name` is a file's name without the suffix and
+  without a folder, at most 100 characters. A name that is taken gets a
+  number before the suffix (`bench-2.quote.json`); no file is ever
+  replaced. `text` is the whole file, at most 8 MB, and JSON for a `.json`
+  kind. It resolves to `{ path }`, the file's path from the project's root;
+  `open: true` then opens its tab, which opens the kind's workspace on it.
 - **Title bar buttons.** A button's `label` is text shown beside the icon,
   and the button's name in **Find**. `"hidden": true` is a button that
   starts hidden: the page shows it with

@@ -4,8 +4,9 @@ import type { DeliveryResult, DesktopFileFilter } from '../src/desktop';
 import { ToolIndex } from '../src/ui/quick-find/tool-index';
 import { CommandRegistry } from '../src/workspace/commands';
 import {
-  FRAME_API_VERSION, FRAME_CHANNEL, FRAME_EVENTS, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_MAX_ARGS_BYTES,
-  FRAME_MAX_CLIPBOARD_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_FILE_FILTERS, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_SAVE_BYTES, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES,
+  FRAME_API_VERSION, FRAME_CHANNEL, FRAME_DOCUMENT_NAME_MAX_CHARS, FRAME_EVENTS, FRAME_FILE_PATH_MAX_CHARS, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS,
+  FRAME_HINT_MAX_CHARS, FRAME_MAX_ARGS_BYTES, FRAME_MAX_CLIPBOARD_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_FILE_BYTES, FRAME_MAX_FILE_FILTERS,
+  FRAME_MAX_HIGHLIGHTS, FRAME_MAX_SAVE_BYTES, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES,
   FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS,
   FRAME_MAX_PRINT_BYTES, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_VIEW_NAMES, FrameBridge, FrameJson, WORKSPACE_PERMISSIONS,
   FRAME_BATCH_PICTURE_MAX_SIDE, FRAME_FIT_MARGIN_MAX, FRAME_FIT_MARGIN_MIN, FRAME_ID_MAX_CHARS, FRAME_KEY_MAX_CHARS, FRAME_MAX_PICTURE_IDS, FRAME_MAX_PICTURES,
@@ -14,7 +15,9 @@ import {
 import { ModelBuilds, type ModelBuild, type ModelBuildRequest, type ModelPictureRenderer } from '../src/workspace/model-builds';
 import { FrameThemes } from '../src/workspace/frame-theme';
 import type { PrintOutcome, PrintRequest } from '../src/workspace/print-host';
-import { FramedWorkspace, type FramedWorkspaceParameters, type FramedWorkspacePicture } from '../src/workspace/framed-workspace';
+import {
+  FramedWorkspace, type FramedWorkspaceFileEntry, type FramedWorkspacePackageData, type FramedWorkspaceParameters, type FramedWorkspacePicture,
+} from '../src/workspace/framed-workspace';
 import { NAMED_VIEW_DIRECTIONS } from '../src/screenshot-view';
 import type { WorkspaceData, WorkspaceHandle, WorkspaceSceneKind, WorkspaceSceneRender, WorkspaceSpec } from '../src/workspace/workspace';
 import { WorkspaceHost } from '../src/workspace/workspace-host';
@@ -184,10 +187,32 @@ let page: {
   subscriptions: number;
   picksStarted: number;
   picksEnded: number;
+  /**
+   * The package's two folders (`files.*`, WP D2): each file's text by its
+   * path from the folder; every call the page was asked, in order, with
+   * `done` once a write or a removal was made; whether writes wait until the
+   * test lets each go; an error every call rejects with, while set.
+   */
+  files: { project: Record<string, string>; user: Record<string, string> };
+  fileCalls: { op: 'list' | 'read' | 'write' | 'remove' | 'done'; scope: string; path: string }[];
+  holdFileWrites: boolean;
+  heldFileWrites: (() => void)[];
+  fileFailure: unknown;
   /** The text of every document, by its absolute path; the reads and writes of them, in order. */
   documents: Record<string, string>;
   documentReads: string[];
   documentWrites: { absPath: string; text: string }[];
+  /**
+   * New documents (`documents.create`, WP D3): the package's own kinds by
+   * plain id, with their suffixes; every file the page was asked to make,
+   * the path it makes it at when not the one asked (a name taken), an error
+   * it rejects with while set, and the tabs it opened.
+   */
+  kinds: Record<string, string>;
+  creates: { path: string; text: string }[];
+  createdAt: string | null;
+  createFailure: unknown;
+  openedTabs: { absPath: string; answers: number }[];
   /** The part picker: what each opening asked, the one on screen, what the user chooses, whether a test answers for the user, and the cancels. */
   pickRequests: PartPickRequest[];
   picker: { answer(picks: PartPick[] | null): void } | null;
@@ -226,9 +251,10 @@ let page: {
   heldBuilds: (() => void)[];
   answers: unknown[];
 };
-/** How often the page was asked for anything of the model a permission covers. */
+/** How often the page was asked for anything a permission covers: of the model, and of the package's files. */
 const modelTouches = () => page.queries.length + page.draws.length + page.selectionReads + page.selectionClears
-  + page.subscriptions + page.picksStarted + page.picksEnded + page.pictures.length + page.parameterReads + page.materialReads + page.builds.length + page.buildAsks;
+  + page.subscriptions + page.picksStarted + page.picksEnded + page.pictures.length + page.parameterReads + page.materialReads + page.builds.length + page.buildAsks
+  + page.fileCalls.length + page.creates.length + page.openedTabs.length;
 
 /** The page's off-screen model builds, one for the page as in the app. */
 let models: ModelBuilds;
@@ -305,6 +331,9 @@ function forget(): void {
   page.picksEnded = 0;
   page.documentReads = [];
   page.documentWrites = [];
+  page.fileCalls = [];
+  page.creates = [];
+  page.openedTabs = [];
   page.pickRequests = [];
   page.describes = [];
   page.opened = [];
@@ -347,12 +376,73 @@ function openOnDocument(absPath = JOB, args: unknown = JOB_ARGS): Window {
 /** The store the workspaces keep their frames' picks in, as the page lends one to all of them. */
 let picks: WorkspacePicks;
 
+/** The page of the test running now. */
+const current = () => page;
+
+/**
+ * The package's two folders as the page lends them (`files.*`): files in
+ * {@link page}'s `files`, each call counted. A read of a file not there is
+ * refused as the store refuses it; while `fileFailure` is set, every call
+ * rejects with it.
+ */
+function packageData(): FramedWorkspacePackageData {
+  // The page of the test that made it: a write still under way when its test ends lands there, not in the next test's.
+  const page = current();
+  const fail = () => {
+    if (page.fileFailure !== null) {
+      throw page.fileFailure;
+    }
+  };
+  return {
+    list: async (scope, dir) => {
+      page.fileCalls.push({ op: 'list', scope, path: dir });
+      fail();
+      const prefix = dir === '' ? '' : `${dir}/`;
+      const folder = page.files[scope];
+      const names = [...new Set(Object.keys(folder).filter(path => path.startsWith(prefix)).map(path => path.slice(prefix.length).split('/')[0]))];
+      return names.sort().map((name): FramedWorkspaceFileEntry => {
+        const path = `${prefix}${name}`;
+        const dir = !Object.hasOwn(folder, path);
+        return { path, size: dir ? 0 : folder[path].length, mtimeMs: 1700000000000, dir };
+      });
+    },
+    read: async (scope, path, as) => {
+      page.fileCalls.push({ op: 'read', scope, path });
+      fail();
+      const text = page.files[scope][path];
+      if (text === undefined) {
+        throw Object.assign(new Error(`There is no file ${path} in the package's folder.`), { code: 'not-found' });
+      }
+      const type = path.endsWith('.png') ? 'image/png' : 'application/json';
+      return as === 'text' ? { type, text } : { type, base64: btoa(text) };
+    },
+    write: async (scope, path, content) => {
+      page.fileCalls.push({ op: 'write', scope, path });
+      await (page.holdFileWrites ? new Promise<void>(resolve => page.heldFileWrites.push(resolve)) : settle());
+      fail();
+      page.files[scope][path] = 'text' in content ? content.text : atob(content.base64);
+      page.fileCalls.push({ op: 'done', scope, path });
+    },
+    remove: async (scope, path) => {
+      page.fileCalls.push({ op: 'remove', scope, path });
+      await settle();
+      fail();
+      if (!Object.hasOwn(page.files[scope], path)) {
+        throw Object.assign(new Error(`There is no file ${path} in the package's folder.`), { code: 'not-found' });
+      }
+      delete page.files[scope][path];
+      page.fileCalls.push({ op: 'done', scope, path });
+    },
+  };
+}
+
 /** Register the workspace with what it was granted. */
 async function register(
   permissions: readonly WorkspacePermission[] = [],
   spec: WorkspaceSpec = SHEETS,
-  options: { documents?: boolean; parts?: boolean; model?: boolean; out?: boolean; openModel?: boolean } = {},
+  options: { documents?: boolean; parts?: boolean; model?: boolean; out?: boolean; openModel?: boolean; data?: boolean; newDocuments?: boolean } = {},
 ): Promise<void> {
+  const made = current();
   workspace = host.register(spec, FramedWorkspace.module({
     url: URL,
     permissions,
@@ -371,6 +461,24 @@ async function register(
       print: async (request: PrintRequest, signal: AbortSignal) => {
         page.prints.push({ request, signal });
         return (typeof page.printing === 'function' ? page.printing(request, signal) : page.printing) as PrintOutcome;
+      },
+    }),
+    ...(options.data === false ? {} : { data: packageData() }),
+    ...(options.newDocuments === false ? {} : {
+      newDocuments: {
+        suffixOf: (id: string) => (Object.hasOwn(made.kinds, id) ? made.kinds[id] : null),
+        create: async (path: string, text: string) => {
+          made.creates.push({ path, text });
+          await settle();
+          if (made.createFailure !== null) {
+            throw made.createFailure;
+          }
+          const at = made.createdAt ?? path;
+          made.documents[`/ws/${at}`] = text;
+          return { path: at, absPath: `/ws/${at}` };
+        },
+        // With how many answers the frame had been sent: the tab opens after the answer.
+        open: (absPath: string) => void made.openedTabs.push({ absPath, answers: responses().length }),
       },
     }),
     ...(options.parts === false ? {} : {
@@ -522,7 +630,13 @@ beforeEach(async () => {
   page = {
     file: '/ws/parts/bracket.fluid.js', kind: 'part', facts: ['sheetMetal'], selected: [], selectionListeners: [], answer: null,
     queries: [], outputs: [], saves: [], delivery: 'saved', copies: [], copying: null, prints: [], printing: 'printed', draws: [], selectionReads: 0, selectionClears: 0, subscriptions: 0, picksStarted: 0, picksEnded: 0,
+    files: {
+      project: { 'quotes/old.json': '{"total":1}', 'quotes/desk.json': '{"total":2}' },
+      user: { 'materials.json': '{"pom":"FILES-SECRET-material"}', 'thumbs/desk.png': 'PNG-bytes' },
+    },
+    fileCalls: [], holdFileWrites: false, heldFileWrites: [], fileFailure: null,
     documents: { [JOB]: '{"model":"../parts/bracket.fluid.js"}' }, documentReads: [], documentWrites: [],
+    kinds: { quote: '.quote.json', cut: '.cut.js' }, creates: [], createdAt: null, createFailure: null, openedTabs: [],
     pickRequests: [], picker: null, picked: PICKED, holdPicker: false, pickerCancels: 0, describes: [], description: DESCRIPTION,
     opened: [], openAnswer: null,
     pictures: [], png: PNG, parameterReads: 0, parameters: PARAMETERS, materialReads: 0, materials: MATERIALS,
@@ -1140,7 +1254,7 @@ describe('FramedWorkspace: events', () => {
     for (const [name, gate] of Object.entries(FRAME_EVENTS)) {
       sent = [];
       tell(name);
-      expect(sent.length, name).toBe(gate.permission === 'scene:read' ? 0 : 1);
+      expect(sent.length, name).toBe(gate.permission === null || gate.permission === 'selection' ? 1 : 0);
     }
   });
 });
@@ -1248,6 +1362,17 @@ const METHOD_CASES: Record<string, {
   'workspace.close': { reached: () => !workspace.isOpen },
   'command.set': { params: { id: 'grid', pressed: true }, reached: () => ref('grid').getAttribute('aria-pressed') === 'true' },
   'state.set': { params: { key: 'fold', value: true }, reached: () => memory().state?.frame?.fold === true },
+  'files.list': { params: { scope: 'project', dir: 'quotes' }, reached: () => page.fileCalls.some(call => call.op === 'list' && call.path === 'quotes') },
+  'files.read': { params: { scope: 'user', path: 'materials.json' }, reached: () => page.fileCalls.some(call => call.op === 'read') },
+  'files.write': {
+    params: { scope: 'project', path: 'quotes/new.json', text: '{"total":42}' },
+    reached: () => page.files.project['quotes/new.json'] === '{"total":42}',
+  },
+  'files.delete': { params: { scope: 'project', path: 'quotes/old.json' }, reached: () => !Object.hasOwn(page.files.project, 'quotes/old.json') },
+  'files.url': {
+    params: { scope: 'user', path: 'thumbs/desk.png' },
+    reached: () => responses().some(response => response.ok && response.result?.url === `data:image/png;base64,${btoa('PNG-bytes')}`),
+  },
   'session.set': { params: { key: 'zoom', value: 2 }, reached: () => workspace.session().get<any>('frame', null)?.zoom === 2 },
   'outputs.open': { params: { id: 'flat-pattern', args: { part: 's1' } }, reached: () => page.outputs.length === 1 },
   // Each from a click in the workspace: its frame has the focus.
@@ -1275,6 +1400,7 @@ const METHOD_CASES: Record<string, {
   },
   'document.read': { onDocument: true, reached: () => page.documentReads.length === 1 },
   'document.write': { onDocument: true, params: { text: '{}' }, reached: () => page.documentWrites.length === 1 },
+  'documents.create': { params: { id: 'quote', name: 'bench', text: '{}' }, reached: () => page.creates.length === 1 },
   // The user clicked into the workspace: its frame has the focus.
   'parts.pick': { params: { multiple: true }, before: () => frame()!.focus(), reached: () => page.pickRequests.length === 1 },
   'parts.describe': {
@@ -1331,6 +1457,8 @@ const EVENT_CASES: Record<string, (own: Window, token: string) => void> = {
   theme: () => themeListeners.forEach(listener => listener(LIGHT)),
   command: () => ref<HTMLButtonElement>('fit').click(),
   state: () => workspace.instance.onStateRestored(),
+  // Not the frame's own write: another window, a git pull.
+  'files-changed': () => workspace.instance.filesChanged('user', ['FILES-SECRET-changed.json']),
   session: (own, token) => {
     // Another model file comes on screen, where the workspace kept nothing.
     request(own, token, 'session.set', { key: 'zoom', value: 2 });
@@ -1454,6 +1582,11 @@ describe('FramedWorkspace: the permission table', () => {
       const said = JSON.stringify(sent);
       expect(said.includes('SCENE-SECRET')).toBe(reads);
       expect(said.includes('SELECTION-SECRET')).toBe(selects);
+      // The package's files, and their changes, only with files.
+      expect(said.includes('FILES-SECRET')).toBe(grant.includes('files'));
+      if (!grant.includes('files')) {
+        expect(page.fileCalls).toEqual([]);
+      }
       // Of a row, only its four fields ever cross.
       for (const never of ['SCENE-SECRET-shape', 'SCENE-SECRET-object', 'SCENE-SECRET-meta', 'SCENE-SECRET-abs', 'SCENE-SECRET-error', '@acme/SCENE-SECRET', '/ws/']) {
         expect(said.includes(never), never).toBe(false);
@@ -1653,6 +1786,202 @@ describe('FramedWorkspace: data.query, with scene:read', () => {
       expect(responseTo(asked), `row ${at}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
     }
     expect(page.queries).toEqual([]);
+  });
+});
+
+describe('FramedWorkspace: files, with files (WP D2)', () => {
+  /** A workspace granted files, its frame greeted; nothing counted yet. */
+  async function filesFrame(): Promise<{ own: Window; token: string }> {
+    return fresh(['files']);
+  }
+  const call = (op: string) => page.fileCalls.filter(made => made.op === op);
+
+  it('lists, reads, writes, deletes and answers a data URL in the package\'s folder the scope names, naming no package', async () => {
+    const { own, token } = await filesFrame();
+    const listed = request(own, token, 'files.list', { scope: 'project' });
+    const inQuotes = request(own, token, 'files.list', { scope: 'project', dir: 'quotes' });
+    const text = request(own, token, 'files.read', { scope: 'user', path: 'materials.json' });
+    const bytes = request(own, token, 'files.read', { scope: 'user', path: 'thumbs/desk.png', as: 'base64' });
+    const url = request(own, token, 'files.url', { scope: 'user', path: 'thumbs/desk.png' });
+    await settle();
+    expect(responseTo(listed)).toMatchObject({ ok: true, result: { entries: [{ path: 'quotes', size: 0, mtimeMs: 1700000000000, dir: true }] } });
+    expect(responseTo(inQuotes).result.entries.map((entry: any) => entry.path)).toEqual(['quotes/desk.json', 'quotes/old.json']);
+    expect(responseTo(text).result).toEqual({ text: '{"pom":"FILES-SECRET-material"}' });
+    expect(responseTo(bytes).result).toEqual({ base64: btoa('PNG-bytes') });
+    expect(responseTo(url).result).toEqual({ url: `data:image/png;base64,${btoa('PNG-bytes')}` });
+
+    const written = request(own, token, 'files.write', { scope: 'user', path: 'materials.json', text: '{"pom":1.41}' });
+    const picture = request(own, token, 'files.write', { scope: 'project', path: 'thumbs/new.png', base64: btoa('PNG') });
+    const deleted = request(own, token, 'files.delete', { scope: 'project', path: 'quotes/old.json' });
+    await settle();
+    await settle();
+    for (const id of [written, picture, deleted]) {
+      expect(responseTo(id)).toMatchObject({ ok: true, result: null });
+    }
+    expect(page.files.user['materials.json']).toBe('{"pom":1.41}');
+    expect(page.files.project['thumbs/new.png']).toBe('PNG');
+    expect(Object.hasOwn(page.files.project, 'quotes/old.json')).toBe(false);
+  });
+
+  it('answers bad-params for a shape it does not read, and asks the store nothing', async () => {
+    const { own, token } = await filesFrame();
+    const bad: [string, unknown][] = [
+      ['files.list', undefined],
+      ['files.list', {}],
+      ['files.list', { scope: 'global' }],
+      ['files.list', { scope: 'project', dir: 7 }],
+      ['files.list', { scope: 'project', dir: 'd'.repeat(FRAME_FILE_PATH_MAX_CHARS + 1) }],
+      ['files.list', { scope: 'project', package: '@acme/other' }],
+      ['files.read', { scope: 'user' }],
+      ['files.read', { scope: 'user', path: '' }],
+      ['files.read', { scope: 'user', path: 7 }],
+      ['files.read', { scope: 'user', path: `${'p'.repeat(FRAME_FILE_PATH_MAX_CHARS)}.json` }],
+      ['files.read', { scope: 'user', path: 'a.json', as: 'hex' }],
+      ['files.read', { scope: 'user', path: 'a.json', package: '@acme/other' }],
+      ['files.write', { scope: 'user', path: 'a.json' }],
+      ['files.write', { scope: 'user', path: 'a.json', text: '{}', base64: 'e30=' }],
+      ['files.write', { scope: 'user', path: 'a.json', text: 7 }],
+      ['files.write', { scope: 'user', path: 'a.json', base64: 'not base64!' }],
+      ['files.write', { scope: 'user', path: 'a.json', base64: 'e30' }],
+      ['files.write', { scope: 'user', path: 'a.json', text: 'x'.repeat(FRAME_MAX_FILE_BYTES + 1) }],
+      ['files.write', { scope: 'user', path: 'a.json', text: 'é'.repeat(FRAME_MAX_FILE_BYTES / 2 + 1) }],
+      ['files.write', { scope: 'user', path: 'a.bin', base64: 'A'.repeat(((FRAME_MAX_FILE_BYTES + 3) / 3) * 4) }],
+      ['files.write', { scope: 'user', path: 'a.json', text: 'x'.repeat(2 * FRAME_MAX_FILE_BYTES) }],
+      ['files.delete', { scope: 'project' }],
+      ['files.delete', { scope: 'project', path: 'a.json', text: '{}' }],
+      ['files.url', { path: 'a.png' }],
+    ];
+    for (const [at, [method, params]] of bad.entries()) {
+      const response = responseTo(request(own, token, method, params));
+      expect(response, `${method}, row ${at}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    }
+    await settle();
+    expect(page.fileCalls).toEqual([]);
+  });
+
+  it('takes a file of 8 MB to the byte, as text and as base64', async () => {
+    const { own, token } = await filesFrame();
+    const text = request(own, token, 'files.write', { scope: 'user', path: 'big.txt', text: 'x'.repeat(FRAME_MAX_FILE_BYTES) });
+    const base64 = request(own, token, 'files.write', { scope: 'user', path: 'big.bin', base64: `${'A'.repeat((FRAME_MAX_FILE_BYTES - 2) / 3 * 4)}AAA=` });
+    await settle();
+    await settle();
+    expect(responseTo(text)).toMatchObject({ ok: true });
+    expect(responseTo(base64)).toMatchObject({ ok: true });
+  });
+
+  it('answers the store\'s refusal with its sentence: a path it refuses is bad-params, anything else failed', async () => {
+    const { own, token } = await filesFrame();
+    const missing = request(own, token, 'files.read', { scope: 'project', path: 'quotes/none.json' });
+    await settle();
+    expect(responseTo(missing).error).toEqual({ code: 'failed', message: 'There is no file quotes/none.json in the package\'s folder.' });
+    page.fileFailure = Object.assign(new Error('A data file is one of .json, .csv, .txt, .md, … : "run.js" is not.'), { code: 'bad-path' });
+    const script = request(own, token, 'files.write', { scope: 'project', path: 'run.js', text: 'alert(1)' });
+    await settle();
+    await settle();
+    expect(responseTo(script).error).toEqual({ code: 'bad-params', message: 'A data file is one of .json, .csv, .txt, .md, … : "run.js" is not.' });
+    page.fileFailure = Object.assign(new Error('The package\'s folder would hold 2,001 files; it can hold at most 2,000. Delete the files it no longer needs.'), { code: 'full' });
+    const full = request(own, token, 'files.write', { scope: 'project', path: 'one-more.json', text: '{}' });
+    const listed = request(own, token, 'files.list', { scope: 'user' });
+    await settle();
+    await settle();
+    expect(responseTo(full).error.code).toBe('failed');
+    expect(responseTo(full).error.message).toContain('it can hold at most 2,000');
+    expect(responseTo(listed).error.code).toBe('failed');
+  });
+
+  it('refuses every method when the page lends no store, as failed', async () => {
+    workspace.dispose();
+    await register(['files'], SHEETS, { data: false });
+    const own = open();
+    const token = hello(own);
+    const id = request(own, token, 'files.list', { scope: 'project' });
+    await settle();
+    expect(responseTo(id).error).toEqual({ code: 'failed', message: 'files.list: this workspace cannot keep files here.' });
+  });
+
+  it('writes one file at a time in the order asked, another file meanwhile; a read or a listing waits for the writes before it', async () => {
+    const { own, token } = await filesFrame();
+    page.holdFileWrites = true;
+    const first = request(own, token, 'files.write', { scope: 'project', path: 'quotes/desk.json', text: '{"total":3}' });
+    const second = request(own, token, 'files.write', { scope: 'project', path: 'quotes/desk.json', text: '{"total":4}' });
+    const other = request(own, token, 'files.write', { scope: 'user', path: 'quotes/desk.json', text: '{"user":true}' });
+    const read = request(own, token, 'files.read', { scope: 'project', path: 'quotes/desk.json' });
+    const listed = request(own, token, 'files.list', { scope: 'project', dir: 'quotes' });
+    const elsewhere = request(own, token, 'files.read', { scope: 'user', path: 'materials.json' });
+    await settle();
+    // The first write of the file, and the other scope's, at once; the second waits; the read of another file does not.
+    expect(page.fileCalls.map(made => `${made.op} ${made.scope}:${made.path}`)).toEqual([
+      'write project:quotes/desk.json', 'write user:quotes/desk.json', 'read user:materials.json',
+    ]);
+    expect(responseTo(elsewhere)).toMatchObject({ ok: true });
+    expect(responses().filter(response => [first, second, read, listed].includes(response.id))).toEqual([]);
+    page.heldFileWrites.shift()!();
+    await settle();
+    expect(responseTo(first)).toMatchObject({ ok: true });
+    expect(call('write').map(made => made.scope)).toEqual(['project', 'user', 'project']);
+    page.heldFileWrites.splice(0).forEach(go => go());
+    await settle();
+    await settle();
+    expect(responseTo(second)).toMatchObject({ ok: true });
+    expect(responseTo(other)).toMatchObject({ ok: true });
+    // What it read and listed is what the writes before them left.
+    expect(responseTo(read).result).toEqual({ text: '{"total":4}' });
+    expect(responseTo(listed)).toMatchObject({ ok: true });
+    expect(page.files.project['quotes/desk.json']).toBe('{"total":4}');
+  });
+
+  it('makes a write asked while the frame lived even when the workspace closes before it is done; the answer goes to nobody', async () => {
+    const { own, token } = await filesFrame();
+    page.holdFileWrites = true;
+    request(own, token, 'files.write', { scope: 'user', path: 'materials.json', text: '{"kept":true}' });
+    await settle();
+    workspace.setOpen(false);
+    expect(frame()).toBeNull();
+    sent = [];
+    page.heldFileWrites.splice(0).forEach(go => go());
+    await settle();
+    await settle();
+    expect(page.files.user['materials.json']).toBe('{"kept":true}');
+    expect(sent).toEqual([]);
+  });
+
+  it('tells files-changed of what changed on disk, but not the echo of the frame\'s own writes and removals of the last second', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const { own, token } = await filesFrame();
+    request(own, token, 'files.write', { scope: 'project', path: 'quotes/desk.json', text: '{}' });
+    request(own, token, 'files.delete', { scope: 'project', path: 'quotes/old.json' });
+    await settle();
+    await settle();
+    sent = [];
+    // Its own: nothing; with another's in the same change, only the other's.
+    workspace.instance.filesChanged('project', ['quotes/desk.json', 'quotes/old.json']);
+    expect(events('files-changed')).toEqual([]);
+    workspace.instance.filesChanged('project', ['quotes/desk.json', 'quotes/b.json']);
+    expect(events('files-changed').map(event => event.data)).toEqual([{ scope: 'project', paths: ['quotes/b.json'] }]);
+    // The same path in the other folder is not its own.
+    sent = [];
+    workspace.instance.filesChanged('user', ['quotes/desk.json']);
+    expect(events('files-changed').map(event => event.data)).toEqual([{ scope: 'user', paths: ['quotes/desk.json'] }]);
+    // A second later, a change of the file is someone else's.
+    sent = [];
+    now.mockReturnValue(1_000_000 + FramedWorkspace.OWN_WRITE_MS + 1);
+    workspace.instance.filesChanged('project', ['quotes/desk.json']);
+    expect(events('files-changed').map(event => event.data)).toEqual([{ scope: 'project', paths: ['quotes/desk.json'] }]);
+    // A scope it does not know is told nothing.
+    sent = [];
+    workspace.instance.filesChanged('global', ['a.json']);
+    expect(events('files-changed')).toEqual([]);
+  });
+
+  it('tells nothing to a workspace without files, nor while no frame is up', async () => {
+    await fresh(['scene:read', 'selection']);
+    sent = [];
+    workspace.instance.filesChanged('project', ['quotes/desk.json']);
+    expect(sent).toEqual([]);
+    await filesFrame();
+    workspace.setOpen(false);
+    workspace.instance.filesChanged('project', ['quotes/desk.json']);
+    expect(frame()).toBeNull();
   });
 });
 
@@ -2501,6 +2830,126 @@ describe('FramedWorkspace: the document whose tab opened the workspace', () => {
     expect(page.documentWrites).toEqual([{ absPath: JOB, text: 'first' }, { absPath: JOB, text: 'second' }]);
     // The workspace is closed and its frame gone: nothing it says is heard.
     expect(frame()).toBeNull();
+  });
+});
+
+describe('FramedWorkspace: documents.create (WP D3)', () => {
+  /** A workspace granted files, its frame greeted, the model on screen `file`. */
+  async function maker(file: string | null = '/ws/shop/bench.part.js', options: Parameters<typeof register>[2] = {}): Promise<{ own: Window; token: string }> {
+    workspace.dispose();
+    page.file = file;
+    await register(['files'], SHEETS, options);
+    const own = open();
+    return { own, token: hello(own) };
+  }
+
+  it('makes <name><suffix> of the package\'s own kind beside the model on screen, and answers its path from the project\'s root', async () => {
+    const { own, token } = await maker();
+    const id = request(own, token, 'documents.create', { id: 'quote', name: 'bench', text: '{"model":"shop/bench.part.js","total":42}' });
+    await settle();
+    await settle();
+    expect(page.creates).toEqual([{ path: 'shop/bench.quote.json', text: '{"model":"shop/bench.part.js","total":42}' }]);
+    expect(responseTo(id)).toEqual(envelope({ type: 'response', id, ok: true, result: { path: 'shop/bench.quote.json' } }));
+    expect(page.openedTabs).toEqual([]);
+    expect(JSON.stringify(sent)).not.toContain('/ws/');
+  });
+
+  it('answers the numbered path the page made it at when the name was taken', async () => {
+    const { own, token } = await maker();
+    page.createdAt = 'shop/bench-2.quote.json';
+    const id = request(own, token, 'documents.create', { id: 'quote', name: 'bench', text: '{}' });
+    await settle();
+    await settle();
+    expect(responseTo(id).result).toEqual({ path: 'shop/bench-2.quote.json' });
+  });
+
+  it('makes it at the project\'s root with no model on screen, one at the root, or one outside the project', async () => {
+    for (const file of [null, '/ws/bench.part.js', '/elsewhere/bench.part.js']) {
+      const { own, token } = await maker(file);
+      page.creates = [];
+      request(own, token, 'documents.create', { id: 'cut', name: 'plate cut 1', text: 'export default {};' });
+      await settle();
+      expect(page.creates.map(made => made.path), String(file)).toEqual(['plate cut 1.cut.js']);
+    }
+  });
+
+  it('with open: true opens the file\'s tab once the frame has its answer', async () => {
+    const { own, token } = await maker();
+    page.createdAt = 'shop/bench-3.quote.json';
+    const before = responses().length;
+    const id = request(own, token, 'documents.create', { id: 'quote', name: 'bench', text: '{}', open: true });
+    await settle();
+    await settle();
+    expect(responseTo(id)).toMatchObject({ ok: true, result: { path: 'shop/bench-3.quote.json' } });
+    expect(page.openedTabs).toEqual([{ absPath: '/ws/shop/bench-3.quote.json', answers: before + 1 }]);
+  });
+
+  it('makes the file but opens no tab when the workspace closed before it was made', async () => {
+    const { own, token } = await maker();
+    request(own, token, 'documents.create', { id: 'quote', name: 'bench', text: '{}', open: true });
+    workspace.setOpen(false);
+    await settle();
+    await settle();
+    expect(page.creates).toHaveLength(1);
+    expect(page.openedTabs).toEqual([]);
+  });
+
+  it('answers bad-params for a shape it does not read, a kind its package does not declare, or JSON that is not, and makes nothing', async () => {
+    const { own, token } = await maker();
+    const bad: unknown[] = [
+      undefined,
+      { name: 'bench', text: '{}' },
+      { id: 7, name: 'bench', text: '{}' },
+      { id: '', name: 'bench', text: '{}' },
+      { id: 'q'.repeat(FRAME_ID_MAX_CHARS + 1), name: 'bench', text: '{}' },
+      { id: 'quote', text: '{}' },
+      { id: 'quote', name: '', text: '{}' },
+      { id: 'quote', name: 7, text: '{}' },
+      { id: 'quote', name: 'shop/bench', text: '{}' },
+      { id: 'quote', name: '../bench', text: '{}' },
+      { id: 'quote', name: 'shop\\bench', text: '{}' },
+      { id: 'quote', name: '.bench', text: '{}' },
+      { id: 'quote', name: 'bench.', text: '{}' },
+      { id: 'quote', name: 'bench ', text: '{}' },
+      { id: 'quote', name: '   ', text: '{}' },
+      { id: 'quote', name: 'C:bench', text: '{}' },
+      { id: 'quote', name: 'bench?', text: '{}' },
+      { id: 'quote', name: 'bench\u0000', text: '{}' },
+      { id: 'quote', name: 'b'.repeat(FRAME_DOCUMENT_NAME_MAX_CHARS + 1), text: '{}' },
+      { id: 'quote', name: 'bench' },
+      { id: 'quote', name: 'bench', text: 7 },
+      { id: 'cut', name: 'bench', text: 'x'.repeat(FRAME_MAX_DOCUMENT_BYTES + 1) },
+      { id: 'cut', name: 'bench', text: 'é'.repeat(FRAME_MAX_DOCUMENT_BYTES / 2 + 1) },
+      { id: 'quote', name: 'bench', text: '{}', open: 'yes' },
+      { id: 'quote', name: 'bench', text: '{}', folder: 'shop' },
+      { id: 'quote', name: 'bench', text: '{}', package: '@acme/other' },
+      { id: 'invoice', name: 'bench', text: '{}' },
+      { id: '@acme/other:quote', name: 'bench', text: '{}' },
+      { id: 'quote', name: 'bench', text: 'total: 42' },
+      { id: 'quote', name: 'bench', text: '' },
+    ];
+    for (const [at, params] of bad.entries()) {
+      expect(responseTo(request(own, token, 'documents.create', params)), `row ${at}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    }
+    await settle();
+    expect(page.creates).toEqual([]);
+    // Only a .json kind is held to JSON; a name may hold spaces, dots and other letters.
+    const id = request(own, token, 'documents.create', { id: 'cut', name: 'plaque v1.2 ünï', text: 'total: 42' });
+    await settle();
+    expect(responseTo(id)).toMatchObject({ ok: true, result: { path: 'shop/plaque v1.2 ünï.cut.js' } });
+  });
+
+  it('says what the page refused, as failed; and refuses when the page lends no way to make documents', async () => {
+    const { own, token } = await maker();
+    page.createFailure = new Error('shop/bench.quote.json and its numbered names up to 1000 already exist.');
+    const id = request(own, token, 'documents.create', { id: 'quote', name: 'bench', text: '{}' });
+    await settle();
+    await settle();
+    expect(responseTo(id).error).toEqual({ code: 'failed', message: 'shop/bench.quote.json and its numbered names up to 1000 already exist.' });
+    const bare = await maker('/ws/shop/bench.part.js', { newDocuments: false });
+    const refused = request(bare.own, bare.token, 'documents.create', { id: 'quote', name: 'bench', text: '{}' });
+    await settle();
+    expect(responseTo(refused).error).toEqual({ code: 'failed', message: 'documents.create: this workspace cannot make documents here.' });
   });
 });
 
@@ -4038,18 +4487,20 @@ describe('the frame bridge', () => {
 
   it('names every method and event of the protocol once, each with its permission', () => {
     expect(Object.fromEntries(Object.entries(FRAME_METHODS).map(([name, gate]) => [name, gate.permission]))).toEqual({
-      'workspace.close': null, 'command.set': null, 'state.set': null, 'session.set': null, 'outputs.open': null,
+      'workspace.close': null, 'command.set': null, 'state.set': null,
+      'files.list': 'files', 'files.read': 'files', 'files.write': 'files', 'files.delete': 'files', 'files.url': 'files',
+      'session.set': null, 'outputs.open': null,
       'files.save': null, 'clipboard.write': null, 'page.print': null,
       'data.query': 'scene:read',
       'selection.get': 'selection', 'selection.clear': 'selection', 'model.highlight': 'selection', 'model.pick': 'selection', 'model.endPick': 'selection',
       'model.open': null,
-      'document.read': null, 'document.write': null,
+      'document.read': null, 'document.write': null, 'documents.create': 'files',
       'parts.pick': null, 'parts.describe': null, 'parts.picked': null, 'parts.forget': null,
       'model.screenshot': 'scene:read', 'model.screenshots': 'scene:read', 'model.parameters': 'scene:read', 'model.materials': 'scene:read',
       'model.build': null, 'model.release': null,
     });
     expect(Object.fromEntries(Object.entries(FRAME_EVENTS).map(([name, gate]) => [name, gate.permission]))).toEqual({
-      show: null, layout: null, theme: null, command: null, state: null, session: null,
+      show: null, layout: null, theme: null, command: null, state: null, 'files-changed': 'files', session: null,
       scene: 'scene:read', 'active-row': 'scene:read',
       selection: 'selection', hover: 'selection', pick: 'selection', 'pick-cancelled': 'selection',
       'parts-picked': null, 'picks-changed': null, 'model-built': null, 'model-changed': null,

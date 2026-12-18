@@ -63,6 +63,18 @@ describe('DocumentWorkspaces', () => {
     expect(calls.at(-1)).toBe('open @acme/nest:sheets /ws/cuts/a.job.json {"document":"cuts/a.job.json","subject":"parts/bracket.part.js"}');
   });
 
+  it('opens a document a workspace just made (documents.create, open: true) on the model it names, as any tab of it (WP D3)', async () => {
+    // The workspace that made it was open from its launcher, on the model: no document was active.
+    expect(workspaces.open('/ws/shop/bench-2.quote.json', { id: '@acme/kerf:quote', workspace: '@acme/kerf:quotes', subject: 'field' })).toBe(false);
+    expect(answers.map(answer => answer.absPath)).toEqual(['/ws/shop/bench-2.quote.json']);
+    answers[0].resolve({ document: 'shop/bench-2.quote.json', subject: 'shop/bench.part.js' });
+    await settle();
+    expect(calls).toEqual([
+      'leave',
+      'open @acme/kerf:quotes /ws/shop/bench-2.quote.json {"document":"shop/bench-2.quote.json","subject":"shop/bench.part.js"}',
+    ]);
+  });
+
   it('opens it about no model when the server can\'t say, the scene left as it is', async () => {
     workspaces.open('/ws/a.job.json', JOB);
     answers[0].reject(new Error('offline'));

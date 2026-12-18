@@ -2,11 +2,18 @@ import type { CommandCatalogEntry, PackageRef, WorkspaceCatalog, WorkspaceCatalo
 import { ICON_PUZZLE, ICON_REFRESH } from '../ui/icons';
 import type { CommandHandle, CommandRegistry } from './commands';
 import { WORKSPACE_PERMISSIONS, type WorkspacePermission } from './frame-bridge';
-import { FramedWorkspace, type FramedWorkspaceDeps } from './framed-workspace';
+import { FramedWorkspace, type FramedWorkspaceDeps, type FramedWorkspaceNewDocuments } from './framed-workspace';
+import type { PackageDataChange, PackageDataClient } from './package-data-client';
 import { WorkspacePicks } from './workspace-picks';
 import type { WorkspaceCommandSpec, WorkspaceHandle, WorkspaceLauncher, WorkspaceSceneKind, WorkspaceSpec } from './workspace';
 import { DEFAULT_SPLIT, type WorkspaceHost } from './workspace-host';
 import type { PackageToolbar } from './package-toolbar';
+
+/** The page's kinds of file as a workspace's new documents need them (WP D3). */
+export type ContributedDocumentKinds = Pick<FramedWorkspaceNewDocuments, 'create' | 'open'> & {
+  /** Every kind of file the page knows now (`FileKinds.list`); a package's kind of document is keyed, `@acme/kerf:quote`. */
+  list(): readonly { id: string; suffix: string; role: string }[];
+};
 
 /** What the page lends the packages' workspaces and commands. */
 export type ContributedWorkspacesDeps = {
@@ -36,6 +43,17 @@ export type ContributedWorkspacesDeps = {
   theme?: FramedWorkspaceDeps['theme'];
   /** How a workspace a document's tab opened reads and writes that document; absent, it can't. */
   documents?: FramedWorkspaceDeps['documents'];
+  /**
+   * The package data store (WP D2): each workspace granted `files` is lent
+   * it bound to its own package; absent, none can keep files.
+   */
+  data?: Pick<PackageDataClient, 'bind'>;
+  /**
+   * The page's kinds of file, and how it makes and opens one (WP D3): each
+   * workspace granted `files` makes documents of its own package's kinds
+   * with it; absent, none can.
+   */
+  documentKinds?: ContributedDocumentKinds;
   /** The part picker and the descriptions of picks (WP 5.10); absent, a workspace can ask for neither. */
   parts?: FramedWorkspaceDeps['parts'];
   /** Opens a model file's tab: what `model.open` does with a pick of the project's own (WP F2); absent, it is refused. */
@@ -156,6 +174,18 @@ export class ContributedWorkspaces {
     return at < 0 ? key : key.slice(0, at);
   }
 
+  /**
+   * How a workspace of `packageName` makes documents: of that package's own
+   * kinds only, read when asked, so kinds that came or went since are seen.
+   */
+  static newDocumentsOf(packageName: string, kinds: ContributedDocumentKinds): FramedWorkspaceNewDocuments {
+    return {
+      suffixOf: (id) => kinds.list().find(kind => kind.role === 'document' && kind.id === `${packageName}:${id}`)?.suffix ?? null,
+      create: (path, text) => kinds.create(path, text),
+      open: (absPath) => kinds.open(absPath),
+    };
+  }
+
   /** The plain id in a keyed id: `@acme/nest:nest` → `nest`. */
   static plainIdOf(key: string): string {
     return key.slice(key.lastIndexOf(':') + 1);
@@ -266,6 +296,22 @@ export class ContributedWorkspaces {
     }, ContributedWorkspaces.RELOAD_DELAY_MS);
   }
 
+  /**
+   * Files of a package's own folder changed on disk (`package-data-changed`):
+   * each workspace of that package on the page is told, and tells its frame
+   * what it was not the writer of ({@link FramedWorkspace.filesChanged}).
+   */
+  dataChanged(change: PackageDataChange): void {
+    if (typeof change?.package !== 'string' || !Array.isArray(change.paths)) {
+      return;
+    }
+    for (const [key, held] of this.workspaces) {
+      if (ContributedWorkspaces.packageOf(key) === change.package) {
+        held.handle?.instance.filesChanged(change.scope, change.paths);
+      }
+    }
+  }
+
   /** The workspace of a keyed id on the page; null when there is none (gone, or refused). */
   workspace(key: string): WorkspaceHandle<FramedWorkspace> | null {
     return this.workspaces.get(key)?.handle ?? null;
@@ -364,11 +410,12 @@ export class ContributedWorkspaces {
       launcher?.setBlocked(entry.problem);
       return { signature, entry, handle: null, launcher };
     }
+    const permissions = (entry.permissions ?? []).filter((name): name is WorkspacePermission => (WORKSPACE_PERMISSIONS as readonly string[]).includes(name));
     let handle: WorkspaceHandle<FramedWorkspace>;
     try {
       handle = this.host.register(ContributedWorkspaces.specOf(entry, iconOf), FramedWorkspace.module({
         url: this.deps.pageUrl(entry.package, entry.entry),
-        permissions: (entry.permissions ?? []).filter((name): name is WorkspacePermission => (WORKSPACE_PERMISSIONS as readonly string[]).includes(name)),
+        permissions,
         relativePath: absPath => this.deps.relativePath(absPath),
         sceneFile: () => this.deps.sceneFile(),
         sceneKind: () => this.deps.sceneKind(),
@@ -379,6 +426,13 @@ export class ContributedWorkspaces {
         ...(this.deps.copyText ? { copyText: this.deps.copyText } : {}),
         ...(this.deps.print ? { print: this.deps.print } : {}),
         ...(this.deps.documents ? { documents: this.deps.documents } : {}),
+        // The folders of the workspace's own package, by the name its keyed id
+        // carries (the project's own package's too): the frame never names one.
+        ...(this.deps.data && permissions.includes('files') ? { data: this.deps.data.bind(name) } : {}),
+        // And the documents it makes: of the same package's kinds (decision D7).
+        ...(this.deps.documentKinds && permissions.includes('files')
+          ? { newDocuments: ContributedWorkspaces.newDocumentsOf(name, this.deps.documentKinds) }
+          : {}),
         ...(this.deps.parts ? { parts: this.deps.parts } : {}),
         ...(this.deps.openModel ? { openModel: this.deps.openModel } : {}),
         ...(this.deps.model ? { model: this.deps.model } : {}),

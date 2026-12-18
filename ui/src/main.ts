@@ -29,7 +29,7 @@ import { PublishState } from './ui/publish/publish-state';
 import { PanelRail } from './ui/panel-rail';
 import { DEFAULT_PARAMS_FILE, GlobalParamsPanel } from './ui/global-params-panel';
 import {
-  fetchFileKinds, listProjectFiles, openDocumentFile, rawProjectFileUrl, readProjectFile, writeProjectFile,
+  createProjectFile, fetchFileKinds, listProjectFiles, openDocumentFile, rawProjectFileUrl, readProjectFile, writeProjectFile,
 } from './editor/editor-api';
 import { FileKinds } from './editor/file-kinds';
 import { Navbar } from './ui/navbar';
@@ -82,6 +82,7 @@ import { WorkspaceHost } from './workspace/workspace-host';
 import { ModelBuilds } from './workspace/model-builds';
 import { commandRegistry } from './workspace/commands';
 import { ContributedWorkspaces } from './workspace/contributed-workspaces';
+import { PackageDataClient } from './workspace/package-data-client';
 import { DocumentWorkspaces } from './workspace/document-workspaces';
 import { PackageToolbar } from './workspace/package-toolbar';
 import { PrintHost } from './workspace/print-host';
@@ -3391,6 +3392,21 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
       await writeProjectFile(absPath, text);
     },
   },
+  // A workspace granted files keeps files of its package's own, in the
+  // project's data/@scope/name/ and the FluidCAD folder's, through the package
+  // data routes, bound to its package: the frame never names one.
+  data: new PackageDataClient(),
+  // And makes documents of its package's own kinds (WP D3), beside the model on
+  // screen, numbered rather than over a file; open, its tab opens as the file
+  // list's would, which opens the kind's workspace on it.
+  documentKinds: {
+    list: () => FileKinds.list(),
+    create: async (path, text) => {
+      const made = await createProjectFile(path, text, { ifExists: 'unique' });
+      return { path: made.path, absPath: made.absPath };
+    },
+    open: (absPath) => withEditorSurface((surface) => void surface.openFile(absPath)),
+  },
   // A workspace asks the user to choose parts and assemblies with the Insert
   // dialog's grid (WP 5.10), from a click: it is told what was chosen, and
   // may describe only that.
@@ -5154,6 +5170,12 @@ function connectWebSocket() {
           workspaceHost.handleFileAdded(msg.absPath);
           contributedWorkspaces.picks.fileAdded(msg.absPath);
         }
+        break;
+      case 'package-data-changed':
+        // Files of a package's own folders changed on disk, in the project's or
+        // the FluidCAD folder's: that package's workspaces tell their frames,
+        // each but for its own writes.
+        contributedWorkspaces.dataChanged(msg);
         break;
       case 'html-view':
       case 'html-view-closed':

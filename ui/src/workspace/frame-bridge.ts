@@ -50,6 +50,11 @@
  * workspace.close      none → none
  * command.set      { id, pressed?, hidden? } → none
  * state.set        { key, value } → none
+ * files.list       { scope, dir? } → { entries: [{ path, size, mtimeMs, dir }] }: a folder of the package's own
+ * files.read       { scope, path, as?: 'text' | 'base64' } → { text } | { base64 }
+ * files.write      { scope, path, text } | { scope, path, base64 } → none
+ * files.delete     { scope, path } → none
+ * files.url        { scope, path } → { url }: the file as a data: URL
  * session.set      { key, value } → none
  * outputs.open     { id, args? } → none
  * files.save       { name, mime?, text | base64, filters?: [{ name, extensions }] }
@@ -66,6 +71,7 @@
  * model.endPick    { pick } → none
  * document.read    none → { text }: the file whose tab opened the workspace
  * document.write   { text } → none: that file's whole text, as the editor saves it
+ * documents.create { id, name, text, open? } → { path }: a new document of one of the package's own kinds
  * parts.pick       { kinds?: ['part', 'assembly'], multiple?, quantities?, hint? }
  *                  → { picked: [{ path, exportName, kind, name, quantity? }] } | null (cancelled)
  * parts.describe   { path, exportName } → { path, exportName, kind, name, package, unit,
@@ -93,6 +99,7 @@
  * theme           { name, scheme, vars }
  * command         { id }
  * state           { state }
+ * files-changed   { scope, paths }: files of the package's own folder changed, by anything but this workspace's own write
  * session         { sessionValues }: the model file on screen changed, and these are the workspace's values for it
  * scene           as `init`'s `scene`
  * active-row      { id } | null
@@ -132,6 +139,38 @@
  * PDF). As `files.save`, from a click only, one print at a time for the
  * workspace; a print that does not start, a dialog open too long, and the
  * workspace closing end it.
+ *
+ * The `files.*` methods (workspace-improvements-plan 3.1, WP D2) reach the
+ * two folders of the workspace's own package and nothing else: `scope`
+ * `project` is `<project>/data/@scope/name/`, committed with the project;
+ * `user` is `data/@scope/name/` in the FluidCAD folder, shared by every
+ * project on the machine. The frame never names a package: the page asks
+ * for the one the workspace came with. Every path is from that folder, with
+ * forward slashes, at most {@link FRAME_FILE_PATH_MAX_CHARS} characters, of
+ * a data file's type (the server's rules, `PackageData.checkPath`, say
+ * which; a path they refuse is `bad-params`, with their sentence). A file is
+ * at most {@link FRAME_MAX_FILE_BYTES}; past a limit of the folder the
+ * write is `failed`, with the sentence. `files.write` replaces the whole
+ * file, as text (UTF-8) or as `base64`, and makes the folders it needs;
+ * the writes and removals of one file are made one after the other, in the
+ * order asked, and one asked while the frame lived is made even if the
+ * workspace closes meanwhile. `files.list` lists what is directly in `dir`
+ * (the folder itself by default), sorted; a folder that is not there yet
+ * lists empty. `files.url` answers the file as a `data:` URL of its type,
+ * which an `<img>` shows as it is. `files-changed` tells the paths of the
+ * folder that changed on disk, by anything but this workspace's own writes
+ * and removals of the last second: another window, a git pull, another
+ * project in the `user` folder.
+ *
+ * `documents.create` (WP D3) makes a project file of one of the document
+ * kinds the workspace's own package declares (`id`, the kind's plain id):
+ * `<name><suffix>` in the folder of the model on screen (the project's root
+ * with none), numbered before the suffix when the name is taken
+ * (`bench-2.quote.json`), never over another file. `name` is a base name of
+ * at most {@link FRAME_DOCUMENT_NAME_MAX_CHARS} characters; `text` at most
+ * {@link FRAME_MAX_DOCUMENT_BYTES}, and JSON for a `.json` suffix. It answers
+ * the file's path from the project's root; `open: true` then opens its tab,
+ * which opens the kind's workspace on it.
  *
  * `parts.pick` opens the part picker (WP 5.10), and is answered when the
  * user closes it: what they chose, each export once in the order chosen,
@@ -316,6 +355,17 @@ export const FRAME_MAX_DEPTH = 32;
 export const FRAME_MAX_STATE_BYTES = 256 * 1024;
 /** A key of `state.set` and `session.set` is at most this long. */
 export const FRAME_KEY_MAX_CHARS = 128;
+/** A file a workspace keeps (`files.write`) is at most this long, in bytes: the store's own limit (`PackageData.FILE_BYTES`). */
+export const FRAME_MAX_FILE_BYTES = 8 * 1024 * 1024;
+/** A path of a `files.*` method, from the package's folder, is at most this long (`PackageData.PATH_LENGTH`). */
+export const FRAME_FILE_PATH_MAX_CHARS = 200;
+/** The package's two folders a `files.*` method names: the project's, and the person's in the FluidCAD folder. */
+export const FRAME_FILE_SCOPES = Object.freeze(['project', 'user'] as const);
+/** One of {@link FRAME_FILE_SCOPES}. */
+export type FrameFileScope = typeof FRAME_FILE_SCOPES[number];
+
+/** The `name` of `documents.create`, a base name the kind's suffix is put after, is at most this long. */
+export const FRAME_DOCUMENT_NAME_MAX_CHARS = 100;
 
 /** A provider's or an output's id is at most this long. */
 export const FRAME_ID_MAX_CHARS = 128;
@@ -405,11 +455,15 @@ export const FRAME_VIEW_NAMES = Object.freeze([
 /** One of {@link FRAME_VIEW_NAMES}. */
 export type FrameViewName = typeof FRAME_VIEW_NAMES[number];
 
-/** What a package's workspace may be allowed, beyond drawing in its own frame (plan 2.11, "Permissions"). */
-export type WorkspacePermission = 'scene:read' | 'selection';
+/**
+ * What a package's workspace may be allowed, beyond drawing in its own frame
+ * (plan 2.11, "Permissions"); `files` keeps files of the package's own
+ * (workspace-improvements-plan 3.1).
+ */
+export type WorkspacePermission = 'scene:read' | 'selection' | 'files';
 
-/** Every permission a workspace can hold. */
-export const WORKSPACE_PERMISSIONS: readonly WorkspacePermission[] = ['scene:read', 'selection'];
+/** Every permission a workspace can hold, in the order the user is told them (`PackageContributions.PERMISSIONS`). */
+export const WORKSPACE_PERMISSIONS: readonly WorkspacePermission[] = ['scene:read', 'selection', 'files'];
 
 /**
  * A row of {@link FRAME_METHODS} or {@link FRAME_EVENTS}: the permission it
@@ -425,11 +479,17 @@ export type FrameGate = { permission: WorkspacePermission | null; maxBytes?: num
  * answered `denied` (`FramedWorkspace`, the only reader). No prototype, so a
  * name like `constructor` finds nothing.
  *
+ * The `files.*` methods need `files`: what that permission's sentence
+ * names, the package's own two folders. A file's text, escapes counted, or
+ * its base64 may be twice {@link FRAME_MAX_FILE_BYTES} long as JSON; the
+ * handler holds the file itself to that.
+ *
  * `document.read` and `document.write` need no permission: they reach only
  * the one file whose tab opened the workspace, and are refused for a workspace no
  * document opened. A document's text, escapes counted, may be twice
  * {@link FRAME_MAX_DOCUMENT_BYTES} long as JSON; the handler holds the text
- * itself to that.
+ * itself to that. `documents.create` needs `files` (decision D7): it makes
+ * a new project file, of the package's own kinds only, and replaces none.
  *
  * `files.save`, `clipboard.write` and `page.print` need no permission: the
  * user chooses where a file goes and whether a document prints, as with a
@@ -467,6 +527,11 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'workspace.close': { permission: null },
   'command.set': { permission: null },
   'state.set': { permission: null },
+  'files.list': { permission: 'files' },
+  'files.read': { permission: 'files' },
+  'files.write': { permission: 'files', maxBytes: 2 * FRAME_MAX_FILE_BYTES },
+  'files.delete': { permission: 'files' },
+  'files.url': { permission: 'files' },
   'session.set': { permission: null },
   'outputs.open': { permission: null },
   'files.save': { permission: null, maxBytes: 2 * FRAME_MAX_SAVE_BYTES },
@@ -481,6 +546,7 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'model.endPick': { permission: 'selection' },
   'document.read': { permission: null },
   'document.write': { permission: null, maxBytes: 2 * FRAME_MAX_DOCUMENT_BYTES },
+  'documents.create': { permission: 'files', maxBytes: 2 * FRAME_MAX_DOCUMENT_BYTES },
   'parts.pick': { permission: null },
   'parts.describe': { permission: null },
   'parts.picked': { permission: null },
@@ -528,6 +594,8 @@ export const FRAME_EVENTS: Readonly<Record<string, FrameGate>> = Object.freeze(O
   theme: { permission: null },
   command: { permission: null },
   state: { permission: null },
+  // Told only the frames of the package whose folder it is, and never of their own writes.
+  'files-changed': { permission: 'files' },
   session: { permission: null },
   scene: { permission: 'scene:read' },
   'active-row': { permission: 'scene:read' },

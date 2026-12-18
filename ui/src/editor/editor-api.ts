@@ -168,8 +168,13 @@ export function closeProjectFile(path: string): Promise<{ success: boolean; absP
   return post('api/files/close', { path });
 }
 
-export function createProjectFile(path: string, content = ''): Promise<ProjectFileEntry> {
-  return post('api/files/create', { path, content });
+/**
+ * Make a new file, never over one that is there: a taken name is refused,
+ * or with `ifExists: 'unique'` the file is made under the first free
+ * numbered name (`bench-2.quote.json`), the entry naming the path used.
+ */
+export function createProjectFile(path: string, content = '', options: { ifExists?: 'refuse' | 'unique' } = {}): Promise<ProjectFileEntry> {
+  return post('api/files/create', { path, content, ...(options.ifExists ? { ifExists: options.ifExists } : {}) });
 }
 
 /** Create an empty folder; one that already exists is left as is. */

@@ -7,6 +7,7 @@ import { PackageData, PackageDataError, type PackageDataErrorCode } from '../../
 import { PackageLayout } from '../../src/packages/package-manifest.ts';
 import { PackageManifests } from '../../src/packages/package-manifests.ts';
 import { PackageProject } from './package-project.ts';
+import { WorkspaceCatalog } from '../../src/packages/workspace-catalog.ts';
 
 // The package data store (docs/workspace-improvements-plan.md 3.1, WP D1): a
 // package's two folders, `<project>/data/@scope/name/` and
@@ -68,15 +69,23 @@ function sparse(file: string, size: number): void {
   fs.truncateSync(file, size);
 }
 
-/** A workspace and its page, written into an installed copy as pack would have. */
-function addWorkspace(dir: string): void {
+/** A workspace and its page, written into an installed copy as pack would have, granted `permissions`. */
+function addWorkspace(dir: string, permissions: string[] = ['files']): void {
   fs.mkdirSync(path.join(dir, 'ui'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'ui', 'sheets.html'), '<!doctype html>\n<title>Sheets</title>\n');
   const file = path.join(dir, 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
   manifest.workspaces = [{ id: 'sheets', title: 'Sheets', entry: 'ui/sheets.html', slot: 'split' }];
+  if (permissions.length > 0) {
+    manifest.permissions = permissions;
+  }
   manifest.files = [...manifest.files, 'ui/sheets.html'].sort();
   fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
+}
+
+/** The project's own package block, `@acme/gears`, with a workspace granted `permissions`. */
+function gears(permissions: string[] = ['files']): Record<string, unknown> {
+  return { package: { name: '@acme/gears', version: '0.1.0', permissions, workspaces: [{ id: 'teeth', title: 'Teeth', entry: 'ui/teeth.html' }] } };
 }
 
 /** A pin's integrity that no tree has: its first digit changed. */
@@ -392,9 +401,9 @@ describe('PackageData: the limits', () => {
 });
 
 describe('PackageData: which packages', () => {
-  it('takes the project\'s own package, a pinned one and the library\'s newest of an unpinned one; refuses any other', async () => {
-    const kit = await project.install('@acme/kit', '0.1.0');
-    project.config({ '@acme/kit': { version: '0.1.0', integrity: kit.integrity } }, { package: { name: '@acme/gears', version: '0.1.0' } });
+  it('takes the project\'s own package, a pinned one and the library\'s newest of an unpinned one, each granted files; refuses any other', async () => {
+    const kit = await project.install('@acme/kit', '0.1.0', { edit: (dir) => addWorkspace(dir) });
+    project.config({ '@acme/kit': { version: '0.1.0', integrity: kit.integrity } }, gears());
     expect(() => PackageData.assertUsed(project.root, '@acme/gears')).not.toThrow();
     expect(() => PackageData.assertUsed(project.root, '@acme/kit')).not.toThrow();
     expectRefused(() => PackageData.assertUsed(project.root, '@acme/other'), 'not-used', 403);
@@ -404,25 +413,44 @@ describe('PackageData: which packages', () => {
     expectRefused(() => PackageData.assertUsed(project.root, '@acme/gears'), 'not-used', 403);
   });
 
+  it('refuses a package the project uses whose workspaces do not declare files: the server holds what the page holds', async () => {
+    const kit = await project.install('@acme/kit', '0.1.0', { edit: (dir) => addWorkspace(dir, ['scene:read']) });
+    project.config({ '@acme/kit': { version: '0.1.0', integrity: kit.integrity } }, gears(['selection']));
+    const err = expectRefused(() => PackageData.assertUsed(project.root, '@acme/kit'), 'no-permission', 403);
+    expect(err.message).toBe('@acme/kit does not declare the permission "files", so its workspaces keep no files: add it to the package\'s permissions.');
+    expectRefused(() => PackageData.assertUsed(project.root, '@acme/gears'), 'no-permission', 403);
+    // Nor a package without workspaces, nor an own block that declares none.
+    const bare = await project.install('@acme/kit', '0.2.0');
+    project.config({ '@acme/kit': { version: '0.2.0', integrity: bare.integrity } }, { package: { name: '@acme/gears', version: '0.1.0' } });
+    expectRefused(() => PackageData.assertUsed(project.root, '@acme/kit'), 'no-permission', 403);
+    expectRefused(() => PackageData.assertUsed(project.root, '@acme/gears'), 'no-permission', 403);
+  });
+
   it('refuses a pinned package that can\'t be used here, saying why', async () => {
-    const { integrity } = await project.install('@acme/kit', '0.1.0');
+    const { integrity } = await project.install('@acme/kit', '0.1.0', { edit: (dir) => addWorkspace(dir) });
     project.config({ '@acme/kit': { version: '0.1.0', integrity: differing(integrity) } });
     const err = expectRefused(() => PackageData.assertUsed(project.root, '@acme/kit'), 'not-used', 403);
     expect(err.message).toBe('The installed `@acme/kit` 0.1.0 differs from the one this project was built with.');
   });
 
-  it('tells the page about the packages that declare a workspace: the project\'s own and its catalog\'s', async () => {
-    await project.install('@acme/kit', '0.1.0', { edit: addWorkspace });
-    project.config(null, { package: { name: '@acme/gears', version: '0.1.0', workspaces: [{ id: 'teeth', title: 'Teeth', entry: 'ui/teeth.html' }] } });
+  it('tells the page about the packages whose workspaces declare files: the project\'s own and its catalog\'s', async () => {
+    await project.install('@acme/kit', '0.1.0', { edit: (dir) => addWorkspace(dir) });
+    project.config(null, gears());
     expect(PackageData.packagesInUse(project.root)).toEqual(['@acme/gears', '@acme/kit']);
+    // The page binds a workspace's files to the package its keyed id names: the project's own package's carries the block's name.
+    expect(WorkspaceCatalog.of(project.root).workspaces.map((workspace) => [workspace.id, workspace.package?.name ?? null]))
+      .toEqual([['@acme/kit:sheets', '@acme/kit'], ['@acme/gears:teeth', null]]);
     project.config(null);
     expect(PackageData.packagesInUse(project.root)).toEqual(['@acme/kit']);
     expect(PackageData.packagesInUse(null)).toEqual([]);
   });
 
-  it('leaves out a package that declares no workspace', async () => {
-    await project.install('@acme/kit', '0.1.0');
-    project.config(null);
+  it('leaves out a package that declares no workspace, and one whose workspaces do not declare files', async () => {
+    const bare = await project.install('@acme/kit', '0.1.0');
+    project.config({ '@acme/kit': { version: '0.1.0', integrity: bare.integrity } }, gears([]));
+    expect(PackageData.packagesInUse(project.root)).toEqual([]);
+    const kit = await project.install('@acme/kit', '0.2.0', { edit: (dir) => addWorkspace(dir, ['scene:read', 'selection']) });
+    project.config({ '@acme/kit': { version: '0.2.0', integrity: kit.integrity } }, gears(['scene:read']));
     expect(PackageData.packagesInUse(project.root)).toEqual([]);
   });
 });

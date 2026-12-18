@@ -41,6 +41,14 @@ export interface WorkspaceRequests {
   'workspace.close': { params: undefined; result: null };
   'command.set': { params: WorkspaceCommandSet; result: null };
   'state.set': { params: WorkspaceValueSet; result: null };
+  /** What is directly in a folder of the package's own (`files`); a folder not there yet lists empty. */
+  'files.list': { params: { scope: WorkspaceFileScope; dir?: string }; result: { entries: WorkspaceFileEntry[] } };
+  'files.read': { params: { scope: WorkspaceFileScope; path: string; as?: 'text' | 'base64' }; result: { text: string } | { base64: string } };
+  /** Replaces the whole file, or makes it (`files`): at most 8 MB. */
+  'files.write': { params: WorkspaceFileWrite; result: null };
+  'files.delete': { params: { scope: WorkspaceFileScope; path: string }; result: null };
+  /** The file as a `data:` URL of its type (`files`), which an `<img>` shows as it is. */
+  'files.url': { params: { scope: WorkspaceFileScope; path: string }; result: { url: string } };
   'session.set': { params: WorkspaceValueSet; result: null };
   /** Opens the Export dialog on one of the engine's outputs. */
   'outputs.open': { params: { id: string; args?: Record<string, unknown> }; result: null };
@@ -61,6 +69,7 @@ export interface WorkspaceRequests {
   'model.endPick': { params: { pick: number }; result: null };
   'document.read': { params: undefined; result: { text: string } };
   'document.write': { params: { text: string }; result: null };
+  'documents.create': { params: WorkspaceNewDocument; result: { path: string } };
   /** Null when the user cancelled the picker. */
   'parts.pick': { params: WorkspacePickOptions | undefined; result: { picked: WorkspacePick[] } | null };
   'parts.describe': { params: WorkspacePickRef; result: WorkspacePartDescription };
@@ -107,6 +116,8 @@ export interface WorkspaceEvents {
   command: { id: string };
   /** The project's values were restored. */
   state: { state: Record<string, unknown> };
+  /** Files of a folder of the package's own changed on disk, not by the page's own writes (`files`). */
+  'files-changed': { scope: WorkspaceFileScope; paths: string[] };
   /** Another model file came on screen: these are the workspace's values for it. */
   session: { sessionValues: Record<string, unknown> };
   /** A render (`scene:read`); null when there is no model on screen. */
@@ -153,12 +164,16 @@ export interface FluidcadWorkspace {
   close(): Promise<null>;
   /** Values kept for the project, on this computer, across restarts. At most 256 KB as JSON. */
   readonly state: WorkspaceValues;
+  /**
+   * Files of the package's own, in the project's folder of the package and
+   * in the FluidCAD folder's (`files`); and `save`, a file the page hands the
+   * user, which needs no permission.
+   */
+  readonly files: WorkspaceFilesApi;
   /** Values kept for the model file on screen while the app is open. At most 256 KB as JSON. */
   readonly session: WorkspaceValues;
   /** A title bar button the workspace declares, by its id. */
   command(id: string): WorkspaceCommand;
-  /** Files the page hands the user. */
-  readonly files: WorkspaceFilesApi;
   /** The clipboard, written from a click. */
   readonly clipboard: WorkspaceClipboardApi;
   /**
@@ -169,6 +184,8 @@ export interface FluidcadWorkspace {
   print(options: WorkspacePrintOptions): Promise<{ result: WorkspacePrintResult }>;
   /** The document whose tab opened the workspace; refused in a workspace no document opened. */
   readonly document: WorkspaceDocumentApi;
+  /** New documents of the package's own kinds (`files`). */
+  readonly documents: WorkspaceDocumentsApi;
   /** Parts the user picks for the workspace. */
   readonly parts: WorkspacePartsApi;
   /** The model on screen, and models built off screen. */
@@ -187,20 +204,36 @@ export interface WorkspaceValues {
   set(key: string, value: unknown): Promise<null>;
 }
 
+/**
+ * The package's own folders (`files`), and `save`, a file the page hands the
+ * user (no permission). `project` is `data/@scope/name/` in the
+ * project, committed with it; `user` is `data/@scope/name/` in the FluidCAD
+ * folder, shared by every project on the computer. Every path is from that
+ * folder, with forward slashes.
+ */
+export interface WorkspaceFilesApi {
+  /** What is directly in `dir` (the folder itself, left out), sorted. */
+  list(scope: WorkspaceFileScope, dir?: string): Promise<{ entries: WorkspaceFileEntry[] }>;
+  /** The file's text, as UTF-8; or its bytes in base64, with `{ as: 'base64' }`. */
+  read(scope: WorkspaceFileScope, path: string, options?: { as?: 'text' }): Promise<{ text: string }>;
+  read(scope: WorkspaceFileScope, path: string, options: { as: 'base64' }): Promise<{ base64: string }>;
+  /** Replaces the whole file, or makes it with the folders it needs: a string is its text. At most 8 MB. */
+  write(scope: WorkspaceFileScope, path: string, content: string | { text: string; base64?: never } | { base64: string; text?: never }): Promise<null>;
+  delete(scope: WorkspaceFileScope, path: string): Promise<null>;
+  /** The file as a `data:` URL of its type, for an `<img>`. */
+  url(scope: WorkspaceFileScope, path: string): Promise<{ url: string }>;
+  /**
+   * Saves a file where the user chooses: the desktop's Save dialog, a
+   * browser's download. Needs no permission. Call it in a click's handler;
+   * it waits for the user with no time limit. Rejects with `failed` when
+   * the file could not be written.
+   */
+  save(options: WorkspaceSaveOptions): Promise<{ result: WorkspaceSaveResult }>;
+}
+
 /** A title bar button, as the page sets its look. */
 export interface WorkspaceCommand {
   set(look: { pressed?: boolean; hidden?: boolean }): Promise<null>;
-}
-
-/** Files the page hands the user. */
-export interface WorkspaceFilesApi {
-  /**
-   * Saves a file where the user chooses: the desktop's Save dialog, a
-   * browser's download. Call it in a click's handler; it waits for the
-   * user with no time limit. Rejects with `failed` when the file could not
-   * be written.
-   */
-  save(options: WorkspaceSaveOptions): Promise<{ result: WorkspaceSaveResult }>;
 }
 
 /** The clipboard. */
@@ -214,6 +247,29 @@ export interface WorkspaceDocumentApi {
   read(): Promise<{ text: string }>;
   /** Saves the document's whole text, as the editor does: at most 8 MB as UTF-8. */
   write(text: string): Promise<null>;
+}
+
+/** New documents of the kinds the package declares (`files`). */
+export interface WorkspaceDocumentsApi {
+  /**
+   * Makes `<name><suffix>` in the folder of the model on screen (the
+   * project's root with none), numbered when the name is taken
+   * (`bench-2.quote.json`), never over another file; its path from the
+   * project's root. With `open: true` its tab opens after.
+   */
+  create(options: WorkspaceNewDocument): Promise<{ path: string }>;
+}
+
+/** A document `documents.create` makes. */
+export interface WorkspaceNewDocument {
+  /** One of the package's kinds of document, by its id in the package: `quote`. */
+  id: string;
+  /** The file's name without the suffix: `bench`. At most 100 characters, in no folder. */
+  name: string;
+  /** Its whole text: at most 8 MB as UTF-8, and JSON for a `.json` suffix. */
+  text: string;
+  /** Open its tab once it is made. */
+  open?: boolean;
 }
 
 /** Parts the user picks: the page learns only what was chosen. */
@@ -285,7 +341,7 @@ export interface WorkspaceError extends Error {
 }
 
 /** What a workspace may be allowed, beyond drawing in its own frame. */
-export type WorkspacePermission = 'scene:read' | 'selection';
+export type WorkspacePermission = 'scene:read' | 'selection' | 'files';
 
 /** What `ready` resolves to. */
 export interface WorkspaceReady {
@@ -368,6 +424,24 @@ export interface WorkspaceValueSet {
   key: string;
   value: unknown;
 }
+
+/** Which of the package's own folders: the project's, or the person's in the FluidCAD folder. */
+export type WorkspaceFileScope = 'project' | 'user';
+
+/** One entry of a folder's listing: a path from the package's folder. */
+export interface WorkspaceFileEntry {
+  path: string;
+  /** Bytes; 0 for a folder. */
+  size: number;
+  mtimeMs: number;
+  /** A folder, which a listing of its own opens. */
+  dir: boolean;
+}
+
+/** The params of `files.write`: the file, and its whole content as text or as base64, never both. */
+export type WorkspaceFileWrite =
+  | { scope: WorkspaceFileScope; path: string; text: string; base64?: never }
+  | { scope: WorkspaceFileScope; path: string; base64: string; text?: never };
 
 /** What of a shape was hit: a face's or an edge's index. */
 export interface WorkspaceSub {

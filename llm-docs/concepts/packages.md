@@ -647,6 +647,17 @@ declaration, the page and every method.
   checks the params against the method and types the answer; `data.query`
   answers `unknown`: say what your provider returns. A refusal is a
   `WorkspaceError`: an `Error` with a `code`.
+- **Pictures.** With `scene:read`, `model.screenshot` draws the model on
+  screen, and `model.screenshots({ width, height, view, shots })` up to 64
+  pictures in one request, each side at most 512 pixels, answered
+  `{ pictures: [{ key, png } | { key, error }] }` in the order of `shots`.
+  A picture can be about some shapes: `hide` leaves them out, `focus` draws
+  everything else faint, `fitTo: { shapes, margin }` frames them; 1 to 64
+  ids a list, `hide` and `focus` never both, only the bodies drawn. The ids
+  are a solid's `shape.id` and an instance's `instanceId`, which a provider
+  returns in its answer ([[concepts/providers-and-outputs]]). An id the
+  model doesn't hold is passed over; a `fitTo` with none of them is
+  refused (`failed`), and the answer never says which ids the model holds.
 - **Title bar buttons.** A button's `label` is text shown beside the icon,
   and the button's name in **Find**. `"hidden": true` is a button that
   starts hidden: the page shows it with

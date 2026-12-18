@@ -260,7 +260,7 @@ FluidCAD sets the app's colour variables (`--color-base-100`, `--color-base-cont
 | `command(id).set({ pressed, hidden })` | Changes how a title bar button looks. |
 | `document.read()` / `document.write(text)` | The [document](#documents) the workspace was opened on. |
 | `parts.pick(options)`, `parts.describe(part)`, `parts.picked()`, `parts.forget(parts)` | [Parts the user picks](#parts-the-user-picks). |
-| `model.screenshot(options)`, `model.parameters()`, `model.build(options)` | [Pictures, parameters and builds](#pictures-parameters-and-builds). |
+| `model.screenshot(options)`, `model.screenshots(options)`, `model.parameters()`, `model.build(options)` | [Pictures, parameters and builds](#pictures-parameters-and-builds). |
 | `theme`, `layout` | As last told: `{ name, scheme, vars }` and `{ stacked }`. |
 
 `ready.show` is `{ args }`, what the workspace was opened with:
@@ -287,7 +287,7 @@ A workspace already open hears the `show` event instead.
 | `model.endPick` | `{ pick }` | `selection` |
 | `document.read`, `document.write` | → `{ text }`; `{ text }` | |
 | `parts.pick`, `parts.describe`, `parts.picked`, `parts.forget` | [below](#parts-the-user-picks) | |
-| `model.screenshot`, `model.parameters` | [below](#pictures-parameters-and-builds) | `scene:read` |
+| `model.screenshot`, `model.screenshots`, `model.parameters` | [below](#pictures-parameters-and-builds) | `scene:read` |
 | `model.build`, `model.release` | [below](#building-off-screen) | |
 
 The members of `window.fluidcad.workspace` send these for you; `request` is there for the ones without a member.
@@ -375,10 +375,35 @@ button.addEventListener('click', async () => {
 
 With `scene:read`:
 
-- `model.screenshot({ width, height, view, transparent, fitToModel })` resolves to `{ png }`, a `data:image/png;base64,` URL an `<img>` shows as it is. Each side is 16 to 2048 pixels. `view` is `front`, `back`, `left`, `right`, `top`, `bottom` or an isometric (`iso-ftr`, `iso-fbr`, `iso-ftl`, `iso-fbl`, `iso-btr`, `iso-bbr`, `iso-btl`, `iso-bbl`); left out, the picture looks the way the user does. The user's view doesn't move.
+- `model.screenshot({ width, height, view, transparent, fitToModel, hide, focus, fitTo })` resolves to `{ png }`, a `data:image/png;base64,` URL an `<img>` shows as it is. Each side is 16 to 2048 pixels. `view` is `front`, `back`, `left`, `right`, `top`, `bottom` or an isometric (`iso-ftr`, `iso-fbr`, `iso-ftl`, `iso-fbl`, `iso-btr`, `iso-bbr`, `iso-btl`, `iso-bbl`); left out, the picture looks the way the user does. The user's view doesn't move.
+- `model.screenshots({ width, height, view, transparent, fitToModel, shots })` draws up to 64 pictures in one request, each side at most 512 pixels. Each of `shots` is `{ key, hide, focus, fitTo }`; the rest is shared. It resolves to `{ pictures }` in the order of `shots`: `{ key, png }`, or `{ key, error }` with the sentence for a picture that could not be drawn. The others are drawn all the same. It waits with no time limit.
 - `model.parameters()` resolves to `{ file, kind, unit, parameters, configuration, configurations, globals }`: each `param()` of the model with the value the user sees, its [configuration](/docs/part/configurations) rows and the one showing, and the [project's parameters](/docs/extra/global-parameters).
 
-Neither changes anything.
+None of them changes anything.
+
+A picture can be about some shapes of the model:
+
+| Option | Meaning |
+|---|---|
+| `hide` | Shape or instance ids left out of the picture. |
+| `focus` | Shape or instance ids drawn as they are, everything else faint. Not with `hide`. |
+| `fitTo` | `{ shapes, margin }`: the camera frames those shapes, from `view` or the user's side. `margin` is the frame's size as a multiple of what the shapes cover, 1 (flush) to 10; left out, 1.2. |
+
+- Each list holds 1 to 64 ids. With any of the three, only the model's bodies are drawn: no sketch, plane or axis.
+- An id the model doesn't hold is passed over. A `fitTo` with none of its shapes in the model has nothing to frame: refused with `failed`, or an `error` in a batch.
+- The answer is a picture or a refusal. It never says which ids the model holds.
+
+The ids are a solid's `shape.id` and an assembly instance's `instanceId`. A [provider](/docs/custom-features/providers-and-outputs#ids-of-shapes) returns them in its answer, so the page asks `data.query`, then draws a picture per row:
+
+```js
+const pieces = await workspace.request('data.query', { provider: '@acme/cut-list:pieces' });
+const { pictures } = await workspace.model.screenshots({
+  width: 160, height: 120, view: 'iso-ftr', transparent: true,
+  shots: pieces.map(piece => ({ key: piece.name, focus: [piece.shapeId], fitTo: { shapes: [piece.shapeId] } })),
+});
+```
+
+`shape.id` and an instance's `instanceId` are what `model.screenshot`, `model.highlight` and the selection events name. They are one render's: ask again after a `scene` event.
 
 ### Building off screen
 

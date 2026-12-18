@@ -430,6 +430,38 @@ describe('workspace-client.js', () => {
     await expect(late).resolves.toBe('timeout');
   });
 
+  it('takes several pictures of the model on screen in one request, with what each is about, and waits for them with no time limit', async () => {
+    // The batch's member, beside the members the type above lists.
+    const workspace = page.fluidcad!.workspace as Workspace & { model: { screenshots(options?: unknown): Promise<any> } };
+    tell(init({ permissions: ['scene:read'] }));
+    await settle();
+    vi.useFakeTimers();
+    const options = {
+      width: 128, height: 96, view: 'iso-ftr', transparent: true,
+      shots: [{ key: 'leg', focus: ['inst-0'], fitTo: { shapes: ['inst-0'], margin: 1.5 } }, { key: 'top', hide: ['s1'] }],
+    };
+    const batch = workspace.model.screenshots(options);
+    const bare = workspace.model.screenshots();
+    const single = workspace.model.screenshot({ width: 64, height: 64, focus: ['inst-0'], fitTo: { shapes: ['inst-0'] } }).catch((error: any) => error.code);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'model.screenshots', params: options },
+      { method: 'model.screenshots', params: {} },
+      { method: 'model.screenshot', params: { width: 64, height: 64, focus: ['inst-0'], fitTo: { shapes: ['inst-0'] } } },
+    ]);
+    const [first, second] = requests();
+    // Fifty pictures can take longer than a request's 30 seconds.
+    await vi.advanceTimersByTimeAsync(120_000);
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    const pictures = [{ key: 'leg', png }, { key: 'top', error: 'model.screenshots: none of the shapes to frame is in the model on screen.' }];
+    tell(envelope({ type: 'response', id: first.id, ok: true, result: { pictures } }));
+    tell(envelope({ type: 'response', id: second.id, ok: false, error: { code: 'bad-params', message: 'model.screenshots: "width" and "height" are whole numbers of pixels, 16 to 512.' } }));
+    await expect(batch).resolves.toEqual({ pictures });
+    await expect(bare).rejects.toMatchObject({ code: 'bad-params' });
+    // The single picture kept its time limit.
+    await expect(single).resolves.toBe('timeout');
+  });
+
   it('builds a model off screen: the number answered at once, the outcome waited for with no time limit, then what can be asked of it', async () => {
     const workspace = page.fluidcad!.workspace;
     tell(init());

@@ -17,6 +17,7 @@
 //   workspace.parts.picked()           a promise of { picked: [...] }: the parts the workspace may use now, as parts.pick answered them
 //   workspace.parts.forget(parts)      a promise; the workspace no longer uses those parts (left out, any of them)
 //   workspace.model.screenshot(opts)   a promise of { png }: a picture of the model on screen, as a data URL
+//   workspace.model.screenshots(opts)  a promise of { pictures }: several pictures of the model on screen, in one request
 //   workspace.model.parameters()       a promise of the model on screen's parameters, rows and the project's parameters
 //   workspace.model.build(options)     a promise of a model built off screen, once it is built (see below)
 //   workspace.theme, workspace.layout      as last told
@@ -55,13 +56,25 @@
 // most 256 picks for a document: a pick past that is refused ('busy').
 //
 // A workspace with "scene:read" may also take a picture of the model on screen,
-// workspace.model.screenshot({ width, height, view, transparent, fitToModel }),
+// workspace.model.screenshot({ width, height, view, transparent, fitToModel, hide, focus, fitTo }),
 // each side 16 to 2048 whole pixels, `view` a named side such as 'iso-ftr' or
 // 'top' (left out, the user's own view); it resolves to { png }, a
 // 'data:image/png;base64,' URL an <img> shows as it is, and the user's view
-// does not move. workspace.model.parameters() resolves to the parameters of the
-// model on screen with the values the user sees, its configuration rows and
-// the one showing, and the project's parameters. Neither changes anything.
+// does not move. `hide`, `focus` and `fitTo` say what the picture is about,
+// by shape ids and assembly instance ids (a solid's `shape.id` and an
+// instance's `instanceId`, as a provider answers them): `hide` leaves those
+// out, `focus` draws everything else faint, `fitTo` { shapes, margin } frames
+// those; with any of them only the model's bodies are drawn. An id the model
+// does not hold is passed over; a `fitTo` with none of its shapes in the model
+// is refused ('failed'). workspace.model.screenshots({ width, height, view,
+// transparent, fitToModel, shots }) draws up to 64 pictures, each side at most
+// 512, each of `shots` { key, hide, focus, fitTo }, and resolves to
+// { pictures }, in the order of `shots`: { key, png }, or { key, error } for
+// one that could not be drawn. It waits with no time limit: a batch may take
+// longer than 30 seconds. workspace.model.parameters() resolves to the
+// parameters of the model on screen with the values the user sees, its
+// configuration rows and the one showing, and the project's parameters. None
+// changes anything.
 //
 // workspace.model.build({ model, params, configuration, queries }) builds a model
 // off screen, without changing what the user sees: with no `model`, the model
@@ -361,6 +374,10 @@
       screenshot: function (options) {
         var params = options === undefined || options === null ? {} : options;
         return request('model.screenshot', params, aboutModel(params));
+      },
+      // Untimed: a batch of pictures may take longer than any one request.
+      screenshots: function (options) {
+        return request('model.screenshots', options === undefined || options === null ? {} : options, true);
       },
       parameters: function (options) {
         if (options === undefined || options === null) {

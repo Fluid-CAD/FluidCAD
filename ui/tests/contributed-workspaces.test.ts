@@ -779,7 +779,7 @@ describe('the model on screen, for a workspace granted scene:read (WP 5.11a)', (
 
   it('reaches the page\'s pictures and parameters through the workspace', async () => {
     const answers = await ask();
-    expect(model.pictures).toEqual([{ width: 320, height: 200, view: 'top', transparent: false, fitToModel: false }]);
+    expect(model.pictures).toEqual([{ width: 320, height: 200, view: 'top', transparent: false, fitToModel: false, hide: [], focus: [], fitTo: null }]);
     expect(model.parameterReads).toBe(1);
     expect(answers.find(answer => answer.id === 1)).toMatchObject({ ok: true, result: { png: 'data:image/png;base64,iVBORw0KGgo=' } });
     expect(answers.find(answer => answer.id === 2)).toMatchObject({ ok: true, result: { file: 'a.part.js', kind: 'part', unit: 'mm' } });

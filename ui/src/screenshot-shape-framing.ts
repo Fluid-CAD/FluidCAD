@@ -62,6 +62,16 @@ export class ScreenshotShapeFraming {
   }
 
   /**
+   * Those of `ids` the page draws something for in `scene`, in their order:
+   * what {@link measure} would frame. A workspace's picture frames these and
+   * passes over the rest, where the agent's capture refuses them; with
+   * none, it has nothing to frame.
+   */
+  static drawn(scene: Object3D, ids: readonly string[]): string[] {
+    return ids.filter(id => ScreenshotShapeFraming.partsOf(scene, id).length > 0);
+  }
+
+  /**
    * The drawn pieces of every object `id` addresses (a shape group, or an
    * instance group with everything in it). A match nested inside another is
    * measured with its ancestor, not twice.

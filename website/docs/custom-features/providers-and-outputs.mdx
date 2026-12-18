@@ -85,6 +85,23 @@ Pin,1,6.00,6.00,12.00
 
 The answer is about the model on screen. Each answer is `{ value }`, the provider's answer as `compute` returned it.
 
+### Ids of shapes
+
+A provider returns a solid's `shape.id` and an assembly instance's `instanceId` in its answer, so that a workspace's page can name what a row is about:
+
+```js
+compute(context) {
+  return context.scene.getAllSceneObjects()
+    .filter(object => object.getType() === 'part')
+    .flatMap(part => part.getShapes(undefined, 'solid').map(solid => ({ part: part.getName(), shapeId: solid.id })));
+}
+```
+
+`shape.id` and an instance's `instanceId` are what `model.screenshot`, `model.highlight` and the selection events name. They are one render's: ask again after a `scene` event.
+
+- A page draws a picture of each row with [`model.screenshots`](/docs/custom-features/workspaces#pictures-parameters-and-builds), `fitTo` and `focus` on its ids.
+- A key that survives a rebuild is the provider's own to return: a part's name, an instance's name. FluidCAD tracks a body across renders by its `lineageKey`, but that is the engine's and not exposed yet.
+
 ## What a provider can read
 
 `context.scene` is FluidCAD's own scene object. Like the [kernel](/docs/custom-features/geometry), it is unstable: its names may change while the SDK settles. These are the parts of it the parts summary relies on:

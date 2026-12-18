@@ -136,6 +136,30 @@ fixture package: `server/tests/fixtures/parts-summary-project/`.
   `OutputRefusal(message, 400 | 422, details?)` is a request that doesn't
   read (400) or a model the output can't write from (422).
 
+### Ids of shapes
+
+A provider returns a solid's `shape.id` and an assembly instance's
+`instanceId` in its answer, so that a workspace's page can name what a row
+is about:
+
+```js
+compute(context) {
+  return context.scene.getAllSceneObjects()
+    .filter(object => object.getType() === 'part')
+    .flatMap(part => part.getShapes(undefined, 'solid').map(solid => ({ part: part.getName(), shapeId: solid.id })));
+}
+```
+
+`shape.id` and an instance's `instanceId` are what `model.screenshot`,
+`model.highlight` and the selection events name. They are one render's:
+ask again after a `scene` event.
+
+- A page draws a picture of each row with `model.screenshots`, `fitTo`
+  and `focus` on its ids ([[concepts/packages]], "Workspace pages").
+- A key that survives a rebuild is the provider's own to return: a part's
+  name, an instance's name. The engine tracks a body across renders by its
+  `lineageKey`, but that is the engine's and not exposed yet.
+
 ## What a provider can read
 
 `context.scene` is the engine's scene, unstable like the kernel

@@ -62,7 +62,7 @@ export interface WorkspaceRequests {
   /** A picture of the model on screen (`scene:read`), or of a model the page built (`model`). */
   'model.screenshot': { params: WorkspaceScreenshotOptions & { model?: number }; result: WorkspacePicture };
   /** Several pictures of the model on screen (`scene:read`), in one request: one for each shot, in their order. */
-  'model.screenshots': { params: WorkspaceScreenshotsOptions; result: WorkspacePictures };
+  'model.screenshots': { params: WorkspaceScreenshotsOptions & { model?: number }; result: WorkspacePictures };
   /** The parameters of the model on screen (`scene:read`), or of a model the page built (`model`). */
   'model.parameters': { params: { model?: number } | undefined; result: WorkspaceModelParameters };
   /** A handle at once; the outcome comes as `model-built`. */
@@ -592,8 +592,13 @@ export type WorkspaceModelOutcome = WorkspaceModelRendered | WorkspaceModelCompi
 
 /** What can be asked of a model built off screen. Its asks wait with no time limit: it may be built again. */
 export interface WorkspaceBuiltModelApi {
-  /** Drawn from the build, framed on the whole model, its background left out. */
+  /**
+   * Drawn from the build, framed on the whole model or on `fitTo`, its
+   * background left out. The ids are this build's, as its queries answered them.
+   */
   screenshot(options: WorkspaceScreenshotOptions): Promise<WorkspacePicture>;
+  /** Up to 64 pictures of the build in one request. */
+  screenshots(options: WorkspaceScreenshotsOptions): Promise<WorkspacePictures>;
   parameters(): Promise<WorkspaceModelParameters>;
   /** A provider's answer about this model; one not named in `queries` builds it again. */
   query<T = unknown>(provider: string, args?: unknown): Promise<T | null>;

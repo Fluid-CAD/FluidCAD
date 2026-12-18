@@ -495,6 +495,7 @@ describe('workspace-client.js', () => {
 
     const png = 'data:image/png;base64,iVBORw0KGgo=';
     const shot = model.screenshot({ width: 64, height: 48, view: 'top' }).catch((error: any) => error.code);
+    const shots = model.screenshots({ width: 64, height: 64, shots: [{ key: 'leg', fitTo: { shapes: ['inst-1'] } }] }).catch((error: any) => error.code);
     void model.parameters();
     void model.query('flat-patterns', { part: 'A' });
     void model.query('bend-table');
@@ -502,6 +503,7 @@ describe('workspace-client.js', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(requests().slice(1).map(({ method, params }) => ({ method, params }))).toEqual([
       { method: 'model.screenshot', params: { width: 64, height: 48, view: 'top', model: 3 } },
+      { method: 'model.screenshots', params: { width: 64, height: 64, shots: [{ key: 'leg', fitTo: { shapes: ['inst-1'] } }], model: 3 } },
       { method: 'model.parameters', params: { model: 3 } },
       { method: 'data.query', params: { provider: 'flat-patterns', model: 3, args: { part: 'A' } } },
       { method: 'data.query', params: { provider: 'bend-table', model: 3 } },
@@ -512,6 +514,8 @@ describe('workspace-client.js', () => {
     await expect(released).resolves.toBe('timeout');
     tell(envelope({ type: 'response', id: requests()[1].id, ok: true, result: { png } }));
     await expect(shot).resolves.toEqual({ png });
+    tell(envelope({ type: 'response', id: requests()[2].id, ok: true, result: { pictures: [{ key: 'leg', png }] } }));
+    await expect(shots).resolves.toEqual({ pictures: [{ key: 'leg', png }] });
 
     // The same through workspace.model, the model named by its number; the screen's picture keeps its time limit.
     const named = workspace.model.screenshot({ width: 64, height: 64, model: 3 }).catch((error: any) => error.code);

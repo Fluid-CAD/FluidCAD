@@ -156,6 +156,8 @@ ask again after a `scene` event.
 
 - A page draws a picture of each row with `model.screenshots`, `fitTo`
   and `focus` on its ids ([[concepts/packages]], "Workspace pages").
+- The answers about a model a workspace built off screen name that
+  build's ids, for that build's pictures.
 - A key that survives a rebuild is the provider's own to return: a part's
   name, an instance's name. The engine tracks a body across renders by its
   `lineageKey`, but that is the engine's and not exposed yet.

@@ -100,8 +100,10 @@ async function start(): Promise<void> {
       const rows = await built.query<{ name: string }[]>('@acme/nest:sheets');
       const names = rows ? rows.map(row => row.name) : [];
       const { png: drawn } = await built.screenshot({ width: 64, height: 64 });
+      const each = await built.screenshots({ width: 64, height: 64, shots: rows ? rows.map(row => ({ key: row.name, fitTo: { shapes: [row.name] } })) : [] });
+      await workspace.request('model.screenshots', { width: 64, height: 64, shots: [], model: built.model });
       await built.parameters();
-      void [solids, names, drawn];
+      void [solids, names, drawn, each.pictures.length];
     }
     await built.release();
   } catch (error) {

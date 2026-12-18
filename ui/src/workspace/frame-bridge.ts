@@ -69,8 +69,9 @@
  * parts.forget     { picks?: [{ path, exportName }] } → none: the workspace no longer uses those (left out, any)
  * model.screenshot { width, height, view?, transparent?, fitToModel?, hide?, focus?, fitTo?: { shapes, margin? }, model? }
  *                  → { png }: a picture of the model on screen, or of a model the frame built
- * model.screenshots { width, height, view?, transparent?, fitToModel?, shots: [{ key, hide?, focus?, fitTo? }] }
- *                  → { pictures: [{ key, png } | { key, error }] }: several pictures of the model on screen, in the order of `shots`
+ * model.screenshots { width, height, view?, transparent?, fitToModel?, shots: [{ key, hide?, focus?, fitTo? }], model? }
+ *                  → { pictures: [{ key, png } | { key, error }] }: several pictures of the model on screen, or of a model
+ *                  the frame built, in the order of `shots`
  * model.parameters { model? } | none → { file, kind, unit,
  *                  parameters: [{ name, body, value, default, type, min?, max?, step?, options?, multi?, description?, group? }],
  *                  configuration, configurations: [{ name, values }],
@@ -151,7 +152,8 @@
  * model holds.
  *
  * `model.screenshots` draws up to {@link FRAME_MAX_PICTURES} pictures of
- * the model on screen in one request: the size, the view and the flags are
+ * the model on screen, or of a model the frame built (`model`), in one
+ * request: the size, the view and the flags are
  * the batch's, each side at most {@link FRAME_BATCH_PICTURE_MAX_SIDE}; each
  * of `shots` gives its own `hide`, `focus` and `fitTo`, and a `key` of the
  * page's (a string of 1 to {@link FRAME_KEY_MAX_CHARS} characters) its
@@ -211,9 +213,11 @@
  * told nothing.
  *
  * A handle is asked as the model on screen is, with `model` added:
- * `model.screenshot` (a picture drawn off screen from the build, from the
- * named `view`, `iso-ftr` when none is named, always framed on the whole
- * model, its background always left out), `model.parameters` (the
+ * `model.screenshot` and `model.screenshots` (pictures drawn off screen
+ * from the build, from the named `view`, `iso-ftr` when none is named,
+ * framed on the whole model or on `fitTo`'s shapes, the background always
+ * left out; `hide`, `focus` and `fitTo` name that build's own shape and
+ * instance ids, the ones its providers answered), `model.parameters` (the
  * parameters and rows with the values the build ran with; `file` the path
  * the frame was told for a picked model, the file on screen's path for the
  * model on screen; `globals` null) and `data.query` (a query named in
@@ -430,10 +434,13 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
  * more than the build did. Asking them under `scene:read` instead would
  * make a picked part's flat pattern need a permission about the screen.
  *
- * These three and no other (a test holds it); written here once, beside
+ * `model.screenshots` is one of them for the same reason: a batch of
+ * pictures of a built model shows no more than its pictures one by one.
+ *
+ * These four and no other (a test holds it); written here once, beside
  * the table it bends.
  */
-export const FRAME_HANDLE_METHODS: readonly string[] = Object.freeze(['data.query', 'model.screenshot', 'model.parameters']);
+export const FRAME_HANDLE_METHODS: readonly string[] = Object.freeze(['data.query', 'model.screenshot', 'model.screenshots', 'model.parameters']);
 
 /**
  * Every event a frame may be told, with the permission it needs: an event

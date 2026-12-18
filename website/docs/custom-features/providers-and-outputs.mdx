@@ -100,6 +100,7 @@ compute(context) {
 `shape.id` and an instance's `instanceId` are what `model.screenshot`, `model.highlight` and the selection events name. They are one render's: ask again after a `scene` event.
 
 - A page draws a picture of each row with [`model.screenshots`](/docs/custom-features/workspaces#pictures-parameters-and-builds), `fitTo` and `focus` on its ids.
+- The answers about a model a workspace [built off screen](/docs/custom-features/workspaces#building-off-screen) name that build's ids, for that build's pictures.
 - A key that survives a rebuild is the provider's own to return: a part's name, an instance's name. FluidCAD tracks a body across renders by its `lineageKey`, but that is the engine's and not exposed yet.
 
 ## What a provider can read

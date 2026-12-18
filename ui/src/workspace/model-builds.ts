@@ -180,12 +180,20 @@ export type ModelBuildParameters = {
  * `eyeTargetForNamedView` knows, default `iso-ftr`), and for a build of a
  * whole file, the one export to draw (default: the export the build was
  * asked for, else the whole model).
+ *
+ * `hide`, `focus` and `fitTo` make it a picture of some shapes, by the shape
+ * ids and instance ids of that build's own meshes (what its providers
+ * answered): see `ThumbnailOptions`. A build the page had to make again
+ * (the server let it go) has new shape ids; its instance ids stay.
  */
 export type ModelPictureOptions = {
   width?: number;
   height?: number;
   view?: NamedView;
   exportName?: string;
+  hide?: readonly string[];
+  focus?: readonly string[];
+  fitTo?: { shapes: readonly string[]; margin?: number } | null;
 };
 
 /**
@@ -236,8 +244,8 @@ type Turn = {
 /** What a turn that posted a build learned. */
 type Posted = { outcome: ModelBuildOutcome; meshes: ModelBuildMeshes | null };
 
-/** A picture's options with every default filled in. */
-type PictureRequest = { width: number; height: number; view: NamedView; exportName?: string };
+/** A picture's options with every default filled in; what it is about, as the renderer takes it. */
+type PictureRequest = { width: number; height: number; view: NamedView; exportName?: string } & Pick<ThumbnailOptions, 'hide' | 'focus' | 'fitTo'>;
 
 /** A build as the page keeps it: the handle its holder has, and what the page knows of it. */
 class HeldModel implements ModelBuild {
@@ -388,7 +396,8 @@ export class ModelBuilds {
    * A PNG data URL of `build`, drawn off screen ({@link ModelPictureOptions}):
    * an assembly posed and solved, one export by its root row, else the
    * whole model. Null when the build has nothing to draw (it did not
-   * evaluate, or built no shape). Waits for the build if it has not
+   * evaluate, built no shape, or draws none of the shapes `fitTo` names).
+   * Waits for the build if it has not
    * answered yet. Rejects for a build released, options out of range, an
    * export the build does not have, and a build the server let go that
    * no longer builds.
@@ -682,7 +691,9 @@ export class ModelBuilds {
   /** Draw `meshes` as {@link picture} says, with the one renderer (made now if there is none). */
   private draw(held: HeldModel, outcome: ModelBuilt, meshes: ModelBuildMeshes, picture: PictureRequest): string | null {
     this.renderer ??= this.makeRenderer();
-    const options: ThumbnailOptions = { width: picture.width, height: picture.height, view: picture.view };
+    const options: ThumbnailOptions = {
+      width: picture.width, height: picture.height, view: picture.view, hide: picture.hide, focus: picture.focus, fitTo: picture.fitTo,
+    };
     if (meshes.assembly) {
       return this.renderer.renderAssembly(meshes.objects, meshes.assembly.instances, meshes.assembly.mates, meshes.assembly.connectors ?? [], options);
     }
@@ -769,7 +780,11 @@ export class ModelBuilds {
     if (exportName !== undefined && (typeof exportName !== 'string' || exportName.length === 0)) {
       throw new RangeError('A picture\'s `exportName` is an export\'s name.');
     }
-    return { width, height, view, ...(exportName !== undefined ? { exportName } : {}) };
+    const { hide, focus, fitTo } = options;
+    if (hide && focus && hide.length > 0 && focus.length > 0) {
+      throw new RangeError('A picture hides some shapes or focuses on some, not both.');
+    }
+    return { width, height, view, ...(exportName !== undefined ? { exportName } : {}), hide, focus, fitTo };
   }
 
   /** `queries` with `query` added (in place of the same query), keeping at most {@link MAX_QUERIES}: the oldest go first. */

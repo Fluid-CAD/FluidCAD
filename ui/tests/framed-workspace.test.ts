@@ -3201,17 +3201,12 @@ describe('FramedWorkspace: models built off screen (model.build)', () => {
     expect(responseTo(picture)).toEqual(envelope({ type: 'response', id: picture, ok: true, result: { png: PNG } }));
     expect(responseTo(top).result).toEqual({ png: PNG });
     expect(renderer.render.mock.calls.map(call => [call[1], call[2]])).toEqual([
-      ['root-1', { width: 320, height: 200, view: 'iso-ftr' }],
-      ['root-1', { width: 64, height: 48, view: 'top' }],
+      ['root-1', { width: 320, height: 200, view: 'iso-ftr', hide: [], focus: [], fitTo: null }],
+      ['root-1', { width: 64, height: 48, view: 'top', hide: [], focus: [], fitTo: null }],
     ]);
     // Its sizes are checked as the screen's are.
     const tiny = request(own, token, 'model.screenshot', { model: 1, width: 8, height: 8 });
     expect(responseTo(tiny)).toMatchObject({ ok: false, error: { code: 'bad-params' } });
-    // What a picture is about names shapes of the model on screen: a model it built is drawn whole.
-    const targeted = request(own, token, 'model.screenshot', { model: 1, width: 64, height: 64, focus: ['inst-0'] });
-    expect(responseTo(targeted)).toMatchObject({
-      ok: false, error: { code: 'bad-params', message: 'model.screenshot: "hide", "focus" and "fitTo" name shapes of the model on screen; a model the workspace built is drawn whole.' },
-    });
 
     // Its parameters, in the shape the screen's are told, with the values it was built with.
     const parameters = request(own, token, 'model.parameters', { model: 1 });
@@ -3255,13 +3250,54 @@ describe('FramedWorkspace: models built off screen (model.build)', () => {
     const parameters = request(own, token, 'model.parameters', { model: 1 });
     const query = request(own, token, 'data.query', { provider: 'flat-patterns', model: 1 });
     await until(() => answered(picture) && answered(parameters) && answered(query));
-    expect(responseTo(picture)).toMatchObject({ ok: false, error: { code: 'failed', message: 'model.screenshot: that model has nothing to draw: it did not build, or built no shape.' } });
+    expect(responseTo(picture)).toMatchObject({
+      ok: false, error: { code: 'failed', message: 'model.screenshot: that model has nothing to draw: it did not build, built no shape, or holds none of the shapes to frame.' },
+    });
     expect(responseTo(parameters)).toMatchObject({ ok: false, error: { code: 'failed', message: 'model.parameters: that model did not build: it has no parameters to read.' } });
     expect(responseTo(query)).toMatchObject({ ok: true, result: null });
   });
 
-  it('is the one exception to the gate: only data.query, model.screenshot and model.parameters, only with model, the handle checked instead', async () => {
-    expect([...FRAME_HANDLE_METHODS].sort()).toEqual(['data.query', 'model.parameters', 'model.screenshot']);
+  it('draws a model it built about some of its shapes, by the build\'s own ids, singly and in a batch, and a shot with nothing to frame carries its sentence', async () => {
+    const { own, token } = await ready();
+    grantPick();
+    request(own, token, 'model.build', { model: PICKED_MODEL });
+    await until(() => built().length === 1);
+    renderer.render.mockClear();
+    // The renderer draws nothing for a fitTo whose shapes the build does not hold.
+    renderer.render.mockImplementationOnce(() => PNG).mockImplementationOnce(() => PNG).mockImplementationOnce(() => null).mockImplementationOnce(() => PNG);
+    const single = request(own, token, 'model.screenshot', { model: 1, width: 64, height: 64, hide: ['s-9'] });
+    await until(() => answered(single));
+    expect(responseTo(single).result).toEqual({ png: PNG });
+    const shots = [{ key: 'leg', focus: ['s-1'], fitTo: { shapes: ['s-1'], margin: 1.5 } }, { key: 'gone', fitTo: { shapes: ['old-id'] } }, { key: 'whole' }];
+    const batch = request(own, token, 'model.screenshots', { model: 1, width: 128, height: 96, view: 'top', shots });
+    await until(() => answered(batch));
+    expect(responseTo(batch)).toEqual(envelope({
+      type: 'response', id: batch, ok: true, result: {
+        pictures: [
+          { key: 'leg', png: PNG },
+          { key: 'gone', error: 'model.screenshots: that model has nothing to draw: it did not build, built no shape, or holds none of the shapes to frame.' },
+          { key: 'whole', png: PNG },
+        ],
+      },
+    }));
+    expect(renderer.render.mock.calls.map(call => call[2])).toEqual([
+      { width: 64, height: 64, view: 'iso-ftr', hide: ['s-9'], focus: [], fitTo: null },
+      { width: 128, height: 96, view: 'top', hide: [], focus: ['s-1'], fitTo: { shapes: ['s-1'], margin: 1.5 } },
+      { width: 128, height: 96, view: 'top', hide: [], focus: [], fitTo: { shapes: ['old-id'] } },
+      { width: 128, height: 96, view: 'top', hide: [], focus: [], fitTo: null },
+    ]);
+    // The batch's sizes are checked as on screen, and a number the frame does not hold is bad-params.
+    const large = request(own, token, 'model.screenshots', { model: 1, width: FRAME_BATCH_PICTURE_MAX_SIDE + 1, height: 64, shots: [] });
+    expect(responseTo(large)).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    const other = request(own, token, 'model.screenshots', { model: 7, width: 64, height: 64, shots: [] });
+    expect(responseTo(other)).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    // The page's own pictures of the screen were never asked for.
+    expect(page.pictures).toEqual([]);
+  });
+
+  it('is the one exception to the gate: only data.query, model.screenshot, model.screenshots and model.parameters, only with model, the handle checked instead', async () => {
+    // A picture, a batch of them, the parameters and the providers' answers of what the frame built reach no more than the build did.
+    expect([...FRAME_HANDLE_METHODS].sort()).toEqual(['data.query', 'model.parameters', 'model.screenshot', 'model.screenshots']);
     for (const method of FRAME_HANDLE_METHODS) {
       expect(FRAME_METHODS[method].permission).toBe('scene:read');
     }
@@ -3272,10 +3308,11 @@ describe('FramedWorkspace: models built off screen (model.build)', () => {
         expect(responseTo(request(own, token, method, { model: 1 })), method).toMatchObject({ ok: false, error: { code: 'denied' } });
       }
     }
-    // The three: denied about the screen; past the gate with a model, where a number the frame does not hold is bad-params.
+    // The four: denied about the screen; past the gate with a model, where a number the frame does not hold is bad-params.
     const cases: [string, Record<string, unknown> | null][] = [
       ['data.query', { provider: 'flat-patterns' }],
       ['model.screenshot', { width: 64, height: 64 }],
+      ['model.screenshots', { width: 64, height: 64, shots: [{ key: 'a' }] }],
       ['model.parameters', null],
     ];
     for (const [method, params] of cases) {

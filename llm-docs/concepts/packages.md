@@ -658,6 +658,11 @@ declaration, the page and every method.
   returns in its answer ([[concepts/providers-and-outputs]]). An id the
   model doesn't hold is passed over; a `fitTo` with none of them is
   refused (`failed`), and the answer never says which ids the model holds.
+  A model built off screen (`workspace.model.build`) has `screenshot` and
+  `screenshots` too, named by that build's own ids, the ones its `query`
+  answers. Built again (a query not named in `queries`, or a build the
+  engine let go of), its shape ids change and its instance ids stay: query
+  it again before naming shapes.
 - **Title bar buttons.** A button's `label` is text shown beside the icon,
   and the button's name in **Find**. `"hidden": true` is a button that
   starts hidden: the page shows it with

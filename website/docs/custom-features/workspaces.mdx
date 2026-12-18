@@ -432,7 +432,8 @@ model.release();
 - `build()` waits with no time limit: builds run one at a time, behind the user's own renders.
 - It resolves to the outcome. With `state` `rendered` or `build-error` (it built, some features failed): `kind`, `unit`, `facts`, `complete`, `configuration`, `unusedParams`, `bounds`, `solidCount`, `durationMs` and `errors`. With `compile-error`: `message`.
 - It rejects with `code` `refused` (a row or export the model doesn't have, a file no longer there) or `cancelled`.
-- The built model has `screenshot(options)`, `parameters()`, `query(provider, args)` and `release()`. A query not named in `queries` builds the model again with it added.
+- The built model has `screenshot(options)`, `screenshots(options)`, `parameters()`, `query(provider, args)` and `release()`. A query not named in `queries` builds the model again with it added.
+- Its pictures take `hide`, `focus` and `fitTo` too. The ids are that build's own, the ones its `query` answers name, not the model on screen's. When the model is built again (a query not named in `queries`, or a build FluidCAD let go of), its shape ids change and its instance ids stay: query it again before naming shapes. A `fitTo` none of whose shapes the build holds has no picture.
 - The page hears `model-changed` with `{ model }` when a file the model was built from changes on disk. Build again for the new files.
 - A frame holds at most 64 built models, 16 of them waiting. Release the ones you are done with; all go with the frame.
 

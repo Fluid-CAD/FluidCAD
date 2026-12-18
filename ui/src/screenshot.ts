@@ -482,7 +482,9 @@ function renderToCanvas(sceneCtx: SceneContext, options: ScreenshotOptions): HTM
 
 /**
  * Hide every renderable that is not part of a body, and lift the sketch-mode
- * ghost tint off the materials that carry one. Returns the undo.
+ * ghost tint off the materials that carry one. Returns the undo. The
+ * thumbnail renderer draws a workspace's picture of some shapes of a built
+ * model with it too (`PartThumbnailRenderer`).
  *
  * A body is a {@link BodyMesh} subtree (`userData.isSolid` or
  * `userData.isSurface`); a select overlay's copy of one (render order 999) and
@@ -490,7 +492,7 @@ function renderToCanvas(sceneCtx: SceneContext, options: ScreenshotOptions): HTM
  * bare groups are left alone — only objects that draw something are
  * toggled, which is all the bounds fitting and the renderer look at.
  */
-function isolateBodies(scene: Object3D): () => void {
+export function isolateBodies(scene: Object3D): () => void {
   const hidden: Object3D[] = [];
   const tinted: Array<{ material: any; color: Color }> = [];
 

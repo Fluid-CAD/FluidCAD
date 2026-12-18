@@ -364,6 +364,30 @@ describe('ModelBuilds', () => {
     expect(made[0].render).toHaveBeenCalledWith(meshes(ID_1).objects, 'part-plate', { width: 128, height: 96, view: 'iso-ftr' });
   });
 
+  it('draws a picture about some of the build\'s shapes, by its own ids, and answers none when the renderer has nothing to frame', async () => {
+    server((call) => {
+      if (call.method === 'POST') {
+        return [200, built(ID_2, { kind: 'assembly', exports: [] })];
+      }
+      return call.url.endsWith('/meshes') ? [200, meshes(ID_2, { sceneKind: 'assembly', assembly: { instances: [], mates: [], connectors: [] } })] : undefined;
+    });
+    const { made, factory } = renderers();
+    const builds = new ModelBuilds({ renderer: factory });
+    const assembly = builds.build({ file: 'asm.assembly.js' });
+    await builds.picture(assembly, { width: 64, height: 64, focus: ['inst-1'], fitTo: { shapes: ['inst-1'], margin: 1.5 } });
+    await builds.picture(assembly, { hide: ['s-2'] });
+    expect(made[0].renderAssembly.mock.calls.map(call => call[4])).toEqual([
+      { width: 64, height: 64, view: 'iso-ftr', hide: undefined, focus: ['inst-1'], fitTo: { shapes: ['inst-1'], margin: 1.5 } },
+      { width: 512, height: 512, view: 'iso-ftr', hide: ['s-2'], focus: undefined, fitTo: undefined },
+    ]);
+    // Nothing to frame: no picture, as for a build that drew nothing.
+    made[0].renderAssembly.mockReturnValueOnce(null);
+    await expect(builds.picture(assembly, { fitTo: { shapes: ['gone'] } })).resolves.toBeNull();
+    // Hide and focus together: refused before anything is drawn.
+    await expect(builds.picture(assembly, { hide: ['a'], focus: ['b'] })).rejects.toThrow('not both');
+    expect(made[0].renderAssembly).toHaveBeenCalledTimes(3);
+  });
+
   it('builds again, once, for the picture of a build the server let go, and says nothing of it', async () => {
     let posted = 0;
     const { calls } = server((call) => {

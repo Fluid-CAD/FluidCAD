@@ -89,8 +89,11 @@
 // work), and resolves to the outcome, { model, state, kind, unit, facts,
 // complete, configuration, unusedParams, bounds, solidCount, durationMs,
 // errors } ('rendered' or 'build-error') or { model, state, message }
-// ('compile-error'), with model.screenshot(opts), model.parameters(),
-// model.query(provider, args) and model.release(); it rejects with an Error
+// ('compile-error'), with model.screenshot(opts), model.screenshots(opts),
+// model.parameters(), model.query(provider, args) and model.release(); the ids
+// its pictures name are that build's own, the ones its queries answered (a
+// build the host had to make again has new shape ids; instance ids stay). It
+// rejects with an Error
 // whose `code` is 'refused' (or 'cancelled') and whose message says why, or
 // as the request was refused ('denied', 'bad-params', 'busy'). The asks of a
 // built model wait with no time limit too: one may build it again. The page
@@ -254,6 +257,9 @@
     made.model = number;
     made.screenshot = function (options) {
       return request('model.screenshot', withModel(options, number), true);
+    };
+    made.screenshots = function (options) {
+      return request('model.screenshots', withModel(options, number), true);
     };
     made.parameters = function () {
       return request('model.parameters', { model: number }, true);

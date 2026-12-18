@@ -184,6 +184,9 @@ const ANSWER_PNG_OVERHEAD = '{"png":""}'.length;
 /** Why there is no picture of the model on screen when the page drew none: `fitTo` named nothing it draws. */
 const NOTHING_TO_FRAME_ON_SCREEN = 'none of the shapes to frame is in the model on screen.';
 
+/** Why there is no picture of a model the frame built when the page drew none. */
+const NOTHING_TO_DRAW_BUILT = 'that model has nothing to draw: it did not build, built no shape, or holds none of the shapes to frame.';
+
 /** The fields of `model.screenshot` that say how the picture is drawn; `model.screenshots` takes them for the whole batch. */
 const PICTURE_FIELDS = ['width', 'height', 'view', 'transparent', 'fitToModel'] as const;
 
@@ -645,9 +648,12 @@ export class FramedWorkspace implements WorkspaceInstance {
       );
     },
     'model.screenshots': (workspace, params, life) => {
-      const { shots, ...fields } = FramedWorkspace.record(params, PICTURES_FIELDS);
+      const { shots, model: handle, ...fields } = FramedWorkspace.record(params, [...PICTURES_FIELDS, 'model']);
       const shared = FramedWorkspace.pictureOf('model.screenshots', fields, FRAME_BATCH_PICTURE_MAX_SIDE);
       const list = FramedWorkspace.shotsOf(shots);
+      if (handle !== undefined) {
+        return workspace.modelPictures(life, workspace.heldModel(life, handle, 'model.screenshots'), shared, list);
+      }
       const model = workspace.deps.model;
       if (!model) {
         throw new FrameRefusal('failed', 'model.screenshots: this FluidCAD cannot take pictures of the model here.');
@@ -1657,23 +1663,43 @@ export class FramedWorkspace implements WorkspaceInstance {
    * The picture of a model the frame holds, as `model.screenshot` answers
    * it: drawn off screen from the build's meshes (the page builds it again
    * if the server let it go), from the named view or {@link MODEL_PICTURE_VIEW},
-   * always framed on the whole model with its background left out (the
-   * flags are taken and change nothing: an off-screen model has no view of
-   * the user's to keep). Refused when the model has nothing to draw, and
-   * for `hide`, `focus` and `fitTo`, which name shapes of the model on
-   * screen only.
+   * framed on the whole model, or on `fitTo`'s shapes, with its background
+   * left out (the flags are taken and change nothing: an off-screen model
+   * has no view of the user's to keep). `hide`, `focus` and `fitTo` name
+   * the build's own shape and instance ids. Refused when the model has
+   * nothing to draw.
    */
   private modelPicture(life: FrameLife, held: FrameModel, picture: FramedWorkspacePicture): Promise<FrameAnswer> {
-    if (picture.hide.length > 0 || picture.focus.length > 0 || picture.fitTo !== null) {
-      throw new FrameRefusal('bad-params', 'model.screenshot: "hide", "focus" and "fitTo" name shapes of the model on screen; a model the workspace built is drawn whole.');
-    }
-    const view = picture.view ?? MODEL_PICTURE_VIEW;
-    return this.workspace.models.picture(held.build, { width: picture.width, height: picture.height, view }, life.queries.signal).then(
-      png => FramedWorkspace.pictureAnswer(png, 'that model has nothing to draw: it did not build, or built no shape.'),
+    return this.drawModel(life, held, picture, picture).then(
+      png => FramedWorkspace.pictureAnswer(png, NOTHING_TO_DRAW_BUILT),
       (err) => {
         throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.screenshot: the picture could not be drawn.'));
       },
     );
+  }
+
+  /**
+   * The pictures of a model the frame holds, as `model.screenshots` answers
+   * them: each shot drawn as {@link modelPicture} draws one, one after the
+   * other, a shot that cannot be drawn carrying its sentence
+   * ({@link drawShots}).
+   */
+  private modelPictures(life: FrameLife, held: FrameModel, picture: FramedWorkspacePicture, shots: readonly FrameShot[]): Promise<FrameAnswer> {
+    return this.drawShots(life, shots, targets => this.drawModel(life, held, picture, targets), NOTHING_TO_DRAW_BUILT)
+      .then(pictures => ({ result: { pictures } }));
+  }
+
+  /** A picture of a model the frame holds, drawn as `picture` says and about `targets`; null when there is nothing to draw. */
+  private drawModel(life: FrameLife, held: FrameModel, picture: FramedWorkspacePicture, targets: FramedWorkspacePictureTargets): Promise<string | null> {
+    const fitTo = targets.fitTo ? { shapes: targets.fitTo.shapes, ...(targets.fitTo.margin !== null ? { margin: targets.fitTo.margin } : {}) } : null;
+    return this.workspace.models.picture(held.build, {
+      width: picture.width,
+      height: picture.height,
+      view: picture.view ?? MODEL_PICTURE_VIEW,
+      hide: targets.hide,
+      focus: targets.focus,
+      fitTo,
+    }, life.queries.signal);
   }
 
   /**

@@ -55,6 +55,8 @@ import iconCornerLeftUp from '@tabler/icons/outline/corner-left-up.svg?raw';
 import iconCopyX from '@tabler/icons/outline/copy-x.svg?raw';
 import iconArrowBarToLeft from '@tabler/icons/outline/arrow-bar-to-left.svg?raw';
 import iconArrowBarToRight from '@tabler/icons/outline/arrow-bar-to-right.svg?raw';
+import iconMaximize from '@tabler/icons/outline/maximize.svg?raw';
+import iconMinimize from '@tabler/icons/outline/minimize.svg?raw';
 import iconPackage from '@tabler/icons/outline/package.svg?raw';
 import iconPin from '@tabler/icons/outline/pin.svg?raw';
 import iconSearch from '@tabler/icons/outline/search.svg?raw';
@@ -158,6 +160,9 @@ export const ICON_SUBMENU = iconChevronRight;
 export const ICON_CLOSE_OTHERS = iconCopyX;
 export const ICON_CLOSE_LEFT = iconArrowBarToLeft;
 export const ICON_CLOSE_RIGHT = iconArrowBarToRight;
+/** A split workspace's title bar: take the model's place, and give it back. */
+export const ICON_MAXIMIZE = iconMaximize;
+export const ICON_MINIMIZE = iconMinimize;
 export const ICON_DOTS_VERTICAL = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
 export const ICON_CUBE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>';
 export const ICON_LOCK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><circle cx="12" cy="16" r="1"/><path d="M8 11v-4a4 4 0 0 1 8 0v4"/></svg>';

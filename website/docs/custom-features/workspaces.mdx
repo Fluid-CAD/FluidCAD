@@ -87,6 +87,7 @@ A misspelt key, a file the package doesn't ship, or an id used twice stops packi
 | `title` | Required. The title bar's text, at most 60 characters. |
 | `entry` | Required. The page: a path under `ui/` ending in `.html` or `.htm`. |
 | `slot` | `split` (the default) seats the workspace beside the model. `full` puts it in the model's place; only a [document](#documents) opens a `full` workspace. |
+| `follows` | What a `split` workspace stays open for. `model` (the default): the model files it was opened beside. Another model on screen closes it, and its model back opens it again. `project`: the project, whatever model is on screen. `scenes` and `when` close either kind while the model doesn't hold them. |
 | `scenes` | The models it applies to: `["part"]`, `["assembly"]`, or both when left out. |
 | `when` | A fact the model must hold for the workspace to open: one FluidCAD tells (`sheetMetal`, `mates`, `sectionView`), or the plain id of one of the package's own providers that has a [`fact`](/docs/custom-features/providers-and-outputs#a-provider). |
 | `whenMissing` | What the launcher says while `when` doesn't hold. |
@@ -97,9 +98,13 @@ A misspelt key, a file the package doesn't ship, or an id used twice stops packi
 
 A `split` workspace opens from **Find**, where it is listed by its title under the package's name, and from its rail button when it has one. While the package can't be used, or `when` doesn't hold, the launcher is greyed and says why.
 
+A workspace that follows the model closes when another model comes on screen, `model.open` included, unless it is open on that model too. One that works across several models, such as a cut list of the parts of a bench and its assembly, declares `"follows": "project"`.
+
 ### Title bar buttons
 
-FluidCAD draws the title bar: the title, the buttons declared here, and the close button. The page is the body only.
+FluidCAD draws the title bar: the title, the buttons declared here, a maximize button on a `split` workspace, and the close button. The page is the body only.
+
+Maximize puts the workspace in the model's place until it is pressed again or the workspace closes. <kbd>Esc</kbd> does the same while the keyboard isn't in the page itself. FluidCAD remembers it with the workspace's size. The button is FluidCAD's own: the page is never told of a press, and hears `layout` with `maximized: true`.
 
 | Key | Meaning |
 |---|---|
@@ -262,8 +267,9 @@ FluidCAD sets the app's colour variables (`--color-base-100`, `--color-base-cont
 | `files.save(options)`, `clipboard.write(text)`, `print(options)` | [A file where the user chooses, text on the clipboard, a document printed](#files-the-clipboard-and-printing). |
 | `document.read()` / `document.write(text)` | The [document](#documents) the workspace was opened on. |
 | `parts.pick(options)`, `parts.describe(part)`, `parts.picked()`, `parts.forget(parts)` | [Parts the user picks](#parts-the-user-picks). |
+| `model.open(part)` | Opens the tab of a file the user [picked](#parts-the-user-picks) for the workspace. |
 | `model.screenshot(options)`, `model.screenshots(options)`, `model.parameters()`, `model.build(options)` | [Pictures, parameters and builds](#pictures-parameters-and-builds). |
-| `theme`, `layout` | As last told: `{ name, scheme, vars }` and `{ stacked }`. |
+| `theme`, `layout` | As last told: `{ name, scheme, vars }` and `{ stacked, maximized }`. |
 
 `ready.show` is `{ args }`, what the workspace was opened with:
 
@@ -287,7 +293,8 @@ A workspace already open hears the `show` event instead.
 | `data.query` | `{ provider, args? }` → the provider's answer, or `null` | `scene:read` |
 | `selection.get` | → `[{ shapeId, sub: { type, index }, instanceId }]` | `selection` |
 | `selection.clear` | none | `selection` |
-| `model.highlight` | `{ entries: [{ shapeId, kind, index, instanceId?, color?, dim? }] }` | `selection` |
+| `model.highlight` | `{ entries: [{ shapeId, kind, index?, instanceId?, color?, dim? }] }` | `selection` |
+| `model.open` | `{ path, exportName? }`: the tab of a file the user [picked](#parts-the-user-picks) | |
 | `model.pick` | `{ hint }` → `{ pick }` | `selection` |
 | `model.endPick` | `{ pick }` | `selection` |
 | `document.read`, `document.write` | → `{ text }`; `{ text }` | |
@@ -298,7 +305,7 @@ A workspace already open hears the `show` event instead.
 The members of `window.fluidcad.workspace` send these for you; `request` is there for the ones without a member.
 
 - `data.query` takes a provider's full id, `@acme/parts-summary:parts`. It can ask any registered provider, FluidCAD's own (`flat-patterns`) and other packages' included.
-- `model.highlight` lights faces and edges in the 3D view: `kind` is `face` or `edge`, `color` a hex colour (`#e5484d`), `dim` draws it faint. At most 2,000 entries; an empty list clears them.
+- `model.highlight` lights faces, edges and whole solids in the 3D view: `kind` is `face` or `edge` with its `index`, or `solid` with no `index` for every face of the shape. `instanceId` names the instance in an assembly, `color` is a hex colour (`#e5484d`), `dim` draws it faint. At most 2,000 entries, a solid counted once; an empty list clears them.
 - `model.pick` shows `hint` over the model under the workspace's title and sends each click as a `pick` event. A frame holds one pick at a time. It stays armed until `model.endPick`, <kbd>Esc</kbd> (`pick-cancelled`) or the workspace closing.
 
 A refusal's `code`:
@@ -317,7 +324,7 @@ A refusal's `code`:
 | Event | Data | Permission |
 |---|---|---|
 | `show` | `{ args }`: opened again while open | |
-| `layout` | `{ stacked }`: beside the model, or under it on a narrow window | |
+| `layout` | `{ stacked, maximized }`: beside the model, under it on a narrow window, or maximized in its place | |
 | `theme` | `{ name, scheme, vars }` | |
 | `command` | `{ id }`: a title bar button was pressed | |
 | `state` | `{ state }`: the project's values were restored | |
@@ -422,6 +429,7 @@ button.addEventListener('click', async () => {
 - `parts.pick` opens the part picker and resolves when the user closes it, to `{ picked }` or `null` when cancelled. Call it in a click's handler: it is refused anywhere else.
 - A title bar button declared with `pick` opens the same picker; the page hears `parts-picked` with `{ button, picked }`.
 - `parts.describe({ path, exportName })` answers a picked part's `parameters`, `configurations`, `unit` and `thumbnail` (a PNG data URL, or `null`).
+- `model.open({ path, exportName })` opens a picked file's tab, as Quick Open does, and the model comes on screen. Without `exportName`, any pick of that file will do. Call it in a click's handler. A part of an installed package is refused: installed packages are read-only and have no tab.
 - FluidCAD keeps the picks for the workspace and the document it was opened on, across restarts. The title bar lists them, and the user can remove any there. A page that starts asks `parts.picked()` for what it still holds.
 - `parts.forget(parts)` gives picks up; with no argument, all of them.
 - `picks-changed` carries the whole list when it changes by anything but the page's own pick or forget: a removal in the title bar, a picked file renamed or deleted.

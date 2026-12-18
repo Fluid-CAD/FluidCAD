@@ -58,6 +58,22 @@ export class EntityGeometry {
    * matches.
    */
   static faceTriangles(scope: Object3D, shapeId: string, faceIndex: number): FaceTriangles[] {
+    return EntityGeometry.trianglesOf(scope, shapeId, faceIndex);
+  }
+
+  /**
+   * The triangles of every face of shape `shapeId`: a whole solid (or
+   * surface), as its face meshes draw it, one entry per face mesh. The same
+   * lookup as {@link faceTriangles}, every face index at once, so a body
+   * of many faces costs one walk of `scope`. Empty when nothing under
+   * `scope` matches, and for a shape with no faces (a wire).
+   */
+  static shapeTriangles(scope: Object3D, shapeId: string): FaceTriangles[] {
+    return EntityGeometry.trianglesOf(scope, shapeId, null);
+  }
+
+  /** The triangles of face `faceIndex` of the shape, or of all its faces for null, per face mesh. */
+  private static trianglesOf(scope: Object3D, shapeId: string, faceIndex: number | null): FaceTriangles[] {
     const found: FaceTriangles[] = [];
     scope.traverse((obj) => {
       if (!(obj as Mesh).isMesh) {
@@ -91,7 +107,8 @@ export class EntityGeometry {
     return found;
   }
 
-  private static liftTriangles(geometry: BufferGeometry, mapping: number[], faceIndex: number): Float32Array | null {
+  /** The triangles `mapping` assigns to `faceIndex` (null: every triangle of a face), as flat xyz triples; null for none. */
+  private static liftTriangles(geometry: BufferGeometry, mapping: number[], faceIndex: number | null): Float32Array | null {
     const indexAttr = geometry.index;
     if (!indexAttr) {
       return null;
@@ -100,7 +117,7 @@ export class EntityGeometry {
     const positions = geometry.getAttribute('position').array as Float32Array;
     const lifted: number[] = [];
     for (let tri = 0; tri < mapping.length; tri++) {
-      if (mapping[tri] !== faceIndex) {
+      if (faceIndex !== null && mapping[tri] !== faceIndex) {
         continue;
       }
       for (let corner = 0; corner < 3; corner++) {

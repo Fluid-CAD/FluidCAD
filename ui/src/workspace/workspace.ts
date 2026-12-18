@@ -78,6 +78,16 @@ export type WorkspaceSpec = {
   id: string;
   title: string;
   slot: WorkspaceSlot;
+  /**
+   * What a `split` workspace is open for (D5).
+   * - `model`, the default: the model files it was opened beside. Another
+   *   model on screen takes it away, its model back brings it back.
+   * - `project`: the project, whatever model is on screen. A scene change
+   *   never takes it away; {@link scenes} and {@link when} still close it
+   *   while the scene does not hold them, as for any workspace.
+   * Any other slot ignores it.
+   */
+  follows?: 'model' | 'project';
   /** The scenes it applies to; omitted, every scene. It closes on any other. */
   scenes?: readonly WorkspaceSceneKind[];
   /**
@@ -338,6 +348,11 @@ export interface WorkspaceOutputs {
 export type WorkspaceLayout = {
   /** Under the model rather than beside it. */
   stacked: boolean;
+  /**
+   * In the model's place: the user pressed the host's maximize button on a
+   * `split` workspace's title bar. False for any other slot.
+   */
+  maximized: boolean;
 };
 
 /** What a workspace is handed when it is mounted. */
@@ -367,7 +382,7 @@ export interface WorkspaceContext extends WorkspaceSurface {
   /** The files the engine writes from the scene, through the page's Export dialog. */
   readonly outputs: WorkspaceOutputs;
   readonly model: {
-    /** Light faces and edges of the model, in place of what this workspace lit before; none clears it. */
+    /** Light faces, edges and whole solids of the model, in place of what this workspace lit before; none clears it. */
     highlight(entries: readonly LiveHighlightEntry[]): void;
     /** Take the viewport's clicks until the session ends. */
     pick(request: WorkspacePickRequest): WorkspacePickSession;
@@ -393,7 +408,7 @@ export interface WorkspaceInstance {
   onShow?(args?: unknown): void;
   /** The workspace left the screen. */
   onHide?(): void;
-  /** The workspace was seated: side by side or stacked. Its size follows a frame later ({@link onResized}). */
+  /** The workspace was seated: side by side or stacked, maximized or not. Its size follows a frame later ({@link onResized}). */
   onLayout?(layout: WorkspaceLayout): void;
   /** The workspace has its new size. */
   onResized?(): void;

@@ -159,6 +159,13 @@ export type FramedWorkspaceDeps = {
    */
   picks?: WorkspacePicks;
   /**
+   * Opens a model file's tab, as Quick Open does (WP F2): the file of a pick
+   * of the project's own, absolute (never told to the frame). Resolves once
+   * the tab is on its way; rejects with a sentence the frame is told.
+   * Absent, `model.open` is refused.
+   */
+  openModel?(absPath: string): Promise<void>;
+  /**
    * The title bar buttons that open the part picker, by id, with what each
    * asks for: the manifest's `pick`, read leniently
    * ({@link FramedWorkspace.buttonPickOf}). A press of one opens the picker
@@ -186,8 +193,8 @@ type FrameAnswer = { result?: unknown; after?(): void };
 /** What one method does for the frame that asked (`life`), with `params` already plain JSON. It throws a {@link FrameRefusal} to refuse. */
 type FrameHandler = (workspace: FramedWorkspace, params: unknown, life: FrameLife) => FrameAnswer | Promise<FrameAnswer>;
 
-/** The fields a `model.highlight` entry may have: those of {@link LiveHighlightEntry}. */
-const HIGHLIGHT_FIELDS: readonly (keyof LiveHighlightEntry)[] = ['shapeId', 'kind', 'index', 'instanceId', 'color', 'dim'];
+/** The fields a `model.highlight` entry may have: those of {@link LiveHighlightEntry} (`index` for a face or an edge only). */
+const HIGHLIGHT_FIELDS = ['shapeId', 'kind', 'index', 'instanceId', 'color', 'dim'] as const satisfies readonly ('index' | keyof LiveHighlightEntry)[];
 
 /** A highlight's colour, as the viewport reads one: `#rgb` or `#rrggbb`. */
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -366,7 +373,9 @@ type FrameLife = {
  * frame is told `parts-picked`. One picker at a time for the whole page.
  * What the frame was told it picked is the workspace's grant, kept by the host
  * ({@link WorkspacePicks}, by workspace and document), never by the frame: it may
- * describe those picks (`parts.describe`) and build them, and nothing
+ * describe those picks (`parts.describe`), build them, and open the tab of
+ * one of the project's own (`model.open`, from a click as the picker is;
+ * an installed package's file has no tab), and nothing
  * else. The grant outlives the frame (WP 5.12, D30): the next frame of
  * the workspace on the same document holds the same picks (`parts.picked`)
  * until the user removes them from the title bar, where the host shows
@@ -586,6 +595,36 @@ export class FramedWorkspace implements WorkspaceInstance {
       workspace.workspace.model.highlight(entries);
       life.lit = entries.length > 0;
       return {};
+    },
+    'model.open': (workspace, params, life) => {
+      const { path, exportName } = FramedWorkspace.record(params, ['path', 'exportName']);
+      if (typeof path !== 'string' || path === '' || (exportName !== undefined && (typeof exportName !== 'string' || exportName === ''))) {
+        throw new FrameRefusal('bad-params', 'model.open: "path" is that of a pick, as parts.pick answered it, and "exportName" its export or none.');
+      }
+      // The user opens it: only while the frame has the focus a click into it gave it, before anything of the picks is read.
+      if (!workspace.hasFocus(life)) {
+        throw new FrameRefusal('denied', 'model.open opens a file only while the workspace has the focus: call it from a click in the workspace.');
+      }
+      // The pick is the grant: a file the user chose for this workspace in the part picker, nothing else.
+      const held = workspace.picks.list(workspace.workspace.spec.id, life.document);
+      const pick = held.find(other => other.path === path && (exportName === undefined || other.exportName === exportName));
+      if (!pick) {
+        throw new FrameRefusal('denied', 'model.open: that file was not chosen for this workspace in the part picker.');
+      }
+      if (pick.package) {
+        throw new FrameRefusal('failed', 'model.open: installed packages are read-only and have no tab.');
+      }
+      const open = workspace.deps.openModel;
+      if (!open) {
+        throw new FrameRefusal('failed', 'model.open: this FluidCAD cannot open files here.');
+      }
+      // Refused at once above; answered once the page has the tab on its way.
+      return Promise.resolve().then(() => open(pick.absPath)).then(
+        () => ({}),
+        (err) => {
+          throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, `model.open: ${pick.path} could not be opened.`));
+        },
+      );
     },
     'model.pick': (workspace, params, life) => {
       const { hint } = FramedWorkspace.record(params, ['hint']);
@@ -857,7 +896,7 @@ export class FramedWorkspace implements WorkspaceInstance {
   private life: FrameLife | null = null;
   /** What the workspace was opened with last, as the frame is told it. */
   private showArgs: unknown = null;
-  private layout: WorkspaceLayout = { stacked: false };
+  private layout: WorkspaceLayout = { stacked: false, maximized: false };
   private helloTimer: ReturnType<typeof setTimeout> | null = null;
   private stopTheme: (() => void) | null = null;
   /** The last render as a frame is told it, kept while the workspace is closed so `init` carries it; null before the first, and always for a workspace that may not read the scene. */
@@ -968,7 +1007,7 @@ export class FramedWorkspace implements WorkspaceInstance {
   }
 
   onLayout(layout: WorkspaceLayout): void {
-    this.layout = { stacked: layout.stacked === true };
+    this.layout = { stacked: layout.stacked === true, maximized: layout.maximized === true };
     this.tell('layout', this.layout);
   }
 
@@ -2300,15 +2339,25 @@ export class FramedWorkspace implements WorkspaceInstance {
     pick?.session.end();
   }
 
-  /** The entries of a `model.highlight`, each made anew of the fields {@link LiveHighlightEntry} has; refused when it is anything else. */
+  /**
+   * The entries of a `model.highlight`, each made anew of the fields
+   * {@link LiveHighlightEntry} has; refused when it is anything else. A
+   * face or an edge by its index; a whole solid (`kind: 'solid'`) with no
+   * index, which the viewport draws as every face of that shape. Counted
+   * as one entry each, before a solid is drawn as its faces.
+   */
   private static highlights(entries: unknown): LiveHighlightEntry[] {
     if (!Array.isArray(entries) || entries.length > FRAME_MAX_HIGHLIGHTS) {
       throw new FrameRefusal('bad-params', `model.highlight: "entries" is a list of at most ${FRAME_MAX_HIGHLIGHTS}.`);
     }
     return entries.map((entry) => {
-      const { shapeId, kind, index, instanceId, color, dim } = FramedWorkspace.record(entry, HIGHLIGHT_FIELDS);
-      if (!FramedWorkspace.isId(shapeId) || (kind !== 'face' && kind !== 'edge') || !Number.isSafeInteger(index) || (index as number) < 0) {
-        throw new FrameRefusal('bad-params', 'model.highlight: an entry is { shapeId, kind: "face" or "edge", index }, the index a whole number from 0.');
+      const record = FramedWorkspace.record(entry, HIGHLIGHT_FIELDS);
+      const { shapeId, kind, index, instanceId, color, dim } = record;
+      const solid = kind === 'solid' && !Object.hasOwn(record, 'index');
+      const entity = (kind === 'face' || kind === 'edge') && Number.isSafeInteger(index) && (index as number) >= 0;
+      if (!FramedWorkspace.isId(shapeId) || (!solid && !entity)) {
+        throw new FrameRefusal('bad-params', 'model.highlight: an entry is { shapeId, kind: "face" or "edge", index }, the index a whole number from 0, '
+          + 'or { shapeId, kind: "solid" } with no index, the whole shape.');
       }
       if (instanceId !== undefined && !FramedWorkspace.isId(instanceId)) {
         throw new FrameRefusal('bad-params', 'model.highlight: "instanceId" is a string that is not empty.');
@@ -2319,7 +2368,7 @@ export class FramedWorkspace implements WorkspaceInstance {
       if (dim !== undefined && typeof dim !== 'boolean') {
         throw new FrameRefusal('bad-params', 'model.highlight: "dim" is true or false.');
       }
-      const made: LiveHighlightEntry = { shapeId, kind, index: index as number };
+      const made: LiveHighlightEntry = solid ? { shapeId, kind: 'solid' } : { shapeId, kind: kind as 'face' | 'edge', index: index as number };
       if (typeof instanceId === 'string') {
         made.instanceId = instanceId;
       }

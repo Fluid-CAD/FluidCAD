@@ -55,6 +55,8 @@ export interface WorkspaceRequests {
   'selection.get': { params: undefined; result: WorkspaceSelectionEntry[] };
   'selection.clear': { params: undefined; result: null };
   'model.highlight': { params: { entries: WorkspaceHighlight[] }; result: null };
+  /** Opens the tab of a project file the user picked for the workspace; from a click. Left out, `exportName` is any of that file's. */
+  'model.open': { params: WorkspaceOpenRef; result: null };
   'model.pick': { params: { hint: string }; result: { pick: number } };
   'model.endPick': { params: { pick: number }; result: null };
   'document.read': { params: undefined; result: { text: string } };
@@ -227,6 +229,12 @@ export interface WorkspacePartsApi {
 
 /** The model on screen (`scene:read`), and models built off screen. */
 export interface WorkspaceModelApi {
+  /**
+   * Opens the tab of a file the user picked for the workspace, as Quick Open
+   * does; call it in a click's handler. A pick of an installed package is
+   * refused: it has no tab.
+   */
+  open(part: WorkspaceOpenRef): Promise<null>;
   /** A picture of the model on screen; the user's view does not move. */
   screenshot(options: WorkspaceScreenshotOptions): Promise<WorkspacePicture>;
   /** Up to 64 pictures of the model on screen in one request, waited for with no time limit. */
@@ -308,9 +316,14 @@ export interface WorkspaceTheme {
   vars: Record<string, string>;
 }
 
-/** Where the workspace sits: beside the model, or under it on a narrow window (`stacked`). */
+/**
+ * Where the workspace sits: beside the model, or under it on a narrow window
+ * (`stacked`); in the model's place while the user has it maximized with the
+ * title bar's maximize button (`maximized`), which is FluidCAD's own.
+ */
 export interface WorkspaceLayout {
   stacked: boolean;
+  maximized: boolean;
 }
 
 /** A render, as a page with `scene:read` is told it. */
@@ -367,11 +380,29 @@ export interface WorkspaceSelectionEntry {
   instanceId: string | null;
 }
 
-/** A face or an edge to light in the 3D view: at most 2,000 in one `model.highlight`. */
-export interface WorkspaceHighlight {
+/**
+ * What to light in the 3D view: a face or an edge by its index, or a whole
+ * solid. At most 2,000 in one `model.highlight`, a solid counted once.
+ */
+export type WorkspaceHighlight = WorkspaceEntityHighlight | WorkspaceSolidHighlight;
+
+/** A face or an edge of a shape, by its index. */
+export interface WorkspaceEntityHighlight {
   shapeId: string;
   kind: 'face' | 'edge';
   index: number;
+  instanceId?: string;
+  /** `#rgb` or `#rrggbb`. */
+  color?: string;
+  /** Drawn faint. */
+  dim?: boolean;
+}
+
+/** A whole solid: every face of the shape lit, as each face would be. No index. */
+export interface WorkspaceSolidHighlight {
+  shapeId: string;
+  kind: 'solid';
+  /** In an assembly, the instance the solid is in. */
   instanceId?: string;
   /** `#rgb` or `#rrggbb`. */
   color?: string;
@@ -449,6 +480,12 @@ export interface WorkspacePickOptions {
 export interface WorkspacePickRef {
   path: string;
   exportName: string;
+}
+
+/** What `model.open` names: a pick's file, and its export or none. */
+export interface WorkspaceOpenRef {
+  path: string;
+  exportName?: string;
 }
 
 /** A part or an assembly the user picked for the workspace. */

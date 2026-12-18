@@ -1,3 +1,4 @@
+import { isEditableTarget } from '../editable-target';
 import type { LiveHighlight } from '../scene/live-highlight';
 import type { SubSelection } from '../types';
 import type { RailWorkspaceButton } from '../ui/panel-rail';
@@ -130,13 +131,18 @@ export type WorkspaceToolbar = {
  *   model was on screen): it belongs to the next model it opens on. A memory
  *   written before split workspaces belonged to their models (`open: true` and no
  *   `files`) reads the same way, once.
- * - `files`: the split slot only. The model files the workspace is open on, from
- *   the project's root ({@link WorkspaceHost.fileKey}); on any other model it is
- *   closed.
+ *   A split workspace that follows the project ({@link WorkspaceSpec.follows})
+ *   reads it as a workspace of the bottom slot does: open in the project.
+ * - `files`: the split slot only, and a workspace that follows the model. The
+ *   model files the workspace is open on, from the project's root
+ *   ({@link WorkspaceHost.fileKey}); on any other model it is closed. Neither
+ *   read nor written for one that follows the project.
  * - `ratio`, `stackedRatio`, `state`: where the splitter sits and the workspace's
  *   own state, the same on every model.
+ * - `maximized`: the split slot only. The workspace takes the model's place
+ *   whenever it is open ({@link WorkspaceHost.setMaximized}), on every model.
  */
-type WorkspaceMemory = { open: boolean; files: string[]; ratio: number; stackedRatio: number; state: Record<string, unknown> };
+type WorkspaceMemory = { open: boolean; files: string[]; ratio: number; stackedRatio: number; maximized: boolean; state: Record<string, unknown> };
 
 /**
  * What a workspace is opened or closed by, which decides what is remembered of it.
@@ -211,6 +217,13 @@ const FULL_SEAT = 'top-[var(--fluidcad-chrome-top,104px)] left-[var(--fluidcad-p
   + 'right-[var(--fluidcad-scene-right,0px)] bottom-[var(--fluidcad-scene-bottom,0px)] z-[119]';
 /** Set on the container, to the workspace's id, while a workspace holds the full slot: what styles.css hides the scene's readouts by. */
 const FULL_FLAG = 'workspaceFull';
+/**
+ * A maximized split workspace's seat ({@link WorkspaceHost.setMaximized}): the
+ * model's area as the full slot's seat has it, to the container's right and
+ * bottom edges, since the scene, hidden, keeps the room it had beside the
+ * workspace. The full slot's layer: over the scene's own overlays.
+ */
+const MAXIMIZED_SEAT = 'top-[var(--fluidcad-chrome-top,104px)] left-[var(--fluidcad-panel-left,0px)] right-0 bottom-0 z-[119]';
 
 /**
  * The workspaces (`docs/workspace-panels-plan.md`, phase 1): each
@@ -251,7 +264,10 @@ const FULL_FLAG = 'workspaceFull';
  * ({@link WorkspaceSpec.whenMissing}).
  *
  * A workspace of the split slot belongs to the model it was opened beside
- * (WP 5.9): opened by any route — its launcher, a command, the page's code,
+ * (WP 5.9), unless it follows the project ({@link WorkspaceSpec.follows}):
+ * then it is open or closed in the project whatever model is on screen, as a
+ * bottom workspace is, and a scene change never takes it away. Opened by any
+ * route — its launcher, a command, the page's code,
  * an agent — it is open on the model file on screen, or, opened while none
  * is, on the next one shown. Another model on screen, it closes, the scene's
  * doing, not the user's; its model back, it opens again, shown what it was
@@ -268,6 +284,12 @@ const FULL_FLAG = 'workspaceFull';
  * on closes, and comes back with it. A workspace not remembered
  * ({@link WorkspaceSpec.remember} false, the Page workspace) belongs to its models
  * all the same, for the page's life.
+ *
+ * A split workspace's maximize button ({@link setMaximized}) puts it in the
+ * model's place, the scene hidden as under a full workspace, until it is
+ * pressed again, Esc, or the workspace closes; remembered with its share of
+ * the room. It is the host's: the workspace is told only how it is seated
+ * ({@link WorkspaceInstance.onLayout}).
  *
  * A workspace may take the viewport's clicks ({@link WorkspaceContext.model}`.pick`):
  * the host shows the hint, ends the pick on Esc, and the page asks
@@ -319,6 +341,8 @@ export class WorkspaceHost {
   private document: HeldDocument | null = null;
   /** The last render the workspaces were told of; null before the first. */
   private rendered: { render: WorkspaceSceneRender | undefined } | null = null;
+  /** The split workspace in the model's place, maximized; null while none is. */
+  private maximized: HostedWorkspace | null = null;
   private readonly onKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && this.picking) {
       event.preventDefault();
@@ -327,6 +351,21 @@ export class WorkspaceHost {
       this.endPick();
       request.onCancel?.();
     }
+  };
+  /**
+   * Esc restores a maximized workspace when nothing else takes it, as the
+   * app's other last-resort Esc handlers decide (the dialogs that close on
+   * Esc from anywhere, `PanelShell`): an Esc another handler consumed
+   * (`defaultPrevented`), or typed into a text field or the code editor, is
+   * left alone. Heard on the window as it bubbles, so every handler of the
+   * page hears it first; a pick's Esc never gets here.
+   */
+  private readonly onMaximizedKey = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || isEditableTarget(event.target) || !this.maximized) {
+      return;
+    }
+    event.preventDefault();
+    this.setMaximized(this.maximized, false);
   };
 
   constructor(private readonly env: WorkspaceHostEnv) {
@@ -486,7 +525,7 @@ export class WorkspaceHost {
     // A split workspace open on no model belongs to the first one shown with it.
     const adopted = new Set<HostedWorkspace>();
     for (const entry of [...this.entries]) {
-      if (key !== null && entry.opened && entry.spec.slot === 'split' && entry.memory.open && this.document?.entry !== entry) {
+      if (key !== null && entry.opened && WorkspaceHost.followsModel(entry.spec) && entry.memory.open && this.document?.entry !== entry) {
         this.tie(entry, key);
         adopted.add(entry);
       }
@@ -497,7 +536,7 @@ export class WorkspaceHost {
       }
       entry.instance.onSceneRendered?.(render);
       // Open on this model too: the same workspace, shown what it last had on this one.
-      if (moved && key !== null && entry.opened && entry.spec.slot === 'split' && !adopted.has(entry) && this.document?.entry !== entry) {
+      if (moved && key !== null && entry.opened && WorkspaceHost.followsModel(entry.spec) && !adopted.has(entry) && this.document?.entry !== entry) {
         this.open(entry, entry.argsOn(key), 'scene');
       }
     }
@@ -930,6 +969,9 @@ export class WorkspaceHost {
     if (split) {
       this.layout();
       this.refitModel();
+    } else if (entry.spec.slot === 'full' && this.entries.some(other => other.opened && other.spec.slot === 'split' && other.memory.maximized)) {
+      // A maximized split workspace gives the model's place to the full slot's workspace, and takes it back when that goes.
+      this.layout();
     }
     this.rememberOpen(entry, open, held !== null, cause);
     this.env.rail?.sync();
@@ -945,13 +987,13 @@ export class WorkspaceHost {
    *
    * Closed by the user, a split workspace no longer belongs to the model on
    * screen, held by a document or not: the user closed it there. A workspace of
-   * another slot is remembered open or closed in the project as the user
-   * left it; held by a document, only once the user closes one they had open
-   * before.
+   * another slot, or one that follows the project, is remembered open or
+   * closed in the project as the user left it; held by a document, only once
+   * the user closes one they had open before.
    */
   private rememberOpen(entry: HostedWorkspace, open: boolean, held: boolean, cause: WorkspaceCause): void {
     const key = this.sceneKey;
-    if (entry.spec.slot === 'split') {
+    if (WorkspaceHost.followsModel(entry.spec)) {
       if (open && !held) {
         if (key !== null) {
           this.tie(entry, key);
@@ -1098,9 +1140,13 @@ export class WorkspaceHost {
     if (!entry.memoryKey) {
       return;
     }
-    // The model files are a split workspace's alone.
-    const { files, ...rest } = entry.memory;
-    const stored = entry.spec.slot === 'split' ? { ...rest, files } : rest;
+    // The model files are a split workspace's alone, one that follows the model; being maximized, any split workspace's.
+    const { files, maximized, ...rest } = entry.memory;
+    const stored = {
+      ...rest,
+      ...(entry.spec.slot === 'split' ? { maximized } : {}),
+      ...(WorkspaceHost.followsModel(entry.spec) ? { files } : {}),
+    };
     try {
       globalThis.localStorage?.setItem(entry.memoryKey, JSON.stringify(stored));
     } catch {
@@ -1134,8 +1180,9 @@ export class WorkspaceHost {
    * Whether a workspace is to be open on the model `key` (null: none on screen)
    * when it applies to the scene: a document's while its tab holds it and the
    * user did not close it; a split workspace's when it is open on that model, or
-   * open with no model to belong to yet; another slot's when it is left open
-   * in the project.
+   * open with no model to belong to yet; one that follows the project when it
+   * is open in the project, remembered or not; another slot's when it is left
+   * open in the project.
    */
   private wanted(entry: HostedWorkspace, key: string | null): boolean {
     const held = this.document?.entry === entry ? this.document : null;
@@ -1143,6 +1190,9 @@ export class WorkspaceHost {
       return !held.closed;
     }
     if (entry.spec.slot === 'split') {
+      if (!WorkspaceHost.followsModel(entry.spec)) {
+        return entry.memory.open;
+      }
       return entry.memory.open || (key !== null && entry.memory.files.includes(key));
     }
     return entry.memory.open && entry.memoryKey !== null;
@@ -1150,15 +1200,16 @@ export class WorkspaceHost {
 
   /**
    * Whether an open workspace stays open through a render of the model `key`:
-   * it applies to the scene, and — a split workspace no document holds, when
-   * the render is of another model — it is open on that one too. The same
-   * model rendered again keeps what is open beside it.
+   * it applies to the scene, and — a split workspace that follows the model
+   * and no document holds, when the render is of another model — it is open
+   * on that one too. The same model rendered again keeps what is open beside
+   * it; one that follows the project stays whatever the model.
    */
   private stays(entry: HostedWorkspace, key: string | null, moved: boolean): boolean {
     if (!this.applies(entry)) {
       return false;
     }
-    if (!moved || entry.spec.slot !== 'split' || this.document?.entry === entry) {
+    if (!moved || !WorkspaceHost.followsModel(entry.spec) || this.document?.entry === entry) {
       return true;
     }
     return this.wanted(entry, key);
@@ -1239,10 +1290,16 @@ export class WorkspaceHost {
    * Seat the workspace of the split slot: side by side, the workspace taking what
    * the model leaves of the width right of the scene's left gutter; stacked
    * under a narrow window, the workspace taking the bottom of the height.
+   * Maximized ({@link setMaximized}), it takes the model's place instead,
+   * unless a workspace of the full slot holds it: the scene keeps the room it
+   * would have, hidden, so nothing is framed again on the way back.
    */
   layout(): void {
     const style = this.env.container.style;
     const entry = this.entries.find(candidate => candidate.opened && candidate.spec.slot === 'split');
+    const full = this.entries.some(candidate => candidate.opened && candidate.spec.slot === 'full');
+    const maximized = entry !== undefined && entry.memory.maximized && !full;
+    this.coverMaximized(maximized ? entry : null);
     if (!entry) {
       style.removeProperty('--fluidcad-scene-right');
       style.removeProperty('--fluidcad-scene-bottom');
@@ -1255,7 +1312,8 @@ export class WorkspaceHost {
     const width = containerRect.width;
     const height = containerRect.height;
     this.stacked = width < STACK_BELOW_PX;
-    entry.instance.onLayout?.({ stacked: this.stacked });
+    entry.instance.onLayout?.({ stacked: this.stacked, maximized });
+    entry.frame.setMaximized(maximized, !full);
     const root = entry.frame.root;
     const workspace = root.style;
     const splitter = this.splitter.style;
@@ -1278,9 +1336,96 @@ export class WorkspaceHost {
       root.classList.add('border-t');
       root.classList.remove('border-l');
     }
+    WorkspaceHost.seatMaximized(root, maximized);
+    this.splitter.classList.toggle('hidden', maximized);
     this.positionHint();
     // The scene's size changes with the variables; the workspace draws once it has its own.
     requestAnimationFrame(() => entry.instance.onResized?.());
+  }
+
+  /**
+   * A split workspace's element in the model's place, or back beside it: the
+   * maximized seat's classes in place of the split seat's and its own
+   * position, without its border, and opaque, as the full slot's is, so
+   * nothing under it reads through.
+   */
+  private static seatMaximized(root: HTMLElement, maximized: boolean): void {
+    const seat = MAXIMIZED_SEAT.split(' ');
+    if (!maximized) {
+      root.classList.remove(...seat);
+      root.classList.add(SPLIT_SEAT);
+      if (root.classList.contains('bg-base-100')) {
+        root.classList.replace('bg-base-100', 'panel-bg');
+      }
+      return;
+    }
+    Object.assign(root.style, { top: '', right: '', bottom: '', left: '', width: '', height: '' });
+    root.classList.remove(SPLIT_SEAT, 'border-l', 'border-t');
+    root.classList.add(...seat);
+    if (root.classList.contains('panel-bg')) {
+      root.classList.replace('panel-bg', 'bg-base-100');
+    }
+  }
+
+  /**
+   * The model's area under a maximized split workspace, or back: the scene
+   * hidden but kept, as under a full workspace ({@link coverModel}); the
+   * container marked with the workspace's id, so the readouts over the scene
+   * step back; a pick of the model ended, told as Esc tells it; and Esc
+   * heard, to restore it ({@link onMaximizedKey}). A workspace of the full slot
+   * open meanwhile keeps the model covered.
+   */
+  private coverMaximized(next: HostedWorkspace | null): void {
+    if (next === this.maximized) {
+      return;
+    }
+    this.maximized = next;
+    if (!next) {
+      window.removeEventListener('keydown', this.onMaximizedKey);
+      if (!this.entries.some(entry => entry.opened && entry.spec.slot === 'full')) {
+        this.env.scene.style.visibility = '';
+        delete this.env.container.dataset[FULL_FLAG];
+      }
+      return;
+    }
+    this.env.scene.style.visibility = 'hidden';
+    this.env.container.dataset[FULL_FLAG] = next.spec.id;
+    window.addEventListener('keydown', this.onMaximizedKey);
+    if (this.picking) {
+      const { request } = this.picking;
+      this.endPick();
+      request.onCancel?.();
+    }
+  }
+
+  /**
+   * @internal Put the split workspace `entry` in the model's place, or back
+   * beside it: its maximize button, and Esc. Remembered with its share of
+   * the room, so it is maximized whenever it opens again, on any model. The
+   * workspace is told how it is seated ({@link WorkspaceInstance.onLayout}).
+   * Nothing for a workspace of another slot, and no maximizing while a
+   * workspace of the full slot holds the model's place.
+   */
+  setMaximized(entry: HostedWorkspace, maximized: boolean): void {
+    if (entry.spec.slot !== 'split' || !this.entries.includes(entry) || entry.memory.maximized === maximized) {
+      return;
+    }
+    if (maximized && this.entries.some(other => other.opened && other.spec.slot === 'full')) {
+      return;
+    }
+    this.remember(entry, { maximized });
+    if (entry.opened) {
+      this.layout();
+    }
+  }
+
+  /**
+   * Whether a workspace of `spec` belongs to the models it is opened beside
+   * (WP 5.9): a split workspace that does not follow the project
+   * ({@link WorkspaceSpec.follows}).
+   */
+  static followsModel(spec: WorkspaceSpec): boolean {
+    return spec.slot === 'split' && spec.follows !== 'project';
   }
 
   /**
@@ -1405,9 +1550,11 @@ export class WorkspaceHost {
           : [];
         entry.memory = {
           open: saved.open === true || before.open,
-          files: [...new Set([...files, ...before.files])],
+          // A workspace that follows the project reads no model files: open alone decides.
+          files: WorkspaceHost.followsModel(entry.spec) ? [...new Set([...files, ...before.files])] : [],
           ratio: WorkspaceHost.share(saved.ratio, defaults.ratio),
           stackedRatio: WorkspaceHost.share(saved.stackedRatio, defaults.stackedRatio),
+          maximized: entry.spec.slot === 'split' && saved.maximized === true,
           state: saved.state && typeof saved.state === 'object' && !Array.isArray(saved.state) ? { ...saved.state } : {},
         };
       }
@@ -1415,6 +1562,10 @@ export class WorkspaceHost {
       entry.memory = { ...defaults, open: before.open, files: before.files };
     }
     entry.instance.onStateRestored?.();
+    if (entry.opened && entry.spec.slot === 'split') {
+      // Open before its memory was read: seated as it is remembered, maximized or not.
+      this.layout();
+    }
     this.openWanted();
   }
 
@@ -1479,7 +1630,13 @@ class HostedWorkspace implements WorkspaceHandle {
         throw error;
       }
     }
-    this.frame = new WorkspaceFrame(container, spec, { onClose: () => this.setOpen(false), registry, toolbar });
+    this.frame = new WorkspaceFrame(container, spec, {
+      onClose: () => this.setOpen(false),
+      // The host's own button, never the workspace's: a press maximizes it, or restores it.
+      onMaximize: () => this.host.setMaximized(this, !this.memory.maximized),
+      registry,
+      toolbar,
+    });
     this.memory = HostedWorkspace.defaults(spec);
   }
 
@@ -1536,7 +1693,8 @@ class HostedWorkspace implements WorkspaceHandle {
   }
 
   static defaults(spec: WorkspaceSpec): WorkspaceMemory {
-    return { open: false, files: [], ...(spec.split ?? DEFAULT_SPLIT), state: {} };
+    const { ratio, stackedRatio } = spec.split ?? DEFAULT_SPLIT;
+    return { open: false, files: [], ratio, stackedRatio, maximized: false, state: {} };
   }
 
   /** It was shown `args` (on screen, or told them while there), on the model `key`, or on none. */

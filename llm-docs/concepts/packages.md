@@ -663,6 +663,24 @@ declaration, the page and every method.
   answers. Built again (a query not named in `queries`, or a build the
   engine let go of), its shape ids change and its instance ids stay: query
   it again before naming shapes.
+- **Lighting the model.** With `selection`, `model.highlight` lights faces,
+  edges and whole solids in the 3D view: `{ shapeId, kind: 'face' | 'edge',
+  index }`, or `{ shapeId, kind: 'solid' }` with no `index` for every face
+  of the shape. `instanceId` names the instance in an assembly. At most
+  2,000 entries, a solid counted once; an empty list clears them.
+- **Opening a picked model.** `model.open({ path, exportName })` opens the
+  tab of a file the user picked for the workspace, as Quick Open does, and
+  the model comes on screen. Without `exportName`, any pick of that file
+  will do. Call it in a click's handler; it needs no permission. A part of
+  an installed package is refused: installed packages are read-only and
+  have no tab.
+- **Which model it follows.** A `split` workspace follows the model by
+  default (`"follows": "model"`): it closes when another model comes on
+  screen, `model.open` included, unless it is open on that model too, and
+  its model back opens it again. `"follows": "project"` keeps it open
+  whatever model is on screen, for a workspace that works across several
+  models. `scenes` and `when` close either kind while the model doesn't
+  hold them.
 - **Title bar buttons.** A button's `label` is text shown beside the icon,
   and the button's name in **Find**. `"hidden": true` is a button that
   starts hidden: the page shows it with
@@ -696,6 +714,12 @@ declaration, the page and every method.
   time: another while the dialog is open is refused with `busy`. Like
   `files.save`, it is refused with `denied` unless called in a click's
   handler in the page.
+- **Maximize.** Every `split` workspace's title bar has FluidCAD's
+  maximize button: the workspace takes the model's place until it is
+  pressed again or the workspace closes. Esc does the same while the
+  keyboard isn't in the page itself. FluidCAD remembers it with the
+  workspace's size. The page is never told of a press: it hears `layout`
+  with `{ stacked, maximized }`.
 - **Trying it.** In the package's own project, edit a file in `ui/`. The
   open workspace loads its page again by itself, 300 ms after the last
   change, so a build that writes several files (`vite build --watch`)

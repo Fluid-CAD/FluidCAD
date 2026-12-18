@@ -59,6 +59,32 @@ describe('WorkspaceFrame', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('a split workspace has the host\'s maximize button before close when the host asks for it, which shows how it is seated (WP F3)', () => {
+    const onMaximize = vi.fn();
+    const frame = new WorkspaceFrame(document.body, STEPS, { onMaximize });
+    const buttons = [...frame.root.querySelectorAll<HTMLButtonElement>('[data-ref="workspace-bar"] > button')];
+    expect(buttons.map(button => [button.dataset.ref, button.title])).toEqual([
+      ['numbers', 'Show numbers'], ['add', 'Add a step'], ['workspace-maximize', 'Maximize Steps'], ['close', 'Close Steps'],
+    ]);
+    const maximize = buttons[2];
+    expect(maximize.getAttribute('aria-pressed')).toBe('false');
+    maximize.click();
+    expect(onMaximize).toHaveBeenCalledTimes(1);
+    // It is no command of the workspace's.
+    expect(() => frame.command('workspace-maximize')).toThrow('Workspace "steps" declares no command "workspace-maximize".');
+    frame.setMaximized(true, true);
+    expect(maximize.getAttribute('aria-pressed')).toBe('true');
+    expect(maximize.title).toBe('Restore Steps beside the model (Esc)');
+    frame.setMaximized(false, false);
+    expect(maximize.getAttribute('aria-pressed')).toBe('false');
+    expect(maximize.disabled).toBe(true);
+    // None without the host's handler, none in the bottom or full slot, none without a title bar.
+    expect(new WorkspaceFrame(document.body, STEPS).root.querySelector('[data-ref="workspace-maximize"]')).toBeNull();
+    for (const spec of [REPORT, { ...STEPS, id: 'strip', slot: 'bottom' } as WorkspaceSpec, { ...SCRUBBER, slot: 'split' } as WorkspaceSpec]) {
+      expect(new WorkspaceFrame(document.body, spec, { onMaximize }).root.querySelector('[data-ref="workspace-maximize"]')).toBeNull();
+    }
+  });
+
   it('a button runs its handler, a toggle says whether it is pressed, and either can be hidden', () => {
     const frame = new WorkspaceFrame(document.body, STEPS);
     const run = vi.fn();
@@ -143,7 +169,7 @@ describe('WorkspaceHost', () => {
     const instance: Required<Omit<WorkspaceInstance, 'dispose'>> = {
       onShow: args => calls.push(args === undefined ? 'show' : `show ${JSON.stringify(args)}`),
       onHide: () => calls.push('hide'),
-      onLayout: layout => calls.push(layout.stacked ? 'stacked' : 'beside'),
+      onLayout: layout => calls.push(`${layout.stacked ? 'stacked' : 'beside'}${layout.maximized ? ' maximized' : ''}`),
       onResized: () => calls.push('resized'),
       onStateRestored: () => calls.push('restored'),
       onSceneRendered: render => calls.push(render ? `render ${render.filePath}` : 'render'),
@@ -330,7 +356,7 @@ describe('WorkspaceHost', () => {
     opened.setOpen(true);
     motion.context().state.set('speed', 4);
     // Opened with no model on screen: open, waiting for the first model to belong to.
-    expect(JSON.parse(localStorage.getItem('fluidcad.workspace:motion:/ws')!)).toEqual({ open: true, files: [], ratio: 0.7, stackedRatio: 0.6, state: { speed: 4 } });
+    expect(JSON.parse(localStorage.getItem('fluidcad.workspace:motion:/ws')!)).toEqual({ open: true, files: [], ratio: 0.7, stackedRatio: 0.6, maximized: false, state: { speed: 4 } });
 
     mountPage();
     sceneKind = 'part';
@@ -1160,6 +1186,166 @@ describe('WorkspaceHost', () => {
     expect(memoryOf('steps')!.open).toBe(true);
   });
 
+  describe('a split workspace maximized (WP F3)', () => {
+    const splitter = () => container.querySelector<HTMLElement>('[data-ref="workspace-splitter"]')!;
+    const maximizeButton = (handle: { surface: { root: HTMLElement } }) =>
+      handle.surface.root.querySelector<HTMLButtonElement>('[data-ref="workspace-maximize"]')!;
+    const twoFrames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const escape = (target: EventTarget = document.body) => {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      return event;
+    };
+
+    it('its maximize button puts it in the model\'s place, the scene hidden and kept, and pressed again puts it back beside the model', async () => {
+      const { host, refitModel } = mountHost();
+      const steps = recorder();
+      const workspace = host.register(STEPS, steps.module);
+      await settle();
+      workspace.setOpen(true);
+      await twoFrames();
+      refitModel.mockClear();
+      const root = workspace.surface.root;
+      const right = cssVar('--fluidcad-scene-right');
+      steps.calls.length = 0;
+
+      maximizeButton(workspace).click();
+      // Seated by CSS on the model's area, as the full slot is, to the window's edges, opaque and over the scene's overlays.
+      for (const name of ['top-[var(--fluidcad-chrome-top,104px)]', 'left-[var(--fluidcad-panel-left,0px)]', 'right-0', 'bottom-0', 'z-[119]', 'bg-base-100']) {
+        expect(root.classList).toContain(name);
+      }
+      expect(root.classList).not.toContain('z-[90]');
+      expect(root.classList).not.toContain('border-l');
+      expect(root.style.width).toBe('');
+      expect(splitter().classList.contains('hidden')).toBe(true);
+      // The scene hidden and kept, with the room it had: the readouts over it step back.
+      expect(scene.style.visibility).toBe('hidden');
+      expect(container.dataset.workspaceFull).toBe('steps');
+      expect(cssVar('--fluidcad-scene-right')).toBe(right);
+      // The workspace is told how it is seated, never of the button.
+      expect(steps.calls).toContain('beside maximized');
+      expect(maximizeButton(workspace).getAttribute('aria-pressed')).toBe('true');
+      expect(memoryOf('steps')).toMatchObject({ maximized: true, ratio: 0.55 });
+
+      maximizeButton(workspace).click();
+      expect(root.classList).toContain('z-[90]');
+      expect(root.classList).toContain('panel-bg');
+      expect(root.classList).toContain('border-l');
+      expect(root.classList).not.toContain('z-[119]');
+      expect(root.style.width).not.toBe('');
+      expect(splitter().classList.contains('hidden')).toBe(false);
+      expect(scene.style.visibility).toBe('');
+      expect(container.dataset.workspaceFull).toBeUndefined();
+      expect(steps.calls.filter(call => call.startsWith('beside'))).toEqual(['beside maximized', 'beside']);
+      expect(memoryOf('steps')).toMatchObject({ maximized: false });
+      // Nothing was framed again either way: the scene kept its size.
+      await twoFrames();
+      expect(refitModel).not.toHaveBeenCalled();
+    });
+
+    it('Esc puts it back when nothing else takes it: not one a handler consumed, typed into a field, or ending a pick', async () => {
+      const { host } = mountHost();
+      const steps = recorder();
+      const workspace = host.register(STEPS, steps.module);
+      await settle();
+      workspace.setOpen(true);
+      // A pick armed when it is maximized ends: there is no model to click.
+      const ended = vi.fn();
+      steps.context().model.pick({ hint: 'One', onPick: vi.fn(), onCancel: ended });
+      maximizeButton(workspace).click();
+      expect(host.isPicking).toBe(false);
+      expect(ended).toHaveBeenCalledTimes(1);
+
+      // An Esc a dialog took first is the dialog's.
+      const consume = (event: KeyboardEvent) => event.preventDefault();
+      document.addEventListener('keydown', consume);
+      escape();
+      document.removeEventListener('keydown', consume);
+      expect(scene.style.visibility).toBe('hidden');
+      // One typed into a text field is the field's.
+      const input = document.createElement('input');
+      container.appendChild(input);
+      expect(escape(input).defaultPrevented).toBe(false);
+      expect(scene.style.visibility).toBe('hidden');
+      // A pick armed meanwhile takes the Esc first.
+      const onCancel = vi.fn();
+      steps.context().model.pick({ hint: 'Two', onPick: vi.fn(), onCancel });
+      escape();
+      expect(onCancel).toHaveBeenCalledTimes(1);
+      expect(scene.style.visibility).toBe('hidden');
+
+      // Nothing else takes it: it is the host's, and the workspace is back beside the model.
+      expect(escape().defaultPrevented).toBe(true);
+      expect(scene.style.visibility).toBe('');
+      expect(steps.calls.at(-1)).toBe('beside');
+      expect(memoryOf('steps')).toMatchObject({ maximized: false });
+      // Back beside the model, Esc is not the host's.
+      expect(escape().defaultPrevented).toBe(false);
+    });
+
+    it('closing it gives the model back; it opens maximized again, on any model, after a page loaded again too', async () => {
+      const first = mountHost();
+      const workspace = first.host.register(STEPS, recorder().module);
+      await settle();
+      workspace.setOpen(true);
+      maximizeButton(workspace).click();
+      workspace.setOpen(false);
+      expect(scene.style.visibility).toBe('');
+      expect(container.dataset.workspaceFull).toBeUndefined();
+      // Esc is not the host's while it is closed.
+      expect(escape().defaultPrevented).toBe(false);
+      workspace.setOpen(true);
+      expect(scene.style.visibility).toBe('hidden');
+      expect(memoryOf('steps')).toMatchObject({ open: true, maximized: true });
+      // The page goes: what is remembered stays as it was.
+      workspace.dispose();
+      expect(scene.style.visibility).toBe('');
+
+      mountPage();
+      const second = mountHost();
+      const again = recorder();
+      const reloaded = second.host.register(STEPS, again.module);
+      await settle();
+      expect(reloaded.isOpen).toBe(true);
+      expect(again.calls).toContain('beside maximized');
+      expect(scene.style.visibility).toBe('hidden');
+      expect(maximizeButton(reloaded).getAttribute('aria-pressed')).toBe('true');
+      escape();
+      expect(scene.style.visibility).toBe('');
+      reloaded.setOpen(false);
+    });
+
+    it('a workspace in the full slot takes the model\'s place from it, the button off meanwhile, and gives it back when it goes', async () => {
+      const { host } = mountHost();
+      const split = recorder();
+      const steps = host.register(STEPS, split.module);
+      const report = host.register(REPORT, recorder().module);
+      await settle();
+      steps.setOpen(true);
+      maximizeButton(steps).click();
+      host.openForDocument({ workspace: 'report' }, '/ws/r.html');
+      expect(report.isOpen).toBe(true);
+      // Beside the document's page, as a split workspace is; the model stays covered by the page.
+      expect(steps.surface.root.classList).toContain('z-[90]');
+      expect(split.calls.at(-1)).toBe('beside');
+      expect(container.dataset.workspaceFull).toBe('report');
+      expect(scene.style.visibility).toBe('hidden');
+      expect(maximizeButton(steps).disabled).toBe(true);
+      // Esc is not the host's meanwhile, and the memory stays as the user left it.
+      expect(escape().defaultPrevented).toBe(false);
+      expect(memoryOf('steps')).toMatchObject({ maximized: true });
+
+      host.leaveDocument();
+      expect(steps.surface.root.classList).toContain('z-[119]');
+      expect(split.calls.at(-1)).toBe('beside maximized');
+      expect(container.dataset.workspaceFull).toBe('steps');
+      expect(scene.style.visibility).toBe('hidden');
+      expect(maximizeButton(steps).disabled).toBe(false);
+      steps.setOpen(false);
+      expect(scene.style.visibility).toBe('');
+    });
+  });
+
   it('a pick of the model ends when a full workspace covers it, told as Esc tells it, and its hint steps back with the scene', async () => {
     const { host, onPickingChange } = mountHost();
     const steps = recorder();
@@ -1589,7 +1775,7 @@ describe('WorkspaceHost', () => {
       workspace.setOpen(true);
       steps.context().state.set('numbers', true);
       show(first.host, '/ws/b.part.js');
-      expect(stored('steps')).toEqual({ open: false, files: ['a.part.js'], ratio: 0.55, stackedRatio: 0.58, state: { numbers: true } });
+      expect(stored('steps')).toEqual({ open: false, files: ['a.part.js'], ratio: 0.55, stackedRatio: 0.58, maximized: false, state: { numbers: true } });
 
       mountPage();
       const second = tiedHost();
@@ -1753,6 +1939,93 @@ describe('WorkspaceHost', () => {
       expect(workspace.isOpen).toBe(false);
       show(host, '/ws/tray.part.js');
       expect(workspace.isOpen).toBe(true);
+    });
+
+    /** A split workspace that follows the project, as Kerf declares it (WP F3). */
+    const KERF: WorkspaceSpec = { id: 'kerf', title: 'Kerf', slot: 'split', follows: 'project' };
+
+    it('one that follows the project stays open across models and a page loaded again, and its memory names no model (WP F3)', async () => {
+      const first = tiedHost();
+      const kerf = recorder();
+      const workspace = first.host.register(KERF, kerf.module);
+      await settle();
+      show(first.host, '/ws/bench.part.js');
+      workspace.open({ sheet: 1 });
+      expect(stored('kerf')).toEqual({ open: true, ratio: 0.55, stackedRatio: 0.58, maximized: false, state: {} });
+      kerf.calls.length = 0;
+      show(first.host, '/ws/bench.assembly.js', 'assembly');
+      expect(workspace.isOpen).toBe(true);
+      // Neither taken away nor shown again: told only of the render.
+      expect(kerf.calls).toEqual(['render /ws/bench.assembly.js']);
+      show(first.host, '/ws/bench.part.js');
+      // The last model tab closed: still open.
+      show(first.host, null);
+      expect(workspace.isOpen).toBe(true);
+      expect(stored('kerf')).not.toHaveProperty('files');
+
+      mountPage();
+      const second = tiedHost();
+      const reloaded = second.host.register(KERF, recorder().module);
+      await settle();
+      // Open in the project: open as soon as its memory is read, and on each model after.
+      expect(reloaded.isOpen).toBe(true);
+      show(second.host, '/ws/bench.assembly.js', 'assembly');
+      expect(reloaded.isOpen).toBe(true);
+      // Closed by hand it is closed in the project, whatever model comes.
+      reloaded.setOpen(false);
+      expect(stored('kerf')).toEqual({ open: false, ratio: 0.55, stackedRatio: 0.58, maximized: false, state: {} });
+      show(second.host, '/ws/bench.part.js');
+      expect(reloaded.isOpen).toBe(false);
+    });
+
+    it('one that follows the project reads no model files of its memory, and holds the split slot when a model\'s own workspace waits there', async () => {
+      // Remembered while it followed the model: the files are not read.
+      localStorage.setItem('fluidcad.workspace:kerf:/ws', JSON.stringify({ open: false, files: ['bench.part.js'], ratio: 0.6, stackedRatio: 0.5, state: {} }));
+      const { host } = tiedHost();
+      const workspace = host.register(KERF, recorder().module);
+      const steps = host.register(STEPS, recorder().module);
+      await settle();
+      show(host, '/ws/bench.part.js');
+      expect(workspace.isOpen).toBe(false);
+      // Steps belongs to the bracket.
+      show(host, '/ws/bracket.part.js');
+      steps.setOpen(true);
+      show(host, '/ws/bench.part.js');
+      expect(steps.isOpen).toBe(false);
+      workspace.setOpen(true);
+      expect(stored('kerf')).toEqual({ open: true, ratio: 0.6, stackedRatio: 0.5, maximized: false, state: {} });
+      // A scene change never takes it away: the bracket's own workspace waits for the slot.
+      show(host, '/ws/bracket.part.js');
+      expect(workspace.isOpen).toBe(true);
+      expect(steps.isOpen).toBe(false);
+      expect(stored('steps')!.files).toEqual(['bracket.part.js']);
+      workspace.setOpen(false);
+      show(host, '/ws/bracket.part.js');
+      expect(steps.isOpen).toBe(true);
+    });
+
+    it('the scene still decides on top for one that follows the project: its scenes and its fact close it, and it comes back on any model that holds them', async () => {
+      let facts: string[] = ['sheetMetal'];
+      const { host } = tiedHost({ sceneFacts: () => facts });
+      const workspace = host.register({ ...SHEETS, follows: 'project' }, recorder().module);
+      await settle();
+      show(host, '/ws/tray.part.js');
+      workspace.setOpen(true);
+      show(host, '/ws/plate.part.js');
+      expect(workspace.isOpen).toBe(true);
+      facts = [];
+      show(host, '/ws/plate.part.js');
+      expect(workspace.isOpen).toBe(false);
+      facts = ['sheetMetal'];
+      show(host, '/ws/bracket.part.js');
+      expect(workspace.isOpen).toBe(true);
+      show(host, '/ws/rig.assembly.js', 'assembly');
+      expect(workspace.isOpen).toBe(false);
+      show(host, '/ws/tray.part.js');
+      expect(workspace.isOpen).toBe(true);
+      // The scene's doing, not the user's: open in the project throughout.
+      expect(stored('sheets')).toMatchObject({ open: true });
+      expect(stored('sheets')).not.toHaveProperty('files');
     });
 
     it('the rail and the launcher show the workspace as it is on the model on screen', async () => {

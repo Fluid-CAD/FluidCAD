@@ -38,6 +38,8 @@ export type ContributedWorkspacesDeps = {
   documents?: FramedWorkspaceDeps['documents'];
   /** The part picker and the descriptions of picks (WP 5.10); absent, a workspace can ask for neither. */
   parts?: FramedWorkspaceDeps['parts'];
+  /** Opens a model file's tab: what `model.open` does with a pick of the project's own (WP F2); absent, it is refused. */
+  openModel?: FramedWorkspaceDeps['openModel'];
   /** Pictures and parameters of the model on screen (WP 5.11a), for the workspaces granted `scene:read`; absent, none can ask. */
   model?: FramedWorkspaceDeps['model'];
   /** The catalog was put on the page: a document's tab that waited for its workspace finds it now. */
@@ -204,6 +206,7 @@ export class ContributedWorkspaces {
       id: entry.id,
       title: entry.title,
       slot: entry.slot === 'full' ? 'full' : 'split',
+      ...(entry.follows === 'project' ? { follows: 'project' } : {}),
       ...(entry.scenes !== undefined ? { scenes } : {}),
       ...(entry.when !== undefined ? { when: entry.when } : {}),
       ...(entry.whenMissing !== undefined ? { whenMissing: entry.whenMissing } : {}),
@@ -377,6 +380,7 @@ export class ContributedWorkspaces {
         ...(this.deps.print ? { print: this.deps.print } : {}),
         ...(this.deps.documents ? { documents: this.deps.documents } : {}),
         ...(this.deps.parts ? { parts: this.deps.parts } : {}),
+        ...(this.deps.openModel ? { openModel: this.deps.openModel } : {}),
         ...(this.deps.model ? { model: this.deps.model } : {}),
         picks: this.picks,
         pickButtons: ContributedWorkspaces.pickButtonsOf(entry),

@@ -27,7 +27,7 @@ type Workspace = {
   print(options: unknown): Promise<any>;
   document: { read(): Promise<{ text: string }>; write(text: string): Promise<any> };
   parts: { pick(options?: unknown): Promise<any>; describe(part: unknown): Promise<any>; picked(): Promise<any>; forget(parts?: unknown): Promise<any> };
-  model: { screenshot(options?: unknown): Promise<any>; parameters(options?: unknown): Promise<any>; build(options?: unknown): Promise<any> };
+  model: { open(part: unknown): Promise<any>; screenshot(options?: unknown): Promise<any>; parameters(options?: unknown): Promise<any>; build(options?: unknown): Promise<any> };
   theme: any;
   layout: any;
 };
@@ -273,8 +273,9 @@ describe('workspace-client.js', () => {
     tell(envelope({ type: 'event', name: 'command', data: { id: 'fit' } }));
     expect(commands).toHaveLength(1);
     expect(again).toHaveLength(2);
-    tell(envelope({ type: 'event', name: 'layout', data: { stacked: false } }));
-    expect(workspace.layout).toEqual({ stacked: false });
+    // The host's maximize button pressed: the page hears only how it is seated.
+    tell(envelope({ type: 'event', name: 'layout', data: { stacked: false, maximized: true } }));
+    expect(workspace.layout).toEqual({ stacked: false, maximized: true });
     tell(envelope({ type: 'event', name: 'state', data: { state: { fold: false, side: 'left' } } }));
     expect(workspace.state.get('side', null)).toBe('left');
     expect(workspace.state.get('fold', null)).toBe(false);
@@ -430,6 +431,27 @@ describe('workspace-client.js', () => {
     const data = { button: 'add', picked: [{ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A' }] };
     tell(envelope({ type: 'event', name: 'parts-picked', data }));
     expect(heard).toEqual([data]);
+  });
+
+  it('opens a picked file\'s tab by its path and its export, whatever else the object holds, only from a click (WP F2)', async () => {
+    const workspace = page.fluidcad!.workspace;
+    tell(init());
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: false }, configurable: true });
+    await expect(workspace.model.open({ path: 'parts/a.part.js', exportName: 'a' }))
+      .rejects.toMatchObject({ code: 'denied', message: 'model.open opens a file only from a click: call it in the click\'s handler.' });
+    await settle();
+    expect(requests()).toEqual([]);
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: true }, configurable: true });
+    const opened = workspace.model.open({ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A', quantity: 2 });
+    void workspace.model.open({ path: 'parts/b.part.js' });
+    await settle();
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'model.open', params: { path: 'parts/a.part.js', exportName: 'a' } },
+      { method: 'model.open', params: { path: 'parts/b.part.js' } },
+    ]);
+    tell(envelope({ type: 'response', id: requests()[0].id, ok: true, result: null }));
+    await expect(opened).resolves.toBeNull();
+    delete (page.navigator as any).userActivation;
   });
 
   it('lists the parts the workspace may use and forgets some or all, each by its path and export; hears picks-changed (WP 5.12)', async () => {

@@ -19,6 +19,7 @@
 //   workspace.parts.describe(part)     a promise of a picked part's parameters, configuration rows and picture
 //   workspace.parts.picked()           a promise of { picked: [...] }: the parts the workspace may use now, as parts.pick answered them
 //   workspace.parts.forget(parts)      a promise; the workspace no longer uses those parts (left out, any of them)
+//   workspace.model.open(part)         a promise; opens the tab of a project file picked for the workspace, from a click
 //   workspace.model.screenshot(opts)   a promise of { png }: a picture of the model on screen, as a data URL
 //   workspace.model.screenshots(opts)  a promise of { pictures }: several pictures of the model on screen, in one request
 //   workspace.model.parameters()       a promise of the model on screen's parameters, rows and the project's parameters
@@ -59,8 +60,10 @@
 // user activation), and resolves when the user closes it, with no time limit.
 // A title bar button the manifest declares with `pick` opens it too, and the
 // page hears 'parts-picked' with { button, picked }. What the page was told it
-// picked, it may describe with workspace.parts.describe(part) and build (below);
-// nothing else.
+// picked, it may describe with workspace.parts.describe(part), build (below)
+// and, a file of the project's own, open in its tab with
+// workspace.model.open({ path, exportName }), from a click as the picker is (an
+// installed package's file has no tab); nothing else.
 //
 // What the user picked for a workspace stays the workspace's past the page: FluidCAD
 // keeps it for the workspace and the document it was opened on, until the user
@@ -418,6 +421,18 @@
       }
     },
     model: {
+      open: function (part) {
+        if (!activated()) {
+          return Promise.reject(refusal('denied', 'model.open opens a file only from a click: call it in the click\'s handler.'));
+        }
+        // By its file and its export, whatever else the object holds.
+        var given = record(part);
+        var params = { path: given.path };
+        if (given.exportName !== undefined) {
+          params.exportName = given.exportName;
+        }
+        return request('model.open', params);
+      },
       screenshot: function (options) {
         var params = options === undefined || options === null ? {} : options;
         return request('model.screenshot', params, aboutModel(params));
@@ -443,7 +458,7 @@
       }
     },
     theme: null,
-    layout: { stacked: false }
+    layout: { stacked: false, maximized: false }
   };
   function init(data) {
     if (token !== null || typeof data.token !== 'string') {

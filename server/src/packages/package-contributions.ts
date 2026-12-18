@@ -60,6 +60,13 @@ export type PackageWorkspace = {
   entry: string;
   /** Where it is seated; `split` when the author names none. */
   slot: 'split' | 'full';
+  /**
+   * What a `split` workspace is open for: `model` (the default when left
+   * out), the model files it was opened beside; `project`, the project,
+   * whatever model is on screen. A `full` workspace declares none: its
+   * document's tab opens and closes it.
+   */
+  follows?: 'model' | 'project';
   /** The scenes it applies to; omitted, every scene. */
   scenes?: ('part' | 'assembly')[];
   /**
@@ -170,7 +177,8 @@ export type PackageContributionSet = {
  *   whole block, as every other field of it does.
  * - {@link read}, lenient, for an installed manifest: a malformed workspace or
  *   command is left out, a malformed shortcut is dropped from the command
- *   that declares it, as is a rail or toolbar button with no icon to show, and a permission this engine does not know is
+ *   that declares it, as is a rail or toolbar button with no icon to show, a workspace's `follows` it cannot
+ *   read (the workspace follows the model), and a permission this engine does not know is
  *   dropped, so an older engine reading a newer package grants less, never
  *   more.
  *
@@ -222,7 +230,7 @@ export class PackageContributions {
   static readonly CORE_FACTS: readonly string[] = ['sheetMetal', 'mates', 'sectionView'];
 
   /** Every key a workspace may have. The strict reading refuses any other, so a misspelt key is told at pack time. */
-  static readonly WORKSPACE_KEYS: readonly string[] = ['id', 'title', 'entry', 'slot', 'scenes', 'when', 'whenMissing', 'icon', 'split', 'rail', 'commands'];
+  static readonly WORKSPACE_KEYS: readonly string[] = ['id', 'title', 'entry', 'slot', 'follows', 'scenes', 'when', 'whenMissing', 'icon', 'split', 'rail', 'commands'];
   /** Every key a workspace's `split` may have. */
   static readonly SPLIT_KEYS: readonly string[] = ['ratio', 'stackedRatio'];
   /** Every key a workspace's title bar button may have. */
@@ -245,6 +253,8 @@ export class PackageContributions {
   static readonly DOCUMENT_SUFFIX_RULE = '".<word>.js" or ".<word>.json", the word of lowercase letters, digits and "-", starting with a letter';
 
   private static readonly SLOTS: readonly string[] = ['split', 'full'];
+  /** What a `split` workspace may follow ({@link PackageWorkspace.follows}). */
+  private static readonly FOLLOWS: readonly string[] = ['model', 'project'];
   private static readonly SCENES: readonly string[] = ['part', 'assembly'];
   /** One dot-separated segment of an id, as a feature's id has them. */
   private static readonly ID_SEGMENT = /^[A-Za-z][A-Za-z0-9_-]*$/;
@@ -697,8 +707,8 @@ export class PackageContributions {
 
   /**
    * One workspace as declared, `slot` filled in; a problem clause when it does
-   * not hold together. `lenient` drops a button's malformed shortcut
-   * instead of refusing the workspace for it. `facts`, when known, are the
+   * not hold together. `lenient` drops a button's malformed shortcut, and a
+   * `follows` it cannot read, instead of refusing the workspace for it. `facts`, when known, are the
    * package's providers that tell a fact (see {@link parse}).
    */
   private static workspaceOf(raw: unknown, lenient: boolean, facts?: readonly string[]): PackageWorkspace | string {
@@ -740,6 +750,16 @@ export class PackageContributions {
         return `${who} has a "slot" ${JSON.stringify(record.slot)} that is not one of: ${PackageContributions.SLOTS.join(', ')}`;
       }
       workspace.slot = record.slot as PackageWorkspace['slot'];
+    }
+    if (record.follows !== undefined) {
+      const known = PackageContributions.FOLLOWS.includes(record.follows as string);
+      if (known && workspace.slot === 'split') {
+        workspace.follows = record.follows as PackageWorkspace['follows'];
+      } else if (!lenient) {
+        return known
+          ? `${who} has a "follows" but sits in the model's place ("slot": "full"), which its document's tab opens and closes: only a "split" workspace follows the model or the project`
+          : `${who} has a "follows" ${JSON.stringify(record.follows)} that is not one of: ${PackageContributions.FOLLOWS.join(', ')}`;
+      }
     }
     if (record.scenes !== undefined) {
       if (!Array.isArray(record.scenes) || !record.scenes.every((scene) => PackageContributions.SCENES.includes(scene))) {

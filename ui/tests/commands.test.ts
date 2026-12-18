@@ -537,7 +537,8 @@ describe('a workspace\'s buttons', () => {
     workspace.setOpen(true);
     const bar = [...workspace.surface.root.querySelectorAll<HTMLButtonElement>('[data-ref="workspace-bar"] > button')];
     expect(bar.map(each => [each.dataset.ref, each.title])).toEqual([
-      ['numbers', 'Show the step numbers'], ['add', 'Add a step'], ['close', 'Close Steps'],
+      // The host's maximize button sits before the close button: neither is a command of the workspace.
+      ['numbers', 'Show the step numbers'], ['add', 'Add a step'], ['workspace-maximize', 'Maximize Steps'], ['close', 'Close Steps'],
     ]);
     expect(button('numbers').getAttribute('aria-pressed')).toBe('false');
     expect(button('add').hasAttribute('aria-pressed')).toBe(false);

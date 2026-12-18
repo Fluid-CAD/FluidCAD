@@ -11242,6 +11242,8 @@ export type WorkspaceCatalogEntry = WorkspaceCatalogSource & {
   /** Its page: a package path under `ui/`. */
   entry: string;
   slot: 'split' | 'full';
+  /** What a `split` workspace is open for: the model files it was opened beside (`model`, the default) or the project. */
+  follows?: 'model' | 'project';
   scenes?: ('part' | 'assembly')[];
   when?: string;
   whenMissing?: string;

@@ -32,7 +32,7 @@
  *
  * ```
  * { type: 'init', api: 1, token: '<random>', workspace: { id, title }, permissions: [],
- *   theme: { name, scheme, vars }, layout: { stacked }, state: {}, sessionValues: {}, show: { args },
+ *   theme: { name, scheme, vars }, layout: { stacked, maximized }, state: {}, sessionValues: {}, show: { args },
  *   scene?: { filePath, kind, facts, complete, activeRow, rows: [{ id, type, name, parentId }] } | null }
  * { type: 'response', id: 7, ok: true, result: <json> }
  * { type: 'response', id: 7, ok: false, error: { code: 'bad-params', message: '<sentence>' } }
@@ -59,7 +59,9 @@
  * data.query       { provider, args? } → the provider's answer, or null
  * selection.get    none → [{ shapeId, sub: { type, index }, instanceId }]
  * selection.clear  none → none
- * model.highlight  { entries: [{ shapeId, kind, index, instanceId?, color?, dim? }] } → none
+ * model.highlight  { entries: [{ shapeId, kind: 'face' | 'edge', index, instanceId?, color?, dim? }
+ *                  | { shapeId, kind: 'solid', instanceId?, color?, dim? }] } → none
+ * model.open       { path, exportName? } → none: the tab of a project file the user picked for the workspace
  * model.pick       { hint } → { pick: 3 }
  * model.endPick    { pick } → none
  * document.read    none → { text }: the file whose tab opened the workspace
@@ -86,7 +88,7 @@
  * data.query       { provider, args?, model } → the answer about a model the frame built, or null
  *
  * show            { args }
- * layout          { stacked }
+ * layout          { stacked, maximized }
  * theme           { name, scheme, vars }
  * command         { id }
  * state           { state }
@@ -323,7 +325,10 @@ export const FRAME_MAX_CLIPBOARD_BYTES = 1024 * 1024;
 export const FRAME_MAX_PRINT_BYTES = 4 * 1024 * 1024;
 /** The title `page.print` gives a document is cut to this many characters: the print view route's cut. */
 export const FRAME_PRINT_TITLE_MAX_CHARS = 200;
-/** Faces and edges one `model.highlight` may light. */
+/**
+ * Entries one `model.highlight` may hold: faces, edges and whole solids, a
+ * solid counted once, before the viewport draws it as every face it has.
+ */
 export const FRAME_MAX_HIGHLIGHTS = 2000;
 /** A pick's hint is cut to this many characters. */
 export const FRAME_HINT_MAX_CHARS = 200;
@@ -432,6 +437,11 @@ export type FrameGate = { permission: WorkspacePermission | null; maxBytes?: num
  * in the workspace's page or on its title bar, describes and lists only that,
  * and forgets only its own.
  *
+ * `model.open` needs no permission either, for the same reason: it opens
+ * the tab of a file the user picked for the workspace (a pick of the project's
+ * own; an installed package's file has no tab), and nothing else, from a
+ * click in the workspace's page as `parts.pick` does.
+ *
  * `model.screenshot`, `model.screenshots` and `model.parameters` need
  * `scene:read`: pictures of the model on screen and its parameters are what
  * that permission's sentence names. None changes anything the user sees or
@@ -457,6 +467,7 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'selection.get': { permission: 'selection' },
   'selection.clear': { permission: 'selection' },
   'model.highlight': { permission: 'selection' },
+  'model.open': { permission: null },
   'model.pick': { permission: 'selection' },
   'model.endPick': { permission: 'selection' },
   'document.read': { permission: null },
@@ -558,7 +569,7 @@ export type FrameInit = {
   workspace: { id: string; title: string };
   permissions: WorkspacePermission[];
   theme: FrameTheme;
-  layout: { stacked: boolean };
+  layout: { stacked: boolean; maximized: boolean };
   /** What the workspace kept for the project, and for the model file on screen. */
   state: Record<string, unknown>;
   sessionValues: Record<string, unknown>;

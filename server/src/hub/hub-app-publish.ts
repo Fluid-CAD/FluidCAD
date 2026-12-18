@@ -72,8 +72,9 @@ export const HUB_APP_PUBLISH_RUNNING: readonly HubAppPublishStatus[] = ['checkin
  * - `not-a-package`, `bad-config` (400): no `package` block, or a
  *   `fluidcad.json` whose block, pin, unit or materials can't be read;
  *   `unsaved-changes` (400): a shipped file with unsaved edits, save it
- *   first; `no-models` (400): nothing in `parts/` or `assemblies/`; the
- *   other pack refusals keep the `PackageBuildError` code;
+ *   first; `no-models` (400): nothing in `parts/` or `assemblies/` and
+ *   no workspace; the other pack refusals keep the `PackageBuildError`
+ *   code;
  * - `archive-too-large`, `too-many-entries`, `unpacked-too-large`,
  *   `sources-too-large` (413), `bad-manifest`, `bad-params`,
  *   `notes-too-long` (400): the hub's limits;

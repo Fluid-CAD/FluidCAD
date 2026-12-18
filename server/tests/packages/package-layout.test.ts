@@ -147,6 +147,15 @@ describe('PackageLayout.modelCount and contentsOf', () => {
     expect(PackageLayout.modelCount({ parts: [] })).toBe(0);
   });
 
+  it('tells whether the hub has a model or a workspace to show (no-models refuses neither), counting only a workspace that holds together', () => {
+    const sheets = { id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' as const };
+    expect(PackageLayout.hasModelOrWorkspace(manifest)).toBe(true);
+    expect(PackageLayout.hasModelOrWorkspace({ parts: [], workspaces: [sheets] })).toBe(true);
+    expect(PackageLayout.hasModelOrWorkspace({ parts: [] })).toBe(false);
+    expect(PackageLayout.hasModelOrWorkspace({ parts: [], workspaces: [] })).toBe(false);
+    expect(PackageLayout.hasModelOrWorkspace({ parts: [], workspaces: [{ ...sheets, entry: '../elsewhere.html' }] })).toBe(false);
+  });
+
   it('groups the manifest by folder', () => {
     expect(PackageLayout.contentsOf(manifest)).toEqual({
       features: [{ id: 'acme.gear', exportName: 'gear', module: 'features/gear.feature.js' }],

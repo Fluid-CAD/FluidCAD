@@ -134,9 +134,9 @@ sync:
   folders, then delete the key.
 - **Feature ids are plain** (`standoff`); no two features of a package may
   share one.
-- **To publish on the hub, a package needs at least one part or assembly**,
-  so its page has a model to show. A features-only package still packs, but
-  can't be published.
+- **To publish on the hub, a package needs at least one part, assembly or
+  workspace**, so its page has something to show. A package of features or
+  providers alone still packs, but can't be published.
 - **A new package starts on the start screen**: **New Package**, beside New
   Project. The desktop app asks the full name (`@acme/mounting-hardware`; the
   dialog says "The part before the slash is your hub handle; the part after
@@ -255,9 +255,9 @@ Packed @acme/mounting-hardware 0.1.0 → …/acme-mounting-hardware-0.1.0.fluidp
   29 files, 18.2 kB, unit mm
 ```
 
-A package with no part or assembly adds the line "no parts or assemblies:
-the hub needs at least one to publish". `--json` prints
-`{ name, version, fileName, savedTo, bytes, files, unit, contents }`, where
+A package with no part, assembly or workspace adds the line "no parts,
+assemblies or workspaces: the hub needs at least one to publish". `--json`
+prints `{ name, version, fileName, savedTo, bytes, files, unit, contents }`, where
 `contents` is `{ features: [{ id, exportName, module }], parts:
 [{ exportName, name, module, params }], assemblies: […], models }` (`params`
 counts the `param()`s). The MCP tool `pack` does the same through the

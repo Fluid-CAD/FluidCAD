@@ -262,7 +262,7 @@ export type PackageContents = {
   features: { id: string; exportName: string; module: string }[];
   parts: { exportName: string; name: string; module: string; params: number }[];
   assemblies: { exportName: string; name: string; module: string; params: number }[];
-  /** The parts and assemblies together: a package needs at least one to publish (`no-models`). */
+  /** The parts and assemblies together: a package needs one of them, or a workspace, to publish (`no-models`). */
   models: number;
   /** The author's doc pages, `docs/**\/*.md` in `files` order ({@link PackageLayout.docPagesOf}); empty for a package without `docs/`. */
   docs: string[];
@@ -723,9 +723,19 @@ export class PackageLayout {
     return `${PackageLayout.UI}/ holds ${PackageLayout.size(bytes)}; it can hold at most ${PackageLayout.size(PackageLayout.UI_BYTES)}.`;
   }
 
-  /** The parts and assemblies a manifest lists: what H6's `no-models` preflight counts. */
+  /** The parts and assemblies a manifest lists: what the hub's `modelsPerVersion` caps. */
   static modelCount(manifest: Pick<PackageManifest, 'parts'>): number {
     return manifest.parts.length;
+  }
+
+  /**
+   * Whether the hub has something to show for the package: a part or an
+   * assembly, or a workspace. A package with neither (features or
+   * providers alone) still packs, but `fluidcad publish` refuses it
+   * (`no-models`), and so does the hub.
+   */
+  static hasModelOrWorkspace(manifest: Pick<PackageManifest, 'parts'> & Partial<Pick<PackageManifest, 'workspaces'>>): boolean {
+    return PackageLayout.modelCount(manifest) > 0 || PackageContributions.read(manifest).workspaces.length > 0;
   }
 
   /** A manifest's entries by folder: features, parts, assemblies, each in manifest order, the doc pages, the workspaces and the kinds of document. */

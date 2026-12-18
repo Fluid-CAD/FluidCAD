@@ -96,7 +96,9 @@
 //   { ..., type: 'event', name, data }
 //
 // The host's side is ui/src/workspace/frame-bridge.ts, which keeps the same
-// shapes: change both together.
+// shapes: change both together. The page's types of all of this are
+// workspace-client.d.ts, beside this file (published as fluidcad/workspace):
+// a method or an event added here is a row there too.
 //
 // Where messages go: this document's origin is opaque, so the host cannot be
 // named as a target and a message goes to `parent` with target origin '*'. A

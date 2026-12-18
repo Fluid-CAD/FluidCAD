@@ -62,3 +62,9 @@ The package project loads its own `providers/` folder and loads it again when a 
 3. `list_outputs`: the output with its formats and options. `export` with `output`, each `format` and an option: read the file back (`saveAsPath`, then `read_file`), check the numbers and the unit.
 4. `pack`: the result's `contents` lists `providers` and `outputs`. A module that throws, an id used twice, an output from a provider of another package, or a `minEngine` below 0.2.0 is refused with a sentence naming the file.
 5. Report what was asked and written, and that the Export dialog was not seen unless a browser drove it.
+
+## A workspace's page
+
+A workspace a package declares (`workspaces` in its `package` block) is an HTML page in its `ui/` folder that talks to FluidCAD through `window.fluidcad.workspace`; it asks the package's providers with `data.query`. The website's Custom Workspaces page has the declaration and every method.
+
+- **Types.** `fluidcad/workspace` describes `window.fluidcad.workspace` to the editor: every method's params and answer, every event's data, and the codes a refusal carries. It holds types only; the page still imports nothing at run time. A page script names it on its first line, `/// <reference types="fluidcad/workspace" />`; a page built with its own `tsconfig.json` (a Vite or React app) lists it there instead, `"types": ["fluidcad/workspace"]`. `workspace.request(method, params)` checks the params against the method and types the answer; `data.query` answers `unknown`: say what your provider returns. A refusal is a `WorkspaceError`: an `Error` with a `code`.

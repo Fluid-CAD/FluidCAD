@@ -11,7 +11,10 @@
  *   `request` and is told `init`, `response` and `event`.
  *
  * The two scripts send and read the shapes below: change them and this file
- * together.
+ * together. What a page's author is told of them is the client's types,
+ * `server/src/html-view/workspace-client.d.ts` (`fluidcad/workspace`): a row
+ * added to {@link FRAME_METHODS} or {@link FRAME_EVENTS} is a row of its
+ * request map or its event map too, which a test holds.
  *
  * Every message, either way, is a plain object with `channel:
  * 'fluidcad-frame'` and `version: 1`, and a `type`.

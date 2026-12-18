@@ -211,6 +211,22 @@ workspace.on('command', ({ id }) => {
 - **The page runs only while the workspace is open.** Closing the workspace removes the frame. What the page wants back next time, it keeps with [`state` or `session`](#keeping-values).
 - **No `hide` or `resize` event.** A page learns its size from its own window (`innerWidth`, the `resize` event).
 
+### Types
+
+`fluidcad/workspace` describes `window.fluidcad.workspace` to your editor: every method's params and answer, every event's data, and the codes a refusal carries. It holds types only; the page still imports nothing at run time. Name it on the first line of a page script:
+
+```js title="ui/parts-list.js"
+/// <reference types="fluidcad/workspace" />
+const workspace = window.fluidcad.workspace;
+```
+
+A page built with its own `tsconfig.json` (a Vite or React app) lists it there instead: `"types": ["fluidcad/workspace"]`. Its type names can be imported as types: `import type { WorkspaceScene } from 'fluidcad/workspace'`.
+
+- `workspace.request(method, params)` checks the params against the method and types the answer.
+- `data.query` answers `unknown`: say what your provider returns.
+- A refusal is a `WorkspaceError`: an `Error` with a `code`.
+- The editor finds `fluidcad/workspace` where it finds `fluidcad/core`. The in-page editor knows it already.
+
 ### What the frame can't do
 
 The page runs in a sandboxed frame with an opaque origin and no network:

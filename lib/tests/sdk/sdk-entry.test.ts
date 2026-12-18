@@ -13,8 +13,8 @@ import { ENGINE_NAMESPACE_SPECIFIERS, engineShimModuleSource } from "../../brows
 
 const PACKAGE_JSON = path.resolve(import.meta.dirname, "../../../package.json");
 
-/** Package subpaths no model imports: the server, the browser host itself, the viewer bundle. */
-const HOST_ONLY_EXPORTS = ["./server", "./server/api", "./browser", "./viewer-ui", "./viewer-ui/style.css"];
+/** Package subpaths no model imports: the server, the browser host itself, the viewer bundle, the types of a workspace's page. */
+const HOST_ONLY_EXPORTS = ["./server", "./server/api", "./browser", "./viewer-ui", "./viewer-ui/style.css", "./workspace"];
 
 describe("the fluidcad/sdk entry points", () => {
   it("export Feature, defineFeature, definePart, Generator, defineAssembly, registerBuilder, parseCall, SDK_VERSION, and the provider and output API, never SceneObject", () => {

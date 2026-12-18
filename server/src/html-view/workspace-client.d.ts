@@ -44,6 +44,12 @@ export interface WorkspaceRequests {
   'session.set': { params: WorkspaceValueSet; result: null };
   /** Opens the Export dialog on one of the engine's outputs. */
   'outputs.open': { params: { id: string; args?: Record<string, unknown> }; result: null };
+  /** Hands the user a file the page made: the desktop's Save dialog, a browser's download. From a click. */
+  'files.save': { params: WorkspaceSaveOptions; result: { result: WorkspaceSaveResult } };
+  /** Puts text on the clipboard. From a click. */
+  'clipboard.write': { params: { text: string }; result: null };
+  /** Prints a document of the page's own, alone; none of its scripts runs. From a click. */
+  'page.print': { params: WorkspacePrintOptions; result: { result: WorkspacePrintResult } };
   /** A provider's answer about the model on screen (`scene:read`), or about a model the page built (`model`); null when it has none. */
   'data.query': { params: { provider: string; args?: unknown; model?: number }; result: unknown };
   'selection.get': { params: undefined; result: WorkspaceSelectionEntry[] };
@@ -146,6 +152,16 @@ export interface FluidcadWorkspace {
   readonly session: WorkspaceValues;
   /** A title bar button the workspace declares, by its id. */
   command(id: string): WorkspaceCommand;
+  /** Files the page hands the user. */
+  readonly files: WorkspaceFilesApi;
+  /** The clipboard, written from a click. */
+  readonly clipboard: WorkspaceClipboardApi;
+  /**
+   * Prints a document of the page's own, alone, with its `@page` rules.
+   * Call it in a click's handler; it waits for the print dialog with no
+   * time limit. None of the document's scripts runs.
+   */
+  print(options: WorkspacePrintOptions): Promise<{ result: WorkspacePrintResult }>;
   /** The document whose tab opened the workspace; refused in a workspace no document opened. */
   readonly document: WorkspaceDocumentApi;
   /** Parts the user picks for the workspace. */
@@ -169,6 +185,23 @@ export interface WorkspaceValues {
 /** A title bar button, as the page sets its look. */
 export interface WorkspaceCommand {
   set(look: { pressed?: boolean; hidden?: boolean }): Promise<null>;
+}
+
+/** Files the page hands the user. */
+export interface WorkspaceFilesApi {
+  /**
+   * Saves a file where the user chooses: the desktop's Save dialog, a
+   * browser's download. Call it in a click's handler; it waits for the
+   * user with no time limit. Rejects with `failed` when the file could not
+   * be written.
+   */
+  save(options: WorkspaceSaveOptions): Promise<{ result: WorkspaceSaveResult }>;
+}
+
+/** The clipboard. */
+export interface WorkspaceClipboardApi {
+  /** Puts `text` on the clipboard, at most 1 MB as UTF-8. Call it in a click's handler. */
+  write(text: string): Promise<null>;
 }
 
 /** The document whose tab opened the workspace. */
@@ -341,6 +374,57 @@ export interface WorkspaceHighlight {
   /** Drawn faint. */
   dim?: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// Out of the frame: files, the clipboard, printing.
+// ---------------------------------------------------------------------------
+
+/**
+ * A file for `files.save`: its name, and its content as `text` (saved as
+ * UTF-8) or as `base64` (its bytes), one of the two, at most 32 MB.
+ */
+export type WorkspaceSaveOptions = WorkspaceSaveFile & ({ text: string; base64?: never } | { base64: string; text?: never });
+
+/** What a file for `files.save` is, besides its content. */
+export interface WorkspaceSaveFile {
+  /** The name offered: a base name, cut to 200 characters; folders and characters a name cannot hold are taken out. */
+  name: string;
+  /** Its media type, such as `text/csv`; left out, text or bytes. */
+  mime?: string;
+  /** The file types the Save dialog offers, at most 8; a browser has none. */
+  filters?: WorkspaceFileFilter[];
+}
+
+/** A file type of the Save dialog. */
+export interface WorkspaceFileFilter {
+  name: string;
+  /** Without their dot: `csv`, `tar.gz`; `*` for any file. */
+  extensions: string[];
+}
+
+/** How `files.save` ended: saved where the user chose, downloaded (a browser says no more), or the dialog cancelled. */
+export type WorkspaceSaveResult = 'saved' | 'downloaded' | 'cancelled';
+
+/** A document for `page.print`. */
+export interface WorkspacePrintOptions {
+  /**
+   * The whole document, at most 4 MB as UTF-8. None of its scripts runs,
+   * and it loads nothing: styles inline, pictures and fonts as `data:` URLs,
+   * everything drawn before it is handed over.
+   */
+  html: string;
+  /** Its title when it has none of its own, cut to 200 characters. */
+  title?: string;
+  /** In the desktop app, a PDF saved where the user picks instead of the print dialog. A browser's print dialog offers Save as PDF itself. */
+  pdf?: boolean;
+}
+
+/**
+ * How `page.print` ended. In the desktop app: `printed`, `cancelled`, or
+ * `saved` (a PDF). In a browser, `closed`: the print dialog closed, and a
+ * browser does not say whether it printed.
+ */
+export type WorkspacePrintResult = 'printed' | 'cancelled' | 'saved' | 'closed';
 
 // ---------------------------------------------------------------------------
 // Parts the user picks.

@@ -52,6 +52,10 @@
  * state.set        { key, value } → none
  * session.set      { key, value } → none
  * outputs.open     { id, args? } → none
+ * files.save       { name, mime?, text | base64, filters?: [{ name, extensions }] }
+ *                  → { result: 'saved' | 'downloaded' | 'cancelled' }: a file where the user chooses
+ * clipboard.write  { text } → none
+ * page.print       { html, title?, pdf? } → { result: 'printed' | 'cancelled' | 'saved' | 'closed' }: a document printed alone
  * data.query       { provider, args? } → the provider's answer, or null
  * selection.get    none → [{ shapeId, sub: { type, index }, instanceId }]
  * selection.clear  none → none
@@ -95,6 +99,33 @@
  * model-built     { model, state, … }: how a model the frame asked for was built (see below)
  * model-changed   { model }: a file that model was built from changed on disk
  * ```
+ *
+ * `files.save` hands the user a file the frame made: the desktop's Save
+ * dialog (`saved`, or `cancelled`), a browser's download (`downloaded`,
+ * the most a browser tells). `text` is saved as UTF-8, `base64` as the
+ * bytes it holds; exactly one of them, at most
+ * {@link FRAME_MAX_SAVE_BYTES} either way. `name` is what the dialog
+ * offers, cut to a base name of at most {@link FRAME_FILE_NAME_MAX_CHARS}
+ * characters: no folder, no control character, none a system refuses in
+ * a name. `filters` are the dialog's file types, at most
+ * {@link FRAME_MAX_FILE_FILTERS}, each extension without its dot (`*` for
+ * any); a browser has none. A file that could not be written is `failed`.
+ * `clipboard.write` puts at most {@link FRAME_MAX_CLIPBOARD_BYTES} of text
+ * on the clipboard. Both act only while the workspace's frame has the focus
+ * (the user clicked into it), as `parts.pick` does, and `files.save` one
+ * file at a time for the workspace.
+ *
+ * `page.print` prints a document the frame hands over, at most
+ * {@link FRAME_MAX_PRINT_BYTES}, alone and with its own `@page` rules: the
+ * engine serves it as a page of its own (`/api/print-view`), where none of
+ * its scripts runs, so everything in it is inline. `title` is its title when
+ * it has none, cut to {@link FRAME_PRINT_TITLE_MAX_CHARS} characters. It is
+ * answered when the dialog closes: on the desktop `printed` or `cancelled`,
+ * or with `pdf` a PDF `saved` (or `cancelled`); in a browser, which cannot
+ * tell, `closed` (`pdf` changes nothing there: its dialog offers Save as
+ * PDF). As `files.save`, from a click only, one print at a time for the
+ * workspace; a print that does not start, a dialog open too long, and the
+ * workspace closing end it.
  *
  * `parts.pick` opens the part picker (WP 5.10), and is answered when the
  * user closes it: what they chose, each export once in the order chosen,
@@ -248,6 +279,18 @@ export const FRAME_KEY_MAX_CHARS = 128;
 export const FRAME_ID_MAX_CHARS = 128;
 /** The `args` of `data.query` and `outputs.open` as JSON may be this long, in bytes: a query's go to the engine in an address. */
 export const FRAME_MAX_ARGS_BYTES = 4096;
+/** The most a file `files.save` saves holds, in bytes: the text as UTF-8, or what the base64 decodes to. */
+export const FRAME_MAX_SAVE_BYTES = 32 * 1024 * 1024;
+/** The name `files.save` offers is cut to this many characters. */
+export const FRAME_FILE_NAME_MAX_CHARS = 200;
+/** The file types one `files.save` may offer in the Save dialog. */
+export const FRAME_MAX_FILE_FILTERS = 8;
+/** The text `clipboard.write` copies is at most this long, in UTF-8 bytes. */
+export const FRAME_MAX_CLIPBOARD_BYTES = 1024 * 1024;
+/** The document `page.print` prints is at most this long, in UTF-8 bytes: the print view route's cap (`PrintViews.MAX_HTML_BYTES`). */
+export const FRAME_MAX_PRINT_BYTES = 4 * 1024 * 1024;
+/** The title `page.print` gives a document is cut to this many characters: the print view route's cut. */
+export const FRAME_PRINT_TITLE_MAX_CHARS = 200;
 /** Faces and edges one `model.highlight` may light. */
 export const FRAME_MAX_HIGHLIGHTS = 2000;
 /** A pick's hint is cut to this many characters. */
@@ -327,6 +370,14 @@ export type FrameGate = { permission: WorkspacePermission | null; maxBytes?: num
  * {@link FRAME_MAX_DOCUMENT_BYTES} long as JSON; the handler holds the text
  * itself to that.
  *
+ * `files.save`, `clipboard.write` and `page.print` need no permission: the
+ * user chooses where a file goes and whether a document prints, as with a
+ * browser's download and print, and each acts only on a click in the
+ * workspace's page. Their text may be twice its bound as JSON,
+ * escapes counted, and a file's base64 is a third longer than its bytes:
+ * each row's `maxBytes` is twice the bound, which the handler holds the
+ * text or the bytes themselves to.
+ *
  * `parts.pick`, `parts.describe`, `parts.picked` and `parts.forget` need no
  * permission either: as with a browser's file dialog, the workspace learns only
  * what the user chose for it in the picker, which opens only from a click
@@ -350,6 +401,9 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'state.set': { permission: null },
   'session.set': { permission: null },
   'outputs.open': { permission: null },
+  'files.save': { permission: null, maxBytes: 2 * FRAME_MAX_SAVE_BYTES },
+  'clipboard.write': { permission: null, maxBytes: 2 * FRAME_MAX_CLIPBOARD_BYTES },
+  'page.print': { permission: null, maxBytes: 2 * FRAME_MAX_PRINT_BYTES },
   'data.query': { permission: 'scene:read' },
   'selection.get': { permission: 'selection' },
   'selection.clear': { permission: 'selection' },

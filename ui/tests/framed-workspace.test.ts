@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeliveryResult, DesktopFileFilter } from '../src/desktop';
 import { ToolIndex } from '../src/ui/quick-find/tool-index';
 import { CommandRegistry } from '../src/workspace/commands';
 import {
   FRAME_API_VERSION, FRAME_CHANNEL, FRAME_EVENTS, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_MAX_ARGS_BYTES,
-  FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES,
+  FRAME_MAX_CLIPBOARD_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_FILE_FILTERS, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_SAVE_BYTES, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES,
   FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS,
-  FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_VIEW_NAMES, FrameBridge, FrameJson, WORKSPACE_PERMISSIONS,
+  FRAME_MAX_PRINT_BYTES, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_VIEW_NAMES, FrameBridge, FrameJson, WORKSPACE_PERMISSIONS,
   type FrameTheme, type WorkspacePermission,
 } from '../src/workspace/frame-bridge';
 import { ModelBuilds, type ModelBuild, type ModelBuildRequest, type ModelPictureRenderer } from '../src/workspace/model-builds';
 import { FrameThemes } from '../src/workspace/frame-theme';
+import type { PrintOutcome, PrintRequest } from '../src/workspace/print-host';
 import { FramedWorkspace, type FramedWorkspaceParameters, type FramedWorkspacePicture } from '../src/workspace/framed-workspace';
 import { NAMED_VIEW_DIRECTIONS } from '../src/screenshot-view';
 import type { WorkspaceData, WorkspaceHandle, WorkspaceSceneKind, WorkspaceSceneRender, WorkspaceSpec } from '../src/workspace/workspace';
@@ -160,6 +162,14 @@ let page: {
   answer: unknown;
   queries: { id: string; args: unknown; signal: AbortSignal | undefined }[];
   outputs: { id: string; args: unknown }[];
+  /** The files handed the user (`deliver`) and what each came to (a function is called); the text copied, and what copying does (a function is called with it). */
+  saves: { blob: Blob; name: string; filters: DesktopFileFilter[] }[];
+  delivery: unknown;
+  copies: string[];
+  copying: unknown;
+  /** The documents printed (`print`), each with the signal that ends it, and what each came to (a function is called with the request and the signal). */
+  prints: { request: PrintRequest; signal: AbortSignal }[];
+  printing: unknown;
   draws: unknown[][];
   selectionReads: number;
   selectionClears: number;
@@ -325,11 +335,28 @@ let picks: WorkspacePicks;
 async function register(
   permissions: readonly WorkspacePermission[] = [],
   spec: WorkspaceSpec = SHEETS,
-  options: { documents?: boolean; parts?: boolean; model?: boolean } = {},
+  options: { documents?: boolean; parts?: boolean; model?: boolean; out?: boolean } = {},
 ): Promise<void> {
   workspace = host.register(spec, FramedWorkspace.module({
     url: URL,
     permissions,
+    // The ways out of the frame the page lends: a file handed the user, text copied, a document printed.
+    ...(options.out === false ? {} : {
+      deliver: async (blob: Blob, name: string, filters: DesktopFileFilter[]) => {
+        page.saves.push({ blob, name, filters });
+        return (typeof page.delivery === 'function' ? page.delivery() : page.delivery) as DeliveryResult;
+      },
+      copyText: async (text: string) => {
+        page.copies.push(text);
+        if (typeof page.copying === 'function') {
+          await page.copying(text);
+        }
+      },
+      print: async (request: PrintRequest, signal: AbortSignal) => {
+        page.prints.push({ request, signal });
+        return (typeof page.printing === 'function' ? page.printing(request, signal) : page.printing) as PrintOutcome;
+      },
+    }),
     ...(options.parts === false ? {} : {
       parts: {
         picking: () => page.picker !== null,
@@ -466,7 +493,7 @@ beforeEach(async () => {
   document.body.appendChild(container);
   page = {
     file: '/ws/parts/bracket.fluid.js', kind: 'part', facts: ['sheetMetal'], selected: [], selectionListeners: [], answer: null,
-    queries: [], outputs: [], draws: [], selectionReads: 0, selectionClears: 0, subscriptions: 0, picksStarted: 0, picksEnded: 0,
+    queries: [], outputs: [], saves: [], delivery: 'saved', copies: [], copying: null, prints: [], printing: 'printed', draws: [], selectionReads: 0, selectionClears: 0, subscriptions: 0, picksStarted: 0, picksEnded: 0,
     documents: { [JOB]: '{"model":"../parts/bracket.fluid.js"}' }, documentReads: [], documentWrites: [],
     pickRequests: [], picker: null, picked: PICKED, holdPicker: false, pickerCancels: 0, describes: [], description: DESCRIPTION,
     pictures: [], png: PNG, parameterReads: 0, parameters: PARAMETERS,
@@ -1158,6 +1185,20 @@ async function fresh(grant: readonly WorkspacePermission[], onDocument = false):
   return { own, token };
 }
 
+/** As {@link fresh} with no permission, the frame then given the focus as a click into it gives it. */
+async function focused(): Promise<{ own: Window; token: string }> {
+  const greeted = await fresh([]);
+  frame()!.focus();
+  return greeted;
+}
+
+/** The answer to a request of `method`, once its handler is done. */
+async function asked(own: Window, token: string, method: string, params: unknown): Promise<any> {
+  const id = request(own, token, method, params);
+  await settle();
+  return responseTo(id);
+}
+
 /**
  * One case for every row of FRAME_METHODS: params the method takes, what to
  * do first, how the test knows the call reached the page, and whether the
@@ -1174,6 +1215,10 @@ const METHOD_CASES: Record<string, {
   'state.set': { params: { key: 'fold', value: true }, reached: () => memory().state?.frame?.fold === true },
   'session.set': { params: { key: 'zoom', value: 2 }, reached: () => workspace.session().get<any>('frame', null)?.zoom === 2 },
   'outputs.open': { params: { id: 'flat-pattern', args: { part: 's1' } }, reached: () => page.outputs.length === 1 },
+  // Each from a click in the workspace: its frame has the focus.
+  'files.save': { params: { name: 'cuts.csv', text: 'a,b' }, before: () => frame()!.focus(), reached: () => page.saves.length === 1 },
+  'clipboard.write': { params: { text: 'a,b' }, before: () => frame()!.focus(), reached: () => page.copies.length === 1 },
+  'page.print': { params: { html: '<p>Quote</p>' }, before: () => frame()!.focus(), reached: () => page.prints.length === 1 },
   'data.query': { params: { provider: 'flat-patterns', args: {} }, reached: () => page.queries.length === 1 },
   'selection.get': { reached: () => page.selectionReads === 1 },
   'selection.clear': { reached: () => page.selectionClears === 1 },
@@ -1583,6 +1628,257 @@ describe('FramedWorkspace: outputs.open', () => {
       expect(responseTo(request(own, token, 'outputs.open', params)), `row ${at}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
     }
     expect(page.outputs).toEqual([]);
+  });
+});
+
+describe('FramedWorkspace: files.save and clipboard.write', () => {
+  /** The bytes of a file handed the user. */
+  const bytesOf = async (blob: Blob) => [...new Uint8Array(await blob.arrayBuffer())];
+
+  it('saves text as UTF-8 and base64 as the bytes it holds, under the name, the type and the file types given, with no permission', async () => {
+    const { own, token } = await focused();
+    const filters = [{ name: 'Spreadsheets', extensions: ['csv', 'tsv'] }, { name: 'Any file', extensions: ['*'] }];
+    expect(await asked(own, token, 'files.save', { name: 'cuts.csv', mime: 'text/csv', text: 'Länge,1\n', filters }))
+      .toMatchObject({ ok: true, result: { result: 'saved' } });
+    expect(await asked(own, token, 'files.save', { name: 'sheet.bin', base64: btoa('\u0000\u00ff\u0010') }))
+      .toMatchObject({ ok: true, result: { result: 'saved' } });
+    expect(await asked(own, token, 'files.save', { name: 'notes.txt', text: '' })).toMatchObject({ ok: true });
+    expect(page.saves.map(({ blob, name, filters: types }) => ({ name, type: blob.type, filters: types }))).toEqual([
+      { name: 'cuts.csv', type: 'text/csv', filters },
+      { name: 'sheet.bin', type: 'application/octet-stream', filters: [] },
+      { name: 'notes.txt', type: 'text/plain;charset=utf-8', filters: [] },
+    ]);
+    expect(await bytesOf(page.saves[0].blob)).toEqual([...new TextEncoder().encode('Länge,1\n')]);
+    expect(await bytesOf(page.saves[1].blob)).toEqual([0, 255, 16]);
+    expect(page.saves[2].blob.size).toBe(0);
+  });
+
+  it('tells the frame what the Save dialog came to: saved, downloaded or cancelled; a file that was not written is failed', async () => {
+    const { own, token } = await focused();
+    for (const outcome of ['saved', 'downloaded', 'cancelled'] as const) {
+      page.delivery = outcome;
+      expect(await asked(own, token, 'files.save', { name: 'a.txt', text: 'a' })).toMatchObject({ ok: true, result: { result: outcome } });
+    }
+    page.delivery = 'failed';
+    expect((await asked(own, token, 'files.save', { name: 'a.txt', text: 'a' })).error)
+      .toEqual({ code: 'failed', message: 'files.save: the file could not be written.' });
+    page.delivery = () => Promise.reject(new Error('The disk is full.'));
+    expect((await asked(own, token, 'files.save', { name: 'a.txt', text: 'a' })).error).toEqual({ code: 'failed', message: 'The disk is full.' });
+    expect(page.saves).toHaveLength(5);
+  });
+
+  it('offers the name as a base name: no folder, no control character, none a system refuses, cut with its extension kept', async () => {
+    const { own, token } = await focused();
+    const names: [string, string][] = [
+      ['../../etc/passwd', 'passwd'],
+      ['C:\\Users\\me\\cuts.csv', 'cuts.csv'],
+      ['a\u0000b\u001fc\u007f\u0085.csv', 'abc.csv'],
+      ['what? <yes>: "no" | *.csv', 'what_ _yes__ _no_ _ _.csv'],
+      ['  report.txt. . ', 'report.txt'],
+      ['.gitignore', '.gitignore'],
+      ['x\ud800y.txt', 'xy.txt'],
+      [`${'n'.repeat(300)}.csv`, `${'n'.repeat(196)}.csv`],
+      ['\u{1f600}'.repeat(250), '\u{1f600}'.repeat(200)],
+      [`${'n'.repeat(300)}.${'e'.repeat(20)}`, 'n'.repeat(200)],
+    ];
+    for (const [name] of names) {
+      expect(await asked(own, token, 'files.save', { name, text: 'a' }), name).toMatchObject({ ok: true });
+    }
+    expect(page.saves.map(save => save.name)).toEqual(names.map(([, offered]) => offered));
+    // Nothing left to offer is no name.
+    for (const name of ['', '   ', '.', '..', 'parts/', 'C:\\', '\u0000', 7, null]) {
+      expect((await asked(own, token, 'files.save', { name, text: 'a' })).error.code, String(name)).toBe('bad-params');
+    }
+    expect(page.saves).toHaveLength(names.length);
+  });
+
+  it('saves and copies only while the workspace\'s frame has the focus: otherwise denied, and nothing is handed out', async () => {
+    const { own, token } = await fresh([]);
+    document.body.appendChild(document.createElement('button')).focus();
+    expect((await asked(own, token, 'files.save', { name: 'a.txt', text: 'a' })).error)
+      .toEqual({ code: 'denied', message: 'files.save saves only from a click in the workspace.' });
+    expect((await asked(own, token, 'clipboard.write', { text: 'a' })).error)
+      .toEqual({ code: 'denied', message: 'clipboard.write copies only from a click in the workspace.' });
+    // The workspace's own title bar holding the focus is not its frame either.
+    ref<HTMLButtonElement>('fit').focus();
+    expect((await asked(own, token, 'files.save', { name: 'a.txt', text: 'a' })).error.code).toBe('denied');
+    expect(page.saves).toEqual([]);
+    expect(page.copies).toEqual([]);
+    frame()!.focus();
+    expect(await asked(own, token, 'files.save', { name: 'a.txt', text: 'a' })).toMatchObject({ ok: true });
+    expect(await asked(own, token, 'clipboard.write', { text: 'a' })).toMatchObject({ ok: true, result: null });
+  });
+
+  it('saves one file at a time for the workspace: another while a Save dialog is up is busy', async () => {
+    const { own, token } = await focused();
+    let finish!: (outcome: DeliveryResult) => void;
+    page.delivery = () => new Promise<DeliveryResult>((resolve) => {
+      finish = resolve;
+    });
+    const first = request(own, token, 'files.save', { name: 'a.txt', text: 'a' });
+    await settle();
+    expect((await asked(own, token, 'files.save', { name: 'b.txt', text: 'b' })).error)
+      .toEqual({ code: 'busy', message: 'files.save: a file is being saved already.' });
+    expect(responses().some(response => response.id === first)).toBe(false);
+    finish('cancelled');
+    await settle();
+    expect(responseTo(first)).toMatchObject({ ok: true, result: { result: 'cancelled' } });
+    page.delivery = 'saved';
+    expect(await asked(own, token, 'files.save', { name: 'b.txt', text: 'b' })).toMatchObject({ ok: true, result: { result: 'saved' } });
+    expect(page.saves.map(save => save.name)).toEqual(['a.txt', 'b.txt']);
+  });
+
+  it('answers bad-params for a file it does not read, and saves nothing', async () => {
+    const { own, token } = await focused();
+    const type = (fields: object) => ({ name: 'a.txt', text: 'a', ...fields });
+    const bad: unknown[] = [
+      undefined, {}, { text: 'a' }, { name: 'a.txt' }, { name: 'a.txt', text: 'a', base64: 'YQ==' }, { name: 'a.txt', text: 7 },
+      { name: 'a.bin', base64: 'not base64!' }, { name: 'a.bin', base64: 'data:text/plain;base64,YQ==' }, { name: 'a.bin', base64: 7 },
+      type({ mime: 'text' }), type({ mime: 7 }), type({ mime: 'text/plain\r\nX-Other: 1' }), type({ path: '/etc' }),
+      type({ filters: 'csv' }), type({ filters: Array(FRAME_MAX_FILE_FILTERS + 1).fill({ name: 'A', extensions: ['a'] }) }),
+      type({ filters: [{ name: 'CSV', extensions: ['.csv'] }] }), type({ filters: [{ name: 'CSV', extensions: ['*.csv'] }] }),
+      type({ filters: [{ name: '', extensions: ['csv'] }] }), type({ filters: [{ name: 'CSV', extensions: [] }] }),
+      type({ filters: [{ name: 'CSV', extensions: 'csv' }] }), type({ filters: [{ name: 'CSV', extensions: ['csv'], more: true }] }),
+      // More than a file may hold: as UTF-8, and as base64, which is refused before it is decoded.
+      { name: 'a.txt', text: '\u00e9'.repeat(FRAME_MAX_SAVE_BYTES / 2 + 1) },
+      { name: 'a.bin', base64: 'A'.repeat(Math.ceil(FRAME_MAX_SAVE_BYTES / 3) * 4 + 4) },
+    ];
+    for (const [at, params] of bad.entries()) {
+      expect(await asked(own, token, 'files.save', params), `row ${at}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    }
+    expect(page.saves).toEqual([]);
+    // A type with its parameters, and a file type of several extensions, read.
+    expect(await asked(own, token, 'files.save', type({ mime: 'text/csv; charset=utf-8', filters: [{ name: 'Archives', extensions: ['tar.gz', 'zip'] }] })))
+      .toMatchObject({ ok: true });
+  });
+
+  it('copies the text it is given from the app\'s page; refuses what it does not read, and tells a copy that failed', async () => {
+    const { own, token } = await focused();
+    expect(await asked(own, token, 'clipboard.write', { text: 'Länge,1\n' })).toMatchObject({ ok: true, result: null });
+    expect(page.copies).toEqual(['Länge,1\n']);
+    for (const params of [undefined, {}, { text: 7 }, { text: 'a', html: '<b>a</b>' }, { text: '\u00e9'.repeat(FRAME_MAX_CLIPBOARD_BYTES / 2 + 1) }]) {
+      expect((await asked(own, token, 'clipboard.write', params)).error.code).toBe('bad-params');
+    }
+    expect(page.copies).toHaveLength(1);
+    // As a browser's clipboard refuses (a DOMException, an Error there; jsdom's is not one).
+    page.copying = () => Promise.reject(Object.assign(new Error('Document is not focused.'), { name: 'NotAllowedError' }));
+    expect((await asked(own, token, 'clipboard.write', { text: 'a' })).error).toEqual({ code: 'failed', message: 'Document is not focused.' });
+  });
+
+  it('refuses both on a page that lends no way out of the frame', async () => {
+    workspace.dispose();
+    await register([], SHEETS, { out: false });
+    const own = open();
+    const token = hello(own);
+    frame()!.focus();
+    expect((await asked(own, token, 'files.save', { name: 'a.txt', text: 'a' })).error)
+      .toEqual({ code: 'failed', message: 'files.save: this FluidCAD cannot save files here.' });
+    expect((await asked(own, token, 'clipboard.write', { text: 'a' })).error)
+      .toEqual({ code: 'failed', message: 'clipboard.write: this FluidCAD cannot copy here.' });
+    expect((await asked(own, token, 'page.print', { html: '<p>Quote</p>' })).error)
+      .toEqual({ code: 'failed', message: 'page.print: this FluidCAD cannot print here.' });
+  });
+});
+
+describe('FramedWorkspace: page.print', () => {
+  /** A print the page holds open until the test ends it: what it came to, or why it failed. */
+  function held(): { end(outcome: PrintOutcome | Error): void } {
+    let end!: (outcome: PrintOutcome | Error) => void;
+    page.printing = (_request: PrintRequest, signal: AbortSignal) => new Promise<PrintOutcome>((resolve, reject) => {
+      end = outcome => (outcome instanceof Error ? reject(outcome) : resolve(outcome));
+      signal.addEventListener('abort', () => reject(new Error('The workspace closed before the print was over.')));
+    });
+    return { end: outcome => end(outcome) };
+  }
+
+  it('hands the page\'s print host the document, its title on one line and pdf, and tells the frame what the print came to', async () => {
+    const { own, token } = await focused();
+    for (const outcome of ['printed', 'cancelled', 'saved', 'closed'] as const) {
+      page.printing = outcome;
+      expect(await asked(own, token, 'page.print', { html: '<p>Quote</p>', title: 'Quote', pdf: outcome === 'saved' }))
+        .toMatchObject({ ok: true, result: { result: outcome } });
+    }
+    expect(await asked(own, token, 'page.print', { html: '<p>Quote</p>', title: `  Quote\n for\tAcme ${'x'.repeat(300)}` })).toMatchObject({ ok: true });
+    expect(await asked(own, token, 'page.print', { html: '<p>Quote</p>', title: ' \n ' })).toMatchObject({ ok: true });
+    expect(await asked(own, token, 'page.print', { html: '<p>Quote</p>', title: null })).toMatchObject({ ok: true });
+    expect(page.prints.map(print => print.request)).toEqual([
+      { html: '<p>Quote</p>', title: 'Quote', pdf: false },
+      { html: '<p>Quote</p>', title: 'Quote', pdf: false },
+      { html: '<p>Quote</p>', title: 'Quote', pdf: true },
+      { html: '<p>Quote</p>', title: 'Quote', pdf: false },
+      { html: '<p>Quote</p>', title: `Quote for Acme ${'x'.repeat(300)}`.slice(0, 200), pdf: false },
+      { html: '<p>Quote</p>', title: null, pdf: false },
+      { html: '<p>Quote</p>', title: null, pdf: false },
+    ]);
+  });
+
+  it('prints only while the workspace\'s frame has the focus: otherwise denied, and nothing is printed', async () => {
+    const { own, token } = await fresh([]);
+    document.body.appendChild(document.createElement('button')).focus();
+    expect((await asked(own, token, 'page.print', { html: '<p>Quote</p>' })).error)
+      .toEqual({ code: 'denied', message: 'page.print prints only from a click in the workspace.' });
+    ref<HTMLButtonElement>('fit').focus();
+    expect((await asked(own, token, 'page.print', { html: '<p>Quote</p>' })).error.code).toBe('denied');
+    expect(page.prints).toEqual([]);
+  });
+
+  it('answers bad-params for a document it does not read, and prints nothing', async () => {
+    const { own, token } = await focused();
+    const bad: unknown[] = [
+      undefined, {}, { html: '' }, { html: ' \n ' }, { html: 7 }, { html: '<p>a</p>', title: 7 }, { html: '<p>a</p>', pdf: 'yes' },
+      { html: '<p>a</p>', script: 'print()' }, { html: '\u00e9'.repeat(FRAME_MAX_PRINT_BYTES / 2 + 1) },
+    ];
+    for (const [at, params] of bad.entries()) {
+      expect(await asked(own, token, 'page.print', params), `row ${at}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    }
+    expect(page.prints).toEqual([]);
+  });
+
+  it('prints one document at a time for the workspace, answers when the dialog closes, and gives the keyboard back to the frame', async () => {
+    const { own, token } = await focused();
+    const print = held();
+    const first = request(own, token, 'page.print', { html: '<p>One</p>' });
+    await settle();
+    expect((await asked(own, token, 'page.print', { html: '<p>Two</p>' })).error).toEqual({ code: 'busy', message: 'page.print: a print is open already.' });
+    expect(responses().some(response => response.id === first)).toBe(false);
+    // The print dialog took the keyboard.
+    document.body.appendChild(document.createElement('button')).focus();
+    print.end('closed');
+    await settle();
+    expect(responseTo(first)).toMatchObject({ ok: true, result: { result: 'closed' } });
+    expect(document.activeElement).toBe(frame());
+    page.printing = 'printed';
+    expect(await asked(own, token, 'page.print', { html: '<p>Two</p>' })).toMatchObject({ ok: true, result: { result: 'printed' } });
+    expect(page.prints.map(({ request: { html } }) => html)).toEqual(['<p>One</p>', '<p>Two</p>']);
+  });
+
+  it('tells a print that failed as failed, with its sentence, and prints again after', async () => {
+    const { own, token } = await focused();
+    const print = held();
+    const id = request(own, token, 'page.print', { html: '<p>One</p>' });
+    await settle();
+    print.end(new Error('The print did not start in 60 seconds.'));
+    await settle();
+    expect(responseTo(id).error).toEqual({ code: 'failed', message: 'The print did not start in 60 seconds.' });
+    page.printing = 'printed';
+    expect(await asked(own, token, 'page.print', { html: '<p>Two</p>' })).toMatchObject({ ok: true });
+  });
+
+  it('ends the print when the workspace closes; opened again, it prints anew', async () => {
+    const { own, token } = await focused();
+    held();
+    request(own, token, 'page.print', { html: '<p>One</p>' });
+    await settle();
+    const { signal } = page.prints[0];
+    expect(signal.aborted).toBe(false);
+    workspace.setOpen(false);
+    expect(signal.aborted).toBe(true);
+    await settle();
+    const again = open();
+    const next = hello(again);
+    frame()!.focus();
+    page.printing = 'printed';
+    expect(await asked(again, next, 'page.print', { html: '<p>Two</p>' })).toMatchObject({ ok: true, result: { result: 'printed' } });
   });
 });
 
@@ -3285,6 +3581,7 @@ describe('the frame bridge', () => {
   it('names every method and event of the protocol once, each with its permission', () => {
     expect(Object.fromEntries(Object.entries(FRAME_METHODS).map(([name, gate]) => [name, gate.permission]))).toEqual({
       'workspace.close': null, 'command.set': null, 'state.set': null, 'session.set': null, 'outputs.open': null,
+      'files.save': null, 'clipboard.write': null, 'page.print': null,
       'data.query': 'scene:read',
       'selection.get': 'selection', 'selection.clear': 'selection', 'model.highlight': 'selection', 'model.pick': 'selection', 'model.endPick': 'selection',
       'document.read': null, 'document.write': null,

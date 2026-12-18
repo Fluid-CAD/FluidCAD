@@ -84,6 +84,7 @@ import { commandRegistry } from './workspace/commands';
 import { ContributedWorkspaces } from './workspace/contributed-workspaces';
 import { DocumentWorkspaces } from './workspace/document-workspaces';
 import { PackageToolbar } from './workspace/package-toolbar';
+import { PrintHost } from './workspace/print-host';
 import type { WorkspaceHandle } from './workspace/workspace';
 import { TabFeatureService, type TabPlace } from './interactive/create-feature/tab-service';
 import { FlangeFeatureService } from './interactive/create-feature/flange-service';
@@ -3368,6 +3369,13 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
   sceneKind: () => sceneDocument.current?.kind ?? null,
   sceneFacts: () => sceneFacts,
   openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),
+  // A workspace hands the user a file it made as the Export dialog does (the
+  // desktop's Save dialog, a browser's download), copies text from the app's
+  // page, and prints a document of its own alone (the shell's native print,
+  // a browser's from a hidden frame): the frame's sandbox can do none of it.
+  deliver: (blob, name, filters) => deliverFile(blob, name, filters),
+  copyText: text => navigator.clipboard.writeText(text),
+  print: (request, signal) => new PrintHost().print(request, signal),
   toolbar: new PackageToolbar(navbar, commandRegistry),
   // A workspace a document's tab opened reads and writes that file through the
   // routes the editor uses: the editor's buffer and the file watcher see a

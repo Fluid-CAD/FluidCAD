@@ -33,6 +33,9 @@ async function start(): Promise<void> {
   await workspace.request('state.set', { key: 'fold', value: { open: true } });
   await workspace.request('session.set', { key: 'zoom', value: 2 });
   await workspace.request('outputs.open', { id: '@acme/nest:sheets-dxf', args: { layer: 'cut' } });
+  const saved: 'saved' | 'downloaded' | 'cancelled' = (await workspace.request('files.save', { name: 'cuts.csv', mime: 'text/csv', text: 'a,b' })).result;
+  await workspace.request('clipboard.write', { text: 'a,b' });
+  const printed: 'printed' | 'cancelled' | 'saved' | 'closed' = (await workspace.request('page.print', { html: '<p>Quote</p>', title: 'Quote' })).result;
   const answer: unknown = await workspace.request('data.query', { provider: '@acme/nest:sheets', args: { gap: 2 } });
   const selected = await workspace.request('selection.get');
   const face: 'face' | 'edge' = selected[0].sub.type;
@@ -58,7 +61,7 @@ async function start(): Promise<void> {
   await workspace.request('model.screenshot', { width: 64, height: 64, model: handle.model });
   await workspace.request('model.parameters', { model: handle.model });
   await workspace.request('model.release', { model: handle.model });
-  void [closed, answer, face, instance, chosen, thumbnail, png, length];
+  void [closed, saved, printed, answer, face, instance, chosen, thumbnail, png, length];
 
   // Every member.
   const fold: boolean = workspace.state.get('fold', false);
@@ -66,6 +69,12 @@ async function start(): Promise<void> {
   await workspace.state.set('fold', !fold);
   await workspace.session.set('zoom', zoom);
   await workspace.command('grid').set({ pressed: true });
+  const { result } = await workspace.files.save({ name: 'sheet.png', base64: 'iVBORw0KGgo=', filters: [{ name: 'Pictures', extensions: ['png'] }] });
+  if (result === 'cancelled') {
+    await workspace.clipboard.write('cancelled');
+  }
+  const quote = await workspace.print({ html: '<!doctype html><p>Quote</p>', pdf: true });
+  void (quote.result === 'closed');
   const opened = await workspace.document.read();
   await workspace.document.write(opened.text);
   const again = await workspace.parts.pick({ kinds: ['assembly'] });
@@ -136,6 +145,12 @@ async function mistakes(): Promise<void> {
   await workspace.request('workspace.close', {});
   // @ts-expect-error: a highlight's kind is a face or an edge
   await workspace.request('model.highlight', { entries: [{ shapeId: 's1', kind: 'vertex', index: 0 }] });
+  // @ts-expect-error: a file is text or base64, not both
+  await workspace.files.save({ name: 'a.txt', text: 'a', base64: 'YQ==' });
+  // @ts-expect-error: a file has content
+  await workspace.files.save({ name: 'a.txt' });
+  // @ts-expect-error: a print is of a document
+  await workspace.print({ title: 'Quote' });
   // @ts-expect-error: a view is one of the named sides
   await workspace.model.screenshot({ width: 64, height: 64, view: 'isometric' });
   // @ts-expect-error: no such event

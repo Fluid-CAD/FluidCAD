@@ -1,7 +1,7 @@
 ---
 id: concepts/providers-and-outputs
 title: "Providers and outputs — questions a package answers about any model, and the files it writes from the answers"
-summary: "A provider is a named question the engine answers about the rendered scene (defineProvider: id, compute(context, args), args, fact, dispose), its answer plain JSON; an output is a kind of file written from one provider's answer (defineOutput: id, title, formats, from, write, options, scenes), offered by the Export dialog, fluidcad export <format> --output <id>, and the MCP export tool. Both come from fluidcad/sdk and live in a package's providers/ folder as *.provider.js modules that export them; the engine registers what they export, keyed by the package name (@acme/parts-summary:parts), and loads them whenever a project that can use the package is open (pins, the newest library version not pinned, the open package), so a model never imports them. Errors: ProviderArgsError (a 400 in the asker's words), OutputRefusal (400 or 422). A provider reads context.model (ProviderModel: kind 'part' | 'assembly', unit, parts() with id, name, file, material, properties, configuration and solids, solids() outside every part, an assembly's instances() and occurrences()) and measures with fluidcad/sdk/kernel; context.scene is the engine's scene, unstable. It cannot read instance poses, another provider's answer, volume, or a material's name and density. A package with providers packs with minEngine 0.2.0 or later; one that reads context.model needs 0.3.0."
+summary: "A provider is a named question the engine answers about the rendered scene (defineProvider: id, compute(context, args), args, fact, dispose), its answer plain JSON; an output is a kind of file written from one provider's answer (defineOutput: id, title, formats, from, write, options, scenes), offered by the Export dialog, fluidcad export <format> --output <id>, and the MCP export tool. Both come from fluidcad/sdk and live in a package's providers/ folder as *.provider.js modules that export them; the engine registers what they export, keyed by the package name (@acme/parts-summary:parts), and loads them whenever a project that can use the package is open (pins, the newest library version not pinned, the open package), so a model never imports them. Errors: ProviderArgsError (a 400 in the asker's words), OutputRefusal (400 or 422). A provider reads context.model (ProviderModel: kind 'part' | 'assembly', unit, parts() with id, name, file, material, properties, configuration and solids, solids() outside every part, an assembly's instances() and occurrences()) and measures with fluidcad/sdk/kernel (bounding boxes, ShapeOps.orientedBox, ShapeProps.volume, area, centroid, Mesh.of); context.scene is the engine's scene, unstable. It cannot read instance poses, another provider's answer, or a material's name and density (so no mass). A package with providers packs with minEngine 0.2.0 or later; one that reads context.model or the kernel's measures needs 0.3.0."
 tags: [concept, sdk, package, provider, output, export, query, csv]
 seeAlso: [api/define-provider, api/define-output, concepts/packages, concepts/custom-features, concepts/flat-pattern, api/sdk-kernel, api/sdk-occt, concepts/units]
 ---
@@ -171,8 +171,12 @@ type ProviderOccurrence = { id: string; name: string; assembly: string; parent: 
   other values (another configuration, other parameters) it is another
   part. Count instances by `instance.part`.
 - The solids are kernel `Solid`s: `fluidcad/sdk/kernel` measures them
-  (`ShapeOps.getExactBoundingBox(solid)`, `ShapeOps.unionBoundingBoxes(boxes)`).
-  The model owns them: a provider never disposes one.
+  ([[api/sdk-kernel]], Measuring): `ShapeOps.getExactBoundingBox(solid)` and
+  `ShapeOps.unionBoundingBoxes(boxes)` along the world axes,
+  `ShapeOps.orientedBox(solid)` the smallest turned box (`size` longest
+  first, `axes`, `center`), `ShapeProps.volume`, `area` and `centroid`,
+  and `Mesh.of(solid)` the triangles. The model owns the solids: a provider
+  never disposes one.
 - `context.scene` is still given: the engine's scene, unstable like the
   kernel ([[api/sdk-kernel]]), for what the model does not reach.
 
@@ -182,9 +186,8 @@ Not readable from a provider today:
 - **Another provider's answer.** `compute` gets no way to ask
   `flat-patterns`, and an output's `from` must be a provider of its own
   package: pack refuses one from elsewhere.
-- **Volume, area, mass.** The kernel doesn't measure them; raw OpenCascade
-  ([[api/sdk-occt]]) does, at its risk.
-- A material's name and density: a part's `material` is its id only.
+- A material's name and density: a part's `material` is its id only, so
+  a provider can't work out a mass.
 
 ## Packing
 
@@ -210,6 +213,7 @@ load. Set "minEngine" in the package block to 0.2.0 or later, then try
 again." With no `minEngine` and no `engine` pin, the packing engine is the
 `minEngine`; an engine older than 0.2.0 that packs is its own floor.
 
-**A provider that reads `context.model`** (or the model a `fact` is told)
-needs FluidCAD 0.3.0 (`SDK_MINOR` 3). Pack cannot tell from the module's
-exports, so the package block sets `"minEngine": "0.3.0"` itself.
+**A provider that reads `context.model`** (or the model a `fact` is told),
+or measures with `ShapeOps.orientedBox`, `ShapeProps` or `Mesh.of`, needs
+FluidCAD 0.3.0 (`SDK_MINOR` 3). Pack cannot tell from the module's exports,
+so the package block sets `"minEngine": "0.3.0"` itself.

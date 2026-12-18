@@ -47,17 +47,16 @@ The repository's tested example is `server/tests/fixtures/parts-summary-project/
 - `model.solids()`: the solids outside every `part()`.
 - `model.instances()`: an assembly's inserted parts, nested ones and replicas included: `{ id, name, owner, part, replica }`. `part` is the very object `parts()` lists, so count instances by it.
 - `model.occurrences()`: an assembly's sub-assemblies: `{ id, name, assembly, parent }`.
-- `ShapeOps.getExactBoundingBox(solid)` and `ShapeOps.unionBoundingBoxes(boxes)`; `getBoundingBox` is padded. Never dispose a solid of the model.
+- Measure with `fluidcad/sdk/kernel` (`read_doc api/sdk-kernel`, Measuring), in the model's unit: `ShapeOps.getExactBoundingBox(solid)` and `ShapeOps.unionBoundingBoxes(boxes)` along the world axes (`getBoundingBox` is padded); `ShapeOps.orientedBox(solid, { deflection? })`, the smallest turned box (`size` longest first, `axes`, `center`), what a board is cut from; `ShapeProps.volume(solid)` (unit³), `ShapeProps.area(shape)` (unit²), `ShapeProps.centroid(solid)`; `Mesh.of(shape, { deflection? })` for the triangles. A size across curved sides reads short by up to the deflection on each side. Never dispose a solid of the model.
 - `context.scene` is the engine's own scene, unstable like the kernel: reach for it only for what the model lacks, and say so.
 
 What it can't, and what to tell the user instead of working around it:
 
 - **Where an instance sits.** Poses and mates are not in the model.
 - **Another provider.** `compute` can't ask `flat-patterns`; an output writes only from its own package's providers.
-- **Volume, area, mass.** Not in the kernel. Raw OpenCascade (`fluidcad/sdk/occt`, `read_doc api/sdk-occt`) can, at its risk: say so before using it.
-- **A material's name or density.** A part's `material` is its id.
+- **A material's name or density**, so no mass. A part's `material` is its id.
 
-A provider that reads `context.model` needs FluidCAD 0.3.0: set `"minEngine": "0.3.0"` in the package block, since pack cannot tell.
+A provider that reads `context.model`, or measures with `orientedBox`, `ShapeProps` or `Mesh.of`, needs FluidCAD 0.3.0: set `"minEngine": "0.3.0"` in the package block, since pack cannot tell.
 
 ## Checks
 

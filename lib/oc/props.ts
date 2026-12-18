@@ -1,7 +1,9 @@
 import type { GProp_GProps, TopoDS_Shape } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
 import type { Shape } from "../common/shape.js";
+import type { Solid } from "../common/solid.js";
 import { ShapeOps } from "./shape-ops.js";
+import type { Vec3 } from "./oriented-box.js";
 
 /** A solid's mass properties, what a part's totals add up. */
 export interface SolidProperties {
@@ -41,6 +43,11 @@ export type OwnerMeasure = { kind: 'surface'; area: number } | { kind: 'curve'; 
 /** A volume and the centre of it. */
 export type VolumeIntegral = { volume: number; centroid: { x: number; y: number; z: number } };
 
+/**
+ * Measures of a shape: what the Properties panel and the measure tools
+ * read. `volume`, `area` and `centroid` are the ones `fluidcad/sdk/kernel`
+ * documents; the rest take raw shapes and are the engine's own.
+ */
 export class ShapeProps {
 
   /** The relative error the eps-driven integration of {@link integrateVolume} refines to. */
@@ -52,6 +59,29 @@ export class ShapeProps {
    * tried, in milliseconds.
    */
   private static readonly VOLUME_CHECK_EPS = 1e-2;
+
+  /**
+   * The volume of a solid, in its unit cubed (mm³ for a model in mm): the
+   * measure the Properties panel shows, the middle of three integrations
+   * ({@link integrateVolume}).
+   */
+  static volume(solid: Solid): number {
+    return ShapeProps.integrateVolume(solid.getShape()).volume;
+  }
+
+  /**
+   * The area of every face of a shape, in its unit squared: a solid's
+   * whole skin, a surface's or a face's area; 0 for an edge.
+   */
+  static area(shape: Shape): number {
+    return ShapeProps.surfaceArea(shape.getShape());
+  }
+
+  /** The centre of a solid's volume, `[x, y, z]` in its unit, by the same integration as {@link volume}. */
+  static centroid(solid: Solid): Vec3 {
+    const { centroid } = ShapeProps.integrateVolume(solid.getShape());
+    return [centroid.x, centroid.y, centroid.z];
+  }
 
   /** {@link OwnerMeasure} of the shape a face or an edge was picked on; undefined for a solid or anything else. */
   static ownerMeasure(owner: Shape): OwnerMeasure | undefined {

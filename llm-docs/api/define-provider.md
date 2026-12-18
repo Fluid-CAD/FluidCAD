@@ -55,7 +55,9 @@ class ProviderArgsError extends Error {      // name 'ProviderArgsError': a 400 
 What `context.model` holds (`ProviderModel`, `ProviderPart`,
 `ProviderInstance`, `ProviderOccurrence`) and what a provider cannot read
 yet, with a whole provider and output: [[concepts/providers-and-outputs]].
-A provider that reads the model needs FluidCAD 0.3.0: its package block sets
+How it measures the model's solids (bounding boxes, `ShapeOps.orientedBox`,
+`ShapeProps`, `Mesh.of`): [[api/sdk-kernel]]. A provider that reads the
+model or those measures needs FluidCAD 0.3.0: its package block sets
 `"minEngine": "0.3.0"`, since pack cannot tell.
 
 ## Asking it

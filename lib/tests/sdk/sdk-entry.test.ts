@@ -66,9 +66,9 @@ describe("the fluidcad/sdk entry points", () => {
     expect(Object.isFrozen(SDK_REVISION_SINCE)).toBe(true);
   });
 
-  it("keep the unstable kernel to the surface the standoff builds with, and the wrappers raw shapes come back into", () => {
+  it("keep the unstable kernel to the surface the standoff builds with, the wrappers raw shapes come back into, and what a provider measures with", () => {
     expect(Object.keys(kernel).sort()).toEqual([
-      "BodyShape", "BooleanOps", "Edge", "Face", "Primitives", "Shape", "ShapeFactory", "ShapeOps", "Sheet", "Solid", "Vertex", "Wire",
+      "BodyShape", "BooleanOps", "Edge", "Face", "Mesh", "Primitives", "Shape", "ShapeFactory", "ShapeOps", "ShapeProps", "Sheet", "Solid", "Vertex", "Wire",
     ]);
   });
 

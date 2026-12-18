@@ -114,7 +114,7 @@ A part:
 
 An instance is `{ id, name, owner, part, replica }`: its id, its name (the part's, or what `.name()` gave it), the sub-assembly it sits in (`owner`, an occurrence's id, `''` at the top), the part it inserts (the same object `model.parts()` lists, so count instances by it), and whether `replicate()` made it. An occurrence is `{ id, name, assembly, parent }`: its id, its name, the name of the `assembly()` it inserts, and the occurrence it sits in (`''` at the top).
 
-The solids are the kernel's `Solid` wrappers, so `fluidcad/sdk/kernel` measures them: `ShapeOps.getExactBoundingBox(solid)` is the box round one, and `ShapeOps.unionBoundingBoxes(boxes)` the box round several. The model owns them: never dispose one.
+The solids are the kernel's `Solid` wrappers, so `fluidcad/sdk/kernel` [measures them](/docs/custom-features/geometry#measuring): `ShapeOps.getExactBoundingBox(solid)` is the box round one along the world axes, and `ShapeOps.unionBoundingBoxes(boxes)` the box round several; `ShapeOps.orientedBox(solid)` is the smallest box turned to fit it, the board it is cut from; `ShapeProps.volume(solid)`, `ShapeProps.area(solid)` and `ShapeProps.centroid(solid)` its volume, its area and the centre of its volume; `Mesh.of(solid)` its triangles. The model owns the solids: never dispose one.
 
 `context.scene` is still there: FluidCAD's own scene object, for whatever the model doesn't reach. Like the [kernel](/docs/custom-features/geometry), it is unstable, and its names may change while the SDK settles.
 
@@ -122,8 +122,7 @@ A provider can't read these yet:
 
 - **Where an instance is placed.** An instance's position and turn, and the mates between instances, are not part of the model.
 - **Another provider's answer.** A provider can't ask `flat-patterns` for the outlines of the sheet metal parts, and an output writes only from a provider of its own package.
-- **Volume, area and mass.** The kernel doesn't measure them. Raw OpenCascade ([`fluidcad/sdk/occt`](/docs/custom-features/geometry#raw-opencascade)) can, at the risk that page describes.
-- **The materials themselves.** A part's `material` is an id: the material's name and density are not readable.
+- **The materials themselves.** A part's `material` is an id: the material's name and density are not readable, so neither is a part's mass.
 
 ## An output
 
@@ -169,7 +168,7 @@ Packing a package with a `providers/` folder loads each of its modules ([Making 
 - A module must load and export at least one provider or output. Each id is plain and used once in the package, and each output writes from one of the package's own providers.
 - A `*.provider.js` file outside `providers/`, or a feature, part or assembly inside it, stops packing.
 - A package with providers runs on FluidCAD 0.2.0 or newer, and its `minEngine` may not say less. Packing refuses a lower one, naming the provider and the version to set.
-- `context.model` and the model a `fact` is told arrive in FluidCAD 0.3.0. Packing can't tell that a provider reads them, so set `minEngine` to 0.3.0 or later yourself when yours does.
+- `context.model` and the model a `fact` is told arrive in FluidCAD 0.3.0, as do `ShapeOps.orientedBox`, `ShapeProps` and `Mesh.of`. Packing can't tell that a provider uses them, so set `minEngine` to 0.3.0 or later yourself when yours does.
 - The manifest lists each provider and output by its plain id, and the summary has a line for them:
 
 ```text

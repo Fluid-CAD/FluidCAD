@@ -58,11 +58,13 @@ export const SDK_SINCE = '0.0.45';
  *   `fact` is told (`ProviderModel`, `ProviderPart`, `ProviderInstance`,
  *   `ProviderOccurrence`), a documented, read-only view of the rendered
  *   model: its kind and unit, its parts with their files, materials,
- *   properties and solids, and an assembly's instances and sub-assemblies.
- *   Packing cannot tell from a module's exports that a provider reads it,
- *   so a package that does declares this revision's `minEngine` itself.
- *   What else the SDK gains before the release that ships this revision
- *   joins it here.
+ *   properties and solids, and an assembly's instances and sub-assemblies;
+ *   and what the kernel measures them with: `ShapeOps.orientedBox`,
+ *   `ShapeProps` (`volume`, `area`, `centroid`) and `Mesh.of`, in
+ *   `fluidcad/sdk/kernel`. Packing cannot tell from a module's exports
+ *   that a provider reads these, so a package that does declares this
+ *   revision's `minEngine` itself. What else the SDK gains before the
+ *   release that ships this revision joins it here.
  */
 export const SDK_MINOR = 3;
 

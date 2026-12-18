@@ -681,6 +681,12 @@ declaration, the page and every method.
   whatever model is on screen, for a workspace that works across several
   models. `scenes` and `when` close either kind while the model doesn't
   hold them.
+- **Materials.** `workspace.model.materials()` (`model.materials`,
+  permission `scene:read`) answers `{ materials }`, the table the
+  Properties panel picks from: `{ id, name, density, densityUnit, source }`
+  each, `source` being `builtin`, `project` or `global` (the user's own).
+  A provider reads the same table as `context.materials`
+  ([[concepts/providers-and-outputs]]): work a mass out there.
 - **Title bar buttons.** A button's `label` is text shown beside the icon,
   and the button's name in **Find**. `"hidden": true` is a button that
   starts hidden: the page shows it with

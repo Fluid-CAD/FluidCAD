@@ -38,7 +38,8 @@ import { flatPatternsProvider, FlatPatternsQuery } from "./features/sheet-metal/
 import { flatPatternOutput } from "./features/sheet-metal/flat-pattern-output.js";
 // Loading it registers the `flat-manifest` output, the JSON list beside the flat pattern files.
 import "./features/sheet-metal/flat-manifest-output.js";
-import { Providers } from "./sdk/provider-registry.js";
+import { Providers, type ProviderQueryOptions } from "./sdk/provider-registry.js";
+import { ProviderMaterialTables, type ProviderMaterials } from "./sdk/provider-materials.js";
 import { SceneFacts } from "./rendering/scene-facts.js";
 import { Outputs, type OutputRequest } from "./sdk/output-registry.js";
 import { OutputRefusal, UnknownOutputError, type OutputFile, type OutputSnapshot } from "./sdk/output.js";
@@ -148,6 +149,8 @@ class SceneManager {
   renderInputs = new Set<string>();
   /** @internal Listeners from onSceneStarted; public only because the class type is exported anonymously. */
   sceneStartedListeners = new Set<(scene: Scene) => void>();
+  /** @internal The materials table providers read ({@link setProviderMaterials}), empty until a host tells one; public only because the class type is exported anonymously. */
+  providerMaterials: ProviderMaterials = ProviderMaterialTables.EMPTY;
 
   constructor(public rootPath: string, public readonly meshQuality: MeshQuality, projectUnit: LengthUnit) {
     this.renderer = new SceneRenderer(meshQuality);
@@ -690,7 +693,24 @@ class SceneManager {
    * by `name`.
    */
   query<T = unknown>(scene: Scene, id: string, args?: unknown): T {
-    return Providers.query(scene, scene.unit, id, args, { root: this.rootPath || null }) as T;
+    return Providers.query(scene, scene.unit, id, args, this.providerOptions()) as T;
+  }
+
+  /**
+   * The materials table providers read from now on (`context.materials`):
+   * the merged list `GET /api/materials` answers, `{ id, name, density,
+   * densityUnit, source }` each (`ProviderMaterialTables.of`). The host
+   * tells it before it asks the providers, since a material may have been
+   * edited since: an answer is kept per table, so a changed table asks
+   * again and the same one does not. Until told, the table is empty.
+   */
+  setProviderMaterials(materials: readonly unknown[]): void {
+    this.providerMaterials = ProviderMaterialTables.of(materials);
+  }
+
+  /** @internal What every query of this manager is asked with: the project's root, and the materials table told. */
+  providerOptions(): ProviderQueryOptions {
+    return { root: this.rootPath || null, materials: this.providerMaterials };
   }
 
   /**
@@ -744,7 +764,7 @@ class SceneManager {
   runOutput(scene: Scene, id: string, request: OutputRunRequest): OutputRunOutcome {
     try {
       const { unit, ...run } = request;
-      return { ok: true, ...Outputs.run(scene, unit ?? scene.unit, id, run, { root: this.rootPath || null }) };
+      return { ok: true, ...Outputs.run(scene, unit ?? scene.unit, id, run, this.providerOptions()) };
     } catch (error) {
       if (error instanceof UnknownOutputError) {
         return { ok: false, status: 400, reason: error.message, details: { outputs: error.known } };

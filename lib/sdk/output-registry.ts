@@ -103,7 +103,7 @@ export class Outputs {
    * provider's refusal of the arguments too), 422 for a scene it does not
    * write from, and for what the engine refuses to build (a `BuildError`).
    * `asked` goes to the provider's query (`Providers.query`): the project's
-   * root its model reads part files from.
+   * root its model reads part files from, and the materials table it reads.
    */
   static run(scene: Scene, unit: LengthUnit, id: string, request: OutputRequest, asked: ProviderQueryOptions = {}): OutputResult {
     const output = Outputs.get(id);

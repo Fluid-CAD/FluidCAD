@@ -3408,7 +3408,8 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
   // user's camera is left exactly as it was. The parameters are what the
   // last render told the Parameters panel (each value as the user sees it:
   // the active row's, a value set for the session), with the project's
-  // parameters read from the server each time.
+  // parameters read from the server each time. The materials are the table
+  // the Properties panel picks from, read from the server each time too.
   model: {
     picture: async ({ width, height, view, transparent, fitToModel, hide, focus, fitTo }) => {
       if (!currentSceneAbsPath) {
@@ -3445,6 +3446,13 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
         configurations: file ? renderedConfigurations : null,
         globals: await getGlobalParams().catch(() => null),
       };
+    },
+    materials: async () => {
+      const materials = await engineClient.getMaterials();
+      if (!materials) {
+        throw new Error('The materials could not be read.');
+      }
+      return materials;
     },
   },
   onApplied: () => documentWorkspaces.workspacesChanged(),

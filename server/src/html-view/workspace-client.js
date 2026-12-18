@@ -23,6 +23,7 @@
 //   workspace.model.screenshot(opts)   a promise of { png }: a picture of the model on screen, as a data URL
 //   workspace.model.screenshots(opts)  a promise of { pictures }: several pictures of the model on screen, in one request
 //   workspace.model.parameters()       a promise of the model on screen's parameters, rows and the project's parameters
+//   workspace.model.materials()        a promise of { materials: [{ id, name, density, densityUnit, source }] }
 //   workspace.model.build(options)     a promise of a model built off screen, once it is built (see below)
 //   workspace.theme, workspace.layout      as last told
 //
@@ -93,8 +94,10 @@
 // one that could not be drawn. It waits with no time limit: a batch may take
 // longer than 30 seconds. workspace.model.parameters() resolves to the
 // parameters of the model on screen with the values the user sees, its
-// configuration rows and the one showing, and the project's parameters. None
-// changes anything.
+// configuration rows and the one showing, and the project's parameters.
+// workspace.model.materials() resolves to the materials table the Properties
+// panel picks from, each with its density and the unit it is in. None of
+// them changes anything.
 //
 // workspace.model.build({ model, params, configuration, queries }) builds a model
 // off screen, without changing what the user sees: with no `model`, the model
@@ -446,6 +449,9 @@
           return request('model.parameters');
         }
         return request('model.parameters', options, aboutModel(options));
+      },
+      materials: function () {
+        return request('model.materials');
       },
       build: function (options) {
         // The host answers the number at once; the wait for the outcome is the event's, with no time limit.

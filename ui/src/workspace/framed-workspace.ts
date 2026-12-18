@@ -96,6 +96,11 @@ export type FramedWorkspaceModel = {
    */
   picture(request: FramedWorkspacePicture): Promise<string | null>;
   parameters(): Promise<FramedWorkspaceParameters>;
+  /**
+   * The materials table, as `GET /api/materials` answers it: the built-ins,
+   * the project's and the user's own. Absent, `model.materials` is refused.
+   */
+  materials?(): Promise<readonly unknown[]>;
 };
 
 /** What a framed workspace needs of the page. */
@@ -173,8 +178,9 @@ export type FramedWorkspaceDeps = {
    */
   pickButtons?: Readonly<Record<string, unknown>>;
   /**
-   * Pictures and parameters of the model on screen (WP 5.11a); absent,
-   * `model.screenshot` and `model.parameters` are refused.
+   * Pictures and parameters of the model on screen (WP 5.11a), and the
+   * materials table; absent, `model.screenshot`, `model.parameters` and
+   * `model.materials` are refused.
    */
   model?: FramedWorkspaceModel;
 };
@@ -846,6 +852,22 @@ export class FramedWorkspace implements WorkspaceInstance {
       }
       return { result: workspace.parametersOf(source) };
     },
+    'model.materials': async (workspace, params) => {
+      if (params !== null) {
+        throw new FrameRefusal('bad-params', 'model.materials takes no params.');
+      }
+      const model = workspace.deps.model;
+      if (!model || typeof model.materials !== 'function') {
+        throw new FrameRefusal('failed', 'model.materials: this FluidCAD cannot read the materials here.');
+      }
+      let list: readonly unknown[];
+      try {
+        list = await model.materials();
+      } catch (err) {
+        throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.materials: the materials could not be read.'));
+      }
+      return { result: { materials: FramedWorkspace.materialsOf(list) } };
+    },
     'model.build': (workspace, params, life) => {
       const { model, params: values, configuration, queries } = FramedWorkspace.record(params === null ? {} : params, BUILD_FIELDS);
       // The gate first: the model it names, before what it would be built with is read.
@@ -1441,6 +1463,35 @@ export class FramedWorkspace implements WorkspaceInstance {
       configurations: names.map(name => ({ name, values: FramedWorkspace.cellsOf(rows[name]) })),
       globals: FramedWorkspace.globalsOf(given.globals),
     };
+  }
+
+  /**
+   * What `model.materials` answers of the table the page read: each
+   * material made anew with its five fields, `{ id, name, density,
+   * densityUnit, source }`, and nothing else; an entry without an id, a
+   * name or a density is left out.
+   */
+  private static materialsOf(list: unknown): Record<string, unknown>[] {
+    if (!Array.isArray(list)) {
+      return [];
+    }
+    const materials: Record<string, unknown>[] = [];
+    for (const entry of list) {
+      if (!FramedWorkspace.isRecord(entry) || typeof entry.id !== 'string' || typeof entry.name !== 'string') {
+        continue;
+      }
+      if (typeof entry.density !== 'number' || !Number.isFinite(entry.density)) {
+        continue;
+      }
+      materials.push({
+        id: entry.id,
+        name: entry.name,
+        density: entry.density,
+        densityUnit: FramedWorkspace.text(entry.densityUnit),
+        source: FramedWorkspace.text(entry.source),
+      });
+    }
+    return materials;
   }
 
   /**

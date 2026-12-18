@@ -67,7 +67,9 @@
  * module never registers anything itself. A provider reads the model
  * through `context.model` ({@link ProviderModel}): whether it is a part file
  * or an assembly, its parts with their files, materials, properties and
- * solids, and an assembly's instances and sub-assemblies.
+ * solids, and an assembly's instances and sub-assemblies; the materials
+ * table through `context.materials`; and another provider's answer through
+ * `context.query(id, args)`.
  *
  * ```js
  * // providers/parts-summary.provider.js
@@ -110,6 +112,7 @@ export { SDK_VERSION } from "./version.js";
 export { defineProvider, ProviderArgsError } from "./provider.js";
 export type { ProviderSpec, ProviderContext } from "./provider.js";
 export type { ProviderModel, ProviderPart, ProviderInstance, ProviderOccurrence } from "./provider-model.js";
+export type { ProviderMaterial, ProviderMaterials } from "./provider-materials.js";
 export { defineOutput, OutputRefusal } from "./output.js";
 export type { OutputSpec, OutputContext, OutputFile, OutputWritten, OutputOptionSpec, LayerTableOptionSpec } from "./output.js";
 export type {

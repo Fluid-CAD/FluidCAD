@@ -488,13 +488,15 @@ describe('workspace-client.js', () => {
     const picture = workspace.model.screenshot({ width: 640, height: 480, view: 'iso-ftr', transparent: true, fitToModel: true });
     const bare = workspace.model.screenshot();
     const parameters = workspace.model.parameters();
+    const materials = workspace.model.materials();
     await vi.advanceTimersByTimeAsync(0);
     expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
       { method: 'model.screenshot', params: { width: 640, height: 480, view: 'iso-ftr', transparent: true, fitToModel: true } },
       { method: 'model.screenshot', params: {} },
       { method: 'model.parameters', params: undefined },
+      { method: 'model.materials', params: undefined },
     ]);
-    const [first, second, third] = requests();
+    const [first, second, third, fourth] = requests();
     const png = 'data:image/png;base64,iVBORw0KGgo=';
     tell(envelope({ type: 'response', id: first.id, ok: true, result: { png } }));
     tell(envelope({ type: 'response', id: second.id, ok: false, error: { code: 'bad-params', message: 'model.screenshot: "width" and "height" are whole numbers of pixels, 16 to 2048.' } }));
@@ -503,6 +505,9 @@ describe('workspace-client.js', () => {
     await expect(picture).resolves.toEqual({ png });
     await expect(bare).rejects.toMatchObject({ code: 'bad-params' });
     await expect(parameters).resolves.toEqual(told);
+    const table = { materials: [{ id: 'walnut', name: 'Walnut', density: 640, densityUnit: 'kg/m³', source: 'global' }] };
+    tell(envelope({ type: 'response', id: fourth.id, ok: true, result: table }));
+    await expect(materials).resolves.toEqual(table);
     // A picture not answered in time is a timeout, as any request.
     const late = workspace.model.screenshot({ width: 64, height: 64 }).catch((error: any) => error.code);
     await vi.advanceTimersByTimeAsync(30_000);

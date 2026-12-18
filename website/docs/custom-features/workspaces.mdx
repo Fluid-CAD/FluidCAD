@@ -268,7 +268,7 @@ FluidCAD sets the app's colour variables (`--color-base-100`, `--color-base-cont
 | `document.read()` / `document.write(text)` | The [document](#documents) the workspace was opened on. |
 | `parts.pick(options)`, `parts.describe(part)`, `parts.picked()`, `parts.forget(parts)` | [Parts the user picks](#parts-the-user-picks). |
 | `model.open(part)` | Opens the tab of a file the user [picked](#parts-the-user-picks) for the workspace. |
-| `model.screenshot(options)`, `model.screenshots(options)`, `model.parameters()`, `model.build(options)` | [Pictures, parameters and builds](#pictures-parameters-and-builds). |
+| `model.screenshot(options)`, `model.screenshots(options)`, `model.parameters()`, `model.materials()`, `model.build(options)` | [Pictures, parameters and builds](#pictures-parameters-and-builds). |
 | `theme`, `layout` | As last told: `{ name, scheme, vars }` and `{ stacked, maximized }`. |
 
 `ready.show` is `{ args }`, what the workspace was opened with:
@@ -299,7 +299,7 @@ A workspace already open hears the `show` event instead.
 | `model.endPick` | `{ pick }` | `selection` |
 | `document.read`, `document.write` | → `{ text }`; `{ text }` | |
 | `parts.pick`, `parts.describe`, `parts.picked`, `parts.forget` | [below](#parts-the-user-picks) | |
-| `model.screenshot`, `model.screenshots`, `model.parameters` | [below](#pictures-parameters-and-builds) | `scene:read` |
+| `model.screenshot`, `model.screenshots`, `model.parameters`, `model.materials` | [below](#pictures-parameters-and-builds) | `scene:read` |
 | `model.build`, `model.release` | [below](#building-off-screen) | |
 
 The members of `window.fluidcad.workspace` send these for you; `request` is there for the ones without a member.
@@ -442,6 +442,7 @@ With `scene:read`:
 - `model.screenshot({ width, height, view, transparent, fitToModel, hide, focus, fitTo })` resolves to `{ png }`, a `data:image/png;base64,` URL an `<img>` shows as it is. Each side is 16 to 2048 pixels. `view` is `front`, `back`, `left`, `right`, `top`, `bottom` or an isometric (`iso-ftr`, `iso-fbr`, `iso-ftl`, `iso-fbl`, `iso-btr`, `iso-bbr`, `iso-btl`, `iso-bbl`); left out, the picture looks the way the user does. The user's view doesn't move.
 - `model.screenshots({ width, height, view, transparent, fitToModel, shots })` draws up to 64 pictures in one request, each side at most 512 pixels. Each of `shots` is `{ key, hide, focus, fitTo }`; the rest is shared. It resolves to `{ pictures }` in the order of `shots`: `{ key, png }`, or `{ key, error }` with the sentence for a picture that could not be drawn. The others are drawn all the same. It waits with no time limit.
 - `model.parameters()` resolves to `{ file, kind, unit, parameters, configuration, configurations, globals }`: each `param()` of the model with the value the user sees, its [configuration](/docs/part/configurations) rows and the one showing, and the [project's parameters](/docs/extra/global-parameters).
+- `model.materials()` resolves to `{ materials }`, the materials the Properties panel picks from: `{ id, name, density, densityUnit, source }` each, FluidCAD's built-ins (`source: 'builtin'`), the project's (`'project'`) and the user's own list in **Settings** (`'global'`). `densityUnit` is `g/cm³`, `kg/m³`, `g/mm³` or `lbs/in³`. A provider reads the same table as [`context.materials`](/docs/custom-features/providers-and-outputs#materials), so a mass is best worked out there and asked with `data.query`.
 
 None of them changes anything.
 

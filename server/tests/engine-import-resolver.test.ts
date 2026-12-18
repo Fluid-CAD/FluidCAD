@@ -18,11 +18,16 @@ import { LocalSceneHost } from '../src/host/local-scene-host.ts';
  */
 
 const ROOT = fs.realpathSync(ENGINE_PACKAGE_ROOT);
-/** The package's `exports`, each subpath's runtime file: a plain target, or a conditional one's `default` (`./viewer-ui` names its `types` too). */
+/**
+ * The package's `exports`, each subpath's runtime file: a plain target, or a
+ * conditional one's `default` (`./viewer-ui` names its `types` too). A
+ * subpath of types alone (`./workspace`, a workspace page's types) has no
+ * runtime file, so no model imports it and it is left out here.
+ */
 const EXPORTS: Record<string, string> = Object.fromEntries(
-  Object.entries(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).exports as Record<string, string | { default: string }>).map(
-    ([subpath, target]) => [subpath, typeof target === 'string' ? target : target.default],
-  ),
+  Object.entries(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).exports as Record<string, string | { default?: string }>)
+    .map(([subpath, target]): [string, string | undefined] => [subpath, typeof target === 'string' ? target : target.default])
+    .filter((entry): entry is [string, string] => entry[1] !== undefined),
 );
 
 function epermSymlink(): never {

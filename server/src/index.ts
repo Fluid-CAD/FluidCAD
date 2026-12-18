@@ -46,6 +46,8 @@ import { PackageInstaller } from './packages/package-installer.ts';
 import { PackageEditGuard } from './packages/package-edit-guard.ts';
 import { PackageFileKinds } from './packages/package-file-kinds.ts';
 import { PackageProviders } from './packages/package-providers.ts';
+import { PackageData } from './packages/package-data.ts';
+import { PackageDataWatcher } from './packages/package-data-watcher.ts';
 import { PackagePins } from './packages/package-pins.ts';
 import { PackageRoots } from './packages/package-roots.ts';
 import { createShareRouter } from './routes/share.ts';
@@ -55,6 +57,7 @@ import { createModelBuildsRouter } from './routes/model-builds.ts';
 import { createFeatureCatalogRouter } from './routes/feature-catalog.ts';
 import { createWorkspaceCatalogRouter } from './routes/workspace-catalog.ts';
 import { createPackageUiRouter } from './routes/package-ui.ts';
+import { createPackageDataRouter } from './routes/package-data.ts';
 import { FeatureCatalog } from './feature-catalog/catalog.ts';
 import { createInstancePoseRouter } from './routes/instance-pose.ts';
 import { createSectionRouter } from './routes/section.ts';
@@ -479,6 +482,15 @@ app.use('/api', createHtmlViewRouter({
 // package's ui/ folder, served isolated under /api/package-ui/ as an HTML
 // view is.
 app.use('/api', createPackageUiRouter(PROJECT_PATH));
+// The files packages keep of their own (docs/workspace-improvements-plan.md,
+// 3.1): `<project>/data/@scope/name/` and `~/.fluidcad/data/@scope/name/`.
+app.use('/api', createPackageDataRouter({
+  projectPath: PROJECT_PATH,
+  // The first write may have made the folder the watcher could not see.
+  onWrite: () => {
+    void packageDataWatcher.noteWrite();
+  },
+}));
 app.use('/api', MeshesRoute.router(core.meshes));
 app.use('/api', PackageEditGuard.errorHandler());
 
@@ -583,6 +595,29 @@ function syncPackageFileKinds(): void {
 function projectPackagesChanged(): void {
   syncPackageFileKinds();
   void syncPackageProviders();
+  syncPackageData();
+}
+
+/**
+ * A change in a package's own folders (`PackageData`), in the project or in
+ * the FluidCAD folder, told to the page, which tells the package's
+ * workspaces. Only the folders of the packages whose workspaces the page may
+ * open are watched.
+ */
+const packageDataWatcher = new PackageDataWatcher({
+  project: PROJECT_PATH || null,
+  onChange: (change) => {
+    broadcastToUI({ type: 'package-data-changed', ...change });
+  },
+});
+
+/** Watch the folders of the packages in use now: at start, and wherever the packages may have changed. Never throws. */
+function syncPackageData(): void {
+  try {
+    void packageDataWatcher.watch(PackageData.packagesInUse(PROJECT_PATH || null));
+  } catch (err) {
+    console.warn('FluidCAD: the packages\' data folders could not be watched:', err);
+  }
 }
 
 /**
@@ -1204,6 +1239,9 @@ httpServer.listen(PORT, HOST, () => {
       console.warn(`Failed to update global registry: ${err?.message ?? err}`);
     }
   }
+  // The packages' own folders, the project's and the FluidCAD folder's:
+  // after the registry, whose write makes the FluidCAD folder on a first start.
+  syncPackageData();
 
   // Signal ready immediately so the parent can open the viewport
   sendToExtension({ type: 'ready', port: PORT, url });
@@ -1246,6 +1284,7 @@ function cleanupDiscovery(): void {
   cleanedUp = true;
   projectWatcher?.close();
   projectWatcher = null;
+  void packageDataWatcher.close();
   renderInputChanges.dispose();
   deleteInstanceFile(PROJECT_PATH, process.pid);
   try {

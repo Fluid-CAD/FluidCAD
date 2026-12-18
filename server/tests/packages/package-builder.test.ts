@@ -909,6 +909,19 @@ describe('ui/: pack ships a package\'s workspaces (workspace-panels-plan WP 5.1,
     expect(files['index.js'].toString()).not.toContain('ui/');
   });
 
+  it('ships nothing of data/, the folders the package keeps its files in (workspace-improvements-plan D1)', async () => {
+    writeWorkspace();
+    // The open package's own project folder, another package's, and a stray file: pack ships only its folders.
+    write('data/@acme/kit/quotes/desk.json', '{ "total": 42 }\n');
+    write('data/@acme/kit/materials.csv', 'id,density\npom,1.41\n');
+    write('data/@acme/other/a.json', '{}\n');
+    write('data/readme.md', '# Data\n');
+    const { manifest, files, zip } = await pack();
+    expect(manifest.files).toEqual([...SHIPPED, ...UI].sort());
+    expect(Object.keys(files).filter((rel) => rel.startsWith('data/'))).toEqual([]);
+    expect(Object.keys(await unzip(zip)).filter((rel) => rel.startsWith('data/'))).toEqual([]);
+  });
+
   it('reads no unit off a page\'s script: fileUnits is for the models', async () => {
     const before = (await pack()).manifest.fileUnits;
     writeWorkspace();

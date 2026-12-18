@@ -758,9 +758,10 @@ export class PackageLayout {
   /**
    * Bytes for a sentence, in the units the caps are written in: `300 KB`,
    * `2.4 MB`. Rounded up to a tenth, so a file one byte over a cap never
-   * reads as the cap itself.
+   * reads as the cap itself. The package data store's limits read the same
+   * (`PackageData`).
    */
-  private static size(bytes: number): string {
+  static size(bytes: number): string {
     const [value, unit] = bytes >= 1024 * 1024 ? [bytes / (1024 * 1024), 'MB'] : [bytes / 1024, 'KB'];
     const tenths = Math.ceil(value * 10) / 10;
     return `${Number.isInteger(tenths) ? tenths : tenths.toFixed(1)} ${unit}`;

@@ -49,6 +49,8 @@ export interface WorkspaceRequests {
   'selection.get': { params: undefined; result: WorkspaceSelectionEntry[] };
   'selection.clear': { params: undefined; result: null };
   'model.highlight': { params: { entries: WorkspaceHighlight[] }; result: null };
+  /** Opens the tab of a project file the user picked for the workspace; from a click. Left out, `exportName` is any of that file's. */
+  'model.open': { params: WorkspaceOpenRef; result: null };
   'model.pick': { params: { hint: string }; result: { pick: number } };
   'model.endPick': { params: { pick: number }; result: null };
   'document.read': { params: undefined; result: { text: string } };
@@ -192,6 +194,12 @@ export interface WorkspacePartsApi {
 
 /** The model on screen (`scene:read`), and models built off screen. */
 export interface WorkspaceModelApi {
+  /**
+   * Opens the tab of a file the user picked for the workspace, as Quick Open
+   * does; call it in a click's handler. A pick of an installed package is
+   * refused: it has no tab.
+   */
+  open(part: WorkspaceOpenRef): Promise<null>;
   /** A picture of the model on screen; the user's view does not move. */
   screenshot(options: WorkspaceScreenshotOptions): Promise<WorkspacePicture>;
   /** The parameters of the model on screen. */
@@ -379,6 +387,12 @@ export interface WorkspacePickOptions {
 export interface WorkspacePickRef {
   path: string;
   exportName: string;
+}
+
+/** What `model.open` names: a pick's file, and its export or none. */
+export interface WorkspaceOpenRef {
+  path: string;
+  exportName?: string;
 }
 
 /** A part or an assembly the user picked for the workspace. */

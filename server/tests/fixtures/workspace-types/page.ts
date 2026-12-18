@@ -39,6 +39,7 @@ async function start(): Promise<void> {
   const instance: string | null = selected[0].instanceId;
   await workspace.request('selection.clear');
   await workspace.request('model.highlight', { entries: [{ shapeId: 's1', kind: 'face', index: 0, color: '#e5484d', dim: true }, { shapeId: 's2', kind: 'solid', instanceId: 'i1' }] });
+  await workspace.request('model.open', { path: 'parts/bracket.part.js', exportName: 'bracket' });
   const { pick } = await workspace.request('model.pick', { hint: 'Click a face' });
   await workspace.request('model.endPick', { pick });
   const { text } = await workspace.request('document.read');
@@ -76,6 +77,10 @@ async function start(): Promise<void> {
   }
   await workspace.parts.picked();
   await workspace.parts.forget();
+  if (again) {
+    await workspace.model.open(again.picked[0]);
+  }
+  await workspace.model.open({ path: 'parts/bracket.part.js' });
   const picture = await workspace.model.screenshot({ width: 128, height: 128, fitToModel: true });
   const onScreen = await workspace.model.parameters();
   const globals = onScreen.globals ? onScreen.globals.parameters.map(parameter => parameter.identifier) : [];
@@ -138,6 +143,8 @@ async function mistakes(): Promise<void> {
   await workspace.request('model.highlight', { entries: [{ shapeId: 's1', kind: 'vertex', index: 0 }] });
   // @ts-expect-error: a whole solid has no index
   await workspace.request('model.highlight', { entries: [{ shapeId: 's1', kind: 'solid', index: 0 }] });
+  // @ts-expect-error: model.open names a file
+  await workspace.model.open({ exportName: 'bracket' });
   // @ts-expect-error: a view is one of the named sides
   await workspace.model.screenshot({ width: 64, height: 64, view: 'isometric' });
   // @ts-expect-error: no such event

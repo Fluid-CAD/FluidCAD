@@ -652,6 +652,12 @@ declaration, the page and every method.
   index }`, or `{ shapeId, kind: 'solid' }` with no `index` for every face
   of the shape. `instanceId` names the instance in an assembly. At most
   2,000 entries, a solid counted once; an empty list clears them.
+- **Opening a picked model.** `model.open({ path, exportName })` opens the
+  tab of a file the user picked for the workspace, as Quick Open does, and
+  the model comes on screen. Without `exportName`, any pick of that file
+  will do. Call it in a click's handler; it needs no permission. A part of
+  an installed package is refused: installed packages are read-only and
+  have no tab.
 - **Title bar buttons.** A button's `label` is text shown beside the icon,
   and the button's name in **Find**. `"hidden": true` is a button that
   starts hidden: the page shows it with

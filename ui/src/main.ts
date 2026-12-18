@@ -3386,6 +3386,13 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
   // dialog's grid (WP 5.10), from a click: it is told what was chosen, and
   // may describe only that.
   parts: new PartPickerDialog(container).workspaceParts(),
+  // A workspace opens the tab of a project file the user picked for it, from a
+  // click (WP F2), as Quick Open does: the tab is activated and the scene
+  // follows it, the editor's pane left as it is. A page without the editor
+  // (embedded) has no tabs, and refuses.
+  ...(editorSurfaceEnabled ? {
+    openModel: async (absPath: string) => withEditorSurface((surface) => void surface.openFile(absPath)),
+  } : {}),
   // A workspace granted scene:read takes pictures of the model on screen and
   // reads its parameters (WP 5.11a). A picture is drawn off screen as an
   // agent's screenshot is, without what the agent pointed at, and the

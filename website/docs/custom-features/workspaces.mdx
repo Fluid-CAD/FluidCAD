@@ -260,6 +260,7 @@ FluidCAD sets the app's colour variables (`--color-base-100`, `--color-base-cont
 | `command(id).set({ pressed, hidden })` | Changes how a title bar button looks. |
 | `document.read()` / `document.write(text)` | The [document](#documents) the workspace was opened on. |
 | `parts.pick(options)`, `parts.describe(part)`, `parts.picked()`, `parts.forget(parts)` | [Parts the user picks](#parts-the-user-picks). |
+| `model.open(part)` | Opens the tab of a file the user [picked](#parts-the-user-picks) for the workspace. |
 | `model.screenshot(options)`, `model.parameters()`, `model.build(options)` | [Pictures, parameters and builds](#pictures-parameters-and-builds). |
 | `theme`, `layout` | As last told: `{ name, scheme, vars }` and `{ stacked }`. |
 
@@ -283,6 +284,7 @@ A workspace already open hears the `show` event instead.
 | `selection.get` | → `[{ shapeId, sub: { type, index }, instanceId }]` | `selection` |
 | `selection.clear` | none | `selection` |
 | `model.highlight` | `{ entries: [{ shapeId, kind, index?, instanceId?, color?, dim? }] }` | `selection` |
+| `model.open` | `{ path, exportName? }`: the tab of a file the user [picked](#parts-the-user-picks) | |
 | `model.pick` | `{ hint }` → `{ pick }` | `selection` |
 | `model.endPick` | `{ pick }` | `selection` |
 | `document.read`, `document.write` | → `{ text }`; `{ text }` | |
@@ -366,6 +368,7 @@ button.addEventListener('click', async () => {
 - `parts.pick` opens the part picker and resolves when the user closes it, to `{ picked }` or `null` when cancelled. Call it in a click's handler: it is refused anywhere else.
 - A title bar button declared with `pick` opens the same picker; the page hears `parts-picked` with `{ button, picked }`.
 - `parts.describe({ path, exportName })` answers a picked part's `parameters`, `configurations`, `unit` and `thumbnail` (a PNG data URL, or `null`).
+- `model.open({ path, exportName })` opens a picked file's tab, as Quick Open does, and the model comes on screen. Without `exportName`, any pick of that file will do. Call it in a click's handler. A part of an installed package is refused: installed packages are read-only and have no tab.
 - FluidCAD keeps the picks for the workspace and the document it was opened on, across restarts. The title bar lists them, and the user can remove any there. A page that starts asks `parts.picked()` for what it still holds.
 - `parts.forget(parts)` gives picks up; with no argument, all of them.
 - `picks-changed` carries the whole list when it changes by anything but the page's own pick or forget: a removal in the title bar, a picked file renamed or deleted.

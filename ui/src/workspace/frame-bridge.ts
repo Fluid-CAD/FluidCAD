@@ -57,6 +57,7 @@
  * selection.clear  none → none
  * model.highlight  { entries: [{ shapeId, kind: 'face' | 'edge', index, instanceId?, color?, dim? }
  *                  | { shapeId, kind: 'solid', instanceId?, color?, dim? }] } → none
+ * model.open       { path, exportName? } → none: the tab of a project file the user picked for the workspace
  * model.pick       { hint } → { pick: 3 }
  * model.endPick    { pick } → none
  * document.read    none → { text }: the file whose tab opened the workspace
@@ -337,6 +338,11 @@ export type FrameGate = { permission: WorkspacePermission | null; maxBytes?: num
  * in the workspace's page or on its title bar, describes and lists only that,
  * and forgets only its own.
  *
+ * `model.open` needs no permission either, for the same reason: it opens
+ * the tab of a file the user picked for the workspace (a pick of the project's
+ * own; an installed package's file has no tab), and nothing else, from a
+ * click in the workspace's page as `parts.pick` does.
+ *
  * `model.screenshot` and `model.parameters` need `scene:read`: a picture of
  * the model on screen and its parameters are what that permission's
  * sentence names. Neither changes anything the user sees or keeps.
@@ -358,6 +364,7 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'selection.get': { permission: 'selection' },
   'selection.clear': { permission: 'selection' },
   'model.highlight': { permission: 'selection' },
+  'model.open': { permission: null },
   'model.pick': { permission: 'selection' },
   'model.endPick': { permission: 'selection' },
   'document.read': { permission: null },

@@ -125,6 +125,13 @@ export type FramedWorkspaceDeps = {
    */
   picks?: WorkspacePicks;
   /**
+   * Opens a model file's tab, as Quick Open does (WP F2): the file of a pick
+   * of the project's own, absolute (never told to the frame). Resolves once
+   * the tab is on its way; rejects with a sentence the frame is told.
+   * Absent, `model.open` is refused.
+   */
+  openModel?(absPath: string): Promise<void>;
+  /**
    * The title bar buttons that open the part picker, by id, with what each
    * asks for: the manifest's `pick`, read leniently
    * ({@link FramedWorkspace.buttonPickOf}). A press of one opens the picker
@@ -285,7 +292,9 @@ type FrameLife = {
  * frame is told `parts-picked`. One picker at a time for the whole page.
  * What the frame was told it picked is the workspace's grant, kept by the host
  * ({@link WorkspacePicks}, by workspace and document), never by the frame: it may
- * describe those picks (`parts.describe`) and build them, and nothing
+ * describe those picks (`parts.describe`), build them, and open the tab of
+ * one of the project's own (`model.open`, from a click as the picker is;
+ * an installed package's file has no tab), and nothing
  * else. The grant outlives the frame (WP 5.12, D30): the next frame of
  * the workspace on the same document holds the same picks (`parts.picked`)
  * until the user removes them from the title bar, where the host shows
@@ -419,6 +428,36 @@ export class FramedWorkspace implements WorkspaceInstance {
       workspace.workspace.model.highlight(entries);
       life.lit = entries.length > 0;
       return {};
+    },
+    'model.open': (workspace, params, life) => {
+      const { path, exportName } = FramedWorkspace.record(params, ['path', 'exportName']);
+      if (typeof path !== 'string' || path === '' || (exportName !== undefined && (typeof exportName !== 'string' || exportName === ''))) {
+        throw new FrameRefusal('bad-params', 'model.open: "path" is that of a pick, as parts.pick answered it, and "exportName" its export or none.');
+      }
+      // The user opens it: only while the frame has the focus a click into it gave it, before anything of the picks is read.
+      if (!workspace.hasFocus(life)) {
+        throw new FrameRefusal('denied', 'model.open opens a file only while the workspace has the focus: call it from a click in the workspace.');
+      }
+      // The pick is the grant: a file the user chose for this workspace in the part picker, nothing else.
+      const held = workspace.picks.list(workspace.workspace.spec.id, life.document);
+      const pick = held.find(other => other.path === path && (exportName === undefined || other.exportName === exportName));
+      if (!pick) {
+        throw new FrameRefusal('denied', 'model.open: that file was not chosen for this workspace in the part picker.');
+      }
+      if (pick.package) {
+        throw new FrameRefusal('failed', 'model.open: installed packages are read-only and have no tab.');
+      }
+      const open = workspace.deps.openModel;
+      if (!open) {
+        throw new FrameRefusal('failed', 'model.open: this FluidCAD cannot open files here.');
+      }
+      // Refused at once above; answered once the page has the tab on its way.
+      return Promise.resolve().then(() => open(pick.absPath)).then(
+        () => ({}),
+        (err) => {
+          throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, `model.open: ${pick.path} could not be opened.`));
+        },
+      );
     },
     'model.pick': (workspace, params, life) => {
       const { hint } = FramedWorkspace.record(params, ['hint']);

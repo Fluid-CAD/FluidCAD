@@ -179,6 +179,9 @@ let page: {
   /** The picks described, and what the page answers (a function is called with the pick). */
   describes: PartPick[];
   description: unknown;
+  /** The files whose tab the page was asked to open, absolute, and what it answers (a function is called with the path). */
+  opened: string[];
+  openAnswer: unknown;
   /** The pictures of the model the page was asked to draw, and what it answers (a function is called with the request). */
   pictures: FramedWorkspacePicture[];
   png: unknown;
@@ -283,6 +286,7 @@ function forget(): void {
   page.documentWrites = [];
   page.pickRequests = [];
   page.describes = [];
+  page.opened = [];
   page.pickerCancels = 0;
   page.pictures = [];
   page.parameterReads = 0;
@@ -325,7 +329,7 @@ let picks: WorkspacePicks;
 async function register(
   permissions: readonly WorkspacePermission[] = [],
   spec: WorkspaceSpec = SHEETS,
-  options: { documents?: boolean; parts?: boolean; model?: boolean } = {},
+  options: { documents?: boolean; parts?: boolean; model?: boolean; openModel?: boolean } = {},
 ): Promise<void> {
   workspace = host.register(spec, FramedWorkspace.module({
     url: URL,
@@ -367,6 +371,14 @@ async function register(
       },
     }),
     picks,
+    ...(options.openModel === false ? {} : {
+      openModel: async (absPath: string) => {
+        page.opened.push(absPath);
+        if (typeof page.openAnswer === 'function') {
+          await page.openAnswer(absPath);
+        }
+      },
+    }),
     pickButtons: { parts: PARTS_BUTTON },
     ...(options.model === false ? {} : {
       model: {
@@ -469,6 +481,7 @@ beforeEach(async () => {
     queries: [], outputs: [], draws: [], selectionReads: 0, selectionClears: 0, subscriptions: 0, picksStarted: 0, picksEnded: 0,
     documents: { [JOB]: '{"model":"../parts/bracket.fluid.js"}' }, documentReads: [], documentWrites: [],
     pickRequests: [], picker: null, picked: PICKED, holdPicker: false, pickerCancels: 0, describes: [], description: DESCRIPTION,
+    opened: [], openAnswer: null,
     pictures: [], png: PNG, parameterReads: 0, parameters: PARAMETERS,
     builds: [], buildAsks: 0, releases: 0, posted: [], buildAnswer: body => [200, builtAnswer(body)], holdBuilds: false, heldBuilds: [],
     answers: [{ provider: 'flat-patterns', value: [{ partName: 'Bracket', bends: 2 }] }],
@@ -1178,6 +1191,15 @@ const METHOD_CASES: Record<string, {
   'selection.get': { reached: () => page.selectionReads === 1 },
   'selection.clear': { reached: () => page.selectionClears === 1 },
   'model.highlight': { params: { entries: [{ shapeId: 's1', kind: 'face', index: 0 }] }, reached: () => page.draws.length === 1 && page.draws[0].length === 1 },
+  // A file the user picked for the workspace, from a click into it: opened with no permission at all.
+  'model.open': {
+    params: { path: 'parts/bracket.part.js', exportName: 'bracket' },
+    before: () => {
+      grantPick();
+      frame()!.focus();
+    },
+    reached: () => page.opened.length === 1 && page.opened[0] === '/ws/parts/bracket.part.js',
+  },
   'model.pick': { params: { hint: 'Click a face' }, reached: () => page.picksStarted === 1 && host.isPicking },
   'model.endPick': {
     params: { pick: 1 },
@@ -1730,6 +1752,99 @@ describe('FramedWorkspace: model.highlight, with selection', () => {
     forget();
     say(frame()!.contentWindow, envelope({ type: 'hello', api: 1 }));
     expect(page.draws).toEqual([]);
+  });
+});
+
+describe('FramedWorkspace: model.open, a picked file\'s tab', () => {
+  /** The workspace open with no permission, greeted, holding {@link PICKED}; its frame given the focus unless `focus` is false. */
+  async function holding(focus = true): Promise<{ own: Window; token: string }> {
+    const { own, token } = await fresh([]);
+    grantPick();
+    if (focus) {
+      frame()!.focus();
+    }
+    return { own, token };
+  }
+
+  it('opens the tab of a project file the user picked, by its path and export or its path alone, from a click; answers nothing', async () => {
+    const { own, token } = await holding();
+    const id = request(own, token, 'model.open', { path: 'parts/bracket.part.js', exportName: 'bracket' });
+    await settle();
+    expect(responseTo(id)).toEqual(envelope({ type: 'response', id, ok: true, result: null }));
+    // The page is handed the pick's own absolute path, which the frame never named nor is told.
+    expect(page.opened).toEqual(['/ws/parts/bracket.part.js']);
+    const bare = request(own, token, 'model.open', { path: 'parts/bracket.part.js' });
+    await settle();
+    expect(responseTo(bare)).toMatchObject({ ok: true, result: null });
+    expect(page.opened).toEqual(['/ws/parts/bracket.part.js', '/ws/parts/bracket.part.js']);
+    expect(JSON.stringify(sent).includes('/ws/')).toBe(false);
+  });
+
+  it('opens only while the workspace\'s frame has the focus: otherwise denied, before the picks are looked at', async () => {
+    const { own, token } = await holding(false);
+    document.body.appendChild(document.createElement('button')).focus();
+    for (const path of ['parts/bracket.part.js', 'parts/never-picked.part.js']) {
+      const refused = responseTo(request(own, token, 'model.open', { path, exportName: 'bracket' }));
+      expect(refused.error).toEqual({ code: 'denied', message: 'model.open opens a file only while the workspace has the focus: call it from a click in the workspace.' });
+    }
+    await settle();
+    expect(page.opened).toEqual([]);
+  });
+
+  it('refuses a file not picked for this workspace, whether it exists or not, and an export the pick is not of', async () => {
+    const { own, token } = await holding();
+    const denied = { code: 'denied', message: 'model.open: that file was not chosen for this workspace in the part picker.' };
+    for (const params of [
+      { path: 'parts/plate.part.js', exportName: 'plate' },
+      { path: 'parts/bracket.part.js', exportName: 'other' },
+      { path: '/ws/parts/bracket.part.js', exportName: 'bracket' },
+      { path: '../outside.part.js' },
+      { path: 'parts/bracket.fluid.js' },
+    ]) {
+      expect(responseTo(request(own, token, 'model.open', params)).error, JSON.stringify(params)).toEqual(denied);
+    }
+    // A pick held for another document, or by another workspace, is not this frame's.
+    picks.forget(SHEETS.id, null, null);
+    picks.grant(SHEETS.id, JOB, PICKED);
+    picks.grant('@acme/other:workspace', null, PICKED);
+    expect(responseTo(request(own, token, 'model.open', { path: 'parts/bracket.part.js', exportName: 'bracket' })).error).toEqual(denied);
+    await settle();
+    expect(page.opened).toEqual([]);
+  });
+
+  it('refuses a pick of an installed package, which is read-only and has no tab', async () => {
+    const { own, token } = await holding();
+    const refused = responseTo(request(own, token, 'model.open', { path: '@acme/kit/spacer.part.js', exportName: 'spacer' }));
+    expect(refused.error).toEqual({ code: 'failed', message: 'model.open: installed packages are read-only and have no tab.' });
+    await settle();
+    expect(page.opened).toEqual([]);
+  });
+
+  it('answers bad-params for any other shape, and failed when the page opens no tab or cannot open the file', async () => {
+    const { own, token } = await holding();
+    for (const params of [undefined, null, 7, {}, { path: '' }, { path: 3 }, { path: 'parts/bracket.part.js', exportName: '' },
+      { path: 'parts/bracket.part.js', exportName: 4 }, { path: 'parts/bracket.part.js', line: 3 }]) {
+      expect(responseTo(request(own, token, 'model.open', params)), JSON.stringify(params)).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    }
+    page.openAnswer = async () => {
+      throw new Error('The file is not there.');
+    };
+    const id = request(own, token, 'model.open', { path: 'parts/bracket.part.js', exportName: 'bracket' });
+    await settle();
+    expect(responseTo(id).error).toEqual({ code: 'failed', message: 'The file is not there.' });
+
+    // A page with no tabs (no editor): refused, nothing opened.
+    workspace.dispose();
+    await register([], SHEETS, { openModel: false });
+    const again = open();
+    const next = hello(again);
+    grantPick();
+    frame()!.focus();
+    forget();
+    const none = request(again, next, 'model.open', { path: 'parts/bracket.part.js', exportName: 'bracket' });
+    await settle();
+    expect(responseTo(none).error).toEqual({ code: 'failed', message: 'model.open: this FluidCAD cannot open files here.' });
+    expect(page.opened).toEqual([]);
   });
 });
 
@@ -3323,6 +3438,7 @@ describe('the frame bridge', () => {
       'workspace.close': null, 'command.set': null, 'state.set': null, 'session.set': null, 'outputs.open': null,
       'data.query': 'scene:read',
       'selection.get': 'selection', 'selection.clear': 'selection', 'model.highlight': 'selection', 'model.pick': 'selection', 'model.endPick': 'selection',
+      'model.open': null,
       'document.read': null, 'document.write': null,
       'parts.pick': null, 'parts.describe': null, 'parts.picked': null, 'parts.forget': null,
       'model.screenshot': 'scene:read', 'model.parameters': 'scene:read',

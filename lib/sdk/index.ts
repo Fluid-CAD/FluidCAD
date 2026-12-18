@@ -64,11 +64,14 @@
  * modules of its `providers/` folder, and the engine loads those modules
  * whenever a project that can use the package is open, and registers what
  * they export under the package's name (`@acme/parts-summary:parts`): a
- * module never registers anything itself.
+ * module never registers anything itself. A provider reads the model
+ * through `context.model` ({@link ProviderModel}): whether it is a part file
+ * or an assembly, its parts with their files, materials, properties and
+ * solids, and an assembly's instances and sub-assemblies.
  *
  * ```js
  * // providers/parts-summary.provider.js
- * export const parts = defineProvider({ id: 'parts', compute: ({ scene, unit }) => … });
+ * export const parts = defineProvider({ id: 'parts', compute: ({ model, unit }) => … });
  * export const partsTable = defineOutput({ id: 'parts-table', title: 'Parts table', formats: ['csv'], from: parts, write: … });
  * ```
  *
@@ -106,6 +109,7 @@ export { SDK_VERSION } from "./version.js";
 // `Outputs`, which stay the engine's).
 export { defineProvider, ProviderArgsError } from "./provider.js";
 export type { ProviderSpec, ProviderContext } from "./provider.js";
+export type { ProviderModel, ProviderPart, ProviderInstance, ProviderOccurrence } from "./provider-model.js";
 export { defineOutput, OutputRefusal } from "./output.js";
 export type { OutputSpec, OutputContext, OutputFile, OutputWritten, OutputOptionSpec, LayerTableOptionSpec } from "./output.js";
 export type {

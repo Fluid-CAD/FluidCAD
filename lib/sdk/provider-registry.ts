@@ -3,6 +3,15 @@ import { SceneDisposal } from "../rendering/scene-disposal.js";
 import type { LengthUnit } from "../units/units.js";
 import { FeatureKey } from "./feature-key.js";
 import { Provider, UnknownProviderError } from "./provider.js";
+import { ProviderModels } from "./provider-model.js";
+
+/**
+ * What a query knows beside the scene, the unit and the arguments: the
+ * project's root, absolute, which a provider's model makes part files
+ * relative to (`ProviderModel`). Null or left out when it is not known: a
+ * unit test, a model built with no project.
+ */
+export type ProviderQueryOptions = { root?: string | null };
 
 /** The registry's part every copy of the kernel shares: the packages' providers, by key. */
 type SharedProviders = { packages: Map<string, Provider<any, any>> };
@@ -10,8 +19,8 @@ type SharedProviders = { packages: Map<string, Provider<any, any>> };
 /**
  * The providers a query may name, and the answers they gave.
  *
- * An answer is kept per scene, provider, unit and arguments, and given
- * again as it is (the same value: do not change it) until the scene is
+ * An answer is kept per scene, provider, unit, arguments and project root,
+ * and given again as it is (the same value: do not change it) until the scene is
  * disposed. A scene's content never changes once rendered, and each render
  * starts a new scene, so a new render computes again. When a scene is
  * disposed (`SceneDisposal.onDispose`: a compare replaced it, or a host
@@ -109,11 +118,14 @@ export class Providers {
    * query sent (`rawArgs`: parsed JSON, or undefined for none). The
    * provider reads them first (`ProviderSpec.args`), and the answer is
    * looked up by what it read, so arguments that read the same share one.
+   * `options.root` is the project's root, which the provider's
+   * `context.model` reads part files from (see {@link ProviderQueryOptions});
+   * an answer is kept per root too.
    * Throws an `UnknownProviderError` for an id nobody registered (naming
    * the ids there are), a `ProviderArgsError` for arguments the provider
    * refuses, and an `Error` for a scene already disposed.
    */
-  static query(scene: Scene, unit: LengthUnit, id: string, rawArgs?: unknown): unknown {
+  static query(scene: Scene, unit: LengthUnit, id: string, rawArgs?: unknown, options: ProviderQueryOptions = {}): unknown {
     const provider = Providers.get(id);
     if (!provider) {
       throw new UnknownProviderError(id, Providers.list().map(known => known.id));
@@ -122,12 +134,13 @@ export class Providers {
       throw new Error(`Provider "${id}" was asked about a scene already disposed: ask about the scene rendered now.`);
     }
     const args = provider.readArgs(rawArgs);
-    const key = Providers.keyOf(unit, args);
+    const root = options.root || null;
+    const key = Providers.keyOf(unit, args, root);
     const given = Providers.answers.get(scene)?.get(provider);
     if (given?.has(key)) {
       return given.get(key);
     }
-    const value = provider.compute({ scene, unit }, args);
+    const value = provider.compute({ scene, unit, model: ProviderModels.of(scene, root) }, args);
     Providers.keep(scene, provider, key, value);
     return value;
   }
@@ -136,16 +149,18 @@ export class Providers {
    * The ids of the registered providers whose fact holds of `scene`
    * (`ProviderSpec.fact`), sorted: the scene facts the providers add. A
    * fact that throws is logged and does not hold, so one provider's fault
-   * never fails a render.
+   * never fails a render. Each fact is told the scene's provider model, the
+   * one a query on `options.root` reads.
    */
-  static facts(scene: Scene): string[] {
+  static facts(scene: Scene, options: ProviderQueryOptions = {}): string[] {
     const holding: string[] = [];
+    const model = ProviderModels.of(scene, options.root || null);
     for (const provider of Providers.list()) {
       if (!provider.hasFact) {
         continue;
       }
       try {
-        if (provider.factHolds(scene)) {
+        if (provider.factHolds(scene, model)) {
           holding.push(provider.id);
         }
       } catch (error) {
@@ -181,10 +196,11 @@ export class Providers {
   /**
    * The text two equal requests share: the unit, then the arguments as
    * JSON with each object's keys sorted, at every depth, so `{ a, b }` and
-   * `{ b, a }` are one request. Arguments are plain JSON, as a query sends
-   * them; a key left undefined counts as left out, as in JSON.
+   * `{ b, a }` are one request, then the project's root when one is known.
+   * Arguments are plain JSON, as a query sends them; a key left undefined
+   * counts as left out, as in JSON.
    */
-  static keyOf(unit: LengthUnit, args: unknown): string {
+  static keyOf(unit: LengthUnit, args: unknown, root: string | null = null): string {
     const json = JSON.stringify(args, (_key, value) => {
       if (value === null || typeof value !== 'object' || Array.isArray(value)) {
         return value;
@@ -196,7 +212,8 @@ export class Providers {
       return sorted;
     });
     // No arguments at all is not JSON text, so it cannot meet a request that has some.
-    return `${unit}\n${json ?? ''}`;
+    // JSON text holds no line break, so the root, last, cannot run into the arguments.
+    return root === null ? `${unit}\n${json ?? ''}` : `${unit}\n${json ?? ''}\n${root}`;
   }
 
   /** The packages' providers, on the slot every copy of the kernel reads. */

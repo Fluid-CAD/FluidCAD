@@ -16,7 +16,7 @@ A custom feature adds geometry to a model. A provider and an output read a model
 
 FluidCAD's flat pattern is built this way. The `flat-patterns` provider unfolds each sheet metal part, the flat pattern pane draws its answer, and the `flat-pattern` output writes one part as a DXF or an SVG. A package can add its own.
 
-This page writes a parts summary: a provider that lists each part of a model with the box round its solids, and an output that writes that list as a CSV or JSON table.
+This page writes a parts summary: a provider that lists each part of a model with how many the model holds and the box round its solids, and an output that writes that list as a CSV or JSON table.
 
 ## Where they live
 
@@ -44,18 +44,20 @@ On the test model, a plate and a pin, the provider answers:
 
 ```json
 [
-  { "name": "Plate", "solids": 1, "min": [0, 0, 0], "max": [40, 20, 5], "size": [40, 20, 5] },
-  { "name": "Pin", "solids": 1, "min": [-3, -3, 0], "max": [3, 3, 12], "size": [6, 6, 12] }
+  { "name": "Plate", "count": 1, "solids": 1, "min": [0, 0, 0], "max": [40, 20, 5], "size": [40, 20, 5] },
+  { "name": "Pin", "count": 1, "solids": 1, "min": [-3, -3, 0], "max": [3, 3, 12], "size": [6, 6, 12] }
 ]
 ```
 
 and the output writes `bench-parts.csv`:
 
 ```text
-part,solids,x (mm),y (mm),z (mm)
-Plate,1,40.00,20.00,5.00
-Pin,1,6.00,6.00,12.00
+part,count,solids,x (mm),y (mm),z (mm)
+Plate,1,1,40.00,20.00,5.00
+Pin,1,1,6.00,6.00,12.00
 ```
+
+On an assembly that inserts the plate twice and the pin once, the plate's row says `"count": 2`, and its box is the plate's own, wherever the assembly places it.
 
 ## A provider
 
@@ -64,14 +66,14 @@ Pin,1,6.00,6.00,12.00
 | Field | Meaning |
 |---|---|
 | `id` | Required. The plain id, such as `parts`: letters, digits, `-` and `_`, starting with a letter (dots may join several such words). Installed, it is asked for as `@acme/parts-summary:parts`. |
-| `compute(context, args)` | Required. The answer: plain JSON, since it is sent as it is. `context.scene` is the rendered model, and `context.unit` the unit the answer's numbers are in. |
+| `compute(context, args)` | Required. The answer: plain JSON, since it is sent as it is. `context.model` is the rendered model ([what a provider can read](#what-a-provider-can-read)), and `context.unit` the unit the answer's numbers are in. |
 | `args(raw)` | Reads the arguments a query sent (parsed JSON, or `undefined` for none) into the ones `compute` takes, and fills in defaults. Left out, `compute` takes them as they came. |
-| `fact(scene)` | Whether the model holds what the provider answers about. Asked after every render, whether anyone asks the provider or not, so it must only look: never compute the answer to find out. A [workspace](/docs/custom-features/workspaces#workspaces) of the package can wait on it to open. |
+| `fact(scene, model)` | Whether the model holds what the provider answers about. `model` is the same view `context.model` gives. Asked after every render, whether anyone asks the provider or not, so it must only look: never compute the answer to find out. A [workspace](/docs/custom-features/workspaces#workspaces) of the package can wait on it to open. |
 | `dispose(value)` | Frees what an answer holds of the kernel when its model is gone. An answer of plain data needs none. |
 
 - **An answer is kept.** FluidCAD computes it once per render, unit and arguments, and gives the same one until the model renders again.
 - **Refuse arguments with `ProviderArgsError`**, in words for whoever sent them: `parts takes only part, the name of one part; name is not one of its arguments.` Whoever asked gets the sentence as a refusal of the request (a 400), not as a failure of FluidCAD. Throw one from `compute` too when the arguments don't fit the model, such as a part it doesn't hold.
-- **Lengths are in `context.unit`.** The model's geometry is in its own unit, `scene.unit`. FluidCAD asks in the model's unit, but an output may be asked for another, so convert with `convertLength(value, scene.unit, unit)` from `fluidcad/units`.
+- **Lengths are in `context.unit`.** The model's geometry is in its own unit, `model.unit`. FluidCAD asks in the model's unit, but an output may be asked for another, so convert with `convertLength(value, model.unit, unit)` from `fluidcad/units`.
 - Any other error thrown from `compute` fails that query only. A module that throws as it loads registers nothing: FluidCAD logs it with the package and the file, the package's features and parts still work, and its workspaces stay closed until it loads.
 
 ### Asking a provider
@@ -87,25 +89,40 @@ The answer is about the model on screen. Each answer is `{ value }`, the provide
 
 ## What a provider can read
 
-`context.scene` is FluidCAD's own scene object. Like the [kernel](/docs/custom-features/geometry), it is unstable: its names may change while the SDK settles. These are the parts of it the parts summary relies on:
+`context.model` is the rendered model, read-only. It is the same for every provider asked about one render, and each list is worked out once, when first asked.
 
 | Member | What it gives |
 |---|---|
-| `scene.getAllSceneObjects()` | Every object the render made, in model order, the statements inside each `part()` included. |
-| `scene.unit` | The unit the model's geometry is in. |
-| `object.getParent()` | The `part()` (or sketch, or other container) a statement sits in; `null` at the top level. |
-| `object.getType()` | `'part'` for a `part()`, and the statement's type for anything else: `'extrude'`, `'sketch'`. |
-| `object.getName()` | A part's name, `'Plate'`. |
-| `object.getShapes(undefined, 'solid')` | The solids the object holds now, after every later feature. A part's are those of its statements. |
+| `model.kind` | `'part'` for a part file, `'assembly'` for an assembly. |
+| `model.unit` | The unit the model's geometry is in. |
+| `model.parts()` | In a part file, each `part()` in model order. In an assembly, each part the assembly inserts, once however often it is inserted, in the order first inserted. A part inserted with other values, another configuration or other parameters, is another part. |
+| `model.solids()` | The solids outside every `part()`, in model order: a part file's loose extrudes. Empty when there are none. |
+| `model.instances()` | In an assembly, every inserted part, those in sub-assemblies and the replicas included, in insert order. Empty for a part file. |
+| `model.occurrences()` | In an assembly, every inserted sub-assembly, each after the one it sits in. Empty for a part file. |
 
-The solids are the kernel's `Solid` wrappers, so `fluidcad/sdk/kernel` measures them: `ShapeOps.getExactBoundingBox(solid)` is the box round one, and `ShapeOps.unionBoundingBoxes(boxes)` the box round several. Never dispose a solid the model holds.
+A part:
+
+| Field | What it holds |
+|---|---|
+| `id` | The part's id in this render. |
+| `name` | The name `part('Plate', …)` gave it. |
+| `file` | The file its `part()` is written in, from the project's root: `parts/plate.part.js`. `null` for a part outside the project, such as an installed package's. |
+| `material` | The material id `.material(id)` gave it, or `null`. |
+| `properties` | The values its body published with `property()`, by name: `{}` when it publishes none. |
+| `configuration` | In an assembly, the configuration `insert(def, 'Long')` built it from; `null` for the literals, and in a part file. |
+| `solids` | The solids it holds now, after every later feature, in the part's own frame: in an assembly, where the part file builds it, not where an instance places it. |
+
+An instance is `{ id, name, owner, part, replica }`: its id, its name (the part's, or what `.name()` gave it), the sub-assembly it sits in (`owner`, an occurrence's id, `''` at the top), the part it inserts (the same object `model.parts()` lists, so count instances by it), and whether `replicate()` made it. An occurrence is `{ id, name, assembly, parent }`: its id, its name, the name of the `assembly()` it inserts, and the occurrence it sits in (`''` at the top).
+
+The solids are the kernel's `Solid` wrappers, so `fluidcad/sdk/kernel` [measures them](/docs/custom-features/geometry#measuring): `ShapeOps.getExactBoundingBox(solid)` is the box round one along the world axes, and `ShapeOps.unionBoundingBoxes(boxes)` the box round several; `ShapeOps.orientedBox(solid)` is the smallest box turned to fit it, the board it is cut from; `ShapeProps.volume(solid)`, `ShapeProps.area(solid)` and `ShapeProps.centroid(solid)` its volume, its area and the centre of its volume; `Mesh.of(solid)` its triangles. The model owns the solids: never dispose one.
+
+`context.scene` is still there: FluidCAD's own scene object, for whatever the model doesn't reach. Like the [kernel](/docs/custom-features/geometry), it is unstable, and its names may change while the SDK settles.
 
 A provider can't read these yet:
 
-- **The parts of an assembly as it places them.** On an assembly, the scene lists each part the assembly inserts once, at the part's own origin. How many times it is inserted, and where, is not readable, nor is whether the model is a part file or an assembly. The parts table is written from part files only (`scenes: ['part']`).
+- **Where an instance is placed.** An instance's position and turn, and the mates between instances, are not part of the model.
 - **Another provider's answer.** A provider can't ask `flat-patterns` for the outlines of the sheet metal parts, and an output writes only from a provider of its own package.
-- **Volume, area and mass.** The kernel doesn't measure them. Raw OpenCascade ([`fluidcad/sdk/occt`](/docs/custom-features/geometry#raw-opencascade)) can, at the risk that page describes.
-- **A part's material and properties.** The part holds them, but no member for them is documented yet.
+- **The materials themselves.** A part's `material` is an id: the material's name and density are not readable, so neither is a part's mass.
 
 ## An output
 
@@ -151,6 +168,7 @@ Packing a package with a `providers/` folder loads each of its modules ([Making 
 - A module must load and export at least one provider or output. Each id is plain and used once in the package, and each output writes from one of the package's own providers.
 - A `*.provider.js` file outside `providers/`, or a feature, part or assembly inside it, stops packing.
 - A package with providers runs on FluidCAD 0.2.0 or newer, and its `minEngine` may not say less. Packing refuses a lower one, naming the provider and the version to set.
+- `context.model` and the model a `fact` is told arrive in FluidCAD 0.3.0, as do `ShapeOps.orientedBox`, `ShapeProps` and `Mesh.of`. Packing can't tell that a provider uses them, so set `minEngine` to 0.3.0 or later yourself when yours does.
 - The manifest lists each provider and output by its plain id, and the summary has a line for them:
 
 ```text

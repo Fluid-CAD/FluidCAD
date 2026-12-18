@@ -6,6 +6,7 @@ import { Output, OutputRefusal, UnknownOutputError } from "./output.js";
 import type { OutputFile, OutputScene, OutputSnapshot } from "./output.js";
 import { ProviderArgsError } from "./provider.js";
 import { Providers } from "./provider-registry.js";
+import type { ProviderQueryOptions } from "./provider-registry.js";
 
 /**
  * One run of an output: the format to write, the arguments and the options
@@ -101,8 +102,10 @@ export class Outputs {
    * format it does not write, arguments or options it cannot use (its
    * provider's refusal of the arguments too), 422 for a scene it does not
    * write from, and for what the engine refuses to build (a `BuildError`).
+   * `asked` goes to the provider's query (`Providers.query`): the project's
+   * root its model reads part files from.
    */
-  static run(scene: Scene, unit: LengthUnit, id: string, request: OutputRequest): OutputResult {
+  static run(scene: Scene, unit: LengthUnit, id: string, request: OutputRequest, asked: ProviderQueryOptions = {}): OutputResult {
     const output = Outputs.get(id);
     if (!output) {
       throw new UnknownOutputError(id, Outputs.all().map(known => known.id));
@@ -121,7 +124,7 @@ export class Outputs {
     try {
       const args = output.readArgs(request.args);
       const options = output.readOptions(request.options, request.format);
-      const data = Providers.query(scene, unit, output.from.id, output.queryOf(args));
+      const data = Providers.query(scene, unit, output.from.id, output.queryOf(args), asked);
       const written = output.write(data, options, request.format, { scene, unit, args, baseName: request.baseName });
       return Outputs.checked(id, written);
     } catch (error) {

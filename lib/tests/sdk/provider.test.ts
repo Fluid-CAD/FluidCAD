@@ -17,6 +17,7 @@ import {
   defineProvider, Provider, ProviderArgsError, UnknownProviderError, type ProviderContext, type ProviderSpec,
 } from "../../sdk/provider.js";
 import { Providers } from "../../sdk/provider-registry.js";
+import { ProviderModels, type ProviderModel } from "../../sdk/provider-model.js";
 import { FeatureNamespaces } from "../../sdk/feature-namespaces.js";
 
 /**
@@ -149,6 +150,31 @@ describe("providers", () => {
     const inInches = Providers.query(next, "in", "test-scenes") as Answer;
     expect(inInches.unit).toBe("in");
     expect(compute).toHaveBeenCalledTimes(3);
+  });
+
+  it("hands compute the scene's provider model, read from the project's root, and keeps an answer per root", () => {
+    const compute = vi.fn(({ model }: ProviderContext) => ({ kind: model.kind, unit: model.unit }));
+    register(defineProvider({ id: "test-model-root", compute }));
+    const scene = renderBox(10);
+    const manager = getSceneManager();
+
+    expect(manager.query(scene, "test-model-root")).toEqual({ kind: "part", unit: "mm" });
+    expect(compute.mock.calls[0][0].model).toBe(ProviderModels.of(scene, manager.rootPath || null));
+    Providers.query(scene, "mm", "test-model-root", undefined, { root: "/elsewhere" });
+    expect(compute).toHaveBeenCalledTimes(2);
+    expect(compute.mock.calls[1][0].model).toBe(ProviderModels.of(scene, "/elsewhere"));
+    Providers.query(scene, "mm", "test-model-root", undefined, { root: "/elsewhere" });
+    expect(compute).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells a fact the scene's provider model, the one a query on the manager's root reads", () => {
+    const fact = vi.fn((_scene: Scene, model: ProviderModel) => model.solids().length > 0);
+    register(defineProvider({ id: "test-model-fact", compute: () => null, fact }));
+    const scene = renderBox(10);
+    const manager = getSceneManager();
+
+    expect(manager.facts(scene)).toContain("test-model-fact");
+    expect(fact.mock.calls[0][1]).toBe(ProviderModels.of(scene, manager.rootPath || null));
   });
 
   it("does not keep an answer that failed", () => {
@@ -330,6 +356,8 @@ describe("providers", () => {
     expect(Providers.keyOf("mm", { a: 1, b: undefined })).toBe(Providers.keyOf("mm", { a: 1 }));
     expect(Providers.keyOf("mm", { a: 1 })).not.toBe(Providers.keyOf("in", { a: 1 }));
     expect(Providers.keyOf("mm", undefined)).not.toBe(Providers.keyOf("mm", null));
+    expect(Providers.keyOf("mm", { a: 1 }, "/ws")).not.toBe(Providers.keyOf("mm", { a: 1 }));
+    expect(Providers.keyOf("mm", { a: 1 }, "/ws")).not.toBe(Providers.keyOf("mm", { a: 1 }, "/other"));
   });
 });
 

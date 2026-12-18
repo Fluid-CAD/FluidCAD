@@ -1,6 +1,7 @@
 import { SectionView } from "../features/section-view.js";
 import { FlatPatterns } from "../features/sheet-metal/flat-pattern-service.js";
 import { Providers } from "../sdk/provider-registry.js";
+import type { ProviderQueryOptions } from "../sdk/provider-registry.js";
 import { AssemblyScene } from "./assembly-scene.js";
 import type { Scene } from "./scene.js";
 
@@ -32,8 +33,12 @@ export class SceneFacts {
   /** The order the core facts are told in, before the providers' (sorted by id). */
   static readonly CORE: readonly CoreSceneFact[] = ['sheetMetal', 'mates', 'sectionView'];
 
-  /** The names of the facts that hold of `scene`: the core ones in {@link CORE}'s order, then the providers'. */
-  static of(scene: Scene): string[] {
+  /**
+   * The names of the facts that hold of `scene`: the core ones in
+   * {@link CORE}'s order, then the providers'. `options` are what the
+   * providers' model is read with (`Providers.facts`): the project's root.
+   */
+  static of(scene: Scene, options: ProviderQueryOptions = {}): string[] {
     const holding: string[] = [];
     for (const fact of SceneFacts.CORE) {
       try {
@@ -44,7 +49,7 @@ export class SceneFacts {
         console.error(`The scene fact "${fact}" could not be told:`, error);
       }
     }
-    for (const id of Providers.facts(scene)) {
+    for (const id of Providers.facts(scene, options)) {
       if (!holding.includes(id)) {
         holding.push(id);
       }

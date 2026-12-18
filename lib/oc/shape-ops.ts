@@ -27,6 +27,8 @@ import { DirectFaces } from "./direct-faces.js";
 import { SameDomainMerge } from "./same-domain-merge.js";
 import { transformHelixGeometry } from "../math/helix-geometry.js";
 import { RenderSeams } from "./render-seams.js";
+import { Mesh, type MeshOfOptions } from "./mesh.js";
+import { OrientedBox, type OrientedBoxMeasure } from "./oriented-box.js";
 
 /**
  * A cleanShape result that preserves UnifySameDomain lineage so callers can
@@ -239,6 +241,22 @@ export class ShapeOps {
     const out = ShapeOps.boundingBoxFromBnd(bbox);
     bbox.delete();
     return out;
+  }
+
+  /**
+   * The smallest box round `shape`, turned to fit it: its sides longest
+   * first, the direction of each, and its middle, in the shape's unit (see
+   * {@link OrientedBox} for how it is found). A board modelled at an angle
+   * measures along the board, not its footprint.
+   *
+   * Measured on the shape's triangles ({@link Mesh.of}, `deflection` as
+   * there), so a size across curved sides may read short by up to the
+   * deflection on each side; flat sides read exactly. A shape with no face
+   * measures `[0, 0, 0]`.
+   */
+  static orientedBox(shape: Shape, options: MeshOfOptions = {}): OrientedBoxMeasure {
+    const mesh = Mesh.of(shape, options);
+    return OrientedBox.ofMesh(mesh.vertices, mesh.indices);
   }
 
   /**

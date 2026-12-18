@@ -35,7 +35,21 @@ type DesktopApi = {
   restartEngine(): Promise<void>;
   /** A PNG of the whole page as the window shows it. Absent in a shell older than the page. */
   captureWindow?(): Promise<{ ok: boolean; base64?: string; error?: string }>;
+  /**
+   * Print a print view of this page's engine (`/api/print-view/<id>`, as an
+   * absolute URL) natively, from a hidden window: the system print dialog,
+   * or with `pdf` a PDF saved where the user picks. Answers when the dialog
+   * closes. Absent in a shell older than the page, which prints from a
+   * hidden frame instead.
+   */
+  printHtml?(url: string, options?: { pdf?: boolean }): Promise<DesktopPrintResult>;
 };
+
+/** What printing a print view natively came to ({@link DesktopApi.printHtml}); the shell's `PrintHtmlResult`. */
+export type DesktopPrintResult =
+  | { result: 'printed' | 'cancelled' }
+  | { result: 'saved'; path: string }
+  | { result: 'failed'; error: string };
 
 declare global {
   interface Window {

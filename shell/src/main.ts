@@ -17,6 +17,7 @@ import { thumbnailUrl } from './start/protocol';
 import { initAutoUpdate } from './updater';
 import { UpgradePrompt, type UpgradeChoice } from './upgrade-prompt';
 import { AppWindow } from './window/app-window';
+import { PrintWindow } from './window/print-window';
 import { routeOpen, type OpenRequest } from './window/registry';
 
 /**
@@ -290,6 +291,13 @@ function registerIpcHandlers(): void {
       return { ok: false, error: err?.message ?? String(err) };
     }
   });
+
+  // A print view of the page's engine (a workspace's quote, say), printed
+  // natively from a hidden window: the system print dialog, or a PDF saved
+  // where the user picks. See `window/print-window.ts`.
+  ipcMain.handle('desktop:print-html', (event, url: unknown, options: unknown) =>
+    PrintWindow.print(event.sender, url, options),
+  );
 
   ipcMain.handle('desktop:restart-engine', async (event) => {
     await AppWindow.fromWebContents(event.sender)?.restartEngine();

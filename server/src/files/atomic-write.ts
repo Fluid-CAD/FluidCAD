@@ -10,9 +10,9 @@ import path from 'path';
  *
  * The temp file is a dotfile so the project watchers see an `other`-kind
  * blip at most, and it carries the pid so two servers on one project can't
- * collide.
+ * collide. Text is written as UTF-8; bytes (a package's data file) as they are.
  */
-export function writeFileAtomically(absPath: string, content: string): void {
+export function writeFileAtomically(absPath: string, content: string | Uint8Array): void {
   const dir = path.dirname(absPath);
   const tmp = path.join(dir, `.${path.basename(absPath)}.${process.pid}.${Date.now().toString(36)}.tmp`);
   let mode: number | undefined;

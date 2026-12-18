@@ -30,9 +30,10 @@ export type ProjectFile = {
  * `fs.realpathSync` fails on a path that doesn't exist yet, but a create or a
  * write targets exactly that. Resolve the deepest ancestor that does exist and
  * re-attach the missing tail, so a not-yet-created file is still checked
- * against the *real* location of its parent directory.
+ * against the *real* location of its parent directory. The package data
+ * store (`PackageData`) confines its folders with it too.
  */
-function realpathOfDeepestExisting(target: string): string {
+export function realpathOfDeepestExisting(target: string): string {
   let current = path.resolve(target);
   const tail: string[] = [];
   for (;;) {

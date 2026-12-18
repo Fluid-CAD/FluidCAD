@@ -949,6 +949,29 @@ export type UIHtmlViewClosedMessage = {
 
 
 /**
+ * Files of a package's own folder changed on disk (`PackageData`,
+ * `PackageDataWatcher`): `<project>/data/@scope/name/` (`project`) or
+ * `~/.fluidcad/data/@scope/name/` (`user`), for each package whose
+ * workspaces may read them. Every change is told, a write through
+ * `/api/package-data/write` included, gathered over a short burst into one
+ * message per package and scope; the page tells the package's open
+ * workspaces and drops the echo of their own writes. A change of the project
+ * folder is also a project file's: it still comes as `file-added`,
+ * `file-changed` or `file-removed` with its project path. UI-only — no
+ * editor host receives it.
+ */
+export type UIPackageDataChangedMessage = {
+  type: 'package-data-changed';
+  /** The package whose folder it is, `@acme/nest`. */
+  package: string;
+  /** Which of its two folders. */
+  scope: 'project' | 'user';
+  /** The files that were added, changed or removed, from the package's folder, forward slashes, sorted. */
+  paths: string[];
+};
+
+
+/**
  * The project's custom features may have changed: a `*.feature.js` module,
  * or a file one imports, was added, edited or removed on disk. The page
  * refetches `/api/features/catalog`. UI-only — no editor host receives it.
@@ -1027,6 +1050,7 @@ export type ServerToUIMessage =
   | UIRenderVersionMessage
   | UIEditorCapabilitiesMessage
   | UIFileEventMessage
+  | UIPackageDataChangedMessage
   | UIHtmlViewMessage
   | UIHtmlViewClosedMessage
   | UIFeaturesChangedMessage

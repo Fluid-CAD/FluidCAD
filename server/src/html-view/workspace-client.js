@@ -12,6 +12,7 @@
 //   workspace.command(id).set({ pressed, hidden })
 //   workspace.files.save(options)      a promise of { result }: 'saved', 'downloaded' or 'cancelled' (see below)
 //   workspace.clipboard.write(text)    a promise; the text is on the clipboard
+//   workspace.print(options)           a promise of { result }: 'printed', 'cancelled', 'saved' or 'closed' (see below)
 //   workspace.document.read()          a promise of { text }: the file whose tab opened the workspace
 //   workspace.document.write(text)     a promise; puts `text` in that file, as the editor saves it
 //   workspace.parts.pick(options)      a promise of { picked: [{ path, exportName, kind, name, quantity? }] }, or null
@@ -41,9 +42,14 @@
 // desktop's Save dialog, or downloads the file in a browser, and resolves to
 // { result } once the user chose ('saved', 'cancelled'; a browser says
 // 'downloaded'), with no time limit. workspace.clipboard.write(text) puts text
-// on the clipboard. Both act from a click in the page only, as parts.pick
-// does: the host refuses them unless the workspace's frame has the focus, and
-// this client refuses a call made without user activation.
+// on the clipboard. workspace.print({ html, title, pdf }) prints a document
+// of the page's own, alone, with its own @page rules, and resolves to
+// { result } once its dialog closed: in the desktop app 'printed' or
+// 'cancelled', or with pdf a PDF 'saved'; in a browser, which cannot tell,
+// 'closed'. None of the document's scripts runs: it holds everything inline.
+// Each acts from a click in the page only, as parts.pick does: the host
+// refuses it unless the workspace's frame has the focus, and this client
+// refuses a call made without user activation.
 //
 // Any workspace may ask the user to choose parts and assemblies of the project:
 // workspace.parts.pick({ kinds, multiple, quantities, hint }) opens the part
@@ -350,6 +356,13 @@
         }
         return request('clipboard.write', { text: text });
       }
+    },
+    // A print dialog waits for the user, with no time limit.
+    print: function (options) {
+      if (!activated()) {
+        return Promise.reject(refusal('denied', 'page.print prints only from a click: call it in the click\'s handler.'));
+      }
+      return request('page.print', options, true);
     },
     document: {
       read: function () {

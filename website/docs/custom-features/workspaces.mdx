@@ -139,7 +139,7 @@ One list for the package. Every workspace of it gets the same.
 
 | Name | What the page may do |
 |---|---|
-| (none) | Draw in its frame, drive its title bar buttons, close itself, keep its own state, follow the theme, open the Export dialog on an output, [save a file where the user chooses and copy text](#files-the-clipboard-and-printing), read and write the [document](#documents) it was opened on, and ask the user to [pick parts](#parts-the-user-picks). |
+| (none) | Draw in its frame, drive its title bar buttons, close itself, keep its own state, follow the theme, open the Export dialog on an output, [save a file where the user chooses, copy text and print](#files-the-clipboard-and-printing), read and write the [document](#documents) it was opened on, and ask the user to [pick parts](#parts-the-user-picks). |
 | `scene:read` | Be told of each render (the file on screen and each feature's id, type and name), ask any provider, take pictures of the model on screen and read its parameters. |
 | `selection` | See what the user points at and selects in the 3D view, clear the selection, light up faces and edges, and ask the user to click on the model. |
 
@@ -234,7 +234,7 @@ The page runs in a sandboxed frame with an opaque origin and no network:
 
 - No `fetch`, `XMLHttpRequest`, `WebSocket` or `EventSource`, to FluidCAD's server or anywhere else.
 - No `localStorage`, `IndexedDB` or cookies.
-- No downloads and no clipboard of its own: it asks FluidCAD, from a click ([below](#files-the-clipboard-and-printing)).
+- No downloads, clipboard or printing of its own: it asks FluidCAD, from a click ([below](#files-the-clipboard-and-printing)).
 - No frames, no workers, no new windows, no form posts.
 - No file of another package, and nothing from the network: scripts, styles, pictures and fonts load from the package's own `ui/` only. Inline scripts and styles, and `data:` pictures and fonts, are allowed.
 - A page that navigates its frame elsewhere is taken down, and the workspace shows **The page tried to leave** with a **Reload** button.
@@ -259,7 +259,7 @@ FluidCAD sets the app's colour variables (`--color-base-100`, `--color-base-cont
 | `state.get(key, fallback)` / `state.set(key, value)` | Values kept for the project. |
 | `session.get(key, fallback)` / `session.set(key, value)` | Values kept for the model file on screen. |
 | `command(id).set({ pressed, hidden })` | Changes how a title bar button looks. |
-| `files.save(options)`, `clipboard.write(text)` | [A file where the user chooses, text on the clipboard](#files-the-clipboard-and-printing). |
+| `files.save(options)`, `clipboard.write(text)`, `print(options)` | [A file where the user chooses, text on the clipboard, a document printed](#files-the-clipboard-and-printing). |
 | `document.read()` / `document.write(text)` | The [document](#documents) the workspace was opened on. |
 | `parts.pick(options)`, `parts.describe(part)`, `parts.picked()`, `parts.forget(parts)` | [Parts the user picks](#parts-the-user-picks). |
 | `model.screenshot(options)`, `model.parameters()`, `model.build(options)` | [Pictures, parameters and builds](#pictures-parameters-and-builds). |
@@ -283,6 +283,7 @@ A workspace already open hears the `show` event instead.
 | `outputs.open` | `{ id, args? }`: the Export dialog on that output | |
 | `files.save` | `{ name, mime?, text or base64, filters? }` → `{ result }`: [below](#files-the-clipboard-and-printing) | |
 | `clipboard.write` | `{ text }` | |
+| `page.print` | `{ html, title?, pdf? }` → `{ result }`: [below](#printing) | |
 | `data.query` | `{ provider, args? }` → the provider's answer, or `null` | `scene:read` |
 | `selection.get` | → `[{ shapeId, sub: { type, index }, instanceId }]` | `selection` |
 | `selection.clear` | none | `selection` |
@@ -355,7 +356,7 @@ A page is told ids, types and names, never shapes or meshes. What it needs of th
 
 ## Files, the clipboard and printing
 
-The frame can't download or copy on its own. It asks FluidCAD, from a click in the page, and needs no permission: the user chooses where a file goes.
+The frame can't download, copy or print on its own. It asks FluidCAD, from a click in the page, and needs no permission: the user chooses where a file goes and whether a document prints.
 
 ```js
 saveButton.addEventListener('click', async () => {
@@ -378,6 +379,31 @@ copyButton.addEventListener('click', () => workspace.clipboard.write(csv));
 - One file at a time: another `files.save` while the Save dialog is up is refused with `busy`. A file that couldn't be written rejects with `failed`.
 - `clipboard.write(text)` puts at most 1 MB of text on the clipboard.
 - Both are refused with `denied` unless called in a click's handler in the page.
+
+### Printing
+
+`print({ html, title, pdf })` prints a document of the page's own, alone, with its own `@page` rules: a quote, a label sheet, a cut list.
+
+```js
+printButton.addEventListener('click', async () => {
+  const { result } = await workspace.print({
+    title: 'Quote 42',
+    html: `<!doctype html>
+<html><head><style>
+  @page { size: A4; margin: 15mm; }
+  body { font: 11pt system-ui, sans-serif; }
+</style></head>
+<body>${quote}</body></html>`,
+  });
+});
+```
+
+- The document's own scripts don't run, and it loads nothing: put styles in `<style>`, pictures and fonts in `data:` URLs, and draw everything before handing it over. At most 4 MB.
+- `title` is its title when it has no `<title>`.
+- In the desktop app it resolves to `{ result: 'printed' }` or `'cancelled'` when the print dialog closes. With `pdf: true` a Save dialog offers a PDF instead, and it resolves to `'saved'` or `'cancelled'`.
+- In a browser it resolves to `'closed'` when the print dialog closes: a browser doesn't say whether it printed. `pdf` changes nothing there; the dialog offers Save as PDF.
+- One print at a time: another while the dialog is open is refused with `busy`. A print that couldn't be made rejects with `failed`.
+- Like `files.save`, it is refused with `denied` unless called in a click's handler in the page.
 
 ## Parts the user picks
 

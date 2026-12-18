@@ -667,6 +667,19 @@ declaration, the page and every method.
   be written rejects with `failed`. `workspace.clipboard.write(text)` puts
   at most 1 MB of text on the clipboard. Both are refused with `denied`
   unless called in a click's handler in the page.
+- **Printing.** `workspace.print({ html, title, pdf })` prints a document
+  of the page's own, alone, with its own `@page` rules. The document's own
+  scripts don't run, and it loads nothing: put styles in `<style>`,
+  pictures and fonts in `data:` URLs, and draw everything before handing
+  it over; at most 4 MB. `title` is its title when it has no `<title>`. In
+  the desktop app it resolves to `{ result: 'printed' }` or `'cancelled'`
+  when the print dialog closes; with `pdf: true` a Save dialog offers a PDF
+  instead, and it resolves to `'saved'` or `'cancelled'`. In a browser it
+  resolves to `'closed'` when the print dialog closes: a browser doesn't
+  say whether it printed, and its dialog offers Save as PDF. One print at a
+  time: another while the dialog is open is refused with `busy`. Like
+  `files.save`, it is refused with `denied` unless called in a click's
+  handler in the page.
 - **Trying it.** In the package's own project, edit a file in `ui/`. The
   open workspace loads its page again by itself, 300 ms after the last
   change, so a build that writes several files (`vite build --watch`)

@@ -28,6 +28,8 @@ export type ContributedWorkspacesDeps = {
   deliver?: FramedWorkspaceDeps['deliver'];
   /** How a workspace puts text on the clipboard (`clipboard.write`); absent, it can't. */
   copyText?: FramedWorkspaceDeps['copyText'];
+  /** How a workspace prints a document of its own (`page.print`); absent, it can't. */
+  print?: FramedWorkspaceDeps['print'];
   /** The main toolbar's buttons for the commands that name a group; absent, none has a button. */
   toolbar?: PackageToolbar;
   /** Where a frame reads the app's theme; default the page's own. */
@@ -372,6 +374,7 @@ export class ContributedWorkspaces {
         ...(this.deps.theme ? { theme: this.deps.theme } : {}),
         ...(this.deps.deliver ? { deliver: this.deps.deliver } : {}),
         ...(this.deps.copyText ? { copyText: this.deps.copyText } : {}),
+        ...(this.deps.print ? { print: this.deps.print } : {}),
         ...(this.deps.documents ? { documents: this.deps.documents } : {}),
         ...(this.deps.parts ? { parts: this.deps.parts } : {}),
         ...(this.deps.model ? { model: this.deps.model } : {}),

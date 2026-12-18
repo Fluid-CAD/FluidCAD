@@ -5,13 +5,15 @@ import {
   FRAME_API_VERSION, FRAME_EVENTS, FRAME_FILE_NAME_MAX_CHARS, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS,
   FRAME_KEY_MAX_CHARS, FRAME_MAX_ARGS_BYTES, FRAME_MAX_CLIPBOARD_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_FILE_FILTERS, FRAME_MAX_HIGHLIGHTS,
   FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES, FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES,
-  FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_SAVE_BYTES, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS, FRAME_MESSAGE_MAX_CHARS,
-  FRAME_METHODS, FRAME_MODEL_NAME_MAX_CHARS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_VIEW_NAMES, FrameJson, WORKSPACE_PERMISSIONS,
+  FRAME_MAX_PENDING, FRAME_MAX_PRINT_BYTES, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_SAVE_BYTES, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS,
+  FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_MODEL_NAME_MAX_CHARS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_PRINT_TITLE_MAX_CHARS,
+  FRAME_VIEW_NAMES, FrameJson, WORKSPACE_PERMISSIONS,
   type FrameErrorCode, type FrameInit, type FrameRequest, type FrameScene, type FrameTheme, type FrameViewName, type WorkspacePermission,
 } from './frame-bridge';
 import { FrameErrors } from './frame-errors';
 import { FrameThemes } from './frame-theme';
 import type { ModelBuild, ModelBuildOutcome, ModelBuildParameters, ModelBuildQuery, ModelParamValue } from './model-builds';
+import type { PrintOutcome, PrintRequest } from './print-host';
 import type {
   WorkspaceContext, WorkspaceInstance, WorkspaceLayout, WorkspaceModelRequest, WorkspaceModule, WorkspacePickSession, WorkspaceSceneKind, WorkspaceSceneRender, WorkspaceSelection,
 } from './workspace';
@@ -117,6 +119,12 @@ export type FramedWorkspaceDeps = {
   deliver?(blob: Blob, name: string, filters: DesktopFileFilter[]): Promise<DeliveryResult>;
   /** Puts text on the clipboard from the app's page (`navigator.clipboard.writeText`); absent, `clipboard.write` is refused. */
   copyText?(text: string): Promise<void>;
+  /**
+   * Prints a document `page.print` handed over, alone (`PrintHost`):
+   * resolves when its dialog closed, rejects with a sentence; `signal`
+   * aborts it when the workspace closes. Absent, `page.print` is refused.
+   */
+  print?(request: PrintRequest, signal: AbortSignal): Promise<PrintOutcome>;
   /** Reading and writing the workspace's document; absent, `document.read` and `document.write` are refused. */
   documents?: FramedWorkspaceDocuments;
   /**
@@ -309,7 +317,9 @@ type FrameLife = {
  * clipboard (`clipboard.write`). Each only while the frame has the focus a
  * click into it gave it, as the part picker; one Save dialog at a time for
  * the workspace. The frame is told what the dialog came to, never where the
- * file went.
+ * file went. A document it prints (`page.print`, WP C2) goes the same way,
+ * through the page's print host, one print at a time; closing the workspace
+ * ends a print it opened.
  *
  * The part picker (WP 5.10) is opened by the user's click: from the page,
  * `parts.pick` is honoured only while the frame has the focus (the frame
@@ -458,6 +468,37 @@ export class FramedWorkspace implements WorkspaceInstance {
         throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'clipboard.write: the text could not be copied.'));
       }
       return {};
+    },
+    'page.print': async (workspace, params, life) => {
+      const request = FramedWorkspace.printOf(params);
+      const print = workspace.deps.print;
+      if (!print) {
+        throw new FrameRefusal('failed', 'page.print: this FluidCAD cannot print here.');
+      }
+      if (!workspace.hasFocus(life)) {
+        throw new FrameRefusal('denied', 'page.print prints only from a click in the workspace.');
+      }
+      // One print at a time for the workspace, whichever of its frames asked; closing the workspace ends it.
+      if (workspace.printing !== null) {
+        throw new FrameRefusal('busy', 'page.print: a print is open already.');
+      }
+      const printing = new AbortController();
+      workspace.printing = printing;
+      let outcome: PrintOutcome;
+      try {
+        outcome = await print(request, printing.signal);
+      } catch (err) {
+        throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'page.print: the document could not be printed.'));
+      } finally {
+        if (workspace.printing === printing) {
+          workspace.printing = null;
+        }
+        // The keyboard back where the user clicked, whatever the answer.
+        if (life === workspace.life) {
+          life.frame.element.focus();
+        }
+      }
+      return { result: { result: outcome } };
     },
     'data.query': async (workspace, params, life) => {
       const record = FramedWorkspace.record(params, ['provider', 'args', 'model']);
@@ -763,6 +804,8 @@ export class FramedWorkspace implements WorkspaceInstance {
   private drawing: Promise<unknown> = Promise.resolve();
   /** A file a frame asked `files.save` for is being saved: a Save dialog may be up. */
   private saving = false;
+  /** The print a frame asked `page.print` for, while its dialog is open: closing the workspace aborts it. */
+  private printing: AbortController | null = null;
 
   static module(deps: FramedWorkspaceDeps): WorkspaceModule<FramedWorkspace> {
     return { mount: context => new FramedWorkspace(context, deps) };
@@ -850,9 +893,10 @@ export class FramedWorkspace implements WorkspaceInstance {
     this.load();
   }
 
-  /** A closed workspace has no frame: the package's code stops with it. */
+  /** A closed workspace has no frame: the package's code stops with it, and so does a print it opened. */
   onHide(): void {
     this.picksMenu.close();
+    this.printing?.abort();
     this.takeDown();
     this.leftNotice.classList.add('hidden');
     this.stalledNotice.classList.add('hidden');
@@ -917,6 +961,7 @@ export class FramedWorkspace implements WorkspaceInstance {
   }
 
   dispose(): void {
+    this.printing?.abort();
     this.takeDown();
     this.stopPicks();
     this.picksMenu.dispose();
@@ -1906,6 +1951,30 @@ export class FramedWorkspace implements WorkspaceInstance {
       }
       return { name: label, extensions: [...extensions] as string[] };
     });
+  }
+
+  /**
+   * The params of `page.print` as a request: `html` the whole document, at
+   * most {@link FRAME_MAX_PRINT_BYTES} as UTF-8; `title` a line, cut to
+   * {@link FRAME_PRINT_TITLE_MAX_CHARS} characters, null when empty or left
+   * out; `pdf` true or false, default false.
+   */
+  private static printOf(params: unknown): PrintRequest {
+    const { html, title, pdf } = FramedWorkspace.record(params, ['html', 'title', 'pdf']);
+    if (typeof html !== 'string' || html.trim() === '') {
+      throw new FrameRefusal('bad-params', 'page.print: "html" is the document to print, a string that is not empty.');
+    }
+    if (new TextEncoder().encode(html).length > FRAME_MAX_PRINT_BYTES) {
+      throw new FrameRefusal('bad-params', `page.print: "html" is at most ${FRAME_MAX_PRINT_BYTES} bytes as UTF-8.`);
+    }
+    if (title !== undefined && title !== null && typeof title !== 'string') {
+      throw new FrameRefusal('bad-params', 'page.print: "title" is a line of text.');
+    }
+    if (pdf !== undefined && typeof pdf !== 'boolean') {
+      throw new FrameRefusal('bad-params', 'page.print: "pdf" is true or false.');
+    }
+    const line = typeof title === 'string' ? FramedWorkspace.oneLine(title).slice(0, FRAME_PRINT_TITLE_MAX_CHARS) : '';
+    return { html, title: line === '' ? null : line, pdf: pdf === true };
   }
 
   /**

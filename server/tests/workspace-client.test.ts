@@ -24,6 +24,7 @@ type Workspace = {
   command(id: string): { set(look: { pressed?: boolean; hidden?: boolean }): Promise<any> };
   files: { save(options: unknown): Promise<any> };
   clipboard: { write(text: unknown): Promise<any> };
+  print(options: unknown): Promise<any>;
   document: { read(): Promise<{ text: string }>; write(text: string): Promise<any> };
   parts: { pick(options?: unknown): Promise<any>; describe(part: unknown): Promise<any>; picked(): Promise<any>; forget(parts?: unknown): Promise<any> };
   model: { screenshot(options?: unknown): Promise<any>; parameters(options?: unknown): Promise<any>; build(options?: unknown): Promise<any> };
@@ -390,6 +391,29 @@ describe('workspace-client.js', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     tell(envelope({ type: 'response', id: save.id, ok: true, result: { result: 'saved' } }));
     await expect(outcome).resolves.toEqual({ result: 'saved' });
+    delete (page.navigator as any).userActivation;
+  });
+
+  it('prints a document from a click only, sending nothing without user activation; the print dialog waits with no time limit', async () => {
+    const workspace = page.fluidcad!.workspace;
+    tell(init());
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: false }, configurable: true });
+    await expect(workspace.print({ html: '<p>Quote</p>' }))
+      .rejects.toMatchObject({ code: 'denied', message: 'page.print prints only from a click: call it in the click\'s handler.' });
+    await settle();
+    expect(requests()).toEqual([]);
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: true }, configurable: true });
+    vi.useFakeTimers();
+    const printed = workspace.print({ html: '<p>Quote</p>', title: 'Quote', pdf: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'page.print', params: { html: '<p>Quote</p>', title: 'Quote', pdf: true } },
+    ]);
+    // The user takes their time in the print dialog: a minute later the request still waits.
+    const outcome = printed.then(value => value, (error: any) => error.code);
+    await vi.advanceTimersByTimeAsync(60_000);
+    tell(envelope({ type: 'response', id: requests()[0].id, ok: true, result: { result: 'closed' } }));
+    await expect(outcome).resolves.toEqual({ result: 'closed' });
     delete (page.navigator as any).userActivation;
   });
 

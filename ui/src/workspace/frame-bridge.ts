@@ -55,6 +55,7 @@
  * files.save       { name, mime?, text | base64, filters?: [{ name, extensions }] }
  *                  → { result: 'saved' | 'downloaded' | 'cancelled' }: a file where the user chooses
  * clipboard.write  { text } → none
+ * page.print       { html, title?, pdf? } → { result: 'printed' | 'cancelled' | 'saved' | 'closed' }: a document printed alone
  * data.query       { provider, args? } → the provider's answer, or null
  * selection.get    none → [{ shapeId, sub: { type, index }, instanceId }]
  * selection.clear  none → none
@@ -113,6 +114,18 @@
  * on the clipboard. Both act only while the workspace's frame has the focus
  * (the user clicked into it), as `parts.pick` does, and `files.save` one
  * file at a time for the workspace.
+ *
+ * `page.print` prints a document the frame hands over, at most
+ * {@link FRAME_MAX_PRINT_BYTES}, alone and with its own `@page` rules: the
+ * engine serves it as a page of its own (`/api/print-view`), where none of
+ * its scripts runs, so everything in it is inline. `title` is its title when
+ * it has none, cut to {@link FRAME_PRINT_TITLE_MAX_CHARS} characters. It is
+ * answered when the dialog closes: on the desktop `printed` or `cancelled`,
+ * or with `pdf` a PDF `saved` (or `cancelled`); in a browser, which cannot
+ * tell, `closed` (`pdf` changes nothing there: its dialog offers Save as
+ * PDF). As `files.save`, from a click only, one print at a time for the
+ * workspace; a print that does not start, a dialog open too long, and the
+ * workspace closing end it.
  *
  * `parts.pick` opens the part picker (WP 5.10), and is answered when the
  * user closes it: what they chose, each export once in the order chosen,
@@ -274,6 +287,10 @@ export const FRAME_FILE_NAME_MAX_CHARS = 200;
 export const FRAME_MAX_FILE_FILTERS = 8;
 /** The text `clipboard.write` copies is at most this long, in UTF-8 bytes. */
 export const FRAME_MAX_CLIPBOARD_BYTES = 1024 * 1024;
+/** The document `page.print` prints is at most this long, in UTF-8 bytes: the print view route's cap (`PrintViews.MAX_HTML_BYTES`). */
+export const FRAME_MAX_PRINT_BYTES = 4 * 1024 * 1024;
+/** The title `page.print` gives a document is cut to this many characters: the print view route's cut. */
+export const FRAME_PRINT_TITLE_MAX_CHARS = 200;
 /** Faces and edges one `model.highlight` may light. */
 export const FRAME_MAX_HIGHLIGHTS = 2000;
 /** A pick's hint is cut to this many characters. */
@@ -353,9 +370,10 @@ export type FrameGate = { permission: WorkspacePermission | null; maxBytes?: num
  * {@link FRAME_MAX_DOCUMENT_BYTES} long as JSON; the handler holds the text
  * itself to that.
  *
- * `files.save` and `clipboard.write` need no permission: the user chooses
- * where a file goes, as with a browser's download, and both act only on a
- * click in the workspace's page. Their text may be twice its bound as JSON,
+ * `files.save`, `clipboard.write` and `page.print` need no permission: the
+ * user chooses where a file goes and whether a document prints, as with a
+ * browser's download and print, and each acts only on a click in the
+ * workspace's page. Their text may be twice its bound as JSON,
  * escapes counted, and a file's base64 is a third longer than its bytes:
  * each row's `maxBytes` is twice the bound, which the handler holds the
  * text or the bytes themselves to.
@@ -385,6 +403,7 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'outputs.open': { permission: null },
   'files.save': { permission: null, maxBytes: 2 * FRAME_MAX_SAVE_BYTES },
   'clipboard.write': { permission: null, maxBytes: 2 * FRAME_MAX_CLIPBOARD_BYTES },
+  'page.print': { permission: null, maxBytes: 2 * FRAME_MAX_PRINT_BYTES },
   'data.query': { permission: 'scene:read' },
   'selection.get': { permission: 'selection' },
   'selection.clear': { permission: 'selection' },

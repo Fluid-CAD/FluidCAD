@@ -73,6 +73,7 @@
  *                  parameters: [{ name, body, value, default, type, min?, max?, step?, options?, multi?, description?, group? }],
  *                  configuration, configurations: [{ name, values }],
  *                  globals: { unit, parameters: [{ file, name, identifier, value, type, derived, min?, … }] } | null }
+ * model.materials  none → { materials: [{ id, name, density, densityUnit, source }] }: the materials table
  * model.build      { model?: { path, exportName }, params?, configuration?, queries?: [{ provider, args? }] }
  *                  → { model: 3 }: a handle at once; the outcome comes as `model-built`
  * model.release    { model } → none
@@ -145,6 +146,13 @@
  * is null when the server could not list them. With no model on screen,
  * `file` and `kind` are null and the model's lists empty. Nothing is
  * written.
+ *
+ * `model.materials` reads the materials table, what the Properties panel
+ * picks from and `GET /api/materials` answers: FluidCAD's built-ins, the
+ * project's `fluidcad.json` map and the user's own list in Settings
+ * (`source` `builtin`, `project`, `global`), each with its density in the
+ * unit it declares (`densityUnit`, one of `g/cm³`, `kg/m³`, `g/mm³`,
+ * `lbs/in³`). The same table a provider reads as `context.materials`.
  *
  * `model.build` builds a model off screen (`docs/offscreen-models-plan.md`,
  * WP 5.11b.4) without changing anything the user sees: the scene, its
@@ -333,9 +341,10 @@ export type FrameGate = { permission: WorkspacePermission | null; maxBytes?: num
  * in the workspace's page or on its title bar, describes and lists only that,
  * and forgets only its own.
  *
- * `model.screenshot` and `model.parameters` need `scene:read`: a picture of
- * the model on screen and its parameters are what that permission's
- * sentence names. Neither changes anything the user sees or keeps.
+ * `model.screenshot`, `model.parameters` and `model.materials` need
+ * `scene:read`: a picture of the model on screen, its parameters and the
+ * materials its parts name are what that permission's sentence names. None
+ * changes anything the user sees or keeps.
  *
  * `model.build` and `model.release` need no permission in the table: the
  * gate of a build is per call, by the model it names (the model on screen
@@ -364,6 +373,7 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'parts.forget': { permission: null },
   'model.screenshot': { permission: 'scene:read' },
   'model.parameters': { permission: 'scene:read' },
+  'model.materials': { permission: 'scene:read' },
   'model.build': { permission: null },
   'model.release': { permission: null },
 } satisfies Record<string, FrameGate>));

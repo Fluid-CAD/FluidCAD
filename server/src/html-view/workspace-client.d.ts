@@ -63,6 +63,7 @@ export interface WorkspaceRequests {
   'model.screenshot': { params: WorkspaceScreenshotOptions & { model?: number }; result: WorkspacePicture };
   /** The parameters of the model on screen (`scene:read`), or of a model the page built (`model`). */
   'model.parameters': { params: { model?: number } | undefined; result: WorkspaceModelParameters };
+  'model.materials': { params: undefined; result: { materials: WorkspaceMaterial[] } };
   /** A handle at once; the outcome comes as `model-built`. */
   'model.build': { params: WorkspaceBuildOptions | undefined; result: { model: number } };
   'model.release': { params: { model: number }; result: null };
@@ -196,6 +197,8 @@ export interface WorkspaceModelApi {
   screenshot(options: WorkspaceScreenshotOptions): Promise<WorkspacePicture>;
   /** The parameters of the model on screen. */
   parameters(): Promise<WorkspaceModelParameters>;
+  /** The materials table the Properties panel picks from. */
+  materials(): Promise<{ materials: WorkspaceMaterial[] }>;
   /** Builds a model off screen and resolves to its outcome; rejects with `refused` or `cancelled`. */
   build(options?: WorkspaceBuildOptions): Promise<WorkspaceBuiltModel>;
 }
@@ -482,6 +485,18 @@ export interface WorkspaceModelParameters {
   configurations: { name: string; values: Record<string, WorkspaceParamValue | null> }[];
   /** The project's parameters; null when the server could not list them, and for a model built off screen. */
   globals: { unit: string | null; parameters: WorkspaceGlobalParameter[] } | null;
+}
+
+/** One material of what `model.materials` answers: a provider reads the same table as `context.materials`. */
+export interface WorkspaceMaterial {
+  /** What a part's `.material(id)` names. */
+  id: string;
+  name: string;
+  /** In `densityUnit`. */
+  density: number;
+  densityUnit: 'g/cm³' | 'kg/m³' | 'g/mm³' | 'lbs/in³';
+  /** FluidCAD's own, the project's `fluidcad.json`, or the user's own list in Settings. */
+  source: 'builtin' | 'project' | 'global';
 }
 
 // ---------------------------------------------------------------------------

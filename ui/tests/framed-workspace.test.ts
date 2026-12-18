@@ -136,6 +136,11 @@ const PARAMETERS_TOLD = {
     ],
   },
 };
+/** The materials table as `GET /api/materials` answers it, and as a frame is told it. */
+const MATERIALS = [
+  { id: 'fluidcad-steel-1020', name: 'Steel (AISI 1020)', density: 7.87, densityUnit: 'g/cm³', source: 'builtin' },
+  { id: 'walnut', name: 'Walnut', density: 640, densityUnit: 'kg/m³', source: 'global' },
+];
 const URL = 'api/package-ui/@acme/nest/0.3.0/sheets.html';
 const MEMORY_KEY = 'fluidcad.workspace:@acme/nest:sheets:/ws';
 const DARK: FrameTheme = { name: 'fluidcad-dark', scheme: 'dark', vars: { '--color-base-100': '#1e1e1e' } };
@@ -185,6 +190,9 @@ let page: {
   /** How often the page was asked for the model's parameters, and what it answers (a function is called). */
   parameterReads: number;
   parameters: unknown;
+  /** How often the page was asked for the materials table, and what it answers (a function is called). */
+  materialReads: number;
+  materials: unknown;
   /**
    * The page's off-screen model builds (a real {@link ModelBuilds} over a
    * fake server): every build the host asked of them, what was asked of a
@@ -204,7 +212,7 @@ let page: {
 };
 /** How often the page was asked for anything of the model a permission covers. */
 const modelTouches = () => page.queries.length + page.draws.length + page.selectionReads + page.selectionClears
-  + page.subscriptions + page.picksStarted + page.picksEnded + page.pictures.length + page.parameterReads + page.builds.length + page.buildAsks;
+  + page.subscriptions + page.picksStarted + page.picksEnded + page.pictures.length + page.parameterReads + page.materialReads + page.builds.length + page.buildAsks;
 
 /** The page's off-screen model builds, one for the page as in the app. */
 let models: ModelBuilds;
@@ -286,6 +294,7 @@ function forget(): void {
   page.pickerCancels = 0;
   page.pictures = [];
   page.parameterReads = 0;
+  page.materialReads = 0;
   page.builds = [];
   page.buildAsks = 0;
   page.releases = 0;
@@ -378,6 +387,10 @@ async function register(
           page.parameterReads += 1;
           return (typeof page.parameters === 'function' ? page.parameters() : page.parameters) as FramedWorkspaceParameters;
         },
+        materials: async () => {
+          page.materialReads += 1;
+          return (typeof page.materials === 'function' ? page.materials() : page.materials) as unknown[];
+        },
       },
     }),
     ...(options.documents === false ? {} : {
@@ -469,7 +482,7 @@ beforeEach(async () => {
     queries: [], outputs: [], draws: [], selectionReads: 0, selectionClears: 0, subscriptions: 0, picksStarted: 0, picksEnded: 0,
     documents: { [JOB]: '{"model":"../parts/bracket.fluid.js"}' }, documentReads: [], documentWrites: [],
     pickRequests: [], picker: null, picked: PICKED, holdPicker: false, pickerCancels: 0, describes: [], description: DESCRIPTION,
-    pictures: [], png: PNG, parameterReads: 0, parameters: PARAMETERS,
+    pictures: [], png: PNG, parameterReads: 0, parameters: PARAMETERS, materialReads: 0, materials: MATERIALS,
     builds: [], buildAsks: 0, releases: 0, posted: [], buildAnswer: body => [200, builtAnswer(body)], holdBuilds: false, heldBuilds: [],
     answers: [{ provider: 'flat-patterns', value: [{ partName: 'Bracket', bends: 2 }] }],
   };
@@ -1209,6 +1222,7 @@ const METHOD_CASES: Record<string, {
   },
   'model.screenshot': { params: { width: 320, height: 200, view: 'iso-ftr' }, reached: () => page.pictures.length === 1 },
   'model.parameters': { reached: () => page.parameterReads === 1 },
+  'model.materials': { reached: () => page.materialReads === 1 },
   // A part the user picked for the workspace: built with no permission at all.
   'model.build': {
     params: { model: { path: 'parts/bracket.part.js', exportName: 'bracket' }, params: { Length: 80 } },
@@ -2750,6 +2764,59 @@ describe('FramedWorkspace: model.parameters, with scene:read', () => {
   });
 });
 
+describe('FramedWorkspace: model.materials, with scene:read', () => {
+  async function granted(options: { model?: boolean } = {}): Promise<{ own: Window; token: string }> {
+    workspace.dispose();
+    await register(['scene:read'], SHEETS, options);
+    const own = open();
+    const token = hello(own);
+    forget();
+    return { own, token };
+  }
+
+  it('answers the table the page read, each material made anew with its five fields', async () => {
+    const { own, token } = await granted();
+    page.materials = [
+      ...MATERIALS,
+      { id: 'oak', name: 'Oak', density: 0.75, densityUnit: 'g/cm³', source: 'project', filePath: '/ws/fluidcad.json' },
+      { id: 'fog', name: 'Fog' },
+      'not a material',
+    ];
+    const id = request(own, token, 'model.materials');
+    await settle();
+    expect(page.materialReads).toBe(1);
+    expect(responseTo(id)).toEqual(envelope({
+      type: 'response', id, ok: true,
+      result: { materials: [...MATERIALS, { id: 'oak', name: 'Oak', density: 0.75, densityUnit: 'g/cm³', source: 'project' }] },
+    }));
+    expect(JSON.stringify(sent).includes('/ws/')).toBe(false);
+  });
+
+  it('takes no params; any is refused before the page is asked', async () => {
+    const { own, token } = await granted();
+    for (const params of [{}, { model: 1 }, 7]) {
+      const id = request(own, token, 'model.materials', params);
+      await settle();
+      expect(responseTo(id)).toMatchObject({ ok: false, error: { code: 'bad-params', message: 'model.materials takes no params.' } });
+    }
+    expect(page.materialReads).toBe(0);
+  });
+
+  it('passes the page\'s refusal on, and is refused on a page that lends no model', async () => {
+    const { own, token } = await granted();
+    page.materials = () => {
+      throw new Error('The materials could not be read.');
+    };
+    const refused = request(own, token, 'model.materials');
+    await settle();
+    expect(responseTo(refused)).toMatchObject({ ok: false, error: { code: 'failed', message: 'The materials could not be read.' } });
+    const { own: again, token: next } = await granted({ model: false });
+    const id = request(again, next, 'model.materials');
+    await settle();
+    expect(responseTo(id)).toMatchObject({ ok: false, error: { code: 'failed', message: 'model.materials: this FluidCAD cannot read the materials here.' } });
+  });
+});
+
 describe('FramedWorkspace: models built off screen (model.build)', () => {
   /** A workspace granted `grant`, open by its launcher on the bracket, its frame greeted; the calls counted from here. */
   async function ready(grant: readonly WorkspacePermission[] = []): Promise<{ own: Window; token: string }> {
@@ -3289,7 +3356,7 @@ describe('the frame bridge', () => {
       'selection.get': 'selection', 'selection.clear': 'selection', 'model.highlight': 'selection', 'model.pick': 'selection', 'model.endPick': 'selection',
       'document.read': null, 'document.write': null,
       'parts.pick': null, 'parts.describe': null, 'parts.picked': null, 'parts.forget': null,
-      'model.screenshot': 'scene:read', 'model.parameters': 'scene:read',
+      'model.screenshot': 'scene:read', 'model.parameters': 'scene:read', 'model.materials': 'scene:read',
       'model.build': null, 'model.release': null,
     });
     expect(Object.fromEntries(Object.entries(FRAME_EVENTS).map(([name, gate]) => [name, gate.permission]))).toEqual({

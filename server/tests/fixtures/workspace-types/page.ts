@@ -53,12 +53,14 @@ async function start(): Promise<void> {
   const { png } = await workspace.request('model.screenshot', { width: 320, height: 200, view: 'iso-ftr', transparent: true });
   const parameters = await workspace.request('model.parameters');
   const length = parameters.parameters.find(parameter => parameter.name === 'Length')?.value;
+  const { materials } = await workspace.request('model.materials');
+  const density: number | undefined = materials.find(material => material.id === 'fluidcad-steel-1020')?.density;
   const handle = await workspace.request('model.build', { params: { Length: 80 }, configuration: 'Long', queries: [{ provider: '@acme/nest:sheets' }] });
   await workspace.request('data.query', { provider: '@acme/nest:sheets', model: handle.model });
   await workspace.request('model.screenshot', { width: 64, height: 64, model: handle.model });
   await workspace.request('model.parameters', { model: handle.model });
   await workspace.request('model.release', { model: handle.model });
-  void [closed, answer, face, instance, chosen, thumbnail, png, length];
+  void [closed, answer, face, instance, chosen, thumbnail, png, length, density];
 
   // Every member.
   const fold: boolean = workspace.state.get('fold', false);
@@ -79,6 +81,7 @@ async function start(): Promise<void> {
   const picture = await workspace.model.screenshot({ width: 128, height: 128, fitToModel: true });
   const onScreen = await workspace.model.parameters();
   const globals = onScreen.globals ? onScreen.globals.parameters.map(parameter => parameter.identifier) : [];
+  const perCubicCm = (await workspace.model.materials()).materials.filter(material => material.densityUnit === 'g/cm³');
   try {
     const built = await workspace.model.build({ model: { path: 'parts/bracket.part.js', exportName: 'bracket' } });
     if (built.state === 'compile-error') {
@@ -102,7 +105,7 @@ async function start(): Promise<void> {
   }
   const dark: boolean = workspace.theme !== null && workspace.theme.scheme === 'dark';
   const stacked: boolean = workspace.layout.stacked;
-  void [picture.png, globals, dark, stacked];
+  void [picture.png, globals, perCubicCm, dark, stacked];
   await workspace.close();
 }
 
@@ -134,6 +137,8 @@ async function mistakes(): Promise<void> {
   await workspace.request('model.pick');
   // @ts-expect-error: workspace.close takes no params
   await workspace.request('workspace.close', {});
+  // @ts-expect-error: model.materials takes no params
+  await workspace.request('model.materials', { model: 1 });
   // @ts-expect-error: a highlight's kind is a face or an edge
   await workspace.request('model.highlight', { entries: [{ shapeId: 's1', kind: 'vertex', index: 0 }] });
   // @ts-expect-error: a view is one of the named sides

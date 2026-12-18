@@ -3361,6 +3361,10 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
   pageUrl: packageUiUrl,
   iconUrl: (key, packagePath, ref) => workspaceAssetUrl(key, packagePath, ref?.version),
   relativePath: (absPath) => ContributedWorkspaces.relativeTo(editorSurface?.models.projectPath ?? knownProjectRoot, absPath),
+  // The file on screen as the render's listeners see it: set before they are
+  // told, unlike `currentSceneAbsPath`. An assembly's scene has no render to
+  // name its file, so a frame is told this one.
+  sceneFile: () => sceneDocument.current?.absPath ?? null,
   sceneKind: () => sceneDocument.current?.kind ?? null,
   sceneFacts: () => sceneFacts,
   openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),

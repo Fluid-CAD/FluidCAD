@@ -18,6 +18,8 @@ export type ContributedWorkspacesDeps = {
   iconUrl(key: string, packagePath: string, ref: PackageRef | null): string;
   /** A file's path from the project's root, at once: what a frame is told of the file on screen. */
   relativePath(absPath: string): string | null;
+  /** The model file on screen, absolute; null with none: what a frame is told of an assembly's file, whose scene has no render. */
+  sceneFile(): string | null;
   sceneKind(): WorkspaceSceneKind | null;
   sceneFacts(): readonly string[] | null;
   /** The Export dialog on one of the engine's outputs: what a command's `run.output` does. */
@@ -318,6 +320,7 @@ export class ContributedWorkspaces {
         url: this.deps.pageUrl(entry.package, entry.entry),
         permissions: (entry.permissions ?? []).filter((name): name is WorkspacePermission => (WORKSPACE_PERMISSIONS as readonly string[]).includes(name)),
         relativePath: absPath => this.deps.relativePath(absPath),
+        sceneFile: () => this.deps.sceneFile(),
         sceneKind: () => this.deps.sceneKind(),
         sceneFacts: () => this.deps.sceneFacts(),
         ...(entry.package === null ? { reload: RELOAD_BUTTON.id } : {}),

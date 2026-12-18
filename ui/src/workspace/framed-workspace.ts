@@ -92,6 +92,12 @@ export type FramedWorkspaceDeps = {
    * never told an absolute path.
    */
   relativePath(absPath: string): string | null;
+  /**
+   * The model file on screen, absolute; null with none. What the frame is
+   * told the scene's file is when the render names none: an assembly's
+   * scene has no part rows, and so no render.
+   */
+  sceneFile(): string | null;
   /** The kind of scene on screen; null when there is none. */
   sceneKind(): WorkspaceSceneKind | null;
   /** The facts the engine told of the scene on screen; null when it told none. */
@@ -1115,8 +1121,11 @@ export class FramedWorkspace implements WorkspaceInstance {
    * A render as a frame is told it: where the file is in the project, the
    * scene's kind and facts, and of each row its id, type, name and parent.
    * Nothing else of a row is read: not its object, not its shapes, not a
-   * mesh. A scene with no part rows (an assembly) is told with its kind and
-   * facts and no rows; null when there is no scene at all.
+   * mesh. A scene with no part rows (an assembly) is told with its kind,
+   * facts and file and no rows; null when there is no scene at all. The
+   * file is the render's, else the one the page says is on screen: an
+   * assembly comes with no render to name it. `init` carries what this made
+   * of the last render, so the frame is told the same either way.
    */
   private sceneOf(render: WorkspaceSceneRender | undefined): FrameScene | null {
     const kind = this.deps.sceneKind();
@@ -1124,8 +1133,9 @@ export class FramedWorkspace implements WorkspaceInstance {
       return null;
     }
     const facts = this.deps.sceneFacts();
+    const file = render && typeof render.filePath === 'string' ? render.filePath : this.deps.sceneFile();
     return {
-      filePath: render && typeof render.filePath === 'string' ? this.pathOf(render.filePath) : null,
+      filePath: typeof file === 'string' ? this.pathOf(file) : null,
       kind: kind === 'part' || kind === 'assembly' ? kind : null,
       facts: Array.isArray(facts) ? facts.filter(fact => typeof fact === 'string') : null,
       complete: render ? render.complete === true : true,

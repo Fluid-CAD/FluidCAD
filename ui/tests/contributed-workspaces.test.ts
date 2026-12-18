@@ -67,7 +67,8 @@ function nestCommand(over: Partial<CommandCatalogEntry> = {}): CommandCatalogEnt
 }
 
 let catalog: WorkspaceCatalog | null;
-let page: { kind: WorkspaceSceneKind | null; facts: readonly string[] | null; outputs: { id: string; args: unknown }[] };
+/** The page around the host: the model file on screen, its scene's kind and facts, and the outputs opened. */
+let page: { file: string | null; kind: WorkspaceSceneKind | null; facts: readonly string[] | null; outputs: { id: string; args: unknown }[] };
 let container: HTMLDivElement;
 let index: ToolIndex;
 let shortcuts: ShortcutManager;
@@ -137,6 +138,7 @@ function build(): void {
     pageUrl: packageUiUrl,
     iconUrl: (key, packagePath, ref) => workspaceAssetUrl(key, packagePath, ref?.version),
     relativePath: absPath => ContributedWorkspaces.relativeTo('/ws', absPath),
+    sceneFile: () => page.file,
     sceneKind: () => page.kind,
     sceneFacts: () => page.facts,
     openOutput: (id, args) => void page.outputs.push({ id, args }),
@@ -183,7 +185,7 @@ const launcher = () => registry.get('workspace:@acme/nest:sheets');
 beforeEach(() => {
   document.body.innerHTML = '';
   localStorage.clear();
-  page = { kind: 'part', facts: ['sheetMetal'], outputs: [] };
+  page = { file: '/ws/a.part.js', kind: 'part', facts: ['sheetMetal'], outputs: [] };
   catalog = { workspaces: [sheetsWorkspace()], commands: [nestCommand()] };
   documents = { reads: [], writes: [], applied: 0 };
   partsAsked = [];
@@ -699,6 +701,20 @@ describe('the model on screen, for a workspace granted scene:read (WP 5.11a)', (
     const answers = await ask();
     expect(answers.map(answer => answer.error?.code)).toEqual(['denied', 'denied']);
     expect(model).toEqual({ pictures: [], parameterReads: 0 });
+  });
+
+  it('tells the frame an assembly\'s file, which the page names and no render does', async () => {
+    catalog = { workspaces: [sheetsWorkspace({ scenes: ['assembly'] })], commands: [] };
+    page.file = '/ws/bench.assembly.js';
+    page.kind = 'assembly';
+    await refresh();
+    host.handleSceneRendered(undefined);
+    workspaceOf()!.open();
+    const own = frame()!.contentWindow!;
+    const sent: any[] = [];
+    vi.spyOn(own, 'postMessage').mockImplementation(((data: unknown) => void sent.push(data)) as typeof own.postMessage);
+    window.dispatchEvent(new MessageEvent('message', { data: { channel: 'fluidcad-frame', version: 1, type: 'hello', api: 1 }, source: own }));
+    expect(sent.find(message => message.type === 'init').scene).toMatchObject({ filePath: 'bench.assembly.js', kind: 'assembly', rows: [] });
   });
 });
 

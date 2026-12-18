@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { PrintHtmlOptions, PrintHtmlResult } from './window/print-requests';
 
 /**
  * The renderer bridge — two APIs, and which one a page gets is decided by
@@ -65,6 +66,15 @@ const desktopApi = {
   /** A PNG of the whole page as the window shows it, for a bug report. */
   captureWindow: (): Promise<{ ok: boolean; base64?: string; error?: string }> =>
     ipcRenderer.invoke('desktop:capture-window'),
+
+  /**
+   * Print a print view of this page's engine (`/api/print-view/<id>`, as an
+   * absolute URL) natively, from a hidden window: the system print dialog,
+   * or with `pdf` a PDF saved where the user picks. Answers when the dialog
+   * closes. Anything but a print view of the page's own engine is refused.
+   */
+  printHtml: (url: string, options?: PrintHtmlOptions): Promise<PrintHtmlResult> =>
+    ipcRenderer.invoke('desktop:print-html', url, options),
 
   /** Native menu items the page is responsible for acting on. */
   onMenuCommand: (handler: (command: string, payload?: unknown) => void): void => {

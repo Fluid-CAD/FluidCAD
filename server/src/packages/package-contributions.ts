@@ -34,6 +34,13 @@ export type PackageWorkspaceCommand = {
   icon: string;
   /** A button that stays pressed. */
   toggle?: boolean;
+  /**
+   * Off the title bar until the workspace's page shows it
+   * (`command.set({ id, hidden: false })`), and again with each new page:
+   * a button the page shows only when it has something for it, drawn hidden
+   * from the start so it never shows before the page has said.
+   */
+  hidden?: boolean;
   keywords?: string[];
   /** The keys that press it, as {@link PackageContributions.isShortcut} reads them. Declared only: the page binds it. */
   shortcut?: string;
@@ -219,7 +226,7 @@ export class PackageContributions {
   /** Every key a workspace's `split` may have. */
   static readonly SPLIT_KEYS: readonly string[] = ['ratio', 'stackedRatio'];
   /** Every key a workspace's title bar button may have. */
-  static readonly BUTTON_KEYS: readonly string[] = ['id', 'title', 'label', 'icon', 'toggle', 'keywords', 'shortcut', 'pick'];
+  static readonly BUTTON_KEYS: readonly string[] = ['id', 'title', 'label', 'icon', 'toggle', 'hidden', 'keywords', 'shortcut', 'pick'];
   /** Every key a button's `pick` may have. */
   static readonly PICK_KEYS: readonly string[] = ['kinds', 'multiple', 'quantities', 'hint'];
   /** What a button's picker may list. */
@@ -840,6 +847,12 @@ export class PackageContributions {
         return `${which} whose "toggle" is not true or false`;
       }
       button.toggle = record.toggle;
+    }
+    if (record.hidden !== undefined) {
+      if (typeof record.hidden !== 'boolean') {
+        return `${which} whose "hidden" is not true or false`;
+      }
+      button.hidden = record.hidden;
     }
     if (record.keywords !== undefined) {
       if (!PackageContributions.isStrings(record.keywords)) {

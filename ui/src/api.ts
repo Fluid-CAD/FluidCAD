@@ -11215,6 +11215,8 @@ export type WorkspaceCatalogButton = {
   /** A package path under `ui/` to its picture. */
   icon: string;
   toggle?: boolean;
+  /** Off the title bar until the workspace's page shows it (`command.set`), and again with each new page. */
+  hidden?: boolean;
   keywords?: string[];
   shortcut?: string;
   /**

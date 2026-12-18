@@ -236,6 +236,18 @@ describe('PackageContributions.parse: the author\'s block', () => {
       .toBe('whose workspace "sheets" has a button "labels" whose "toggle" is not true or false');
   });
 
+  it('reads a button that starts hidden, and refuses a "hidden" that is not true or false', () => {
+    const block = nest();
+    block.workspaces[0].commands[1].hidden = true;
+    block.workspaces[0].commands[0].hidden = false;
+    const parsed = PackageContributions.parse(block);
+    expect('contributions' in parsed && parsed.contributions.workspaces[0].commands!.map((button) => button.hidden)).toEqual([false, true]);
+    expect(problem((b) => { b.workspaces[0].commands[1].hidden = 'yes'; }))
+      .toBe('whose workspace "sheets" has a button "labels" whose "hidden" is not true or false');
+    expect(problem((b) => { b.workspaces[0].commands[1].hidden = 1; }))
+      .toBe('whose workspace "sheets" has a button "labels" whose "hidden" is not true or false');
+  });
+
   it('refuses a run that is not one of the two forms, or names a workspace the block does not declare', () => {
     const forms = 'whose command "nest" has a "run" that is not { "workspace": "<workspace id>" } or { "output": "<output id>" }, each with optional "args"';
     expect(problem((b) => { delete b.commands[0].run; })).toBe('whose command "nest" has no "run"');
@@ -276,7 +288,7 @@ describe('PackageContributions.parse: the author\'s block', () => {
     expect(problem((b) => { b.workspaces[0].split.stacked = 0.4; }))
       .toBe('whose workspace "sheets" has a "split" key "stacked" that is not read (the keys are ratio, stackedRatio)');
     expect(problem((b) => { b.workspaces[0].commands[0].tooltip = 'Fit'; }))
-      .toBe('whose workspace "sheets" has a button "fit", which has a key "tooltip" that is not read (the keys are id, title, label, icon, toggle, keywords, shortcut, pick)');
+      .toBe('whose workspace "sheets" has a button "fit", which has a key "tooltip" that is not read (the keys are id, title, label, icon, toggle, hidden, keywords, shortcut, pick)');
     expect(problem((b) => { b.commands[0].workspace = 'sheets'; }))
       .toBe('whose command "nest" has a key "workspace" that is not read (the keys are id, title, tip, icon, keywords, context, run, shortcut, toolbar)');
   });
@@ -616,6 +628,14 @@ describe('PackageContributions.read: an installed manifest', () => {
     );
     const read = PackageContributions.read(block);
     expect(read.workspaces.map((workspace) => [workspace.id, workspace.when])).toEqual([['sheets', 'sheetMetal'], ['plates', 'plates']]);
+  });
+
+  it('reads a button that starts hidden, and drops the workspace of one whose "hidden" is not true or false', () => {
+    const block = nest();
+    block.workspaces[0].commands[1].hidden = true;
+    expect(PackageContributions.read(block).workspaces[0].commands![1]).toEqual({ id: 'labels', title: 'Part labels', icon: 'ui/icons/labels.svg', toggle: true, hidden: true, keywords: ['names'] });
+    block.workspaces[0].commands[1].hidden = 'yes';
+    expect(PackageContributions.read(block).workspaces).toEqual([]);
   });
 
   it('drops a malformed workspace and keeps the rest', () => {

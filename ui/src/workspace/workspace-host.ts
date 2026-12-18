@@ -1462,11 +1462,16 @@ class HostedWorkspace implements WorkspaceHandle {
     if (registry && spec.chrome !== 'none') {
       try {
         for (const command of spec.commands ?? []) {
-          this.commands.push(registry.register(WorkspaceHost.commandSpec(spec, command), {
+          const handle = registry.register(WorkspaceHost.commandSpec(spec, command), {
             // The workspace's handler, which the frame holds: a press, Quick Find and the keys all land there.
             run: () => this.frame.runCommand(command.id),
             isAvailable: () => this.opened,
-          }));
+          });
+          // Hidden before the frame draws it: a button declared hidden never shows until the workspace says.
+          if (command.hidden === true) {
+            handle.setHidden(true);
+          }
+          this.commands.push(handle);
         }
       } catch (error) {
         // A shortcut another command holds: none of the workspace's commands stay.

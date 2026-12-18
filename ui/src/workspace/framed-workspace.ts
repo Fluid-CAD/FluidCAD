@@ -92,6 +92,12 @@ export type FramedWorkspaceDeps = {
    * never told an absolute path.
    */
   relativePath(absPath: string): string | null;
+  /**
+   * The model file on screen, absolute; null with none. What the frame is
+   * told the scene's file is when the render names none: an assembly's
+   * scene has no part rows, and so no render.
+   */
+  sceneFile(): string | null;
   /** The kind of scene on screen; null when there is none. */
   sceneKind(): WorkspaceSceneKind | null;
   /** The facts the engine told of the scene on screen; null when it told none. */
@@ -644,6 +650,8 @@ export class FramedWorkspace implements WorkspaceInstance {
 
   private readonly permissions: ReadonlySet<WorkspacePermission>;
   private readonly commandIds: ReadonlySet<string>;
+  /** The buttons declared hidden: each new page starts with them hidden, as the first did. */
+  private readonly hiddenIds: ReadonlySet<string>;
   /** What the frame was told it picked, by workspace and document. */
   private readonly picks: WorkspacePicks;
   /** The parts the workspace can use, in its title bar: the host's button and the list it opens. */
@@ -678,6 +686,7 @@ export class FramedWorkspace implements WorkspaceInstance {
   constructor(private readonly workspace: WorkspaceContext, private readonly deps: FramedWorkspaceDeps) {
     this.permissions = new Set(deps.permissions.filter(permission => WORKSPACE_PERMISSIONS.includes(permission)));
     this.commandIds = new Set((workspace.spec.commands ?? []).map(command => command.id).filter(id => id !== deps.reload));
+    this.hiddenIds = new Set((workspace.spec.commands ?? []).filter(command => command.hidden === true && this.commandIds.has(command.id)).map(command => command.id));
     this.themes = deps.theme ?? FrameThemes;
     this.picks = deps.picks ?? new WorkspacePicks();
 
@@ -828,6 +837,17 @@ export class FramedWorkspace implements WorkspaceInstance {
     this.picksMenu.dispose();
   }
 
+  /**
+   * The page loads again, as the Reload button does, when the workspace is
+   * open: its author changed it (a file under the project's `ui/`). A
+   * closed workspace has no frame, and builds a new one when it opens.
+   */
+  reload(): void {
+    if (this.workspace.isOpen) {
+      this.load();
+    }
+  }
+
   /** A new frame on the workspace's page, in place of the one there and of any notice. */
   private load(): void {
     this.takeDown();
@@ -898,11 +918,11 @@ export class FramedWorkspace implements WorkspaceInstance {
       this.picksMenu.sync();
     }
     this.stage.classList.add('hidden');
-    // How the buttons looked was the page's doing (command.set): the next page starts with them as declared.
+    // How the buttons looked was the page's doing (command.set): the next page starts with them as declared, a hidden one hidden.
     for (const id of this.commandIds) {
       const command = this.workspace.command(id);
       command.setPressed(false);
-      command.setHidden(false);
+      command.setHidden(this.hiddenIds.has(id));
     }
   }
 
@@ -1115,8 +1135,11 @@ export class FramedWorkspace implements WorkspaceInstance {
    * A render as a frame is told it: where the file is in the project, the
    * scene's kind and facts, and of each row its id, type, name and parent.
    * Nothing else of a row is read: not its object, not its shapes, not a
-   * mesh. A scene with no part rows (an assembly) is told with its kind and
-   * facts and no rows; null when there is no scene at all.
+   * mesh. A scene with no part rows (an assembly) is told with its kind,
+   * facts and file and no rows; null when there is no scene at all. The
+   * file is the render's, else the one the page says is on screen: an
+   * assembly comes with no render to name it. `init` carries what this made
+   * of the last render, so the frame is told the same either way.
    */
   private sceneOf(render: WorkspaceSceneRender | undefined): FrameScene | null {
     const kind = this.deps.sceneKind();
@@ -1124,8 +1147,9 @@ export class FramedWorkspace implements WorkspaceInstance {
       return null;
     }
     const facts = this.deps.sceneFacts();
+    const file = render && typeof render.filePath === 'string' ? render.filePath : this.deps.sceneFile();
     return {
-      filePath: render && typeof render.filePath === 'string' ? this.pathOf(render.filePath) : null,
+      filePath: typeof file === 'string' ? this.pathOf(file) : null,
       kind: kind === 'part' || kind === 'assembly' ? kind : null,
       facts: Array.isArray(facts) ? facts.filter(fact => typeof fact === 'string') : null,
       complete: render ? render.complete === true : true,

@@ -105,6 +105,25 @@ function buildSubpathShims(): EngineTypeFile[] {
   return shims;
 }
 
+/**
+ * The types of a workspace page's `window.fluidcad.workspace`
+ * (`html-view/workspace-client.d.ts`, published as `fluidcad/workspace`),
+ * so a page script edited in the page's editor is checked as it is in
+ * another editor. The language service resolves without package
+ * `exports`, so `/// <reference types="fluidcad/workspace" />` looks for
+ * `fluidcad/workspace.d.ts`: the file goes under that name. None when the
+ * build did not copy it.
+ */
+const WORKSPACE_TYPES = path.resolve(import.meta.dirname, '../html-view/workspace-client.d.ts');
+
+function workspaceTypes(): EngineTypeFile[] {
+  try {
+    return [{ uri: `${EXTRA_LIB_ROOT}/workspace.d.ts`, content: fs.readFileSync(WORKSPACE_TYPES, 'utf8') }];
+  } catch {
+    return [];
+  }
+}
+
 let cached: EngineTypesPayload | null = null;
 
 /** The payload changes only when the engine does, so it is built once. */
@@ -124,6 +143,7 @@ export function readEngineTypes(): EngineTypesPayload {
     }
   }
   files.push(...buildSubpathShims());
+  files.push(...workspaceTypes());
   cached = {
     files,
     symbols: listEngineSymbols(),

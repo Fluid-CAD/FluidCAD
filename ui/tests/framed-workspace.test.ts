@@ -398,6 +398,7 @@ async function register(
       },
     }),
     relativePath: absPath => (absPath.startsWith('/ws/') ? absPath.slice('/ws/'.length) : null),
+    sceneFile: () => page.file,
     sceneKind: () => page.kind,
     sceneFacts: () => page.facts,
     theme: {
@@ -823,6 +824,44 @@ describe('FramedWorkspace: requests', () => {
     workspace.setOpen(false);
     expect(ref('grid').getAttribute('aria-pressed')).toBe('false');
     expect(hidden(ref('fit'))).toBe(false);
+  });
+
+  it('draws a button declared hidden hidden, before any page says, until command.set shows it; each new page starts with it hidden again', async () => {
+    workspace.dispose();
+    await register([], { ...SHEETS, commands: [...SHEETS.commands!, { id: 'shown', title: 'On screen', icon: ICON, hidden: true }] });
+    // In the title bar from the start, hidden: it never shows before the page has said.
+    expect(hidden(ref('shown'))).toBe(true);
+    const own = open();
+    expect(hidden(ref('shown'))).toBe(true);
+    const token = hello(own);
+    expect(hidden(ref('shown'))).toBe(true);
+    expect(responseTo(request(own, token, 'command.set', { id: 'shown', hidden: false }))).toMatchObject({ ok: true });
+    expect(hidden(ref('shown'))).toBe(false);
+    // The others are as declared: shown.
+    expect(hidden(ref('fit'))).toBe(false);
+    // A new page (the workspace closed and opened, or reloaded) starts with it hidden, as declared.
+    workspace.setOpen(false);
+    expect(hidden(ref('shown'))).toBe(true);
+    expect(hidden(ref('fit'))).toBe(false);
+    hello(open());
+    expect(hidden(ref('shown'))).toBe(true);
+  });
+
+  it('draws a button\'s label beside its icon when it asks to show it, as text; one that does not ask is its icon alone', async () => {
+    workspace.dispose();
+    await register([], {
+      ...SHEETS,
+      commands: [
+        { id: 'fit', title: 'Fit the sheet', label: 'Fit', icon: ICON },
+        { id: 'pick', title: 'Pick the parts to nest', label: '<b>Pick</b>', icon: ICON, showLabel: true },
+      ],
+    });
+    const label = ref('pick').querySelector<HTMLElement>('[data-ref="label"]')!;
+    expect(label.textContent).toBe('<b>Pick</b>');
+    expect(label.querySelector('b')).toBeNull();
+    expect(ref('pick').title).toBe('Pick the parts to nest');
+    expect(ref('fit').querySelector('[data-ref="label"]')).toBeNull();
+    expect(ref('fit').textContent).toBe('');
   });
 
   it('answers bad-params for a shape a method does not read, and does nothing', () => {
@@ -1379,7 +1418,7 @@ describe('FramedWorkspace: the scene, with scene:read', () => {
     workspace.dispose();
     for (const answer of ['/ws/abs.fluid.js', 'C:\\ws\\abs.fluid.js', '\\\\host\\share\\a.js', '../up.fluid.js', 'a/../../up.js', '', 7 as unknown as string]) {
       workspace = host.register(SHEETS, FramedWorkspace.module({
-        url: URL, permissions: ['scene:read'], relativePath: () => answer, sceneKind: () => 'part', sceneFacts: () => null,
+        url: URL, permissions: ['scene:read'], relativePath: () => answer, sceneFile: () => '/ws/parts/bracket.fluid.js', sceneKind: () => 'part', sceneFacts: () => null,
       }));
       hello(open());
       host.handleSceneRendered(RENDER);
@@ -1388,25 +1427,64 @@ describe('FramedWorkspace: the scene, with scene:read', () => {
     }
   });
 
-  it('tells an assembly, whose render has no rows, with its kind and facts; and no scene at all as null', async () => {
+  it('tells an assembly, which comes with no render, with its kind, facts and the file on screen; and no scene at all as null', async () => {
     await fresh(['scene:read']);
     page.kind = 'assembly';
     page.facts = ['mates'];
+    page.file = '/ws/bench.assembly.js';
     host.handleSceneRendered(undefined);
     page.kind = null;
     host.handleSceneRendered(undefined);
     expect(events('scene').map(event => event.data)).toEqual([
-      { filePath: null, kind: 'assembly', facts: ['mates'], complete: true, activeRow: null, rows: [] },
+      { filePath: 'bench.assembly.js', kind: 'assembly', facts: ['mates'], complete: true, activeRow: null, rows: [] },
       null,
     ]);
+  });
+
+  it('tells an assembly outside the project, and one whose file the page does not know, with no file', async () => {
+    await fresh(['scene:read']);
+    page.kind = 'assembly';
+    page.facts = ['mates'];
+    page.file = '/elsewhere/bench.assembly.js';
+    host.handleSceneRendered(undefined);
+    expect(events('scene').map(event => event.data.filePath)).toEqual([null]);
+    expect(JSON.stringify(sent).includes('/elsewhere/')).toBe(false);
+  });
+
+  it('tells an assembly with no file when the page names none', async () => {
+    workspace.dispose();
+    workspace = host.register(SHEETS, FramedWorkspace.module({
+      url: URL, permissions: ['scene:read'], relativePath: absPath => absPath.slice('/ws/'.length), sceneFile: () => null, sceneKind: () => 'assembly', sceneFacts: () => null,
+    }));
+    await settle();
+    hello(open());
+    host.handleSceneRendered(undefined);
+    expect(events('scene').map(event => event.data)).toEqual([{ filePath: null, kind: 'assembly', facts: null, complete: true, activeRow: null, rows: [] }]);
+  });
+
+  it('init carries an assembly\'s file, told while the workspace was closed, as the scene event does', async () => {
+    await fresh(['scene:read']);
+    workspace.setOpen(false);
+    page.kind = 'assembly';
+    page.facts = ['mates'];
+    page.file = '/ws/bench.assembly.js';
+    host.handleSceneRendered(undefined);
+    hello(open());
+    expect(sent[0].scene).toEqual({ filePath: 'bench.assembly.js', kind: 'assembly', facts: ['mates'], complete: true, activeRow: null, rows: [] });
+  });
+
+  it('a render that names no file is told the file on screen', async () => {
+    await fresh(['scene:read']);
+    host.handleSceneRendered({ rows: [], filePath: null, complete: true });
+    expect(events('scene')[0].data.filePath).toBe('parts/SCENE-SECRET-bracket.fluid.js');
   });
 
   it('a row with fields of the wrong kind is told with nulls in their place', async () => {
     await fresh(['scene:read']);
     const odd = { id: 7, type: { toString: () => 'x' }, name: ['n'], parentId: undefined, sceneShapes: [], ownShapes: [] };
-    host.handleSceneRendered({ rows: [odd as any], filePath: null, complete: false });
+    host.handleSceneRendered({ rows: [odd as any], filePath: '/ws/parts/bracket.fluid.js', complete: false });
     expect(events('scene')[0].data).toEqual({
-      filePath: null, kind: 'part', facts: ['SCENE-SECRET-fact'], complete: false, activeRow: null,
+      filePath: 'parts/bracket.fluid.js', kind: 'part', facts: ['SCENE-SECRET-fact'], complete: false, activeRow: null,
       rows: [{ id: null, type: null, name: null, parentId: null }],
     });
   });
@@ -3107,7 +3185,7 @@ describe('FramedWorkspace: models built off screen (model.build)', () => {
     await until(() => built().length === 3);
     // Another workspace on the same page (under the model, so both stay open), with its own frame and nothing built.
     const other = host.register({ id: '@acme/nest:other', title: 'Other', slot: 'bottom' }, FramedWorkspace.module({
-      url: URL, permissions: ['scene:read'], picks, relativePath: () => null, sceneKind: () => page.kind, sceneFacts: () => page.facts,
+      url: URL, permissions: ['scene:read'], picks, relativePath: () => null, sceneFile: () => page.file, sceneKind: () => page.kind, sceneFacts: () => page.facts,
     }));
     await settle();
     other.open();

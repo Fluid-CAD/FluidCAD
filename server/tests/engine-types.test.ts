@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'fs';
+import path from 'path';
 import express from 'express';
 import http from 'http';
 import { readEngineTypes, readOcctTypes, createEngineTypesRouter } from '../src/routes/engine-types.ts';
@@ -29,6 +31,11 @@ describe('engine type shims', () => {
   it('climbs back to the package root from a nested subpath', () => {
     expect(shim('sdk/kernel')?.content).toBe("export * from '../lib/dist/sdk/kernel';\n");
     expect(shim('sdk/occt')?.content).toBe("export * from '../lib/dist/sdk/occt';\n");
+  });
+
+  it('carries the types of a workspace page as fluidcad/workspace, where a type reference without package exports looks', () => {
+    const source = fs.readFileSync(path.resolve(import.meta.dirname, '../src/html-view/workspace-client.d.ts'), 'utf8');
+    expect(shim('workspace')?.content).toBe(source);
   });
 
   it('points every shim at a declaration the payload carries', () => {

@@ -5,6 +5,8 @@ import type { CommandRegistry } from './commands';
 import type { WorkspaceCommand, WorkspaceSpec, WorkspaceSurface } from './workspace';
 
 const BUTTON = 'btn btn-ghost btn-square btn-xs shrink-0 text-base-content/60 hover:text-base-content';
+/** A title bar button with its label beside the icon. */
+const LABELLED_BUTTON = 'btn btn-ghost btn-xs shrink-0 gap-1 px-1.5 font-normal text-base-content/60 hover:text-base-content';
 
 /** How a workspace's frame is built, beyond its spec. */
 export type WorkspaceFrameOptions = {
@@ -114,12 +116,12 @@ export class WorkspaceFrame implements WorkspaceSurface {
     }
     const declared = new Map((spec.commands ?? []).map(command => [command.id, command]));
     const draw = (ref: string, tip: string, icon: ButtonIcon): ButtonView => {
+      const command = declared.get(ref);
       if (!tools) {
-        const view = WorkspaceFrame.button(ref, tip, icon);
+        const view = WorkspaceFrame.button(ref, tip, icon, command?.showLabel === true ? command.label : undefined);
         bar.appendChild(view.outer);
         return view;
       }
-      const command = declared.get(ref);
       const view = WorkspaceFrame.toolButton(ref, tip, command?.label ?? command?.title ?? tip, icon);
       tools.appendChild(view.outer);
       return view;
@@ -151,6 +153,9 @@ export class WorkspaceFrame implements WorkspaceSurface {
         const view = draw(command.id, command.title, command);
         if (command.toggle) {
           view.button.setAttribute('aria-pressed', 'false');
+        }
+        if (command.hidden === true) {
+          view.outer.classList.add('hidden');
         }
         this.commands.set(command.id, new FrameCommand(view, command.toggle === true));
       }
@@ -216,14 +221,25 @@ export class WorkspaceFrame implements WorkspaceSurface {
     return span;
   }
 
-  /** A title bar button: a small icon, its tooltip the native one. */
-  private static button(ref: string, title: string, look: ButtonIcon): ButtonView {
+  /**
+   * A title bar button: a small icon, its tooltip the native one; with a
+   * `label`, the label beside the icon, as text (a package's words are never
+   * markup in the page).
+   */
+  private static button(ref: string, title: string, look: ButtonIcon, label?: string): ButtonView {
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.ref = ref;
-    button.className = BUTTON;
+    button.className = label ? LABELLED_BUTTON : BUTTON;
     button.title = title;
     button.appendChild(WorkspaceFrame.picture(look, '[&>svg]:size-4', 'block size-4 object-contain pointer-events-none'));
+    if (label) {
+      const caption = document.createElement('span');
+      caption.dataset.ref = 'label';
+      caption.className = 'text-xs whitespace-nowrap';
+      caption.textContent = label;
+      button.appendChild(caption);
+    }
     return {
       button,
       outer: button,

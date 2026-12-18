@@ -54,6 +54,18 @@ export type WorkspaceCommandSpec = {
   iconSrc?: string;
   /** A button that stays pressed: `aria-pressed` follows {@link WorkspaceCommand.setPressed}. */
   toggle?: boolean;
+  /**
+   * Drawn hidden until the workspace shows it ({@link WorkspaceCommand.setHidden}):
+   * a button that is there only when the workspace has something for it,
+   * which never shows before the workspace has said.
+   */
+  hidden?: boolean;
+  /**
+   * The title bar shows {@link label} beside the icon: a package's button
+   * that declares one. The app's own buttons are icons alone, their label
+   * their name in Quick Find.
+   */
+  showLabel?: boolean;
   /** More words Quick Find finds it by. */
   keywords?: readonly string[];
   /** Keys that run it while the workspace is open (a letter chord or a modifier combo). */

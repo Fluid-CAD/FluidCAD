@@ -629,6 +629,36 @@ their own JavaScript (no `.d.ts` needed), with no setup:
   An older project whose package helpers read as `any` needs the same line.
 - An unpinned library package is not typed until it is pinned.
 
+## Workspace pages
+
+A package can add workspaces: panes of the app that a page of its own fills,
+an HTML file in the package's `ui/` folder, declared under `workspaces` in
+the `package` block. The page talks to FluidCAD through one object,
+`window.fluidcad.workspace`. The website's Custom Workspaces page has the
+declaration, the page and every method.
+
+- **Types.** `fluidcad/workspace` describes `window.fluidcad.workspace` to
+  the editor: every method's params and answer, every event's data, and the
+  codes a refusal carries. It holds types only; the page still imports
+  nothing at run time. A page script names it on its first line,
+  `/// <reference types="fluidcad/workspace" />`; a page built with its own
+  `tsconfig.json` (a Vite or React app) lists it there instead,
+  `"types": ["fluidcad/workspace"]`. `workspace.request(method, params)`
+  checks the params against the method and types the answer; `data.query`
+  answers `unknown`: say what your provider returns. A refusal is a
+  `WorkspaceError`: an `Error` with a `code`.
+- **Title bar buttons.** A button's `label` is text shown beside the icon,
+  and the button's name in **Find**. `"hidden": true` is a button that
+  starts hidden: the page shows it with
+  `command(id).set({ hidden: false })`, and each new page starts with it
+  hidden again.
+- **Trying it.** In the package's own project, edit a file in `ui/`. The
+  open workspace loads its page again by itself, 300 ms after the last
+  change, so a build that writes several files (`vite build --watch`)
+  reloads it once. **Reload** in the title bar does the same on demand.
+  Both work only in the package's own project: an installed package's page
+  never reloads.
+
 ## Limits
 
 - No package-to-package imports and no npm dependencies inside a package

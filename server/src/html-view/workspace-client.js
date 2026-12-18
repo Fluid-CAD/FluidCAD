@@ -10,6 +10,8 @@
 //   workspace.state.get(key, fallback) / workspace.state.set(key, value)      kept per project
 //   workspace.session.get(key, fallback) / workspace.session.set(key, value)  kept per model file, in memory
 //   workspace.command(id).set({ pressed, hidden })
+//   workspace.files.save(options)      a promise of { result }: 'saved', 'downloaded' or 'cancelled' (see below)
+//   workspace.clipboard.write(text)    a promise; the text is on the clipboard
 //   workspace.document.read()          a promise of { text }: the file whose tab opened the workspace
 //   workspace.document.write(text)     a promise; puts `text` in that file, as the editor saves it
 //   workspace.parts.pick(options)      a promise of { picked: [{ path, exportName, kind, name, quantity? }] }, or null
@@ -33,6 +35,15 @@
 // document's tab opened (a file of a kind its package declares) is shown
 // { document, subject }, each a path from the project's root, and reads
 // and writes that one file with workspace.document; any other workspace is refused.
+//
+// Any workspace may hand the user a file it made, with no permission:
+// workspace.files.save({ name, mime, text | base64, filters }) opens the
+// desktop's Save dialog, or downloads the file in a browser, and resolves to
+// { result } once the user chose ('saved', 'cancelled'; a browser says
+// 'downloaded'), with no time limit. workspace.clipboard.write(text) puts text
+// on the clipboard. Both act from a click in the page only, as parts.pick
+// does: the host refuses them unless the workspace's frame has the focus, and
+// this client refuses a call made without user activation.
 //
 // Any workspace may ask the user to choose parts and assemblies of the project:
 // workspace.parts.pick({ kinds, multiple, quantities, hint }) opens the part
@@ -322,6 +333,23 @@
           return request('command.set', params);
         }
       };
+    },
+    // What the page hands the user. A Save dialog waits for the user, with no time limit.
+    files: {
+      save: function (options) {
+        if (!activated()) {
+          return Promise.reject(refusal('denied', 'files.save saves only from a click: call it in the click\'s handler.'));
+        }
+        return request('files.save', options, true);
+      }
+    },
+    clipboard: {
+      write: function (text) {
+        if (!activated()) {
+          return Promise.reject(refusal('denied', 'clipboard.write copies only from a click: call it in the click\'s handler.'));
+        }
+        return request('clipboard.write', { text: text });
+      }
     },
     document: {
       read: function () {

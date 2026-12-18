@@ -3368,6 +3368,11 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
   sceneKind: () => sceneDocument.current?.kind ?? null,
   sceneFacts: () => sceneFacts,
   openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),
+  // A workspace hands the user a file it made as the Export dialog does (the
+  // desktop's Save dialog, a browser's download), and copies text from the
+  // app's page: the frame's sandbox can do neither.
+  deliver: (blob, name, filters) => deliverFile(blob, name, filters),
+  copyText: text => navigator.clipboard.writeText(text),
   toolbar: new PackageToolbar(navbar, commandRegistry),
   // A workspace a document's tab opened reads and writes that file through the
   // routes the editor uses: the editor's buffer and the file watcher see a

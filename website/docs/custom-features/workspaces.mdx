@@ -139,7 +139,7 @@ One list for the package. Every workspace of it gets the same.
 
 | Name | What the page may do |
 |---|---|
-| (none) | Draw in its frame, drive its title bar buttons, close itself, keep its own state, follow the theme, open the Export dialog on an output, read and write the [document](#documents) it was opened on, and ask the user to [pick parts](#parts-the-user-picks). |
+| (none) | Draw in its frame, drive its title bar buttons, close itself, keep its own state, follow the theme, open the Export dialog on an output, [save a file where the user chooses and copy text](#files-the-clipboard-and-printing), read and write the [document](#documents) it was opened on, and ask the user to [pick parts](#parts-the-user-picks). |
 | `scene:read` | Be told of each render (the file on screen and each feature's id, type and name), ask any provider, take pictures of the model on screen and read its parameters. |
 | `selection` | See what the user points at and selects in the 3D view, clear the selection, light up faces and edges, and ask the user to click on the model. |
 
@@ -234,6 +234,7 @@ The page runs in a sandboxed frame with an opaque origin and no network:
 
 - No `fetch`, `XMLHttpRequest`, `WebSocket` or `EventSource`, to FluidCAD's server or anywhere else.
 - No `localStorage`, `IndexedDB` or cookies.
+- No downloads and no clipboard of its own: it asks FluidCAD, from a click ([below](#files-the-clipboard-and-printing)).
 - No frames, no workers, no new windows, no form posts.
 - No file of another package, and nothing from the network: scripts, styles, pictures and fonts load from the package's own `ui/` only. Inline scripts and styles, and `data:` pictures and fonts, are allowed.
 - A page that navigates its frame elsewhere is taken down, and the workspace shows **The page tried to leave** with a **Reload** button.
@@ -258,6 +259,7 @@ FluidCAD sets the app's colour variables (`--color-base-100`, `--color-base-cont
 | `state.get(key, fallback)` / `state.set(key, value)` | Values kept for the project. |
 | `session.get(key, fallback)` / `session.set(key, value)` | Values kept for the model file on screen. |
 | `command(id).set({ pressed, hidden })` | Changes how a title bar button looks. |
+| `files.save(options)`, `clipboard.write(text)` | [A file where the user chooses, text on the clipboard](#files-the-clipboard-and-printing). |
 | `document.read()` / `document.write(text)` | The [document](#documents) the workspace was opened on. |
 | `parts.pick(options)`, `parts.describe(part)`, `parts.picked()`, `parts.forget(parts)` | [Parts the user picks](#parts-the-user-picks). |
 | `model.screenshot(options)`, `model.parameters()`, `model.build(options)` | [Pictures, parameters and builds](#pictures-parameters-and-builds). |
@@ -279,6 +281,8 @@ A workspace already open hears the `show` event instead.
 | `command.set` | `{ id, pressed?, hidden? }` | |
 | `state.set`, `session.set` | `{ key, value }` | |
 | `outputs.open` | `{ id, args? }`: the Export dialog on that output | |
+| `files.save` | `{ name, mime?, text or base64, filters? }` → `{ result }`: [below](#files-the-clipboard-and-printing) | |
+| `clipboard.write` | `{ text }` | |
 | `data.query` | `{ provider, args? }` → the provider's answer, or `null` | `scene:read` |
 | `selection.get` | → `[{ shapeId, sub: { type, index }, instanceId }]` | `selection` |
 | `selection.clear` | none | `selection` |
@@ -300,7 +304,7 @@ A refusal's `code`:
 
 | Code | Meaning |
 |---|---|
-| `denied` | The package didn't declare the permission. |
+| `denied` | The package didn't declare the permission, or a call that needs a click came from elsewhere. |
 | `unknown-method` | This FluidCAD has no such method. |
 | `bad-params` | The params don't read; the message says which. |
 | `busy` | Too much at once: more than 32 requests in flight or 200 in a second. |
@@ -348,6 +352,32 @@ A page is told ids, types and names, never shapes or meshes. What it needs of th
 - `session` is kept for the model file on screen while the app is open. When another file comes on screen the page hears `session`, and `session.get` reads that file's values from then on.
 
 `get` is synchronous: the client holds the values. Each store holds at most 256 KB as JSON, and a key at most 128 characters.
+
+## Files, the clipboard and printing
+
+The frame can't download or copy on its own. It asks FluidCAD, from a click in the page, and needs no permission: the user chooses where a file goes.
+
+```js
+saveButton.addEventListener('click', async () => {
+  const { result } = await workspace.files.save({
+    name: 'cut-list.csv',
+    mime: 'text/csv',
+    text: csv,
+    filters: [{ name: 'CSV', extensions: ['csv'] }],
+  });
+  // 'saved', 'downloaded' or 'cancelled'
+});
+copyButton.addEventListener('click', () => workspace.clipboard.write(csv));
+```
+
+- `files.save` opens the Save dialog in the desktop app and resolves to `{ result: 'saved' }`, or `'cancelled'`. In a browser the file downloads and the result is `'downloaded'`: a browser says no more.
+- The file is `text`, saved as UTF-8, or `base64`, its bytes without a `data:` prefix. One of the two, at most 32 MB.
+- `name` is offered as a file name. Folders and characters a name can't hold are taken out, and it is cut to 200 characters.
+- `filters` are the Save dialog's file types, at most 8: `{ name, extensions }`, each extension without its dot (`csv`), or `*` for any file.
+- `mime` is the file's type, such as `text/csv`. Left out, it is text or bytes.
+- One file at a time: another `files.save` while the Save dialog is up is refused with `busy`. A file that couldn't be written rejects with `failed`.
+- `clipboard.write(text)` puts at most 1 MB of text on the clipboard.
+- Both are refused with `denied` unless called in a click's handler in the page.
 
 ## Parts the user picks
 

@@ -1,11 +1,12 @@
+import type { DeliveryResult, DesktopFileFilter } from '../desktop';
 import type { LiveHighlightEntry } from '../scene/live-highlight';
 import type { GlobalParamsSnapshot, SceneObjectRender, SubSelection, UIConfigurations, UIParamDefinition } from '../types';
 import {
-  FRAME_API_VERSION, FRAME_EVENTS, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS, FRAME_KEY_MAX_CHARS,
-  FRAME_MAX_ARGS_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS,
-  FRAME_MAX_MODEL_QUERIES, FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES,
-  FRAME_MAX_WAITING_MODELS, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_MODEL_NAME_MAX_CHARS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE,
-  FRAME_VIEW_NAMES, FrameJson, WORKSPACE_PERMISSIONS,
+  FRAME_API_VERSION, FRAME_EVENTS, FRAME_FILE_NAME_MAX_CHARS, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS,
+  FRAME_KEY_MAX_CHARS, FRAME_MAX_ARGS_BYTES, FRAME_MAX_CLIPBOARD_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_FILE_FILTERS, FRAME_MAX_HIGHLIGHTS,
+  FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES, FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES,
+  FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_SAVE_BYTES, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS, FRAME_MESSAGE_MAX_CHARS,
+  FRAME_METHODS, FRAME_MODEL_NAME_MAX_CHARS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_VIEW_NAMES, FrameJson, WORKSPACE_PERMISSIONS,
   type FrameErrorCode, type FrameInit, type FrameRequest, type FrameScene, type FrameTheme, type FrameViewName, type WorkspacePermission,
 } from './frame-bridge';
 import { FrameErrors } from './frame-errors';
@@ -108,6 +109,14 @@ export type FramedWorkspaceDeps = {
    * press is never told to the frame, and `command.set` cannot change it.
    */
   reload?: string;
+  /**
+   * Hands the user a file `files.save` made, as the Export dialog does
+   * (`deliverFile`): the desktop's Save dialog, a browser's download.
+   * Absent, `files.save` is refused.
+   */
+  deliver?(blob: Blob, name: string, filters: DesktopFileFilter[]): Promise<DeliveryResult>;
+  /** Puts text on the clipboard from the app's page (`navigator.clipboard.writeText`); absent, `clipboard.write` is refused. */
+  copyText?(text: string): Promise<void>;
   /** Reading and writing the workspace's document; absent, `document.read` and `document.write` are refused. */
   documents?: FramedWorkspaceDocuments;
   /**
@@ -157,6 +166,22 @@ const HIGHLIGHT_FIELDS: readonly (keyof LiveHighlightEntry)[] = ['shapeId', 'kin
 
 /** A highlight's colour, as the viewport reads one: `#rgb` or `#rrggbb`. */
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+/** The `mime` of `files.save`: a type and a subtype, and parameters such as `charset=utf-8`. */
+const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}(?:\s*;\s*[a-z0-9!#$&^_.+-]{1,64}=[a-z0-9!#$&^_.+-]{1,64}){0,4}$/i;
+
+/** An extension a `files.save` file type offers: without its dot (`csv`, `tar.gz`), or `*` for any file. */
+const FILE_EXTENSION = /^(?:\*|[a-z0-9_+-][a-z0-9_+.-]{0,31})$/i;
+
+/** The extensions one `files.save` file type may list, and how long its name may be. */
+const FILE_FILTER_MAX_EXTENSIONS = 16;
+const FILE_FILTER_NAME_MAX_CHARS = 100;
+
+/** When a long name is cut, its extension is kept if it is this long or less, its dot counted. */
+const KEPT_EXTENSION_MAX_CHARS = 16;
+
+/** Half of a UTF-16 surrogate pair standing alone: no file name holds one. */
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 
 /** How a picture crosses the bridge: a PNG's bytes in base64, as a data URL (WP 5.11a; the off-screen pictures of WP 5.11b use the same). */
 const PNG_DATA_URL = 'data:image/png;base64,';
@@ -278,6 +303,14 @@ type FrameLife = {
  * the file's absolute path; what it is shown with says where the document
  * is in the project.
  *
+ * What the frame hands the user goes out through the page, which its sandbox
+ * keeps it from (WP C1): a file (`files.save`, as the Export dialog hands
+ * one: the desktop's Save dialog, a browser's download) and text for the
+ * clipboard (`clipboard.write`). Each only while the frame has the focus a
+ * click into it gave it, as the part picker; one Save dialog at a time for
+ * the workspace. The frame is told what the dialog came to, never where the
+ * file went.
+ *
  * The part picker (WP 5.10) is opened by the user's click: from the page,
  * `parts.pick` is honoured only while the frame has the focus (the frame
  * is the page's active element, which a click into it makes it); from the
@@ -374,6 +407,56 @@ export class FramedWorkspace implements WorkspaceInstance {
         throw new FrameRefusal('bad-params', `outputs.open: "args" is an object of at most ${FRAME_MAX_ARGS_BYTES} bytes.`);
       }
       workspace.workspace.outputs.open(id, args as Record<string, unknown> | undefined);
+      return {};
+    },
+    'files.save': async (workspace, params, life) => {
+      const file = FramedWorkspace.fileOf(params);
+      const deliver = workspace.deps.deliver;
+      if (!deliver) {
+        throw new FrameRefusal('failed', 'files.save: this FluidCAD cannot save files here.');
+      }
+      // The user saves: only while the frame has the focus a click into it gave it.
+      if (!workspace.hasFocus(life)) {
+        throw new FrameRefusal('denied', 'files.save saves only from a click in the workspace.');
+      }
+      // One Save dialog at a time for the workspace, whichever of its frames asked.
+      if (workspace.saving) {
+        throw new FrameRefusal('busy', 'files.save: a file is being saved already.');
+      }
+      workspace.saving = true;
+      let outcome: DeliveryResult;
+      try {
+        outcome = await deliver(file.blob, file.name, file.filters);
+      } catch (err) {
+        throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'files.save: the file could not be saved.'));
+      } finally {
+        workspace.saving = false;
+      }
+      if (outcome !== 'saved' && outcome !== 'downloaded' && outcome !== 'cancelled') {
+        throw new FrameRefusal('failed', 'files.save: the file could not be written.');
+      }
+      return { result: { result: outcome } };
+    },
+    'clipboard.write': async (workspace, params, life) => {
+      const { text } = FramedWorkspace.record(params, ['text']);
+      if (typeof text !== 'string') {
+        throw new FrameRefusal('bad-params', 'clipboard.write: "text" is the text to copy, a string.');
+      }
+      if (new TextEncoder().encode(text).length > FRAME_MAX_CLIPBOARD_BYTES) {
+        throw new FrameRefusal('bad-params', `clipboard.write: "text" is at most ${FRAME_MAX_CLIPBOARD_BYTES} bytes as UTF-8.`);
+      }
+      const copyText = workspace.deps.copyText;
+      if (!copyText) {
+        throw new FrameRefusal('failed', 'clipboard.write: this FluidCAD cannot copy here.');
+      }
+      if (!workspace.hasFocus(life)) {
+        throw new FrameRefusal('denied', 'clipboard.write copies only from a click in the workspace.');
+      }
+      try {
+        await copyText(text);
+      } catch (err) {
+        throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'clipboard.write: the text could not be copied.'));
+      }
       return {};
     },
     'data.query': async (workspace, params, life) => {
@@ -678,6 +761,8 @@ export class FramedWorkspace implements WorkspaceInstance {
   private writing: Promise<unknown> = Promise.resolve();
   /** The pictures of the model the frames asked for, one after the other. */
   private drawing: Promise<unknown> = Promise.resolve();
+  /** A file a frame asked `files.save` for is being saved: a Save dialog may be up. */
+  private saving = false;
 
   static module(deps: FramedWorkspaceDeps): WorkspaceModule<FramedWorkspace> {
     return { mount: context => new FramedWorkspace(context, deps) };
@@ -1712,6 +1797,115 @@ export class FramedWorkspace implements WorkspaceInstance {
   private static reasonOf(err: unknown, fallback: string): string {
     const reason = err instanceof Error && err.message !== '' ? err.message : fallback;
     return reason.slice(0, FRAME_MESSAGE_MAX_CHARS);
+  }
+
+  /**
+   * The params of `files.save` as the file to hand the user: its bytes in a
+   * blob of the type `mime` names (UTF-8 text by default for `text`, bytes
+   * for `base64`), its name ({@link fileNameOf}) and the dialog's file types
+   * ({@link filtersOf}). Refused: neither or both of `text` and `base64`,
+   * base64 that does not read, more than {@link FRAME_MAX_SAVE_BYTES}, a
+   * type that is not one.
+   */
+  private static fileOf(params: unknown): { blob: Blob; name: string; filters: DesktopFileFilter[] } {
+    const { name, mime, text, base64, filters } = FramedWorkspace.record(params, ['name', 'mime', 'text', 'base64', 'filters']);
+    const fileName = FramedWorkspace.fileNameOf(name);
+    if (mime !== undefined && (typeof mime !== 'string' || !MEDIA_TYPE.test(mime))) {
+      throw new FrameRefusal('bad-params', 'files.save: "mime" is a media type, such as "text/csv".');
+    }
+    if ((text === undefined) === (base64 === undefined)) {
+      throw new FrameRefusal('bad-params', 'files.save: the file is "text" or "base64", one of the two.');
+    }
+    let bytes: Uint8Array<ArrayBuffer>;
+    if (text !== undefined) {
+      if (typeof text !== 'string') {
+        throw new FrameRefusal('bad-params', 'files.save: "text" is the file\'s text, a string.');
+      }
+      bytes = new TextEncoder().encode(text);
+    } else {
+      bytes = FramedWorkspace.bytesOf(base64);
+    }
+    if (bytes.length > FRAME_MAX_SAVE_BYTES) {
+      throw new FrameRefusal('bad-params', `files.save: a file is at most ${FRAME_MAX_SAVE_BYTES} bytes.`);
+    }
+    const type = typeof mime === 'string' ? mime : text !== undefined ? 'text/plain;charset=utf-8' : 'application/octet-stream';
+    return { blob: new Blob([bytes], { type }), name: fileName, filters: FramedWorkspace.filtersOf(filters) };
+  }
+
+  /** The bytes `files.save`'s `base64` holds; refused when it is not base64 (a `data:` URL is not) or holds more than a file may. */
+  private static bytesOf(base64: unknown): Uint8Array<ArrayBuffer> {
+    const refused = () => new FrameRefusal('bad-params', 'files.save: "base64" is the file\'s bytes in base64, without a "data:" prefix.');
+    if (typeof base64 !== 'string') {
+      throw refused();
+    }
+    // Four characters for every three bytes: a longer text holds more than a file may, and is not decoded.
+    if (base64.length > Math.ceil(FRAME_MAX_SAVE_BYTES / 3) * 4) {
+      throw new FrameRefusal('bad-params', `files.save: a file is at most ${FRAME_MAX_SAVE_BYTES} bytes.`);
+    }
+    let binary: string;
+    try {
+      binary = atob(base64);
+    } catch {
+      throw refused();
+    }
+    const bytes = new Uint8Array(binary.length);
+    for (let at = 0; at < binary.length; at++) {
+      bytes[at] = binary.charCodeAt(at);
+    }
+    return bytes;
+  }
+
+  /**
+   * The name `files.save` offers, as a base name every system takes: what
+   * follows the last `/` or `\`, without control characters or half a
+   * surrogate pair, each character Windows refuses in a name (`<>:"|?*`)
+   * made `_`, without white space at its ends or dots at its end; cut to
+   * {@link FRAME_FILE_NAME_MAX_CHARS} characters, its extension kept.
+   * Refused when nothing is left.
+   */
+  private static fileNameOf(name: unknown): string {
+    if (typeof name !== 'string') {
+      throw new FrameRefusal('bad-params', 'files.save: "name" is the file\'s name, a string.');
+    }
+    const base = name.split(/[/\\]/).pop()!
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
+      .replace(LONE_SURROGATE, '')
+      .replace(/[<>:"|?*]/g, '_')
+      .replace(/^\s+|[\s.]+$/g, '');
+    if (base === '') {
+      throw new FrameRefusal('bad-params', 'files.save: "name" leaves no file name once its folders and the characters a name cannot hold are taken out.');
+    }
+    if (Array.from(base).length <= FRAME_FILE_NAME_MAX_CHARS) {
+      return base;
+    }
+    const dot = base.lastIndexOf('.');
+    const extension = dot > 0 && base.length - dot <= KEPT_EXTENSION_MAX_CHARS ? base.slice(dot) : '';
+    const stem = Array.from(extension === '' ? base : base.slice(0, dot));
+    return stem.slice(0, FRAME_FILE_NAME_MAX_CHARS - extension.length).join('').replace(/[\s.]+$/, '') + extension;
+  }
+
+  /**
+   * The file types `files.save` offers in the Save dialog: at most
+   * {@link FRAME_MAX_FILE_FILTERS}, each `{ name, extensions }`, its name on
+   * one line and its extensions without their dot (`csv`), or `*` for any
+   * file. None when left out.
+   */
+  private static filtersOf(filters: unknown): DesktopFileFilter[] {
+    if (filters === undefined) {
+      return [];
+    }
+    if (!Array.isArray(filters) || filters.length > FRAME_MAX_FILE_FILTERS) {
+      throw new FrameRefusal('bad-params', `files.save: "filters" is a list of at most ${FRAME_MAX_FILE_FILTERS} file types.`);
+    }
+    return filters.map((filter) => {
+      const { name, extensions } = FramedWorkspace.record(filter, ['name', 'extensions']);
+      const label = typeof name === 'string' ? FramedWorkspace.oneLine(name).slice(0, FILE_FILTER_NAME_MAX_CHARS) : '';
+      if (label === '' || !Array.isArray(extensions) || extensions.length === 0 || extensions.length > FILE_FILTER_MAX_EXTENSIONS
+        || !extensions.every(extension => typeof extension === 'string' && FILE_EXTENSION.test(extension))) {
+        throw new FrameRefusal('bad-params', `files.save: a file type is { name, extensions }: a name, and 1 to ${FILE_FILTER_MAX_EXTENSIONS} extensions without their dot, such as "csv", or "*" for any file.`);
+      }
+      return { name: label, extensions: [...extensions] as string[] };
+    });
   }
 
   /**

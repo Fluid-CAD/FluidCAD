@@ -652,6 +652,21 @@ declaration, the page and every method.
   starts hidden: the page shows it with
   `command(id).set({ hidden: false })`, and each new page starts with it
   hidden again.
+- **Files and the clipboard.** The frame can't download or copy on its
+  own. It asks FluidCAD, from a click in the page, and needs no
+  permission: `workspace.files.save({ name, mime, text, base64, filters })`
+  opens the Save dialog in the desktop app and resolves to
+  `{ result: 'saved' }`, or `'cancelled'`; in a browser the file downloads
+  and the result is `'downloaded'`. The file is `text`, saved as UTF-8, or
+  `base64`, its bytes without a `data:` prefix: one of the two, at most
+  32 MB. `name` is offered as a file name, folders and characters a name
+  can't hold taken out, cut to 200 characters. `filters` are the Save
+  dialog's file types, at most 8: `{ name, extensions }`, each extension
+  without its dot (`csv`), or `*` for any file. One file at a time: another
+  while the Save dialog is up is refused with `busy`; a file that couldn't
+  be written rejects with `failed`. `workspace.clipboard.write(text)` puts
+  at most 1 MB of text on the clipboard. Both are refused with `denied`
+  unless called in a click's handler in the page.
 - **Trying it.** In the package's own project, edit a file in `ui/`. The
   open workspace loads its page again by itself, 300 ms after the last
   change, so a build that writes several files (`vite build --watch`)

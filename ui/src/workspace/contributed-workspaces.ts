@@ -3,6 +3,7 @@ import { ICON_PUZZLE, ICON_REFRESH } from '../ui/icons';
 import type { CommandHandle, CommandRegistry } from './commands';
 import { WORKSPACE_PERMISSIONS, type WorkspacePermission } from './frame-bridge';
 import { FramedWorkspace, type FramedWorkspaceDeps } from './framed-workspace';
+import type { PackageDataChange, PackageDataClient } from './package-data-client';
 import { WorkspacePicks } from './workspace-picks';
 import type { WorkspaceCommandSpec, WorkspaceHandle, WorkspaceLauncher, WorkspaceSceneKind, WorkspaceSpec } from './workspace';
 import { DEFAULT_SPLIT, type WorkspaceHost } from './workspace-host';
@@ -30,6 +31,11 @@ export type ContributedWorkspacesDeps = {
   theme?: FramedWorkspaceDeps['theme'];
   /** How a workspace a document's tab opened reads and writes that document; absent, it can't. */
   documents?: FramedWorkspaceDeps['documents'];
+  /**
+   * The package data store (WP D2): each workspace granted `files` is lent
+   * it bound to its own package; absent, none can keep files.
+   */
+  data?: Pick<PackageDataClient, 'bind'>;
   /** The part picker and the descriptions of picks (WP 5.10); absent, a workspace can ask for neither. */
   parts?: FramedWorkspaceDeps['parts'];
   /** Pictures and parameters of the model on screen (WP 5.11a), for the workspaces granted `scene:read`; absent, none can ask. */
@@ -257,6 +263,22 @@ export class ContributedWorkspaces {
     }, ContributedWorkspaces.RELOAD_DELAY_MS);
   }
 
+  /**
+   * Files of a package's own folder changed on disk (`package-data-changed`):
+   * each workspace of that package on the page is told, and tells its frame
+   * what it was not the writer of ({@link FramedWorkspace.filesChanged}).
+   */
+  dataChanged(change: PackageDataChange): void {
+    if (typeof change?.package !== 'string' || !Array.isArray(change.paths)) {
+      return;
+    }
+    for (const [key, held] of this.workspaces) {
+      if (ContributedWorkspaces.packageOf(key) === change.package) {
+        held.handle?.instance.filesChanged(change.scope, change.paths);
+      }
+    }
+  }
+
   /** The workspace of a keyed id on the page; null when there is none (gone, or refused). */
   workspace(key: string): WorkspaceHandle<FramedWorkspace> | null {
     return this.workspaces.get(key)?.handle ?? null;
@@ -355,11 +377,12 @@ export class ContributedWorkspaces {
       launcher?.setBlocked(entry.problem);
       return { signature, entry, handle: null, launcher };
     }
+    const permissions = (entry.permissions ?? []).filter((name): name is WorkspacePermission => (WORKSPACE_PERMISSIONS as readonly string[]).includes(name));
     let handle: WorkspaceHandle<FramedWorkspace>;
     try {
       handle = this.host.register(ContributedWorkspaces.specOf(entry, iconOf), FramedWorkspace.module({
         url: this.deps.pageUrl(entry.package, entry.entry),
-        permissions: (entry.permissions ?? []).filter((name): name is WorkspacePermission => (WORKSPACE_PERMISSIONS as readonly string[]).includes(name)),
+        permissions,
         relativePath: absPath => this.deps.relativePath(absPath),
         sceneFile: () => this.deps.sceneFile(),
         sceneKind: () => this.deps.sceneKind(),
@@ -367,6 +390,9 @@ export class ContributedWorkspaces {
         ...(entry.package === null ? { reload: RELOAD_BUTTON.id } : {}),
         ...(this.deps.theme ? { theme: this.deps.theme } : {}),
         ...(this.deps.documents ? { documents: this.deps.documents } : {}),
+        // The folders of the workspace's own package, by the name its keyed id
+        // carries (the project's own package's too): the frame never names one.
+        ...(this.deps.data && permissions.includes('files') ? { data: this.deps.data.bind(name) } : {}),
         ...(this.deps.parts ? { parts: this.deps.parts } : {}),
         ...(this.deps.model ? { model: this.deps.model } : {}),
         picks: this.picks,

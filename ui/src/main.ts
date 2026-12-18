@@ -82,6 +82,7 @@ import { WorkspaceHost } from './workspace/workspace-host';
 import { ModelBuilds } from './workspace/model-builds';
 import { commandRegistry } from './workspace/commands';
 import { ContributedWorkspaces } from './workspace/contributed-workspaces';
+import { PackageDataClient } from './workspace/package-data-client';
 import { DocumentWorkspaces } from './workspace/document-workspaces';
 import { PackageToolbar } from './workspace/package-toolbar';
 import type { WorkspaceHandle } from './workspace/workspace';
@@ -3382,6 +3383,10 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
       await writeProjectFile(absPath, text);
     },
   },
+  // A workspace granted files keeps files of its package's own, in the
+  // project's data/@scope/name/ and the FluidCAD folder's, through the package
+  // data routes, bound to its package: the frame never names one.
+  data: new PackageDataClient(),
   // A workspace asks the user to choose parts and assemblies with the Insert
   // dialog's grid (WP 5.10), from a click: it is told what was chosen, and
   // may describe only that.
@@ -5118,6 +5123,12 @@ function connectWebSocket() {
           workspaceHost.handleFileAdded(msg.absPath);
           contributedWorkspaces.picks.fileAdded(msg.absPath);
         }
+        break;
+      case 'package-data-changed':
+        // Files of a package's own folders changed on disk, in the project's or
+        // the FluidCAD folder's: that package's workspaces tell their frames,
+        // each but for its own writes.
+        contributedWorkspaces.dataChanged(msg);
         break;
       case 'html-view':
       case 'html-view-closed':

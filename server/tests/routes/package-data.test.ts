@@ -46,10 +46,24 @@ async function post(url: string, body: unknown): Promise<{ status: number; body:
   return { status: res.status, body: await res.json() };
 }
 
-/** The project is the package `@acme/gears`, and pins `@acme/kit`. */
+/** A workspace granted `files`, written into an installed copy as pack would have. */
+function addWorkspace(dir: string): void {
+  fs.mkdirSync(path.join(dir, 'ui'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'ui', 'sheets.html'), '<!doctype html>\n<title>Sheets</title>\n');
+  const file = path.join(dir, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+  manifest.permissions = ['files'];
+  manifest.workspaces = [{ id: 'sheets', title: 'Sheets', entry: 'ui/sheets.html', slot: 'split' }];
+  manifest.files = [...manifest.files, 'ui/sheets.html'].sort();
+  fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
+}
+
+/** The project is the package `@acme/gears`, and pins `@acme/kit`: the workspaces of each are granted `files`. */
 async function usePackages(): Promise<void> {
-  const kit = await project.install('@acme/kit', '0.1.0');
-  project.config({ '@acme/kit': { version: '0.1.0', integrity: kit.integrity } }, { package: { name: '@acme/gears', version: '0.1.0' } });
+  const kit = await project.install('@acme/kit', '0.1.0', { edit: addWorkspace });
+  project.config({ '@acme/kit': { version: '0.1.0', integrity: kit.integrity } }, {
+    package: { name: '@acme/gears', version: '0.1.0', permissions: ['files'], workspaces: [{ id: 'teeth', title: 'Teeth', entry: 'ui/teeth.html' }] },
+  });
 }
 
 /** A pin's integrity that no tree has: its first digit changed. */
@@ -135,8 +149,8 @@ describe('the package data routes', () => {
   });
 
   it('serves the library\'s newest copy of a package the project does not pin', async () => {
-    await project.install('@acme/kit', '0.1.0');
-    await project.install('@acme/kit', '0.2.0');
+    await project.install('@acme/kit', '0.1.0', { edit: addWorkspace });
+    await project.install('@acme/kit', '0.2.0', { edit: addWorkspace });
     project.config(null);
     const url = await serve();
     expect((await post(`${url}/write`, { package: '@acme/kit', scope: 'project', path: 'a.json', text: '{}' })).status).toBe(200);
@@ -162,10 +176,27 @@ describe('the package data routes', () => {
     expect(fs.existsSync(path.join(home, 'data'))).toBe(false);
     expect(writes).toBe(0);
 
-    const { integrity } = await project.install('@acme/kit', '0.2.0');
+    const { integrity } = await project.install('@acme/kit', '0.2.0', { edit: addWorkspace });
     project.config({ '@acme/kit': { version: '0.2.0', integrity: differing(integrity) } });
     const differs = await post(`${url}/write`, { package: '@acme/kit', scope: 'project', path: 'a.json', text: '{}' });
     expect(differs).toEqual({ status: 403, body: { code: 'not-used', error: 'The installed `@acme/kit` 0.2.0 differs from the one this project was built with.' } });
+  });
+
+  it('refuses a package the project uses whose workspaces do not declare files, with 403, and touches nothing: whoever asks', async () => {
+    const kit = await project.install('@acme/kit', '0.1.0');
+    project.config({ '@acme/kit': { version: '0.1.0', integrity: kit.integrity } }, { package: { name: '@acme/gears', version: '0.1.0' } });
+    const url = await serve();
+    for (const name of ['@acme/kit', '@acme/gears']) {
+      const answer = await post(`${url}/write`, { package: name, scope: 'user', path: 'a.json', text: '{}' });
+      expect(answer).toEqual({
+        status: 403,
+        body: { code: 'no-permission', error: `${name} does not declare the permission "files", so its workspaces keep no files: add it to the package's permissions.` },
+      });
+      expect((await get(`${url}/list`, { package: name, scope: 'project' })).status).toBe(403);
+    }
+    expect(fs.existsSync(project.at('data'))).toBe(false);
+    expect(fs.existsSync(path.join(home, 'data'))).toBe(false);
+    expect(writes).toBe(0);
   });
 
   it('refuses every package on a server with no project', async () => {

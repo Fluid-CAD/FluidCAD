@@ -1,12 +1,14 @@
 import type { LiveHighlightEntry } from '../scene/live-highlight';
 import type { GlobalParamsSnapshot, SceneObjectRender, SubSelection, UIConfigurations, UIParamDefinition } from '../types';
 import {
-  FRAME_API_VERSION, FRAME_EVENTS, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS, FRAME_KEY_MAX_CHARS,
-  FRAME_MAX_ARGS_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS,
+  FRAME_API_VERSION, FRAME_EVENTS, FRAME_FILE_PATH_MAX_CHARS, FRAME_FILE_SCOPES, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS,
+  FRAME_ID_MAX_CHARS, FRAME_KEY_MAX_CHARS, FRAME_MAX_ARGS_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_FILE_BYTES, FRAME_MAX_HIGHLIGHTS,
+  FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS,
   FRAME_MAX_MODEL_QUERIES, FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES,
   FRAME_MAX_WAITING_MODELS, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_MODEL_NAME_MAX_CHARS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE,
   FRAME_VIEW_NAMES, FrameJson, WORKSPACE_PERMISSIONS,
-  type FrameErrorCode, type FrameInit, type FrameRequest, type FrameScene, type FrameTheme, type FrameViewName, type WorkspacePermission,
+  type FrameErrorCode, type FrameFileScope, type FrameInit, type FrameRequest, type FrameScene, type FrameTheme, type FrameViewName,
+  type WorkspacePermission,
 } from './frame-bridge';
 import { FrameErrors } from './frame-errors';
 import { FrameThemes } from './frame-theme';
@@ -29,6 +31,26 @@ import { SandboxedFrame } from './sandboxed-frame';
 export type FramedWorkspaceDocuments = {
   read(absPath: string): Promise<string>;
   write(absPath: string, text: string): Promise<void>;
+};
+
+/** One entry of a folder of the package's own, as the page reads it: a path from the package's folder. */
+export type FramedWorkspaceFileEntry = { path: string; size: number; mtimeMs: number; dir: boolean };
+
+/**
+ * How the page reaches the two folders of the workspace's own package
+ * (`files.*`, WP D2): the package data routes (`/api/package-data/…`),
+ * with the package already bound, so the frame never names one. Paths are
+ * from the package's folder. Each rejects with an Error whose message is the
+ * sentence the frame is told; one whose `code` is `bad-path` or
+ * `bad-request` is params the store refused, told as `bad-params`.
+ */
+export type FramedWorkspacePackageData = {
+  list(scope: FrameFileScope, dir: string): Promise<readonly FramedWorkspaceFileEntry[]>;
+  /** The file's bytes as `text` (UTF-8) or `base64`, and its type, `image/png`. */
+  read(scope: FrameFileScope, path: string, as: 'text' | 'base64'): Promise<{ type: string; text?: string; base64?: string }>;
+  /** Replaces the whole file, or makes it, with the folders it needs. */
+  write(scope: FrameFileScope, path: string, content: { text: string } | { base64: string }): Promise<void>;
+  remove(scope: FrameFileScope, path: string): Promise<void>;
 };
 
 /**
@@ -111,6 +133,11 @@ export type FramedWorkspaceDeps = {
   /** Reading and writing the workspace's document; absent, `document.read` and `document.write` are refused. */
   documents?: FramedWorkspaceDocuments;
   /**
+   * The folders of the workspace's own package (WP D2), for a workspace granted
+   * `files`; absent, every `files.*` method is refused.
+   */
+  data?: FramedWorkspacePackageData;
+  /**
    * The part picker and the descriptions of picks (WP 5.10); absent,
    * `parts.pick` and `parts.describe` are refused and a title bar button
    * that opens the picker does nothing.
@@ -169,6 +196,15 @@ const PICTURE_FIELDS = ['width', 'height', 'view', 'transparent', 'fitToModel'] 
 
 /** The fields of `model.build`. */
 const BUILD_FIELDS = ['model', 'params', 'configuration', 'queries'] as const;
+
+/** The fields of `files.write`: the file, and its whole content as text or as base64. */
+const FILE_WRITE_FIELDS = ['scope', 'path', 'text', 'base64'] as const;
+
+/** Base64's alphabet, padded at the end; one character class, so megabytes are one linear scan (the length is checked beside it). */
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/** A file's type as a `data:` URL may carry it: `image/png`, `image/svg+xml`. */
+const MEDIA_TYPE = /^[a-z]+\/[a-z0-9.+-]+$/;
 
 /** The view an off-screen model's picture looks from when none is named: it has no user's view to take. */
 const MODEL_PICTURE_VIEW: FrameViewName = 'iso-ftr';
@@ -269,7 +305,14 @@ type FrameLife = {
  *
  * The frame exists only while the workspace is open: a closed workspace runs none
  * of the package's code. What the page wants kept, it keeps through
- * `state.set` (per project) and `session.set` (per model file).
+ * `state.set` (per project) and `session.set` (per model file); a workspace
+ * granted `files` keeps files of its package's own (`files.*`, WP D2), in
+ * the project's folder of the package and the person's, through what the
+ * page lends ({@link FramedWorkspacePackageData}), bound to the workspace's
+ * package: the frame never names one. The writes and removals of one file
+ * are made one after the other, past the frame's life; a change on disk of
+ * the folder is told as `files-changed`, but for the echo of the frame's own
+ * writes ({@link filesChanged}).
  *
  * A workspace a document's tab opened reads and writes that one file
  * (`document.read`, `document.write`), and no other: the frame is built for
@@ -328,6 +371,13 @@ export class FramedWorkspace implements WorkspaceInstance {
    * answers. A row with no handler here is answered `unknown-method`. No
    * prototype, as the table it mirrors.
    */
+  /**
+   * How long after a frame's own write or removal of a file a change told of
+   * that file is its echo (the server's watcher telling what the frame did),
+   * dropped rather than told as `files-changed`.
+   */
+  static readonly OWN_WRITE_MS = 1000;
+
   static readonly HANDLERS: Record<string, FrameHandler> = Object.assign(Object.create(null) as Record<string, FrameHandler>, {
     'workspace.close': (workspace, params) => {
       if (params !== null) {
@@ -357,6 +407,87 @@ export class FramedWorkspace implements WorkspaceInstance {
     'state.set': (workspace, params) => {
       workspace.workspace.state.set(VALUES_KEY, FramedWorkspace.withValue('state.set', workspace.values(workspace.workspace.state), params));
       return {};
+    },
+    'files.list': (workspace, params) => {
+      const { scope, dir } = FramedWorkspace.record(params, ['scope', 'dir']);
+      const at = FramedWorkspace.scopeOf('files.list', scope);
+      if (dir !== undefined && (typeof dir !== 'string' || dir.length > FRAME_FILE_PATH_MAX_CHARS)) {
+        throw new FrameRefusal('bad-params', `files.list: "dir" is a folder's path from the package's folder, at most ${FRAME_FILE_PATH_MAX_CHARS} characters.`);
+      }
+      const data = workspace.dataOf('files.list');
+      // What the frame wrote in that folder is in the listing.
+      return workspace.filesSettled(key => key.startsWith(`${at}:`))
+        .then(() => data.list(at, typeof dir === 'string' ? dir : ''))
+        .then(
+          (entries) => ({
+            result: {
+              entries: (Array.isArray(entries) ? entries : []).map((entry: FramedWorkspaceFileEntry) => ({
+                path: String(entry.path), size: Number(entry.size), mtimeMs: Number(entry.mtimeMs), dir: entry.dir === true,
+              })),
+            },
+          }),
+          (err) => {
+            throw FramedWorkspace.fileRefusal(err, 'The folder could not be listed.');
+          },
+        );
+    },
+    'files.read': (workspace, params) => {
+      const record = FramedWorkspace.record(params, ['scope', 'path', 'as']);
+      const { at, path } = FramedWorkspace.fileOf('files.read', record);
+      const as = record.as ?? 'text';
+      if (as !== 'text' && as !== 'base64') {
+        throw new FrameRefusal('bad-params', 'files.read: "as" is "text" or "base64".');
+      }
+      const data = workspace.dataOf('files.read');
+      // A read after a write of the same file reads what was written.
+      return workspace.filesSettled(key => key === `${at}:${path}`)
+        .then(() => data.read(at, path, as))
+        .then(
+          (read) => ({ result: as === 'text' ? { text: String(read.text ?? '') } : { base64: String(read.base64 ?? '') } }),
+          (err) => {
+            throw FramedWorkspace.fileRefusal(err, 'The file could not be read.');
+          },
+        );
+    },
+    'files.write': (workspace, params) => {
+      const record = FramedWorkspace.record(params, FILE_WRITE_FIELDS);
+      const { at, path } = FramedWorkspace.fileOf('files.write', record);
+      const content = FramedWorkspace.fileContentOf(record);
+      const data = workspace.dataOf('files.write');
+      // One write or removal of a file at a time, in the order the frame
+      // asked: the last one asked is what the file holds. One asked while
+      // the frame lived is made even if the workspace closes meanwhile.
+      return workspace.queueFile(at, path, () => data.write(at, path, content)).then(
+        () => ({}),
+        (err) => {
+          throw FramedWorkspace.fileRefusal(err, 'The file could not be written.');
+        },
+      );
+    },
+    'files.delete': (workspace, params) => {
+      const { at, path } = FramedWorkspace.fileOf('files.delete', FramedWorkspace.record(params, ['scope', 'path']));
+      const data = workspace.dataOf('files.delete');
+      return workspace.queueFile(at, path, () => data.remove(at, path)).then(
+        () => ({}),
+        (err) => {
+          throw FramedWorkspace.fileRefusal(err, 'The file could not be deleted.');
+        },
+      );
+    },
+    'files.url': (workspace, params) => {
+      const { at, path } = FramedWorkspace.fileOf('files.url', FramedWorkspace.record(params, ['scope', 'path']));
+      const data = workspace.dataOf('files.url');
+      return workspace.filesSettled(key => key === `${at}:${path}`)
+        .then(() => data.read(at, path, 'base64'))
+        .then(
+          (read) => {
+            const type = typeof read.type === 'string' && MEDIA_TYPE.test(read.type) ? read.type : 'application/octet-stream';
+            return { result: { url: `data:${type};base64,${String(read.base64 ?? '')}` } };
+          },
+          (err) => {
+            throw FramedWorkspace.fileRefusal(err, 'The file could not be read.');
+          },
+        );
     },
     'session.set': (workspace, params, life) => {
       const next = FramedWorkspace.withValue('session.set', workspace.values(workspace.workspace.session), params);
@@ -676,6 +807,18 @@ export class FramedWorkspace implements WorkspaceInstance {
   private scene: FrameScene | null = null;
   /** The document writes the frames asked for, one after the other. */
   private writing: Promise<unknown> = Promise.resolve();
+  /**
+   * The writes and removals of the package's files the frames asked for, by
+   * `scope:path`: each file's one after the other. A key is dropped once
+   * its last one is done.
+   */
+  private readonly fileQueues = new Map<string, Promise<void>>();
+  /**
+   * The files the frames wrote or removed, by `scope:path`, and when (the
+   * request, and again its end): a change told of one within
+   * {@link FramedWorkspace.OWN_WRITE_MS} is that write's echo, not told.
+   */
+  private readonly ownWrites = new Map<string, number>();
   /** The pictures of the model the frames asked for, one after the other. */
   private drawing: Promise<unknown> = Promise.resolve();
 
@@ -835,6 +978,30 @@ export class FramedWorkspace implements WorkspaceInstance {
     this.takeDown();
     this.stopPicks();
     this.picksMenu.dispose();
+  }
+
+  /**
+   * Files of the package's own folder `scope` changed on disk (`paths` from
+   * that folder): the frame is told `files-changed`, but for the files this
+   * workspace's frames wrote or removed in the last
+   * {@link OWN_WRITE_MS}, whose change is their own write's echo. Nothing when
+   * every path is such an echo, for a workspace not granted `files`, and while
+   * no frame is up.
+   */
+  filesChanged(scope: string, paths: readonly string[]): void {
+    if (!this.sends('files-changed') || !(FRAME_FILE_SCOPES as readonly string[]).includes(scope)) {
+      return;
+    }
+    const now = Date.now();
+    for (const [key, at] of this.ownWrites) {
+      if (now - at > FramedWorkspace.OWN_WRITE_MS) {
+        this.ownWrites.delete(key);
+      }
+    }
+    const others = paths.filter(path => typeof path === 'string' && !this.ownWrites.has(`${scope}:${path}`));
+    if (others.length > 0) {
+      this.tell('files-changed', { scope, paths: others });
+    }
   }
 
   /**
@@ -1706,6 +1873,105 @@ export class FramedWorkspace implements WorkspaceInstance {
       throw new FrameRefusal('failed', `${method}: the document this workspace was opened on is no longer open.`);
     }
     return { file: life.document, documents };
+  }
+
+  /** The folders of the workspace's own package, as the page lends them; refused when it lends none. */
+  private dataOf(method: string): FramedWorkspacePackageData {
+    if (!this.deps.data) {
+      throw new FrameRefusal('failed', `${method}: this workspace cannot keep files here.`);
+    }
+    return this.deps.data;
+  }
+
+  /**
+   * Run `work` once every write and removal of the same file asked before
+   * it is done, whether those failed or not; the file is noted as this
+   * workspace's own write when it is asked and again when it is done, so its
+   * echo is not told ({@link filesChanged}).
+   */
+  private queueFile(scope: FrameFileScope, path: string, work: () => Promise<void>): Promise<void> {
+    const key = `${scope}:${path}`;
+    this.ownWrites.set(key, Date.now());
+    const done = (this.fileQueues.get(key) ?? Promise.resolve()).then(work).finally(() => {
+      this.ownWrites.set(key, Date.now());
+    });
+    const tail = done.catch(() => undefined);
+    this.fileQueues.set(key, tail);
+    void tail.then(() => {
+      if (this.fileQueues.get(key) === tail) {
+        this.fileQueues.delete(key);
+      }
+    });
+    return done;
+  }
+
+  /** Settles once every write and removal asked so far of the files whose `scope:path` `match` takes is done. */
+  private async filesSettled(match: (key: string) => boolean): Promise<void> {
+    await Promise.all([...this.fileQueues].filter(([key]) => match(key)).map(([, tail]) => tail));
+  }
+
+  /** A `files.*` method's `scope`: one of the package's two folders; refused otherwise. */
+  private static scopeOf(method: string, scope: unknown): FrameFileScope {
+    if (typeof scope !== 'string' || !(FRAME_FILE_SCOPES as readonly string[]).includes(scope)) {
+      throw new FrameRefusal('bad-params', `${method}: "scope" is "project" or "user".`);
+    }
+    return scope as FrameFileScope;
+  }
+
+  /**
+   * The file a `files.*` method names: its scope, and its path from the
+   * package's folder, a string of 1 to {@link FRAME_FILE_PATH_MAX_CHARS}
+   * characters. The store holds the path to its rules, and says which it
+   * breaks.
+   */
+  private static fileOf(method: string, record: Record<string, unknown>): { at: FrameFileScope; path: string } {
+    const at = FramedWorkspace.scopeOf(method, record.scope);
+    const { path } = record;
+    if (typeof path !== 'string' || path === '' || path.length > FRAME_FILE_PATH_MAX_CHARS) {
+      throw new FrameRefusal('bad-params', `${method}: "path" is a file's path from the package's folder, 1 to ${FRAME_FILE_PATH_MAX_CHARS} characters.`);
+    }
+    return { at, path };
+  }
+
+  /**
+   * What `files.write` puts in the file: `text` or `base64`, exactly one,
+   * at most {@link FRAME_MAX_FILE_BYTES} as bytes. Refused otherwise.
+   */
+  private static fileContentOf(record: Record<string, unknown>): { text: string } | { base64: string } {
+    const { text, base64 } = record;
+    if ((text === undefined) === (base64 === undefined)) {
+      throw new FrameRefusal('bad-params', 'files.write: give the file\'s whole content as "text" or as "base64", and only one of them.');
+    }
+    if (text !== undefined) {
+      if (typeof text !== 'string') {
+        throw new FrameRefusal('bad-params', 'files.write: "text" is a string.');
+      }
+      if (new TextEncoder().encode(text).length > FRAME_MAX_FILE_BYTES) {
+        throw new FrameRefusal('bad-params', `files.write: a file is at most ${FRAME_MAX_FILE_BYTES} bytes; "text" is more as UTF-8.`);
+      }
+      return { text };
+    }
+    if (typeof base64 !== 'string' || base64.length % 4 !== 0 || !BASE64.test(base64)) {
+      throw new FrameRefusal('bad-params', 'files.write: "base64" is the file\'s bytes in base64.');
+    }
+    const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+    if ((base64.length / 4) * 3 - padding > FRAME_MAX_FILE_BYTES) {
+      throw new FrameRefusal('bad-params', `files.write: a file is at most ${FRAME_MAX_FILE_BYTES} bytes; "base64" holds more.`);
+    }
+    return { base64 };
+  }
+
+  /**
+   * A refusal of the package data store as the frame is told it: params the
+   * store refused (`bad-path`, `bad-request`) are `bad-params`, anything
+   * else `failed`; with the store's sentence, else `fallback`.
+   */
+  private static fileRefusal(err: unknown, fallback: string): FrameRefusal {
+    if (err instanceof FrameRefusal) {
+      return err;
+    }
+    const code = (err as { code?: unknown } | null)?.code;
+    return new FrameRefusal(code === 'bad-path' || code === 'bad-request' ? 'bad-params' : 'failed', FramedWorkspace.reasonOf(err, fallback));
   }
 
   /** What went wrong, as a sentence for the frame: the error's own, else `fallback`. */

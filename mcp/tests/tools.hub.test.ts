@@ -312,8 +312,15 @@ describe('PackageApi', () => {
         + 'light up faces and edges there, and ask you to click on the model to pick something.',
     ]);
     // None asked for, and one this FluidCAD does not know.
-    const two = PackageApi.of(KIT, { workspaces: [sheets, { ...sheets, id: 'stock', title: 'Stock' }], permissions: ['files'] });
-    expect(two.workspaceAccess).toEqual([PackageContributions.noPermissionSentence(2), PackageContributions.permissionSentence('files', 2)]);
+    const two = PackageApi.of(KIT, { workspaces: [sheets, { ...sheets, id: 'stock', title: 'Stock' }], permissions: ['network'] });
+    expect(two.workspaceAccess).toEqual([PackageContributions.noPermissionSentence(2), PackageContributions.permissionSentence('network', 2)]);
+    // Files, with the package's own folder in the project: the name the agent asked about.
+    const keeps = PackageApi.of(KIT, { workspaces: [sheets], permissions: ['files'] });
+    expect(keeps.workspaceAccess).toEqual([PackageContributions.permissionSentence('files', 1, KIT)]);
+    expect(keeps.workspaceAccess![0]).toBe(
+      `Its workspace can keep files of its own in this project (data/${KIT}/) and in your FluidCAD folder. It cannot read your other files.`);
+    expect(PackageApi.workspaces({ name: KIT, workspaces: [sheets], permissions: ['files'] }).workspaceAccess)
+      .toEqual(PackageContributions.accessOf({ name: KIT, workspaces: [sheets], permissions: ['files'] })!.lines);
     // A package without workspaces says nothing of them.
     expect(PackageApi.of(KIT, manifest())).not.toHaveProperty('workspaces');
     expect(PackageApi.of(KIT, { permissions: ['scene:read'], workspaces: [{ id: 'x' }] })).not.toHaveProperty('workspaceAccess');
@@ -331,8 +338,11 @@ describe('PackageApi', () => {
   it('keeps the engine\'s words for what a workspace may do, for one workspace and for several', () => {
     expect([...WorkspaceAccess.PERMISSIONS]).toEqual([...PackageContributions.PERMISSIONS]);
     for (const workspaces of [1, 2]) {
-      for (const name of [...PackageContributions.PERMISSIONS, 'files']) {
+      for (const name of [...PackageContributions.PERMISSIONS, 'network']) {
         expect(WorkspaceAccess.sentence(name, workspaces)).toBe(PackageContributions.permissionSentence(name, workspaces));
+        for (const packageName of ['@acme/nest', null, 'not a name']) {
+          expect(WorkspaceAccess.sentence(name, workspaces, packageName)).toBe(PackageContributions.permissionSentence(name, workspaces, packageName));
+        }
       }
       expect(WorkspaceAccess.none(workspaces)).toBe(PackageContributions.noPermissionSentence(workspaces));
     }

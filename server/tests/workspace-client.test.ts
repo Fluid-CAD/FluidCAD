@@ -20,6 +20,13 @@ type Workspace = {
   on(name: string, listener: (data: any) => void): () => void;
   close(): Promise<any>;
   state: { get(key: string, fallback?: unknown): any; set(key: string, value: unknown): Promise<any> };
+  files: {
+    list(scope: string, dir?: string): Promise<any>;
+    read(scope: string, path: string, options?: { as?: string }): Promise<any>;
+    write(scope: string, path: string, content: unknown): Promise<any>;
+    delete(scope: string, path: string): Promise<any>;
+    url(scope: string, path: string): Promise<any>;
+  };
   session: { get(key: string, fallback?: unknown): any; set(key: string, value: unknown): Promise<any> };
   command(id: string): { set(look: { pressed?: boolean; hidden?: boolean }): Promise<any> };
   document: { read(): Promise<{ text: string }>; write(text: string): Promise<any> };
@@ -305,6 +312,47 @@ describe('workspace-client.js', () => {
     ]);
     expect(workspace.state.get('fold', null)).toBe(false);
     expect(workspace.session.get('zoom', null)).toBe(3);
+  });
+
+  it('lists, reads, writes and deletes files of the package\'s own folders, naming no package; hears files-changed (WP D2)', async () => {
+    const workspace = page.fluidcad!.workspace;
+    tell(init({ permissions: ['files'] }));
+    const changes: unknown[] = [];
+    workspace.on('files-changed', (data) => changes.push(data));
+    const listed = workspace.files.list('user');
+    void workspace.files.list('project', 'quotes');
+    void workspace.files.list('project', '');
+    const read = workspace.files.read('user', 'materials.json');
+    void workspace.files.read('project', 'thumbs/desk.png', { as: 'base64' });
+    void workspace.files.write('user', 'materials.json', '{"pom":1.41}');
+    void workspace.files.write('project', 'thumbs/desk.png', { base64: 'iVBORw0K' });
+    void workspace.files.write('project', 'notes.md', { text: '# Desk', more: 1 });
+    void workspace.files.delete('project', 'quotes/old.json');
+    const url = workspace.files.url('project', 'thumbs/desk.png');
+    await settle();
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'files.list', params: { scope: 'user' } },
+      { method: 'files.list', params: { scope: 'project', dir: 'quotes' } },
+      { method: 'files.list', params: { scope: 'project' } },
+      { method: 'files.read', params: { scope: 'user', path: 'materials.json' } },
+      { method: 'files.read', params: { scope: 'project', path: 'thumbs/desk.png', as: 'base64' } },
+      { method: 'files.write', params: { scope: 'user', path: 'materials.json', text: '{"pom":1.41}' } },
+      { method: 'files.write', params: { scope: 'project', path: 'thumbs/desk.png', base64: 'iVBORw0K' } },
+      // What else the object holds goes too: the host refuses a field it does not read.
+      { method: 'files.write', params: { scope: 'project', path: 'notes.md', text: '# Desk', more: 1 } },
+      { method: 'files.delete', params: { scope: 'project', path: 'quotes/old.json' } },
+      { method: 'files.url', params: { scope: 'project', path: 'thumbs/desk.png' } },
+    ]);
+    const [list, , , readOne] = requests();
+    const last = requests().at(-1);
+    tell(envelope({ type: 'response', id: list.id, ok: true, result: { entries: [{ path: 'materials.json', size: 12, mtimeMs: 1, dir: false }] } }));
+    tell(envelope({ type: 'response', id: readOne.id, ok: false, error: { code: 'failed', message: 'There is no file materials.json in the package\'s folder.' } }));
+    tell(envelope({ type: 'response', id: last.id, ok: true, result: { url: 'data:image/png;base64,iVBORw0K' } }));
+    await expect(listed).resolves.toEqual({ entries: [{ path: 'materials.json', size: 12, mtimeMs: 1, dir: false }] });
+    await expect(read).rejects.toMatchObject({ code: 'failed', message: 'There is no file materials.json in the package\'s folder.' });
+    await expect(url).resolves.toEqual({ url: 'data:image/png;base64,iVBORw0K' });
+    tell(envelope({ type: 'event', name: 'files-changed', data: { scope: 'user', paths: ['materials.json'] } }));
+    expect(changes).toEqual([{ scope: 'user', paths: ['materials.json'] }]);
   });
 
   it('reads and writes the document whose tab opened the workspace, naming no file', async () => {

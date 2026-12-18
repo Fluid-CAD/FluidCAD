@@ -41,6 +41,14 @@ export interface WorkspaceRequests {
   'workspace.close': { params: undefined; result: null };
   'command.set': { params: WorkspaceCommandSet; result: null };
   'state.set': { params: WorkspaceValueSet; result: null };
+  /** What is directly in a folder of the package's own (`files`); a folder not there yet lists empty. */
+  'files.list': { params: { scope: WorkspaceFileScope; dir?: string }; result: { entries: WorkspaceFileEntry[] } };
+  'files.read': { params: { scope: WorkspaceFileScope; path: string; as?: 'text' | 'base64' }; result: { text: string } | { base64: string } };
+  /** Replaces the whole file, or makes it (`files`): at most 8 MB. */
+  'files.write': { params: WorkspaceFileWrite; result: null };
+  'files.delete': { params: { scope: WorkspaceFileScope; path: string }; result: null };
+  /** The file as a `data:` URL of its type (`files`), which an `<img>` shows as it is. */
+  'files.url': { params: { scope: WorkspaceFileScope; path: string }; result: { url: string } };
   'session.set': { params: WorkspaceValueSet; result: null };
   /** Opens the Export dialog on one of the engine's outputs. */
   'outputs.open': { params: { id: string; args?: Record<string, unknown> }; result: null };
@@ -96,6 +104,8 @@ export interface WorkspaceEvents {
   command: { id: string };
   /** The project's values were restored. */
   state: { state: Record<string, unknown> };
+  /** Files of a folder of the package's own changed on disk, not by the page's own writes (`files`). */
+  'files-changed': { scope: WorkspaceFileScope; paths: string[] };
   /** Another model file came on screen: these are the workspace's values for it. */
   session: { sessionValues: Record<string, unknown> };
   /** A render (`scene:read`); null when there is no model on screen. */
@@ -142,6 +152,8 @@ export interface FluidcadWorkspace {
   close(): Promise<null>;
   /** Values kept for the project, on this computer, across restarts. At most 256 KB as JSON. */
   readonly state: WorkspaceValues;
+  /** Files of the package's own, in the project's folder of the package and in the FluidCAD folder's (`files`). */
+  readonly files: WorkspaceFilesApi;
   /** Values kept for the model file on screen while the app is open. At most 256 KB as JSON. */
   readonly session: WorkspaceValues;
   /** A title bar button the workspace declares, by its id. */
@@ -164,6 +176,25 @@ export interface WorkspaceValues {
   get<T>(key: string, fallback: T): T;
   /** Keeps `value` (plain JSON; null clears the key) under `key`, at most 128 characters. */
   set(key: string, value: unknown): Promise<null>;
+}
+
+/**
+ * The package's own folders (`files`): `project` is `data/@scope/name/` in the
+ * project, committed with it; `user` is `data/@scope/name/` in the FluidCAD
+ * folder, shared by every project on the computer. Every path is from that
+ * folder, with forward slashes.
+ */
+export interface WorkspaceFilesApi {
+  /** What is directly in `dir` (the folder itself, left out), sorted. */
+  list(scope: WorkspaceFileScope, dir?: string): Promise<{ entries: WorkspaceFileEntry[] }>;
+  /** The file's text, as UTF-8; or its bytes in base64, with `{ as: 'base64' }`. */
+  read(scope: WorkspaceFileScope, path: string, options?: { as?: 'text' }): Promise<{ text: string }>;
+  read(scope: WorkspaceFileScope, path: string, options: { as: 'base64' }): Promise<{ base64: string }>;
+  /** Replaces the whole file, or makes it with the folders it needs: a string is its text. At most 8 MB. */
+  write(scope: WorkspaceFileScope, path: string, content: string | { text: string; base64?: never } | { base64: string; text?: never }): Promise<null>;
+  delete(scope: WorkspaceFileScope, path: string): Promise<null>;
+  /** The file as a `data:` URL of its type, for an `<img>`. */
+  url(scope: WorkspaceFileScope, path: string): Promise<{ url: string }>;
 }
 
 /** A title bar button, as the page sets its look. */
@@ -237,7 +268,7 @@ export interface WorkspaceError extends Error {
 }
 
 /** What a workspace may be allowed, beyond drawing in its own frame. */
-export type WorkspacePermission = 'scene:read' | 'selection';
+export type WorkspacePermission = 'scene:read' | 'selection' | 'files';
 
 /** What `ready` resolves to. */
 export interface WorkspaceReady {
@@ -315,6 +346,24 @@ export interface WorkspaceValueSet {
   key: string;
   value: unknown;
 }
+
+/** Which of the package's own folders: the project's, or the person's in the FluidCAD folder. */
+export type WorkspaceFileScope = 'project' | 'user';
+
+/** One entry of a folder's listing: a path from the package's folder. */
+export interface WorkspaceFileEntry {
+  path: string;
+  /** Bytes; 0 for a folder. */
+  size: number;
+  mtimeMs: number;
+  /** A folder, which a listing of its own opens. */
+  dir: boolean;
+}
+
+/** The params of `files.write`: the file, and its whole content as text or as base64, never both. */
+export type WorkspaceFileWrite =
+  | { scope: WorkspaceFileScope; path: string; text: string; base64?: never }
+  | { scope: WorkspaceFileScope; path: string; base64: string; text?: never };
 
 /** What of a shape was hit: a face's or an edge's index. */
 export interface WorkspaceSub {

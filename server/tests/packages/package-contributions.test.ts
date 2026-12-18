@@ -266,13 +266,22 @@ describe('PackageContributions.parse: the author\'s block', () => {
 
   it('refuses an unknown permission, and a reserved one as not available yet', () => {
     expect(problem((b) => { b.permissions = ['scene:write']; }))
-      .toBe('whose permission "scene:write" is not one FluidCAD knows (scene:read, selection)');
-    for (const reserved of ['source:write', 'files', 'network']) {
+      .toBe('whose permission "scene:write" is not one FluidCAD knows (scene:read, selection, files)');
+    for (const reserved of ['source:write', 'network']) {
       expect(problem((b) => { b.permissions = ['scene:read', reserved]; }))
         .toBe(`whose permission "${reserved}" is not available in this FluidCAD yet: remove it`);
     }
     expect(problem((b) => { b.permissions = 'scene:read'; })).toBe('whose "permissions" is not a list of strings');
-    expect(PackageContributions.RESERVED_PERMISSIONS).toEqual(['source:write', 'files', 'network']);
+    expect(PackageContributions.RESERVED_PERMISSIONS).toEqual(['source:write', 'network']);
+  });
+
+  it('takes files (WP D2): a package keeps files of its own, and the other two stay reserved', () => {
+    const block = nest();
+    block.permissions = ['files', 'scene:read', 'files'];
+    const parsed = PackageContributions.parse(block);
+    expect('contributions' in parsed && parsed.contributions.permissions).toEqual(['files', 'scene:read']);
+    expect(PackageContributions.PERMISSIONS).toEqual(['scene:read', 'selection', 'files']);
+    expect(PackageContributions.read({ permissions: ['files', 'network', 'source:write'] }).permissions).toEqual(['files']);
   });
 
   it('refuses a block with workbenches as not read yet; documents are read', () => {
@@ -785,19 +794,33 @@ describe('PackageContributions: what a package\'s workspaces may do, as the user
     expect(PackageContributions.noPermissionSentence(1)).toBe('Its workspace draws in its own frame and reads nothing of the model.');
     expect(PackageContributions.noPermissionSentence(3)).toBe('Its workspaces draw in their own frame and read nothing of the model.');
     // A name this FluidCAD does not know is said, and not granted.
-    expect(PackageContributions.permissionSentence('files', 1)).toBe('Its workspace asks for "files", which this FluidCAD does not know and will not grant.');
+    expect(PackageContributions.permissionSentence('network', 1)).toBe('Its workspace asks for "network", which this FluidCAD does not know and will not grant.');
+  });
+
+  it('words files with the package\'s own folder in the project when the package is known, and says what the workspace cannot read', () => {
+    expect(PackageContributions.permissionSentence('files', 1, '@acme/nest')).toBe(
+      'Its workspace can keep files of its own in this project (data/@acme/nest/) and in your FluidCAD folder. It cannot read your other files.');
+    expect(PackageContributions.permissionSentence('files', 2, '@acme/nest')).toBe(
+      'Its workspaces can keep files of their own in this project (data/@acme/nest/) and in your FluidCAD folder. They cannot read your other files.');
+    // A name that is not a package's is never put in the sentence.
+    for (const name of [undefined, null, '', 'nest', '@acme/nest/../x', '@Acme/Nest', '@acme/nest\n']) {
+      expect(PackageContributions.permissionSentence('files', 1, name as string | null | undefined)).toBe(
+        'Its workspace can keep files of its own in this project (its folder under data/) and in your FluidCAD folder. It cannot read your other files.');
+    }
   });
 
   it('reads a manifest\'s workspaces and the lines of what they may do: the known permissions in the table\'s order, then the unknown ones', () => {
-    const manifest = { workspaces: nest().workspaces, permissions: ['files', 'selection', 'scene:read', 'selection'] };
+    const manifest = { name: '@acme/nest', workspaces: nest().workspaces, permissions: ['network', 'files', 'selection', 'scene:read', 'selection'] };
     expect(PackageContributions.accessOf(manifest)).toEqual({
       workspaces: [{ id: 'sheets', title: 'Cut sheets' }],
       lines: [
         PackageContributions.permissionSentence('scene:read', 1),
         PackageContributions.permissionSentence('selection', 1),
-        PackageContributions.permissionSentence('files', 1),
+        PackageContributions.permissionSentence('files', 1, '@acme/nest'),
+        PackageContributions.permissionSentence('network', 1),
       ],
     });
+    expect(PackageContributions.accessOf(manifest)!.lines[2]).toContain('(data/@acme/nest/)');
   });
 
   it('says the workspaces read nothing when they ask for nothing it grants, and nothing at all of a package without workspaces', () => {

@@ -206,10 +206,14 @@ export type PackageApiSummary = {
  */
 export class WorkspaceAccess {
   /** The permissions this FluidCAD grants a workspace, in the order its sentences are told. */
-  static readonly PERMISSIONS: readonly string[] = ['scene:read', 'selection'];
+  static readonly PERMISSIONS: readonly string[] = ['scene:read', 'selection', 'files'];
 
-  /** What the workspaces may do with `name`; `workspaces` is how many the package has. */
-  static sentence(name: string, workspaces: number): string {
+  /**
+   * What the workspaces may do with `name`; `workspaces` is how many the
+   * package has, and `packageName` the package's when it is known: the
+   * sentence of `files` names its folder in the project (`data/@acme/nest/`).
+   */
+  static sentence(name: string, workspaces: number, packageName?: string | null): string {
     const subject = workspaces === 1 ? 'Its workspace' : 'Its workspaces';
     switch (name) {
       case 'scene:read':
@@ -218,6 +222,12 @@ export class WorkspaceAccess {
       case 'selection':
         return `${subject} can see what you point at and select in the 3D view, clear the selection, `
           + 'light up faces and edges there, and ask you to click on the model to pick something.';
+      case 'files': {
+        const folder = typeof packageName === 'string' && PACKAGE_NAME.test(packageName) ? `data/${packageName}/` : 'its folder under data/';
+        return workspaces === 1
+          ? `${subject} can keep files of its own in this project (${folder}) and in your FluidCAD folder. It cannot read your other files.`
+          : `${subject} can keep files of their own in this project (${folder}) and in your FluidCAD folder. They cannot read your other files.`;
+      }
       default:
         return `${subject} ${workspaces === 1 ? 'asks' : 'ask'} for ${JSON.stringify(name)}, which this FluidCAD does not know and will not grant.`;
     }
@@ -266,7 +276,7 @@ export class PackageApi {
       import: exports.length > 0 ? `import { ${exports.join(', ')} } from '${name}';` : null,
       features,
       parts,
-      ...PackageApi.workspaces(manifest),
+      ...PackageApi.workspaces(manifest, name),
       ...PackageApi.engineCode(manifest),
     };
   }
@@ -282,10 +292,12 @@ export class PackageApi {
    * The workspaces a manifest declares, the permissions they ask for, and what
    * their pages may do in the app's words (`workspaceAccess`): nothing for a
    * package without workspaces. Read leniently: an entry without a string id
-   * and title is left out.
+   * and title is left out. `name` is the package's, else the manifest's own,
+   * for the sentence of `files`.
    */
-  static workspaces(manifest: unknown): Pick<PackageApiSummary, 'workspaces' | 'permissions' | 'workspaceAccess'> {
-    const source = (manifest && typeof manifest === 'object' ? manifest : {}) as { workspaces?: unknown; permissions?: unknown };
+  static workspaces(manifest: unknown, name?: string): Pick<PackageApiSummary, 'workspaces' | 'permissions' | 'workspaceAccess'> {
+    const source = (manifest && typeof manifest === 'object' ? manifest : {}) as { name?: unknown; workspaces?: unknown; permissions?: unknown };
+    const packageName = name ?? (typeof source.name === 'string' ? source.name : null);
     const workspaces: { id: string; title: string }[] = [];
     for (const raw of Array.isArray(source.workspaces) ? source.workspaces : []) {
       if (raw && typeof raw.id === 'string' && typeof raw.title === 'string' && raw.title.trim() !== '' && !workspaces.some((workspace) => workspace.id === raw.id)) {
@@ -299,9 +311,9 @@ export class PackageApi {
     const granted = WorkspaceAccess.PERMISSIONS.filter((name) => permissions.includes(name));
     const unknown = permissions.filter((name) => !WorkspaceAccess.PERMISSIONS.includes(name));
     const lines = granted.length > 0
-      ? granted.map((name) => WorkspaceAccess.sentence(name, workspaces.length))
+      ? granted.map((permission) => WorkspaceAccess.sentence(permission, workspaces.length, packageName))
       : [WorkspaceAccess.none(workspaces.length)];
-    return { workspaces, permissions, workspaceAccess: [...lines, ...unknown.map((name) => WorkspaceAccess.sentence(name, workspaces.length))] };
+    return { workspaces, permissions, workspaceAccess: [...lines, ...unknown.map((permission) => WorkspaceAccess.sentence(permission, workspaces.length))] };
   }
 
   /** The doc pages a file list holds: markdown under `docs/`. */

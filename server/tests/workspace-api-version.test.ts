@@ -38,8 +38,12 @@ describe('what a workspace\'s page may do, in one set of words', () => {
 
   it('words every permission, a name neither knows and no permission the same on both sides, for one workspace and for several', () => {
     for (const workspaces of [1, 2]) {
-      for (const name of [...PackageContributions.PERMISSIONS, 'files']) {
+      for (const name of [...PackageContributions.PERMISSIONS, 'network']) {
         expect(PackageText.permission(name, workspaces), `${name}, ${workspaces}`).toBe(PackageContributions.permissionSentence(name, workspaces));
+        for (const packageName of ['@acme/nest', null, '@acme/../nest']) {
+          expect(PackageText.permission(name, workspaces, packageName), `${name}, ${workspaces}, ${packageName}`)
+            .toBe(PackageContributions.permissionSentence(name, workspaces, packageName));
+        }
       }
       expect(PackageText.noPermission(workspaces)).toBe(PackageContributions.noPermissionSentence(workspaces));
     }
@@ -49,7 +53,9 @@ describe('what a workspace\'s page may do, in one set of words', () => {
     const manifests = [
       { workspaces: [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html' }], permissions: ['selection', 'scene:read'] },
       { workspaces: [{ id: 'a', title: 'A', entry: 'ui/a.html' }, { id: 'b', title: 'B', entry: 'ui/b.html' }] },
-      { workspaces: [{ id: 'a', title: 'A', entry: 'ui/a.html' }], permissions: ['files', 'selection', 'files'] },
+      { workspaces: [{ id: 'a', title: 'A', entry: 'ui/a.html' }], permissions: ['files', 'selection', 'files', 'network'] },
+      { name: '@acme/nest', workspaces: [{ id: 'a', title: 'A', entry: 'ui/a.html' }], permissions: ['files'] },
+      { name: 'Not a name', workspaces: [{ id: 'a', title: 'A', entry: 'ui/a.html' }], permissions: ['files'] },
     ];
     for (const manifest of manifests) {
       expect(PackageText.workspaceAccess(manifest)).toEqual(PackageContributions.accessOf(manifest)!.lines);

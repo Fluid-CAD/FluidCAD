@@ -208,6 +208,13 @@ describe('Settings → Packages: the workspaces a library package adds (WP 5.4)'
     expect(kit.textContent).toContain('2 features, 1 part · 48.6 kB');
   });
 
+  it('says the workspaces keep files of their own in the package\'s folder of the project, by its name, and read no other file', async () => {
+    const row = await rowsOf(withWorkspaces([SHEETS, { ...SHEETS, id: 'stock', title: 'Stock' }], { permissions: ['files'] }));
+    expect([...row('@acme/nest@0.3.0').querySelector('[data-ref="permissions"]')!.children].map((line) => line.textContent)).toEqual([
+      'Its workspaces can keep files of their own in this project (data/@acme/nest/) and in your FluidCAD folder. They cannot read your other files.',
+    ]);
+  });
+
   it('says the workspaces read nothing when they ask for nothing, and stay off when they need a newer FluidCAD', async () => {
     const row = await rowsOf(withWorkspaces([SHEETS, { ...SHEETS, id: 'stock', title: 'Stock' }], { workspaceApi: 2 }));
     const nest = row('@acme/nest@0.3.0');

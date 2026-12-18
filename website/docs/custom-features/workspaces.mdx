@@ -142,8 +142,9 @@ One list for the package. Every workspace of it gets the same.
 | (none) | Draw in its frame, drive its title bar buttons, close itself, keep its own state, follow the theme, open the Export dialog on an output, read and write the [document](#documents) it was opened on, and ask the user to [pick parts](#parts-the-user-picks). |
 | `scene:read` | Be told of each render (the file on screen and each feature's id, type and name), ask any provider, take pictures of the model on screen and read its parameters. |
 | `selection` | See what the user points at and selects in the 3D view, clear the selection, light up faces and edges, and ask the user to click on the model. |
+| `files` | Keep [files of its own](#files) in two folders: `data/@acme/nest/` in the project, and the same in the user's FluidCAD folder. It can't read any other file. |
 
-`source:write`, `files` and `network` are reserved names: declaring one stops packing.
+`source:write` and `network` are reserved names: declaring one stops packing.
 
 Whoever installs the package reads these as sentences in the install dialog, under **Workspaces**, and again in **Settings ▸ Packages** and the project's **Packages** dialog.
 
@@ -256,6 +257,7 @@ FluidCAD sets the app's colour variables (`--color-base-100`, `--color-base-cont
 | `on(name, listener)` | Listens to an event. Returns the function that stops listening. |
 | `close()` | Closes the workspace. |
 | `state.get(key, fallback)` / `state.set(key, value)` | Values kept for the project. |
+| `files.list(scope, dir)`, `files.read(scope, path, options)`, `files.write(scope, path, content)`, `files.delete(scope, path)`, `files.url(scope, path)` | [Files](#files) of the package's own. |
 | `session.get(key, fallback)` / `session.set(key, value)` | Values kept for the model file on screen. |
 | `command(id).set({ pressed, hidden })` | Changes how a title bar button looks. |
 | `document.read()` / `document.write(text)` | The [document](#documents) the workspace was opened on. |
@@ -278,6 +280,7 @@ A workspace already open hears the `show` event instead.
 | `workspace.close` | none | |
 | `command.set` | `{ id, pressed?, hidden? }` | |
 | `state.set`, `session.set` | `{ key, value }` | |
+| `files.list`, `files.read`, `files.write`, `files.delete`, `files.url` | [below](#files) | `files` |
 | `outputs.open` | `{ id, args? }`: the Export dialog on that output | |
 | `data.query` | `{ provider, args? }` → the provider's answer, or `null` | `scene:read` |
 | `selection.get` | → `[{ shapeId, sub: { type, index }, instanceId }]` | `selection` |
@@ -316,6 +319,7 @@ A refusal's `code`:
 | `theme` | `{ name, scheme, vars }` | |
 | `command` | `{ id }`: a title bar button was pressed | |
 | `state` | `{ state }`: the project's values were restored | |
+| `files-changed` | `{ scope, paths }`: [files](#files) of the package's folder changed, not by the page's own writes | `files` |
 | `session` | `{ sessionValues }`: another model file came on screen | |
 | `scene` | The render, or `null` | `scene:read` |
 | `active-row` | `{ id }` or `null`: the timeline's active row | `scene:read` |
@@ -348,6 +352,38 @@ A page is told ids, types and names, never shapes or meshes. What it needs of th
 - `session` is kept for the model file on screen while the app is open. When another file comes on screen the page hears `session`, and `session.get` reads that file's values from then on.
 
 `get` is synchronous: the client holds the values. Each store holds at most 256 KB as JSON, and a key at most 128 characters.
+
+### Files
+
+With the `files` permission, a page keeps files of its package's own in two folders, and reaches no other:
+
+| `scope` | Folder | For |
+|---|---|---|
+| `project` | `data/@acme/nest/` in the project | What belongs to this project: saved quotes, nesting jobs. It's committed with the project. |
+| `user` | `data/@acme/nest/` in the FluidCAD folder (`~/.fluidcad`) | What belongs to the user: a price list, shop rates. Every project on the computer shares it. |
+
+```js
+const workspace = window.fluidcad.workspace;
+await workspace.files.write('user', 'materials.json', JSON.stringify(materials));
+const { text } = await workspace.files.read('user', 'materials.json');
+const { entries } = await workspace.files.list('project', 'quotes');
+const { url } = await workspace.files.url('project', 'thumbs/desk.png');
+picture.src = url;
+```
+
+- The folder is named after the package. A page never names a package, and can't reach another package's folder. The package's own project uses the same folders an installed copy does.
+- A path is from the package's folder, with forward slashes: `quotes/desk.json`. No `..`, no part that starts with a dot, at most 200 characters.
+- A file is data: `.json`, `.csv`, `.txt`, `.md`, or a type `ui/` ships (`.css`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.woff`, `.woff2`, `.ttf`, `.otf`). No pages and no scripts.
+- `files.write(scope, path, content)` replaces the whole file and makes the folders it needs. `content` is the text, or `{ base64 }` for bytes. The writes of one file are made in the order asked, and one asked before the workspace closed still finishes.
+- `files.read(scope, path)` resolves to `{ text }`, and `files.read(scope, path, { as: 'base64' })` to `{ base64 }`.
+- `files.list(scope, dir)` resolves to `{ entries: [{ path, size, mtimeMs, dir }] }`: what is directly in `dir` (left out, the folder itself), sorted. A folder that isn't there yet lists empty.
+- `files.url(scope, path)` resolves to `{ url }`, the file as a `data:` URL an `<img>` shows as it is.
+- `files.delete(scope, path)` removes a file, and the folders it leaves empty.
+- A file holds at most 8 MB, and a folder at most 64 MB and 2,000 files. A write past a limit is refused (`failed`), and the message says which limit.
+- The page hears `files-changed` with `{ scope, paths }` when files of a folder change on disk by anything but its own writes: another window, a `git pull`, another project using the `user` folder.
+- `data/` is not packed: a package ships no data.
+
+Use `state` for what nobody minds losing, such as a folded section or the last tab: it stays in the app on this computer, and goes with the app's storage. Use files for what the user would miss: saved work, settings they typed, anything to commit or share.
 
 ## Parts the user picks
 

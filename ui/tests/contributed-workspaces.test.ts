@@ -84,6 +84,8 @@ let documents: { reads: string[]; writes: { absPath: string; text: string }[]; a
 let partsAsked: PartPickRequest[];
 /** The pictures of the model on screen the workspaces asked the page for, and how often they read its parameters. */
 let model: { pictures: unknown[]; parameterReads: number };
+/** The packages the page bound its package data store to, one a workspace granted files; and what each bound store was asked. */
+let data: { bound: string[]; calls: { package: string; op: string; scope: string; path: string }[] };
 const PICK: PartPick = { absPath: '/ws/parts/bracket.part.js', path: 'parts/bracket.part.js', exportName: 'bracket', kind: 'part', name: 'Bracket', quantity: 2 };
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -168,6 +170,23 @@ function build(): void {
         return { file: '/ws/a.part.js', kind: 'part', unit: 'mm', params: [], configurations: null, globals: null };
       },
     },
+    data: {
+      bind: (name) => {
+        data.bound.push(name);
+        return {
+          list: async (scope, dir) => {
+            data.calls.push({ package: name, op: 'list', scope, path: dir });
+            return [];
+          },
+          read: async (scope, path) => {
+            data.calls.push({ package: name, op: 'read', scope, path });
+            return { type: 'application/json', text: '{}' };
+          },
+          write: async (scope, path) => void data.calls.push({ package: name, op: 'write', scope, path }),
+          remove: async (scope, path) => void data.calls.push({ package: name, op: 'remove', scope, path }),
+        };
+      },
+    },
     onApplied: () => {
       documents.applied += 1;
     },
@@ -190,6 +209,7 @@ beforeEach(() => {
   documents = { reads: [], writes: [], applied: 0 };
   partsAsked = [];
   model = { pictures: [], parameterReads: 0 };
+  data = { bound: [], calls: [] };
   build();
 });
 
@@ -756,6 +776,68 @@ describe('a package\'s workspace a document opens (WP 4.3)', () => {
     host.leaveDocument();
     expect(workspace.isOpen).toBe(false);
     expect(localStorage.getItem(MEMORY_KEY)).toBeNull();
+  });
+});
+
+describe('a package\'s files, for a workspace granted files (WP D2)', () => {
+  /** Open the workspace of `key`, greet its frame, and list a folder; answers what the frame was told. */
+  async function list(key: string): Promise<any[]> {
+    const workspace = contributed.workspace(key)!;
+    workspace.open();
+    const own = workspace.surface.root.querySelector<HTMLIFrameElement>('[data-ref="frame"]')!.contentWindow!;
+    const sent: any[] = [];
+    vi.spyOn(own, 'postMessage').mockImplementation(((message: unknown) => void sent.push(message)) as typeof own.postMessage);
+    const say = (message: object) => window.dispatchEvent(new MessageEvent('message', { data: { channel: 'fluidcad-frame', version: 1, ...message }, source: own }));
+    say({ type: 'hello', api: 1 });
+    const token = sent.find(message => message.type === 'init').token;
+    say({ type: 'request', id: 1, token, method: 'files.list', params: { scope: 'user' } });
+    await settle();
+    return sent.filter(message => message.type === 'response');
+  }
+
+  it('lends each workspace the store bound to its own package, by the name its keyed id carries, the project\'s own package\'s too', async () => {
+    catalog = {
+      workspaces: [
+        sheetsWorkspace({ permissions: ['files'] }),
+        sheetsWorkspace({ id: '@acme/gears:teeth', title: 'Teeth', package: null, rail: false, commands: [], permissions: ['files', 'scene:read'] }),
+      ],
+      commands: [],
+    };
+    await refresh();
+    expect(data.bound).toEqual(['@acme/nest', '@acme/gears']);
+    expect((await list('@acme/nest:sheets'))[0]).toMatchObject({ ok: true, result: { entries: [] } });
+    expect((await list('@acme/gears:teeth'))[0]).toMatchObject({ ok: true });
+    expect(data.calls).toEqual([
+      { package: '@acme/nest', op: 'list', scope: 'user', path: '' },
+      { package: '@acme/gears', op: 'list', scope: 'user', path: '' },
+    ]);
+  });
+
+  it('lends none to a workspace without files, whose frame is denied and the store asked nothing', async () => {
+    await refresh();
+    expect(data.bound).toEqual([]);
+    expect((await list('@acme/nest:sheets'))[0]).toMatchObject({ ok: false, error: { code: 'denied' } });
+    expect(data.calls).toEqual([]);
+  });
+
+  it('tells a change of a package\'s folder to that package\'s workspaces only', async () => {
+    catalog = {
+      workspaces: [
+        sheetsWorkspace({ permissions: ['files'] }),
+        sheetsWorkspace({ id: '@lib/tools:bench', title: 'Bench', package: TOOLS, rail: false, commands: [], permissions: ['files'] }),
+      ],
+      commands: [],
+    };
+    await refresh();
+    const nest = vi.spyOn(contributed.workspace('@acme/nest:sheets')!.instance, 'filesChanged');
+    const tools = vi.spyOn(contributed.workspace('@lib/tools:bench')!.instance, 'filesChanged');
+    contributed.dataChanged({ package: '@acme/nest', scope: 'user', paths: ['materials.json'] });
+    expect(nest).toHaveBeenCalledWith('user', ['materials.json']);
+    expect(tools).not.toHaveBeenCalled();
+    contributed.dataChanged({ package: '@acme/other', scope: 'project', paths: ['a.json'] });
+    contributed.dataChanged({ package: '@acme/nest', scope: 'project', paths: 'a.json' } as any);
+    expect(nest).toHaveBeenCalledTimes(1);
+    expect(tools).not.toHaveBeenCalled();
   });
 });
 

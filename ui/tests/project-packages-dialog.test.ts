@@ -144,6 +144,8 @@ describe('the project\'s Packages: which packages add workspaces, and what each 
   const SHEETS = { id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' };
   const SCENE_READ = 'Its workspace can read the model on screen: which file is open, the name and type of each feature, '
     + 'its parameters, pictures of it, and what FluidCAD and installed packages work out from it, such as flat patterns.';
+  /** `files`, naming the folder of the pin's own name: the one its workspaces keep files in. */
+  const FILES = 'Its workspace can keep files of its own in this project (data/@acme/nest/) and in your FluidCAD folder. It cannot read your other files.';
 
   /** `name@version` installed in `target`, adding `workspaces` that ask for `permissions`. */
   function installed(name: string, version: string, workspaces: unknown[], permissions: string[] = [], target: 'library' | 'project' = 'library') {
@@ -155,7 +157,7 @@ describe('the project\'s Packages: which packages add workspaces, and what each 
 
   it('lists a pin\'s workspaces with what their pages may do, read from where it loads, in the library or the project\'s copy', async () => {
     const h = await mount(FakePackagesClient.overview({
-      library: { path: '/lib', source: 'default', packages: [installed('@acme/nest', '0.3.0', [SHEETS], ['scene:read'])] },
+      library: { path: '/lib', source: 'default', packages: [installed('@acme/nest', '0.3.0', [SHEETS], ['files', 'scene:read'])] },
       project: { path: '/ws/packages', packages: [installed('@acme/kit', '0.1.0', [{ ...SHEETS, id: 'stock', title: 'Stock' }], [], 'project')] },
       pins: [
         { name: '@acme/nest', version: '0.3.0', integrity: 'sha256-a', availability: 'library', directory: '/lib/@acme/nest/0.3.0' },
@@ -165,7 +167,7 @@ describe('the project\'s Packages: which packages add workspaces, and what each 
     }));
     const nest = h.pin('@acme/nest');
     expect(nest.querySelector('[data-ref="workspaces"]')!.textContent).toBe('Workspace: Cut sheets');
-    expect([...nest.querySelector('[data-ref="permissions"]')!.children].map((line) => line.textContent)).toEqual([SCENE_READ]);
+    expect([...nest.querySelector('[data-ref="permissions"]')!.children].map((line) => line.textContent)).toEqual([SCENE_READ, FILES]);
     const kit = h.pin('@acme/kit');
     expect(kit.querySelector('[data-ref="workspaces"]')!.textContent).toBe('Workspace: Stock');
     expect(kit.querySelector('[data-ref="permissions"]')!.textContent).toBe('Its workspace draws in its own frame and reads nothing of the model.');

@@ -8,6 +8,11 @@
 //   workspace.on(name, listener)       an event; returns the call that removes the listener
 //   workspace.close()
 //   workspace.state.get(key, fallback) / workspace.state.set(key, value)      kept per project
+//   workspace.files.list(scope, dir)   a promise of { entries: [{ path, size, mtimeMs, dir }] }: a folder of the package's own
+//   workspace.files.read(scope, path, { as })   a promise of { text }, or { base64 } with as: 'base64'
+//   workspace.files.write(scope, path, content) a promise; content a string, { text } or { base64 }: the whole file
+//   workspace.files.delete(scope, path)         a promise
+//   workspace.files.url(scope, path)   a promise of { url }: the file as a data: URL, for an <img>
 //   workspace.session.get(key, fallback) / workspace.session.set(key, value)  kept per model file, in memory
 //   workspace.command(id).set({ pressed, hidden })
 //   workspace.document.read()          a promise of { text }: the file whose tab opened the workspace
@@ -33,6 +38,16 @@
 // document's tab opened (a file of a kind its package declares) is shown
 // { document, subject }, each a path from the project's root, and reads
 // and writes that one file with workspace.document; any other workspace is refused.
+//
+// A workspace with "files" keeps files of its package's own, in two folders and
+// nowhere else: scope 'project' is data/@scope/name/ in the project, committed
+// with it; 'user' is data/@scope/name/ in the FluidCAD folder, shared by every
+// project on the computer. Every path is from that folder, with forward
+// slashes. A file is at most 8 MB; a write replaces the whole file and makes
+// the folders it needs, and the writes of one file are made in the order
+// asked. The page hears 'files-changed' with { scope, paths } when files of a
+// folder change on disk by anything but its own writes: another window, a git
+// pull, another project.
 //
 // Any workspace may ask the user to choose parts and assemblies of the project:
 // workspace.parts.pick({ kinds, multiple, quantities, hint }) opens the part
@@ -308,6 +323,40 @@
       return request('workspace.close');
     },
     state: store('state', 'state.set'),
+    files: {
+      list: function (scope, dir) {
+        var params = { scope: scope };
+        if (dir !== undefined && dir !== null && dir !== '') {
+          params.dir = dir;
+        }
+        return request('files.list', params);
+      },
+      read: function (scope, path, options) {
+        var params = { scope: scope, path: path };
+        if (record(options).as !== undefined) {
+          params.as = record(options).as;
+        }
+        return request('files.read', params);
+      },
+      write: function (scope, path, content) {
+        var params = { scope: scope, path: path };
+        // A string is the file's text; an object gives { text } or { base64 }, which the host checks.
+        if (typeof content === 'string') {
+          params.text = content;
+        } else {
+          Object.keys(record(content)).forEach(function (key) {
+            params[key] = content[key];
+          });
+        }
+        return request('files.write', params);
+      },
+      'delete': function (scope, path) {
+        return request('files.delete', { scope: scope, path: path });
+      },
+      url: function (scope, path) {
+        return request('files.url', { scope: scope, path: path });
+      }
+    },
     session: store('session', 'session.set'),
     command: function (id) {
       return {

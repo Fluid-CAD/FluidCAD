@@ -647,6 +647,25 @@ declaration, the page and every method.
   checks the params against the method and types the answer; `data.query`
   answers `unknown`: say what your provider returns. A refusal is a
   `WorkspaceError`: an `Error` with a `code`.
+- **Files.** With the `files` permission, a page keeps files of its
+  package's own in two folders, and reaches no other: `scope` `project` is
+  `data/@acme/nest/` in the project, committed with it (saved quotes,
+  nesting jobs); `user` is `data/@acme/nest/` in the FluidCAD folder,
+  shared by every project on the computer (a price list, shop rates). A
+  page never names a package. `workspace.files.list(scope, dir)` resolves
+  to `{ entries: [{ path, size, mtimeMs, dir }] }`;
+  `files.read(scope, path)` to `{ text }` (`{ as: 'base64' }` for
+  `{ base64 }`); `files.write(scope, path, content)` replaces the whole
+  file, `content` the text or `{ base64 }`; `files.delete(scope, path)`;
+  `files.url(scope, path)` resolves to `{ url }`, a `data:` URL an `<img>`
+  shows. A path is from the package's folder, with forward slashes; a file
+  is data (`.json`, `.csv`, `.txt`, `.md`, or a type `ui/` ships; no pages
+  and no scripts), at most 8 MB, and a folder holds at most 64 MB and
+  2,000 files. The page hears `files-changed` with `{ scope, paths }` when
+  files of a folder change on disk by anything but its own writes. Use
+  `state` for what nobody minds losing, such as a folded section or the
+  last tab; use files for what the user would miss: saved work, settings
+  they typed, anything to commit or share. `data/` is not packed.
 - **Title bar buttons.** A button's `label` is text shown beside the icon,
   and the button's name in **Find**. `"hidden": true` is a button that
   starts hidden: the page shows it with

@@ -608,7 +608,7 @@ function projectPackagesChanged(): void {
  * A change in a package's own folders (`PackageData`), in the project or in
  * the FluidCAD folder, told to the page, which tells the package's
  * workspaces. Only the folders of the packages whose workspaces the page may
- * open are watched.
+ * open, and that declare the permission `files`, are watched.
  */
 const packageDataWatcher = new PackageDataWatcher({
   project: PROJECT_PATH || null,

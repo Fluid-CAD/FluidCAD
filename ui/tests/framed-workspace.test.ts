@@ -8,6 +8,7 @@ import {
   FRAME_MAX_CLIPBOARD_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_FILE_FILTERS, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_SAVE_BYTES, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES,
   FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS,
   FRAME_MAX_PRINT_BYTES, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_VIEW_NAMES, FrameBridge, FrameJson, WORKSPACE_PERMISSIONS,
+  FRAME_BATCH_PICTURE_MAX_SIDE, FRAME_FIT_MARGIN_MAX, FRAME_FIT_MARGIN_MIN, FRAME_ID_MAX_CHARS, FRAME_KEY_MAX_CHARS, FRAME_MAX_PICTURE_IDS, FRAME_MAX_PICTURES,
   type FrameTheme, type WorkspacePermission,
 } from '../src/workspace/frame-bridge';
 import { ModelBuilds, type ModelBuild, type ModelBuildRequest, type ModelPictureRenderer } from '../src/workspace/model-builds';
@@ -68,6 +69,8 @@ const DESCRIPTION: PartDescription = {
 };
 /** A picture as the page draws one. */
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
+/** What a picture the page is asked for is about when the frame named nothing: the whole model. */
+const WHOLE = { hide: [], focus: [], fitTo: null };
 /**
  * The parameters of the model on screen as the page holds them: the page's
  * own shapes, with what a frame must never be told (where each declaration
@@ -1253,6 +1256,7 @@ const METHOD_CASES: Record<string, {
     reached: () => JSON.stringify(picks.list(SHEETS.id, null)) === JSON.stringify([PICKED[1]]),
   },
   'model.screenshot': { params: { width: 320, height: 200, view: 'iso-ftr' }, reached: () => page.pictures.length === 1 },
+  'model.screenshots': { params: { width: 64, height: 64, shots: [{ key: 'leg', focus: ['inst-0'] }] }, reached: () => page.pictures.length === 1 },
   'model.parameters': { reached: () => page.parameterReads === 1 },
   // A part the user picked for the workspace: built with no permission at all.
   'model.build': {
@@ -2866,9 +2870,9 @@ describe('FramedWorkspace: model.screenshot, with scene:read', () => {
     await settle();
     await settle();
     expect(page.pictures).toEqual([
-      { width: 640, height: 480, view: null, transparent: false, fitToModel: false },
-      { width: FRAME_PICTURE_MIN_SIDE, height: FRAME_PICTURE_MAX_SIDE, view: 'top', transparent: true, fitToModel: true },
-      { width: 100, height: 100, view: null, transparent: false, fitToModel: false },
+      { width: 640, height: 480, view: null, transparent: false, fitToModel: false, ...WHOLE },
+      { width: FRAME_PICTURE_MIN_SIDE, height: FRAME_PICTURE_MAX_SIDE, view: 'top', transparent: true, fitToModel: true, ...WHOLE },
+      { width: 100, height: 100, view: null, transparent: false, fitToModel: false, ...WHOLE },
     ]);
     for (const id of [one, two, three]) {
       expect(responseTo(id)).toEqual(envelope({ type: 'response', id, ok: true, result: { png: PNG } }));
@@ -2880,6 +2884,63 @@ describe('FramedWorkspace: model.screenshot, with scene:read', () => {
     await settle();
     await settle();
     expect(page.pictures.slice(3).map(picture => picture.view)).toEqual([...FRAME_VIEW_NAMES]);
+  });
+
+  it('hands the page what a picture is about, by shape and instance ids, and refuses a fitTo the page finds nothing to frame for, telling no ids', async () => {
+    const { own, token } = await granted();
+    const most = Array.from({ length: FRAME_MAX_PICTURE_IDS }, (_, at) => `s${at}`);
+    const one = request(own, token, 'model.screenshot', { width: 320, height: 200, view: 'iso-ftr', focus: ['inst-0'], fitTo: { shapes: ['inst-0'] } });
+    const two = request(own, token, 'model.screenshot', { width: 320, height: 200, hide: most, focus: null, fitTo: { shapes: ['s0'], margin: FRAME_FIT_MARGIN_MAX } });
+    const three = request(own, token, 'model.screenshot', { width: 64, height: 64, hide: null, fitTo: { shapes: ['s0'], margin: FRAME_FIT_MARGIN_MIN } });
+    await settle();
+    await settle();
+    expect(page.pictures).toEqual([
+      { width: 320, height: 200, view: 'iso-ftr', transparent: false, fitToModel: false, hide: [], focus: ['inst-0'], fitTo: { shapes: ['inst-0'], margin: null } },
+      { width: 320, height: 200, view: null, transparent: false, fitToModel: false, hide: most, focus: [], fitTo: { shapes: ['s0'], margin: FRAME_FIT_MARGIN_MAX } },
+      { width: 64, height: 64, view: null, transparent: false, fitToModel: false, hide: [], focus: [], fitTo: { shapes: ['s0'], margin: FRAME_FIT_MARGIN_MIN } },
+    ]);
+    for (const id of [one, two, three]) {
+      expect(responseTo(id)).toEqual(envelope({ type: 'response', id, ok: true, result: { png: PNG } }));
+    }
+    // None of fitTo's shapes is drawn: no picture, and the refusal names none of them.
+    page.png = () => null;
+    const none = request(own, token, 'model.screenshot', { width: 320, height: 200, fitTo: { shapes: ['gone-1', 'gone-2'] } });
+    await settle();
+    await settle();
+    expect(responseTo(none)).toEqual(envelope({
+      type: 'response', id: none, ok: false, error: { code: 'failed', message: 'model.screenshot: none of the shapes to frame is in the model on screen.' },
+    }));
+  });
+
+  it('refuses what a picture is about when it does not read, as the agent\'s screenshot does, asking the page nothing', async () => {
+    const { own, token } = await granted();
+    const size = { width: 100, height: 100 };
+    const list = (name: string) => `model.screenshot: "${name}" is a list of 1 to ${FRAME_MAX_PICTURE_IDS} shape or instance ids, each a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`;
+    const fit = 'model.screenshot: "fitTo" is { shapes, margin? }: the shape or instance ids to frame.';
+    const margin = `model.screenshot: "fitTo.margin" is a number from ${FRAME_FIT_MARGIN_MIN} to ${FRAME_FIT_MARGIN_MAX}: 1 frames the shapes flush with the picture's edge.`;
+    const cases: [unknown, string][] = [
+      [{ ...size, hide: [] }, list('hide')],
+      [{ ...size, focus: 'inst-0' }, list('focus')],
+      [{ ...size, hide: Array.from({ length: FRAME_MAX_PICTURE_IDS + 1 }, (_, at) => `s${at}`) }, list('hide')],
+      [{ ...size, hide: [''] }, list('hide')],
+      [{ ...size, focus: ['x'.repeat(FRAME_ID_MAX_CHARS + 1)] }, list('focus')],
+      [{ ...size, focus: [7] }, list('focus')],
+      [{ ...size, hide: ['s1'], focus: ['s2'] }, 'model.screenshot: "hide" and "focus" are exclusive: hide leaves shapes out of the picture, focus draws everything else faint.'],
+      [{ ...size, fitTo: ['s1'] }, fit],
+      [{ ...size, fitTo: 's1' }, fit],
+      [{ ...size, fitTo: {} }, list('fitTo.shapes')],
+      [{ ...size, fitTo: { shapes: [] } }, list('fitTo.shapes')],
+      [{ ...size, fitTo: { shapes: ['s1'], margin: FRAME_FIT_MARGIN_MIN - 0.5 } }, margin],
+      [{ ...size, fitTo: { shapes: ['s1'], margin: FRAME_FIT_MARGIN_MAX + 1 } }, margin],
+      [{ ...size, fitTo: { shapes: ['s1'], margin: '2' } }, margin],
+      [{ ...size, fitTo: { shapes: ['s1'], padding: 2 } }, 'A field this method does not read: "padding".'],
+    ];
+    for (const [params, message] of cases) {
+      const id = request(own, token, 'model.screenshot', params);
+      expect(responseTo(id), JSON.stringify(params)).toEqual(envelope({ type: 'response', id, ok: false, error: { code: 'bad-params', message } }));
+    }
+    await settle();
+    expect(page.pictures).toEqual([]);
   });
 
   it('refuses sizes that are not whole pixels within the limits, a view it does not know, flags that are not true or false, and fields it does not read, asking the page nothing', async () => {
@@ -2960,11 +3021,142 @@ describe('FramedWorkspace: model.screenshot, with scene:read', () => {
     expect(page.pictures.map(picture => picture.width)).toEqual([100, 200, 300]);
   });
 
+  it('model.screenshots draws the batch\'s shots in their order, the batch\'s size and view with each shot\'s ids, and answers once, under their keys', async () => {
+    const { own, token } = await granted();
+    const shots = [
+      { key: 'leg', focus: ['inst-0'], fitTo: { shapes: ['inst-0'], margin: 1.5 } },
+      { key: 'top', hide: ['s1'] },
+      { key: 'whole' },
+    ];
+    const id = request(own, token, 'model.screenshots', { width: 128, height: FRAME_BATCH_PICTURE_MAX_SIDE, view: 'iso-ftr', transparent: true, shots });
+    await vi.waitFor(() => responseTo(id));
+    const drawn = { width: 128, height: FRAME_BATCH_PICTURE_MAX_SIDE, view: 'iso-ftr', transparent: true, fitToModel: false };
+    expect(page.pictures).toEqual([
+      { ...drawn, hide: [], focus: ['inst-0'], fitTo: { shapes: ['inst-0'], margin: 1.5 } },
+      { ...drawn, hide: ['s1'], focus: [], fitTo: null },
+      { ...drawn, ...WHOLE },
+    ]);
+    expect(responseTo(id)).toEqual(envelope({
+      type: 'response', id, ok: true, result: { pictures: [{ key: 'leg', png: PNG }, { key: 'top', png: PNG }, { key: 'whole', png: PNG }] },
+    }));
+    // No shots: no pictures, and the page is asked nothing.
+    forget();
+    const empty = request(own, token, 'model.screenshots', { width: 64, height: 64, shots: [] });
+    await vi.waitFor(() => responseTo(empty));
+    expect(responseTo(empty).result).toEqual({ pictures: [] });
+    expect(page.pictures).toEqual([]);
+  });
+
+  it('model.screenshots: a shot that cannot be drawn carries its sentence, and the shots after it are drawn all the same', async () => {
+    const { own, token } = await granted();
+    page.png = (picture: FramedWorkspacePicture) => {
+      if (picture.fitTo) {
+        return null;
+      }
+      if (picture.hide.length > 0) {
+        throw new Error('The picture could not be read back.');
+      }
+      return picture.focus.length > 0 ? 'data:image/jpeg;base64,AAAA' : PNG;
+    };
+    const shots = [{ key: 'gone', fitTo: { shapes: ['gone'] } }, { key: 'broken', hide: ['s1'] }, { key: 'jpeg', focus: ['s2'] }, { key: 'fine' }];
+    const id = request(own, token, 'model.screenshots', { width: 64, height: 64, shots });
+    await vi.waitFor(() => responseTo(id));
+    expect(page.pictures.map(picture => picture.fitTo?.shapes[0] ?? picture.hide[0] ?? picture.focus[0] ?? 'whole')).toEqual(['gone', 's1', 's2', 'whole']);
+    expect(responseTo(id).result).toEqual({
+      pictures: [
+        { key: 'gone', error: 'model.screenshots: none of the shapes to frame is in the model on screen.' },
+        { key: 'broken', error: 'The picture could not be read back.' },
+        { key: 'jpeg', error: 'model.screenshots: the picture could not be drawn.' },
+        { key: 'fine', png: PNG },
+      ],
+    });
+  });
+
+  it('model.screenshots: a picture that would take the answer past its limit carries a sentence instead, and a smaller one after it still fits', async () => {
+    const { own, token } = await granted();
+    const large = `data:image/png;base64,${'A'.repeat(Math.floor(FRAME_MAX_OUT_BYTES * 0.6))}`;
+    page.png = (picture: FramedWorkspacePicture) => (picture.focus[0] === 'large' ? large : PNG);
+    const shots = [{ key: 'a', focus: ['large'] }, { key: 'b', focus: ['large'] }, { key: 'c' }];
+    const id = request(own, token, 'model.screenshots', { width: 64, height: 64, shots });
+    await vi.waitFor(() => responseTo(id));
+    const { pictures } = responseTo(id).result;
+    expect(pictures.map((picture: any) => [picture.key, 'png' in picture])).toEqual([['a', true], ['b', false], ['c', true]]);
+    expect(pictures[1]).toEqual({ key: 'b', error: `model.screenshots: the pictures are longer than ${FRAME_MAX_OUT_BYTES} bytes together; ask for fewer or smaller ones.` });
+    expect(JSON.stringify(responseTo(id).result).length).toBeLessThanOrEqual(FRAME_MAX_OUT_BYTES);
+  });
+
+  it('model.screenshots refuses a batch that does not read, whole, asking the page nothing: the sizes, the shots, their keys and their ids', async () => {
+    const { own, token } = await granted();
+    const shot = { key: 'a' };
+    const cases: [unknown, string][] = [
+      [{ width: 64, height: 64 }, `model.screenshots: "shots" is a list of at most ${FRAME_MAX_PICTURES} { key, hide?, focus?, fitTo? }.`],
+      [{ width: 64, height: 64, shots: shot }, `model.screenshots: "shots" is a list of at most ${FRAME_MAX_PICTURES} { key, hide?, focus?, fitTo? }.`],
+      [{ width: 64, height: 64, shots: Array.from({ length: FRAME_MAX_PICTURES + 1 }, (_, at) => ({ key: `k${at}` })) },
+        `model.screenshots: "shots" is a list of at most ${FRAME_MAX_PICTURES} { key, hide?, focus?, fitTo? }.`],
+      [{ width: FRAME_BATCH_PICTURE_MAX_SIDE + 1, height: 64, shots: [shot] },
+        `model.screenshots: "width" and "height" are whole numbers of pixels, ${FRAME_PICTURE_MIN_SIDE} to ${FRAME_BATCH_PICTURE_MAX_SIDE}.`],
+      [{ width: 64, height: 64, view: 'iso', shots: [shot] }, `model.screenshots: "view" is one of ${FRAME_VIEW_NAMES.join(', ')}; left out, the picture looks the way the user does.`],
+      [{ width: 64, height: 64, shots: [shot, {}] }, `model.screenshots: shots[1]: "key" is a string of 1 to ${FRAME_KEY_MAX_CHARS} characters, the page's name for its picture.`],
+      [{ width: 64, height: 64, shots: [{ key: 7 }] }, `model.screenshots: shots[0]: "key" is a string of 1 to ${FRAME_KEY_MAX_CHARS} characters, the page's name for its picture.`],
+      [{ width: 64, height: 64, shots: [{ key: 'k'.repeat(FRAME_KEY_MAX_CHARS + 1) }] },
+        `model.screenshots: shots[0]: "key" is a string of 1 to ${FRAME_KEY_MAX_CHARS} characters, the page's name for its picture.`],
+      [{ width: 64, height: 64, shots: [shot, { key: 'b', hide: [] }] },
+        `model.screenshots: shots[1]: "hide" is a list of 1 to ${FRAME_MAX_PICTURE_IDS} shape or instance ids, each a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`],
+      [{ width: 64, height: 64, shots: [{ key: 'a', hide: ['s1'], focus: ['s2'] }] },
+        'model.screenshots: shots[0]: "hide" and "focus" are exclusive: hide leaves shapes out of the picture, focus draws everything else faint.'],
+      // A shot is about its shapes; how it is drawn is the batch's.
+      [{ width: 64, height: 64, shots: [{ key: 'a', view: 'top' }] }, 'A field this method does not read: "view".'],
+      [{ width: 64, height: 64, shots: [shot], hide: ['s1'] }, 'A field this method does not read: "hide".'],
+    ];
+    for (const [params, message] of cases) {
+      const id = request(own, token, 'model.screenshots', params);
+      expect(responseTo(id), JSON.stringify(params).slice(0, 200)).toEqual(envelope({ type: 'response', id, ok: false, error: { code: 'bad-params', message } }));
+    }
+    await settle();
+    expect(page.pictures).toEqual([]);
+  });
+
+  it('model.screenshots waits its turn on the line of pictures, and a frame gone mid-batch draws no more', async () => {
+    const { own, token } = await granted();
+    const waiting: ((png: string) => void)[] = [];
+    page.png = () => new Promise<string>((resolve) => {
+      waiting.push(resolve);
+    });
+    const shots = [{ key: 'a' }, { key: 'b' }];
+    const single = request(own, token, 'model.screenshot', { width: 100, height: 100 });
+    const batch = request(own, token, 'model.screenshots', { width: 64, height: 64, shots });
+    const after = request(own, token, 'model.screenshot', { width: 300, height: 300 });
+    await settle();
+    expect(page.pictures.map(picture => picture.width)).toEqual([100]);
+    for (const at of [0, 1, 2, 3]) {
+      await vi.waitFor(() => expect(waiting).toHaveLength(at + 1));
+      waiting[at](PNG);
+    }
+    await vi.waitFor(() => responseTo(after));
+    // The batch's two between the picture asked before it and the one asked after.
+    expect(page.pictures.map(picture => picture.width)).toEqual([100, 64, 64, 300]);
+    for (const id of [single, batch, after]) {
+      expect(responseTo(id)).toMatchObject({ ok: true });
+    }
+    // Closed while the first of a batch is drawn: the second is never started, and nobody is answered.
+    forget();
+    const gone = request(own, token, 'model.screenshots', { width: 64, height: 64, shots });
+    await vi.waitFor(() => expect(waiting).toHaveLength(5));
+    workspace.setOpen(false);
+    waiting[4](PNG);
+    await settle();
+    await settle();
+    expect(page.pictures).toHaveLength(1);
+    expect(responses().filter(response => response.id === gone)).toEqual([]);
+  });
+
   it('is refused on a page that lends no way to draw the model', async () => {
     const { own, token } = await granted({ model: false });
     const id = request(own, token, 'model.screenshot', { width: 100, height: 100 });
+    const batch = request(own, token, 'model.screenshots', { width: 100, height: 100, shots: [{ key: 'a' }] });
     await settle();
     expect(responseTo(id)).toMatchObject({ ok: false, error: { code: 'failed', message: 'model.screenshot: this FluidCAD cannot take pictures of the model here.' } });
+    expect(responseTo(batch)).toMatchObject({ ok: false, error: { code: 'failed', message: 'model.screenshots: this FluidCAD cannot take pictures of the model here.' } });
   });
 });
 
@@ -3305,8 +3497,8 @@ describe('FramedWorkspace: models built off screen (model.build)', () => {
     expect(responseTo(picture)).toEqual(envelope({ type: 'response', id: picture, ok: true, result: { png: PNG } }));
     expect(responseTo(top).result).toEqual({ png: PNG });
     expect(renderer.render.mock.calls.map(call => [call[1], call[2]])).toEqual([
-      ['root-1', { width: 320, height: 200, view: 'iso-ftr' }],
-      ['root-1', { width: 64, height: 48, view: 'top' }],
+      ['root-1', { width: 320, height: 200, view: 'iso-ftr', hide: [], focus: [], fitTo: null }],
+      ['root-1', { width: 64, height: 48, view: 'top', hide: [], focus: [], fitTo: null }],
     ]);
     // Its sizes are checked as the screen's are.
     const tiny = request(own, token, 'model.screenshot', { model: 1, width: 8, height: 8 });
@@ -3354,13 +3546,54 @@ describe('FramedWorkspace: models built off screen (model.build)', () => {
     const parameters = request(own, token, 'model.parameters', { model: 1 });
     const query = request(own, token, 'data.query', { provider: 'flat-patterns', model: 1 });
     await until(() => answered(picture) && answered(parameters) && answered(query));
-    expect(responseTo(picture)).toMatchObject({ ok: false, error: { code: 'failed', message: 'model.screenshot: that model has nothing to draw: it did not build, or built no shape.' } });
+    expect(responseTo(picture)).toMatchObject({
+      ok: false, error: { code: 'failed', message: 'model.screenshot: that model has nothing to draw: it did not build, built no shape, or holds none of the shapes to frame.' },
+    });
     expect(responseTo(parameters)).toMatchObject({ ok: false, error: { code: 'failed', message: 'model.parameters: that model did not build: it has no parameters to read.' } });
     expect(responseTo(query)).toMatchObject({ ok: true, result: null });
   });
 
-  it('is the one exception to the gate: only data.query, model.screenshot and model.parameters, only with model, the handle checked instead', async () => {
-    expect([...FRAME_HANDLE_METHODS].sort()).toEqual(['data.query', 'model.parameters', 'model.screenshot']);
+  it('draws a model it built about some of its shapes, by the build\'s own ids, singly and in a batch, and a shot with nothing to frame carries its sentence', async () => {
+    const { own, token } = await ready();
+    grantPick();
+    request(own, token, 'model.build', { model: PICKED_MODEL });
+    await until(() => built().length === 1);
+    renderer.render.mockClear();
+    // The renderer draws nothing for a fitTo whose shapes the build does not hold.
+    renderer.render.mockImplementationOnce(() => PNG).mockImplementationOnce(() => PNG).mockImplementationOnce(() => null).mockImplementationOnce(() => PNG);
+    const single = request(own, token, 'model.screenshot', { model: 1, width: 64, height: 64, hide: ['s-9'] });
+    await until(() => answered(single));
+    expect(responseTo(single).result).toEqual({ png: PNG });
+    const shots = [{ key: 'leg', focus: ['s-1'], fitTo: { shapes: ['s-1'], margin: 1.5 } }, { key: 'gone', fitTo: { shapes: ['old-id'] } }, { key: 'whole' }];
+    const batch = request(own, token, 'model.screenshots', { model: 1, width: 128, height: 96, view: 'top', shots });
+    await until(() => answered(batch));
+    expect(responseTo(batch)).toEqual(envelope({
+      type: 'response', id: batch, ok: true, result: {
+        pictures: [
+          { key: 'leg', png: PNG },
+          { key: 'gone', error: 'model.screenshots: that model has nothing to draw: it did not build, built no shape, or holds none of the shapes to frame.' },
+          { key: 'whole', png: PNG },
+        ],
+      },
+    }));
+    expect(renderer.render.mock.calls.map(call => call[2])).toEqual([
+      { width: 64, height: 64, view: 'iso-ftr', hide: ['s-9'], focus: [], fitTo: null },
+      { width: 128, height: 96, view: 'top', hide: [], focus: ['s-1'], fitTo: { shapes: ['s-1'], margin: 1.5 } },
+      { width: 128, height: 96, view: 'top', hide: [], focus: [], fitTo: { shapes: ['old-id'] } },
+      { width: 128, height: 96, view: 'top', hide: [], focus: [], fitTo: null },
+    ]);
+    // The batch's sizes are checked as on screen, and a number the frame does not hold is bad-params.
+    const large = request(own, token, 'model.screenshots', { model: 1, width: FRAME_BATCH_PICTURE_MAX_SIDE + 1, height: 64, shots: [] });
+    expect(responseTo(large)).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    const other = request(own, token, 'model.screenshots', { model: 7, width: 64, height: 64, shots: [] });
+    expect(responseTo(other)).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    // The page's own pictures of the screen were never asked for.
+    expect(page.pictures).toEqual([]);
+  });
+
+  it('is the one exception to the gate: only data.query, model.screenshot, model.screenshots and model.parameters, only with model, the handle checked instead', async () => {
+    // A picture, a batch of them, the parameters and the providers' answers of what the frame built reach no more than the build did.
+    expect([...FRAME_HANDLE_METHODS].sort()).toEqual(['data.query', 'model.parameters', 'model.screenshot', 'model.screenshots']);
     for (const method of FRAME_HANDLE_METHODS) {
       expect(FRAME_METHODS[method].permission).toBe('scene:read');
     }
@@ -3371,10 +3604,11 @@ describe('FramedWorkspace: models built off screen (model.build)', () => {
         expect(responseTo(request(own, token, method, { model: 1 })), method).toMatchObject({ ok: false, error: { code: 'denied' } });
       }
     }
-    // The three: denied about the screen; past the gate with a model, where a number the frame does not hold is bad-params.
+    // The four: denied about the screen; past the gate with a model, where a number the frame does not hold is bad-params.
     const cases: [string, Record<string, unknown> | null][] = [
       ['data.query', { provider: 'flat-patterns' }],
       ['model.screenshot', { width: 64, height: 64 }],
+      ['model.screenshots', { width: 64, height: 64, shots: [{ key: 'a' }] }],
       ['model.parameters', null],
     ];
     for (const [method, params] of cases) {
@@ -3586,7 +3820,7 @@ describe('the frame bridge', () => {
       'selection.get': 'selection', 'selection.clear': 'selection', 'model.highlight': 'selection', 'model.pick': 'selection', 'model.endPick': 'selection',
       'document.read': null, 'document.write': null,
       'parts.pick': null, 'parts.describe': null, 'parts.picked': null, 'parts.forget': null,
-      'model.screenshot': 'scene:read', 'model.parameters': 'scene:read',
+      'model.screenshot': 'scene:read', 'model.screenshots': 'scene:read', 'model.parameters': 'scene:read',
       'model.build': null, 'model.release': null,
     });
     expect(Object.fromEntries(Object.entries(FRAME_EVENTS).map(([name, gate]) => [name, gate.permission]))).toEqual({

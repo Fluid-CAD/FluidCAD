@@ -15,6 +15,9 @@ import { SceneIndex } from '../../helpers/scene-index';
 import { buildObjectMesh, buildSceneMesh } from '../../meshes/mesh-factory';
 import { disposeEnvironmentOf, environmentFor } from '../../meshes/appearance/environment';
 import { NAMED_VIEW_DIRECTIONS, computeSceneBounds, eyeTargetForNamedView, type NamedView } from '../../screenshot-view';
+import { isolateBodies } from '../../screenshot';
+import { ScreenshotVisibility } from '../../screenshot-overlays';
+import { ScreenshotShapeFraming, type ScreenshotShapeFit } from '../../screenshot-shape-framing';
 import { FIT_PADDING } from '../../scene/scene-context';
 import { geometryBoundsOf } from '../../scene/scene-geometry-bounds';
 import { FaceDepthPrepass } from '../../scene/face-depth-prepass';
@@ -42,11 +45,22 @@ const PLAN_UP = new Vector3(0, 1, 0);
  * renderer's own square side and the `iso-ftr` view, the pictures the
  * Insert dialog has always drawn. The shared renderer is resized to the
  * size asked, and back for the next call that asks for none.
+ *
+ * `hide`, `focus` and `fitTo` make the picture about some shapes, by the
+ * shape ids and instance ids of the rows drawn, as the agent's screenshot
+ * does on screen: `hide` leaves them out, `focus` draws everything else
+ * faint, `fitTo` frames them (its `margin` as the screenshot's, 1.2 left
+ * out). With any of them only the bodies are drawn. An id the rows do not
+ * hold is passed over; a `fitTo` none of whose shapes is drawn draws
+ * nothing (null).
  */
 export type ThumbnailOptions = {
   width?: number;
   height?: number;
   view?: NamedView;
+  hide?: readonly string[];
+  focus?: readonly string[];
+  fitTo?: { shapes: readonly string[]; margin?: number } | null;
 };
 
 /**
@@ -206,6 +220,8 @@ export class PartThumbnailRenderer {
         continue;
       }
       const group = new Group();
+      // As the assembly view tags its instance groups: what a picture's ids name.
+      group.userData.instanceId = inst.instanceId;
       group.position.set(inst.position.x, inst.position.y, inst.position.z);
       group.quaternion.set(inst.quaternion.x, inst.quaternion.y, inst.quaternion.z, inst.quaternion.w);
       group.add(buildObjectMesh(template, objects, null, camera));
@@ -254,7 +270,8 @@ export class PartThumbnailRenderer {
    * The model's bounding sphere is fitted to the narrower of the picture's
    * two angles of view: the vertical one in a square or wide picture (as it
    * always was), the horizontal one in a tall picture, so the model is
-   * never cut at its sides.
+   * never cut at its sides. A picture with `fitTo` is framed on those
+   * shapes instead ({@link ScreenshotShapeFraming}), `frame` or not.
    */
   private renderGroup(group: Object3D, camera: PerspectiveCamera, picture: Picture, frame?: Box3): string | null {
     const renderer = this.ensureRenderer(picture);
@@ -267,14 +284,31 @@ export class PartThumbnailRenderer {
     scene.add(group);
     scene.updateMatrixWorld(true);
 
+    // A picture about some shapes is of the bodies: no sketch, plane or axis in it.
+    const targeted = picture.hide.length > 0 || picture.focus.length > 0 || picture.fitTo !== null;
+    const undo: (() => void)[] = targeted ? [isolateBodies(group)] : [];
+    const done = (): void => {
+      for (const step of undo.reverse()) {
+        step();
+      }
+      scene.remove(group);
+      // Materials are fresh per buildObjectMesh call (the assembly controller
+      // disposes them the same way); geometry GPU buffers are reclaimed when
+      // dispose() drops the shared context on dialog close.
+      disposeMaterials(group);
+    };
+
     const own = computeSceneBounds(group);
     const solids = geometryBoundsOf(group);
     this.measured = solids.isEmpty() ? null : solids;
-    if (own.isEmpty()) {
-      scene.remove(group);
-      disposeMaterials(group);
+    // The shapes to frame that this model draws: none of them, nothing to frame.
+    const framed = picture.fitTo ? ScreenshotShapeFraming.drawn(group, picture.fitTo.shapes) : null;
+    if (own.isEmpty() || (framed !== null && framed.length === 0)) {
+      done();
       return null;
     }
+    // Hide and focus after the bounds: they do not move the frame.
+    undo.push(ScreenshotVisibility.apply(group, picture.hide, picture.focus));
     const box = frame && !frame.isEmpty() ? frame : own;
 
     const center = box.getCenter(new Vector3());
@@ -291,20 +325,25 @@ export class PartThumbnailRenderer {
     camera.lookAt(target);
     camera.updateProjectionMatrix();
 
+    let lookedAt = center;
+    if (framed && picture.fitTo) {
+      const fit: ScreenshotShapeFit = { shapes: framed, ...(picture.fitTo.margin !== undefined ? { margin: picture.fitTo.margin } : {}) };
+      // Posed from the whole model's camera: a fit that finds nothing with extent keeps it.
+      if (ScreenshotShapeFraming.measure(group, fit).pose(camera, { kind: 'named', name: picture.view }, { eye, target }, picture)) {
+        lookedAt = camera.position.clone().add(camera.getWorldDirection(new Vector3()));
+      }
+    }
+
     const light = new DirectionalLight(0xffffff, 1);
-    light.position.copy(eye);
-    light.target.position.copy(center);
+    light.position.copy(camera.position);
+    light.target.position.copy(lookedAt);
     scene.add(light);
     scene.add(light.target);
 
     this.faceDepth.render(renderer, scene, camera);
     const dataUrl = renderer.domElement.toDataURL('image/png');
 
-    scene.remove(group);
-    // Materials are fresh per buildObjectMesh call (the assembly controller
-    // disposes them the same way); geometry GPU buffers are reclaimed when
-    // dispose() drops the shared context on dialog close.
-    disposeMaterials(group);
+    done();
     return dataUrl;
   }
 
@@ -336,7 +375,10 @@ export class PartThumbnailRenderer {
     if (!Object.prototype.hasOwnProperty.call(NAMED_VIEW_DIRECTIONS, view)) {
       throw new RangeError(`"${String(view)}" is not a named view. The views are: ${Object.keys(NAMED_VIEW_DIRECTIONS).join(', ')}.`);
     }
-    return { width, height, view };
+    const fitTo = options.fitTo
+      ? { shapes: [...options.fitTo.shapes], ...(options.fitTo.margin !== undefined ? { margin: options.fitTo.margin } : {}) }
+      : null;
+    return { width, height, view, hide: [...(options.hide ?? [])], focus: [...(options.focus ?? [])], fitTo };
   }
 
   private makeCamera(picture: Picture): PerspectiveCamera {
@@ -374,8 +416,8 @@ export class PartThumbnailRenderer {
   }
 }
 
-/** One call's picture: its size in pixels and its view, every option filled in. */
-type Picture = { width: number; height: number; view: NamedView };
+/** One call's picture: its size in pixels, its view and what it is about, every option filled in. */
+type Picture = { width: number; height: number; view: NamedView; hide: string[]; focus: string[]; fitTo: ScreenshotShapeFit | null };
 
 function hideConnectors(root: Object3D): void {
   root.traverse(child => {

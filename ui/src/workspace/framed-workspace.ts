@@ -2,10 +2,11 @@ import type { DeliveryResult, DesktopFileFilter } from '../desktop';
 import type { LiveHighlightEntry } from '../scene/live-highlight';
 import type { GlobalParamsSnapshot, SceneObjectRender, SubSelection, UIConfigurations, UIParamDefinition } from '../types';
 import {
-  FRAME_API_VERSION, FRAME_EVENTS, FRAME_FILE_NAME_MAX_CHARS, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS,
-  FRAME_KEY_MAX_CHARS, FRAME_MAX_ARGS_BYTES, FRAME_MAX_CLIPBOARD_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_FILE_FILTERS, FRAME_MAX_HIGHLIGHTS,
-  FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES, FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES,
-  FRAME_MAX_PENDING, FRAME_MAX_PRINT_BYTES, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_SAVE_BYTES, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS,
+  FRAME_API_VERSION, FRAME_BATCH_PICTURE_MAX_SIDE, FRAME_EVENTS, FRAME_FILE_NAME_MAX_CHARS, FRAME_FIT_MARGIN_MAX, FRAME_FIT_MARGIN_MIN,
+  FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS, FRAME_KEY_MAX_CHARS, FRAME_MAX_ARGS_BYTES,
+  FRAME_MAX_CLIPBOARD_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_FILE_FILTERS, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS,
+  FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES, FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_PICTURE_IDS, FRAME_MAX_PICTURES,
+  FRAME_MAX_PRINT_BYTES, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_SAVE_BYTES, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS,
   FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_MODEL_NAME_MAX_CHARS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_PRINT_TITLE_MAX_CHARS,
   FRAME_VIEW_NAMES, FrameJson, WORKSPACE_PERMISSIONS,
   type FrameErrorCode, type FrameInit, type FrameRequest, type FrameScene, type FrameTheme, type FrameViewName, type WorkspacePermission,
@@ -35,9 +36,22 @@ export type FramedWorkspaceDocuments = {
 };
 
 /**
+ * What a picture is about, as `model.screenshot` (or one shot of
+ * `model.screenshots`) named it and the workspace checked it: shape and
+ * instance ids, at most {@link FRAME_MAX_PICTURE_IDS} a list. `hide` and
+ * `focus` are empty when not given, and never both given; `fitTo` null when
+ * not given, its `margin` null for the default.
+ */
+export type FramedWorkspacePictureTargets = {
+  hide: string[];
+  focus: string[];
+  fitTo: { shapes: string[]; margin: number | null } | null;
+};
+
+/**
  * A picture of the model on screen, as `model.screenshot` asked for it and
  * the workspace checked it: whole pixels within the bridge's limits, a named
- * view or null for the user's own.
+ * view or null for the user's own, and what it is about.
  */
 export type FramedWorkspacePicture = {
   width: number;
@@ -45,7 +59,7 @@ export type FramedWorkspacePicture = {
   view: FrameViewName | null;
   transparent: boolean;
   fitToModel: boolean;
-};
+} & FramedWorkspacePictureTargets;
 
 /**
  * The parameters of the model on screen as the page holds them, for
@@ -75,9 +89,12 @@ export type FramedWorkspaceModel = {
   /**
    * A PNG of the model on screen as a `data:image/png;base64,` URL, drawn
    * off screen as an agent's screenshot is, the user's camera and view left
-   * exactly as they were.
+   * exactly as they were. With `hide`, `focus` or `fitTo`, only the model's
+   * bodies are drawn, and an id the model does not hold is passed over.
+   * Null when `fitTo` names shapes none of which the model draws: there is
+   * nothing to frame.
    */
-  picture(request: FramedWorkspacePicture): Promise<string>;
+  picture(request: FramedWorkspacePicture): Promise<string | null>;
   parameters(): Promise<FramedWorkspaceParameters>;
 };
 
@@ -197,8 +214,23 @@ const PNG_DATA_URL = 'data:image/png;base64,';
 /** What `{"png":""}` adds to a picture's URL as JSON. */
 const ANSWER_PNG_OVERHEAD = '{"png":""}'.length;
 
-/** The fields of `model.screenshot`. */
+/** Why there is no picture of the model on screen when the page drew none: `fitTo` named nothing it draws. */
+const NOTHING_TO_FRAME_ON_SCREEN = 'none of the shapes to frame is in the model on screen.';
+
+/** Why there is no picture of a model the frame built when the page drew none. */
+const NOTHING_TO_DRAW_BUILT = 'that model has nothing to draw: it did not build, built no shape, or holds none of the shapes to frame.';
+
+/** The fields of `model.screenshot` that say how the picture is drawn; `model.screenshots` takes them for the whole batch. */
 const PICTURE_FIELDS = ['width', 'height', 'view', 'transparent', 'fitToModel'] as const;
+
+/** The fields that say what a picture is about: of `model.screenshot`, and of each shot of `model.screenshots`. */
+const TARGET_FIELDS = ['hide', 'focus', 'fitTo'] as const;
+
+/** What `{"pictures":[]}` adds to the pictures of a `model.screenshots` answer as JSON. */
+const ANSWER_PICTURES_OVERHEAD = '{"pictures":[]}'.length;
+
+/** The fields of `model.screenshots`. */
+const PICTURES_FIELDS = [...PICTURE_FIELDS, 'shots'] as const;
 
 /** The fields of `model.build`. */
 const BUILD_FIELDS = ['model', 'params', 'configuration', 'queries'] as const;
@@ -229,6 +261,12 @@ type FrameModel = { build: ModelBuild; file: string | null };
 
 /** What `model.build` builds, checked: the model it names (none: the one on screen) and the frame's path of it. */
 type FrameModelTarget = { model: WorkspaceModelRequest['model'] | null; file: string | null };
+
+/** One shot of `model.screenshots`, checked: the page's key for its picture, and what the picture is about. */
+type FrameShot = { key: string } & FramedWorkspacePictureTargets;
+
+/** One picture of a `model.screenshots` answer: the shot's key, and its PNG or why it has none. */
+type FrameShotPicture = { key: string; png: string } | { key: string; error: string };
 
 /** One frame's life, from built to taken down. */
 type FrameLife = {
@@ -342,7 +380,12 @@ type FrameLife = {
  * (`model.screenshot`) and reads its parameters (`model.parameters`,
  * WP 5.11a), through what the page lends ({@link FramedWorkspaceModel}). A
  * picture is drawn off screen and leaves the user's camera as it was; the
- * pictures a workspace asks for are drawn one after the other. Of the
+ * pictures a workspace asks for are drawn one after the other, a batch of
+ * them (`model.screenshots`) answered once. A picture may be about some
+ * shapes, by the ids the frame names (`hide`, `focus`, `fitTo`); an id the
+ * model does not hold is passed over, and the frame is never told which it
+ * holds: it gets a picture, or no picture for a `fitTo` with nothing to
+ * frame. Of the
  * parameters, the frame is told each field made anew, the file on screen
  * and the project's params files as paths from the project's root, never
  * where a declaration sits in the source.
@@ -698,8 +741,11 @@ export class FramedWorkspace implements WorkspaceInstance {
       return {};
     },
     'model.screenshot': (workspace, params, life) => {
-      const { model: handle, ...fields } = FramedWorkspace.record(params, [...PICTURE_FIELDS, 'model']);
-      const picture = FramedWorkspace.pictureOf(fields);
+      const { model: handle, ...fields } = FramedWorkspace.record(params, [...PICTURE_FIELDS, ...TARGET_FIELDS, 'model']);
+      const picture = {
+        ...FramedWorkspace.pictureOf('model.screenshot', fields, FRAME_PICTURE_MAX_SIDE),
+        ...FramedWorkspace.targetsOf('model.screenshot', fields),
+      };
       if (handle !== undefined) {
         return workspace.modelPicture(life, workspace.heldModel(life, handle, 'model.screenshot'), picture);
       }
@@ -719,11 +765,29 @@ export class FramedWorkspace implements WorkspaceInstance {
       });
       workspace.drawing = drawn.catch(() => undefined);
       return drawn.then(
-        png => FramedWorkspace.pictureAnswer(png),
+        png => FramedWorkspace.pictureAnswer(png, NOTHING_TO_FRAME_ON_SCREEN),
         (err) => {
           throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.screenshot: the picture could not be drawn.'));
         },
       );
+    },
+    'model.screenshots': (workspace, params, life) => {
+      const { shots, model: handle, ...fields } = FramedWorkspace.record(params, [...PICTURES_FIELDS, 'model']);
+      const shared = FramedWorkspace.pictureOf('model.screenshots', fields, FRAME_BATCH_PICTURE_MAX_SIDE);
+      const list = FramedWorkspace.shotsOf(shots);
+      if (handle !== undefined) {
+        return workspace.modelPictures(life, workspace.heldModel(life, handle, 'model.screenshots'), shared, list);
+      }
+      const model = workspace.deps.model;
+      if (!model) {
+        throw new FrameRefusal('failed', 'model.screenshots: this FluidCAD cannot take pictures of the model here.');
+      }
+      // On the same line as single pictures: the batch's are drawn one after
+      // the other, each written out before the next, and the line moves on
+      // once the last is.
+      const drawn = workspace.drawing.then(() => workspace.drawShots(life, list, (targets) => model.picture({ ...shared, ...targets }), NOTHING_TO_FRAME_ON_SCREEN));
+      workspace.drawing = drawn.catch(() => undefined);
+      return drawn.then(pictures => ({ result: { pictures } }));
     },
     'model.parameters': async (workspace, params, life) => {
       // No params, or an empty object: the model on screen. With `model`, a model the frame built.
@@ -1425,26 +1489,27 @@ export class FramedWorkspace implements WorkspaceInstance {
   }
 
   /**
-   * The params of `model.screenshot`, checked: `width` and `height` whole
-   * pixels within the bridge's limits, `view` one of its names (left out or
-   * null: the user's), `transparent` and `fitToModel` true or false (default
-   * false). Refused otherwise.
+   * How `method` draws its pictures, from the fields of {@link PICTURE_FIELDS}
+   * in `fields`, checked: `width` and `height` whole pixels from
+   * {@link FRAME_PICTURE_MIN_SIDE} to `maxSide`, `view` one of the bridge's
+   * names (left out or null: the user's), `transparent` and `fitToModel`
+   * true or false (default false). What the picture is about is none: the
+   * caller reads it ({@link targetsOf}). Refused otherwise.
    */
-  private static pictureOf(params: unknown): FramedWorkspacePicture {
-    const { width, height, view, transparent, fitToModel } = FramedWorkspace.record(params, PICTURE_FIELDS);
+  private static pictureOf(method: string, fields: Record<string, unknown>, maxSide: number): FramedWorkspacePicture {
+    const { width, height, view, transparent, fitToModel } = fields;
     for (const side of [width, height]) {
-      if (!Number.isSafeInteger(side) || (side as number) < FRAME_PICTURE_MIN_SIDE || (side as number) > FRAME_PICTURE_MAX_SIDE) {
-        throw new FrameRefusal('bad-params',
-          `model.screenshot: "width" and "height" are whole numbers of pixels, ${FRAME_PICTURE_MIN_SIDE} to ${FRAME_PICTURE_MAX_SIDE}.`);
+      if (!Number.isSafeInteger(side) || (side as number) < FRAME_PICTURE_MIN_SIDE || (side as number) > maxSide) {
+        throw new FrameRefusal('bad-params', `${method}: "width" and "height" are whole numbers of pixels, ${FRAME_PICTURE_MIN_SIDE} to ${maxSide}.`);
       }
     }
     if (view !== undefined && view !== null && !(FRAME_VIEW_NAMES as readonly unknown[]).includes(view)) {
       throw new FrameRefusal('bad-params',
-        `model.screenshot: "view" is one of ${FRAME_VIEW_NAMES.join(', ')}; left out, the picture looks the way the user does.`);
+        `${method}: "view" is one of ${FRAME_VIEW_NAMES.join(', ')}; left out, the picture looks the way the user does.`);
     }
     for (const flag of [transparent, fitToModel]) {
       if (flag !== undefined && typeof flag !== 'boolean') {
-        throw new FrameRefusal('bad-params', 'model.screenshot: "transparent" and "fitToModel" are true or false.');
+        throw new FrameRefusal('bad-params', `${method}: "transparent" and "fitToModel" are true or false.`);
       }
     }
     return {
@@ -1453,22 +1518,144 @@ export class FramedWorkspace implements WorkspaceInstance {
       view: typeof view === 'string' ? view as FrameViewName : null,
       transparent: transparent === true,
       fitToModel: fitToModel === true,
+      hide: [],
+      focus: [],
+      fitTo: null,
     };
   }
 
   /**
-   * What `model.screenshot` answers with a picture the page drew: `{ png }`
-   * for a PNG data URL short enough to send; refused for anything else.
+   * What a picture is about, from the fields of {@link TARGET_FIELDS} in
+   * `fields`, checked as the agent's screenshot checks them
+   * (`ScreenshotRequests`): `hide` and `focus` lists of 1 to
+   * {@link FRAME_MAX_PICTURE_IDS} shape or instance ids, each a string of 1
+   * to {@link FRAME_ID_MAX_CHARS} characters, never both; `fitTo`
+   * `{ shapes, margin? }`, its shapes such a list and its margin from
+   * {@link FRAME_FIT_MARGIN_MIN} to {@link FRAME_FIT_MARGIN_MAX}. Left out or
+   * null, each is none. `label` starts every refusal (`bad-params`).
    */
-  private static pictureAnswer(png: unknown): FrameAnswer {
-    if (typeof png !== 'string' || !png.startsWith(PNG_DATA_URL)) {
-      throw new FrameRefusal('failed', 'model.screenshot: the picture could not be drawn.');
+  private static targetsOf(label: string, fields: Record<string, unknown>): FramedWorkspacePictureTargets {
+    const { hide, focus, fitTo } = fields;
+    const given = (value: unknown) => value !== undefined && value !== null;
+    if (given(hide) && given(focus)) {
+      throw new FrameRefusal('bad-params', `${label}: "hide" and "focus" are exclusive: hide leaves shapes out of the picture, focus draws everything else faint.`);
     }
+    const targets: FramedWorkspacePictureTargets = { hide: [], focus: [], fitTo: null };
+    for (const [name, value] of [['hide', hide], ['focus', focus]] as const) {
+      if (given(value)) {
+        targets[name] = FramedWorkspace.idsOf(label, name, value);
+      }
+    }
+    if (given(fitTo)) {
+      if (!FramedWorkspace.isRecord(fitTo)) {
+        throw new FrameRefusal('bad-params', `${label}: "fitTo" is { shapes, margin? }: the shape or instance ids to frame.`);
+      }
+      const { shapes, margin } = FramedWorkspace.record(fitTo, ['shapes', 'margin']);
+      const ids = FramedWorkspace.idsOf(label, 'fitTo.shapes', shapes);
+      if (given(margin) && (typeof margin !== 'number' || !(margin >= FRAME_FIT_MARGIN_MIN && margin <= FRAME_FIT_MARGIN_MAX))) {
+        throw new FrameRefusal('bad-params',
+          `${label}: "fitTo.margin" is a number from ${FRAME_FIT_MARGIN_MIN} to ${FRAME_FIT_MARGIN_MAX}: 1 frames the shapes flush with the picture's edge.`);
+      }
+      targets.fitTo = { shapes: ids, margin: typeof margin === 'number' ? margin : null };
+    }
+    return targets;
+  }
+
+  /** A list of shape or instance ids a picture names under `name`, made anew; refused (`bad-params`) for anything else. */
+  private static idsOf(label: string, name: string, value: unknown): string[] {
+    if (!Array.isArray(value) || value.length < 1 || value.length > FRAME_MAX_PICTURE_IDS || !value.every(id => FramedWorkspace.isId(id))) {
+      throw new FrameRefusal('bad-params',
+        `${label}: "${name}" is a list of 1 to ${FRAME_MAX_PICTURE_IDS} shape or instance ids, each a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
+    }
+    return [...value] as string[];
+  }
+
+  /**
+   * The `shots` of `model.screenshots`, checked: a list of at most
+   * {@link FRAME_MAX_PICTURES}, each `{ key, hide?, focus?, fitTo? }`, its
+   * key a string of 1 to {@link FRAME_KEY_MAX_CHARS} characters and the
+   * rest as {@link targetsOf} reads them. Refused (`bad-params`) whole for
+   * any shot that does not read: nothing is drawn.
+   */
+  private static shotsOf(shots: unknown): FrameShot[] {
+    if (!Array.isArray(shots) || shots.length > FRAME_MAX_PICTURES) {
+      throw new FrameRefusal('bad-params', `model.screenshots: "shots" is a list of at most ${FRAME_MAX_PICTURES} { key, hide?, focus?, fitTo? }.`);
+    }
+    return shots.map((shot, at) => {
+      const { key, ...fields } = FramedWorkspace.record(shot, ['key', ...TARGET_FIELDS]);
+      if (typeof key !== 'string' || key === '' || key.length > FRAME_KEY_MAX_CHARS) {
+        throw new FrameRefusal('bad-params',
+          `model.screenshots: shots[${at}]: "key" is a string of 1 to ${FRAME_KEY_MAX_CHARS} characters, the page's name for its picture.`);
+      }
+      return { key, ...FramedWorkspace.targetsOf(`model.screenshots: shots[${at}]`, fields) };
+    });
+  }
+
+  /**
+   * A picture the page drew, as `method` may hand it to the frame: a PNG
+   * data URL. Refused (`failed`) for anything else: for null with
+   * `nothing`, the page's reason for drawing none.
+   */
+  private static pngOf(method: string, png: unknown, nothing: string): string {
+    if (png === null) {
+      throw new FrameRefusal('failed', `${method}: ${nothing}`);
+    }
+    if (typeof png !== 'string' || !png.startsWith(PNG_DATA_URL)) {
+      throw new FrameRefusal('failed', `${method}: the picture could not be drawn.`);
+    }
+    return png;
+  }
+
+  /**
+   * What `model.screenshot` answers with a picture the page drew: `{ png }`
+   * for a PNG data URL short enough to send. Refused for anything else, and
+   * for null with `nothing`.
+   */
+  private static pictureAnswer(png: unknown, nothing: string): FrameAnswer {
+    const url = FramedWorkspace.pngOf('model.screenshot', png, nothing);
     // Base64 is one byte a character: the answer's length as JSON is the URL's and its few characters around it.
-    if (png.length + ANSWER_PNG_OVERHEAD > FRAME_MAX_OUT_BYTES) {
+    if (url.length + ANSWER_PNG_OVERHEAD > FRAME_MAX_OUT_BYTES) {
       throw new FrameRefusal('failed', `model.screenshot: the picture is longer than ${FRAME_MAX_OUT_BYTES} bytes; ask for a smaller one.`);
     }
-    return { result: { png } };
+    return { result: { png: url } };
+  }
+
+  /**
+   * The pictures of `shots`, as `model.screenshots` answers them, in their
+   * order: each drawn with `draw` once the one before it is written out,
+   * `{ key, png }`, or `{ key, error }` with the sentence for one that could
+   * not be drawn (`nothing` when the page drew none, the answer grown past
+   * {@link FRAME_MAX_OUT_BYTES}), the shots after it drawn all the same.
+   * Refused once the frame is gone: it draws no more.
+   */
+  private async drawShots(
+    life: FrameLife,
+    shots: readonly FrameShot[],
+    draw: (targets: FramedWorkspacePictureTargets) => Promise<string | null>,
+    nothing: string,
+  ): Promise<FrameShotPicture[]> {
+    const pictures: FrameShotPicture[] = [];
+    let length = ANSWER_PICTURES_OVERHEAD;
+    for (const { key, ...targets } of shots) {
+      if (life !== this.life) {
+        throw new FrameRefusal('failed', 'model.screenshots: the workspace closed before the pictures were drawn.');
+      }
+      // What an entry adds to the answer as JSON besides its picture: its key, the field names, a comma.
+      const around = JSON.stringify({ key, png: '' }).length + 1;
+      let picture: FrameShotPicture;
+      try {
+        const png = FramedWorkspace.pngOf('model.screenshots', await draw(targets), nothing);
+        if (length + around + png.length > FRAME_MAX_OUT_BYTES) {
+          throw new FrameRefusal('failed', `model.screenshots: the pictures are longer than ${FRAME_MAX_OUT_BYTES} bytes together; ask for fewer or smaller ones.`);
+        }
+        picture = { key, png };
+      } catch (err) {
+        picture = { key, error: FramedWorkspace.reasonOf(err, 'model.screenshots: the picture could not be drawn.') };
+      }
+      length += 'png' in picture ? around + picture.png.length : JSON.stringify(picture).length + 1;
+      pictures.push(picture);
+    }
+    return pictures;
   }
 
   /**
@@ -1606,23 +1793,43 @@ export class FramedWorkspace implements WorkspaceInstance {
    * The picture of a model the frame holds, as `model.screenshot` answers
    * it: drawn off screen from the build's meshes (the page builds it again
    * if the server let it go), from the named view or {@link MODEL_PICTURE_VIEW},
-   * always framed on the whole model with its background left out (the
-   * flags are taken and change nothing: an off-screen model has no view of
-   * the user's to keep). Refused when the model has nothing to draw.
+   * framed on the whole model, or on `fitTo`'s shapes, with its background
+   * left out (the flags are taken and change nothing: an off-screen model
+   * has no view of the user's to keep). `hide`, `focus` and `fitTo` name
+   * the build's own shape and instance ids. Refused when the model has
+   * nothing to draw.
    */
   private modelPicture(life: FrameLife, held: FrameModel, picture: FramedWorkspacePicture): Promise<FrameAnswer> {
-    const view = picture.view ?? MODEL_PICTURE_VIEW;
-    return this.workspace.models.picture(held.build, { width: picture.width, height: picture.height, view }, life.queries.signal).then(
-      (png) => {
-        if (png === null) {
-          throw new FrameRefusal('failed', 'model.screenshot: that model has nothing to draw: it did not build, or built no shape.');
-        }
-        return FramedWorkspace.pictureAnswer(png);
-      },
+    return this.drawModel(life, held, picture, picture).then(
+      png => FramedWorkspace.pictureAnswer(png, NOTHING_TO_DRAW_BUILT),
       (err) => {
         throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.screenshot: the picture could not be drawn.'));
       },
     );
+  }
+
+  /**
+   * The pictures of a model the frame holds, as `model.screenshots` answers
+   * them: each shot drawn as {@link modelPicture} draws one, one after the
+   * other, a shot that cannot be drawn carrying its sentence
+   * ({@link drawShots}).
+   */
+  private modelPictures(life: FrameLife, held: FrameModel, picture: FramedWorkspacePicture, shots: readonly FrameShot[]): Promise<FrameAnswer> {
+    return this.drawShots(life, shots, targets => this.drawModel(life, held, picture, targets), NOTHING_TO_DRAW_BUILT)
+      .then(pictures => ({ result: { pictures } }));
+  }
+
+  /** A picture of a model the frame holds, drawn as `picture` says and about `targets`; null when there is nothing to draw. */
+  private drawModel(life: FrameLife, held: FrameModel, picture: FramedWorkspacePicture, targets: FramedWorkspacePictureTargets): Promise<string | null> {
+    const fitTo = targets.fitTo ? { shapes: targets.fitTo.shapes, ...(targets.fitTo.margin !== null ? { margin: targets.fitTo.margin } : {}) } : null;
+    return this.workspace.models.picture(held.build, {
+      width: picture.width,
+      height: picture.height,
+      view: picture.view ?? MODEL_PICTURE_VIEW,
+      hide: targets.hide,
+      focus: targets.focus,
+      fitTo,
+    }, life.queries.signal);
   }
 
   /**

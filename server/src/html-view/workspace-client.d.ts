@@ -67,6 +67,8 @@ export interface WorkspaceRequests {
   'parts.forget': { params: { picks?: WorkspacePickRef[] } | undefined; result: null };
   /** A picture of the model on screen (`scene:read`), or of a model the page built (`model`). */
   'model.screenshot': { params: WorkspaceScreenshotOptions & { model?: number }; result: WorkspacePicture };
+  /** Several pictures of the model on screen (`scene:read`), in one request: one for each shot, in their order. */
+  'model.screenshots': { params: WorkspaceScreenshotsOptions & { model?: number }; result: WorkspacePictures };
   /** The parameters of the model on screen (`scene:read`), or of a model the page built (`model`). */
   'model.parameters': { params: { model?: number } | undefined; result: WorkspaceModelParameters };
   /** A handle at once; the outcome comes as `model-built`. */
@@ -227,6 +229,8 @@ export interface WorkspacePartsApi {
 export interface WorkspaceModelApi {
   /** A picture of the model on screen; the user's view does not move. */
   screenshot(options: WorkspaceScreenshotOptions): Promise<WorkspacePicture>;
+  /** Up to 64 pictures of the model on screen in one request, waited for with no time limit. */
+  screenshots(options: WorkspaceScreenshotsOptions): Promise<WorkspacePictures>;
   /** The parameters of the model on screen. */
   parameters(): Promise<WorkspaceModelParameters>;
   /** Builds a model off screen and resolves to its outcome; rejects with `refused` or `cancelled`. */
@@ -495,7 +499,7 @@ export type WorkspaceView =
   | 'iso-ftr' | 'iso-fbr' | 'iso-ftl' | 'iso-fbl' | 'iso-btr' | 'iso-bbr' | 'iso-btl' | 'iso-bbl';
 
 /** A picture to draw. */
-export interface WorkspaceScreenshotOptions {
+export interface WorkspaceScreenshotOptions extends WorkspacePictureTargets {
   /** Whole pixels, 16 to 2048. */
   width: number;
   height: number;
@@ -507,10 +511,53 @@ export interface WorkspaceScreenshotOptions {
   fitToModel?: boolean;
 }
 
+/**
+ * What a picture is about, by shape ids and assembly instance ids: a
+ * solid's `shape.id` and an instance's `instanceId`, as a provider answers
+ * them, and as the selection and `pick` tell them. 1 to 64 ids a list. With
+ * any of the three, only the model's bodies are drawn. An id the model does
+ * not hold is passed over.
+ */
+export interface WorkspacePictureTargets {
+  /** Left out of the picture. Not with `focus`. */
+  hide?: string[] | null;
+  /** Drawn as they are, everything else faint. Not with `hide`. */
+  focus?: string[] | null;
+  /** Framed, from the named view or the user's side; refused (`failed`) when none of them is in the model. */
+  fitTo?: WorkspacePictureFit | null;
+}
+
+/** The shapes a picture frames. */
+export interface WorkspacePictureFit {
+  shapes: string[];
+  /** The frame's size as a multiple of what the shapes cover: 1 (flush) to 10; 1.2 left out. */
+  margin?: number | null;
+}
+
+/** Several pictures of the model, drawn the same way: each side 16 to 512. */
+export interface WorkspaceScreenshotsOptions extends Pick<WorkspaceScreenshotOptions, 'width' | 'height' | 'view' | 'transparent' | 'fitToModel'> {
+  /** At most 64. */
+  shots: WorkspaceShot[];
+}
+
+/** One picture of a batch: the page's key for it, and what it is about. */
+export interface WorkspaceShot extends WorkspacePictureTargets {
+  /** 1 to 128 characters; its picture is answered under it. */
+  key: string;
+}
+
 /** A picture: a `data:image/png;base64,` URL an `<img>` shows as it is. */
 export interface WorkspacePicture {
   png: string;
 }
+
+/** The pictures of a batch, in the order of its shots. */
+export interface WorkspacePictures {
+  pictures: WorkspaceShotPicture[];
+}
+
+/** A shot's picture, or the sentence that says why it has none: nothing to frame, a batch too long to send. */
+export type WorkspaceShotPicture = { key: string; png: string; error?: undefined } | { key: string; error: string; png?: undefined };
 
 /** A parameter's value as `param()` gives one. */
 export type WorkspaceParamValue = string | number | boolean | (string | number)[];
@@ -629,8 +676,13 @@ export type WorkspaceModelOutcome = WorkspaceModelRendered | WorkspaceModelCompi
 
 /** What can be asked of a model built off screen. Its asks wait with no time limit: it may be built again. */
 export interface WorkspaceBuiltModelApi {
-  /** Drawn from the build, framed on the whole model, its background left out. */
+  /**
+   * Drawn from the build, framed on the whole model or on `fitTo`, its
+   * background left out. The ids are this build's, as its queries answered them.
+   */
   screenshot(options: WorkspaceScreenshotOptions): Promise<WorkspacePicture>;
+  /** Up to 64 pictures of the build in one request. */
+  screenshots(options: WorkspaceScreenshotsOptions): Promise<WorkspacePictures>;
   parameters(): Promise<WorkspaceModelParameters>;
   /** A provider's answer about this model; one not named in `queries` builds it again. */
   query<T = unknown>(provider: string, args?: unknown): Promise<T | null>;

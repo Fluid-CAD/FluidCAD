@@ -71,8 +71,11 @@
  *                  configurations: [{ name, values }], thumbnail }: of a pick the frame was told
  * parts.picked     none → { picked: [{ path, exportName, kind, name, quantity? }] }: what the workspace may use now
  * parts.forget     { picks?: [{ path, exportName }] } → none: the workspace no longer uses those (left out, any)
- * model.screenshot { width, height, view?, transparent?, fitToModel?, model? } → { png }: a picture of the model on screen,
- *                  or of a model the frame built
+ * model.screenshot { width, height, view?, transparent?, fitToModel?, hide?, focus?, fitTo?: { shapes, margin? }, model? }
+ *                  → { png }: a picture of the model on screen, or of a model the frame built
+ * model.screenshots { width, height, view?, transparent?, fitToModel?, shots: [{ key, hide?, focus?, fitTo? }], model? }
+ *                  → { pictures: [{ key, png } | { key, error }] }: several pictures of the model on screen, or of a model
+ *                  the frame built, in the order of `shots`
  * model.parameters { model? } | none → { file, kind, unit,
  *                  parameters: [{ name, body, value, default, type, min?, max?, step?, options?, multi?, description?, group? }],
  *                  configuration, configurations: [{ name, values }],
@@ -164,6 +167,33 @@
  * background out; `fitToModel` frames the whole model from the user's side
  * (a named view always does). `png` is a `data:image/png;base64,` URL.
  *
+ * `hide`, `focus` and `fitTo` say what a picture is about, by shape ids and
+ * assembly instance ids: the ids a provider answers (a solid's `shape.id`,
+ * an instance's `instanceId`), and the selection and `pick` tell. Each list
+ * holds 1 to {@link FRAME_MAX_PICTURE_IDS} ids. `hide` leaves those out of
+ * the picture; `focus` draws them as they are and everything else faint;
+ * the two are exclusive. `fitTo` frames those shapes from the named view,
+ * or from the user's side, `margin` the frame's size as a multiple of what
+ * they cover ({@link FRAME_FIT_MARGIN_MIN}, flush, to
+ * {@link FRAME_FIT_MARGIN_MAX}; 1.2 left out). With any of the three only
+ * the model's bodies are drawn: no sketch, plane or axis. An id the model
+ * does not hold draws nothing and fails nothing; a `fitTo` none of whose
+ * shapes is in the model is refused (`failed`): there is nothing to frame.
+ * The answer is a picture or that refusal, never a list of the ids the
+ * model holds.
+ *
+ * `model.screenshots` draws up to {@link FRAME_MAX_PICTURES} pictures of
+ * the model on screen, or of a model the frame built (`model`), in one
+ * request: the size, the view and the flags are
+ * the batch's, each side at most {@link FRAME_BATCH_PICTURE_MAX_SIDE}; each
+ * of `shots` gives its own `hide`, `focus` and `fitTo`, and a `key` of the
+ * page's (a string of 1 to {@link FRAME_KEY_MAX_CHARS} characters) its
+ * picture is answered under. They are drawn one after the other, as single
+ * pictures are, and answered once, in the order of `shots`: `{ key, png }`,
+ * or `{ key, error }` for a shot that could not be drawn (nothing to frame,
+ * the answer grown past {@link FRAME_MAX_OUT_BYTES}), the others drawn all
+ * the same.
+ *
  * `model.parameters` reads the parameters of the model on screen as its
  * last render told them: each `param()` of its parts or its assembly with
  * the value the user sees (the active configuration row's, and any value
@@ -214,9 +244,11 @@
  * told nothing.
  *
  * A handle is asked as the model on screen is, with `model` added:
- * `model.screenshot` (a picture drawn off screen from the build, from the
- * named `view`, `iso-ftr` when none is named, always framed on the whole
- * model, its background always left out), `model.parameters` (the
+ * `model.screenshot` and `model.screenshots` (pictures drawn off screen
+ * from the build, from the named `view`, `iso-ftr` when none is named,
+ * framed on the whole model or on `fitTo`'s shapes, the background always
+ * left out; `hide`, `focus` and `fitTo` name that build's own shape and
+ * instance ids, the ones its providers answered), `model.parameters` (the
  * parameters and rows with the values the build ran with; `file` the path
  * the frame was told for a picked model, the file on screen's path for the
  * model on screen; `globals` null) and `data.query` (a query named in
@@ -311,6 +343,22 @@ export const FRAME_MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
  */
 export const FRAME_PICTURE_MIN_SIDE = 16;
 export const FRAME_PICTURE_MAX_SIDE = 2048;
+/** The ids one list of a picture (`hide`, `focus`, `fitTo.shapes`) may name: the agent's screenshot's cap (`ScreenshotRequests.MAX_IDS`). */
+export const FRAME_MAX_PICTURE_IDS = 64;
+/**
+ * `fitTo.margin`, the frame's size as a multiple of what its shapes cover:
+ * 1 is flush with the picture's edge (the agent's screenshot's range,
+ * `ScreenshotRequests.MIN_FIT_MARGIN` and `MAX_FIT_MARGIN`).
+ */
+export const FRAME_FIT_MARGIN_MIN = 1;
+export const FRAME_FIT_MARGIN_MAX = 10;
+/**
+ * The pictures one `model.screenshots` may ask for, and the longest side of
+ * each: 64 pictures of 512 by 512 pixels stay inside {@link FRAME_MAX_OUT_BYTES}
+ * as a model's PNGs come out.
+ */
+export const FRAME_MAX_PICTURES = 64;
+export const FRAME_BATCH_PICTURE_MAX_SIDE = 512;
 
 /**
  * The handles of models built off screen one frame may hold
@@ -384,9 +432,10 @@ export type FrameGate = { permission: WorkspacePermission | null; maxBytes?: num
  * in the workspace's page or on its title bar, describes and lists only that,
  * and forgets only its own.
  *
- * `model.screenshot` and `model.parameters` need `scene:read`: a picture of
- * the model on screen and its parameters are what that permission's
- * sentence names. Neither changes anything the user sees or keeps.
+ * `model.screenshot`, `model.screenshots` and `model.parameters` need
+ * `scene:read`: pictures of the model on screen and its parameters are what
+ * that permission's sentence names. None changes anything the user sees or
+ * keeps.
  *
  * `model.build` and `model.release` need no permission in the table: the
  * gate of a build is per call, by the model it names (the model on screen
@@ -417,6 +466,7 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'parts.picked': { permission: null },
   'parts.forget': { permission: null },
   'model.screenshot': { permission: 'scene:read' },
+  'model.screenshots': { permission: 'scene:read' },
   'model.parameters': { permission: 'scene:read' },
   'model.build': { permission: null },
   'model.release': { permission: null },
@@ -438,10 +488,13 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
  * more than the build did. Asking them under `scene:read` instead would
  * make a picked part's flat pattern need a permission about the screen.
  *
- * These three and no other (a test holds it); written here once, beside
+ * `model.screenshots` is one of them for the same reason: a batch of
+ * pictures of a built model shows no more than its pictures one by one.
+ *
+ * These four and no other (a test holds it); written here once, beside
  * the table it bends.
  */
-export const FRAME_HANDLE_METHODS: readonly string[] = Object.freeze(['data.query', 'model.screenshot', 'model.parameters']);
+export const FRAME_HANDLE_METHODS: readonly string[] = Object.freeze(['data.query', 'model.screenshot', 'model.screenshots', 'model.parameters']);
 
 /**
  * Every event a frame may be told, with the permission it needs: an event

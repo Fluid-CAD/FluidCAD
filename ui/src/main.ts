@@ -111,6 +111,7 @@ import { ActivePartTracker } from './interactive/active-part-tracker';
 import { SolidPickSelection } from './interactive/solid-pick';
 import { MeasureController } from './ui/measure/measure-controller';
 import { captureScreenshot, captureScreenshotMulti, ScreenshotPng } from './screenshot';
+import { ScreenshotShapeFraming } from './screenshot-shape-framing';
 import { LiveHighlight } from './scene/live-highlight';
 import { RenderedInstance, SerializedAssembly, SerializedAssemblyConnector, SerializedAssemblyInstance, SerializedAssemblyMate, SerializedAssemblyRelation } from './types';
 import { onThemeChange } from './scene/theme-colors';
@@ -3402,9 +3403,16 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
   // the active row's, a value set for the session), with the project's
   // parameters read from the server each time.
   model: {
-    picture: async ({ width, height, view, transparent, fitToModel }) => {
+    picture: async ({ width, height, view, transparent, fitToModel, hide, focus, fitTo }) => {
       if (!currentSceneAbsPath) {
         throw new Error('No model is on screen.');
+      }
+      // The ids a workspace names are passed over when the model holds none
+      // of them, as `hide` and `focus` do: `fitTo` frames the shapes drawn,
+      // and with none drawn there is nothing to frame.
+      const framed = fitTo ? ScreenshotShapeFraming.drawn(viewer.sceneContext.scene, fitTo.shapes) : [];
+      if (fitTo && framed.length === 0) {
+        return null;
       }
       const png = await agentHighlight.hidden(() => captureScreenshot(viewer.sceneContext, {
         width,
@@ -3412,6 +3420,11 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
         transparent,
         fitToModel,
         view: view === null ? { kind: 'current' } : { kind: 'named', name: view },
+        hide,
+        focus,
+        fitTo: fitTo ? { shapes: framed, ...(fitTo.margin !== null ? { margin: fitTo.margin } : {}) } : null,
+        // A picture about some shapes is of the model's bodies: no sketch, plane or axis in it.
+        solidsOnly: hide.length > 0 || focus.length > 0 || fitTo !== null,
       }));
       return ScreenshotPng.dataUrlOf(png);
     },

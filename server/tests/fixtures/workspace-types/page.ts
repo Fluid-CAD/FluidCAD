@@ -54,6 +54,10 @@ async function start(): Promise<void> {
   await workspace.request('parts.forget', { picks: held.picked });
   await workspace.request('parts.forget');
   const { png } = await workspace.request('model.screenshot', { width: 320, height: 200, view: 'iso-ftr', transparent: true });
+  const { pictures } = await workspace.request('model.screenshots', {
+    width: 128, height: 128, view: 'iso-ftr', shots: [{ key: 'leg', focus: ['inst-0'], fitTo: { shapes: ['inst-0'], margin: 1.5 } }, { key: 'top', hide: ['s1'] }],
+  });
+  const shots = pictures.map(shot => (shot.png !== undefined ? shot.png : shot.error));
   const parameters = await workspace.request('model.parameters');
   const length = parameters.parameters.find(parameter => parameter.name === 'Length')?.value;
   const handle = await workspace.request('model.build', { params: { Length: 80 }, configuration: 'Long', queries: [{ provider: '@acme/nest:sheets' }] });
@@ -61,7 +65,7 @@ async function start(): Promise<void> {
   await workspace.request('model.screenshot', { width: 64, height: 64, model: handle.model });
   await workspace.request('model.parameters', { model: handle.model });
   await workspace.request('model.release', { model: handle.model });
-  void [closed, saved, printed, answer, face, instance, chosen, thumbnail, png, length];
+  void [closed, saved, printed, answer, face, instance, chosen, thumbnail, png, shots, length];
 
   // Every member.
   const fold: boolean = workspace.state.get('fold', false);
@@ -86,6 +90,13 @@ async function start(): Promise<void> {
   await workspace.parts.picked();
   await workspace.parts.forget();
   const picture = await workspace.model.screenshot({ width: 128, height: 128, fitToModel: true });
+  const pieces = await workspace.model.screenshots({ width: 64, height: 64, transparent: true, shots: [{ key: 'a', fitTo: { shapes: ['s1'] } }] });
+  const thumbnails: Record<string, string> = {};
+  for (const shot of pieces.pictures) {
+    if (shot.error === undefined) {
+      thumbnails[shot.key] = shot.png;
+    }
+  }
   const onScreen = await workspace.model.parameters();
   const globals = onScreen.globals ? onScreen.globals.parameters.map(parameter => parameter.identifier) : [];
   try {
@@ -98,8 +109,10 @@ async function start(): Promise<void> {
       const rows = await built.query<{ name: string }[]>('@acme/nest:sheets');
       const names = rows ? rows.map(row => row.name) : [];
       const { png: drawn } = await built.screenshot({ width: 64, height: 64 });
+      const each = await built.screenshots({ width: 64, height: 64, shots: rows ? rows.map(row => ({ key: row.name, fitTo: { shapes: [row.name] } })) : [] });
+      await workspace.request('model.screenshots', { width: 64, height: 64, shots: [], model: built.model });
       await built.parameters();
-      void [solids, names, drawn];
+      void [solids, names, drawn, each.pictures.length];
     }
     await built.release();
   } catch (error) {
@@ -111,7 +124,7 @@ async function start(): Promise<void> {
   }
   const dark: boolean = workspace.theme !== null && workspace.theme.scheme === 'dark';
   const stacked: boolean = workspace.layout.stacked;
-  void [picture.png, globals, dark, stacked];
+  void [picture.png, thumbnails, globals, dark, stacked];
   await workspace.close();
 }
 
@@ -153,6 +166,10 @@ async function mistakes(): Promise<void> {
   await workspace.print({ title: 'Quote' });
   // @ts-expect-error: a view is one of the named sides
   await workspace.model.screenshot({ width: 64, height: 64, view: 'isometric' });
+  // @ts-expect-error: a shot of a batch has its key
+  await workspace.model.screenshots({ width: 64, height: 64, shots: [{ focus: ['s1'] }] });
+  // @ts-expect-error: fitTo names its shapes in a list
+  await workspace.model.screenshot({ width: 64, height: 64, fitTo: 's1' });
   // @ts-expect-error: no such event
   workspace.on('scenes', () => {});
   // @ts-expect-error: a command event carries an id, not a name

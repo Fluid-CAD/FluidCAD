@@ -442,13 +442,32 @@ describe('fluidcad pack', () => {
     });
   });
 
-  it('says when a package has no parts or assemblies: a local pack, not a publishable one', () => {
+  it('says when a package has no parts, assemblies or workspaces: a local pack, not a publishable one', () => {
     fs.rmSync(path.join(project, 'parts'), { recursive: true });
     fs.rmSync(path.join(project, 'demo.part.js'));
     const run = cli(['pack']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('  parts/      0 parts\n');
-    expect(run.stdout).toContain('  no parts or assemblies: the hub needs at least one to publish\n');
+    expect(run.stdout).toContain('  no parts, assemblies or workspaces: the hub needs at least one to publish\n');
+  });
+
+  it('says nothing of the hub for a package with a workspace and no part or assembly: the hub takes it', () => {
+    fs.rmSync(path.join(project, 'parts'), { recursive: true });
+    fs.rmSync(path.join(project, 'demo.part.js'));
+    write('ui/sheets.html', '<!doctype html>\n<p>Sheets</p>\n');
+    const config = JSON.parse(fs.readFileSync(path.join(project, 'fluidcad.json'), 'utf8'));
+    const packing = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).version;
+    config.package.minEngine = Semver.compare(Semver.parse(packing)!, Semver.parse(WORKSPACE_API_SINCE)!) < 0 ? packing : WORKSPACE_API_SINCE;
+    config.package.workspaces = [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html' }];
+    write('fluidcad.json', JSON.stringify(config, null, 2) + '\n');
+
+    const run = cli(['pack']);
+
+    expect(run.stderr).toBe('');
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('  parts/      0 parts\n');
+    expect(run.stdout).toContain('  ui/         1 workspace: sheets\n');
+    expect(run.stdout).not.toContain('the hub needs');
   });
 
   it('no longer takes --entry or --name', () => {

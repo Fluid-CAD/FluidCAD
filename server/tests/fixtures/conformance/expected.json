@@ -146,7 +146,7 @@
       "hub": "scope-mismatch"
     },
     "no-models.fluidpkg": {
-      "about": "features only: no part and no assembly",
+      "about": "features only: no part, no assembly and no workspace",
       "verdict": "ok",
       "integrity": "sha256-xyWLcj8uZ1sofCcDFKghP0oJUfFCK2ZcxYqr6xcVBBs=",
       "warnings": [],
@@ -179,6 +179,18 @@
       "integrity": "sha256-Ce9Fqz9MW8P0f2IvQUiq68k6ZnJfIkbvbv0I0QP0OXc=",
       "warnings": [],
       "hub": "outside-layout"
+    },
+    "workspace-only.fluidpkg": {
+      "about": "features and a workspace (ui/sheets.html, a page with no script file), no part and no assembly: the hub shows it through its workspace. The workspace asks for scene:read and files",
+      "verdict": "ok",
+      "integrity": "sha256-G8q8o85whda8GqKN3rrKvxpW5/DcRnFyQuFQFuRwSY0=",
+      "warnings": [
+        {
+          "code": "min-engine",
+          "message": "Needs FluidCAD 0.2.0 or newer; this is 0.0.46, so it won't load until you upgrade."
+        }
+      ],
+      "hub": "ok"
     },
     "no-docs.fluidpkg": {
       "about": "the valid package without its docs/ folder: what pack writes for a project with no docs/, as before docs/ shipped",

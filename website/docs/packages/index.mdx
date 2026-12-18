@@ -59,7 +59,7 @@ mounting-hardware/
 - `README.md`, `LICENSE` and `CHANGELOG.md` at the root travel with the package.
 - The files a part reads as it builds travel with it, at the same paths: the geometry of a [STEP file it loads](/docs/import-export/import) (`imports/<name>.brep` with its colour and unit files) and a [font file its text uses](/docs/sketching/compound/text) (`fonts/Brand.ttf`). Only what the parts read goes; another import in `imports/` stays in the project. A file a part reads from `node_modules`, from an installed package, or from outside the project through a link, stops packing. Installed, the package reads these files from its own folder ([Files from the project using it](#files-from-the-project-using-it)).
 - Anything else outside these folders stays in the project: test models, `init.js`, notes. A test model at the root imports `./features/standoff.feature.js`.
-- To be published on the hub, a package needs at least one part or assembly, so its page has a model to show. A package of features alone still packs, but can't be published.
+- To be published on the hub, a package needs at least one part, assembly or [workspace](/docs/custom-features/workspaces), so its page has something to show. A package of features or providers alone still packs, but can't be published.
 
 ### A new package
 

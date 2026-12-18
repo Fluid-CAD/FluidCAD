@@ -86,6 +86,8 @@ let partsAsked: PartPickRequest[];
 let model: { pictures: unknown[]; parameterReads: number };
 /** The packages the page bound its package data store to, one a workspace granted files; and what each bound store was asked. */
 let data: { bound: string[]; calls: { package: string; op: string; scope: string; path: string }[] };
+/** The page's kinds of file (WP D3), the files it was asked to make, and the tabs it opened. */
+let kinds: { list: { id: string; suffix: string; role: string }[]; made: { path: string; text: string }[]; opened: string[] };
 const PICK: PartPick = { absPath: '/ws/parts/bracket.part.js', path: 'parts/bracket.part.js', exportName: 'bracket', kind: 'part', name: 'Bracket', quantity: 2 };
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -187,6 +189,14 @@ function build(): void {
         };
       },
     },
+    documentKinds: {
+      list: () => kinds.list,
+      create: async (path, text) => {
+        kinds.made.push({ path, text });
+        return { path, absPath: `/ws/${path}` };
+      },
+      open: (absPath) => void kinds.opened.push(absPath),
+    },
     onApplied: () => {
       documents.applied += 1;
     },
@@ -210,6 +220,16 @@ beforeEach(() => {
   partsAsked = [];
   model = { pictures: [], parameterReads: 0 };
   data = { bound: [], calls: [] };
+  kinds = {
+    list: [
+      { id: 'part', suffix: '.part.js', role: 'model' },
+      { id: '@acme/nest:job', suffix: '.job.json', role: 'document' },
+      { id: '@acme/gears:quote', suffix: '.quote.json', role: 'document' },
+      { id: '@acme/nest:helper', suffix: '.helper.js', role: 'module' },
+    ],
+    made: [],
+    opened: [],
+  };
   build();
 });
 
@@ -838,6 +858,56 @@ describe('a package\'s files, for a workspace granted files (WP D2)', () => {
     contributed.dataChanged({ package: '@acme/nest', scope: 'project', paths: 'a.json' } as any);
     expect(nest).toHaveBeenCalledTimes(1);
     expect(tools).not.toHaveBeenCalled();
+  });
+});
+
+describe('the documents a workspace granted files makes (WP D3)', () => {
+  /** Open the workspace of `key`, greet its frame, and ask it to make each of `asked`; answers what the frame was told. */
+  async function create(key: string, asked: object[]): Promise<any[]> {
+    const workspace = contributed.workspace(key)!;
+    workspace.open();
+    const own = workspace.surface.root.querySelector<HTMLIFrameElement>('[data-ref="frame"]')!.contentWindow!;
+    const sent: any[] = [];
+    vi.spyOn(own, 'postMessage').mockImplementation(((message: unknown) => void sent.push(message)) as typeof own.postMessage);
+    const say = (message: object) => window.dispatchEvent(new MessageEvent('message', { data: { channel: 'fluidcad-frame', version: 1, ...message }, source: own }));
+    say({ type: 'hello', api: 1 });
+    const token = sent.find(message => message.type === 'init').token;
+    asked.forEach((params, at) => say({ type: 'request', id: at + 1, token, method: 'documents.create', params }));
+    await settle();
+    await settle();
+    // In the order asked: a refusal is answered before a file is made.
+    return sent.filter(message => message.type === 'response').sort((one, two) => one.id - two.id);
+  }
+
+  it('are of its own package\'s kinds of document only, by their plain id, beside the model on screen', async () => {
+    catalog = { workspaces: [sheetsWorkspace({ permissions: ['files'] })], commands: [] };
+    page.file = '/ws/shop/a.part.js';
+    await refresh();
+    const answers = await create('@acme/nest:sheets', [
+      { id: 'job', name: 'plate', text: '{"model":"shop/a.part.js"}', open: true },
+      // Another package's kind, a module, a model: none is a document of its package.
+      { id: 'quote', name: 'plate', text: '{}' },
+      { id: 'helper', name: 'plate', text: '' },
+      { id: 'part', name: 'plate', text: '' },
+    ]);
+    expect(answers.map(answer => answer.ok ? answer.result : answer.error.code)).toEqual([{ path: 'shop/plate.job.json' }, 'bad-params', 'bad-params', 'bad-params']);
+    expect(kinds.made).toEqual([{ path: 'shop/plate.job.json', text: '{"model":"shop/a.part.js"}' }]);
+    expect(kinds.opened).toEqual(['/ws/shop/plate.job.json']);
+  });
+
+  it('read the kinds when asked: a kind the page learned since is made; the project\'s own package\'s too', async () => {
+    catalog = { workspaces: [sheetsWorkspace({ id: '@acme/gears:teeth', title: 'Teeth', package: null, rail: false, commands: [], permissions: ['files'] })], commands: [] };
+    await refresh();
+    kinds.list = [...kinds.list, { id: '@acme/gears:order', suffix: '.order.json', role: 'document' }];
+    const answers = await create('@acme/gears:teeth', [{ id: 'order', name: 'gear', text: '[]' }, { id: 'job', name: 'gear', text: '{}' }]);
+    expect(answers.map(answer => answer.ok ? answer.result : answer.error.code)).toEqual([{ path: 'gear.order.json' }, 'bad-params']);
+  });
+
+  it('are refused to a workspace without files, and the page is asked nothing', async () => {
+    await refresh();
+    const answers = await create('@acme/nest:sheets', [{ id: 'job', name: 'plate', text: '{}' }]);
+    expect(answers[0]).toMatchObject({ ok: false, error: { code: 'denied' } });
+    expect(kinds.made).toEqual([]);
   });
 });
 

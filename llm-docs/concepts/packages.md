@@ -666,6 +666,17 @@ declaration, the page and every method.
   `state` for what nobody minds losing, such as a folded section or the
   last tab; use files for what the user would miss: saved work, settings
   they typed, anything to commit or share. `data/` is not packed.
+- **Making documents.** With the `files` permission, a page makes new
+  documents of its package's own kinds (`documents` in the `package`
+  block): `workspace.documents.create({ id, name, text, open })`. `id` is
+  one of the package's documents, by its plain id. The file is
+  `<name><suffix>`, in the folder of the model on screen, or at the
+  project's root with none; `name` is a file's name without the suffix and
+  without a folder, at most 100 characters. A name that is taken gets a
+  number before the suffix (`bench-2.quote.json`); no file is ever
+  replaced. `text` is the whole file, at most 8 MB, and JSON for a `.json`
+  kind. It resolves to `{ path }`, the file's path from the project's root;
+  `open: true` then opens its tab, which opens the kind's workspace on it.
 - **Title bar buttons.** A button's `label` is text shown beside the icon,
   and the button's name in **Find**. `"hidden": true` is a button that
   starts hidden: the page shows it with

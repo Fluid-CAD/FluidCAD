@@ -50,6 +50,7 @@ async function start(): Promise<void> {
   await workspace.request('model.endPick', { pick });
   const { text } = await workspace.request('document.read');
   await workspace.request('document.write', { text });
+  const { path: made } = await workspace.request('documents.create', { id: 'quote', name: 'bench', text: '{}', open: true });
   const picked = await workspace.request('parts.pick', { kinds: ['part'], multiple: true, quantities: true, hint: 'Choose' });
   const chosen: WorkspacePick[] = picked ? picked.picked : [];
   const description = await workspace.request('parts.describe', { path: 'parts/bracket.part.js', exportName: 'bracket' });
@@ -65,7 +66,7 @@ async function start(): Promise<void> {
   await workspace.request('model.screenshot', { width: 64, height: 64, model: handle.model });
   await workspace.request('model.parameters', { model: handle.model });
   await workspace.request('model.release', { model: handle.model });
-  void [closed, answer, face, instance, chosen, thumbnail, png, length, folders, url];
+  void [closed, answer, face, instance, chosen, thumbnail, png, length, folders, url, made];
 
   // Every member.
   const fold: boolean = workspace.state.get('fold', false);
@@ -83,6 +84,8 @@ async function start(): Promise<void> {
   await workspace.command('grid').set({ pressed: true });
   const opened = await workspace.document.read();
   await workspace.document.write(opened.text);
+  const quote: string = (await workspace.documents.create({ id: 'quote', name: 'desk', text: '{"total":42}' })).path;
+  void quote;
   const again = await workspace.parts.pick({ kinds: ['assembly'] });
   if (again) {
     const part = await workspace.parts.describe(again.picked[0]);
@@ -162,6 +165,8 @@ async function mistakes(): Promise<void> {
   await workspace.files.list('global');
   // @ts-expect-error: a write gives text or base64, not both
   await workspace.request('files.write', { scope: 'user', path: 'a.json', text: '{}', base64: 'e30=' });
+  // @ts-expect-error: a new document needs its text
+  void workspace.documents.create({ id: 'quote', name: 'bench' });
   // @ts-expect-error: the answer of data.query is unknown until the page says what it is
   (await workspace.request('data.query', { provider: '@acme/nest:sheets' })).map(String);
 }

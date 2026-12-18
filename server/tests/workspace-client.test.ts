@@ -30,6 +30,7 @@ type Workspace = {
   session: { get(key: string, fallback?: unknown): any; set(key: string, value: unknown): Promise<any> };
   command(id: string): { set(look: { pressed?: boolean; hidden?: boolean }): Promise<any> };
   document: { read(): Promise<{ text: string }>; write(text: string): Promise<any> };
+  documents: { create(options: unknown): Promise<any> };
   parts: { pick(options?: unknown): Promise<any>; describe(part: unknown): Promise<any>; picked(): Promise<any>; forget(parts?: unknown): Promise<any> };
   model: { screenshot(options?: unknown): Promise<any>; parameters(options?: unknown): Promise<any>; build(options?: unknown): Promise<any> };
   theme: any;
@@ -370,6 +371,18 @@ describe('workspace-client.js', () => {
     tell(envelope({ type: 'response', id: two.id, ok: false, error: { code: 'failed', message: 'This workspace was not opened on a document.' } }));
     await expect(read).resolves.toEqual({ text: '{}' });
     await expect(written).rejects.toMatchObject({ code: 'failed' });
+  });
+
+  it('makes a document of the package\'s own kinds with documents.create, naming no package nor folder (WP D3)', async () => {
+    const workspace = page.fluidcad!.workspace;
+    tell(init({ permissions: ['files'] }));
+    const made = workspace.documents.create({ id: 'quote', name: 'bench', text: '{"total":42}', open: true });
+    await settle();
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'documents.create', params: { id: 'quote', name: 'bench', text: '{"total":42}', open: true } },
+    ]);
+    tell(envelope({ type: 'response', id: requests()[0].id, ok: true, result: { path: 'shop/bench-2.quote.json' } }));
+    await expect(made).resolves.toEqual({ path: 'shop/bench-2.quote.json' });
   });
 
   it('opens the part picker with the options given, and waits for the user with no time limit', async () => {

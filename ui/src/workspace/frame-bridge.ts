@@ -65,6 +65,7 @@
  * model.endPick    { pick } → none
  * document.read    none → { text }: the file whose tab opened the workspace
  * document.write   { text } → none: that file's whole text, as the editor saves it
+ * documents.create { id, name, text, open? } → { path }: a new document of one of the package's own kinds
  * parts.pick       { kinds?: ['part', 'assembly'], multiple?, quantities?, hint? }
  *                  → { picked: [{ path, exportName, kind, name, quantity? }] } | null (cancelled)
  * parts.describe   { path, exportName } → { path, exportName, kind, name, package, unit,
@@ -123,6 +124,16 @@
  * folder that changed on disk, by anything but this workspace's own writes
  * and removals of the last second: another window, a git pull, another
  * project in the `user` folder.
+ *
+ * `documents.create` (WP D3) makes a project file of one of the document
+ * kinds the workspace's own package declares (`id`, the kind's plain id):
+ * `<name><suffix>` in the folder of the model on screen (the project's root
+ * with none), numbered before the suffix when the name is taken
+ * (`bench-2.quote.json`), never over another file. `name` is a base name of
+ * at most {@link FRAME_DOCUMENT_NAME_MAX_CHARS} characters; `text` at most
+ * {@link FRAME_MAX_DOCUMENT_BYTES}, and JSON for a `.json` suffix. It answers
+ * the file's path from the project's root; `open: true` then opens its tab,
+ * which opens the kind's workspace on it.
  *
  * `parts.pick` opens the part picker (WP 5.10), and is answered when the
  * user closes it: what they chose, each export once in the order chosen,
@@ -280,6 +291,9 @@ export const FRAME_FILE_SCOPES = Object.freeze(['project', 'user'] as const);
 /** One of {@link FRAME_FILE_SCOPES}. */
 export type FrameFileScope = typeof FRAME_FILE_SCOPES[number];
 
+/** The `name` of `documents.create`, a base name the kind's suffix is put after, is at most this long. */
+export const FRAME_DOCUMENT_NAME_MAX_CHARS = 100;
+
 /** A provider's or an output's id is at most this long. */
 export const FRAME_ID_MAX_CHARS = 128;
 /** The `args` of `data.query` and `outputs.open` as JSON may be this long, in bytes: a query's go to the engine in an address. */
@@ -370,7 +384,8 @@ export type FrameGate = { permission: WorkspacePermission | null; maxBytes?: num
  * the one file whose tab opened the workspace, and are refused for a workspace no
  * document opened. A document's text, escapes counted, may be twice
  * {@link FRAME_MAX_DOCUMENT_BYTES} long as JSON; the handler holds the text
- * itself to that.
+ * itself to that. `documents.create` needs `files` (decision D7): it makes
+ * a new project file, of the package's own kinds only, and replaces none.
  *
  * `parts.pick`, `parts.describe`, `parts.picked` and `parts.forget` need no
  * permission either: as with a browser's file dialog, the workspace learns only
@@ -408,6 +423,7 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'model.endPick': { permission: 'selection' },
   'document.read': { permission: null },
   'document.write': { permission: null, maxBytes: 2 * FRAME_MAX_DOCUMENT_BYTES },
+  'documents.create': { permission: 'files', maxBytes: 2 * FRAME_MAX_DOCUMENT_BYTES },
   'parts.pick': { permission: null },
   'parts.describe': { permission: null },
   'parts.picked': { permission: null },

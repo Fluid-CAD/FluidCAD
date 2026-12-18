@@ -3,7 +3,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { ToolIndex } from '../src/ui/quick-find/tool-index';
 import { CommandRegistry } from '../src/workspace/commands';
 import {
-  FRAME_API_VERSION, FRAME_CHANNEL, FRAME_EVENTS, FRAME_FILE_PATH_MAX_CHARS, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS,
+  FRAME_API_VERSION, FRAME_CHANNEL, FRAME_DOCUMENT_NAME_MAX_CHARS, FRAME_EVENTS, FRAME_FILE_PATH_MAX_CHARS, FRAME_HANDLE_METHODS,
+  FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS,
   FRAME_MAX_ARGS_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_FILE_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES,
   FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS,
   FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_VIEW_NAMES, FrameBridge, FrameJson, WORKSPACE_PERMISSIONS,
@@ -183,6 +184,17 @@ let page: {
   documents: Record<string, string>;
   documentReads: string[];
   documentWrites: { absPath: string; text: string }[];
+  /**
+   * New documents (`documents.create`, WP D3): the package's own kinds by
+   * plain id, with their suffixes; every file the page was asked to make,
+   * the path it makes it at when not the one asked (a name taken), an error
+   * it rejects with while set, and the tabs it opened.
+   */
+  kinds: Record<string, string>;
+  creates: { path: string; text: string }[];
+  createdAt: string | null;
+  createFailure: unknown;
+  openedTabs: { absPath: string; answers: number }[];
   /** The part picker: what each opening asked, the one on screen, what the user chooses, whether a test answers for the user, and the cancels. */
   pickRequests: PartPickRequest[];
   picker: { answer(picks: PartPick[] | null): void } | null;
@@ -218,7 +230,7 @@ let page: {
 /** How often the page was asked for anything a permission covers: of the model, and of the package's files. */
 const modelTouches = () => page.queries.length + page.draws.length + page.selectionReads + page.selectionClears
   + page.subscriptions + page.picksStarted + page.picksEnded + page.pictures.length + page.parameterReads + page.builds.length + page.buildAsks
-  + page.fileCalls.length;
+  + page.fileCalls.length + page.creates.length + page.openedTabs.length;
 
 /** The page's off-screen model builds, one for the page as in the app. */
 let models: ModelBuilds;
@@ -296,6 +308,8 @@ function forget(): void {
   page.documentReads = [];
   page.documentWrites = [];
   page.fileCalls = [];
+  page.creates = [];
+  page.openedTabs = [];
   page.pickRequests = [];
   page.describes = [];
   page.pickerCancels = 0;
@@ -400,12 +414,30 @@ function packageData(): FramedWorkspacePackageData {
 async function register(
   permissions: readonly WorkspacePermission[] = [],
   spec: WorkspaceSpec = SHEETS,
-  options: { documents?: boolean; parts?: boolean; model?: boolean; data?: boolean } = {},
+  options: { documents?: boolean; parts?: boolean; model?: boolean; data?: boolean; newDocuments?: boolean } = {},
 ): Promise<void> {
+  const made = current();
   workspace = host.register(spec, FramedWorkspace.module({
     url: URL,
     permissions,
     ...(options.data === false ? {} : { data: packageData() }),
+    ...(options.newDocuments === false ? {} : {
+      newDocuments: {
+        suffixOf: (id: string) => (Object.hasOwn(made.kinds, id) ? made.kinds[id] : null),
+        create: async (path: string, text: string) => {
+          made.creates.push({ path, text });
+          await settle();
+          if (made.createFailure !== null) {
+            throw made.createFailure;
+          }
+          const at = made.createdAt ?? path;
+          made.documents[`/ws/${at}`] = text;
+          return { path: at, absPath: `/ws/${at}` };
+        },
+        // With how many answers the frame had been sent: the tab opens after the answer.
+        open: (absPath: string) => void made.openedTabs.push({ absPath, answers: responses().length }),
+      },
+    }),
     ...(options.parts === false ? {} : {
       parts: {
         picking: () => page.picker !== null,
@@ -549,6 +581,7 @@ beforeEach(async () => {
     },
     fileCalls: [], holdFileWrites: false, heldFileWrites: [], fileFailure: null,
     documents: { [JOB]: '{"model":"../parts/bracket.fluid.js"}' }, documentReads: [], documentWrites: [],
+    kinds: { quote: '.quote.json', cut: '.cut.js' }, creates: [], createdAt: null, createFailure: null, openedTabs: [],
     pickRequests: [], picker: null, picked: PICKED, holdPicker: false, pickerCancels: 0, describes: [], description: DESCRIPTION,
     pictures: [], png: PNG, parameterReads: 0, parameters: PARAMETERS,
     builds: [], buildAsks: 0, releases: 0, posted: [], buildAnswer: body => [200, builtAnswer(body)], holdBuilds: false, heldBuilds: [],
@@ -1278,6 +1311,7 @@ const METHOD_CASES: Record<string, {
   },
   'document.read': { onDocument: true, reached: () => page.documentReads.length === 1 },
   'document.write': { onDocument: true, params: { text: '{}' }, reached: () => page.documentWrites.length === 1 },
+  'documents.create': { params: { id: 'quote', name: 'bench', text: '{}' }, reached: () => page.creates.length === 1 },
   // The user clicked into the workspace: its frame has the focus.
   'parts.pick': { params: { multiple: true }, before: () => frame()!.focus(), reached: () => page.pickRequests.length === 1 },
   'parts.describe': {
@@ -2325,6 +2359,126 @@ describe('FramedWorkspace: the document whose tab opened the workspace', () => {
     expect(page.documentWrites).toEqual([{ absPath: JOB, text: 'first' }, { absPath: JOB, text: 'second' }]);
     // The workspace is closed and its frame gone: nothing it says is heard.
     expect(frame()).toBeNull();
+  });
+});
+
+describe('FramedWorkspace: documents.create (WP D3)', () => {
+  /** A workspace granted files, its frame greeted, the model on screen `file`. */
+  async function maker(file: string | null = '/ws/shop/bench.part.js', options: Parameters<typeof register>[2] = {}): Promise<{ own: Window; token: string }> {
+    workspace.dispose();
+    page.file = file;
+    await register(['files'], SHEETS, options);
+    const own = open();
+    return { own, token: hello(own) };
+  }
+
+  it('makes <name><suffix> of the package\'s own kind beside the model on screen, and answers its path from the project\'s root', async () => {
+    const { own, token } = await maker();
+    const id = request(own, token, 'documents.create', { id: 'quote', name: 'bench', text: '{"model":"shop/bench.part.js","total":42}' });
+    await settle();
+    await settle();
+    expect(page.creates).toEqual([{ path: 'shop/bench.quote.json', text: '{"model":"shop/bench.part.js","total":42}' }]);
+    expect(responseTo(id)).toEqual(envelope({ type: 'response', id, ok: true, result: { path: 'shop/bench.quote.json' } }));
+    expect(page.openedTabs).toEqual([]);
+    expect(JSON.stringify(sent)).not.toContain('/ws/');
+  });
+
+  it('answers the numbered path the page made it at when the name was taken', async () => {
+    const { own, token } = await maker();
+    page.createdAt = 'shop/bench-2.quote.json';
+    const id = request(own, token, 'documents.create', { id: 'quote', name: 'bench', text: '{}' });
+    await settle();
+    await settle();
+    expect(responseTo(id).result).toEqual({ path: 'shop/bench-2.quote.json' });
+  });
+
+  it('makes it at the project\'s root with no model on screen, one at the root, or one outside the project', async () => {
+    for (const file of [null, '/ws/bench.part.js', '/elsewhere/bench.part.js']) {
+      const { own, token } = await maker(file);
+      page.creates = [];
+      request(own, token, 'documents.create', { id: 'cut', name: 'plate cut 1', text: 'export default {};' });
+      await settle();
+      expect(page.creates.map(made => made.path), String(file)).toEqual(['plate cut 1.cut.js']);
+    }
+  });
+
+  it('with open: true opens the file\'s tab once the frame has its answer', async () => {
+    const { own, token } = await maker();
+    page.createdAt = 'shop/bench-3.quote.json';
+    const before = responses().length;
+    const id = request(own, token, 'documents.create', { id: 'quote', name: 'bench', text: '{}', open: true });
+    await settle();
+    await settle();
+    expect(responseTo(id)).toMatchObject({ ok: true, result: { path: 'shop/bench-3.quote.json' } });
+    expect(page.openedTabs).toEqual([{ absPath: '/ws/shop/bench-3.quote.json', answers: before + 1 }]);
+  });
+
+  it('makes the file but opens no tab when the workspace closed before it was made', async () => {
+    const { own, token } = await maker();
+    request(own, token, 'documents.create', { id: 'quote', name: 'bench', text: '{}', open: true });
+    workspace.setOpen(false);
+    await settle();
+    await settle();
+    expect(page.creates).toHaveLength(1);
+    expect(page.openedTabs).toEqual([]);
+  });
+
+  it('answers bad-params for a shape it does not read, a kind its package does not declare, or JSON that is not, and makes nothing', async () => {
+    const { own, token } = await maker();
+    const bad: unknown[] = [
+      undefined,
+      { name: 'bench', text: '{}' },
+      { id: 7, name: 'bench', text: '{}' },
+      { id: '', name: 'bench', text: '{}' },
+      { id: 'q'.repeat(FRAME_ID_MAX_CHARS + 1), name: 'bench', text: '{}' },
+      { id: 'quote', text: '{}' },
+      { id: 'quote', name: '', text: '{}' },
+      { id: 'quote', name: 7, text: '{}' },
+      { id: 'quote', name: 'shop/bench', text: '{}' },
+      { id: 'quote', name: '../bench', text: '{}' },
+      { id: 'quote', name: 'shop\\bench', text: '{}' },
+      { id: 'quote', name: '.bench', text: '{}' },
+      { id: 'quote', name: 'bench.', text: '{}' },
+      { id: 'quote', name: 'bench ', text: '{}' },
+      { id: 'quote', name: '   ', text: '{}' },
+      { id: 'quote', name: 'C:bench', text: '{}' },
+      { id: 'quote', name: 'bench?', text: '{}' },
+      { id: 'quote', name: 'bench\u0000', text: '{}' },
+      { id: 'quote', name: 'b'.repeat(FRAME_DOCUMENT_NAME_MAX_CHARS + 1), text: '{}' },
+      { id: 'quote', name: 'bench' },
+      { id: 'quote', name: 'bench', text: 7 },
+      { id: 'cut', name: 'bench', text: 'x'.repeat(FRAME_MAX_DOCUMENT_BYTES + 1) },
+      { id: 'cut', name: 'bench', text: 'é'.repeat(FRAME_MAX_DOCUMENT_BYTES / 2 + 1) },
+      { id: 'quote', name: 'bench', text: '{}', open: 'yes' },
+      { id: 'quote', name: 'bench', text: '{}', folder: 'shop' },
+      { id: 'quote', name: 'bench', text: '{}', package: '@acme/other' },
+      { id: 'invoice', name: 'bench', text: '{}' },
+      { id: '@acme/other:quote', name: 'bench', text: '{}' },
+      { id: 'quote', name: 'bench', text: 'total: 42' },
+      { id: 'quote', name: 'bench', text: '' },
+    ];
+    for (const [at, params] of bad.entries()) {
+      expect(responseTo(request(own, token, 'documents.create', params)), `row ${at}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    }
+    await settle();
+    expect(page.creates).toEqual([]);
+    // Only a .json kind is held to JSON; a name may hold spaces, dots and other letters.
+    const id = request(own, token, 'documents.create', { id: 'cut', name: 'plaque v1.2 ünï', text: 'total: 42' });
+    await settle();
+    expect(responseTo(id)).toMatchObject({ ok: true, result: { path: 'shop/plaque v1.2 ünï.cut.js' } });
+  });
+
+  it('says what the page refused, as failed; and refuses when the page lends no way to make documents', async () => {
+    const { own, token } = await maker();
+    page.createFailure = new Error('shop/bench.quote.json and its numbered names up to 1000 already exist.');
+    const id = request(own, token, 'documents.create', { id: 'quote', name: 'bench', text: '{}' });
+    await settle();
+    await settle();
+    expect(responseTo(id).error).toEqual({ code: 'failed', message: 'shop/bench.quote.json and its numbered names up to 1000 already exist.' });
+    const bare = await maker('/ws/shop/bench.part.js', { newDocuments: false });
+    const refused = request(bare.own, bare.token, 'documents.create', { id: 'quote', name: 'bench', text: '{}' });
+    await settle();
+    expect(responseTo(refused).error).toEqual({ code: 'failed', message: 'documents.create: this workspace cannot make documents here.' });
   });
 });
 
@@ -3584,7 +3738,7 @@ describe('the frame bridge', () => {
       'session.set': null, 'outputs.open': null,
       'data.query': 'scene:read',
       'selection.get': 'selection', 'selection.clear': 'selection', 'model.highlight': 'selection', 'model.pick': 'selection', 'model.endPick': 'selection',
-      'document.read': null, 'document.write': null,
+      'document.read': null, 'document.write': null, 'documents.create': 'files',
       'parts.pick': null, 'parts.describe': null, 'parts.picked': null, 'parts.forget': null,
       'model.screenshot': 'scene:read', 'model.parameters': 'scene:read',
       'model.build': null, 'model.release': null,

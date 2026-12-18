@@ -61,6 +61,7 @@ export interface WorkspaceRequests {
   'model.endPick': { params: { pick: number }; result: null };
   'document.read': { params: undefined; result: { text: string } };
   'document.write': { params: { text: string }; result: null };
+  'documents.create': { params: WorkspaceNewDocument; result: { path: string } };
   /** Null when the user cancelled the picker. */
   'parts.pick': { params: WorkspacePickOptions | undefined; result: { picked: WorkspacePick[] } | null };
   'parts.describe': { params: WorkspacePickRef; result: WorkspacePartDescription };
@@ -160,6 +161,8 @@ export interface FluidcadWorkspace {
   command(id: string): WorkspaceCommand;
   /** The document whose tab opened the workspace; refused in a workspace no document opened. */
   readonly document: WorkspaceDocumentApi;
+  /** New documents of the package's own kinds (`files`). */
+  readonly documents: WorkspaceDocumentsApi;
   /** Parts the user picks for the workspace. */
   readonly parts: WorkspacePartsApi;
   /** The model on screen, and models built off screen. */
@@ -207,6 +210,29 @@ export interface WorkspaceDocumentApi {
   read(): Promise<{ text: string }>;
   /** Saves the document's whole text, as the editor does: at most 8 MB as UTF-8. */
   write(text: string): Promise<null>;
+}
+
+/** New documents of the kinds the package declares (`files`). */
+export interface WorkspaceDocumentsApi {
+  /**
+   * Makes `<name><suffix>` in the folder of the model on screen (the
+   * project's root with none), numbered when the name is taken
+   * (`bench-2.quote.json`), never over another file; its path from the
+   * project's root. With `open: true` its tab opens after.
+   */
+  create(options: WorkspaceNewDocument): Promise<{ path: string }>;
+}
+
+/** A document `documents.create` makes. */
+export interface WorkspaceNewDocument {
+  /** One of the package's kinds of document, by its id in the package: `quote`. */
+  id: string;
+  /** The file's name without the suffix: `bench`. At most 100 characters, in no folder. */
+  name: string;
+  /** Its whole text: at most 8 MB as UTF-8, and JSON for a `.json` suffix. */
+  text: string;
+  /** Open its tab once it is made. */
+  open?: boolean;
 }
 
 /** Parts the user picks: the page learns only what was chosen. */

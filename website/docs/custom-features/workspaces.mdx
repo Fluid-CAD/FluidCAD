@@ -142,7 +142,7 @@ One list for the package. Every workspace of it gets the same.
 | (none) | Draw in its frame, drive its title bar buttons, close itself, keep its own state, follow the theme, open the Export dialog on an output, read and write the [document](#documents) it was opened on, and ask the user to [pick parts](#parts-the-user-picks). |
 | `scene:read` | Be told of each render (the file on screen and each feature's id, type and name), ask any provider, take pictures of the model on screen and read its parameters. |
 | `selection` | See what the user points at and selects in the 3D view, clear the selection, light up faces and edges, and ask the user to click on the model. |
-| `files` | Keep [files of its own](#files) in two folders: `data/@acme/nest/` in the project, and the same in the user's FluidCAD folder. It can't read any other file. |
+| `files` | Keep [files of its own](#files) in two folders: `data/@acme/nest/` in the project, and the same in the user's FluidCAD folder. It can't read any other file. Make new [documents](#making-documents) of the package's own kinds. |
 
 `source:write` and `network` are reserved names: declaring one stops packing.
 
@@ -261,6 +261,7 @@ FluidCAD sets the app's colour variables (`--color-base-100`, `--color-base-cont
 | `session.get(key, fallback)` / `session.set(key, value)` | Values kept for the model file on screen. |
 | `command(id).set({ pressed, hidden })` | Changes how a title bar button looks. |
 | `document.read()` / `document.write(text)` | The [document](#documents) the workspace was opened on. |
+| `documents.create(options)` | A [new document](#making-documents) of the package's own kinds. |
 | `parts.pick(options)`, `parts.describe(part)`, `parts.picked()`, `parts.forget(parts)` | [Parts the user picks](#parts-the-user-picks). |
 | `model.screenshot(options)`, `model.parameters()`, `model.build(options)` | [Pictures, parameters and builds](#pictures-parameters-and-builds). |
 | `theme`, `layout` | As last told: `{ name, scheme, vars }` and `{ stacked }`. |
@@ -289,6 +290,7 @@ A workspace already open hears the `show` event instead.
 | `model.pick` | `{ hint }` → `{ pick }` | `selection` |
 | `model.endPick` | `{ pick }` | `selection` |
 | `document.read`, `document.write` | → `{ text }`; `{ text }` | |
+| `documents.create` | `{ id, name, text, open? }` → `{ path }` | `files` |
 | `parts.pick`, `parts.describe`, `parts.picked`, `parts.forget` | [below](#parts-the-user-picks) | |
 | `model.screenshot`, `model.parameters` | [below](#pictures-parameters-and-builds) | `scene:read` |
 | `model.build`, `model.release` | [below](#building-off-screen) | |
@@ -479,6 +481,28 @@ A package can declare a kind of file that opens one of its workspaces: a nesting
 - A document about a model (`import`, `field`) opens a `split` workspace, and FluidCAD puts that model on screen beside it. A document about no model opens a `full` workspace, in the model's place. The other pairings stop packing.
 - `document.read()` resolves to `{ text }`, and `document.write(text)` saves the file as the editor does, up to 8 MB. They reach that one file only, and are refused in a workspace no document opened.
 - Two packages can't take the same suffix. The first keeps it.
+
+### Making documents
+
+With the `files` permission, a page makes new documents of its package's own kinds: a quote saved from the workspace, a nesting job.
+
+```js
+const { path } = await window.fluidcad.workspace.documents.create({
+  id: 'quote',
+  name: 'bench',
+  text: JSON.stringify({ model: 'shop/bench.part.js', total: 42 }),
+  open: true,
+});
+// path: 'shop/bench.quote.json'
+```
+
+- `id` is one of the package's documents, by its plain id. A kind of another package, or of none, is refused.
+- The file is `<name><suffix>`, in the folder of the model on screen, or at the project's root with none. `name` is a file's name without the suffix and without a folder: at most 100 characters, none of `/ \ : * ? " < > |`, not starting with a dot.
+- A name that is taken gets a number before the suffix: `bench-2.quote.json`. No file is ever replaced.
+- `text` is the whole file, at most 8 MB. A `.json` kind's text must be JSON.
+- It resolves to `{ path }`, the file's path from the project's root.
+- `open: true` then opens its tab, which opens the kind's workspace on it, as opening it from the file list does.
+- To change the file later, open it: `document.write` saves the document a workspace was opened on.
 
 ## Trying it
 

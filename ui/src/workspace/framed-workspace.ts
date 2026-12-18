@@ -1,7 +1,8 @@
 import type { LiveHighlightEntry } from '../scene/live-highlight';
 import type { GlobalParamsSnapshot, SceneObjectRender, SubSelection, UIConfigurations, UIParamDefinition } from '../types';
 import {
-  FRAME_API_VERSION, FRAME_EVENTS, FRAME_FILE_PATH_MAX_CHARS, FRAME_FILE_SCOPES, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS,
+  FRAME_API_VERSION, FRAME_DOCUMENT_NAME_MAX_CHARS, FRAME_EVENTS, FRAME_FILE_PATH_MAX_CHARS, FRAME_FILE_SCOPES, FRAME_HANDLE_METHODS,
+  FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS,
   FRAME_ID_MAX_CHARS, FRAME_KEY_MAX_CHARS, FRAME_MAX_ARGS_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_FILE_BYTES, FRAME_MAX_HIGHLIGHTS,
   FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS,
   FRAME_MAX_MODEL_QUERIES, FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES,
@@ -31,6 +32,26 @@ import { SandboxedFrame } from './sandboxed-frame';
 export type FramedWorkspaceDocuments = {
   read(absPath: string): Promise<string>;
   write(absPath: string, text: string): Promise<void>;
+};
+
+/**
+ * How the page makes documents of the kinds the workspace's own package
+ * declares (`documents.create`, WP D3), bound to that package as
+ * {@link FramedWorkspacePackageData} is: the frame names a kind by its plain
+ * id, never a package.
+ */
+export type FramedWorkspaceNewDocuments = {
+  /** The suffix of the package's own document kind `id` (`quote` → `.quote.json`); null when it declares none such, or the page does not use it. */
+  suffixOf(id: string): string | null;
+  /**
+   * Make the file at `path`, from the project's root, holding `text`:
+   * numbered before its suffix when the name is taken
+   * (`bench-2.quote.json`), never over another file. Resolves to the file
+   * made; rejects with a sentence the frame is told.
+   */
+  create(path: string, text: string): Promise<{ path: string; absPath: string }>;
+  /** Open the file's tab and make it active, as the file list does: its kind's workspace opens on it. */
+  open(absPath: string): void;
 };
 
 /** One entry of a folder of the package's own, as the page reads it: a path from the package's folder. */
@@ -138,6 +159,11 @@ export type FramedWorkspaceDeps = {
    */
   data?: FramedWorkspacePackageData;
   /**
+   * Making documents of the package's own kinds (WP D3), for a workspace
+   * granted `files`; absent, `documents.create` is refused.
+   */
+  newDocuments?: FramedWorkspaceNewDocuments;
+  /**
    * The part picker and the descriptions of picks (WP 5.10); absent,
    * `parts.pick` and `parts.describe` are refused and a title bar button
    * that opens the picker does nothing.
@@ -205,6 +231,10 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /** A file's type as a `data:` URL may carry it: `image/png`, `image/svg+xml`. */
 const MEDIA_TYPE = /^[a-z]+\/[a-z0-9.+-]+$/;
+
+/** What a document's name may not hold: a folder's separator, what Windows refuses in a name, control characters. */
+// eslint-disable-next-line no-control-regex
+const DOCUMENT_NAME_REFUSED = /[\/\\:*?"<>|\u0000-\u001f\u007f]/;
 
 /** The view an off-screen model's picture looks from when none is named: it has no user's view to take. */
 const MODEL_PICTURE_VIEW: FrameViewName = 'iso-ftr';
@@ -312,7 +342,9 @@ type FrameLife = {
  * package: the frame never names one. The writes and removals of one file
  * are made one after the other, past the frame's life; a change on disk of
  * the folder is told as `files-changed`, but for the echo of the frame's own
- * writes ({@link filesChanged}).
+ * writes ({@link filesChanged}). It makes documents of its package's own
+ * kinds too (`documents.create`, WP D3), beside the model on screen, through
+ * what the page lends ({@link FramedWorkspaceNewDocuments}).
  *
  * A workspace a document's tab opened reads and writes that one file
  * (`document.read`, `document.write`), and no other: the frame is built for
@@ -622,6 +654,54 @@ export class FramedWorkspace implements WorkspaceInstance {
         () => ({}),
         (err) => {
           throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'The document could not be written.'));
+        },
+      );
+    },
+    'documents.create': (workspace, params, life) => {
+      const { id, name, text, open } = FramedWorkspace.record(params, ['id', 'name', 'text', 'open']);
+      if (!FramedWorkspace.isId(id)) {
+        throw new FrameRefusal('bad-params', `documents.create: "id" is the id of one of the package's kinds of document, a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
+      }
+      if (!FramedWorkspace.isDocumentName(name)) {
+        throw new FrameRefusal('bad-params', `documents.create: "name" is a file's name without its suffix, 1 to ${FRAME_DOCUMENT_NAME_MAX_CHARS} characters, in no folder: no / \\ : * ? " < > |, not starting with a dot nor ending with a dot or a space.`);
+      }
+      if (typeof text !== 'string') {
+        throw new FrameRefusal('bad-params', 'documents.create: "text" is the document\'s whole text, a string.');
+      }
+      if (new TextEncoder().encode(text).length > FRAME_MAX_DOCUMENT_BYTES) {
+        throw new FrameRefusal('bad-params', `documents.create: "text" is at most ${FRAME_MAX_DOCUMENT_BYTES} bytes as UTF-8.`);
+      }
+      if (open !== undefined && typeof open !== 'boolean') {
+        throw new FrameRefusal('bad-params', 'documents.create: "open" is true or false.');
+      }
+      const documents = workspace.deps.newDocuments;
+      if (!documents) {
+        throw new FrameRefusal('failed', 'documents.create: this workspace cannot make documents here.');
+      }
+      const suffix = documents.suffixOf(id);
+      if (suffix === null) {
+        throw new FrameRefusal('bad-params', `documents.create: the package has no kind of document "${id}" here.`);
+      }
+      if (suffix.endsWith('.json')) {
+        try {
+          JSON.parse(text);
+        } catch (err) {
+          throw new FrameRefusal('bad-params', `documents.create: a ${suffix} file holds JSON, and "text" is not JSON: ${FramedWorkspace.reasonOf(err, 'it does not parse')}`);
+        }
+      }
+      const path = `${workspace.sceneFolder()}${name}${suffix}`;
+      return documents.create(path, text).then(
+        (made) => ({
+          result: { path: workspace.deps.relativePath(made.absPath) ?? made.path },
+          // The tab opens once the frame has the path, and only while the frame that asked is still up.
+          after: open === true ? () => {
+            if (life.frame.live) {
+              documents.open(made.absPath);
+            }
+          } : undefined,
+        }),
+        (err) => {
+          throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'The document could not be made.'));
         },
       );
     },
@@ -1873,6 +1953,28 @@ export class FramedWorkspace implements WorkspaceInstance {
       throw new FrameRefusal('failed', `${method}: the document this workspace was opened on is no longer open.`);
     }
     return { file: life.document, documents };
+  }
+
+  /**
+   * The folder of the model on screen, from the project's root with a
+   * trailing slash (`shop/`), where `documents.create` makes a document;
+   * empty, the project's root, with no model or one outside the project.
+   */
+  private sceneFolder(): string {
+    const file = this.deps.sceneFile();
+    const path = file === null ? null : this.deps.relativePath(file);
+    const slash = path?.lastIndexOf('/') ?? -1;
+    return path && slash > 0 ? path.slice(0, slash + 1) : '';
+  }
+
+  /**
+   * Whether `name` may name a new document, its kind's suffix put after it:
+   * a base name, no folder, nothing a file system refuses (`/ \ : * ? " < > |`,
+   * control characters), not hidden, and not ending in what Windows drops.
+   */
+  private static isDocumentName(name: unknown): name is string {
+    return typeof name === 'string' && name.length > 0 && name.length <= FRAME_DOCUMENT_NAME_MAX_CHARS
+      && !DOCUMENT_NAME_REFUSED.test(name) && !name.startsWith('.') && !/[. ]$/.test(name) && name.trim() !== '';
   }
 
   /** The folders of the workspace's own package, as the page lends them; refused when it lends none. */

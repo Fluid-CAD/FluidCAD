@@ -17,6 +17,7 @@
 //   workspace.command(id).set({ pressed, hidden })
 //   workspace.document.read()          a promise of { text }: the file whose tab opened the workspace
 //   workspace.document.write(text)     a promise; puts `text` in that file, as the editor saves it
+//   workspace.documents.create(options)  a promise of { path }: a new document of one of the package's own kinds
 //   workspace.parts.pick(options)      a promise of { picked: [{ path, exportName, kind, name, quantity? }] }, or null
 //   workspace.parts.describe(part)     a promise of a picked part's parameters, configuration rows and picture
 //   workspace.parts.picked()           a promise of { picked: [...] }: the parts the workspace may use now, as parts.pick answered them
@@ -38,6 +39,10 @@
 // document's tab opened (a file of a kind its package declares) is shown
 // { document, subject }, each a path from the project's root, and reads
 // and writes that one file with workspace.document; any other workspace is refused.
+// One with "files" makes new documents of its package's own kinds with
+// workspace.documents.create({ id, name, text, open }): the file <name><suffix>
+// beside the model on screen, numbered when the name is taken, never over
+// another; `open: true` opens its tab, and so the kind's workspace on it.
 //
 // A workspace with "files" keeps files of its package's own, in two folders and
 // nowhere else: scope 'project' is data/@scope/name/ in the project, committed
@@ -378,6 +383,11 @@
       },
       write: function (text) {
         return request('document.write', { text: text });
+      }
+    },
+    documents: {
+      create: function (options) {
+        return request('documents.create', options);
       }
     },
     parts: {

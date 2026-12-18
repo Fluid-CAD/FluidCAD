@@ -1,7 +1,7 @@
 ---
 id: concepts/providers-and-outputs
 title: "Providers and outputs — questions a package answers about any model, and the files it writes from the answers"
-summary: "A provider is a named question the engine answers about the rendered scene (defineProvider: id, compute(context, args), args, fact, dispose), its answer plain JSON; an output is a kind of file written from one provider's answer (defineOutput: id, title, formats, from, write, options, scenes), offered by the Export dialog, fluidcad export <format> --output <id>, and the MCP export tool. Both come from fluidcad/sdk and live in a package's providers/ folder as *.provider.js modules that export them; the engine registers what they export, keyed by the package name (@acme/parts-summary:parts), and loads them whenever a project that can use the package is open (pins, the newest library version not pinned, the open package), so a model never imports them. Errors: ProviderArgsError (a 400 in the asker's words), OutputRefusal (400 or 422). A provider reads scene.getAllSceneObjects(), getParent(), getType(), getName(), getShapes(undefined, 'solid'), scene.unit (unstable) and measures with fluidcad/sdk/kernel; it cannot read assembly instances, the scene's kind, another provider's answer, or volume. A package with providers packs with minEngine 0.2.0 or later."
+summary: "A provider is a named question the engine answers about the rendered scene (defineProvider: id, compute(context, args), args, fact, dispose), its answer plain JSON; an output is a kind of file written from one provider's answer (defineOutput: id, title, formats, from, write, options, scenes), offered by the Export dialog, fluidcad export <format> --output <id>, and the MCP export tool. Both come from fluidcad/sdk and live in a package's providers/ folder as *.provider.js modules that export them; the engine registers what they export, keyed by the package name (@acme/parts-summary:parts), and loads them whenever a project that can use the package is open (pins, the newest library version not pinned, the open package), so a model never imports them. Errors: ProviderArgsError (a 400 in the asker's words), OutputRefusal (400 or 422). A provider reads context.model (ProviderModel: kind 'part' | 'assembly', unit, parts() with id, name, file, material, properties, configuration and solids, solids() outside every part, an assembly's instances() and occurrences()) and measures with fluidcad/sdk/kernel; context.scene is the engine's scene, unstable. It cannot read instance poses, another provider's answer, volume, or a material's name and density. A package with providers packs with minEngine 0.2.0 or later; one that reads context.model needs 0.3.0."
 tags: [concept, sdk, package, provider, output, export, query, csv]
 seeAlso: [api/define-provider, api/define-output, concepts/packages, concepts/custom-features, concepts/flat-pattern, api/sdk-kernel, api/sdk-occt, concepts/units]
 ---
@@ -71,24 +71,24 @@ export const parts = defineProvider({
     if (part !== undefined && typeof part !== 'string') throw new ProviderArgsError('part must be the name of one part.');
     return part === undefined ? {} : { part };
   },
-  compute({ scene, unit }, args) {               // unit: what the answer's lengths are in
+  compute({ model, unit }, args) {               // unit: what the answer's lengths are in
+    const counts = new Map();                    // an assembly's instances of each part
+    for (const instance of model.instances()) counts.set(instance.part, (counts.get(instance.part) ?? 0) + 1);
     const rows = [];
-    for (const object of scene.getAllSceneObjects()) {
-      if (object.getParent() !== null || object.getType() !== 'part') continue;
-      const solids = object.getShapes(undefined, 'solid');
-      if (solids.length === 0) continue;
-      const box = ShapeOps.unionBoundingBoxes(solids.map((solid) => ShapeOps.getExactBoundingBox(solid)));
+    for (const part of model.parts()) {          // a part file's part()s; an assembly's parts, each once
+      if (part.solids.length === 0) continue;
+      const box = ShapeOps.unionBoundingBoxes(part.solids.map((solid) => ShapeOps.getExactBoundingBox(solid)));
       const size = [box.maxX - box.minX, box.maxY - box.minY, box.maxZ - box.minZ]
-        .map((value) => round(convertLength(value, scene.unit, unit)));
-      rows.push({ name: object.getName(), solids: solids.length, size });
+        .map((value) => round(convertLength(value, model.unit, unit)));
+      rows.push({ name: part.name, count: counts.get(part) ?? 1, solids: part.solids.length, size });
     }
     if (args.part === undefined) return rows;
     const found = rows.filter((row) => row.name === args.part);
     if (found.length === 0) throw new ProviderArgsError(`No part "${args.part}" holds a solid. The parts are: ${rows.map((row) => row.name).join(', ')}.`);
     return found;
   },
-  fact(scene) {                                  // after every render: only look
-    return scene.getAllSceneObjects().some((object) => object.getParent() === null && object.getShapes(undefined, 'solid').length > 0);
+  fact(scene, model) {                           // after every render: only look
+    return model.solids().length > 0 || model.parts().some((part) => part.solids.length > 0);
   },
 });
 
@@ -97,7 +97,6 @@ export const partsTable = defineOutput({
   title: 'Parts table',
   formats: ['csv', 'json'],
   from: parts,                                   // one of this package's own providers
-  scenes: ['part'],
   options: { decimals: { type: 'integer', default: 2, min: 0, max: 6, label: 'Decimals', formats: ['csv'] } },
   write(rows, options, format, { unit, baseName }) {
     if (rows.length === 0) throw new OutputRefusal('This model holds no solid, so the parts table would be empty.', 422);
@@ -105,16 +104,17 @@ export const partsTable = defineOutput({
       return { files: [{ fileName: `${baseName}-parts.json`, data: JSON.stringify({ unit, parts: rows }), mime: 'application/json' }] };
     }
     const decimals = options.decimals ?? 2;      // an option the request left out is absent
-    const lines = [`part,solids,x (${unit}),y (${unit}),z (${unit})`,
-      ...rows.map((row) => [row.name, row.solids, ...row.size.map((v) => v.toFixed(decimals))].join(','))];
+    const lines = [`part,count,solids,x (${unit}),y (${unit}),z (${unit})`,
+      ...rows.map((row) => [row.name, row.count, row.solids, ...row.size.map((v) => v.toFixed(decimals))].join(','))];
     return { files: [{ fileName: `${baseName}-parts.csv`, data: `${lines.join('\n')}\n`, mime: 'text/csv' }], info: { parts: rows.length } };
   },
 });
 ```
 
 The repository keeps the full module (rows with `min`, `max` and `size`, a
-"Model" row for solids outside every `part()`, CSV quoting) as a tested
-fixture package: `server/tests/fixtures/parts-summary-project/`.
+"Model" row for solids outside every `part()`, a part's configuration in its
+row's name, CSV quoting) as a tested fixture package:
+`server/tests/fixtures/parts-summary-project/`.
 
 ## Asking and writing
 
@@ -130,7 +130,7 @@ fixture package: `server/tests/fixtures/parts-summary-project/`.
   arguments; `compute` runs again only when the model renders again.
 - The engine asks in the scene's unit. An output run may ask for another
   (`unit` in its request), so a provider converts every length from
-  `scene.unit` to `context.unit` ([[concepts/units]]).
+  `model.unit` to `context.unit` ([[concepts/units]]).
 - `ProviderArgsError` is a refusal of the request (400) in the asker's
   words; any other error from `compute` fails that query only.
   `OutputRefusal(message, 400 | 422, details?)` is a request that doesn't
@@ -138,35 +138,53 @@ fixture package: `server/tests/fixtures/parts-summary-project/`.
 
 ## What a provider can read
 
-`context.scene` is the engine's scene, unstable like the kernel
-([[api/sdk-kernel]]). What a provider can rely on today:
+`context.model` (`ProviderModel`, types from `fluidcad/sdk`) is the rendered
+model, read-only, the same for every provider asked about one render; each
+list is worked out once, when first asked. `fact(scene, model)` is told the
+same model.
 
-| member | gives |
-|---|---|
-| `scene.getAllSceneObjects()` | every object the render made, in model order, the statements inside each `part()` included |
-| `scene.unit` | the unit the geometry is in |
-| `object.getParent()` | the container (`part()`, sketch) a statement sits in; `null` at the top level |
-| `object.getType()` | `'part'` for a `part()`; the statement's type otherwise (`'extrude'`, `'sketch'`) |
-| `object.getName()` | a part's name |
-| `object.getShapes(undefined, 'solid')` | the kernel `Solid`s the object holds now; a part's are its statements' |
+```ts
+type ProviderModel = {
+  kind: 'part' | 'assembly';
+  unit: LengthUnit;                     // the geometry's unit; convert to context.unit
+  parts(): ProviderPart[];              // part file: each part(), model order; assembly: each part inserted, once, first-insert order
+  solids(): Solid[];                    // the solids outside every part() (a part file's loose extrudes)
+  instances(): ProviderInstance[];      // assembly: every inserted part, nested and replicas included, insert order; [] for a part file
+  occurrences(): ProviderOccurrence[];  // assembly: every inserted sub-assembly, parent first; [] for a part file
+};
+type ProviderPart = {
+  id: string;                           // the part's id in this render
+  name: string;                         // part('Plate', …)
+  file: string | null;                  // from the project's root, 'parts/plate.part.js'; null outside the project
+  material: string | null;              // .material(id)
+  properties: Record<string, JsonValue>;   // property() values by name; {} for none
+  configuration: string | null;         // assembly: the configuration insert(def, 'Long') built it from; null for the literals and in a part file
+  solids: Solid[];                      // now, after every later feature, in the part's own frame
+};
+type ProviderInstance = { id: string; name: string; owner: string; part: ProviderPart; replica: boolean };
+//   owner: the occurrence it sits in ('asm-0'), '' at the top; part: the same object parts() lists
+type ProviderOccurrence = { id: string; name: string; assembly: string; parent: string };
+//   assembly: the assembly('Drawer', …) name; parent: the occurrence it sits in, '' at the top
+```
 
-`fluidcad/sdk/kernel` measures them: `ShapeOps.getExactBoundingBox(solid)`,
-`ShapeOps.unionBoundingBoxes(boxes)`. A provider never disposes a shape the
-scene holds.
+- An assembly's part is a part as one `insert()` built it: inserted with
+  other values (another configuration, other parameters) it is another
+  part. Count instances by `instance.part`.
+- The solids are kernel `Solid`s: `fluidcad/sdk/kernel` measures them
+  (`ShapeOps.getExactBoundingBox(solid)`, `ShapeOps.unionBoundingBoxes(boxes)`).
+  The model owns them: a provider never disposes one.
+- `context.scene` is still given: the engine's scene, unstable like the
+  kernel ([[api/sdk-kernel]]), for what the model does not reach.
 
 Not readable from a provider today:
 
-- **An assembly's instances.** On an assembly, `getAllSceneObjects()` lists
-  each inserted part once, in its own frame; how many times it is inserted,
-  where, and whether the scene is a part file or an assembly are not
-  readable (an output's `scenes` chooses where it is offered).
+- **Where an instance sits.** Instance poses and mates are not in the model.
 - **Another provider's answer.** `compute` gets no way to ask
   `flat-patterns`, and an output's `from` must be a provider of its own
   package: pack refuses one from elsewhere.
 - **Volume, area, mass.** The kernel doesn't measure them; raw OpenCascade
   ([[api/sdk-occt]]) does, at its risk.
-- A part's material, appearance or properties: the part holds them, but no
-  member for them is documented.
+- A material's name and density: a part's `material` is its id only.
 
 ## Packing
 
@@ -191,3 +209,7 @@ declare minEngine 0.1.0: providers/parts-summary.provider.js exports
 load. Set "minEngine" in the package block to 0.2.0 or later, then try
 again." With no `minEngine` and no `engine` pin, the packing engine is the
 `minEngine`; an engine older than 0.2.0 that packs is its own floor.
+
+**A provider that reads `context.model`** (or the model a `fact` is told)
+needs FluidCAD 0.3.0 (`SDK_MINOR` 3). Pack cannot tell from the module's
+exports, so the package block sets `"minEngine": "0.3.0"` itself.

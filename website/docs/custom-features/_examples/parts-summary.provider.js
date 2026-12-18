@@ -1,8 +1,8 @@
 // @screenshot skip
-// A parts summary: each part of the rendered model with its solids and the
-// box round them, asked by id, and that list written as a table from the
-// Export dialog. Built on fluidcad/sdk, fluidcad/sdk/kernel and
-// fluidcad/units alone.
+// A parts summary: each part of the rendered model with how many the model
+// holds, its solids and the box round them, asked by id, and that list
+// written as a table from the Export dialog. Built on fluidcad/sdk,
+// fluidcad/sdk/kernel and fluidcad/units alone.
 import { defineProvider, defineOutput, ProviderArgsError, OutputRefusal } from 'fluidcad/sdk';
 import { ShapeOps } from 'fluidcad/sdk/kernel';
 import { convertLength } from 'fluidcad/units';
@@ -15,27 +15,37 @@ function length(value, from, to) {
   return Math.round(convertLength(value, from, to) * 1e6) / 1e6;
 }
 
-/** One row: a name, how many solids it holds, and the box round them in `unit`. */
-function row(name, solids, sceneUnit, unit) {
+/** One row: a name, how many the model holds, how many solids it has, and the box round them in `unit`. */
+function row(name, count, solids, modelUnit, unit) {
   const box = ShapeOps.unionBoundingBoxes(solids.map((solid) => ShapeOps.getExactBoundingBox(solid)));
-  const min = [box.minX, box.minY, box.minZ].map((value) => length(value, sceneUnit, unit));
-  const max = [box.maxX, box.maxY, box.maxZ].map((value) => length(value, sceneUnit, unit));
-  return { name, solids: solids.length, min, max, size: max.map((value, axis) => Math.round((value - min[axis]) * 1e6) / 1e6) };
+  const min = [box.minX, box.minY, box.minZ].map((value) => length(value, modelUnit, unit));
+  const max = [box.maxX, box.maxY, box.maxZ].map((value) => length(value, modelUnit, unit));
+  return { name, count, solids: solids.length, min, max, size: max.map((value, axis) => Math.round((value - min[axis]) * 1e6) / 1e6) };
 }
 
 /**
- * Every top-level object of the scene: a part() is read as a whole (its
- * statements are its children), and anything else holds its own solids.
+ * What a row calls `part`: its name, with the configuration an assembly
+ * inserted it in (`Shelf (Long)`), and numbered when a row has that already
+ * (`Shelf 2`, the same part inserted with other values).
  */
-function topLevel(scene) {
-  return scene.getAllSceneObjects().filter((object) => object.getParent() === null);
+function nameOf(part, taken) {
+  const wanted = part.configuration === null ? part.name : `${part.name} (${part.configuration})`;
+  let name = wanted;
+  for (let n = 2; taken.has(name); n++) {
+    name = `${wanted} ${n}`;
+  }
+  taken.add(name);
+  return name;
 }
 
 /**
- * The parts of a rendered scene, in the order the model declares them: one
- * row per part() that holds a solid, then one row, "Model", for the solids
- * outside every part. Lengths are in `unit`, the unit the query asked for;
- * the scene's geometry is in its own unit (`scene.unit`).
+ * The parts of the rendered model (`context.model`), in the order it
+ * declares or inserts them: one row per part that holds a solid, with how
+ * many the model holds (one of each in a part file, its instances in an
+ * assembly), then one row, "Model", for the solids outside every part. An
+ * assembly's part is measured once, in its own frame. Lengths are in
+ * `unit`, the unit the query asked for; the model's geometry is in its own
+ * (`model.unit`).
  */
 export const parts = defineProvider({
   id: 'parts',
@@ -59,19 +69,20 @@ export const parts = defineProvider({
     return part === undefined ? {} : { part };
   },
 
-  compute({ scene, unit }, args) {
+  compute({ model, unit }, args) {
+    const counts = new Map();
+    for (const instance of model.instances()) {
+      counts.set(instance.part, (counts.get(instance.part) ?? 0) + 1);
+    }
     const rows = [];
-    const loose = new Set();
-    for (const object of topLevel(scene)) {
-      const solids = object.getShapes(undefined, 'solid');
-      if (object.getType() !== 'part') {
-        solids.forEach((solid) => loose.add(solid));
-      } else if (solids.length > 0) {
-        rows.push(row(object.getName(), solids, scene.unit, unit));
+    const taken = new Set();
+    for (const part of model.parts()) {
+      if (part.solids.length > 0) {
+        rows.push(row(nameOf(part, taken), counts.get(part) ?? 1, part.solids, model.unit, unit));
       }
     }
-    if (loose.size > 0) {
-      rows.push(row(MODEL, [...loose], scene.unit, unit));
+    if (model.solids().length > 0) {
+      rows.push(row(MODEL, 1, model.solids(), model.unit, unit));
     }
     if (args.part === undefined) {
       return rows;
@@ -85,9 +96,9 @@ export const parts = defineProvider({
     return found;
   },
 
-  /** Whether the scene holds a solid: told after every render, so it only looks. */
-  fact(scene) {
-    return topLevel(scene).some((object) => object.getShapes(undefined, 'solid').length > 0);
+  /** Whether the model holds a solid: told after every render, so it only looks. */
+  fact(scene, model) {
+    return model.solids().length > 0 || model.parts().some((part) => part.solids.length > 0);
   },
 });
 
@@ -101,10 +112,9 @@ function cell(value) {
 export const partsTable = defineOutput({
   id: 'parts-table',
   title: 'Parts table',
-  description: 'Each part with its solids and the size of the box round them, one row a part',
+  description: 'Each part with how many the model holds and the size of the box round it, one row a part',
   formats: ['csv', 'json'],
   from: parts,
-  scenes: ['part'],
   options: {
     decimals: {
       type: 'integer', default: 2, min: 0, max: 6, label: 'Decimals',
@@ -124,8 +134,8 @@ export const partsTable = defineOutput({
     }
     const decimals = options.decimals ?? 2;
     const lines = [
-      ['part', 'solids', `x (${unit})`, `y (${unit})`, `z (${unit})`].join(','),
-      ...rows.map((entry) => [cell(entry.name), entry.solids, ...entry.size.map((value) => value.toFixed(decimals))].join(',')),
+      ['part', 'count', 'solids', `x (${unit})`, `y (${unit})`, `z (${unit})`].join(','),
+      ...rows.map((entry) => [cell(entry.name), entry.count, entry.solids, ...entry.size.map((value) => value.toFixed(decimals))].join(',')),
     ];
     return {
       files: [{ fileName: `${baseName}-parts.csv`, data: `${lines.join('\n')}\n`, mime: 'text/csv' }],

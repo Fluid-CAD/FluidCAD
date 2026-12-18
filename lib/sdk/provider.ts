@@ -2,9 +2,15 @@ import type { Scene } from "../rendering/scene.js";
 import type { LengthUnit } from "../units/units.js";
 import { FeatureKey } from "./feature-key.js";
 import { FeatureNamespaces } from "./feature-namespaces.js";
+import type { ProviderModel } from "./provider-model.js";
 
-/** What a provider computes from: the rendered scene, and the unit the answer's numbers are in. */
-export type ProviderContext = { scene: Scene; unit: LengthUnit };
+/**
+ * What a provider computes from: the rendered model, and the unit the
+ * answer's numbers are in. `model` is the documented, read-only view of it
+ * (its kind, parts, loose solids, instances and sub-assemblies); `scene` is
+ * the engine's own scene, unstable, for whatever the model does not reach.
+ */
+export type ProviderContext = { scene: Scene; unit: LengthUnit; model: ProviderModel };
 
 /**
  * What `defineProvider()` is told: a named question the engine answers
@@ -36,9 +42,10 @@ export type ProviderSpec<A, R> = {
    * every render as a scene fact named by the provider's id (`SceneFacts`),
    * which a workspace waits on with `when: '<id>'`. It runs after every render,
    * whether anyone asks the provider or not, so it must be cheap: look, do
-   * not compute the answer to find out. Left out, the provider adds no fact.
+   * not compute the answer to find out. `model` is the scene as `compute`'s
+   * context reads it. Left out, the provider adds no fact.
    */
-  fact?(scene: Scene): boolean;
+  fact?(scene: Scene, model: ProviderModel): boolean;
 };
 
 /**
@@ -192,9 +199,9 @@ export class Provider<A = unknown, R = unknown> {
     return this.spec.fact !== undefined;
   }
 
-  /** Whether the provider's fact holds of `scene`; false for a provider that tells none. */
-  factHolds(scene: Scene): boolean {
-    return this.spec.fact?.(scene) === true;
+  /** Whether the provider's fact holds of `scene`, `model` its provider model; false for a provider that tells none. */
+  factHolds(scene: Scene, model: ProviderModel): boolean {
+    return this.spec.fact?.(scene, model) === true;
   }
 }
 

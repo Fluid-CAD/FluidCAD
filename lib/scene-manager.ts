@@ -683,12 +683,14 @@ class SceneManager {
    * What provider `id` answers about `scene`, in the scene's unit, for
    * `args` as a query sent them (parsed JSON; left out for none). The
    * answer is kept until the scene is disposed, so asking again is cheap
-   * (`Providers.query`). Throws an `UnknownProviderError` for an id no
-   * provider has and a `ProviderArgsError` for arguments it refuses; a
-   * host tells them apart by `name`.
+   * (`Providers.query`). The provider's `context.model` reads part files
+   * from the project's root ({@link rootPath}). Throws an
+   * `UnknownProviderError` for an id no provider has and a
+   * `ProviderArgsError` for arguments it refuses; a host tells them apart
+   * by `name`.
    */
   query<T = unknown>(scene: Scene, id: string, args?: unknown): T {
-    return Providers.query(scene, scene.unit, id, args) as T;
+    return Providers.query(scene, scene.unit, id, args, { root: this.rootPath || null }) as T;
   }
 
   /**
@@ -699,7 +701,7 @@ class SceneManager {
    * (`WorkspaceSpec.when`).
    */
   facts(scene: Scene): string[] {
-    return SceneFacts.of(scene);
+    return SceneFacts.of(scene, { root: this.rootPath || null });
   }
 
   /** The ids a query may name, sorted. */
@@ -742,7 +744,7 @@ class SceneManager {
   runOutput(scene: Scene, id: string, request: OutputRunRequest): OutputRunOutcome {
     try {
       const { unit, ...run } = request;
-      return { ok: true, ...Outputs.run(scene, unit ?? scene.unit, id, run) };
+      return { ok: true, ...Outputs.run(scene, unit ?? scene.unit, id, run, { root: this.rootPath || null }) };
     } catch (error) {
       if (error instanceof UnknownOutputError) {
         return { ok: false, status: 400, reason: error.message, details: { outputs: error.known } };

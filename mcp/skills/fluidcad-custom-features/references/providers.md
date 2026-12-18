@@ -22,12 +22,12 @@ import { convertLength } from 'fluidcad/units';
 export const parts = defineProvider({
   id: 'parts',                                       // asked for as '@acme/parts-summary:parts'
   args(raw) { /* parsed JSON or undefined → what compute takes; ProviderArgsError for what doesn't read */ },
-  compute({ scene, unit }, args) { /* plain JSON; lengths converted from scene.unit to unit */ },
-  fact(scene) { /* cheap: whether the scene holds anything it answers about */ },
+  compute({ model, unit }, args) { /* plain JSON from model.parts() and friends; lengths converted from model.unit to unit */ },
+  fact(scene, model) { /* cheap: whether the model holds anything it answers about */ },
 });
 
 export const partsTable = defineOutput({
-  id: 'parts-table', title: 'Parts table', formats: ['csv', 'json'], from: parts, scenes: ['part'],
+  id: 'parts-table', title: 'Parts table', formats: ['csv', 'json'], from: parts,
   options: { decimals: { type: 'integer', default: 2, min: 0, max: 6, label: 'Decimals', formats: ['csv'] } },
   write(rows, options, format, { unit, baseName }) {
     if (rows.length === 0) throw new OutputRefusal('This model holds no solid, so the parts table would be empty.', 422);
@@ -40,18 +40,24 @@ The repository's tested example is `server/tests/fixtures/parts-summary-project/
 
 ## What a provider can read
 
-The scene is the engine's own object and unstable, like the kernel. What works today:
+`context.model` is the rendered model, read-only (types `ProviderModel`, `ProviderPart`, `ProviderInstance`, `ProviderOccurrence` from `fluidcad/sdk`); `fact(scene, model)` is told the same one.
 
-- `scene.getAllSceneObjects()`: every object of the render in model order, statements inside a `part()` included. Keep `getParent() === null` for the top level.
-- `object.getType() === 'part'` for a `part()`, `object.getName()` its name, `object.getShapes(undefined, 'solid')` the solids it holds now. A solid outside every part sits on its own top-level statement.
-- `scene.unit`, the unit of the geometry. `context.unit` is the unit the answer is asked in: convert every length.
-- `ShapeOps.getExactBoundingBox(solid)` and `ShapeOps.unionBoundingBoxes(boxes)`; `getBoundingBox` is padded. Never dispose a scene's shape.
+- `model.kind`: `'part'` or `'assembly'`. `model.unit`: the unit of the geometry. `context.unit` is the unit the answer is asked in: convert every length.
+- `model.parts()`: a part file's `part()`s in model order; an assembly's parts, each once however often inserted, in the order first inserted. A part inserted with other values (a configuration, parameters) is another part. Each has `id`, `name`, `file` (from the project's root, `null` outside it), `material` (an id or `null`), `properties` (the `property()` values by name), `configuration` (in an assembly; `null` for the literals and in a part file) and `solids`, in the part's own frame.
+- `model.solids()`: the solids outside every `part()`.
+- `model.instances()`: an assembly's inserted parts, nested ones and replicas included: `{ id, name, owner, part, replica }`. `part` is the very object `parts()` lists, so count instances by it.
+- `model.occurrences()`: an assembly's sub-assemblies: `{ id, name, assembly, parent }`.
+- `ShapeOps.getExactBoundingBox(solid)` and `ShapeOps.unionBoundingBoxes(boxes)`; `getBoundingBox` is padded. Never dispose a solid of the model.
+- `context.scene` is the engine's own scene, unstable like the kernel: reach for it only for what the model lacks, and say so.
 
 What it can't, and what to tell the user instead of working around it:
 
-- **Assembly instances.** On an assembly the scene lists each inserted part once, in its own frame; counts and placements are not readable, nor whether the scene is an assembly. Set `scenes: ['part']` on an output that would be wrong there.
+- **Where an instance sits.** Poses and mates are not in the model.
 - **Another provider.** `compute` can't ask `flat-patterns`; an output writes only from its own package's providers.
 - **Volume, area, mass.** Not in the kernel. Raw OpenCascade (`fluidcad/sdk/occt`, `read_doc api/sdk-occt`) can, at its risk: say so before using it.
+- **A material's name or density.** A part's `material` is its id.
+
+A provider that reads `context.model` needs FluidCAD 0.3.0: set `"minEngine": "0.3.0"` in the package block, since pack cannot tell.
 
 ## Checks
 

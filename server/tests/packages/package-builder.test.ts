@@ -14,7 +14,7 @@ import { PackageName } from '../../src/packages/package-name.ts';
 import { PackageAuthoring } from '../../src/packages/package-authoring.ts';
 import { TreeHash } from '../../src/packages/tree-hash.ts';
 import { InProcessEngine } from '../../src/packages/in-process-engine.ts';
-import { WORKSPACE_API_SINCE, WORKSPACE_API_VERSION, SDK_MINOR_SINCE, SDK_SINCE } from '../../../lib/dist/sdk/version.js';
+import { WORKSPACE_API_SINCE, WORKSPACE_API_VERSION, SDK_REVISION_SINCE, SDK_SINCE } from '../../../lib/dist/sdk/version.js';
 import getSystemFonts from 'get-system-fonts';
 import * as fontkit from 'fontkit';
 
@@ -1672,7 +1672,9 @@ describe('providers/: pack evaluates a package\'s providers and outputs (workspa
     );
   });
 
-  it('refuses a minEngine older than the first FluidCAD that loads providers (SDK_MINOR_SINCE), naming the provider', async () => {
+  it('refuses a minEngine older than the first FluidCAD that loads providers (SDK_REVISION_SINCE[2]), naming the provider', async () => {
+    // The SDK revision that added providers: a later revision's additions do not raise their floor.
+    const PROVIDERS_SINCE = SDK_REVISION_SINCE[2];
     const packOn = (fluidcadVersion: string) => quietly(() => packPackage({ projectPath: ws, fluidcadVersion }));
     writeProviders();
     editPackage((block) => {
@@ -1682,12 +1684,12 @@ describe('providers/: pack evaluates a package\'s providers and outputs (workspa
     expect(error).toBeInstanceOf(PackageBuildError);
     expect(error.message).toBe(
       `@acme/kit can't declare minEngine 0.1.0: providers/sheets.provider.js exports 'sheets', a provider (defineProvider), ` +
-        `which FluidCAD ${SDK_MINOR_SINCE} is the first to load. Set "minEngine" in the package block to ${SDK_MINOR_SINCE} or later, then try again.`,
+        `which FluidCAD ${PROVIDERS_SINCE} is the first to load. Set "minEngine" in the package block to ${PROVIDERS_SINCE} or later, then try again.`,
     );
     editPackage((block) => {
-      block.minEngine = SDK_MINOR_SINCE;
+      block.minEngine = PROVIDERS_SINCE;
     });
-    expect((await packOn('9.0.0')).manifest.minEngine).toBe(SDK_MINOR_SINCE);
+    expect((await packOn('9.0.0')).manifest.minEngine).toBe(PROVIDERS_SINCE);
 
     // The same minEngine without providers is the package's own business.
     fs.rmSync(at('providers'), { recursive: true });
@@ -1697,7 +1699,7 @@ describe('providers/: pack evaluates a package\'s providers and outputs (workspa
     expect((await packOn('9.0.0')).manifest.minEngine).toBe('0.1.0');
   });
 
-  it('takes the packing engine as the providers\' floor when it is older than SDK_MINOR_SINCE: the oldest known to load them', async () => {
+  it('takes the packing engine as the providers\' floor when it is older than SDK_REVISION_SINCE[2]: the oldest known to load them', async () => {
     writeProviders();
     editPackage((block) => {
       block.minEngine = SDK_SINCE;

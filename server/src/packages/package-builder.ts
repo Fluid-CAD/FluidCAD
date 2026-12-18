@@ -230,9 +230,8 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  *    one of the package's own providers; and a workspace's `when` that is no
  *    core fact names one of its providers that tells a fact; and the
  *    package's `minEngine` is no older than the first FluidCAD that speaks
- *    the SDK revision that added providers (`SDK_REVISION_SINCE[2]`,
- *    `SDK_MINOR_SINCE`), or than the packing engine when that one is older
- *    still. The manifest lists them (`providers`, `outputs`), plain ids,
+ *    the SDK revision that added providers (`SDK_REVISION_SINCE[2]`), or
+ *    than the packing engine when that one is older still. The manifest lists them (`providers`, `outputs`), plain ids,
  *    only when there is one.
  *
  * Nothing is refused for missing documentation (DOC4). Two things are
@@ -601,7 +600,7 @@ export class PackageBuilder {
 
   /**
    * A package with providers runs on no engine older than the SDK revision
-   * that added them (`SDK_REVISION_SINCE[2]`, `SDK_MINOR_SINCE`) — or, when
+   * that added them (`SDK_REVISION_SINCE[2]`) — or, when
    * the packing engine is older still (a pre-release build), than that
    * engine (check 11). An older engine refuses such a package as a whole by
    * its `minEngine`, rather than loading its features and parts and leaving

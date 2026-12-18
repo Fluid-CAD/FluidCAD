@@ -3,7 +3,7 @@
   "package": {
     "name": "@acme/parts-summary",
     "version": "0.1.0",
-    "description": "Each part of a model with its solids and the box round them, and the list as a CSV or JSON table",
+    "description": "Each part of a model with how many it holds and the box round them, and the list as a CSV or JSON table",
     "license": "MIT",
     "keywords": ["summary", "parts", "export"]
   }

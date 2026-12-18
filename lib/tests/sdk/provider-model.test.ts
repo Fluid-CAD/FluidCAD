@@ -1,0 +1,247 @@
+// What a provider reads of the rendered model (`context.model`): in a part
+// file its parts and the solids outside every part, in an assembly its part
+// templates, each once, with its instances and sub-assemblies. The scenes
+// here are real renders, and the model is read the way a provider reads it,
+// through a query.
+
+import { describe, it, expect, afterEach } from "vitest";
+import { setupOC, render } from "../setup.js";
+import { getSceneManager } from "../../scene-manager.js";
+import type { Scene } from "../../rendering/scene.js";
+import sketch from "../../core/sketch.js";
+import extrude from "../../core/extrude.js";
+import select from "../../core/select.js";
+import part from "../../core/part.js";
+import param from "../../core/param.js";
+import property from "../../core/property.js";
+import configurations from "../../core/configurations.js";
+import assembly from "../../core/assembly.js";
+import insert from "../../core/insert.js";
+import connector from "../../core/connector.js";
+import mate from "../../core/mate.js";
+import replicate from "../../core/replicate.js";
+import { face } from "../../filters/index.js";
+import { testRect } from "../helpers/profiles.js";
+import { defineProvider, type ProviderContext } from "../../sdk/provider.js";
+import { Providers } from "../../sdk/provider-registry.js";
+import { ProviderModels, type ProviderModel } from "../../sdk/provider-model.js";
+import { ShapeOps } from "../../oc/shape-ops.js";
+
+const ROOT = "/ws";
+
+/** A provider that hands back the model it was given, so a test reads it as a provider does. */
+const modelOf = defineProvider<unknown, ProviderModel>({ id: "test-model", compute: ({ model }: ProviderContext) => model });
+
+/** The size of the box round `solids`, rounded. */
+function sizeOf(solids: readonly { getShape(): unknown }[]): number[] {
+  const box = ShapeOps.unionBoundingBoxes(solids.map(solid => ShapeOps.getExactBoundingBox(solid as never)));
+  return [box.maxX - box.minX, box.maxY - box.minY, box.maxZ - box.minZ].map(value => Math.round(value * 1e6) / 1e6);
+}
+
+/** A `w` × `d` × `h` block: a rectangle on XY, extruded. */
+function block(w: number, d: number, h: number): void {
+  sketch("xy", () => { testRect(w, d); });
+  extrude(h);
+}
+
+describe("the provider model", () => {
+  setupOC();
+
+  const unregisters: (() => void)[] = [];
+  function query(scene: Scene, root: string | null = ROOT): ProviderModel {
+    if (unregisters.length === 0) {
+      unregisters.push(Providers.register(modelOf));
+    }
+    return Providers.query(scene, scene.unit, modelOf.id, undefined, { root }) as ProviderModel;
+  }
+
+  afterEach(() => {
+    while (unregisters.length > 0) {
+      unregisters.pop()!();
+    }
+  });
+
+  describe("of a part file", () => {
+    /** Two parts, the plate in steel with two properties, and a block outside every part. */
+    function partFile(): Scene {
+      const scene = getSceneManager().startScene();
+      part("Plate", () => {
+        block(40, 20, 5);
+        property("Finish", "finish", "oak");
+        property("Holes", "holes", [6, 8]);
+      }).material("fluidcad-steel-1020").setSourceLocation({ filePath: `${ROOT}/parts/plate.part.js`, line: 3, column: 1 });
+      part("Pin", () => {
+        block(6, 6, 12);
+      });
+      block(10, 10, 30);
+      render();
+      return scene;
+    }
+
+    it("lists each part() with its solids, material, properties and file, and the solids outside every part", () => {
+      const model = query(partFile());
+      expect(model.kind).toBe("part");
+      const [plate, pin] = model.parts();
+      expect(model.parts()).toHaveLength(2);
+      expect(plate).toMatchObject({
+        name: "Plate",
+        file: "parts/plate.part.js",
+        material: "fluidcad-steel-1020",
+        properties: { finish: "oak", holes: [6, 8] },
+        configuration: null,
+      });
+      expect(plate.solids).toHaveLength(1);
+      expect(sizeOf(plate.solids)).toEqual([40, 20, 5]);
+      // A part with no location (written in no script) has no file, and no material or property.
+      expect(pin).toMatchObject({ name: "Pin", file: null, material: null, properties: {}, configuration: null });
+      expect(sizeOf(pin.solids)).toEqual([6, 6, 12]);
+
+      expect(model.solids()).toHaveLength(1);
+      expect(sizeOf(model.solids())).toEqual([10, 10, 30]);
+      expect(model.instances()).toEqual([]);
+      expect(model.occurrences()).toEqual([]);
+    });
+
+    it("names each part by its render's id and each solid by the id a page names it by", () => {
+      const scene = partFile();
+      const [plate] = query(scene).parts();
+      const object = scene.getAllSceneObjects().find(candidate => candidate.getType() === "part" && candidate.getParent() === null)!;
+      expect(plate.id).toBe(object.id);
+      expect(plate.solids[0].id).toBe(object.getShapes(undefined, "solid")[0].id);
+    });
+
+    it("is one model per scene, its lists worked out once, read-only", () => {
+      const scene = partFile();
+      const model = query(scene);
+      expect(ProviderModels.of(scene, ROOT)).toBe(model);
+      expect(model.parts()).toBe(model.parts());
+      expect(Object.isFrozen(model.parts())).toBe(true);
+      expect(Object.isFrozen(model.parts()[0])).toBe(true);
+      expect(Object.isFrozen(model.parts()[0].properties)).toBe(true);
+      expect(() => { (model.parts() as unknown[]).push(null); }).toThrow();
+    });
+
+    it("has no file for a part without a known project root, and the scene manager tells its own root", () => {
+      const scene = partFile();
+      expect(query(scene, null).parts()[0].file).toBeNull();
+
+      const manager = getSceneManager();
+      const before = manager.rootPath;
+      manager.rootPath = `${ROOT}/parts`;
+      try {
+        expect(manager.query<ProviderModel>(scene, modelOf.id).parts()[0].file).toBe("plate.part.js");
+      } finally {
+        manager.rootPath = before;
+      }
+    });
+  });
+
+  describe("of an assembly", () => {
+    /** A part with three seats along its top, for a block to sit on. */
+    function rail() {
+      return part("rail", () => {
+        block(100, 20, 10);
+        connector("s1", select(face().planar().onPlane("xy", 10))).offset(-30, 0, 0);
+        connector("s2", select(face().planar().onPlane("xy", 10)));
+        connector("s3", select(face().planar().onPlane("xy", 10))).offset(30, 0, 0);
+      }).material("fluidcad-aluminium-6061").setSourceLocation({ filePath: `${ROOT}/rail.part.js`, line: 1, column: 1 });
+    }
+
+    /** A block that sits on its bottom face, and comes in a long configuration. */
+    function seat() {
+      return part("seat", () => {
+        configurations({ Long: { Length: 40 } });
+        const length = param("Length", 20) as number;
+        block(length, 20, 10);
+        connector("bottom", select(face().planar().onPlane("xy", 0)));
+        property("Grain", "grain", "x");
+      }).setSourceLocation({ filePath: `${ROOT}/parts/seat.part.js`, line: 1, column: 1 });
+    }
+
+    /**
+     * A rail, a seat mated on it and replicated onto a second place, a long
+     * seat, and a drawer sub-assembly holding a knob and a sub-assembly of
+     * its own holding another seat.
+     */
+    function rig(): Scene {
+      getSceneManager().startScene();
+      const scene = getSceneManager().startAssemblyScene();
+      const railPart = rail();
+      const seatPart = seat();
+      const knob = part("knob", () => { block(5, 5, 5); });
+      const base = insert(railPart).grounded();
+      const first = insert(seatPart);
+      mate("fastened", first.connectors.bottom, base.connectors.s1);
+      replicate(first, [base.connectors.s1], [[base.connectors.s2]]);
+      insert(seatPart, "Long").name("long seat");
+      const inner = assembly("tray", () => ({ seat: insert(seatPart) }));
+      insert(assembly("drawer", () => ({ knob: insert(knob), tray: insert(inner) }))).name("top drawer");
+      render();
+      return scene;
+    }
+
+    it("lists each part template once, in the order first inserted, two configurations of a part as two", () => {
+      const model = query(rig());
+      expect(model.kind).toBe("assembly");
+      expect(model.parts().map(p => [p.name, p.configuration, p.file])).toEqual([
+        ["rail", null, "rail.part.js"],
+        ["seat", null, "parts/seat.part.js"],
+        ["seat", "Long", "parts/seat.part.js"],
+        ["knob", null, null],
+      ]);
+      const [railTemplate, seatTemplate, longSeat] = model.parts();
+      expect(railTemplate.material).toBe("fluidcad-aluminium-6061");
+      expect(seatTemplate.properties).toEqual({ grain: "x" });
+      // In the part's own frame: the template's solid, wherever an instance places it.
+      expect(sizeOf(seatTemplate.solids)).toEqual([20, 20, 10]);
+      expect(sizeOf(longSeat.solids)).toEqual([40, 20, 10]);
+      expect(seatTemplate.id).not.toBe(longSeat.id);
+      expect(model.solids()).toEqual([]);
+    });
+
+    it("lists every instance, nested ones and replicas included, each with the template it is of", () => {
+      const model = query(rig());
+      const [railTemplate, seatTemplate, longSeat, knob] = model.parts();
+      expect(model.instances().map(i => [i.id, i.name, i.owner, i.part.name, i.replica])).toEqual([
+        ["inst-0", "rail", "", "rail", false],
+        ["inst-1", "seat", "", "seat", false],
+        ["inst-2", "seat (2)", "", "seat", true],
+        ["inst-3", "long seat", "", "seat", false],
+        ["asm-0/inst-0", "knob", "asm-0", "knob", false],
+        ["asm-0/asm-0/inst-0", "seat", "asm-0/asm-0", "seat", false],
+      ]);
+      const parts = model.instances().map(i => i.part);
+      expect(parts).toEqual([railTemplate, seatTemplate, seatTemplate, longSeat, knob, seatTemplate]);
+      expect(parts[1]).toBe(seatTemplate);
+      expect(parts[5]).toBe(seatTemplate);
+    });
+
+    it("lists the sub-assemblies, a parent before its children", () => {
+      const model = query(rig());
+      expect(model.occurrences()).toEqual([
+        { id: "asm-0", name: "top drawer", assembly: "drawer", parent: "" },
+        { id: "asm-0/asm-0", name: "tray", assembly: "tray", parent: "asm-0" },
+      ]);
+    });
+
+    it("names each instance by the id the scene gives it", () => {
+      const scene = rig();
+      const ids = (scene as unknown as { getInstances(): { instanceId: string }[] }).getInstances().map(i => i.instanceId);
+      expect(query(scene).instances().map(i => i.id)).toEqual(ids);
+    });
+  });
+
+  describe("a part's file", () => {
+    it("is relative to the project's root, with forward slashes, and null outside it", () => {
+      expect(ProviderModels.relative("/ws/parts/plate.part.js", "/ws")).toBe("parts/plate.part.js");
+      expect(ProviderModels.relative("/ws/plate.part.js", "/ws/")).toBe("plate.part.js");
+      expect(ProviderModels.relative("virtual:live-render:/ws/plate.part.js", "/ws")).toBe("plate.part.js");
+      expect(ProviderModels.relative("C:\\proj\\parts\\plate.part.js", "c:/proj")).toBe("parts/plate.part.js");
+      expect(ProviderModels.relative("/ws2/plate.part.js", "/ws")).toBeNull();
+      expect(ProviderModels.relative("/elsewhere/plate.part.js", "/ws")).toBeNull();
+      expect(ProviderModels.relative("/ws", "/ws")).toBeNull();
+      expect(ProviderModels.relative("/ws/plate.part.js", null)).toBeNull();
+      expect(ProviderModels.relative(null, "/ws")).toBeNull();
+    });
+  });
+});

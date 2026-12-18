@@ -4,7 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import JSZip from 'jszip';
-import { WORKSPACE_API_SINCE, SDK_MINOR_SINCE } from '../../../lib/sdk/version.ts';
+import { WORKSPACE_API_SINCE, SDK_REVISION_SINCE } from '../../../lib/sdk/version.ts';
 import { Semver } from '../../src/packages/semver.ts';
 
 /**
@@ -372,7 +372,8 @@ describe('fluidcad pack', () => {
     // A package with providers needs the first FluidCAD that loads them, or the packing one when that is older.
     const config = JSON.parse(fs.readFileSync(path.join(project, 'fluidcad.json'), 'utf8'));
     const packing = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).version;
-    config.package.minEngine = Semver.compare(Semver.parse(packing)!, Semver.parse(SDK_MINOR_SINCE)!) < 0 ? packing : SDK_MINOR_SINCE;
+    const providersSince = SDK_REVISION_SINCE[2];
+    config.package.minEngine = Semver.compare(Semver.parse(packing)!, Semver.parse(providersSince)!) < 0 ? packing : providersSince;
     write('fluidcad.json', JSON.stringify(config, null, 2) + '\n');
     write('providers/sheets.provider.js', [
       "import { defineProvider, defineOutput } from 'fluidcad/sdk';",

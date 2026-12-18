@@ -716,6 +716,25 @@ describe('the host', () => {
     show('/ws/b.part.js');
     expect(workspaceOf()!.isOpen).toBe(false);
   });
+
+  it('one that declares follows: project stays open whatever model is on screen, and its memory names no model (WP F3)', async () => {
+    const show = (filePath: string) => host.handleSceneRendered({ rows: [], filePath, complete: true });
+    catalog = { workspaces: [sheetsWorkspace({ follows: 'project' })], commands: [] };
+    await refresh();
+    expect(workspaceOf()!.spec.follows).toBe('project');
+    show('/ws/bench.part.js');
+    launcher()!.run();
+    expect(workspaceOf()!.isOpen).toBe(true);
+    show('/ws/other.part.js');
+    expect(workspaceOf()!.isOpen).toBe(true);
+    expect(frame()).not.toBeNull();
+    expect(JSON.parse(localStorage.getItem(MEMORY_KEY)!)).toMatchObject({ open: true });
+    expect(JSON.parse(localStorage.getItem(MEMORY_KEY)!)).not.toHaveProperty('files');
+    // Left out, it follows the model.
+    catalog = { workspaces: [sheetsWorkspace()], commands: [] };
+    await refresh();
+    expect(workspaceOf()!.spec).not.toHaveProperty('follows');
+  });
 });
 
 describe('a package\'s workspace a document opens (WP 4.3)', () => {

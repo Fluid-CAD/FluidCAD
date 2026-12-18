@@ -32,7 +32,7 @@
  *
  * ```
  * { type: 'init', api: 1, token: '<random>', workspace: { id, title }, permissions: [],
- *   theme: { name, scheme, vars }, layout: { stacked }, state: {}, sessionValues: {}, show: { args },
+ *   theme: { name, scheme, vars }, layout: { stacked, maximized }, state: {}, sessionValues: {}, show: { args },
  *   scene?: { filePath, kind, facts, complete, activeRow, rows: [{ id, type, name, parentId }] } | null }
  * { type: 'response', id: 7, ok: true, result: <json> }
  * { type: 'response', id: 7, ok: false, error: { code: 'bad-params', message: '<sentence>' } }
@@ -81,7 +81,7 @@
  * data.query       { provider, args?, model } → the answer about a model the frame built, or null
  *
  * show            { args }
- * layout          { stacked }
+ * layout          { stacked, maximized }
  * theme           { name, scheme, vars }
  * command         { id }
  * state           { state }
@@ -462,7 +462,7 @@ export type FrameInit = {
   workspace: { id: string; title: string };
   permissions: WorkspacePermission[];
   theme: FrameTheme;
-  layout: { stacked: boolean };
+  layout: { stacked: boolean; maximized: boolean };
   /** What the workspace kept for the project, and for the model file on screen. */
   state: Record<string, unknown>;
   sessionValues: Record<string, unknown>;

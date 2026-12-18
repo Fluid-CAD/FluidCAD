@@ -279,9 +279,14 @@ export interface WorkspaceTheme {
   vars: Record<string, string>;
 }
 
-/** Where the workspace sits: beside the model, or under it on a narrow window (`stacked`). */
+/**
+ * Where the workspace sits: beside the model, or under it on a narrow window
+ * (`stacked`); in the model's place while the user has it maximized with the
+ * title bar's maximize button (`maximized`), which is FluidCAD's own.
+ */
 export interface WorkspaceLayout {
   stacked: boolean;
+  maximized: boolean;
 }
 
 /** A render, as a page with `scene:read` is told it. */

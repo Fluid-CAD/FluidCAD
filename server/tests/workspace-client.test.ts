@@ -270,8 +270,9 @@ describe('workspace-client.js', () => {
     tell(envelope({ type: 'event', name: 'command', data: { id: 'fit' } }));
     expect(commands).toHaveLength(1);
     expect(again).toHaveLength(2);
-    tell(envelope({ type: 'event', name: 'layout', data: { stacked: false } }));
-    expect(workspace.layout).toEqual({ stacked: false });
+    // The host's maximize button pressed: the page hears only how it is seated.
+    tell(envelope({ type: 'event', name: 'layout', data: { stacked: false, maximized: true } }));
+    expect(workspace.layout).toEqual({ stacked: false, maximized: true });
     tell(envelope({ type: 'event', name: 'state', data: { state: { fold: false, side: 'left' } } }));
     expect(workspace.state.get('side', null)).toBe('left');
     expect(workspace.state.get('fold', null)).toBe(false);

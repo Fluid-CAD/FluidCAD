@@ -394,7 +394,7 @@
       }
     },
     theme: null,
-    layout: { stacked: false }
+    layout: { stacked: false, maximized: false }
   };
   function init(data) {
     if (token !== null || typeof data.token !== 'string') {

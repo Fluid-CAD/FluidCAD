@@ -206,6 +206,37 @@ describe('PackageContributions.parse: the author\'s block', () => {
       .toBe('whose workspace "sheets" has a "slot" "bottom" that is not one of: split, full');
   });
 
+  it('reads what a split workspace follows, the model or the project, and refuses any other, and one on a full workspace (WP F3)', () => {
+    for (const follows of ['model', 'project']) {
+      const block = nest();
+      block.workspaces[0].follows = follows;
+      const parsed = PackageContributions.parse(block);
+      expect(parsed).toEqual({ contributions: { permissions: block.permissions, workspaces: block.workspaces, commands: block.commands } });
+    }
+    // Left out, nothing is filled in: the workspace follows the model.
+    const plain = PackageContributions.parse(nest());
+    expect('contributions' in plain && plain.contributions.workspaces[0]).not.toHaveProperty('follows');
+    expect(problem((b) => { b.workspaces[0].follows = 'document'; }))
+      .toBe('whose workspace "sheets" has a "follows" "document" that is not one of: model, project');
+    expect(problem((b) => { b.workspaces[0].follows = true; }))
+      .toBe('whose workspace "sheets" has a "follows" true that is not one of: model, project');
+    expect(documentProblem((b) => { b.workspaces[1].follows = 'project'; }))
+      .toBe('whose workspace "report" has a "follows" but sits in the model\'s place ("slot": "full"), which its document\'s tab opens and closes: '
+        + 'only a "split" workspace follows the model or the project');
+  });
+
+  it('read drops a follows it cannot read, and one on a full workspace, and keeps the workspace, which follows the model', () => {
+    const block = withDocuments();
+    block.workspaces[0].follows = 'project';
+    expect(PackageContributions.read(block).workspaces[0].follows).toBe('project');
+    block.workspaces[0].follows = 'document';
+    block.workspaces[1].follows = 'project';
+    const read = PackageContributions.read(block);
+    expect(read.workspaces.map((workspace) => workspace.id)).toEqual(['sheets', 'report']);
+    expect(read.workspaces[0]).not.toHaveProperty('follows');
+    expect(read.workspaces[1]).not.toHaveProperty('follows');
+  });
+
   it('refuses a scenes value other than part and assembly, and a when that is no core fact', () => {
     expect(problem((b) => { b.workspaces[0].scenes = ['part', 'drawing']; }))
       .toBe('whose workspace "sheets" has "scenes" that is not a list of: part, assembly');
@@ -284,7 +315,7 @@ describe('PackageContributions.parse: the author\'s block', () => {
 
   it('refuses a key it does not read, on a workspace, its split, a button and a command, and names the keys that are read', () => {
     expect(problem((b) => { b.workspaces[0].whenMising = 'No flat part.'; }))
-      .toBe('whose workspace "sheets" has a key "whenMising" that is not read (the keys are id, title, entry, slot, scenes, when, whenMissing, icon, split, rail, commands)');
+      .toBe('whose workspace "sheets" has a key "whenMising" that is not read (the keys are id, title, entry, slot, follows, scenes, when, whenMissing, icon, split, rail, commands)');
     expect(problem((b) => { b.workspaces[0].split.stacked = 0.4; }))
       .toBe('whose workspace "sheets" has a "split" key "stacked" that is not read (the keys are ratio, stackedRatio)');
     expect(problem((b) => { b.workspaces[0].commands[0].tooltip = 'Fit'; }))

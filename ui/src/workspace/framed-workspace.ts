@@ -708,7 +708,7 @@ export class FramedWorkspace implements WorkspaceInstance {
   private life: FrameLife | null = null;
   /** What the workspace was opened with last, as the frame is told it. */
   private showArgs: unknown = null;
-  private layout: WorkspaceLayout = { stacked: false };
+  private layout: WorkspaceLayout = { stacked: false, maximized: false };
   private helloTimer: ReturnType<typeof setTimeout> | null = null;
   private stopTheme: (() => void) | null = null;
   /** The last render as a frame is told it, kept while the workspace is closed so `init` carries it; null before the first, and always for a workspace that may not read the scene. */
@@ -814,7 +814,7 @@ export class FramedWorkspace implements WorkspaceInstance {
   }
 
   onLayout(layout: WorkspaceLayout): void {
-    this.layout = { stacked: layout.stacked === true };
+    this.layout = { stacked: layout.stacked === true, maximized: layout.maximized === true };
     this.tell('layout', this.layout);
   }
 

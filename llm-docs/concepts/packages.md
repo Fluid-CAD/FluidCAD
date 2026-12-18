@@ -658,11 +658,24 @@ declaration, the page and every method.
   will do. Call it in a click's handler; it needs no permission. A part of
   an installed package is refused: installed packages are read-only and
   have no tab.
+- **Which model it follows.** A `split` workspace follows the model by
+  default (`"follows": "model"`): it closes when another model comes on
+  screen, `model.open` included, unless it is open on that model too, and
+  its model back opens it again. `"follows": "project"` keeps it open
+  whatever model is on screen, for a workspace that works across several
+  models. `scenes` and `when` close either kind while the model doesn't
+  hold them.
 - **Title bar buttons.** A button's `label` is text shown beside the icon,
   and the button's name in **Find**. `"hidden": true` is a button that
   starts hidden: the page shows it with
   `command(id).set({ hidden: false })`, and each new page starts with it
   hidden again.
+- **Maximize.** Every `split` workspace's title bar has FluidCAD's
+  maximize button: the workspace takes the model's place until it is
+  pressed again or the workspace closes. Esc does the same while the
+  keyboard isn't in the page itself. FluidCAD remembers it with the
+  workspace's size. The page is never told of a press: it hears `layout`
+  with `{ stacked, maximized }`.
 - **Trying it.** In the package's own project, edit a file in `ui/`. The
   open workspace loads its page again by itself, 300 ms after the last
   change, so a build that writes several files (`vite build --watch`)

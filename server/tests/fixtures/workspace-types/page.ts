@@ -107,14 +107,15 @@ async function start(): Promise<void> {
   }
   const dark: boolean = workspace.theme !== null && workspace.theme.scheme === 'dark';
   const stacked: boolean = workspace.layout.stacked;
-  void [picture.png, globals, dark, stacked];
+  const maximized: boolean = workspace.layout.maximized;
+  void [picture.png, globals, dark, stacked, maximized];
   await workspace.close();
 }
 
 // Every event.
 const stops: (() => void)[] = [
   workspace.on('show', ({ args }) => void args),
-  workspace.on('layout', ({ stacked }) => void stacked),
+  workspace.on('layout', ({ stacked, maximized }) => void [stacked, maximized]),
   workspace.on('theme', ({ name, scheme, vars }) => void [name, scheme, vars['--color-base-100']]),
   workspace.on('command', ({ id }) => void id.toUpperCase()),
   workspace.on('state', ({ state }) => void state),

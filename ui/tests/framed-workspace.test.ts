@@ -638,7 +638,7 @@ describe('FramedWorkspace: the handshake', () => {
     workspace.dispose();
     await register(['selection', 'scene:read', 'network' as WorkspacePermission]);
     const own = open({ command: 'nest', args: { sheet: 2 } });
-    workspace.instance.onLayout({ stacked: true });
+    workspace.instance.onLayout({ stacked: true, maximized: true });
     say(own, envelope({ type: 'hello', api: 1 }));
     expect(sent).toHaveLength(1);
     const [init] = sent;
@@ -652,7 +652,7 @@ describe('FramedWorkspace: the handshake', () => {
       // Only the permissions there are, in the table's order.
       permissions: ['scene:read', 'selection'],
       theme: DARK,
-      layout: { stacked: true },
+      layout: { stacked: true, maximized: true },
       state: { fold: true },
       sessionValues: {},
       show: { args: { command: 'nest', args: { sheet: 2 } } },
@@ -1064,8 +1064,14 @@ describe('FramedWorkspace: events', () => {
     workspace.open({ sheet: 2 });
     expect(frame()!.contentWindow).toBe(own);
     expect(events('show')).toEqual([envelope({ type: 'event', name: 'show', data: { args: { sheet: 2 } } })]);
-    workspace.instance.onLayout({ stacked: true });
-    expect(events('layout')).toEqual([envelope({ type: 'event', name: 'layout', data: { stacked: true } })]);
+    workspace.instance.onLayout({ stacked: true, maximized: false });
+    expect(events('layout')).toEqual([envelope({ type: 'event', name: 'layout', data: { stacked: true, maximized: false } })]);
+    // The host's maximize button pressed: the frame hears only how it is seated now.
+    workspace.instance.onLayout({ stacked: true, maximized: true });
+    expect(events('layout')).toEqual([
+      envelope({ type: 'event', name: 'layout', data: { stacked: true, maximized: false } }),
+      envelope({ type: 'event', name: 'layout', data: { stacked: true, maximized: true } }),
+    ]);
     request(own, token, 'state.set', { key: 'fold', value: true });
     workspace.instance.onStateRestored();
     expect(events('state')).toEqual([envelope({ type: 'event', name: 'state', data: { state: { fold: true } } })]);
@@ -1258,7 +1264,7 @@ const PICKED_MODEL = { path: 'parts/bracket.part.js', exportName: 'bracket' };
 /** One case for every row of FRAME_EVENTS: what happens in the page that the event tells of. */
 const EVENT_CASES: Record<string, (own: Window, token: string) => void> = {
   show: () => workspace.open({ sheet: 2 }),
-  layout: () => workspace.instance.onLayout({ stacked: true }),
+  layout: () => workspace.instance.onLayout({ stacked: true, maximized: false }),
   theme: () => themeListeners.forEach(listener => listener(LIGHT)),
   command: () => ref<HTMLButtonElement>('fit').click(),
   state: () => workspace.instance.onStateRestored(),

@@ -1,4 +1,4 @@
-import { ICON_CLOSE } from '../ui/icons';
+import { ICON_CLOSE, ICON_MAXIMIZE, ICON_MINIMIZE } from '../ui/icons';
 import { iconImage } from '../ui/object-icons';
 import { TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE, TOOLBAR_BTN_LABEL } from '../ui/toolbar-styles';
 import type { CommandRegistry } from './commands';
@@ -12,6 +12,13 @@ const LABELLED_BUTTON = 'btn btn-ghost btn-xs shrink-0 gap-1 px-1.5 font-normal 
 export type WorkspaceFrameOptions = {
   /** What the close button does. */
   onClose?: () => void;
+  /**
+   * What the maximize button does: a `split` workspace with a title bar
+   * gets one, before the close button, when the host gives this. The host's
+   * own, like the close button: the workspace is never told of a press, only
+   * of how it is seated ({@link setMaximized}).
+   */
+  onMaximize?: () => void;
   /** The page's commands, which the buttons are drawn from. */
   registry?: CommandRegistry;
   /**
@@ -51,6 +58,10 @@ type ButtonView = {
  * With `chrome: 'none'` the frame is the body alone, with no surface of its
  * own: the workspace draws everything, its close button too.
  *
+ * A `split` workspace has a maximize button before its close button when the
+ * host asks for one ({@link WorkspaceFrameOptions.onMaximize}): the host's,
+ * as the close button is, never one of the workspace's commands.
+ *
  * A workspace of the `full` slot has no close button: it is a document tab's
  * content, and the tab is what opens and closes it. On a page with a
  * toolbar its buttons are not in its title bar either but toolbar cells,
@@ -65,6 +76,8 @@ export class WorkspaceFrame implements WorkspaceSurface {
   readonly tools: HTMLElement | null = null;
   /** The buttons, by their `data-ref`. */
   private readonly commands = new Map<string, FrameCommand | RegisteredButton>();
+  /** The host's maximize button; null for a workspace that has none. */
+  private readonly maximize: HTMLButtonElement | null = null;
   private readonly unsubscribe: () => void = () => {};
 
   /** The toolbar a workspace's commands name: `workspace:<workspace id>`. */
@@ -160,6 +173,14 @@ export class WorkspaceFrame implements WorkspaceSurface {
         this.commands.set(command.id, new FrameCommand(view, command.toggle === true));
       }
     }
+    if (spec.slot === 'split' && options.onMaximize) {
+      const { onMaximize } = options;
+      const maximize = WorkspaceFrame.button('workspace-maximize', '', { icon: ICON_MAXIMIZE });
+      maximize.button.addEventListener('click', () => onMaximize());
+      bar.appendChild(maximize.outer);
+      this.maximize = maximize.button;
+      this.setMaximized(false, true);
+    }
     if (spec.slot !== 'full') {
       const close = WorkspaceFrame.button('close', spec.closeTitle ?? `Close ${spec.title}`, { icon: ICON_CLOSE });
       close.button.addEventListener('click', () => onClose());
@@ -174,6 +195,25 @@ export class WorkspaceFrame implements WorkspaceSurface {
 
   setVisible(visible: boolean): void {
     this.root.classList.toggle('hidden', !visible);
+  }
+
+  /**
+   * Show the maximize button as the workspace is seated: in the model's
+   * place (pressed, its picture and tooltip saying it restores) or beside
+   * it; `available` false greys it, while a workspace in the `full` slot
+   * holds the model's place. Nothing for a frame without the button.
+   */
+  setMaximized(maximized: boolean, available: boolean): void {
+    const button = this.maximize;
+    if (!button) {
+      return;
+    }
+    button.innerHTML = '';
+    const look = maximized ? ICON_MINIMIZE : ICON_MAXIMIZE;
+    button.appendChild(WorkspaceFrame.picture({ icon: look }, '[&>svg]:size-4', ''));
+    button.title = maximized ? `Restore ${this.spec.title} beside the model (Esc)` : `Maximize ${this.spec.title}`;
+    button.setAttribute('aria-pressed', String(maximized));
+    button.disabled = !available;
   }
 
   command(id: string): WorkspaceCommand {

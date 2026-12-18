@@ -200,6 +200,7 @@ export class ContributedWorkspaces {
       id: entry.id,
       title: entry.title,
       slot: entry.slot === 'full' ? 'full' : 'split',
+      ...(entry.follows === 'project' ? { follows: 'project' } : {}),
       ...(entry.scenes !== undefined ? { scenes } : {}),
       ...(entry.when !== undefined ? { when: entry.when } : {}),
       ...(entry.whenMissing !== undefined ? { whenMissing: entry.whenMissing } : {}),

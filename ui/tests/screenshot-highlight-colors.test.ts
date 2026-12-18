@@ -85,3 +85,63 @@ describe('ScreenshotHighlightOverlay colours', () => {
     expect((overlays(scene).edges[0].material as LineMaterial).color.getHex()).toBe(themeColors.highlightColor.getHex());
   });
 });
+
+// A workspace's `model.highlight` lights a whole solid (docs/workspace-improvements-plan.md,
+// WP F1): every face of the shape's mesh, drawn as each face would be, in one
+// walk of the scene; another shape, a meta shape and another instance are left alone.
+describe('ScreenshotHighlightOverlay: a whole solid', () => {
+  /** The triangles a face overlay holds, as flat xyz triples. */
+  const triangles = (mesh: Mesh) => [...(mesh.geometry.getAttribute('position').array as Float32Array)];
+
+  it('draws every face of the shape: all the triangles of its face mesh, with no edge', () => {
+    const scene = new Scene();
+    scene.add(shape('s1'), shape('s2'));
+    const overlay = ScreenshotHighlightOverlay.build(scene, [{ shapeId: 's1', kind: 'solid', color: '#2f6ff0' }]);
+    const { faces, edges } = overlays(scene);
+    expect(edges).toHaveLength(0);
+    expect(faces).toHaveLength(1);
+    // Both faces of the quad (0 and 1), the six corners of its two triangles.
+    expect(triangles(faces[0])).toEqual([0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 0, 0, 10, 10, 0, 0, 10, 0]);
+    expect(faces[0].parent?.userData.shapeId).toBe('s1');
+    const material = faces[0].material as MeshBasicMaterial;
+    expect(material.color.getHex()).toBe(new Color('#2f6ff0').getHex());
+    expect(material.opacity).toBe(ScreenshotHighlightOverlay.COLORED_FACE_OPACITY);
+    expect(material.depthTest).toBe(false);
+    expect(overlay.bounds.isEmpty()).toBe(false);
+    overlay.dispose();
+    expect(overlays(scene).faces).toHaveLength(0);
+  });
+
+  it('lights the same triangles as every face of it named one by one', () => {
+    const scene = new Scene();
+    scene.add(shape('s1'));
+    const whole = ScreenshotHighlightOverlay.build(scene, [{ shapeId: 's1', kind: 'solid' }]);
+    const wholeTriangles = overlays(scene).faces.flatMap(triangles);
+    whole.dispose();
+    const each = ScreenshotHighlightOverlay.build(scene, [{ shapeId: 's1', kind: 'face', index: 0 }, { shapeId: 's1', kind: 'face', index: 1 }]);
+    expect(overlays(scene).faces.flatMap(triangles)).toEqual(wholeTriangles);
+    each.dispose();
+  });
+
+  it('looks in the instance it names, passes over meta shapes, and lights nothing for a shape the scene does not have', () => {
+    const scene = new Scene();
+    const first = new Group();
+    first.userData.instanceId = 'i1';
+    first.add(shape('s1'));
+    const second = new Group();
+    second.userData.instanceId = 'i2';
+    second.add(shape('s1'));
+    const meta = shape('m1');
+    meta.userData.isMetaShape = true;
+    scene.add(first, second, meta);
+    ScreenshotHighlightOverlay.build(scene, [{ shapeId: 's1', kind: 'solid', instanceId: 'i2' }]);
+    const { faces } = overlays(scene);
+    expect(faces).toHaveLength(1);
+    expect(faces[0].parent?.parent).toBe(second);
+    expect(overlays(scene).faces.every(face => face.parent?.parent !== first)).toBe(true);
+    const none = new Scene();
+    none.add(meta.clone());
+    ScreenshotHighlightOverlay.build(none, [{ shapeId: 'm1', kind: 'solid' }, { shapeId: 'no-such-shape', kind: 'solid' }]);
+    expect(overlays(none).faces).toHaveLength(0);
+  });
+});

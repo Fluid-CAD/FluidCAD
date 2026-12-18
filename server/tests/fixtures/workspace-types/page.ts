@@ -38,7 +38,7 @@ async function start(): Promise<void> {
   const face: 'face' | 'edge' = selected[0].sub.type;
   const instance: string | null = selected[0].instanceId;
   await workspace.request('selection.clear');
-  await workspace.request('model.highlight', { entries: [{ shapeId: 's1', kind: 'face', index: 0, color: '#e5484d', dim: true }] });
+  await workspace.request('model.highlight', { entries: [{ shapeId: 's1', kind: 'face', index: 0, color: '#e5484d', dim: true }, { shapeId: 's2', kind: 'solid', instanceId: 'i1' }] });
   const { pick } = await workspace.request('model.pick', { hint: 'Click a face' });
   await workspace.request('model.endPick', { pick });
   const { text } = await workspace.request('document.read');
@@ -134,8 +134,10 @@ async function mistakes(): Promise<void> {
   await workspace.request('model.pick');
   // @ts-expect-error: workspace.close takes no params
   await workspace.request('workspace.close', {});
-  // @ts-expect-error: a highlight's kind is a face or an edge
+  // @ts-expect-error: a highlight's kind is a face, an edge or a solid
   await workspace.request('model.highlight', { entries: [{ shapeId: 's1', kind: 'vertex', index: 0 }] });
+  // @ts-expect-error: a whole solid has no index
+  await workspace.request('model.highlight', { entries: [{ shapeId: 's1', kind: 'solid', index: 0 }] });
   // @ts-expect-error: a view is one of the named sides
   await workspace.model.screenshot({ width: 64, height: 64, view: 'isometric' });
   // @ts-expect-error: no such event

@@ -14,7 +14,7 @@ import {
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineResolutionRegistry } from './meshes/shape-meshes/line-resolution';
 import { createEdgeLineMaterial } from './meshes/shape-meshes/face-edge-line';
-import { EntityGeometry } from './meshes/entity-geometry';
+import { EntityGeometry, type FaceTriangles } from './meshes/entity-geometry';
 import { themeColors } from './scene/theme-colors';
 import type { ScreenshotView } from './screenshot-view';
 
@@ -32,6 +32,21 @@ export type ScreenshotHighlightRef = {
    * A CSS hex colour (`#e5484d`) to draw this entity in, in place of the
    * theme's highlight colour; faces then fill at {@link ScreenshotHighlightOverlay.COLORED_FACE_OPACITY}.
    */
+  color?: string;
+};
+
+/**
+ * A whole shape to draw highlighted: every face of its mesh, as a
+ * {@link ScreenshotHighlightRef} of each face would draw them (a workspace's
+ * `model.highlight` entry of `kind: 'solid'`). The live viewport's only:
+ * the agent's captures name faces and edges.
+ */
+export type ScreenshotSolidRef = {
+  shapeId: string;
+  kind: 'solid';
+  /** Assembly scenes: the instance group the shape is looked up in. */
+  instanceId?: string;
+  /** As {@link ScreenshotHighlightRef.color}. */
   color?: string;
 };
 
@@ -98,8 +113,10 @@ export class ScreenshotScopes {
  * testing is off and the meshes render last — so a bore or a far-side face
  * shows through whatever occludes it. Faces get a translucent fill in the
  * theme's highlight colour, edges a thick line in it — or in the entry's own
- * `color` when it carries one (the chat's scene references, §11.2). Built after the
- * capture's visibility changes, disposed before they are undone.
+ * `color` when it carries one (the chat's scene references, §11.2). A whole
+ * shape ({@link ScreenshotSolidRef}) is every face of it, drawn as its faces
+ * would be. Built after the capture's visibility changes, disposed before
+ * they are undone.
  */
 export class ScreenshotHighlightOverlay {
 
@@ -115,13 +132,15 @@ export class ScreenshotHighlightOverlay {
   private readonly added: Object3D[] = [];
   private readonly owned: Array<BufferGeometry | Material> = [];
 
-  static build(scene: Object3D, refs: ScreenshotHighlightRef[]): ScreenshotHighlightOverlay {
+  static build(scene: Object3D, refs: readonly (ScreenshotHighlightRef | ScreenshotSolidRef)[]): ScreenshotHighlightOverlay {
     const overlay = new ScreenshotHighlightOverlay();
     for (const ref of refs) {
       for (const root of ScreenshotScopes.roots(scene, ref.instanceId)) {
         const color = ScreenshotHighlightOverlay.parseColor(ref.color);
-        if (ref.kind === 'face') {
-          overlay.addFace(root, ref.shapeId, ref.index, color);
+        if (ref.kind === 'solid') {
+          overlay.addFaces(root, EntityGeometry.shapeTriangles(root, ref.shapeId), color);
+        } else if (ref.kind === 'face') {
+          overlay.addFaces(root, EntityGeometry.faceTriangles(root, ref.shapeId, ref.index), color);
         } else {
           overlay.addEdge(root, ref.shapeId, ref.index, color);
         }
@@ -169,8 +188,9 @@ export class ScreenshotHighlightOverlay {
     return new Color(value);
   }
 
-  private addFace(root: Object3D, shapeId: string, faceIndex: number, color: Color | null = null): void {
-    for (const { mesh, positions } of EntityGeometry.faceTriangles(root, shapeId, faceIndex)) {
+  /** A translucent fill over `found`, the triangles of a face or of every face of a shape, each beside the mesh it came from. */
+  private addFaces(root: Object3D, found: readonly FaceTriangles[], color: Color | null = null): void {
+    for (const { mesh, positions } of found) {
       const geometry = new BufferGeometry();
       geometry.setAttribute('position', new BufferAttribute(positions, 3));
       const material = new MeshBasicMaterial({

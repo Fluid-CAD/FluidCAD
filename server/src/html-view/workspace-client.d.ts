@@ -330,11 +330,29 @@ export interface WorkspaceSelectionEntry {
   instanceId: string | null;
 }
 
-/** A face or an edge to light in the 3D view: at most 2,000 in one `model.highlight`. */
-export interface WorkspaceHighlight {
+/**
+ * What to light in the 3D view: a face or an edge by its index, or a whole
+ * solid. At most 2,000 in one `model.highlight`, a solid counted once.
+ */
+export type WorkspaceHighlight = WorkspaceEntityHighlight | WorkspaceSolidHighlight;
+
+/** A face or an edge of a shape, by its index. */
+export interface WorkspaceEntityHighlight {
   shapeId: string;
   kind: 'face' | 'edge';
   index: number;
+  instanceId?: string;
+  /** `#rgb` or `#rrggbb`. */
+  color?: string;
+  /** Drawn faint. */
+  dim?: boolean;
+}
+
+/** A whole solid: every face of the shape lit, as each face would be. No index. */
+export interface WorkspaceSolidHighlight {
+  shapeId: string;
+  kind: 'solid';
+  /** In an assembly, the instance the solid is in. */
   instanceId?: string;
   /** `#rgb` or `#rrggbb`. */
   color?: string;

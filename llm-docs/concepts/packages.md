@@ -647,6 +647,11 @@ declaration, the page and every method.
   checks the params against the method and types the answer; `data.query`
   answers `unknown`: say what your provider returns. A refusal is a
   `WorkspaceError`: an `Error` with a `code`.
+- **Lighting the model.** With `selection`, `model.highlight` lights faces,
+  edges and whole solids in the 3D view: `{ shapeId, kind: 'face' | 'edge',
+  index }`, or `{ shapeId, kind: 'solid' }` with no `index` for every face
+  of the shape. `instanceId` names the instance in an assembly. At most
+  2,000 entries, a solid counted once; an empty list clears them.
 - **Title bar buttons.** A button's `label` is text shown beside the icon,
   and the button's name in **Find**. `"hidden": true` is a button that
   starts hidden: the page shows it with

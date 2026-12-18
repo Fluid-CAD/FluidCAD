@@ -1,15 +1,16 @@
 import type { Object3D } from 'three';
-import { ScreenshotHighlightOverlay, type ScreenshotHighlightRef } from '../screenshot-overlays';
+import { ScreenshotHighlightOverlay, type ScreenshotHighlightRef, type ScreenshotSolidRef } from '../screenshot-overlays';
 
-/** A face or edge to keep highlighted in the live viewport; `dim` draws it faint. */
-export type LiveHighlightEntry = ScreenshotHighlightRef & { dim?: boolean };
+/** A face, an edge or a whole shape (every face of it) to keep highlighted in the live viewport; `dim` draws it faint. */
+export type LiveHighlightEntry = (ScreenshotHighlightRef | ScreenshotSolidRef) & { dim?: boolean };
 
 /** The scene the highlight is drawn in, and how to ask for a frame. */
 type LiveHighlightScene = { scene: Object3D; requestRender(): void };
 
 /**
  * Faces and edges kept highlighted in the live viewport: what the Agent
- * points at with `show_user` (docs/agent-chat-plan.md §27). The drawing is
+ * points at with `show_user` (docs/agent-chat-plan.md §27), and what a
+ * workspace lights with `model.highlight`, whole solids included. The drawing is
  * the captures' own ({@link ScreenshotHighlightOverlay}: a translucent fill
  * on faces, a thick line on edges, each in its entry's colour, through
  * whatever occludes it), left in the scene instead of taken out after one

@@ -367,7 +367,7 @@ export interface WorkspaceContext extends WorkspaceSurface {
   /** The files the engine writes from the scene, through the page's Export dialog. */
   readonly outputs: WorkspaceOutputs;
   readonly model: {
-    /** Light faces and edges of the model, in place of what this workspace lit before; none clears it. */
+    /** Light faces, edges and whole solids of the model, in place of what this workspace lit before; none clears it. */
     highlight(entries: readonly LiveHighlightEntry[]): void;
     /** Take the viewport's clicks until the session ends. */
     pick(request: WorkspacePickRequest): WorkspacePickSession;

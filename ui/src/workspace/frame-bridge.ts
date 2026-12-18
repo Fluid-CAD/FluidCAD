@@ -55,7 +55,8 @@
  * data.query       { provider, args? } → the provider's answer, or null
  * selection.get    none → [{ shapeId, sub: { type, index }, instanceId }]
  * selection.clear  none → none
- * model.highlight  { entries: [{ shapeId, kind, index, instanceId?, color?, dim? }] } → none
+ * model.highlight  { entries: [{ shapeId, kind: 'face' | 'edge', index, instanceId?, color?, dim? }
+ *                  | { shapeId, kind: 'solid', instanceId?, color?, dim? }] } → none
  * model.pick       { hint } → { pick: 3 }
  * model.endPick    { pick } → none
  * document.read    none → { text }: the file whose tab opened the workspace
@@ -248,7 +249,10 @@ export const FRAME_KEY_MAX_CHARS = 128;
 export const FRAME_ID_MAX_CHARS = 128;
 /** The `args` of `data.query` and `outputs.open` as JSON may be this long, in bytes: a query's go to the engine in an address. */
 export const FRAME_MAX_ARGS_BYTES = 4096;
-/** Faces and edges one `model.highlight` may light. */
+/**
+ * Entries one `model.highlight` may hold: faces, edges and whole solids, a
+ * solid counted once, before the viewport draws it as every face it has.
+ */
 export const FRAME_MAX_HIGHLIGHTS = 2000;
 /** A pick's hint is cut to this many characters. */
 export const FRAME_HINT_MAX_CHARS = 200;

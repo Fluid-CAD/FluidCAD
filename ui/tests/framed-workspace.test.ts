@@ -1648,6 +1648,42 @@ describe('FramedWorkspace: model.highlight, with selection', () => {
     expect(page.draws[1]).toEqual([]);
   });
 
+  it('lights a whole solid: kind "solid" with no index, in an instance, in a colour, faint; each counted as one entry', async () => {
+    const { own, token } = await fresh(['selection']);
+    const entries = [
+      { shapeId: 's1', kind: 'solid' },
+      { shapeId: 's2', kind: 'solid', instanceId: 'i7', color: '#2f6ff0', dim: true },
+      { shapeId: 's2', kind: 'face', index: 3 },
+    ];
+    expect(responseTo(request(own, token, 'model.highlight', { entries }))).toMatchObject({ ok: true });
+    // Handed to the viewport as they came: the host draws a solid as every face of its mesh.
+    expect(page.draws).toEqual([entries]);
+    const solid = { shapeId: 's1', kind: 'solid' };
+    expect(responseTo(request(own, token, 'model.highlight', { entries: Array.from({ length: FRAME_MAX_HIGHLIGHTS }, () => solid) }))).toMatchObject({ ok: true });
+    expect(responseTo(request(own, token, 'model.highlight', { entries: Array.from({ length: FRAME_MAX_HIGHLIGHTS + 1 }, () => solid) })))
+      .toMatchObject({ ok: false, error: { code: 'bad-params' } });
+  });
+
+  it('refuses a solid with an index, and an index with no face or edge, and lights nothing', async () => {
+    const { own, token } = await fresh(['selection']);
+    for (const entry of [
+      { shapeId: 's1', kind: 'solid', index: 0 },
+      { shapeId: 's1', kind: 'solid', index: null },
+      { shapeId: 's1', kind: 'face' },
+      { shapeId: 's1', kind: 'edge' },
+      { shapeId: '', kind: 'solid' },
+      { kind: 'solid' },
+      { shapeId: 's1', kind: 'solid', instanceId: '' },
+      { shapeId: 's1', kind: 'solid', color: 'blue' },
+      { shapeId: 's1', kind: 'solid', dim: 'yes' },
+      { shapeId: 's1', kind: 'solid', faces: [0, 1] },
+      { shapeId: 's1', kind: 'body' },
+    ]) {
+      expect(responseTo(request(own, token, 'model.highlight', { entries: [entry] })), JSON.stringify(entry)).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    }
+    expect(page.draws).toEqual([]);
+  });
+
   it('answers bad-params for a field a highlight does not have, and for any other shape, and lights nothing', async () => {
     const { own, token } = await fresh(['selection']);
     const good = { shapeId: 's1', kind: 'face', index: 0 };

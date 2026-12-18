@@ -282,7 +282,7 @@ A workspace already open hears the `show` event instead.
 | `data.query` | `{ provider, args? }` → the provider's answer, or `null` | `scene:read` |
 | `selection.get` | → `[{ shapeId, sub: { type, index }, instanceId }]` | `selection` |
 | `selection.clear` | none | `selection` |
-| `model.highlight` | `{ entries: [{ shapeId, kind, index, instanceId?, color?, dim? }] }` | `selection` |
+| `model.highlight` | `{ entries: [{ shapeId, kind, index?, instanceId?, color?, dim? }] }` | `selection` |
 | `model.pick` | `{ hint }` → `{ pick }` | `selection` |
 | `model.endPick` | `{ pick }` | `selection` |
 | `document.read`, `document.write` | → `{ text }`; `{ text }` | |
@@ -293,7 +293,7 @@ A workspace already open hears the `show` event instead.
 The members of `window.fluidcad.workspace` send these for you; `request` is there for the ones without a member.
 
 - `data.query` takes a provider's full id, `@acme/parts-summary:parts`. It can ask any registered provider, FluidCAD's own (`flat-patterns`) and other packages' included.
-- `model.highlight` lights faces and edges in the 3D view: `kind` is `face` or `edge`, `color` a hex colour (`#e5484d`), `dim` draws it faint. At most 2,000 entries; an empty list clears them.
+- `model.highlight` lights faces, edges and whole solids in the 3D view: `kind` is `face` or `edge` with its `index`, or `solid` with no `index` for every face of the shape. `instanceId` names the instance in an assembly, `color` is a hex colour (`#e5484d`), `dim` draws it faint. At most 2,000 entries, a solid counted once; an empty list clears them.
 - `model.pick` shows `hint` over the model under the workspace's title and sends each click as a `pick` event. A frame holds one pick at a time. It stays armed until `model.endPick`, <kbd>Esc</kbd> (`pick-cancelled`) or the workspace closing.
 
 A refusal's `code`:

@@ -152,8 +152,8 @@ type FrameAnswer = { result?: unknown; after?(): void };
 /** What one method does for the frame that asked (`life`), with `params` already plain JSON. It throws a {@link FrameRefusal} to refuse. */
 type FrameHandler = (workspace: FramedWorkspace, params: unknown, life: FrameLife) => FrameAnswer | Promise<FrameAnswer>;
 
-/** The fields a `model.highlight` entry may have: those of {@link LiveHighlightEntry}. */
-const HIGHLIGHT_FIELDS: readonly (keyof LiveHighlightEntry)[] = ['shapeId', 'kind', 'index', 'instanceId', 'color', 'dim'];
+/** The fields a `model.highlight` entry may have: those of {@link LiveHighlightEntry} (`index` for a face or an edge only). */
+const HIGHLIGHT_FIELDS = ['shapeId', 'kind', 'index', 'instanceId', 'color', 'dim'] as const satisfies readonly ('index' | keyof LiveHighlightEntry)[];
 
 /** A highlight's colour, as the viewport reads one: `#rgb` or `#rrggbb`. */
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -1830,15 +1830,25 @@ export class FramedWorkspace implements WorkspaceInstance {
     pick?.session.end();
   }
 
-  /** The entries of a `model.highlight`, each made anew of the fields {@link LiveHighlightEntry} has; refused when it is anything else. */
+  /**
+   * The entries of a `model.highlight`, each made anew of the fields
+   * {@link LiveHighlightEntry} has; refused when it is anything else. A
+   * face or an edge by its index; a whole solid (`kind: 'solid'`) with no
+   * index, which the viewport draws as every face of that shape. Counted
+   * as one entry each, before a solid is drawn as its faces.
+   */
   private static highlights(entries: unknown): LiveHighlightEntry[] {
     if (!Array.isArray(entries) || entries.length > FRAME_MAX_HIGHLIGHTS) {
       throw new FrameRefusal('bad-params', `model.highlight: "entries" is a list of at most ${FRAME_MAX_HIGHLIGHTS}.`);
     }
     return entries.map((entry) => {
-      const { shapeId, kind, index, instanceId, color, dim } = FramedWorkspace.record(entry, HIGHLIGHT_FIELDS);
-      if (!FramedWorkspace.isId(shapeId) || (kind !== 'face' && kind !== 'edge') || !Number.isSafeInteger(index) || (index as number) < 0) {
-        throw new FrameRefusal('bad-params', 'model.highlight: an entry is { shapeId, kind: "face" or "edge", index }, the index a whole number from 0.');
+      const record = FramedWorkspace.record(entry, HIGHLIGHT_FIELDS);
+      const { shapeId, kind, index, instanceId, color, dim } = record;
+      const solid = kind === 'solid' && !Object.hasOwn(record, 'index');
+      const entity = (kind === 'face' || kind === 'edge') && Number.isSafeInteger(index) && (index as number) >= 0;
+      if (!FramedWorkspace.isId(shapeId) || (!solid && !entity)) {
+        throw new FrameRefusal('bad-params', 'model.highlight: an entry is { shapeId, kind: "face" or "edge", index }, the index a whole number from 0, '
+          + 'or { shapeId, kind: "solid" } with no index, the whole shape.');
       }
       if (instanceId !== undefined && !FramedWorkspace.isId(instanceId)) {
         throw new FrameRefusal('bad-params', 'model.highlight: "instanceId" is a string that is not empty.');
@@ -1849,7 +1859,7 @@ export class FramedWorkspace implements WorkspaceInstance {
       if (dim !== undefined && typeof dim !== 'boolean') {
         throw new FrameRefusal('bad-params', 'model.highlight: "dim" is true or false.');
       }
-      const made: LiveHighlightEntry = { shapeId, kind, index: index as number };
+      const made: LiveHighlightEntry = solid ? { shapeId, kind: 'solid' } : { shapeId, kind: kind as 'face' | 'edge', index: index as number };
       if (typeof instanceId === 'string') {
         made.instanceId = instanceId;
       }

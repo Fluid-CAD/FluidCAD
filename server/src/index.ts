@@ -27,6 +27,8 @@ import { createFlatPatternRouter } from './routes/flat-pattern.ts';
 import { createQueryRouter } from './routes/query.ts';
 import { createHtmlViewRouter } from './routes/html-view.ts';
 import { HtmlViews } from './html-view/html-views.ts';
+import { createPrintViewRouter } from './routes/print-view.ts';
+import { PrintViews } from './html-view/print-views.ts';
 import { createScreenshotRouter } from './routes/screenshot.ts';
 import { createConfigurationScreenshot } from './routes/screenshot-configuration.ts';
 import { createPreferencesRouter } from './routes/preferences.ts';
@@ -475,6 +477,10 @@ app.use('/api', createHtmlViewRouter({
   broadcast: (msg) => broadcastToUI(msg),
   pages: () => [...core.uiClients].filter(client => client.ws.readyState === client.ws.OPEN).length,
 }));
+// Print views (docs/workspace-improvements-plan.md, 3.3.1): a document a
+// workspace hands over to print, served alone so it prints alone, running
+// only the print script the server puts in it. Held in memory, briefly.
+app.use('/api', createPrintViewRouter({ views: new PrintViews() }));
 // The pages of package workspaces (docs/workspace-panels-plan.md, 2.11): a
 // package's ui/ folder, served isolated under /api/package-ui/ as an HTML
 // view is.

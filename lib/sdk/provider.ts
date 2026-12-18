@@ -3,6 +3,7 @@ import type { LengthUnit } from "../units/units.js";
 import { FeatureKey } from "./feature-key.js";
 import { FeatureNamespaces } from "./feature-namespaces.js";
 import type { ProviderModel } from "./provider-model.js";
+import type { ProviderMaterials } from "./provider-materials.js";
 
 /**
  * What a provider computes from: the rendered model, and the unit the
@@ -10,7 +11,29 @@ import type { ProviderModel } from "./provider-model.js";
  * (its kind, parts, loose solids, instances and sub-assemblies); `scene` is
  * the engine's own scene, unstable, for whatever the model does not reach.
  */
-export type ProviderContext = { scene: Scene; unit: LengthUnit; model: ProviderModel };
+export type ProviderContext = {
+  scene: Scene;
+  unit: LengthUnit;
+  model: ProviderModel;
+  /**
+   * The materials table, by id: FluidCAD's built-ins, the project's and the
+   * user's own, as the Properties panel lists them. A part's `material` is
+   * an id of it. Empty when FluidCAD told none (a unit test, a model built
+   * with no project). An answer is kept per table: editing a material asks
+   * again.
+   */
+  materials: ProviderMaterials;
+  /**
+   * Another provider's answer about the same scene, in the same unit: the
+   * answer it keeps, computed first when nobody asked it yet. A plain id
+   * names a provider of this one's own package, or, when the package has
+   * none by that id, one of FluidCAD's (`flat-patterns`); another
+   * package's is named by its key (`@acme/nest:sheets`). Throws what that
+   * provider throws (a `ProviderArgsError` for arguments it refuses), and a
+   * {@link ProviderCycleError} when it would wait on this one's answer.
+   */
+  query<T = unknown>(id: string, args?: unknown): T;
+};
 
 /**
  * What `defineProvider()` is told: a named question the engine answers
@@ -59,6 +82,24 @@ export class ProviderArgsError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'ProviderArgsError';
+  }
+}
+
+/**
+ * A provider asked, through `context.query`, for an answer that waits on
+ * its own: `"@a/x:one" asks "@a/x:two", which asks "@a/x:one"`. Named
+ * `'ProviderCycleError'`; `chain` holds the ids in the order they asked.
+ */
+export class ProviderCycleError extends Error {
+  constructor(readonly chain: readonly string[]) {
+    super(`${ProviderCycleError.told(chain)}: a provider cannot wait on an answer that waits on its own.`);
+    this.name = 'ProviderCycleError';
+  }
+
+  /** `"a" asks "b", which asks "a"`. */
+  private static told(chain: readonly string[]): string {
+    const quoted = chain.map((id) => `"${id}"`);
+    return quoted.slice(1).reduce((said, id, at) => `${said}${at === 0 ? ' asks ' : ', which asks '}${id}`, quoted[0]);
   }
 }
 

@@ -66,12 +66,12 @@ On an assembly that inserts the plate twice and the pin once, the plate's row sa
 | Field | Meaning |
 |---|---|
 | `id` | Required. The plain id, such as `parts`: letters, digits, `-` and `_`, starting with a letter (dots may join several such words). Installed, it is asked for as `@acme/parts-summary:parts`. |
-| `compute(context, args)` | Required. The answer: plain JSON, since it is sent as it is. `context.model` is the rendered model ([what a provider can read](#what-a-provider-can-read)), and `context.unit` the unit the answer's numbers are in. |
+| `compute(context, args)` | Required. The answer: plain JSON, since it is sent as it is. `context.model` is the rendered model, `context.materials` the materials table, `context.query` asks another provider ([what a provider can read](#what-a-provider-can-read)), and `context.unit` is the unit the answer's numbers are in. |
 | `args(raw)` | Reads the arguments a query sent (parsed JSON, or `undefined` for none) into the ones `compute` takes, and fills in defaults. Left out, `compute` takes them as they came. |
 | `fact(scene, model)` | Whether the model holds what the provider answers about. `model` is the same view `context.model` gives. Asked after every render, whether anyone asks the provider or not, so it must only look: never compute the answer to find out. A [workspace](/docs/custom-features/workspaces#workspaces) of the package can wait on it to open. |
 | `dispose(value)` | Frees what an answer holds of the kernel when its model is gone. An answer of plain data needs none. |
 
-- **An answer is kept.** FluidCAD computes it once per render, unit and arguments, and gives the same one until the model renders again.
+- **An answer is kept.** FluidCAD computes it once per render, unit, arguments and materials table, and gives the same one until the model renders again or a material is edited.
 - **Refuse arguments with `ProviderArgsError`**, in words for whoever sent them: `parts takes only part, the name of one part; name is not one of its arguments.` Whoever asked gets the sentence as a refusal of the request (a 400), not as a failure of FluidCAD. Throw one from `compute` too when the arguments don't fit the model, such as a part it doesn't hold.
 - **Lengths are in `context.unit`.** The model's geometry is in its own unit, `model.unit`. FluidCAD asks in the model's unit, but an output may be asked for another, so convert with `convertLength(value, model.unit, unit)` from `fluidcad/units`.
 - Any other error thrown from `compute` fails that query only. A module that throws as it loads registers nothing: FluidCAD logs it with the package and the file, the package's features and parts still work, and its workspaces stay closed until it loads.
@@ -116,13 +116,53 @@ An instance is `{ id, name, owner, part, replica }`: its id, its name (the part'
 
 The solids are the kernel's `Solid` wrappers, so `fluidcad/sdk/kernel` [measures them](/docs/custom-features/geometry#measuring): `ShapeOps.getExactBoundingBox(solid)` is the box round one along the world axes, and `ShapeOps.unionBoundingBoxes(boxes)` the box round several; `ShapeOps.orientedBox(solid)` is the smallest box turned to fit it, the board it is cut from; `ShapeProps.volume(solid)`, `ShapeProps.area(solid)` and `ShapeProps.centroid(solid)` its volume, its area and the centre of its volume; `Mesh.of(solid)` its triangles. The model owns the solids: never dispose one.
 
+### Materials
+
+`context.materials` is the materials table, by id: FluidCAD's built-ins, the project's (`fluidcad.json`) and the user's own (**Settings → Materials**), the list the Properties panel picks from. Each entry is `{ name, density, densityUnit, source }`: `densityUnit` is one of `g/cm³`, `kg/m³`, `g/mm³` and `lbs/in³`, and `source` is `builtin`, `project` or `global`. A part's `.material(id)` resolves against the built-ins and the project's only: a `global` material is the user's, and a part names it once it is picked into the project. A part of an installed package resolves against its package's own `fluidcad.json`, which the table does not hold. The table is empty when FluidCAD has none to tell, as when a test asks.
+
+A part's mass is its volume times its material's density, in units that agree. Turn the volume into the density's cubic unit, then multiply:
+
+```js
+import { ShapeProps } from 'fluidcad/sdk/kernel';
+import { convertLength } from 'fluidcad/units';
+
+// The length each density unit is per: g/cm³ is grams per cubic cm.
+const LENGTH = { 'g/cm³': 'cm', 'kg/m³': 'm', 'g/mm³': 'mm', 'lbs/in³': 'in' };
+
+function massOf(part, model, materials) {
+  const material = part.material === null ? undefined : materials[part.material];
+  if (!material) {
+    return null;
+  }
+  const side = convertLength(1, model.unit, LENGTH[material.densityUnit]);
+  const volume = part.solids.reduce((sum, solid) => sum + ShapeProps.volume(solid), 0);
+  return volume * side ** 3 * material.density;   // in g, kg, g or lbs, as the density says
+}
+```
+
+An answer is kept per table: editing a material asks the provider again, and the same table gives the same answer.
+
+### Another provider's answer
+
+`context.query(id, args)` is another provider's answer about the same model, in the same unit: the answer it keeps, computed first when nobody asked for it yet. A plain id names a provider of your own package, or FluidCAD's own (`flat-patterns`) when your package has none by that id; another package's provider is named by its key, `@acme/nest:sheets`.
+
+```js
+compute({ query }, args) {
+  const parts = query('parts', { part: args.part });   // @acme/parts-summary:parts
+  const flats = query('flat-patterns');                // FluidCAD's own
+  …
+}
+```
+
+What the other provider throws comes through: a `ProviderArgsError` for arguments it refuses reaches whoever asked as a refusal. Asking for an id no provider answers fails your provider. A provider that would wait on its own answer, `parts` asking `nest` which asks `parts` with the same arguments, fails with the chain: `"@acme/x:parts" asks "@acme/x:nest", which asks "@acme/x:parts"`.
+
+### What it can't read
+
 `context.scene` is still there: FluidCAD's own scene object, for whatever the model doesn't reach. Like the [kernel](/docs/custom-features/geometry), it is unstable, and its names may change while the SDK settles.
 
 A provider can't read these yet:
 
 - **Where an instance is placed.** An instance's position and turn, and the mates between instances, are not part of the model.
-- **Another provider's answer.** A provider can't ask `flat-patterns` for the outlines of the sheet metal parts, and an output writes only from a provider of its own package.
-- **The materials themselves.** A part's `material` is an id: the material's name and density are not readable, so neither is a part's mass.
 
 ## An output
 
@@ -168,7 +208,7 @@ Packing a package with a `providers/` folder loads each of its modules ([Making 
 - A module must load and export at least one provider or output. Each id is plain and used once in the package, and each output writes from one of the package's own providers.
 - A `*.provider.js` file outside `providers/`, or a feature, part or assembly inside it, stops packing.
 - A package with providers runs on FluidCAD 0.2.0 or newer, and its `minEngine` may not say less. Packing refuses a lower one, naming the provider and the version to set.
-- `context.model` and the model a `fact` is told arrive in FluidCAD 0.3.0, as do `ShapeOps.orientedBox`, `ShapeProps` and `Mesh.of`. Packing can't tell that a provider uses them, so set `minEngine` to 0.3.0 or later yourself when yours does.
+- `context.model` and the model a `fact` is told arrive in FluidCAD 0.3.0, as do `context.materials`, `context.query`, `ShapeOps.orientedBox`, `ShapeProps` and `Mesh.of`. Packing can't tell that a provider uses them, so set `minEngine` to 0.3.0 or later yourself when yours does.
 - The manifest lists each provider and output by its plain id, and the summary has a line for them:
 
 ```text

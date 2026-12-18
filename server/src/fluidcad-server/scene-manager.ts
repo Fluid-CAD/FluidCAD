@@ -277,6 +277,10 @@ export type SceneManager = {
   // error named `UnknownProviderError` (with `known`, the ids there are) or
   // `ProviderArgsError` for a request it cannot answer.
   query?(scene: any, id: string, args?: unknown): unknown;
+  // Optional: may predate the providers' materials. The materials table its
+  // providers read from now on (`context.materials`): the merged list
+  // `GET /api/materials` answers. An answer is kept per table.
+  setProviderMaterials?(materials: readonly unknown[]): void;
   // Optional: may predate providers. The ids a query may name, sorted.
   providers?(): string[];
   // Optional: may predate package providers. The package each package's

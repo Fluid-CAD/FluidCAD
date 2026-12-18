@@ -88,7 +88,7 @@ Mesh.of(shape, { deflection })                // { vertices, indices }: x, y, z 
 - **`orientedBox`** is the box a board is cut from: a part modelled at an angle measures along the part, not its footprint. `axes[i]` is the unit direction `size[i]` runs along, each signed so its largest component is positive, the third the cross product of the first two, and `center` is the box's middle. It stands the box on each of the shape's ten largest flat faces and on the world axes, and keeps the one of least volume (of least surface when volumes tie, as a flat shape's do).
 - **`orientedBox` and `Mesh.of` measure triangles.** `deflection` is the largest gap between a triangle and the surface, in the shape's unit; left out, it is 1/10 000 of the diagonal of the shape's box. A size across curved sides reads short by up to the deflection on each side, and flat sides read exactly. The shape's own triangulation, the render's, is read when it is at least as fine; otherwise the shape is meshed again and keeps the finer one, as an export does. A shape with no face measures `[0, 0, 0]`.
 - **`volume`, `area` and `centroid`** are exact integrations, the numbers the Properties panel shows. To answer in another unit, multiply a volume by `convertLength(1, model.unit, unit) ** 3` and an area by its square.
-- **Mass** is the volume times the material's density. A part's `material` is its id: the density is not readable yet.
+- **Mass** is the volume times the material's density, which a provider reads from `context.materials` by the part's `material` id; mind the units ([Materials](/docs/custom-features/providers-and-outputs#materials)).
 
 ### Build on the XY plane, then place
 

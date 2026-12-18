@@ -2,16 +2,21 @@ import type { Scene } from "../rendering/scene.js";
 import { SceneDisposal } from "../rendering/scene-disposal.js";
 import type { LengthUnit } from "../units/units.js";
 import { FeatureKey } from "./feature-key.js";
-import { Provider, UnknownProviderError } from "./provider.js";
+import { Provider, ProviderCycleError, UnknownProviderError, type ProviderContext } from "./provider.js";
 import { ProviderModels } from "./provider-model.js";
+import { ProviderMaterialTables, type ProviderMaterials } from "./provider-materials.js";
 
 /**
  * What a query knows beside the scene, the unit and the arguments: the
  * project's root, absolute, which a provider's model makes part files
- * relative to (`ProviderModel`). Null or left out when it is not known: a
- * unit test, a model built with no project.
+ * relative to (`ProviderModel`), null or left out when it is not known (a
+ * unit test, a model built with no project); and the materials table a
+ * provider reads (`context.materials`), left out for none.
  */
-export type ProviderQueryOptions = { root?: string | null };
+export type ProviderQueryOptions = { root?: string | null; materials?: ProviderMaterials };
+
+/** A provider computing an answer: who, about which scene, under which request (`Providers.keyOf`). */
+type Asking = { scene: Scene; provider: Provider<any, any>; key: string };
 
 /** The registry's part every copy of the kernel shares: the packages' providers, by key. */
 type SharedProviders = { packages: Map<string, Provider<any, any>> };
@@ -19,9 +24,9 @@ type SharedProviders = { packages: Map<string, Provider<any, any>> };
 /**
  * The providers a query may name, and the answers they gave.
  *
- * An answer is kept per scene, provider, unit, arguments and project root,
- * and given again as it is (the same value: do not change it) until the scene is
- * disposed. A scene's content never changes once rendered, and each render
+ * An answer is kept per scene, provider, unit, arguments, project root and
+ * materials table, and given again as it is (the same value: do not change
+ * it) until the scene is disposed. A scene's content never changes once rendered, and each render
  * starts a new scene, so a new render computes again. When a scene is
  * disposed (`SceneDisposal.onDispose`: a compare replaced it, or a host
  * dropped it) each of its answers goes to its provider's `dispose`, and the
@@ -63,6 +68,13 @@ export class Providers {
 
   /** The scenes already disposed: a query on one would keep an answer nothing disposes. */
   private static readonly retired = new WeakSet<Scene>();
+
+  /**
+   * The answers being computed now, the first asked first: a provider's
+   * `context.query` asks while its own answer waits, and a request already
+   * here would wait on itself.
+   */
+  private static readonly asking: Asking[] = [];
 
   /**
    * Make `provider` queryable by its id. Answers the unregister, which
@@ -119,8 +131,15 @@ export class Providers {
    * provider reads them first (`ProviderSpec.args`), and the answer is
    * looked up by what it read, so arguments that read the same share one.
    * `options.root` is the project's root, which the provider's
-   * `context.model` reads part files from (see {@link ProviderQueryOptions});
-   * an answer is kept per root too.
+   * `context.model` reads part files from, and `options.materials` the
+   * table its `context.materials` holds (see {@link ProviderQueryOptions});
+   * an answer is kept per root and per table too.
+   *
+   * The provider's `context.query` asks another the same way, about the
+   * same scene, in the same unit, with the same options. A request that is
+   * being computed already, further up that chain, would wait on itself:
+   * it is refused with a `ProviderCycleError` naming the chain.
+   *
    * Throws an `UnknownProviderError` for an id nobody registered (naming
    * the ids there are), a `ProviderArgsError` for arguments the provider
    * refuses, and an `Error` for a scene already disposed.
@@ -135,14 +154,74 @@ export class Providers {
     }
     const args = provider.readArgs(rawArgs);
     const root = options.root || null;
-    const key = Providers.keyOf(unit, args, root);
+    const materials = options.materials ?? ProviderMaterialTables.EMPTY;
+    const key = Providers.keyOf(unit, args, root, ProviderMaterialTables.keyOf(materials));
     const given = Providers.answers.get(scene)?.get(provider);
     if (given?.has(key)) {
       return given.get(key);
     }
-    const value = provider.compute({ scene, unit, model: ProviderModels.of(scene, root) }, args);
+    const waiting = Providers.asking.findIndex(asking => asking.scene === scene && asking.provider === provider && asking.key === key);
+    if (waiting >= 0) {
+      throw new ProviderCycleError([...Providers.asking.slice(waiting).map(asking => asking.provider.id), provider.id]);
+    }
+    const context: ProviderContext = {
+      scene,
+      unit,
+      model: ProviderModels.of(scene, root),
+      materials,
+      query: <T>(asked: string, askedArgs?: unknown): T => Providers.askedBy(provider, scene, unit, asked, askedArgs, { root, materials }) as T,
+    };
+    Providers.asking.push({ scene, provider, key });
+    let value: unknown;
+    try {
+      value = provider.compute(context, args);
+    } finally {
+      Providers.asking.pop();
+    }
     Providers.keep(scene, provider, key, value);
     return value;
+  }
+
+  /**
+   * What `context.query` of provider `caller` answers: provider `asked`
+   * (a plain id is the caller's package's, or FluidCAD's when the package
+   * has none by it; a key names its package's) about the same scene and
+   * unit, with the same options. An id that names no provider is the
+   * caller's fault, not its asker's: it fails as an `Error` naming the
+   * caller, never as an `UnknownProviderError` the asker would read as its
+   * own.
+   */
+  private static askedBy(
+    caller: Provider<any, any>,
+    scene: Scene,
+    unit: LengthUnit,
+    asked: string,
+    args: unknown,
+    options: ProviderQueryOptions,
+  ): unknown {
+    if (typeof asked !== 'string' || asked === '') {
+      throw new Error(`Provider "${caller.id}" called context.query without a provider's id: context.query('sheets', args).`);
+    }
+    const id = Providers.resolve(caller, asked);
+    if (!Providers.get(id)) {
+      const known = Providers.list().map(provider => provider.id);
+      throw new Error(`Provider "${caller.id}" asked for "${id}", which no provider answers. The providers are: ${known.join(', ')}.`);
+    }
+    return Providers.query(scene, unit, id, args, options);
+  }
+
+  /**
+   * The provider `asked` names for `caller`: a key as it is; a plain id as
+   * the key of the caller's package when the caller has one and the
+   * package has a provider by it, or when FluidCAD has none by that plain
+   * id either; else the plain id, FluidCAD's own provider.
+   */
+  private static resolve(caller: Provider<any, any>, asked: string): string {
+    if (FeatureKey.parse(asked).packageName !== null || caller.packageName === null) {
+      return asked;
+    }
+    const own = FeatureKey.of(caller.packageName, asked);
+    return Providers.get(own) || !Providers.get(asked) ? own : asked;
   }
 
   /**
@@ -196,11 +275,12 @@ export class Providers {
   /**
    * The text two equal requests share: the unit, then the arguments as
    * JSON with each object's keys sorted, at every depth, so `{ a, b }` and
-   * `{ b, a }` are one request, then the project's root when one is known.
-   * Arguments are plain JSON, as a query sends them; a key left undefined
-   * counts as left out, as in JSON.
+   * `{ b, a }` are one request, then the project's root when one is known,
+   * then the materials table's key (`ProviderMaterialTables.keyOf`) when
+   * one was told. Arguments are plain JSON, as a query sends them; a key
+   * left undefined counts as left out, as in JSON.
    */
-  static keyOf(unit: LengthUnit, args: unknown, root: string | null = null): string {
+  static keyOf(unit: LengthUnit, args: unknown, root: string | null = null, materials: string = ''): string {
     const json = JSON.stringify(args, (_key, value) => {
       if (value === null || typeof value !== 'object' || Array.isArray(value)) {
         return value;
@@ -212,8 +292,8 @@ export class Providers {
       return sorted;
     });
     // No arguments at all is not JSON text, so it cannot meet a request that has some.
-    // JSON text holds no line break, so the root, last, cannot run into the arguments.
-    return root === null ? `${unit}\n${json ?? ''}` : `${unit}\n${json ?? ''}\n${root}`;
+    // JSON text holds no line break, so the root and the table's key, after it, cannot run into the arguments.
+    return `${unit}\n${json ?? ''}\n${root ?? ''}\n${materials}`;
   }
 
   /** The packages' providers, on the slot every copy of the kernel reads. */

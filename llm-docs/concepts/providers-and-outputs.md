@@ -1,7 +1,7 @@
 ---
 id: concepts/providers-and-outputs
 title: "Providers and outputs — questions a package answers about any model, and the files it writes from the answers"
-summary: "A provider is a named question the engine answers about the rendered scene (defineProvider: id, compute(context, args), args, fact, dispose), its answer plain JSON; an output is a kind of file written from one provider's answer (defineOutput: id, title, formats, from, write, options, scenes), offered by the Export dialog, fluidcad export <format> --output <id>, and the MCP export tool. Both come from fluidcad/sdk and live in a package's providers/ folder as *.provider.js modules that export them; the engine registers what they export, keyed by the package name (@acme/parts-summary:parts), and loads them whenever a project that can use the package is open (pins, the newest library version not pinned, the open package), so a model never imports them. Errors: ProviderArgsError (a 400 in the asker's words), OutputRefusal (400 or 422). A provider reads context.model (ProviderModel: kind 'part' | 'assembly', unit, parts() with id, name, file, material, properties, configuration and solids, solids() outside every part, an assembly's instances() and occurrences()) and measures with fluidcad/sdk/kernel (bounding boxes, ShapeOps.orientedBox, ShapeProps.volume, area, centroid, Mesh.of); context.scene is the engine's scene, unstable. It cannot read instance poses, another provider's answer, or a material's name and density (so no mass). A package with providers packs with minEngine 0.2.0 or later; one that reads context.model or the kernel's measures needs 0.3.0."
+summary: "A provider is a named question the engine answers about the rendered scene (defineProvider: id, compute(context, args), args, fact, dispose), its answer plain JSON; an output is a kind of file written from one provider's answer (defineOutput: id, title, formats, from, write, options, scenes), offered by the Export dialog, fluidcad export <format> --output <id>, and the MCP export tool. Both come from fluidcad/sdk and live in a package's providers/ folder as *.provider.js modules that export them; the engine registers what they export, keyed by the package name (@acme/parts-summary:parts), and loads them whenever a project that can use the package is open (pins, the newest library version not pinned, the open package), so a model never imports them. Errors: ProviderArgsError (a 400 in the asker's words), OutputRefusal (400 or 422). A provider reads context.model (ProviderModel: kind 'part' | 'assembly', unit, parts() with id, name, file, material, properties, configuration and solids, solids() outside every part, an assembly's instances() and occurrences()) and measures with fluidcad/sdk/kernel (bounding boxes, ShapeOps.orientedBox, ShapeProps.volume, area, centroid, Mesh.of); context.materials is the materials table by id ({ name, density, densityUnit, source }), so mass is volume times density in agreeing units; context.query(id, args) is another provider's answer about the same scene and unit (a plain id is the package's own, else FluidCAD's), and a ProviderCycleError refuses one that waits on its own answer; context.scene is the engine's scene, unstable. It cannot read instance poses. A package with providers packs with minEngine 0.2.0 or later; one that reads context.model, context.materials, context.query or the kernel's measures needs 0.3.0."
 tags: [concept, sdk, package, provider, output, export, query, csv]
 seeAlso: [api/define-provider, api/define-output, concepts/packages, concepts/custom-features, concepts/flat-pattern, api/sdk-kernel, api/sdk-occt, concepts/units]
 ---
@@ -126,8 +126,9 @@ row's name, CSV quoting) as a tested fixture package:
 | UI | a workspace's `data.query` (permission `scene:read`), or waits on its fact | the Export dialog: a pill per format the engine has none of (**CSV**, **JSON**), the output by its title, "from @acme/parts-summary", a form of its options |
 | Node | `server.query(id, args)`, `server.listProviders()` | `server.listOutputs()`, `server.runOutput(id, { format, args, options })` |
 
-- An answer is about the rendered model, kept per render, unit and
-  arguments; `compute` runs again only when the model renders again.
+- An answer is about the rendered model, kept per render, unit, arguments
+  and materials table; `compute` runs again only when the model renders
+  again or a material is edited.
 - The engine asks in the scene's unit. An output run may ask for another
   (`unit` in its request), so a provider converts every length from
   `model.unit` to `context.unit` ([[concepts/units]]).
@@ -180,14 +181,54 @@ type ProviderOccurrence = { id: string; name: string; assembly: string; parent: 
 - `context.scene` is still given: the engine's scene, unstable like the
   kernel ([[api/sdk-kernel]]), for what the model does not reach.
 
+### Materials
+
+`context.materials` (`ProviderMaterials`) is the materials table by id, the
+list the Properties panel picks from and `GET /api/materials` answers:
+FluidCAD's built-ins, the project's `fluidcad.json` map and the user's own
+(Settings → Materials). Frozen; empty when the host told none (a unit test).
+
+```ts
+type ProviderMaterial = {
+  name: string;
+  density: number;
+  densityUnit: 'g/cm³' | 'kg/m³' | 'g/mm³' | 'lbs/in³';
+  source: 'builtin' | 'project' | 'global';   // global: the user's, not resolvable by .material(id) until picked into the project
+};
+```
+
+A part's `material` is an id of the table (a package's own part resolves
+against its package's `fluidcad.json`, which the table does not hold).
+Mass is the volume times the density, the volume first turned into the
+density unit's cube:
+
+```js
+const LENGTH = { 'g/cm³': 'cm', 'kg/m³': 'm', 'g/mm³': 'mm', 'lbs/in³': 'in' };
+const material = part.material && materials[part.material];
+const side = convertLength(1, model.unit, LENGTH[material.densityUnit]);   // fluidcad/units
+const mass = part.solids.reduce((v, s) => v + ShapeProps.volume(s), 0) * side ** 3 * material.density;
+```
+
+An answer is kept per table: an edited material computes it again.
+
+### Another provider's answer
+
+`context.query(id, args?)` is another provider's answer about the same
+scene, in the same unit, the one it keeps (computed first if nobody asked
+yet). A plain id is a provider of the caller's own package, or FluidCAD's
+(`flat-patterns`) when the package has none by it; a key
+(`@acme/nest:sheets`) names another package's. The other provider's
+`ProviderArgsError` passes through as the refusal; an id no provider
+answers fails the caller (`Provider "@a/x:one" asked for "@a/x:nowhere",
+which no provider answers…`). A request that would wait on its own answer
+throws `ProviderCycleError` (`chain` holds the ids): `"@a/x:one" asks
+"@a/x:two", which asks "@a/x:one": a provider cannot wait on an answer that
+waits on its own.` An output's `from` is still a provider of its own
+package; that provider may ask any other.
+
 Not readable from a provider today:
 
 - **Where an instance sits.** Instance poses and mates are not in the model.
-- **Another provider's answer.** `compute` gets no way to ask
-  `flat-patterns`, and an output's `from` must be a provider of its own
-  package: pack refuses one from elsewhere.
-- A material's name and density: a part's `material` is its id only, so
-  a provider can't work out a mass.
 
 ## Packing
 
@@ -214,6 +255,7 @@ again." With no `minEngine` and no `engine` pin, the packing engine is the
 `minEngine`; an engine older than 0.2.0 that packs is its own floor.
 
 **A provider that reads `context.model`** (or the model a `fact` is told),
-or measures with `ShapeOps.orientedBox`, `ShapeProps` or `Mesh.of`, needs
+`context.materials` or `context.query`, or measures with
+`ShapeOps.orientedBox`, `ShapeProps` or `Mesh.of`, needs
 FluidCAD 0.3.0 (`SDK_MINOR` 3). Pack cannot tell from the module's exports,
 so the package block sets `"minEngine": "0.3.0"` itself.

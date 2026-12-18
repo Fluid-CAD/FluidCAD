@@ -118,8 +118,10 @@ with these; nothing they return needs disposing.
   numbers the Properties panel shows. Volume is in the unit cubed and area
   squared: from a model in mm to an answer in cm, multiply a volume by
   `convertLength(1, model.unit, unit) ** 3`.
-- **Mass** is the volume times the material's density. A part's
-  `material` is its id: the density is not readable yet.
+- **Mass** is the volume times the material's density: a provider reads
+  the density from `context.materials[part.material]`, with its
+  `densityUnit`; turn the volume into that unit's cube first
+  ([[concepts/providers-and-outputs]]).
 
 ```js
 const [length, width, thickness] = ShapeOps.orientedBox(solid).size;   // the board a part is cut from

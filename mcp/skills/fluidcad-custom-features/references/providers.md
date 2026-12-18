@@ -48,15 +48,17 @@ The repository's tested example is `server/tests/fixtures/parts-summary-project/
 - `model.instances()`: an assembly's inserted parts, nested ones and replicas included: `{ id, name, owner, part, replica }`. `part` is the very object `parts()` lists, so count instances by it.
 - `model.occurrences()`: an assembly's sub-assemblies: `{ id, name, assembly, parent }`.
 - Measure with `fluidcad/sdk/kernel` (`read_doc api/sdk-kernel`, Measuring), in the model's unit: `ShapeOps.getExactBoundingBox(solid)` and `ShapeOps.unionBoundingBoxes(boxes)` along the world axes (`getBoundingBox` is padded); `ShapeOps.orientedBox(solid, { deflection? })`, the smallest turned box (`size` longest first, `axes`, `center`), what a board is cut from; `ShapeProps.volume(solid)` (unit³), `ShapeProps.area(shape)` (unit²), `ShapeProps.centroid(solid)`; `Mesh.of(shape, { deflection? })` for the triangles. A size across curved sides reads short by up to the deflection on each side. Never dispose a solid of the model.
+- `context.materials`: the materials table by id, `{ name, density, densityUnit, source }`, the list the Properties panel picks from (built-ins, the project's, the user's own as `source: 'global'`). A part's `material` is an id of it. Mass is the volume times the density, with the volume first turned into the cube of the density's length (`g/cm³`: cm, `kg/m³`: m, `g/mm³`: mm, `lbs/in³`: in) by `convertLength(1, model.unit, length) ** 3`. A part whose material is `null` or not in the table has no mass: say so rather than guess a density.
+- `context.query(id, args?)`: another provider's answer, about the same scene and in the same unit. A plain id is your package's provider, or FluidCAD's (`flat-patterns`) when yours has none by it; another package's is `@scope/name:id`. Never ask in a circle: a provider that waits on its own answer fails with `ProviderCycleError` and the chain of ids.
 - `context.scene` is the engine's own scene, unstable like the kernel: reach for it only for what the model lacks, and say so.
 
 What it can't, and what to tell the user instead of working around it:
 
 - **Where an instance sits.** Poses and mates are not in the model.
-- **Another provider.** `compute` can't ask `flat-patterns`; an output writes only from its own package's providers.
-- **A material's name or density**, so no mass. A part's `material` is its id.
 
-A provider that reads `context.model`, or measures with `orientedBox`, `ShapeProps` or `Mesh.of`, needs FluidCAD 0.3.0: set `"minEngine": "0.3.0"` in the package block, since pack cannot tell.
+An output writes only from its own package's providers; that provider may ask any other through `context.query`.
+
+A provider that reads `context.model`, `context.materials` or `context.query`, or measures with `orientedBox`, `ShapeProps` or `Mesh.of`, needs FluidCAD 0.3.0: set `"minEngine": "0.3.0"` in the package block, since pack cannot tell.
 
 ## Checks
 

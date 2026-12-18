@@ -283,6 +283,95 @@ describe('a package\'s workspace on the page', () => {
   });
 });
 
+describe('a package\'s title bar buttons (WP A3)', () => {
+  it('a button declared hidden starts hidden, until its page shows it; its label shows beside its icon', async () => {
+    catalog = {
+      workspaces: [sheetsWorkspace({
+        commands: [
+          { id: 'fit', title: 'Fit the sheet', icon: 'ui/fit.svg' },
+          { id: 'shown', title: 'Nest what is on screen', label: 'On screen', icon: 'ui/shown.svg', hidden: true },
+        ],
+      })],
+      commands: [],
+    };
+    await refresh();
+    const workspace = workspaceOf()!;
+    const button = (id: string) => workspace.surface.root.querySelector<HTMLButtonElement>(`[data-ref="${id}"]`)!;
+    expect(button('shown').classList.contains('hidden')).toBe(true);
+    expect(registry.get('@acme/nest:sheets.shown')!.hidden).toBe(true);
+    workspace.open();
+    expect(button('shown').classList.contains('hidden')).toBe(true);
+    expect(button('fit').classList.contains('hidden')).toBe(false);
+    // The page shows it with command.set.
+    const own = frame()!.contentWindow!;
+    const sent: any[] = [];
+    vi.spyOn(own, 'postMessage').mockImplementation(((data: unknown) => void sent.push(data)) as typeof own.postMessage);
+    const say = (data: object) => window.dispatchEvent(new MessageEvent('message', { data: { channel: 'fluidcad-frame', version: 1, ...data }, source: own }));
+    say({ type: 'hello', api: 1 });
+    expect(button('shown').classList.contains('hidden')).toBe(true);
+    const token = sent.find(message => message.type === 'init').token;
+    say({ type: 'request', id: 1, token, method: 'command.set', params: { id: 'shown', hidden: false } });
+    expect(sent.find(message => message.type === 'response')).toMatchObject({ id: 1, ok: true });
+    expect(button('shown').classList.contains('hidden')).toBe(false);
+    expect(registry.get('@acme/nest:sheets.shown')!.hidden).toBe(false);
+    expect(button('shown').querySelector('[data-ref="label"]')!.textContent).toBe('On screen');
+    expect(button('fit').querySelector('[data-ref="label"]')).toBeNull();
+  });
+});
+
+describe('the pages of the project\'s own package, edited (WP A3)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('load again on a change under ui/, once the changes have settled, as Reload does', async () => {
+    catalog = { workspaces: [sheetsWorkspace({ id: 'my-shop:sheets', package: null })], commands: [] };
+    await refresh();
+    const workspace = contributed.workspace('my-shop:sheets')!;
+    const frameOf = () => workspace.surface.root.querySelector<HTMLIFrameElement>('[data-ref="frame"]');
+    workspace.open();
+    const first = frameOf()!;
+    vi.useFakeTimers();
+    // A build writing the page writes several files: one load, once they have settled.
+    contributed.fileChanged('ui/index.html');
+    contributed.fileChanged('ui/assets/index-a1.js');
+    vi.advanceTimersByTime(ContributedWorkspaces.RELOAD_DELAY_MS - 1);
+    expect(frameOf()).toBe(first);
+    contributed.fileChanged('ui/assets/index-b2.css');
+    vi.advanceTimersByTime(ContributedWorkspaces.RELOAD_DELAY_MS - 1);
+    expect(frameOf()).toBe(first);
+    vi.advanceTimersByTime(1);
+    const second = frameOf()!;
+    expect(second).not.toBe(first);
+    expect(second.getAttribute('src')).toBe('api/package-ui/project/sheets.html');
+    vi.advanceTimersByTime(ContributedWorkspaces.RELOAD_DELAY_MS * 2);
+    expect(frameOf()).toBe(second);
+    // A file elsewhere is not the page's.
+    contributed.fileChanged('parts/bracket.part.js');
+    contributed.fileChanged('app/ui/main.tsx');
+    vi.advanceTimersByTime(ContributedWorkspaces.RELOAD_DELAY_MS);
+    expect(frameOf()).toBe(second);
+    // Closed, it has no page to load: it builds a new one when it opens.
+    workspace.setOpen(false);
+    contributed.fileChanged('ui/index.html');
+    vi.advanceTimersByTime(ContributedWorkspaces.RELOAD_DELAY_MS);
+    expect(workspace.isOpen).toBe(false);
+    expect(frameOf()).toBeNull();
+  });
+
+  it('leave an installed package\'s workspace as it is: its page is the version that was packed, and read-only', async () => {
+    catalog = { workspaces: [sheetsWorkspace(), sheetsWorkspace({ id: 'my-shop:list', title: 'List', package: null, rail: undefined, commands: [] })], commands: [] };
+    await refresh();
+    workspaceOf()!.open();
+    const first = frame()!;
+    vi.useFakeTimers();
+    contributed.fileChanged('ui/sheets.html');
+    vi.advanceTimersByTime(ContributedWorkspaces.RELOAD_DELAY_MS);
+    expect(frame()).toBe(first);
+    expect(contributed.workspace('my-shop:list')!.isOpen).toBe(false);
+  });
+});
+
 describe('a refresh', () => {
   it('that changes nothing touches nothing: the open workspace keeps its frame and its state, the buttons stay the same', async () => {
     await refresh();

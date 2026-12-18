@@ -112,6 +112,14 @@ export class ContributedWorkspaces {
   /** Counts refreshes: only the last one asked for is put on the page. */
   private ticket = 0;
   private syncing = false;
+  /** The pages of the project's own package load again when this runs out: changes under `ui/` settle first. */
+  private reloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * How long changes under `ui/` are let settle before the pages load again:
+   * a build that writes the page (`vite build --watch`) writes several files.
+   */
+  static readonly RELOAD_DELAY_MS = 300;
 
   constructor(
     private readonly host: WorkspaceHost,
@@ -174,9 +182,11 @@ export class ContributedWorkspaces {
     const buttons: WorkspaceCommandSpec[] = (entry.commands ?? []).map(button => ({
       id: button.id,
       title: button.title,
-      ...(button.label !== undefined ? { label: button.label } : {}),
+      // A package's label is the text beside its icon, as the package's docs say, and its name in Quick Find.
+      ...(button.label !== undefined ? { label: button.label, showLabel: true } : {}),
       iconSrc: iconOf(button.icon),
       ...(button.toggle === true ? { toggle: true } : {}),
+      ...(button.hidden === true ? { hidden: true } : {}),
       ...(button.keywords !== undefined ? { keywords: button.keywords } : {}),
       ...(button.shortcut !== undefined ? { shortcut: button.shortcut } : {}),
     }));
@@ -214,6 +224,37 @@ export class ContributedWorkspaces {
     const base = root.replace(/\\/g, '/').replace(/\/+$/, '');
     const path = absPath.replace(/\\/g, '/');
     return path.startsWith(`${base}/`) ? path.slice(base.length + 1) : null;
+  }
+
+  /** Whether a file, from the project's root, is under `ui/`: the folder a workspace of the project's own package is served from. */
+  static isUiFile(path: string): boolean {
+    return path.replace(/\\/g, '/').startsWith('ui/');
+  }
+
+  /**
+   * A file of the project was added, changed or removed (`path` from the
+   * project's root). One under `ui/` is the page of a workspace of the open
+   * project's own package, or what the page loads: once the changes have
+   * settled ({@link RELOAD_DELAY_MS}), each such workspace that is open
+   * loads its page again, as its Reload button does. An installed package's
+   * workspaces never do: their pages are the version that was packed, and
+   * read-only.
+   */
+  fileChanged(path: string): void {
+    if (!ContributedWorkspaces.isUiFile(path) || ![...this.workspaces.values()].some(held => held.entry.package === null)) {
+      return;
+    }
+    if (this.reloadTimer !== null) {
+      clearTimeout(this.reloadTimer);
+    }
+    this.reloadTimer = setTimeout(() => {
+      this.reloadTimer = null;
+      for (const held of this.workspaces.values()) {
+        if (held.entry.package === null && held.handle?.isOpen) {
+          held.handle.instance.reload();
+        }
+      }
+    }, ContributedWorkspaces.RELOAD_DELAY_MS);
   }
 
   /** The workspace of a keyed id on the page; null when there is none (gone, or refused). */

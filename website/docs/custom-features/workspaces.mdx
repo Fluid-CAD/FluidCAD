@@ -106,8 +106,9 @@ FluidCAD draws the title bar: the title, the buttons declared here, and the clos
 | `id` | Required. Plain, unique among the workspace's buttons. |
 | `title` | Required. The tooltip. |
 | `icon` | Required. A path under `ui/` to an SVG or PNG. |
-| `label` | Text shown beside the icon. |
+| `label` | Text shown beside the icon, and the button's name in **Find**. |
 | `toggle` | `true` for a button that stays pressed. The page sets its look with `command(id).set({ pressed })`. |
+| `hidden` | `true` for a button that starts hidden. The page shows it with `command(id).set({ hidden: false })`. Each new page starts with it hidden again. |
 | `keywords` | Extra words **Find** matches. |
 | `shortcut` | The keys that press it: lowercase letters typed in turn (`fp`), or modifiers and a key joined by `+` (`mod+shift+e`; `mod` is Ctrl or ⌘). The app's own shortcuts win over a package's. |
 | `pick` | Makes the button open the [part picker](#parts-the-user-picks): `{ "kinds": ["part"], "multiple": true, "quantities": true, "hint": "…" }`. |
@@ -449,7 +450,7 @@ A workspace is tried in the package's own project, before it is packed:
 
 1. Open the package. FluidCAD reads the `package` block of its `fluidcad.json` and serves the pages from its `ui/` folder as they are on disk.
 2. Open the workspace from **Find**, or from its rail button.
-3. Edit a file in `ui/`, then press **Reload** in the workspace's title bar. That button is FluidCAD's and shows only in the package's own project.
+3. Edit a file in `ui/`. The open workspace loads its page again by itself, 300 ms after the last change, so a build that writes several files (`vite build --watch`) reloads it once. **Reload** in the title bar does the same on demand. Both are FluidCAD's and work only in the package's own project: an installed package's page never reloads.
 
 Open a test model at the root (`bench.part.js`) to have a scene to read.
 

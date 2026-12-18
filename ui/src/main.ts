@@ -5106,6 +5106,8 @@ function connectWebSocket() {
         // A file's page on screen loads again, beside the model or in its tab.
         htmlWorkspace.instance.handleFileEvent(msg);
         htmlPageWorkspace.instance.handleFileEvent(msg);
+        // And so does an open workspace of the project's own package, its page under ui/ edited (an installed package's never).
+        contributedWorkspaces.fileChanged(msg.path);
         // A model deleted takes the workspaces remembered open beside it, and a
         // file deleted the workspaces' picks of it (and for it, a document's);
         // one back on disk this page's life (a checkout) gets them back.

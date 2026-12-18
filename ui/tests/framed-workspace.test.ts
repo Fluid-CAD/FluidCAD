@@ -826,6 +826,44 @@ describe('FramedWorkspace: requests', () => {
     expect(hidden(ref('fit'))).toBe(false);
   });
 
+  it('draws a button declared hidden hidden, before any page says, until command.set shows it; each new page starts with it hidden again', async () => {
+    workspace.dispose();
+    await register([], { ...SHEETS, commands: [...SHEETS.commands!, { id: 'shown', title: 'On screen', icon: ICON, hidden: true }] });
+    // In the title bar from the start, hidden: it never shows before the page has said.
+    expect(hidden(ref('shown'))).toBe(true);
+    const own = open();
+    expect(hidden(ref('shown'))).toBe(true);
+    const token = hello(own);
+    expect(hidden(ref('shown'))).toBe(true);
+    expect(responseTo(request(own, token, 'command.set', { id: 'shown', hidden: false }))).toMatchObject({ ok: true });
+    expect(hidden(ref('shown'))).toBe(false);
+    // The others are as declared: shown.
+    expect(hidden(ref('fit'))).toBe(false);
+    // A new page (the workspace closed and opened, or reloaded) starts with it hidden, as declared.
+    workspace.setOpen(false);
+    expect(hidden(ref('shown'))).toBe(true);
+    expect(hidden(ref('fit'))).toBe(false);
+    hello(open());
+    expect(hidden(ref('shown'))).toBe(true);
+  });
+
+  it('draws a button\'s label beside its icon when it asks to show it, as text; one that does not ask is its icon alone', async () => {
+    workspace.dispose();
+    await register([], {
+      ...SHEETS,
+      commands: [
+        { id: 'fit', title: 'Fit the sheet', label: 'Fit', icon: ICON },
+        { id: 'pick', title: 'Pick the parts to nest', label: '<b>Pick</b>', icon: ICON, showLabel: true },
+      ],
+    });
+    const label = ref('pick').querySelector<HTMLElement>('[data-ref="label"]')!;
+    expect(label.textContent).toBe('<b>Pick</b>');
+    expect(label.querySelector('b')).toBeNull();
+    expect(ref('pick').title).toBe('Pick the parts to nest');
+    expect(ref('fit').querySelector('[data-ref="label"]')).toBeNull();
+    expect(ref('fit').textContent).toBe('');
+  });
+
   it('answers bad-params for a shape a method does not read, and does nothing', () => {
     const own = open();
     const token = hello(own);

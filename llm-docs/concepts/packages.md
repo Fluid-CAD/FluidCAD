@@ -647,6 +647,17 @@ declaration, the page and every method.
   checks the params against the method and types the answer; `data.query`
   answers `unknown`: say what your provider returns. A refusal is a
   `WorkspaceError`: an `Error` with a `code`.
+- **Title bar buttons.** A button's `label` is text shown beside the icon,
+  and the button's name in **Find**. `"hidden": true` is a button that
+  starts hidden: the page shows it with
+  `command(id).set({ hidden: false })`, and each new page starts with it
+  hidden again.
+- **Trying it.** In the package's own project, edit a file in `ui/`. The
+  open workspace loads its page again by itself, 300 ms after the last
+  change, so a build that writes several files (`vite build --watch`)
+  reloads it once. **Reload** in the title bar does the same on demand.
+  Both work only in the package's own project: an installed package's page
+  never reloads.
 
 ## Limits
 

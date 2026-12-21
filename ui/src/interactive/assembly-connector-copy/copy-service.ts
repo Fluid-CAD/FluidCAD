@@ -14,6 +14,7 @@ import { ApplyRunner } from '../create-feature/apply-runner';
 import { ConnectorOption, ConnectorOptions } from '../create-feature/connector-options';
 import { CopyDirection, CopyPanel } from '../create-feature/copy-panel';
 import { FeatureGhostOverlay } from '../create-feature/feature-ghost';
+import { PickChips } from '../create-feature/pick-chips';
 
 type ParsedCopy = Extract<ParsedFeatureStatement, { feature: 'copy' }>;
 
@@ -161,7 +162,7 @@ export class AssemblyConnectorCopyService {
    * The Copy dialog over the `copy()` statement at `location` — a copy
    * row's click or "Edit copy…". Targets the dialog can name open as their
    * connectors' chips, the rest as kept chips; axes open on the statement's
-   * own ("Current: …", a world axis as itself). Answers the reason when the
+   * own (as written, a world axis as itself). Answers the reason when the
    * statement can't be edited here.
    */
   async enterEdit(location: { filePath: string; line: number; column: number }): Promise<string | null> {
@@ -626,7 +627,7 @@ export class AssemblyConnectorCopyService {
     }
     this.panel.setTargets(this.targets.map(target => (target.kind === 'connector'
       ? ConnectorOptions.chip(target.option, { removable: true })
-      : { label: `Current: ${target.label}`, removable: true })));
+      : PickChips.written(target.label, { removable: true }))));
     this.refreshHighlight();
   }
 

@@ -102,6 +102,12 @@ nsis:
 
 linux:
   category: Graphics
+  # `build/linux-icons/`, one PNG per size, not `build/icon.png`: a lone PNG is
+  # installed as is under a directory named after its size, and the hicolor
+  # theme stops at 512x512, so desktops never find a 1024x1024 icon. Regenerate
+  # the sizes whenever `build/icon.png` changes, and add none above 512. Not
+  # named `icons`: macOS and Windows would pick that up over `icon.png`.
+  icon: linux-icons
   syncDesktopName: true
   target:
     - target: AppImage

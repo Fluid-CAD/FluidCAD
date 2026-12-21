@@ -102,6 +102,7 @@ describe("the provider model", () => {
       expect(model.instances()).toEqual([]);
       expect(model.occurrences()).toEqual([]);
       expect(model.mates()).toEqual([]);
+      expect(model.solution()).toBeNull();
     });
 
     it("names each part by its render's id and each solid by the id a page names it by", () => {
@@ -314,6 +315,65 @@ describe("the provider model", () => {
           rotate: 0, flip: false, offset: [0, 0, 0], limits: null, propagate: false, replica: false,
         },
       ]);
+    });
+
+    it("tells where the mates put each instance, and how each mate came out", () => {
+      const scene = rig();
+      const model = query(scene);
+      const solution = model.solution()!;
+      expect(solution.status).toBe("okay");
+      expect(solution.error).toBeNull();
+      expect(solution.dof).toBe((scene as unknown as { getSolution(): { dof: number } }).getSolution().dof);
+      expect(solution.poses.map(pose => pose.instance)).toEqual(model.instances());
+      const [base, first, second] = model.instances();
+      // The rail stays where it was inserted; each seat sits on its place of the rail's top, 10 up.
+      expect(solution.poseOf(base).position).toEqual([0, 0, 0]);
+      expect(solution.poseOf(second).position[0] - solution.poseOf(first).position[0]).toBeCloseTo(30, 6);
+      expect(solution.poseOf(first).position[2]).toBeCloseTo(10, 6);
+      expect(solution.poseOf(second).position[2]).toBeCloseTo(10, 6);
+      // The turn twice over: a unit quaternion, and the directions the part's axes point along.
+      const pose = solution.poseOf(first);
+      expect(Math.hypot(...pose.quaternion)).toBeCloseTo(1, 9);
+      expect(pose.axes[2][2]).toBeCloseTo(1, 6);
+      expect(solution.poseOf(first)).toBe(solution.poses[1]);
+      expect(solution.mates.map(state => [state.mate, state.status, state.value, state.outsideLimits, state.gap, state.gapAxis, state.tilt])).toEqual([
+        [model.mates()[0], "satisfied", null, false, null, null, null],
+        [model.mates()[1], "satisfied", null, false, null, null, null],
+      ]);
+      expect(solution.stateOf(model.mates()[1])).toBe(solution.mates[1]);
+      expect(model.solution()).toBe(solution);
+      expect(Object.isFrozen(solution)).toBe(true);
+      expect(Object.isFrozen(solution.poses[0].axes[0])).toBe(true);
+      expect(() => solution.poseOf({ ...base })).toThrow(/model\.instances\(\)/);
+    });
+
+    it("tells a joint's value against its limits, and a mate the assembly cannot close", () => {
+      getSceneManager().startScene();
+      const scene = getSceneManager().startAssemblyScene();
+      const railPart = rail();
+      const seatPart = seat();
+      const base = insert(railPart).grounded();
+      const slide = insert(seatPart);
+      mate("slider", slide.connectors.bottom, base.connectors.s2).limits(5, 25);
+      const stuck = insert(seatPart);
+      mate("fastened", stuck.connectors.bottom, base.connectors.s1);
+      mate("fastened", stuck.connectors.bottom, base.connectors.s3);
+      render();
+      const model = query(scene);
+      const solution = model.solution()!;
+      expect(solution.status).toBe("inconsistent");
+      const [travel, ...torn] = solution.mates;
+      expect(travel.status).toBe("satisfied");
+      expect(travel.value).toBeGreaterThanOrEqual(5 - 1e-6);
+      expect(travel.value).toBeLessThanOrEqual(25 + 1e-6);
+      expect(travel.outsideLimits).toBe(false);
+      const failed = torn.filter(state => state.status === "failed");
+      expect(failed.length).toBeGreaterThan(0);
+      for (const state of failed) {
+        expect(state.gap).toBeGreaterThan(0);
+        expect(state.gapAxis).toBe("x");
+        expect(state.tilt).toBeCloseTo(0, 6);
+      }
     });
 
     it("names each mate by the id the scene gives it", () => {

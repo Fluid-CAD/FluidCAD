@@ -2,7 +2,10 @@ import type { Solid } from "../common/solid.js";
 import type { SceneObject } from "../common/scene-object.js";
 import type { Part } from "../features/part.js";
 import type { AssemblyInstance, AssemblyMate, AssemblyOccurrence, MateType } from "../rendering/assembly-scene.js";
+import type { AssemblySolution } from "../rendering/assembly-solution.js";
 import type { Scene } from "../rendering/scene.js";
+import { Quaternion } from "../math/quaternion.js";
+import { Vector3d } from "../math/vector3d.js";
 import type { LengthUnit } from "../units/units.js";
 import type { JsonValue } from "./generated-template.js";
 
@@ -115,10 +118,84 @@ export type ProviderMate = Readonly<{
   replica: boolean;
 }>;
 
+/** Where the solve puts one instance: the placement that takes its part's own frame into the assembly's. */
+export type ProviderPose = Readonly<{
+  /** The instance placed: the same object {@link ProviderModel.instances} lists. */
+  instance: ProviderInstance;
+  /** Where the part's origin sits, `[x, y, z]`, in the model's unit. */
+  position: readonly [number, number, number];
+  /** How the part is turned, a unit quaternion `[x, y, z, w]`. */
+  quaternion: readonly [number, number, number, number];
+  /**
+   * The same turn as the directions the part's X, Y and Z point along in
+   * the assembly. A point `[x, y, z]` of the part (a corner of one of
+   * `part.solids`) sits in the assembly at `position + x·axes[0] +
+   * y·axes[1] + z·axes[2]`.
+   */
+  axes: readonly [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]];
+}>;
+
+/** How one mate came out of the solve. */
+export type ProviderMateState = Readonly<{
+  /** The mate: the same object {@link ProviderModel.mates} lists. */
+  mate: ProviderMate;
+  /**
+   * `'satisfied'`: it holds at the solved poses. `'failed'`: the assembly
+   * cannot close it; `gap`, `gapAxis` and `tilt` say by how much.
+   * `'unenforced'`: it never reached the solve (a side names a connector
+   * that did not build, or geometry a tangent mate cannot use), so it
+   * constrains nothing.
+   */
+  status: 'satisfied' | 'failed' | 'unenforced';
+  /**
+   * Where the joint stands: a revolute's angle in degrees, a slider's
+   * travel in the model's unit, measured as its `limits` are. Null for
+   * every other type, and for a mate that is not enforced.
+   */
+  value: number | null;
+  /** Whether the solve left the joint outside its `limits`: nothing was free to move it into them. */
+  outsideLimits: boolean;
+  /** A failed mate's misclosure between its two sides, in the model's unit; null otherwise. */
+  gap: number | null;
+  /** The axis of the assembly a failed mate's gap runs along, when it runs along one; null otherwise. */
+  gapAxis: 'x' | 'y' | 'z' | null;
+  /** A failed mate's error of orientation, in degrees; null otherwise. */
+  tilt: number | null;
+}>;
+
+/**
+ * Where an assembly's mates put its parts: one solve, started from where
+ * the `insert()` statements stand the parts, the configuration the model
+ * opens in. Mates that leave motion free (`dof` above zero) allow many
+ * configurations; this is the one that solve lands on, not where a user
+ * has since dragged a part or the Animate bar has driven a joint.
+ */
+export type ProviderSolution = Readonly<{
+  /**
+   * `'okay'`: every enforced mate holds. `'inconsistent'`: at least one
+   * does not, and the poses are the solver's nearest. `'unsolved'`: the
+   * solve could not run (`error` says why), and the poses are the ones the
+   * `insert()` statements give.
+   */
+  status: 'okay' | 'inconsistent' | 'unsolved';
+  /** The degrees of freedom the mates leave the assembly; null when the solve could not run. */
+  dof: number | null;
+  /** What stopped an `'unsolved'` solve; null otherwise. */
+  error: string | null;
+  /** One pose per instance, in the order of {@link ProviderModel.instances}. */
+  poses: readonly ProviderPose[];
+  /** One state per mate, in the order of {@link ProviderModel.mates}; `[]` when the solve could not run. */
+  mates: readonly ProviderMateState[];
+  /** The pose of `instance`, one of {@link ProviderModel.instances}. */
+  poseOf(instance: ProviderInstance): ProviderPose;
+  /** The state of `mate`, one of {@link ProviderModel.mates}; null when the solve could not run. */
+  stateOf(mate: ProviderMate): ProviderMateState | null;
+}>;
+
 /**
  * The rendered model as a provider reads it (`context.model`): its parts,
  * the solids outside every part, and, in an assembly, its instances,
- * sub-assemblies and mates. A documented, read-only view of the scene, which keeps
+ * sub-assemblies and mates, and where the mates put the instances. A documented, read-only view of the scene, which keeps
  * its shape while the scene's own members may change; every list is worked
  * out once, when first asked.
  */
@@ -145,6 +222,12 @@ export type ProviderModel = {
    * mate could be met.
    */
   mates(): readonly ProviderMate[];
+  /**
+   * Where an assembly's mates put its instances, and how each mate came
+   * out ({@link ProviderSolution}); null for a part file. The first ask
+   * runs the solve, and the render keeps it: never ask from a `fact`.
+   */
+  solution(): ProviderSolution | null;
 };
 
 /** What an assembly scene adds to a scene, as the model reads it. */
@@ -153,6 +236,8 @@ type AssemblyRecords = {
   getOccurrences(): AssemblyOccurrence[];
   /** Absent on a scene of an engine from before the model listed mates. */
   getMates?(): AssemblyMate[];
+  /** Absent on a scene of an engine from before the model told the solve. */
+  getSolution?(): AssemblySolution;
 };
 
 /**
@@ -231,6 +316,8 @@ class SceneModel implements ProviderModel {
   private instanceList: readonly ProviderInstance[] | null = null;
   private occurrenceList: readonly ProviderOccurrence[] | null = null;
   private mateList: readonly ProviderMate[] | null = null;
+  /** The solve as the model tells it; undefined until first asked, null for a part file. */
+  private solved: ProviderSolution | null | undefined = undefined;
   /** Each part read so far, by the engine's part: an instance's `part` is the very object `parts()` lists. */
   private readonly read = new Map<Part, ProviderPart>();
 
@@ -334,6 +421,74 @@ class SceneModel implements ProviderModel {
       }));
     }
     return this.mateList;
+  }
+
+  solution(): ProviderSolution | null {
+    if (this.solved === undefined) {
+      this.solved = this.assembly?.getSolution ? this.solutionOf(this.assembly.getSolution()) : null;
+    }
+    return this.solved;
+  }
+
+  private solutionOf(solution: AssemblySolution): ProviderSolution {
+    const placed = new Map(solution.poses.map(pose => [pose.instanceId, pose]));
+    const poses = this.instances().map((instance) => {
+      const pose = placed.get(instance.id);
+      if (!pose) {
+        throw new Error(`The solve of the model has no pose for the instance "${instance.id}".`);
+      }
+      const { x, y, z, w } = pose.quaternion;
+      const turn = new Quaternion(x, y, z, w);
+      const axis = (ax: number, ay: number, az: number) => {
+        const turned = turn.rotateVector(new Vector3d(ax, ay, az));
+        return Object.freeze([turned.x, turned.y, turned.z] as const);
+      };
+      return Object.freeze({
+        instance,
+        position: Object.freeze([pose.position.x, pose.position.y, pose.position.z] as const),
+        quaternion: Object.freeze([x, y, z, w] as const),
+        axes: Object.freeze([axis(1, 0, 0), axis(0, 1, 0), axis(0, 0, 1)] as const),
+      });
+    });
+    const states = new Map(solution.mates.map(state => [state.mateId, state]));
+    const mates: ProviderMateState[] = [];
+    for (const mate of this.mates()) {
+      const state = states.get(mate.id);
+      if (state) {
+        mates.push(Object.freeze({
+          mate,
+          status: state.status,
+          value: state.value ?? null,
+          outsideLimits: state.outsideLimits === true,
+          gap: state.gap ?? null,
+          gapAxis: state.gapAxis ?? null,
+          tilt: state.tiltDeg ?? null,
+        }));
+      }
+    }
+    const poseByInstance = new Map(poses.map(pose => [pose.instance, pose]));
+    const stateByMate = new Map(mates.map(state => [state.mate, state]));
+    const listed = new Set(this.mates());
+    return Object.freeze({
+      status: solution.status,
+      dof: solution.dof,
+      error: solution.error ?? null,
+      poses: Object.freeze(poses),
+      mates: Object.freeze(mates),
+      poseOf(instance: ProviderInstance): ProviderPose {
+        const pose = poseByInstance.get(instance);
+        if (!pose) {
+          throw new Error('solution.poseOf(): expected one of the instances model.instances() lists.');
+        }
+        return pose;
+      },
+      stateOf(mate: ProviderMate): ProviderMateState | null {
+        if (!listed.has(mate)) {
+          throw new Error('solution.stateOf(): expected one of the mates model.mates() lists.');
+        }
+        return stateByMate.get(mate) ?? null;
+      },
+    });
   }
 
   /** The instance a mate's side names, which the scene always lists. */

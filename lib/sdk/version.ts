@@ -59,7 +59,9 @@ export const SDK_SINCE = '0.0.45';
  *   `ProviderOccurrence`), a documented, read-only view of the rendered
  *   model: its kind and unit, its parts with their files, materials,
  *   properties and solids, and an assembly's instances, sub-assemblies and
- *   mates (`model.mates()`: `ProviderMate`, `ProviderMateSide`);
+ *   mates (`model.mates()`: `ProviderMate`, `ProviderMateSide`), and where
+ *   the mates put the instances (`model.solution()`: `ProviderSolution`,
+ *   `ProviderPose`, `ProviderMateState`);
  *   what the kernel measures them with: `ShapeOps.orientedBox`,
  *   `ShapeProps` (`volume`, `area`, `centroid`) and `Mesh.of`, in
  *   `fluidcad/sdk/kernel`; another provider's answer, `context.query(id,

@@ -118,6 +118,7 @@ compute(context) {
 | `model.instances()` | In an assembly, every inserted part, those in sub-assemblies and the replicas included, in insert order. Empty for a part file. |
 | `model.occurrences()` | In an assembly, every inserted sub-assembly, each after the one it sits in. Empty for a part file. |
 | `model.mates()` | In an assembly, every mate, those in sub-assemblies and the replicated ones included, in the order written. Empty for a part file. |
+| `model.solution()` | In an assembly, [where the mates put the instances](#where-the-mates-put-the-parts), and how each mate came out. `null` for a part file. |
 
 A part:
 
@@ -159,7 +160,49 @@ compute({ model }) {
 }
 ```
 
-The mates are the file's statements, not a solve: the model doesn't say whether a mate could be met, and [relations](/docs/assembly/gear) are not listed.
+The mates are the file's statements; what the solve made of them is `model.solution()`. [Relations](/docs/assembly/gear) are not listed.
+
+### Where the mates put the parts
+
+`model.solution()` is the assembly solved: every instance where its mates put it, starting from where the `insert()` statements stand the parts. It is the configuration the model opens in.
+
+| Field | What it holds |
+|---|---|
+| `status` | `okay`: every enforced mate holds. `inconsistent`: at least one does not, and the poses are the solver's nearest. `unsolved`: the solve could not run, and the poses are the ones the `insert()` statements give. |
+| `dof` | The degrees of freedom the mates leave the assembly; `null` when `unsolved`. |
+| `error` | What stopped an `unsolved` solve; `null` otherwise. |
+| `poses` | One pose per instance, in the order of `model.instances()`. |
+| `mates` | One state per mate, in the order of `model.mates()`; empty when `unsolved`. |
+| `poseOf(instance)` | The pose of one of `model.instances()`. |
+| `stateOf(mate)` | The state of one of `model.mates()`; `null` when `unsolved`. |
+
+A pose is `{ instance, position, quaternion, axes }`, in the model's unit:
+
+- `position` is where the part's origin sits, `[x, y, z]`.
+- `quaternion` is how the part is turned, `[x, y, z, w]`.
+- `axes` is the same turn as three directions: where the part's X, Y and Z point in the assembly. A point `[x, y, z]` of the part, such as a corner of one of `part.solids`, sits at `position + x·axes[0] + y·axes[1] + z·axes[2]`.
+
+A mate's state is `{ mate, status, value, outsideLimits, gap, gapAxis, tilt }`:
+
+| Field | What it holds |
+|---|---|
+| `status` | `satisfied`, `failed` (the assembly can't close it) or `unenforced` (a side didn't build, so it constrains nothing). |
+| `value` | A revolute's angle in degrees, a slider's travel in the model's unit, measured as its `limits` are. `null` for the other types. |
+| `outsideLimits` | `true` when nothing was free to move the joint into its `limits`. |
+| `gap`, `gapAxis`, `tilt` | A failed mate's misclosure: the distance between its sides, the axis it runs along (`x`, `y`, `z` or `null`) and the error of orientation in degrees. `null` otherwise. |
+
+```js
+compute({ model }) {
+  const solution = model.solution();
+  return model.instances().map(instance => {
+    const { position, quaternion } = solution.poseOf(instance);
+    return { id: instance.id, name: instance.name, position, quaternion };
+  });
+}
+```
+
+- **It is one configuration.** Mates that leave motion free (`dof` above zero) allow many. This is the one the solve lands on, not where the user has dragged a part or the Animate bar has driven a joint: that lives in their view only.
+- **The first ask runs the solve**, and the render keeps it for every provider after. Never ask from a `fact`.
 
 The solids are the kernel's `Solid` wrappers, so `fluidcad/sdk/kernel` [measures them](/docs/custom-features/geometry#measuring): `ShapeOps.getExactBoundingBox(solid)` is the box round one along the world axes, and `ShapeOps.unionBoundingBoxes(boxes)` the box round several; `ShapeOps.orientedBox(solid)` is the smallest box turned to fit it, the board it is cut from; `ShapeProps.volume(solid)`, `ShapeProps.area(solid)` and `ShapeProps.centroid(solid)` its volume, its area and the centre of its volume; `Mesh.of(solid)` its triangles. The model owns the solids: never dispose one.
 
@@ -209,7 +252,7 @@ What the other provider throws comes through: a `ProviderArgsError` for argument
 
 A provider can't read these yet:
 
-- **Where an instance is placed.** An instance's position and turn are not part of the model. Its [mates](#what-a-provider-can-read) are, as they are written.
+- **Where the user has moved a part.** [`model.solution()`](#where-the-mates-put-the-parts) is the assembly as it opens. A part dragged along a free motion, or a joint the Animate bar drives, is not part of the model.
 
 ## An output
 

@@ -120,7 +120,7 @@ export class FileTabs {
     // `self-stretch` against the top bar's `items-center`, so full-height tabs
     // reach the bar's bottom border instead of floating inside it.
     this.bar = document.createElement('div');
-    this.bar.className = 'flex items-center gap-1 min-w-0 self-stretch';
+    this.bar.className = 'flex items-center gap-2 min-w-0 self-stretch';
 
     this.labelOnly = document.createElement('span');
     this.labelOnly.className = 'text-sm text-base-content/70 truncate max-w-[40vw]';
@@ -135,7 +135,7 @@ export class FileTabs {
       const scrollHost = document.createElement('div');
       scrollHost.className = 'relative flex items-center min-w-0 h-full [&>div]:h-full';
       this.bar.appendChild(scrollHost);
-      this.scroller = new ToolbarScroller(scrollHost);
+      this.scroller = new ToolbarScroller(scrollHost, { noun: 'tabs', flush: true });
       this.scroller.track.classList.add('h-full');
       this.addButton = this.buildAddButton();
       if (handlers.onAdd) {
@@ -206,11 +206,18 @@ export class FileTabs {
     this.render();
   }
 
+  /**
+   * The size of the bar's action buttons, with a resting fill they do not
+   * have: once the tabs overflow, `+` stands between the scroll arrow and
+   * those icons, and a bare plus is lost there.
+   */
   private buildAddButton(): HTMLButtonElement {
     const button = document.createElement('button');
     button.className =
-      'btn btn-ghost btn-square btn-xs text-base-content/50 hover:text-base-content shrink-0';
+      'btn btn-ghost btn-square btn-sm shrink-0 bg-base-content/[0.07] text-base-content/80 ' +
+      'hover:bg-base-content/15 hover:text-base-content';
     button.title = 'Open a file';
+    button.setAttribute('aria-label', 'Open a file');
     button.innerHTML = `<span class="[&>svg]:size-4">${ICON_PLUS}</span>`;
     button.addEventListener('click', () => this.handlers.onAdd?.(button));
     return button;

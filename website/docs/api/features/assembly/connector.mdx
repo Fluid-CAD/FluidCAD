@@ -47,6 +47,38 @@ real geometry so it re-derives correctly on every render.
 ---
 
 ```ts
+connector(definition: IPartDefinitionLike, name: string, source: (part: IPart) => ISceneObject): IDefinitionConnector
+```
+
+Declares a connector on a part this assembly inserts but cannot edit —
+a package's part, a generated part. Written at the top level of an
+*.assembly.js file, before the part's first `insert()`:
+
+```js
+import { bearing } from '@acme/bearings';
+connector(bearing, 'seat', () => select(face().cylinder()).center());
+const b1 = insert(bearing);
+mate('revolute', shaft.connectors.journal, b1.connectors.seat);
+
+```
+The callback runs at the end of the part's own body, once per variant
+the assembly builds, inside the part and in the part's unit, and returns
+what the connector stands on: a selection, or one of the part's
+exposures with a point on it (`part => part.features.bore.center()`).
+Every instance of the part then carries the connector as
+`instance.connectors.<name>`, as if the part had declared it.
+
+A part of the project declares its connectors in its own file instead.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `definition` | IPartDefinitionLike | The part definition, as imported. |
+| `name` | string | Identifier the connector is registered under; it must not be one of the part's own connector names. |
+| `source` | (part: IPart) =&gt; ISceneObject | Returns the geometry the connector is attached to. |
+
+---
+
+```ts
 connector(name: string, position: AssemblyConnectorPoint): Connector
 ```
 

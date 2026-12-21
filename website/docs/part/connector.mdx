@@ -64,6 +64,8 @@ Face frames follow the outward normal, so two parts mated **face-to-face** end u
 - Declare connectors **directly in the part body**, not inside a `sketch()` or other callback — nested, the connector would register nowhere and the statement is refused.
 - Names are unique within a part; a part connector and an assembly connector may share a name.
 - Connectors are part-owned. There is no way to add one to a single instance from the assembly; edit the part, or use an assembly-level free frame (`connector('name', [x, y, z])`, see the [assembly introduction](/docs/assembly/introduction#assembly-connectors)).
+- You don't have to declare a connector before mating. In an assembly, the mate dialog takes a face or an edge directly and writes the connector into the part for you, marked `.implicit()`; it is removed again with the last mate that uses it. See [Picking a face or an edge](/docs/assembly/introduction#picking-a-face-or-an-edge). Declare a connector yourself when it is part of how the part is meant to be mounted.
+- A part from a package can't be edited. An assembly adds a connector to it with `connector(definition, 'name', () => source)`, written above the part's first `insert()`; every instance of that part in the assembly gets it.
 - The pen button on a connector chip in the mate dialog edits a part connector's name, offset and rotation from the assembly — the edit is written into the part file.
 
 ## Copying a connector

@@ -245,6 +245,8 @@ A part file shows only the parts it declares. Using the package's Standoff in `t
 
 A package's part is built in the package's own unit, takes its material from the package and reads the geometry it loads and the font files its text uses from the package, so its size and mass are the same in every project.
 
+A package's file is read-only, but you can still mate a package's part where it has no connector. Click the face or edge in the mate dialog: the connector is written into your assembly file, above the part's `insert()`, and the package is left as it was. See [Picking a face or an edge](/docs/assembly/introduction#picking-a-face-or-an-edge).
+
 A generated part or assembly has a tile of its own, marked *generated part* or *generated assembly*. Clicking it opens the definition's dialog instead of queueing it: see [Generated Parts and Assemblies](/docs/assembly/generated).
 
 ## The packages of a project

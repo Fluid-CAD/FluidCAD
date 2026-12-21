@@ -56,7 +56,7 @@
  * files.delete     { scope, path } → none
  * files.url        { scope, path } → { url }: the file as a data: URL
  * session.set      { key, value } → none
- * outputs.open     { id, args? } → none
+ * outputs.open     { id, args?, input? } → none: the Export dialog on an output, input the data it writes from
  * files.save       { name, mime?, text | base64, filters?: [{ name, extensions }] }
  *                  → { result: 'saved' | 'downloaded' | 'cancelled' }: a file where the user chooses
  * clipboard.write  { text } → none
@@ -371,6 +371,8 @@ export const FRAME_DOCUMENT_NAME_MAX_CHARS = 100;
 export const FRAME_ID_MAX_CHARS = 128;
 /** The `args` of `data.query` and `outputs.open` as JSON may be this long, in bytes: a query's go to the engine in an address. */
 export const FRAME_MAX_ARGS_BYTES = 4096;
+/** The `input` of `outputs.open`, the data an output that takes input writes from, as JSON may be this long, in bytes: what the export route takes (`OutputRequests.MAX_INPUT_BYTES`). */
+export const FRAME_MAX_OUTPUT_INPUT_BYTES = 1024 * 1024;
 /** The most a file `files.save` saves holds, in bytes: the text as UTF-8, or what the base64 decodes to. */
 export const FRAME_MAX_SAVE_BYTES = 32 * 1024 * 1024;
 /** The name `files.save` offers is cut to this many characters. */
@@ -491,6 +493,12 @@ export type FrameGate = { permission: WorkspacePermission | null; maxBytes?: num
  * itself to that. `documents.create` needs `files` (decision D7): it makes
  * a new project file, of the package's own kinds only, and replaces none.
  *
+ * `outputs.open` needs no permission: it opens the Export dialog, where
+ * the user chooses whether a file is written. Its `input`, the data an
+ * output that takes input writes from, is held to
+ * {@link FRAME_MAX_OUTPUT_INPUT_BYTES} by the handler; the row's `maxBytes`
+ * is twice that, room for the rest of the params.
+ *
  * `files.save`, `clipboard.write` and `page.print` need no permission: the
  * user chooses where a file goes and whether a document prints, as with a
  * browser's download and print, and each acts only on a click in the
@@ -533,7 +541,7 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'files.delete': { permission: 'files' },
   'files.url': { permission: 'files' },
   'session.set': { permission: null },
-  'outputs.open': { permission: null },
+  'outputs.open': { permission: null, maxBytes: 2 * FRAME_MAX_OUTPUT_INPUT_BYTES },
   'files.save': { permission: null, maxBytes: 2 * FRAME_MAX_SAVE_BYTES },
   'clipboard.write': { permission: null, maxBytes: 2 * FRAME_MAX_CLIPBOARD_BYTES },
   'page.print': { permission: null, maxBytes: 2 * FRAME_MAX_PRINT_BYTES },

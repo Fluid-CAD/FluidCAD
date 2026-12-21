@@ -30,13 +30,15 @@ export const FLAT_PATTERN_OUTPUT = 'flat-pattern';
 /**
  * An export of an output, as `POST /api/export` takes it: which output, the
  * format, its arguments and its options by name (the output's to judge),
- * and where in the project to write the file instead of sending it.
+ * the data it hands an output that takes input (`input`, plain JSON), and
+ * where in the project to write the file instead of sending it.
  */
 export type OutputExportRequest = {
   output: string;
   format: string;
   args?: Record<string, unknown>;
   options?: Record<string, unknown>;
+  input?: unknown;
   saveAsPath?: string;
 };
 
@@ -60,7 +62,10 @@ function isFiniteNumber(v: unknown): v is number {
 export class OutputRequests {
 
   /** The fields of an output export's body. */
-  static readonly FIELDS = ['output', 'format', 'args', 'options', 'saveAsPath'];
+  static readonly FIELDS = ['output', 'format', 'args', 'options', 'input', 'saveAsPath'];
+
+  /** The longest `input` a request hands an output, as JSON in UTF-8 bytes: what a workspace's `outputs.open` sends at most. */
+  static readonly MAX_INPUT_BYTES = 1024 * 1024;
 
   /**
    * The body fields a flat pattern has no use for: it is not a view, and it
@@ -69,10 +74,11 @@ export class OutputRequests {
   private static readonly NOT_FLAT_FIELDS = ['shapeIds', 'assembly', 'plane', 'hiddenLines', 'tangentEdges', 'configuration', ...SOLID_ONLY_OPTIONS];
 
   /**
-   * A `{ output, format, args, options, saveAsPath }` body, checked for its
-   * shape: what `args` and `options` hold is the output's to judge. A field
-   * of another kind of export (`shapeIds`, `plane`, an argument written at
-   * the top) is refused rather than dropped.
+   * A `{ output, format, args, options, input, saveAsPath }` body, checked
+   * for its shape: what `args`, `options` and `input` hold is the output's
+   * to judge; `input` is any JSON of at most {@link MAX_INPUT_BYTES}. A
+   * field of another kind of export (`shapeIds`, `plane`, an argument
+   * written at the top) is refused rather than dropped.
    */
   static read(body: Record<string, unknown>): OutputExportRequest | { error: string } {
     if (typeof body.output !== 'string' || body.output.trim() === '') {
@@ -82,7 +88,7 @@ export class OutputRequests {
     if (stray.length > 0) {
       return {
         error: `${stray.join(', ')} ${stray.length === 1 ? 'does' : 'do'} not apply to an output export. It takes output, format, args and options`
-          + ' (the output\'s arguments and options, by name) and saveAsPath.',
+          + ' (the output\'s arguments and options, by name), input (the data an output that takes input writes from) and saveAsPath.',
       };
     }
     if (typeof body.format !== 'string' || body.format === '') {
@@ -93,6 +99,9 @@ export class OutputRequests {
         return { error: `${name} must be an object of the output's ${name === 'args' ? 'arguments' : 'options'} by name.` };
       }
     }
+    if (body.input !== undefined && Buffer.byteLength(JSON.stringify(body.input), 'utf8') > OutputRequests.MAX_INPUT_BYTES) {
+      return { error: `input must be at most ${OutputRequests.MAX_INPUT_BYTES} bytes as JSON (1 MiB).` };
+    }
     if (body.saveAsPath !== undefined && typeof body.saveAsPath !== 'string') {
       return { error: 'saveAsPath must be a string.' };
     }
@@ -101,6 +110,7 @@ export class OutputRequests {
       format: body.format,
       ...(body.args !== undefined ? { args: body.args as Record<string, unknown> } : {}),
       ...(body.options !== undefined ? { options: body.options as Record<string, unknown> } : {}),
+      ...(body.input !== undefined ? { input: body.input } : {}),
       ...(body.saveAsPath !== undefined ? { saveAsPath: body.saveAsPath as string } : {}),
     };
   }
@@ -124,7 +134,7 @@ export class OutputRequests {
     if (body.format !== 'dxf' && body.format !== 'svg') {
       return { error: FlatPatternRequests.FORMAT_ERROR };
     }
-    const newer = ['output', 'args', 'options'].filter((name) => body[name] !== undefined);
+    const newer = ['output', 'args', 'options', 'input'].filter((name) => body[name] !== undefined);
     if (newer.length > 0) {
       return { error: `flat: true is the older spelling of output: "${FLAT_PATTERN_OUTPUT}", and ${newer.join(', ')} belong${newer.length === 1 ? 's' : ''} to the newer one: send one spelling.` };
     }
@@ -317,7 +327,9 @@ export class ProjectLayers {
 /**
  * Running an output export on the server: through the engine's outputs
  * (`listOutputs`, `runOutput`), or — for an engine that predates them —
- * the flat pattern alone, through `exportFlatPattern`. Either way one file.
+ * the flat pattern alone, through `exportFlatPattern`. Either way one file,
+ * written afresh for every request: nothing here keeps an answer, so two
+ * requests that differ only by their input write two files.
  */
 export class OutputExports {
 
@@ -334,8 +346,10 @@ export class OutputExports {
   }
 
   /**
-   * The engine's output: an id it lists, a format the output writes, the
-   * project's layer tables under the request's, then the engine's run.
+   * The engine's output: an id it lists, a format the output writes, an
+   * input only for an output its listing says takes one (an engine that
+   * predates input lists none that does, and would drop it), the project's
+   * layer tables under the request's, then the engine's run.
    */
   private static registered(
     runOutput: NonNullable<OutputHost['runOutput']>,
@@ -359,6 +373,12 @@ export class OutputExports {
         body: { error: `${output.title} (${output.id}) is written as ${written}: format must be ${output.formats.map((format) => `"${format}"`).join(' or ')}.`, formats: output.formats },
       };
     }
+    if (request.input !== undefined && output.input !== true) {
+      return {
+        ok: false, status: 400,
+        body: { error: `${output.title} (${output.id}) takes no input: only an output that declares input: true reads the data a request hands it.` },
+      };
+    }
     const prepared = ProjectLayers.apply(projectPath, output, request.format, request.options);
     if ('error' in prepared) {
       return { ok: false, status: 400, body: { error: prepared.error } };
@@ -367,6 +387,7 @@ export class OutputExports {
       format: request.format,
       ...(request.args !== undefined ? { args: request.args } : {}),
       options: prepared.options,
+      ...(request.input !== undefined ? { input: request.input } : {}),
     });
     if (!outcome) {
       return { ok: false, status: 404, body: { error: 'No active scene to export.' } };
@@ -394,6 +415,9 @@ export class OutputExports {
         ok: false, status: 400,
         body: { error: `No output "${request.output}": this project's engine predates outputs, and writes the flat pattern (${FLAT_PATTERN_OUTPUT}) alone.`, outputs: [FLAT_PATTERN_OUTPUT] },
       };
+    }
+    if (request.input !== undefined) {
+      return { ok: false, status: 400, body: { error: `The flat pattern (${FLAT_PATTERN_OUTPUT}) takes no input.` } };
     }
     const problem = FlatPatternRequests.check(request);
     if (problem) {

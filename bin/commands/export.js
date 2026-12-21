@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { basename, dirname, resolve } from 'path';
 import open from 'open';
 import {
@@ -30,6 +30,7 @@ import {
   outputOptions,
   outputsHelp,
   readOutputFlags,
+  readOutputInput,
 } from '../lib/export-outputs.js';
 import { parseIntegerOption, parseNumberOption, projectOption, workspaceOption } from '../lib/options.js';
 import { getJson, postForBuffer, responseError, sleep, withServer } from '../lib/server-client.js';
@@ -44,7 +45,8 @@ import { getJson, postForBuffer, responseError, sleep, withServer } from '../lib
  * /api/outputs` lists them, `fluidcad export --list-outputs` prints that
  * list), in the format of the command it is given to, or in a format of
  * its own: `fluidcad export json --output <id>`. `--flat` is `--output
- * flat-pattern`.
+ * flat-pattern`. `--input <file.json>` hands an output that takes input the
+ * data it writes from, as a workspace's page does.
  *
  * PNG is the exception to "fully headless": the screenshot pipeline renders in
  * a connected browser, so a UI client must be on the other end.
@@ -195,6 +197,7 @@ function withOutputOptions(command) {
   return command
     .option('--output <id>', 'write one of the engine\'s outputs in this format instead, e.g. flat-pattern (see --list-outputs)')
     .option('--option <name=value>', 'with --output: one of its options, e.g. bendLines=off (repeatable)', collectOption)
+    .option('--input <file.json>', 'with --output: a JSON file of the data an output that takes input writes from, as a workspace\'s page hands it (at most 1 MiB)')
     .option('--list-outputs', 'print the outputs the engine writes, with their formats and options, and exit');
 }
 
@@ -212,7 +215,10 @@ Outputs:
   its format, or, for a format with no command of its own, with the format
   here:
     fluidcad export dxf --output flat-pattern --option bendLines=off
-    fluidcad export json --output <id> -o build/<file>.json`;
+    fluidcad export json --output <id> -o build/<file>.json
+  An output that takes input writes from data a workspace's page computed;
+  --input hands it that data from a JSON file:
+    fluidcad export csv --output <id> --input quote.json`;
 
 const CONFIGURATION_HELP = `
 Configurations:
@@ -261,6 +267,9 @@ function formatRunner(format, run) {
     if (opts.option !== undefined) {
       throw new Error('--option sets an option of an output: add --output <id> (fluidcad export --list-outputs lists them).');
     }
+    if (opts.input !== undefined) {
+      throw new Error('--input hands an output that takes input its data: add --output <id> (fluidcad export --list-outputs lists them).');
+    }
     if (opts.slabs !== undefined && format !== 'dxf' && format !== 'svg') {
       throw new Error('--slabs unfolds plain flat plates as flat patterns: it goes with fluidcad export dxf --flat, or svg, or with --output flat-manifest.');
     }
@@ -279,7 +288,7 @@ function runExportCommand(opts, command, format) {
     return runListOutputs(opts, wanted ?? null);
   }
   if (wanted === undefined) {
-    if (opts.output !== undefined || opts.option !== undefined) {
+    if (opts.output !== undefined || opts.option !== undefined || opts.input !== undefined) {
       throw new Error('--output needs a format first: fluidcad export <format> --output <id>, e.g. fluidcad export dxf --output flat-pattern.');
     }
     command.help({ error: true });
@@ -401,10 +410,13 @@ async function runShapeExport(format, opts, formatBody, nameSuffix = '') {
  * manifest: the plain flat plates are parts too. A server, or a
  * project's engine, that predates outputs writes the flat pattern
  * alone: it gets the older body (`flat: true`), which writes the same
- * file, and has no manifest to write and no slab to unfold.
+ * file, and has no manifest to write and no slab to unfold. `--input` is
+ * read before anything is spawned too, and goes only to an output whose
+ * listing says it takes input.
  */
 async function runOutputExport(format, opts, command) {
   const flags = readOutputFlags(opts, format, givenFlags(command));
+  const input = flags.inputPath !== undefined ? readInputFile(flags.inputPath) : undefined;
   // The engine's own reader of a --layer option: the CLI and the server agree on the words.
   const { FlatLayers } = await import('../../lib/dist/io/drawing/flat-layers.js');
   const parseLayer = (text, rows) => FlatLayers.parseOption(text, FlatLayers.tableOf(rows));
@@ -425,6 +437,9 @@ async function runOutputExport(format, opts, command) {
     if (!known.formats.includes(format)) {
       throw new Error(`${known.title} (${known.id}) is written as ${formatList(known.formats)}: fluidcad export ${known.formats[0]} --output ${known.id}.`);
     }
+    if (input !== undefined && known.input !== true) {
+      throw new Error(`${known.title} (${known.id}) takes no input: --input goes with an output that declares input: true (fluidcad export --list-outputs says which).`);
+    }
     const options = outputOptions(flags, known, parseLayer);
     if (known.id === FLAT_PATTERN_OUTPUT) {
       if (flags.manifest && !listed?.some((candidate) => candidate.id === FLAT_MANIFEST_OUTPUT)) {
@@ -439,7 +454,7 @@ async function runOutputExport(format, opts, command) {
         : (part) => ({ ...olderFlatBody(format, options), part }), flags);
       return;
     }
-    const result = await postForBuffer(ctx.port, '/api/export', outputExportBody(known.id, format, options, flags.slabs ? { slabs: true } : undefined));
+    const result = await postForBuffer(ctx.port, '/api/export', outputExportBody(known.id, format, options, flags.slabs ? { slabs: true } : undefined, input));
     if (!result.ok) {
       throw new Error(`Export failed: ${exportFailure(ctx, result)}`);
     }
@@ -559,6 +574,17 @@ async function fetchOutputs(ctx) {
     throw new Error(`Could not list the engine's outputs: ${listed.body?.error ?? `HTTP ${listed.status}`}`);
   }
   return null;
+}
+
+/** The input `--input <path>` names: the file read, as JSON. A file that cannot be read is refused naming it. */
+function readInputFile(path) {
+  let text;
+  try {
+    text = readFileSync(resolve(path), 'utf8');
+  } catch (err) {
+    throw new Error(`--input ${path} cannot be read: ${err?.code === 'ENOENT' ? 'there is no such file' : (err?.message ?? err)}.`);
+  }
+  return readOutputInput(text, path);
 }
 
 /**

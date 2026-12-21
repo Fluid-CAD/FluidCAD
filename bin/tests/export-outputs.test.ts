@@ -6,6 +6,7 @@ import http from 'http';
 import { Command } from 'commander';
 import {
   FLAT_PATTERN_OUTPUT,
+  MAX_INPUT_BYTES,
   flatPatternListing,
   formatOutputList,
   olderFlatBody,
@@ -13,6 +14,7 @@ import {
   outputExportBody,
   outputOptions,
   readOutputFlags,
+  readOutputInput,
 } from '../lib/export-outputs.js';
 import { registerExportCommand } from '../commands/export.js';
 import { FlatLayers } from '../../lib/dist/io/drawing/flat-layers.js';
@@ -52,7 +54,23 @@ const OBJECT_LIST = {
   },
 };
 
+/** An output that takes input and writes from it alone, as Kerf's cut list does: what its page computed. */
+const CUT_LIST = {
+  id: '@fluidcad/kerf:quote',
+  title: 'Cut list (CSV)',
+  formats: ['csv'],
+  input: true,
+  scenes: ['part', 'assembly'],
+  options: {},
+};
+
 describe('readOutputFlags', () => {
+  it('--input names the file of data an output that takes input writes from, read later', () => {
+    expect(readOutputFlags({ output: CUT_LIST.id, input: 'quote.json' }, 'csv', [{ key: 'input', flag: '--input' }])).toMatchObject({ output: CUT_LIST.id, inputPath: 'quote.json' });
+    expect(readOutputFlags({ output: CUT_LIST.id }, 'csv')).not.toHaveProperty('inputPath');
+    expect(() => readOutputFlags({ output: CUT_LIST.id, input: ' ' }, 'csv')).toThrow('--input needs a JSON file: the data an output that takes input writes from, e.g. --input quote.json.');
+  });
+
   it('--flat names the flat pattern, as --output flat-pattern does, and the two together are one', () => {
     const flat = readOutputFlags({ flat: true }, 'dxf');
     expect(flat).toEqual({ output: 'flat-pattern', format: 'dxf', layers: [], settings: [], manifest: false, slabs: false });
@@ -195,10 +213,22 @@ describe('optionValue — an --option as its type takes it', () => {
 });
 
 describe('the request bodies', () => {
-  it('an output export is { output, format, args, options }, the empty ones left out', () => {
+  it('an output export is { output, format, args, options, input }, the empty ones left out', () => {
     expect(outputExportBody('flat-pattern', 'dxf', { bendLines: false }, { part: 's1' }))
       .toEqual({ output: 'flat-pattern', format: 'dxf', args: { part: 's1' }, options: { bendLines: false } });
     expect(outputExportBody('flat-pattern', 'dxf', {}, {})).toEqual({ output: 'flat-pattern', format: 'dxf' });
+    expect(outputExportBody(CUT_LIST.id, 'csv', {}, undefined, { rows: [] })).toEqual({ output: CUT_LIST.id, format: 'csv', input: { rows: [] } });
+    expect(outputExportBody(CUT_LIST.id, 'csv', {}, undefined, null)).toEqual({ output: CUT_LIST.id, format: 'csv', input: null });
+  });
+
+  it('an --input file is any JSON of at most 1 MiB once written as JSON; text that is no JSON, or longer, is refused naming the file', () => {
+    expect(readOutputInput('{ "rows": [["Shelf", 600, 2]] }\n', 'quote.json')).toEqual({ rows: [['Shelf', 600, 2]] });
+    expect(readOutputInput('[1, 2]', 'q.json')).toEqual([1, 2]);
+    expect(() => readOutputInput('rows: 1', 'quote.json')).toThrow(/^--input quote\.json is not JSON: /);
+    // Spaces the file holds do not count: the input is measured as it is sent.
+    expect(readOutputInput(`${' '.repeat(MAX_INPUT_BYTES)}"a"`, 'wide.json')).toBe('a');
+    expect(() => readOutputInput(JSON.stringify('x'.repeat(MAX_INPUT_BYTES)), 'big.json'))
+      .toThrow(`--input big.json is ${MAX_INPUT_BYTES + 2} bytes as JSON: an output's input is at most ${MAX_INPUT_BYTES} bytes (1 MiB).`);
   });
 
   it('the older flat body is what the CLI sent before outputs: bendLines folded into the layer table', () => {
@@ -245,8 +275,18 @@ describe('formatOutputList — --list-outputs', () => {
       '      strokeWidth  Stroke width: a number in mm, default 0.25, SVG only. Also --stroke-width <mm>.',
       '      margin       Margin: a number in mm, default 5, SVG only. Also --margin <mm>.',
       '',
-      'Write one with: fluidcad export <format> --output <id> [--option name=value ...]',
+      'Write one with: fluidcad export <format> --output <id> [--option name=value ...] [--input <file.json>]',
     ].join('\n'));
+  });
+
+  it('says an output takes input, and when it writes from nothing else', () => {
+    expect(formatOutputList([CUT_LIST])).toContain([
+      '  @fluidcad/kerf:quote  Cut list (CSV)',
+      '    Formats: csv. Written from a part or an assembly.',
+      '    Takes input, all it writes from: --input <file.json>, the data a workspace\'s page hands it.',
+    ].join('\n'));
+    expect(formatOutputList([{ ...OBJECT_LIST, input: true }])).toContain('    Takes input: --input <file.json>, the data a workspace\'s page hands it.');
+    expect(formatOutputList([OBJECT_LIST])).not.toContain('Takes input');
   });
 
   it('keeps to the outputs of a format when given one', () => {
@@ -532,6 +572,39 @@ describe('fluidcad export <format> --output <id> — another output', () => {
     expect(exports()).toEqual([{ output: OBJECT_LIST.id, format: 'json', options: { verbose: true, count: 3, sort: 2, tags: ['a', 'b'] } }]);
     expect(fs.readFileSync(path.join(dir, 'tray-objects.json'), 'utf8')).toMatch(/^file of /);
     expect(requests.some((r) => r.url === '/api/flat-pattern')).toBe(false);
+  });
+
+  it('--input hands an output that takes input the file\'s JSON, as a workspace\'s page does, and writes the file the engine names', async () => {
+    served.extra = [CUT_LIST];
+    const quote = path.join(dir, 'quote.json');
+    fs.writeFileSync(quote, JSON.stringify({ unit: 'mm', rows: [['Shelf', 600, 2], ['Leg', 720, 4]] }, null, 2));
+    const out = path.join(dir, 'cuts.csv');
+    await run('csv', '--output', CUT_LIST.id, '--input', quote, '-o', out, '-p', String(port));
+    expect(exports()).toEqual([{ output: CUT_LIST.id, format: 'csv', input: { unit: 'mm', rows: [['Shelf', 600, 2], ['Leg', 720, 4]] } }]);
+    expect(fs.readFileSync(out, 'utf8')).toBe(`file of ${JSON.stringify(exports()[0])}`);
+  });
+
+  it('refuses --input for an output that takes none, without --output, and a file it cannot read, before any export', async () => {
+    served.extra = [OBJECT_LIST];
+    const quote = path.join(dir, 'quote.json');
+    fs.writeFileSync(quote, '{"rows":[]}');
+    await expect(run('json', '--output', OBJECT_LIST.id, '--input', quote, '-p', String(port))).rejects.toThrow('exit 1');
+    expect(failed.pop()).toBe(`Object list (${OBJECT_LIST.id}) takes no input: --input goes with an output that declares input: true (fluidcad export --list-outputs says which).`);
+    await expect(run('dxf', '--flat', '--input', quote, '-p', String(port))).rejects.toThrow('exit 1');
+    expect(failed.pop()).toBe('Flat pattern (flat-pattern) takes no input: --input goes with an output that declares input: true (fluidcad export --list-outputs says which).');
+    await expect(run('dxf', '--plane', 'top', '--input', quote, '-p', String(port))).rejects.toThrow('exit 1');
+    expect(failed.pop()).toMatch(/^--input hands an output that takes input its data: add --output <id>/);
+    await expect(run('csv', '--input', quote, '-p', String(port))).rejects.toThrow('exit 1');
+    expect(failed.pop()).toMatch(/^No format "csv"/);
+    const before = requests.length;
+    await expect(run('csv', '--output', CUT_LIST.id, '--input', path.join(dir, 'missing.json'), '-p', String(port))).rejects.toThrow('exit 1');
+    expect(failed.pop()).toBe(`--input ${path.join(dir, 'missing.json')} cannot be read: there is no such file.`);
+    fs.writeFileSync(quote, 'rows');
+    await expect(run('csv', '--output', CUT_LIST.id, '--input', quote, '-p', String(port))).rejects.toThrow('exit 1');
+    expect(failed.pop()).toMatch(/is not JSON: /);
+    // Read before anything is asked of the server.
+    expect(requests.length).toBe(before);
+    expect(exports()).toEqual([]);
   });
 
   it('refuses a format that names no command without --output, and --output without a format', async () => {

@@ -10,10 +10,11 @@ import type { ProviderQueryOptions } from "./provider-registry.js";
 
 /**
  * One run of an output: the format to write, the arguments and the options
- * as a request sent them (parsed JSON; left out for none), and the name the
- * files are named after (the model's file name).
+ * as a request sent them (parsed JSON; left out for none), the data it
+ * hands an output that takes input (`input`, plain JSON; left out for
+ * none), and the name the files are named after (the model's file name).
  */
-export type OutputRequest = { format: string; args?: unknown; options?: unknown; baseName: string };
+export type OutputRequest = { format: string; args?: unknown; options?: unknown; input?: unknown; baseName: string };
 
 /** What a run wrote: the files, what to tell the user about them, and the facts that go back beside them. */
 export type OutputResult = { files: OutputFile[]; warnings: string[]; info: Record<string, unknown> };
@@ -25,9 +26,12 @@ type SharedOutputs = { packages: Map<string, Output<any, any>> };
  * The outputs a request may name, and running them.
  *
  * A run checks the request against the output (its formats, the scenes it
- * writes from, its arguments and options), asks the provider it writes
- * from (`Providers.query`, so an answer a workspace already asked for is not
- * computed again), and hands that answer to the output's `write`.
+ * writes from, its input, its arguments and options), asks the provider it
+ * writes from (`Providers.query`, so an answer a workspace already asked for
+ * is not computed again), and hands that answer to the output's `write`,
+ * with the request's input. The input never reaches the provider, so the
+ * answer it keeps is the same whatever the input: nothing a run writes is
+ * kept by its input.
  *
  * Kept as the providers are (`Providers`): a package's output, keyed by
  * its package, on a registry symbol every copy of the kernel reads; one of
@@ -99,9 +103,11 @@ export class Outputs {
    * Write output `id` from `scene`, its numbers in `unit`. Throws an
    * {@link UnknownOutputError} for an id nobody registered, and an
    * {@link OutputRefusal} for a request the output refuses: 400 for a
-   * format it does not write, arguments or options it cannot use (its
-   * provider's refusal of the arguments too), 422 for a scene it does not
-   * write from, and for what the engine refuses to build (a `BuildError`).
+   * format it does not write, an input it does not take (no `input: true`),
+   * arguments or options it cannot use (its provider's refusal of the
+   * arguments too), 422 for a scene it does not write from, and for what
+   * the engine refuses to build (a `BuildError`). An output without `from`
+   * writes from its input alone: `data` is `undefined`.
    * `asked` goes to the provider's query (`Providers.query`): the project's
    * root its model reads part files from, and the materials table it reads.
    */
@@ -118,14 +124,18 @@ export class Outputs {
       const named = (scene: OutputScene) => (scene === 'assembly' ? 'an assembly' : 'a part');
       throw new OutputRefusal(`${output.title} (${id}) is written from ${output.scenes.map(named).join(' or ')}, not from ${named(kind)}.`, 422);
     }
-    if (Providers.get(output.from.id) !== output.from) {
-      throw new Error(`Output "${id}" writes from provider "${output.from.id}", which is not registered.`);
+    if (request.input !== undefined && !output.takesInput) {
+      throw new OutputRefusal(`${output.title} (${id}) takes no input: only an output that declares input: true reads the data a request hands it.`);
+    }
+    const from = output.from;
+    if (from !== null && Providers.get(from.id) !== from) {
+      throw new Error(`Output "${id}" writes from provider "${from.id}", which is not registered.`);
     }
     try {
       const args = output.readArgs(request.args);
       const options = output.readOptions(request.options, request.format);
-      const data = Providers.query(scene, unit, output.from.id, output.queryOf(args), asked);
-      const written = output.write(data, options, request.format, { scene, unit, args, baseName: request.baseName });
+      const data = from === null ? undefined : Providers.query(scene, unit, from.id, output.queryOf(args), asked);
+      const written = output.write(data, options, request.format, { scene, unit, args, baseName: request.baseName, input: request.input });
       return Outputs.checked(id, written);
     } catch (error) {
       throw Outputs.refusalOf(error) ?? error;

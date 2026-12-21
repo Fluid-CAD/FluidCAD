@@ -58,6 +58,27 @@ What it can't, and what to tell the user instead of working around it:
 
 An output writes only from its own package's providers; that provider may ask any other through `context.query`.
 
+## Data a request hands it
+
+An output with `input: true` writes from data a request hands it as well: a cut list from the rows a workspace's page laid out, a quote from the prices the user typed in. The data is plain JSON of at most 1 MiB, and `write` reads it as `context.input`; it is `undefined` when the request sent none.
+
+```js
+export const cutList = defineOutput({
+  id: 'cut-list', title: 'Cut list', formats: ['csv'], input: true,
+  write(_data, _options, _format, { baseName, input }) {
+    if (!input) throw new OutputRefusal('The cut list is written from the Kerf workspace.', 400);
+    return { files: [{ fileName: `${baseName}-cuts.csv`, data: input.rows.map(row => row.join(',')).join('\n'), mime: 'text/csv' }] };
+  },
+});
+```
+
+- **Without `from`**, the input is all it writes from and `data` is `undefined`. The Export dialog offers such an output only when a workspace opened it with `outputs.open { id, input }`: on its own the dialog has nothing to hand it. With `from` as well, it writes from both and is offered as any output is.
+- **A workspace's page** opens the dialog with `window.fluidcad.workspace.outputs.open('@acme/kerf:cut-list', { input: { rows } })`. The dialog sends that input with each file it writes and with its preview, for that output and that opening only.
+- **The terminal** reads it from a file: `fluidcad export csv --output @acme/kerf:cut-list --input rows.json`. **An agent** passes it as `input` to the MCP `export` tool.
+- **An output without `input: true` refuses an input** (a 400), and so does the flat pattern.
+- Nothing is kept by the input: each request writes its file afresh. The provider's answer is still kept per render, since the input never reaches the provider.
+- It needs FluidCAD 0.3.0: pack refuses a lower `minEngine`, naming the output.
+
 A provider that reads `context.model`, `context.materials` or `context.query`, or measures with `orientedBox`, `ShapeProps` or `Mesh.of`, needs FluidCAD 0.3.0: set `"minEngine": "0.3.0"` in the package block, since pack cannot tell.
 
 ## Checks
@@ -66,8 +87,8 @@ The package project loads its own `providers/` folder and loads it again when a 
 
 1. `write_file` the module and the test model; `render.state` of the model is `rendered`.
 2. `query` `{ provider: "@<scope>/<name>:<id>" }`: the answer, by hand against `measure` or the model's dimensions. Then each argument, and a wrong one: the refusal is your sentence.
-3. `list_outputs`: the output with its formats and options. `export` with `output`, each `format` and an option: read the file back (`saveAsPath`, then `read_file`), check the numbers and the unit.
-4. `pack`: the result's `contents` lists `providers` and `outputs`. A module that throws, an id used twice, an output from a provider of another package, or a `minEngine` below 0.2.0 is refused with a sentence naming the file.
+3. `list_outputs`: the output with its formats and options (and `input: true` for one that takes input). `export` with `output`, each `format` and an option, and `input` for an output that takes input: read the file back (`saveAsPath`, then `read_file`), check the numbers and the unit.
+4. `pack`: the result's `contents` lists `providers` and `outputs`. A module that throws, an id used twice, an output from a provider of another package, an output with neither `from` nor `input: true`, or a `minEngine` below 0.2.0 (0.3.0 with an output that takes input) is refused with a sentence naming the file.
 5. Report what was asked and written, and that the Export dialog was not seen unless a browser drove it.
 
 ## A workspace's page
@@ -84,6 +105,7 @@ A workspace a package declares (`workspaces` in its `package` block) is an HTML 
 - **Files.** With the `files` permission, a page keeps files of its package's own in two folders, and reaches no other: `scope` `project` is `data/@acme/nest/` in the project, committed with it (saved quotes, nesting jobs); `user` is `data/@acme/nest/` in the FluidCAD folder, shared by every project on the computer (a price list, shop rates). A page never names a package. `workspace.files.list(scope, dir)` resolves to `{ entries: [{ path, size, mtimeMs, dir }] }`; `files.read(scope, path)` to `{ text }` (`{ as: 'base64' }` for `{ base64 }`); `files.write(scope, path, content)` replaces the whole file, `content` the text or `{ base64 }`; `files.delete(scope, path)`; `files.url(scope, path)` resolves to `{ url }`, a `data:` URL an `<img>` shows. A path is from the package's folder, with forward slashes; a file is data (`.json`, `.csv`, `.txt`, `.md`, or a type `ui/` ships; no pages and no scripts), at most 8 MB, and a folder holds at most 64 MB and 2,000 files. The page hears `files-changed` with `{ scope, paths }` when files of a folder change on disk by anything but its own writes. Use `state` for what nobody minds losing, such as a folded section or the last tab; use files for what the user would miss: saved work, settings they typed, anything to commit or share. `data/` is not packed.
 - **Making documents.** With the `files` permission, a page makes new documents of its package's own kinds (`documents` in the `package` block): `workspace.documents.create({ id, name, text, open })`. `id` is one of the package's documents, by its plain id. The file is `<name><suffix>`, in the folder of the model on screen, or at the project's root with none; `name` is a file's name without the suffix and without a folder, at most 100 characters. A name that is taken gets a number before the suffix (`bench-2.quote.json`); no file is ever replaced. `text` is the whole file, at most 8 MB, and JSON for a `.json` kind. It resolves to `{ path }`, the file's path from the project's root; `open: true` then opens its tab, which opens the kind's workspace on it.
 - **Title bar buttons.** A button's `label` is text shown beside the icon, and the button's name in **Find**. `"hidden": true` is a button that starts hidden: the page shows it with `command(id).set({ hidden: false })`, and each new page starts with it hidden again.
+- **Exporting with the page's data.** `workspace.outputs.open(id, { args, input })` (`outputs.open`, no permission) opens the Export dialog on an output. `input` is the data an output with `input: true` writes from: plain JSON of at most 1 MiB, such as the rows the page laid out. The dialog sends it with each file it writes and with its preview, for that output and that opening only. An output with `input: true` and no `from` is offered in the dialog only when a workspace opened it this way; an output without `input: true` refuses an input (400).
 - **Files and the clipboard.** The frame can't download or copy on its own. It asks FluidCAD, from a click in the page, and needs no permission: `workspace.files.save({ name, mime, text, base64, filters })` opens the Save dialog in the desktop app and resolves to `{ result: 'saved' }`, or `'cancelled'`; in a browser the file downloads and the result is `'downloaded'`. The file is `text`, saved as UTF-8, or `base64`, its bytes without a `data:` prefix: one of the two, at most 32 MB. `name` is offered as a file name, folders and characters a name can't hold taken out, cut to 200 characters. `filters` are the Save dialog's file types, at most 8: `{ name, extensions }`, each extension without its dot (`csv`), or `*` for any file. One file at a time: another while the Save dialog is up is refused with `busy`; a file that couldn't be written rejects with `failed`. `workspace.clipboard.write(text)` puts at most 1 MB of text on the clipboard. Both are refused with `denied` unless called in a click's handler in the page.
 - **Printing.** `workspace.print({ html, title, pdf })` prints a document of the page's own, alone, with its own `@page` rules. The document's own scripts don't run, and it loads nothing: put styles in `<style>`, pictures and fonts in `data:` URLs, and draw everything before handing it over; at most 4 MB. `title` is its title when it has no `<title>`. In the desktop app it resolves to `{ result: 'printed' }` or `'cancelled'` when the print dialog closes; with `pdf: true` a Save dialog offers a PDF instead, and it resolves to `'saved'` or `'cancelled'`. In a browser it resolves to `'closed'` when the print dialog closes: a browser doesn't say whether it printed, and its dialog offers Save as PDF. One print at a time: another while the dialog is open is refused with `busy`. Like `files.save`, it is refused with `denied` unless called in a click's handler in the page.
 - **Maximize.** Every `split` workspace's title bar has FluidCAD's maximize button: the workspace takes the model's place until it is pressed again or the workspace closes. Esc does the same while the keyboard isn't in the page itself. FluidCAD remembers it with the workspace's size. The page is never told of a press: it hears `layout` with `{ stacked, maximized }`.

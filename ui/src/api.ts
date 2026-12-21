@@ -9265,15 +9265,18 @@ export type OutputOption = OutputValueOption | OutputLayerTableOption;
 /**
  * An output as `GET /api/outputs` lists it (the engine's `OutputSnapshot`):
  * what the Export dialog offers under each format it writes, with a form of
- * its options. `from` is the provider it writes from; `options` are in the
- * order a dialog lists them.
+ * its options. `from` is the provider it writes from, absent for one that
+ * writes from its input alone; `input` says it takes the data a workspace
+ * hands it; `options` are in the order a dialog lists them.
  */
 export type OutputSnapshot = {
   id: string;
   title: string;
   description?: string;
   formats: string[];
-  from: string;
+  from?: string;
+  /** `true` for an output that takes the data a request hands it (`outputs.open { id, input }`). */
+  input?: true;
   options: Record<string, OutputOption>;
   scenes: OutputScene[];
   /** The package that registers it (`@acme/nest`); absent for FluidCAD's own. */
@@ -9282,15 +9285,17 @@ export type OutputSnapshot = {
 
 /**
  * The body of an output export (`POST /api/export`): which output, the
- * format, and its arguments and options by name, which the engine checks.
- * An option left out is the output's default; a layer table is sent as
- * changes, laid over the project's saved table.
+ * format, its arguments and options by name, which the engine checks, and
+ * the data a workspace handed an output that takes input (`input`, plain
+ * JSON of at most 1 MiB). An option left out is the output's default; a
+ * layer table is sent as changes, laid over the project's saved table.
  */
 export type OutputExportRequestBody = {
   output: string;
   format: string;
   args?: Record<string, unknown>;
   options?: Record<string, unknown>;
+  input?: unknown;
 };
 
 /**

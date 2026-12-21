@@ -29,6 +29,7 @@ type Workspace = {
   };
   session: { get(key: string, fallback?: unknown): any; set(key: string, value: unknown): Promise<any> };
   command(id: string): { set(look: { pressed?: boolean; hidden?: boolean }): Promise<any> };
+  outputs: { open(id: unknown, options?: unknown): Promise<any> };
   files: { save(options: unknown): Promise<any> };
   clipboard: { write(text: unknown): Promise<any> };
   print(options: unknown): Promise<any>;
@@ -317,6 +318,24 @@ describe('workspace-client.js', () => {
     ]);
     expect(workspace.state.get('fold', null)).toBe(false);
     expect(workspace.session.get('zoom', null)).toBe(3);
+  });
+
+  it('opens the Export dialog on an output with its args and the input the page computed, sending only what was given (WP C3)', async () => {
+    const workspace = page.fluidcad!.workspace;
+    tell(init());
+    const opened = workspace.outputs.open('@acme/kerf:cut-list', { input: { rows: [['Shelf', 600, 2]] }, label: 'ignored' });
+    void workspace.outputs.open('flat-pattern', { args: { part: 'Tray' } });
+    void workspace.outputs.open('@acme/kerf:quote', { args: { sheet: 1 }, input: null });
+    void workspace.outputs.open('flat-pattern');
+    await settle();
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'outputs.open', params: { id: '@acme/kerf:cut-list', input: { rows: [['Shelf', 600, 2]] } } },
+      { method: 'outputs.open', params: { id: 'flat-pattern', args: { part: 'Tray' } } },
+      { method: 'outputs.open', params: { id: '@acme/kerf:quote', args: { sheet: 1 }, input: null } },
+      { method: 'outputs.open', params: { id: 'flat-pattern' } },
+    ]);
+    tell(envelope({ type: 'response', id: requests()[0].id, ok: true, result: null }));
+    await expect(opened).resolves.toBeNull();
   });
 
   it('lists, reads, writes and deletes files of the package\'s own folders, naming no package; hears files-changed (WP D2)', async () => {

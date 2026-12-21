@@ -266,6 +266,7 @@ FluidCAD sets the app's colour variables (`--color-base-100`, `--color-base-cont
 | `files.list(scope, dir)`, `files.read(scope, path, options)`, `files.write(scope, path, content)`, `files.delete(scope, path)`, `files.url(scope, path)` | [Files](#files) of the package's own. |
 | `session.get(key, fallback)` / `session.set(key, value)` | Values kept for the model file on screen. |
 | `command(id).set({ pressed, hidden })` | Changes how a title bar button looks. |
+| `outputs.open(id, { args, input })` | Opens the Export dialog on an output, with the data the page computed for one that [takes input](/docs/custom-features/providers-and-outputs#data-a-request-hands-it). |
 | `files.save(options)`, `clipboard.write(text)`, `print(options)` | [A file where the user chooses, text on the clipboard, a document printed](#files-the-clipboard-and-printing). |
 | `document.read()` / `document.write(text)` | The [document](#documents) the workspace was opened on. |
 | `documents.create(options)` | A [new document](#making-documents) of the package's own kinds. |
@@ -290,7 +291,7 @@ A workspace already open hears the `show` event instead.
 | `command.set` | `{ id, pressed?, hidden? }` | |
 | `state.set`, `session.set` | `{ key, value }` | |
 | `files.list`, `files.read`, `files.write`, `files.delete`, `files.url` | [below](#files) | `files` |
-| `outputs.open` | `{ id, args? }`: the Export dialog on that output | |
+| `outputs.open` | `{ id, args?, input? }`: the Export dialog on that output; `input`, plain JSON of at most 1 MiB, is the data an output with `input: true` writes from ([Data a request hands it](/docs/custom-features/providers-and-outputs#data-a-request-hands-it)) | |
 | `files.save` | `{ name, mime?, text or base64, filters? }` → `{ result }`: [below](#files-the-clipboard-and-printing) | |
 | `clipboard.write` | `{ text }` | |
 | `page.print` | `{ html, title?, pdf? }` → `{ result }`: [below](#printing) | |

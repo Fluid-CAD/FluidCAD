@@ -192,8 +192,9 @@ A provider can't read these yet:
 | `title` | Required. What the Export dialog calls it: **Parts table**. |
 | `description` | A sentence the dialog shows under the title. |
 | `formats` | Required. The formats it writes, by file extension in lower case: `['csv', 'json']`. |
-| `from` | Required. The provider whose answer it writes: one this package's `providers/` folder exports. |
-| `write(data, options, format, context)` | Required. The files. `data` is the provider's answer; `options` the options the request set; `context` holds `scene`, `unit`, `args` and `baseName`, the model's file name without `.part.js`. |
+| `from` | The provider whose answer it writes: one this package's `providers/` folder exports. Required unless `input` is `true`. |
+| `input` | `true` to write from the data a request hands it as well, such as what a workspace's page computed. See [Data a request hands it](#data-a-request-hands-it). |
+| `write(data, options, format, context)` | Required. The files. `data` is the provider's answer, or `undefined` without `from`; `options` the options the request set; `context` holds `scene`, `unit`, `args`, `input` and `baseName`, the model's file name without `.part.js`. |
 | `options` | The options a request may set, by name, in the order the dialog lists them. |
 | `scenes` | The models it writes from: `['part']`, `['assembly']`, or both when left out. |
 | `args(raw)` | Reads the arguments a request sent. Left out, they go to the provider as they came. |
@@ -211,21 +212,46 @@ Refuse a request with `OutputRefusal(message, status)`: status 400 for a request
 
 An option is a typed-in value, declared as a [custom feature's input](/docs/custom-features/inputs) is, without pickers: `{ type: 'integer', default: 2, min: 0, max: 6, label: 'Decimals' }`. `formats` limits it to some of the output's formats; the parts table's `decimals` applies to CSV only, and a JSON request that sets it is refused. An option the request leaves out is absent from `options`, so `write` applies the default itself, as the parts table does with `options.decimals ?? 2`.
 
+### Data a request hands it
+
+An output with `input: true` writes from data a request hands it as well: a cut list from the rows a workspace's page laid out, a quote from the prices the user typed in. The data is plain JSON of at most 1 MiB, and `write` reads it as `context.input`; it is `undefined` when the request sent none.
+
+```js
+export const cutList = defineOutput({
+  id: 'cut-list',
+  title: 'Cut list',
+  formats: ['csv'],
+  input: true,
+  write(_data, _options, _format, { baseName, input }) {
+    if (!input) throw new OutputRefusal('The cut list is written from the Kerf workspace.', 400);
+    const lines = input.rows.map(row => row.join(','));
+    return { files: [{ fileName: `${baseName}-cuts.csv`, data: lines.join('\n'), mime: 'text/csv' }] };
+  },
+});
+```
+
+- **Without `from`**, the input is all it writes from and `data` is `undefined`. The Export dialog offers such an output only when a workspace opened it with `outputs.open { id, input }`: on its own the dialog has nothing to hand it. With `from` as well, it writes from both and is offered as any output is.
+- **A workspace's page** opens the dialog with `window.fluidcad.workspace.outputs.open('@acme/kerf:cut-list', { input: { rows } })`. The dialog sends that input with each file it writes and with its preview, for that output and that opening only ([Workspaces](/docs/custom-features/workspaces#requests)).
+- **The terminal** reads it from a file: `npx fluidcad export csv --output @acme/kerf:cut-list --input rows.json`. **An agent** passes it as `input` to the MCP `export` tool.
+- **An output without `input: true` refuses an input** (a 400), and so does the flat pattern.
+- Nothing is kept by the input: each request writes its file afresh. The provider's answer is still kept per render, since the input never reaches the provider.
+
 ### Writing an output
 
 | From | How |
 |---|---|
 | The Export dialog | The output's formats get a pill each (**CSV**, **JSON**). Under one, the output is offered by its title, and its form reads **Parts table, from @acme/parts-summary**, with its options. |
-| The terminal | `npx fluidcad export csv --output @acme/parts-summary:parts-table --option decimals=1`. `--list-outputs` lists every output ([CLI](/docs/cli#outputs)). |
-| An agent | The MCP `export` tool with `output` and `format`; `list_outputs` lists them. |
+| The terminal | `npx fluidcad export csv --output @acme/parts-summary:parts-table --option decimals=1`, and `--input <file.json>` for an output that takes input. `--list-outputs` lists every output ([CLI](/docs/cli#outputs)). |
+| An agent | The MCP `export` tool with `output` and `format`, and `input` for an output that takes input; `list_outputs` lists them. |
 
 ## Packing
 
 Packing a package with a `providers/` folder loads each of its modules ([Making a package](/docs/packages#making-a-package)):
 
-- A module must load and export at least one provider or output. Each id is plain and used once in the package, and each output writes from one of the package's own providers.
+- A module must load and export at least one provider or output. Each id is plain and used once in the package, and each output writes from one of the package's own providers, or takes input (`input: true`), or both. An output with neither stops packing.
 - A `*.provider.js` file outside `providers/`, or a feature, part or assembly inside it, stops packing.
 - A package with providers runs on FluidCAD 0.2.0 or newer, and its `minEngine` may not say less. Packing refuses a lower one, naming the provider and the version to set.
+- An output that takes input arrives in FluidCAD 0.3.0: packing refuses a `minEngine` lower than that, naming the output.
 - `context.model` and the model a `fact` is told arrive in FluidCAD 0.3.0, as do `context.materials`, `context.query`, `ShapeOps.orientedBox`, `ShapeProps` and `Mesh.of`. Packing can't tell that a provider uses them, so set `minEngine` to 0.3.0 or later yourself when yours does.
 - The manifest lists each provider and output by its plain id, and the summary has a line for them:
 

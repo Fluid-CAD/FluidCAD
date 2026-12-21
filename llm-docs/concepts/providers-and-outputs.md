@@ -1,7 +1,7 @@
 ---
 id: concepts/providers-and-outputs
 title: "Providers and outputs — questions a package answers about any model, and the files it writes from the answers"
-summary: "A provider is a named question the engine answers about the rendered scene (defineProvider: id, compute(context, args), args, fact, dispose), its answer plain JSON; an output is a kind of file written from one provider's answer (defineOutput: id, title, formats, from, write, options, scenes), offered by the Export dialog, fluidcad export <format> --output <id>, and the MCP export tool. Both come from fluidcad/sdk and live in a package's providers/ folder as *.provider.js modules that export them; the engine registers what they export, keyed by the package name (@acme/parts-summary:parts), and loads them whenever a project that can use the package is open (pins, the newest library version not pinned, the open package), so a model never imports them. Errors: ProviderArgsError (a 400 in the asker's words), OutputRefusal (400 or 422). A provider reads context.model (ProviderModel: kind 'part' | 'assembly', unit, parts() with id, name, file, material, properties, configuration and solids, solids() outside every part, an assembly's instances() and occurrences()) and measures with fluidcad/sdk/kernel (bounding boxes, ShapeOps.orientedBox, ShapeProps.volume, area, centroid, Mesh.of); context.materials is the materials table by id ({ name, density, densityUnit, source }), so mass is volume times density in agreeing units; context.query(id, args) is another provider's answer about the same scene and unit (a plain id is the package's own, else FluidCAD's), and a ProviderCycleError refuses one that waits on its own answer; context.scene is the engine's scene, unstable. It cannot read instance poses. A package with providers packs with minEngine 0.2.0 or later; one that reads context.model, context.materials, context.query or the kernel's measures needs 0.3.0."
+summary: "A provider is a named question the engine answers about the rendered scene (defineProvider: id, compute(context, args), args, fact, dispose), its answer plain JSON; an output is a kind of file written from one provider's answer (defineOutput: id, title, formats, from, write, options, scenes), or with input: true from the data a request hands it as well (a workspace's outputs.open { id, input }, --input file.json, MCP export input; plain JSON, at most 1 MiB; then from may be left out), offered by the Export dialog, fluidcad export <format> --output <id>, and the MCP export tool. Both come from fluidcad/sdk and live in a package's providers/ folder as *.provider.js modules that export them; the engine registers what they export, keyed by the package name (@acme/parts-summary:parts), and loads them whenever a project that can use the package is open (pins, the newest library version not pinned, the open package), so a model never imports them. Errors: ProviderArgsError (a 400 in the asker's words), OutputRefusal (400 or 422). A provider reads context.model (ProviderModel: kind 'part' | 'assembly', unit, parts() with id, name, file, material, properties, configuration and solids, solids() outside every part, an assembly's instances() and occurrences()) and measures with fluidcad/sdk/kernel (bounding boxes, ShapeOps.orientedBox, ShapeProps.volume, area, centroid, Mesh.of); context.materials is the materials table by id ({ name, density, densityUnit, source }), so mass is volume times density in agreeing units; context.query(id, args) is another provider's answer about the same scene and unit (a plain id is the package's own, else FluidCAD's), and a ProviderCycleError refuses one that waits on its own answer; context.scene is the engine's scene, unstable. It cannot read instance poses. A package with providers packs with minEngine 0.2.0 or later; one that reads context.model, context.materials, context.query or the kernel's measures needs 0.3.0."
 tags: [concept, sdk, package, provider, output, export, query, csv]
 seeAlso: [api/define-provider, api/define-output, concepts/packages, concepts/custom-features, concepts/flat-pattern, api/sdk-kernel, api/sdk-occt, concepts/units]
 ---
@@ -17,7 +17,9 @@ provider and an output read a model once it is rendered:
   [[api/define-provider]].
 - An **output** is a kind of file written from one provider's answer: the
   Export dialog offers it beside STEP, STL, DXF, SVG and PNG. `defineOutput`,
-  [[api/define-output]].
+  [[api/define-output]]. An output with `input: true` writes from data a
+  request hands it as well, such as what a workspace's page computed
+  ([Data a request hands it](#data-a-request-hands-it)).
 
 The engine's flat pattern is built this way ([[concepts/flat-pattern]]): the
 `flat-patterns` provider unfolds each sheet metal part, the flat pattern pane
@@ -120,11 +122,11 @@ row's name, CSV quoting) as a tested fixture package:
 
 | from | provider | output |
 |---|---|---|
-| MCP | `query` `{ provider: "@acme/parts-summary:parts", args: { part: "Pin" } }` → `{ value }` | `list_outputs`; `export` with `output: "@acme/parts-summary:parts-table"`, `format: "csv"`, `options` |
-| HTTP | `GET /api/query` (ids and their packages), `GET /api/query/<id>?args=<json>` | `GET /api/outputs`; `POST /api/export` with `{ output, format, args, options }` |
-| CLI | — | `fluidcad export csv --output @acme/parts-summary:parts-table --option decimals=1`; `fluidcad export --list-outputs` |
-| UI | a workspace's `data.query` (permission `scene:read`), or waits on its fact | the Export dialog: a pill per format the engine has none of (**CSV**, **JSON**), the output by its title, "from @acme/parts-summary", a form of its options |
-| Node | `server.query(id, args)`, `server.listProviders()` | `server.listOutputs()`, `server.runOutput(id, { format, args, options })` |
+| MCP | `query` `{ provider: "@acme/parts-summary:parts", args: { part: "Pin" } }` → `{ value }` | `list_outputs`; `export` with `output: "@acme/parts-summary:parts-table"`, `format: "csv"`, `options`, and `input` for an output that takes input |
+| HTTP | `GET /api/query` (ids and their packages), `GET /api/query/<id>?args=<json>` | `GET /api/outputs`; `POST /api/export` with `{ output, format, args, options, input }` |
+| CLI | — | `fluidcad export csv --output @acme/parts-summary:parts-table --option decimals=1`, and `--input <file.json>` for an output that takes input; `fluidcad export --list-outputs` |
+| UI | a workspace's `data.query` (permission `scene:read`), or waits on its fact | the Export dialog: a pill per format the engine has none of (**CSV**, **JSON**), the output by its title, "from @acme/parts-summary", a form of its options; a workspace opens it on an output with `outputs.open { id, args, input }` |
+| Node | `server.query(id, args)`, `server.listProviders()` | `server.listOutputs()`, `server.runOutput(id, { format, args, options, input })` |
 
 - An answer is about the rendered model, kept per render, unit, arguments
   and materials table; `compute` runs again only when the model renders
@@ -136,6 +138,33 @@ row's name, CSV quoting) as a tested fixture package:
   words; any other error from `compute` fails that query only.
   `OutputRefusal(message, 400 | 422, details?)` is a request that doesn't
   read (400) or a model the output can't write from (422).
+
+### Data a request hands it
+
+An output with `input: true` writes from data a request hands it as well: a
+cut list from the rows a workspace's page laid out, a quote from the prices
+the user typed in. The data is plain JSON of at most 1 MiB, and `write`
+reads it as `context.input`; it is `undefined` when the request sent none.
+
+- **Without `from`**, the input is all it writes from and `data` is
+  `undefined`. The Export dialog offers such an output only when a workspace
+  opened it with `outputs.open { id, input }`: on its own the dialog has
+  nothing to hand it. With `from` as well, it writes from both and is
+  offered as any output is.
+- **A workspace's page** opens the dialog with
+  `window.fluidcad.workspace.outputs.open('@acme/kerf:cut-list', { input: { rows } })`.
+  The dialog sends that input with each file it writes and with its
+  preview, for that output and that opening only.
+- **The terminal** reads it from a file:
+  `fluidcad export csv --output @acme/kerf:cut-list --input rows.json`.
+  **An agent** passes it as `input` to the MCP `export` tool.
+- **An output without `input: true` refuses an input** (a 400), and so
+  does the flat pattern.
+- Nothing is kept by the input: each request writes its file afresh. The
+  provider's answer is still kept per render, since the input never
+  reaches the provider.
+
+A whole one: [[api/define-output]].
 
 ### Ids of shapes
 
@@ -264,11 +293,13 @@ anything, and refuses, naming the file: a module that doesn't evaluate
 such as an output option that is a picker); one that exports neither; an id
 that isn't plain (dot-separated words of letters, digits, `-` and `_`, each
 starting with a letter) or that two providers, or two outputs, share; an
-output `from` a provider no module of `providers/` exports; a
+output `from` a provider no module of `providers/` exports; an output with
+neither `from` nor `input: true`; a
 `*.provider.js` outside `providers/`, or another kind of module inside it
 (`wrong-folder`). The manifest lists
 `providers: [{ id, exportName, module, fact }]` and `outputs: [{ id,
-exportName, module, title, formats, from }]`, and the summary prints
+exportName, module, title, formats, from?, input? }]` (`from` for an output
+that has one, `input: true` for one that takes input), and the summary prints
 `providers/  1 provider, 1 output: parts, parts-table`.
 
 **A package with providers needs FluidCAD 0.2.0** (`SDK_MINOR` 2, the first
@@ -279,6 +310,11 @@ declare minEngine 0.1.0: providers/parts-summary.provider.js exports
 load. Set "minEngine" in the package block to 0.2.0 or later, then try
 again." With no `minEngine` and no `engine` pin, the packing engine is the
 `minEngine`; an engine older than 0.2.0 that packs is its own floor.
+
+**An output that takes input** (`input: true`) needs FluidCAD 0.3.0: a
+lower `minEngine` is refused, naming the output ("… exports 'cutList', an
+output that takes input (defineOutput with input: true), which FluidCAD
+0.3.0 is the first to load. …").
 
 **A provider that reads `context.model`** (or the model a `fact` is told),
 `context.materials` or `context.query`, or measures with

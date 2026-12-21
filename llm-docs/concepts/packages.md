@@ -314,14 +314,16 @@ sentence naming the file (`pack-refused` from MCP, with `details.code`):
   definition's included (below);
 - a generated definition with a `minEngine` below 0.0.49 (below);
 - a provider module that doesn't evaluate or exports neither a provider nor
-  an output, an id that isn't plain or is declared twice, or an output
-  `from` a provider no module of `providers/` exports
-  ([[concepts/providers-and-outputs]]);
+  an output, an id that isn't plain or is declared twice, an output
+  `from` a provider no module of `providers/` exports, or an output with
+  neither `from` nor `input: true` ([[concepts/providers-and-outputs]]);
 - a package with providers whose `minEngine` is below 0.2.0, the first
   FluidCAD that loads them ("@acme/parts-summary can't declare minEngine
   0.1.0: providers/parts-summary.provider.js exports 'parts', a provider
   (defineProvider), which FluidCAD 0.2.0 is the first to load. Set
-  "minEngine" in the package block to 0.2.0 or later, then try again.");
+  "minEngine" in the package block to 0.2.0 or later, then try again."),
+  or with an output that takes input (`input: true`) whose `minEngine` is
+  below 0.3.0;
 - an authored `index.js`, `manifest.json` or `fluidcad.json` at the root sits
   in the closure (those three are generated);
 - a shipped file has unsaved editor changes (the route and MCP; save first).
@@ -722,6 +724,15 @@ declaration, the page and every method.
   starts hidden: the page shows it with
   `command(id).set({ hidden: false })`, and each new page starts with it
   hidden again.
+- **Exporting with the page's data.** `workspace.outputs.open(id, { args,
+  input })` (`outputs.open`, no permission) opens the Export dialog on an
+  output. `input` is the data an output with `input: true` writes from:
+  plain JSON of at most 1 MiB, such as the rows the page laid out. The
+  dialog sends it with each file it writes and with its preview, for that
+  output and that opening only. An output with `input: true` and no `from`
+  is offered in the dialog only when a workspace opened it this way; an
+  output without `input: true` refuses an input (400)
+  ([[api/define-output]]).
 - **Files and the clipboard.** The frame can't download or copy on its
   own. It asks FluidCAD, from a click in the page, and needs no
   permission: `workspace.files.save({ name, mime, text, base64, filters })`

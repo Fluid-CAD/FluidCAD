@@ -322,6 +322,7 @@ These apply to all five formats:
 | `--timeout <sec>` | Seconds to wait for the server (and, for `png`, for a browser) | `60` |
 | `--output <id>` | Write one of the engine's [outputs](#outputs) instead of the model | — |
 | `--option <name=value>` | With `--output`: set one of its options. Repeatable | The output's defaults |
+| `--input <file.json>` | With `--output`: the data an output that takes input writes from, read from a JSON file | — |
 | `--list-outputs` | Print the engine's outputs, with their formats and options, and exit | — |
 
 If the project holds more than one `.fluid.js` file, `--entry` is required — the CLI won't guess.
@@ -545,7 +546,7 @@ npx fluidcad export dxf --list-outputs      # the outputs that write DXF
       strokeWidth  Stroke width: a number in mm, default 0.25, SVG only. Also --stroke-width <mm>.
       margin       Margin: a number in mm, default 5, SVG only. Also --margin <mm>.
 
-Write one with: fluidcad export <format> --output <id> [--option name=value ...]
+Write one with: fluidcad export <format> --output <id> [--option name=value ...] [--input <file.json>]
 ```
 
 `--output <id>` writes one, in the format given before it. `--option <name>=<value>` sets one of its options, and may be given once per option:
@@ -557,6 +558,14 @@ npx fluidcad export json --output <id> -o build/<file>.json     # a format with 
 ```
 
 A value is read as its option's type: a number, `on` or `off`, or one of its choices, by value or by label. An option left out keeps its default. An id the engine does not list, a format the output does not write and an option it does not have are refused, with what it has. Without `-o`, the engine names the file. The flags of a view, a selection or a mesh (`--plane`, `--shapes`, `--resolution`, `--configuration`, …) are refused with `--output`: an output writes what it writes, and takes its options with `--option`.
+
+An output a package declares with `input: true` takes data as well, such as what a workspace's page computed; `--list-outputs` says "Takes input" under it. `--input <file.json>` hands it the file's JSON, at most 1 MiB once written as JSON ([Data a request hands it](/docs/custom-features/providers-and-outputs#data-a-request-hands-it)):
+
+```bash
+npx fluidcad export csv --output @acme/kerf:cut-list --input rows.json
+```
+
+`--input` is refused without `--output`, and for an output that takes none, before anything is exported.
 
 A server started by a FluidCAD older than outputs lists none. It still writes the flat pattern, with `--flat` or `--output flat-pattern`.
 

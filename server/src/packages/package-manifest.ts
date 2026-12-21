@@ -112,8 +112,10 @@ export type PackageManifestOutput = {
   title: string;
   /** The formats it writes, by file extension. */
   formats: string[];
-  /** The plain id of the package's provider it writes from. */
-  from: string;
+  /** The plain id of the package's provider it writes from; absent for an output that writes from its input alone. */
+  from?: string;
+  /** `true` for an output that takes the data a request hands it (`input: true`): it may leave `from` out. */
+  input?: true;
 };
 
 /**
@@ -535,7 +537,8 @@ export class PackageLayout {
    * outputs, as a clause; null when nothing is wrong. Each key it has is a
    * list; each entry has a plain id unique in its list, an export name, and
    * a module that is a provider module the archive ships; an output has a
-   * title, its formats, and writes from one of the package's providers.
+   * title, its formats, and writes from one of the package's providers, or
+   * from no provider when it takes input (`input: true`).
    */
   static providersProblem(manifest: unknown, files: readonly string[]): string | null {
     const record = manifest !== null && typeof manifest === 'object' && !Array.isArray(manifest) ? manifest as Record<string, any> : {};
@@ -571,6 +574,12 @@ export class PackageLayout {
         }
         if (typeof entry.title !== 'string' || !Array.isArray(entry.formats) || !entry.formats.every((format: unknown) => typeof format === 'string')) {
           return `${name} has no title or no formats`;
+        }
+        if (entry.input !== undefined && entry.input !== true) {
+          return `${name}'s input is ${JSON.stringify(entry.input)}, not true`;
+        }
+        if (entry.from === undefined && entry.input === true) {
+          continue;
         }
         if (typeof entry.from !== 'string' || !ids.has(entry.from)) {
           return `${name} writes from ${JSON.stringify(entry.from)}, which is none of the package's providers`;

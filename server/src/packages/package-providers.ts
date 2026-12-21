@@ -243,8 +243,10 @@ export class PackageProviders {
     }
     for (const load of loads) {
       for (const { exportName, output } of load.outputs) {
-        if (Providers.get(output.from.id) !== output.from) {
-          refuse(relativeOf(load.file), `its output '${exportName}' writes from the provider '${output.from.plainId}', which no provider module of ${source.name} exports.`, true);
+        // An output that takes input may write from it alone, from no provider.
+        const from = output.from;
+        if (from && Providers.get(from.id) !== from) {
+          refuse(relativeOf(load.file), `its output '${exportName}' writes from the provider '${from.plainId}', which no provider module of ${source.name} exports.`, true);
           continue;
         }
         try {

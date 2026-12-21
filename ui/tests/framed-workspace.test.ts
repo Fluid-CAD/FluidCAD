@@ -7,7 +7,7 @@ import {
   FRAME_API_VERSION, FRAME_CHANNEL, FRAME_DOCUMENT_NAME_MAX_CHARS, FRAME_EVENTS, FRAME_FILE_PATH_MAX_CHARS, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS,
   FRAME_HINT_MAX_CHARS, FRAME_MAX_ARGS_BYTES, FRAME_MAX_CLIPBOARD_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_FILE_BYTES, FRAME_MAX_FILE_FILTERS,
   FRAME_MAX_HIGHLIGHTS, FRAME_MAX_SAVE_BYTES, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES,
-  FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS,
+  FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_OUTPUT_INPUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS,
   FRAME_MAX_PRINT_BYTES, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_VIEW_NAMES, FrameBridge, FrameJson, WORKSPACE_PERMISSIONS,
   FRAME_BATCH_PICTURE_MAX_SIDE, FRAME_FIT_MARGIN_MAX, FRAME_FIT_MARGIN_MIN, FRAME_ID_MAX_CHARS, FRAME_KEY_MAX_CHARS, FRAME_MAX_PICTURE_IDS, FRAME_MAX_PICTURES,
   type FrameTheme, type WorkspacePermission,
@@ -172,7 +172,7 @@ let page: {
   /** What the engine answers a query with; a function is called with the query. */
   answer: unknown;
   queries: { id: string; args: unknown; signal: AbortSignal | undefined }[];
-  outputs: { id: string; args: unknown }[];
+  outputs: { id: string; args: unknown; input?: unknown }[];
   /** The files handed the user (`deliver`) and what each came to (a function is called); the text copied, and what copying does (a function is called with it). */
   saves: { blob: Blob; name: string; filters: DesktopFileFilter[] }[];
   delivery: unknown;
@@ -679,7 +679,7 @@ beforeEach(async () => {
       page.queries.push({ id, args, signal });
       return typeof page.answer === 'function' ? page.answer(id, args, signal) : page.answer;
     }) as WorkspaceData['query'],
-    openOutput: (id, args) => void page.outputs.push({ id, args }),
+    openOutput: (id, args, input) => void page.outputs.push({ id, args, ...(input !== undefined ? { input } : {}) }),
     // The page's one line of off-screen builds, every call counted.
     models: {
       build: (request, options) => {
@@ -1374,7 +1374,7 @@ const METHOD_CASES: Record<string, {
     reached: () => responses().some(response => response.ok && response.result?.url === `data:image/png;base64,${btoa('PNG-bytes')}`),
   },
   'session.set': { params: { key: 'zoom', value: 2 }, reached: () => workspace.session().get<any>('frame', null)?.zoom === 2 },
-  'outputs.open': { params: { id: 'flat-pattern', args: { part: 's1' } }, reached: () => page.outputs.length === 1 },
+  'outputs.open': { params: { id: '@acme/kerf:cut-list', args: { part: 's1' }, input: { rows: [['Shelf', 600]] } }, reached: () => page.outputs.length === 1 },
   // Each from a click in the workspace: its frame has the focus.
   'files.save': { params: { name: 'cuts.csv', text: 'a,b' }, before: () => frame()!.focus(), reached: () => page.saves.length === 1 },
   'clipboard.write': { params: { text: 'a,b' }, before: () => frame()!.focus(), reached: () => page.copies.length === 1 },
@@ -2002,6 +2002,42 @@ describe('FramedWorkspace: outputs.open', () => {
     for (const [at, params] of bad.entries()) {
       expect(responseTo(request(own, token, 'outputs.open', params)), `row ${at}`).toMatchObject({ ok: false, error: { code: 'bad-params' } });
     }
+    expect(page.outputs).toEqual([]);
+  });
+
+  it('hands the dialog the input the page computed, any plain JSON, for the output to write from', async () => {
+    const { own, token } = await fresh([]);
+    const quote = { unit: 'mm', rows: [{ part: 'Shelf', length: 600, quantity: 2 }], total: 41.5, note: null };
+    expect(responseTo(request(own, token, 'outputs.open', { id: '@acme/kerf:cut-list', input: quote }))).toMatchObject({ ok: true, result: null });
+    expect(responseTo(request(own, token, 'outputs.open', { id: '@acme/kerf:cut-list', args: { sheet: 2 }, input: ['a', 1, true] }))).toMatchObject({ ok: true });
+    expect(responseTo(request(own, token, 'outputs.open', { id: '@acme/kerf:cut-list', input: null }))).toMatchObject({ ok: true });
+    // Up to the bound, as JSON: a string's quotes count.
+    const most = 'x'.repeat(FRAME_MAX_OUTPUT_INPUT_BYTES - 2);
+    expect(responseTo(request(own, token, 'outputs.open', { id: '@acme/kerf:cut-list', input: most }))).toMatchObject({ ok: true });
+    expect(page.outputs).toEqual([
+      { id: '@acme/kerf:cut-list', args: undefined, input: quote },
+      { id: '@acme/kerf:cut-list', args: { sheet: 2 }, input: ['a', 1, true] },
+      { id: '@acme/kerf:cut-list', args: undefined, input: null },
+      { id: '@acme/kerf:cut-list', args: undefined, input: most },
+    ]);
+    // One left out is no input at all: the dialog is opened as it always was.
+    expect(responseTo(request(own, token, 'outputs.open', { id: 'flat-pattern', input: undefined }))).toMatchObject({ ok: true });
+    expect(page.outputs[4]).toEqual({ id: 'flat-pattern', args: undefined });
+  });
+
+  it('refuses an input longer than the bound as JSON, and one that is no plain JSON, with bad-params, and opens nothing', async () => {
+    const { own, token } = await fresh([]);
+    for (const input of ['x'.repeat(FRAME_MAX_OUTPUT_INPUT_BYTES - 1), { rows: ['x'.repeat(FRAME_MAX_OUTPUT_INPUT_BYTES)] }]) {
+      expect(responseTo(request(own, token, 'outputs.open', { id: '@acme/kerf:cut-list', input }))).toMatchObject({
+        ok: false, error: { code: 'bad-params', message: `outputs.open: "input" is plain JSON of at most ${FRAME_MAX_OUTPUT_INPUT_BYTES} bytes.` },
+      });
+    }
+    // Longer than the row allows at all: the gate refuses it before the handler.
+    expect(responseTo(request(own, token, 'outputs.open', { id: '@acme/kerf:cut-list', input: 'x'.repeat(2 * FRAME_MAX_OUTPUT_INPUT_BYTES) }))).toMatchObject({
+      ok: false, error: { code: 'bad-params' },
+    });
+    expect(responseTo(request(own, token, 'outputs.open', { id: '@acme/kerf:cut-list', input: new Date(0) }))).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    expect(FRAME_METHODS['outputs.open'].maxBytes).toBe(2 * FRAME_MAX_OUTPUT_INPUT_BYTES);
     expect(page.outputs).toEqual([]);
   });
 });

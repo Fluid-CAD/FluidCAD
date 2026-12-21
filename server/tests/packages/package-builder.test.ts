@@ -1727,6 +1727,84 @@ describe('providers/: pack evaluates a package\'s providers and outputs (workspa
     expect((await pack()).manifest.minEngine).toBe('0.0.46');
   });
 
+  /** The sheets module and two outputs that take input: one writing from the input alone, one from a provider as well. */
+  const TAKING_INPUT = SHEETS_PROVIDER + [
+    `export const cutList = defineOutput({`,
+    `  id: 'cut-list', title: 'Cut list', formats: ['csv'], input: true,`,
+    `  write: (_data, _options, _format, { baseName, input }) => ({ files: [{ fileName: baseName + '.csv', data: input.rows.join('\\n'), mime: 'text/csv' }] }),`,
+    `});`,
+    ``,
+    `export const sheetsQuote = defineOutput({`,
+    `  id: 'sheets-quote', title: 'Sheets quote', formats: ['json'], from: sheets, input: true,`,
+    `  write: (data, _options, _format, { baseName, input }) => ({ files: [{ fileName: baseName + '.json', data: JSON.stringify({ data, input }), mime: 'application/json' }] }),`,
+    `});`,
+    ``,
+  ].join('\n');
+
+  it('packs an output that takes input with input: true in its entry, and without from when it writes from its input alone; the installer takes it', async () => {
+    writeProviders(TAKING_INPUT);
+    const { manifest } = await pack();
+    expect(manifest.outputs).toEqual([
+      { id: 'cut-list', exportName: 'cutList', module: 'providers/sheets.provider.js', title: 'Cut list', formats: ['csv'], input: true },
+      { id: 'sheets-csv', exportName: 'sheetsCsv', module: 'providers/sheets.provider.js', title: 'Sheets as CSV', formats: ['csv'], from: 'sheets' },
+      { id: 'sheets-quote', exportName: 'sheetsQuote', module: 'providers/sheets.provider.js', title: 'Sheets quote', formats: ['json'], from: 'sheets', input: true },
+    ]);
+    expect(PackageLayout.providersProblem(manifest, manifest.files)).toBeNull();
+    // What the installer refuses in a manifest it reads: an input that is not true, and an output with neither.
+    const [alone] = manifest.outputs!;
+    expect(PackageLayout.providersProblem({ ...manifest, outputs: [{ ...alone, input: 'yes' }] }, manifest.files)).toBe("the output 'cut-list''s input is \"yes\", not true");
+    const { input: _input, ...neither } = alone;
+    expect(PackageLayout.providersProblem({ ...manifest, outputs: [neither] }, manifest.files)).toBe("the output 'cut-list' writes from undefined, which is none of the package's providers");
+  });
+
+  it('refuses a minEngine older than the first FluidCAD that loads an output that takes input (SDK_REVISION_SINCE[3]), naming the output', async () => {
+    const INPUT_SINCE = SDK_REVISION_SINCE[3];
+    const packOn = (fluidcadVersion: string) => quietly(() => packPackage({ projectPath: ws, fluidcadVersion }));
+    writeProviders(TAKING_INPUT);
+    editPackage((block) => {
+      block.minEngine = SDK_REVISION_SINCE[2];
+    });
+    const error = await packOn('9.0.0').then(() => null, (err) => err);
+    expect(error).toBeInstanceOf(PackageBuildError);
+    expect(error.message).toBe(
+      `@acme/kit can't declare minEngine ${SDK_REVISION_SINCE[2]}: providers/sheets.provider.js exports 'cutList', an output that takes input ` +
+        `(defineOutput with input: true), which FluidCAD ${INPUT_SINCE} is the first to load. Set "minEngine" in the package block to ${INPUT_SINCE} or later, then try again.`,
+    );
+    editPackage((block) => {
+      block.minEngine = INPUT_SINCE;
+    });
+    expect((await packOn('9.0.0')).manifest.minEngine).toBe(INPUT_SINCE);
+    // Without it, the providers' floor holds alone.
+    writeProviders();
+    editPackage((block) => {
+      block.minEngine = SDK_REVISION_SINCE[2];
+    });
+    expect((await packOn('9.0.0')).manifest.minEngine).toBe(SDK_REVISION_SINCE[2]);
+  });
+
+  it('refuses an output an engine scans with neither from nor input: true', async () => {
+    writeProviders(TAKING_INPUT);
+    const error = await quietly(() => InProcessEngine.run(ws, ({ server }) => {
+      // An engine whose scan lost the input of the output that writes from it alone.
+      const engine: PackEngine = {
+        describeMissingEngine: () => server.describeMissingEngine(),
+        scanFeaturesInFile: (file) => server.scanFeaturesInFile(file),
+        scanPartsInFile: (file, unit, options) => server.scanPartsInFile(file, unit, options),
+        getLiveBuffer: (file) => server.getLiveBuffer(file),
+        scanProvidersInFile: async (file) => {
+          const scan = await server.scanProvidersInFile(file);
+          return scan && { ...scan, outputs: scan.outputs.map(({ input: _input, ...output }) => output) };
+        },
+      };
+      return packPackage({ projectPath: ws, fluidcadVersion: '0.0.46', engine });
+    }, { linkEngine: false })).then(() => null, (err) => err);
+    expect(error).toBeInstanceOf(PackageBuildError);
+    expect(error.message).toBe(
+      "providers/sheets.provider.js: the output 'cut-list' writes from no provider and takes no input: "
+        + 'give it from, a provider one module of providers/ exports, or input: true to write from the data a request hands it.',
+    );
+  });
+
   it('packs a package whose only modules are in providers/', async () => {
     for (const folder of ['features', 'parts']) {
       fs.rmSync(at(folder), { recursive: true });

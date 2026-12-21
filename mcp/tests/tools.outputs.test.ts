@@ -25,7 +25,7 @@ import { buildServer } from '../src/server.ts';
 import { exportShapes, listOutputs } from '../src/tools/engine.ts';
 import type { RegistryEntry } from '../src/types.ts';
 
-const MIME: Record<string, string> = { dxf: 'image/vnd.dxf', svg: 'image/svg+xml', json: 'application/json' };
+const MIME: Record<string, string> = { dxf: 'image/vnd.dxf', svg: 'image/svg+xml', json: 'application/json', csv: 'text/csv' };
 
 let httpServer: http.Server | null = null;
 let project: string;
@@ -198,11 +198,15 @@ describe('export — flat: true and output: "flat-pattern"', () => {
     const fields = await exportShapes({ pinnedProject: pinned, format: 'json', output: 'nest', part: 'Tray' });
     expect(fields.ok === false && fields.message).toMatch(/^`part`, `face` and `layers` are the flat pattern's/);
     const view = await exportShapes({ pinnedProject: pinned, format: 'json', output: 'nest', plane: 'top', configuration: 'Wide' });
-    expect(view.ok === false && view.message).toBe('`plane`, `configuration` do not apply to an output. It takes `format`, `args`, `options` and `saveAsPath`.');
+    expect(view.ok === false && view.message).toBe('`plane`, `configuration` do not apply to an output. It takes `format`, `args`, `options`, `input` and `saveAsPath`.');
     const step = await exportShapes({ pinnedProject: pinned, format: 'step', output: 'flat-pattern' });
     expect(step.ok === false && step.message).toBe('A flat pattern is a DXF or an SVG: `format` must be "dxf" or "svg".');
     const loose = await exportShapes({ pinnedProject: pinned, format: 'dxf', shapeIds: ['s1'], plane: 'top', options: { bendLines: false } });
     expect(loose.ok === false && loose.message).toMatch(/^`args` and `options` are an output's: they need `output`/);
+    const stray = await exportShapes({ pinnedProject: pinned, format: 'step', shapeIds: ['s1'], input: { rows: [] } });
+    expect(stray.ok === false && stray.message).toBe('`input` is the data an output that takes input writes from: it needs `output` (list_outputs lists them).');
+    const flatInput = await exportShapes({ pinnedProject: pinned, format: 'dxf', flat: true, input: { rows: [] } });
+    expect(flatInput.ok === false && flatInput.message).toBe('The flat pattern takes no `input`: it goes with an output that lists `input: true` (list_outputs).');
     expect(posted).toEqual([]);
   });
 });
@@ -233,6 +237,33 @@ describe('export — another output', () => {
     expect(data.format).toBe('json');
     expect(data.mimeType).toMatch(/^application\/json/);
     expect(Buffer.from(data.base64, 'base64').toString('utf8')).toBe('{"objects":3}');
+  });
+
+  it('hands an output that takes input the data given, as a workspace\'s page does; the engine refuses it for one that takes none', async () => {
+    registerObjectList();
+    unregister.push(Outputs.register(defineOutput({
+      id: 'mcp-outputs-test:cut-list',
+      title: 'Cut list',
+      formats: ['csv'],
+      input: true,
+      write: (_data, _options, _format, { input }) => ({ files: [{ fileName: 'cuts.csv', data: (input as { rows: string[] }).rows.join('\n'), mime: 'text/csv' }] }),
+    })));
+    await serve(currentHost());
+    const input = { rows: ['Shelf,600', 'Leg,720'] };
+    const result = await exportShapes({ pinnedProject: pinned, format: 'csv', output: 'mcp-outputs-test:cut-list', input });
+    expect(result.ok).toBe(true);
+    expect(posted).toEqual([{ output: 'mcp-outputs-test:cut-list', format: 'csv', input }]);
+    expect(ran).toEqual([{ id: 'mcp-outputs-test:cut-list', request: { format: 'csv', options: {}, input } }]);
+
+    const refused = await exportShapes({ pinnedProject: pinned, format: 'json', output: 'mcp-outputs-test:object-list', input });
+    expect(refused.ok).toBe(false);
+    expect(refused.ok === false && refused.message).toContain('Object list (mcp-outputs-test:object-list) takes no input');
+    expect(ran).toHaveLength(1);
+
+    // Through MCP: the schema takes any JSON.
+    const called = await call('export', { format: 'csv', output: 'mcp-outputs-test:cut-list', input: [1, 'two', null] });
+    expect(called.isError).toBe(false);
+    expect(posted[2]).toEqual({ output: 'mcp-outputs-test:cut-list', format: 'csv', input: [1, 'two', null] });
   });
 
   it('refuses an id the engine does not list, with the ids it does; and every output but the flat pattern on an engine that predates them', async () => {
@@ -267,6 +298,8 @@ describe('the list_outputs tool', () => {
       expect(properties.output.type).toBe('string');
       expect(properties.args.type).toBe('object');
       expect(properties.options.type).toBe('object');
+      expect(properties).toHaveProperty('input');
+      expect(properties.input.description).toContain('Refused by any other output.');
       expect(properties.format.type).toBe('string');
       expect(properties.format.enum).toBeUndefined();
       expect(exporter.description).toContain('list_outputs lists them, as the engine\'s GET /api/outputs does');

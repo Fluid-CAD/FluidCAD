@@ -470,6 +470,6 @@ describe('vertex picking channel', () => {
     expect(entityKey(a)).toBe('a:vertex:2@one');
     expect(sameEntity(a, { ...a })).toBe(true);
     expect(sameEntity(a, { ...a, instanceId: 'two' })).toBe(false);
-    expect(selectionChipRows([a], [])).toEqual([{ label: 'Vertex', members: [a] }]);
+    expect(selectionChipRows([a], [])).toEqual([{ label: 'Vertex', members: [a], chain: false }]);
   });
 });

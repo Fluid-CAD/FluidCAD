@@ -1,5 +1,5 @@
 import { ApplyFeatureChain } from '../api';
-import { entityKey, mergeUniqueEntities, sameEntity, selectionChipRows } from '../helpers/entities';
+import { entityKey, mergeUniqueEntities, sameEntity, selectionChipRows, type SelectionChipRow } from '../helpers/entities';
 import { SelectedEntity } from '../viewer';
 
 /**
@@ -90,7 +90,7 @@ export class PickSelection {
   }
 
   /** The removable chip rows: one per plain pick, a chain as a single row. */
-  chipRows(): { label: string; members: SelectedEntity[] }[] {
+  chipRows(): SelectionChipRow[] {
     return selectionChipRows(this.entities, this.chains);
   }
 

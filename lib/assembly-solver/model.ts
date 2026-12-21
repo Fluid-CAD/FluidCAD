@@ -99,6 +99,12 @@ export type SolveInputOptions = {
   poseOf?: (instanceId: string) => SolvePose | null;
   /** Bodies beyond the instances (a dialog's preview clones), after them in the input. */
   extraBodies?: readonly BodyState[];
+  /**
+   * Frames an instance carries beyond its part's connectors, by instance id:
+   * a mate dialog's picked face or edge, solved before any connector is
+   * written for it. Each id must differ from the part's own connector ids.
+   */
+  extraConnectors?: ReadonlyMap<string, readonly ConnectorState[]>;
   /** The mates to solve, when not the records' own (a dialog's candidate among them). */
   mates?: MateRecord[];
   /** The relations to solve, when not the records' own. */
@@ -207,7 +213,10 @@ export class AssemblySolverModel {
    * One body per instance, in record order, each a fresh object at a fresh
    * pose — the solve writes its result into the bodies it is given.
    */
-  bodies(poseOf?: SolveInputOptions['poseOf']): BodyState[] {
+  bodies(
+    poseOf?: SolveInputOptions['poseOf'],
+    extraConnectors?: SolveInputOptions['extraConnectors'],
+  ): BodyState[] {
     const bodies: BodyState[] = [];
     for (const instance of this.instances) {
       const pose = poseOf ? poseOf(instance.instanceId) : instance;
@@ -215,12 +224,15 @@ export class AssemblySolverModel {
         continue;
       }
       const geometry = this.geometryOfPart(instance.partId);
+      const extra = extraConnectors?.get(instance.instanceId);
       bodies.push({
         instanceId: instance.instanceId,
         position: new Vector3().copy(pose.position),
         quaternion: new Quaternion().copy(pose.quaternion),
         grounded: instance.grounded,
-        connectors: geometry.connectors,
+        // The part's own array is shared by every instance and never
+        // mutated: an instance with picked frames gets a list of its own.
+        connectors: extra && extra.length > 0 ? [...geometry.connectors, ...extra] : geometry.connectors,
         contacts: geometry.contacts,
       });
     }
@@ -234,7 +246,7 @@ export class AssemblySolverModel {
    */
   input(options: SolveInputOptions = {}): SolverInput {
     const mates = options.mates ?? this.mates;
-    const bodies = this.bodies(options.poseOf);
+    const bodies = this.bodies(options.poseOf, options.extraConnectors);
     if (options.extraBodies) {
       bodies.push(...options.extraBodies);
     }

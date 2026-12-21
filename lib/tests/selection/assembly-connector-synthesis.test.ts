@@ -9,7 +9,11 @@ import { } from "../../core/2d/index.js";
 import { Part } from "../../features/part.js";
 import { AssemblyScene } from "../../rendering/assembly-scene.js";
 import { synthesizeApplyFeature } from "../../selection/explain.js";
-import { suggestConnectorAnchors } from "../../selection/connector-anchors.js";
+import { suggestConnectorAnchors, suggestConnectorFrames } from "../../selection/connector-anchors.js";
+import { resolveMatePick } from "../../selection/mate-pick.js";
+import connector from "../../core/connector.js";
+import select from "../../core/select.js";
+import { face } from "../../filters/index.js";
 import { faceRefsWhere, findSolid, setLocation } from "./pick-helpers.js";
 import type { PickRef } from "../../selection/types.js";
 import { testRect } from "../helpers/profiles.js";
@@ -67,5 +71,92 @@ describe("connector synthesis on an assembly render", () => {
       expect(suggestion.filePath).toBe('/ws/model.fluid.js');
       expect(suggestion.anchors.length).toBeGreaterThan(0);
     }
+  });
+
+  it("names the part a pick belongs to, with the connector names it holds", () => {
+    const { scene, topFace } = makeAssembly();
+    const resolution = resolveMatePick(scene, topFace);
+    expect(resolution).toEqual({
+      ok: true,
+      part: {
+        partName: 'housing',
+        filePath: '/ws/model.fluid.js',
+        line: 2,
+        column: 0,
+        connectorNames: [],
+        generated: false,
+        foreignUnit: false,
+      },
+    });
+  });
+
+  it("synthesizes a variable-free selector when no statement may be bound", () => {
+    // The form an assembly writes for a part it cannot edit: the selector
+    // has to stand on its own, with no part-file variable in it.
+    const { scene, topFace } = makeAssembly();
+    const result = synthesizeApplyFeature(scene, [topFace], 'connector', 'mount', [], {
+      bindable: () => false,
+      connector: { anchor: { kind: 'center' } },
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.args.startsWith('select(')).toBe(true);
+      expect(result.args.endsWith('.center()')).toBe(true);
+      expect(result.args).not.toContain('{{');
+      // The one producer left only anchors the statement; nothing is bound to a variable.
+      expect(result.spec.producers.every(producer => producer.bind === false)).toBe(true);
+    }
+  });
+});
+
+describe("hover anchors over a part that already has connectors", () => {
+  setupOC();
+
+  function makeAssembly(): { scene: AssemblyScene; topFace: PickRef; bottomFace: PickRef } {
+    getSceneManager().startAssemblyScene();
+    const p = part("housing", () => {
+      sketch("xy", () => {
+          testRect(100, 50);
+        });
+      const e = extrude(30);
+      setLocation(e, 5);
+      connector("lid", select(face().planar().onPlane("xy", 30)).center());
+      connector("raised", select(face().planar().onPlane("xy", 0)).center()).offset(0, 0, 4);
+    }) as unknown as Part;
+    setLocation(p, 2);
+    insert(p);
+    const rendered = render() as AssemblyScene;
+    const solid = findSolid(rendered);
+    const tops = faceRefsWhere(solid, m => Math.abs(m.z - 30) < 1e-6);
+    const bottoms = faceRefsWhere(solid, m => Math.abs(m.z) < 1e-6);
+    expect(tops).toHaveLength(1);
+    expect(bottoms).toHaveLength(1);
+    return { scene: rendered, topFace: tops[0], bottomFace: bottoms[0] };
+  }
+
+  it("reports the connector standing on the hovered anchor", () => {
+    const { scene, topFace } = makeAssembly();
+    const frames = suggestConnectorFrames(scene, topFace);
+    expect(frames.ok).toBe(true);
+    if (frames.ok) {
+      expect(frames.anchors[0].existing).toEqual({ name: 'lid' });
+      // The default name steps over the names taken.
+      expect(frames.defaultName).toBe('c1');
+    }
+  });
+
+  it("reports none where a connector stands off the anchor", () => {
+    const { scene, bottomFace } = makeAssembly();
+    const frames = suggestConnectorFrames(scene, bottomFace);
+    expect(frames.ok).toBe(true);
+    if (frames.ok) {
+      expect(frames.anchors[0].existing).toBeUndefined();
+    }
+  });
+
+  it("lists the part's connector names for a new one to avoid", () => {
+    const { scene, topFace } = makeAssembly();
+    const resolution = resolveMatePick(scene, topFace);
+    expect(resolution.ok && resolution.part.connectorNames).toEqual(['lid', 'raised']);
   });
 });

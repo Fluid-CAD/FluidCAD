@@ -5,7 +5,7 @@ import {
   FRAME_API_VERSION, FRAME_BATCH_PICTURE_MAX_SIDE, FRAME_DOCUMENT_NAME_MAX_CHARS, FRAME_EVENTS, FRAME_FILE_NAME_MAX_CHARS, FRAME_FILE_PATH_MAX_CHARS,
   FRAME_FILE_SCOPES, FRAME_FIT_MARGIN_MAX, FRAME_FIT_MARGIN_MIN, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS,
   FRAME_KEY_MAX_CHARS, FRAME_MAX_ARGS_BYTES, FRAME_MAX_CLIPBOARD_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_FILE_BYTES, FRAME_MAX_FILE_FILTERS,
-  FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES, FRAME_MAX_MODELS,
+  FRAME_MAX_HIGHLIGHTS, FRAME_MAX_RESET_INSTANCES, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES, FRAME_MAX_MODELS,
   FRAME_MAX_OUT_BYTES, FRAME_MAX_OUTPUT_INPUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_PICTURE_IDS, FRAME_MAX_PICTURES, FRAME_MAX_PRINT_BYTES, FRAME_MAX_REQUESTS_PER_SECOND,
   FRAME_MAX_SAVE_BYTES, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_MODEL_NAME_MAX_CHARS,
   FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_PRINT_TITLE_MAX_CHARS,
@@ -222,6 +222,15 @@ export type FramedWorkspaceDeps = {
    * Absent, `model.open` is refused.
    */
   openModel?(absPath: string): Promise<void>;
+  /**
+   * Puts the instances of the assembly on screen back where its last
+   * render placed them and solves again: the configuration the model opens
+   * in, what the user dragged in the view undone. `instances` are the ones
+   * to put back, by id, those the model does not hold passed over; null,
+   * all of them. `'none'` when no assembly is on screen, `'busy'` while the
+   * user is dragging a part. Absent, `model.resetPose` is refused.
+   */
+  resetPose?(instances: readonly string[] | null): 'reset' | 'none' | 'busy';
   /**
    * The title bar buttons that open the part picker, by id, with what each
    * asks for: the manifest's `pick`, read leniently
@@ -797,6 +806,32 @@ export class FramedWorkspace implements WorkspaceInstance {
           throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, `model.open: ${pick.path} could not be opened.`));
         },
       );
+    },
+    'model.resetPose': (workspace, params, life) => {
+      // No params at all is every instance, as an object without "instances" is.
+      const { instances } = FramedWorkspace.record(params ?? {}, ['instances']);
+      const named = instances === undefined ? null : instances;
+      if (named !== null && (!Array.isArray(named) || named.length === 0 || named.length > FRAME_MAX_RESET_INSTANCES
+        || named.some(id => typeof id !== 'string' || id === '' || id.length > 256))) {
+        throw new FrameRefusal('bad-params', `model.resetPose: "instances" is a list of 1 to ${FRAME_MAX_RESET_INSTANCES} instance ids, or left out for every instance.`);
+      }
+      // The user moves the parts back: only while the frame has the focus a click into it gave it.
+      if (!workspace.hasFocus(life)) {
+        throw new FrameRefusal('denied', 'model.resetPose moves the parts only while the workspace has the focus: call it from a click in the workspace.');
+      }
+      const reset = workspace.deps.resetPose;
+      if (!reset) {
+        throw new FrameRefusal('failed', 'model.resetPose: this FluidCAD cannot move the parts here.');
+      }
+      // An id the model does not hold is passed over, and answered as any other: what the scene holds is not told here.
+      switch (reset(named as readonly string[] | null)) {
+        case 'none':
+          throw new FrameRefusal('failed', 'model.resetPose: the model on screen is not an assembly.');
+        case 'busy':
+          throw new FrameRefusal('failed', 'model.resetPose: a part is being dragged.');
+        default:
+          return {};
+      }
     },
     'model.pick': (workspace, params, life) => {
       const { hint } = FramedWorkspace.record(params, ['hint']);

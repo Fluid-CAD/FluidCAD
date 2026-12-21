@@ -676,6 +676,14 @@ declaration, the page and every method.
   will do. Call it in a click's handler; it needs no permission. A part of
   an installed package is refused: installed packages are read-only and
   have no tab.
+- **Putting an assembly back.** `model.resetPose()` puts the instances of
+  the assembly on screen back where the model opens them, where its
+  `insert()` statements and mates put them: what the user dragged in the
+  view is undone, nothing is written, and the screen shows what a
+  provider's `model.solution()` says. `{ instances: [instanceId] }` puts
+  back only those (at most 2,000; unknown ids are passed over). Call it in
+  a click's handler; it needs no permission. Refused with `failed` when the
+  model on screen is not an assembly, or while the user drags a part.
 - **Which model it follows.** A `split` workspace follows the model by
   default (`"follows": "model"`): it closes when another model comes on
   screen, `model.open` included, unless it is open on that model too, and

@@ -513,6 +513,27 @@ describe('workspace-client.js', () => {
     expect(heard).toEqual([data]);
   });
 
+  it('puts the assembly back as it opens, every instance or the ones named, only from a click', async () => {
+    const workspace = page.fluidcad!.workspace;
+    tell(init());
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: false }, configurable: true });
+    await expect(workspace.model.resetPose())
+      .rejects.toMatchObject({ code: 'denied', message: 'model.resetPose moves the parts only from a click: call it in the click\'s handler.' });
+    await settle();
+    expect(requests()).toEqual([]);
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: true }, configurable: true });
+    const reset = workspace.model.resetPose();
+    void workspace.model.resetPose({ instances: ['inst-0'] });
+    await settle();
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'model.resetPose', params: {} },
+      { method: 'model.resetPose', params: { instances: ['inst-0'] } },
+    ]);
+    tell(envelope({ type: 'response', id: requests()[0].id, ok: true, result: null }));
+    await expect(reset).resolves.toBeNull();
+    delete (page.navigator as any).userActivation;
+  });
+
   it('opens a picked file\'s tab by its path and its export, whatever else the object holds, only from a click (WP F2)', async () => {
     const workspace = page.fluidcad!.workspace;
     tell(init());

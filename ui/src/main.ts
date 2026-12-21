@@ -3418,6 +3418,23 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
   ...(editorSurfaceEnabled ? {
     openModel: async (absPath: string) => withEditorSurface((surface) => void surface.openFile(absPath)),
   } : {}),
+  // A workspace puts the assembly on screen back as it opens, from a click:
+  // every instance (or the ones it names) where the last render placed it,
+  // solved again, as the Move tool does before it picks a sub-assembly up.
+  // What the user dragged in the view is undone; nothing is written.
+  resetPose: (instances) => {
+    const controller = viewer.getAssemblyController();
+    const held = controller?.getInstanceIds() ?? [];
+    if (!controller || held.length === 0) {
+      return 'none';
+    }
+    const named = instances === null ? null : new Set(instances);
+    const ids = named === null ? held : held.filter(id => named.has(id));
+    if (ids.length === 0) {
+      return controller.isDragGestureActive() ? 'busy' : 'reset';
+    }
+    return controller.restoreRenderedPoses(ids) ? 'reset' : 'busy';
+  },
   // A workspace granted scene:read takes pictures of the model on screen and
   // reads its parameters (WP 5.11a). A picture is drawn off screen as an
   // agent's screenshot is, without what the agent pointed at, and the

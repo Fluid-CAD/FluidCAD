@@ -26,6 +26,7 @@
 //   workspace.parts.picked()           a promise of { picked: [...] }: the parts the workspace may use now, as parts.pick answered them
 //   workspace.parts.forget(parts)      a promise; the workspace no longer uses those parts (left out, any of them)
 //   workspace.model.open(part)         a promise; opens the tab of a project file picked for the workspace, from a click
+//   workspace.model.resetPose(opts)    a promise; puts the assembly on screen back as it opens, from a click
 //   workspace.model.screenshot(opts)   a promise of { png }: a picture of the model on screen, as a data URL
 //   workspace.model.screenshots(opts)  a promise of { pictures }: several pictures of the model on screen, in one request
 //   workspace.model.parameters()       a promise of the model on screen's parameters, rows and the project's parameters
@@ -506,6 +507,14 @@
           params.exportName = given.exportName;
         }
         return request('model.open', params);
+      },
+      resetPose: function (options) {
+        if (!activated()) {
+          return Promise.reject(refusal('denied', 'model.resetPose moves the parts only from a click: call it in the click\'s handler.'));
+        }
+        // The instances to put back, when the page names some; anything but a list the host refuses.
+        var given = record(options);
+        return request('model.resetPose', given.instances === undefined ? {} : { instances: given.instances });
       },
       screenshot: function (options) {
         var params = options === undefined || options === null ? {} : options;

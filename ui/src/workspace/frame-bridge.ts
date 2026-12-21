@@ -67,6 +67,7 @@
  * model.highlight  { entries: [{ shapeId, kind: 'face' | 'edge', index, instanceId?, color?, dim? }
  *                  | { shapeId, kind: 'solid', instanceId?, color?, dim? }] } → none
  * model.open       { path, exportName? } → none: the tab of a project file the user picked for the workspace
+ * model.resetPose  { instances?: [instanceId] } → none: the assembly on screen back as it opens, what the user dragged undone
  * model.pick       { hint } → { pick: 3 }
  * model.endPick    { pick } → none
  * document.read    none → { text }: the file whose tab opened the workspace
@@ -390,6 +391,8 @@ export const FRAME_PRINT_TITLE_MAX_CHARS = 200;
  * solid counted once, before the viewport draws it as every face it has.
  */
 export const FRAME_MAX_HIGHLIGHTS = 2000;
+/** Instance ids one `model.resetPose` may name; left out, it puts every instance back. */
+export const FRAME_MAX_RESET_INSTANCES = 2000;
 /** A pick's hint is cut to this many characters. */
 export const FRAME_HINT_MAX_CHARS = 200;
 /** What the page says to a frame in one answer or one event may be this long as JSON, in bytes; a longer one is not sent. */
@@ -518,6 +521,12 @@ export type FrameGate = { permission: WorkspacePermission | null; maxBytes?: num
  * own; an installed package's file has no tab), and nothing else, from a
  * click in the workspace's page as `parts.pick` does.
  *
+ * `model.resetPose` needs none either: it puts the parts of the assembly on
+ * screen back where the model's own statements and mates put them, which
+ * undoes only what the user dragged in the view and writes nothing, and
+ * it does so from a click in the workspace's page, as `model.open` does. It
+ * is answered alike whether or not the model holds the instances it names.
+ *
  * `model.screenshot`, `model.screenshots`, `model.parameters` and
  * `model.materials` need `scene:read`: pictures of the model on screen,
  * its parameters and the materials its parts name are what that
@@ -550,6 +559,7 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'selection.clear': { permission: 'selection' },
   'model.highlight': { permission: 'selection' },
   'model.open': { permission: null },
+  'model.resetPose': { permission: null },
   'model.pick': { permission: 'selection' },
   'model.endPick': { permission: 'selection' },
   'document.read': { permission: null },

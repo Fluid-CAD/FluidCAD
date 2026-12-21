@@ -51,6 +51,8 @@ async function start(): Promise<void> {
   await workspace.request('selection.clear');
   await workspace.request('model.highlight', { entries: [{ shapeId: 's1', kind: 'face', index: 0, color: '#e5484d', dim: true }, { shapeId: 's2', kind: 'solid', instanceId: 'i1' }] });
   await workspace.request('model.open', { path: 'parts/bracket.part.js', exportName: 'bracket' });
+  await workspace.request('model.resetPose', { instances: ['inst-0'] });
+  await workspace.model.resetPose();
   const { pick } = await workspace.request('model.pick', { hint: 'Click a face' });
   await workspace.request('model.endPick', { pick });
   const { text } = await workspace.request('document.read');

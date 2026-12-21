@@ -1986,6 +1986,11 @@ export class AssemblyController {
     return true;
   }
 
+  /** Every instance on screen, by id, in the order the render listed them; none for a part. */
+  getInstanceIds(): string[] {
+    return [...this.instances.keys()];
+  }
+
   /**
    * Put the instances back where the last render placed them — the poses
    * their statements give — and re-solve, as the next render that changes a

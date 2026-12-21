@@ -58,6 +58,8 @@ export type ContributedWorkspacesDeps = {
   parts?: FramedWorkspaceDeps['parts'];
   /** Opens a model file's tab: what `model.open` does with a pick of the project's own (WP F2); absent, it is refused. */
   openModel?: FramedWorkspaceDeps['openModel'];
+  /** Puts the assembly on screen back as it opens: what `model.resetPose` does; absent, it is refused. */
+  resetPose?: FramedWorkspaceDeps['resetPose'];
   /** Pictures and parameters of the model on screen (WP 5.11a), for the workspaces granted `scene:read`; absent, none can ask. */
   model?: FramedWorkspaceDeps['model'];
   /** The catalog was put on the page: a document's tab that waited for its workspace finds it now. */
@@ -435,6 +437,7 @@ export class ContributedWorkspaces {
           : {}),
         ...(this.deps.parts ? { parts: this.deps.parts } : {}),
         ...(this.deps.openModel ? { openModel: this.deps.openModel } : {}),
+        ...(this.deps.resetPose ? { resetPose: this.deps.resetPose } : {}),
         ...(this.deps.model ? { model: this.deps.model } : {}),
         picks: this.picks,
         pickButtons: ContributedWorkspaces.pickButtonsOf(entry),

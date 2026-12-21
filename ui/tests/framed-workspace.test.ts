@@ -225,6 +225,9 @@ let page: {
   /** The files whose tab the page was asked to open, absolute, and what it answers (a function is called with the path). */
   opened: string[];
   openAnswer: unknown;
+  /** What `model.resetPose` was handed, call by call, and what the page answers it. */
+  resets: (readonly string[] | null)[];
+  resetAnswer: 'reset' | 'none' | 'busy';
   /** The pictures of the model the page was asked to draw, and what it answers (a function is called with the request). */
   pictures: FramedWorkspacePicture[];
   png: unknown;
@@ -440,7 +443,7 @@ function packageData(): FramedWorkspacePackageData {
 async function register(
   permissions: readonly WorkspacePermission[] = [],
   spec: WorkspaceSpec = SHEETS,
-  options: { documents?: boolean; parts?: boolean; model?: boolean; out?: boolean; openModel?: boolean; data?: boolean; newDocuments?: boolean } = {},
+  options: { documents?: boolean; parts?: boolean; model?: boolean; out?: boolean; openModel?: boolean; resetPose?: boolean; data?: boolean; newDocuments?: boolean } = {},
 ): Promise<void> {
   const made = current();
   workspace = host.register(spec, FramedWorkspace.module({
@@ -524,6 +527,12 @@ async function register(
         if (typeof page.openAnswer === 'function') {
           await page.openAnswer(absPath);
         }
+      },
+    }),
+    ...(options.resetPose === false ? {} : {
+      resetPose: (instances: readonly string[] | null) => {
+        page.resets.push(instances);
+        return page.resetAnswer;
       },
     }),
     pickButtons: { parts: PARTS_BUTTON },
@@ -639,6 +648,7 @@ beforeEach(async () => {
     kinds: { quote: '.quote.json', cut: '.cut.js' }, creates: [], createdAt: null, createFailure: null, openedTabs: [],
     pickRequests: [], picker: null, picked: PICKED, holdPicker: false, pickerCancels: 0, describes: [], description: DESCRIPTION,
     opened: [], openAnswer: null,
+    resets: [], resetAnswer: 'reset',
     pictures: [], png: PNG, parameterReads: 0, parameters: PARAMETERS, materialReads: 0, materials: MATERIALS,
     builds: [], buildAsks: 0, releases: 0, posted: [], buildAnswer: body => [200, builtAnswer(body)], holdBuilds: false, heldBuilds: [],
     answers: [{ provider: 'flat-patterns', value: [{ partName: 'Bracket', bends: 2 }] }],
@@ -1392,6 +1402,8 @@ const METHOD_CASES: Record<string, {
     },
     reached: () => page.opened.length === 1 && page.opened[0] === '/ws/parts/bracket.part.js',
   },
+  // The parts back as the model opens them, from a click into the workspace: with no permission at all.
+  'model.resetPose': { before: () => frame()!.focus(), reached: () => page.resets.length === 1 && page.resets[0] === null },
   'model.pick': { params: { hint: 'Click a face' }, reached: () => page.picksStarted === 1 && host.isPicking },
   'model.endPick': {
     params: { pick: 1 },
@@ -2530,6 +2542,58 @@ describe('FramedWorkspace: model.open, a picked file\'s tab', () => {
     await settle();
     expect(responseTo(none).error).toEqual({ code: 'failed', message: 'model.open: this FluidCAD cannot open files here.' });
     expect(page.opened).toEqual([]);
+  });
+});
+
+describe('FramedWorkspace: model.resetPose, the assembly back as it opens', () => {
+  /** The workspace open with no permission, greeted; its frame given the focus unless `focus` is false. */
+  async function ready(focus = true): Promise<{ own: Window; token: string }> {
+    const { own, token } = await fresh([]);
+    if (focus) {
+      frame()!.focus();
+    }
+    return { own, token };
+  }
+
+  it('puts every instance back, or the ones it names, from a click; answers nothing', async () => {
+    const { own, token } = await ready();
+    const all = await asked(own, token, 'model.resetPose', undefined);
+    expect(all).toMatchObject({ ok: true, result: null });
+    const some = await asked(own, token, 'model.resetPose', { instances: ['inst-0', 'asm-0/inst-1'] });
+    expect(some).toMatchObject({ ok: true, result: null });
+    expect(page.resets).toEqual([null, ['inst-0', 'asm-0/inst-1']]);
+  });
+
+  it('moves the parts only while the workspace\'s frame has the focus', async () => {
+    const { own, token } = await ready(false);
+    document.body.appendChild(document.createElement('button')).focus();
+    const refused = await asked(own, token, 'model.resetPose', {});
+    expect(refused.error).toEqual({ code: 'denied', message: 'model.resetPose moves the parts only while the workspace has the focus: call it from a click in the workspace.' });
+    expect(page.resets).toEqual([]);
+  });
+
+  it('refuses a list that is not one of instance ids, before anything moves', async () => {
+    const { own, token } = await ready();
+    for (const instances of ['inst-0', [], [''], [7], Array.from({ length: 2001 }, (_, i) => `inst-${i}`)]) {
+      expect(await asked(own, token, 'model.resetPose', { instances }), JSON.stringify(instances).slice(0, 40)).toMatchObject({ ok: false, error: { code: 'bad-params' } });
+    }
+    expect(page.resets).toEqual([]);
+  });
+
+  it('says so when no assembly is on screen, when a part is being dragged, and where the page cannot move parts', async () => {
+    const { own, token } = await ready();
+    page.resetAnswer = 'none';
+    expect((await asked(own, token, 'model.resetPose', {})).error).toEqual({ code: 'failed', message: 'model.resetPose: the model on screen is not an assembly.' });
+    page.resetAnswer = 'busy';
+    expect((await asked(own, token, 'model.resetPose', {})).error).toEqual({ code: 'failed', message: 'model.resetPose: a part is being dragged.' });
+
+    workspace.dispose();
+    await register([], SHEETS, { resetPose: false });
+    const again = open();
+    const next = hello(again);
+    frame()!.focus();
+    forget();
+    expect((await asked(again, next, 'model.resetPose', {})).error).toEqual({ code: 'failed', message: 'model.resetPose: this FluidCAD cannot move the parts here.' });
   });
 });
 
@@ -4529,7 +4593,7 @@ describe('the frame bridge', () => {
       'files.save': null, 'clipboard.write': null, 'page.print': null,
       'data.query': 'scene:read',
       'selection.get': 'selection', 'selection.clear': 'selection', 'model.highlight': 'selection', 'model.pick': 'selection', 'model.endPick': 'selection',
-      'model.open': null,
+      'model.open': null, 'model.resetPose': null,
       'document.read': null, 'document.write': null, 'documents.create': 'files',
       'parts.pick': null, 'parts.describe': null, 'parts.picked': null, 'parts.forget': null,
       'model.screenshot': 'scene:read', 'model.screenshots': 'scene:read', 'model.parameters': 'scene:read', 'model.materials': 'scene:read',

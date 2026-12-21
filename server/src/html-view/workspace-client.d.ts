@@ -65,6 +65,8 @@ export interface WorkspaceRequests {
   'model.highlight': { params: { entries: WorkspaceHighlight[] }; result: null };
   /** Opens the tab of a project file the user picked for the workspace; from a click. Left out, `exportName` is any of that file's. */
   'model.open': { params: WorkspaceOpenRef; result: null };
+  /** Puts the instances of the assembly on screen back where the model opens them; from a click. Left out, `instances` is every one. */
+  'model.resetPose': { params: { instances?: string[] }; result: null };
   'model.pick': { params: { hint: string }; result: { pick: number } };
   'model.endPick': { params: { pick: number }; result: null };
   'document.read': { params: undefined; result: { text: string } };
@@ -307,6 +309,14 @@ export interface WorkspaceModelApi {
    * refused: it has no tab.
    */
   open(part: WorkspaceOpenRef): Promise<null>;
+  /**
+   * Puts the instances of the assembly on screen back where the model opens
+   * them, where its statements and mates put them: what the user dragged in
+   * the view is undone, and nothing is written. `instances` names the ones
+   * to put back, by `instanceId`; left out, every one. Call it in a click's
+   * handler. Refused when the model on screen is not an assembly.
+   */
+  resetPose(options?: { instances?: string[] }): Promise<null>;
   /** A picture of the model on screen; the user's view does not move. */
   screenshot(options: WorkspaceScreenshotOptions): Promise<WorkspacePicture>;
   /** Up to 64 pictures of the model on screen in one request, waited for with no time limit. */

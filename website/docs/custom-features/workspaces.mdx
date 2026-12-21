@@ -272,6 +272,7 @@ FluidCAD sets the app's colour variables (`--color-base-100`, `--color-base-cont
 | `documents.create(options)` | A [new document](#making-documents) of the package's own kinds. |
 | `parts.pick(options)`, `parts.describe(part)`, `parts.picked()`, `parts.forget(parts)` | [Parts the user picks](#parts-the-user-picks). |
 | `model.open(part)` | Opens the tab of a file the user [picked](#parts-the-user-picks) for the workspace. |
+| `model.resetPose(options)` | Puts the assembly on screen [back as it opens](#putting-an-assembly-back). |
 | `model.screenshot(options)`, `model.screenshots(options)`, `model.parameters()`, `model.materials()`, `model.build(options)` | [Pictures, parameters and builds](#pictures-parameters-and-builds). |
 | `theme`, `layout` | As last told: `{ name, scheme, vars }` and `{ stacked, maximized }`. |
 
@@ -300,6 +301,7 @@ A workspace already open hears the `show` event instead.
 | `selection.clear` | none | `selection` |
 | `model.highlight` | `{ entries: [{ shapeId, kind, index?, instanceId?, color?, dim? }] }` | `selection` |
 | `model.open` | `{ path, exportName? }`: the tab of a file the user [picked](#parts-the-user-picks) | |
+| `model.resetPose` | `{ instances? }`: the assembly on screen [back as it opens](#putting-an-assembly-back) | |
 | `model.pick` | `{ hint }` → `{ pick }` | `selection` |
 | `model.endPick` | `{ pick }` | `selection` |
 | `document.read`, `document.write` | → `{ text }`; `{ text }` | |
@@ -508,6 +510,22 @@ const { pictures } = await workspace.model.screenshots({
 ```
 
 `shape.id` and an instance's `instanceId` are what `model.screenshot`, `model.highlight` and the selection events name. They are one render's: ask again after a `scene` event.
+
+### Putting an assembly back
+
+`model.resetPose()` puts the parts of the assembly on screen back where the model opens them: where its `insert()` statements and its mates put them. A part the user dragged along a free motion goes back, and nothing is written to the file.
+
+```js
+button.addEventListener('click', async () => {
+  await workspace.model.resetPose();
+  // or only some: await workspace.model.resetPose({ instances: ['inst-1'] });
+});
+```
+
+- That is the configuration a provider reads as [`model.solution()`](/docs/custom-features/providers-and-outputs#where-the-mates-put-the-parts), so after it the screen shows what the provider's poses say.
+- `instances` names the ones to put back, by `instanceId`, at most 2,000. An id the model doesn't hold is passed over. Left out, every instance goes back. Parts held to the named ones by a joint may move with them.
+- Call it in a click's handler. It needs no permission.
+- It is refused with `failed` when the model on screen is not an assembly, and while the user is dragging a part.
 
 ### Building off screen
 

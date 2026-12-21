@@ -6,7 +6,7 @@ import {
   FRAME_FILE_SCOPES, FRAME_FIT_MARGIN_MAX, FRAME_FIT_MARGIN_MIN, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS,
   FRAME_KEY_MAX_CHARS, FRAME_MAX_ARGS_BYTES, FRAME_MAX_CLIPBOARD_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_FILE_BYTES, FRAME_MAX_FILE_FILTERS,
   FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES, FRAME_MAX_MODELS,
-  FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_PICTURE_IDS, FRAME_MAX_PICTURES, FRAME_MAX_PRINT_BYTES, FRAME_MAX_REQUESTS_PER_SECOND,
+  FRAME_MAX_OUT_BYTES, FRAME_MAX_OUTPUT_INPUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_PICTURE_IDS, FRAME_MAX_PICTURES, FRAME_MAX_PRINT_BYTES, FRAME_MAX_REQUESTS_PER_SECOND,
   FRAME_MAX_SAVE_BYTES, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_MODEL_NAME_MAX_CHARS,
   FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_PRINT_TITLE_MAX_CHARS,
   FRAME_VIEW_NAMES, FrameJson, WORKSPACE_PERMISSIONS,
@@ -629,14 +629,18 @@ export class FramedWorkspace implements WorkspaceInstance {
       return {};
     },
     'outputs.open': (workspace, params) => {
-      const { id, args } = FramedWorkspace.record(params, ['id', 'args']);
+      const { id, args, input } = FramedWorkspace.record(params, ['id', 'args', 'input']);
       if (!FramedWorkspace.isId(id)) {
         throw new FrameRefusal('bad-params', `outputs.open: "id" is a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
       }
       if (args !== undefined && (!FramedWorkspace.isRecord(args) || FrameJson.size(args, FRAME_MAX_ARGS_BYTES) < 0)) {
         throw new FrameRefusal('bad-params', `outputs.open: "args" is an object of at most ${FRAME_MAX_ARGS_BYTES} bytes.`);
       }
-      workspace.workspace.outputs.open(id, args as Record<string, unknown> | undefined);
+      // The data an output that takes input writes from, handed to the dialog for this opening; the gate read it as plain JSON.
+      if (input !== undefined && FrameJson.size(input, FRAME_MAX_OUTPUT_INPUT_BYTES) < 0) {
+        throw new FrameRefusal('bad-params', `outputs.open: "input" is plain JSON of at most ${FRAME_MAX_OUTPUT_INPUT_BYTES} bytes.`);
+      }
+      workspace.workspace.outputs.open(id, args as Record<string, unknown> | undefined, input);
       return {};
     },
     'files.save': async (workspace, params, life) => {

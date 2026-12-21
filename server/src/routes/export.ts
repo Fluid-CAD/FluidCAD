@@ -176,7 +176,7 @@ function parseAssemblyPoses(assembly: unknown): AssemblyExportPose[] | undefined
  * other format carrying one of them is a 400. The document has no script,
  * no style sheet and no external reference: it is safe behind an `<img>`.
  *
- * `{ output, format, args, options, saveAsPath }` runs one of the engine's
+ * `{ output, format, args, options, input, saveAsPath }` runs one of the engine's
  * outputs instead (`GET /api/outputs` lists them, each with its formats,
  * its options and the scenes it writes from): `args` and `options` are the
  * output's, by name, and the engine checks them. An output with a layer
@@ -188,6 +188,15 @@ function parseAssemblyPoses(assembly: unknown): AssemblyExportPose[] | undefined
  * cannot satisfy is the engine's 422. What the output says about its file
  * (`info`) comes back in `X-FluidCAD-Output-Info` (a URI-encoded JSON
  * object), or beside `savedTo`. One file a request.
+ *
+ * `input` hands an output that takes it (listed with `input: true`) the
+ * data it writes from — what a workspace's page computed, given to
+ * `outputs.open`, the CLI's `--input <file.json>`, the MCP `export` tool's
+ * `input` — any JSON of at most 1 MiB, which the output reads as
+ * `context.input`; such an output may write from no provider (no `from`
+ * in its listing). An input for any other output is a 400. The file is
+ * written afresh for every request: no answer is kept, so another input
+ * writes another file.
  *
  * `output: "flat-pattern"` with `dxf` or `svg` writes a sheet metal part's
  * flat pattern (step 15): the outline and its cut-outs, the bend lines up

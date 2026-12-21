@@ -25,10 +25,13 @@ export type OutputWritten = { files: OutputFile[]; warnings?: string[]; info?: R
 
 /**
  * Where `write` writes from: the rendered scene and the unit its numbers
- * are in, the arguments as the output read them (`args`), and the name the
- * files are named after (`baseName`, the model's file name).
+ * are in, the arguments as the output read them (`args`), the name the
+ * files are named after (`baseName`, the model's file name), and the data
+ * the request handed an output that takes it (`input`, plain JSON as it
+ * came: what a workspace's page computed; `undefined` when the request
+ * gave none, and for an output without `input: true`, which refuses one).
  */
-export type OutputContext<A> = { scene: Scene; unit: LengthUnit; args: A; baseName: string };
+export type OutputContext<A> = { scene: Scene; unit: LengthUnit; args: A; baseName: string; input?: unknown };
 
 /**
  * An option that is a layer table: one row per kind of line the output
@@ -55,9 +58,11 @@ export type OutputOptionSpec = (ParamSpec | LayerTableOptionSpec) & { formats?: 
  * What `defineOutput()` is told: a kind of file the engine writes from a
  * rendered scene, such as a sheet metal part's flat pattern as a DXF. The
  * output writes from a provider's answer (`from`), so what a workspace shows and
- * what the file holds are computed once. Every surface lists the outputs the
- * same way (`GET /api/outputs`) and runs them the same way (`POST
- * /api/export` with `output`).
+ * what the file holds are computed once; or, with `input: true`, from the
+ * data a request hands it as well (`context.input`), such as the quote a
+ * workspace's page computed, and then it may leave `from` out. Every
+ * surface lists the outputs the same way (`GET /api/outputs`) and runs
+ * them the same way (`POST /api/export` with `output`).
  */
 export type OutputSpec<A, O> = {
   /**
@@ -72,8 +77,22 @@ export type OutputSpec<A, O> = {
   description?: string;
   /** The formats it writes, by file extension: `'dxf'`, `'svg'`, `'json'`. */
   formats: readonly string[];
-  /** The provider whose answer `write` gets. */
-  from: Provider<any, any>;
+  /**
+   * The provider whose answer `write` gets. It may be left out of an output
+   * that takes `input`, which then writes from the input alone (`data` is
+   * `undefined`).
+   */
+  from?: Provider<any, any>;
+  /**
+   * `true` to take the data a request hands the output: plain JSON of at
+   * most 1 MiB, `write`'s `context.input` (`outputs.open { id, input }`
+   * from a workspace, `--input <file.json>` on the CLI, `input` in MCP's
+   * `export`). Left out, a request that sends an input is refused. The
+   * Export dialog offers an output that takes input and has no `from` only
+   * when a workspace opened it with an input, as it has nothing to write
+   * otherwise.
+   */
+  input?: true;
   /**
    * Reads the arguments a request sent (parsed JSON, or undefined for
    * none) into the ones `query` and `write` take: which part, which face.
@@ -88,7 +107,8 @@ export type OutputSpec<A, O> = {
   /** The scenes it writes from; left out, both. */
   scenes?: readonly OutputScene[];
   /**
-   * The files. `data` is `from`'s answer; `options` holds the options the
+   * The files. `data` is `from`'s answer (`undefined` without `from`);
+   * `options` holds the options the
    * request set, each checked against its declaration (one it left out is
    * absent: the declaration's default is what the output does without
    * it). Throws an {@link OutputRefusal} for a request the scene cannot
@@ -123,8 +143,10 @@ export type OutputSnapshot = {
   title: string;
   description?: string;
   formats: string[];
-  /** The id of the provider it writes from. */
-  from: string;
+  /** The id of the provider it writes from; absent for an output that writes from its input alone. */
+  from?: string;
+  /** `true` for an output that takes the data a request hands it (`OutputSpec.input`); absent otherwise. */
+  input?: true;
   options: Record<string, OutputOptionSnapshot>;
   scenes: OutputScene[];
   /**
@@ -181,7 +203,7 @@ export class UnknownOutputError extends Error {
 export class Output<A = unknown, O = Record<string, unknown>> {
 
   /** What a spec may hold: anything else is a typo, refused where the module loads. */
-  private static readonly FIELDS = ['id', 'title', 'description', 'formats', 'from', 'args', 'query', 'options', 'scenes', 'write'];
+  private static readonly FIELDS = ['id', 'title', 'description', 'formats', 'from', 'input', 'args', 'query', 'options', 'scenes', 'write'];
 
   /** What a layer table option may hold. */
   private static readonly LAYER_TABLE_FIELDS = ['type', 'table', 'label', 'description', 'formats'];
@@ -241,7 +263,13 @@ export class Output<A = unknown, O = Record<string, unknown>> {
     if (!Array.isArray(spec.formats) || spec.formats.length === 0 || spec.formats.some(format => typeof format !== 'string' || !Output.FORMAT.test(format))) {
       throw new Error(`${where}: 'formats' must list the formats it writes by extension in lower case, such as ['dxf', 'svg']`);
     }
-    if (!Provider.is(spec.from)) {
+    if (spec.input !== undefined && spec.input !== true) {
+      throw new Error(`${where}: 'input' must be true, to take the data a request hands it, or left out`);
+    }
+    if (spec.from === undefined && spec.input !== true) {
+      throw new Error(`${where}: 'from' must be the provider it writes from, as defineProvider({ id, compute }) makes it; only an output with input: true may leave it out`);
+    }
+    if (spec.from !== undefined && !Provider.is(spec.from)) {
       throw new Error(`${where}: 'from' must be the provider it writes from, as defineProvider({ id, compute }) makes it`);
     }
     if (typeof spec.write !== 'function') {
@@ -357,8 +385,14 @@ export class Output<A = unknown, O = Record<string, unknown>> {
     return this.spec.formats;
   }
 
-  get from(): Provider<any, any> {
-    return this.spec.from;
+  /** The provider it writes from; null for an output that writes from its input alone. */
+  get from(): Provider<any, any> | null {
+    return this.spec.from ?? null;
+  }
+
+  /** Whether it takes the data a request hands it (`input: true`). */
+  get takesInput(): boolean {
+    return this.spec.input === true;
   }
 
   /** The scenes it writes from. */
@@ -386,7 +420,8 @@ export class Output<A = unknown, O = Record<string, unknown>> {
       title: this.spec.title,
       ...(this.spec.description !== undefined ? { description: this.spec.description } : {}),
       formats: [...this.spec.formats],
-      from: this.spec.from.id,
+      ...(this.spec.from !== undefined ? { from: this.spec.from.id } : {}),
+      ...(this.spec.input === true ? { input: true as const } : {}),
       options,
       scenes: [...this.scenes],
       ...(this.owner !== null ? { package: this.owner } : {}),
@@ -483,6 +518,19 @@ export class Output<A = unknown, O = Record<string, unknown>> {
  *   from: objectCount,
  *   write: (data, _options, _format, { baseName }) => ({
  *     files: [{ fileName: `${baseName}-objects.json`, data: JSON.stringify(data), mime: 'application/json' }],
+ *   }),
+ * });
+ * ```
+ *
+ * An output with `input: true` also takes the data a request hands it,
+ * `context.input` — the quote a workspace's page computed, handed over with
+ * `outputs.open({ id, input })` — and may then leave `from` out:
+ *
+ * ```js
+ * export const cutList = defineOutput({
+ *   id: 'cut-list', title: 'Cut list', formats: ['csv'], input: true,
+ *   write: (_data, _options, _format, { baseName, input }) => ({
+ *     files: [{ fileName: `${baseName}-cuts.csv`, data: input.rows.join('\n'), mime: 'text/csv' }],
  *   }),
  * });
  * ```

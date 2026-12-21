@@ -65,8 +65,13 @@ export const SDK_SINCE = '0.0.45';
  *   args)`; and the materials table, `context.materials`
  *   (`ProviderMaterial`, `ProviderMaterials`). Packing cannot tell from a
  *   module's exports that a provider reads these, so a package that does
- *   declares this revision's `minEngine` itself. What else the SDK gains
- *   before the release that ships this revision joins it here.
+ *   declares this revision's `minEngine` itself. And outputs that take
+ *   the page's data: `OutputSpec.input` (`input: true`, which lets an
+ *   output leave `from` out) and `OutputContext.input`, the plain JSON a
+ *   request hands it (`outputs.open { id, input }`, `--input`); packing
+ *   tells this one from the output's listing, and holds the package's
+ *   `minEngine` to this revision. What else the SDK gains before the
+ *   release that ships this revision joins it here.
  */
 export const SDK_MINOR = 3;
 
@@ -88,7 +93,8 @@ export const SDK_MINOR_SINCE = '0.3.0';
  * uses what that revision added may declare. `fluidcad pack` tells which
  * revision a package's code needs from what it exports (a generated
  * definition, `definePart` or `defineAssembly`, needs 1; a provider or an
- * output needs 2) and refuses a `minEngine` below that revision's line.
+ * output needs 2; an output that takes input needs 3) and refuses a
+ * `minEngine` below that revision's line.
  *
  * Add the new revision's line whenever {@link SDK_MINOR} is bumped. A line
  * already here never changes: a package that uses only what an older

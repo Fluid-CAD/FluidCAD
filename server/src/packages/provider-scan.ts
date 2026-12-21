@@ -20,8 +20,10 @@ export type ScannedOutput = {
   id: string;
   title: string;
   formats: string[];
-  /** The plain id of the provider it writes from. */
-  from: string;
+  /** The plain id of the provider it writes from; absent for an output that writes from its input alone. */
+  from?: string;
+  /** `true` for an output that takes the data a request hands it (`input: true`). */
+  input?: true;
 };
 
 /** What one provider module exports, as plain data: what `fluidcad pack` reads (`PackEngine.scanProvidersInFile`). */
@@ -112,7 +114,7 @@ export class ProviderScanner {
     return ProviderScanner.describe(load);
   }
 
-  /** A load as plain data: plain ids, each provider's fact, each output's formats and the provider it writes from. */
+  /** A load as plain data: plain ids, each provider's fact, each output's formats, the provider it writes from and whether it takes input. */
   static describe(load: ProviderModuleLoad): ProviderScanResult {
     return {
       file: load.file,
@@ -122,7 +124,8 @@ export class ProviderScanner {
         id: output.plainId,
         title: output.title,
         formats: [...output.formats],
-        from: output.from.plainId,
+        ...(output.from ? { from: output.from.plainId } : {}),
+        ...(output.takesInput === true ? { input: true as const } : {}),
       })),
       ...(load.error !== undefined ? { error: load.error } : {}),
     };

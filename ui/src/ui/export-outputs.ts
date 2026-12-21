@@ -95,6 +95,16 @@ export class ExportOutputs {
   static writesFrom(output: OutputSnapshot, kind: OutputScene): boolean {
     return output.scenes.includes(kind);
   }
+
+  /**
+   * Whether `output` writes from the data a workspace hands it alone: it
+   * takes input and has no provider (`from`). The dialog offers one only
+   * when a workspace opened it with an input, as it has nothing to write
+   * otherwise.
+   */
+  static writesFromInputAlone(output: OutputSnapshot): boolean {
+    return output.input === true && output.from === undefined;
+  }
 }
 
 /**

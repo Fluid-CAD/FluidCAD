@@ -886,10 +886,14 @@ export class WorkspaceHost {
     return { id: 0, request: { file }, outcome, built: Promise.resolve(outcome), released: true };
   }
 
-  /** @internal A workspace's output, handed to the page's Export dialog as it was asked; nothing from a workspace that is gone. */
-  openOutput(entry: HostedWorkspace, id: string, args: Record<string, unknown> | undefined): void {
+  /** @internal A workspace's output, handed to the page's Export dialog as it was asked, its input too; nothing from a workspace that is gone. */
+  openOutput(entry: HostedWorkspace, id: string, args: Record<string, unknown> | undefined, input?: unknown): void {
     if (this.entries.includes(entry)) {
-      this.env.openOutput?.(id, args);
+      if (input === undefined) {
+        this.env.openOutput?.(id, args);
+      } else {
+        this.env.openOutput?.(id, args, input);
+      }
     }
   }
 
@@ -1854,7 +1858,7 @@ class HostedWorkspace implements WorkspaceHandle {
         release: model => host.releaseModel(entry, model),
       },
       outputs: {
-        open: (id, args) => host.openOutput(entry, id, args),
+        open: (id, args, input) => host.openOutput(entry, id, args, input),
       },
       model: {
         highlight: entries => host.highlight(entry, entries),

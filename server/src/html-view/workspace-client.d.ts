@@ -50,8 +50,8 @@ export interface WorkspaceRequests {
   /** The file as a `data:` URL of its type (`files`), which an `<img>` shows as it is. */
   'files.url': { params: { scope: WorkspaceFileScope; path: string }; result: { url: string } };
   'session.set': { params: WorkspaceValueSet; result: null };
-  /** Opens the Export dialog on one of the engine's outputs. */
-  'outputs.open': { params: { id: string; args?: Record<string, unknown> }; result: null };
+  /** Opens the Export dialog on one of the engine's outputs; `input` is the data an output that takes input writes from, at most 1 MB as JSON. */
+  'outputs.open': { params: WorkspaceOutputOpen; result: null };
   /** Hands the user a file the page made: the desktop's Save dialog, a browser's download. From a click. */
   'files.save': { params: WorkspaceSaveOptions; result: { result: WorkspaceSaveResult } };
   /** Puts text on the clipboard. From a click. */
@@ -172,6 +172,8 @@ export interface FluidcadWorkspace {
   readonly files: WorkspaceFilesApi;
   /** Values kept for the model file on screen while the app is open. At most 256 KB as JSON. */
   readonly session: WorkspaceValues;
+  /** The engine's outputs, opened in the Export dialog. */
+  readonly outputs: WorkspaceOutputsApi;
   /** A title bar button the workspace declares, by its id. */
   command(id: string): WorkspaceCommand;
   /** The clipboard, written from a click. */
@@ -229,6 +231,19 @@ export interface WorkspaceFilesApi {
    * the file could not be written.
    */
   save(options: WorkspaceSaveOptions): Promise<{ result: WorkspaceSaveResult }>;
+}
+
+/** The engine's outputs: kinds of file it writes, such as a flat pattern or a package's cut list. */
+export interface WorkspaceOutputsApi {
+  /**
+   * Opens the Export dialog on output `id` (`'@acme/nest:sheets'`), where the
+   * user picks the format and saves the file. `args` are its arguments;
+   * `input` is data the page computed, plain JSON of at most 1 MB, which an
+   * output that declares `input: true` writes from (`context.input`). An
+   * output that writes from its input alone is offered only when opened
+   * with one. Needs no permission.
+   */
+  open(id: string, options?: { args?: Record<string, unknown>; input?: unknown }): Promise<null>;
 }
 
 /** A title bar button, as the page sets its look. */
@@ -423,6 +438,14 @@ export interface WorkspaceCommandSet {
 export interface WorkspaceValueSet {
   key: string;
   value: unknown;
+}
+
+/** What `outputs.open` asks: the output's id, its arguments, and the data an output that takes input writes from. */
+export interface WorkspaceOutputOpen {
+  id: string;
+  args?: Record<string, unknown>;
+  /** Plain JSON, at most 1 MB as JSON: the output's `context.input`. Refused by an output without `input: true`. */
+  input?: unknown;
 }
 
 /** Which of the package's own folders: the project's, or the person's in the FluidCAD folder. */

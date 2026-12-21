@@ -3303,8 +3303,8 @@ const workspaceHost = new WorkspaceHost({
   query: queryProvider,
   // What a workspace builds off screen: one line of builds for the page, shared by every workspace.
   models: modelBuilds,
-  // A workspace's Export (the flat pane's): the Export dialog on one of the engine's outputs, for the scene on screen.
-  openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),
+  // A workspace's Export (the flat pane's): the Export dialog on one of the engine's outputs, for the scene on screen, with the data a page hands it.
+  openOutput: (id, args, input) => exportDialog.showOutput(sceneExportTarget(), id, args, input),
   // A workspace that asks for one has a button in the side rail, after the app's.
   rail: panelRail,
 });

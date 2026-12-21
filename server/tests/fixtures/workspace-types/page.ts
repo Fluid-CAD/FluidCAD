@@ -40,6 +40,7 @@ async function start(): Promise<void> {
   const { url } = await workspace.request('files.url', { scope: 'project', path: 'thumbs/desk.png' });
   await workspace.request('session.set', { key: 'zoom', value: 2 });
   await workspace.request('outputs.open', { id: '@acme/nest:sheets-dxf', args: { layer: 'cut' } });
+  await workspace.request('outputs.open', { id: '@acme/kerf:cut-list', input: { rows: [['Shelf', 600, 2]] } });
   const saved: 'saved' | 'downloaded' | 'cancelled' = (await workspace.request('files.save', { name: 'cuts.csv', mime: 'text/csv', text: 'a,b' })).result;
   await workspace.request('clipboard.write', { text: 'a,b' });
   const printed: 'printed' | 'cancelled' | 'saved' | 'closed' = (await workspace.request('page.print', { html: '<p>Quote</p>', title: 'Quote' })).result;
@@ -91,6 +92,10 @@ async function start(): Promise<void> {
   const { url: shown } = await workspace.files.url('project', 'thumbs/desk.png');
   void shown;
   await workspace.session.set('zoom', zoom);
+  const cutRows = [{ part: 'Shelf', length: 600, quantity: 2 }];
+  const exporting: null = await workspace.outputs.open('@acme/kerf:cut-list', { input: { unit: 'mm', rows: cutRows } });
+  void exporting;
+  await workspace.outputs.open('flat-pattern', { args: { part: 'Tray' } });
   await workspace.command('grid').set({ pressed: true });
   const { result } = await workspace.files.save({ name: 'sheet.png', base64: 'iVBORw0KGgo=', filters: [{ name: 'Pictures', extensions: ['png'] }] });
   if (result === 'cancelled') {
@@ -194,6 +199,8 @@ async function mistakes(): Promise<void> {
   await workspace.files.save({ name: 'a.txt' });
   // @ts-expect-error: a print is of a document
   await workspace.print({ title: 'Quote' });
+  // @ts-expect-error: outputs.open names its output first
+  await workspace.outputs.open({ input: { rows: [] } });
   // @ts-expect-error: a whole solid has no index
   await workspace.request('model.highlight', { entries: [{ shapeId: 's1', kind: 'solid', index: 0 }] });
   // @ts-expect-error: model.open names a file

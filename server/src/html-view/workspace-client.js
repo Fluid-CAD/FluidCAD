@@ -412,6 +412,20 @@
       }
     },
     session: store('session', 'session.set'),
+    outputs: {
+      // The Export dialog on one of the engine's outputs, with its args and the input an output that takes input writes from.
+      open: function (id, options) {
+        var given = record(options);
+        var params = { id: id };
+        if (given.args !== undefined) {
+          params.args = given.args;
+        }
+        if (given.input !== undefined) {
+          params.input = given.input;
+        }
+        return request('outputs.open', params);
+      }
+    },
     command: function (id) {
       return {
         set: function (look) {

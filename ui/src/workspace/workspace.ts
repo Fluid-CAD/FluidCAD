@@ -339,9 +339,13 @@ export interface WorkspaceOutputs {
    * Open the Export dialog on output `id` (`'flat-pattern'`), with `args`
    * its arguments as the output reads them (`{ part }`, plain JSON): the
    * output chosen, on the format picked if it writes it, else on its first.
-   * Does nothing on a page that lends no Export dialog.
+   * `input` is the data an output that takes input writes from (plain
+   * JSON, its `context.input`), which the dialog holds for this opening and
+   * sends with the export; an output that writes from its input alone is
+   * offered only when opened with one. Does nothing on a page that lends no
+   * Export dialog.
    */
-  open(id: string, args?: Record<string, unknown>): void;
+  open(id: string, args?: Record<string, unknown>, input?: unknown): void;
 }
 
 /** How the workspace is seated. */

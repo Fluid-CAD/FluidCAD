@@ -752,14 +752,14 @@ class SceneManager {
 
   /**
    * Output `id` written from `scene` (`Outputs.run`): the request's format,
-   * arguments and options (parsed JSON), its files named after
+   * arguments, options and input (parsed JSON), its files named after
    * `request.baseName`, their numbers in `request.unit` or else the
    * scene's. A request the output refuses comes back as why: a 400 for one
    * that does not read (an output nobody registered, with the `outputs`
-   * there are in `details`; a format it does not write; arguments or
-   * options it cannot use), a 422 for one the scene cannot satisfy (a part
-   * that cannot be unfolded). `details` holds what goes back beside the
-   * message, such as the `parts` there are.
+   * there are in `details`; a format it does not write; an input it does
+   * not take; arguments or options it cannot use), a 422 for one the scene
+   * cannot satisfy (a part that cannot be unfolded). `details` holds what
+   * goes back beside the message, such as the `parts` there are.
    */
   runOutput(scene: Scene, id: string, request: OutputRunRequest): OutputRunOutcome {
     try {
@@ -1128,8 +1128,9 @@ export type FlatPatternExportOutcome =
 /**
  * One run of an output (`SceneManager.runOutput`): the format to write,
  * the arguments and options as the request sent them (parsed JSON), the
- * name the files are named after (the model's file name), and the unit
- * their numbers are in (the scene's when left out).
+ * data it hands an output that takes input (`input`), the name the files
+ * are named after (the model's file name), and the unit their numbers are
+ * in (the scene's when left out).
  */
 export type OutputRunRequest = OutputRequest & { unit?: LengthUnit };
 

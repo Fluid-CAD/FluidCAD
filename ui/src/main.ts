@@ -132,6 +132,7 @@ import { PreviewTokens } from './interactive/generated/preview-tokens';
 import { AssemblyPoseWrites } from './scene/assembly-pose-writes';
 import { SectionViewService } from './interactive/section-view/section-view-service';
 import { AssemblyMateService } from './interactive/assembly-mate/mate-service';
+import { MateAnchorRail } from './interactive/assembly-mate/mate-anchor-rail';
 import { AssemblyRelationService } from './interactive/assembly-relation/relation-service';
 import { AssemblyReplicateService } from './interactive/assembly-replicate/replicate-service';
 import { normalizeAssemblyPayload } from './scene/assembly-payload';
@@ -4020,6 +4021,9 @@ const sectionViewService = new SectionViewService(container, viewer, {
 // picking; apply writes the mate() statement via /api/assembly-mate.
 const assemblyMateService = new AssemblyMateService(container, viewer, {
   getAssembly: () => lastAssemblyPayload,
+  // A face or an edge of a part is a mate side too: the connector that
+  // would stand on it floats under the cursor, and Apply makes it.
+  anchors: new MateAnchorRail(viewer),
   onEnter: () => {
     // The dialog owns the viewport: dismiss the transform gizmo and any
     // face/edge selection so picks read unambiguously as connector picks.
@@ -4223,9 +4227,14 @@ function failedSetsDiffer(a: Set<string>, b: Set<string>): boolean {
 // right-click (tangent-chain selection). Otherwise the anchor rails take it:
 // the armed connector tool and the hole dialog float their anchor suggestion
 // at the hovered face/edge — the gizmo nearest the cursor.
-viewer.setHoverHandler((shapeId, sub, clientX, clientY) => {
+viewer.setHoverHandler((shapeId, sub, clientX, clientY, instanceId) => {
   // The open workspaces are told what is under the pointer (the flat pane lights its wall or bend); they take nothing from the tools.
   workspaceHost.handleModelHover(shapeId, sub);
+  // The armed mate dialog reads a part's face or edge as a connector to be.
+  if (currentRail?.kind === 'assembly' && assemblyMateService.isPicking) {
+    assemblyMateService.handleHover(shapeId, sub, clientX, clientY, instanceId);
+    return;
+  }
   if (modifyService.isActive) {
     modifyService.handleHover(shapeId, sub, clientX, clientY);
   } else {
@@ -4243,7 +4252,11 @@ viewer.setSelectedHoverHandler((shapeId, sub) => {
 
 // Moving along the hovered face/edge: the anchor rails re-pick the anchor
 // nearest the cursor (an edge's ends vs its center).
-viewer.setHoverMoveHandler((shapeId, sub, clientX, clientY) => {
+viewer.setHoverMoveHandler((shapeId, sub, clientX, clientY, instanceId) => {
+  if (currentRail?.kind === 'assembly' && assemblyMateService.isPicking) {
+    assemblyMateService.handleHover(shapeId, sub, clientX, clientY, instanceId);
+    return;
+  }
   if (modifyService.isActive) {
     return;
   }

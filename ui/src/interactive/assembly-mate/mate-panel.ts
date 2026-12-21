@@ -370,7 +370,7 @@ export class MatePanel extends FeaturePanel {
       this.slots[slot].setPrompt(null);
     } else {
       this.slots[slot].setChips([]);
-      this.slots[slot].setPrompt(tangent ? 'Click a face or edge in 3D' : 'Click a connector in 3D');
+      this.slots[slot].setPrompt(tangent ? 'Click a face or edge in 3D' : 'Click a connector, face or edge in 3D');
     }
   }
 }

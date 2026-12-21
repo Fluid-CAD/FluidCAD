@@ -1,4 +1,6 @@
-import type { AssemblyMateConnectorRef, AssemblyMateFrameRef, AssemblyMateViaEntry } from '../../api';
+import type {
+  ApplyFeatureEntity, AssemblyMateConnectorRef, AssemblyMateFrameRef, AssemblyMatePickedRef, AssemblyMateViaEntry,
+} from '../../api';
 import {
   connectorLabel,
   type ConnectorAddress,
@@ -57,7 +59,31 @@ export type ConnectorSlotState = {
    * carries its seed's name.
    */
   slot?: number;
+  /**
+   * The slot was picked on the model where no connector stands: the mate
+   * dialog's Apply makes the connector (or finds one made meanwhile).
+   * `connectorId` is then the dialog's own id for the frame it previews
+   * with, and `connectorName` a stand-in. Only the mate dialog fills slots
+   * this way.
+   */
+  pending?: PendingConnector;
 };
+
+/** A face or edge picked for a mate side, and the point of it the hover offered. */
+export type PendingConnector = {
+  entity: ApplyFeatureEntity;
+  anchor: { kind: 'center' | 'start' | 'end' };
+  /** The anchor's frame in the part's own space — what the preview solves with. */
+  frame: PendingFrame;
+  /** `Face center`, `Edge start` — how the chip names the point. */
+  label: string;
+};
+
+type Vec3 = { x: number; y: number; z: number };
+export type PendingFrame = { origin: Vec3; xDirection: Vec3; yDirection: Vec3; normal: Vec3 };
+
+/** The name a pending connector's statement preview and chip stand in with until Apply names it. */
+export const PENDING_CONNECTOR_NAME = 'new';
 
 /**
  * An assembly connector filling a slot (`connector('name', [x, y, z])` at
@@ -168,6 +194,44 @@ export function resolveConnectorPick(
 }
 
 /**
+ * A face or edge picked on an instance where no connector stands → the slot
+ * state, addressed like a connector pick on that instance, or the reason it
+ * can't be used. `connectorId` is the caller's id for the frame.
+ */
+export function resolvePendingPick(
+  assembly: SerializedAssembly | null,
+  instanceId: string | null,
+  connectorId: string,
+  pending: PendingConnector,
+): ConnectorSlotState | { error: string } {
+  const instance = instanceId
+    ? assembly?.instances.find(i => i.instanceId === instanceId)
+    : undefined;
+  if (!instance) {
+    return { error: 'Could not resolve the pick to an instance — try re-rendering.' };
+  }
+  if (!instance.sourceLocation) {
+    return { error: `${instance.name} has no source location — its insert() cannot be referenced.` };
+  }
+  const owner = instance.owner ?? '';
+  const topOccurrence = topOccurrenceOf(assembly, owner);
+  const replica = owner ? topOccurrence?.replica : instance.replica;
+  return {
+    kind: 'connector',
+    instanceId: instance.instanceId,
+    connectorId,
+    instanceLine: instance.sourceLocation.line,
+    connectorName: PENDING_CONNECTOR_NAME,
+    instanceName: instance.name,
+    filePath: instance.sourceLocation.filePath,
+    owner,
+    ownerLabel: topOccurrence?.name ?? null,
+    ...(replica && !owner ? { replicaRow: replica.row } : {}),
+    pending,
+  };
+}
+
+/**
  * A clicked assembly-connector gizmo → the slot state, or why it can't be
  * used. A copy (`bay.instance(2)`) has no statement of its own: it is
  * written through its seed's binding, so it carries its seed's `connector()`
@@ -274,6 +338,11 @@ export function reresolveSlot(
   if (!assembly || !lookup) {
     return null;
   }
+  // A pending pick names a face or an edge by the render's own ids, which
+  // the next render re-mints: nothing of it carries over.
+  if (state.pending) {
+    return null;
+  }
   const instance = findInstanceByAddress(assembly, state);
   if (!instance || !instance.sourceLocation) {
     return null;
@@ -309,6 +378,18 @@ export function reresolveGeometry(
 
 /** Whether two picks name the same connector (same statement, name, scope, replica and copy slot). */
 export function sameConnectorSlot(a: MateSlotState | null, b: ConnectorSlotState): boolean {
+  if (a !== null && a.kind === 'connector' && (a.pending || b.pending)) {
+    // Two pending picks are one connector when they are the same point of
+    // the same face or edge of the same instance; a pending pick and a
+    // standing connector never are — the hover offers the connector itself
+    // where one stands.
+    return a.pending !== undefined && b.pending !== undefined
+      && a.instanceId === b.instanceId
+      && a.pending.anchor.kind === b.pending.anchor.kind
+      && a.pending.entity.shapeId === b.pending.entity.shapeId
+      && a.pending.entity.sub.type === b.pending.entity.sub.type
+      && a.pending.entity.sub.index === b.pending.entity.sub.index;
+  }
   return a !== null
     && a.kind === 'connector'
     && a.instanceLine === b.instanceLine
@@ -400,6 +481,27 @@ export function connectorRefFor(state: ConnectorSlotState, chain: ResolvedSideCh
 }
 
 /**
+ * The writer's side ref for a slot: a connector's by name, or — for a slot
+ * picked where no connector stands — the pick itself, which the server
+ * turns into a connector as it writes the mate.
+ */
+export function sideRefFor(
+  state: ConnectorSlotState,
+  chain: ResolvedSideChain,
+): AssemblyMateConnectorRef | AssemblyMatePickedRef {
+  if (!state.pending) {
+    return connectorRefFor(state, chain);
+  }
+  return {
+    instanceLine: chain.instanceLine,
+    ...(chain.viaParts ? { viaParts: chain.viaParts } : {}),
+    ...(chain.replicaRow !== undefined ? { replicaRow: chain.replicaRow } : {}),
+    pick: state.pending.entity,
+    anchor: state.pending.anchor,
+  };
+}
+
+/**
  * `.parts.left.p1` for an export key path; a numeric key indexes
  * (`.parts.copies[1]` — the handles a `replicate()` returned inside a body
  * are array entries). An empty path is a callback that returned the handle
@@ -459,6 +561,10 @@ export function previewConnectorRef(assembly: SerializedAssembly | null, state: 
  */
 export function connectorChipLabel(state: ConnectorSlotState): string {
   const scope = state.ownerLabel ? `${state.ownerLabel} › ` : '';
+  if (state.pending) {
+    // `Arm · Face center · new`: the connector is still to be made.
+    return `${scope}${state.instanceName} · ${state.pending.label} · ${PENDING_CONNECTOR_NAME}`;
+  }
   return `${scope}${state.instanceName} · ${connectorLabel(state.connectorName, state.slot)}`;
 }
 

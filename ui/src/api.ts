@@ -2829,6 +2829,13 @@ export type ConnectorAnchorCandidate = {
    * which mean the frame origin.
    */
   hoverPoint?: Vec3Data;
+  /**
+   * A connector of the part that already stands on this anchor — same
+   * origin, same axes — by the name source code gives it, and the slot of a
+   * copy. A mate that picks the anchor takes it. Absent when none does, and
+   * from kernels that predate the question.
+   */
+  existing?: { name: string; slot?: number };
 };
 
 export type ConnectorAnchorsResult =
@@ -2863,12 +2870,18 @@ export async function fetchConnectorAnchors(
   signal?: AbortSignal,
   purpose: AnchorPurpose = 'connector',
   framesOnly = false,
+  /**
+   * The anchors are for a mate side picked on the model: an engine that
+   * cannot make a connector from one refuses here, before anything is
+   * offered, with the reason to show.
+   */
+  forMate = false,
 ): Promise<ConnectorAnchorsResult> {
   const res = await fetch('api/selection/connector-anchors', {
     method: 'POST',
     headers: JSON_HEADERS,
     signal,
-    body: JSON.stringify({ entity, purpose, ...(framesOnly ? { frames: true } : {}) }),
+    body: JSON.stringify({ entity, purpose, ...(framesOnly ? { frames: true } : {}), ...(forMate ? { mate: true } : {}) }),
   });
   const body = await res.json().catch(() => null);
   if (res.ok && body?.success === true) {
@@ -10247,6 +10260,20 @@ export type AssemblyMateConnectorRef = {
   slot?: number;
 };
 
+/**
+ * A mate side picked on the model where no connector stands: the face or
+ * edge, and the point of it the hover offered. Apply takes the connector
+ * that stands there by then, or makes one — in the part's own file, or, for
+ * a part the project cannot edit, declared in the assembly file.
+ */
+export type AssemblyMatePickedRef = {
+  instanceLine: number;
+  viaParts?: AssemblyMateViaEntry[];
+  replicaRow?: number;
+  pick: ApplyFeatureEntity;
+  anchor: { kind: 'center' | 'start' | 'end' };
+};
+
 /** The mate dialog's option state; no-op values are omitted from the chain. */
 export type AssemblyMateOptions = {
   flip?: boolean;
@@ -10284,8 +10311,8 @@ export type AssemblyMateFrameRef = {
 
 export type AssemblyMatePayload = {
   type: AssemblyMateType;
-  connectorA?: AssemblyMateConnectorRef;
-  connectorB?: AssemblyMateConnectorRef;
+  connectorA?: AssemblyMateConnectorRef | AssemblyMatePickedRef;
+  connectorB?: AssemblyMateConnectorRef | AssemblyMatePickedRef;
   /** Tangent sides (the per-type side-kind rule is validated server-side). */
   geometryA?: AssemblyMateGeometryRef;
   geometryB?: AssemblyMateGeometryRef;

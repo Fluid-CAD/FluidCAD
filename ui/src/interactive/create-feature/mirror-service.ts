@@ -15,15 +15,15 @@ import { detachedLauncher, type FeatureLauncher } from './feature-button';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
-import { OptionRelabeler } from './option-relabeler';
 import { MODEL_KINDS } from '../../helpers/scene-utils';
 import { collectSolidTargets, solidTargetForRow, solidTargetForShapeId, SolidTargetOption } from './solid-targets';
 import {
-  PLANE_UNAVAILABLE_MESSAGE, collectPlaneOptions, labelWithPlaneNames, PlaneOption,
-  planeOptionForLocation, planeOptionForShape, planeOptionsSignature, planeQuadShapeIds,
+  PLANE_UNAVAILABLE_MESSAGE, collectPlaneOptions, PlaneOption,
+  planeOptionForLocation, planeOptionForShape, planeQuadShapeIds,
   resolvePlaneByShapeId, standardPlaneFromText,
 } from './plane-bases';
-import { collectSketchProfiles, sourceChip } from './sketch-profiles';
+import { PickChips } from './pick-chips';
+import { collectSketchProfiles } from './sketch-profiles';
 
 /** What the seeding hook hands over when the dialog arms. */
 export type MirrorEnterSeed = {
@@ -98,7 +98,6 @@ export class MirrorFeatureService {
    */
   private sourceSlots: { targets: SourceSlotRef[]; plane: SourceSlotRef | null } | null = null;
   private runner: ApplyRunner<MirrorApplyOptions | MirrorEditOptions>;
-  private relabeler: OptionRelabeler<PlaneOption[]>;
   /** The translucent reflection the current mirror would place. */
   private ghost: FeatureGhostOverlay;
 
@@ -181,15 +180,6 @@ export class MirrorFeatureService {
             this.ghost.clear();
           }
         },
-      },
-    });
-    this.relabeler = new OptionRelabeler({
-      sign: (planes) => planeOptionsSignature(planes),
-      load: (planes) => labelWithPlaneNames(planes),
-      isArmed: () => this.armed,
-      apply: (planes) => {
-        this.planes = planes;
-        this.panel.setOptions(planes);
       },
     });
   }
@@ -285,7 +275,7 @@ export class MirrorFeatureService {
       void this.loadEditSources();
     }
     this.panel.setOptions(this.planes);
-    this.refreshLabels();
+    this.syncKeptPlane();
     this.syncViewport();
     this.refresh();
     this.runner.schedulePreview();
@@ -324,7 +314,7 @@ export class MirrorFeatureService {
       this.panel.setPlaneFaceChip(null);
     }
     this.panel.setOptions(this.planes);
-    this.refreshLabels();
+    this.syncKeptPlane();
     this.syncViewport();
     this.refresh();
     this.runner.schedulePreview();
@@ -335,7 +325,7 @@ export class MirrorFeatureService {
    * double-click). The session rolls the viewport back to just before the
    * statement — the world its arguments see, where the solids and planes it
    * references are visible and pickable. The plane slot starts on a
-   * "Current: …" chip keeping the statement's own expression; the targets
+   * kept chip keeping the statement's own expression; the targets
    * slot starts on one kept chip per statement target, toggled and re-picked
    * like create mode. Apply rewrites the statement in place.
    */
@@ -400,7 +390,6 @@ export class MirrorFeatureService {
       this.seedFromSelection(seeded);
     }
     this.panel.setOptions(this.planes);
-    this.refreshLabels();
     this.syncViewport();
     this.refresh();
     this.runner.schedulePreview();
@@ -482,7 +471,7 @@ export class MirrorFeatureService {
     }
     if (sub.type === 'face' && this.isPlanePicking) {
       this.planeFaceEntity = toggleEntity(this.planeFaceEntity, { shapeId, sub });
-      this.panel.setPlaneFaceChip(this.planeFaceEntity ? 'Picked face' : null);
+      this.panel.setPlaneFaceChip(this.planeFaceEntity ? PickChips.entity(this.planeFaceEntity, this.sceneObjects) : null);
       this.panel.setMessage(null);
       this.refreshHighlight();
       this.runner.schedulePreview();
@@ -619,6 +608,7 @@ export class MirrorFeatureService {
     this.sourceSlots = result.ok && result.feature === 'mirror'
       ? { targets: result.targets, plane: result.plane }
       : { targets: [], plane: null };
+    this.syncKeptPlane();
     // The ghost's keep slots read `sourceSlots`, which resolves after
     // `enterEdit` already scheduled its preview — re-kick so the ghost appears
     // now that the statement's own sources are known.
@@ -754,8 +744,8 @@ export class MirrorFeatureService {
   }
 
   /**
-   * The edit-mode apply payload. A plane slot still on its "Current: …"
-   * entry ships as a keep — the transform preserves the statement's
+   * The edit-mode apply payload. A plane slot still on its kept entry
+   * ships as a keep — the transform preserves the statement's
    * expression byte for byte; the target list mixes kept statement targets
    * with re-picked solids (an untouched implicit mirror keeps reflecting the
    * last feature). A re-picked face synthesizes against the session boundary.
@@ -822,9 +812,7 @@ export class MirrorFeatureService {
     if (!this.armed) {
       return;
     }
-    this.panel.setTargets(this.targets.map(target => target.kind === 'keep'
-      ? { label: `Current: ${target.label}`, removable: true }
-      : sourceChip(target.option, { removable: true })));
+    this.panel.setTargets(this.targets.map(target => PickChips.target(target)));
     this.refreshHighlight();
   }
 
@@ -850,12 +838,12 @@ export class MirrorFeatureService {
   }
 
   /**
-   * Async label pass: planes bound to variables show their names
-   * ("midPlane — line 5"). Applied only if the dialog is still armed on the
-   * same option set when the lookups land.
+   * Edit mode: how the statement's own plane reads once the engine resolved
+   * it — a `plane()` statement or a face as a pick of it would — still kept
+   * as written.
    */
-  private refreshLabels(): void {
-    void this.relabeler.refresh(this.planes);
+  private syncKeptPlane(): void {
+    this.panel.setKeptPlaneChip(PickChips.kept(this.sourceSlots?.plane, this.sceneObjects, this.planes));
   }
 
   private syncButton(): void {

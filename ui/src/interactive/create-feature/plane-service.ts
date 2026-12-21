@@ -15,17 +15,17 @@ import { createGroup } from './toolbar-groups';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
-import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import {
-  collectPlaneOptions, labelWithPlaneNames, PlaneOption, planeOptionForLocation, planeOptionForShape,
-  planeOptionsSignature, planeQuadShapeIds, resolvePlaneRow,
+  collectPlaneOptions, PlaneOption, planeOptionForLocation, planeOptionForShape, planeQuadShapeIds, resolvePlaneRow,
 } from './plane-bases';
 import {
-  collectWireSources, isSingleEdgeWire, keepChip, labelWithSketchNames, optionsSignature,
-  resolveWireByShapeId, resolveWireRow, SketchProfileOption, sketchWireShapeIds, sourceChip,
+  collectWireSources, isSingleEdgeWire, resolveWireByShapeId, resolveWireRow, SketchProfileOption, sketchWireShapeIds,
 } from './sketch-profiles';
 import { iconUrl } from '../../ui/icon-url';
 import { curveEntities, OperandOptions, pickSource, type CurvePick } from './operand-options';
+import { PickChips } from './pick-chips';
+import type { PickSlotChip } from '../pick-slot';
 
 /** What a curve of several edges, offered as the base of a from-edge plane, is told. */
 export const CURVE_OF_SEVERAL_EDGES = 'That curve holds more than one edge — a from-edge plane needs a curve of a single edge.';
@@ -52,8 +52,8 @@ type PlaneBaseItem =
    * verbatim. `reads` is what its expression reads as — which dialog types
    * can keep it — and a keep that resolved to a statement carries that
    * statement's location (`loc`): it converts into its plane or wire option at
-   * the rollback boundary, so the chip shows the statement's own label and a
-   * re-pick toggles it like create mode.
+   * the rollback boundary, so a re-pick toggles it like create mode. Its chip
+   * reads as a pick of what the engine resolved it to would, either way.
    */
   | {
     kind: 'keep';
@@ -101,8 +101,6 @@ export class PlaneFeatureService {
   /** View-state half of edit mode: pre-statement rollback + boundary. */
   private session = new EditSession();
   private runner: ApplyRunner<PlaneApplyOptions | PlaneEditOptions>;
-  private relabeler: OptionRelabeler<PlaneOption[]>;
-  private wireRelabeler: OptionRelabeler<SketchProfileOption[]>;
   /** The translucent quad the current values would put in the scene. */
   private ghost: FeatureGhostOverlay;
   /**
@@ -187,39 +185,6 @@ export class PlaneFeatureService {
         },
       },
     });
-    this.relabeler = new OptionRelabeler({
-      sign: planeOptionsSignature,
-      load: labelWithPlaneNames,
-      isArmed: () => this.armed,
-      apply: (planes) => {
-        this.planes = planes;
-        // Chips referencing a relabeled plane pick up the new name.
-        this.bases = this.bases.map(base => {
-          if (base.kind !== 'plane') {
-            return base;
-          }
-          const match = planeOptionForLocation(planes, base.option);
-          return match ? { kind: 'plane', option: match } : base;
-        });
-        this.refresh();
-      },
-    });
-    this.wireRelabeler = new OptionRelabeler({
-      sign: optionsSignature,
-      load: labelWithSketchNames,
-      isArmed: () => this.armed,
-      apply: (wires) => {
-        this.wires = wires;
-        this.bases = this.bases.map(base => {
-          if (base.kind !== 'wire') {
-            return base;
-          }
-          const match = this.wireOptionForLocation(base.option);
-          return match ? { kind: 'wire', option: match } : base;
-        });
-        this.refresh();
-      },
-    });
   }
 
   get isActive(): boolean {
@@ -283,9 +248,6 @@ export class PlaneFeatureService {
     if (!this.sourceBases) {
       void this.loadEditSources();
     }
-    void this.relabeler.refresh(this.planes);
-    void this.wireRelabeler.refresh(this.wires);
-    void this.relabelCurves();
     this.refresh();
     this.runner.schedulePreview();
   }
@@ -304,19 +266,8 @@ export class PlaneFeatureService {
       this.sketchUI.suspend();
     }
     this.remapBases();
-    void this.relabeler.refresh(this.planes);
-    void this.wireRelabeler.refresh(this.wires);
-    void this.relabelCurves();
     this.refresh();
     this.runner.schedulePreview();
-  }
-
-  /** The curve objects named after their variables: a curve base re-finds its curve, and its chip the object's name. */
-  private async relabelCurves(): Promise<void> {
-    if (await this.curves.relabel() && this.armed) {
-      this.remapCurves();
-      this.refresh();
-    }
   }
 
   /** The curve bases re-find their curve by the object's call site and its place among the object's curves; one gone drops. */
@@ -443,8 +394,6 @@ export class PlaneFeatureService {
     void this.refreshScopeVariables();
     this.panel.show();
     this.seedFromSelection(seeded.entities ?? [], seeded.planeShapeId ?? null);
-    void this.relabeler.refresh(this.planes);
-    void this.relabelCurves();
     this.refresh();
     this.runner.schedulePreview();
   }
@@ -871,10 +820,11 @@ export class PlaneFeatureService {
   }
 
   /**
-   * Resolve what the edited statement's bases currently name, for the ghost's
-   * kept chips. A response landing after the dialog closed or moved to another
-   * boundary is dropped; a successful one re-kicks the preview, since
-   * `enterEdit` scheduled its own before this was known.
+   * Resolve what the edited statement's bases name, for the kept chips — how
+   * they read, and what the ghost stands on. A response landing after the
+   * dialog closed or moved to another boundary is dropped; a successful one
+   * repaints the chips and re-kicks the preview, since `enterEdit` scheduled
+   * its own before this was known.
    */
   private async loadEditSources(): Promise<void> {
     const boundary = this.session.boundary;
@@ -886,6 +836,7 @@ export class PlaneFeatureService {
       return;
     }
     this.sourceBases = result.ok && result.feature === 'plane' ? result.bases : [];
+    this.refresh();
     this.runner.schedulePreview();
   }
 
@@ -1011,12 +962,7 @@ export class PlaneFeatureService {
       return;
     }
     this.syncViewport();
-    this.panel.setBases(this.bases.map(base =>
-      base.kind === 'plane' || base.kind === 'wire' || base.kind === 'curve'
-        ? sourceChip(base.kind === 'curve' ? pickSource(base.pick) : base.option)
-        : base.kind === 'keep'
-          ? keepChip(base.label)
-          : { label: baseLabel(base) }));
+    this.panel.setBases(this.bases.map(base => this.baseChip(base)));
     const type = this.panel.planeType;
     if (this.bases.length >= this.panel.capacity) {
       this.panel.setHint(null);
@@ -1036,6 +982,29 @@ export class PlaneFeatureService {
       this.viewer.highlightEntities(picked, wireIds, [], quadIds);
     } else {
       this.viewer.clearHighlight();
+    }
+  }
+
+  /**
+   * A base's chip: a statement by its feature's name, a face or an edge on
+   * the feature it is on, an origin plane by its name — and a kept base as
+   * a pick of what the engine resolved it to would read, else as written.
+   */
+  private baseChip(base: PlaneBaseItem): PickSlotChip {
+    switch (base.kind) {
+      case 'standard':
+        return PickChips.written(`${base.plane.toUpperCase()} plane`);
+      case 'plane':
+      case 'wire':
+        return PickChips.statement(base.option);
+      case 'curve':
+        return PickChips.statement(pickSource(base.pick));
+      case 'pick':
+        return PickChips.entity(base.entity, this.sceneObjects);
+      default: {
+        const resolved = PickChips.kept(this.sourceBases?.[base.sourceIndex], this.sceneObjects, [...this.planes, ...this.wires]);
+        return PickChips.own(base.label, resolved);
+      }
     }
   }
 
@@ -1064,20 +1033,4 @@ function baseKey(base: PlaneBaseItem): string {
     return `curve:${base.pick.option.filePath}:${base.pick.option.line}:${base.pick.curve.index}`;
   }
   return `pick:${base.entity.shapeId}:${base.entity.sub.type}:${base.entity.sub.index}`;
-}
-
-function baseLabel(base: PlaneBaseItem): string {
-  if (base.kind === 'standard') {
-    return `${base.plane.toUpperCase()} plane`;
-  }
-  if (base.kind === 'plane' || base.kind === 'wire') {
-    return base.option.label;
-  }
-  if (base.kind === 'keep') {
-    return base.label;
-  }
-  if (base.kind === 'curve') {
-    return base.pick.label;
-  }
-  return base.entity.sub.type === 'face' ? 'Picked face' : 'Picked edge';
 }

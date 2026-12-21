@@ -191,8 +191,9 @@ describe('RevolvePanel — editing', () => {
     expect(tab('kind-tabs', 'Surface').className).toContain('btn-primary');
     expect(shows('surface-profile-slot')).toBe(true);
     expect(shows('tabs')).toBe(false);
-    expect(role('surface-profile-slot').textContent).toContain('Current: br');
-    expect(role('axis-slot').textContent).toContain('Current: a');
+    expect(role('surface-profile-slot').textContent).toContain('br');
+    expect(role('axis-slot').textContent).toContain('a');
+    expect(role('surface-profile-slot').textContent! + role('axis-slot').textContent!).not.toContain('Current');
     expect(role<HTMLInputElement>('angle').value).toBe('180');
     expect(role<HTMLInputElement>('symmetric').checked).toBe(true);
     expect(values()).toEqual({ op: 'new', angle: 180, symmetric: true, thin: null, surface: true });

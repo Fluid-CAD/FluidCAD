@@ -15,7 +15,7 @@ import type { SolvedEmissionRequest, SolvedEmitResult } from './tools/solved-emi
 import { ExpressionRow } from './modify-pick/expression-row';
 import { PickSlot, PickSlotChip } from './pick-slot';
 import { FeatureGhostOverlay } from './create-feature/feature-ghost';
-import { keepChip } from './create-feature/sketch-profiles';
+import { PickChips } from './create-feature/pick-chips';
 import { DIALOG_DOCK_CLASS, DIALOG_COLUMN_CLASS, PanelShell } from './create-feature/panel-controls';
 import { ExpressionField } from '../ui/expression-field';
 import { VariableInfo } from '../ui/expression-core';
@@ -678,7 +678,7 @@ export class SketchOpService {
       };
     });
     if (chips.length === 0 && this.editTarget) {
-      this.pickSlot.setChips([keepChip(this.editArgsText)]);
+      this.pickSlot.setChips([PickChips.own(this.editArgsText, null, { badge: '●', removable: false })]);
       this.pickSlot.setPrompt('Pick edges to re-target');
     } else {
       this.pickSlot.setChips(chips);

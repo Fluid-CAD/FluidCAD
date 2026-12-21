@@ -134,7 +134,7 @@ describe('DirectionSlotControl', () => {
     expect(control.value()).toEqual({ kind: 'edge', entity: picked('edge', 0) });
     expect(control.ghost()).toEqual({ kind: 'edge', shapeId: 'block-solid', index: 0 });
     expect(control.highlight().entities).toEqual([picked('edge', 0)]);
-    expect(text()).toContain('Picked edge');
+    expect(text()).toContain('Edge · Extrude 1');
 
     expect(await control.takeClick('block-solid', edge(0))).toBe('taken');
     expect(control.value()).toBeNull();
@@ -145,7 +145,7 @@ describe('DirectionSlotControl', () => {
     expect(await control.takeClick('block-solid', face(0))).toBe('taken');
     expect(control.value()).toEqual({ kind: 'face', entity: picked('face', 0) });
     expect(control.ghost()).toEqual({ kind: 'face', shapeId: 'block-solid', index: 0 });
-    expect(text()).toContain('Picked face');
+    expect(text()).toContain('Face · Extrude 1');
   });
 
   it('accepts a connector, a copy with its slot', () => {
@@ -278,7 +278,9 @@ describe('DirectionSlotControl — an edit', () => {
   it('keeps any other direction as written, lit and previewed as the engine resolved it', () => {
     const { control, text } = mount();
     control.seedKeep('datum', { kind: 'sketch', ...at(7) });
-    expect(text()).toContain('Current: datum');
+    // It reads as a pick of that plane would: its feature's name and its line.
+    expect(text()).toContain('Plane 1');
+    expect(text()).not.toContain('Current');
     expect(control.value()).toEqual({ keep: true });
     // The statement it names is a plane() here, so the preview reads a plane.
     expect(control.ghost()).toEqual({ kind: 'plane', filePath: FILE, line: 7 });

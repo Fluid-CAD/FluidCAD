@@ -116,7 +116,7 @@ const VARIABLES = [
 
 /**
  * Hand the dialog the scope's variables as its fetch would. Fed directly: the
- * suite runs without isolation, so `option-relabeler` calls whichever file's
+ * suite runs without isolation, so `scope-variables` calls whichever file's
  * `getScopeVariables` mock loaded it first — not this file's. Called once the
  * service's own fetch has settled, so nothing overwrites them.
  */
@@ -295,7 +295,7 @@ describe('Hole dialog service', () => {
     service.enter();
 
     service.handleClick('circle-centre', { type: 'vertex', index: 0, position: { x: 15, y: 5, z: 10 } });
-    expect(chips('placements-slot')).toEqual(['Circle centre · sketch line 8']);
+    expect(chips('placements-slot')).toEqual(['Circle centre · Sketch']);
 
     await vi.advanceTimersByTimeAsync(300);
     expect(lastPreview()!.placements).toEqual([
@@ -333,7 +333,7 @@ describe('Hole dialog service', () => {
     service.enter();
 
     service.handleClick('guide-edge', { type: 'vertex', index: 1, position: { x: 30, y: 5, z: 4 } });
-    expect(chips('placements-slot')).toEqual(['Line vertex · sketch line 11']);
+    expect(chips('placements-slot')).toEqual(['Line vertex · Sketch']);
 
     await vi.advanceTimersByTimeAsync(300);
     expect(lastPreview()!.placements).toEqual([
@@ -498,7 +498,7 @@ describe('Hole dialog service', () => {
     service.handleClick('solid', { type: 'face', index: 0 });
     await vi.advanceTimersByTimeAsync(0);
     expect(vi.mocked(api.fetchConnectorAnchors).mock.calls.at(-1)![2]).toBe('hole');
-    expect(labels()).toEqual(['Face center']);
+    expect(labels()).toEqual(['Face center · Extrude']);
     expect(chips('placements-slot')).toEqual(['e.endFaces().center()']);
     await vi.advanceTimersByTimeAsync(300);
     expect(lastPreview()!.placements).toEqual([
@@ -509,7 +509,7 @@ describe('Hole dialog service', () => {
     vi.mocked(api.fetchConnectorAnchors).mockResolvedValueOnce(faceAnchor(true));
     service.handleClick('solid', { type: 'face', index: 1 });
     await vi.advanceTimersByTimeAsync(0);
-    expect(labels()).toEqual(['Face center', 'Face center (new connector h2)']);
+    expect(labels()).toEqual(['Face center · Extrude', 'Face center · Extrude (new connector h2)']);
     expect(chips('placements-slot')[1]).toBe('e.endFaces().center() — a connector named h2 is created here');
   });
 
@@ -558,7 +558,7 @@ describe('Hole dialog service', () => {
     } as unknown as SceneObjectRender];
     service.update(scene);
     service.enterEdit(at(12, 0), parsed, { index: 6, type: 'hole', expectedStatement: 'hole(…)' });
-    expect(chips('placements-slot')).toEqual(['Current: bolt', 'Current: s.geometries.c.center()']);
+    expect(chips('placements-slot')).toEqual(['bolt', 's.geometries.c.center()']);
 
     // Before the boundary render the kept arguments have no frame yet: no ghost.
     await vi.advanceTimersByTimeAsync(300);
@@ -566,7 +566,7 @@ describe('Hole dialog service', () => {
 
     // The rollback render at the boundary: the connector argument becomes its chip.
     service.handleSceneRendered(scene, 5, true);
-    expect(chips('placements-slot')).toEqual(['Connector bolt', 'Current: s.geometries.c.center()']);
+    expect(chips('placements-slot')).toEqual(['Connector bolt', 's.geometries.c.center()']);
 
     await vi.advanceTimersByTimeAsync(300);
     const call = vi.mocked(api.applyHoleEdit).mock.calls.at(-1)!;

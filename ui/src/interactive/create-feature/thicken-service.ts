@@ -42,8 +42,8 @@ type ThickenWires = {
  * rollback.
  *
  * A timeline double-click on a thicken's row reopens it over the statement:
- * the view rolls back to just before it, Surfaces opens on one "Current"
- * chip per surface the statement names, each kept as written until it is
+ * the view rolls back to just before it, Surfaces opens on one kept chip
+ * per surface the statement names, each kept as written until it is
  * taken out, the options and the scope as written, and Apply sends only
  * what changed. The preview then reads the surfaces as they were before the
  * statement consumed them. The rows, the gestures, editing and the preview

@@ -40,7 +40,7 @@ const faceOf = (ref: FlangeEdgeRef): FaceRef => ({ shapeId: ref.shapeId, index: 
  * would run into the part) shows in the dialog in the build's words. A
  * timeline double-click reopens the dialog over the statement: its bends
  * as written, one chip per bend they resolved to, kept until re-picked —
- * All bends on for `unbend()` —, and its fixed face as a "Current: …" chip.
+ * All bends on for `unbend()` —, and its fixed face as a kept chip.
  */
 export class UnbendFeatureService extends OperandRowService<never, UnbendRow, UnbendWires, UnbendPanel> {
   constructor(
@@ -124,7 +124,7 @@ export class UnbendFeatureService extends OperandRowService<never, UnbendRow, Un
     };
   }
 
-  /** The bends as written — All bends for `unbend()` — and the fixed face as a "Current: …" chip. */
+  /** The bends as written — All bends for `unbend()` — and the fixed face as a kept chip. */
   protected override seedEdit(parsed: ParsedUnbend): void {
     this.panel.seedOptions(parsed);
   }

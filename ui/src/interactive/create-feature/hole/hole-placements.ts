@@ -13,7 +13,7 @@ import { SceneIndex } from '../../../helpers/scene-index';
 import type { PickSlotChip } from '../../pick-slot';
 import { ConnectorOptions, type ConnectorOption } from '../connector-options';
 import { anchorChipLabel, type LockedAnchor } from '../anchor-suggestions';
-import { gotoSource } from '../../../api';
+import { PickChips, type ChipTrim } from '../pick-chips';
 import { CustomFeatureTypes } from '../../../ui/custom-feature-types';
 
 /** A placement's world frame: the point the hole starts from and the outward normal. */
@@ -30,7 +30,6 @@ export type HolePlacementItem =
   | {
     kind: 'vertex';
     entity: SelectedEntity & { sub: { type: 'vertex' } };
-    label: string;
     frame: PlacementFrame;
   }
   | { kind: 'anchor'; locked: LockedAnchor; name: string; frame: PlacementFrame }
@@ -81,25 +80,33 @@ function vertexOwner(
   return undefined;
 }
 
-/** What a picked sketch dot stands for, read off the scene rows around its shape. */
-export function vertexLabel(shapeId: string, sceneObjects: SceneObjectRender[]): string {
+/**
+ * A picked dot's chip: what the dot stands for, read off the scene rows
+ * around its shape — a sketch entity's vertex or centre (`Line vertex`,
+ * `Circle centre`), a sketch point, a vertex of a body — on the feature it
+ * is on, with that feature's line.
+ */
+export function vertexChip(shapeId: string, sceneObjects: SceneObjectRender[], trim: ChipTrim = {}): PickSlotChip {
+  return PickChips.part(vertexWords(shapeId, sceneObjects), shapeId, sceneObjects, trim);
+}
+
+/** What a picked dot stands for, before the feature it is on. */
+function vertexWords(shapeId: string, sceneObjects: SceneObjectRender[]): string {
   const owner = vertexOwner(shapeId, sceneObjects);
-  if (!owner) {
+  if (!owner || !SceneIndex.of(sceneObjects).enclosing(owner.row, 'sketch')) {
     return 'Vertex';
   }
   const { row, shape } = owner;
-  const sketch = SceneIndex.of(sceneObjects).enclosing(row, 'sketch');
+  if ((row.type as string) === 'point') {
+    return 'Point';
+  }
   // A row's type names its entity — a custom feature's type (`boss`, or a
   // package's key `@acme/kit:boss`) is no word to show, so its timeline
   // name ("Boss") does.
   const entity = row.type && !CustomFeatureTypes.isCustom(row.type)
     ? row.type.charAt(0).toUpperCase() + row.type.slice(1)
     : row.name ?? 'Entity';
-  const role = (row.type as string) === 'point'
-    ? 'point'
-    : shape.isMetaShape && shape.shapeType === 'vertex' ? 'centre' : 'vertex';
-  const where = sketch?.sourceLocation ? ` · sketch line ${sketch.sourceLocation.line}` : '';
-  return `${entity} ${role}${where}`;
+  return `${entity} ${shape.isMetaShape && shape.shapeType === 'vertex' ? 'centre' : 'vertex'}`;
 }
 
 /**
@@ -218,7 +225,6 @@ export class HolePlacements {
     this.items.push({
       kind: 'vertex',
       entity,
-      label: vertexLabel(entity.shapeId, this.sceneObjects),
       frame: { origin: position, normal: vertexNormal(entity.shapeId, this.sceneObjects) },
     });
     return true;
@@ -292,32 +298,30 @@ export class HolePlacements {
 
   chips(): PickSlotChip[] {
     return this.items.map(item => {
+      const trim = { removable: true };
       if (item.kind === 'connector') {
         const option = item.option;
-        return {
-          label: `Connector ${option.label}`,
-          removable: true,
-          line: option.line,
-          onGoto: () => gotoSource({ filePath: option.filePath, line: option.line, column: option.column }),
-        };
+        return PickChips.statement({ ...option, label: `Connector ${option.label}` }, trim);
       }
       if (item.kind === 'vertex') {
-        return { label: item.label, removable: true };
+        return vertexChip(item.entity.shapeId, this.sceneObjects, trim);
       }
       if (item.kind === 'anchor') {
         const anchor = item.locked.anchors[item.locked.anchorIndex];
         const expression = `${item.locked.args}${anchor.suffix}`;
+        const chip = PickChips.part(anchorChipLabel(item.locked.entity, anchor), item.locked.entity.shapeId, this.sceneObjects, trim);
         // Outside a part the hole takes the anchor expression itself — no connector is made.
         if (!item.locked.inPart) {
-          return { label: anchorChipLabel(item.locked.entity, anchor), removable: true, title: expression };
+          return { ...chip, title: expression };
         }
         return {
-          label: `${anchorChipLabel(item.locked.entity, anchor)} (new connector ${item.name})`,
-          removable: true,
+          ...chip,
+          label: `${chip.label} (new connector ${item.name})`,
           title: `${expression} — a connector named ${item.name} is created here`,
         };
       }
-      return { label: `Current: ${item.label}`, removable: true };
+      // An argument the scene offers no connector for: as written, beside the line of the statement it names.
+      return PickChips.target(item);
     });
   }
 

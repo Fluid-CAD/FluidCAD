@@ -342,16 +342,16 @@ describe('Flange — the edge', () => {
     const rig = mount();
     rig.service.enter();
     await rig.click(edge(3));
-    expect(rig.chips('edge')).toEqual(['Picked edge']);
+    expect(rig.chips('edge')).toEqual(['Edge · Tab 1']);
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [edge(3)] });
     await rig.click(edge(7));
-    expect(rig.chips('edge')).toEqual(['Picked edge', 'Picked edge']);
+    expect(rig.chips('edge')).toEqual(['Edge · Tab 1', 'Edge · Tab 1']);
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [edge(3), edge(7)] });
     await preview();
     expect(lastPreview()).toMatchObject({ edges: [EDGE, { kind: 'edge', shapeId: 'wall', index: 7 }] });
 
     await rig.click(face(2));
-    expect(rig.chips('edge')).toEqual(['Picked edge', 'Picked edge', 'Picked face']);
+    expect(rig.chips('edge')).toEqual(['Edge · Tab 1', 'Edge · Tab 1', 'Face · Tab 1']);
     await preview();
     const three = [EDGE, { kind: 'edge', shapeId: 'wall', index: 7 }, { kind: 'face', shapeId: 'wall', index: 2 }];
     expect(lastPreview()).toMatchObject({ edges: three });
@@ -512,14 +512,14 @@ describe('Flange — Blind and Up to', () => {
     const rig = await open();
     rig.tab('end-tabs', 'Up to');
     rig.service.handlePlanePick('plane-quad');
-    expect(rig.chips('target')).toEqual(['Plane']);
+    expect(rig.chips('target')).toEqual(['Plane 1']);
     expect(rig.highlights.at(-1)).toMatchObject({ planeQuadIds: ['plane-quad'] });
     await preview();
     expect(lastPreview()).toMatchObject({ length: null, upTo: { kind: 'plane', ...at(6) } });
     expect(lastGhost()).toMatchObject({ upTo: { kind: 'plane', filePath: FILE, line: 6 } });
 
     await rig.click(face(5));
-    expect(rig.chips('target')).toEqual(['Picked face']);
+    expect(rig.chips('target')).toEqual(['Face · Tab 1']);
     await preview();
     expect(lastPreview()).toMatchObject({ upTo: { kind: 'face', entity: face(5) } });
     expect(lastGhost()).toMatchObject({ upTo: { kind: 'face', shapeId: 'wall', index: 5 } });
@@ -527,7 +527,7 @@ describe('Flange — Blind and Up to', () => {
     expect(lastPreview()).toMatchObject({ edges: [EDGE] });
 
     expect(rig.service.handleTimelinePick(rowOf('pl'))).toBe(true);
-    expect(rig.chips('target')).toEqual(['Plane']);
+    expect(rig.chips('target')).toEqual(['Plane 1']);
     expect(rig.service.handleTimelinePick(rowOf('tab'))).toBe(true);
     expect(rig.message()).toBe('Tab 1 is no plane — pick a plane\'s row, or a plane or a face in the viewport.');
   });
@@ -967,7 +967,7 @@ describe('Flange — several edges', () => {
     const rig = await open();
     await rig.doubleClick(edge(4));
     expect(server.bodies('api/selection/expand-bucket').at(-1)).toMatchObject({ entity: { shapeId: 'wall', sub: { type: 'edge', index: 4 } } });
-    expect(rig.chips('edge')).toEqual(['Picked edge', 'Picked edge', 'Picked edge', 'Picked edge']);
+    expect(rig.chips('edge')).toEqual(['Edge · Tab 1', 'Edge · Tab 1', 'Edge · Tab 1', 'Edge · Tab 1']);
     await preview();
     expect(lastPreview()).toMatchObject({ edges: [3, 4, 5, 6].map(index => ({ kind: 'edge', shapeId: 'wall', index })) });
     expect(rig.highlights.at(-1)!.entities).toEqual([3, 4, 5, 6].map(index => edge(index)));
@@ -977,7 +977,7 @@ describe('Flange — several edges', () => {
     const rig = await open();
     await rig.doubleClick(edge(4));
     // No group to take: the seed, toggled on and off by the gesture's two clicks, is where it was.
-    expect(rig.chips('edge')).toEqual(['Picked edge']);
+    expect(rig.chips('edge')).toEqual(['Edge · Tab 1']);
     expect(rig.message()).toBe('this pick has no classified bucket to expand to');
   });
 
@@ -1107,7 +1107,7 @@ describe('editing a flange', () => {
     const rig = await openEdit();
     expect(rig.panelText()).toContain('Edit flange');
     // The edge the statement's argument resolved to reads as a create's pick, the argument as written its tooltip.
-    expect(rig.chips('edge')).toEqual(['Picked edge']);
+    expect(rig.chips('edge')).toEqual(['Edge · Tab 1']);
     expect(rig.el('edge-slot').querySelector('[title="tb.endEdges(1)"]')).not.toBeNull();
     expect(rig.input('length').value).toBe('40');
     expect(rig.input('angle').value).toBe('90');
@@ -1137,7 +1137,7 @@ describe('editing a flange', () => {
     const rig = await openEdit();
     await rig.click(edge(7));
     // The first pick starts from the edge the statement's argument resolved to.
-    expect(rig.chips('edge')).toEqual(['Picked edge', 'Picked edge']);
+    expect(rig.chips('edge')).toEqual(['Edge · Tab 1', 'Edge · Tab 1']);
     rig.type('length', '55');
     await preview();
     const both = [EDGE, { kind: 'edge', shapeId: 'wall', index: 7 }];
@@ -1159,7 +1159,7 @@ describe('editing a flange', () => {
     expect(rig.message()).toBe('Pick the edge of a wall the flange grows from.');
     expect(applies()).toEqual([]);
     await rig.click(edge(7));
-    expect(rig.chips('edge')).toEqual(['Picked edge']);
+    expect(rig.chips('edge')).toEqual(['Edge · Tab 1']);
     await rig.apply();
     expect(applies()).toEqual([{ ...RESTATED, edges: [{ kind: 'edge', shapeId: 'wall', index: 7 }], before: BOUNDARY }]);
   });
@@ -1215,7 +1215,7 @@ describe('editing a flange', () => {
     const rig = await openEdit({ edgeText: 'tb.endEdges()' }, {
       ...SOURCES, edge: { kind: 'entities', entities: [edge(3), edge(4), edge(5), edge(6)] },
     });
-    expect(rig.chips('edge')).toEqual(['Picked edge', 'Picked edge', 'Picked edge', 'Picked edge']);
+    expect(rig.chips('edge')).toEqual(['Edge · Tab 1', 'Edge · Tab 1', 'Edge · Tab 1', 'Edge · Tab 1']);
     expect(rig.el('edge-slot').querySelectorAll('[title="tb.endEdges()"]')).toHaveLength(4);
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [edge(3), edge(4), edge(5), edge(6)] });
     expect(rig.shownRole('corners')).toBe(true);
@@ -1229,7 +1229,7 @@ describe('editing a flange', () => {
       ...SOURCES, edge: { kind: 'entities', entities: [edge(3), edge(4), edge(5), edge(6)] },
     });
     rig.removeChip('edge', 1);
-    expect(rig.chips('edge')).toEqual(['Picked edge', 'Picked edge', 'Picked edge']);
+    expect(rig.chips('edge')).toEqual(['Edge · Tab 1', 'Edge · Tab 1', 'Edge · Tab 1']);
     await rig.apply();
     expect(applies()).toEqual([{ ...RESTATED, edges: [3, 5, 6].map(index => ({ kind: 'edge', shapeId: 'wall', index })), before: BOUNDARY }]);
   });
@@ -1238,15 +1238,15 @@ describe('editing a flange', () => {
     const rig = await openEdit({ edgeText: '[tb.endEdges(1), tb.endEdges(2)]' }, {
       ...SOURCES, edge: { kind: 'entities', entities: [edge(3), edge(4)] },
     });
-    expect(rig.chips('edge')).toEqual(['Picked edge', 'Picked edge']);
+    expect(rig.chips('edge')).toEqual(['Edge · Tab 1', 'Edge · Tab 1']);
     rig.removeChip('edge', 0);
     await rig.apply();
     expect(applies()).toEqual([{ ...RESTATED, edges: [{ kind: 'edge', shapeId: 'wall', index: 4 }], before: BOUNDARY }]);
   });
 
-  it('keeps one "Current: …" chip for an argument the engine did not resolve to edges', async () => {
+  it('keeps one chip as written for an argument the engine did not resolve to edges', async () => {
     const rig = await openEdit({ edgeText: 'edges' }, { ...SOURCES, edge: { kind: 'opaque' } });
-    expect(rig.chips('edge')).toEqual(['Current: edges']);
+    expect(rig.chips('edge')).toEqual(['edges']);
     await rig.apply();
     expect(applies()).toEqual([RESTATED]);
   });
@@ -1256,7 +1256,7 @@ describe('editing a flange', () => {
     const rig = await openEdit(UP_TO, { ...SOURCES, target: { kind: 'sketch', ...at(6) } });
     expect(rig.service.dialogPanel.endType).toBe('upto');
     expect(rig.shownRole('length')).toBe(false);
-    expect(rig.chips('target')).toEqual(['Current: stop']);
+    expect(rig.chips('target')).toEqual(['Plane 1']);
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [edge(3)], planeQuadIds: ['plane-quad'] });
     expect(lastGhost()).toMatchObject({ length: null, upTo: { kind: 'plane', filePath: FILE, line: 6 } });
     expect(lastPreview()).toEqual({ ...RESTATED, upTo: { kind: 'keep' }, preview: true });
@@ -1288,7 +1288,7 @@ describe('editing a flange', () => {
 
     const asked = server.count('api/feature-ghost');
     rig = await openEdit({ lengthText: null, upToText: 'corner' }, { ...SOURCES, target: { kind: 'opaque' } });
-    expect(rig.chips('target')).toEqual(['Current: corner']);
+    expect(rig.chips('target')).toEqual(['corner']);
     expect(lastPreview()).toMatchObject({ upTo: { kind: 'keep' } });
     expect(server.count('api/feature-ghost')).toBe(asked);
   });
@@ -1306,6 +1306,6 @@ describe('editing a flange', () => {
     expect(dialog.id).toBe('flange');
     dialog.enterEdit!(TARGET, PARSED, INFO, rowOf('fg'));
     expect(rig.service.isEditing).toBe(true);
-    expect(rig.chips('edge')).toEqual(['Current: tb.endEdges(1)']);
+    expect(rig.chips('edge')).toEqual(['tb.endEdges(1)']);
   });
 });

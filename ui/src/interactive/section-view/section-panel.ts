@@ -2,6 +2,7 @@ import { FeaturePanel } from '../create-feature/feature-panel';
 import { PlaneOption } from '../create-feature/plane-bases';
 import { PlaneSelection, PlaneSlotControl, StandardPlane } from '../create-feature/plane-slot';
 import { iconUrl } from '../../ui/icon-url';
+import type { PickSlotChip } from '../pick-slot';
 
 /** Validated form values of the section dialog. */
 export type SectionValues = {
@@ -91,9 +92,9 @@ export class SectionPanel extends FeaturePanel {
     this.planeSlot.selectStandard(plane);
   }
 
-  /** The plane slot's picked-face chip (the service owns the entity); null clears it. */
-  setPlaneFaceChip(label: string | null): void {
-    this.planeSlot.setFaceChip(label);
+  /** The plane slot's picked-face chip (the service owns the entity, and says how it reads); null clears it. */
+  setPlaneFaceChip(chip: PickSlotChip | null): void {
+    this.planeSlot.setFaceChip(chip);
   }
 
   values(): SectionValues {

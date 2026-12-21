@@ -20,20 +20,21 @@ import { ConnectorOption } from './connector-options';
 import { ConnectorPicks } from './connector-picks';
 import { SketchUISuspender } from './sketch-suspender';
 import { RegionPicker } from './region-picker';
-import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import { enclosingPartLocOf, ScopeTargetList, scopePartLocation } from './scope-targets';
 import {
-  collectSketchProfiles, labelWithSketchNames, optionsSignature, resolveSketchByShapeId, resolveSketchRow,
+  collectSketchProfiles, resolveSketchByShapeId, resolveSketchRow,
   SketchProfileOption, sketchWireShapeIds,
 } from './sketch-profiles';
 import {
   AXIS_UNAVAILABLE_MESSAGE, AxisOption, AxisRefs, axisLineShapeIds, axisOptionForLocation, axisOptionForShape,
-  axisOptionsSignature, collectAxisOptions, labelWithAxisNames,
+  collectAxisOptions,
 } from './axis-options';
 import { SurfaceProfilePicker } from './surface-profile-picker';
 import { PICKED_EDGES_RESET } from './surface-profile-slot';
 import type { ProfileDialogSeed } from './profile-kind';
 import { iconUrl } from '../../ui/icon-url';
+import { PickChips } from './pick-chips';
 
 /**
  * The Revolve dialog on the create rails: a profile sketch swept around an
@@ -91,7 +92,6 @@ export class RevolveFeatureService {
   /** A full render arrived mid-session — a re-picked edge's shape id died. */
   private editSceneStale = false;
   private runner: ApplyRunner<RevolveApplyOptions | Parameters<typeof applyRevolveEdit>[1]>;
-  private relabeler: OptionRelabeler<{ profiles: SketchProfileOption[]; axes: AxisOption[] }>;
   /** The translucent body the current values would sweep. */
   private ghost: FeatureGhostOverlay;
   /** The `.region(…)` picks — dialog state, written on Apply. */
@@ -213,22 +213,6 @@ export class RevolveFeatureService {
         },
       },
     });
-    this.relabeler = new OptionRelabeler({
-      sign: ({ profiles, axes }) => `${optionsSignature(profiles)}#${axisOptionsSignature(axes)}`,
-      load: async ({ profiles, axes }) => {
-        const [labeledProfiles, labeledAxes] = await Promise.all([
-          labelWithSketchNames(profiles),
-          labelWithAxisNames(axes),
-        ]);
-        return { profiles: labeledProfiles, axes: labeledAxes };
-      },
-      isArmed: () => this.armed,
-      apply: ({ profiles, axes }) => {
-        this.profiles = profiles;
-        this.axes = axes;
-        this.panel.setOptions(profiles, axes);
-      },
-    });
   }
 
   get isActive(): boolean {
@@ -336,7 +320,7 @@ export class RevolveFeatureService {
     this.syncPickChannels();
     this.panel.setOptions(this.profiles, this.axes);
     this.syncKeptProfile();
-    this.refreshLabels();
+    this.syncKeptAxis();
     this.refreshHighlight();
     this.runner.schedulePreview();
     this.regions.refresh();
@@ -375,7 +359,7 @@ export class RevolveFeatureService {
     // curve held whole re-finds its statement.
     this.panel.surfaceProfile.setScene(sceneObjects, { dropEntities: true });
     this.panel.setOptions(this.profiles, this.axes);
-    this.refreshLabels();
+    this.syncKeptAxis();
     this.refreshHighlight();
     this.runner.schedulePreview();
     this.regions.refresh();
@@ -384,7 +368,7 @@ export class RevolveFeatureService {
   /**
    * Open the dialog over an existing revolve statement (timeline
    * double-click). The session rolls the viewport back to just before the
-   * statement; both slots start on "Current: …" entries that keep the
+   * statement; both slots start on kept entries that keep the
    * statement's own expressions, and re-sourcing is live — other sketches
    * via the timeline/wire clicks, the axis via a world axis, an axis line
    * or a solid edge picked in 3D. Apply rewrites the statement in place.
@@ -447,8 +431,7 @@ export class RevolveFeatureService {
     this.sourceSlots = result.ok && result.feature === 'revolve'
       ? { profile: result.profile, profiles: result.profiles ?? [result.profile], axis: result.axis }
       : { profile: { kind: 'opaque' }, profiles: [{ kind: 'opaque' }], axis: { kind: 'opaque' } };
-    // A connector axis reads as that connector's chip, still kept as written.
-    this.panel.setKeptConnector(this.connectors.forSource(this.sourceSlots.axis));
+    this.syncKeptAxis();
     // The surface's kept chips light what the engine resolved, and its
     // first pick starts from them.
     this.panel.surfaceProfile.setKeepSources(this.sourceSlots.profiles);
@@ -485,7 +468,6 @@ export class RevolveFeatureService {
     this.panel.surfaceProfile.setScene(this.sceneObjects, { dropEntities: true });
     this.panel.show(this.profiles, this.axes, { preselection: seeded ? seeded.seed : [] });
     this.syncPickChannels();
-    this.refreshLabels();
     this.refreshScope();
     this.runner.schedulePreview();
   }
@@ -572,7 +554,7 @@ export class RevolveFeatureService {
       return;
     }
     this.axisEdgeEntity = toggleEntity(this.axisEdgeEntity, { shapeId, sub });
-    this.panel.setAxisEdgeChip(this.axisEdgeEntity ? 'Picked edge' : null);
+    this.panel.setAxisEdgeChip(this.axisEdgeEntity ? PickChips.entity(this.axisEdgeEntity, this.sceneObjects) : null);
     this.panel.setMessage(null);
     this.refreshHighlight();
     this.runner.schedulePreview();
@@ -875,7 +857,7 @@ export class RevolveFeatureService {
   }
 
   /**
-   * The edit-mode apply payload. Slots still on their "Current: …" entry are
+   * The edit-mode apply payload. Slots still on their kept entry are
    * omitted, so the transform preserves the statement's expressions byte for
    * byte; a re-sourced axis ships as a standard axis, an axis-statement ref,
    * or an edge pick (the latter synthesized against the session boundary).
@@ -1010,12 +992,13 @@ export class RevolveFeatureService {
   }
 
   /**
-   * Async label pass: sketches and axes bound to variables show their names
-   * ("profile — line 3", "ringAxis — line 5"). Applied only if the dialog is
-   * still armed on the same option sets when the lookups land.
+   * Edit mode: how the statement's own axis reads once the engine resolved
+   * it — a connector as that connector's chip, an `axis()` statement or an
+   * edge as a pick of it would — still kept as written.
    */
-  private refreshLabels(): void {
-    void this.relabeler.refresh({ profiles: this.profiles, axes: this.axes });
+  private syncKeptAxis(): void {
+    const axis = this.sourceSlots?.axis;
+    this.panel.setKeptAxis(this.connectors.forSource(axis), PickChips.kept(axis, this.sceneObjects, this.axes));
   }
 
   /**
@@ -1093,6 +1076,7 @@ export class RevolveFeatureService {
     const slots = this.sourceSlots;
     const source = slots && slots.profiles.length > 1 ? slots.profiles : slots?.profile ?? null;
     this.panel.setKeptProfile(SurfaceProfilePicker.keptKind(source, this.profiles, this.sceneObjects));
+    this.panel.setKeptProfileChip(PickChips.kept(slots?.profile, this.sceneObjects, this.profiles));
   }
 
   private syncButton(): void {

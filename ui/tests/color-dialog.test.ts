@@ -184,7 +184,7 @@ describe('ColorFeatureService', () => {
     expect(rig.message()).toContain('Pick a face');
     rig.service.handleClick('s1', { type: 'face', index: 2 });
     rig.service.handleClick('s1', { type: 'face', index: 4 });
-    expect(rig.chips('faces')).toEqual(['Face — Extrude 1', 'Face — Extrude 1']);
+    expect(rig.chips('faces')).toEqual(['Face · Extrude 1', 'Face · Extrude 1']);
     expect(rig.lastHighlight()).toEqual({ entities: [FACE(2), FACE(4)], solids: [], tint: '#3498db' });
 
     await settle();
@@ -242,7 +242,7 @@ describe('ColorFeatureService', () => {
       feature: 'color', value: 'red', argsText: 'e', targetTexts: ['e'], targetRefs: [{ line: 4, column: 10 }],
     }, { index: 2, type: 'color', expectedStatement: "color('red', e)" });
     expect(rig.value().value).toBe('red');
-    expect(rig.chips('targets')).toEqual(['Current: e']);
+    expect(rig.chips('targets')).toEqual(['e']);
 
     rig.setScene(scene(true));
     rig.service.handleSceneRendered(scene(true), 1, true);
@@ -275,7 +275,7 @@ describe('ColorFeatureService', () => {
     rig.setScene(scene(true));
     rig.service.handleSceneRendered(scene(true), 1, true);
     await settle();
-    expect(rig.chips('faces')).toEqual(['Face — Extrude 1']);
+    expect(rig.chips('faces')).toEqual(['Face · Extrude 1']);
     expect(rig.lastHighlight()).toEqual({ entities: [FACE(2)], solids: [], tint: '#ff6347' });
 
     rig.type('gold');

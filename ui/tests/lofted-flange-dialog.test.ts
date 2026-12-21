@@ -675,7 +675,7 @@ describe('Lofted Flange — editing a statement', () => {
     const rig = mount();
     await open(rig);
     expect(rig.panelText()).toContain('Edit lofted flange');
-    // The engine named both sketches: the rows read as a create's chips, not "Current: …".
+    // The engine named both sketches: the rows read as a create's chips.
     expect(rig.chips('profile')).toHaveLength(1);
     expect(rig.chips('second')).toHaveLength(1);
     expect([...rig.chips('profile'), ...rig.chips('second')].some(label => label!.startsWith('Current'))).toBe(false);
@@ -702,8 +702,8 @@ describe('Lofted Flange — editing a statement', () => {
     server.routes.delete('api/feature/sources');
     const rig = mount();
     await open(rig, { ripText: null, rip: null });
-    expect(rig.chips('profile')).toEqual(['Last Sketch: a']);
-    expect(rig.chips('second')).toEqual(['Last Sketch: b']);
+    expect(rig.chips('profile')).toEqual(['a']);
+    expect(rig.chips('second')).toEqual(['b']);
     expect(rig.chips('rip')).toEqual([]);
     // No preview yet (the sketches are not known): the marker is where the statement split it when it built.
     expect(server.count('api/feature-ghost')).toBe(0);
@@ -770,7 +770,7 @@ describe('Lofted Flange — editing a statement', () => {
   it('keeps a rip the dialog cannot show as written, until it is taken out', async () => {
     const rig = mount();
     await open(rig, { ripText: 'start', rip: null });
-    expect(rig.chips('rip')).toEqual(['Current: start']);
+    expect(rig.chips('rip')).toEqual(['start']);
     expect(lastEdit()).toMatchObject({ rip: 'keep' });
     expect(lastGhost()).toMatchObject({ rip: null });
     rig.remove('rip');

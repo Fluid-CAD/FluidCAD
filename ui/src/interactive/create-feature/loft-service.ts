@@ -19,11 +19,11 @@ import { createGroup } from './toolbar-groups';
 import { FeatureGhostOverlay, GhostKind } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
-import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import { enclosingPartLocOf, ScopeTargetList, scopePartLocation } from './scope-targets';
 import {
-  collectWireSources, labelWithSketchNames, optionsSignature, resolveCurveObjectByShapeId, resolveWireByShapeId,
-  resolveWireRow, sourceChip, SketchProfileOption, sketchWireShapeIds,
+  collectWireSources, resolveCurveObjectByShapeId, resolveWireByShapeId,
+  resolveWireRow, SketchProfileOption, sketchWireShapeIds,
 } from './sketch-profiles';
 import { CurvePickGestures } from './curve-pick-gestures';
 import { ProfileRows } from './profile-rows';
@@ -31,13 +31,14 @@ import type { ProfileDialogSeed } from './profile-kind';
 import { SurfaceProfilePicker } from './surface-profile-picker';
 import { PICKED_EDGES_RESET } from './surface-profile-slot';
 import { iconUrl } from '../../ui/icon-url';
+import { PickChips } from './pick-chips';
 
 type LoftEditRequest = Parameters<typeof applyLoftEdit>[1];
 
-/** One guide in the dialog: a sketch, or a kept statement argument. */
+/** One guide in the dialog: a sketch, or argument `sourceIndex` of the edited statement kept as written (`text`). */
 type LoftGuideItem =
   | { kind: 'sketch'; option: SketchProfileOption }
-  | { kind: 'verbatim'; sourceIndex: number; label: string };
+  | { kind: 'verbatim'; sourceIndex: number; text: string };
 
 /** What Apply is told while the list holds fewer than two profiles. */
 const TOO_FEW = { solid: 'A loft needs at least two profiles — pick faces or add sketches.', surface: 'A loft needs at least two profiles — pick sketches, curves or edges of a body.' } as const;
@@ -119,7 +120,6 @@ export class LoftFeatureService {
   /** The shared whole-solid highlight (the scope chips' viewport echo). */
   private solidPick: SolidPickSelection;
   private runner: ApplyRunner<LoftApplyOptions | LoftEditRequest>;
-  private relabeler: OptionRelabeler<SketchProfileOption[]>;
   /** The translucent body the current chips and values would skin. */
   private ghost: FeatureGhostOverlay;
   /** The gestures into the profile list of a surface: clicks, sketch wires, timeline rows, double-clicks and the right-click menu. */
@@ -156,14 +156,7 @@ export class LoftFeatureService {
     this.ghost = new FeatureGhostOverlay(viewer);
     this.matching = new LoftConnectionsOverlay(viewer);
     this.solidPick = new SolidPickSelection(viewer, { multiple: true });
-    this.rows = new ProfileRows('Profiles', {
-      onRemap: (order) => this.connections.remap(order),
-      onRelabel: () => {
-        if (this.armed) {
-          this.refreshProfilesUI();
-        }
-      },
-    });
+    this.rows = new ProfileRows('Profiles', { onRemap: (order) => this.connections.remap(order) });
 
     this.panel = new LoftPanel(container);
     this.panel.onApply = () => void this.applyThroughRunner();
@@ -246,23 +239,6 @@ export class LoftFeatureService {
             this.ghost.clear();
           }
         },
-      },
-    });
-    this.relabeler = new OptionRelabeler({
-      sign: optionsSignature,
-      load: labelWithSketchNames,
-      isArmed: () => this.armed,
-      apply: (profiles) => {
-        this.profiles = profiles;
-        for (const guide of this.guides) {
-          if (guide.kind === 'sketch') {
-            const refreshed = this.findOption(guide.option.filePath, guide.option.line);
-            if (refreshed) {
-              guide.option = refreshed;
-            }
-          }
-        }
-        this.refreshProfilesUI();
       },
     });
   }
@@ -375,7 +351,6 @@ export class LoftFeatureService {
     if (!this.sourceSlots) {
       void this.loadEditSources();
     }
-    void this.relabeler.refresh(this.profiles);
     this.refreshProfilesUI();
     this.schedulePreview();
   }
@@ -417,7 +392,6 @@ export class LoftFeatureService {
       guide.option = refreshed;
       return true;
     });
-    void this.relabeler.refresh(this.profiles);
     this.refreshProfilesUI();
     this.schedulePreview();
   }
@@ -446,7 +420,7 @@ export class LoftFeatureService {
     this.editHasConnections = (parsed.connectionTexts ?? []).length > 0;
     this.rows.seedKeep(parsed.profileTexts);
     this.connections.seed(parsed.connectionTexts ?? []);
-    this.guides = parsed.guideTexts.map((label, sourceIndex) => ({ kind: 'verbatim', sourceIndex, label }));
+    this.guides = parsed.guideTexts.map((text, sourceIndex) => ({ kind: 'verbatim', sourceIndex, text }));
     this.sourceSlots = null;
     this.editSceneStale = false;
     // The statement's enclosing part restricts the scope picker — derived
@@ -544,7 +518,6 @@ export class LoftFeatureService {
     const kind = this.rows.open(seeded ? seeded.seed : [], { loneProfile: false });
     this.panel.show({ surface: kind === 'surface' });
     this.syncPickFilter();
-    void this.relabeler.refresh(this.profiles);
     this.refreshScope();
     this.refreshProfilesUI();
     this.schedulePreview();
@@ -1006,8 +979,10 @@ export class LoftFeatureService {
     }), (!this.connections.incomplete && this.connectionError()) || this.connections.prompt(this.rows.count));
     this.panel.setProfiles(this.rows.chips());
     this.panel.setSketchEdges({ picking: this.rows.entityPicking, offered: this.rows.offersEntities });
-    this.panel.setGuides(this.guides.map(guide =>
-      guide.kind === 'sketch' ? sourceChip(guide.option) : { label: guide.label }));
+    // A kept guide reads as a pick of the sketch or the curve it names would.
+    this.panel.setGuides(this.guides.map(guide => guide.kind === 'sketch'
+      ? PickChips.statement(guide.option)
+      : PickChips.own(guide.text, PickChips.kept(this.sourceSlots?.guides[guide.sourceIndex], this.sceneObjects, this.profiles))));
     this.panel.setThinBlocked(this.guides.length > 0);
     const count = this.rows.count;
     this.panel.setHint(count < 2 ? PROFILE_HINTS[kind][count] : null);

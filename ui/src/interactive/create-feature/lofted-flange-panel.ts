@@ -165,10 +165,10 @@ export class LoftedFlangePanel extends OperandRowPanel<never, LoftedFlangeRow> {
       return held && held.filePath === loc.filePath && held.line === loc.line ? SAME_SKETCH : null;
     };
     this.profile = this.armable('profile', new ContourProfileRow(this.role('profile-slot'), PROFILE_WORDS.profile, {
-      label: 'Profile 1', preselect: false, keptAsPicks: true, refuse: heldBy(() => this.second),
+      label: 'Profile 1', preselect: false, refuse: heldBy(() => this.second),
     }), { handsOn: true });
     this.second = this.armable('second', new ContourProfileRow(this.role('second-slot'), PROFILE_WORDS.second, {
-      label: 'Profile 2', preselect: false, keptAsPicks: true, refuse: heldBy(() => this.profile),
+      label: 'Profile 2', preselect: false, refuse: heldBy(() => this.profile),
     }), { handsOn: true });
     this.rip = this.armable('rip', new RipPointRow(this.role('rip-slot'), {
       profile: () => this.profile.sketch(),

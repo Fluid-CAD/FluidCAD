@@ -46,21 +46,22 @@ describe('isPlaneStatementRow', () => {
 describe('collectPlaneOptions', () => {
   it('offers plane() statements and excludes a sketch implicit plane', () => {
     const options = collectPlaneOptions([
-      row('plane', 3),
+      row('plane', 3, { name: 'Datum' }),
       row('plane', 4),
       row('sketch', 4),
       row('extrude', 5),
     ]);
-    expect(options).toEqual([{ label: 'Plane', filePath: FILE, line: 3, column: 0 }]);
+    // Named after its feature: what `.name('Datum')` gave it.
+    expect(options).toEqual([{ label: 'Datum', filePath: FILE, line: 3, column: 0 }]);
   });
 
   it('excludes an internal plane a repeat spelled inline', () => {
     const options = collectPlaneOptions([
-      row('plane', 3),
+      row('plane', 3, { name: 'Plane 1' }),
       row('plane', 7, { internal: true }),
       row('mirror', 7),
     ]);
-    expect(options).toEqual([{ label: 'Plane', filePath: FILE, line: 3, column: 0 }]);
+    expect(options).toEqual([{ label: 'Plane 1', filePath: FILE, line: 3, column: 0 }]);
   });
 
   it('keeps the last plane object at a statement line — the statement result', () => {
@@ -105,14 +106,14 @@ describe('planeQuadShapeIds', () => {
 // after that consumer, with the hidden quad as its highlight target.
 describe('a used plane', () => {
   const quad = { shapeId: 'p3-q', shapeType: 'face', isMetaShape: true, isGuide: false, meshes: [{}] } as any;
-  const used = row('plane', 3, { visible: false, sceneShapes: [], hiddenShapes: [quad], consumedBy: 'sketch-5' });
+  const used = row('plane', 3, { name: 'Plane 1', visible: false, sceneShapes: [], hiddenShapes: [quad], consumedBy: 'sketch-5' });
   const consumer = row('sketch', 5, { name: 'Sketch' });
   const scene = [used, consumer];
 
   it('is offered named after its consumer', () => {
     const options = collectPlaneOptions(scene);
     expect(options).toHaveLength(1);
-    expect(options[0].label).toBe('Plane · used by Sketch');
+    expect(options[0].label).toBe('Plane 1 · used by Sketch');
     expect(options[0].consumer).toBe('Sketch');
   });
 

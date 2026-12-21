@@ -1,6 +1,7 @@
 import { ExtendControl, ExtendValues, FeatureOp, OpTabs, ThinControl } from './panel-controls';
 import { FeaturePanel } from './feature-panel';
-import { SketchProfileOption, keepChip, sourceChip } from './sketch-profiles';
+import { PickChips } from './pick-chips';
+import { SketchProfileOption } from './sketch-profiles';
 import { pickSource, type CurvePick } from './operand-options';
 import { SketchSlotControl } from './sketch-slot';
 import { ScopeSlotControl } from './scope-slot';
@@ -84,9 +85,12 @@ export class SweepPanel extends FeaturePanel {
   private pathState: PathState = null;
   /** The edge chips the service pushed while the path is picked edges. */
   private pathEdgeChips: PickSlotChip[] = [];
-  /** Edit mode: both slots start on "Current: …" chips. */
+  /** Edit mode: both slots start on the statement's own profile and path. */
   private editMode = false;
-  private keepPathLabel = '';
+  /** Edit mode: the statement's own path, as written. */
+  private keepPathText = '';
+  /** Edit mode: how the statement's own path reads, as a pick of the same thing would; null while the scene cannot name it. */
+  private keptPathChip: PickSlotChip | null = null;
 
   constructor(container: HTMLElement) {
     super(container, {
@@ -195,6 +199,7 @@ export class SweepPanel extends FeaturePanel {
     this.pathState = null;
     this.pathEdgeChips = [];
     this.editMode = false;
+    this.keptPathChip = null;
     this.shell.setTitle(null);
     this.tabs.reset();
     this.extend.reset();
@@ -219,7 +224,7 @@ export class SweepPanel extends FeaturePanel {
 
   /**
    * Open prefilled from an existing statement (edit mode). Both slots start
-   * on a "Current: …" chip that keeps the statement's own expression
+   * on a kept chip that keeps the statement's own expression
    * verbatim; picking another sketch (or edges, for the path) re-sources
    * that slot, and its ✕ reverts to the kept expression. The op tabs, the
    * extend control and the thin control edit in place. A statement that
@@ -240,7 +245,8 @@ export class SweepPanel extends FeaturePanel {
     this.pathState = { kind: 'keep' };
     this.pathEdgeChips = [];
     this.editMode = true;
-    this.keepPathLabel = state.pathLabel;
+    this.keepPathText = state.pathLabel;
+    this.keptPathChip = null;
     this.profileSlot.seedKeep(state.profileLabel);
     this.kind.openEdit({ surface: state.surface, op: state.op, profileText: state.profileLabel, profileTexts: state.profileLabels });
     this.shell.setTitle('Edit sweep');
@@ -255,8 +261,8 @@ export class SweepPanel extends FeaturePanel {
   /**
    * Refresh the offered sketches after a re-render, keeping current choices
    * when the same sketch is still offered (matched by kind + source
-   * location). A choice that vanished falls back to the "Current: …" chip
-   * in edit mode, or to the pick prompt.
+   * location). A choice that vanished falls back to the statement's own in
+   * edit mode, or to the pick prompt.
    */
   setOptions(options: SketchProfileOption[], allowEdgePicking: boolean): void {
     this.options = options;
@@ -381,6 +387,16 @@ export class SweepPanel extends FeaturePanel {
     this.renderPath();
   }
 
+  /**
+   * Edit mode: how the statement's own profile and path read — each the
+   * chip a pick of the same thing would wear, or null to show it as written.
+   */
+  setKeptChips(chips: { profile: PickSlotChip | null; path: PickSlotChip | null }): void {
+    this.profileSlot.setKeptChip(chips.profile);
+    this.keptPathChip = chips.path;
+    this.renderPath();
+  }
+
   /** Reset the path to the statement's own expression (edit) or the prompt. */
   setPathKeep(): void {
     this.pathState = this.editMode ? { kind: 'keep' } : null;
@@ -444,10 +460,10 @@ export class SweepPanel extends FeaturePanel {
   private renderPath(): void {
     const state = this.pathState;
     if (state?.kind === 'keep') {
-      this.pathSlot.setChips([keepChip(this.keepPathLabel)]);
+      this.pathSlot.setChips([PickChips.own(this.keepPathText, this.keptPathChip, { badge: '●', removable: false })]);
       this.pathSlot.setPrompt(null);
     } else if (state?.kind === 'sketch' || state?.kind === 'curve') {
-      this.pathSlot.setChips([sourceChip(state.kind === 'curve' ? pickSource(state.pick) : state.option, { badge: '●', removable: true })]);
+      this.pathSlot.setChips([PickChips.statement(state.kind === 'curve' ? pickSource(state.pick) : state.option, { badge: '●', removable: true })]);
       this.pathSlot.setPrompt(null);
     } else if (state?.kind === 'edges') {
       this.pathSlot.setChips(this.pathEdgeChips);

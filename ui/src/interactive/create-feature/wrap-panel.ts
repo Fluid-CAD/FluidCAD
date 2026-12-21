@@ -8,6 +8,7 @@ import { ExpressionField, collectNewVariables } from '../../ui/expression-field'
 import { VariableInfo } from '../../ui/expression-core';
 import { RegionPickControl } from './region-pick-control';
 import { iconUrl } from '../../ui/icon-url';
+import type { PickSlotChip } from '../pick-slot';
 
 /** Validated form values, or the message to show when a field is invalid. */
 export type WrapValues = WrapOptionValues | { error: string };
@@ -90,9 +91,10 @@ export class WrapPanel extends FeaturePanel {
 
   /**
    * Open prefilled from an existing statement (edit mode). Both slots start
-   * on a "Current: …" chip that keeps the statement's own expression
-   * verbatim; picking another sketch (or a face, for the target) re-sources
-   * that slot, and its ✕ reverts to the kept expression. The op tabs and
+   * on the statement's own expression, kept verbatim and reading as a pick
+   * of the same sketch or face would ({@link setKeptChips}); picking another
+   * sketch (or a face, for the target) re-sources that slot, and its ✕
+   * reverts to the kept expression. The op tabs and
    * thickness edit in place.
    */
   showEdit(state: WrapOptionValues & { sketchLabel: string; faceLabel: string }): void {
@@ -108,7 +110,7 @@ export class WrapPanel extends FeaturePanel {
   /**
    * Refresh the offered sketches after a re-render, keeping the current
    * choice when the same sketch is still offered (matched by kind + source
-   * location). A choice that vanished falls back to the "Current: …" chip
+   * location). A choice that vanished falls back to the kept chip
    * in edit mode, or to the pick prompt.
    */
   setOptions(options: SketchProfileOption[]): void {
@@ -142,14 +144,25 @@ export class WrapPanel extends FeaturePanel {
   }
 
   /**
-   * The face slot's picked chip (the service owns the entity); null clears
-   * it — back to the statement's own target (edit mode), else the prompt.
+   * Edit mode: how the statement's own sketch and target face read — each
+   * the chip a pick of the same thing would wear, or null to show it as
+   * written.
    */
-  setFaceChip(label: string | null): void {
-    this.faceSlot.setChip(label);
+  setKeptChips(chips: { sketch: PickSlotChip | null; face: PickSlotChip | null }): void {
+    this.sketchSlot.setKeptChip(chips.sketch);
+    this.faceSlot.setKeptChip(chips.face);
+  }
+
+  /**
+   * The face slot's picked chip (the service owns the entity, and says how
+   * it reads); null clears it — back to the statement's own target (edit
+   * mode), else the prompt.
+   */
+  setFaceChip(chip: PickSlotChip | null): void {
+    this.faceSlot.setChip(chip);
     // A landed 3D pick moves the active state onto the face slot; clears
     // (✕, stale resets) leave whichever slot the user was working with.
-    if (label !== null) {
+    if (chip !== null) {
       this.armSlot('face');
     }
   }

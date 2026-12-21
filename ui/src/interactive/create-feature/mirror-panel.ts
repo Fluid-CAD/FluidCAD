@@ -102,7 +102,7 @@ export class MirrorPanel extends FeaturePanel {
 
   /**
    * Open prefilled from an existing statement (edit mode). The plane slot
-   * starts on a "Current: …" chip keeping the statement's own expression
+   * starts on a kept chip keeping the statement's own expression
    * verbatim (an origin-plane literal reads as the standard selection
    * itself); re-sourcing is live and a re-picked chip's ✕ reverts to the
    * kept expression. The targets slot is seeded by the service.
@@ -162,12 +162,17 @@ export class MirrorPanel extends FeaturePanel {
   }
 
   /**
-   * The plane slot's picked-face chip (the service owns the entity); null
-   * clears it — back to the statement's own plane (edit mode), else the
-   * prompt.
+   * The plane slot's picked-face chip (the service owns the entity, and
+   * says how it reads); null clears it — back to the statement's own plane
+   * (edit mode), else the prompt.
    */
-  setPlaneFaceChip(label: string | null): void {
-    this.planeSlot.setFaceChip(label);
+  setPlaneFaceChip(chip: PickSlotChip | null): void {
+    this.planeSlot.setFaceChip(chip);
+  }
+
+  /** Edit mode: how the statement's own plane reads — as a pick of the same plane or face would — or null to show it as written. */
+  setKeptPlaneChip(chip: PickSlotChip | null): void {
+    this.planeSlot.setKeptChip(chip);
   }
 
   values(): MirrorValues {

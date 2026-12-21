@@ -4,7 +4,7 @@ import {
   Mirror2DGhostRequest, ParsedFeatureStatement, SketchApplyEntity, SketchMirrorEditAxis,
 } from '../api';
 import { SketchOpSelection, SolvedOpRail, SolvedPickRail } from './sketch-op-service';
-import { keepChip } from './create-feature/sketch-profiles';
+import { PickChips } from './create-feature/pick-chips';
 import { FeatureGhostOverlay } from './create-feature/feature-ghost';
 import { PickSlotChip } from './pick-slot';
 import { SketchMirrorPanel, SketchMirrorArmedSlot } from './sketch-mirror-panel';
@@ -49,7 +49,7 @@ type ParsedSketchMirror = Extract<ParsedFeatureStatement, { feature: 'mirror' }>
  * ({@link enterEdit}), through the server synthesis rail:
  * the timeline double-click's breakpoint pauses the build just BEFORE the
  * statement (the offset edit's contract), its line slot opens on a
- * "Current: …" keep chip, and its targets seed as highlighted picks —
+ * kept chip, and its targets seed as highlighted picks —
  * untouched, they rewrite verbatim; re-picked, the whole target list
  * re-synthesizes in pick order.
  */
@@ -305,7 +305,7 @@ export class SketchMirrorService {
       // rows will name; a shape with no solver identity leaves it null and
       // the plan refuses honestly.
       this.axisPick = this.rail.picks().find(pick => pick.shapeId === shapeId) ?? null;
-      this.panel.setAxisEdgeChip(this.selection.describe(shapeId).label);
+      this.panel.setAxisEdgeChip(PickChips.written(this.selection.describe(shapeId).label));
       this.panel.setMessage(null);
       this.selection.clear();
       return;
@@ -404,7 +404,7 @@ export class SketchMirrorService {
     if (chips.length === 0 && this.editTarget) {
       const targetTexts = this.editStatement?.targetTexts ?? [];
       const label = targetTexts.length > 0 ? targetTexts.join(', ') : 'whole sketch';
-      this.panel.setTargets([keepChip(label)], 'Pick edges to re-target');
+      this.panel.setTargets([PickChips.own(label, null, { badge: '●', removable: false })], 'Pick edges to re-target');
     } else {
       this.panel.setTargets(chips, chips.length === 0 ? 'Pick sketch geometry to mirror' : null);
     }

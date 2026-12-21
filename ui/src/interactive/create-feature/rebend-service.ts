@@ -83,7 +83,7 @@ export class RebendFeatureService extends OperandRowService<never, RebendRow, Re
     };
   }
 
-  /** The statement's own unbend, as "Current: …" until the engine names it. */
+  /** The statement's own unbend, as written until the engine names it. */
   protected override seedEdit(parsed: ParsedRebend): void {
     this.panel.unbend.seedKeep(parsed.unbendText, this.editedStatement!);
   }

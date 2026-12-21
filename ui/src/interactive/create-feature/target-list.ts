@@ -2,7 +2,7 @@ import type { SketchSourceRef } from '../../api';
 import type { SceneObjectRender, SourceLocation } from '../../types';
 import type { PickSlotChip } from '../pick-slot';
 import { solidTargetForRow, solidTargetForShapeId, type SolidTargetOption } from './solid-targets';
-import { sourceChip } from './sketch-profiles';
+import { PickChips } from './pick-chips';
 
 /**
  * One chosen target: a whole-body pick resolved to its statement, or — edit
@@ -122,9 +122,7 @@ export class TargetList {
 
   /** The chip row, in pick order. */
   chips(): PickSlotChip[] {
-    return this.choices.map(choice => choice.kind === 'keep'
-      ? { label: `Current: ${choice.label}`, removable: true }
-      : sourceChip(choice.option, { removable: true }));
+    return this.choices.map(choice => PickChips.target(choice));
   }
 
   /** The chosen bodies' shape ids, for the whole-body highlight. */

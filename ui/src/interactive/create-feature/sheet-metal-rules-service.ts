@@ -7,7 +7,7 @@ import { Viewer } from '../../viewer';
 import type { FeatureDialogExit } from '../feature-dialog-registry';
 import { ApplyRunner } from './apply-runner';
 import { detachedLauncher, type FeatureLauncher } from './feature-button';
-import { refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import { SheetMetalRulesPanel } from './sheet-metal-rules-panel';
 import { SketchUISuspender } from './sketch-suspender';
 

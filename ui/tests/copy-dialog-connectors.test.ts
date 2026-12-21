@@ -48,11 +48,7 @@ if (typeof ResizeObserver === 'undefined') {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  // The name lookup asks the stubbed network: only the flange's `holes`
-  // repeat (line 8) is bound to a variable.
-  new FakeSelectionServer().install().routes.set('api/sketch-names', body => ({
-    names: body.lines.map((line: number) => (body.callee === 'repeat' && line === 8 ? 'holes' : null)),
-  }));
+  new FakeSelectionServer().install();
 });
 
 afterEach(() => {
@@ -382,7 +378,8 @@ describe('Copy dialog — connectors', () => {
       centered: false, count: 3, sweep: { mode: 'angle', value: 360 }, center: null, skip: null,
       targetTexts: ['bolt'], targetRefs: [{ line: 6, column: 15 }],
     }, { index: 7, type: 'copy-circular', expectedStatement: "copy('circular', lug.instance(1), { count: 3, angle: 360 }, bolt)" });
-    expect(text('axis-slot-1')).toContain('Current: lug.instance(1)');
+    expect(text('axis-slot-1')).toContain('lug.instance(1)');
+    expect(text('axis-slot-1')).not.toContain('Current');
     const edited = {
       id: 'edited', type: 'copy-circular', name: 'Copy', parentId: 'part', visible: true, hideChildren: true,
       sceneShapes: [], ownShapes: [], sourceLocation: target,
@@ -417,7 +414,8 @@ describe('Copy dialog — connectors', () => {
       index: 7, type: 'copy-linear',
       expectedStatement: "copy('linear', axis(e.startEdges(edge().farthest('z'))), { count: 4, offset: -200 }, bolt)",
     });
-    expect(text('axis-slot-1')).toContain('Current: axis(');
+    expect(text('axis-slot-1')).toContain('axis(');
+    expect(text('axis-slot-1')).not.toContain('Current');
     const edited = {
       id: 'edited', type: 'copy-linear', name: 'Copy', parentId: 'part', visible: true, hideChildren: true,
       sceneShapes: [], ownShapes: [], sourceLocation: target,
@@ -661,7 +659,7 @@ describe('Copy dialog — Along a repeat', () => {
     expect(hidden('axis-wrap')).toBe(false);
   });
 
-  it("takes a repeat's row into the Pattern slot, named by its variable", async () => {
+  it("takes a repeat's row into the Pattern slot, named after its feature beside its line", async () => {
     const { service, text, setKind } = mountFollow();
     service.enter();
     await vi.runAllTimersAsync();
@@ -669,7 +667,7 @@ describe('Copy dialog — Along a repeat', () => {
 
     expect(service.handleTimelinePick(followRowOf('holes'))).toBe(true);
 
-    expect(text('pattern-slot')).toContain('holes');
+    expect(text('pattern-slot')).toContain('Repeat');
     expect(text('pattern-slot')).toContain('8');
     expect(text('message')).toBe('');
   });
@@ -805,8 +803,9 @@ describe('Copy dialog — Along a repeat', () => {
 
     expect(kindSelect().value).toBe('pattern');
     expect(hidden('count-row')).toBe(true);
-    expect(text('pattern-slot')).toContain('Current: holes');
-    expect(text('targets-slot')).toContain('Current: bolt');
+    expect(text('pattern-slot')).toContain('holes');
+    expect(text('targets-slot')).toContain('bolt');
+    expect(text('pattern-slot') + text('targets-slot')).not.toContain('Current');
 
     // At the rolled-back boundary the keeps become their statements' options.
     const scene = [
@@ -818,8 +817,8 @@ describe('Copy dialog — Along a repeat', () => {
     ];
     service.handleSceneRendered(scene, 10, true);
     await vi.runAllTimersAsync();
-    expect(text('pattern-slot')).toContain('holes');
-    expect(text('pattern-slot')).not.toContain('Current');
+    expect(text('pattern-slot')).toContain('Repeat');
+    expect(text('pattern-slot')).not.toContain('holes');
 
     await apply();
     const [edit, options] = vi.mocked(api.applyCopyEdit).mock.calls.find(([, o]) => !o.preview)!;

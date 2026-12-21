@@ -1,9 +1,10 @@
-import { fetchSketchNames, GhostAxisRef, RevolveAxisRef, SourceSlotRef } from '../../api';
+import { GhostAxisRef, RevolveAxisRef, SourceSlotRef } from '../../api';
 import { SceneObjectRender } from '../../types';
 import { SelectedEntity } from '../../viewer';
 import { consumedLabel, consumerName, hasHiddenMeshes } from './consumed-option';
 import type { AxisSelection } from './axis-slot';
 import { KeptAxisSlot } from './kept-axis-slot';
+import { PickChips } from './pick-chips';
 
 /** The message when a picked axis is not offered (a line no axis() statement owns). */
 export const AXIS_UNAVAILABLE_MESSAGE =
@@ -11,6 +12,7 @@ export const AXIS_UNAVAILABLE_MESSAGE =
 
 /** An axis statement the revolve dialog can consume, by call site. */
 export type AxisOption = {
+  /** The name its feature goes by in the timeline — what its chip reads. */
   label: string;
   filePath: string;
   line: number;
@@ -44,7 +46,7 @@ export function collectAxisOptions(sceneObjects: SceneObjectRender[]): AxisOptio
     }
     const loc = obj.sourceLocation;
     options.push({
-      label: consumedLabel('Axis', consumer),
+      label: consumedLabel(PickChips.nameOf(obj, 'Axis'), consumer),
       filePath: loc.filePath,
       line: loc.line,
       column: loc.column,
@@ -54,29 +56,6 @@ export function collectAxisOptions(sceneObjects: SceneObjectRender[]): AxisOptio
   return options;
 }
 
-
-/**
- * Relabel options with the variable names their axes are bound to
- * ("ringAxis — line 3"); unbound axes keep the plain label. Resolves over
- * the live buffer server-side, so it's async — callers apply the result if
- * the dialog is still armed on the same options.
- */
-export async function labelWithAxisNames(options: AxisOption[]): Promise<AxisOption[]> {
-  if (options.length === 0) {
-    return options;
-  }
-  const names = await fetchSketchNames(options.map(o => o.line), 'axis');
-  return options.map((option, i) => {
-    const name = names[i];
-    return name ? { ...option, label: consumedLabel(name, option.consumer) } : option;
-  });
-}
-
-
-/** A stable signature for "same options" checks across async relabeling. */
-export function axisOptionsSignature(options: AxisOption[]): string {
-  return options.map(o => `${o.filePath}:${o.line}`).join('|');
-}
 
 /** Resolve a picked axis line's shape to its owning axis object; a shown consumed axis draws its hidden line. */
 export function resolveAxisByShapeId(

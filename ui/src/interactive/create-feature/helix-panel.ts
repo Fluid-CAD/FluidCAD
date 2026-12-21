@@ -8,6 +8,7 @@ import { NewVariable, ValueExpr } from '../../api';
 import { ExpressionField, collectNewVariables } from '../../ui/expression-field';
 import { VariableInfo } from '../../ui/expression-core';
 import { iconUrl } from '../../ui/icon-url';
+import type { PickSlotChip } from '../pick-slot';
 
 /** Which geometry the helix is built around — the two dialog tabs. */
 export type HelixSourceMode = 'axis' | 'face';
@@ -80,7 +81,7 @@ export class HelixPanel extends FeaturePanel {
   private endOffsetField: ExpressionField;
 
   private mode: HelixSourceMode = 'axis';
-  /** Edit mode: the source slot starts on a "Current: …" chip. */
+  /** Edit mode: the source slot starts on a kept chip. */
   private editMode = false;
 
   constructor(container: HTMLElement) {
@@ -225,7 +226,7 @@ export class HelixPanel extends FeaturePanel {
 
   /**
    * Open prefilled from an existing statement (edit mode). The source slot for
-   * the parsed mode starts on a "Current: …" chip that keeps the statement's
+   * the parsed mode starts on a kept chip that keeps the statement's
    * own expression verbatim; picking another axis/edge (or a face) re-sources
    * it, and its ✕ reverts to the kept expression. The geometry fields edit in
    * place. Switching tabs asks for a fresh pick in the other mode.
@@ -273,7 +274,7 @@ export class HelixPanel extends FeaturePanel {
    * Refresh the offered axes after a re-render, keeping the current choice
    * when the same statement is still offered (matched by source location —
    * scene ids change every render). A choice that vanished falls back to the
-   * "Current: …" chip in edit mode, or to the pick prompt. Standard-axis and
+   * kept chip in edit mode, or to the pick prompt. Standard-axis and
    * picked-edge states are scene-independent and survive as they are.
    */
   setAxisOptions(axes: AxisOption[]): void {
@@ -314,9 +315,16 @@ export class HelixPanel extends FeaturePanel {
     this.axisSlot.setConnectorOptions(connectors);
   }
 
-  /** Edit mode: the statement's own source is this connector (its sources said so); its chip shows it. */
-  setKeptConnector(option: ConnectorOption | null): void {
-    this.axisSlot.setKeptConnector(option);
+  /**
+   * Edit mode: what the statement's own source is, as its sources said — a
+   * connector (its chip shows it, and its gizmo is drawn enlarged), or what
+   * else the scene names, reading as a pick of it would (`chip`: an axis
+   * statement, an edge, a face); neither shows it as written.
+   */
+  setKeptSource(connector: ConnectorOption | null, chip: PickSlotChip | null): void {
+    this.axisSlot.setKeptConnector(connector);
+    this.axisSlot.setKeptChip(chip);
+    this.faceSlot.setKeptChip(chip);
   }
 
   /** The connector the axis slot holds in axis mode — picked, or the statement's own. */
@@ -325,19 +333,21 @@ export class HelixPanel extends FeaturePanel {
   }
 
   /**
-   * The axis slot's picked-edge chip (the service owns the entity); null
-   * clears it — back to the statement's own axis (edit mode), else the prompt.
+   * The axis slot's picked-edge chip (the service owns the entity, and says
+   * how it reads); null clears it — back to the statement's own axis (edit
+   * mode), else the prompt.
    */
-  setAxisEdgeChip(label: string | null): void {
-    this.axisSlot.setEdgeChip(label);
+  setAxisEdgeChip(chip: PickSlotChip | null): void {
+    this.axisSlot.setEdgeChip(chip);
   }
 
   /**
-   * The face slot's picked chip (the service owns the entity); null clears it
-   * — back to the statement's own face (edit mode), else the prompt.
+   * The face slot's picked chip (the service owns the entity, and says how
+   * it reads); null clears it — back to the statement's own face (edit
+   * mode), else the prompt.
    */
-  setFaceChip(label: string | null): void {
-    this.faceSlot.setChip(label);
+  setFaceChip(chip: PickSlotChip | null): void {
+    this.faceSlot.setChip(chip);
   }
 
   values(): HelixValues {

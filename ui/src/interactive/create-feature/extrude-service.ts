@@ -7,6 +7,7 @@ import { SceneObjectRender, SourceLocation, SubSelection } from '../../types';
 import { SelectedEntity, Viewer } from '../../viewer';
 import { Navbar } from '../../ui/navbar';
 import { EditSession, EditSessionInfo } from '../edit-session';
+import type { PickSlotChip } from '../pick-slot';
 import { SolidPickSelection } from '../solid-pick';
 import { ExtrudePanel } from './extrude-panel';
 import { FeatureButton } from './feature-button';
@@ -15,11 +16,12 @@ import { ApplyRunner } from './apply-runner';
 import { FeatureGhostOverlay, GhostKind } from './feature-ghost';
 import { ExtrudeTargetSlot, type ExtrudeTargetState } from './extrude-target-slot';
 import { SketchUISuspender } from './sketch-suspender';
+import { PickChips } from './pick-chips';
 import { RegionPicker } from './region-picker';
-import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import { enclosingPartLocOf, ScopeTargetList, scopePartLocation } from './scope-targets';
 import {
-  collectSketchProfiles, labelWithSketchNames, optionsSignature, resolveSketchByShapeId, resolveSketchRow,
+  collectSketchProfiles, resolveSketchByShapeId, resolveSketchRow,
   sketchProfileRef, SketchProfileOption, sketchWireShapeIds,
 } from './sketch-profiles';
 import { SurfaceProfilePicker } from './surface-profile-picker';
@@ -93,7 +95,6 @@ export class ExtrudeFeatureService {
   /** The gestures into the profile slot of a surface, and that slot as the requests name it. */
   private surfaceProfile: SurfaceProfilePicker;
   private runner: ApplyRunner<ExtrudeApplyRequest | ExtrudeEditOptions>;
-  private relabeler: OptionRelabeler<SketchProfileOption[]>;
 
   constructor(
     container: HTMLElement,
@@ -228,15 +229,6 @@ export class ExtrudeFeatureService {
         },
       },
     });
-    this.relabeler = new OptionRelabeler({
-      sign: optionsSignature,
-      load: labelWithSketchNames,
-      isArmed: () => this.armed,
-      apply: (options) => {
-        this.options = options;
-        this.panel.setOptions(options);
-      },
-    });
   }
 
   get isActive(): boolean {
@@ -356,7 +348,6 @@ export class ExtrudeFeatureService {
     if (!this.sourceProfile) {
       void this.loadEditSources();
     }
-    void this.relabeler.refresh(this.options);
     this.panel.setScopeChips(this.scope.chips());
     this.refreshHighlight();
     this.runner.schedulePreview();
@@ -399,7 +390,6 @@ export class ExtrudeFeatureService {
     this.viewer.pickSketchWires = true;
     this.panel.setOptions(this.options);
     this.syncFacePickMode();
-    void this.relabeler.refresh(this.options);
     this.panel.setScopeChips(this.scope.chips());
     this.refreshHighlight();
     this.runner.schedulePreview();
@@ -409,10 +399,10 @@ export class ExtrudeFeatureService {
   /**
    * Open the dialog over an existing extrude/cut statement (timeline
    * double-click). The session rolls the viewport back to just before the
-   * statement; the profile dropdown starts on a "Current: …" entry that
-   * keeps the statement's own profile and offers the pre-statement sketches
-   * as replacements — pickable via the dropdown, timeline rows, or wire
-   * clicks in 3D. Apply rewrites the statement in place.
+   * statement; the profile slot starts on the statement's own profile, kept
+   * as written, and offers the pre-statement sketches as replacements —
+   * pickable via timeline rows or wire clicks in 3D. Apply rewrites the
+   * statement in place.
    */
   enterEdit(
     target: FeatureEditTarget,
@@ -533,12 +523,11 @@ export class ExtrudeFeatureService {
     const seedFace = singleFace(seed);
     if (seedFace) {
       this.profileFace = seedFace;
-      this.panel.setProfileFace('Picked face');
+      this.panel.setProfileFace(this.entityChip(seedFace));
     }
     // The direction select persists across sessions — re-arm face picking
     // when the dialog reopens on "Up to face".
     this.syncFacePickMode();
-    void this.relabeler.refresh(this.options);
     this.refreshScope();
     this.runner.schedulePreview();
   }
@@ -801,7 +790,7 @@ export class ExtrudeFeatureService {
         return;
       }
       this.profileFace = toggleEntity(this.profileFace, { shapeId, sub });
-      this.panel.setProfileFace(this.profileFace ? 'Picked face' : null);
+      this.panel.setProfileFace(this.profileFace ? this.entityChip(this.profileFace) : null);
       this.panel.setMessage(this.targetIsProfileFace() ? SAME_FACE_MESSAGE : null);
       // The profile choice drives the scope's part restriction.
       this.refreshScope();
@@ -812,7 +801,7 @@ export class ExtrudeFeatureService {
       return;
     }
     this.toFaceEntity = toggleEntity(this.toFaceEntity, { shapeId, sub });
-    this.panel.setFaceChip(this.toFaceEntity ? 'Picked face' : null);
+    this.panel.setFaceChip(this.toFaceEntity ? this.entityChip(this.toFaceEntity) : null);
     // Said at the click, not only on Apply: the preview stays quiet about it.
     this.panel.setMessage(this.targetIsProfileFace() ? SAME_FACE_MESSAGE : null);
     this.refreshHighlight();
@@ -879,12 +868,23 @@ export class ExtrudeFeatureService {
   /**
    * Edit mode: what the statement's own profile is, as far as the engine
    * and the pre-statement scene say — the panel parks what a face cannot
-   * carry, and each kind refuses the profile it cannot be made from.
+   * carry, and each kind refuses the profile it cannot be made from — and
+   * how its chip and the up-to-face target's read: as picks of the same
+   * sketch and faces would.
    */
   private syncKeptProfile(): void {
     this.panel.setKeptProfile(SurfaceProfilePicker.keptKind(
       this.sourceProfiles.length > 1 ? this.sourceProfiles : this.sourceProfile, this.options, this.sceneObjects,
     ));
+    this.panel.setKeptChips({
+      profile: PickChips.kept(this.sourceProfile, this.sceneObjects, this.options),
+      toFace: PickChips.kept(this.sourceToFace, this.sceneObjects),
+    });
+  }
+
+  /** A picked face's chip: the face, on the feature it is on. */
+  private entityChip(entity: SelectedEntity): PickSlotChip {
+    return PickChips.entity(entity, this.sceneObjects);
   }
 
   /** Why the kind on show cannot be made from the statement's own profile while the dialog keeps it, or null. */
@@ -998,8 +998,8 @@ export class ExtrudeFeatureService {
 
   /**
    * The profile the ghost extrudes: the picked face — or, in the edit dialog
-   * with the "Current: …" chip kept, a face-sourced statement's own single
-   * face as the sources query resolved it — else the sketch. Null while
+   * with the statement's own profile kept, a face-sourced statement's own
+   * single face as the sources query resolved it — else the sketch. Null while
    * there is nothing to sweep.
    */
   private ghostProfileRef(): Exclude<GhostExtrudeProfileRef, { kind: 'edges' }> | null {
@@ -1095,7 +1095,7 @@ export class ExtrudeFeatureService {
   /**
    * The edit-mode apply payload: the form values plus the session fields —
    * the staleness guard, the re-sourced profile when the slot moved off its
-   * "Current: …" entry (a sketch by call site, a face as a pick with the
+   * kept entry (a sketch by call site, a face as a pick with the
    * boundary it resolves against), and the to-face target while one of those directions
    * is selected — `keep` for the statement's own target, a face pick (with
    * the boundary it resolves against) for a re-pick, the literal for

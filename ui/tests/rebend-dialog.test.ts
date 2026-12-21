@@ -187,7 +187,7 @@ describe('Rebend — editing a statement', () => {
     server.routes.set('api/feature/sources', () => ({ ok: true, feature: 'rebend', unbend: { kind: 'sketch', ...at(7, 2) } }));
     const rig = mount([TAB, FIRST, CLOSED, REBEND, LAST]);
     rig.service.enterEdit(TARGET, { feature: 'rebend', unbendText }, INFO);
-    expect(rig.chosen()).toBe(`Current: ${unbendText ?? 'the nearest unbend'}`);
+    expect(rig.chosen()).toBe(unbendText ?? 'The nearest unbend');
     await vi.advanceTimersByTimeAsync(0);
     rig.service.handleSceneRendered([TAB, FIRST, CLOSED, REBEND, LAST], 2, true);
     await preview();

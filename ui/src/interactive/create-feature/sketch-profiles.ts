@@ -1,12 +1,10 @@
-import {
-  fetchSketchNames, gotoSource, isNameLookupCallee, type ExtrudeSketchProfileRef, type NameLookupCallee,
-} from '../../api';
+import type { ExtrudeSketchProfileRef } from '../../api';
 import { shapeEdgeIndices, shapeEdgeLines, type EdgeLine } from '../../helpers/edge-chains';
 import { SceneIndex } from '../../helpers/scene-index';
 import { findActiveSketch, isCurveObject } from '../../helpers/scene-utils';
 import { SceneObjectPart, SceneObjectRender } from '../../types';
-import { PickSlotChip } from '../pick-slot';
 import { consumedLabel, consumerName } from './consumed-option';
+import { PickChips } from './pick-chips';
 
 /** A sketch or a curve a create-feature dialog can consume (profile or path). */
 export type SketchProfileOption = {
@@ -17,18 +15,9 @@ export type SketchProfileOption = {
    * `curve` is a curve of its own (a helix, a curve tool's result, a loaded
    * curve — see {@link isCurveObject}), a bare wire: offered only where a
    * wire is valid (a sweep path, a loft guide), never as a planar profile.
-   *
-   * `curve` here is the kind of source, not a statement's kind: a composite
-   * curve — whose row type and statement kind are also spelled `curve` — is
-   * one such source among the others, told apart by {@link callee}.
    */
   feature: 'sketch' | 'curve';
-  /**
-   * A curve: its row's type, which is its statement's callee where the name
-   * lookup knows one (`helix`); any other — a composite's `curve` among
-   * them — is looked up by its line alone.
-   */
-  callee?: string;
+  /** The name its feature goes by in the timeline — what its chip reads. */
   label: string;
   filePath: string;
   line: number;
@@ -100,8 +89,7 @@ export function collectWireSources(sceneObjects: SceneObjectRender[]): SketchPro
     options.push({
       kind: 'other',
       feature: 'curve',
-      callee: obj.type,
-      label: consumedLabel(obj.name || 'Curve', consumer),
+      label: consumedLabel(PickChips.nameOf(obj, 'Curve'), consumer),
       filePath: loc.filePath,
       line: loc.line,
       column: loc.column,
@@ -123,97 +111,6 @@ export function sketchProfileRef(option: SketchProfileOption): ExtrudeSketchProf
     line: option.line,
     column: option.column,
   };
-}
-
-/**
- * Relabel options with the variable names their statements are bound to
- * ("spine — line 3"); unbound statements keep the plain label. Resolves over
- * the live buffer server-side, so it's async — callers apply the result if
- * the dialog is still armed on the same options. Each option resolves
- * against its statement's callee, one fetch per callee present; a curve
- * whose callee the lookup does not name resolves as `'any'`. `lookup` is
- * the name query, the server's unless a caller brings its own.
- */
-export async function labelWithSketchNames(
-  options: SketchProfileOption[],
-  lookup: typeof fetchSketchNames = fetchSketchNames,
-): Promise<SketchProfileOption[]> {
-  if (options.length === 0) {
-    return options;
-  }
-  const names = new Array<string | null>(options.length).fill(null);
-  const byCallee = new Map<NameLookupCallee, number[]>();
-  options.forEach((option, index) => {
-    const named = option.feature === 'curve' ? option.callee : option.feature;
-    const callee: NameLookupCallee | null = isNameLookupCallee(named) ? named : option.feature === 'curve' ? 'any' : null;
-    if (callee) {
-      byCallee.set(callee, [...(byCallee.get(callee) ?? []), index]);
-    }
-  });
-  await Promise.all([...byCallee].map(async ([callee, indexes]) => {
-    const resolved = await lookup(indexes.map(i => options[i].line), callee);
-    indexes.forEach((optionIndex, i) => {
-      names[optionIndex] = resolved[i];
-    });
-  }));
-  return options.map((option, i) => {
-    const name = names[i];
-    if (!name) {
-      return option;
-    }
-    return {
-      ...option,
-      label: option.kind === 'active' ? `Last Sketch — ${name}` : consumedLabel(name, option.consumer),
-    };
-  });
-}
-
-
-/**
- * A pick chip for a source-backed option (a sketch, axis or plane): its label
- * plus a muted, right-aligned line badge that jumps to the option's source
- * line. Callers pass the badge/removable flags; the line and its jump target
- * come from the option.
- */
-export function sourceChip(
-  option: { label: string; filePath: string; line: number; column: number },
-  opts: { badge?: string; badgeMuted?: boolean; removable?: boolean } = {},
-): PickSlotChip {
-  return {
-    label: option.label,
-    badge: opts.badge,
-    badgeMuted: opts.badgeMuted,
-    removable: opts.removable,
-    line: option.line,
-    onGoto: () => gotoSource({ filePath: option.filePath, line: option.line, column: option.column }),
-  };
-}
-
-/**
- * The edit-mode keep chip for any source slot (an axis, plane, face, path):
- * the statement's own expression, kept verbatim and not removable — a re-pick
- * is undone by its ✕, never the statement's own source.
- */
-export function keepChip(text: string): PickSlotChip {
-  return { label: `Current: ${text}`, badge: '●', removable: false };
-}
-
-/**
- * The edit-mode keep chip for a sketch slot: the statement's own profile
- * expression, or a bare "(implicit)" when the statement names no sketch and
- * consumes the last one (`extrude(25)`) — there is no expression to show.
- */
-export function keepSketchChip(text: string | null): PickSlotChip {
-  return {
-    label: text === null ? 'Last Sketch (implicit)' : `Last Sketch: ${text}`,
-    badge: '●',
-    removable: false,
-  };
-}
-
-/** A stable signature for "same options" checks across async relabeling. */
-export function optionsSignature(options: SketchProfileOption[]): string {
-  return options.map(o => `${o.feature}:${o.kind}:${o.filePath}:${o.line}`).join('|');
 }
 
 /** Resolve a timeline row to the sketch it belongs to (itself or its parent). */
@@ -422,7 +319,7 @@ function toOption(
   return {
     kind,
     feature: 'sketch',
-    label: kind === 'active' ? 'Last Sketch' : 'Sketch',
+    label: PickChips.nameOf(obj, 'Sketch'),
     filePath: loc.filePath,
     line: loc.line,
     column: loc.column,
@@ -432,14 +329,9 @@ function toOption(
 
 /** A consumed sketch as an option: the consumer's display name rides along for the label. */
 function toConsumedOption(obj: SceneObjectRender, sceneObjects: SceneObjectRender[]): SketchProfileOption {
-  const name = consumerName(obj, sceneObjects) ?? 'a feature';
-  return {
-
-    ...toOption(obj, 'other', sceneObjects),
-    label: consumedLabel('Sketch', name),
-    hasGeometry: true,
-    consumer: name,
-  };
+  const option = toOption(obj, 'other', sceneObjects);
+  const consumer = consumerName(obj, sceneObjects) ?? 'a feature';
+  return { ...option, label: consumedLabel(option.label, consumer), hasGeometry: true, consumer };
 }
 
 /**

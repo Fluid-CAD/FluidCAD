@@ -161,13 +161,13 @@ describe('Unbend — a new statement', () => {
     rig.service.enter();
     await rig.click('part', 'face', 7);
     expect(rig.allOn()).toBe(false);
-    expect(rig.chips('bends')).toEqual(['Picked face']);
+    expect(rig.chips('bends')).toEqual(['Face · Flange 1']);
     // An edge is no bend's face: the row takes none.
     await rig.click('part', 'edge', 3);
-    expect(rig.chips('bends')).toEqual(['Picked face']);
+    expect(rig.chips('bends')).toEqual(['Face · Flange 1']);
     rig.service.dialogPanel.armRow('fixed');
     await rig.click('part', 'face', 0);
-    expect(rig.chips('fixed')).toEqual(['Picked face']);
+    expect(rig.chips('fixed')).toEqual(['Face · Flange 1']);
     await preview();
     expect(lastGhost()).toEqual({
       feature: 'unbend', bends: [{ shapeId: 'part', index: 7 }], all: false, fixed: { shapeId: 'part', index: 0 },
@@ -232,9 +232,9 @@ describe('Unbend — editing a statement', () => {
     const rig = await open();
     expect(rig.panelText()).toContain('Edit unbend');
     expect(rig.allOn()).toBe(false);
-    expect(rig.chips('bends')).toEqual(['Picked face']);
+    expect(rig.chips('bends')).toEqual(['Face · Flange 1']);
     expect(rig.el('bends-slot').querySelector('[title="fg.bendFaces(0)"]')).not.toBeNull();
-    expect(rig.chips('fixed')).toEqual(['Current: tb.endFaces(0)']);
+    expect(rig.chips('fixed')).toEqual(['Face · Flange 1']);
     expect(lastGhost()).toEqual({
       feature: 'unbend', bends: [{ shapeId: 'part', index: 7 }], all: false, fixed: { shapeId: 'part', index: 0 },
       exclude: { filePath: FILE, line: 8 },

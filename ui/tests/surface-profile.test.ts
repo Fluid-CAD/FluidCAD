@@ -159,7 +159,7 @@ describe('SurfaceProfileSlot — the selection made before the tool was opened',
     const r = rig();
     expect(r.slot.open([edge(4), edge(6), edge(4)]).kind).toBe('surface');
     expect(r.slot.held()).toEqual({ kind: 'edges', entities: [edge(4), edge(6)] });
-    expect(r.chips()).toEqual(['Picked edge', 'Picked edge']);
+    expect(r.chips()).toEqual(['Edge · Extrude 1', 'Edge · Extrude 1']);
     // One edge alone is a profile too — unless the dialog may mean it for a slot of its own.
     expect(r.slot.open([edge(4)]).kind).toBe('surface');
     expect(r.slot.held()).toEqual({ kind: 'edges', entities: [edge(4)] });
@@ -261,10 +261,10 @@ describe('SurfaceProfileSlot — what a click takes', () => {
   it('joins a pick to the sketch that came over from Solid, which its chip takes back off', () => {
     const r = rig();
     r.slot.showKind('surface');
-    expect(r.chips()).toEqual(['Last Sketch']);
+    expect(r.chips()).toEqual(['Sketch 2']);
     r.slot.takeClick('br-wire', edge(0, 'br-wire').sub);
     expect(r.slot.held()).toEqual(several(rowOf('sk2'), rowOf('br')));
-    expect(r.chips()).toEqual(['Last Sketch', 'Bridge 1']);
+    expect(r.chips()).toEqual(['Sketch 2', 'Bridge 1']);
     r.removeChip(0);
     expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('br') });
   });
@@ -276,14 +276,14 @@ describe('SurfaceProfileSlot — what a click takes', () => {
     expect(r.slot.held()).toEqual({ kind: 'edges', entities: [edge(4)] });
     r.slot.takeClick('box-solid', edge(5).sub);
     expect(r.slot.held()).toEqual({ kind: 'edges', entities: [edge(4), edge(5)] });
-    expect(r.chips()).toEqual(['Picked edge', 'Picked edge']);
+    expect(r.chips()).toEqual(['Edge · Extrude 1', 'Edge · Extrude 1']);
 
     // A whole object joins the edges, and a group of edges joins them all.
     r.slot.takeClick('br-wire', edge(0, 'br-wire').sub);
     expect(r.slot.held()).toEqual(several(edge(4), edge(5), rowOf('br')));
     expect(r.slot.takeMembers([edge(1), edge(5), edge(2)])).toBe('taken');
     expect(r.slot.held()).toEqual(several(edge(4), edge(5), rowOf('br'), edge(1), edge(2)));
-    expect(r.chips()).toEqual(['Picked edge', 'Picked edge', 'Bridge 1', 'Picked edge', 'Picked edge']);
+    expect(r.chips()).toEqual(['Edge · Extrude 1', 'Edge · Extrude 1', 'Bridge 1', 'Edge · Extrude 1', 'Edge · Extrude 1']);
   });
 
   it('takes no face, and a timeline row only of a sketch or a curve', () => {
@@ -361,7 +361,7 @@ describe('SurfaceProfileSlot — single edges of a sketch', () => {
 
     expect(r.slot.takeClick('tail-wire', { type: 'sketch', index: 0 })).toBe('taken');
     expect(r.slot.held()).toEqual(entity('tail', 'sk'));
-    expect(r.chips()).toEqual(['Line · Sketch']);
+    expect(r.chips()).toEqual(['Line · Sketch 1']);
     expect(r.slot.highlight()).toEqual({ entities: [], wireIds: ['tail-wire'], shapeIds: [] });
 
     expect(r.slot.takeRow(rowOf('arc'))).toBe('taken');
@@ -439,7 +439,7 @@ describe('SurfaceProfileSlot — single edges of a sketch', () => {
     const r = rig();
     r.slot.seedKeep(['s.geometries.l1', 'br'], 'surface');
     r.slot.setKeepSources([{ kind: 'sketch', ...at(3) }, { kind: 'sketch', ...at(7, 11) }]);
-    expect(r.chips()).toEqual(['Current: s.geometries.l1', 'Current: br']);
+    expect(r.chips()).toEqual(['Line · Sketch 1', 'Bridge 1']);
     expect(r.slot.highlight().wireIds).toEqual(['tail-wire', 'br-wire']);
 
     r.slot.setEdgePicking(true);
@@ -449,7 +449,7 @@ describe('SurfaceProfileSlot — single edges of a sketch', () => {
       objects: [rowOf('tail'), rowOf('br'), rowOf('arc')], entities: [],
     });
     r.slot.takeClick('tail-wire', { type: 'sketch', index: 0 });
-    expect(r.chips()).toEqual(['Bridge 1', 'Arc · Last Sketch']);
+    expect(r.chips()).toEqual(['Bridge 1', 'Arc · Sketch 2']);
   });
 });
 
@@ -459,7 +459,7 @@ describe('SurfaceProfileSlot — switching kinds', () => {
     expect(r.sketches.selectedOption()).toMatchObject({ kind: 'active', line: 9 });
     r.slot.showKind('surface');
     expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('sk2') });
-    expect(r.chips()).toEqual(['Last Sketch']);
+    expect(r.chips()).toEqual(['Sketch 2']);
   });
 
   it('carries a sketch picked under Surface back into Solid: the first of several the slot holds', () => {
@@ -501,12 +501,12 @@ describe('SurfaceProfileSlot — switching kinds', () => {
 
   it('parks a face under Solid: Surface gets no profile from it, and a sketch picked there does not displace it', () => {
     const r = rig();
-    r.sketches.selectFace('Picked face');
+    r.sketches.selectFace({ label: 'Face · Extrude 1' });
     r.slot.showKind('surface');
     expect(r.slot.held()).toEqual({ kind: 'empty' });
     r.slot.takeClick('tail-wire', { type: 'sketch', index: 0 });
     r.slot.showKind('solid');
-    expect(r.sketches.profileSelection()).toEqual({ kind: 'face', label: 'Picked face' });
+    expect(r.sketches.profileSelection()).toEqual({ kind: 'face', chip: { label: 'Face · Extrude 1' } });
   });
 
   it('carries a sketch with nothing drawn yet, as the solid slot shows it', () => {
@@ -524,7 +524,7 @@ describe('SurfaceProfileSlot — an edit', () => {
     r.sketches.seedKeep('br');
     r.slot.seedKeep('br', 'surface');
     expect(r.shown()).toEqual({ sketch: false, surface: true });
-    expect(r.chips()).toEqual(['Current: br']);
+    expect(r.chips()).toEqual(['br']);
     expect(r.slot.held()).toEqual({ kind: 'keep', source: null });
 
     const source: SourceSlotRef = { kind: 'sketch', ...at(7, 11) };
@@ -546,7 +546,7 @@ describe('SurfaceProfileSlot — an edit', () => {
   it('opens on a chip per argument of a statement with several, and answers what each resolved to', () => {
     const r = rig();
     r.slot.seedKeep(['s', 'br', 'e.endEdges()'], 'surface');
-    expect(r.chips()).toEqual(['Current: s', 'Current: br', 'Current: e.endEdges()']);
+    expect(r.chips()).toEqual(['s', 'br', 'e.endEdges()']);
     expect(r.slot.held()).toEqual({ kind: 'keep', source: null });
     expect(r.slot.keptSources()).toEqual([]);
 
@@ -564,7 +564,7 @@ describe('SurfaceProfileSlot — an edit', () => {
   it('names an argument written nowhere as the last sketch', () => {
     const r = rig();
     r.slot.seedKeep(null, 'surface');
-    expect(r.chips()).toEqual(['Current: the last sketch']);
+    expect(r.chips()).toEqual(['the last sketch']);
   });
 
   it('starts from the edges a kept selection resolved to: a click on one takes it off', () => {
@@ -606,7 +606,7 @@ describe('SurfaceProfilePicker — gestures', () => {
     r.picker.handleSketchPick('tail-wire');
     expect(r.slot.held()).toEqual({ kind: 'object', row: rowOf('sk', scene(true)) });
     expect(r.picker.handleTimelinePick(rowOf('sk2', scene(true)))).toBe(true);
-    expect(r.heard.refusals).toEqual(['Nothing is drawn in "Last Sketch" yet.']);
+    expect(r.heard.refusals).toEqual(['Nothing is drawn in "Sketch 2" yet.']);
   });
 
   it('takes a sketch\'s or a curve\'s timeline row, and leaves any other row to the timeline', () => {
@@ -831,7 +831,7 @@ describe('SurfaceProfilePicker — the requests', () => {
       r.slot.seedKeep(['s.geometries.l1', 'br', 'weird(expr)'], 'surface');
       r.slot.setKeepSources([{ kind: 'sketch', ...at(3) }, { kind: 'sketch', ...at(7, 11) }, { kind: 'opaque' }]);
       r.removeChip(1);
-      expect(r.chips()).toEqual(['s.geometries.l1', 'weird(expr)']);
+      expect(r.chips()).toEqual(['Line · Sketch 1', 'weird(expr)']);
       expect(r.picker.editRequest(VALUES, r.session)).toMatchObject({
         before: undefined,
         profile: { mode: 'curves', picks: [{ kind: 'verbatim', sourceIndex: 0 }, { kind: 'verbatim', sourceIndex: 2 }] },

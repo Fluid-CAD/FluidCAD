@@ -14,12 +14,13 @@ import { ColorPanel, ColorPaintMode } from './color-panel';
 import { ColorValues } from './color-values';
 import { FeatureButton } from './feature-button';
 import { ApplyRunner } from './apply-runner';
-import { refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import { SketchUISuspender } from './sketch-suspender';
 import { BODY_KINDS } from '../../helpers/scene-utils';
 import { collectSolidTargets, solidTargetForRow, solidTargetForShapeId, SolidTargetOption } from './solid-targets';
-import { collectSketchProfiles, sourceChip } from './sketch-profiles';
-import { mergeUniqueEntities } from '../../helpers/entities';
+import { PickChips } from './pick-chips';
+import { collectSketchProfiles } from './sketch-profiles';
+import { mergeUniqueEntities, type SelectionChipRow } from '../../helpers/entities';
 import { iconUrl } from '../../ui/icon-url';
 
 /** What the seeding hook hands over when the dialog arms. */
@@ -63,7 +64,7 @@ export class ColorFeatureService {
   /** The Face tab's picks (chains included, for `.withTangents()` and loop selectors). */
   private faces = new PickSelection();
   /** The Face tab's chip rows, one per plain pick, a chain as one row. */
-  private faceRows: { label: string; members: SelectedEntity[] }[] = [];
+  private faceRows: SelectionChipRow[] = [];
   private sceneSketchActive = false;
   private sketchUI: SketchUISuspender;
   /** The shared whole-solid highlight (the Shape tab's viewport echo). */
@@ -807,12 +808,6 @@ export class ColorFeatureService {
     }
   }
 
-  private faceLabel(shapeId: string): string {
-    const owner = this.viewer.currentSceneObjects.find(o =>
-      o.sceneShapes?.some(s => s.shapeId === shapeId));
-    return owner?.name ? `Face — ${owner.name}` : 'Face';
-  }
-
   /** Repaint the shown tab's chips and the viewport tint, then re-preview the statement. */
   private refresh(): void {
     if (!this.armed) {
@@ -823,17 +818,12 @@ export class ColorFeatureService {
       // chain as a single chip — its ✕ removes the chain like a viewport
       // click on a member would.
       this.faceRows = this.faces.chipRows();
-      this.panel.setFaces(this.faceRows.map(row => ({
-        label: row.members.length === 1 ? this.faceLabel(row.members[0].shapeId) : row.label,
-        removable: true,
-      })));
+      this.panel.setFaces(this.faceRows.map(row => PickChips.row(row, this.viewer.currentSceneObjects, { removable: true })));
       if (this.faces.isEmpty && !this.editTarget) {
         this.panel.expression.hide();
       }
     } else {
-      this.panel.setTargets(this.targets.map(target => target.kind === 'keep'
-        ? { label: `Current: ${target.label}`, removable: true }
-        : sourceChip(target.option, { removable: true })));
+      this.panel.setTargets(this.targets.map(target => PickChips.target(target)));
     }
     this.syncHighlight();
     this.syncExpressionPrefix();

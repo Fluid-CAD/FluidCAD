@@ -5,7 +5,7 @@ import {
   SketchApplyEntity, SketchCopyAxis, SketchCopyEditAxis, sketchGhostScope, ValueExpr,
 } from '../api';
 import { SketchOpScope, SketchOpSelection, SolvedPickRail } from './sketch-op-service';
-import { keepChip } from './create-feature/sketch-profiles';
+import { PickChips } from './create-feature/pick-chips';
 import { FeatureGhostOverlay } from './create-feature/feature-ghost';
 import { PickSlotChip } from './pick-slot';
 import { SketchCopyDirection, SketchCopyPanel, SketchCopyArmedSlot } from './sketch-copy-panel';
@@ -32,7 +32,7 @@ export type ParsedSketchCopy = Extract<ParsedFeatureStatement, { feature: 'copy'
  * The same dialog edits an existing statement in place ({@link enterEdit}):
  * the timeline double-click's breakpoint pauses the build just BEFORE the
  * statement (the offset edit's contract), its options seed the fields, its
- * axis slots open on "Current: …" keep chips, and its targets seed as
+ * axis slots open on kept chips, and its targets seed as
  * highlighted picks — untouched, they rewrite verbatim; re-picked, the whole
  * target list re-synthesizes in pick order.
  */
@@ -288,7 +288,7 @@ export class SketchCopyService {
     if (ids.length > 0) {
       const shapeId = ids[ids.length - 1];
       this.axisEntities.set(direction, shapeId);
-      this.panel.setAxisEdgeChip(direction, this.selection.describe(shapeId).label);
+      this.panel.setAxisEdgeChip(direction, PickChips.written(this.selection.describe(shapeId).label));
       this.panel.setMessage(null);
       this.selection.clear();
       return;
@@ -337,7 +337,7 @@ export class SketchCopyService {
     if (chips.length === 0 && this.editTarget) {
       const targetTexts = this.editStatement?.targetTexts ?? [];
       const label = targetTexts.length > 0 ? targetTexts.join(', ') : 'whole sketch';
-      this.panel.setTargets([keepChip(label)], 'Pick edges to re-target');
+      this.panel.setTargets([PickChips.own(label, null, { badge: '●', removable: false })], 'Pick edges to re-target');
     } else {
       this.panel.setTargets(chips, chips.length === 0 ? 'Pick sketch geometry to copy' : null);
     }

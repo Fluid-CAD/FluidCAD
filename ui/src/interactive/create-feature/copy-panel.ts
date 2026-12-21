@@ -423,7 +423,7 @@ export class CopyPanel extends FeaturePanel {
 
   /**
    * Open prefilled from an existing statement (edit mode). The axis slots
-   * start on "Current: …" chips that keep the statement's own expressions
+   * start on kept chips that keep the statement's own expressions
    * verbatim (per direction, by position); re-sourcing is live and a
    * re-picked chip's ✕ reverts to the kept expression. Fields the statement
    * doesn't carry (a kind switch reveals them) seed with the create
@@ -494,9 +494,15 @@ export class CopyPanel extends FeaturePanel {
     }
   }
 
-  /** Edit mode: a direction's own axis is this connector (its sources said so); its chip shows it. */
-  setKeptConnector(direction: CopyDirection, option: ConnectorOption | null): void {
-    this.axisSlots.get(direction)!.setKeptConnector(option);
+  /**
+   * Edit mode: what a direction's own axis is, as its sources said — a
+   * connector (its chip shows it), or what else the scene names, reading as
+   * a pick of it would (`chip`); neither shows it as written.
+   */
+  setKeptAxis(direction: CopyDirection, connector: ConnectorOption | null, chip: PickSlotChip | null): void {
+    const slot = this.axisSlots.get(direction)!;
+    slot.setKeptConnector(connector);
+    slot.setKeptChip(chip);
   }
 
   /** The connector a direction's axis slot holds — picked, or the statement's own. */
@@ -577,11 +583,11 @@ export class CopyPanel extends FeaturePanel {
   }
 
   /**
-   * A direction's picked-edge chip (the service owns the entity); null
-   * clears it back to the prompt.
+   * A direction's picked-edge chip (the service owns the entity, and says
+   * how it reads); null clears it back to the prompt.
    */
-  setAxisEdgeChip(direction: CopyDirection, label: string | null): void {
-    this.axisSlots.get(direction)!.setEdgeChip(label);
+  setAxisEdgeChip(direction: CopyDirection, chip: PickSlotChip | null): void {
+    this.axisSlots.get(direction)!.setEdgeChip(chip);
   }
 
   values(): CopyValues {

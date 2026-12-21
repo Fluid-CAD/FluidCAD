@@ -1,5 +1,6 @@
 import type { EndInputRef, EndSourceSlotRef } from '../../api';
 import type { SelectedEntity } from '../../viewer';
+import type { PickSlotChip } from '../pick-slot';
 import { EntitySlotControl } from './entity-slot';
 import type { HandingControl } from './operand-row-panel';
 
@@ -14,8 +15,8 @@ export type PositionOnly = 'corner' | 'point';
 export type EndPick = {
   /** What Apply sends: an edge's start or end, or a vertex (a corner, a point, a sketch edge's end). */
   input: EndInputRef;
-  /** The chip: "Edge end", "Corner", "Sketch point". */
-  label: string;
+  /** The chip: what the end is (`Edge end`, `Corner`, `Point`) on the feature it is on. */
+  chip: PickSlotChip;
   /** The end offers its position only, so it is met at Position whatever the row's continuity said; null when it has a direction. */
   positionOnly: PositionOnly | null;
   /** What it lights: the edge and the dot at its end, or the vertex. */
@@ -25,8 +26,8 @@ export type EndPick = {
 /**
  * A dialog row that holds one curve end (Bridge's From and To): the start
  * or the end of an edge, or a point. It shows the pick as a chip, an edit's
- * own end as a "Current: …" chip (`a.end()`), or its prompt while it holds
- * neither. The chip's ✕ drops the pick, back to the edit's own end or the
+ * own end — as a pick of the same end would read once the engine says what
+ * it is, else as written (`a.end()`) — or its prompt while it holds neither. The chip's ✕ drops the pick, back to the edit's own end or the
  * prompt.
  *
  * It owns what it holds, never the viewer: the service's {@link EndRow}
@@ -80,7 +81,7 @@ export class EndSlotControl implements HandingControl {
   /** The row takes `pick`, in place of what it held. */
   take(pick: EndPick): void {
     this.picked = pick;
-    this.slot.setChip(pick.label);
+    this.slot.setChip(pick.chip);
     this.onHeldChange?.();
   }
 
@@ -94,7 +95,7 @@ export class EndSlotControl implements HandingControl {
     this.onHeldChange?.();
   }
 
-  /** Edit mode: the statement's own end as a "Current: …" chip, nothing picked. */
+  /** Edit mode: the statement's own end, kept as written, nothing picked. */
   seedKeep(text: string): void {
     this.picked = null;
     this.keepText = text;
@@ -103,9 +104,14 @@ export class EndSlotControl implements HandingControl {
     this.onHeldChange?.();
   }
 
-  /** What the engine resolved the statement's own end to — the preview stands on it and the highlight lights it. */
-  setKeptSource(source: EndSourceSlotRef | null): void {
+  /**
+   * What the engine resolved the statement's own end to — the preview stands
+   * on it and the highlight lights it — and how its chip reads for it: as a
+   * pick of the same end would (`chip`), or as written (null).
+   */
+  setKeptSource(source: EndSourceSlotRef | null, chip: PickSlotChip | null): void {
     this.kept = source;
+    this.slot.setKeptChip(chip);
   }
 
   setArmed(armed: boolean): void {

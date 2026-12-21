@@ -18,6 +18,7 @@ import { SectionArrow } from './section-arrow';
 import { closeSectionMenu, showSectionMenu } from './section-menu';
 import { SectionPanel } from './section-panel';
 import { collectSectionRows, sectionSpecOf, type SectionRow } from './section-rows';
+import { PickChips } from '../create-feature/pick-chips';
 
 export type SectionViewHooks = {
   /** The dialog is opening — close every other feature dialog. */
@@ -427,7 +428,7 @@ export class SectionViewService {
       return;
     }
     this.planeFaceEntity = toggleEntity(this.planeFaceEntity, { shapeId, sub });
-    this.panel.setPlaneFaceChip(this.planeFaceEntity ? 'Picked face' : null);
+    this.panel.setPlaneFaceChip(this.planeFaceEntity ? PickChips.entity(this.planeFaceEntity, this.viewer.currentSceneObjects) : null);
     this.panel.setMessage(null);
     this.refreshHighlight();
   }

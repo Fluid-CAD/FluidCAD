@@ -1,8 +1,8 @@
 import type { ApplyFeatureEntity, GhostAxisRef, SourceSlotRef } from '../../api';
 
 /**
- * A kept "Current: …" axis chip as the feature-sources query resolved the
- * edited statement's own axis argument — what an edit dialog's ghost draws in
+ * A kept axis chip as the feature-sources query resolved the edited
+ * statement's own axis argument — what an edit dialog's ghost draws in
  * its place. An `axis()` statement resolves by call site; the bare
  * `axis(<edge>)` an edge pick writes inline resolves to that edge on the
  * rolled-back solid; a connector (`bolt`, `bolt.instance(2)`) to its site,

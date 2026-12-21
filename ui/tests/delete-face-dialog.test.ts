@@ -288,13 +288,13 @@ describe('the Delete face dialog — picks', () => {
     rig.click(face(2));
     rig.click(face(0, 'sheet-surface'));
     rig.click(face(1, 'ribbon-surface'));
-    expect(rig.chips()).toEqual(['Picked face', 'Picked face', 'Picked face']);
+    expect(rig.chips()).toEqual(['Face · Box 1', 'Face · Extrude 2', 'Face · Extrude 3']);
     // An edge is no face; the row stays armed for more.
     rig.click(edge(4));
     expect(rig.chips()).toHaveLength(3);
     // A click on what it holds takes it back off.
     rig.click(face(2));
-    expect(rig.chips()).toEqual(['Picked face', 'Picked face']);
+    expect(rig.chips()).toEqual(['Face · Extrude 2', 'Face · Extrude 3']);
 
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
@@ -326,7 +326,7 @@ describe('the Delete face dialog — picks', () => {
     service.enter();
     click(face(6));
     await service.handleDoubleClick('box-solid', face(6).sub);
-    expect(chips()).toEqual(['Picked face', 'Picked face', 'Picked face']);
+    expect(chips()).toEqual(['Face · Box 1', 'Face · Box 1', 'Face · Box 1']);
 
     const right = mount();
     right.service.enter();
@@ -341,7 +341,7 @@ describe('the Delete face dialog — picks', () => {
   it('fills Faces from a selection of faces made before it opened, all of it or none', () => {
     const faces = mount(scene(), { onEnter: () => ({ seed: [face(2), face(3), face(0, 'sheet-surface')] }) });
     faces.service.enter();
-    expect(faces.chips()).toEqual(['Picked face', 'Picked face', 'Picked face']);
+    expect(faces.chips()).toEqual(['Face · Box 1', 'Face · Box 1', 'Face · Extrude 2']);
 
     const mixed = mount(scene(), { onEnter: () => ({ seed: [face(2), edge(4)] }) });
     mixed.service.enter();
@@ -492,7 +492,7 @@ describe('editing a delete face', () => {
   it('reopens on one kept chip per face argument and the mode as written, previewing the faces as they were', async () => {
     const rig = await openEdit();
     expect(rig.panel().textContent).toContain('Edit delete face');
-    expect(rig.chips()).toEqual(['box.endFaces()']);
+    expect(rig.chips()).toEqual(['Face · Box 1']);
     expect(rig.chosen()).toEqual(['Leave open']);
     expect(server.bodies('api/feature/sources')).toEqual([{ before: BOUNDARY }]);
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [face(1)] });
@@ -579,9 +579,9 @@ describe('editing a delete face', () => {
     const NONE = { facesTexts: [], facesRefs: [], facesArg: '' };
     const SELECTION_SOURCES = { ok: true, feature: 'delete-face', faces: [{ kind: 'entities', entities: [face(1), face(2)] }] };
 
-    it('reopens on "Current: last selection", lit and previewed as the selection, and keeps it on Apply', async () => {
+    it('reopens on "Last selection", lit and previewed as the selection, and keeps it on Apply', async () => {
       const rig = await openEdit({ ...NONE, mode: 'heal' }, SELECTION_SOURCES);
-      expect(rig.chips()).toEqual(['Current: last selection']);
+      expect(rig.chips()).toEqual(['Last selection']);
       expect(rig.highlights.at(-1)).toMatchObject({ entities: [face(1), face(2)] });
       expect(server.bodies('api/feature-ghost').at(-1)).toMatchObject({ faces: boxFaces(1, 2), mode: 'heal', exclude: EXCLUDE });
 
@@ -596,7 +596,7 @@ describe('editing a delete face', () => {
     it('starts a pick from the selection, and sends the faces as picks once the user changed them', async () => {
       const rig = await openEdit({ ...NONE, mode: 'heal' }, SELECTION_SOURCES);
       rig.click(face(3));
-      expect(rig.chips()).toEqual(['Picked face', 'Picked face', 'Picked face']);
+      expect(rig.chips()).toEqual(['Face · Box 1', 'Face · Box 1', 'Face · Box 1']);
       rig.apply();
       await vi.advanceTimersByTimeAsync(0);
       expect(applies().at(-1)).toEqual({ ...EDIT, before: BOUNDARY, faces: boxFaces(1, 2, 3) });

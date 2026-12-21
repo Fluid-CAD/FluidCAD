@@ -87,7 +87,7 @@ export class UnbendPanel extends OperandRowPanel<never, UnbendRow> {
         <div data-role="fixed-slot"></div>
       `,
     });
-    const bends = new BendFacesRow(this.role('bends-slot'), BENDS_WORDS, { keptAsPicks: true, facesOnly: true });
+    const bends = new BendFacesRow(this.role('bends-slot'), BENDS_WORDS, { facesOnly: true });
     bends.onTaken = () => this.setAll(false);
     this.bends = this.armable('bends', bends);
     this.fixed = this.armable('fixed', new FixedFaceRow(this.role('fixed-slot')));

@@ -195,7 +195,7 @@ export class FlangePanel extends OperandRowPanel<never, FlangeRow> {
     ]);
     this.tabs.onChange = () => this.onChange?.();
 
-    this.edge = this.armable('edge', new FlangeEdgeRow(this.role('edge-slot'), undefined, { keptAsPicks: true }));
+    this.edge = this.armable('edge', new FlangeEdgeRow(this.role('edge-slot')));
     this.target = this.armable('target', new FlangeTargetRow(this.role('target-slot'), viewer));
 
     this.endTabs = new ChoiceTabs<FlangeEndType>(this.role('end-tabs'), [

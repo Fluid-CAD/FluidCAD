@@ -1,6 +1,6 @@
-import { fetchSketchNames } from '../../api';
 import { SceneObjectRender } from '../../types';
 import { consumedLabel, consumerName } from './consumed-option';
+import { PickChips } from './pick-chips';
 
 /** The message when a picked plane cannot back the slot (not a plane()). */
 export const PLANE_UNAVAILABLE_MESSAGE =
@@ -8,6 +8,7 @@ export const PLANE_UNAVAILABLE_MESSAGE =
 
 /** An existing plane feature a new plane can use as a base. */
 export type PlaneOption = {
+  /** The name its feature goes by in the timeline — what its chip reads. */
   label: string;
   filePath: string;
   line: number;
@@ -108,7 +109,7 @@ export function collectPlaneOptions(sceneObjects: SceneObjectRender[]): PlaneOpt
     }
     const consumer = consumerName(obj, sceneObjects);
     byLine.set(key, {
-      label: consumedLabel('Plane', consumer),
+      label: consumedLabel(PickChips.nameOf(obj, 'Plane'), consumer),
       filePath: loc.filePath,
       line: loc.line,
       column: loc.column,
@@ -118,29 +119,6 @@ export function collectPlaneOptions(sceneObjects: SceneObjectRender[]): PlaneOpt
   return [...byLine.values()];
 }
 
-
-/**
- * Relabel options with the variable names their planes are bound to
- * ("top — line 3"); unbound planes keep the plain label. Resolves over the
- * live buffer server-side, so it's async — callers apply the result if the
- * dialog is still armed on the same options.
- */
-export async function labelWithPlaneNames(options: PlaneOption[]): Promise<PlaneOption[]> {
-  if (options.length === 0) {
-    return options;
-  }
-  const names = await fetchSketchNames(options.map(o => o.line), 'plane');
-  return options.map((option, i) => {
-    const name = names[i];
-    return name ? { ...option, label: consumedLabel(name, option.consumer) } : option;
-  });
-}
-
-
-/** A stable signature for "same options" checks across async relabeling. */
-export function planeOptionsSignature(options: PlaneOption[]): string {
-  return options.map(o => `${o.filePath}:${o.line}`).join('|');
-}
 
 /** Resolve a timeline row to a plane feature (planes have no child rows). */
 export function resolvePlaneRow(obj: SceneObjectRender): SceneObjectRender | undefined {

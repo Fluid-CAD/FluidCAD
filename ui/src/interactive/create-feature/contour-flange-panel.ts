@@ -173,7 +173,7 @@ export class ContourFlangePanel extends OperandRowPanel<never, ContourFlangeRow>
       label: 'Edges',
       prompt: 'Optional — pick edges of a wall to run the profile along',
       notAWall: 'A contour flange runs along a wall of a sheet metal part — pick an edge of one.',
-    }, { keptAsPicks: true }));
+    }));
 
     this.directionSelect = this.role('direction');
     this.directionSelect.addEventListener('change', () => {

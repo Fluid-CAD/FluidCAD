@@ -171,7 +171,7 @@ export class HemPanel extends OperandRowPanel<never, HemRow> {
       label: 'Edge',
       prompt: 'Pick edges of a wall — double-click for its outline',
       notAWall: 'A hem folds back a wall of a sheet metal part — pick an edge of one.',
-    }, { keptAsPicks: true }));
+    }));
 
     this.typeTabs = new ChoiceTabs<HemType>(this.role('type-tabs'), [
       { key: 'closed', label: 'Closed', pictogram: HEM_TYPE_PICTOGRAMS.closed, title: 'Folded flat over the wall, the rules’ minimal gap from it' },

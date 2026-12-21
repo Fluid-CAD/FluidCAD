@@ -828,7 +828,7 @@ export type GhostCurveProfileRef =
  * Where an up-to-face extrude ends, as the ghost endpoint resolves it: the
  * `'first-face'` / `'last-face'` literal the statement writes, or a picked
  * face by its viewport address on the rendered (edit mode: rolled-back)
- * scene. A kept "Current: …" target travels only once the sources query has
+ * scene. A kept target travels only once the sources query has
  * resolved it to such a pick — see `ExtrudeTargetSlot`.
  */
 export type GhostExtrudeTargetRef =
@@ -5823,7 +5823,7 @@ export type FeatureSourcesResult =
    * statement by the call that built it — the order of the parsed
    * `facesTexts`. A statement of no faces (the `select(…)` before it) has
    * one slot, the selection, and empty parsed lists: the row shows
-   * "Current: last selection". The mode is read off the parsed statement.
+   * "Last selection". The mode is read off the parsed statement.
    */
   | { ok: true; feature: 'delete-face'; faces: SourceSlotRef[] }
   | { ok: true; feature: 'shell' | 'fillet' | 'chamfer'; selection: SourceSlotRef }

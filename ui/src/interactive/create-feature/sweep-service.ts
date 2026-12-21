@@ -4,7 +4,7 @@ import {
   SelectionGroupKind, SourceSlotRef, SweepApplyOptions, SweepEditOptions, SweepGhostRequest,
   SweepOptionValues, SweepPathRef,
 } from '../../api';
-import { mergeUniqueEntities } from '../../helpers/entities';
+import { mergeUniqueEntities, type SelectionChipRow } from '../../helpers/entities';
 import { EditSession, EditSessionInfo } from '../edit-session';
 import { expandDoubleClick } from '../pick-expansion';
 import { PickSelection } from '../pick-selection';
@@ -20,10 +20,10 @@ import { FeatureGhostOverlay, GhostKind } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
 import { RegionPicker } from './region-picker';
-import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import { enclosingPartLocOf, ScopeTargetList, scopePartLocation } from './scope-targets';
 import {
-  collectWireSources, labelWithSketchNames, optionsSignature, resolveWireByShapeId,
+  collectWireSources, resolveWireByShapeId,
   resolveWireRow, SketchProfileOption, sketchWireShapeIds,
 } from './sketch-profiles';
 import { curveEntities, OperandOptions } from './operand-options';
@@ -32,6 +32,7 @@ import { PICKED_EDGES_RESET } from './surface-profile-slot';
 import type { ProfileDialogSeed } from './profile-kind';
 import { iconUrl } from '../../ui/icon-url';
 import { hasSolid, hasSurface } from '../../helpers/scene-utils';
+import { PickChips } from './pick-chips';
 
 /**
  * The Sweep dialog on the create rails: a profile sketch swept along a path.
@@ -87,7 +88,7 @@ export class SweepFeatureService {
   /** What a click on a curve means for the path: the rule every curve row shares, a curve of an object of several among it. */
   private readonly pathCurves = new OperandOptions('curve', { label: 'Path' });
   /** The rendered path chip rows — chip index to pick members. */
-  private pathChipRows: { label: string; members: SelectedEntity[] }[] = [];
+  private pathChipRows: SelectionChipRow[] = [];
   /** The `.scope(…)` targets, part-restricted whole-solid picks. */
   private scope = new ScopeTargetList();
   /** The edited statement's enclosing part — the scope picker's restriction. */
@@ -96,7 +97,6 @@ export class SweepFeatureService {
   private solidPick: SolidPickSelection;
   private selectionMenu: SelectionContextMenu;
   private runner: ApplyRunner<SweepApplyOptions | SweepEditOptions>;
-  private relabeler: OptionRelabeler<SketchProfileOption[]>;
   /** The translucent body the current profile would sweep along the path. */
   private ghost: FeatureGhostOverlay;
   /** The `.region(…)` picks — dialog state, written on Apply. */
@@ -243,15 +243,6 @@ export class SweepFeatureService {
         },
       },
     });
-    this.relabeler = new OptionRelabeler({
-      sign: optionsSignature,
-      load: labelWithSketchNames,
-      isArmed: () => this.armed,
-      apply: (profiles) => {
-        this.profiles = profiles;
-        this.panel.setOptions(profiles, this.editTarget ? true : this.hasBody);
-      },
-    });
   }
 
   get isActive(): boolean {
@@ -352,7 +343,6 @@ export class SweepFeatureService {
     this.panel.setOptions(this.profiles, true);
     this.syncPathCurve(sceneObjects);
     this.syncKeptProfile();
-    void this.relabeler.refresh(this.profiles);
     this.refreshPathChips();
     this.refreshHighlight();
     this.runner.schedulePreview();
@@ -389,7 +379,6 @@ export class SweepFeatureService {
     this.panel.surfaceProfile.setScene(sceneObjects, { dropEntities: true });
     this.panel.setOptions(this.profiles, this.hasBody);
     this.syncPathCurve(sceneObjects);
-    void this.relabeler.refresh(this.profiles);
     this.refreshPathChips();
     this.refreshHighlight();
     this.runner.schedulePreview();
@@ -399,7 +388,7 @@ export class SweepFeatureService {
   /**
    * Open the dialog over an existing sweep statement (timeline
    * double-click). The session rolls the viewport back to just before the
-   * statement; both slots start on "Current: …" entries that keep the
+   * statement; both slots start on kept entries that keep the
    * statement's own expressions, and re-sourcing is live — other sketches
    * via the dropdowns/timeline/wire clicks, path edges by picking in 3D
    * (seeded with the statement's current edges when they resolve). Apply
@@ -515,7 +504,6 @@ export class SweepFeatureService {
     this.syncPathCurve(this.sceneObjects);
     this.takePathSelection(path);
     this.syncPickFilter();
-    void this.relabeler.refresh(this.profiles);
     this.refreshPathChips();
     this.refreshScope();
     this.runner.schedulePreview();
@@ -627,17 +615,11 @@ export class SweepFeatureService {
   /**
    * The path's curve of a curve object, when it holds one, re-finds its
    * curve in this scene — by the object's call site and the curve's place
-   * among its curves — and is named after the object's variable once the
-   * names are in.
+   * among its curves.
    */
   private syncPathCurve(sceneObjects: SceneObjectRender[]): void {
     this.pathCurves.setScene(sceneObjects);
     this.holdPathCurve();
-    void this.pathCurves.relabel().then(named => {
-      if (named && this.armed) {
-        this.holdPathCurve();
-      }
-    });
   }
 
   /** The path's curve, when it holds one, as this scene's catalogue offers it — gone, the slot lets it go. */
@@ -1049,7 +1031,7 @@ export class SweepFeatureService {
   }
 
   /**
-   * The edit-mode apply payload. Slots still on their "Current: …" entry are
+   * The edit-mode apply payload. Slots still on their kept entry are
    * omitted, so the transform preserves the statement's expressions byte for
    * byte; a re-sourced path/profile ships as a sketch ref or edge picks (the
    * latter synthesized against the session boundary). The extend amounts
@@ -1247,9 +1229,18 @@ export class SweepFeatureService {
     }
   }
 
-  /** Edit mode: what the statement's own profile is, as far as the engine and the pre-statement scene say. */
+  /**
+   * Edit mode: what the statement's own profile is, as far as the engine and
+   * the pre-statement scene say, and how its chip and the path's read — as
+   * picks of the same sketch, curve or edges would.
+   */
   private syncKeptProfile(): void {
-    this.panel.profileKind.setKept(SurfaceProfilePicker.keptKind(this.sourceSlots?.profiles ?? null, this.profiles, this.sceneObjects));
+    const slots = this.sourceSlots;
+    this.panel.profileKind.setKept(SurfaceProfilePicker.keptKind(slots?.profiles ?? null, this.profiles, this.sceneObjects));
+    this.panel.setKeptChips({
+      profile: PickChips.kept(slots?.profile, this.sceneObjects, this.profiles),
+      path: PickChips.kept(slots?.path, this.sceneObjects, this.profiles),
+    });
   }
 
   /**
@@ -1265,11 +1256,8 @@ export class SweepFeatureService {
       this.panel.setPathKeep();
       return;
     }
-    this.panel.setPathEdgeChips(this.pathChipRows.map((row, index) => ({
-      label: row.label,
-      badge: String(index + 1),
-      removable: true,
-    })));
+    this.panel.setPathEdgeChips(this.pathChipRows.map((row, index) =>
+      PickChips.row(row, this.sceneObjects, { badge: String(index + 1), removable: true })));
   }
 
   private hideContextMenu(): void {

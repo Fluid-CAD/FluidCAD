@@ -47,7 +47,7 @@ type ProjectionWires = {
  *
  * A timeline double-click reopens it over an existing statement: the view
  * rolls back to just before it, the rows open on the statement's own
- * arguments as "Current: …" chips and its own direction, the mode and Keep
+ * arguments as kept chips and its own direction, the mode and Keep
  * as written, and Apply sends only what changed — a row, the mode, Keep,
  * a direction re-picked or removed. The operand rows, the gestures, editing
  * and the preview are the operand-row dialogs' ({@link OperandRowService});

@@ -14,7 +14,7 @@ export const DISTANCE_HINT = 'A negative distance goes to the other side; zero c
  *   a solid or of a surface, and a surface whole by its timeline row — or
  *   by its one face ({@link OperandSlotControl}). A statement that
  *   names none offsets the `select(…)` written before it, and reopens on
- *   "Current: last selection";
+ *   "Last selection";
  * - **Distance** ({@link DistancePanel}), measured along the faces'
  *   normals: positive away from a solid's material or on a surface's own
  *   side, negative the other way, which the preview shows. Zero copies the

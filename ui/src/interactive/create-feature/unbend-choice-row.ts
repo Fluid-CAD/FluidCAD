@@ -23,10 +23,10 @@ const keyOf = (loc: { filePath: string; line: number; column: number }): string 
  * a new rebend — or by a click on an unbend's timeline row while the row
  * is armed. It takes no pick in the viewport.
  *
- * An edit opens on the statement's own unbend — "Current: …" as written,
- * until the engine names it, which then stays among the choices even
- * though this rebend folds it back —, and offers only the unbends written
- * before the statement.
+ * An edit opens on the statement's own unbend — as written, until the
+ * engine names it, which then stays among the choices even though this
+ * rebend folds it back —, and offers only the unbends written before the
+ * statement.
  */
 export class UnbendChoiceRow implements ArmableControl, ExtraPickRow {
   onArm?: () => void;
@@ -81,7 +81,7 @@ export class UnbendChoiceRow implements ArmableControl, ExtraPickRow {
     this.rebuild(true);
   }
 
-  /** Edit mode: the statement's own unbend as "Current: …", the choices limited to those before `statement`. */
+  /** Edit mode: the statement's own unbend, kept as written, the choices limited to those before `statement`. */
   seedKeep(text: string | null, statement: SourceLocation): void {
     this.fresh = false;
     this.keepText = text;
@@ -91,7 +91,7 @@ export class UnbendChoiceRow implements ArmableControl, ExtraPickRow {
     this.rebuild(true);
   }
 
-  /** What the engine resolved the statement's own unbend to: the "Current: …" choice becomes that unbend. */
+  /** What the engine resolved the statement's own unbend to: the choice as written becomes that unbend. */
   setKeptSource(source: SourceSlotRef | null): void {
     if (this.keepText === undefined || source?.kind !== 'sketch') {
       return;
@@ -177,9 +177,14 @@ export class UnbendChoiceRow implements ArmableControl, ExtraPickRow {
       }
     }
     if (this.own && ownKey !== null && !options.some(option => option.key === ownKey)) {
-      options.push({ key: ownKey, ...this.own, label: `Current: ${this.keepText ?? 'the nearest unbend'}` });
+      options.push({ key: ownKey, ...this.own, label: this.ownLabel() });
     }
     return options;
+  }
+
+  /** How the statement's own unbend reads while the scene cannot name it: as written, or as what a bare `rebend()` takes. */
+  private ownLabel(): string {
+    return this.keepText ?? 'The nearest unbend';
   }
 
   /** The dropdown over the choices the scene offers now; `force` rebuilds it even when they did not change. */
@@ -193,7 +198,7 @@ export class UnbendChoiceRow implements ArmableControl, ExtraPickRow {
       this.chosen = this.options.at(-1)?.key ?? null;
     }
     const choices = [
-      ...(this.chosen === KEEP ? [{ key: KEEP, label: `Current: ${this.keepText ?? 'the nearest unbend'}`, title: this.keepText ?? 'rebend()' }] : []),
+      ...(this.chosen === KEEP ? [{ key: KEEP, label: this.ownLabel(), title: this.keepText ?? 'rebend()' }] : []),
       ...this.options.map(option => ({ key: option.key, label: option.label, title: `Fold back the unbend on line ${option.line}` })),
     ];
     const signature = JSON.stringify([choices, this.chosen]);

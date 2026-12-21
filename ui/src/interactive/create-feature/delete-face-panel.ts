@@ -38,7 +38,7 @@ const MODE_TABS: Record<DeleteFaceMode, { label: string; title: string; hint: st
  *   offers its groups (its tangent faces, the faces of its kind, the faces
  *   of the feature that made it): that is how a whole fillet, hole or boss
  *   is taken, which healing needs. A statement that names none deletes the
- *   `select(…)` written before it, and reopens on "Current: last selection";
+ *   `select(…)` written before it, and reopens on "Last selection";
  * - **Mode**: *Heal* (the default), *Cap* or *Leave open* — what becomes of
  *   the gap — with a line under the tabs saying what the chosen one does.
  *

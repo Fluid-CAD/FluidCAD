@@ -305,21 +305,21 @@ describe('the Offset curve dialog', () => {
     expect(channels).toMatchObject({ pickFilter: 'edge', pickSketchWires: true });
 
     click(edge(4));
-    expect(chips('edges')).toEqual(['Picked edge']);
+    expect(chips('edges')).toEqual(['Edge · Extrude 1']);
     expect(panel.armedRow).toBe('on');
     expect(channels).toMatchObject({ pickFilter: 'face', pickSketchWires: false });
 
     click(face(2));
-    expect(chips('on')).toEqual(['Picked face']);
+    expect(chips('on')).toEqual(['Face · Extrude 1']);
     // On faces holds a pick: it stays armed for more.
     expect(panel.armedRow).toBe('on');
     click(face(3));
-    expect(chips('on')).toEqual(['Picked face', 'Picked face']);
+    expect(chips('on')).toEqual(['Face · Extrude 1', 'Face · Extrude 1']);
 
     // Back on Edges, On faces holding something: Edges keeps the border.
     armRow('edges');
     click(edge(5));
-    expect(chips('edges')).toEqual(['Picked edge', 'Picked edge']);
+    expect(chips('edges')).toEqual(['Edge · Extrude 1', 'Edge · Extrude 1']);
     expect(panel.armedRow).toBe('edges');
     // Nothing fills On faces from the edges: a pick there is the user's.
     expect(chips('on')).toHaveLength(2);
@@ -468,7 +468,7 @@ describe('the Offset curve dialog', () => {
     // takes the face behind the edge into On faces.
     click(edge(4));
     click(face(2));
-    expect(chips('on')).toEqual(['Picked face']);
+    expect(chips('on')).toEqual(['Face · Extrude 1']);
     await service.handleDoubleClick('box-solid', face(2).sub);
     expect(chips('edges')).toHaveLength(4);
     expect(chips('on')).toEqual([]);
@@ -487,7 +487,7 @@ describe('the Offset curve dialog', () => {
     expect(items.map(item => item.textContent)).toEqual(['Side Faces (4)']);
     items[0].click();
     expect(chips('on')).toHaveLength(4);
-    expect(chips('edges')).toEqual(['Picked edge']);
+    expect(chips('edges')).toEqual(['Edge · Extrude 1']);
   });
 });
 
@@ -529,8 +529,8 @@ describe('editing an offset curve', () => {
   it('reopens on both rows as Current chips lit as the engine resolved them, and the distance as written', async () => {
     const { panel, chips, distanceInput, highlights } = await openEdit();
     expect(panel().textContent).toContain('Edit offset curve');
-    expect(chips('edges')).toEqual(['Current: box.endEdges()']);
-    expect(chips('on')).toEqual(['Current: box.sideFaces()']);
+    expect(chips('edges')).toEqual(['2 edges · Extrude 1']);
+    expect(chips('on')).toEqual(['2 faces · Extrude 1']);
     expect(distanceInput().value).toBe('3');
     expect(server.bodies('api/feature/sources')).toEqual([{ before: BOUNDARY }]);
     expect(server.bodies('api/scope-variables').at(-1)).toEqual({ sketchSourceLine: 9 });
@@ -584,7 +584,7 @@ describe('editing an offset curve', () => {
     const rig = await openEdit();
     // The statement's edges all resolved: a pick adds to them.
     rig.click(edge(6));
-    expect(rig.chips('edges')).toEqual(['Picked edge', 'Picked edge', 'Picked edge']);
+    expect(rig.chips('edges')).toEqual(['Edge · Extrude 1', 'Edge · Extrude 1', 'Edge · Extrude 1']);
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toEqual({
@@ -636,6 +636,6 @@ describe('editing an offset curve', () => {
     expect(dialog.id).toBe('offset-curve');
     dialog.enterEdit!(TARGET, PARSED, INFO, rowOf('oc'));
     expect(rig.service.isEditing).toBe(true);
-    expect(rig.chips('edges')).toEqual(['Current: box.endEdges()']);
+    expect(rig.chips('edges')).toEqual(['box.endEdges()']);
   });
 });

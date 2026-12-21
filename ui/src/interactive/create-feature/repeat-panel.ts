@@ -352,7 +352,7 @@ export class RepeatPanel extends FeaturePanel {
 
   /**
    * Open prefilled from an existing statement (edit mode). The axis/plane
-   * slots start on "Current: …" chips that keep the statement's own
+   * slots start on kept chips that keep the statement's own
    * expressions verbatim (per direction, by position); re-sourcing is live
    * and a re-picked chip's ✕ reverts to the kept expression. Fields the
    * statement doesn't carry (a kind switch reveals them) seed with the
@@ -480,9 +480,20 @@ export class RepeatPanel extends FeaturePanel {
     }
   }
 
-  /** Edit mode: a direction's own axis is this connector (its sources said so); its chip shows it. */
-  setKeptConnector(direction: RepeatDirection, option: ConnectorOption | null): void {
-    this.axisSlots.get(direction)!.setKeptConnector(option);
+  /**
+   * Edit mode: what a direction's own axis is, as its sources said — a
+   * connector (its chip shows it), or what else the scene names, reading as
+   * a pick of it would (`chip`); neither shows it as written.
+   */
+  setKeptAxis(direction: RepeatDirection, connector: ConnectorOption | null, chip: PickSlotChip | null): void {
+    const slot = this.axisSlots.get(direction)!;
+    slot.setKeptConnector(connector);
+    slot.setKeptChip(chip);
+  }
+
+  /** Edit mode: how the statement's own mirror plane reads — as a pick of the same plane or face would — or null to show it as written. */
+  setKeptPlaneChip(chip: PickSlotChip | null): void {
+    this.planeSlot.setKeptChip(chip);
   }
 
   /** The connector a direction's axis slot holds — picked, or the statement's own. */
@@ -506,19 +517,19 @@ export class RepeatPanel extends FeaturePanel {
   }
 
   /**
-   * A direction's picked-edge chip (the service owns the entity); null
-   * clears it back to the prompt.
+   * A direction's picked-edge chip (the service owns the entity, and says
+   * how it reads); null clears it back to the prompt.
    */
-  setAxisEdgeChip(direction: RepeatDirection, label: string | null): void {
-    this.axisSlots.get(direction)!.setEdgeChip(label);
+  setAxisEdgeChip(direction: RepeatDirection, chip: PickSlotChip | null): void {
+    this.axisSlots.get(direction)!.setEdgeChip(chip);
   }
 
   /**
-   * The plane slot's picked-face chip (the service owns the entity); null
-   * clears it back to the prompt.
+   * The plane slot's picked-face chip (the service owns the entity, and
+   * says how it reads); null clears it back to the prompt.
    */
-  setPlaneFaceChip(label: string | null): void {
-    this.planeSlot.setFaceChip(label);
+  setPlaneFaceChip(chip: PickSlotChip | null): void {
+    this.planeSlot.setFaceChip(chip);
   }
 
   values(): RepeatValues {

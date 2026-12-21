@@ -1,5 +1,6 @@
-import { SketchProfileOption, keepChip, keepSketchChip, sourceChip } from './sketch-profiles';
-import { PickSlot } from '../pick-slot';
+import { SketchProfileOption } from './sketch-profiles';
+import { PickSlot, type PickSlotChip } from '../pick-slot';
+import { PickChips } from './pick-chips';
 import { RegionPickControl } from './region-pick-control';
 import { consumedReveal } from './consumed-reveal';
 
@@ -11,9 +12,13 @@ export type SketchSlotSelection =
 
 /**
  * The state of a slot that also takes a face (`faces`): `face` is one picked
- * in the viewport in place of a sketch — the owning service keeps the entity.
+ * in the viewport in place of a sketch — the owning service keeps the entity
+ * and says how its chip reads.
  */
-export type ProfileSlotSelection = SketchSlotSelection | { kind: 'face'; label: string };
+export type ProfileSlotSelection = SketchSlotSelection | { kind: 'face'; chip: PickSlotChip };
+
+/** How the chip of a statement that names no sketch reads until the engine says which one it took. */
+const IMPLICIT_SKETCH = 'Last sketch';
 
 /**
  * The single-sketch picker the profile slots share (extrude, revolve, sweep,
@@ -21,7 +26,9 @@ export type ProfileSlotSelection = SketchSlotSelection | { kind: 'face'; label: 
  * defaulting to the first offered sketch (the active one, in sketch mode),
  * re-matching the choice after re-renders (by kind + source location — scene
  * ids change every render), seeding/reverting to the edited statement's own
- * profile, and wearing the shared empty-slot prompts. The panel owns arming
+ * profile, and wearing the shared empty-slot prompts. The statement's own
+ * profile reads as a pick of it would, once the service says what it is
+ * ({@link setKeptChip}), and stays the statement's own: its chip has no ✕. The panel owns arming
  * policy. `regions` adds the region row under the chip — the hint and pick
  * count the swept features carry (a rib's spine has no regions to pick).
  * `faces` lets the slot hold a picked face instead of a sketch (extrude
@@ -43,8 +50,10 @@ export class SketchSlotControl {
   private state: ProfileSlotSelection | null = null;
   /** The choice a picked face replaced — what its ✕ goes back to. */
   private beforeFace: ProfileSlotSelection | null = null;
-  /** Edit mode: the statement's own profile text (null when implicit). */
-  private keep: { label: string | null; face: boolean } | null = null;
+  /** Edit mode: the statement's own profile as written (`text` null when it names none and takes the last sketch). */
+  private keep: { text: string | null } | null = null;
+  /** Edit mode: how the statement's own profile reads, as a pick of the same thing would; null while the scene cannot name it. */
+  private keptChip: PickSlotChip | null = null;
   /** The slot takes a picked face as well as a sketch. */
   private readonly faces: boolean;
 
@@ -93,6 +102,7 @@ export class SketchSlotControl {
    */
   reset(options: SketchProfileOption[]): void {
     this.keep = null;
+    this.keptChip = null;
     this.state = null;
     this.beforeFace = null;
     this.optionList = options;
@@ -109,12 +119,12 @@ export class SketchSlotControl {
   }
 
   /**
-   * Seed the edited statement's own profile (edit mode); label null =
-   * implicit. `face` marks a profile that is not a sketch — a face selector
-   * (`extrude(10, e.endFaces())`) — so its chip reads as the expression.
+   * Seed the edited statement's own profile (edit mode), as written; null
+   * for a statement that names none and takes the last sketch.
    */
-  seedKeep(label: string | null, face = false): void {
-    this.keep = { label, face: face && label !== null };
+  seedKeep(text: string | null): void {
+    this.keep = { text };
+    this.keptChip = null;
     this.optionList = [];
     this.state = { kind: 'keep' };
     this.beforeFace = null;
@@ -122,14 +132,24 @@ export class SketchSlotControl {
   }
 
   /**
-   * A face was picked in the viewport as the profile (the service owns the
-   * entity). No events fire.
+   * Edit mode: how the statement's own profile reads — the chip a pick of
+   * the same sketch or face would wear — once the engine resolved it and
+   * the scene names it; null shows it as written. No events fire.
    */
-  selectFace(label: string): void {
+  setKeptChip(chip: PickSlotChip | null): void {
+    this.keptChip = chip;
+    this.render();
+  }
+
+  /**
+   * A face was picked in the viewport as the profile (the service owns the
+   * entity, and says how its chip reads). No events fire.
+   */
+  selectFace(chip: PickSlotChip): void {
     if (this.state?.kind !== 'face') {
       this.beforeFace = this.state;
     }
-    this.state = { kind: 'face', label };
+    this.state = { kind: 'face', chip };
     this.render();
   }
 
@@ -149,7 +169,7 @@ export class SketchSlotControl {
   /**
    * Refresh the offered sketches after a re-render, keeping the current
    * choice when the same sketch is still offered. A choice that vanished
-   * falls back to the "Current: …" chip in edit mode, or to the pick prompt.
+   * falls back to the statement's own profile in edit mode, or to the pick prompt.
    */
   setOptions(options: SketchProfileOption[]): void {
     this.optionList = options;
@@ -255,16 +275,25 @@ export class SketchSlotControl {
     consumedReveal.set(this, this.host, state?.kind === 'sketch' && state.option.consumer ? state.option : null);
 
     if (state?.kind === 'keep') {
-      this.slot.setChips([this.keep?.face ? keepChip(this.keep.label!) : keepSketchChip(this.keep?.label ?? null)]);
+      this.slot.setChips([this.ownChip()]);
       this.slot.setPrompt(null);
     } else if (state?.kind === 'face') {
-      this.slot.setChips([{ label: state.label, badge: '●', removable: true }]);
+      this.slot.setChips([{ ...state.chip, badge: '●', removable: true }]);
       this.slot.setPrompt(null);
     } else {
       this.slot.setChips(state
-        ? [sourceChip(state.option, { badge: '●', removable: true })]
+        ? [PickChips.statement(state.option, { badge: '●', removable: true })]
         : []);
       this.slot.setPrompt(state ? null : this.emptyPrompt());
     }
+  }
+
+  /** The statement's own profile: never removable — a re-pick is undone by its ✕, not the statement's own source. */
+  private ownChip(): PickSlotChip {
+    const trim = { badge: '●', removable: false };
+    const text = this.keep?.text ?? null;
+    return text === null
+      ? { ...(this.keptChip ?? PickChips.written(IMPLICIT_SKETCH)), ...trim }
+      : PickChips.own(text, this.keptChip, trim);
   }
 }

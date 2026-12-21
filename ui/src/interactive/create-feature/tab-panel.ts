@@ -110,8 +110,9 @@ export class TabPanel extends FeaturePanel {
 
   /**
    * Open prefilled from an existing statement (edit mode). The profile slot
-   * starts on a "Current: …" chip that keeps the statement's own profile;
-   * picking another sketch re-sources it. `onWall`: the tab was drawn on a
+   * starts on the statement's own profile, kept as written and reading as a
+   * pick of the same sketch would ({@link setKeptProfileChip}); picking
+   * another sketch re-sources it. `onWall`: the tab was drawn on a
    * wall, where the side is the wall's own and the row is not shown.
    */
   showEdit(state: TabOptionValues & { profileLabel: string | null; onWall: boolean }): void {
@@ -135,6 +136,11 @@ export class TabPanel extends FeaturePanel {
   setOptions(options: SketchProfileOption[]): void {
     this.profileSlot.setOptions(options);
     this.syncControls();
+  }
+
+  /** Edit mode: how the statement's own profile reads — as a pick of the same sketch would — or null to show it as written. */
+  setKeptProfileChip(chip: PickSlotChip | null): void {
+    this.profileSlot.setKeptChip(chip);
   }
 
   selectedOption(): SketchProfileOption | null {

@@ -142,7 +142,7 @@ const PICKED: Record<OperandKind, string> = { curve: 'edges', surface: 'faces' }
  * - **Entering and exiting**, in create mode from the launcher and in edit
  *   mode over a statement ({@link enterEdit}): the session rolls the view back
  *   to just before the statement, each row opens on its argument as
- *   "Current: …" chips (`<row>Texts`), lit once the engine says what they
+ *   kept chips (`<row>Texts`), lit once the engine says what they
  *   resolve to (the sources' `<row>`), and Apply rewrites only the rows that
  *   were re-picked.
  * - **Routing every gesture into the armed row**: a click, a sketch's wire
@@ -539,7 +539,7 @@ export abstract class OperandRowService<
   /**
    * Open over an existing statement (timeline double-click). The session
    * rolls the viewport back to just before the statement; each operand row
-   * opens on its argument's operands as "Current: …" chips, lit once the
+   * opens on its argument's operands as kept chips, lit once the
    * engine says what they resolve to, and the tool seeds its options and
    * extra rows as written. Apply rewrites the statement in place, sending
    * only what changed.
@@ -621,7 +621,7 @@ export abstract class OperandRowService<
    * fields, when it has any. An answer landing after the dialog closed or
    * moved to another statement is dropped. Fetched through this module's
    * own api import, as every other request of the dialog is, not through
-   * `option-relabeler`'s helper: the ui suite runs without isolation, and
+   * `scope-variables`'s helper: the ui suite runs without isolation, and
    * that module keeps the `getScopeVariables` of whichever test file
    * loaded it first.
    */
@@ -934,7 +934,7 @@ export abstract class OperandRowService<
   }
 
   /**
-   * The edit request. A row still on its "Current: …" chips is left out, so
+   * The edit request. A row still on its kept chips is left out, so
    * the statement's own argument is written back byte for byte; a re-picked
    * row ships its picks, edges and faces synthesized against the session
    * boundary. An ordered row that changed ships its whole list in the

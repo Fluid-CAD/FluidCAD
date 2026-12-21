@@ -33,8 +33,6 @@ const ROWS: readonly OperandRowSpec<JogRow>[] = [
     empty: EMPTY_LINE,
     // A click on a sketch's wire is the line drawn there, never the whole sketch.
     sketchEdges: true,
-    // An edit's line reads as a create's: `Line · roots`.
-    keptAsPicks: true,
   },
 ];
 

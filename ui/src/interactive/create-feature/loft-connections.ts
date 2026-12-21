@@ -136,7 +136,7 @@ export class LoftConnections {
     return this.rows.map((row, index) => ({
       label: `C${index + 1}`,
       badge: row.points.some(slot => !slot) ? `${row.points.filter(Boolean).length}/${row.points.length}` : undefined,
-      title: row.points.map((slot, i) => `Profile ${i + 1}: ${slot?.label ?? (slot ? 'Picked vertex' : 'Pick a vertex')}`).join('\n'),
+      title: row.points.map((slot, i) => `Profile ${i + 1}: ${slot?.label ?? (slot ? 'Vertex' : 'Pick a vertex')}`).join('\n'),
       removable: true,
       active: this.active === index,
       onSelect: () => onEdit(index),

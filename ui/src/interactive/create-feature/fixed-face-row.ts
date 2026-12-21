@@ -6,7 +6,7 @@ import type { SelectedEntity } from '../../viewer';
 import { PickSlot, type PickSlotChip } from '../pick-slot';
 import type { ExtraPickRow, ExtraRowHighlight } from './extra-pick-row';
 import type { ArmableControl } from './operand-row-panel';
-import { ENTITY_CHIP } from './operand-slot';
+import { PickChips } from './pick-chips';
 import { SCOPE_CHANNELS, type PickChannels, type PickOutcome } from './schema/schema-pickers';
 
 /** The faces of bodies alone. */
@@ -23,8 +23,9 @@ export const NO_FIXED_FACE = { kind: 'none' } as const;
  * chip's ✕, takes it back off. Whether the face is a wall's is the
  * engine's to say, in the preview's words.
  *
- * An edit opens on the statement's own `.fixed(…)` face as a "Current: …"
- * chip, kept as written until a pick replaces it; its ✕ drops the chain.
+ * An edit opens on the statement's own `.fixed(…)` face, its chip reading
+ * as a pick of that face would, kept as written until a pick replaces it;
+ * its ✕ drops the chain.
  * The pick dies with the render that minted its id.
  */
 export class FixedFaceRow implements ArmableControl, ExtraPickRow {
@@ -75,7 +76,7 @@ export class FixedFaceRow implements ArmableControl, ExtraPickRow {
     this.render();
   }
 
-  /** Edit mode: the statement's own `.fixed(…)` face as a "Current: …" chip; null for a statement without one. */
+  /** Edit mode: the statement's own `.fixed(…)` face, kept as written; null for a statement without one. */
   seedKeep(text: string | null): void {
     this.picked = null;
     this.keepText = text;
@@ -174,11 +175,13 @@ export class FixedFaceRow implements ArmableControl, ExtraPickRow {
   }
 
   private render(): void {
+    const trim = { badge: '●', removable: true };
     let chips: PickSlotChip[] = [];
     if (this.keeping && this.keepText !== null) {
-      chips = [{ label: `Current: ${this.keepText}`, title: this.keepText, badge: '●', removable: true }];
+      // The statement's own face reads as a pick of it would, once the engine says which it is.
+      chips = [PickChips.own(this.keepText, PickChips.kept(this.kept, this.sceneObjects), trim)];
     } else if (this.picked) {
-      chips = [{ label: ENTITY_CHIP.face, badge: '●', removable: true }];
+      chips = [PickChips.entity(this.picked, this.sceneObjects, trim)];
     }
     this.slot.setChips(chips);
     this.slot.setPrompt(chips.length === 0 ? 'Optional — pick a face of the wall that stays in place' : null);

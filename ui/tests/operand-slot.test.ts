@@ -95,7 +95,7 @@ describe('OperandSlotControl — a curve row', () => {
     expect(control.takeClick('coil-edge', edge())).toBe('taken');
     expect(control.takeClick('block-solid', edge(4))).toBe('taken');
 
-    expect(chips()).toEqual(['Helix 1', 'Picked edge']);
+    expect(chips()).toEqual(['Helix 1', 'Edge · Extrude 1']);
     expect(sent()).toEqual(['coil', { shapeId: 'block-solid', sub: { type: 'edge', index: 4 } }]);
     const picks = control.picks();
     expect('keep' in picks).toBe(false);
@@ -123,7 +123,7 @@ describe('OperandSlotControl — a curve row', () => {
   it('takes a sketch whole from its wire', () => {
     const { control, chips, sent } = mount('curve');
     expect(control.takeClick('ring-wire', { type: 'sketch', index: 0 })).toBe('taken');
-    expect(chips()).toEqual(['Sketch']);
+    expect(chips()).toEqual(['Sketch 1']);
     expect(sent()).toEqual(['sk']);
   });
 
@@ -203,7 +203,7 @@ describe('OperandSlotControl — one curve of a curve object', () => {
     const { control, chips } = withCurves();
     await new Promise(resolve => setTimeout(resolve, 0));
     control.takeClick('ic-run', edge(0));
-    expect(chips()).toEqual(['Curve 2 · ic']);
+    expect(chips()).toEqual(['Curve 2 · Intersection Curve 1']);
   });
 
   it('grows a curve to the whole object on a double-click, in the place of its curves, and a curve takes the whole object\'s place', async () => {
@@ -251,7 +251,7 @@ describe('OperandSlotControl — a surface row', () => {
     expect(control.takeClick('skin-surface', face(2))).toBe('taken');
     expect(control.takeClick('block-solid', face(5))).toBe('taken');
 
-    expect(chips()).toEqual(['Loft 1', 'Picked face']);
+    expect(chips()).toEqual(['Loft 1', 'Face · Extrude 1']);
     expect(sent()).toEqual(['skin', { shapeId: 'block-solid', sub: { type: 'face', index: 5 } }]);
   });
 
@@ -267,7 +267,7 @@ describe('OperandSlotControl — a surface row', () => {
     const tube = row({ id: 'tube', type: 'revolve', name: 'Revolve 1', sceneShapes: [shape('tube-surface', 'surface', { faceVertices: [[0], [1], [2]] })] }, 11);
     control.setScene([...scene(), tube]);
     expect(control.takeClick('tube-surface', face(1))).toBe('taken');
-    expect(chips()).toEqual(['Picked face']);
+    expect(chips()).toEqual(['Face · Revolve 1']);
     expect(sent()).toEqual([{ shapeId: 'tube-surface', sub: { type: 'face', index: 1 } }]);
     expect(control.highlight()).toEqual({ entities: [{ shapeId: 'tube-surface', sub: { type: 'face', index: 1 } }], wireIds: [], shapeIds: [] });
     expect(control.expands('tube-surface', face(1))).toBe(true);
@@ -294,21 +294,19 @@ describe('OperandSlotControl — a surface row', () => {
     expect(sent()).toEqual([]);
   });
 
-  it('names a surface after the variable its statement is bound to, asked of any callee', async () => {
-    const asked: { route: string; body: { lines: number[]; callee: string } }[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
-      const body = JSON.parse(init.body as string);
-      asked.push({ route: String(url), body });
-      return { ok: true, json: async () => ({ names: body.lines.map((line: number) => line === 8 ? 'wing' : null) }) };
+  it('names a surface after its feature, with no lookup of the variable it is bound to', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      asked.push(String(url));
+      return { ok: true, json: async () => ({}) };
     }));
     const { control, chips } = mount('surface');
     await new Promise(resolve => setTimeout(resolve, 0));
 
-    expect(asked).toEqual([{ route: 'api/sketch-names', body: { lines: [8, 9], callee: 'any' } }]);
     control.takeClick('skin-surface', face(0));
     control.takeRow(rowOf('twin'));
-    // An unbound statement keeps its timeline name.
-    expect(chips()).toEqual(['wing', 'Mirror 1']);
+    expect(chips()).toEqual(['Loft 1', 'Mirror 1']);
+    expect(asked).toEqual([]);
   });
 
   it('lights every body and curve a whole object holds', () => {
@@ -369,7 +367,7 @@ describe('OperandSlotControl — the slot', () => {
     const { control, sent } = mount('curve');
     const empty = row({ id: 'blank', type: 'sketch', name: 'Sketch 2', isContainer: true }, 20);
     control.setScene([...scene(), empty]);
-    expect(control.takeRow(empty)).toEqual({ message: 'Nothing is drawn in "Last Sketch" yet.' });
+    expect(control.takeRow(empty)).toEqual({ message: 'Nothing is drawn in "Sketch 2" yet.' });
     expect(sent()).toEqual([]);
   });
 });
@@ -380,7 +378,7 @@ describe('OperandSlotControl — an edit', () => {
   it('opens on the statement\'s own argument, kept as written', () => {
     const { control, chips, sent } = mount('curve');
     control.seedKeep(['spring', 'rail'], [statement(6), statement(7)]);
-    expect(chips()).toEqual(['Current: spring', 'Current: rail']);
+    expect(chips()).toEqual(['Helix 1', 'Copy 1']);
     expect(sent()).toBe('keep');
     // The kept chips light what they resolved to.
     expect(control.highlight().wireIds).toEqual(['coil-edge', 'rail-wire']);
@@ -389,7 +387,7 @@ describe('OperandSlotControl — an edit', () => {
   it('a pick replaces a kept argument it cannot start from', () => {
     const { control, chips, remove, sent } = mount('curve');
     control.seedKeep(['pickPath(a, b)'], [{ kind: 'opaque' }]);
-    expect(chips()).toEqual(['Current: pickPath(a, b)']);
+    expect(chips()).toEqual(['pickPath(a, b)']);
 
     control.takeClick('coil-edge', edge());
     expect(chips()).toEqual(['Helix 1']);
@@ -404,7 +402,7 @@ describe('OperandSlotControl — an edit', () => {
   it('a single slot\'s pick replaces its kept chip', () => {
     const { control, chips, sent } = mount('surface', false);
     control.seedKeep(['skin'], [statement(8)]);
-    expect(chips()).toEqual(['Current: skin']);
+    expect(chips()).toEqual(['Loft 1']);
 
     control.takeRow(rowOf('twin'));
     expect(chips()).toEqual(['Mirror 1']);
@@ -423,7 +421,7 @@ describe('OperandSlotControl — an edit', () => {
 
     // One more: the statement's own stay, as picks.
     control.takeClick('rail-wire', edge());
-    expect(chips()).toEqual(['Helix 1', 'Picked edge', 'Copy 1']);
+    expect(chips()).toEqual(['Helix 1', 'Edge · Extrude 1', 'Copy 1']);
     expect(sent()).toEqual(['coil', { shapeId: 'block-solid', sub: { type: 'edge', index: 4 } }, 'rail']);
 
     // A click on one the statement has takes it off.
@@ -472,15 +470,17 @@ describe('OperandSlotControl — an ordered list', () => {
     control.takeClick('block-solid', edge(4));
     control.takeClick('coil-edge', edge());
     control.takeClick('ring-wire', { type: 'sketch', index: 0 });
-    expect(chips()).toEqual(['Picked edge', 'Helix 1', 'Sketch']);
+    expect(chips()).toEqual(['Edge · Extrude 1', 'Helix 1', 'Sketch 1']);
     expect(sent()).toEqual([blockEdge(4), 'coil', 'sk']);
   });
 
-  it('opens an edit on one chip per element as written, kept by its place, lit as the engine resolved it', () => {
+  it('opens an edit on one chip per element, read and lit as the engine resolved it, kept by its place', () => {
     const { control, chips, sent, host } = ordered();
     control.seedKeep(TEXTS, REFS);
-    expect(chips()).toEqual(TEXTS);
-    // Every element is there, as written, in the statement's order: nothing to rewrite.
+    // Each reads as a pick of the same thing would, the element as written its tooltip.
+    expect(chips()).toEqual(['2 edges · Extrude 1', 'Helix 1', 'Sketch 1']);
+    expect(Array.from(host.querySelectorAll<HTMLElement>('.truncate'), label => label.title)).toEqual(TEXTS);
+    // Every element is there, kept, in the statement's order: nothing to rewrite.
     expect(sent()).toBe('keep');
     // Each chip can be taken out on its own.
     expect(host.querySelectorAll('button[title="Remove this selection"]')).toHaveLength(3);
@@ -493,12 +493,12 @@ describe('OperandSlotControl — an ordered list', () => {
     const { control, chips, remove, sent } = ordered();
     control.seedKeep(TEXTS, REFS);
     remove(0);
-    expect(chips()).toEqual(['spring', 'tail']);
+    expect(chips()).toEqual(['Helix 1', 'Sketch 1']);
     expect(sent()).toEqual(['kept:1', 'kept:2']);
 
     control.takeClick('rail-wire', edge());
     control.takeClick('block-solid', edge(7));
-    expect(chips()).toEqual(['spring', 'tail', 'Copy 1', 'Picked edge']);
+    expect(chips()).toEqual(['Helix 1', 'Sketch 1', 'Copy 1', 'Edge · Extrude 1']);
     // The kept ones are never turned into picks: they go back as written.
     expect(sent()).toEqual(['kept:1', 'kept:2', 'rail', blockEdge(7)]);
     const picks = control.picks();
@@ -513,11 +513,11 @@ describe('OperandSlotControl — an ordered list', () => {
     const { control, chips, sent } = ordered();
     control.seedKeep(TEXTS, REFS);
     control.takeClick('block-solid', edge(5));
-    expect(chips()).toEqual(['spring', 'tail']);
+    expect(chips()).toEqual(['Helix 1', 'Sketch 1']);
     expect(sent()).toEqual(['kept:1', 'kept:2']);
     // The same click again is a new pick of that one edge, after the others.
     control.takeClick('block-solid', edge(5));
-    expect(chips()).toEqual(['spring', 'tail', 'Picked edge']);
+    expect(chips()).toEqual(['Helix 1', 'Sketch 1', 'Edge · Extrude 1']);
     expect(sent()).toEqual(['kept:1', 'kept:2', blockEdge(5)]);
   });
 
@@ -525,10 +525,10 @@ describe('OperandSlotControl — an ordered list', () => {
     const { control, chips, sent } = ordered();
     control.seedKeep(TEXTS, REFS);
     control.takeClick('coil-edge', edge());
-    expect(chips()).toEqual(['block.endEdges()', 'tail']);
+    expect(chips()).toEqual(['2 edges · Extrude 1', 'Sketch 1']);
     control.takeClick('coil-edge', edge());
     // Still the statement's own element, not a pick of the helix: it is written back as it was.
-    expect(chips()).toEqual(['block.endEdges()', 'tail', 'spring']);
+    expect(chips()).toEqual(['2 edges · Extrude 1', 'Sketch 1', 'Helix 1']);
     // The same pieces in another order are not the statement's own list.
     expect(sent()).toEqual(['kept:0', 'kept:2', 'kept:1']);
   });
@@ -539,7 +539,7 @@ describe('OperandSlotControl — an ordered list', () => {
     remove(2);
     control.takeClick('rail-wire', edge());
     control.takeRow(rowOf('sk'));
-    expect(chips()).toEqual(['block.endEdges()', 'spring', 'Copy 1', 'tail']);
+    expect(chips()).toEqual(['2 edges · Extrude 1', 'Helix 1', 'Copy 1', 'Sketch 1']);
     expect(sent()).toEqual(['kept:0', 'kept:1', 'rail', 'kept:2']);
 
     // Back in the statement's order with nothing else, it is the statement's own list again.
@@ -581,9 +581,11 @@ describe('OperandSlotControl — an ordered list', () => {
     expect(sent()).toEqual(['kept:0', 'kept:1', 'kept:2', blockEdge(7)]);
     expect(control.highlight().wireIds).toEqual(['coil-edge', 'ring-wire']);
 
-    // A render re-mints the ids: the picked edge drops, the statement's own stay.
+    // A render re-mints the ids: the picked edge drops, the statement's own
+    // stay — the statements re-found, the edges as written until the engine
+    // answers for this scene.
     expect(control.setScene(scene('-2'))).toBe(true);
-    expect(chips()).toEqual(TEXTS);
+    expect(chips()).toEqual(['block.endEdges()', 'Helix 1', 'Sketch 1']);
     expect(sent()).toBe('keep');
   });
 });
@@ -594,10 +596,10 @@ describe('OperandSlotControl — a statement that names none of the row\'s opera
   const SELECTION = { kind: 'entities' as const, entities: [blockFace(1), blockFace(2)] };
   const offsetFaces = () => mount('surface', true, true, true);
 
-  it('opens on "Current: last selection", kept, lit as the selection once the engine answers', () => {
+  it('opens on "Last selection", kept, lit as the selection once the engine answers', () => {
     const { control, chips, sent, host } = offsetFaces();
     control.seedKeep([]);
-    expect(chips()).toEqual(['Current: last selection']);
+    expect(chips()).toEqual(['Last selection']);
     expect(host.querySelector('span.truncate[title]')!.getAttribute('title')).toContain('Not written in the statement');
     expect(sent()).toBe('keep');
     expect(control.highlight()).toEqual({ entities: [], wireIds: [], shapeIds: [] });
@@ -610,7 +612,7 @@ describe('OperandSlotControl — a statement that names none of the row\'s opera
     const { control, chips, sent } = offsetFaces();
     control.seedKeep([], [SELECTION]);
     control.takeClick('block-solid', face(3));
-    expect(chips()).toEqual(['Picked face', 'Picked face', 'Picked face']);
+    expect(chips()).toEqual(['Face · Extrude 1', 'Face · Extrude 1', 'Face · Extrude 1']);
     expect(sent()).toEqual([blockFace(1), blockFace(2), blockFace(3)]);
 
     control.seedKeep([], [SELECTION]);
@@ -631,14 +633,14 @@ describe('OperandSlotControl — a statement that names none of the row\'s opera
     control.seedKeep([], [SELECTION]);
     control.takeClick('block-solid', face(3));
     expect(control.setScene(scene('-2'))).toBe(true);
-    expect(chips()).toEqual(['Current: last selection']);
+    expect(chips()).toEqual(['Last selection']);
     expect(sent()).toBe('keep');
   });
 
   it('keeps the elements of a statement that names them by their place, and a row without it shows nothing for none', () => {
     const named = offsetFaces();
     named.control.seedKeep(['block.sideFaces()'], [SELECTION]);
-    expect(named.chips()).toEqual(['block.sideFaces()']);
+    expect(named.chips()).toEqual(['2 faces · Extrude 1']);
     named.control.takeClick('block-solid', face(3));
     expect(named.sent()).toEqual(['kept:0', blockFace(3)]);
 
@@ -671,7 +673,7 @@ describe('OperandSlotControl — a row of guides and a row of faces only', () =>
     expect(guides.control.takes('vertex')).toBe(true);
     expect(guides.control.takeClick('block-solid', vertex(3))).toBe('taken');
     expect(guides.control.takeClick('coil-edge', edge())).toBe('taken');
-    expect(guides.chips()).toEqual(['Picked vertex', 'Helix 1']);
+    expect(guides.chips()).toEqual(['Vertex · Extrude 1', 'Helix 1']);
     expect(guides.control.highlight().entities).toEqual([{ shapeId: 'block-solid', sub: vertex(3) }]);
     // A vertex grows nothing, and the same vertex again comes back off.
     expect(guides.control.expands('block-solid', vertex(3))).toBe(false);
@@ -692,7 +694,7 @@ describe('OperandSlotControl — a row of guides and a row of faces only', () =>
     expect(faces.control.channels()).toMatchObject({ pickFilter: 'face', sketchWires: false });
     expect(faces.control.takeClick('skin-surface', face(0))).toBe('taken');
     expect(faces.control.takeClick('block-solid', face(2))).toBe('taken');
-    expect(faces.chips()).toEqual(['Picked face', 'Picked face']);
+    expect(faces.chips()).toEqual(['Face · Loft 1', 'Face · Extrude 1']);
     expect(faces.held()).toEqual(['entity', 'entity']);
     // A surface's face grows by a double-click or a group, as a solid's does.
     expect(faces.control.expands('skin-surface', face(0))).toBe(true);

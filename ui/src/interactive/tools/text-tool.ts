@@ -14,6 +14,8 @@ import { PathHighlight } from './path-highlight';
 import { TextPanel, TextPanelValues } from './text-panel';
 import { TextPreviewMesh } from './text-preview-mesh';
 import { START_POINT_COLOR, addDot, snapDotColor } from './tool-preview-utils';
+import { PickChips } from '../create-feature/pick-chips';
+import type { PickSlotChip } from '../pick-slot';
 
 const PREVIEW_DEBOUNCE_MS = 200;
 
@@ -49,7 +51,7 @@ export class TextTool extends SketchTool {
   /** The picked path geometry (`text("…", path)`), or null for anchored text.
    * The shape ids are re-resolved by owner line on every scene update —
    * shape ids are per-render. */
-  private path: { shapeId: string; shapeIds: string[]; line: number; label: string } | null = null;
+  private path: { shapeId: string; shapeIds: string[]; line: number; chip: PickSlotChip } | null = null;
   /** True while the Path slot awaits a viewport pick. */
   private pathArmed = false;
   /** Whole-geometry pick candidates of the current sketch scene. */
@@ -284,11 +286,11 @@ export class TextTool extends SketchTool {
       shapeId: entry.shapeId,
       shapeIds: entry.shapeIds,
       line: entry.owner.sourceLocation!.line,
-      label: entry.owner.name || 'Curve',
+      chip: PickChips.statement({ ...entry.owner.sourceLocation!, label: PickChips.nameOf(entry.owner, 'Curve') }),
     };
     this.pathArmed = false;
     this.panel.pathSlot.setArmed(false);
-    this.panel.pathSlot.setChip(this.path.label);
+    this.panel.pathSlot.setChip(this.path.chip);
     this.panel.setPathMode(true);
     this.pathHighlight.set(entry.shapeIds);
     this.setPickCursor(false);

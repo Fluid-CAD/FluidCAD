@@ -23,8 +23,8 @@ export type ExtrudeTargetState = {
  * The up-to-face target an extrude ghost ends on, resolved from the dialog's
  * state the way the apply resolves it from the same state. The literal
  * directions need no pick: the kernel finds the face. The picked direction
- * ends on the clicked face, or — in the edit dialog, with the "Current: …"
- * chip kept — on the statement's own target once the sources query has
+ * ends on the clicked face, or — in the edit dialog, with the statement's
+ * own target kept — on that target once the sources query has
  * resolved it to a face on the rolled-back scene. A keep chip never travels
  * as such: the endpoint only ever sees an explicit pick, so it never learns
  * whether create or edit asked.

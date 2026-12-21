@@ -220,7 +220,7 @@ export class SplitFeatureService extends OperandRowService<SplitOperandRow, Spli
   }
 
   /**
-   * The statement's own cut on a "Current" chip, its targets on the chips of
+   * The statement's own cut on a kept chip, its targets on the chips of
    * the tab of what it splits — as far as the scene tells before the engine
    * answers ({@link guessMode}) — and the side it keeps.
    */

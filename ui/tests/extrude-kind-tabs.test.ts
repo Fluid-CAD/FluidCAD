@@ -284,7 +284,8 @@ describe('ExtrudePanel — editing', () => {
     expect(tab('kind-tabs', 'Surface').className).toContain('btn-primary');
     expect(shows('surface-profile-slot')).toBe(true);
     expect(shows('tabs')).toBe(false);
-    expect(role('surface-profile-slot').textContent).toContain('Current: br');
+    expect(role('surface-profile-slot').textContent).toContain('br');
+    expect(role('surface-profile-slot').textContent).not.toContain('Current');
     expect(role<HTMLSelectElement>('direction').value).toBe('symmetric');
     expect(values()).toEqual({
       op: 'new', distance: 20, distance2: null, symmetric: true, draft: null, endOffset: 1, drill: true, thin: null,

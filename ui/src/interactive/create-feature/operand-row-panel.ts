@@ -40,7 +40,7 @@ type OperandRowLook<R extends string> = {
   /**
    * A statement may name none of the row's operands, its feature taking the
    * `select(…)` written before it (an offset surface's faces): an edit of
-   * one opens on a "Current: last selection" chip, kept until a pick or its
+   * one opens on a "Last selection" chip, kept until a pick or its
    * ✕ ({@link OperandSlotControl}).
    */
   lastSelection?: boolean;
@@ -54,13 +54,6 @@ type OperandRowLook<R extends string> = {
    * picked side by side); the sketch's timeline row still takes it whole.
    */
   sketchEdges?: boolean;
-  /**
-   * An edit's chips read as a create's: each element of the statement's
-   * argument that the scene resolves to one pick is labelled as that pick
-   * (`Line · roots`, its line beside it), the element as written its
-   * tooltip; one that resolves to none or several keeps its "Current: …".
-   */
-  keptAsPicks?: boolean;
 };
 
 /**
@@ -172,7 +165,6 @@ export abstract class OperandRowPanel<R extends string, X extends string = never
         vertices: spec.vertices,
         facesOnly: spec.facesOnly,
         sketchEdges: spec.sketchEdges,
-        keptAsPicks: spec.keptAsPicks,
       });
       control.onArm = () => this.armRow(spec.row);
       control.onChange = () => this.onChange?.();

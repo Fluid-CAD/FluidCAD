@@ -352,18 +352,18 @@ describe('the operand-row panel and service — arming', () => {
     expect(rig.dialog.extra.armed).toBe(false);
 
     rig.click(edge(4));
-    expect(rig.chips('first')).toEqual(['Picked edge']);
+    expect(rig.chips('first')).toEqual(['Edge · Extrude 1']);
     expect(rig.dialog.armedRow).toBe('second');
     expect(rig.channels).toMatchObject({ pickFilter: 'face', pickSketchWires: false });
 
     rig.click(face(2));
-    expect(rig.chips('second')).toEqual(['Picked face']);
+    expect(rig.chips('second')).toEqual(['Face · Extrude 1']);
     expect(rig.dialog.armedRow).toBe('second');
 
     // A click on a row arms it; the next one holding something, it keeps the border.
     rig.armRow('first');
     rig.click(edge(5));
-    expect(rig.chips('first')).toEqual(['Picked edge', 'Picked edge']);
+    expect(rig.chips('first')).toEqual(['Edge · Extrude 1', 'Edge · Extrude 1']);
     expect(rig.dialog.armedRow).toBe('first');
 
     // The row beside them: its channels, its own viewer extras, and no hand-on.
@@ -417,7 +417,7 @@ describe('the operand-row service — the selection made before it opened', () =
   it('lands in the first operand row as clicks on it would, handing the border on', async () => {
     const rig = mount({ hooks: { onEnter: () => ({ seed: [edge(4), edge(5)] }) } });
     rig.service.enter();
-    expect(rig.chips('first')).toEqual(['Picked edge', 'Picked edge']);
+    expect(rig.chips('first')).toEqual(['Edge · Extrude 1', 'Edge · Extrude 1']);
     expect(rig.dialog.armedRow).toBe('second');
     expect(rig.highlights.at(-1)!.entities).toEqual([edge(4), edge(5)]);
     rig.click(face(2));
@@ -447,7 +447,7 @@ describe('the operand-row service — gestures into the armed row', () => {
     rig.service.enter();
     expect(rig.service.isCurvePicking).toBe(true);
     expect(rig.service.handleSketchPick('ring-wire')).toBe(true);
-    expect(rig.chips('first')).toEqual(['Sketch']);
+    expect(rig.chips('first')).toEqual(['Sketch 1']);
     expect(rig.dialog.armedRow).toBe('second');
     expect(rig.service.isCurvePicking).toBe(false);
     expect(rig.service.handleSketchPick('ring-wire')).toBe(false);
@@ -505,10 +505,10 @@ describe('the operand-row service — gestures into the armed row', () => {
     // surface row.
     rig.click(edge(1));
     rig.click(face(4));
-    expect(rig.chips('second')).toEqual(['Picked face']);
+    expect(rig.chips('second')).toEqual(['Face · Extrude 1']);
     await rig.service.handleDoubleClick('block-solid', face(4).sub);
     expect(rig.chips('second')).toEqual([]);
-    expect(rig.chips('first')).toEqual(['Picked edge', 'Picked edge', 'Picked edge']);
+    expect(rig.chips('first')).toEqual(['Edge · Extrude 1', 'Edge · Extrude 1', 'Edge · Extrude 1']);
     expect(server.bodies('api/selection/expand-loop').map(body => body.entity)).toEqual([edge(1)]);
     // Grown, the curve row hands the border on again.
     expect(rig.dialog.armedRow).toBe('second');
@@ -526,8 +526,8 @@ describe('the operand-row service — gestures into the armed row', () => {
     rig.click(face(4));
     await rig.service.handleDoubleClick('block-solid', face(4).sub);
     // A gesture of the surface row's own: it grows there.
-    expect(rig.chips('first')).toEqual(['Picked edge']);
-    expect(rig.chips('second')).toEqual(['Picked face', 'Picked face']);
+    expect(rig.chips('first')).toEqual(['Edge · Extrude 1']);
+    expect(rig.chips('second')).toEqual(['Face · Extrude 1', 'Face · Extrude 1']);
 
     rig.dialog.armRow('extra');
     const asked = server.requests.length;
@@ -547,7 +547,7 @@ describe('the operand-row service — gestures into the armed row', () => {
     const items = [...rig.container.querySelectorAll<HTMLButtonElement>('#fluidcad-intersection-curve-select-menu button')];
     expect(items.map(item => item.textContent)).toEqual(['Tangent Edges (2)']);
     items[0].click();
-    expect(rig.chips('first')).toEqual(['Picked edge', 'Picked edge']);
+    expect(rig.chips('first')).toEqual(['Edge · Extrude 1', 'Edge · Extrude 1']);
     expect(rig.dialog.armedRow).toBe('second');
   });
 });
@@ -586,8 +586,8 @@ describe('the operand-row service — editing', () => {
     answerSources();
     const rig = await openEdit();
     expect(rig.panel().textContent).toContain('Edit fixture');
-    expect(rig.chips('first')).toEqual(['Current: sk']);
-    expect(rig.chips('second')).toEqual(['Current: block.faces()']);
+    expect(rig.chips('first')).toEqual(['Sketch 1']);
+    expect(rig.chips('second')).toEqual(['2 faces · Extrude 1']);
     expect(rig.service.seeds).toEqual(['edit:sk:rows seeded', 'sources:intersection-curve']);
     expect(server.bodies('api/feature/sources')).toEqual([{ before: BOUNDARY }]);
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [face(1), face(2)], wireIds: ['ring-wire'] });
@@ -599,13 +599,13 @@ describe('the operand-row service — editing', () => {
     rig.service.enterEdit(TARGET, PARSED, INFO);
     rig.service.handleSketchPick('ring-wire');
     await vi.advanceTimersByTimeAsync(0);
-    expect(rig.chips('first')).toEqual(['Sketch']);
-    expect(rig.chips('second')).toEqual(['Current: block.faces()']);
+    expect(rig.chips('first')).toEqual(['Sketch 1']);
+    expect(rig.chips('second')).toEqual(['2 faces · Extrude 1']);
 
     answerSources({ ok: true, feature: 'helix', source: { kind: 'opaque' } });
     const other = await openEdit();
     expect(other.service.seeds).toEqual(['edit:sk:rows seeded', 'sources:none']);
-    expect(other.chips('second')).toEqual(['Current: block.faces()']);
+    expect(other.chips('second')).toEqual(['block.faces()']);
   });
 });
 
@@ -1245,7 +1245,7 @@ describe('the operand-row service — an ordered row', () => {
   it('opens on one chip per element as written, lit as the engine resolved them, and sends nothing while it holds them all in order', async () => {
     server.routes.set('api/feature-ghost', () => WIRE);
     const rig = await openEdit();
-    expect(rig.chips()).toEqual(['rim', 'fc', 'sk']);
+    expect(rig.chips()).toEqual(['2 edges · Extrude 1', 'Fixture Curve 1', 'Sketch 1']);
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [edge(7), edge(8)], wireIds: ['fc-wire', 'ring-wire'] });
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
@@ -1256,7 +1256,7 @@ describe('the operand-row service — an ordered row', () => {
   it('sends its whole list in the chips\' order once it changed, the statement\'s own elements by their place', async () => {
     const removed = await openEdit();
     removed.remove(0);
-    expect(removed.chips()).toEqual(['fc', 'sk']);
+    expect(removed.chips()).toEqual(['Fixture Curve 1', 'Sketch 1']);
     removed.apply();
     await vi.advanceTimersByTimeAsync(0);
     // Nothing is synthesized: no boundary.
@@ -1268,7 +1268,7 @@ describe('the operand-row service — an ordered row', () => {
     // A new edge after the kept ones: the boundary its selector is synthesized against.
     const added = await openEdit();
     added.click(edge(3));
-    expect(added.chips()).toEqual(['rim', 'fc', 'sk', 'Picked edge']);
+    expect(added.chips()).toEqual(['2 edges · Extrude 1', 'Fixture Curve 1', 'Sketch 1', 'Edge · Extrude 1']);
     added.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(added.edits()).toEqual([{
@@ -1282,7 +1282,7 @@ describe('the operand-row service — an ordered row', () => {
     between.remove(1);
     between.service.handleSketchPick('ring-wire');
     between.service.handleTimelinePick(piecesScene().find(o => o.id === 'fc')!);
-    expect(between.chips()).toEqual(['rim', 'sk', 'Sketch', 'fc']);
+    expect(between.chips()).toEqual(['2 edges · Extrude 1', 'sk', 'Sketch 1', 'Fixture Curve 1']);
     between.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(between.edits()).toEqual([{
@@ -1335,12 +1335,12 @@ describe('the operand-row service — an ordered row', () => {
   it('keeps the statement\'s own chips through a render that drops the edges picked beside them', async () => {
     const rig = await openEdit();
     rig.click(edge(3));
-    expect(rig.chips()).toEqual(['rim', 'fc', 'sk', 'Picked edge']);
+    expect(rig.chips()).toEqual(['2 edges · Extrude 1', 'Fixture Curve 1', 'Sketch 1', 'Edge · Extrude 1']);
     // The code changed under the dialog: a full render, then the rollback back to the boundary.
     rig.service.handleSceneRendered(piecesScene(), 5, false);
     rig.service.handleSceneRendered(piecesScene(), 4, true);
     await vi.advanceTimersByTimeAsync(0);
-    expect(rig.chips()).toEqual(['rim', 'fc', 'sk']);
+    expect(rig.chips()).toEqual(['2 edges · Extrude 1', 'Fixture Curve 1', 'Sketch 1']);
     expect(rig.message()).toBe('The code changed — the re-picked edges were reset.');
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);

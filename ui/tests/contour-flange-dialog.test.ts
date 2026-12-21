@@ -177,7 +177,7 @@ describe('Contour Flange — opening from the Sheet Metal menu', () => {
     expect(rig.service.dialogPanel.armedRow).toBe('profile');
     // A sketch's wires are the profile's picks; faces and edges are not.
     expect(rig.channels).toMatchObject({ pickFilter: 'none', pickSketchWires: true });
-    expect(rig.chips('profile')).toEqual(['Last Sketch']);
+    expect(rig.chips('profile')).toEqual(['Sketch 2']);
     expect(rig.labels('tabs')).toEqual(['Add', 'New']);
     expect([...rig.el<HTMLSelectElement>('direction').options].map(o => o.textContent))
       .toEqual(['One direction', 'Symmetric', 'Two directions']);
@@ -262,11 +262,11 @@ describe('Contour Flange — starting a part', () => {
     const rig = mount({ objects: scene(true) });
     rig.service.enter();
     // The sketch being drawn is the default, and empty.
-    expect(rig.chips('profile')).toEqual(['Last Sketch']);
+    expect(rig.chips('profile')).toEqual(['Sketch 3']);
     await rig.apply();
     expect(rig.message()).toBe('Draw the profile in the sketch first.');
     expect(rig.service.handleTimelinePick(scene(true)[1])).toBe(true);
-    expect(rig.chips('profile')).toEqual(['Sketch']);
+    expect(rig.chips('profile')).toEqual(['Sketch 2']);
     await preview();
     expect(lastGhost()).toMatchObject({ profile: { filePath: FILE, line: 5 } });
     expect(rig.service.handleSketchPick('hat-wire')).toBe(true);
@@ -362,7 +362,7 @@ describe('Contour Flange — editing a statement', () => {
     } as unknown as SceneObjectRender], 1, true);
     await preview();
     expect(rig.panelText()).toContain('Edit contour flange');
-    expect(rig.chips('profile')).toEqual(['Last Sketch: s']);
+    expect(rig.chips('profile')).toEqual(['Sketch 2']);
     expect(rig.el<HTMLSelectElement>('direction').value).toBe('two');
     expect(rig.el<HTMLInputElement>('distance2').value).toBe('40');
     expect(rig.shownRole('thickness-wrap')).toBe(false);
@@ -379,7 +379,7 @@ describe('Contour Flange — editing a statement', () => {
   it('opens one along edges on its edges as written, with the rows of edges', () => {
     const rig = mount();
     rig.service.enterEdit(TARGET, parsed({ edgeText: 'tb.endEdges(1)', extent: null, side: 'left', placement: { kind: 'centred', widthText: '50' } }), INFO);
-    expect(rig.chips('edges')).toEqual(['Current: tb.endEdges(1)']);
+    expect(rig.chips('edges')).toEqual(['tb.endEdges(1)']);
     expect(rig.shownRole('width-group')).toBe(true);
     expect(rig.shownRole('side-wrap')).toBe(false);
     expect(rig.el<HTMLInputElement>('width').value).toBe('50');
@@ -393,18 +393,18 @@ describe('Contour Flange — editing a statement', () => {
     const rig = mount();
     rig.service.enterEdit(TARGET, parsed({ edgeText: '[tb.endEdges(1), tb.endEdges(2)]', extent: null, side: 'left' }), INFO);
     // Before the engine answers, the argument as written.
-    expect(rig.chips('edges')).toEqual(['Current: [tb.endEdges(1), tb.endEdges(2)]']);
+    expect(rig.chips('edges')).toEqual(['[tb.endEdges(1), tb.endEdges(2)]']);
     await vi.advanceTimersByTimeAsync(0);
     rig.service.handleSceneRendered([...scene(), {
       id: 'cf', type: 'contour-flange', name: 'Contour Flange 1', visible: true, ownShapes: [], sourceLocation: at(8, 2),
       sceneShapes: [{ shapeId: 'channel', shapeType: 'solid', meshes: MESH }],
     } as unknown as SceneObjectRender], 1, true);
     await preview();
-    expect(rig.chips('edges')).toEqual(['Picked edge', 'Picked edge']);
+    expect(rig.chips('edges')).toEqual(['Edge · Tab 1', 'Edge · Tab 1']);
     // The profile's row is as it was.
-    expect(rig.chips('profile')).toEqual(['Last Sketch: s']);
+    expect(rig.chips('profile')).toEqual(['Sketch 2']);
     rig.el('edges-slot').querySelectorAll<HTMLButtonElement>('button[title="Remove this selection"]')[1].click();
-    expect(rig.chips('edges')).toEqual(['Picked edge']);
+    expect(rig.chips('edges')).toEqual(['Edge · Tab 1']);
     await preview();
     expect(sent('api/apply-feature').filter(body => body.edit).at(-1)).toMatchObject({
       feature: 'contour-flange', edit: TARGET, edges: [{ kind: 'edge', shapeId: 'wall', index: 3 }],

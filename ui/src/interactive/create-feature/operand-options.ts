@@ -1,14 +1,16 @@
 import { ShapeLabels, type ShapeLabel } from '../../../../lib/rendering/shape-labels.js';
-import { fetchSketchNames, type EdgesRef, type SourceSlotRef } from '../../api';
+import type { EdgesRef, SourceSlotRef } from '../../api';
 import { edgeChains, entityEdgeLine, shapeEdgeLines, type EdgeLine } from '../../helpers/edge-chains';
 import { sameEntity } from '../../helpers/entities';
 import { faceCountOf, holdsSurface, MODEL_KINDS, modelShapeIdsOf, modelShapesOf } from '../../helpers/scene-utils';
 import type { SceneObjectRender, SubSelection } from '../../types';
 import type { SelectedEntity } from '../../viewer';
+import type { PickSlotChip } from '../pick-slot';
 import { consumedLabel, consumerName } from './consumed-option';
+import { PickChips, type ChipTrim } from './pick-chips';
 import {
-  collectWireSources, curveOfObject, labelWithSketchNames, resolveCurveClick, resolveWireByShapeId, resolveWireRow,
-  sketchWireShapeIds, wireEdgeLines, type ObjectCurve, type SketchProfileOption,
+  collectWireSources, curveOfObject, resolveCurveClick, resolveWireByShapeId, resolveWireRow,
+  sketchWireShapeIds, wireEdgeLines, type ObjectCurve,
 } from './sketch-profiles';
 
 /**
@@ -27,6 +29,7 @@ export type OperandKind = 'curve' | 'surface';
 
 /** A whole object a pick can name, by call site. */
 export type OperandOption = {
+  /** The name its feature goes by in the timeline — what its chip reads. */
   label: string;
   filePath: string;
   line: number;
@@ -45,7 +48,7 @@ export type OperandOption = {
  * One curve of a curve object that holds several, picked on its own:
  * `option` is the object, `curve` the curve in this render, and `label` how
  * its chip names it — the curve's scene label and the object's
- * (`Curve 2 · ic`). Re-found after a render by the object's call site and
+ * (`Curve 2 · Intersection 1`). Re-found after a render by the object's call site and
  * the curve's place among its curves.
  */
 export type CurvePick = { kind: 'curve'; option: OperandOption; curve: ObjectCurve; label: string };
@@ -70,7 +73,7 @@ type Clicked =
 
 /**
  * What a chip of a statement pick names and jumps to: the statement, under
- * the pick's own label — one curve's is `Curve 2 · ic`.
+ * the pick's own label — one curve's is `Curve 2 · Intersection 1`.
  */
 export function pickSource(pick: StatementPick): OperandOption {
   return pick.kind === 'curve' ? { ...pick.option, label: pick.label } : pick.option;
@@ -137,8 +140,6 @@ export class OperandOptions {
   private options: OperandOption[] = [];
   /** The entities of the sketches on offer, each by its own statement; none unless the catalogue takes them. */
   private entityOptions: OperandOption[] = [];
-  /** A curve catalogue's options as the wire-source collector gave them, for the name lookup. */
-  private wireSources: SketchProfileOption[] = [];
   /** The scene's shape labels (`Curve 2`), read once a curve is named in this scene. */
   private shapeLabels: Map<string, ShapeLabel<SceneObjectRender>> | null = null;
 
@@ -183,29 +184,6 @@ export class OperandOptions {
     this.shapeLabels = null;
     this.options = this.collectOptions();
     this.entityOptions = this.collectEntityOptions();
-  }
-
-  /**
-   * Name the options after the variables their statements are bound to; an
-   * unbound statement keeps its timeline name. The lookup is async: answers
-   * whether it renamed them, false when the scene moved on meanwhile or
-   * there was nothing to name.
-   */
-  async relabel(): Promise<boolean> {
-    if (this.kind === 'surface') {
-      return this.relabelSurfaces();
-    }
-    if (this.wireSources.length === 0) {
-      return false;
-    }
-    const sources = this.wireSources;
-    const labeled = await labelWithSketchNames(sources);
-    if (this.wireSources !== sources) {
-      return false;
-    }
-    this.options = this.wireOptions(labeled);
-    this.entityOptions = this.collectEntityOptions();
-    return true;
   }
 
   /** The whole object made at `loc`, when the scene offers it. */
@@ -344,6 +322,32 @@ export class OperandOptions {
       return this.asCurves(entities);
     }
     return null;
+  }
+
+  /**
+   * A pick's chip: a statement by its feature's name — one curve of a curve
+   * object as `Curve 2 · Intersection 1` — with its line, which jumps to it;
+   * an edge, a face or a vertex as what it is, on the feature it is on.
+   */
+  chip(pick: ScenePick, trim: ChipTrim = {}): PickSlotChip {
+    return pick.kind === 'entity'
+      ? PickChips.entity(pick.entity, this.scene, trim)
+      : PickChips.statement(pickSource(pick), trim);
+  }
+
+  /**
+   * Several picks held as one thing — what one element of an edited
+   * statement resolved to — as one chip: the one pick's own, or the edges
+   * or faces together (`3 edges · Base`). Null where they are no one thing
+   * a chip can name: none, statements among several, or edges and faces
+   * this scene no longer draws.
+   */
+  chipOfAll(picks: readonly ScenePick[]): PickSlotChip | null {
+    const entities = picks.flatMap(pick => pick.kind === 'entity' ? [pick.entity] : []);
+    if (entities.length === picks.length) {
+      return PickChips.kept({ kind: 'entities', entities }, this.scene);
+    }
+    return picks.length === 1 ? this.chip(picks[0]) : null;
   }
 
   /**
@@ -584,7 +588,7 @@ export class OperandOptions {
           continue;
         }
         options.push({
-          label: OperandOptions.entityLabel(row, sketch),
+          label: PickChips.sketchEntityLabel(row, sketch.label),
           filePath: loc.filePath,
           line: loc.line,
           column: loc.column,
@@ -597,17 +601,10 @@ export class OperandOptions {
     return options;
   }
 
-  /** How a chip names one entity of a sketch: what it is, and the sketch it is drawn in. */
-  private static entityLabel(row: SceneObjectRender, sketch: OperandOption): string {
-    const kind = row.name || `${row.type.charAt(0).toUpperCase()}${row.type.slice(1)}`;
-    return `${kind} · ${sketch.label}`;
-  }
-
   /** The whole objects a row can take in this scene, one per statement. */
   private collectOptions(): OperandOption[] {
     if (this.kind === 'curve') {
-      this.wireSources = collectWireSources(this.scene);
-      return this.wireOptions(this.wireSources);
+      return this.wireOptions();
     }
     const options = new Map<string, OperandOption>();
     for (const obj of this.scene) {
@@ -621,7 +618,7 @@ export class OperandOptions {
       }
       const consumer = consumerName(obj, this.scene);
       options.set(key, {
-        label: consumedLabel(obj.name || 'Surface', consumer),
+        label: consumedLabel(PickChips.nameOf(obj, 'Surface'), consumer),
         filePath: loc.filePath,
         line: loc.line,
         column: loc.column,
@@ -633,9 +630,9 @@ export class OperandOptions {
     return [...options.values()];
   }
 
-  /** The wire sources as options, each with its row: the sketch, or the curve object. */
-  private wireOptions(sources: SketchProfileOption[]): OperandOption[] {
-    return sources.flatMap((source): OperandOption[] => {
+  /** The scene's wire sources as options, each with its row: the sketch, or the curve object. */
+  private wireOptions(): OperandOption[] {
+    return collectWireSources(this.scene).flatMap((source): OperandOption[] => {
       const rows = this.rowsAt(source);
       const row = rows.find(obj => obj.type === 'sketch') ?? rows.find(obj => resolveWireRow(obj, this.scene) === obj);
       return row ? [{
@@ -648,26 +645,5 @@ export class OperandOptions {
         row,
       }] : [];
     });
-  }
-
-  /**
-   * A surface catalogue's options under their variables' names: the
-   * statements that hold a surface are of any callee (a load, a copy, a
-   * surface tool), so each is asked for as `'any'`.
-   */
-  private async relabelSurfaces(): Promise<boolean> {
-    const options = this.options;
-    if (options.length === 0) {
-      return false;
-    }
-    const names = await fetchSketchNames(options.map(option => option.line), 'any');
-    if (this.options !== options) {
-      return false;
-    }
-    this.options = options.map((option, index) => {
-      const name = names[index];
-      return name ? { ...option, label: consumedLabel(name, option.consumer) } : option;
-    });
-    return true;
   }
 }

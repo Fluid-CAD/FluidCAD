@@ -105,7 +105,7 @@ describe('ProfileKindControl — the kinds', () => {
     expect(d.shown()).toEqual({ sketch: false, surface: true });
     expect(d.opTabsHost.style.display).toBe('none');
     expect(d.scope.visible).toBe(false);
-    expect(d.chips()).toEqual(['Last Sketch']);
+    expect(d.chips()).toEqual(['Sketch 1']);
     expect(d.kind.op()).toBe('new');
     expect(d.kind.flag()).toEqual({ surface: true });
     // The operation row was parked, not changed: Solid shows it again.
@@ -184,7 +184,7 @@ describe('ProfileKindControl — an edit', () => {
     d.kind.openEdit({ surface: true, op: 'new', profileText: 'br' });
     d.kind.apply();
     expect(d.kind.surface).toBe(true);
-    expect(d.chips()).toEqual(['Current: br']);
+    expect(d.chips()).toEqual(['br']);
     expect(d.kind.slot.held()).toEqual({ kind: 'keep', source: null });
     d.tab('Solid').click();
     expect(d.kind.op()).toBe('add');

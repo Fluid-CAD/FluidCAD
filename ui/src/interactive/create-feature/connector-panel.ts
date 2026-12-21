@@ -8,6 +8,7 @@ import { ExpressionField, collectNewVariables, type ExpressionFieldResult } from
 import { resolveExpressionValue, type VariableInfo } from '../../ui/expression-core';
 import { LiteralExpressions } from '../../ui/literal-expressions';
 import { iconUrl } from '../../ui/icon-url';
+import type { PickSlotChip } from '../pick-slot';
 
 /** Validated form values, or the message to show when a field is invalid. */
 export type ConnectorValues =
@@ -196,7 +197,7 @@ export class ConnectorPanel extends FeaturePanel {
   /**
    * Edit mode (timeline double-click): the statement's own values seed every
    * field — an expression opening its row in expression mode — and its source
-   * expression stands as the slot's un-removable "Current: …" chip — the slot
+   * expression stands as written in the slot's un-removable chip — the slot
    * stays armed, so one viewport click re-points the connector at fresh
    * geometry.
    */
@@ -243,11 +244,11 @@ export class ConnectorPanel extends FeaturePanel {
   }
 
   /**
-   * The locked anchor's chip (the service owns the pick); null clears back
-   * to the hover prompt.
+   * The locked anchor's chip (the service owns the pick, and says how it
+   * reads); null clears back to the hover prompt.
    */
-  setSourceChip(label: string | null): void {
-    this.sourceSlot.setChip(label);
+  setSourceChip(chip: PickSlotChip | null): void {
+    this.sourceSlot.setChip(chip);
   }
 
   /**

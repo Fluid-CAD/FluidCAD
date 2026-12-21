@@ -1,5 +1,5 @@
 import { PanelShell } from './panel-controls';
-import { PickSlot } from '../pick-slot';
+import { PickSlot, type PickSlotChip } from '../pick-slot';
 import { iconUrl } from '../../ui/icon-url';
 import { viewerSettings } from '../../scene/viewer-settings';
 
@@ -227,9 +227,9 @@ export class SketchStartPanel {
     this.slot.setArmed(true);
   }
 
-  /** Tracking state: the picked target as a removable chip. */
-  setTarget(label: string): void {
-    this.slot.setChips([{ label, badge: '●', removable: true }]);
+  /** Tracking state: the picked target as a removable chip, reading as the service says. */
+  setTarget(chip: PickSlotChip): void {
+    this.slot.setChips([{ ...chip, badge: '●', removable: true }]);
     this.slot.setPrompt(null);
     this.slot.setArmed(false);
   }

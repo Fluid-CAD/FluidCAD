@@ -59,7 +59,7 @@ type FillWires = {
  *
  * A timeline double-click on a fill's row reopens it over the statement:
  * the view rolls back to just before it, Boundary and Adjacent faces open
- * on "Current" chips a pick adds to, Guides on one chip per guide, each
+ * on kept chips a pick adds to, Guides on one chip per guide, each
  * kept as written until it is taken out, Join or New and the continuity as
  * written, and Apply sends only what changed. Position takes `.continuity()` and
  * `.adjacent()` out of the statement and leaves its guides. The rows, the

@@ -207,7 +207,7 @@ describe('Sweep — Solid and Surface', () => {
     // Surface: the same sketch is its profile, nothing is flagged, and the surface previews.
     rig.surface();
     expect(rig.message()).toBe('');
-    expect(rig.chips('surface-profile-slot')).toEqual(['Last Sketch']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Sketch 3']);
     await previewed();
     expect(rig.message()).toBe('');
     expect(lastGhost()).toEqual({ ...SURFACE_VALUES, profile: { filePath: FILE, line: 9 }, path: GHOST_PATH });
@@ -350,7 +350,7 @@ describe('Sweep — the profile of a surface', () => {
     expect(rig.armed('surface-profile-slot')).toBe(true);
 
     expect(rig.service.handleSketchPick('arc-wire')).toBe(true);
-    expect(rig.chips('surface-profile-slot')).toEqual(['Arc · Last Sketch']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Arc · Sketch 3']);
     await previewed();
     const picks = [{ kind: 'sketch-entity', sketch: at(9, 4), entity: at(10) }];
     expect(lastPreview()).toEqual({ ...SURFACE_VALUES, profile: { mode: 'curves', picks }, path: PATH, preview: true });
@@ -367,7 +367,7 @@ describe('Sweep — the profile of a surface', () => {
     expect(rig.chips('surface-profile-slot')).toEqual([]);
     rig.click(edge(4));
     rig.click(edge(6));
-    expect(rig.chips('surface-profile-slot')).toEqual(['Picked edge', 'Picked edge']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Edge · Extrude 1', 'Edge · Extrude 1']);
     await previewed();
     const picks = [{ kind: 'edge', shapeId: 'box-solid', index: 4 }, { kind: 'edge', shapeId: 'box-solid', index: 6 }];
     expect(lastPreview()).toEqual({ ...SURFACE_VALUES, profile: { mode: 'curves', picks }, path: PATH, preview: true });
@@ -403,7 +403,7 @@ describe('Sweep — the profile of a surface', () => {
     // The path slot is armed: both gestures are the path's.
     await rig.service.handleDoubleClick('box-solid', edge(4).sub);
     expect(rig.chips('path-slot')).toEqual(['Loop (4 edges)']);
-    expect(rig.chips('surface-profile-slot')).toEqual(['Last Sketch']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Sketch 3']);
     rig.service.handleContextMenu('box-solid', edge(1).sub, 10, 10);
     await vi.advanceTimersByTimeAsync(0);
     expect(rig.container.querySelectorAll('#fluidcad-sweep-pick-menu button')).not.toHaveLength(0);
@@ -446,22 +446,22 @@ describe('Sweep — the path and the profile, apart', () => {
     expect(rig.channels.pickFilter).toBe('edge');
 
     rig.click(edge(1));
-    expect(rig.chips('path-slot')).toEqual(['Edge']);
-    expect(rig.chips('surface-profile-slot')).toEqual(['Last Sketch']);
+    expect(rig.chips('path-slot')).toEqual(['Edge · Extrude 1']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Sketch 3']);
 
     rig.arm('surface-profile-slot');
     expect(rig.channels.pickFilter).toBe('edge');
     expect(rig.channels.pickSketchWires).toBe(true);
     rig.click(edge(4));
-    expect(rig.chips('surface-profile-slot')).toEqual(['Last Sketch', 'Picked edge']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Sketch 3', 'Edge · Extrude 1']);
     // The path's edge clicked again is a curve of the profile now, not the path taken off.
     rig.click(edge(1));
-    expect(rig.chips('surface-profile-slot')).toEqual(['Last Sketch', 'Picked edge', 'Picked edge']);
-    expect(rig.chips('path-slot')).toEqual(['Edge']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Sketch 3', 'Edge · Extrude 1', 'Edge · Extrude 1']);
+    expect(rig.chips('path-slot')).toEqual(['Edge · Extrude 1']);
 
     rig.arm('path-slot');
     rig.click(edge(2));
-    expect(rig.chips('surface-profile-slot')).toEqual(['Last Sketch', 'Picked edge', 'Picked edge']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Sketch 3', 'Edge · Extrude 1', 'Edge · Extrude 1']);
     await previewed();
     expect(lastPreview()).toMatchObject({
       path: { kind: 'edges', entities: [edge(1), edge(2)] },
@@ -478,14 +478,14 @@ describe('Sweep — the path and the profile, apart', () => {
     rig.surface();
     expect(rig.service.handleTimelinePick(rowOf('br'))).toBe(true);
     expect(rig.chips('path-slot')).toEqual(['Bridge 1']);
-    expect(rig.chips('surface-profile-slot')).toEqual(['Last Sketch']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Sketch 3']);
     expect(rig.service.handleSketchPick('tail-wire')).toBe(true);
     expect(rig.chips('path-slot')).toEqual(['Sketch']);
 
     rig.arm('surface-profile-slot');
     expect(rig.service.handleTimelinePick(rowOf('br'))).toBe(true);
     expect(rig.service.handleSketchPick('spine-wire')).toBe(true);
-    expect(rig.chips('surface-profile-slot')).toEqual(['Last Sketch', 'Bridge 1', 'Sketch']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Sketch 3', 'Bridge 1', 'Sketch']);
     expect(rig.chips('path-slot')).toEqual(['Sketch']);
     await previewed();
     expect(lastPreview()).toMatchObject({ path: { kind: 'sketch', ...at(3) } });
@@ -498,15 +498,15 @@ describe('Sweep — the path and the profile, apart', () => {
     expect(rig.channels.pickFilter).toBe('edge');
     expect(rig.channels.pickSketchWires).toBe(true);
     rig.click(edge(3));
-    expect(rig.chips('path-slot')).toEqual(['Edge']);
+    expect(rig.chips('path-slot')).toEqual(['Edge · Extrude 1']);
     rig.service.handleSketchPick('tail-wire');
     expect(rig.chips('profile-slot')).toEqual(['Sketch']);
     rig.surface();
     expect(rig.armed('surface-profile-slot')).toBe(true);
     expect(rig.service.isCurveProfilePicking).toBe(true);
     rig.click(edge(5));
-    expect(rig.chips('surface-profile-slot')).toEqual(['Sketch', 'Picked edge']);
-    expect(rig.chips('path-slot')).toEqual(['Edge']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Sketch', 'Edge · Extrude 1']);
+    expect(rig.chips('path-slot')).toEqual(['Edge · Extrude 1']);
     rig.solid();
     expect(rig.service.isCurveProfilePicking).toBe(false);
     rig.service.exit();
@@ -523,7 +523,7 @@ describe('Sweep — switching kinds', () => {
     rig.service.handleSketchPick('tail-wire');
     rig.surface();
     expect(rig.chips('surface-profile-slot')).toEqual(['Sketch']);
-    expect(rig.chips('path-slot')).toEqual(['Edge']);
+    expect(rig.chips('path-slot')).toEqual(['Edge · Extrude 1']);
     await previewed();
     expect(lastPreview()).toMatchObject({ surface: true, profile: { mode: 'bound', line: 3 }, path: { kind: 'edges', entities: [edge(1)] } });
 
@@ -531,7 +531,7 @@ describe('Sweep — switching kinds', () => {
     rig.service.handleSketchPick('tail-wire');
     rig.service.handleSketchPick('arc-wire');
     rig.solid();
-    expect(rig.chips('profile-slot')).toEqual(['Last Sketch']);
+    expect(rig.chips('profile-slot')).toEqual(['Sketch 3']);
     await previewed();
     expect(lastPreview()).toMatchObject({ op: 'add', profile: { mode: 'active', line: 9 }, path: { kind: 'edges', entities: [edge(1)] } });
     expect('surface' in lastPreview()).toBe(false);
@@ -544,7 +544,7 @@ describe('Sweep — switching kinds', () => {
     rig.arm('surface-profile-slot');
     rig.service.handleTimelinePick(rowOf('br'));
     rig.solid();
-    expect(rig.chips('profile-slot')).toEqual(['Last Sketch']);
+    expect(rig.chips('profile-slot')).toEqual(['Sketch 3']);
     await previewed();
     expect(lastPreview().profile).toEqual({ mode: 'active', ...at(9, 4) });
     expect(sent('api/apply-feature').some(body => !body.surface && body.profile?.mode === 'curves')).toBe(false);
@@ -607,7 +607,7 @@ describe('Sweep — what was selected before the tool was opened', () => {
     expect(rig.kind()).toBe('surface');
     expect(rig.chips('surface-profile-slot')).toEqual(['Ring 1']);
     // The path is the first wire source the profile does not hold: the last sketch, which a solid would have taken.
-    expect(rig.chips('path-slot')).toEqual(['Last Sketch']);
+    expect(rig.chips('path-slot')).toEqual(['Sketch 3']);
     expect(rig.armed('path-slot')).toBe(true);
     expect(rig.armed('surface-profile-slot')).toBe(false);
     expect(rig.highlights.at(-1)?.wireIds).toContain('ring-wire');
@@ -636,10 +636,10 @@ describe('Sweep — what was selected before the tool was opened', () => {
     const rig = mount(curves(), loop);
     rig.service.enter();
     expect(rig.kind()).toBe('surface');
-    expect(rig.chips('surface-profile-slot')).toEqual(['Picked edge', 'Picked edge', 'Picked edge', 'Picked edge']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Edge · Extrude 1', 'Edge · Extrude 1', 'Edge · Extrude 1', 'Edge · Extrude 1']);
     expect(rig.armed('path-slot')).toBe(true);
     rig.click(edge(4));
-    expect(rig.chips('path-slot')).toEqual(['Edge']);
+    expect(rig.chips('path-slot')).toEqual(['Edge · Extrude 1']);
     expect(rig.chips('surface-profile-slot')).toHaveLength(4);
     await previewed();
     const path = { kind: 'edges', entities: [edge(4)], chains: [] };
@@ -657,15 +657,15 @@ describe('Sweep — what was selected before the tool was opened', () => {
     const rig = mount(curves(), [edge(8)]);
     rig.service.enter();
     expect(rig.kind()).toBe('surface');
-    expect(rig.chips('surface-profile-slot')).toEqual(['Picked edge']);
-    expect(rig.chips('path-slot')).toEqual(['Last Sketch']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Edge · Extrude 1']);
+    expect(rig.chips('path-slot')).toEqual(['Sketch 3']);
   });
 
   it('opens on Surface over a closed curve and a loop of edges selected together, both in the profile and the path armed next', async () => {
     const rig = mount(curves(), [ring, ...loop]);
     rig.service.enter();
     expect(rig.kind()).toBe('surface');
-    expect(rig.chips('surface-profile-slot')).toEqual(['Ring 1', 'Picked edge', 'Picked edge', 'Picked edge', 'Picked edge']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Ring 1', 'Edge · Extrude 1', 'Edge · Extrude 1', 'Edge · Extrude 1', 'Edge · Extrude 1']);
     expect(rig.armed('path-slot')).toBe(true);
     await previewed();
     expect(lastPreview().profile).toEqual({ mode: 'curves', picks: [{ kind: 'statement', ...at(11, 13) }, ...loopPicks] });
@@ -676,7 +676,7 @@ describe('Sweep — what was selected before the tool was opened', () => {
     const rig = mount(curves(), [coil]);
     rig.service.enter();
     expect(rig.kind()).toBe('solid');
-    expect(rig.chips('profile-slot')).toEqual(['Last Sketch']);
+    expect(rig.chips('profile-slot')).toEqual(['Sketch 3']);
     expect(rig.chips('path-slot')).toEqual(['Helix 1']);
     expect(rig.armed('profile-slot')).toBe(true);
     expect(rig.armed('path-slot')).toBe(false);
@@ -702,8 +702,8 @@ describe('Sweep — what was selected before the tool was opened', () => {
       const rig = mount(curves(), seed);
       rig.service.enter();
       expect(rig.kind(), JSON.stringify(seed)).toBe('solid');
-      expect(rig.chips('profile-slot')).toEqual(['Last Sketch']);
-      expect(rig.chips('path-slot')).toEqual(seed.map(() => 'Edge'));
+      expect(rig.chips('profile-slot')).toEqual(['Sketch 3']);
+      expect(rig.chips('path-slot')).toEqual(seed.map(() => 'Edge · Extrude 1'));
       expect(rig.armed('profile-slot')).toBe(true);
       await previewed();
       expect(lastPreview()).toMatchObject({ op: 'add', path: { kind: 'edges', entities: seed, chains: [] } });
@@ -736,7 +736,7 @@ describe('Sweep — what was selected before the tool was opened', () => {
       const rig = mount(curves(), seed);
       rig.service.enter();
       expect(rig.kind(), JSON.stringify(seed)).toBe('solid');
-      expect(rig.chips('profile-slot')).toEqual(['Last Sketch']);
+      expect(rig.chips('profile-slot')).toEqual(['Sketch 3']);
       expect(rig.chips('path-slot')).toEqual(['Sketch']);
       expect(rig.armed('path-slot')).toBe(true);
       rig.service.exit();
@@ -749,10 +749,10 @@ describe('Sweep — what was selected before the tool was opened', () => {
       const rig = mount(curves(), seed as SelectedEntity[]);
       rig.service.enter();
       expect(rig.kind(), JSON.stringify(seed)).toBe('solid');
-      expect(rig.chips('profile-slot')).toEqual(['Last Sketch']);
+      expect(rig.chips('profile-slot')).toEqual(['Sketch 3']);
       expect(rig.chips('path-slot')).toEqual(['Sketch']);
       rig.surface();
-      expect(rig.chips('surface-profile-slot')).toEqual(['Last Sketch']);
+      expect(rig.chips('surface-profile-slot')).toEqual(['Sketch 3']);
       rig.service.exit();
     }
   });
@@ -813,8 +813,8 @@ describe('Sweep — editing', () => {
     expect(rig.role('title').textContent).toBe('Edit sweep');
     expect(rig.kind()).toBe('surface');
     expect(rig.shows('tabs')).toBe(false);
-    expect(rig.chips('surface-profile-slot')).toEqual(['Current: br']);
-    expect(rig.chips('path-slot')).toEqual(['Current: p']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Bridge 1']);
+    expect(rig.chips('path-slot')).toEqual(['Sketch']);
     expect(rig.role<HTMLInputElement>('extend').checked).toBe(true);
     expect(rig.role<HTMLInputElement>('extend-end').value).toBe('5');
     expect(server.bodies('api/feature/sources').at(-1)).toEqual({ before: BOUNDARY });
@@ -830,7 +830,7 @@ describe('Sweep — editing', () => {
     const rig = await openEdit(parsed({ op: 'add', profileText: 's' }), 'sweep(p, s)', sourcesOf(AT_SKETCH), [edge(0, 'br-wire')]);
     expect(rig.kind()).toBe('solid');
     expect(rig.role('surface-profile-slot').textContent).not.toContain('Bridge 1');
-    expect(rig.chips('profile-slot')).toEqual(['Last Sketch: s']);
+    expect(rig.chips('profile-slot')).toEqual(['Sketch']);
   });
 
   it('sends an edit of the extend amounts with the path and the profile kept, and nothing a surface refuses', async () => {
@@ -900,7 +900,7 @@ describe('Sweep — editing', () => {
       parsed({ surface: true, profileText: 'e.endEdges(1, 3)' }), 'sweep(p, e.endEdges(1, 3)).surface()',
       sourcesOf({ kind: 'entities', entities: [edge(1), edge(3)] }),
     );
-    expect(rig.chips('surface-profile-slot')).toEqual(['Current: e.endEdges(1, 3)']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['2 edges · Extrude 1']);
     expect(rig.highlights.at(-1)?.entities).toEqual(expect.arrayContaining([edge(1), edge(3)]));
     await previewed();
     expect(lastGhost().profile).toEqual({
@@ -985,7 +985,7 @@ describe('Sweep — editing', () => {
     const rig = await openEdit(parsed({ surface: true }), SKIN, sourcesOf(AT_BRIDGE));
     rig.arm('surface-profile-slot');
     rig.click(edge(4));
-    expect(rig.chips('surface-profile-slot')).toEqual(['Bridge 1', 'Picked edge']);
+    expect(rig.chips('surface-profile-slot')).toEqual(['Bridge 1', 'Edge · Extrude 1']);
     // The edge goes with the render, and the curve the statement has stays.
     rig.service.handleSceneRendered(editScene(), INDEX, false);
     rig.service.handleSceneRendered(editScene(), INDEX - 1, true);

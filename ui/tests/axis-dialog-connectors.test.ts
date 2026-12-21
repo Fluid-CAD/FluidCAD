@@ -239,7 +239,8 @@ describe('Revolve — a connector axis', () => {
       feature: 'revolve', op: 'add', angle: null, symmetric: false, thin: null,
       axisText: 'bolt.instance(1)', profileText: 's', scopeTexts: [], scopeRefs: [], regions: [],
     } as never, { index: 7, type: 'revolve', expectedStatement: 'revolve(bolt.instance(1), s)' });
-    expect(text('axis-slot')).toContain('Current: bolt.instance(1)');
+    expect(text('axis-slot')).toContain('bolt.instance(1)');
+    expect(text('axis-slot')).not.toContain('Current');
     const edited = {
       id: 'edited', type: 'revolve', name: 'Revolve', parentId: 'part', visible: true, sceneShapes: [], ownShapes: [], sourceLocation: target,
     } as SceneObjectRender;

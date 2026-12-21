@@ -1,7 +1,7 @@
 ---
 id: concepts/providers-and-outputs
 title: "Providers and outputs — questions a package answers about any model, and the files it writes from the answers"
-summary: "A provider is a named question the engine answers about the rendered scene (defineProvider: id, compute(context, args), args, fact, dispose), its answer plain JSON; an output is a kind of file written from one provider's answer (defineOutput: id, title, formats, from, write, options, scenes), or with input: true from the data a request hands it as well (a workspace's outputs.open { id, input }, --input file.json, MCP export input; plain JSON, at most 1 MiB; then from may be left out), offered by the Export dialog, fluidcad export <format> --output <id>, and the MCP export tool. Both come from fluidcad/sdk and live in a package's providers/ folder as *.provider.js modules that export them; the engine registers what they export, keyed by the package name (@acme/parts-summary:parts), and loads them whenever a project that can use the package is open (pins, the newest library version not pinned, the open package), so a model never imports them. Errors: ProviderArgsError (a 400 in the asker's words), OutputRefusal (400 or 422). A provider reads context.model (ProviderModel: kind 'part' | 'assembly', unit, parts() with id, name, file, material, properties, configuration and solids, solids() outside every part, an assembly's instances() and occurrences()) and measures with fluidcad/sdk/kernel (bounding boxes, ShapeOps.orientedBox, ShapeProps.volume, area, centroid, Mesh.of); context.materials is the materials table by id ({ name, density, densityUnit, source }), so mass is volume times density in agreeing units; context.query(id, args) is another provider's answer about the same scene and unit (a plain id is the package's own, else FluidCAD's), and a ProviderCycleError refuses one that waits on its own answer; context.scene is the engine's scene, unstable. It cannot read instance poses. A package with providers packs with minEngine 0.2.0 or later; one that reads context.model, context.materials, context.query or the kernel's measures needs 0.3.0."
+summary: "A provider is a named question the engine answers about the rendered scene (defineProvider: id, compute(context, args), args, fact, dispose), its answer plain JSON; an output is a kind of file written from one provider's answer (defineOutput: id, title, formats, from, write, options, scenes), or with input: true from the data a request hands it as well (a workspace's outputs.open { id, input }, --input file.json, MCP export input; plain JSON, at most 1 MiB; then from may be left out), offered by the Export dialog, fluidcad export <format> --output <id>, and the MCP export tool. Both come from fluidcad/sdk and live in a package's providers/ folder as *.provider.js modules that export them; the engine registers what they export, keyed by the package name (@acme/parts-summary:parts), and loads them whenever a project that can use the package is open (pins, the newest library version not pinned, the open package), so a model never imports them. Errors: ProviderArgsError (a 400 in the asker's words), OutputRefusal (400 or 422). A provider reads context.model (ProviderModel: kind 'part' | 'assembly', unit, parts() with id, name, file, material, properties, configuration and solids, solids() outside every part, an assembly's instances(), occurrences() and mates(), each mate as written: id, name, owner, type, sides a and b ({ kind: 'connector' | 'assembly-connector' | 'exposed', instance, name }), rotate, flip, offset, limits, propagate, replica) and measures with fluidcad/sdk/kernel (bounding boxes, ShapeOps.orientedBox, ShapeProps.volume, area, centroid, Mesh.of); context.materials is the materials table by id ({ name, density, densityUnit, source }), so mass is volume times density in agreeing units; context.query(id, args) is another provider's answer about the same scene and unit (a plain id is the package's own, else FluidCAD's), and a ProviderCycleError refuses one that waits on its own answer; context.scene is the engine's scene, unstable. It cannot read instance poses, relations or whether a mate solved. A package with providers packs with minEngine 0.2.0 or later; one that reads context.model, context.materials, context.query or the kernel's measures needs 0.3.0."
 tags: [concept, sdk, package, provider, output, export, query, csv]
 seeAlso: [api/define-provider, api/define-output, concepts/packages, concepts/custom-features, concepts/flat-pattern, api/sdk-kernel, api/sdk-occt, concepts/units]
 ---
@@ -207,6 +207,7 @@ type ProviderModel = {
   solids(): Solid[];                    // the solids outside every part() (a part file's loose extrudes)
   instances(): ProviderInstance[];      // assembly: every inserted part, nested and replicas included, insert order; [] for a part file
   occurrences(): ProviderOccurrence[];  // assembly: every inserted sub-assembly, parent first; [] for a part file
+  mates(): ProviderMate[];              // assembly: every mate as written, nested and replicated included, statement order; [] for a part file
 };
 type ProviderPart = {
   id: string;                           // the part's id in this render
@@ -221,6 +222,25 @@ type ProviderInstance = { id: string; name: string; owner: string; part: Provide
 //   owner: the occurrence it sits in ('asm-0'), '' at the top; part: the same object parts() lists
 type ProviderOccurrence = { id: string; name: string; assembly: string; parent: string };
 //   assembly: the assembly('Drawer', …) name; parent: the occurrence it sits in, '' at the top
+type ProviderMate = {
+  id: string;                           // 'mate-0', 'asm-0/mate-1'
+  name: string | null;                  // .name()
+  owner: string;                        // the occurrence it is written in, '' at the top
+  type: 'fastened' | 'revolute' | 'slider' | 'cylindrical' | 'planar' | 'parallel' | 'pin-slot' | 'tangent';
+  a: ProviderMateSide;                  // the two sides, in the order mate() was given them
+  b: ProviderMateSide;
+  rotate: number;                       // .rotate(), degrees; 0 without one
+  flip: boolean;                        // .flip()
+  offset: [number, number, number];     // .offset(x, y, z), in model.unit; [0, 0, 0] without one
+  limits: [number, number] | null;      // .limits(min, max): degrees on a revolute, model.unit on a slider
+  propagate: boolean;                   // false on a tangent mate after .noPropagate(); true otherwise
+  replica: boolean;                     // made by replicate()
+};
+type ProviderMateSide = {
+  kind: 'connector' | 'assembly-connector' | 'exposed';   // base.connectors.axle | connector('post', [x, y, z]) | cam.features.profile (tangent)
+  instance: ProviderInstance | null;    // the same object instances() lists; null for an assembly connector
+  name: string;                         // the connector's name, or the exposed geometry's
+};
 ```
 
 - An assembly's part is a part as one `insert()` built it: inserted with
@@ -283,7 +303,10 @@ package; that provider may ask any other.
 
 Not readable from a provider today:
 
-- **Where an instance sits.** Instance poses and mates are not in the model.
+- **Where an instance sits.** Instance poses are not in the model. Its
+  mates are, as the file writes them (`model.mates()`): not what a solve
+  made of them, so nothing says whether a mate could be met. Relations
+  (`relation()`) are not listed.
 
 ## Packing
 

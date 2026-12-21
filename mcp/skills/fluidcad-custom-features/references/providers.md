@@ -40,13 +40,14 @@ The repository's tested example is `server/tests/fixtures/parts-summary-project/
 
 ## What a provider can read
 
-`context.model` is the rendered model, read-only (types `ProviderModel`, `ProviderPart`, `ProviderInstance`, `ProviderOccurrence` from `fluidcad/sdk`); `fact(scene, model)` is told the same one.
+`context.model` is the rendered model, read-only (types `ProviderModel`, `ProviderPart`, `ProviderInstance`, `ProviderOccurrence`, `ProviderMate`, `ProviderMateSide` from `fluidcad/sdk`); `fact(scene, model)` is told the same one.
 
 - `model.kind`: `'part'` or `'assembly'`. `model.unit`: the unit of the geometry. `context.unit` is the unit the answer is asked in: convert every length.
 - `model.parts()`: a part file's `part()`s in model order; an assembly's parts, each once however often inserted, in the order first inserted. A part inserted with other values (a configuration, parameters) is another part. Each has `id`, `name`, `file` (from the project's root, `null` outside it), `material` (an id or `null`), `properties` (the `property()` values by name), `configuration` (in an assembly; `null` for the literals and in a part file) and `solids`, in the part's own frame.
 - `model.solids()`: the solids outside every `part()`.
 - `model.instances()`: an assembly's inserted parts, nested ones and replicas included: `{ id, name, owner, part, replica }`. `part` is the very object `parts()` lists, so count instances by it.
 - `model.occurrences()`: an assembly's sub-assemblies: `{ id, name, assembly, parent }`.
+- `model.mates()`: an assembly's mates as written, nested and replicated ones included: `{ id, name, owner, type, a, b, rotate, flip, offset, limits, propagate, replica }`. `type` is `fastened`, `revolute`, `slider`, `cylindrical`, `planar`, `parallel`, `pin-slot` or `tangent`. A side (`a`, `b`) is `{ kind, instance, name }`: `kind` is `connector`, `assembly-connector` (`instance` is `null`) or `exposed` (a tangent mate's), `instance` the very object `instances()` lists, `name` the connector's or the exposed geometry's. `rotate` is in degrees, `offset` in `model.unit`, `limits` `[min, max]` or `null` (degrees on a revolute, `model.unit` on a slider).
 - Measure with `fluidcad/sdk/kernel` (`read_doc api/sdk-kernel`, Measuring), in the model's unit: `ShapeOps.getExactBoundingBox(solid)` and `ShapeOps.unionBoundingBoxes(boxes)` along the world axes (`getBoundingBox` is padded); `ShapeOps.orientedBox(solid, { deflection? })`, the smallest turned box (`size` longest first, `axes`, `center`), what a board is cut from; `ShapeProps.volume(solid)` (unit³), `ShapeProps.area(shape)` (unit²), `ShapeProps.centroid(solid)`; `Mesh.of(shape, { deflection? })` for the triangles. A size across curved sides reads short by up to the deflection on each side. Never dispose a solid of the model.
 - `context.materials`: the materials table by id, `{ name, density, densityUnit, source }`, the list the Properties panel picks from (built-ins, the project's, the user's own as `source: 'global'`). A part's `material` is an id of it. Mass is the volume times the density, with the volume first turned into the cube of the density's length (`g/cm³`: cm, `kg/m³`: m, `g/mm³`: mm, `lbs/in³`: in) by `convertLength(1, model.unit, length) ** 3`. A part whose material is `null` or not in the table has no mass: say so rather than guess a density.
 - `context.query(id, args?)`: another provider's answer, about the same scene and in the same unit. A plain id is your package's provider, or FluidCAD's (`flat-patterns`) when yours has none by it; another package's is `@scope/name:id`. Never ask in a circle: a provider that waits on its own answer fails with `ProviderCycleError` and the chain of ids.
@@ -54,7 +55,7 @@ The repository's tested example is `server/tests/fixtures/parts-summary-project/
 
 What it can't, and what to tell the user instead of working around it:
 
-- **Where an instance sits.** Poses and mates are not in the model.
+- **Where an instance sits.** Poses are not in the model. Mates are, as written (`model.mates()`), not as solved: nothing says whether one could be met, and relations are not listed.
 
 An output writes only from its own package's providers; that provider may ask any other through `context.query`.
 

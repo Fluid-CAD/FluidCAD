@@ -1,9 +1,9 @@
 ---
 id: api/define-provider
 title: "defineProvider(spec) — a named question the engine answers about the rendered scene, exported from a package's providers/*.provider.js"
-summary: "From fluidcad/sdk: defineProvider({ id, compute(context, args), args?, fact?, dispose? }) returns a provider. Exported by name from a *.provider.js module in a package's providers/ folder, the engine registers it keyed by the package (@acme/parts-summary:parts) whenever a project that can use the package is open; a model never imports it. compute gets ProviderContext { scene, unit, model, materials, query } (model: the rendered model, read-only: kind, unit, parts(), solids(), instances(), occurrences(); unit: what the answer's lengths are in, convert from model.unit; materials: the materials table by id, { name, density, densityUnit, source }; query(id, args?): another provider's answer, a plain id the package's own or else FluidCAD's, a cycle refused with ProviderCycleError) and the arguments args(raw) read, and returns plain JSON, kept per render, unit, arguments and materials table. ProviderArgsError(message) refuses arguments in the asker's words (a 400; also from compute for arguments that don't fit the scene). fact(scene, model) tells a scene fact after every render (a panel's when), cheaply. Asked by MCP query, GET /api/query/<id>?args=, a panel's data.query, server.query(id, args), and the outputs that write from it."
+summary: "From fluidcad/sdk: defineProvider({ id, compute(context, args), args?, fact?, dispose? }) returns a provider. Exported by name from a *.provider.js module in a package's providers/ folder, the engine registers it keyed by the package (@acme/parts-summary:parts) whenever a project that can use the package is open; a model never imports it. compute gets ProviderContext { scene, unit, model, materials, query } (model: the rendered model, read-only: kind, unit, parts(), solids(), instances(), occurrences(), mates(); unit: what the answer's lengths are in, convert from model.unit; materials: the materials table by id, { name, density, densityUnit, source }; query(id, args?): another provider's answer, a plain id the package's own or else FluidCAD's, a cycle refused with ProviderCycleError) and the arguments args(raw) read, and returns plain JSON, kept per render, unit, arguments and materials table. ProviderArgsError(message) refuses arguments in the asker's words (a 400; also from compute for arguments that don't fit the scene). fact(scene, model) tells a scene fact after every render (a panel's when), cheaply. Asked by MCP query, GET /api/query/<id>?args=, a panel's data.query, server.query(id, args), and the outputs that write from it."
 tags: [api, sdk, provider, package, query, type]
-symbols: [defineProvider, ProviderSpec, ProviderContext, ProviderModel, ProviderPart, ProviderInstance, ProviderOccurrence, ProviderMaterial, ProviderMaterials, ProviderArgsError]
+symbols: [defineProvider, ProviderSpec, ProviderContext, ProviderModel, ProviderPart, ProviderInstance, ProviderOccurrence, ProviderMate, ProviderMateSide, ProviderMaterial, ProviderMaterials, ProviderArgsError]
 seeAlso: [concepts/providers-and-outputs, api/define-output, concepts/packages, api/sdk-kernel, concepts/units, concepts/flat-pattern]
 ---
 
@@ -22,7 +22,7 @@ type ProviderSpec<A, R> = {
   dispose?(value: R): void;                  // frees what an answer holds of the kernel when its scene is gone
 };
 type ProviderContext = {
-  model: ProviderModel;                      // the rendered model, read-only: kind, unit, parts(), solids(), instances(), occurrences()
+  model: ProviderModel;                      // the rendered model, read-only: kind, unit, parts(), solids(), instances(), occurrences(), mates()
   unit: LengthUnit;                          // the answer's lengths; the model's are in model.unit
   materials: ProviderMaterials;              // the materials table by id; {} when the host told none
   query<T = unknown>(id: string, args?: unknown): T;   // another provider's answer: same scene, same unit
@@ -73,7 +73,8 @@ class ProviderArgsError extends Error {      // name 'ProviderArgsError': a 400 
   (`@acme/parts-summary:parts`), what a package workspace waits on with `when`.
 
 What `context.model` holds (`ProviderModel`, `ProviderPart`,
-`ProviderInstance`, `ProviderOccurrence`), the materials table, and what a
+`ProviderInstance`, `ProviderOccurrence`, `ProviderMate`,
+`ProviderMateSide`), the materials table, and what a
 provider cannot read yet, with a whole provider and output:
 [[concepts/providers-and-outputs]]. How it measures the model's solids
 (bounding boxes, `ShapeOps.orientedBox`, `ShapeProps`, `Mesh.of`):

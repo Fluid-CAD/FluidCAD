@@ -18,6 +18,7 @@ import configurations from "../../core/configurations.js";
 import assembly from "../../core/assembly.js";
 import insert from "../../core/insert.js";
 import connector from "../../core/connector.js";
+import expose from "../../core/expose.js";
 import mate from "../../core/mate.js";
 import replicate from "../../core/replicate.js";
 import { face } from "../../filters/index.js";
@@ -100,6 +101,7 @@ describe("the provider model", () => {
       expect(sizeOf(model.solids())).toEqual([10, 10, 30]);
       expect(model.instances()).toEqual([]);
       expect(model.occurrences()).toEqual([]);
+      expect(model.mates()).toEqual([]);
     });
 
     it("names each part by its render's id and each solid by the id a page names it by", () => {
@@ -222,6 +224,102 @@ describe("the provider model", () => {
         { id: "asm-0", name: "top drawer", assembly: "drawer", parent: "" },
         { id: "asm-0/asm-0", name: "tray", assembly: "tray", parent: "asm-0" },
       ]);
+    });
+
+    it("lists the mates as they are written, the replicated one included, each side with its instance", () => {
+      const model = query(rig());
+      const [, first, second] = model.instances();
+      const [base] = model.instances();
+      expect(model.mates()).toEqual([
+        {
+          id: "mate-0", name: null, owner: "", type: "fastened",
+          a: { kind: "connector", instance: first, name: "bottom" },
+          b: { kind: "connector", instance: base, name: "s1" },
+          rotate: 0, flip: false, offset: [0, 0, 0], limits: null, propagate: true, replica: false,
+        },
+        {
+          id: "mate-1", name: null, owner: "", type: "fastened",
+          a: { kind: "connector", instance: second, name: "bottom" },
+          b: { kind: "connector", instance: base, name: "s2" },
+          rotate: 0, flip: false, offset: [0, 0, 0], limits: null, propagate: true, replica: true,
+        },
+      ]);
+      // The very objects instances() lists, so mates are joined to instances by identity.
+      expect(model.mates()[0].a.instance).toBe(first);
+      expect(model.mates()[1].b.instance).toBe(base);
+      expect(model.mates()).toBe(model.mates());
+      expect(Object.isFrozen(model.mates())).toBe(true);
+      expect(Object.isFrozen(model.mates()[0].a)).toBe(true);
+    });
+
+    it("tells a mate's name, options, assembly connector and the sub-assembly it is written in", () => {
+      getSceneManager().startScene();
+      const scene = getSceneManager().startAssemblyScene();
+      const railPart = rail();
+      const seatPart = seat();
+      const post = connector("post", [0, 0, 50]);
+      const base = insert(railPart);
+      mate("fastened", base.connectors.s2, post).name("stand");
+      const slide = insert(seatPart);
+      mate("slider", slide.connectors.bottom, base.connectors.s1).name("carriage").offset(0, 0, 4).limits(-10, 25).rotate(90).flip();
+      insert(assembly("pair", () => {
+        const lower = insert(railPart).grounded();
+        const upper = insert(seatPart);
+        mate("revolute", upper.connectors.bottom, lower.connectors.s3).limits(-45, 45);
+        return {};
+      }));
+      render();
+      const model = query(scene);
+      const byId = new Map(model.instances().map(i => [i.id, i]));
+      expect(model.mates()).toEqual([
+        {
+          id: "mate-0", name: "stand", owner: "", type: "fastened",
+          a: { kind: "connector", instance: byId.get("inst-0"), name: "s2" },
+          b: { kind: "assembly-connector", instance: null, name: "post" },
+          rotate: 0, flip: false, offset: [0, 0, 0], limits: null, propagate: true, replica: false,
+        },
+        {
+          id: "mate-1", name: "carriage", owner: "", type: "slider",
+          a: { kind: "connector", instance: byId.get("inst-1"), name: "bottom" },
+          b: { kind: "connector", instance: byId.get("inst-0"), name: "s1" },
+          rotate: 90, flip: true, offset: [0, 0, 4], limits: [-10, 25], propagate: true, replica: false,
+        },
+        {
+          id: "asm-0/mate-0", name: null, owner: "asm-0", type: "revolute",
+          a: { kind: "connector", instance: byId.get("asm-0/inst-1"), name: "bottom" },
+          b: { kind: "connector", instance: byId.get("asm-0/inst-0"), name: "s3" },
+          rotate: 0, flip: false, offset: [0, 0, 0], limits: [-45, 45], propagate: true, replica: false,
+        },
+      ]);
+    });
+
+    it("tells a tangent mate's sides as the geometry each part exposed", () => {
+      getSceneManager().startScene();
+      const scene = getSceneManager().startAssemblyScene();
+      const slab = part("slab", () => {
+        block(20, 20, 10);
+        expose("top", select(face().planar().onPlane("xy", 10)));
+      });
+      const lower = insert(slab).grounded();
+      const upper = insert(slab);
+      mate("tangent", upper.features.top, lower.features.top).noPropagate();
+      render();
+      const model = query(scene);
+      const [first, second] = model.instances();
+      expect(model.mates()).toEqual([
+        {
+          id: "mate-0", name: null, owner: "", type: "tangent",
+          a: { kind: "exposed", instance: second, name: "top" },
+          b: { kind: "exposed", instance: first, name: "top" },
+          rotate: 0, flip: false, offset: [0, 0, 0], limits: null, propagate: false, replica: false,
+        },
+      ]);
+    });
+
+    it("names each mate by the id the scene gives it", () => {
+      const scene = rig();
+      const ids = (scene as unknown as { getMates(): { mateId: string }[] }).getMates().map(m => m.mateId);
+      expect(query(scene).mates().map(m => m.id)).toEqual(ids);
     });
 
     it("names each instance by the id the scene gives it", () => {

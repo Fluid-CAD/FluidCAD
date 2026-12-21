@@ -58,7 +58,8 @@ export const SDK_SINCE = '0.0.45';
  *   `fact` is told (`ProviderModel`, `ProviderPart`, `ProviderInstance`,
  *   `ProviderOccurrence`), a documented, read-only view of the rendered
  *   model: its kind and unit, its parts with their files, materials,
- *   properties and solids, and an assembly's instances and sub-assemblies;
+ *   properties and solids, and an assembly's instances, sub-assemblies and
+ *   mates (`model.mates()`: `ProviderMate`, `ProviderMateSide`);
  *   what the kernel measures them with: `ShapeOps.orientedBox`,
  *   `ShapeProps` (`volume`, `area`, `centroid`) and `Mesh.of`, in
  *   `fluidcad/sdk/kernel`; another provider's answer, `context.query(id,

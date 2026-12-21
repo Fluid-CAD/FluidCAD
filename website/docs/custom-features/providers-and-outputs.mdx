@@ -117,6 +117,7 @@ compute(context) {
 | `model.solids()` | The solids outside every `part()`, in model order: a part file's loose extrudes. Empty when there are none. |
 | `model.instances()` | In an assembly, every inserted part, those in sub-assemblies and the replicas included, in insert order. Empty for a part file. |
 | `model.occurrences()` | In an assembly, every inserted sub-assembly, each after the one it sits in. Empty for a part file. |
+| `model.mates()` | In an assembly, every mate, those in sub-assemblies and the replicated ones included, in the order written. Empty for a part file. |
 
 A part:
 
@@ -131,6 +132,34 @@ A part:
 | `solids` | The solids it holds now, after every later feature, in the part's own frame: in an assembly, where the part file builds it, not where an instance places it. |
 
 An instance is `{ id, name, owner, part, replica }`: its id, its name (the part's, or what `.name()` gave it), the sub-assembly it sits in (`owner`, an occurrence's id, `''` at the top), the part it inserts (the same object `model.parts()` lists, so count instances by it), and whether `replicate()` made it. An occurrence is `{ id, name, assembly, parent }`: its id, its name, the name of the `assembly()` it inserts, and the occurrence it sits in (`''` at the top).
+
+A mate is what its `mate()` statement says:
+
+| Field | What it holds |
+|---|---|
+| `id` | The mate's id in this render: `mate-0`, `asm-0/mate-1`. |
+| `name` | The name `.name()` gave it, or `null`. |
+| `owner` | The sub-assembly it is written in, an occurrence's id; `''` at the top. |
+| `type` | `fastened`, `revolute`, `slider`, `cylindrical`, `planar`, `parallel`, `pin-slot` or `tangent`. |
+| `a`, `b` | Its two sides, in the order `mate()` was given them. |
+| `rotate` | What `.rotate()` turned it by, in degrees; `0` without one. |
+| `flip` | Whether `.flip()` turned the second side over. |
+| `offset` | What `.offset(x, y, z)` moved it by, in the model's unit; `[0, 0, 0]` without one. |
+| `limits` | What `.limits(min, max)` bounds the motion to, `[min, max]`: degrees on a revolute, the model's unit on a slider. `null` without limits. |
+| `propagate` | `false` on a tangent mate after `.noPropagate()`; `true` otherwise. |
+| `replica` | Whether `replicate()` made it. |
+
+A side is `{ kind, instance, name }`. `kind` is `connector` for a part's connector (`base.connectors.axle`), `assembly-connector` for a `connector()` of the assembly itself, or `exposed` for the geometry a tangent mate sits on (`cam.features.profile`). `instance` is the instance the side is on, the same object `model.instances()` lists, and `null` for an assembly connector. `name` is the connector's name, or the exposed geometry's.
+
+```js
+compute({ model }) {
+  return model.mates()
+    .filter(mate => mate.type === 'revolute')
+    .map(mate => ({ hinge: mate.name ?? mate.id, between: [mate.a.instance?.name, mate.b.instance?.name], limits: mate.limits }));
+}
+```
+
+The mates are the file's statements, not a solve: the model doesn't say whether a mate could be met, and [relations](/docs/assembly/gear) are not listed.
 
 The solids are the kernel's `Solid` wrappers, so `fluidcad/sdk/kernel` [measures them](/docs/custom-features/geometry#measuring): `ShapeOps.getExactBoundingBox(solid)` is the box round one along the world axes, and `ShapeOps.unionBoundingBoxes(boxes)` the box round several; `ShapeOps.orientedBox(solid)` is the smallest box turned to fit it, the board it is cut from; `ShapeProps.volume(solid)`, `ShapeProps.area(solid)` and `ShapeProps.centroid(solid)` its volume, its area and the centre of its volume; `Mesh.of(solid)` its triangles. The model owns the solids: never dispose one.
 
@@ -180,7 +209,7 @@ What the other provider throws comes through: a `ProviderArgsError` for argument
 
 A provider can't read these yet:
 
-- **Where an instance is placed.** An instance's position and turn, and the mates between instances, are not part of the model.
+- **Where an instance is placed.** An instance's position and turn are not part of the model. Its [mates](#what-a-provider-can-read) are, as they are written.
 
 ## An output
 

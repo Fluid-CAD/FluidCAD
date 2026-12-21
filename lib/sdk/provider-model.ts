@@ -1,7 +1,7 @@
 import type { Solid } from "../common/solid.js";
 import type { SceneObject } from "../common/scene-object.js";
 import type { Part } from "../features/part.js";
-import type { AssemblyInstance, AssemblyOccurrence } from "../rendering/assembly-scene.js";
+import type { AssemblyInstance, AssemblyMate, AssemblyOccurrence, MateType } from "../rendering/assembly-scene.js";
 import type { Scene } from "../rendering/scene.js";
 import type { LengthUnit } from "../units/units.js";
 import type { JsonValue } from "./generated-template.js";
@@ -68,9 +68,57 @@ export type ProviderOccurrence = Readonly<{
 }>;
 
 /**
+ * One side of a mate: what a `mate()` statement was handed for it.
+ *
+ * - `'connector'`: a part's connector on an instance (`base.connectors.axle`).
+ * - `'assembly-connector'`: a `connector('name', [x, y, z])` of the assembly
+ *   itself, on no instance.
+ * - `'exposed'`: geometry a part published with `expose()`, on an instance
+ *   (`cam.features.profile`): the sides of a tangent mate.
+ */
+export type ProviderMateSide = Readonly<{
+  kind: 'connector' | 'assembly-connector' | 'exposed';
+  /** The instance the side is on: the same object {@link ProviderModel.instances} lists. Null for an assembly connector. */
+  instance: ProviderInstance | null;
+  /** The name of the connector, or of the exposed geometry. */
+  name: string;
+}>;
+
+/** One mate of an assembly: a `mate()` statement, one a sub-assembly holds, or a replica of one. */
+export type ProviderMate = Readonly<{
+  /** The mate's id in this render (`mate-0`, `asm-0/mate-1`). */
+  id: string;
+  /** The name `.name()` gave it, or null. */
+  name: string | null;
+  /** The sub-assembly its statement is written in, by occurrence id; `''` at the root. */
+  owner: string;
+  /** The kind of joint: `'fastened'`, `'revolute'`, `'slider'`, `'cylindrical'`, `'planar'`, `'parallel'`, `'pin-slot'` or `'tangent'`. */
+  type: MateType;
+  /** The first side `mate()` was given: the one whose frame the joint's Z, offset and limits are measured in. */
+  a: ProviderMateSide;
+  /** The second side. */
+  b: ProviderMateSide;
+  /** What `.rotate()` turned the joint by about its Z, in degrees; 0 without one. */
+  rotate: number;
+  /** Whether `.flip()` turned the second side over. */
+  flip: boolean;
+  /** What `.offset(x, y, z)` moved the joint by, in the model's unit; `[0, 0, 0]` without one. */
+  offset: readonly [number, number, number];
+  /**
+   * What `.limits(min, max)` bounds the free motion to: a revolute's swing
+   * in degrees, a slider's travel in the model's unit. Null without limits.
+   */
+  limits: readonly [number, number] | null;
+  /** Tangent only: whether the contact follows the whole tangent chain of the picked geometry (false after `.noPropagate()`). True for every other mate. */
+  propagate: boolean;
+  /** Whether a `replicate()` made it. */
+  replica: boolean;
+}>;
+
+/**
  * The rendered model as a provider reads it (`context.model`): its parts,
- * the solids outside every part, and, in an assembly, its instances and
- * sub-assemblies. A documented, read-only view of the scene, which keeps
+ * the solids outside every part, and, in an assembly, its instances,
+ * sub-assemblies and mates. A documented, read-only view of the scene, which keeps
  * its shape while the scene's own members may change; every list is worked
  * out once, when first asked.
  */
@@ -90,10 +138,22 @@ export type ProviderModel = {
   instances(): readonly ProviderInstance[];
   /** An assembly's inserted sub-assemblies, a parent before its children; `[]` for a part file. */
   occurrences(): readonly ProviderOccurrence[];
+  /**
+   * An assembly's mates as they are written, nested ones and replicas
+   * included, in statement order; `[]` for a part file. What the statements
+   * say, not what a solve made of them: no pose, and no word on whether a
+   * mate could be met.
+   */
+  mates(): readonly ProviderMate[];
 };
 
 /** What an assembly scene adds to a scene, as the model reads it. */
-type AssemblyRecords = { getInstances(): AssemblyInstance[]; getOccurrences(): AssemblyOccurrence[] };
+type AssemblyRecords = {
+  getInstances(): AssemblyInstance[];
+  getOccurrences(): AssemblyOccurrence[];
+  /** Absent on a scene of an engine from before the model listed mates. */
+  getMates?(): AssemblyMate[];
+};
 
 /**
  * The provider model of a scene ({@link ProviderModel}), kept per scene and
@@ -170,6 +230,7 @@ class SceneModel implements ProviderModel {
   private solidList: readonly Solid[] | null = null;
   private instanceList: readonly ProviderInstance[] | null = null;
   private occurrenceList: readonly ProviderOccurrence[] | null = null;
+  private mateList: readonly ProviderMate[] | null = null;
   /** Each part read so far, by the engine's part: an instance's `part` is the very object `parts()` lists. */
   private readonly read = new Map<Part, ProviderPart>();
 
@@ -233,6 +294,55 @@ class SceneModel implements ProviderModel {
       })));
     }
     return this.occurrenceList;
+  }
+
+  mates(): readonly ProviderMate[] {
+    if (this.mateList === null) {
+      const instances = new Map(this.instances().map(instance => [instance.id, instance]));
+      const side = (
+        bound: { instanceId: string; connector: { connectorName: string } } | undefined,
+        frame: { connector: { connectorName: string } } | undefined,
+        geometry: { instanceId: string; exposed: { exposeName: string } } | undefined,
+      ): ProviderMateSide => {
+        if (geometry) {
+          return Object.freeze({ kind: 'exposed', instance: SceneModel.instanceOf(instances, geometry.instanceId), name: geometry.exposed.exposeName });
+        }
+        if (bound) {
+          return Object.freeze({ kind: 'connector', instance: SceneModel.instanceOf(instances, bound.instanceId), name: bound.connector.connectorName });
+        }
+        if (frame) {
+          return Object.freeze({ kind: 'assembly-connector', instance: null, name: frame.connector.connectorName });
+        }
+        throw new Error('A mate of the model has a side with nothing on it.');
+      };
+      this.mateList = Object.freeze((this.assembly?.getMates?.() ?? []).map(mate => {
+        const options = mate.options ?? {};
+        return Object.freeze({
+          id: mate.mateId,
+          name: mate.name ?? null,
+          owner: mate.owner,
+          type: mate.type,
+          a: side(mate.connectorA, mate.frameA, mate.geometryA),
+          b: side(mate.connectorB, mate.frameB, mate.geometryB),
+          rotate: options.rotate ?? 0,
+          flip: options.flip ?? false,
+          offset: Object.freeze([...(options.offset ?? [0, 0, 0])]) as readonly [number, number, number],
+          limits: options.limits ? Object.freeze([...options.limits]) as readonly [number, number] : null,
+          propagate: options.propagate ?? true,
+          replica: mate.replica !== undefined,
+        });
+      }));
+    }
+    return this.mateList;
+  }
+
+  /** The instance a mate's side names, which the scene always lists. */
+  private static instanceOf(instances: ReadonlyMap<string, ProviderInstance>, id: string): ProviderInstance {
+    const instance = instances.get(id);
+    if (!instance) {
+      throw new Error(`A mate of the model names the instance "${id}", which the assembly does not hold.`);
+    }
+    return instance;
   }
 
   /** A part file's parts: its top-level `part()`s, in model order. */

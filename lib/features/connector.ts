@@ -55,6 +55,8 @@ export class Connector extends SceneObject implements IConnector {
   private transforms: ConnectorTransform[] = [];
   /** The copies a `copy()` statement made of this connector — attached at parse time, see instance(). */
   private family: ConnectorFamily | null = null;
+  /** Set by {@link implicit}: a mate dialog made this connector for a mate, which owns it. */
+  private madeForMate = false;
 
   /**
    * @param owner - For an assembly connector (a {@link FreePoint} source),
@@ -88,6 +90,21 @@ export class Connector extends SceneObject implements IConnector {
   offset(x: number, y: number = 0, z: number = 0): this {
     this.transforms.push({ kind: "offset", x, y, z });
     return this;
+  }
+
+  /**
+   * Mark the connector as made for a mate: the mate dialog wrote it when a
+   * face or an edge was picked where no connector stood, and removes it with
+   * the last mate that reads it. The frame is the same either way.
+   */
+  implicit(): this {
+    this.madeForMate = true;
+    return this;
+  }
+
+  /** Whether a mate dialog made this connector — see {@link implicit}. */
+  isImplicit(): boolean {
+    return this.madeForMate;
   }
 
   build(context?: BuildSceneObjectContext) {
@@ -156,6 +173,7 @@ export class Connector extends SceneObject implements IConnector {
   override createCopy(_remap: Map<SceneObject, SceneObject>): SceneObject {
     const copy = new Connector(this.connectorName, this.sourceShape, this.options, this.owner);
     copy.transforms = [...this.transforms];
+    copy.madeForMate = this.madeForMate;
     return copy;
   }
 
@@ -192,6 +210,9 @@ export class Connector extends SceneObject implements IConnector {
     if (JSON.stringify(this.transforms) !== JSON.stringify(other.transforms)) {
       return false;
     }
+    if (this.madeForMate !== other.madeForMate) {
+      return false;
+    }
     return true;
   }
 
@@ -201,11 +222,14 @@ export class Connector extends SceneObject implements IConnector {
 
   serialize() {
     const frame = this.getState(FRAME_STATE_KEY) as Plane | undefined;
+    // Left undefined — and so off the wire — on a connector the part declares.
+    const implicit = this.madeForMate ? true : undefined;
     if (!frame) {
-      return { name: this.connectorName };
+      return { name: this.connectorName, implicit };
     }
     return {
       name: this.connectorName,
+      implicit,
       origin: frame.origin,
       xDirection: frame.xDirection,
       yDirection: frame.yDirection,

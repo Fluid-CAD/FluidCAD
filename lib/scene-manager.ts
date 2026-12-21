@@ -97,6 +97,7 @@ import {
 import { resolvePartDependency } from "./selection/part-dependencies.js";
 import { Producers, type StatementProduct } from "./selection/producers.js";
 import { ContactPickResolution, resolveContactPick } from "./selection/contact-pick.js";
+import { ImplicitMateConnector, MatePickResolution, implicitMateConnectors, resolveMatePick } from "./selection/mate-pick.js";
 import { synthesizeSketchApplyFeature, resolveSketchStatementTargets, SketchTargetDescriptor } from "./selection/sketch-apply.js";
 import type { SketchApplyFeatureKind, SketchPickRef, SketchSynthesizeOptions } from "./selection/sketch-apply.js";
 import { expandBucket, expandLoop, expandTangentChain, ExpandBucketResult, ExpandLoopResult, ExpandTangentsResult } from "./selection/expand.js";
@@ -965,6 +966,25 @@ class SceneManager {
    */
   resolveContactPick(scene: Scene, ref: PickRef): ContactPickResolution {
     return resolveContactPick(scene, ref);
+  }
+
+  /**
+   * The part a mate dialog's face/edge pick belongs to, and whether a
+   * `connector()` statement can be written into it — a part of the project
+   * takes one in its own body, a package's or a generated part takes one the
+   * assembly declares (`connector(definition, 'name', …)`). An engine that
+   * answers this also knows `.implicit()` and that declared form.
+   */
+  resolveMatePick(scene: Scene, ref: PickRef): MatePickResolution {
+    return resolveMatePick(scene, ref);
+  }
+
+  /**
+   * The connectors a mate dialog made that the scene's mates read, where
+   * their statements stand. Empty for a scene that is not an assembly.
+   */
+  implicitMateConnectors(scene: Scene): ImplicitMateConnector[] {
+    return scene instanceof AssemblyScene ? implicitMateConnectors(scene) : [];
   }
 
   /** 2D branch: synthesize a sketch-body statement for picked sketch edges. */

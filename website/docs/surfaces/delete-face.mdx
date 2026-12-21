@@ -132,7 +132,7 @@ A body is never taken whole: deleting all its faces would leave nothing, and is 
 
 ## Editing
 
-Double-click the **Delete Face** row in the timeline. The view rolls back to just before the statement and the dialog reopens: one chip per face argument, as written, and the **Mode** as written. A statement that names no faces, and so deletes the [`select(…)`](/docs/3d-operations/selection-and-filters) written before it, opens on a **Current: last selection** chip, the selection lit in the viewport.
+Double-click the **Delete Face** row in the timeline. The view rolls back to just before the statement and the dialog reopens: one chip per face argument, reading as a pick of the same faces would, and the **Mode** as written. A statement that names no faces, and so deletes the [`select(…)`](/docs/3d-operations/selection-and-filters) written before it, opens on a **Last selection** chip, the selection lit in the viewport.
 
 A chip's ✕ takes an argument off and a pick adds one after the others; the arguments you leave are written back exactly as they were. **Apply** rewrites only what you changed: on `deleteFace(box.endFaces()).mode('open')`, choosing **Cap** changes `.mode('open')` to `.mode('cap')` and nothing else, and choosing **Heal** takes `.mode(…)` out. The preview and its messages work as when you create one: a mode that cannot be built says why, and **Apply** holds. A statement written in a form the dialog cannot hold opens no dialog: a message says why, and you edit it in the source.
 

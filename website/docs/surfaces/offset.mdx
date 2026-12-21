@@ -112,9 +112,9 @@ An offset surface is a surface like any other: [thicken](/docs/surfaces/thicken)
 
 ## Editing
 
-Double-click the **Offset Surface** row in the timeline. The view rolls back to just before the statement and the dialog reopens: one chip per face argument, as written, and the **Distance** as written. A statement that names no faces, and so offsets the [`select(…)`](/docs/3d-operations/selection-and-filters) written before it, opens on a **Current: last selection** chip, the selection lit in the viewport.
+Double-click the **Offset Surface** row in the timeline. The view rolls back to just before the statement and the dialog reopens: one chip per face argument, reading as a pick of the same faces would, and the **Distance** as written. A statement that names no faces, and so offsets the [`select(…)`](/docs/3d-operations/selection-and-filters) written before it, opens on a **Last selection** chip, the selection lit in the viewport.
 
-A chip's ✕ takes an argument off and a pick adds one after the others; the arguments you leave are written back exactly as they were. On **Current: last selection**, a pick starts from the selected faces: it adds a face to them or takes one off, and the faces are then written into the statement. **Apply** rewrites only what you changed: a new distance leaves the faces as written. A statement written in a form the dialog cannot hold opens no dialog: a message says why, and you edit it in the source.
+A chip's ✕ takes an argument off and a pick adds one after the others; the arguments you leave are written back exactly as they were. On **Last selection**, a pick starts from the selected faces: it adds a face to them or takes one off, and the faces are then written into the statement. **Apply** rewrites only what you changed: a new distance leaves the faces as written. A statement written in a form the dialog cannot hold opens no dialog: a message says why, and you edit it in the source.
 
 ## In code
 

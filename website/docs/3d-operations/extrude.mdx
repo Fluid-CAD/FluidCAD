@@ -165,7 +165,7 @@ Up to face, first face and last face currently work with **planar and cylindrica
 
 ## Extruding a face
 
-The profile does not have to be a sketch. With the dialog open, click a flat face of a solid and it takes the sketch's place in the **Sketch** slot as **Picked face**: the extrusion sweeps that face exactly as it stands, along its own normal, with no sketch or projection in between. Click the face again, or the chip's **✕**, to go back to the sketch.
+The profile does not have to be a sketch. With the dialog open, click a flat face of a solid and it takes the sketch's place in the **Sketch** slot as a chip named after the feature the face is on (*Face · Extrude 1*): the extrusion sweeps that face exactly as it stands, along its own normal, with no sketch or projection in between. Click the face again, or the chip's **✕**, to go back to the sketch.
 
 ```js
 const plate = extrude(20)
@@ -340,7 +340,7 @@ The **Profile** row is a curve row, like the ones in the [Curves](/docs/curves/i
 
 - **A sketch** is taken whole: click it in the viewport, or click its row in the timeline. Every curve in it is swept, construction geometry left out. Curves that do not touch give a surface each.
 - **A curve** is taken whole: click any edge of a bridge, a composite, an offset or a projected curve, or its row in the timeline. The chip reads its variable's name.
-- **An edge of a solid or a surface** is taken as that edge, and more clicks add more edges. **Double-click** an edge to take its group at once, or **right-click** it for the groups it belongs to. The chips read *Picked edge*.
+- **An edge of a solid or a surface** is taken as that edge, and more clicks add more edges. **Double-click** an edge to take its group at once, or **right-click** it for the groups it belongs to. Each chip reads *Edge* and the feature the edge is on (*Edge · Extrude 1*).
 - A face is not a profile for a surface.
 
 ### Single edges of a sketch

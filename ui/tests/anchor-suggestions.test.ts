@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OrthographicCamera } from 'three';
+import { Matrix4, OrthographicCamera } from 'three';
 import type { ConnectorAnchorCandidate } from '../src/api';
-import { AnchorSuggestions, LockedAnchor, nearestAnchorIndex } from '../src/interactive/create-feature/anchor-suggestions';
+import { AnchorSuggestions, LockedAnchor, nearestAnchorIndex, placedFrame } from '../src/interactive/create-feature/anchor-suggestions';
 import type { ConnectorGhostOverlay } from '../src/interactive/create-feature/connector-ghost';
 import type { Viewer } from '../src/viewer';
 
@@ -105,7 +105,7 @@ describe('anchor suggestion rail', () => {
     vi.useRealTimers();
   });
 
-  function mount(opts: { needsArgs?: boolean } = {}) {
+  function mount(opts: { needsArgs?: boolean; place?: (scope: string | null) => Matrix4 | null } = {}) {
     const viewer = {
       sceneContext: {
         renderer: { domElement: { getBoundingClientRect: () => RECT } },
@@ -212,5 +212,83 @@ describe('anchor suggestion rail', () => {
     rail.handleClick('solid', FACE);
     expect(locks).toHaveLength(0);
     expect(pending).toHaveLength(1);
+  });
+
+  // An assembly draws one part many times: the kernel answers in the part's
+  // own space, and the owner says where each instance stands.
+  describe('placed per instance', () => {
+    const edgeAnchors = [
+      candidate('start', { x: -10, y: 0 }),
+      candidate('end', { x: 10, y: 0 }),
+    ];
+    const edgeAnswer = { success: true, inPart: true, defaultName: 'c1', args: null, anchors: edgeAnchors };
+    // Instance `a` stands where the part was modelled; `b` 30 to the right.
+    const place = (scope: string | null) => scope === 'b' ? new Matrix4().makeTranslation(30, 0, 0) : null;
+
+    it('draws the suggestion where the hovered instance stands', async () => {
+      const { rail, ghost } = mount({ place });
+      rail.handleHover('solid', EDGE, 50 + 30 + 9, 50, 'b');
+      await vi.advanceTimersByTimeAsync(100);
+      await respond(edgeAnswer);
+      // The cursor is at the END of the edge as instance b shows it.
+      expect(ghost.showSuggestion).toHaveBeenCalledTimes(1);
+      expect(ghost.showSuggestion.mock.calls[0][0].origin).toEqual({ x: 40, y: 0, z: 0 });
+    });
+
+    it('repaints for the same face of another instance, from the kept answer', async () => {
+      const { rail, ghost } = mount({ place });
+      rail.handleHover('solid', EDGE, 50 + 9, 50, 'a');
+      await vi.advanceTimersByTimeAsync(100);
+      await respond(edgeAnswer);
+      expect(ghost.showSuggestion.mock.calls[0][0].origin).toEqual({ x: 10, y: 0, z: 0 });
+      // Same part, same edge, same anchor — another instance: no new request.
+      rail.handleHover('solid', EDGE, 50 + 30 + 9, 50, 'b');
+      expect(pending).toHaveLength(0);
+      expect(ghost.showSuggestion).toHaveBeenCalledTimes(2);
+      expect(ghost.showSuggestion.mock.calls[1][0].origin).toEqual({ x: 40, y: 0, z: 0 });
+    });
+
+    it('locks the anchor nearest the click on the clicked instance, and says which instance', async () => {
+      const { rail, locks } = mount({ place });
+      // At screen x = 71 the cursor is nearer b's START (world 20) than its
+      // end (world 40); read in the part's space it would be past the end.
+      rail.handleHover('solid', EDGE, 71, 50, 'b');
+      await vi.advanceTimersByTimeAsync(100);
+      await respond(edgeAnswer);
+      rail.handleClick('solid', EDGE, 'b');
+      expect(locks).toHaveLength(1);
+      expect(locks[0].scope).toBe('b');
+      expect(locks[0].anchors[locks[0].anchorIndex].anchor.kind).toBe('start');
+      // The frames a lock carries stay in the part's space.
+      expect(locks[0].anchors[locks[0].anchorIndex].frame.origin).toEqual({ x: -10, y: 0, z: 0 });
+    });
+
+    it('carries the instance of a click that outran the hover', async () => {
+      const { rail, locks } = mount({ place });
+      rail.handleClick('solid', EDGE, 'b');
+      expect(locks).toHaveLength(0);
+      await respond(edgeAnswer);
+      expect(locks).toHaveLength(1);
+      expect(locks[0].scope).toBe('b');
+    });
+  });
+});
+
+describe('placedFrame', () => {
+  const frame = candidate('center', { x: 1, y: 2 }).frame;
+
+  it('answers the frame itself without a placement', () => {
+    expect(placedFrame(frame, null)).toBe(frame);
+  });
+
+  it('moves the origin and turns the axes with the instance', () => {
+    // A quarter turn about Z, then 5 along X.
+    const matrix = new Matrix4().makeRotationZ(Math.PI / 2).setPosition(5, 0, 0);
+    const placed = placedFrame(frame, matrix);
+    expect(placed.origin.x).toBeCloseTo(3, 9);
+    expect(placed.origin.y).toBeCloseTo(1, 9);
+    expect(placed.xDirection.x).toBeCloseTo(0, 9);
+    expect(placed.xDirection.y).toBeCloseTo(1, 9);
+    expect(placed.normal.z).toBeCloseTo(1, 9);
   });
 });

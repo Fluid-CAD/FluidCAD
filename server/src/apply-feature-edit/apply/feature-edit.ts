@@ -26,11 +26,12 @@ import { applyAssemblyReplicateEdit } from '../../assembly-replicate-edit.ts';
 import {
   applyAssemblyConnectorCopyWithDecls,
   applyAssemblyConnectorWithDecls,
-  applyAssemblyMateWithExposeCreates,
+  applyAssemblyMateWithCreates,
   applyInsertParamsWithDecls,
   applyInstancePoseWithDecls,
 } from './assembly.ts';
 import { applyCreateEdit, applyPlaneSketch, landNewVariableDecls } from './create.ts';
+import { applyDeclaredConnectorEdit } from './declared-connector.ts';
 import { applyPlaneForeign, applyProjectForeign, applySketchForeign } from './foreign.ts';
 import { applyNewPart } from './new-part.ts';
 import { applyStatementEdit } from './statement-edit.ts';
@@ -334,8 +335,11 @@ async function applyFeatureEditTransform(
   if (spec.partRename) {
     return PartRename.apply(code, spec.filePath, spec.partRename);
   }
+  if (spec.declaredConnector) {
+    return applyDeclaredConnectorEdit(code, spec.declaredConnector);
+  }
   if (spec.assemblyMate) {
-    return applyAssemblyMateWithExposeCreates(code, spec.assemblyMate, context.apply);
+    return applyAssemblyMateWithCreates(code, spec.assemblyMate, context.apply);
   }
   if (spec.assemblyConnector) {
     return applyAssemblyConnectorWithDecls(code, spec);

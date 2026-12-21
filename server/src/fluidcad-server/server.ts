@@ -2429,6 +2429,45 @@ export class FluidCadServer {
     return this.sceneManager.resolveContactPick(scene, ref);
   }
 
+  /**
+   * The part a mate dialog's face/edge pick belongs to, with what decides
+   * where a connector for it is written (its file, whether it is generated,
+   * the connector names it holds). Null when there is no rendered scene, or
+   * the project kernel predates connectors made from a pick — which is also
+   * how a route knows the kernel takes `.implicit()` and
+   * `connector(definition, …)`.
+   */
+  resolveMatePick(
+    ref: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } },
+  ): any {
+    if (!this.sceneManager?.resolveMatePick) {
+      return null;
+    }
+    const scene = this.previousScenes.get(this.currentFileName);
+    if (!scene) {
+      return null;
+    }
+    return this.sceneManager.resolveMatePick(scene, ref);
+  }
+
+  /**
+   * The connectors a mate dialog made (`.implicit()`) that the rendered
+   * assembly's mates read, where their statements stand. Empty without a
+   * rendered scene, for a part scene, and on a kernel that predates them.
+   */
+  implicitMateConnectors(): { name: string; filePath: string; line: number; column: number }[] {
+    if (!this.sceneManager?.implicitMateConnectors) {
+      return [];
+    }
+    const scene = this.previousScenes.get(this.currentFileName);
+    return scene ? this.sceneManager.implicitMateConnectors(scene) : [];
+  }
+
+  /** Whether the project kernel makes mate connectors from a picked face or edge ({@link resolveMatePick}). */
+  hasMatePicks(): boolean {
+    return typeof this.sceneManager?.resolveMatePick === 'function';
+  }
+
   /** Whether the project kernel answers synthesis-free hover anchors ({@link suggestConnectorFrames}). */
   hasConnectorFrames(): boolean {
     return typeof this.sceneManager?.suggestConnectorFrames === 'function';

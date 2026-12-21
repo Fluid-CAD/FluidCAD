@@ -140,6 +140,8 @@ const fakeServer = {
     return currentAnchors;
   },
   hasConnectorFrames: () => currentFrames !== null,
+  // Absent by default: the kernel these tests stand in for predates mate picks.
+  hasMatePicks: () => false,
   suggestConnectorFrames: (pick: unknown, purpose?: unknown) => {
     framesCalls.push({ pick, purpose });
     return currentFrames;
@@ -7567,6 +7569,27 @@ describe('apply-feature route validation', () => {
       expect(body.inPart).toBe(true);
       expect(anchorCalls).toEqual([PICK]);
       expect(anchorPurposes).toEqual(['connector']);
+    });
+
+    it('anchors endpoint offers a mate no anchor on a kernel that cannot make the connector', async () => {
+      currentAnchors = { ok: true, defaultName: 'c2', args: null, anchors: [] };
+      // This fake kernel predates connectors made from a mate's pick.
+      const { status, body } = await postAnchors({ entity: PICK, frames: true, mate: true });
+      expect(status).toBe(200);
+      expect(body.success).toBe(false);
+      expect(body.reason).toContain('predates mate connectors picked on the model');
+      expect(anchorCalls).toEqual([]);
+      expect(framesCalls).toEqual([]);
+
+      // A kernel that can make it answers as it answers the Connector tool.
+      const predates = fakeServer.hasMatePicks;
+      fakeServer.hasMatePicks = () => true;
+      try {
+        const answered = await postAnchors({ entity: PICK, mate: true });
+        expect(answered.body.success).toBe(true);
+      } finally {
+        fakeServer.hasMatePicks = predates;
+      }
     });
 
     it('anchors endpoint passes a hole purpose through and reports an anchor outside a part', async () => {

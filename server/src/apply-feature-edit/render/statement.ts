@@ -3,7 +3,7 @@
 import { renderBooleanStatement } from '../features/boolean.ts';
 import { renderColorStatement } from '../features/color.ts';
 import { renderChamferValueArgs } from '../features/chamfer.ts';
-import { renderConnectorAnchorSuffix, renderConnectorChain } from '../features/connector.ts';
+import { IMPLICIT_CONNECTOR_CHAIN, renderConnectorAnchorSuffix, renderConnectorChain } from '../features/connector.ts';
 import { renderCopyAxisExpr, renderCopyCenterExpr, renderCopyStatement } from '../features/copy.ts';
 import { extrudeCallee, renderCreatedExtrude } from '../features/extrude.ts';
 import { renderHelixSourceExpr, renderHelixStatement } from '../features/helix.ts';
@@ -279,7 +279,7 @@ export function buildStatement(
     // expression); the rendered-parts path appends it here.
     const co = spec.connector!;
     const anchor = spec.rawArgs?.trim() ? '' : renderConnectorAnchorSuffix(co.anchor);
-    return `connector('${co.name}', ${args}${anchor})${renderConnectorChain(co)}`;
+    return `connector('${co.name}', ${args}${anchor})${renderConnectorChain(co)}${co.implicit ? IMPLICIT_CONNECTOR_CHAIN : ''}`;
   }
   if (spec.feature === 'expose') {
     // The name is a validated identifier, so the quoting is safe.

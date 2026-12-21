@@ -423,6 +423,46 @@ describe("plain slabs", () => {
     });
   });
 
+  describe("more parts than the engine once kept patterns of (#125)", () => {
+    /** `count` plates 10 × 8 × 1 side by side, each its own body, rendered. */
+    const plates = (count: number) => {
+      for (let i = 0; i < count; i++) {
+        sketch("xy", () => { testRect(10, 8, { at: [12 * i, 0] }); });
+        extrude(1).new();
+      }
+      return render();
+    };
+
+    for (const count of [64, 65]) {
+      it(`${count} plates in one request each have their flat, and again on the next request`, () => {
+        const scene = plates(count);
+        // The patterns a request holds, every one alive while it reads them: the first is not freed for the last.
+        for (const pass of [1, 2]) {
+          const parts = FlatPatterns.of(scene, [], { slabs: true });
+          expect(parts, `pass ${pass}`).toHaveLength(count);
+          for (const part of parts) {
+            expect(part.error).toBeNull();
+            expect(part.pattern!.faces[0].isReleased()).toBe(false);
+          }
+        }
+        const first = FlatPatterns.of(scene, [], { slabs: true }).map(part => part.pattern);
+        // Nothing is unfolded twice: the next request reads the same patterns.
+        expect(FlatPatterns.of(scene, [], { slabs: true }).map(part => part.pattern)).toEqual(first);
+        expect(FlatPatterns.of(scene, [], { slabs: true })[0].pattern).toBe(first[0]);
+        const views = FlatPatternViews.of(scene, "mm", [], { slabs: true });
+        expect(views).toHaveLength(count);
+        for (const view of views) {
+          expect(view).toMatchObject({ slab: true, error: null, thickness: 1, size: { width: 10, height: 8 } });
+        }
+        // Each is written: the first part's, which the 65th once freed, and the last.
+        for (const view of [views[0], views[count - 1]]) {
+          const svg = run(scene, "flat-pattern", { format: "svg", args: { slabs: true, part: view.shapeId } });
+          expect(svg.files).toHaveLength(1);
+        }
+      });
+    }
+  });
+
   describe("an assembly of panels modelled as plain extrudes", () => {
     /** A box of laser-cut panels: two sides, a base, and a standoff that is no panel. */
     function kit(): Scene {

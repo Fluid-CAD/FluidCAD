@@ -12,8 +12,41 @@ import { DeclarationRefactor } from '../declaration-refactor.ts';
 import type { ProjectMaterials } from '../project-config.ts';
 import { RemoveFeature } from '../remove-feature.ts';
 import { ProjectConnectorReads } from '../hole-connectors.ts';
+import { PartImplicitConnectors, type ImplicitConnectorSite } from '../implicit-connectors.ts';
+import { SketchDeleteSweep } from '../sketch-delete-sweep.ts';
+import { normalizePath } from '../normalize-path.ts';
 import { ProjectScripts } from '../project-scripts.ts';
 import { TimelineBreakpoint } from '../timeline-breakpoint.ts';
+
+/**
+ * What removing the statement at `sourceLocation` may orphan among the
+ * connectors a mate dialog wrote into parts: the ones the rendered
+ * assembly's mates read now, with the file's text as the removal leaves it
+ * (the same sweep the host runs). Null when the statement is not in the
+ * rendered file, or its mates read no such connector.
+ */
+async function implicitSweepOf(
+  fluidCadServer: FluidCadServer,
+  sourceLocation: { filePath: string; line: number },
+): Promise<{ sites: ImplicitConnectorSite[]; after: string } | null> {
+  // The removal never waits on, or fails with, this: whatever goes wrong
+  // here leaves a connector behind at worst.
+  try {
+    const current = fluidCadServer.getCurrentFileName();
+    if (!current || normalizePath(current) !== normalizePath(sourceLocation.filePath)) {
+      return null;
+    }
+    const sites = fluidCadServer.implicitMateConnectors?.() ?? [];
+    const code = sites.length > 0 ? fluidCadServer.getCurrentCode() : null;
+    if (code === null) {
+      return null;
+    }
+    const removed = await SketchDeleteSweep.removeStatement(code, sourceLocation.line);
+    return removed.newCode === code ? null : { sites, after: removed.newCode };
+  } catch {
+    return null;
+  }
+}
 
 /** A finite number, or undefined for an absent optional field. */
 function optionalFinite(value: unknown): number | undefined | false {
@@ -91,7 +124,13 @@ export function createTimelineRouter(
   } = {},
 ): Router {
   const router = Router();
-  const connectorReads = new ProjectConnectorReads(new ProjectScripts(fluidCadServer, options.projectPath ?? ''));
+  const projectScripts = new ProjectScripts(fluidCadServer, options.projectPath ?? '');
+  const connectorReads = new ProjectConnectorReads(projectScripts);
+  // The connectors a mate dialog wrote into parts' own files go with the
+  // last statement that reads them — which may be in any assembly.
+  const implicitConnectors = options.dispatcher
+    ? new PartImplicitConnectors(projectScripts, options.dispatcher)
+    : null;
   // A part's rename reaches every file that imports it, not just its own:
   // the refactor finds them across the project and sends their edits
   // ahead of the declaring file's.
@@ -221,12 +260,23 @@ export function createTimelineRouter(
       await options.dispatcher.dispatch(res, spec, { success: true });
       return;
     }
+    // What the removal leaves of the rendered assembly, worked out before
+    // the host applies it: the implicit connectors its mates read now, and
+    // the file as it will stand.
+    const swept = implicitConnectors
+      ? await implicitSweepOf(fluidCadServer, sourceLocation)
+      : null;
     sendToExtension({
       type: 'remove-feature',
       filePath: sourceLocation.filePath,
       line: sourceLocation.line,
     });
     res.json({ success: true });
+    if (swept && implicitConnectors) {
+      // After the answer: the removal already stands on its own, and a
+      // connector left behind is only a frame nothing mates to.
+      void implicitConnectors.sweep(swept.sites, sourceLocation.filePath, swept.after).catch(() => {});
+    }
   });
 
   router.post('/rename-feature', (req, res) => {

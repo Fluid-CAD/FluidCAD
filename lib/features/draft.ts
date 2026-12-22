@@ -2,23 +2,41 @@ import type { TopoDS_Shape } from "ocjs-fluidcad";
 import { SceneObject } from "../common/scene-object.js";
 import { Face, Shape } from "../common/shapes.js";
 import { IDraft } from "../core/interfaces.js";
-import { DraftOps } from "../oc/draft-ops.js";
+import { DraftOps, type DraftReference } from "../oc/draft-ops.js";
 import { KernelTraps } from "../oc/kernel-traps.js";
 import { refuseSurfaceParts, requireShapes } from "../common/operand-check.js";
 import { recordModifierHistory } from "../helpers/scene-helpers.js";
 import { rad } from "../helpers/math-helpers.js";
 import { Feature, type FeatureBuildContext } from "../sdk/feature.js";
 
-/** What a draft is constructed from: the angle in degrees, and the face selections it tilts. */
+/**
+ * What a draft is constructed from: the angle in degrees, the face
+ * selections it tilts, and — each optional — the neutral plane it hinges on
+ * and the axis it pulls along.
+ */
 export type DraftValues = {
   angle: number;
   faces: SceneObject[];
+  /** A plane (`plane()`, an origin plane, `plane(<face>)`): the draft hinges on it, and pulls along its normal unless `pull` says otherwise. */
+  neutral?: SceneObject | null;
+  /** An axis (`axis()`, a world axis, `axis(<edge>)`): the pull direction. */
+  pull?: SceneObject | null;
 };
 
 /**
- * `draft(angle, ...faces)`: tilts the faces by the angle about the bottom
- * of their solid, pulling along +Z — outward for a positive angle, inward
- * for a negative one.
+ * `draft(angle, { neutral, pull }, ...faces)`: tilts the faces by the angle
+ * about a neutral plane, pulling along a direction — flaring outward along
+ * the pull direction for a positive angle, inward for a negative one.
+ *
+ * The neutral plane is where the draft hinges: each face keeps the line it
+ * crosses that plane on. `neutral` names it, and its normal is the pull
+ * direction (a face's outward normal) unless `pull` names another. Left
+ * out, both are worked out per solid from the faces it drafts
+ * (`DraftOps.frameOf`): the pull direction is the one the faces were swept
+ * along — a cylindrical face's axis, else the direction two planar faces
+ * share, turned to its dominant positive world component, else +Z — and the
+ * neutral plane is perpendicular to it at the lowest reach of those faces,
+ * so a rib on a plate hinges at its own root.
  *
  * A solid the kernel refuses to draft is left with its owner as it was, and
  * the draft reports why as its build error.
@@ -47,12 +65,13 @@ export class Draft extends Feature<DraftValues> implements IDraft {
 
     const faceRaws = this.shapesOf(this.values.faces).map(face => face.getShape());
     const angle = rad(this.values.angle);
+    const reference = this.reference();
     const newShapes: Shape[] = [];
     const refusals: string[] = [];
 
     for (const [shape, owner] of solids) {
       try {
-        const result = DraftOps.applyDraft(shape, faceRaws, angle);
+        const result = DraftOps.applyDraft(shape, faceRaws, angle, reference);
 
         if (!result) {
           continue;
@@ -81,6 +100,10 @@ export class Draft extends Feature<DraftValues> implements IDraft {
     for (const sel of this.values.faces) {
       sel.removeShapes(this);
     }
+    // The neutral plane's quad and the pull axis's line leave the screen
+    // with the draft that read them, as they do for every feature.
+    this.values.neutral?.removeShapes(this);
+    this.values.pull?.removeShapes(this);
 
     this.addShapes(newShapes);
   }
@@ -96,10 +119,11 @@ export class Draft extends Feature<DraftValues> implements IDraft {
     const solids = Draft.solidsOf(context, this.parentId, true);
     const faceRaws = this.shapesOf(this.values.faces).map(face => face.getShape());
     const angle = rad(this.values.angle);
+    const reference = this.reference();
     const faces: Face[] = [];
     for (const shape of solids.keys()) {
       try {
-        faces.push(...DraftOps.draftedFaces(shape, faceRaws, angle) ?? []);
+        faces.push(...DraftOps.draftedFaces(shape, faceRaws, angle, reference) ?? []);
       } catch (e) {
         for (const face of faces) {
           face.dispose();
@@ -114,6 +138,27 @@ export class Draft extends Feature<DraftValues> implements IDraft {
       throw new Error("draft(): none of the faces is on a solid the draft can reach");
     }
     return faces;
+  }
+
+  /** What the statement says of the neutral plane and the pull direction, as they stand now; what it leaves out is inferred per solid. */
+  private reference(): DraftReference {
+    const { neutral, pull } = this.values;
+    const reference: DraftReference = {};
+    if (neutral) {
+      const plane = this.planeOf(neutral);
+      if (!plane) {
+        throw new Error("draft: 'neutral' gives no plane to hinge on — name a plane or a planar face");
+      }
+      reference.neutral = plane;
+    }
+    if (pull) {
+      const axis = this.axisOf(pull);
+      if (!axis) {
+        throw new Error("draft: 'pull' gives no direction to pull along — name an axis or a straight edge");
+      }
+      reference.pull = axis.direction;
+    }
+    return reference;
   }
 
   /** How many of the drafted faces are `solid`'s. */

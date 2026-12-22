@@ -5,6 +5,7 @@ import extrude from "../../core/extrude.js";
 import draft from "../../core/draft.js";
 import select from "../../core/select.js";
 import repeat from "../../core/repeat.js";
+import plane from "../../core/plane.js";
 import * as core from "../../core/index.js";
 import { } from "../../core/2d/index.js";
 import { face } from "../../filters/index.js";
@@ -104,7 +105,7 @@ describe("draft, written on the Feature base", () => {
     expect(snapshotFeatureMeta(meta)).toEqual({
       id: 'draft',
       label: 'Draft',
-      description: 'Tilts faces by an angle about the bottom of their solid — outward for a positive angle, inward for a negative one.',
+      description: 'Tilts faces by an angle about a neutral plane — outward along the pull direction for a positive angle, inward for a negative one. Unless named, the neutral plane sits at the lowest edge of the drafted faces and the pull direction is the one they were extruded along.',
       group: 'modify',
       kind: 'modifier',
       operations: [],
@@ -112,12 +113,24 @@ describe("draft, written on the Feature base", () => {
       params: {
         angle: { type: 'angle', label: 'Angle', default: 5 },
         faces: { picker: 'face', label: 'Faces', multiple: true },
+        neutral: {
+          picker: 'plane',
+          label: 'Neutral plane',
+          optional: true,
+          description: 'The plane the draft hinges on: a plane or a flat face. The draft pulls along its normal. Left empty, the lowest edge of the drafted faces.',
+        },
+        pull: {
+          picker: 'axis',
+          label: 'Pull direction',
+          optional: true,
+          description: "The direction the draft pulls along: an axis or a straight edge. Left empty, the neutral plane's normal — or, with no neutral plane, the direction the drafted faces were extruded along.",
+        },
       },
-      call: ['angle', '...faces'],
+      call: ['angle', { neutral: 'neutral', pull: 'pull' }, '...faces'],
       ghost: true,
       contexts: ['part'],
       // Derived: draft declares no layout, no group, no tab.
-      layout: ['angle', 'faces'],
+      layout: ['angle', 'faces', 'neutral', 'pull'],
     });
   });
 
@@ -156,6 +169,26 @@ describe("draft, written on the Feature base", () => {
     const angleless = drafted(e => (draft as unknown as (f: unknown) => Draft)(e.sideFaces(1)));
     expect(angleless.values.angle).toBe(5);
     expect(angleless.values.faces).toHaveLength(1);
+
+    // The options sit between the angle and the faces: a plane by name, a
+    // face selection read as the plane on it, an axis by name.
+    const named = drafted(e => draft(4, { neutral: 'xy', pull: 'z' }, e.sideFaces(0)));
+    expect(named.values.angle).toBe(4);
+    expect(named.values.faces).toHaveLength(1);
+    expect((named.values.neutral as SceneObject).getType()).toBe('plane');
+    expect((named.values.pull as SceneObject).getType()).toBe('axis');
+    const onFace = drafted(e => draft(4, { neutral: e.endFaces() }, e.sideFaces(0)));
+    expect((onFace.values.neutral as SceneObject).getType()).toBe('plane');
+    expect(onFace.values.pull).toBeUndefined();
+
+    // They take the last selection too, and the default angle.
+    const optionsOnly = drafted(() => {
+      picked = select(face().onPlane("front"));
+      return (draft as unknown as (o: unknown) => Draft)({ neutral: 'xy' });
+    });
+    expect(optionsOnly.values.angle).toBe(5);
+    expect(optionsOnly.values.faces).toEqual([picked]);
+    expect((optionsOnly.values.neutral as SceneObject).getType()).toBe('plane');
   });
 
   it("fails on its own row when there is nothing to draft, the model building on", () => {
@@ -206,6 +239,23 @@ describe("draft, written on the Feature base", () => {
     for (const volume of each) {
       expect(volume).toBeCloseTo(55965.1934, 2);
     }
+  });
+
+  it("carries its neutral plane with a repeat's copy", () => {
+    sketch("xy", () => {
+      testRect(40, 40);
+    });
+    const e = extrude(30) as Extrude;
+    // Hinged at the top of the block: the copy 100 up hinges at its own top.
+    const d = draft(6, { neutral: plane("xy", 30) }, e.sideFaces());
+    repeat("linear", "z", { count: 2, offset: 100 }, e, d);
+    const scene = render();
+
+    expect(errorsOf(scene)).toEqual([]);
+    const each = volumes(scene);
+    expect(each).toHaveLength(2);
+    expect(each[0]).toBeLessThan(40 * 40 * 30 - 1000);
+    expect(each[1]).toBeCloseTo(each[0], 4);
   });
 
   describe("its preview", () => {
@@ -259,6 +309,52 @@ describe("draft, written on the Feature base", () => {
         exclude: { filePath: FILE, line: 3 },
       });
       expect(range(edited, 1).min).toBeCloseTo(-lean(10), 3);
+    });
+
+    it("hinges on the neutral plane its dialog picked — a face, or an origin plane", () => {
+      block();
+      const scene = render();
+      const solid = solidAt(scene, 2);
+      const front = frontOf(solid);
+      const [top] = faceRefsWhere(solid, mid => Math.abs(mid.z - 80) < 1e-6);
+      expect(top).toBeDefined();
+
+      // About the top face: the top edge stays, the foot of the wall leans in.
+      const aboutTop = ghost(scene, {
+        values: { angle: 5 },
+        refs: {
+          faces: [{ kind: 'entities', entities: [front] }],
+          neutral: [{ kind: 'entities', entities: [{ shapeId: top.shapeId, index: top.sub.index, kind: 'face' }] }],
+        },
+      });
+      expect(range(aboutTop, 1).min).toBeCloseTo(0, 3);
+      expect(range(aboutTop, 1).max).toBeCloseTo(lean(5), 3);
+
+      // About the origin plane the block stands on: as the default.
+      const aboutBottom = ghost(scene, {
+        values: { angle: 5 },
+        refs: { faces: [{ kind: 'entities', entities: [front] }], neutral: [{ kind: 'standard', name: 'xy' }] },
+      });
+      expect(range(aboutBottom, 1).min).toBeCloseTo(-lean(5), 3);
+      expect(range(aboutBottom, 1).max).toBeCloseTo(0, 3);
+    });
+
+    it("says why the kernel refuses a draft, in the words the build reports", () => {
+      block();
+      const scene = render();
+      const front = frontOf(solidAt(scene, 2));
+
+      // The front face looks along Y: pulled along Y it has nothing to tilt about.
+      expect(ghost(scene, {
+        values: { angle: 5 },
+        refs: { faces: [{ kind: 'entities', entities: [front] }], pull: [{ kind: 'standard', name: 'y' }] },
+      })).toEqual({
+        ok: false,
+        reason: "draft: the kernel could not build a draft of 5° on the 1 selected face(s). "
+          + "The angle may be too large for the wall — tilted that far, a face would pass through the one opposite it — "
+          + "or the faces are not parallel to the pull direction. "
+          + "The solid was left undrafted.",
+      });
     });
 
     it("frees the faces it drew, and leaves the model as it was", () => {

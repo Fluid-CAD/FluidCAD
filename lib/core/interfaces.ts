@@ -1862,6 +1862,16 @@ export interface IRotate extends ISceneObject {
   exclude(...objects: ISceneObject[]): this;
 }
 
+/**
+ * A draft: faces tilted by an angle about a neutral plane, flaring outward
+ * along the pull direction for a positive angle and inward for a negative
+ * one. Created with `draft(angle, ...faces)`, or
+ * `draft(angle, { neutral, pull }, ...faces)` to name the plane the draft
+ * hinges on and the direction it pulls along; left out, both are read off
+ * the drafted faces — the neutral plane at their foot, the pull direction
+ * the one they were swept along. A draft the kernel cannot build is a build
+ * error on the draft, and leaves the solid as it was.
+ */
 export interface IDraft extends ISceneObject {}
 
 /**

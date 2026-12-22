@@ -34,8 +34,8 @@ import { createFeatureGhostRouter } from '../src/routes/feature-ghost/index.ts';
 // Draft is the engine's own feature on the custom-feature path: its builder
 // in `fluidcad/core` carries metadata, so the catalog lists it beside the
 // project's modules, and its statements are written, read back and edited
-// by its call shape `draft(angle, ...faces)` — with no Draft-specific code
-// on the server.
+// by its call shape `draft(angle, { neutral, pull }, ...faces)` — with no
+// Draft-specific code on the server.
 
 const MODEL = '/ws/model.part.js';
 
@@ -105,8 +105,13 @@ describe('the catalog lists draft as a built-in', () => {
           kind: 'modifier',
           operations: [],
           ghost: true,
-          call: ['angle', '...faces'],
-          params: { angle: { type: 'angle', default: 5 }, faces: { picker: 'face', multiple: true } },
+          call: ['angle', { neutral: 'neutral', pull: 'pull' }, '...faces'],
+          params: {
+            angle: { type: 'angle', default: 5 },
+            faces: { picker: 'face', multiple: true },
+            neutral: { picker: 'plane', label: 'Neutral plane', optional: true },
+            pull: { picker: 'axis', label: 'Pull direction', optional: true },
+          },
         },
       });
       expect(draft!.error).toBeUndefined();
@@ -123,9 +128,14 @@ describe('the catalog lists draft as a built-in', () => {
       id: 'draft',
       kind: 'modifier',
       shape: {
-        call: ['angle', '...faces'],
+        call: ['angle', { neutral: 'neutral', pull: 'pull' }, '...faces'],
         operations: [],
-        params: { angle: { type: 'angle', list: false, default: 5 }, faces: { picker: 'face', list: true } },
+        params: {
+          angle: { type: 'angle', list: false, default: 5 },
+          faces: { picker: 'face', list: true },
+          neutral: { picker: 'plane', list: false },
+          pull: { picker: 'axis', list: false },
+        },
       },
     });
     expect(callees.feature('extrude')).toBeNull();
@@ -157,6 +167,40 @@ describe('writing a draft statement', () => {
 
     const angled = await applyFeatureEdit(BLOCK, await createSpec({ angle: { kind: 'value', value: 'taper * 2' } }), { callees: catalog() });
     expect(angled.newCode).toContain(`\ndraft(taper * 2, e.sideFaces())\n`);
+  });
+
+  it('writes the neutral plane and the pull direction as options between the angle and the faces', async () => {
+    // An origin plane and a world axis, by name.
+    const named = await applyFeatureEdit(BLOCK, await createSpec({
+      angle: { kind: 'value', value: 7 },
+      neutral: { kind: 'picks', items: [{ kind: 'standard', name: 'xy' }] },
+      pull: { kind: 'picks', items: [{ kind: 'standard', name: 'z' }] },
+    }), { callees: catalog() });
+    expect(named.error).toBeUndefined();
+    expect(named.newCode).toContain(`\ndraft(7, { neutral: 'xy', pull: 'z' }, e.sideFaces())\n`);
+
+    // A picked face, as the plane on it.
+    const spec = await createSpec({ angle: { kind: 'value', value: 7 }, neutral: { kind: 'picks', items: [{ kind: 'plane', part: 1 }] } });
+    spec.parts.push({ producer: 0, accessor: 'endFaces', indices: null, filterArgs: null });
+    // The slot synthesis names the wrapper it wrote among the imports.
+    spec.imports.push('plane');
+    const onFace = await applyFeatureEdit(BLOCK, spec, { callees: catalog() });
+    expect(onFace.error).toBeUndefined();
+    expect(onFace.newCode).toContain(`\ndraft(7, { neutral: plane(e.endFaces()) }, e.sideFaces())\n`);
+    expect(onFace.newCode).toContain(`import { plane, draft, sketch, rect, extrude } from 'fluidcad/core'`);
+
+    // An angle the dialog left alone goes when the options follow it — the
+    // call opens on them, as every call shape lays it out — and reads back.
+    const defaulted = await applyFeatureEdit(BLOCK, await createSpec({
+      neutral: { kind: 'picks', items: [{ kind: 'standard', name: 'xy' }] },
+    }), { callees: catalog() });
+    expect(defaulted.error).toBeUndefined();
+    expect(defaulted.newCode).toContain(`\ndraft({ neutral: 'xy' }, e.sideFaces())\n`);
+    const read = await parseFeatureStatement(defaulted.newCode, 5, await catalog().calleesFor(defaulted.newCode, MODEL));
+    expect(read).toMatchObject({
+      ok: true,
+      parsed: { id: 'draft', values: {}, picks: { faces: [{ text: 'e.sideFaces()' }], neutral: [{ text: `'xy'` }] } },
+    });
   });
 });
 
@@ -205,6 +249,28 @@ describe('reading a draft statement back', () => {
     expect(legacy.ok === false && legacy.reason).toContain('not editable in the dialog');
   });
 
+  it('reads the neutral plane and the pull direction out of the options', async () => {
+    const code = src(
+      `import { sketch, rect, extrude, plane, draft } from 'fluidcad/core'`,
+      `sketch('xy', () => { rect(40, 40) })`,
+      `const e = extrude(10)`,
+      `draft(5, { neutral: plane(e.endFaces()), pull: 'z' }, e.sideFaces(0))`,
+    );
+    expect(await parseFeatureStatement(code, 4, await catalog().calleesFor(code, MODEL))).toMatchObject({
+      ok: true,
+      parsed: {
+        feature: 'custom',
+        id: 'draft',
+        values: { angle: 5 },
+        picks: {
+          faces: [{ text: 'e.sideFaces(0)' }],
+          neutral: [{ text: 'plane(e.endFaces())' }],
+          pull: [{ text: `'z'` }],
+        },
+      },
+    });
+  });
+
   it('is no feature statement without the catalog', async () => {
     const parsed = await parseFeatureStatement(CODE, 5);
     expect(parsed.ok === false && parsed.reason).toBe('draft() is not an editable feature statement');
@@ -222,6 +288,33 @@ describe('editing a draft statement', () => {
     const result = await applyFeatureEdit(code, editSpec(code, 4, { angle: { kind: 'value', value: 8 }, faces: { kind: 'keep' } }), { callees: catalog() });
     expect(result.error).toBeUndefined();
     expect(result.newCode).toBe(code.replace('draft(5, ', 'draft(8, '));
+  });
+
+  it('keeps the neutral plane as written, adds one, and drops the options with the last of them', async () => {
+    const code = src(
+      `import { sketch, rect, extrude, plane, draft } from 'fluidcad/core'`,
+      `sketch('xy', () => { rect(40, 40) })`,
+      `const e = extrude(10)`,
+      `draft(5, { neutral: plane(e.endFaces()) }, e.sideFaces(0))`,
+    );
+    const angled = await applyFeatureEdit(code, editSpec(code, 4, {
+      angle: { kind: 'value', value: 8 }, neutral: { kind: 'keep' }, faces: { kind: 'keep' },
+    }), { callees: catalog() });
+    expect(angled.error).toBeUndefined();
+    expect(angled.newCode).toBe(code.replace('draft(5, ', 'draft(8, '));
+
+    const pulled = await applyFeatureEdit(code, editSpec(code, 4, {
+      angle: { kind: 'value', value: 5 }, neutral: { kind: 'keep' },
+      pull: { kind: 'picks', items: [{ kind: 'standard', name: 'z' }] }, faces: { kind: 'keep' },
+    }), { callees: catalog() });
+    expect(pulled.error).toBeUndefined();
+    expect(pulled.newCode).toContain(`\ndraft(5, { neutral: plane(e.endFaces()), pull: 'z' }, e.sideFaces(0))\n`);
+
+    const cleared = await applyFeatureEdit(code, editSpec(code, 4, {
+      angle: { kind: 'value', value: 5 }, faces: { kind: 'keep' },
+    }), { callees: catalog() });
+    expect(cleared.error).toBeUndefined();
+    expect(cleared.newCode).toContain(`\ndraft(5, e.sideFaces(0))\n`);
   });
 
   it('keeps a draft of the last selection taking it, or writes the faces the dialog picked instead', async () => {
@@ -345,6 +438,72 @@ describe('a draft from its dialog, end to end', () => {
     expect(edited.newCode).toContain(statement.replace('draft(5, ', 'draft(10, '));
     expect(volumeOf(run(edited.newCode))).toBeCloseTo(40 * 40 * 30 + wedge(10), 3);
   });
+
+  it('hinges on the face picked as its neutral plane, written as the plane on it', async () => {
+    const code = src(
+      `import { sketch, line, extrude } from 'fluidcad/core'`,
+      ``,
+      `sketch('xy', () => { ${rect} })`,
+      `const e = extrude(30)`,
+    );
+    sketch('xy', () => {
+      line([-20, -20], [20, -20]);
+      line([20, -20], [20, 20]);
+      line([20, 20], [-20, 20]);
+      line([-20, 20], [-20, -20]);
+    });
+    const e = extrude(30);
+    (e as unknown as SceneObject).setSourceLocation({ filePath: MODEL, line: 4, column: 10 });
+    const scene = render();
+    const block = scene.getAllSceneObjects().flatMap(o => o.getShapes()).find(s => s.getType() === 'solid') as Shape;
+    const faces = Explorer.findFacesWrapped(block);
+    const front = faces.findIndex(face => face.getEdges().every(edge => Math.abs(EdgeOps.getEdgeMidPoint(edge).y + 20) < 1e-6));
+    const top = faces.findIndex(face => face.getEdges().every(edge => Math.abs(EdgeOps.getEdgeMidPoint(edge).z - 30) < 1e-6));
+    expect(front).toBeGreaterThanOrEqual(0);
+    expect(top).toBeGreaterThanOrEqual(0);
+
+    const cat = sourceCatalog();
+    const entry = (await cat.list())!.find(x => x.id === 'draft')!;
+    const callees = await cat.calleesFor(code, MODEL);
+    const synthesis = FeatureSlotSynthesizer.synthesize(scene, {
+      slots: {
+        faces: { picker: 'face', entities: [{ shapeId: block.id, sub: { type: 'face', index: front } }], options: { multiple: true } },
+        neutral: { picker: 'plane', entities: [{ shapeId: block.id, sub: { type: 'face', index: top } }] },
+      },
+    }, { bindable: await makeProducerBindable(code, callees), namer: await makeProducerNamer(code, callees) });
+    expect(synthesis.ok).toBe(true);
+    if (synthesis.ok !== true) {
+      return;
+    }
+    expect(synthesis.slots.neutral.wrap).toBe('plane');
+    const created = await applyFeatureEdit(code, {
+      feature: 'custom',
+      filePath: MODEL,
+      producers: synthesis.producers,
+      parts: synthesis.parts,
+      imports: synthesis.imports,
+      custom: {
+        id: 'draft',
+        exportName: entry.exportName!,
+        modulePath: entry.modulePath,
+        shape: CustomFeatureStatement.shapeOf(entry.meta!),
+        values: {
+          angle: { kind: 'value', value: 5 },
+          faces: { kind: 'picks', items: synthesis.slots.faces.parts.map(part => ({ kind: 'part' as const, part })) },
+          neutral: { kind: 'picks', items: synthesis.slots.neutral.parts.map(part => ({ kind: 'plane' as const, part })) },
+        },
+      },
+    }, { callees: cat });
+    expect(created.error).toBeUndefined();
+    const statement = created.newCode.split('\n').find(l => l.startsWith('draft('))!;
+    expect(statement).toMatch(/^draft\(5, \{ neutral: plane\(e\.endFaces\(\)\) \}, \S.*\)$/);
+
+    // Hinged at the top, the same 5° takes the wedge off the foot of the
+    // front wall instead of adding it at the top.
+    const wedge = 40 * 30 * 30 * Math.tan(5 * Math.PI / 180) / 2;
+    expect(volumeOf(run(created.newCode))).toBeCloseTo(40 * 40 * 30 - wedge, 3);
+  });
+
   it('draws the tilted face its dialog picked, the server reaching the builder in the core', async () => {
     sketch('xy', () => {
       line([-20, -20], [20, -20]);

@@ -16,7 +16,7 @@ A workspace has three pieces:
 
 This page adds a **Parts list** workspace to `@acme/parts-summary`, the package of [Providers and Outputs](/docs/custom-features/providers-and-outputs): a table of the model's parts, drawn from the `parts` provider and refreshed on every render.
 
-Workspaces need FluidCAD 0.2.0 or newer.
+Workspaces need FluidCAD 0.2.0 or newer, and part of what this page describes needs 0.3.0: see [`minEngine`](#which-minengine-to-set).
 
 ## Where it lives
 
@@ -631,7 +631,7 @@ Packing a package that declares a workspace ([Making a package](/docs/packages#m
 - Checks the declaration: every key, every id, every path under `ui/`, and that `when` names a fact FluidCAD tells or one of the package's providers with a `fact`.
 - Ships the whole `ui/` folder, within its limits.
 - Writes the workspace API version the package was packed against into the manifest. A FluidCAD with an older API leaves that package's workspaces closed, saying a newer FluidCAD is needed; its features and parts still work.
-- Needs a `minEngine` of 0.2.0 or newer, and refuses a lower one.
+- Needs a `minEngine` of 0.2.0 or newer, or of 0.3.0 for what arrived then, and refuses a lower one ([below](#which-minengine-to-set)).
 - Adds a line to the summary:
 
 ```text
@@ -641,3 +641,12 @@ Packing a package that declares a workspace ([Making a package](/docs/packages#m
 A `ui/` folder in a package that declares no workspace is a warning, and stays out of the package.
 
 A workspace's pages are also left closed while one of the package's provider modules fails to load: they would ask what it can't answer.
+
+### Which `minEngine` to set
+
+`minEngine` in the package block is the oldest FluidCAD the package runs on. Set it to `0.3.0` when a workspace uses anything below:
+
+- **In the declaration:** the `files` permission, `"follows": "project"`, or a button with `"hidden": true`. Packing refuses a lower `minEngine`, naming what needs it.
+- **In the page:** `files.*`, `documents.create`, `clipboard.write`, `print`, `model.open`, `model.resetPose`, `model.screenshots`, `model.materials`, the `input` of `outputs.open`, the `hide`, `focus` and `fitTo` of `model.screenshot`, and `kind: 'solid'` in `model.highlight`. Packing can't tell what a page calls, so set it yourself. On an older FluidCAD these calls are refused or ignored.
+
+Without any of them, `0.2.0` is enough.

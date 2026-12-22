@@ -14,7 +14,7 @@ import { PackageName } from '../../src/packages/package-name.ts';
 import { PackageAuthoring } from '../../src/packages/package-authoring.ts';
 import { TreeHash } from '../../src/packages/tree-hash.ts';
 import { InProcessEngine } from '../../src/packages/in-process-engine.ts';
-import { WORKSPACE_API_SINCE, WORKSPACE_API_VERSION, SDK_REVISION_SINCE, SDK_SINCE } from '../../../lib/dist/sdk/version.js';
+import { WORKSPACE_API_SINCE, WORKSPACE_API_VERSION, WORKSPACE_DECLARATION_SINCE, SDK_REVISION_SINCE, SDK_SINCE } from '../../../lib/dist/sdk/version.js';
 import getSystemFonts from 'get-system-fonts';
 import * as fontkit from 'fontkit';
 
@@ -1020,6 +1020,51 @@ describe('ui/: pack ships a package\'s workspaces (workspace-panels-plan WP 5.1,
       block.minEngine = '0.0.46';
     });
     expect((await pack()).manifest.minEngine).toBe('0.0.46');
+  });
+
+  it('refuses a minEngine older than the first FluidCAD that reads what the block declares for its workspaces (WORKSPACE_DECLARATION_SINCE), naming it', async () => {
+    const packOn = (fluidcadVersion: string) => quietly(() => packPackage({ projectPath: ws, fluidcadVersion }));
+    const refusedOn = async (fluidcadVersion: string): Promise<string> => {
+      const error = await packOn(fluidcadVersion).then(() => null, (err) => err);
+      expect(error).toBeInstanceOf(PackageBuildError);
+      return error.message;
+    };
+    const cases: [since: string, says: string, declare: (block: Record<string, any>) => void][] = [
+      [WORKSPACE_DECLARATION_SINCE.files, "asks for the permission 'files', and FluidCAD 0.3.0 is the first to grant it", (block) => {
+        block.permissions.push('files');
+      }],
+      [WORKSPACE_DECLARATION_SINCE.followsProject, "has the workspace 'sheets' follow the project (\"follows\": \"project\"), and FluidCAD 0.3.0 is the first to keep it open across models", (block) => {
+        block.workspaces[0].follows = 'project';
+      }],
+      [WORKSPACE_DECLARATION_SINCE.hiddenButton, "starts the button 'fit' of the workspace 'sheets' hidden (\"hidden\": true), and FluidCAD 0.3.0 is the first to hide one", (block) => {
+        block.workspaces[0].commands[0].hidden = true;
+      }],
+    ];
+    for (const [since, says, declare] of cases) {
+      // The first that shows workspaces, and one older still: the version to set is the one that meets both.
+      for (const minEngine of [WORKSPACE_API_SINCE, '0.1.0']) {
+        writeWorkspace((block) => {
+          block.minEngine = minEngine;
+          declare(block);
+        });
+        expect(await refusedOn('9.0.0')).toBe(
+          `@acme/kit can't declare minEngine ${minEngine}: its package block ${says}. Set "minEngine" in the package block to ${since} or later, then try again.`,
+        );
+      }
+      writeWorkspace((block) => {
+        block.minEngine = since;
+        declare(block);
+      });
+      expect((await packOn('9.0.0')).manifest.minEngine).toBe(since);
+    }
+
+    // A key that says the default asks nothing of an engine.
+    writeWorkspace((block) => {
+      block.minEngine = WORKSPACE_API_SINCE;
+      block.workspaces[0].follows = 'model';
+      block.workspaces[0].commands[0].hidden = false;
+    });
+    expect((await packOn('9.0.0')).manifest.minEngine).toBe(WORKSPACE_API_SINCE);
   });
 
   it('writes each of the three keys only when it holds something', async () => {

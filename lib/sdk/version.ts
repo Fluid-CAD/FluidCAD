@@ -146,3 +146,23 @@ export const WORKSPACE_API_VERSION = 1;
  * that into a refusal of the whole package on every older engine.
  */
 export const WORKSPACE_API_SINCE = '0.2.0';
+
+/**
+ * What a package block may declare for its workspaces that came after them,
+ * by the first FluidCAD version that reads it: the `files` permission, a
+ * workspace that follows the project (`"follows": "project"`) and a title
+ * bar button that starts hidden (`"hidden": true`). An older engine grants
+ * no such permission and reads neither key, so the package installs there
+ * and its workspace fails without saying why. `fluidcad pack` refuses a
+ * `minEngine` below the line of anything the block declares.
+ *
+ * Add a line for each permission or key a later version adds; a line
+ * already here never changes. A method or an event the page uses is in no
+ * line: packing cannot tell what a page calls, and an older engine answers
+ * it with `unknown-method`.
+ */
+export const WORKSPACE_DECLARATION_SINCE: Readonly<Record<'files' | 'followsProject' | 'hiddenButton', string>> = Object.freeze({
+  files: '0.3.0',
+  followsProject: '0.3.0',
+  hiddenButton: '0.3.0',
+});

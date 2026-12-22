@@ -18,7 +18,7 @@ import type { FeatureScanResult } from '../feature-catalog/scan.ts';
 import type { CatalogConfiguration, GeneratedEntryFields, PartScanResult } from '../part-catalog/scan.ts';
 import type { ProviderScanResult } from './provider-scan.ts';
 import { FeatureDocs, GeneratedSchemas, listFeatureAssets, type DocGap, type FeatureMetaSnapshot } from '../../../lib/dist/index.js';
-import { WORKSPACE_API_SINCE, WORKSPACE_API_VERSION, SDK_REVISION_SINCE, SDK_SINCE, SDK_VERSION } from '../../../lib/dist/sdk/version.js';
+import { WORKSPACE_API_SINCE, WORKSPACE_API_VERSION, WORKSPACE_DECLARATION_SINCE, SDK_REVISION_SINCE, SDK_SINCE, SDK_VERSION } from '../../../lib/dist/sdk/version.js';
 import { GeneratedAssets } from '../part-catalog/generated.ts';
 import { DocLinks } from './doc-links.ts';
 import { EsbuildPlugins } from './esbuild-plugins.ts';
@@ -222,7 +222,8 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  *    imports a file of `ui/` (check 5's `outside-layout`): engine code and
  *    page code do not import each other. A package with workspaces records the
  *    workspace API it is packed against (`workspaceApi`), and its `minEngine` is no
- *    older than the first FluidCAD that reads workspaces (`WORKSPACE_API_SINCE`), or
+ *    older than the first FluidCAD that reads workspaces (`WORKSPACE_API_SINCE`) and
+ *    everything the block declares for them (`WORKSPACE_DECLARATION_SINCE`), or
  *    than the packing engine when that one is older still.
  * 11. every provider module (`providers/**\/*.provider.js`, which
  *    `index.js` does not re-export) evaluates, exports a provider or an
@@ -989,22 +990,67 @@ export class PackageBuilder {
    * packing engine is older still (a pre-release build), than that engine:
    * the oldest one known to show them. A `minEngine` below that floor is
    * refused before anything is evaluated, as for generated definitions, so
-   * the package's `minEngine` alone says which FluidCAD it needs.
+   * the package's `minEngine` alone says which FluidCAD it needs. So is one
+   * below the first FluidCAD that reads something the block declares for its
+   * workspaces ({@link laterDeclarations}).
    */
   private checkWorkspaceMinEngine(): void {
     const [workspace] = this.contributions().workspaces;
     if (!workspace) {
       return;
     }
-    const floor = this.floorOf(WORKSPACE_API_SINCE);
-    const version = this.declaredBelow(floor);
-    if (version === null) {
+    const needs = [
+      { since: WORKSPACE_API_SINCE, declares: `declares the workspace '${workspace.id}'`, first: 'to show workspaces' },
+      ...this.laterDeclarations(),
+    ];
+    // The highest floor of those the version is below: the one that, once met, meets them all.
+    let highest: { floor: string; declares: string; first: string } | null = null;
+    for (const { since, declares, first } of needs) {
+      const floor = this.floorOf(since);
+      if (this.declaredBelow(floor) !== null && (highest === null || Semver.compare(Semver.parse(floor)!, Semver.parse(highest.floor)!) > 0)) {
+        highest = { floor, declares, first };
+      }
+    }
+    if (highest === null) {
       return;
     }
+    const { floor, declares, first } = highest;
     throw new PackageBuildError(
-      `${this.info.name} can't declare minEngine ${version}: its package block declares the workspace '${workspace.id}', ` +
-        `and FluidCAD ${floor} is the first to show workspaces. Set "minEngine" in the package block to ${floor} or later, then try again.`,
+      `${this.info.name} can't declare minEngine ${this.minEngine().version}: its package block ${declares}, ` +
+        `and FluidCAD ${floor} is the first ${first}. Set "minEngine" in the package block to ${floor} or later, then try again.`,
     );
+  }
+
+  /**
+   * What the block declares for its workspaces that the first FluidCAD to
+   * show them does not read (`WORKSPACE_DECLARATION_SINCE`), each with the
+   * version that does. A key that says the default (`"follows": "model"`,
+   * `"hidden": false`) asks nothing of an engine.
+   */
+  private laterDeclarations(): { since: string; declares: string; first: string }[] {
+    const { permissions, workspaces } = this.contributions();
+    const found: { since: string; declares: string; first: string }[] = [];
+    if (permissions.includes('files')) {
+      found.push({ since: WORKSPACE_DECLARATION_SINCE.files, declares: "asks for the permission 'files'", first: 'to grant it' });
+    }
+    for (const workspace of workspaces) {
+      if (workspace.follows === 'project') {
+        found.push({
+          since: WORKSPACE_DECLARATION_SINCE.followsProject,
+          declares: `has the workspace '${workspace.id}' follow the project ("follows": "project")`,
+          first: 'to keep it open across models',
+        });
+      }
+      const hidden = workspace.commands?.find((button) => button.hidden === true);
+      if (hidden) {
+        found.push({
+          since: WORKSPACE_DECLARATION_SINCE.hiddenButton,
+          declares: `starts the button '${hidden.id}' of the workspace '${workspace.id}' hidden ("hidden": true)`,
+          first: 'to hide one',
+        });
+      }
+    }
+    return found;
   }
 
   /** What the block declares for the page; nothing for a package without workspaces, commands or documents. */

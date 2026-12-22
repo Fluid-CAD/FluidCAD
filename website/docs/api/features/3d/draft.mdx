@@ -8,6 +8,22 @@ description: "Applies a draft angle to the last selected faces."
 
 Applies a draft angle to the last selected faces.
 
+Each face is tilted by the angle about a neutral plane, flaring outward
+along the pull direction for a positive angle and inward for a negative
+one.
+
+The pull direction is read off the drafted faces of each solid — a
+cylindrical face's axis, else the direction two planar faces share,
+pointing along its dominant positive world axis, else +Z (one planar
+face lying nearer to horizontal than to vertical is pulled along +Y) —
+and the neutral plane is perpendicular to it at the lowest reach of
+those faces, so a rib standing on a plate hinges at its own root. Pass
+`{ neutral }` or `{ pull }` to name them instead.
+
+A draft the kernel cannot build — the angle too large for the wall, or
+faces that are not parallel to the pull direction — is a build error on
+the draft, and leaves the solid as it was.
+
 **Returns**: [**`Draft`**](/docs/api/types/draft)
 
 ## Signatures
@@ -17,6 +33,22 @@ draft(angle: NumberParam): Draft
 ```
 
 Applies a draft angle to the last selected faces.
+
+Each face is tilted by the angle about a neutral plane, flaring outward
+along the pull direction for a positive angle and inward for a negative
+one.
+
+The pull direction is read off the drafted faces of each solid — a
+cylindrical face's axis, else the direction two planar faces share,
+pointing along its dominant positive world axis, else +Z (one planar
+face lying nearer to horizontal than to vertical is pulled along +Y) —
+and the neutral plane is perpendicular to it at the lowest reach of
+those faces, so a rib standing on a plate hinges at its own root. Pass
+`{ neutral }` or `{ pull }` to name them instead.
+
+A draft the kernel cannot build — the angle too large for the wall, or
+faces that are not parallel to the pull direction — is a build error on
+the draft, and leaves the solid as it was.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -28,9 +60,28 @@ Applies a draft angle to the last selected faces.
 draft(angle: NumberParam, ...selections: SceneObject[]): Draft
 ```
 
-Applies a draft angle to the given face selections.
+Applies a draft angle to the given face selections (see the first form
+for how the neutral plane and the pull direction are chosen).
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `angle` | NumberParam | The draft angle in degrees |
+| `...selections` | [SceneObject](/docs/api/types/scene-object)[] | The face selections to draft *(optional)* |
+
+---
+
+```ts
+draft(angle: NumberParam, options: DraftOptions, ...selections: SceneObject[]): Draft
+```
+
+Applies a draft angle about a named neutral plane, or along a named pull
+direction. The draft hinges on the neutral plane — each drafted face
+keeps the line it crosses that plane on — and pulls along its normal (a
+face's outward normal), unless `pull` names another direction. With no
+selections it drafts the last selected faces.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `angle` | NumberParam | The draft angle in degrees |
+| `options` | DraftOptions | `neutral` (a `plane()`, an origin plane such as `'xy'`, or a planar face selection: the plane the draft hinges on) and `pull` (an `axis()`, a world axis such as `'z'`, or a straight edge selection: the pull direction, when it is not the neutral plane's normal). |
 | `...selections` | [SceneObject](/docs/api/types/scene-object)[] | The face selections to draft *(optional)* |

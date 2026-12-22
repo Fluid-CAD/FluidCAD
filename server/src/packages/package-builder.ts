@@ -105,7 +105,7 @@ export type PackWarning = {
  * What kind of refusal a {@link PackageBuildError} is. The layout's own
  * (HD20, and `docs/`'s, DOC6) have codes the hub shares; every other check
  * is `refused`.
- * - `no-exports`: nothing in `features/`, `parts/`, `assemblies/` or `providers/`;
+ * - `no-exports`: nothing in `features/`, `parts/`, `assemblies/` or `providers/`, and no workspace declared;
  * - `wrong-folder`: a module whose suffix belongs in another of the four folders;
  * - `outside-layout`: a shipped module outside the four folders, or a script in `docs/`;
  * - `docs-file`: a file in `docs/` that is neither a markdown page nor an image;
@@ -178,7 +178,8 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  * 1. the `package` block is valid, and its `minEngine` is no older than
  *    the first FluidCAD of the SDK it is packed against (`SDK_SINCE`); no
  *    module sits in the wrong folder for its suffix (`wrong-folder`), and
- *    the folders hold something to export (`no-exports`);
+ *    the folders hold something to export, `providers/` holds a module or
+ *    the block declares a workspace (`no-exports`);
  * 2. every export module evaluates in the engine;
  * 3. no name is exported twice, and no feature id is declared twice (ids are plain, keyed by the package at load);
  * 4. every exported part and assembly builds with its defaults, no object in error;
@@ -381,7 +382,9 @@ export class PackageBuilder {
 
   /**
    * What the three folders export, refused when a module sits in the wrong
-   * one of the four, or when neither they nor `providers/` hold anything.
+   * one of the four, or when neither they nor `providers/` hold anything and
+   * the block declares no workspace: a workspace alone is a package, its page
+   * in `ui/` and an entry that exports nothing.
    */
   private exports(): string[] {
     const [misplaced] = PackageLayout.misplacedIn(this.project);
@@ -389,10 +392,11 @@ export class PackageBuilder {
       throw new PackageBuildError(PackageLayout.describeMisplaced(misplaced), 'wrong-folder');
     }
     const exports = PackageLayout.exportsOf(this.project);
-    if (exports.length === 0 && PackageLayout.providersOf(this.project).length === 0) {
+    if (exports.length === 0 && PackageLayout.providersOf(this.project).length === 0 && this.contributions().workspaces.length === 0) {
       throw new PackageBuildError(
         `${this.info.name} exports nothing: put its feature modules in features/, its parts in parts/ and ` +
-          'its assemblies in assemblies/. A package exports what those folders hold.',
+          'its assemblies in assemblies/. A package holds at least one of those, a provider in providers/, ' +
+          'or a workspace declared under "workspaces" in fluidcad.json\'s package block.',
         'no-exports',
       );
     }

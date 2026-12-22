@@ -629,7 +629,7 @@ Open a test model at the root (`bench.part.js`) to have a scene to read.
 Packing a package that declares a workspace ([Making a package](/docs/packages#making-a-package)):
 
 - Checks the declaration: every key, every id, every path under `ui/`, and that `when` names a fact FluidCAD tells or one of the package's providers with a `fact`.
-- Ships the whole `ui/` folder, within its limits.
+- Ships the whole `ui/` folder, within its limits. A workspace is enough to make a package: it needs no feature, part or provider beside it.
 - Writes the workspace API version the package was packed against into the manifest. A FluidCAD with an older API leaves that package's workspaces closed, saying a newer FluidCAD is needed; its features and parts still work.
 - Needs a `minEngine` of 0.2.0 or newer, or of 0.3.0 for what arrived then, and refuses a lower one ([below](#which-minengine-to-set)).
 - Adds a line to the summary:

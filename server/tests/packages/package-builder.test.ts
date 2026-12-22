@@ -529,7 +529,8 @@ describe('what pack refuses', () => {
     expect(err.code).toBe('no-exports');
     expect(err.message).toBe(
       '@acme/kit exports nothing: put its feature modules in features/, its parts in parts/ and its assemblies in ' +
-        'assemblies/. A package exports what those folders hold.',
+        'assemblies/. A package holds at least one of those, a provider in providers/, or a workspace declared under "workspaces" ' +
+        "in fluidcad.json's package block.",
     );
   });
 
@@ -981,6 +982,23 @@ describe('ui/: pack ships a package\'s workspaces (workspace-panels-plan WP 5.1,
     expect(commandsOnly).not.toHaveProperty('workspaceApi');
   });
 
+  it('packs a package that holds a workspace and nothing else: its page, and an entry that exports nothing', async () => {
+    for (const folder of ['features', 'parts', 'assemblies', 'docs']) {
+      fs.rmSync(at(folder), { recursive: true, force: true });
+    }
+    writeWorkspace();
+    const { manifest, files, warnings } = await pack();
+    expect(manifest.features).toEqual([]);
+    expect(manifest.parts).toEqual([]);
+    expect(manifest).not.toHaveProperty('providers');
+    expect(manifest.workspaces).toHaveLength(1);
+    expect(manifest.workspaceApi).toBe(WORKSPACE_API_VERSION);
+    expect(manifest.files.filter((rel) => !rel.startsWith('ui/'))).toEqual(['LICENSE', 'README.md', 'fluidcad.json', 'index.js']);
+    expect(manifest.files.filter((rel) => rel.startsWith('ui/'))).toEqual(UI);
+    expect(files['index.js'].toString()).not.toContain('export {');
+    expect(warnings).toEqual([]);
+  });
+
   it('refuses a package with workspaces a minEngine older than the first FluidCAD that shows workspaces (WORKSPACE_API_SINCE), before evaluating anything', async () => {
     const packOn = (fluidcadVersion: string, engine?: PackEngine) =>
       quietly(() => packPackage({ projectPath: ws, fluidcadVersion, ...(engine ? { engine } : {}) }));
@@ -1353,8 +1371,8 @@ describe('what pack refuses in ui/ and in the block\'s workspaces', () => {
     expect(error.message).toContain('parts/helpers/sizes.js imports ui/shared.js, which is outside features/, parts/, assemblies/ and providers/');
   });
 
-  it('a package with a workspace and nothing in the three folders: no-exports, as before', async () => {
-    writeWorkspace();
+  it('a package with a ui/ folder, no workspace declared and nothing in the module folders: no-exports', async () => {
+    writeUi();
     for (const folder of ['features', 'parts']) {
       fs.rmSync(at(folder), { recursive: true });
     }

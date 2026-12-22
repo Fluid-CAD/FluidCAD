@@ -807,7 +807,7 @@ Before writing, the engine loads every file the folders export, builds every par
 features/hub-flange.part.js is a part in features/, but parts belong in parts/: move it there.
 ```
 
-The checks: the `package` block is valid (its name has your handle as its scope) and has no `exports` list; every file sits in the folder for its kind (`wrong-folder`) and the folders hold something (`no-exports`); nothing is imported from outside the three folders (`outside-layout`); no two files export the same name and no two features share an id; every part and assembly builds without an error; nothing is imported from `node_modules`, from outside the project, from `init.js`, from a blocked Node built-in or from another package; every picture a feature declares exists. A project without a `package` block is refused with "This project isn't a package — run `fluidcad package init` first."
+The checks: the `package` block is valid (its name has your handle as its scope) and has no `exports` list; every file sits in the folder for its kind (`wrong-folder`) and the package holds something, a workspace alone being enough (`no-exports`); nothing is imported from outside the three folders (`outside-layout`); no two files export the same name and no two features share an id; every part and assembly builds without an error; nothing is imported from `node_modules`, from outside the project, from `init.js`, from a blocked Node built-in or from another package; every picture a feature declares exists. A project without a `package` block is refused with "This project isn't a package — run `fluidcad package init` first."
 
 To release a new version: edit, `npx fluidcad version minor`, `npx fluidcad publish`.
 

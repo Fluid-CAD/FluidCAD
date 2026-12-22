@@ -291,9 +291,11 @@ sentence naming the file (`pack-refused` from MCP, with `details.code`):
 - **`wrong-folder`**: a module whose suffix belongs in another folder
   ("features/hub-flange.part.js is a part in features/, but parts belong in
   parts/: move it there.");
-- **`no-exports`**: the three folders hold nothing ("@acme/mounting-hardware
-  exports nothing: put its feature modules in features/, its parts in parts/
-  and its assemblies in assemblies/. …");
+- **`no-exports`**: the three folders and `providers/` hold nothing and the
+  block declares no workspace ("@acme/mounting-hardware exports nothing: put
+  its feature modules in features/, its parts in parts/ and its assemblies
+  in assemblies/. …"). One of them is enough: a package may hold a workspace
+  and nothing else;
 - **`outside-layout`**: an import leaves the three folders ("parts/hub-flange.part.js
   imports lib/sizes.js, which is outside features/, parts/ and assemblies/:
   a package ships only what those folders hold. Move lib/sizes.js into one

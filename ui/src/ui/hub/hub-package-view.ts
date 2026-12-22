@@ -522,7 +522,10 @@ export class HubPackageView {
   private features(pkg: HubPackage, into: HTMLElement): void {
     const features = pkg.latest?.features ?? [];
     if (features.length === 0) {
-      into.appendChild(HubPackageView.note('This package adds no features: its parts and assemblies are in the Parts tab.'));
+      // A package may hold a workspace and nothing else: then the Parts tab has nothing either.
+      into.appendChild(HubPackageView.note((pkg.latest?.models.length ?? 0) > 0
+        ? 'This package adds no features: its parts and assemblies are in the Parts tab.'
+        : 'This package adds no features.'));
       return;
     }
     for (const feature of features) {

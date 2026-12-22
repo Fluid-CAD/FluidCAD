@@ -148,6 +148,16 @@ describe('the tabs', () => {
     expect(h.hub.version).toHaveBeenCalledTimes(1);
   });
 
+  it('Features and Parts of a package with only a workspace: neither tab points at the other', async () => {
+    const pkg = FakeHubClient.pkg();
+    const h = await mount({ ...pkg, latest: { ...pkg.latest!, features: [], models: [] } });
+    await h.tab('features');
+    expect(h.view.el.textContent).toContain('This package adds no features.');
+    expect(h.view.el.textContent).not.toContain('Parts tab');
+    await h.tab('parts');
+    expect(h.view.el.textContent).toContain('This package has no parts or assemblies.');
+  });
+
   it('Parts: parts, then assemblies, with captured thumbnails; Preview opens the hub page at ?model=; a factory has no preview', async () => {
     const h = await mount();
     await h.tab('parts');

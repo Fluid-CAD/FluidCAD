@@ -12157,6 +12157,8 @@ export type HubPublishContents = {
   assemblies: { exportName: string; name: string; module: string; params: number }[];
   models: number;
   docs: string[];
+  /** The workspaces the package declares; what a package with nothing else holds. */
+  workspaces?: { id: string; title: string }[];
 };
 
 /** A field without a useful description (`FeatureDocs`' gap): the feature itself, one of its values, or a part's or assembly's parameter. */

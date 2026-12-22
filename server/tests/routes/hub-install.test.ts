@@ -297,12 +297,12 @@ describe('POST /api/hub/install', () => {
 
   it('passes the hub\'s notes and the archive\'s warnings on: an older version picked for this engine', async () => {
     await publish('0.1.0');
-    await publish('0.2.0', { minEngine: '0.0.99' });
+    await publish('0.2.0', { minEngine: '99.0.0' });
     const base = await serve();
     const res = await install(base, { name: KIT });
     expect(res.body.version).toBe('0.1.0');
     expect(res.body.notes).toEqual([
-      `The latest @acme/kit, 0.2.0, needs FluidCAD 0.0.99 or newer; this FluidCAD is ${ENGINE}, so this installs 0.1.0, the newest version it runs.`,
+      `The latest @acme/kit, 0.2.0, needs FluidCAD 99.0.0 or newer; this FluidCAD is ${ENGINE}, so this installs 0.1.0, the newest version it runs.`,
     ]);
   });
 

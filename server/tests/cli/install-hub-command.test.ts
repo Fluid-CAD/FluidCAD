@@ -239,12 +239,12 @@ describe('fluidcad install <@scope/name> from the hub', () => {
   });
 
   it('says on one short line when the version it installs needs a newer FluidCAD', async () => {
-    await publish(KIT, '0.1.0', {}, { minEngine: '0.0.99' });
+    await publish(KIT, '0.1.0', {}, { minEngine: '99.0.0' });
     const run = await cli(outside, ['install', `${KIT}@0.1.0`]);
     expect(run.status).toBe(0);
     expect(run.stdout).toBe(
       KIT_LINE('Installed @acme/kit@0.1.0 into your library') +
-        `  ! Needs FluidCAD 0.0.99 or newer; this is ${ArchiveFixture.ENGINE}, so it won't load until you upgrade.\n`,
+        `  ! Needs FluidCAD 99.0.0 or newer; this is ${ArchiveFixture.ENGINE}, so it won't load until you upgrade.\n`,
     );
   });
 
@@ -381,11 +381,11 @@ describe('fluidcad install <@scope/name> asks the hub first', () => {
 
   it('takes the newest compatible version when the latest needs a newer FluidCAD, with the note', async () => {
     const older = await publish(KIT, '0.1.0');
-    await publish(KIT, '0.2.0', {}, { minEngine: '0.0.99' });
+    await publish(KIT, '0.2.0', {}, { minEngine: '99.0.0' });
 
     const run = await cli(project, ['install', KIT]);
     expect(run.status).toBe(0);
-    expect(run.stdout).toBe(KIT_LINE('Installed @acme/kit@0.1.0 into your library', 'pinned in fluidcad.json') + '  ! The latest, 0.2.0, needs FluidCAD 0.0.99 or newer.\n');
+    expect(run.stdout).toBe(KIT_LINE('Installed @acme/kit@0.1.0 into your library', 'pinned in fluidcad.json') + '  ! The latest, 0.2.0, needs FluidCAD 99.0.0 or newer.\n');
     expect(config().dependencies[KIT]).toEqual({ version: '0.1.0', integrity: older.integrity });
   });
 

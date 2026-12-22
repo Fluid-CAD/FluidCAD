@@ -18,14 +18,15 @@ import { ApplyRunner } from './apply-runner';
 import { ConnectorOption } from './connector-options';
 import { ConnectorPicks } from './connector-picks';
 import { SketchUISuspender } from './sketch-suspender';
-import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import { MODEL_KINDS } from '../../helpers/scene-utils';
 import { collectSolidTargets, solidTargetForRow, solidTargetForShapeId, SolidTargetOption } from './solid-targets';
 import {
   AXIS_UNAVAILABLE_MESSAGE, AxisOption, AxisRefs, axisLineShapeIds, axisOptionForLocation, axisOptionForShape,
-  axisOptionsSignature, collectAxisOptions, labelWithAxisNames,
+  collectAxisOptions,
 } from './axis-options';
-import { collectSketchProfiles, sourceChip } from './sketch-profiles';
+import { PickChips } from './pick-chips';
+import { collectSketchProfiles } from './sketch-profiles';
 
 /** What the seeding hook hands over when the dialog arms. */
 export type RotateEnterSeed = {
@@ -101,7 +102,6 @@ export class RotateFeatureService {
    */
   private sourceSlots: { targets: SourceSlotRef[]; axis: SourceSlotRef | null } | null = null;
   private runner: ApplyRunner<RotateApplyOptions | RotateEditOptions>;
-  private relabeler: OptionRelabeler<AxisOption[]>;
   /** The translucent turned bodies the current rotate would place. */
   private ghost: FeatureGhostOverlay;
 
@@ -178,15 +178,6 @@ export class RotateFeatureService {
             this.ghost.clear();
           }
         },
-      },
-    });
-    this.relabeler = new OptionRelabeler({
-      sign: (axes) => axisOptionsSignature(axes),
-      load: (axes) => labelWithAxisNames(axes),
-      isArmed: () => this.armed,
-      apply: (axes) => {
-        this.axes = axes;
-        this.panel.setOptions(axes);
       },
     });
   }
@@ -288,7 +279,7 @@ export class RotateFeatureService {
       void this.loadEditSources();
     }
     this.panel.setOptions(this.axes);
-    this.refreshLabels();
+    this.syncKeptAxis();
     this.syncViewport();
     this.refresh();
     this.runner.schedulePreview();
@@ -329,7 +320,7 @@ export class RotateFeatureService {
     }
     this.panel.setConnectorOptions(this.connectors.all);
     this.panel.setOptions(this.axes);
-    this.refreshLabels();
+    this.syncKeptAxis();
     this.syncViewport();
     this.refresh();
     this.runner.schedulePreview();
@@ -340,7 +331,7 @@ export class RotateFeatureService {
    * double-click). The session rolls the viewport back to just before the
    * statement — the world its arguments see, where the solids and axes it
    * references are visible and pickable. The axis slot starts on a
-   * "Current: …" chip keeping the statement's own expression; the targets
+   * kept chip keeping the statement's own expression; the targets
    * slot starts on one kept chip per statement target, toggled and re-picked
    * like create mode. Apply rewrites the statement in place.
    */
@@ -404,7 +395,6 @@ export class RotateFeatureService {
       this.seedFromSelection(seeded);
     }
     this.panel.setOptions(this.axes);
-    this.refreshLabels();
     this.syncViewport();
     this.refresh();
     this.runner.schedulePreview();
@@ -488,7 +478,7 @@ export class RotateFeatureService {
     if (sub.type === 'edge' && this.isAxisPicking) {
       const next = toggleEntity(this.axisEdgeEntity, { shapeId, sub });
       this.axisEdgeEntity = next;
-      this.panel.setAxisEdgeChip(next ? 'Picked edge' : null);
+      this.panel.setAxisEdgeChip(next ? PickChips.entity(next, this.sceneObjects) : null);
       this.panel.setMessage(null);
       this.refreshHighlight();
       this.runner.schedulePreview();
@@ -633,8 +623,7 @@ export class RotateFeatureService {
     this.sourceSlots = result.ok && result.feature === 'rotate'
       ? { targets: result.targets, axis: result.axis }
       : { targets: [], axis: null };
-    // A connector axis reads as that connector's chip, still kept as written.
-    this.panel.setKeptConnector(this.connectors.forSource(this.sourceSlots.axis));
+    this.syncKeptAxis();
     this.refreshHighlight();
     // The ghost's keep slots read `sourceSlots`, which resolves after
     // `enterEdit` already scheduled its preview — re-kick so the ghost appears
@@ -754,8 +743,8 @@ export class RotateFeatureService {
   }
 
   /**
-   * The edit-mode apply payload. An axis slot still on its "Current: …"
-   * entry ships as a keep — the transform preserves the statement's
+   * The edit-mode apply payload. An axis slot still on its kept entry
+   * ships as a keep — the transform preserves the statement's
    * expression byte for byte; the target list mixes kept statement targets
    * with re-picked solids (an untouched implicit rotate keeps turning every
    * active object). A re-picked edge synthesizes against the session
@@ -844,9 +833,7 @@ export class RotateFeatureService {
     if (!this.armed) {
       return;
     }
-    this.panel.setTargets(this.targets.map(target => target.kind === 'keep'
-      ? { label: `Current: ${target.label}`, removable: true }
-      : sourceChip(target.option, { removable: true })));
+    this.panel.setTargets(this.targets.map(target => PickChips.target(target)));
     this.refreshHighlight();
   }
 
@@ -876,12 +863,13 @@ export class RotateFeatureService {
   }
 
   /**
-   * Async label pass: axes bound to variables show their names
-   * ("ringAxis — line 5"). Applied only if the dialog is still armed on the
-   * same option set when the lookups land.
+   * Edit mode: how the statement's own axis reads once the engine resolved
+   * it — a connector as that connector's chip, an `axis()` statement or an
+   * edge as a pick of it would — still kept as written.
    */
-  private refreshLabels(): void {
-    void this.relabeler.refresh(this.axes);
+  private syncKeptAxis(): void {
+    const axis = this.sourceSlots?.axis;
+    this.panel.setKeptAxis(this.connectors.forSource(axis), PickChips.kept(axis, this.sceneObjects, this.axes));
   }
 
   private syncButton(): void {

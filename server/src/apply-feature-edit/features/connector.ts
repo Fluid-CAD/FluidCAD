@@ -53,7 +53,19 @@ export type ConnectorEditOptions = {
   rotate?: ConnectorRotateSpec;
   /** The offset chain; absent writes none. */
   offset?: ConnectorOffsetSpec;
+  /**
+   * A mate dialog made the connector for a mate: the statement ends in
+   * `.implicit()`, and the connector goes with the last mate that reads it.
+   */
+  implicit?: boolean;
 };
+
+/**
+ * `.implicit()` — the mark of a connector a mate dialog made, written LAST:
+ * an edit of the statement rewrites the chain up to its last adjustment and
+ * keeps whatever follows, so the mark survives the connector dialog.
+ */
+export const IMPLICIT_CONNECTOR_CHAIN = '.implicit()';
 
 /**
  * A rotation a dialog may write: absent, or an axis — one of the three, or

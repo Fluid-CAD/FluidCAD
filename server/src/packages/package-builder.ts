@@ -227,13 +227,15 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  * 11. every provider module (`providers/**\/*.provider.js`, which
  *    `index.js` does not re-export) evaluates, exports a provider or an
  *    output, and each id is plain and declared once; an output writes from
- *    one of the package's own providers; and a workspace's `when` that is no
+ *    one of the package's own providers, or takes input (`input: true`) and
+ *    may write from none; and a workspace's `when` that is no
  *    core fact names one of its providers that tells a fact; and the
  *    package's `minEngine` is no older than the first FluidCAD that speaks
- *    the SDK revision that added providers (`SDK_REVISION_SINCE[2]`,
- *    `SDK_MINOR_SINCE`), or than the packing engine when that one is older
- *    still. The manifest lists them (`providers`, `outputs`), plain ids,
- *    only when there is one.
+ *    the SDK revision that added providers (`SDK_REVISION_SINCE[2]`), or,
+ *    with an output that takes input, the one that added input
+ *    (`SDK_REVISION_SINCE[3]`), or
+ *    than the packing engine when that one is older still. The manifest lists them (`providers`, `outputs`, an output's
+ *    `input` among its keys), plain ids, only when there is one.
  *
  * Nothing is refused for missing documentation (DOC4). Two things are
  * warned about instead ({@link PackWarning}), and the package still packs:
@@ -256,6 +258,9 @@ export class PackageBuilder {
 
   /** The minor revision of the SDK that added providers and outputs (`defineProvider`, `defineOutput`). */
   private static readonly PROVIDERS_REVISION = 2;
+
+  /** The minor revision of the SDK that added outputs that take input (`defineOutput` with `input: true`). */
+  private static readonly OUTPUT_INPUT_REVISION = 3;
 
   private constructor(
     private readonly project: string,
@@ -530,7 +535,8 @@ export class PackageBuilder {
   /**
    * Evaluate every provider module (check 11): each must evaluate and
    * export a provider or an output; ids are plain and declared once; an
-   * output writes from one of the package's own providers. Nothing is
+   * output writes from one of the package's own providers, or takes input
+   * (`input: true`) and may then write from no provider. Nothing is
    * registered: the engine that loads the package registers them.
    */
   private async evaluateProviders(engine: PackEngine, modules: string[]): Promise<ProviderExports> {
@@ -572,9 +578,22 @@ export class PackageBuilder {
         }
       }
       out.providers.push(...scan.providers.map((p) => ({ id: p.id, exportName: p.exportName, module: rel, fact: p.fact })));
-      out.outputs.push(...scan.outputs.map((o) => ({ id: o.id, exportName: o.exportName, module: rel, title: o.title, formats: o.formats, from: o.from })));
+      out.outputs.push(...scan.outputs.map((o) => ({
+        id: o.id, exportName: o.exportName, module: rel, title: o.title, formats: o.formats,
+        ...(o.from !== undefined ? { from: o.from } : {}),
+        ...(o.input === true ? { input: true as const } : {}),
+      })));
     }
     for (const output of out.outputs) {
+      if (output.from === undefined) {
+        if (output.input === true) {
+          continue;
+        }
+        throw new PackageBuildError(
+          `${output.module}: the output '${output.id}' writes from no provider and takes no input: `
+            + 'give it from, a provider one module of providers/ exports, or input: true to write from the data a request hands it.',
+        );
+      }
       if (!providerAt.has(output.from)) {
         throw new PackageBuildError(
           `${output.module}: the output '${output.id}' writes from the provider '${output.from}', which no module of providers/ exports: `
@@ -601,17 +620,32 @@ export class PackageBuilder {
 
   /**
    * A package with providers runs on no engine older than the SDK revision
-   * that added them (`SDK_REVISION_SINCE[2]`, `SDK_MINOR_SINCE`) — or, when
+   * that added them (`SDK_REVISION_SINCE[2]`) — or, when
    * the packing engine is older still (a pre-release build), than that
    * engine (check 11). An older engine refuses such a package as a whole by
    * its `minEngine`, rather than loading its features and parts and leaving
    * its providers, its outputs and the workspaces that wait on them out without
    * a word, so the package's `minEngine` alone says which FluidCAD it needs.
-   * The refusal names the first provider the manifest lists.
+   * The refusal names the first provider the manifest lists, or its first
+   * output when it has none (an output that writes from its input alone).
+   * An output that takes input runs on no engine older than the revision
+   * that added input (`SDK_REVISION_SINCE[3]`): an older one refuses its
+   * module. That floor is checked first, being the higher.
    */
   private checkProviderMinEngine(provided: ProviderExports): void {
-    const [provider] = provided.providers;
-    if (!provider) {
+    const taking = provided.outputs.find((output) => output.input === true);
+    if (taking) {
+      const floor = this.floorOf(SDK_REVISION_SINCE[PackageBuilder.OUTPUT_INPUT_REVISION]);
+      const version = this.declaredBelow(floor);
+      if (version !== null) {
+        throw new PackageBuildError(
+          `${this.info.name} can't declare minEngine ${version}: ${taking.module} exports '${taking.exportName}', an output that takes input ` +
+            `(defineOutput with input: true), which FluidCAD ${floor} is the first to load. Set "minEngine" in the package block to ${floor} or later, then try again.`,
+        );
+      }
+    }
+    const [first] = provided.providers.length > 0 ? provided.providers : provided.outputs;
+    if (!first) {
       return;
     }
     const floor = this.floorOf(SDK_REVISION_SINCE[PackageBuilder.PROVIDERS_REVISION]);
@@ -619,9 +653,10 @@ export class PackageBuilder {
     if (version === null) {
       return;
     }
+    const what = provided.providers.length > 0 ? 'a provider (defineProvider)' : 'an output (defineOutput)';
     throw new PackageBuildError(
-      `${this.info.name} can't declare minEngine ${version}: ${provider.module} exports '${provider.exportName}', a provider ` +
-        `(defineProvider), which FluidCAD ${floor} is the first to load. Set "minEngine" in the package block to ${floor} or later, then try again.`,
+      `${this.info.name} can't declare minEngine ${version}: ${first.module} exports '${first.exportName}', ${what}, ` +
+        `which FluidCAD ${floor} is the first to load. Set "minEngine" in the package block to ${floor} or later, then try again.`,
     );
   }
 

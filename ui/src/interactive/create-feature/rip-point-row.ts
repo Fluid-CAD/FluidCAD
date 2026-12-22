@@ -6,7 +6,8 @@ import { PickSlot } from '../pick-slot';
 import type { ExtraPickRow, ExtraRowHighlight } from './extra-pick-row';
 import type { ArmableControl } from './operand-row-panel';
 import { NO_CHANNELS, type PickChannels, type PickOutcome } from './schema/schema-pickers';
-import { keepChip, resolveSketchByShapeId } from './sketch-profiles';
+import { resolveSketchByShapeId } from './sketch-profiles';
+import { PickChips } from './pick-chips';
 
 /** A sketch by the call site of its statement. */
 type SketchRef = { filePath: string; line: number };
@@ -276,7 +277,7 @@ export class RipPointRow implements ArmableControl, ExtraPickRow {
     this.slot.setChips([
       state.point
         ? { label: state.point.join(', '), badge: '●', removable: true, title: `.rip([${state.point.join(', ')}])` }
-        : { ...keepChip(state.kind === 'keep' ? state.text : ''), removable: true },
+        : PickChips.own(state.kind === 'keep' ? state.text : '', null, { badge: '●', removable: true }),
     ]);
   }
 }

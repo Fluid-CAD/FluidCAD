@@ -76,7 +76,7 @@ export type FlangeHooks = OperandRowHooks & {
  *
  * A timeline double-click on a flange's row reopens the dialog over the
  * statement: the view rolls back to just before it, the edge and the target
- * open as "Current: …" chips kept as written until re-picked, the options as
+ * open as kept chips kept as written until re-picked, the options as
  * written. The arming, the gestures, editing and the preview are the
  * operand-row dialogs' ({@link OperandRowService}).
  */
@@ -312,7 +312,7 @@ export class FlangeFeatureService extends OperandRowService<never, FlangeRow, Fl
     };
   }
 
-  /** The edge and the target on the statement's own as "Current: …" chips, the options as written. */
+  /** The edge and the target on the statement's own as kept chips, the options as written. */
   protected override seedEdit(parsed: ParsedFlange): void {
     this.panel.edge.seedKeep(parsed.edgeText);
     this.panel.target.seedKeep(parsed.upToText);

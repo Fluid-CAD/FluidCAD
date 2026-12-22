@@ -14,13 +14,14 @@ import { FeatureGhostOverlay } from './feature-ghost';
 import { SketchUISuspender } from './sketch-suspender';
 import { RegionPicker } from './region-picker';
 import { statedThickness } from './rules-thickness-line';
-import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import { enclosingPartLocOf, ScopeTargetList, scopePartLocation } from './scope-targets';
 import type { SolidTargetOption } from './solid-targets';
 import {
-  collectSketchProfiles, labelWithSketchNames, optionsSignature, resolveSketchByShapeId, resolveSketchRow,
+  collectSketchProfiles, resolveSketchByShapeId, resolveSketchRow,
   sketchProfileRef, SketchProfileOption, sketchWireShapeIds,
 } from './sketch-profiles';
+import { PickChips } from './pick-chips';
 
 /** Where a tab is written: an existing statement, or the part a new one lands in (null: the file's top level). */
 export type TabPlace = { statement: FeatureEditTarget } | { part: SourceLocation | null };
@@ -42,7 +43,7 @@ export type TabPlace = { statement: FeatureEditTarget } | { part: SourceLocation
  *
  * The solid previews as the material it adds. A timeline double-click on a
  * tab's row reopens the dialog over the statement, the view rolled back to
- * just before it, the profile on a "Current: …" chip.
+ * just before it, the profile on a kept chip.
  */
 export class TabFeatureService {
   private panel: TabPanel;
@@ -68,7 +69,6 @@ export class TabFeatureService {
   /** The `.region(…)` picks — dialog state, written on Apply. */
   private regions: RegionPicker;
   private runner: ApplyRunner<TabApplyOptions | TabEditOptions>;
-  private relabeler: OptionRelabeler<SketchProfileOption[]>;
 
   constructor(
     container: HTMLElement,
@@ -168,15 +168,6 @@ export class TabFeatureService {
         },
       },
     });
-    this.relabeler = new OptionRelabeler({
-      sign: optionsSignature,
-      load: labelWithSketchNames,
-      isArmed: () => this.armed,
-      apply: (options) => {
-        this.options = options;
-        this.panel.setOptions(options);
-      },
-    });
   }
 
   get isActive(): boolean {
@@ -235,10 +226,10 @@ export class TabFeatureService {
     this.scope.setScene(sceneObjects, this.partLoc(), { resolveKeeps: true });
     this.viewer.pickSketchWires = true;
     this.panel.setOptions(this.options);
+    this.syncKeptProfile();
     if (!this.sourceProfile) {
       void this.loadEditSources();
     }
-    void this.relabeler.refresh(this.options);
     this.panel.setScopeChips(this.scope.chips());
     this.syncThickness();
     this.refreshHighlight();
@@ -268,7 +259,7 @@ export class TabFeatureService {
     }
     this.viewer.pickSketchWires = true;
     this.panel.setOptions(this.options);
-    void this.relabeler.refresh(this.options);
+    this.syncKeptProfile();
     // Chosen scope solids re-match by source line; the rules may have changed.
     this.refreshPart();
     this.runner.schedulePreview();
@@ -278,7 +269,7 @@ export class TabFeatureService {
   /**
    * Open the dialog over an existing tab statement (timeline double-click).
    * The session rolls the viewport back to just before the statement; the
-   * profile slot starts on a "Current: …" chip keeping the statement's own
+   * profile slot starts on a kept chip keeping the statement's own
    * profile, the regions and the scope on what it names. `row` is the
    * statement's own row: it says whether the tab was drawn on a wall, where
    * the side is the wall's and the dialog does not offer one. Apply rewrites
@@ -341,7 +332,6 @@ export class TabFeatureService {
     this.syncLauncher();
     void this.refreshScopeVariables();
     this.panel.show(this.options);
-    void this.relabeler.refresh(this.options);
     this.refreshPart();
     this.runner.schedulePreview();
   }
@@ -504,7 +494,12 @@ export class TabFeatureService {
       () => this.armed && (this.editTarget?.line ?? null) === line);
   }
 
-  /** The statement's current profile, for highlighting the keep slot and previewing from it. */
+  /** Edit mode: how the statement's own profile reads once the engine resolved it — as a pick of the same sketch would — still kept as written. */
+  private syncKeptProfile(): void {
+    this.panel.setKeptProfileChip(PickChips.kept(this.sourceProfile, this.sceneObjects, this.options));
+  }
+
+  /** The statement's own profile, for highlighting the keep slot and previewing from it. */
   private async loadEditSources(): Promise<void> {
     const boundary = this.session.boundary;
     if (!boundary) {
@@ -515,6 +510,7 @@ export class TabFeatureService {
       return;
     }
     this.sourceProfile = result.ok && result.feature === 'tab' ? result.profile : { kind: 'opaque' };
+    this.syncKeptProfile();
     this.refreshHighlight();
     // The ghost's keep-profile path reads `sourceProfile`, which resolves
     // after `enterEdit` already scheduled its preview — re-kick so the ghost
@@ -646,7 +642,7 @@ export class TabFeatureService {
   /**
    * The edit-mode apply payload: the form values plus the session's
    * staleness guard, the re-sourced profile when the slot moved off its
-   * "Current: …" entry, and the full scope and region lists — the dialog
+   * kept entry, and the full scope and region lists — the dialog
    * owns the chains it shows, and a statement rewritten to a separate body
    * keeps no scope.
    */

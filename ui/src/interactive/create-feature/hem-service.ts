@@ -51,7 +51,7 @@ export const EMPTY_HEM_EDGE = 'Pick the edge of a wall to fold back.';
  * dialog. Each preview answers every edge as the build reads it
  * ({@link EdgeFrames}), which the flange's dimensions on the model draw
  * from (it is a `FlangeSpanHost`). A timeline double-click reopens the
- * dialog over the statement, its edges as one "Current: …" chip kept as
+ * dialog over the statement, its edges as one kept chip kept as
  * written until re-picked, as the flange's.
  */
 export class HemFeatureService extends OperandRowService<never, HemRow, HemWires, HemPanel> {
@@ -221,7 +221,7 @@ export class HemFeatureService extends OperandRowService<never, HemRow, HemWires
     };
   }
 
-  /** The edges on the statement's own as a "Current: …" chip, the options as written. */
+  /** The edges on the statement's own as a kept chip, the options as written. */
   protected override seedEdit(parsed: ParsedHem): void {
     this.panel.edge.seedKeep(parsed.edgeText);
     this.panel.seedOptions(parsed);

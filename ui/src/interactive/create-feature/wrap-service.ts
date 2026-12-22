@@ -13,12 +13,13 @@ import { detailGroup } from './toolbar-groups';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
 import { RegionPicker, RegionProfileRef } from './region-picker';
-import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import {
-  collectSketchProfiles, labelWithSketchNames, optionsSignature, resolveSketchByShapeId, resolveSketchRow,
+  collectSketchProfiles, resolveSketchByShapeId, resolveSketchRow,
   SketchProfileOption, sketchWireShapeIds,
 } from './sketch-profiles';
 import { iconUrl } from '../../ui/icon-url';
+import { PickChips } from './pick-chips';
 
 type WrapApplyRequest = Parameters<typeof applyWrap>[0];
 
@@ -52,7 +53,6 @@ export class WrapFeatureService {
   /** A full render arrived mid-session — a re-picked face's shape id died. */
   private editSceneStale = false;
   private runner: ApplyRunner<WrapApplyRequest | WrapEditOptions>;
-  private relabeler: OptionRelabeler<SketchProfileOption[]>;
   /** The `.region(…)` picks — dialog state, written on Apply. */
   private regions: RegionPicker;
 
@@ -126,15 +126,6 @@ export class WrapFeatureService {
         : applyWrap({ ...(request as WrapApplyRequest), ...extras }),
       onApplied: () => this.exit(this.editTarget ? { editEnd: 'apply' } : { resume: 'lazy' }),
       failMessage: () => this.editTarget ? 'Could not apply the edit.' : 'Could not apply the wrap.',
-    });
-    this.relabeler = new OptionRelabeler({
-      sign: optionsSignature,
-      load: labelWithSketchNames,
-      isArmed: () => this.armed,
-      apply: (options) => {
-        this.options = options;
-        this.panel.setOptions(options);
-      },
     });
   }
 
@@ -212,7 +203,7 @@ export class WrapFeatureService {
     this.viewer.pickSketchWires = true;
     this.viewer.pickFilter = 'face';
     this.panel.setOptions(this.options);
-    void this.relabeler.refresh(this.options);
+    this.syncKeptChips();
     this.refreshHighlight();
     this.runner.schedulePreview();
     this.regions.refresh();
@@ -240,7 +231,6 @@ export class WrapFeatureService {
       this.panel.setFaceChip(null);
     }
     this.panel.setOptions(this.options);
-    void this.relabeler.refresh(this.options);
     this.refreshHighlight();
     this.runner.schedulePreview();
     this.regions.refresh();
@@ -249,7 +239,7 @@ export class WrapFeatureService {
   /**
    * Open the dialog over an existing wrap statement (timeline double-click).
    * The session rolls the viewport back to just before the statement; both
-   * slots start on "Current: …" entries that keep the statement's own
+   * slots start on kept entries that keep the statement's own
    * expressions, and re-sourcing is live — other sketches via the
    * timeline/wire clicks, the target by picking a face in 3D. Apply rewrites
    * the statement in place.
@@ -293,8 +283,20 @@ export class WrapFeatureService {
   }
 
   /**
-   * Current sources of the edited statement: the sketch (for highlighting)
-   * and the target face's resolved entities on the pre-statement solids.
+   * Edit mode: how the statement's own sketch and target face read once the
+   * engine resolved them — as picks of the same sketch and face would —
+   * still kept as written.
+   */
+  private syncKeptChips(): void {
+    this.panel.setKeptChips({
+      sketch: PickChips.kept(this.sourceSlots?.sketch, this.sceneObjects, this.options),
+      face: PickChips.kept(this.sourceSlots?.face, this.sceneObjects),
+    });
+  }
+
+  /**
+   * The sources of the edited statement: the sketch (for highlighting) and
+   * the target face's resolved entities on the pre-statement solids.
    */
   private async loadEditSources(): Promise<void> {
     const boundary = this.session.boundary;
@@ -308,6 +310,7 @@ export class WrapFeatureService {
     this.sourceSlots = result.ok && result.feature === 'wrap'
       ? { sketch: result.sketch, face: result.face }
       : { sketch: { kind: 'opaque' }, face: { kind: 'opaque' } };
+    this.syncKeptChips();
     this.refreshHighlight();
     // The keep chip's sketch is now known — its regions can go up.
     this.regions.sync();
@@ -333,7 +336,6 @@ export class WrapFeatureService {
     this.syncButton();
     void this.refreshScopeVariables();
     this.panel.show(this.options);
-    void this.relabeler.refresh(this.options);
     this.refreshHighlight();
     this.runner.schedulePreview();
   }
@@ -378,7 +380,7 @@ export class WrapFeatureService {
       return;
     }
     this.faceEntity = toggleEntity(this.faceEntity, { shapeId, sub });
-    this.panel.setFaceChip(this.faceEntity ? 'Picked face' : null);
+    this.panel.setFaceChip(this.faceEntity ? PickChips.entity(this.faceEntity, this.sceneObjects) : null);
     this.panel.setMessage(null);
     this.refreshHighlight();
     this.runner.schedulePreview();
@@ -471,7 +473,7 @@ export class WrapFeatureService {
   }
 
   /**
-   * The edit-mode apply payload. Slots still on their "Current: …" entry are
+   * The edit-mode apply payload. Slots still on their kept entry are
    * omitted, so the transform preserves the statement's expressions byte for
    * byte; a re-sourced sketch ships as a sketch ref, a re-picked face as a
    * pick (synthesized against the session boundary).

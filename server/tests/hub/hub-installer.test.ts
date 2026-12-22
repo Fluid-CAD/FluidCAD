@@ -149,18 +149,18 @@ describe('HubInstaller.resolve', () => {
 
   it('picks the newest compatible version when the latest needs a newer engine, with a note', async () => {
     const older = await publish('0.1.0');
-    await publish('0.2.0', { minEngine: '0.0.99' });
+    await publish('0.2.0', { minEngine: '99.0.0' });
     const resolved = await installer().resolve({ name: NAME, version: null });
     expect(resolved.version).toBe('0.1.0');
     expect(resolved.integrity).toBe(older.integrity);
-    expect(resolved.passedOver).toEqual({ version: '0.2.0', needs: 'FluidCAD 0.0.99 or newer' });
+    expect(resolved.passedOver).toEqual({ version: '0.2.0', needs: 'FluidCAD 99.0.0 or newer' });
     expect(resolved.notes).toEqual([
-      `The latest @acme/kit, 0.2.0, needs FluidCAD 0.0.99 or newer; this FluidCAD is ${ENGINE}, so this installs 0.1.0, the newest version it runs.`,
+      `The latest @acme/kit, 0.2.0, needs FluidCAD 99.0.0 or newer; this FluidCAD is ${ENGINE}, so this installs 0.1.0, the newest version it runs.`,
     ]);
   });
 
   it('names the SDK when that is what the latest needs, and refuses when no version runs here', async () => {
-    await publish('0.1.0', { minEngine: '0.0.99' });
+    await publish('0.1.0', { minEngine: '99.0.0' });
     await publish('0.2.0', { sdkVersion: 2 });
     const error = await refusal(installer().resolve({ name: NAME, version: null }));
     expect(error.code).toBe('incompatible');
@@ -284,8 +284,8 @@ describe('HubInstaller.choose', () => {
 
     it('takes the newest compatible version when the latest needs a newer engine, with its note', async () => {
       const older = await publish('0.1.0');
-      await publish('0.2.0', { minEngine: '0.0.99' });
-      const note = `The latest @acme/kit, 0.2.0, needs FluidCAD 0.0.99 or newer; this FluidCAD is ${ENGINE}, so this installs 0.1.0, the newest version it runs.`;
+      await publish('0.2.0', { minEngine: '99.0.0' });
+      const note = `The latest @acme/kit, 0.2.0, needs FluidCAD 99.0.0 or newer; this FluidCAD is ${ENGINE}, so this installs 0.1.0, the newest version it runs.`;
       const downloaded = await installer().choose({ name: NAME, version: null }, { project });
       expect(downloaded).toMatchObject({ source: 'hub', resolved: { version: '0.1.0', integrity: older.integrity, notes: [note] } });
 

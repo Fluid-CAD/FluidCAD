@@ -121,6 +121,18 @@ the same level patterns assembly connectors (and only them):
 … `bay.instance(3)`, around or along a world axis or another assembly
 connector. `repeat()` and solid copies stay inside parts.
 
+A part whose file the project does not own — a package's part, a generated
+part — takes a connector from the assembly that inserts it:
+`connector(bearing, 'seat', () => select(face()…).center())` at the top
+level, before the part's first `insert()`. Every instance then carries
+`instance.connectors.seat`. See [[api/connector]].
+
+In the editor a mate side may also be a face or an edge with no connector on
+it: the mate dialog previews with the picked point's frame and, on Apply,
+writes the connector with the mate — in the part's own body, or as the
+declaration above for a part the project cannot edit — marked `.implicit()`.
+The editor deletes such a connector with the last mate that reads it.
+
 ## Generated parts and assemblies
 
 A generated definition is inserted like any other, with its values **by

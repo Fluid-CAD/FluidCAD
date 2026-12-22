@@ -128,7 +128,7 @@ describe('Extrude — a face as the profile', () => {
     expect(text('profile-slot')).toContain('Sketch');
 
     service.handleClick('solid', face(3));
-    expect(text('profile-slot')).toContain('Picked face');
+    expect(text('profile-slot')).toContain('Face · Extrude');
 
     await vi.advanceTimersByTimeAsync(300);
     expect(lastApply()).toMatchObject({
@@ -150,7 +150,7 @@ describe('Extrude — a face as the profile', () => {
     expect(state.highlighted).toContainEqual({ shapeId: 'solid', sub: { type: 'face', index: 3 } });
 
     service.handleClick('solid', face(3));
-    expect(text('profile-slot')).not.toContain('Picked face');
+    expect(text('profile-slot')).not.toContain('Face · Extrude');
     expect(state.highlighted).not.toContainEqual({ shapeId: 'solid', sub: { type: 'face', index: 3 } });
     await vi.advanceTimersByTimeAsync(300);
     expect(lastApply().profile).toMatchObject({ mode: 'active', line: 5 });
@@ -161,12 +161,12 @@ describe('Extrude — a face as the profile', () => {
     const { service, text } = mount();
     service.enter();
     service.handleClick('solid', { type: 'edge', index: 0 });
-    expect(text('profile-slot')).not.toContain('Picked face');
+    expect(text('profile-slot')).not.toContain('Face · Extrude');
 
     service.handleClick('solid', face(1));
-    expect(text('profile-slot')).toContain('Picked face');
+    expect(text('profile-slot')).toContain('Face · Extrude');
     expect(service.handleSketchPick('wire')).toBe(true);
-    expect(text('profile-slot')).not.toContain('Picked face');
+    expect(text('profile-slot')).not.toContain('Face · Extrude');
     await vi.advanceTimersByTimeAsync(300);
     expect(lastApply().profile).toMatchObject({ mode: 'active', line: 5 });
     service.exit();
@@ -177,7 +177,7 @@ describe('Extrude — a face as the profile', () => {
     service.enter();
     service.handleClick('solid', face(3));
     service.update(plateScene('-r2'));
-    expect(text('profile-slot')).not.toContain('Picked face');
+    expect(text('profile-slot')).not.toContain('Face · Extrude');
     expect(text('profile-slot')).toContain('Sketch');
     service.exit();
   });
@@ -189,14 +189,14 @@ describe('Extrude — a face as the profile', () => {
     expect(service.isFacePicking).toBe(true);
     expect(service.isProfileFacePicking).toBe(false);
     service.handleClick('solid', face(2));
-    expect(text('face-slot')).toContain('Picked face');
-    expect(text('profile-slot')).not.toContain('Picked face');
+    expect(text('face-slot')).toContain('Face · Extrude');
+    expect(text('profile-slot')).not.toContain('Face · Extrude');
 
     container.querySelector<HTMLElement>('[data-role="profile-slot"] .border')!.click();
     expect(service.isProfileFacePicking).toBe(true);
     expect(service.isFacePicking).toBe(false);
     service.handleClick('solid', face(5));
-    expect(text('profile-slot')).toContain('Picked face');
+    expect(text('profile-slot')).toContain('Face · Extrude');
 
     await vi.advanceTimersByTimeAsync(300);
     expect(lastApply()).toMatchObject({
@@ -237,7 +237,7 @@ describe('Extrude — a face as the profile', () => {
       setDirection(direction);
       service.handleClick('solid', face(3));
       expect(text('profile-slot')).toContain('Sketch');
-      expect(text('profile-slot')).not.toContain('Picked face');
+      expect(text('profile-slot')).not.toContain('Face · Extrude');
       expect(container.textContent).toContain('the sketch stays the profile');
       await vi.advanceTimersByTimeAsync(300);
       expect(lastApply()).toMatchObject({ profile: { mode: 'active', line: 5 }, toFace: direction });
@@ -251,7 +251,7 @@ describe('Extrude — a face as the profile', () => {
     service.enter();
     service.handleClick('solid', face(3));
     setDirection('first-face');
-    expect(text('profile-slot')).toContain('Picked face');
+    expect(text('profile-slot')).toContain('Face · Extrude');
     service.handleClick('solid', face(4));
     await vi.advanceTimersByTimeAsync(300);
     expect(lastApply()).toMatchObject({
@@ -276,7 +276,7 @@ describe('Extrude — a face selected before the tool arms', () => {
   it('opens with the selected face as the profile, highlighted and previewed', async () => {
     const { service, state, text } = mount([{ shapeId: 'solid', sub: face(3) }]);
     service.enter();
-    expect(text('profile-slot')).toContain('Picked face');
+    expect(text('profile-slot')).toContain('Face · Extrude');
     expect(state.highlighted).toContainEqual({ shapeId: 'solid', sub: { type: 'face', index: 3 } });
 
     await vi.advanceTimersByTimeAsync(300);
@@ -288,9 +288,9 @@ describe('Extrude — a face selected before the tool arms', () => {
   it('hands the slot back to the default sketch when the seeded face is removed', async () => {
     const { service, container, text } = mount([{ shapeId: 'solid', sub: face(3) }]);
     service.enter();
-    expect(text('profile-slot')).toContain('Picked face');
-    container.querySelector<HTMLElement>('[data-role="profile-slot"] button')!.click();
-    expect(text('profile-slot')).not.toContain('Picked face');
+    expect(text('profile-slot')).toContain('Face · Extrude');
+    container.querySelector<HTMLElement>('[data-role="profile-slot"] button[title="Remove this selection"]')!.click();
+    expect(text('profile-slot')).not.toContain('Face · Extrude');
     await vi.advanceTimersByTimeAsync(300);
     expect(lastApply().profile).toMatchObject({ mode: 'active', line: 5 });
     service.exit();
@@ -299,12 +299,12 @@ describe('Extrude — a face selected before the tool arms', () => {
   it('seeds nothing from an edge, or from more than one face', () => {
     const edge = mount([{ shapeId: 'solid', sub: { type: 'edge', index: 0 } }]);
     edge.service.enter();
-    expect(edge.text('profile-slot')).not.toContain('Picked face');
+    expect(edge.text('profile-slot')).not.toContain('Face · Extrude');
     edge.service.exit();
 
     const two = mount([{ shapeId: 'solid', sub: face(1) }, { shapeId: 'solid', sub: face(2) }]);
     two.service.enter();
-    expect(two.text('profile-slot')).not.toContain('Picked face');
+    expect(two.text('profile-slot')).not.toContain('Face · Extrude');
     two.service.exit();
   });
 
@@ -315,7 +315,7 @@ describe('Extrude — a face selected before the tool arms', () => {
     service.exit();
     seed.length = 0;
     service.enter();
-    expect(text('profile-slot')).not.toContain('Picked face');
+    expect(text('profile-slot')).not.toContain('Face · Extrude');
     service.exit();
   });
 });
@@ -348,7 +348,9 @@ describe('Extrude — editing a face-sourced statement', () => {
     const { service, text, state, container } = openEdit();
     await vi.runAllTimersAsync();
 
-    expect(text('profile-slot')).toContain('Current: e.endFaces()');
+    // The statement's own face reads as a pick of it would.
+    expect(text('profile-slot')).toContain('Face · Extrude');
+    expect(text('profile-slot')).not.toContain('Current');
     expect(state.highlighted).toContainEqual({ shapeId: 'solid', sub: { type: 'face', index: 4 } });
     expect(container.querySelector('[data-role="drill-wrap"]')!.classList.contains('hidden')).toBe(true);
     expect(container.querySelector<HTMLInputElement>('[data-role="thin"]')!.disabled).toBe(true);
@@ -366,7 +368,7 @@ describe('Extrude — editing a face-sourced statement', () => {
     expect(service.isProfileFacePicking).toBe(true);
 
     service.handleClick('solid', face(0));
-    expect(text('profile-slot')).toContain('Picked face');
+    expect(text('profile-slot')).toContain('Face · Extrude');
     await vi.runAllTimersAsync();
     expect(lastEdit()).toMatchObject({
       profile: { mode: 'face', entity: { shapeId: 'solid', sub: { type: 'face', index: 0 } } },

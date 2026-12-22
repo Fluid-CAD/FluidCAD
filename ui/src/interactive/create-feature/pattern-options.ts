@@ -1,7 +1,7 @@
-import { fetchSketchNames, gotoSource } from '../../api';
 import { SceneIndex } from '../../helpers/scene-index';
 import { SceneObjectRender } from '../../types';
 import { PickSlotChip } from '../pick-slot';
+import { PickChips } from './pick-chips';
 
 /**
  * A repeat a copy can follow — a linear or circular `repeat()` statement's
@@ -11,7 +11,7 @@ import { PickSlotChip } from '../pick-slot';
 export type PatternOption = {
   /** The repeat row's scene id in this render. */
   id: string;
-  /** Its variable (`holes`) once the name lookup lands, else the row's own label. */
+  /** The name the repeat goes by in the timeline — what its chip reads. */
   label: string;
   filePath: string;
   line: number;
@@ -59,7 +59,7 @@ export class PatternOptions {
       seen.add(key);
       options.push({
         id: row.id,
-        label: row.name || 'Repeat',
+        label: PickChips.nameOf(row, 'Repeat'),
         filePath: loc.filePath,
         line: loc.line,
         column: loc.column,
@@ -136,32 +136,8 @@ export class PatternOptions {
     return options.find(option => option.filePath === loc.filePath && option.line === loc.line);
   }
 
-  /** A stable signature for "same options" checks across the async name lookup. */
-  static signature(options: readonly PatternOption[]): string {
-    return options.map(option => `${option.filePath}:${option.line}`).join('|');
-  }
-
-  /** The options relabeled with their statements' variables (`holes`) where bound. */
-  static async labelWithNames(options: PatternOption[]): Promise<PatternOption[]> {
-    if (options.length === 0) {
-      return options;
-    }
-    const names = await fetchSketchNames(options.map(option => option.line), 'repeat');
-    return options.map((option, i) => {
-      const name = names[i];
-      return name ? { ...option, label: name } : option;
-    });
-  }
-
   /** A repeat's chip: its name, and its statement's line with the jump to it. */
   static chip(option: PatternOption, opts: { removable?: boolean } = {}): PickSlotChip {
-    return {
-      label: option.label,
-      title: `Repeat ${option.label}`,
-      badge: '●',
-      removable: opts.removable,
-      line: option.line,
-      onGoto: () => gotoSource({ filePath: option.filePath, line: option.line, column: option.column }),
-    };
+    return { ...PickChips.statement(option, { badge: '●', removable: opts.removable }), title: `Repeat ${option.label}` };
   }
 }

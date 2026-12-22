@@ -134,9 +134,9 @@ sync:
   folders, then delete the key.
 - **Feature ids are plain** (`standoff`); no two features of a package may
   share one.
-- **To publish on the hub, a package needs at least one part or assembly**,
-  so its page has a model to show. A features-only package still packs, but
-  can't be published.
+- **To publish on the hub, a package needs at least one part, assembly or
+  workspace**, so its page has something to show. A package of features or
+  providers alone still packs, but can't be published.
 - **A new package starts on the start screen**: **New Package**, beside New
   Project. The desktop app asks the full name (`@acme/mounting-hardware`; the
   dialog says "The part before the slash is your hub handle; the part after
@@ -255,9 +255,9 @@ Packed @acme/mounting-hardware 0.1.0 → …/acme-mounting-hardware-0.1.0.fluidp
   29 files, 18.2 kB, unit mm
 ```
 
-A package with no part or assembly adds the line "no parts or assemblies:
-the hub needs at least one to publish". `--json` prints
-`{ name, version, fileName, savedTo, bytes, files, unit, contents }`, where
+A package with no part, assembly or workspace adds the line "no parts,
+assemblies or workspaces: the hub needs at least one to publish". `--json`
+prints `{ name, version, fileName, savedTo, bytes, files, unit, contents }`, where
 `contents` is `{ features: [{ id, exportName, module }], parts:
 [{ exportName, name, module, params }], assemblies: […], models }` (`params`
 counts the `param()`s). The MCP tool `pack` does the same through the
@@ -314,14 +314,16 @@ sentence naming the file (`pack-refused` from MCP, with `details.code`):
   definition's included (below);
 - a generated definition with a `minEngine` below 0.0.49 (below);
 - a provider module that doesn't evaluate or exports neither a provider nor
-  an output, an id that isn't plain or is declared twice, or an output
-  `from` a provider no module of `providers/` exports
-  ([[concepts/providers-and-outputs]]);
+  an output, an id that isn't plain or is declared twice, an output
+  `from` a provider no module of `providers/` exports, or an output with
+  neither `from` nor `input: true` ([[concepts/providers-and-outputs]]);
 - a package with providers whose `minEngine` is below 0.2.0, the first
   FluidCAD that loads them ("@acme/parts-summary can't declare minEngine
   0.1.0: providers/parts-summary.provider.js exports 'parts', a provider
   (defineProvider), which FluidCAD 0.2.0 is the first to load. Set
-  "minEngine" in the package block to 0.2.0 or later, then try again.");
+  "minEngine" in the package block to 0.2.0 or later, then try again."),
+  or with an output that takes input (`input: true`) whose `minEngine` is
+  below 0.3.0;
 - an authored `index.js`, `manifest.json` or `fluidcad.json` at the root sits
   in the closure (those three are generated);
 - a shipped file has unsaved editor changes (the route and MCP; save first).
@@ -628,6 +630,157 @@ their own JavaScript (no `.d.ts` needed), with no setup:
 - `fluidcad init` writes `"maxNodeModuleJsDepth": 8` into `jsconfig.json`.
   An older project whose package helpers read as `any` needs the same line.
 - An unpinned library package is not typed until it is pinned.
+
+## Workspace pages
+
+A package can add workspaces: panes of the app that a page of its own fills,
+an HTML file in the package's `ui/` folder, declared under `workspaces` in
+the `package` block. The page talks to FluidCAD through one object,
+`window.fluidcad.workspace`. The website's Custom Workspaces page has the
+declaration, the page and every method.
+
+- **Types.** `fluidcad/workspace` describes `window.fluidcad.workspace` to
+  the editor: every method's params and answer, every event's data, and the
+  codes a refusal carries. It holds types only; the page still imports
+  nothing at run time. A page script names it on its first line,
+  `/// <reference types="fluidcad/workspace" />`; a page built with its own
+  `tsconfig.json` (a Vite or React app) lists it there instead,
+  `"types": ["fluidcad/workspace"]`. `workspace.request(method, params)`
+  checks the params against the method and types the answer; `data.query`
+  answers `unknown`: say what your provider returns. A refusal is a
+  `WorkspaceError`: an `Error` with a `code`.
+- **Pictures.** With `scene:read`, `model.screenshot` draws the model on
+  screen, and `model.screenshots({ width, height, view, shots })` up to 64
+  pictures in one request, each side at most 512 pixels, answered
+  `{ pictures: [{ key, png } | { key, error }] }` in the order of `shots`.
+  A picture can be about some shapes: `hide` leaves them out, `focus` draws
+  everything else faint, `fitTo: { shapes, margin }` frames them; 1 to 64
+  ids a list, `hide` and `focus` never both, only the bodies drawn. The ids
+  are a solid's `shape.id` and an instance's `instanceId`, which a provider
+  returns in its answer ([[concepts/providers-and-outputs]]). An id the
+  model doesn't hold is passed over; a `fitTo` with none of them is
+  refused (`failed`), and the answer never says which ids the model holds.
+  A model built off screen (`workspace.model.build`) has `screenshot` and
+  `screenshots` too, named by that build's own ids, the ones its `query`
+  answers. Built again (a query not named in `queries`, or a build the
+  engine let go of), its shape ids change and its instance ids stay: query
+  it again before naming shapes.
+- **Lighting the model.** With `selection`, `model.highlight` lights faces,
+  edges and whole solids in the 3D view: `{ shapeId, kind: 'face' | 'edge',
+  index }`, or `{ shapeId, kind: 'solid' }` with no `index` for every face
+  of the shape. `instanceId` names the instance in an assembly. At most
+  2,000 entries, a solid counted once; an empty list clears them.
+- **Opening a picked model.** `model.open({ path, exportName })` opens the
+  tab of a file the user picked for the workspace, as Quick Open does, and
+  the model comes on screen. Without `exportName`, any pick of that file
+  will do. Call it in a click's handler; it needs no permission. A part of
+  an installed package is refused: installed packages are read-only and
+  have no tab.
+- **Putting an assembly back.** `model.resetPose()` puts the instances of
+  the assembly on screen back where the model opens them, where its
+  `insert()` statements and mates put them: what the user dragged in the
+  view is undone, nothing is written, and the screen shows what a
+  provider's `model.solution()` says. `{ instances: [instanceId] }` puts
+  back only those (at most 2,000; unknown ids are passed over). Call it in
+  a click's handler; it needs no permission. Refused with `failed` when the
+  model on screen is not an assembly, or while the user drags a part.
+- **Which model it follows.** A `split` workspace follows the model by
+  default (`"follows": "model"`): it closes when another model comes on
+  screen, `model.open` included, unless it is open on that model too, and
+  its model back opens it again. `"follows": "project"` keeps it open
+  whatever model is on screen, for a workspace that works across several
+  models. `scenes` and `when` close either kind while the model doesn't
+  hold them.
+- **Materials.** `workspace.model.materials()` (`model.materials`,
+  permission `scene:read`) answers `{ materials }`, the table the
+  Properties panel picks from: `{ id, name, density, densityUnit, source }`
+  each, `source` being `builtin`, `project` or `global` (the user's own).
+  A provider reads the same table as `context.materials`
+  ([[concepts/providers-and-outputs]]): work a mass out there.
+- **Files.** With the `files` permission, a page keeps files of its
+  package's own in two folders, and reaches no other: `scope` `project` is
+  `data/@acme/nest/` in the project, committed with it (saved quotes,
+  nesting jobs); `user` is `data/@acme/nest/` in the FluidCAD folder,
+  shared by every project on the computer (a price list, shop rates). A
+  page never names a package. `workspace.files.list(scope, dir)` resolves
+  to `{ entries: [{ path, size, mtimeMs, dir }] }`;
+  `files.read(scope, path)` to `{ text }` (`{ as: 'base64' }` for
+  `{ base64 }`); `files.write(scope, path, content)` replaces the whole
+  file, `content` the text or `{ base64 }`; `files.delete(scope, path)`;
+  `files.url(scope, path)` resolves to `{ url }`, a `data:` URL an `<img>`
+  shows. A path is from the package's folder, with forward slashes; a file
+  is data (`.json`, `.csv`, `.txt`, `.md`, or a type `ui/` ships; no pages
+  and no scripts), at most 8 MB, and a folder holds at most 64 MB and
+  2,000 files. The page hears `files-changed` with `{ scope, paths }` when
+  files of a folder change on disk by anything but its own writes. Use
+  `state` for what nobody minds losing, such as a folded section or the
+  last tab; use files for what the user would miss: saved work, settings
+  they typed, anything to commit or share. `data/` is not packed.
+- **Making documents.** With the `files` permission, a page makes new
+  documents of its package's own kinds (`documents` in the `package`
+  block): `workspace.documents.create({ id, name, text, open })`. `id` is
+  one of the package's documents, by its plain id. The file is
+  `<name><suffix>`, in the folder of the model on screen, or at the
+  project's root with none; `name` is a file's name without the suffix and
+  without a folder, at most 100 characters. A name that is taken gets a
+  number before the suffix (`bench-2.quote.json`); no file is ever
+  replaced. `text` is the whole file, at most 8 MB, and JSON for a `.json`
+  kind. It resolves to `{ path }`, the file's path from the project's root;
+  `open: true` then opens its tab, which opens the kind's workspace on it.
+- **Title bar buttons.** A button's `label` is text shown beside the icon,
+  and the button's name in **Find**. `"hidden": true` is a button that
+  starts hidden: the page shows it with
+  `command(id).set({ hidden: false })`, and each new page starts with it
+  hidden again.
+- **Exporting with the page's data.** `workspace.outputs.open(id, { args,
+  input })` (`outputs.open`, no permission) opens the Export dialog on an
+  output. `input` is the data an output with `input: true` writes from:
+  plain JSON of at most 1 MiB, such as the rows the page laid out. The
+  dialog sends it with each file it writes and with its preview, for that
+  output and that opening only. An output with `input: true` and no `from`
+  is offered in the dialog only when a workspace opened it this way; an
+  output without `input: true` refuses an input (400)
+  ([[api/define-output]]).
+- **Files and the clipboard.** The frame can't download or copy on its
+  own. It asks FluidCAD, from a click in the page, and needs no
+  permission: `workspace.files.save({ name, mime, text, base64, filters })`
+  opens the Save dialog in the desktop app and resolves to
+  `{ result: 'saved' }`, or `'cancelled'`; in a browser the file downloads
+  and the result is `'downloaded'`. The file is `text`, saved as UTF-8, or
+  `base64`, its bytes without a `data:` prefix: one of the two, at most
+  32 MB. `name` is offered as a file name, folders and characters a name
+  can't hold taken out, cut to 200 characters. `filters` are the Save
+  dialog's file types, at most 8: `{ name, extensions }`, each extension
+  without its dot (`csv`), or `*` for any file. One file at a time: another
+  while the Save dialog is up is refused with `busy`; a file that couldn't
+  be written rejects with `failed`. `workspace.clipboard.write(text)` puts
+  at most 1 MB of text on the clipboard. Both are refused with `denied`
+  unless called in a click's handler in the page.
+- **Printing.** `workspace.print({ html, title, pdf })` prints a document
+  of the page's own, alone, with its own `@page` rules. The document's own
+  scripts don't run, and it loads nothing: put styles in `<style>`,
+  pictures and fonts in `data:` URLs, and draw everything before handing
+  it over; at most 4 MB. `title` is its title when it has no `<title>`. In
+  the desktop app it resolves to `{ result: 'printed' }` or `'cancelled'`
+  when the print dialog closes; with `pdf: true` a Save dialog offers a PDF
+  instead, and it resolves to `'saved'` or `'cancelled'`. In a browser it
+  resolves to `'closed'` when the print dialog closes: a browser doesn't
+  say whether it printed, and its dialog offers Save as PDF. One print at a
+  time: another while the dialog is open is refused with `busy`. Like
+  `files.save`, it is refused with `denied` unless called in a click's
+  handler in the page.
+- **Maximize.** Every `split` workspace's title bar has FluidCAD's
+  maximize button: the workspace takes the model's place until it is
+  pressed again or the workspace closes. Esc does the same while the
+  keyboard isn't in the page itself. FluidCAD remembers it with the
+  workspace's size. The page is never told of a press: it hears `layout`
+  with `{ stacked, maximized }`.
+- **Trying it.** In the package's own project, edit a file in `ui/`. The
+  open workspace loads its page again by itself, 300 ms after the last
+  change, so a build that writes several files (`vite build --watch`)
+  reloads it once. **Reload** in the title bar does the same on demand.
+  Both work only in the package's own project: an installed package's page
+  never reloads.
 
 ## Limits
 

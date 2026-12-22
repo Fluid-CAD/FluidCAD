@@ -89,7 +89,7 @@ export class SketchMirrorPanel extends FeaturePanel {
 
   /**
    * Open prefilled from an existing statement (edit mode). The line slot
-   * starts on a "Current: …" chip keeping the statement's own expression
+   * starts on a kept chip keeping the statement's own expression
    * verbatim (an `xAxis()` reads as its Sketch X axis chip). The targets slot is
    * seeded by the service.
    */
@@ -122,11 +122,12 @@ export class SketchMirrorPanel extends FeaturePanel {
   }
 
   /**
-   * The picked-line chip (the service owns the entity); null clears it —
-   * back to the statement's own axis (edit mode), else the prompt.
+   * The picked-line chip (the service owns the entity, and says how it
+   * reads); null clears it — back to the statement's own axis (edit mode),
+   * else the prompt.
    */
-  setAxisEdgeChip(label: string | null): void {
-    this.axisSlot.setEdgeChip(label);
+  setAxisEdgeChip(chip: PickSlotChip | null): void {
+    this.axisSlot.setEdgeChip(chip);
   }
 
   /** A viewport click on the sketch's X or Y datum axis; no events fire. */

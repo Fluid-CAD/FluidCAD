@@ -46,7 +46,7 @@ type DeleteFaceWires = {
  *
  * A timeline double-click on a delete face's row reopens it over the
  * statement: the view rolls back to just before it, Faces opens on one
- * "Current" chip per argument — or "Current: last selection" for a
+ * kept chip per argument — or "Last selection" for a
  * statement that names none —, each kept as written until it is taken
  * out, the mode as written, and Apply sends only what changed: Heal takes
  * `.mode()` out of the statement. The rows, the gestures, editing, the

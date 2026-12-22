@@ -1698,6 +1698,55 @@ describe('ExportDialog — outputs', () => {
     expect(posted('dxf')).toEqual([{ output: NEST.id, format: 'dxf', args: { sheet: 'A' } }]);
   });
 
+  it('offers an output that writes from its input alone only in an opening that handed it one, and sends that input with its exports and its preview', async () => {
+    // A package's cut list: no provider, the rows a workspace's page computed.
+    const CUTS: OutputSnapshot = { id: '@acme/kerf:cut-list', title: 'Cut list', formats: ['tsv', 'svg'], input: true, scenes: ['part'], options: {} };
+    const quote = { rows: [['Shelf', 600, 2], ['Leg', 720, 4]] };
+    const { dialog, q, pickFormat, tabs, tab, pills, posted } = mountOutputs([NEST, CUTS]);
+    dialog.show(PART_TARGET);
+    await settleFlat();
+    expect(pills()).not.toContain('TSV');
+    pickFormat('svg');
+    expect(tabs()).toEqual(['Model view', 'Nested sheets']);
+    // Opened on another output, it has nothing to write either.
+    dialog.showOutput(PART_TARGET, NEST.id, { sheet: 'A' });
+    await settleFlat();
+    expect(pills()).not.toContain('TSV');
+
+    dialog.showOutput(PART_TARGET, CUTS.id, undefined, quote);
+    await settleFlat();
+    expect(pills()).toContain('TSV');
+    expect(tab('Cut list').className).toContain('btn-primary');
+    // The preview draws it with the input too.
+    await vi.waitFor(() => expect(posted('svg')).toContainEqual({ output: CUTS.id, format: 'svg', input: quote }));
+    pickFormat('tsv');
+    await clickExport(q);
+    expect(posted('tsv')).toEqual([{ output: CUTS.id, format: 'tsv', input: quote }]);
+    // The input is this opening's, and its output's alone.
+    pickFormat('svg');
+    tab('Nested sheets').click();
+    await clickExport(q);
+    expect(posted('svg').filter(body => body.output === NEST.id).every(body => !('input' in body))).toBe(true);
+    dialog.show(PART_TARGET);
+    await settleFlat();
+    expect(pills()).not.toContain('TSV');
+  });
+
+  it('sends the input an opening handed an output that writes from its provider as well, and lists that output in every opening', async () => {
+    const QUOTED: OutputSnapshot = { ...NEST, input: true };
+    const { dialog, q, pickFormat, tab, posted } = mountOutputs([QUOTED]);
+    dialog.show(PART_TARGET);
+    await settleFlat();
+    pickFormat('dxf');
+    tab('Nested sheets').click();
+    await clickExport(q);
+    expect(posted('dxf')).toEqual([{ output: NEST.id, format: 'dxf' }]);
+    dialog.showOutput(PART_TARGET, NEST.id, { sheet: 'A' }, { price: 12 });
+    await settleFlat();
+    await clickExport(q);
+    expect(posted('dxf')[1]).toEqual({ output: NEST.id, format: 'dxf', args: { sheet: 'A' }, input: { price: 12 } });
+  });
+
   it('keeps the flat pattern beside Model view ahead of a package\'s, and posts its body: the part, the layer table, never bendLines', async () => {
     const { dialog, q, pickFormat, tabs, tab, posted } = mountOutputs([NEST, FLAT], [flatPart('l', 'L bracket')]);
     dialog.show(PART_TARGET);

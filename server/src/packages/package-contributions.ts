@@ -3,11 +3,12 @@ import { FileKinds } from '../file-kinds.ts';
 /**
  * What a package's workspaces may ask of the host, beyond drawing in their own
  * frame: `scene:read` (be told of each render, ask any provider, take
- * pictures of the model on screen and read its parameters) and
+ * pictures of the model on screen and read its parameters),
  * `selection` (see what the user selects in the 3D view, highlight there,
- * and take the viewport's clicks for a pick).
+ * and take the viewport's clicks for a pick) and `files` (keep files of the
+ * package's own in its two folders, `PackageData`).
  */
-export type PackagePermission = 'scene:read' | 'selection';
+export type PackagePermission = 'scene:read' | 'selection' | 'files';
 
 /**
  * What a title bar button that opens the part picker asks for (WP 5.10):
@@ -34,6 +35,13 @@ export type PackageWorkspaceCommand = {
   icon: string;
   /** A button that stays pressed. */
   toggle?: boolean;
+  /**
+   * Off the title bar until the workspace's page shows it
+   * (`command.set({ id, hidden: false })`), and again with each new page:
+   * a button the page shows only when it has something for it, drawn hidden
+   * from the start so it never shows before the page has said.
+   */
+  hidden?: boolean;
   keywords?: string[];
   /** The keys that press it, as {@link PackageContributions.isShortcut} reads them. Declared only: the page binds it. */
   shortcut?: string;
@@ -53,6 +61,13 @@ export type PackageWorkspace = {
   entry: string;
   /** Where it is seated; `split` when the author names none. */
   slot: 'split' | 'full';
+  /**
+   * What a `split` workspace is open for: `model` (the default when left
+   * out), the model files it was opened beside; `project`, the project,
+   * whatever model is on screen. A `full` workspace declares none: its
+   * document's tab opens and closes it.
+   */
+  follows?: 'model' | 'project';
   /** The scenes it applies to; omitted, every scene. */
   scenes?: ('part' | 'assembly')[];
   /**
@@ -163,7 +178,8 @@ export type PackageContributionSet = {
  *   whole block, as every other field of it does.
  * - {@link read}, lenient, for an installed manifest: a malformed workspace or
  *   command is left out, a malformed shortcut is dropped from the command
- *   that declares it, as is a rail or toolbar button with no icon to show, and a permission this engine does not know is
+ *   that declares it, as is a rail or toolbar button with no icon to show, a workspace's `follows` it cannot
+ *   read (the workspace follows the model), and a permission this engine does not know is
  *   dropped, so an older engine reading a newer package grants less, never
  *   more.
  *
@@ -184,13 +200,19 @@ export type PackageContributionSet = {
  */
 export class PackageContributions {
   /** The permissions a package may declare. */
-  static readonly PERMISSIONS: readonly PackagePermission[] = ['scene:read', 'selection'];
+  static readonly PERMISSIONS: readonly PackagePermission[] = ['scene:read', 'selection', 'files'];
   /** Names kept for later: declaring one is refused, so no installed package holds one. */
-  static readonly RESERVED_PERMISSIONS: readonly string[] = ['source:write', 'files', 'network'];
+  static readonly RESERVED_PERMISSIONS: readonly string[] = ['source:write', 'network'];
   /** Keys of the block this engine does not read yet: refused, so nobody ships a declaration nothing checks. */
   static readonly UNREAD_KEYS: readonly string[] = ['workbenches'];
   /** The keys of the block this class reads. */
   static readonly KEYS = ['permissions', 'workspaces', 'commands', 'documents'] as const;
+  /**
+   * A package's name, `@acme/nest`, as `PackageName.PATTERN` has it (this
+   * file imports nothing of the packages' own): what the sentence of `files`
+   * names a folder with. A name that is not one is left out of it.
+   */
+  private static readonly PACKAGE_NAME = /^@[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
   /** The folder a package keeps its pages and their files in. */
   static readonly UI_FOLDER = 'ui';
@@ -215,11 +237,11 @@ export class PackageContributions {
   static readonly CORE_FACTS: readonly string[] = ['sheetMetal', 'mates', 'sectionView'];
 
   /** Every key a workspace may have. The strict reading refuses any other, so a misspelt key is told at pack time. */
-  static readonly WORKSPACE_KEYS: readonly string[] = ['id', 'title', 'entry', 'slot', 'scenes', 'when', 'whenMissing', 'icon', 'split', 'rail', 'commands'];
+  static readonly WORKSPACE_KEYS: readonly string[] = ['id', 'title', 'entry', 'slot', 'follows', 'scenes', 'when', 'whenMissing', 'icon', 'split', 'rail', 'commands'];
   /** Every key a workspace's `split` may have. */
   static readonly SPLIT_KEYS: readonly string[] = ['ratio', 'stackedRatio'];
   /** Every key a workspace's title bar button may have. */
-  static readonly BUTTON_KEYS: readonly string[] = ['id', 'title', 'label', 'icon', 'toggle', 'keywords', 'shortcut', 'pick'];
+  static readonly BUTTON_KEYS: readonly string[] = ['id', 'title', 'label', 'icon', 'toggle', 'hidden', 'keywords', 'shortcut', 'pick'];
   /** Every key a button's `pick` may have. */
   static readonly PICK_KEYS: readonly string[] = ['kinds', 'multiple', 'quantities', 'hint'];
   /** What a button's picker may list. */
@@ -238,6 +260,8 @@ export class PackageContributions {
   static readonly DOCUMENT_SUFFIX_RULE = '".<word>.js" or ".<word>.json", the word of lowercase letters, digits and "-", starting with a letter';
 
   private static readonly SLOTS: readonly string[] = ['split', 'full'];
+  /** What a `split` workspace may follow ({@link PackageWorkspace.follows}). */
+  private static readonly FOLLOWS: readonly string[] = ['model', 'project'];
   private static readonly SCENES: readonly string[] = ['part', 'assembly'];
   /** One dot-separated segment of an id, as a feature's id has them. */
   private static readonly ID_SEGMENT = /^[A-Za-z][A-Za-z0-9_-]*$/;
@@ -312,13 +336,15 @@ export class PackageContributions {
    * show these words. Each says what the workspace's page may do, and no more:
    * the package's own code (a feature, a part) runs in the engine whatever
    * its workspaces may do. `workspaces` is how many the package has, for the
-   * subject's number. A name this FluidCAD does not know is said as such:
+   * subject's number. `packageName` is the package's, when it is known: the
+   * sentence of `files` names the package's folder in the project with it
+   * (`data/@acme/nest/`). A name this FluidCAD does not know is said as such:
    * it is not granted. The page (`PackageText` in
    * `ui/src/ui/packages/packages-state.ts`) and the MCP server keep the
    * same words; `server/tests/workspace-api-version.test.ts` and the MCP's hub
    * tests fail when they differ.
    */
-  static permissionSentence(name: string, workspaces: number): string {
+  static permissionSentence(name: string, workspaces: number, packageName?: string | null): string {
     const subject = workspaces === 1 ? 'Its workspace' : 'Its workspaces';
     switch (name) {
       case 'scene:read':
@@ -327,6 +353,14 @@ export class PackageContributions {
       case 'selection':
         return `${subject} can see what you point at and select in the 3D view, clear the selection, `
           + 'light up faces and edges there, and ask you to click on the model to pick something.';
+      case 'files': {
+        const folder = typeof packageName === 'string' && PackageContributions.PACKAGE_NAME.test(packageName)
+          ? `data/${packageName}/`
+          : 'its folder under data/';
+        return workspaces === 1
+          ? `${subject} can keep files of its own in this project (${folder}) and in your FluidCAD folder. It cannot read your other files.`
+          : `${subject} can keep files of their own in this project (${folder}) and in your FluidCAD folder. They cannot read your other files.`;
+      }
       default:
         return `${subject} ${workspaces === 1 ? 'asks' : 'ask'} for ${JSON.stringify(name)}, which this FluidCAD does not know and will not grant.`;
     }
@@ -345,19 +379,22 @@ export class PackageContributions {
    * workspaces. `lines` holds a {@link permissionSentence} for each permission
    * this FluidCAD grants, in the order of {@link PERMISSIONS}, or the
    * {@link noPermissionSentence} when there is none; then one for each name
-   * the manifest declares that this FluidCAD does not know.
+   * the manifest declares that this FluidCAD does not know. The manifest's
+   * `name` is the package's, for the sentence of `files`.
    */
   static accessOf(manifest: unknown): { workspaces: { id: string; title: string }[]; lines: string[] } | null {
     const workspaces = PackageContributions.read(manifest).workspaces.map((workspace) => ({ id: workspace.id, title: workspace.title }));
     if (workspaces.length === 0) {
       return null;
     }
-    const declared = PackageContributions.asRecord(manifest)?.permissions;
+    const record = PackageContributions.asRecord(manifest);
+    const declared = record?.permissions;
+    const packageName = typeof record?.name === 'string' ? record.name : null;
     const names = Array.isArray(declared) ? declared.filter((name): name is string => typeof name === 'string') : [];
     const granted = PackageContributions.PERMISSIONS.filter((name) => names.includes(name));
     const unknown = [...new Set(names.filter((name) => !PackageContributions.isPermission(name)))];
     const lines = granted.length > 0
-      ? granted.map((name) => PackageContributions.permissionSentence(name, workspaces.length))
+      ? granted.map((name) => PackageContributions.permissionSentence(name, workspaces.length, packageName))
       : [PackageContributions.noPermissionSentence(workspaces.length)];
     return { workspaces, lines: [...lines, ...unknown.map((name) => PackageContributions.permissionSentence(name, workspaces.length))] };
   }
@@ -690,8 +727,8 @@ export class PackageContributions {
 
   /**
    * One workspace as declared, `slot` filled in; a problem clause when it does
-   * not hold together. `lenient` drops a button's malformed shortcut
-   * instead of refusing the workspace for it. `facts`, when known, are the
+   * not hold together. `lenient` drops a button's malformed shortcut, and a
+   * `follows` it cannot read, instead of refusing the workspace for it. `facts`, when known, are the
    * package's providers that tell a fact (see {@link parse}).
    */
   private static workspaceOf(raw: unknown, lenient: boolean, facts?: readonly string[]): PackageWorkspace | string {
@@ -733,6 +770,16 @@ export class PackageContributions {
         return `${who} has a "slot" ${JSON.stringify(record.slot)} that is not one of: ${PackageContributions.SLOTS.join(', ')}`;
       }
       workspace.slot = record.slot as PackageWorkspace['slot'];
+    }
+    if (record.follows !== undefined) {
+      const known = PackageContributions.FOLLOWS.includes(record.follows as string);
+      if (known && workspace.slot === 'split') {
+        workspace.follows = record.follows as PackageWorkspace['follows'];
+      } else if (!lenient) {
+        return known
+          ? `${who} has a "follows" but sits in the model's place ("slot": "full"), which its document's tab opens and closes: only a "split" workspace follows the model or the project`
+          : `${who} has a "follows" ${JSON.stringify(record.follows)} that is not one of: ${PackageContributions.FOLLOWS.join(', ')}`;
+      }
     }
     if (record.scenes !== undefined) {
       if (!Array.isArray(record.scenes) || !record.scenes.every((scene) => PackageContributions.SCENES.includes(scene))) {
@@ -840,6 +887,12 @@ export class PackageContributions {
         return `${which} whose "toggle" is not true or false`;
       }
       button.toggle = record.toggle;
+    }
+    if (record.hidden !== undefined) {
+      if (typeof record.hidden !== 'boolean') {
+        return `${which} whose "hidden" is not true or false`;
+      }
+      button.hidden = record.hidden;
     }
     if (record.keywords !== undefined) {
       if (!PackageContributions.isStrings(record.keywords)) {

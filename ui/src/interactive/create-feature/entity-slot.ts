@@ -1,5 +1,5 @@
-import { keepChip } from './sketch-profiles';
-import { PickSlot } from '../pick-slot';
+import { PickChips } from './pick-chips';
+import { PickSlot, type PickSlotChip } from '../pick-slot';
 
 /** A picked-entity slot's state, `keep` included (edit mode only). */
 export type EntitySlotSelection = { kind: 'picked' } | { kind: 'keep' };
@@ -7,9 +7,11 @@ export type EntitySlotSelection = { kind: 'picked' } | { kind: 'keep' };
 /**
  * The single picked-entity slot the face-consuming dialogs share (extrude's
  * up-to-face target, wrap's target face, helix's cylindrical face): one chip
- * for the pick the service owns, the edited statement's own target as a
- * "Current: …" keep chip, or the pick prompt. The panel owns arming policy;
- * the service owns the entity and pushes/clears the chip label.
+ * for the pick the service owns, the edited statement's own target — kept
+ * as written, its chip reading as a pick of the same thing would once the
+ * service says what it is ({@link setKeptChip}) — or the pick prompt. The
+ * panel owns arming policy; the service owns the entity and pushes/clears
+ * its chip.
  */
 export class EntitySlotControl {
   /** The slot was clicked — the panel arms it as the pick target. */
@@ -24,10 +26,12 @@ export class EntitySlotControl {
   /** Slots whose statement argument is droppable (a text path) offer the ✕
    * on the keep chip too; the default keeps it un-removable. */
   private readonly keepRemovable: boolean;
-  /** Picked chip label (the service owns the entity), or null. */
-  private pickedLabel: string | null = null;
-  /** Edit mode: the statement's own target text; null when it has none. */
-  private keepLabel: string | null = null;
+  /** The pick's chip, as the service reads it (it owns the entity), or null. */
+  private pickedChip: PickSlotChip | null = null;
+  /** Edit mode: the statement's own target as written; null when it has none. */
+  private keepText: string | null = null;
+  /** Edit mode: how the statement's own target reads, as a pick of the same thing would; null while the scene cannot name it. */
+  private keptChip: PickSlotChip | null = null;
 
   constructor(host: HTMLElement, opts: { label: string; prompt: string; keepRemovable?: boolean }) {
     this.prompt = opts.prompt;
@@ -40,8 +44,9 @@ export class EntitySlotControl {
 
   /** Fresh create-mode arming: no keep, no pick, the prompt. */
   reset(): void {
-    this.keepLabel = null;
-    this.pickedLabel = null;
+    this.keepText = null;
+    this.keptChip = null;
+    this.pickedChip = null;
     this.render();
   }
 
@@ -49,26 +54,38 @@ export class EntitySlotControl {
    * Seed the edited statement's own target (edit mode); null or '' means the
    * statement carries none.
    */
-  seedKeep(label: string | null): void {
-    this.keepLabel = label || null;
-    this.pickedLabel = null;
+  seedKeep(text: string | null): void {
+    this.keepText = text || null;
+    this.keptChip = null;
+    this.pickedChip = null;
     this.render();
   }
 
   /**
-   * The picked chip (the service owns the entity); null clears it — back to
-   * the statement's own target (edit mode), else the prompt.
+   * Edit mode: how the statement's own target reads — the chip a pick of the
+   * same thing would wear — once the engine resolved it and the scene names
+   * it; null shows it as written.
    */
-  setChip(label: string | null): void {
-    this.pickedLabel = label;
+  setKeptChip(chip: PickSlotChip | null): void {
+    this.keptChip = chip;
+    this.render();
+  }
+
+  /**
+   * The pick's chip (the service owns the entity, and says how it reads);
+   * null clears it — back to the statement's own target (edit mode), else
+   * the prompt.
+   */
+  setChip(chip: PickSlotChip | null): void {
+    this.pickedChip = chip;
     this.render();
   }
 
   selection(): EntitySlotSelection | null {
-    if (this.pickedLabel !== null) {
+    if (this.pickedChip !== null) {
       return { kind: 'picked' };
     }
-    if (this.keepLabel !== null) {
+    if (this.keepText !== null) {
       return { kind: 'keep' };
     }
     return null;
@@ -80,11 +97,11 @@ export class EntitySlotControl {
   }
 
   private render(): void {
-    if (this.pickedLabel !== null) {
-      this.slot.setChips([{ label: this.pickedLabel, badge: '●', removable: true }]);
+    if (this.pickedChip !== null) {
+      this.slot.setChips([{ ...this.pickedChip, badge: '●', removable: true }]);
       this.slot.setPrompt(null);
-    } else if (this.keepLabel !== null) {
-      this.slot.setChips([{ ...keepChip(this.keepLabel), removable: this.keepRemovable }]);
+    } else if (this.keepText !== null) {
+      this.slot.setChips([PickChips.own(this.keepText, this.keptChip, { badge: '●', removable: this.keepRemovable })]);
       this.slot.setPrompt(null);
     } else {
       this.slot.setChips([]);

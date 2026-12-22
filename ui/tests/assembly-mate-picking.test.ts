@@ -768,3 +768,101 @@ describe('connector copies', () => {
     expect(sameCopy.text('slot-b')).not.toContain('bolt');
   });
 });
+
+// A side picked where no connector stands: the dialog hands the controller
+// the picked frame, which the solve reads as a connector of that instance —
+// the candidate mate previews before any statement exists — and whose gizmo
+// stands wherever the instance does.
+describe('provisional connectors', () => {
+  const PICK_ID = '__mate-pick-b__';
+  // A frame on the part's far side: 3 along X, looking back down -X.
+  const pickedFrame = {
+    origin: { x: 3, y: 0, z: 0 },
+    xDirection: { x: 0, y: 1, z: 0 },
+    yDirection: { x: 0, y: 0, z: -1 },
+    normal: { x: -1, y: 0, z: 0 },
+  };
+
+  function holderOf(controller: AssemblyController): Group | undefined {
+    return controller.getContainer().getObjectByName(`assemblyProvisionalConnector:${PICK_ID}`) as Group | undefined;
+  }
+
+  it('solves a provisional mate against the picked frame, and the gizmo follows the instance', () => {
+    const { controller } = makeRig(true);
+    let lastResult = '';
+    let lastFailed: string[] = [];
+    controller.setSolverUpdateHandler((out) => {
+      lastResult = out.result;
+      lastFailed = out.failed;
+    });
+    controller.setProvisionalConnectors([{ instanceId: 'i2', connectorId: PICK_ID, frame: pickedFrame }]);
+    const holder = holderOf(controller)!;
+    expect(holder).toBeDefined();
+    const follower = controller.getInstanceGroup('i2')!;
+    // Before any solve the gizmo already stands on its instance.
+    expect(holder.position.toArray()).toEqual(follower.position.toArray());
+
+    controller.setProvisionalMate({
+      mateId: '__mate-preview__',
+      type: 'fastened',
+      connectorA: { instanceId: 'i1', connectorId: 'c1' },
+      connectorB: { instanceId: 'i2', connectorId: PICK_ID },
+    });
+    expect(lastResult).toBe('okay');
+    expect(lastFailed).toEqual([]);
+
+    // The picked frame's origin now sits on i1's connector.
+    const base = controller.getInstanceGroup('i1')!;
+    base.updateMatrixWorld(true);
+    follower.updateMatrixWorld(true);
+    const target = new Vector3(0, 0, 0).applyMatrix4(base.matrixWorld);
+    const picked = new Vector3(3, 0, 0).applyMatrix4(follower.matrixWorld);
+    expect(picked.distanceTo(target)).toBeLessThan(1e-6);
+    // And the gizmo went with the instance the solve moved.
+    expect(holder.position.distanceTo(follower.position)).toBeLessThan(1e-9);
+    expect(holder.quaternion.angleTo(follower.quaternion)).toBeLessThan(1e-9);
+
+    // Clearing the preview puts the instance — and its gizmo — back.
+    controller.setProvisionalMate(null);
+    expect(follower.position.toArray()).toEqual([4, 0, 0]);
+    expect(holder.position.toArray()).toEqual([4, 0, 0]);
+  });
+
+  it('moves nothing for a mate naming a frame it was never given', () => {
+    const { controller } = makeRig(true);
+    controller.setProvisionalMate({
+      mateId: '__mate-preview__',
+      type: 'fastened',
+      connectorA: { instanceId: 'i1', connectorId: 'c1' },
+      connectorB: { instanceId: 'i2', connectorId: PICK_ID },
+    });
+    // Without the frame the side resolves to nothing: the picked frames are
+    // what make it a connector of the instance.
+    expect(controller.getInstanceGroup('i1')!.position.toArray()).toEqual([0, 0, 0]);
+    expect(controller.getInstanceGroup('i2')!.position.toArray()).toEqual([4, 0, 0]);
+  });
+
+  it('replaces and clears the frames, and drops them with the scene', () => {
+    const { controller } = makeRig(true);
+    controller.setProvisionalConnectors([{ instanceId: 'i2', connectorId: PICK_ID, frame: pickedFrame }]);
+    expect(holderOf(controller)).toBeDefined();
+    controller.setProvisionalConnectors([]);
+    expect(holderOf(controller)).toBeUndefined();
+
+    controller.setProvisionalConnectors([{ instanceId: 'i2', connectorId: PICK_ID, frame: pickedFrame }]);
+    controller.clear();
+    expect(holderOf(controller)).toBeUndefined();
+  });
+
+  it('keeps the gizmo out of connector picking and hides it with its instance', () => {
+    const { controller } = makeRig(true);
+    controller.setMatePicking(true);
+    controller.setProvisionalConnectors([{ instanceId: 'i2', connectorId: PICK_ID, frame: pickedFrame }]);
+    const ids = controller.pickConnectorCandidatesAt(W / 2, H / 2, 10_000).map(c => c.connectorId);
+    expect(ids).not.toContain(PICK_ID);
+
+    controller.setInstanceVisible('i2', false);
+    controller.setProvisionalConnectors([{ instanceId: 'i2', connectorId: PICK_ID, frame: pickedFrame }]);
+    expect(holderOf(controller)!.visible).toBe(false);
+  });
+});

@@ -38,8 +38,8 @@ type CutoutWires = {
  * The removed material previews in the colour of a cut once a profile is
  * chosen; an engine refusal (an open profile, a profile that meets no wall,
  * a cut across a bend) shows in the dialog. A timeline double-click reopens
- * the dialog over the statement, its profile and its scope as "Current: …"
- * chips kept as written until re-picked.
+ * the dialog over the statement, its profile and its scope kept as written
+ * until re-picked.
  */
 export class CutoutFeatureService extends OperandRowService<never, CutoutRow, CutoutWires, CutoutPanel> {
   /** The scope's sources the engine named for the edited statement, by argument; empty until it answers. */
@@ -123,7 +123,7 @@ export class CutoutFeatureService extends OperandRowService<never, CutoutRow, Cu
   }
 
   /**
-   * The profile and the scope on the statement's own as "Current: …" chips,
+   * The profile and the scope on the statement's own as kept chips,
    * the options as written, and the Extent row as the statement last built:
    * on show where its sketch was tilted, until the preview says.
    */

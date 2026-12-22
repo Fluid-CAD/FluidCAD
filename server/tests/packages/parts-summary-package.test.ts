@@ -14,6 +14,7 @@ import { createQueryRouter } from '../../src/routes/query.ts';
 import { normalizePath } from '../../src/normalize-path.ts';
 import { Providers } from '../../../lib/dist/sdk/provider-registry.js';
 import { Outputs } from '../../../lib/dist/sdk/output-registry.js';
+import { defineProvider } from '../../../lib/dist/sdk/provider.js';
 import { PackageProject } from './package-project.ts';
 
 // The second user of the provider API (workspace-panels-plan WP 5.7b, step
@@ -38,8 +39,21 @@ const OUTPUT = `${PKG}:parts-table`;
 const MODEL = fs.readFileSync(path.join(FIXTURE, 'bench.part.js'), 'utf8');
 
 /** What `parts` answers about that model, in mm. */
-const PLATE = { name: 'Plate', solids: 1, min: [0, 0, 0], max: [40, 20, 5], size: [40, 20, 5] };
-const PIN = { name: 'Pin', solids: 1, min: [-3, -3, 0], max: [3, 3, 12], size: [6, 6, 12] };
+const PLATE = { name: 'Plate', count: 1, solids: 1, min: [0, 0, 0], max: [40, 20, 5], size: [40, 20, 5] };
+const PIN = { name: 'Pin', count: 1, solids: 1, min: [-3, -3, 0], max: [3, 3, 12], size: [6, 6, 12] };
+
+/** An assembly of that model's parts: two plates and a pin. */
+const RIG = [
+  `import { assembly, insert } from 'fluidcad/core';`,
+  `import { plate, pin } from './plates.part.js';`,
+  ``,
+  `export const rig = assembly('Rig', () => {`,
+  `  insert(plate).grounded();`,
+  `  insert(plate).translate(0, 30, 0).name('second plate');`,
+  `  insert(pin).translate(60, 0, 0);`,
+  `});`,
+  ``,
+].join('\n');
 
 let scratch: string;
 let packed: PackPackageResult;
@@ -168,16 +182,16 @@ describe('the parts summary package: installed in a project whose model never im
     expect(JSON.stringify(typo.body)).toContain('parts takes only part, the name of one part; name is not one of its arguments.');
 
     expect(server.listOutputs()!.find((output) => output.id === OUTPUT)).toMatchObject({
-      title: 'Parts table', formats: ['csv', 'json'], from: PROVIDER, scenes: ['part'], package: PKG,
+      title: 'Parts table', formats: ['csv', 'json'], from: PROVIDER, scenes: ['part', 'assembly'], package: PKG,
       options: { decimals: { type: 'integer', default: 2, formats: ['csv'] } },
     });
     expect(server.runOutput(OUTPUT, { format: 'csv' } as never)).toMatchObject({
       ok: true,
-      files: [{ fileName: 'plates-parts.csv', mime: 'text/csv', data: 'part,solids,x (mm),y (mm),z (mm)\nPlate,1,40.00,20.00,5.00\nPin,1,6.00,6.00,12.00\n' }],
+      files: [{ fileName: 'plates-parts.csv', mime: 'text/csv', data: 'part,count,solids,x (mm),y (mm),z (mm)\nPlate,1,1,40.00,20.00,5.00\nPin,1,1,6.00,6.00,12.00\n' }],
       info: { parts: 2 },
     });
     expect(server.runOutput(OUTPUT, { format: 'csv', options: { decimals: 0 } } as never)).toMatchObject({
-      ok: true, files: [{ data: 'part,solids,x (mm),y (mm),z (mm)\nPlate,1,40,20,5\nPin,1,6,6,12\n' }],
+      ok: true, files: [{ data: 'part,count,solids,x (mm),y (mm),z (mm)\nPlate,1,1,40,20,5\nPin,1,1,6,6,12\n' }],
     });
     const json = server.runOutput(OUTPUT, { format: 'json' } as never);
     expect(json).toMatchObject({ ok: true, files: [{ fileName: 'plates-parts.json', mime: 'application/json' }] });
@@ -193,7 +207,34 @@ describe('the parts summary package: installed in a project whose model never im
       { ...PIN, min: [-0.3, -0.3, 0], max: [0.3, 0.3, 1.2], size: [0.6, 0.6, 1.2] },
     ]);
     expect(Outputs.run(scene, 'cm', OUTPUT, { format: 'csv', baseName: 'plates' }).files[0].data)
-      .toBe('part,solids,x (cm),y (cm),z (cm)\nPlate,1,4.00,2.00,0.50\nPin,1,0.60,0.60,1.20\n');
+      .toBe('part,count,solids,x (cm),y (cm),z (cm)\nPlate,1,1,4.00,2.00,0.50\nPin,1,1,0.60,0.60,1.20\n');
+  });
+
+  it('answers an assembly with each part once, measured in its own frame, and how many the assembly holds', async () => {
+    project = new PackageProject('fluidcad-parts-summary-assembly-');
+    await installAndPin();
+    project.write('plates.part.js', MODEL);
+    project.write('rig.assembly.js', RIG);
+    host = new LocalSceneHost();
+    server = new FluidCadServer(host);
+    await quietly(() => server.init(project.root));
+    await PackageProviders.sync(project.root, server);
+
+    // A provider of the test's own, to read the model the package's provider reads: the server tells it the project's root.
+    const files = defineProvider({ id: 'files', compute: ({ model }) => ({ kind: model.kind, files: model.parts().map((part) => part.file) }) });
+    const unregister = Providers.register(files, '@acme/probe');
+    try {
+      const rendered = await quietly(() => server.updateLiveCode(project.at('rig.assembly.js'), RIG)) as { facts?: string[] } | null;
+      expect(rendered?.facts).toContain(PROVIDER);
+      expect(server.query(PROVIDER)!.value).toEqual([{ ...PLATE, count: 2 }, PIN]);
+      expect(server.query('@acme/probe:files')!.value).toEqual({ kind: 'assembly', files: ['plates.part.js', 'plates.part.js'] });
+      expect(server.runOutput(OUTPUT, { format: 'csv' } as never)).toMatchObject({
+        ok: true,
+        files: [{ fileName: 'rig-parts.csv', data: 'part,count,solids,x (mm),y (mm),z (mm)\nPlate,2,1,40.00,20.00,5.00\nPin,1,1,6.00,6.00,12.00\n' }],
+      });
+    } finally {
+      unregister();
+    }
   });
 
   it('lists the solids no part() holds as one row, Model, and refuses the table of a model with no solid', async () => {
@@ -207,7 +248,7 @@ describe('the parts summary package: installed in a project whose model never im
     await PackageProviders.sync(project.root, server);
 
     expect((await server.updateLiveCode(project.at('loose.part.js'), loose) as { facts?: string[] }).facts).toContain(PROVIDER);
-    expect(server.query(PROVIDER)!.value).toEqual([{ name: 'Model', solids: 2, min: [-5, -5, 0], max: [5, 5, 30], size: [10, 10, 30] }]);
+    expect(server.query(PROVIDER)!.value).toEqual([{ name: 'Model', count: 1, solids: 2, min: [-5, -5, 0], max: [5, 5, 30], size: [10, 10, 30] }]);
 
     const empty = `import { sketch, circle } from 'fluidcad/core';\n\nsketch('xy', () => { circle([0, 0], 20); });\n`;
     project.write('empty.part.js', empty);

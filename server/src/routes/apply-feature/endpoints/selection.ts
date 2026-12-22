@@ -274,6 +274,13 @@ export function registerSelectionEndpoints(router: Router, services: ApplyFeatur
       return;
     }
     const framesOnly = req.body?.frames === true;
+    // A mate dialog asking for a side picked on the model: a project kernel
+    // that cannot make a connector from one offers none, rather than take
+    // the pick and refuse it at Apply.
+    if (req.body?.mate === true && !fluidCadServer.hasMatePicks()) {
+      res.json({ success: false, reason: MATE_PICKS_NEED_NEWER_ENGINE });
+      return;
+    }
     try {
       if (!fluidCadServer.hasConnectorFrames()) {
         // A project kernel predating synthesis-free anchors: the full
@@ -327,6 +334,10 @@ export function registerSelectionEndpoints(router: Router, services: ApplyFeatur
     }
   });
 }
+
+/** What a mate side picked on the model is told on a project kernel that predates it. */
+export const MATE_PICKS_NEED_NEWER_ENGINE =
+  "this project's FluidCAD engine predates mate connectors picked on the model — update the engine, or add the connector to the part with the Connector tool";
 
 /** Answer a connector-anchors request with a kernel suggestion (`args` null for frames only). */
 function sendAnchors(res: Response, result: any): void {

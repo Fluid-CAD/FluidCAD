@@ -13,9 +13,11 @@ import JSZip from 'jszip';
  *
  * - `archives/*.fluidpkg`: one valid package packed by `packPackage` from
  *   `server/tests/fixtures/conformance-project` (the H3b layout, with a
- *   `docs/` page and image), one archive per `PackageArchive` refusal, and
+ *   `docs/` page and image), one archive per `PackageArchive` refusal,
  *   hand-made archives FluidCAD's check passes but the hub refuses (its
- *   layout, `docs/` and identity rules); then a generated package packed
+ *   layout, `docs/` and identity rules), and a hand-made one both take: a
+ *   workspace and no model, which `no-models` lets through, declaring the
+ *   `files` permission; then a generated package packed
  *   from `server/tests/fixtures/generated-project` (a `definePart` and a
  *   `defineAssembly`, their schemas' images resolved package-relative),
  *   the hand-made archive the hub refuses for a schema image it lacks, and
@@ -220,6 +222,19 @@ class PackageConformance {
       m.files = Object.keys(files).filter((f) => f !== 'manifest.json').sort();
     });
     const text = (s) => PackageConformance.encode(s);
+    /** The valid package without its parts/ and assemblies/: features only, with the entry and the lists pack would write. */
+    const dropModels = (m, files) => {
+      for (const rel of Object.keys(files)) {
+        if (rel.startsWith('parts/') || rel.startsWith('assemblies/')) {
+          delete files[rel];
+        }
+      }
+      m.parts = [];
+      m.contents = ['features'];
+      m.fileUnits = {};
+      files['index.js'] = text(PackageConformance.entrySource(m));
+      m.files = Object.keys(files).filter((f) => f !== 'manifest.json').sort();
+    };
 
     return [
       {
@@ -307,19 +322,8 @@ class PackageConformance {
         build: withManifest((m) => { m.name = '@other/kit'; }),
       },
       {
-        file: 'no-models.fluidpkg', about: 'features only: no part and no assembly', fluidcad: 'ok', hub: 'no-models',
-        build: withManifest((m, files) => {
-          for (const rel of Object.keys(files)) {
-            if (rel.startsWith('parts/') || rel.startsWith('assemblies/')) {
-              delete files[rel];
-            }
-          }
-          m.parts = [];
-          m.contents = ['features'];
-          m.fileUnits = {};
-          files['index.js'] = text(PackageConformance.entrySource(m));
-          m.files = Object.keys(files).filter((f) => f !== 'manifest.json').sort();
-        }),
+        file: 'no-models.fluidpkg', about: 'features only: no part, no assembly and no workspace', fluidcad: 'ok', hub: 'no-models',
+        build: withManifest(dropModels),
       },
       {
         file: 'outside-layout.fluidpkg', about: 'parts/helpers/sizes.js imports lib/units.js, a script at the root outside the three folders', fluidcad: 'ok', hub: 'outside-layout',
@@ -351,6 +355,23 @@ class PackageConformance {
       {
         file: 'pre-layout.fluidpkg', about: 'packed before the package layout (server/tests/fixtures/pre-layout): modules at the root', fluidcad: 'ok', hub: 'outside-layout',
         build: async () => new Uint8Array(fs.readFileSync(PackageConformance.PRE_LAYOUT)),
+      },
+      // ---- a workspace and no model: both sides take it (no-models counts a workspace as something to show) ----
+      {
+        file: 'workspace-only.fluidpkg',
+        about: 'features and a workspace (ui/sheets.html, a page with no script file), no part and no assembly: the hub shows it through its workspace. '
+          + 'The workspace asks for scene:read and files',
+        fluidcad: 'ok', hub: 'ok',
+        build: withManifest((m, files) => {
+          dropModels(m, files);
+          files['ui/sheets.html'] = text('<!doctype html>\n<title>Cut sheets</title>\n<p>Cut sheets</p>\n');
+          // What pack writes for a package with a workspace: the floor of 0.2.0 (WORKSPACE_API_SINCE), the API version, the block's keys.
+          m.minEngine = '0.2.0';
+          m.workspaceApi = 1;
+          m.permissions = ['scene:read', 'files'];
+          m.workspaces = [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'full' }];
+          m.files = Object.keys(files).filter((f) => f !== 'manifest.json').sort();
+        }),
       },
       // ---- docs/ (package-docs DOC6): optional; pack refuses these, FluidCAD installs them, the hub refuses them ----
       {

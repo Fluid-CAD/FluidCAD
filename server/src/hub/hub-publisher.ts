@@ -35,8 +35,9 @@ import { HubTransport } from './hub-transport.ts';
  *    replaced;
  * 5. `packPackage` into a scratch directory under `FluidcadHome` (removed
  *    afterwards, whatever happens), the integrity from `TreeHash.ofFiles`,
- *    at least one part or assembly (HD20, `no-models`), and the hub's
- *    limits (the scripts and JSON files' total, `sourcesBytes`, among them);
+ *    at least one part, assembly or workspace (HD20, `no-models`), and the
+ *    hub's limits (the scripts and JSON files' total, `sourcesBytes`, among
+ *    them);
  * 6. the caller confirms what will be uploaded (not for a dry run);
  * 7. `PUT` with progress, then the hub's integrity must equal ours.
  *
@@ -274,15 +275,20 @@ export class HubPublisher {
     return account.handle;
   }
 
-  /** HD20: the hub shows a package through its models, so it needs one. */
+  /**
+   * HD20: the hub shows a package through its models, or through its
+   * workspaces when it has no model, so it needs one of them. Features or
+   * providers alone are refused.
+   */
   private checkModels(manifest: PackageManifest): void {
-    if (PackageLayout.modelCount(manifest) > 0) {
+    if (PackageLayout.hasModelOrWorkspace(manifest)) {
       return;
     }
     throw HubPublishError.local(
       'no-models',
-      `${manifest.name} has no parts or assemblies. The hub shows a package through the models in its parts/ and assemblies/ folders, ` +
-        'so it needs at least one to publish: add a part to parts/ or an assembly to assemblies/. It still packs without one.',
+      `${manifest.name} has no parts, assemblies or workspaces. The hub shows a package through the models in its parts/ and assemblies/ folders, ` +
+        'or through its workspaces, so it needs at least one to publish: add a part to parts/ or an assembly to assemblies/, ' +
+        'or declare a workspace under "workspaces" in fluidcad.json\'s package block. It still packs without one.',
     );
   }
 

@@ -226,7 +226,7 @@ describe('the Intersect dialog', () => {
     expect(channels.pickFilter).toBe('face');
 
     click(face(3));
-    expect(chips('first')).toEqual(['Picked face']);
+    expect(chips('first')).toEqual(['Face · Extrude 1']);
     expect(panel.armedRow).toBe('second');
 
     click(face(0, 'wing-surface'));
@@ -238,7 +238,7 @@ describe('the Intersect dialog', () => {
     armRow('first');
     expect(panel.armedRow).toBe('first');
     click(face(4));
-    expect(chips('first')).toEqual(['Picked face', 'Picked face']);
+    expect(chips('first')).toEqual(['Face · Extrude 1', 'Face · Extrude 1']);
     expect(panel.armedRow).toBe('first');
   });
 
@@ -263,7 +263,7 @@ describe('the Intersect dialog', () => {
     const { service, chips, highlights, click } = mount(scene().map(o => o.id === 'wing' ? { ...o, sceneShapes: [{ ...o.sceneShapes[0], faceVertices: [[0], [1], [2]] }] } : o));
     service.enter();
     click(face(2, 'wing-surface'));
-    expect(chips('first')).toEqual(['Picked face']);
+    expect(chips('first')).toEqual(['Face · Load 1']);
     expect(highlights.at(-1)).toEqual({ entities: [face(2, 'wing-surface')], shapeIds: [] });
     expect(service.handleTimelinePick(scene()[2])).toBe(true);
     expect(chips('second')).toEqual(['Load 1']);
@@ -338,7 +338,7 @@ describe('the Intersect dialog', () => {
     click(face(1));
     click(face(1));
     await service.handleDoubleClick('block-solid', face(1).sub);
-    expect(chips('first')).toEqual(['Picked face', 'Picked face', 'Picked face']);
+    expect(chips('first')).toEqual(['Face · Extrude 1', 'Face · Extrude 1', 'Face · Extrude 1']);
     expect(chips('second')).toEqual([]);
     expect(service.dialogPanel.armedRow).toBe('second');
     expect(server.bodies('api/selection/expand-bucket').map(body => body.entity)).toEqual([face(1)]);
@@ -348,7 +348,7 @@ describe('the Intersect dialog', () => {
     click(face(5));
     server.bucket = () => ({ members: [face(5), face(6)] });
     await service.handleDoubleClick('block-solid', face(5).sub);
-    expect(chips('second')).toEqual(['Picked face', 'Picked face']);
+    expect(chips('second')).toEqual(['Face · Extrude 1', 'Face · Extrude 1']);
     expect(chips('first')).toHaveLength(3);
   });
 
@@ -365,7 +365,7 @@ describe('the Intersect dialog', () => {
     const items = [...container.querySelectorAll<HTMLButtonElement>('#fluidcad-intersection-curve-select-menu button')];
     expect(items.map(item => item.textContent)).toEqual(['Extrude Side Faces (3)']);
     items[0].click();
-    expect(chips('second')).toEqual(['Picked face', 'Picked face', 'Picked face']);
+    expect(chips('second')).toEqual(['Face · Extrude 1', 'Face · Extrude 1', 'Face · Extrude 1']);
     expect(chips('first')).toEqual(['Load 1']);
 
     // A face of a surface stands for the surface: no menu to grow by.
@@ -412,8 +412,8 @@ describe('editing an intersection curve', () => {
   it('reopens on both arguments as Current chips, lit as the engine resolved them, and previews the curve they make', async () => {
     const { chips, highlights, panel } = await openEdit();
     expect(panel().textContent).toContain('Edit intersect');
-    expect(chips('first')).toEqual(['Current: e.sideFaces()']);
-    expect(chips('second')).toEqual(['Current: p']);
+    expect(chips('first')).toEqual(['2 faces · Extrude 1']);
+    expect(chips('second')).toEqual(['p']);
     expect(server.bodies('api/feature/sources')).toEqual([{ before: BOUNDARY }]);
     expect(highlights.at(-1)).toEqual({ entities: [face(1), face(2)], shapeIds: [] });
     expect(sent('api/feature-ghost').at(-1)).toEqual({
@@ -439,7 +439,7 @@ describe('editing an intersection curve', () => {
     const { apply, chips, click } = await openEdit();
     // The statement's faces all resolved: a pick adds to them.
     click(face(5));
-    expect(chips('first')).toEqual(['Picked face', 'Picked face', 'Picked face']);
+    expect(chips('first')).toEqual(['Face · Extrude 1', 'Face · Extrude 1', 'Face · Extrude 1']);
     apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toEqual({
@@ -457,7 +457,7 @@ describe('editing an intersection curve', () => {
     click(face(0, 'wing-surface'));
     // The plane is no surface the row could start from: the pick replaces it.
     expect(chips('second')).toEqual(['Load 1']);
-    expect(chips('first')).toEqual(['Current: e.sideFaces()']);
+    expect(chips('first')).toEqual(['2 faces · Extrude 1']);
     apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toEqual({

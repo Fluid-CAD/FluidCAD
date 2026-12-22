@@ -16,6 +16,7 @@ import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
 import { collectSketchProfiles } from './sketch-profiles';
 import { iconUrl } from '../../ui/icon-url';
+import { PickChips } from './pick-chips';
 
 /**
  * The Connector tool on the part-design rails: hovering solid faces/edges
@@ -113,7 +114,7 @@ export class ConnectorFeatureService {
     this.panel.onRemoveSource = () => {
       this.locked = null;
       // Edit mode falls back to the statement's own source (the un-removable
-      // "Current: …" chip the slot still holds); create mode falls back to
+      // chip the slot still holds, as written); create mode falls back to
       // the pick prompt, with nothing left to preview.
       this.panel.setSourceChip(null);
       this.panel.setMessage(null);
@@ -377,7 +378,7 @@ export class ConnectorFeatureService {
   private lockSuggestion(locked: LockedAnchor): void {
     this.locked = locked;
     const anchor = locked.anchors[locked.anchorIndex];
-    this.panel.setSourceChip(anchorChipLabel(locked.entity, anchor));
+    this.panel.setSourceChip(PickChips.part(anchorChipLabel(locked.entity, anchor), locked.entity.shapeId, this.viewer.currentSceneObjects));
     this.panel.suggestName(locked.defaultName);
     this.panel.setMessage(null);
     this.updatePreviewGhost();

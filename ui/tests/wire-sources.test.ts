@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 // A wire source is what a sweep path, a loft guide or a from-edge plane
 // takes whole: a sketch, or a curve object. Which rows are curve objects is
@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { holdsSurface, isCurveObject, modelShapeIdsOf } from '../src/helpers/scene-utils';
 import {
-  collectWireSources, isSingleEdgeWire, labelWithSketchNames, resolveCurveObjectByShapeId, resolveWireByShapeId,
+  collectWireSources, isSingleEdgeWire, resolveCurveObjectByShapeId, resolveWireByShapeId,
   resolveWireRow, sketchWireShapeIds,
 } from '../src/interactive/create-feature/sketch-profiles';
 import type { SceneObjectPart, SceneObjectRender, ShapeType } from '../src/types';
@@ -84,7 +84,7 @@ describe('collectWireSources', () => {
   it('offers the sketches, then every curve object, one option per statement', () => {
     const options = collectWireSources(SCENE);
     expect(options.map(o => [o.feature, o.label, o.line])).toEqual([
-      ['sketch', 'Sketch', 2],
+      ['sketch', 'Sketch 1', 2],
       ['curve', 'Helix 1', 6],
       ['curve', 'Copy 1', 7],
       ['curve', 'Helix 2 · used by Sweep 1', 12],
@@ -92,11 +92,11 @@ describe('collectWireSources', () => {
     ]);
   });
 
-  it('carries a curve\'s row type for the name lookup, and its consumer for the reveal', () => {
+  it('carries a consumed curve\'s consumer for the reveal', () => {
     const options = collectWireSources(SCENE);
-    expect(options.find(o => o.line === 6)).toMatchObject({ callee: 'helix', hasGeometry: true });
+    expect(options.find(o => o.line === 6)).toMatchObject({ hasGeometry: true });
     expect(options.find(o => o.line === 6)?.consumer).toBeUndefined();
-    expect(options.find(o => o.line === 12)).toMatchObject({ callee: 'helix', consumer: 'Sweep 1' });
+    expect(options.find(o => o.line === 12)).toMatchObject({ consumer: 'Sweep 1' });
   });
 });
 
@@ -141,26 +141,9 @@ describe('a wire source\'s shapes', () => {
   });
 });
 
-describe('labelWithSketchNames', () => {
-  it('asks for each option by its statement\'s callee, and for a curve of any other callee by its line alone', async () => {
-    const lookup = vi.fn(async (lines: number[], callee?: string): Promise<(string | null)[]> =>
-      lines.map(line => (callee === 'helix' && line === 6 ? 'spring' : callee === 'any' && line === 7 ? 'rails' : null)));
-    const labeled = await labelWithSketchNames(collectWireSources(SCENE), lookup);
-
-    expect(lookup.mock.calls.map(call => [call[1], call[0]])).toEqual([
-      ['sketch', [2]],
-      ['helix', [6, 12]],
-      ['any', [7, 14]],
-    ]);
-    expect(labeled.map(o => o.label)).toEqual(['Sketch', 'spring', 'rails', 'Helix 2 · used by Sweep 1', 'Offset Curve 1']);
-  });
-});
-
 describe('a composite curve among the wire sources', () => {
   // Its row type is `curve`: the word a wire source's `feature` already uses
-  // for "a curve of its own, whatever made it". The two never meet — the
-  // row's type rides as the option's `callee`, and the name lookup, which
-  // knows no `curve` callee, is asked for the statement by its line alone.
+  // for "a curve of its own, whatever made it".
   const TAIL = row({ id: 'tl', type: 'sketch', name: 'Sketch 2', isContainer: true, consumedBy: 'cc' }, 20);
   const TAIL_LINE = row({ id: 'tll', type: 'line', parentId: 'tl', consumedBy: 'cc', hiddenShapes: [shape('tail-line', 'edge')] }, 21);
   const BRIDGE = row({ id: 'br', type: 'bridge', name: 'Bridge 1', consumedBy: 'cc', hiddenShapes: [shape('bridge-wire', 'wire')] }, 22);
@@ -178,18 +161,10 @@ describe('a composite curve among the wire sources', () => {
   });
 
   it('is offered once, after the sketch and the bridge it hid, which stay on offer named after it', () => {
-    expect(collectWireSources(JOINED).map(o => [o.feature, o.callee, o.label, o.line])).toEqual([
-      ['sketch', undefined, 'Sketch · used by Composite Curve 1', 20],
-      ['curve', 'bridge', 'Bridge 1 · used by Composite Curve 1', 22],
-      ['curve', 'curve', 'Composite Curve 1', 23],
+    expect(collectWireSources(JOINED).map(o => [o.feature, o.label, o.line])).toEqual([
+      ['sketch', 'Sketch 2 · used by Composite Curve 1', 20],
+      ['curve', 'Bridge 1 · used by Composite Curve 1', 22],
+      ['curve', 'Composite Curve 1', 23],
     ]);
-  });
-
-  it('is named by the variable at its line, asked of the lookup as any statement', async () => {
-    const lookup = vi.fn(async (lines: number[], callee?: string): Promise<(string | null)[]> =>
-      lines.map(line => (callee === 'any' && line === 23 ? 'path' : null)));
-    const labeled = await labelWithSketchNames(collectWireSources(JOINED), lookup);
-    expect(lookup.mock.calls.map(call => [call[1], call[0]])).toEqual([['sketch', [20]], ['any', [22, 23]]]);
-    expect(labeled.at(-1)?.label).toBe('path');
   });
 });

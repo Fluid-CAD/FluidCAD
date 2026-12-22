@@ -26,8 +26,6 @@ const ROWS: readonly OperandRowSpec<BendRow>[] = [
     empty: EMPTY_LINES,
     // A click on a sketch's wire is the line drawn there, never the whole sketch.
     sketchEdges: true,
-    // An edit's lines read as a create's: `Line · roots`, one chip each.
-    keptAsPicks: true,
   },
 ];
 

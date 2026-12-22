@@ -6,16 +6,17 @@ import type { SceneObjectRender, SubSelection } from '../../types';
 import type { SelectedEntity } from '../../viewer';
 import {
   AXIS_UNAVAILABLE_MESSAGE, axisLineShapeIds, axisOptionForLocation, axisOptionForShape, collectAxisOptions,
-  labelWithAxisNames, type AxisOption,
+  type AxisOption,
 } from './axis-options';
 import { AxisSlotControl, type StandardAxis } from './axis-slot';
 import { ConnectorOptions, type ConnectorOption } from './connector-options';
 import { ConnectorPicks } from './connector-picks';
 import {
-  collectPlaneOptions, labelWithPlaneNames, planeOptionForLocation, planeOptionForShape, planeQuadShapeIds,
+  collectPlaneOptions, planeOptionForLocation, planeOptionForShape, planeQuadShapeIds,
   resolvePlaneRow, type PlaneOption,
 } from './plane-bases';
 import { NO_CHANNELS, type PickChannels, type PickOutcome, type StandardDatum } from './schema/schema-pickers';
+import { PickChips } from './pick-chips';
 
 /** What a picked edge or face is, as a direction reads it: only a straight edge or a planar face gives one. */
 export type DirectionGeometry = 'straight' | 'planar' | 'curved';
@@ -158,8 +159,8 @@ export class DirectionSlotControl {
   /**
    * Edit mode: the statement's own direction. A world-axis literal (`'z'`)
    * or an origin-plane literal (`'xy'`) reads as that axis or plane; anything
-   * else stays a "Current: …" keep. `source` is what the engine resolved it
-   * to, when it is already known ({@link setKeptSource}).
+   * else is kept as written. `source` is what the engine resolved it to,
+   * when it is already known ({@link setKeptSource}): what its chip reads as.
    */
   seedKeep(text: string | null, source: SourceSlotRef | null = null): void {
     this.turn++;
@@ -171,14 +172,16 @@ export class DirectionSlotControl {
   /**
    * What the engine resolved the kept direction to: the statement it names,
    * the edge or face its selection is, the connector it is — what the kept
-   * chip lights up and the preview reads. A connector shows as its own chip,
-   * still kept as written.
+   * chip reads as and lights up, and what the preview reads. The chip is the
+   * one a pick of the same thing would wear, the direction still kept as
+   * written.
    */
   setKeptSource(source: SourceSlotRef | null): void {
     this.keptSource = source;
     this.slot.setKeptConnector(source?.kind === 'connector'
       ? ConnectorOptions.forSite({ filePath: source.filePath, line: source.line, slot: source.slot }, this.connectors) ?? null
       : null);
+    this.slot.setKeptChip(PickChips.kept(source, this.scene, [...this.axes, ...this.planes]));
   }
 
   /**
@@ -204,10 +207,7 @@ export class DirectionSlotControl {
     this.slot.setOptions(this.axes);
     this.slot.setPlaneOptions(this.planes);
     this.slot.setConnectorOptions(this.connectors);
-    if (this.keptSource?.kind === 'connector') {
-      this.setKeptSource(this.keptSource);
-    }
-    void this.relabel(sceneObjects);
+    this.setKeptSource(this.keptSource);
     const picked = before !== null && before.kind !== 'keep';
     return picked && this.slot.direction?.kind !== before.kind;
   }
@@ -248,10 +248,11 @@ export class DirectionSlotControl {
       };
     }
     this.entity = entity;
+    const chip = PickChips.entity(entity, this.scene);
     if (sub.type === 'edge') {
-      this.slot.setEdgeChip('Picked edge');
+      this.slot.setEdgeChip(chip);
     } else {
-      this.slot.setFaceChip('Picked face');
+      this.slot.setFaceChip(chip);
     }
     return 'taken';
   }
@@ -446,21 +447,5 @@ export class DirectionSlotControl {
       return sub.type === 'edge' || sub.type === 'face' ? { kind: sub.type, shapeId, index: sub.index } : null;
     }
     return null;
-  }
-
-  /**
-   * Name the offered axis and plane statements after the variables they are
-   * bound to. The lookup is async: its answer is dropped when the scene
-   * moved on meanwhile.
-   */
-  private async relabel(scene: SceneObjectRender[]): Promise<void> {
-    const [axes, planes] = await Promise.all([labelWithAxisNames(this.axes), labelWithPlaneNames(this.planes)]);
-    if (this.scene !== scene) {
-      return;
-    }
-    this.axes = axes;
-    this.planes = planes;
-    this.slot.setOptions(axes);
-    this.slot.setPlaneOptions(planes);
   }
 }

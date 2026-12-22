@@ -65,6 +65,12 @@ export type ConnectorData = {
   yDirection: Vec3Data;
   normal: Vec3Data;
   /**
+   * A mate dialog made the connector for a mate (`.implicit()`): it goes
+   * with the last mate that reads it. Absent on a connector the part
+   * declares.
+   */
+  implicit?: boolean;
+  /**
    * Ids of the rendered body the connector sits on (several after a split),
    * resolved lib-side through the shape-replacement lineage. Absent for a
    * connector on a plane or a bare point, or when the host left the scene.

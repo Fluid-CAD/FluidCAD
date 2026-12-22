@@ -71,6 +71,25 @@ face.getPlane()  face.center()  face.calculateNormal()  face.getBoundingBox()
 
 The kernel is **unstable**: its names and signatures will change while the SDK settles. For anything it can't build, such as a box, a loft or a sweep, use [raw OpenCascade](#raw-opencascade).
 
+### Measuring
+
+A [provider](/docs/custom-features/providers-and-outputs) measures the model's solids with the kernel too. These make no shape, so nothing they return needs disposing, and they measure in the shape's own unit:
+
+```js
+import { ShapeOps, ShapeProps, Mesh } from 'fluidcad/sdk/kernel';
+
+ShapeOps.orientedBox(shape, { deflection })   // { size: [l, w, t], axes, center }: the smallest turned box, sides longest first
+ShapeProps.volume(solid)                      // in the unit cubed
+ShapeProps.area(shape)                        // every face's, in the unit squared; 0 for an edge
+ShapeProps.centroid(solid)                    // [x, y, z], the centre of the volume
+Mesh.of(shape, { deflection })                // { vertices, indices }: x, y, z per vertex, three indices per triangle
+```
+
+- **`orientedBox`** is the box a board is cut from: a part modelled at an angle measures along the part, not its footprint. `axes[i]` is the unit direction `size[i]` runs along, each signed so its largest component is positive, the third the cross product of the first two, and `center` is the box's middle. It stands the box on each of the shape's ten largest flat faces and on the world axes, and keeps the one of least volume (of least surface when volumes tie, as a flat shape's do).
+- **`orientedBox` and `Mesh.of` measure triangles.** `deflection` is the largest gap between a triangle and the surface, in the shape's unit; left out, it is 1/10 000 of the diagonal of the shape's box. A size across curved sides reads short by up to the deflection on each side, and flat sides read exactly. The shape's own triangulation, the render's, is read when it is at least as fine; otherwise the shape is meshed again and keeps the finer one, as an export does. A shape with no face measures `[0, 0, 0]`.
+- **`volume`, `area` and `centroid`** are exact integrations, the numbers the Properties panel shows. To answer in another unit, multiply a volume by `convertLength(1, model.unit, unit) ** 3` and an area by its square.
+- **Mass** is the volume times the material's density, which a provider reads from `context.materials` by the part's `material` id; mind the units ([Materials](/docs/custom-features/providers-and-outputs#materials)).
+
 ### Build on the XY plane, then place
 
 Build the tool standing on the XY plane, where `z = 0` is its start and its faces are easy to sort. Then move it where the pick stands with a frame:

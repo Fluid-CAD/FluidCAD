@@ -597,6 +597,14 @@ export interface IConnector extends ISceneObject {
   offset(x: number, y?: number, z?: number): this;
 
   /**
+   * Mark the connector as made for a mate. The mate dialog writes this when
+   * a face or an edge is picked where no connector stands, and removes the
+   * connector with the last mate that reads it. The frame is unchanged;
+   * leave the call out of a connector that is part of the part's interface.
+   */
+  implicit(): this;
+
+  /**
    * Copy `slot` of this connector, made by the `copy()` statement that
    * copies it: `copy('circular', 'z', { count: 6, angle: 360 }, bolt)` makes
    * `bolt.instance(1)` … `bolt.instance(5)`, and an assembly mates one as

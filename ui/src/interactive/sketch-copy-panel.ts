@@ -368,7 +368,7 @@ export class SketchCopyPanel extends FeaturePanel {
 
   /**
    * Open prefilled from an existing statement (edit mode). The axis slots
-   * start on "Current: …" chips keeping the statement's own expressions
+   * start on kept chips keeping the statement's own expressions
    * verbatim (an `xAxis()` reads as its standard chip); fields the
    * statement doesn't carry seed with the create defaults. The targets slot
    * is seeded by the service.
@@ -433,11 +433,11 @@ export class SketchCopyPanel extends FeaturePanel {
   }
 
   /**
-   * A direction's picked-edge chip (the service owns the entity); null
-   * clears it back to the prompt.
+   * A direction's picked-edge chip (the service owns the entity, and says
+   * how it reads); null clears it back to the prompt.
    */
-  setAxisEdgeChip(direction: SketchCopyDirection, label: string | null): void {
-    this.axisSlots.get(direction)!.setEdgeChip(label);
+  setAxisEdgeChip(direction: SketchCopyDirection, chip: PickSlotChip | null): void {
+    this.axisSlots.get(direction)!.setEdgeChip(chip);
   }
 
   /** A viewport click on the sketch's X or Y datum axis; no events fire. */

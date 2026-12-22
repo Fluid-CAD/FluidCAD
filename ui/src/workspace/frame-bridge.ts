@@ -11,7 +11,10 @@
  *   `request` and is told `init`, `response` and `event`.
  *
  * The two scripts send and read the shapes below: change them and this file
- * together.
+ * together. What a page's author is told of them is the client's types,
+ * `server/src/html-view/workspace-client.d.ts` (`fluidcad/workspace`): a row
+ * added to {@link FRAME_METHODS} or {@link FRAME_EVENTS} is a row of its
+ * request map or its event map too, which a test holds.
  *
  * Every message, either way, is a plain object with `channel:
  * 'fluidcad-frame'` and `version: 1`, and a `type`.
@@ -29,7 +32,7 @@
  *
  * ```
  * { type: 'init', api: 1, token: '<random>', workspace: { id, title }, permissions: [],
- *   theme: { name, scheme, vars }, layout: { stacked }, state: {}, sessionValues: {}, show: { args },
+ *   theme: { name, scheme, vars }, layout: { stacked, maximized }, state: {}, sessionValues: {}, show: { args },
  *   scene?: { filePath, kind, facts, complete, activeRow, rows: [{ id, type, name, parentId }] } | null }
  * { type: 'response', id: 7, ok: true, result: <json> }
  * { type: 'response', id: 7, ok: false, error: { code: 'bad-params', message: '<sentence>' } }
@@ -47,16 +50,29 @@
  * workspace.close      none → none
  * command.set      { id, pressed?, hidden? } → none
  * state.set        { key, value } → none
+ * files.list       { scope, dir? } → { entries: [{ path, size, mtimeMs, dir }] }: a folder of the package's own
+ * files.read       { scope, path, as?: 'text' | 'base64' } → { text } | { base64 }
+ * files.write      { scope, path, text } | { scope, path, base64 } → none
+ * files.delete     { scope, path } → none
+ * files.url        { scope, path } → { url }: the file as a data: URL
  * session.set      { key, value } → none
- * outputs.open     { id, args? } → none
+ * outputs.open     { id, args?, input? } → none: the Export dialog on an output, input the data it writes from
+ * files.save       { name, mime?, text | base64, filters?: [{ name, extensions }] }
+ *                  → { result: 'saved' | 'downloaded' | 'cancelled' }: a file where the user chooses
+ * clipboard.write  { text } → none
+ * page.print       { html, title?, pdf? } → { result: 'printed' | 'cancelled' | 'saved' | 'closed' }: a document printed alone
  * data.query       { provider, args? } → the provider's answer, or null
  * selection.get    none → [{ shapeId, sub: { type, index }, instanceId }]
  * selection.clear  none → none
- * model.highlight  { entries: [{ shapeId, kind, index, instanceId?, color?, dim? }] } → none
+ * model.highlight  { entries: [{ shapeId, kind: 'face' | 'edge', index, instanceId?, color?, dim? }
+ *                  | { shapeId, kind: 'solid', instanceId?, color?, dim? }] } → none
+ * model.open       { path, exportName? } → none: the tab of a project file the user picked for the workspace
+ * model.resetPose  { instances?: [instanceId] } → none: the assembly on screen back as it opens, what the user dragged undone
  * model.pick       { hint } → { pick: 3 }
  * model.endPick    { pick } → none
  * document.read    none → { text }: the file whose tab opened the workspace
  * document.write   { text } → none: that file's whole text, as the editor saves it
+ * documents.create { id, name, text, open? } → { path }: a new document of one of the package's own kinds
  * parts.pick       { kinds?: ['part', 'assembly'], multiple?, quantities?, hint? }
  *                  → { picked: [{ path, exportName, kind, name, quantity? }] } | null (cancelled)
  * parts.describe   { path, exportName } → { path, exportName, kind, name, package, unit,
@@ -64,22 +80,27 @@
  *                  configurations: [{ name, values }], thumbnail }: of a pick the frame was told
  * parts.picked     none → { picked: [{ path, exportName, kind, name, quantity? }] }: what the workspace may use now
  * parts.forget     { picks?: [{ path, exportName }] } → none: the workspace no longer uses those (left out, any)
- * model.screenshot { width, height, view?, transparent?, fitToModel?, model? } → { png }: a picture of the model on screen,
- *                  or of a model the frame built
+ * model.screenshot { width, height, view?, transparent?, fitToModel?, hide?, focus?, fitTo?: { shapes, margin? }, model? }
+ *                  → { png }: a picture of the model on screen, or of a model the frame built
+ * model.screenshots { width, height, view?, transparent?, fitToModel?, shots: [{ key, hide?, focus?, fitTo? }], model? }
+ *                  → { pictures: [{ key, png } | { key, error }] }: several pictures of the model on screen, or of a model
+ *                  the frame built, in the order of `shots`
  * model.parameters { model? } | none → { file, kind, unit,
  *                  parameters: [{ name, body, value, default, type, min?, max?, step?, options?, multi?, description?, group? }],
  *                  configuration, configurations: [{ name, values }],
  *                  globals: { unit, parameters: [{ file, name, identifier, value, type, derived, min?, … }] } | null }
+ * model.materials  none → { materials: [{ id, name, density, densityUnit, source }] }: the materials table
  * model.build      { model?: { path, exportName }, params?, configuration?, queries?: [{ provider, args? }] }
  *                  → { model: 3 }: a handle at once; the outcome comes as `model-built`
  * model.release    { model } → none
  * data.query       { provider, args?, model } → the answer about a model the frame built, or null
  *
  * show            { args }
- * layout          { stacked }
+ * layout          { stacked, maximized }
  * theme           { name, scheme, vars }
  * command         { id }
  * state           { state }
+ * files-changed   { scope, paths }: files of the package's own folder changed, by anything but this workspace's own write
  * session         { sessionValues }: the model file on screen changed, and these are the workspace's values for it
  * scene           as `init`'s `scene`
  * active-row      { id } | null
@@ -92,6 +113,65 @@
  * model-built     { model, state, … }: how a model the frame asked for was built (see below)
  * model-changed   { model }: a file that model was built from changed on disk
  * ```
+ *
+ * `files.save` hands the user a file the frame made: the desktop's Save
+ * dialog (`saved`, or `cancelled`), a browser's download (`downloaded`,
+ * the most a browser tells). `text` is saved as UTF-8, `base64` as the
+ * bytes it holds; exactly one of them, at most
+ * {@link FRAME_MAX_SAVE_BYTES} either way. `name` is what the dialog
+ * offers, cut to a base name of at most {@link FRAME_FILE_NAME_MAX_CHARS}
+ * characters: no folder, no control character, none a system refuses in
+ * a name. `filters` are the dialog's file types, at most
+ * {@link FRAME_MAX_FILE_FILTERS}, each extension without its dot (`*` for
+ * any); a browser has none. A file that could not be written is `failed`.
+ * `clipboard.write` puts at most {@link FRAME_MAX_CLIPBOARD_BYTES} of text
+ * on the clipboard. Both act only while the workspace's frame has the focus
+ * (the user clicked into it), as `parts.pick` does, and `files.save` one
+ * file at a time for the workspace.
+ *
+ * `page.print` prints a document the frame hands over, at most
+ * {@link FRAME_MAX_PRINT_BYTES}, alone and with its own `@page` rules: the
+ * engine serves it as a page of its own (`/api/print-view`), where none of
+ * its scripts runs, so everything in it is inline. `title` is its title when
+ * it has none, cut to {@link FRAME_PRINT_TITLE_MAX_CHARS} characters. It is
+ * answered when the dialog closes: on the desktop `printed` or `cancelled`,
+ * or with `pdf` a PDF `saved` (or `cancelled`); in a browser, which cannot
+ * tell, `closed` (`pdf` changes nothing there: its dialog offers Save as
+ * PDF). As `files.save`, from a click only, one print at a time for the
+ * workspace; a print that does not start, a dialog open too long, and the
+ * workspace closing end it.
+ *
+ * The `files.*` methods (workspace-improvements-plan 3.1, WP D2) reach the
+ * two folders of the workspace's own package and nothing else: `scope`
+ * `project` is `<project>/data/@scope/name/`, committed with the project;
+ * `user` is `data/@scope/name/` in the FluidCAD folder, shared by every
+ * project on the machine. The frame never names a package: the page asks
+ * for the one the workspace came with. Every path is from that folder, with
+ * forward slashes, at most {@link FRAME_FILE_PATH_MAX_CHARS} characters, of
+ * a data file's type (the server's rules, `PackageData.checkPath`, say
+ * which; a path they refuse is `bad-params`, with their sentence). A file is
+ * at most {@link FRAME_MAX_FILE_BYTES}; past a limit of the folder the
+ * write is `failed`, with the sentence. `files.write` replaces the whole
+ * file, as text (UTF-8) or as `base64`, and makes the folders it needs;
+ * the writes and removals of one file are made one after the other, in the
+ * order asked, and one asked while the frame lived is made even if the
+ * workspace closes meanwhile. `files.list` lists what is directly in `dir`
+ * (the folder itself by default), sorted; a folder that is not there yet
+ * lists empty. `files.url` answers the file as a `data:` URL of its type,
+ * which an `<img>` shows as it is. `files-changed` tells the paths of the
+ * folder that changed on disk, by anything but this workspace's own writes
+ * and removals of the last second: another window, a git pull, another
+ * project in the `user` folder.
+ *
+ * `documents.create` (WP D3) makes a project file of one of the document
+ * kinds the workspace's own package declares (`id`, the kind's plain id):
+ * `<name><suffix>` in the folder of the model on screen (the project's root
+ * with none), numbered before the suffix when the name is taken
+ * (`bench-2.quote.json`), never over another file. `name` is a base name of
+ * at most {@link FRAME_DOCUMENT_NAME_MAX_CHARS} characters; `text` at most
+ * {@link FRAME_MAX_DOCUMENT_BYTES}, and JSON for a `.json` suffix. It answers
+ * the file's path from the project's root; `open: true` then opens its tab,
+ * which opens the kind's workspace on it.
  *
  * `parts.pick` opens the part picker (WP 5.10), and is answered when the
  * user closes it: what they chose, each export once in the order chosen,
@@ -130,6 +210,33 @@
  * background out; `fitToModel` frames the whole model from the user's side
  * (a named view always does). `png` is a `data:image/png;base64,` URL.
  *
+ * `hide`, `focus` and `fitTo` say what a picture is about, by shape ids and
+ * assembly instance ids: the ids a provider answers (a solid's `shape.id`,
+ * an instance's `instanceId`), and the selection and `pick` tell. Each list
+ * holds 1 to {@link FRAME_MAX_PICTURE_IDS} ids. `hide` leaves those out of
+ * the picture; `focus` draws them as they are and everything else faint;
+ * the two are exclusive. `fitTo` frames those shapes from the named view,
+ * or from the user's side, `margin` the frame's size as a multiple of what
+ * they cover ({@link FRAME_FIT_MARGIN_MIN}, flush, to
+ * {@link FRAME_FIT_MARGIN_MAX}; 1.2 left out). With any of the three only
+ * the model's bodies are drawn: no sketch, plane or axis. An id the model
+ * does not hold draws nothing and fails nothing; a `fitTo` none of whose
+ * shapes is in the model is refused (`failed`): there is nothing to frame.
+ * The answer is a picture or that refusal, never a list of the ids the
+ * model holds.
+ *
+ * `model.screenshots` draws up to {@link FRAME_MAX_PICTURES} pictures of
+ * the model on screen, or of a model the frame built (`model`), in one
+ * request: the size, the view and the flags are
+ * the batch's, each side at most {@link FRAME_BATCH_PICTURE_MAX_SIDE}; each
+ * of `shots` gives its own `hide`, `focus` and `fitTo`, and a `key` of the
+ * page's (a string of 1 to {@link FRAME_KEY_MAX_CHARS} characters) its
+ * picture is answered under. They are drawn one after the other, as single
+ * pictures are, and answered once, in the order of `shots`: `{ key, png }`,
+ * or `{ key, error }` for a shot that could not be drawn (nothing to frame,
+ * the answer grown past {@link FRAME_MAX_OUT_BYTES}), the others drawn all
+ * the same.
+ *
  * `model.parameters` reads the parameters of the model on screen as its
  * last render told them: each `param()` of its parts or its assembly with
  * the value the user sees (the active configuration row's, and any value
@@ -142,6 +249,13 @@
  * is null when the server could not list them. With no model on screen,
  * `file` and `kind` are null and the model's lists empty. Nothing is
  * written.
+ *
+ * `model.materials` reads the materials table, what the Properties panel
+ * picks from and `GET /api/materials` answers: FluidCAD's built-ins, the
+ * project's `fluidcad.json` map and the user's own list in Settings
+ * (`source` `builtin`, `project`, `global`), each with its density in the
+ * unit it declares (`densityUnit`, one of `g/cm³`, `kg/m³`, `g/mm³`,
+ * `lbs/in³`). The same table a provider reads as `context.materials`.
  *
  * `model.build` builds a model off screen (`docs/offscreen-models-plan.md`,
  * WP 5.11b.4) without changing anything the user sees: the scene, its
@@ -180,9 +294,11 @@
  * told nothing.
  *
  * A handle is asked as the model on screen is, with `model` added:
- * `model.screenshot` (a picture drawn off screen from the build, from the
- * named `view`, `iso-ftr` when none is named, always framed on the whole
- * model, its background always left out), `model.parameters` (the
+ * `model.screenshot` and `model.screenshots` (pictures drawn off screen
+ * from the build, from the named `view`, `iso-ftr` when none is named,
+ * framed on the whole model or on `fitTo`'s shapes, the background always
+ * left out; `hide`, `focus` and `fitTo` name that build's own shape and
+ * instance ids, the ones its providers answered), `model.parameters` (the
  * parameters and rows with the values the build ran with; `file` the path
  * the frame was told for a picked model, the file on screen's path for the
  * model on screen; `globals` null) and `data.query` (a query named in
@@ -240,13 +356,43 @@ export const FRAME_MAX_DEPTH = 32;
 export const FRAME_MAX_STATE_BYTES = 256 * 1024;
 /** A key of `state.set` and `session.set` is at most this long. */
 export const FRAME_KEY_MAX_CHARS = 128;
+/** A file a workspace keeps (`files.write`) is at most this long, in bytes: the store's own limit (`PackageData.FILE_BYTES`). */
+export const FRAME_MAX_FILE_BYTES = 8 * 1024 * 1024;
+/** A path of a `files.*` method, from the package's folder, is at most this long (`PackageData.PATH_LENGTH`). */
+export const FRAME_FILE_PATH_MAX_CHARS = 200;
+/** The package's two folders a `files.*` method names: the project's, and the person's in the FluidCAD folder. */
+export const FRAME_FILE_SCOPES = Object.freeze(['project', 'user'] as const);
+/** One of {@link FRAME_FILE_SCOPES}. */
+export type FrameFileScope = typeof FRAME_FILE_SCOPES[number];
+
+/** The `name` of `documents.create`, a base name the kind's suffix is put after, is at most this long. */
+export const FRAME_DOCUMENT_NAME_MAX_CHARS = 100;
 
 /** A provider's or an output's id is at most this long. */
 export const FRAME_ID_MAX_CHARS = 128;
 /** The `args` of `data.query` and `outputs.open` as JSON may be this long, in bytes: a query's go to the engine in an address. */
 export const FRAME_MAX_ARGS_BYTES = 4096;
-/** Faces and edges one `model.highlight` may light. */
+/** The `input` of `outputs.open`, the data an output that takes input writes from, as JSON may be this long, in bytes: what the export route takes (`OutputRequests.MAX_INPUT_BYTES`). */
+export const FRAME_MAX_OUTPUT_INPUT_BYTES = 1024 * 1024;
+/** The most a file `files.save` saves holds, in bytes: the text as UTF-8, or what the base64 decodes to. */
+export const FRAME_MAX_SAVE_BYTES = 32 * 1024 * 1024;
+/** The name `files.save` offers is cut to this many characters. */
+export const FRAME_FILE_NAME_MAX_CHARS = 200;
+/** The file types one `files.save` may offer in the Save dialog. */
+export const FRAME_MAX_FILE_FILTERS = 8;
+/** The text `clipboard.write` copies is at most this long, in UTF-8 bytes. */
+export const FRAME_MAX_CLIPBOARD_BYTES = 1024 * 1024;
+/** The document `page.print` prints is at most this long, in UTF-8 bytes: the print view route's cap (`PrintViews.MAX_HTML_BYTES`). */
+export const FRAME_MAX_PRINT_BYTES = 4 * 1024 * 1024;
+/** The title `page.print` gives a document is cut to this many characters: the print view route's cut. */
+export const FRAME_PRINT_TITLE_MAX_CHARS = 200;
+/**
+ * Entries one `model.highlight` may hold: faces, edges and whole solids, a
+ * solid counted once, before the viewport draws it as every face it has.
+ */
 export const FRAME_MAX_HIGHLIGHTS = 2000;
+/** Instance ids one `model.resetPose` may name; left out, it puts every instance back. */
+export const FRAME_MAX_RESET_INSTANCES = 2000;
 /** A pick's hint is cut to this many characters. */
 export const FRAME_HINT_MAX_CHARS = 200;
 /** What the page says to a frame in one answer or one event may be this long as JSON, in bytes; a longer one is not sent. */
@@ -265,6 +411,22 @@ export const FRAME_MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
  */
 export const FRAME_PICTURE_MIN_SIDE = 16;
 export const FRAME_PICTURE_MAX_SIDE = 2048;
+/** The ids one list of a picture (`hide`, `focus`, `fitTo.shapes`) may name: the agent's screenshot's cap (`ScreenshotRequests.MAX_IDS`). */
+export const FRAME_MAX_PICTURE_IDS = 64;
+/**
+ * `fitTo.margin`, the frame's size as a multiple of what its shapes cover:
+ * 1 is flush with the picture's edge (the agent's screenshot's range,
+ * `ScreenshotRequests.MIN_FIT_MARGIN` and `MAX_FIT_MARGIN`).
+ */
+export const FRAME_FIT_MARGIN_MIN = 1;
+export const FRAME_FIT_MARGIN_MAX = 10;
+/**
+ * The pictures one `model.screenshots` may ask for, and the longest side of
+ * each: 64 pictures of 512 by 512 pixels stay inside {@link FRAME_MAX_OUT_BYTES}
+ * as a model's PNGs come out.
+ */
+export const FRAME_MAX_PICTURES = 64;
+export const FRAME_BATCH_PICTURE_MAX_SIDE = 512;
 
 /**
  * The handles of models built off screen one frame may hold
@@ -298,11 +460,15 @@ export const FRAME_VIEW_NAMES = Object.freeze([
 /** One of {@link FRAME_VIEW_NAMES}. */
 export type FrameViewName = typeof FRAME_VIEW_NAMES[number];
 
-/** What a package's workspace may be allowed, beyond drawing in its own frame (plan 2.11, "Permissions"). */
-export type WorkspacePermission = 'scene:read' | 'selection';
+/**
+ * What a package's workspace may be allowed, beyond drawing in its own frame
+ * (plan 2.11, "Permissions"); `files` keeps files of the package's own
+ * (workspace-improvements-plan 3.1).
+ */
+export type WorkspacePermission = 'scene:read' | 'selection' | 'files';
 
-/** Every permission a workspace can hold. */
-export const WORKSPACE_PERMISSIONS: readonly WorkspacePermission[] = ['scene:read', 'selection'];
+/** Every permission a workspace can hold, in the order the user is told them (`PackageContributions.PERMISSIONS`). */
+export const WORKSPACE_PERMISSIONS: readonly WorkspacePermission[] = ['scene:read', 'selection', 'files'];
 
 /**
  * A row of {@link FRAME_METHODS} or {@link FRAME_EVENTS}: the permission it
@@ -318,11 +484,31 @@ export type FrameGate = { permission: WorkspacePermission | null; maxBytes?: num
  * answered `denied` (`FramedWorkspace`, the only reader). No prototype, so a
  * name like `constructor` finds nothing.
  *
+ * The `files.*` methods need `files`: what that permission's sentence
+ * names, the package's own two folders. A file's text, escapes counted, or
+ * its base64 may be twice {@link FRAME_MAX_FILE_BYTES} long as JSON; the
+ * handler holds the file itself to that.
+ *
  * `document.read` and `document.write` need no permission: they reach only
  * the one file whose tab opened the workspace, and are refused for a workspace no
  * document opened. A document's text, escapes counted, may be twice
  * {@link FRAME_MAX_DOCUMENT_BYTES} long as JSON; the handler holds the text
- * itself to that.
+ * itself to that. `documents.create` needs `files` (decision D7): it makes
+ * a new project file, of the package's own kinds only, and replaces none.
+ *
+ * `outputs.open` needs no permission: it opens the Export dialog, where
+ * the user chooses whether a file is written. Its `input`, the data an
+ * output that takes input writes from, is held to
+ * {@link FRAME_MAX_OUTPUT_INPUT_BYTES} by the handler; the row's `maxBytes`
+ * is twice that, room for the rest of the params.
+ *
+ * `files.save`, `clipboard.write` and `page.print` need no permission: the
+ * user chooses where a file goes and whether a document prints, as with a
+ * browser's download and print, and each acts only on a click in the
+ * workspace's page. Their text may be twice its bound as JSON,
+ * escapes counted, and a file's base64 is a third longer than its bytes:
+ * each row's `maxBytes` is twice the bound, which the handler holds the
+ * text or the bytes themselves to.
  *
  * `parts.pick`, `parts.describe`, `parts.picked` and `parts.forget` need no
  * permission either: as with a browser's file dialog, the workspace learns only
@@ -330,9 +516,22 @@ export type FrameGate = { permission: WorkspacePermission | null; maxBytes?: num
  * in the workspace's page or on its title bar, describes and lists only that,
  * and forgets only its own.
  *
- * `model.screenshot` and `model.parameters` need `scene:read`: a picture of
- * the model on screen and its parameters are what that permission's
- * sentence names. Neither changes anything the user sees or keeps.
+ * `model.open` needs no permission either, for the same reason: it opens
+ * the tab of a file the user picked for the workspace (a pick of the project's
+ * own; an installed package's file has no tab), and nothing else, from a
+ * click in the workspace's page as `parts.pick` does.
+ *
+ * `model.resetPose` needs none either: it puts the parts of the assembly on
+ * screen back where the model's own statements and mates put them, which
+ * undoes only what the user dragged in the view and writes nothing, and
+ * it does so from a click in the workspace's page, as `model.open` does. It
+ * is answered alike whether or not the model holds the instances it names.
+ *
+ * `model.screenshot`, `model.screenshots`, `model.parameters` and
+ * `model.materials` need `scene:read`: pictures of the model on screen,
+ * its parameters and the materials its parts name are what that
+ * permission's sentence names. None changes anything the user sees or
+ * keeps.
  *
  * `model.build` and `model.release` need no permission in the table: the
  * gate of a build is per call, by the model it names (the model on screen
@@ -345,22 +544,35 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
   'workspace.close': { permission: null },
   'command.set': { permission: null },
   'state.set': { permission: null },
+  'files.list': { permission: 'files' },
+  'files.read': { permission: 'files' },
+  'files.write': { permission: 'files', maxBytes: 2 * FRAME_MAX_FILE_BYTES },
+  'files.delete': { permission: 'files' },
+  'files.url': { permission: 'files' },
   'session.set': { permission: null },
-  'outputs.open': { permission: null },
+  'outputs.open': { permission: null, maxBytes: 2 * FRAME_MAX_OUTPUT_INPUT_BYTES },
+  'files.save': { permission: null, maxBytes: 2 * FRAME_MAX_SAVE_BYTES },
+  'clipboard.write': { permission: null, maxBytes: 2 * FRAME_MAX_CLIPBOARD_BYTES },
+  'page.print': { permission: null, maxBytes: 2 * FRAME_MAX_PRINT_BYTES },
   'data.query': { permission: 'scene:read' },
   'selection.get': { permission: 'selection' },
   'selection.clear': { permission: 'selection' },
   'model.highlight': { permission: 'selection' },
+  'model.open': { permission: null },
+  'model.resetPose': { permission: null },
   'model.pick': { permission: 'selection' },
   'model.endPick': { permission: 'selection' },
   'document.read': { permission: null },
   'document.write': { permission: null, maxBytes: 2 * FRAME_MAX_DOCUMENT_BYTES },
+  'documents.create': { permission: 'files', maxBytes: 2 * FRAME_MAX_DOCUMENT_BYTES },
   'parts.pick': { permission: null },
   'parts.describe': { permission: null },
   'parts.picked': { permission: null },
   'parts.forget': { permission: null },
   'model.screenshot': { permission: 'scene:read' },
+  'model.screenshots': { permission: 'scene:read' },
   'model.parameters': { permission: 'scene:read' },
+  'model.materials': { permission: 'scene:read' },
   'model.build': { permission: null },
   'model.release': { permission: null },
 } satisfies Record<string, FrameGate>));
@@ -381,10 +593,13 @@ export const FRAME_METHODS: Readonly<Record<string, FrameGate>> = Object.freeze(
  * more than the build did. Asking them under `scene:read` instead would
  * make a picked part's flat pattern need a permission about the screen.
  *
- * These three and no other (a test holds it); written here once, beside
+ * `model.screenshots` is one of them for the same reason: a batch of
+ * pictures of a built model shows no more than its pictures one by one.
+ *
+ * These four and no other (a test holds it); written here once, beside
  * the table it bends.
  */
-export const FRAME_HANDLE_METHODS: readonly string[] = Object.freeze(['data.query', 'model.screenshot', 'model.parameters']);
+export const FRAME_HANDLE_METHODS: readonly string[] = Object.freeze(['data.query', 'model.screenshot', 'model.screenshots', 'model.parameters']);
 
 /**
  * Every event a frame may be told, with the permission it needs: an event
@@ -397,6 +612,8 @@ export const FRAME_EVENTS: Readonly<Record<string, FrameGate>> = Object.freeze(O
   theme: { permission: null },
   command: { permission: null },
   state: { permission: null },
+  // Told only the frames of the package whose folder it is, and never of their own writes.
+  'files-changed': { permission: 'files' },
   session: { permission: null },
   scene: { permission: 'scene:read' },
   'active-row': { permission: 'scene:read' },
@@ -448,7 +665,7 @@ export type FrameInit = {
   workspace: { id: string; title: string };
   permissions: WorkspacePermission[];
   theme: FrameTheme;
-  layout: { stacked: boolean };
+  layout: { stacked: boolean; maximized: boolean };
   /** What the workspace kept for the project, and for the model file on screen. */
   state: Record<string, unknown>;
   sessionValues: Record<string, unknown>;

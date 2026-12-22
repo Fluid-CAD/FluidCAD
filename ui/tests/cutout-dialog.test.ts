@@ -149,7 +149,7 @@ describe('Cut-out — opening from the Sheet Metal menu', () => {
     expect(rig.service.dialogPanel.armedRow).toBe('profile');
     // A sketch's wires are the profile's picks; faces and edges are not.
     expect(rig.channels).toMatchObject({ pickFilter: 'none', pickSketchWires: true });
-    expect(rig.chips('profile')).toEqual(['Last Sketch']);
+    expect(rig.chips('profile')).toEqual(['Sketch 2']);
     expect(rig.labels('through-tabs')).toEqual(['All', 'First']);
     expect(rig.chosen('through-tabs')).toBe('All');
     expect(choicesOf(rig.el('through-tabs')).map(b => b.title)).toEqual([
@@ -248,9 +248,9 @@ describe('Cut-out — a new statement', () => {
   it('takes a sketch from its timeline row or its wires, and refuses a row that is no sketch in its own words', async () => {
     const rig = mount({ objects: scene(true) });
     rig.service.enter();
-    expect(rig.chips('profile')).toEqual(['Last Sketch']);
+    expect(rig.chips('profile')).toEqual(['Sketch 3']);
     expect(rig.service.handleTimelinePick(scene(true)[1])).toBe(true);
-    expect(rig.chips('profile')).toEqual(['Sketch']);
+    expect(rig.chips('profile')).toEqual(['Sketch 2']);
     await preview();
     expect(lastGhost()).toMatchObject({ profile: { filePath: FILE, line: 5 } });
     rig.service.dialogPanel.armRow('profile');
@@ -280,7 +280,7 @@ describe('Cut-out — editing a statement', () => {
     const rig = mount({ objects: [...scene(), cutoutRow(true)] });
     rig.service.enterEdit(TARGET, parsed(), INFO);
     expect(rig.panelText()).toContain('Edit cut-out');
-    expect(rig.chips('profile')).toEqual(['Last Sketch: s']);
+    expect(rig.chips('profile')).toEqual(['s']);
     expect(rig.shownRole('extent-wrap')).toBe(true);
     expect(rig.chosen('extent-tabs')).toBe('Near');
     expect(rig.chosen('through-tabs')).toBe('First');

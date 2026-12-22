@@ -319,7 +319,7 @@ describe('the Fill dialog — picks', () => {
     click(edge(4));
     expect(service.handleSketchPick('outline-wire')).toBe(true);
     click(edge(0, 'br-wire'));
-    expect(chips('boundary')).toEqual(['Picked edge', 'Picked edge', 'Line · Sketch', 'Bridge 1']);
+    expect(chips('boundary')).toEqual(['Edge · Extrude 1', 'Edge · Extrude 2', 'Line · Sketch 1', 'Bridge 1']);
     // A face and a vertex are no boundary piece.
     click(face(2));
     click(vertex(1));
@@ -328,7 +328,7 @@ describe('the Fill dialog — picks', () => {
     expect(panel.armedRow).toBe('boundary');
     // A click on what it holds takes it back off.
     click(edge(4));
-    expect(chips('boundary')).toEqual(['Picked edge', 'Line · Sketch', 'Bridge 1']);
+    expect(chips('boundary')).toEqual(['Edge · Extrude 1', 'Line · Sketch 1', 'Bridge 1']);
   });
 
   it('takes a sketch whole by its timeline row, the line picked before giving way to it, a curve\'s row, and refuses a solid\'s in the row\'s words', () => {
@@ -338,10 +338,10 @@ describe('the Fill dialog — picks', () => {
     expect(message()).toContain('Extrude 2 holds no curve');
     // A line's own row is that line; its sketch's row the whole sketch, which takes the line's place.
     expect(service.handleTimelinePick(rowOf('outline'))).toBe(true);
-    expect(chips('boundary')).toEqual(['Line · Sketch']);
+    expect(chips('boundary')).toEqual(['Line · Sketch 1']);
     expect(service.handleTimelinePick(rowOf('sk'))).toBe(true);
     expect(service.handleTimelinePick(rowOf('br'))).toBe(true);
-    expect(chips('boundary')).toEqual(['Sketch', 'Bridge 1']);
+    expect(chips('boundary')).toEqual(['Sketch 1', 'Bridge 1']);
   });
 
   it('grows Boundary by a rim edge\'s loop on a double-click and by a right-click group, as plain edges', async () => {
@@ -357,7 +357,7 @@ describe('the Fill dialog — picks', () => {
     click(RIM[0]);
     click(RIM[0]);
     await service.handleDoubleClick('tube-surface', RIM[0].sub);
-    expect(chips('boundary')).toEqual(['Picked edge', 'Picked edge', 'Picked edge']);
+    expect(chips('boundary')).toEqual(['Edge · Extrude 1', 'Edge · Extrude 1', 'Edge · Extrude 1']);
 
     service.handleContextMenu('block-solid', edge(4).sub, 10, 10);
     await vi.advanceTimersByTimeAsync(0);
@@ -370,7 +370,7 @@ describe('the Fill dialog — picks', () => {
   it('fills Boundary from edges selected before it opened, all of the selection or none', () => {
     const edges = mount(scene(), { onEnter: () => ({ seed: [edge(4), edge(5), edge(0, 'br-wire')] }) });
     edges.service.enter();
-    expect(edges.chips('boundary')).toEqual(['Picked edge', 'Picked edge', 'Bridge 1']);
+    expect(edges.chips('boundary')).toEqual(['Edge · Extrude 2', 'Edge · Extrude 2', 'Bridge 1']);
     expect(edges.service.dialogPanel.armedRow).toBe('boundary');
 
     // A face among them is nothing a curve row takes: the row opens empty.
@@ -390,7 +390,7 @@ describe('the Fill dialog — picks', () => {
 
     click(face(0, 'tube-surface'));
     click(face(2));
-    expect(chips('adjacent')).toEqual(['Picked face', 'Picked face']);
+    expect(chips('adjacent')).toEqual(['Face · Extrude 1', 'Face · Extrude 2']);
     // An edge is no face, and neither is a whole surface's row.
     click(edge(4));
     expect(service.handleTimelinePick(rowOf('tube'))).toBe(true);
@@ -423,11 +423,11 @@ describe('the Fill dialog — picks', () => {
     click(edge(0, 'br-wire'));
     click(edge(7));
     service.handleSketchPick('outline-wire');
-    expect(chips('guides')).toEqual(['Picked vertex', 'Bridge 1', 'Picked edge', 'Line · Sketch']);
+    expect(chips('guides')).toEqual(['Vertex · Extrude 2', 'Bridge 1', 'Edge · Extrude 2', 'Line · Sketch 1']);
     // A face is no guide; a click on a guide it holds takes it back off.
     click(face(1));
     click(vertex(3));
-    expect(chips('guides')).toEqual(['Bridge 1', 'Picked edge', 'Line · Sketch']);
+    expect(chips('guides')).toEqual(['Bridge 1', 'Edge · Extrude 2', 'Line · Sketch 1']);
   });
 });
 
@@ -528,7 +528,6 @@ describe('the Fill dialog — one curve of a curve object', () => {
   const IC = { kind: 'statement', ...at(11) };
 
   beforeEach(() => {
-    server.routes.set('api/sketch-names', body => ({ names: body.lines.map((line: number) => line === 11 ? 'ic' : null) }));
     server.routes.set('api/feature-ghost', () => SURFACE);
   });
 
@@ -537,7 +536,7 @@ describe('the Fill dialog — one curve of a curve object', () => {
     rig.service.enter();
     await vi.advanceTimersByTimeAsync(0);
     rig.click(edge(0, 'ic-loop'));
-    expect(rig.chips('boundary')).toEqual(['Curve 1 · ic']);
+    expect(rig.chips('boundary')).toEqual(['Curve 1 · Intersection Curve 1']);
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [], wireIds: ['ic-loop'] });
     await vi.advanceTimersByTimeAsync(300);
     expect(sent('api/feature-ghost').at(-1)).toEqual({ feature: 'fill', boundary: [LOOP], continuity: 'g0', adjacent: [], guides: [], op: 'add' });
@@ -552,11 +551,11 @@ describe('the Fill dialog — one curve of a curve object', () => {
     rig.service.enter();
     await vi.advanceTimersByTimeAsync(0);
     rig.click(edge(1, 'ic-run'));
-    expect(rig.chips('boundary')).toEqual(['Curve 2 · ic']);
+    expect(rig.chips('boundary')).toEqual(['Curve 2 · Intersection Curve 1']);
     // A double-click's two clicks toggle the curve; the whole object takes its place either way.
     rig.click(edge(1, 'ic-run'));
     await rig.service.handleDoubleClick('ic-run', edge(1, 'ic-run').sub);
-    expect(rig.chips('boundary')).toEqual(['ic']);
+    expect(rig.chips('boundary')).toEqual(['Intersection Curve 1']);
     expect(rig.highlights.at(-1)).toMatchObject({ wireIds: ['ic-loop', 'ic-run'] });
 
     const row = mount(withIc());
@@ -564,7 +563,7 @@ describe('the Fill dialog — one curve of a curve object', () => {
     await vi.advanceTimersByTimeAsync(0);
     row.click(edge(0, 'ic-loop'));
     expect(row.service.handleTimelinePick(withIc().find(o => o.id === 'ic')!)).toBe(true);
-    expect(row.chips('boundary')).toEqual(['ic']);
+    expect(row.chips('boundary')).toEqual(['Intersection Curve 1']);
     row.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toMatchObject({ boundary: [IC] });
@@ -810,8 +809,8 @@ describe('editing a fill', () => {
     expect(rig.panel().textContent).toContain('Edit fill');
     expect(rig.chosen()).toEqual(['Tangent']);
     expect(rig.adjacentShown()).toBe(true);
-    expect(rig.chips('boundary')).toEqual(['Current: block.endEdges()', 'Current: br']);
-    expect(rig.chips('adjacent')).toEqual(['Current: block.sideFaces()']);
+    expect(rig.chips('boundary')).toEqual(['2 edges · Extrude 2', 'Bridge 1']);
+    expect(rig.chips('adjacent')).toEqual(['2 faces · Extrude 2']);
     expect(rig.chips('guides')).toEqual([]);
     expect(server.bodies('api/feature/sources')).toEqual([{ before: BOUNDARY }]);
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [edge(4), edge(5), face(1), face(3)], wireIds: ['br-wire'] });
@@ -877,7 +876,7 @@ describe('editing a fill', () => {
   it('previews a kept guide point the engine resolved to a vertex, as a picked vertex, and applies the statement untouched', async () => {
     const resolved = { ...SOURCES, guides: [{ kind: 'entities', entities: [{ shapeId: 'block-solid', sub: { type: 'vertex', index: 3 } }] }, { kind: 'sketch', ...at(2) }] };
     const rig = await openEdit({}, resolved);
-    expect(rig.chips('guides')).toEqual(['block.endEdges(0).start()', 'sk']);
+    expect(rig.chips('guides')).toEqual(['Vertex · Extrude 2', 'Sketch 1']);
     expect(server.bodies('api/feature-ghost').at(-1)).toMatchObject({
       feature: 'fill',
       guides: [{ kind: 'vertex', shapeId: 'block-solid', index: 3 }, { kind: 'statement', filePath: FILE, line: 2 }],
@@ -890,7 +889,7 @@ describe('editing a fill', () => {
 
   it('switched to Position, sends the continuity alone: the statement drops its adjacent faces, and the guides stay', async () => {
     const rig = await openEdit({}, SOURCES);
-    expect(rig.chips('guides')).toEqual(['block.endEdges(0).start()', 'sk']);
+    expect(rig.chips('guides')).toEqual(['block.endEdges(0).start()', 'Sketch 1']);
     rig.continuity('Position');
     expect(rig.adjacentShown()).toBe(false);
     rig.apply();
@@ -910,7 +909,7 @@ describe('editing a fill', () => {
     const boundary = await openEdit();
     // A pick starts from what the statement has.
     boundary.click(edge(6));
-    expect(boundary.chips('boundary')).toEqual(['Picked edge', 'Picked edge', 'Bridge 1', 'Picked edge']);
+    expect(boundary.chips('boundary')).toEqual(['Edge · Extrude 2', 'Edge · Extrude 2', 'Bridge 1', 'Edge · Extrude 2']);
     boundary.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toEqual({ ...EDIT, before: BOUNDARY, boundary: [...blockEdges(4, 5), BRIDGE_PICK, ...blockEdges(6)] });
@@ -945,7 +944,7 @@ describe('editing a fill', () => {
 
   it('keeps each guide as written by its place, a point among them, adding a vertex after them and taking one out', async () => {
     const rig = await openEdit({}, SOURCES);
-    expect(rig.chips('guides')).toEqual(['block.endEdges(0).start()', 'sk']);
+    expect(rig.chips('guides')).toEqual(['block.endEdges(0).start()', 'Sketch 1']);
     rig.arm('guides');
     rig.click(vertex(6));
     rig.apply();
@@ -1024,7 +1023,7 @@ describe('editing a fill', () => {
     expect(dialog.id).toBe('fill');
     dialog.enterEdit!(TARGET, PARSED, INFO, rowOf('fl'));
     expect(rig.service.isEditing).toBe(true);
-    expect(rig.chips('boundary')).toEqual(['Current: block.endEdges()', 'Current: br']);
+    expect(rig.chips('boundary')).toEqual(['block.endEdges()', 'br']);
 
     const REASON = 'fill() takes its boundary as arguments — edit it in the source';
     server.routes.set('api/feature/parse', () => ({ error: REASON }));

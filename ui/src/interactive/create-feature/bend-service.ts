@@ -54,7 +54,7 @@ export type BendHooks = FlangeHooks;
  * ({@link toggleKeep}).
  *
  * A timeline double-click on a bend's row reopens it over the statement:
- * the view rolls back to just before it, Lines opens on a "Current" chip a
+ * the view rolls back to just before it, Lines opens on a kept chip a
  * pick replaces, the options as written, and Apply restates them all — a
  * hand-written statement's chains come back in canonical order, its
  * `.rules(…)` and its name as written. The rows, the gestures, editing and

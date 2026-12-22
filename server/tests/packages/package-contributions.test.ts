@@ -206,6 +206,37 @@ describe('PackageContributions.parse: the author\'s block', () => {
       .toBe('whose workspace "sheets" has a "slot" "bottom" that is not one of: split, full');
   });
 
+  it('reads what a split workspace follows, the model or the project, and refuses any other, and one on a full workspace (WP F3)', () => {
+    for (const follows of ['model', 'project']) {
+      const block = nest();
+      block.workspaces[0].follows = follows;
+      const parsed = PackageContributions.parse(block);
+      expect(parsed).toEqual({ contributions: { permissions: block.permissions, workspaces: block.workspaces, commands: block.commands } });
+    }
+    // Left out, nothing is filled in: the workspace follows the model.
+    const plain = PackageContributions.parse(nest());
+    expect('contributions' in plain && plain.contributions.workspaces[0]).not.toHaveProperty('follows');
+    expect(problem((b) => { b.workspaces[0].follows = 'document'; }))
+      .toBe('whose workspace "sheets" has a "follows" "document" that is not one of: model, project');
+    expect(problem((b) => { b.workspaces[0].follows = true; }))
+      .toBe('whose workspace "sheets" has a "follows" true that is not one of: model, project');
+    expect(documentProblem((b) => { b.workspaces[1].follows = 'project'; }))
+      .toBe('whose workspace "report" has a "follows" but sits in the model\'s place ("slot": "full"), which its document\'s tab opens and closes: '
+        + 'only a "split" workspace follows the model or the project');
+  });
+
+  it('read drops a follows it cannot read, and one on a full workspace, and keeps the workspace, which follows the model', () => {
+    const block = withDocuments();
+    block.workspaces[0].follows = 'project';
+    expect(PackageContributions.read(block).workspaces[0].follows).toBe('project');
+    block.workspaces[0].follows = 'document';
+    block.workspaces[1].follows = 'project';
+    const read = PackageContributions.read(block);
+    expect(read.workspaces.map((workspace) => workspace.id)).toEqual(['sheets', 'report']);
+    expect(read.workspaces[0]).not.toHaveProperty('follows');
+    expect(read.workspaces[1]).not.toHaveProperty('follows');
+  });
+
   it('refuses a scenes value other than part and assembly, and a when that is no core fact', () => {
     expect(problem((b) => { b.workspaces[0].scenes = ['part', 'drawing']; }))
       .toBe('whose workspace "sheets" has "scenes" that is not a list of: part, assembly');
@@ -236,6 +267,18 @@ describe('PackageContributions.parse: the author\'s block', () => {
       .toBe('whose workspace "sheets" has a button "labels" whose "toggle" is not true or false');
   });
 
+  it('reads a button that starts hidden, and refuses a "hidden" that is not true or false', () => {
+    const block = nest();
+    block.workspaces[0].commands[1].hidden = true;
+    block.workspaces[0].commands[0].hidden = false;
+    const parsed = PackageContributions.parse(block);
+    expect('contributions' in parsed && parsed.contributions.workspaces[0].commands!.map((button) => button.hidden)).toEqual([false, true]);
+    expect(problem((b) => { b.workspaces[0].commands[1].hidden = 'yes'; }))
+      .toBe('whose workspace "sheets" has a button "labels" whose "hidden" is not true or false');
+    expect(problem((b) => { b.workspaces[0].commands[1].hidden = 1; }))
+      .toBe('whose workspace "sheets" has a button "labels" whose "hidden" is not true or false');
+  });
+
   it('refuses a run that is not one of the two forms, or names a workspace the block does not declare', () => {
     const forms = 'whose command "nest" has a "run" that is not { "workspace": "<workspace id>" } or { "output": "<output id>" }, each with optional "args"';
     expect(problem((b) => { delete b.commands[0].run; })).toBe('whose command "nest" has no "run"');
@@ -254,13 +297,22 @@ describe('PackageContributions.parse: the author\'s block', () => {
 
   it('refuses an unknown permission, and a reserved one as not available yet', () => {
     expect(problem((b) => { b.permissions = ['scene:write']; }))
-      .toBe('whose permission "scene:write" is not one FluidCAD knows (scene:read, selection)');
-    for (const reserved of ['source:write', 'files', 'network']) {
+      .toBe('whose permission "scene:write" is not one FluidCAD knows (scene:read, selection, files)');
+    for (const reserved of ['source:write', 'network']) {
       expect(problem((b) => { b.permissions = ['scene:read', reserved]; }))
         .toBe(`whose permission "${reserved}" is not available in this FluidCAD yet: remove it`);
     }
     expect(problem((b) => { b.permissions = 'scene:read'; })).toBe('whose "permissions" is not a list of strings');
-    expect(PackageContributions.RESERVED_PERMISSIONS).toEqual(['source:write', 'files', 'network']);
+    expect(PackageContributions.RESERVED_PERMISSIONS).toEqual(['source:write', 'network']);
+  });
+
+  it('takes files (WP D2): a package keeps files of its own, and the other two stay reserved', () => {
+    const block = nest();
+    block.permissions = ['files', 'scene:read', 'files'];
+    const parsed = PackageContributions.parse(block);
+    expect('contributions' in parsed && parsed.contributions.permissions).toEqual(['files', 'scene:read']);
+    expect(PackageContributions.PERMISSIONS).toEqual(['scene:read', 'selection', 'files']);
+    expect(PackageContributions.read({ permissions: ['files', 'network', 'source:write'] }).permissions).toEqual(['files']);
   });
 
   it('refuses a block with workbenches as not read yet; documents are read', () => {
@@ -272,11 +324,11 @@ describe('PackageContributions.parse: the author\'s block', () => {
 
   it('refuses a key it does not read, on a workspace, its split, a button and a command, and names the keys that are read', () => {
     expect(problem((b) => { b.workspaces[0].whenMising = 'No flat part.'; }))
-      .toBe('whose workspace "sheets" has a key "whenMising" that is not read (the keys are id, title, entry, slot, scenes, when, whenMissing, icon, split, rail, commands)');
+      .toBe('whose workspace "sheets" has a key "whenMising" that is not read (the keys are id, title, entry, slot, follows, scenes, when, whenMissing, icon, split, rail, commands)');
     expect(problem((b) => { b.workspaces[0].split.stacked = 0.4; }))
       .toBe('whose workspace "sheets" has a "split" key "stacked" that is not read (the keys are ratio, stackedRatio)');
     expect(problem((b) => { b.workspaces[0].commands[0].tooltip = 'Fit'; }))
-      .toBe('whose workspace "sheets" has a button "fit", which has a key "tooltip" that is not read (the keys are id, title, label, icon, toggle, keywords, shortcut, pick)');
+      .toBe('whose workspace "sheets" has a button "fit", which has a key "tooltip" that is not read (the keys are id, title, label, icon, toggle, hidden, keywords, shortcut, pick)');
     expect(problem((b) => { b.commands[0].workspace = 'sheets'; }))
       .toBe('whose command "nest" has a key "workspace" that is not read (the keys are id, title, tip, icon, keywords, context, run, shortcut, toolbar)');
   });
@@ -618,6 +670,14 @@ describe('PackageContributions.read: an installed manifest', () => {
     expect(read.workspaces.map((workspace) => [workspace.id, workspace.when])).toEqual([['sheets', 'sheetMetal'], ['plates', 'plates']]);
   });
 
+  it('reads a button that starts hidden, and drops the workspace of one whose "hidden" is not true or false', () => {
+    const block = nest();
+    block.workspaces[0].commands[1].hidden = true;
+    expect(PackageContributions.read(block).workspaces[0].commands![1]).toEqual({ id: 'labels', title: 'Part labels', icon: 'ui/icons/labels.svg', toggle: true, hidden: true, keywords: ['names'] });
+    block.workspaces[0].commands[1].hidden = 'yes';
+    expect(PackageContributions.read(block).workspaces).toEqual([]);
+  });
+
   it('drops a malformed workspace and keeps the rest', () => {
     const block = nest();
     block.workspaces.push({ id: 'plates', title: 'Plates', entry: '../plates.html' }, { id: 'stock', title: 'Stock', entry: 'ui/stock.html' });
@@ -765,19 +825,33 @@ describe('PackageContributions: what a package\'s workspaces may do, as the user
     expect(PackageContributions.noPermissionSentence(1)).toBe('Its workspace draws in its own frame and reads nothing of the model.');
     expect(PackageContributions.noPermissionSentence(3)).toBe('Its workspaces draw in their own frame and read nothing of the model.');
     // A name this FluidCAD does not know is said, and not granted.
-    expect(PackageContributions.permissionSentence('files', 1)).toBe('Its workspace asks for "files", which this FluidCAD does not know and will not grant.');
+    expect(PackageContributions.permissionSentence('network', 1)).toBe('Its workspace asks for "network", which this FluidCAD does not know and will not grant.');
+  });
+
+  it('words files with the package\'s own folder in the project when the package is known, and says what the workspace cannot read', () => {
+    expect(PackageContributions.permissionSentence('files', 1, '@acme/nest')).toBe(
+      'Its workspace can keep files of its own in this project (data/@acme/nest/) and in your FluidCAD folder. It cannot read your other files.');
+    expect(PackageContributions.permissionSentence('files', 2, '@acme/nest')).toBe(
+      'Its workspaces can keep files of their own in this project (data/@acme/nest/) and in your FluidCAD folder. They cannot read your other files.');
+    // A name that is not a package's is never put in the sentence.
+    for (const name of [undefined, null, '', 'nest', '@acme/nest/../x', '@Acme/Nest', '@acme/nest\n']) {
+      expect(PackageContributions.permissionSentence('files', 1, name as string | null | undefined)).toBe(
+        'Its workspace can keep files of its own in this project (its folder under data/) and in your FluidCAD folder. It cannot read your other files.');
+    }
   });
 
   it('reads a manifest\'s workspaces and the lines of what they may do: the known permissions in the table\'s order, then the unknown ones', () => {
-    const manifest = { workspaces: nest().workspaces, permissions: ['files', 'selection', 'scene:read', 'selection'] };
+    const manifest = { name: '@acme/nest', workspaces: nest().workspaces, permissions: ['network', 'files', 'selection', 'scene:read', 'selection'] };
     expect(PackageContributions.accessOf(manifest)).toEqual({
       workspaces: [{ id: 'sheets', title: 'Cut sheets' }],
       lines: [
         PackageContributions.permissionSentence('scene:read', 1),
         PackageContributions.permissionSentence('selection', 1),
-        PackageContributions.permissionSentence('files', 1),
+        PackageContributions.permissionSentence('files', 1, '@acme/nest'),
+        PackageContributions.permissionSentence('network', 1),
       ],
     });
+    expect(PackageContributions.accessOf(manifest)!.lines[2]).toContain('(data/@acme/nest/)');
   });
 
   it('says the workspaces read nothing when they ask for nothing it grants, and nothing at all of a package without workspaces', () => {

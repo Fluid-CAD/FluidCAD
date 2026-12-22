@@ -27,6 +27,7 @@ import {
   type MateViaEntryBody,
 } from '../assembly-side-refs.ts';
 import { allocateExposeName, makeSynthesisOptionsForFile } from './apply-feature/index.ts';
+import { isPickedSide, makePickedSidePreparer, type MatePickedSideBody } from '../assembly-picked-sides.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { detectKind } from '../file-kind.ts';
 
@@ -104,8 +105,13 @@ function isRelationPayload(v: unknown): v is AssemblyRelationPayload {
  */
 export type MatePayloadBody = {
   type: AssemblyMateType;
-  connectorA?: MateConnectorSideBody;
-  connectorB?: MateConnectorSideBody;
+  /**
+   * A connector side names a connector, or — picked on the model where none
+   * stands — the face or edge and its anchor ({@link MatePickedSideBody}),
+   * which the route turns into a connector before writing the mate.
+   */
+  connectorA?: MateConnectorSideBody | MatePickedSideBody;
+  connectorB?: MateConnectorSideBody | MatePickedSideBody;
   geometryA?: MateGeometrySideBody;
   geometryB?: MateGeometrySideBody;
   frameA?: MateFrameRef;
@@ -128,12 +134,24 @@ function isMatePayload(v: unknown): v is MatePayloadBody {
   }
   // Each side is exactly one of connector-ref or frame-ref; at least one
   // side must be a connector (validateMatePayload words the refusal).
+  const isConnectorSide = (conn: unknown) => isConnectorRef(conn) || isPickedSide(conn);
   const sideOk = (conn: unknown, frame: unknown) =>
-    (isConnectorRef(conn) && frame === undefined)
+    (isConnectorSide(conn) && frame === undefined)
     || (conn === undefined && isFrameRef(frame));
   return sideOk(o.connectorA, o.frameA) && sideOk(o.connectorB, o.frameB)
-    && (isConnectorRef(o.connectorA) || isConnectorRef(o.connectorB))
+    && (isConnectorSide(o.connectorA) || isConnectorSide(o.connectorB))
     && o.geometryA === undefined && o.geometryB === undefined;
+}
+
+/** A refusal's body, naming the connectors a cross-file write already made before it. */
+function withWritten(body: unknown, written: string[]): unknown {
+  if (written.length === 0 || body === null || typeof body !== 'object' || typeof (body as any).reason !== 'string') {
+    return body;
+  }
+  return {
+    ...(body as object),
+    reason: `${(body as any).reason} Already written: ${written.join(', ')} (a retry takes it; without one, delete it from the part).`,
+  };
 }
 
 /**
@@ -240,6 +258,7 @@ export function createAssemblyMateRouter(
   };
 
   const prepareConnectorSides = makeSidePreparer(fluidCadServer, dispatcher);
+  const preparePickedSides = makePickedSidePreparer(fluidCadServer, dispatcher, synthesisOptionsForFile);
 
   router.post('/assembly-mate', async (req, res) => {
     const { filePath, create, edit } = req.body ?? {};
@@ -314,9 +333,36 @@ export function createAssemblyMateRouter(
         ? { create: resolvedPayload, ...exposeCreates }
         : { edit: { ...resolvedPayload, sourceLine: (edit as any).sourceLine }, ...exposeCreates };
     } else {
-      const prepared = await prepareConnectorSides([payload.connectorA, payload.connectorB]);
+      // A side picked on the model becomes a connector side first: the
+      // connector standing on the pick, or one made for it. Every refusal
+      // of either side answers before anything is written.
+      const picked = await preparePickedSides(currentFile, [payload.connectorA, payload.connectorB]);
+      if ('status' in picked) {
+        res.status(picked.status).json(picked.body);
+        return;
+      }
+      // A connector in another file's part can't ride the mate's transform:
+      // each is written to its own file first, like a tangent side's
+      // exposure. A failure part-way names the connectors already written;
+      // a retry finds them standing on the pick and takes them.
+      const written: string[] = [];
+      for (const cross of picked.crossFileCreates) {
+        const sent = await dispatcher.send(cross.spec);
+        if (sent.error) {
+          const partial = written.length > 0
+            ? ` Already written: ${written.join(', ')} (a retry takes it; without one, delete it from the part).`
+            : '';
+          res.status(422).json({
+            success: false,
+            reason: `could not add connector '${cross.name}' to ${basename(cross.file)}: ${sent.error}.${partial}`,
+          });
+          return;
+        }
+        written.push(`connector('${cross.name}') in ${basename(cross.file)}`);
+      }
+      const prepared = await prepareConnectorSides(picked.sides);
       if ('status' in prepared) {
-        res.status(prepared.status).json(prepared.body);
+        res.status(prepared.status).json(withWritten(prepared.body, written));
         return;
       }
       const resolvedPayload = {
@@ -324,9 +370,12 @@ export function createAssemblyMateRouter(
         ...(prepared.resolved[0] !== undefined ? { connectorA: prepared.resolved[0] } : {}),
         ...(prepared.resolved[1] !== undefined ? { connectorB: prepared.resolved[1] } : {}),
       } as AssemblyMatePayload;
+      const connectorCreates = picked.connectorCreates.length > 0
+        ? { connectorCreates: picked.connectorCreates }
+        : {};
       assemblyMate = create !== undefined
-        ? { create: resolvedPayload }
-        : { edit: { ...resolvedPayload, sourceLine: (edit as any).sourceLine } };
+        ? { create: resolvedPayload, ...connectorCreates }
+        : { edit: { ...resolvedPayload, sourceLine: (edit as any).sourceLine }, ...connectorCreates };
     }
 
     const spec: ApplyFeatureEditSpec = {

@@ -86,7 +86,7 @@ Move only places what nothing holds. These are not offered, and clicking one say
 ## Joints
 
 1. Click a mate button on the toolbar: **Fastened**, **Revolute**, **Slider**, **Cylindrical**, **Planar** or **Tangent**. The mate dialog docks on the right with its first connector slot armed; every part connector in the scene is shown as a small triad.
-2. Click a connector triad in the viewport for the first side, then one for the second. The mate is solved as a preview while you adjust it.
+2. Click a connector triad in the viewport for the first side, then one for the second, or click a face or an edge of a part where there is no connector yet (see [Picking a face or an edge](#picking-a-face-or-an-edge)). The mate is solved as a preview while you adjust it.
 3. Set the options — **Flip**, **Rotate**, **Offset**, **Limits** — and click **Apply**. A `mate()` statement is written and the Joints panel gains a row.
 
 | Type | Free motion | Page |
@@ -99,6 +99,36 @@ Move only places what nothing holds. These are not offered, and clicking one say
 | `tangent` | the two surfaces stay in contact | [Tangent](./tangent) |
 
 `mate(type, a, b)` takes two connectors, `instance.connectors.<name>` on each side (a tangent mate takes two exposures, `instance.features.<name>`). The first side is the **driver**: the mate's options are read in its frame.
+
+### Picking a face or an edge
+
+A part does not need a connector before you mate it. With a mate dialog open (any type but Tangent), move over a part: a faint triad appears on the face or edge under the pointer, at the point a click would use.
+
+| Under the pointer | Where the triad stands |
+|-------------------|------------------------|
+| A face | Its centre, Z out of the part |
+| A circular edge | The circle's centre, Z along its axis |
+| An arc | Its centre, or the end nearer the pointer |
+| A straight edge | Its midpoint, or the end nearer the pointer |
+
+Click to take it. The slot reads `Arm · Face center · new`, and the preview solves with that frame straight away. Nothing is written until you click **Apply**, so closing the dialog leaves the part as it was.
+
+On **Apply** the connector is written with the mate:
+
+- **A part of your project** gets the connector in its own file, as the last statement of its body: `connector('c1', e.endFaces().center()).implicit()`. It names the feature that made the face, so it follows the part when its dimensions change.
+- **A part from a package, or a generated part**, cannot be edited. The connector is declared in the assembly file instead, just above the part's first `insert()`: `connector(bearing, 'c1', () => select(face()…).center()).implicit()`. Every instance of that part in this assembly gets it.
+
+If a connector already stands on the point you click, the slot takes that connector and no new one is written. Mating the same face of two instances of one part writes one connector, shared by both.
+
+`.implicit()` marks a connector the dialog made. Delete the mate, or the instance it mated, and the connector is deleted with it once no other mate in the project reads it. To keep one as part of the part's interface, remove `.implicit()` from its statement.
+
+A few picks are not offered yet, and the dialog says so when you click **Apply**:
+
+- a package part that sits inside a sub-assembly, or that a `replicate()` made (pick the same face on the part it copies);
+- a package part built in a different unit than the assembly;
+- a package part the file inserts through a function call (`insert(makeGear(20))`) instead of by name.
+
+In each case, mate to a connector the part already has.
 
 ### Face-to-face
 

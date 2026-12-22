@@ -54,8 +54,29 @@ export const SDK_SINCE = '0.0.45';
  *   their answers, which a package exports from the modules of its
  *   `providers/` folder and the engine loads whenever a project that can
  *   use the package is open.
+ * - 3: what a provider reads of the model: `context.model` and the model a
+ *   `fact` is told (`ProviderModel`, `ProviderPart`, `ProviderInstance`,
+ *   `ProviderOccurrence`), a documented, read-only view of the rendered
+ *   model: its kind and unit, its parts with their files, materials,
+ *   properties and solids, and an assembly's instances, sub-assemblies and
+ *   mates (`model.mates()`: `ProviderMate`, `ProviderMateSide`), and where
+ *   the mates put the instances (`model.solution()`: `ProviderSolution`,
+ *   `ProviderPose`, `ProviderMateState`);
+ *   what the kernel measures them with: `ShapeOps.orientedBox`,
+ *   `ShapeProps` (`volume`, `area`, `centroid`) and `Mesh.of`, in
+ *   `fluidcad/sdk/kernel`; another provider's answer, `context.query(id,
+ *   args)`; and the materials table, `context.materials`
+ *   (`ProviderMaterial`, `ProviderMaterials`). Packing cannot tell from a
+ *   module's exports that a provider reads these, so a package that does
+ *   declares this revision's `minEngine` itself. And outputs that take
+ *   the page's data: `OutputSpec.input` (`input: true`, which lets an
+ *   output leave `from` out) and `OutputContext.input`, the plain JSON a
+ *   request hands it (`outputs.open { id, input }`, `--input`); packing
+ *   tells this one from the output's listing, and holds the package's
+ *   `minEngine` to this revision. What else the SDK gains before the
+ *   release that ships this revision joins it here.
  */
-export const SDK_MINOR = 2;
+export const SDK_MINOR = 3;
 
 /**
  * The first FluidCAD version whose engine speaks {@link SDK_MINOR}: the
@@ -63,11 +84,11 @@ export const SDK_MINOR = 2;
  * Set it to the new engine's version whenever `SDK_MINOR` is bumped, and
  * give the revision its line in {@link SDK_REVISION_SINCE}.
  *
- * For SDK minor 2 it is 0.2.0. Package providers came after the 0.1.0
- * release, and the next release is 0.2.0, the first to load them: the
- * version is set ahead of that release, as {@link WORKSPACE_API_SINCE} is.
+ * For SDK minor 3 it is 0.3.0. The provider model came after the 0.2.0
+ * release, and the next release is 0.3.0, the first to give it: the
+ * version is set ahead of that release, as 0.2.0 was for minor 2.
  */
-export const SDK_MINOR_SINCE = '0.2.0';
+export const SDK_MINOR_SINCE = '0.3.0';
 
 /**
  * The first FluidCAD version of each minor revision of SDK
@@ -75,7 +96,8 @@ export const SDK_MINOR_SINCE = '0.2.0';
  * uses what that revision added may declare. `fluidcad pack` tells which
  * revision a package's code needs from what it exports (a generated
  * definition, `definePart` or `defineAssembly`, needs 1; a provider or an
- * output needs 2) and refuses a `minEngine` below that revision's line.
+ * output needs 2; an output that takes input needs 3) and refuses a
+ * `minEngine` below that revision's line.
  *
  * Add the new revision's line whenever {@link SDK_MINOR} is bumped. A line
  * already here never changes: a package that uses only what an older
@@ -84,7 +106,8 @@ export const SDK_MINOR_SINCE = '0.2.0';
 export const SDK_REVISION_SINCE: Readonly<Record<number, string>> = Object.freeze({
   0: SDK_SINCE,
   1: '0.0.49',
-  2: SDK_MINOR_SINCE,
+  2: '0.2.0',
+  3: SDK_MINOR_SINCE,
 });
 
 /**

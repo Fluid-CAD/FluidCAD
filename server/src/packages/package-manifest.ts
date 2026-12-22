@@ -112,8 +112,10 @@ export type PackageManifestOutput = {
   title: string;
   /** The formats it writes, by file extension. */
   formats: string[];
-  /** The plain id of the package's provider it writes from. */
-  from: string;
+  /** The plain id of the package's provider it writes from; absent for an output that writes from its input alone. */
+  from?: string;
+  /** `true` for an output that takes the data a request hands it (`input: true`): it may leave `from` out. */
+  input?: true;
 };
 
 /**
@@ -262,7 +264,7 @@ export type PackageContents = {
   features: { id: string; exportName: string; module: string }[];
   parts: { exportName: string; name: string; module: string; params: number }[];
   assemblies: { exportName: string; name: string; module: string; params: number }[];
-  /** The parts and assemblies together: a package needs at least one to publish (`no-models`). */
+  /** The parts and assemblies together: a package needs one of them, or a workspace, to publish (`no-models`). */
   models: number;
   /** The author's doc pages, `docs/**\/*.md` in `files` order ({@link PackageLayout.docPagesOf}); empty for a package without `docs/`. */
   docs: string[];
@@ -535,7 +537,8 @@ export class PackageLayout {
    * outputs, as a clause; null when nothing is wrong. Each key it has is a
    * list; each entry has a plain id unique in its list, an export name, and
    * a module that is a provider module the archive ships; an output has a
-   * title, its formats, and writes from one of the package's providers.
+   * title, its formats, and writes from one of the package's providers, or
+   * from no provider when it takes input (`input: true`).
    */
   static providersProblem(manifest: unknown, files: readonly string[]): string | null {
     const record = manifest !== null && typeof manifest === 'object' && !Array.isArray(manifest) ? manifest as Record<string, any> : {};
@@ -571,6 +574,12 @@ export class PackageLayout {
         }
         if (typeof entry.title !== 'string' || !Array.isArray(entry.formats) || !entry.formats.every((format: unknown) => typeof format === 'string')) {
           return `${name} has no title or no formats`;
+        }
+        if (entry.input !== undefined && entry.input !== true) {
+          return `${name}'s input is ${JSON.stringify(entry.input)}, not true`;
+        }
+        if (entry.from === undefined && entry.input === true) {
+          continue;
         }
         if (typeof entry.from !== 'string' || !ids.has(entry.from)) {
           return `${name} writes from ${JSON.stringify(entry.from)}, which is none of the package's providers`;
@@ -723,9 +732,19 @@ export class PackageLayout {
     return `${PackageLayout.UI}/ holds ${PackageLayout.size(bytes)}; it can hold at most ${PackageLayout.size(PackageLayout.UI_BYTES)}.`;
   }
 
-  /** The parts and assemblies a manifest lists: what H6's `no-models` preflight counts. */
+  /** The parts and assemblies a manifest lists: what the hub's `modelsPerVersion` caps. */
   static modelCount(manifest: Pick<PackageManifest, 'parts'>): number {
     return manifest.parts.length;
+  }
+
+  /**
+   * Whether the hub has something to show for the package: a part or an
+   * assembly, or a workspace. A package with neither (features or
+   * providers alone) still packs, but `fluidcad publish` refuses it
+   * (`no-models`), and so does the hub.
+   */
+  static hasModelOrWorkspace(manifest: Pick<PackageManifest, 'parts'> & Partial<Pick<PackageManifest, 'workspaces'>>): boolean {
+    return PackageLayout.modelCount(manifest) > 0 || PackageContributions.read(manifest).workspaces.length > 0;
   }
 
   /** A manifest's entries by folder: features, parts, assemblies, each in manifest order, the doc pages, the workspaces and the kinds of document. */
@@ -758,9 +777,10 @@ export class PackageLayout {
   /**
    * Bytes for a sentence, in the units the caps are written in: `300 KB`,
    * `2.4 MB`. Rounded up to a tenth, so a file one byte over a cap never
-   * reads as the cap itself.
+   * reads as the cap itself. The package data store's limits read the same
+   * (`PackageData`).
    */
-  private static size(bytes: number): string {
+  static size(bytes: number): string {
     const [value, unit] = bytes >= 1024 * 1024 ? [bytes / (1024 * 1024), 'MB'] : [bytes / 1024, 'KB'];
     const tenths = Math.ceil(value * 10) / 10;
     return `${Number.isInteger(tenths) ? tenths : tenths.toFixed(1)} ${unit}`;

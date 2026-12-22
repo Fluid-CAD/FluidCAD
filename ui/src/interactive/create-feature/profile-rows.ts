@@ -9,11 +9,11 @@ import { expandDoubleClick } from '../pick-expansion';
 import type { PickSlotChip } from '../pick-slot';
 import type { CurvePickTarget } from './curve-pick-gestures';
 import {
-  curveEntities, OperandOptions, pickSource, type OperandHighlight, type OperandOption, type ScenePick, type StatementPick,
+  curveEntities, OperandOptions, type OperandHighlight, type OperandOption, type ScenePick, type StatementPick,
 } from './operand-options';
 import type { ResultKind } from './panel-controls';
+import { PickChips } from './pick-chips';
 import type { PickOutcome } from './schema/schema-pickers';
-import { sourceChip } from './sketch-profiles';
 
 /**
  * One profile of an ordered list, one argument of the statement each: a
@@ -27,7 +27,7 @@ type ProfileRow =
   | StatementPick
   | { kind: 'face'; entity: SelectedEntity }
   | { kind: 'edges'; entities: SelectedEntity[] }
-  | { kind: 'kept'; sourceIndex: number; label: string };
+  | { kind: 'kept'; sourceIndex: number; text: string };
 
 /** Whether a profile is a closed loop, one open curve, or neither as far as the scene can tell. */
 export type ProfileClosure = 'closed' | 'open' | null;
@@ -46,11 +46,10 @@ export type ProfileKind = 'faces' | 'whole' | 'curves' | null;
  * What the profile rows tell their dialog: the rows moved (`order[i]` is
  * the old place of row `i`, -1 for a new one) — not on a fresh start,
  * {@link ProfileRows.reset} or {@link ProfileRows.seedKeep}, which the
- * dialog makes itself — and the labels changed.
+ * dialog makes itself.
  */
 export type ProfileRowsHooks = {
   onRemap?: (order: number[]) => void;
-  onRelabel?: () => void;
 };
 
 /** What Apply is told of a kept row in a create request: there is no statement to keep it from. */
@@ -146,7 +145,7 @@ export class ProfileRows implements CurvePickTarget {
     this.seeded = texts.length;
     this.keepSources = [];
     this.picksEntities = false;
-    this.setRows(texts.map((label, sourceIndex): ProfileRow => ({ kind: 'kept', sourceIndex, label })), { fresh: true });
+    this.setRows(texts.map((text, sourceIndex): ProfileRow => ({ kind: 'kept', sourceIndex, text })), { fresh: true });
   }
 
   /** Edit mode: what the engine resolved each of the statement's arguments to, in the order written. */
@@ -185,7 +184,6 @@ export class ProfileRows implements CurvePickTarget {
       dropped[row.kind === 'face' ? 'faces' : 'edges'] = true;
       return false;
     }));
-    void this.relabel();
     return dropped;
   }
 
@@ -364,19 +362,26 @@ export class ProfileRows implements CurvePickTarget {
   // Reading the rows
   // -------------------------------------------------------------------------
 
-  /** The rows as chips, in argument order: a statement's own label and its line (one curve's `Curve 2 · ic`), a face or edges as picked, a kept argument as written. */
+  /**
+   * The rows as chips, in argument order: a statement by its feature's name
+   * and its line (one curve's `Curve 2 · Intersection 1`), a face or edges
+   * as what they are on the feature they are on, and a kept argument as a
+   * pick of what it resolved to would read — as written where the scene
+   * cannot name it.
+   */
   chips(): PickSlotChip[] {
+    const scene = this.catalogue.sceneObjects;
     return this.rows.map(row => {
       if (ProfileRows.isStatement(row)) {
-        return sourceChip(pickSource(row));
+        return this.catalogue.chip(row);
       }
       if (row.kind === 'face') {
-        return { label: 'Picked face' };
+        return PickChips.entity(row.entity, scene);
       }
       if (row.kind === 'edges') {
-        return { label: row.entities.length === 1 ? 'Picked edge' : `Picked edges (${row.entities.length})` };
+        return PickChips.entities(row.entities, scene);
       }
-      return { label: row.label };
+      return PickChips.own(row.text, this.catalogue.chipOfAll(this.picksOf(row) ?? []));
     });
   }
 
@@ -570,20 +575,6 @@ export class ProfileRows implements CurvePickTarget {
     if (!opts.fresh) {
       this.hooks.onRemap?.(order);
     }
-  }
-
-  /** Name the options after their variables; the rows re-find theirs, and the dialog repaints. */
-  private async relabel(): Promise<void> {
-    if (!await this.catalogue.relabel()) {
-      return;
-    }
-    for (const row of this.rows) {
-      if (ProfileRows.isStatement(row)) {
-        Object.assign(row, this.catalogue.pickLike(row) ?? {});
-      }
-    }
-    this.revisions++;
-    this.hooks.onRelabel?.();
   }
 
   /** The rows a selection was read as, in place of any, unless a single profile is not to be taken. */

@@ -4,6 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { PackageArchive, PackageArchiveError } from '../../src/packages/package-archive.ts';
+import { PackageLayout } from '../../src/packages/package-manifest.ts';
 import { PackageName } from '../../src/packages/package-name.ts';
 import { TreeHash } from '../../src/packages/tree-hash.ts';
 
@@ -139,6 +140,22 @@ describe('package conformance fixtures', () => {
         expect({ file, verdict: err.code }).toEqual({ file, verdict: verdict.verdict });
       }
     }
+  });
+
+  it('refuse features alone at the hub (no-models), and take features with a workspace and no model on both sides, its files permission included', async () => {
+    const { archives } = readJson<Expected>(path.join(KEPT, 'expected.json'));
+    expect(archives['no-models.fluidpkg']).toMatchObject({ verdict: 'ok', hub: 'no-models' });
+    expect(archives['workspace-only.fluidpkg']).toMatchObject({ verdict: 'ok', hub: 'ok' });
+    const root = path.join(scratch, 'workspace-only-root');
+    fs.mkdirSync(root, { recursive: true });
+    const inspection = await PackageArchive.inspect(fs.readFileSync(path.join(out, 'archives', 'workspace-only.fluidpkg')), { root, engineVersion: '0.2.0' });
+    PackageArchive.discard(inspection.token);
+    const { manifest } = inspection;
+    expect(manifest.parts).toEqual([]);
+    expect(manifest.permissions).toEqual(['scene:read', 'files']);
+    expect(manifest.workspaces).toEqual([{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'full' }]);
+    expect(manifest.files.filter((f) => f.startsWith('ui/'))).toEqual(['ui/sheets.html']);
+    expect(PackageLayout.hasModelOrWorkspace(manifest)).toBe(true);
   });
 
   it('carry docs/ in the valid package, and the archives the hub refuses for docs/ (package-docs DOC6)', () => {

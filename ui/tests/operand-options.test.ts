@@ -160,13 +160,10 @@ describe('OperandOptions — one curve of a curve object', () => {
     expect(options.resolve({ kind: 'entities', entities: [run(0)] })).toEqual([{ kind: 'entity', entity: run(0) }]);
   });
 
-  it('names the curve after the variable the object is bound to', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
-      const body = JSON.parse(init.body as string);
-      return { ok: true, json: async () => ({ names: body.lines.map((at: number) => at === 6 ? 'ic' : null) }) };
-    }));
+  it('names the curve after the feature that made the object', () => {
     const options = catalogue();
-    expect(await options.relabel()).toBe(true);
-    expect(curveOf(options.pickOfClick('ic-run', edge(0), false)).label).toBe('Curve 2 · ic');
+    const pick = curveOf(options.pickOfClick('ic-run', edge(0), false));
+    expect(pick.label).toBe(`Curve 2 · ${pick.option.label}`);
+    expect(options.chip(pick)).toMatchObject({ label: pick.label, line: pick.option.line });
   });
 });

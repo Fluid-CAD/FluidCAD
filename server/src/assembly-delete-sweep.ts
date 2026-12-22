@@ -21,6 +21,7 @@ import {
 } from './assembly-chain-tools.ts';
 import { parseReplicateAt, renderReplicateStatement, type ParsedReplicate } from './assembly-replicate-edit.ts';
 import { isFollowCopyForm } from './apply-feature-edit/features/copy.ts';
+import { DeclaredImplicitConnectors } from './implicit-connectors.ts';
 
 /**
  * The timeline / parts-panel / joints-panel / connectors-rail "Delete" for
@@ -38,6 +39,9 @@ import { isFollowCopyForm } from './apply-feature-edit/features/copy.ts';
  * - deleting a `mate()` drops the column its outer side occupied from every
  *   replicate of the seed it touched (targets and rows); a replicate left with
  *   no column would only stack coincident copies on the seed, so it is removed;
+ * - whatever the removal takes, a connector a mate dialog declared in this
+ *   file (`connector(def, 'name', () => …).implicit()`) that nothing reads
+ *   afterwards goes too ({@link DeclaredImplicitConnectors});
  * - deleting a `connector()` bound to a name deletes what names it — mates,
  *   replicate cells, and the `copy()` statements that copy it or turn around
  *   it — and deleting a `copy()` deletes what calls `.instance()` on one of
@@ -48,6 +52,17 @@ import { isFollowCopyForm } from './apply-feature-edit/features/copy.ts';
  * = mate(…)` used elsewhere) stay theirs to resolve.
  */
 export async function removeStatementWithAssemblySweep(
+  code: string,
+  sourceLine: number,
+): Promise<CodeEditResult> {
+  const removed = await removeWithReferenceSweep(code, sourceLine);
+  // A connector a mate dialog declared for a part this file cannot edit
+  // goes with the last statement that read it — the mate just removed, or
+  // one swept with an instance.
+  return { ...removed, newCode: await DeclaredImplicitConnectors.sweep(removed.newCode) };
+}
+
+async function removeWithReferenceSweep(
   code: string,
   sourceLine: number,
 ): Promise<CodeEditResult> {

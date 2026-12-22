@@ -27,7 +27,7 @@ import { FakeSelectionServer } from './fixtures/fake-selection-server';
 // its sign the side, zero a copy. The surface previews as a surface, and the
 // engine's refusal reads in the dialog. A timeline double-click on an
 // offset-surface row reopens it on the statement, one kept chip per face
-// argument — "Current: last selection" for a statement that names none —,
+// argument — "Last selection" for a statement that names none —,
 // and Apply sends only what changed. The old face Offset tool, its toolbar
 // group and its Quick Find entry are gone. The dialog talks to a stubbed
 // network (FakeSelectionServer): the shared worker would bind it to another
@@ -337,21 +337,21 @@ describe('the Offset surface dialog — picks', () => {
 
     click(face(0, 'sheet-surface'));
     click(face(2));
-    expect(chips()).toEqual(['Extrude 1', 'Picked face']);
+    expect(chips()).toEqual(['Extrude 1', 'Face · Extrude 2']);
     // An edge is no face; the row stays armed for more.
     click(edge(4));
-    expect(chips()).toEqual(['Extrude 1', 'Picked face']);
+    expect(chips()).toEqual(['Extrude 1', 'Face · Extrude 2']);
     expect(panel.armedRow).toBe('faces');
     // A click on what it holds takes it back off.
     click(face(1, 'sheet-surface'));
-    expect(chips()).toEqual(['Picked face']);
+    expect(chips()).toEqual(['Face · Extrude 2']);
   });
 
   it('takes a face of a surface of several faces as that face, and sends it as a face', async () => {
     const rig = mount(scene().map(o => o.id === 'wing' ? { ...o, sceneShapes: [{ ...o.sceneShapes[0], faceVertices: [[0], [1], [2]] }] } : o));
     rig.service.enter();
     rig.click(face(1, 'wing-surface'));
-    expect(rig.chips()).toEqual(['Picked face']);
+    expect(rig.chips()).toEqual(['Face · Load 1']);
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toMatchObject({ faces: [{ kind: 'face', shapeId: 'wing-surface', index: 1 }] });
@@ -386,7 +386,7 @@ describe('the Offset surface dialog — picks', () => {
   it('fills Faces from a selection made before it opened, all of it or none', () => {
     const faces = mount(scene(), { onEnter: () => ({ seed: [face(0, 'sheet-surface'), face(2), face(3)] }) });
     faces.service.enter();
-    expect(faces.chips()).toEqual(['Extrude 1', 'Picked face', 'Picked face']);
+    expect(faces.chips()).toEqual(['Extrude 1', 'Face · Extrude 2', 'Face · Extrude 2']);
 
     // An edge among them is nothing a surface row takes: the row opens empty.
     const mixed = mount(scene(), { onEnter: () => ({ seed: [face(2), edge(4)] }) });
@@ -567,7 +567,7 @@ describe('editing an offset surface', () => {
   it('reopens on one kept chip per face argument and the distance as written, previewing the faces as they were', async () => {
     const rig = await openEdit();
     expect(rig.panel().textContent).toContain('Edit offset surface');
-    expect(rig.chips()).toEqual(['sheet', 'block.sideFaces()']);
+    expect(rig.chips()).toEqual(['Extrude 1', '2 faces · Extrude 2']);
     expect(rig.distanceInput().value).toBe('2');
     expect(server.bodies('api/feature/sources')).toEqual([{ before: BOUNDARY }]);
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [face(1), face(3)], shapeIds: ['sheet-surface'] });
@@ -606,7 +606,7 @@ describe('editing an offset surface', () => {
     const rig = await openEdit();
     rig.remove(0);
     rig.click(face(0, 'wing-surface'));
-    expect(rig.chips()).toEqual(['block.sideFaces()', 'Load 1']);
+    expect(rig.chips()).toEqual(['2 faces · Extrude 2', 'Load 1']);
     await vi.advanceTimersByTimeAsync(300);
     expect(sent('api/feature-ghost').at(-1)).toMatchObject({
       faces: [...blockFaces(1, 3), { kind: 'statement', filePath: FILE, line: 6 }],
@@ -634,9 +634,9 @@ describe('editing an offset surface', () => {
     const NONE = { facesTexts: [], facesRefs: [], facesArg: '' };
     const SELECTION_SOURCES = { ok: true, feature: 'offset-surface', faces: [{ kind: 'entities', entities: [face(1), face(2)] }] };
 
-    it('reopens on "Current: last selection", lit and previewed as the selection, and keeps it on Apply', async () => {
+    it('reopens on "Last selection", lit and previewed as the selection, and keeps it on Apply', async () => {
       const rig = await openEdit(NONE, SELECTION_SOURCES);
-      expect(rig.chips()).toEqual(['Current: last selection']);
+      expect(rig.chips()).toEqual(['Last selection']);
       expect(rig.highlights.at(-1)).toMatchObject({ entities: [face(1), face(2)] });
       expect(server.bodies('api/feature-ghost').at(-1)).toMatchObject({ faces: blockFaces(1, 2), exclude: EXCLUDE });
 
@@ -651,7 +651,7 @@ describe('editing an offset surface', () => {
     it('starts a pick from the selection, and sends the faces as picks once the user changed them', async () => {
       const rig = await openEdit(NONE, SELECTION_SOURCES);
       rig.click(face(3));
-      expect(rig.chips()).toEqual(['Picked face', 'Picked face', 'Picked face']);
+      expect(rig.chips()).toEqual(['Face · Extrude 2', 'Face · Extrude 2', 'Face · Extrude 2']);
       rig.apply();
       await vi.advanceTimersByTimeAsync(0);
       expect(applies().at(-1)).toEqual({ ...EDIT, before: BOUNDARY, faces: blockFaces(1, 2, 3) });

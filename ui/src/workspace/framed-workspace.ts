@@ -1,16 +1,22 @@
+import type { DeliveryResult, DesktopFileFilter } from '../desktop';
 import type { LiveHighlightEntry } from '../scene/live-highlight';
 import type { GlobalParamsSnapshot, SceneObjectRender, SubSelection, UIConfigurations, UIParamDefinition } from '../types';
 import {
-  FRAME_API_VERSION, FRAME_EVENTS, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS, FRAME_KEY_MAX_CHARS,
-  FRAME_MAX_ARGS_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_HIGHLIGHTS, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS,
-  FRAME_MAX_MODEL_QUERIES, FRAME_MAX_MODELS, FRAME_MAX_OUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_REQUESTS_PER_SECOND, FRAME_MAX_STATE_BYTES,
-  FRAME_MAX_WAITING_MODELS, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_MODEL_NAME_MAX_CHARS, FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE,
+  FRAME_API_VERSION, FRAME_BATCH_PICTURE_MAX_SIDE, FRAME_DOCUMENT_NAME_MAX_CHARS, FRAME_EVENTS, FRAME_FILE_NAME_MAX_CHARS, FRAME_FILE_PATH_MAX_CHARS,
+  FRAME_FILE_SCOPES, FRAME_FIT_MARGIN_MAX, FRAME_FIT_MARGIN_MIN, FRAME_HANDLE_METHODS, FRAME_HELLO_TIMEOUT_MS, FRAME_HINT_MAX_CHARS, FRAME_ID_MAX_CHARS,
+  FRAME_KEY_MAX_CHARS, FRAME_MAX_ARGS_BYTES, FRAME_MAX_CLIPBOARD_BYTES, FRAME_MAX_DOCUMENT_BYTES, FRAME_MAX_FILE_BYTES, FRAME_MAX_FILE_FILTERS,
+  FRAME_MAX_HIGHLIGHTS, FRAME_MAX_RESET_INSTANCES, FRAME_MAX_MESSAGE_BYTES, FRAME_MAX_MODEL_ERRORS, FRAME_MAX_MODEL_PARAMS, FRAME_MAX_MODEL_QUERIES, FRAME_MAX_MODELS,
+  FRAME_MAX_OUT_BYTES, FRAME_MAX_OUTPUT_INPUT_BYTES, FRAME_MAX_PENDING, FRAME_MAX_PICTURE_IDS, FRAME_MAX_PICTURES, FRAME_MAX_PRINT_BYTES, FRAME_MAX_REQUESTS_PER_SECOND,
+  FRAME_MAX_SAVE_BYTES, FRAME_MAX_STATE_BYTES, FRAME_MAX_WAITING_MODELS, FRAME_MESSAGE_MAX_CHARS, FRAME_METHODS, FRAME_MODEL_NAME_MAX_CHARS,
+  FRAME_PICTURE_MAX_SIDE, FRAME_PICTURE_MIN_SIDE, FRAME_PRINT_TITLE_MAX_CHARS,
   FRAME_VIEW_NAMES, FrameJson, WORKSPACE_PERMISSIONS,
-  type FrameErrorCode, type FrameInit, type FrameRequest, type FrameScene, type FrameTheme, type FrameViewName, type WorkspacePermission,
+  type FrameErrorCode, type FrameFileScope, type FrameInit, type FrameRequest, type FrameScene, type FrameTheme, type FrameViewName,
+  type WorkspacePermission,
 } from './frame-bridge';
 import { FrameErrors } from './frame-errors';
 import { FrameThemes } from './frame-theme';
 import type { ModelBuild, ModelBuildOutcome, ModelBuildParameters, ModelBuildQuery, ModelParamValue } from './model-builds';
+import type { PrintOutcome, PrintRequest } from './print-host';
 import type {
   WorkspaceContext, WorkspaceInstance, WorkspaceLayout, WorkspaceModelRequest, WorkspaceModule, WorkspacePickSession, WorkspaceSceneKind, WorkspaceSceneRender, WorkspaceSelection,
 } from './workspace';
@@ -32,9 +38,62 @@ export type FramedWorkspaceDocuments = {
 };
 
 /**
+ * What a picture is about, as `model.screenshot` (or one shot of
+ * `model.screenshots`) named it and the workspace checked it: shape and
+ * instance ids, at most {@link FRAME_MAX_PICTURE_IDS} a list. `hide` and
+ * `focus` are empty when not given, and never both given; `fitTo` null when
+ * not given, its `margin` null for the default.
+ */
+export type FramedWorkspacePictureTargets = {
+  hide: string[];
+  focus: string[];
+  fitTo: { shapes: string[]; margin: number | null } | null;
+};
+
+/**
+ * How the page makes documents of the kinds the workspace's own package
+ * declares (`documents.create`, WP D3), bound to that package as
+ * {@link FramedWorkspacePackageData} is: the frame names a kind by its plain
+ * id, never a package.
+ */
+export type FramedWorkspaceNewDocuments = {
+  /** The suffix of the package's own document kind `id` (`quote` → `.quote.json`); null when it declares none such, or the page does not use it. */
+  suffixOf(id: string): string | null;
+  /**
+   * Make the file at `path`, from the project's root, holding `text`:
+   * numbered before its suffix when the name is taken
+   * (`bench-2.quote.json`), never over another file. Resolves to the file
+   * made; rejects with a sentence the frame is told.
+   */
+  create(path: string, text: string): Promise<{ path: string; absPath: string }>;
+  /** Open the file's tab and make it active, as the file list does: its kind's workspace opens on it. */
+  open(absPath: string): void;
+};
+
+/** One entry of a folder of the package's own, as the page reads it: a path from the package's folder. */
+export type FramedWorkspaceFileEntry = { path: string; size: number; mtimeMs: number; dir: boolean };
+
+/**
+ * How the page reaches the two folders of the workspace's own package
+ * (`files.*`, WP D2): the package data routes (`/api/package-data/…`),
+ * with the package already bound, so the frame never names one. Paths are
+ * from the package's folder. Each rejects with an Error whose message is the
+ * sentence the frame is told; one whose `code` is `bad-path` or
+ * `bad-request` is params the store refused, told as `bad-params`.
+ */
+export type FramedWorkspacePackageData = {
+  list(scope: FrameFileScope, dir: string): Promise<readonly FramedWorkspaceFileEntry[]>;
+  /** The file's bytes as `text` (UTF-8) or `base64`, and its type, `image/png`. */
+  read(scope: FrameFileScope, path: string, as: 'text' | 'base64'): Promise<{ type: string; text?: string; base64?: string }>;
+  /** Replaces the whole file, or makes it, with the folders it needs. */
+  write(scope: FrameFileScope, path: string, content: { text: string } | { base64: string }): Promise<void>;
+  remove(scope: FrameFileScope, path: string): Promise<void>;
+};
+
+/**
  * A picture of the model on screen, as `model.screenshot` asked for it and
  * the workspace checked it: whole pixels within the bridge's limits, a named
- * view or null for the user's own.
+ * view or null for the user's own, and what it is about.
  */
 export type FramedWorkspacePicture = {
   width: number;
@@ -42,7 +101,7 @@ export type FramedWorkspacePicture = {
   view: FrameViewName | null;
   transparent: boolean;
   fitToModel: boolean;
-};
+} & FramedWorkspacePictureTargets;
 
 /**
  * The parameters of the model on screen as the page holds them, for
@@ -72,10 +131,18 @@ export type FramedWorkspaceModel = {
   /**
    * A PNG of the model on screen as a `data:image/png;base64,` URL, drawn
    * off screen as an agent's screenshot is, the user's camera and view left
-   * exactly as they were.
+   * exactly as they were. With `hide`, `focus` or `fitTo`, only the model's
+   * bodies are drawn, and an id the model does not hold is passed over.
+   * Null when `fitTo` names shapes none of which the model draws: there is
+   * nothing to frame.
    */
-  picture(request: FramedWorkspacePicture): Promise<string>;
+  picture(request: FramedWorkspacePicture): Promise<string | null>;
   parameters(): Promise<FramedWorkspaceParameters>;
+  /**
+   * The materials table, as `GET /api/materials` answers it: the built-ins,
+   * the project's and the user's own. Absent, `model.materials` is refused.
+   */
+  materials?(): Promise<readonly unknown[]>;
 };
 
 /** What a framed workspace needs of the page. */
@@ -92,6 +159,12 @@ export type FramedWorkspaceDeps = {
    * never told an absolute path.
    */
   relativePath(absPath: string): string | null;
+  /**
+   * The model file on screen, absolute; null with none. What the frame is
+   * told the scene's file is when the render names none: an assembly's
+   * scene has no part rows, and so no render.
+   */
+  sceneFile(): string | null;
   /** The kind of scene on screen; null when there is none. */
   sceneKind(): WorkspaceSceneKind | null;
   /** The facts the engine told of the scene on screen; null when it told none. */
@@ -102,8 +175,32 @@ export type FramedWorkspaceDeps = {
    * press is never told to the frame, and `command.set` cannot change it.
    */
   reload?: string;
+  /**
+   * Hands the user a file `files.save` made, as the Export dialog does
+   * (`deliverFile`): the desktop's Save dialog, a browser's download.
+   * Absent, `files.save` is refused.
+   */
+  deliver?(blob: Blob, name: string, filters: DesktopFileFilter[]): Promise<DeliveryResult>;
+  /** Puts text on the clipboard from the app's page (`navigator.clipboard.writeText`); absent, `clipboard.write` is refused. */
+  copyText?(text: string): Promise<void>;
+  /**
+   * Prints a document `page.print` handed over, alone (`PrintHost`):
+   * resolves when its dialog closed, rejects with a sentence; `signal`
+   * aborts it when the workspace closes. Absent, `page.print` is refused.
+   */
+  print?(request: PrintRequest, signal: AbortSignal): Promise<PrintOutcome>;
   /** Reading and writing the workspace's document; absent, `document.read` and `document.write` are refused. */
   documents?: FramedWorkspaceDocuments;
+  /**
+   * The folders of the workspace's own package (WP D2), for a workspace granted
+   * `files`; absent, every `files.*` method is refused.
+   */
+  data?: FramedWorkspacePackageData;
+  /**
+   * Making documents of the package's own kinds (WP D3), for a workspace
+   * granted `files`; absent, `documents.create` is refused.
+   */
+  newDocuments?: FramedWorkspaceNewDocuments;
   /**
    * The part picker and the descriptions of picks (WP 5.10); absent,
    * `parts.pick` and `parts.describe` are refused and a title bar button
@@ -119,6 +216,22 @@ export type FramedWorkspaceDeps = {
    */
   picks?: WorkspacePicks;
   /**
+   * Opens a model file's tab, as Quick Open does (WP F2): the file of a pick
+   * of the project's own, absolute (never told to the frame). Resolves once
+   * the tab is on its way; rejects with a sentence the frame is told.
+   * Absent, `model.open` is refused.
+   */
+  openModel?(absPath: string): Promise<void>;
+  /**
+   * Puts the instances of the assembly on screen back where its last
+   * render placed them and solves again: the configuration the model opens
+   * in, what the user dragged in the view undone. `instances` are the ones
+   * to put back, by id, those the model does not hold passed over; null,
+   * all of them. `'none'` when no assembly is on screen, `'busy'` while the
+   * user is dragging a part. Absent, `model.resetPose` is refused.
+   */
+  resetPose?(instances: readonly string[] | null): 'reset' | 'none' | 'busy';
+  /**
    * The title bar buttons that open the part picker, by id, with what each
    * asks for: the manifest's `pick`, read leniently
    * ({@link FramedWorkspace.buttonPickOf}). A press of one opens the picker
@@ -126,8 +239,9 @@ export type FramedWorkspaceDeps = {
    */
   pickButtons?: Readonly<Record<string, unknown>>;
   /**
-   * Pictures and parameters of the model on screen (WP 5.11a); absent,
-   * `model.screenshot` and `model.parameters` are refused.
+   * Pictures and parameters of the model on screen (WP 5.11a), and the
+   * materials table; absent, `model.screenshot`, `model.parameters` and
+   * `model.materials` are refused.
    */
   model?: FramedWorkspaceModel;
 };
@@ -146,11 +260,27 @@ type FrameAnswer = { result?: unknown; after?(): void };
 /** What one method does for the frame that asked (`life`), with `params` already plain JSON. It throws a {@link FrameRefusal} to refuse. */
 type FrameHandler = (workspace: FramedWorkspace, params: unknown, life: FrameLife) => FrameAnswer | Promise<FrameAnswer>;
 
-/** The fields a `model.highlight` entry may have: those of {@link LiveHighlightEntry}. */
-const HIGHLIGHT_FIELDS: readonly (keyof LiveHighlightEntry)[] = ['shapeId', 'kind', 'index', 'instanceId', 'color', 'dim'];
+/** The fields a `model.highlight` entry may have: those of {@link LiveHighlightEntry} (`index` for a face or an edge only). */
+const HIGHLIGHT_FIELDS = ['shapeId', 'kind', 'index', 'instanceId', 'color', 'dim'] as const satisfies readonly ('index' | keyof LiveHighlightEntry)[];
 
 /** A highlight's colour, as the viewport reads one: `#rgb` or `#rrggbb`. */
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+/** The `mime` of `files.save`: a type and a subtype, and parameters such as `charset=utf-8`. */
+const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}(?:\s*;\s*[a-z0-9!#$&^_.+-]{1,64}=[a-z0-9!#$&^_.+-]{1,64}){0,4}$/i;
+
+/** An extension a `files.save` file type offers: without its dot (`csv`, `tar.gz`), or `*` for any file. */
+const FILE_EXTENSION = /^(?:\*|[a-z0-9_+-][a-z0-9_+.-]{0,31})$/i;
+
+/** The extensions one `files.save` file type may list, and how long its name may be. */
+const FILE_FILTER_MAX_EXTENSIONS = 16;
+const FILE_FILTER_NAME_MAX_CHARS = 100;
+
+/** When a long name is cut, its extension is kept if it is this long or less, its dot counted. */
+const KEPT_EXTENSION_MAX_CHARS = 16;
+
+/** Half of a UTF-16 surrogate pair standing alone: no file name holds one. */
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 
 /** How a picture crosses the bridge: a PNG's bytes in base64, as a data URL (WP 5.11a; the off-screen pictures of WP 5.11b use the same). */
 const PNG_DATA_URL = 'data:image/png;base64,';
@@ -158,11 +288,39 @@ const PNG_DATA_URL = 'data:image/png;base64,';
 /** What `{"png":""}` adds to a picture's URL as JSON. */
 const ANSWER_PNG_OVERHEAD = '{"png":""}'.length;
 
-/** The fields of `model.screenshot`. */
+/** Why there is no picture of the model on screen when the page drew none: `fitTo` named nothing it draws. */
+const NOTHING_TO_FRAME_ON_SCREEN = 'none of the shapes to frame is in the model on screen.';
+
+/** Why there is no picture of a model the frame built when the page drew none. */
+const NOTHING_TO_DRAW_BUILT = 'that model has nothing to draw: it did not build, built no shape, or holds none of the shapes to frame.';
+
+/** The fields of `model.screenshot` that say how the picture is drawn; `model.screenshots` takes them for the whole batch. */
 const PICTURE_FIELDS = ['width', 'height', 'view', 'transparent', 'fitToModel'] as const;
+
+/** The fields that say what a picture is about: of `model.screenshot`, and of each shot of `model.screenshots`. */
+const TARGET_FIELDS = ['hide', 'focus', 'fitTo'] as const;
+
+/** What `{"pictures":[]}` adds to the pictures of a `model.screenshots` answer as JSON. */
+const ANSWER_PICTURES_OVERHEAD = '{"pictures":[]}'.length;
+
+/** The fields of `model.screenshots`. */
+const PICTURES_FIELDS = [...PICTURE_FIELDS, 'shots'] as const;
 
 /** The fields of `model.build`. */
 const BUILD_FIELDS = ['model', 'params', 'configuration', 'queries'] as const;
+
+/** The fields of `files.write`: the file, and its whole content as text or as base64. */
+const FILE_WRITE_FIELDS = ['scope', 'path', 'text', 'base64'] as const;
+
+/** Base64's alphabet, padded at the end; one character class, so megabytes are one linear scan (the length is checked beside it). */
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/** A file's type as a `data:` URL may carry it: `image/png`, `image/svg+xml`. */
+const DATA_URL_TYPE = /^[a-z]+\/[a-z0-9.+-]+$/;
+
+/** What a document's name may not hold: a folder's separator, what Windows refuses in a name, control characters. */
+// eslint-disable-next-line no-control-regex
+const DOCUMENT_NAME_REFUSED = /[\/\\:*?"<>|\u0000-\u001f\u007f]/;
 
 /** The view an off-screen model's picture looks from when none is named: it has no user's view to take. */
 const MODEL_PICTURE_VIEW: FrameViewName = 'iso-ftr';
@@ -190,6 +348,12 @@ type FrameModel = { build: ModelBuild; file: string | null };
 
 /** What `model.build` builds, checked: the model it names (none: the one on screen) and the frame's path of it. */
 type FrameModelTarget = { model: WorkspaceModelRequest['model'] | null; file: string | null };
+
+/** One shot of `model.screenshots`, checked: the page's key for its picture, and what the picture is about. */
+type FrameShot = { key: string } & FramedWorkspacePictureTargets;
+
+/** One picture of a `model.screenshots` answer: the shot's key, and its PNG or why it has none. */
+type FrameShotPicture = { key: string; png: string } | { key: string; error: string };
 
 /** One frame's life, from built to taken down. */
 type FrameLife = {
@@ -263,7 +427,16 @@ type FrameLife = {
  *
  * The frame exists only while the workspace is open: a closed workspace runs none
  * of the package's code. What the page wants kept, it keeps through
- * `state.set` (per project) and `session.set` (per model file).
+ * `state.set` (per project) and `session.set` (per model file); a workspace
+ * granted `files` keeps files of its package's own (`files.*`, WP D2), in
+ * the project's folder of the package and the person's, through what the
+ * page lends ({@link FramedWorkspacePackageData}), bound to the workspace's
+ * package: the frame never names one. The writes and removals of one file
+ * are made one after the other, past the frame's life; a change on disk of
+ * the folder is told as `files-changed`, but for the echo of the frame's own
+ * writes ({@link filesChanged}). It makes documents of its package's own
+ * kinds too (`documents.create`, WP D3), beside the model on screen, through
+ * what the page lends ({@link FramedWorkspaceNewDocuments}).
  *
  * A workspace a document's tab opened reads and writes that one file
  * (`document.read`, `document.write`), and no other: the frame is built for
@@ -272,6 +445,16 @@ type FrameLife = {
  * the file's absolute path; what it is shown with says where the document
  * is in the project.
  *
+ * What the frame hands the user goes out through the page, which its sandbox
+ * keeps it from (WP C1): a file (`files.save`, as the Export dialog hands
+ * one: the desktop's Save dialog, a browser's download) and text for the
+ * clipboard (`clipboard.write`). Each only while the frame has the focus a
+ * click into it gave it, as the part picker; one Save dialog at a time for
+ * the workspace. The frame is told what the dialog came to, never where the
+ * file went. A document it prints (`page.print`, WP C2) goes the same way,
+ * through the page's print host, one print at a time; closing the workspace
+ * ends a print it opened.
+ *
  * The part picker (WP 5.10) is opened by the user's click: from the page,
  * `parts.pick` is honoured only while the frame has the focus (the frame
  * is the page's active element, which a click into it makes it); from the
@@ -279,7 +462,9 @@ type FrameLife = {
  * frame is told `parts-picked`. One picker at a time for the whole page.
  * What the frame was told it picked is the workspace's grant, kept by the host
  * ({@link WorkspacePicks}, by workspace and document), never by the frame: it may
- * describe those picks (`parts.describe`) and build them, and nothing
+ * describe those picks (`parts.describe`), build them, and open the tab of
+ * one of the project's own (`model.open`, from a click as the picker is;
+ * an installed package's file has no tab), and nothing
  * else. The grant outlives the frame (WP 5.12, D30): the next frame of
  * the workspace on the same document holds the same picks (`parts.picked`)
  * until the user removes them from the title bar, where the host shows
@@ -293,7 +478,12 @@ type FrameLife = {
  * (`model.screenshot`) and reads its parameters (`model.parameters`,
  * WP 5.11a), through what the page lends ({@link FramedWorkspaceModel}). A
  * picture is drawn off screen and leaves the user's camera as it was; the
- * pictures a workspace asks for are drawn one after the other. Of the
+ * pictures a workspace asks for are drawn one after the other, a batch of
+ * them (`model.screenshots`) answered once. A picture may be about some
+ * shapes, by the ids the frame names (`hide`, `focus`, `fitTo`); an id the
+ * model does not hold is passed over, and the frame is never told which it
+ * holds: it gets a picture, or no picture for a `fitTo` with nothing to
+ * frame. Of the
  * parameters, the frame is told each field made anew, the file on screen
  * and the project's params files as paths from the project's root, never
  * where a declaration sits in the source.
@@ -322,6 +512,13 @@ export class FramedWorkspace implements WorkspaceInstance {
    * answers. A row with no handler here is answered `unknown-method`. No
    * prototype, as the table it mirrors.
    */
+  /**
+   * How long after a frame's own write or removal of a file a change told of
+   * that file is its echo (the server's watcher telling what the frame did),
+   * dropped rather than told as `files-changed`.
+   */
+  static readonly OWN_WRITE_MS = 1000;
+
   static readonly HANDLERS: Record<string, FrameHandler> = Object.assign(Object.create(null) as Record<string, FrameHandler>, {
     'workspace.close': (workspace, params) => {
       if (params !== null) {
@@ -352,6 +549,87 @@ export class FramedWorkspace implements WorkspaceInstance {
       workspace.workspace.state.set(VALUES_KEY, FramedWorkspace.withValue('state.set', workspace.values(workspace.workspace.state), params));
       return {};
     },
+    'files.list': (workspace, params) => {
+      const { scope, dir } = FramedWorkspace.record(params, ['scope', 'dir']);
+      const at = FramedWorkspace.scopeOf('files.list', scope);
+      if (dir !== undefined && (typeof dir !== 'string' || dir.length > FRAME_FILE_PATH_MAX_CHARS)) {
+        throw new FrameRefusal('bad-params', `files.list: "dir" is a folder's path from the package's folder, at most ${FRAME_FILE_PATH_MAX_CHARS} characters.`);
+      }
+      const data = workspace.dataOf('files.list');
+      // What the frame wrote in that folder is in the listing.
+      return workspace.filesSettled(key => key.startsWith(`${at}:`))
+        .then(() => data.list(at, typeof dir === 'string' ? dir : ''))
+        .then(
+          (entries) => ({
+            result: {
+              entries: (Array.isArray(entries) ? entries : []).map((entry: FramedWorkspaceFileEntry) => ({
+                path: String(entry.path), size: Number(entry.size), mtimeMs: Number(entry.mtimeMs), dir: entry.dir === true,
+              })),
+            },
+          }),
+          (err) => {
+            throw FramedWorkspace.fileRefusal(err, 'The folder could not be listed.');
+          },
+        );
+    },
+    'files.read': (workspace, params) => {
+      const record = FramedWorkspace.record(params, ['scope', 'path', 'as']);
+      const { at, path } = FramedWorkspace.fileOf('files.read', record);
+      const as = record.as ?? 'text';
+      if (as !== 'text' && as !== 'base64') {
+        throw new FrameRefusal('bad-params', 'files.read: "as" is "text" or "base64".');
+      }
+      const data = workspace.dataOf('files.read');
+      // A read after a write of the same file reads what was written.
+      return workspace.filesSettled(key => key === `${at}:${path}`)
+        .then(() => data.read(at, path, as))
+        .then(
+          (read) => ({ result: as === 'text' ? { text: String(read.text ?? '') } : { base64: String(read.base64 ?? '') } }),
+          (err) => {
+            throw FramedWorkspace.fileRefusal(err, 'The file could not be read.');
+          },
+        );
+    },
+    'files.write': (workspace, params) => {
+      const record = FramedWorkspace.record(params, FILE_WRITE_FIELDS);
+      const { at, path } = FramedWorkspace.fileOf('files.write', record);
+      const content = FramedWorkspace.fileContentOf(record);
+      const data = workspace.dataOf('files.write');
+      // One write or removal of a file at a time, in the order the frame
+      // asked: the last one asked is what the file holds. One asked while
+      // the frame lived is made even if the workspace closes meanwhile.
+      return workspace.queueFile(at, path, () => data.write(at, path, content)).then(
+        () => ({}),
+        (err) => {
+          throw FramedWorkspace.fileRefusal(err, 'The file could not be written.');
+        },
+      );
+    },
+    'files.delete': (workspace, params) => {
+      const { at, path } = FramedWorkspace.fileOf('files.delete', FramedWorkspace.record(params, ['scope', 'path']));
+      const data = workspace.dataOf('files.delete');
+      return workspace.queueFile(at, path, () => data.remove(at, path)).then(
+        () => ({}),
+        (err) => {
+          throw FramedWorkspace.fileRefusal(err, 'The file could not be deleted.');
+        },
+      );
+    },
+    'files.url': (workspace, params) => {
+      const { at, path } = FramedWorkspace.fileOf('files.url', FramedWorkspace.record(params, ['scope', 'path']));
+      const data = workspace.dataOf('files.url');
+      return workspace.filesSettled(key => key === `${at}:${path}`)
+        .then(() => data.read(at, path, 'base64'))
+        .then(
+          (read) => {
+            const type = typeof read.type === 'string' && DATA_URL_TYPE.test(read.type) ? read.type : 'application/octet-stream';
+            return { result: { url: `data:${type};base64,${String(read.base64 ?? '')}` } };
+          },
+          (err) => {
+            throw FramedWorkspace.fileRefusal(err, 'The file could not be read.');
+          },
+        );
+    },
     'session.set': (workspace, params, life) => {
       const next = FramedWorkspace.withValue('session.set', workspace.values(workspace.workspace.session), params);
       workspace.workspace.session.set(VALUES_KEY, next);
@@ -360,15 +638,100 @@ export class FramedWorkspace implements WorkspaceInstance {
       return {};
     },
     'outputs.open': (workspace, params) => {
-      const { id, args } = FramedWorkspace.record(params, ['id', 'args']);
+      const { id, args, input } = FramedWorkspace.record(params, ['id', 'args', 'input']);
       if (!FramedWorkspace.isId(id)) {
         throw new FrameRefusal('bad-params', `outputs.open: "id" is a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
       }
       if (args !== undefined && (!FramedWorkspace.isRecord(args) || FrameJson.size(args, FRAME_MAX_ARGS_BYTES) < 0)) {
         throw new FrameRefusal('bad-params', `outputs.open: "args" is an object of at most ${FRAME_MAX_ARGS_BYTES} bytes.`);
       }
-      workspace.workspace.outputs.open(id, args as Record<string, unknown> | undefined);
+      // The data an output that takes input writes from, handed to the dialog for this opening; the gate read it as plain JSON.
+      if (input !== undefined && FrameJson.size(input, FRAME_MAX_OUTPUT_INPUT_BYTES) < 0) {
+        throw new FrameRefusal('bad-params', `outputs.open: "input" is plain JSON of at most ${FRAME_MAX_OUTPUT_INPUT_BYTES} bytes.`);
+      }
+      workspace.workspace.outputs.open(id, args as Record<string, unknown> | undefined, input);
       return {};
+    },
+    'files.save': async (workspace, params, life) => {
+      const file = FramedWorkspace.savedFileOf(params);
+      const deliver = workspace.deps.deliver;
+      if (!deliver) {
+        throw new FrameRefusal('failed', 'files.save: this FluidCAD cannot save files here.');
+      }
+      // The user saves: only while the frame has the focus a click into it gave it.
+      if (!workspace.hasFocus(life)) {
+        throw new FrameRefusal('denied', 'files.save saves only from a click in the workspace.');
+      }
+      // One Save dialog at a time for the workspace, whichever of its frames asked.
+      if (workspace.saving) {
+        throw new FrameRefusal('busy', 'files.save: a file is being saved already.');
+      }
+      workspace.saving = true;
+      let outcome: DeliveryResult;
+      try {
+        outcome = await deliver(file.blob, file.name, file.filters);
+      } catch (err) {
+        throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'files.save: the file could not be saved.'));
+      } finally {
+        workspace.saving = false;
+      }
+      if (outcome !== 'saved' && outcome !== 'downloaded' && outcome !== 'cancelled') {
+        throw new FrameRefusal('failed', 'files.save: the file could not be written.');
+      }
+      return { result: { result: outcome } };
+    },
+    'clipboard.write': async (workspace, params, life) => {
+      const { text } = FramedWorkspace.record(params, ['text']);
+      if (typeof text !== 'string') {
+        throw new FrameRefusal('bad-params', 'clipboard.write: "text" is the text to copy, a string.');
+      }
+      if (new TextEncoder().encode(text).length > FRAME_MAX_CLIPBOARD_BYTES) {
+        throw new FrameRefusal('bad-params', `clipboard.write: "text" is at most ${FRAME_MAX_CLIPBOARD_BYTES} bytes as UTF-8.`);
+      }
+      const copyText = workspace.deps.copyText;
+      if (!copyText) {
+        throw new FrameRefusal('failed', 'clipboard.write: this FluidCAD cannot copy here.');
+      }
+      if (!workspace.hasFocus(life)) {
+        throw new FrameRefusal('denied', 'clipboard.write copies only from a click in the workspace.');
+      }
+      try {
+        await copyText(text);
+      } catch (err) {
+        throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'clipboard.write: the text could not be copied.'));
+      }
+      return {};
+    },
+    'page.print': async (workspace, params, life) => {
+      const request = FramedWorkspace.printOf(params);
+      const print = workspace.deps.print;
+      if (!print) {
+        throw new FrameRefusal('failed', 'page.print: this FluidCAD cannot print here.');
+      }
+      if (!workspace.hasFocus(life)) {
+        throw new FrameRefusal('denied', 'page.print prints only from a click in the workspace.');
+      }
+      // One print at a time for the workspace, whichever of its frames asked; closing the workspace ends it.
+      if (workspace.printing !== null) {
+        throw new FrameRefusal('busy', 'page.print: a print is open already.');
+      }
+      const printing = new AbortController();
+      workspace.printing = printing;
+      let outcome: PrintOutcome;
+      try {
+        outcome = await print(request, printing.signal);
+      } catch (err) {
+        throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'page.print: the document could not be printed.'));
+      } finally {
+        if (workspace.printing === printing) {
+          workspace.printing = null;
+        }
+        // The keyboard back where the user clicked, whatever the answer.
+        if (life === workspace.life) {
+          life.frame.element.focus();
+        }
+      }
+      return { result: { result: outcome } };
     },
     'data.query': async (workspace, params, life) => {
       const record = FramedWorkspace.record(params, ['provider', 'args', 'model']);
@@ -413,6 +776,62 @@ export class FramedWorkspace implements WorkspaceInstance {
       workspace.workspace.model.highlight(entries);
       life.lit = entries.length > 0;
       return {};
+    },
+    'model.open': (workspace, params, life) => {
+      const { path, exportName } = FramedWorkspace.record(params, ['path', 'exportName']);
+      if (typeof path !== 'string' || path === '' || (exportName !== undefined && (typeof exportName !== 'string' || exportName === ''))) {
+        throw new FrameRefusal('bad-params', 'model.open: "path" is that of a pick, as parts.pick answered it, and "exportName" its export or none.');
+      }
+      // The user opens it: only while the frame has the focus a click into it gave it, before anything of the picks is read.
+      if (!workspace.hasFocus(life)) {
+        throw new FrameRefusal('denied', 'model.open opens a file only while the workspace has the focus: call it from a click in the workspace.');
+      }
+      // The pick is the grant: a file the user chose for this workspace in the part picker, nothing else.
+      const held = workspace.picks.list(workspace.workspace.spec.id, life.document);
+      const pick = held.find(other => other.path === path && (exportName === undefined || other.exportName === exportName));
+      if (!pick) {
+        throw new FrameRefusal('denied', 'model.open: that file was not chosen for this workspace in the part picker.');
+      }
+      if (pick.package) {
+        throw new FrameRefusal('failed', 'model.open: installed packages are read-only and have no tab.');
+      }
+      const open = workspace.deps.openModel;
+      if (!open) {
+        throw new FrameRefusal('failed', 'model.open: this FluidCAD cannot open files here.');
+      }
+      // Refused at once above; answered once the page has the tab on its way.
+      return Promise.resolve().then(() => open(pick.absPath)).then(
+        () => ({}),
+        (err) => {
+          throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, `model.open: ${pick.path} could not be opened.`));
+        },
+      );
+    },
+    'model.resetPose': (workspace, params, life) => {
+      // No params at all is every instance, as an object without "instances" is.
+      const { instances } = FramedWorkspace.record(params ?? {}, ['instances']);
+      const named = instances === undefined ? null : instances;
+      if (named !== null && (!Array.isArray(named) || named.length === 0 || named.length > FRAME_MAX_RESET_INSTANCES
+        || named.some(id => typeof id !== 'string' || id === '' || id.length > 256))) {
+        throw new FrameRefusal('bad-params', `model.resetPose: "instances" is a list of 1 to ${FRAME_MAX_RESET_INSTANCES} instance ids, or left out for every instance.`);
+      }
+      // The user moves the parts back: only while the frame has the focus a click into it gave it.
+      if (!workspace.hasFocus(life)) {
+        throw new FrameRefusal('denied', 'model.resetPose moves the parts only while the workspace has the focus: call it from a click in the workspace.');
+      }
+      const reset = workspace.deps.resetPose;
+      if (!reset) {
+        throw new FrameRefusal('failed', 'model.resetPose: this FluidCAD cannot move the parts here.');
+      }
+      // An id the model does not hold is passed over, and answered as any other: what the scene holds is not told here.
+      switch (reset(named as readonly string[] | null)) {
+        case 'none':
+          throw new FrameRefusal('failed', 'model.resetPose: the model on screen is not an assembly.');
+        case 'busy':
+          throw new FrameRefusal('failed', 'model.resetPose: a part is being dragged.');
+        default:
+          return {};
+      }
     },
     'model.pick': (workspace, params, life) => {
       const { hint } = FramedWorkspace.record(params, ['hint']);
@@ -485,6 +904,54 @@ export class FramedWorkspace implements WorkspaceInstance {
         () => ({}),
         (err) => {
           throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'The document could not be written.'));
+        },
+      );
+    },
+    'documents.create': (workspace, params, life) => {
+      const { id, name, text, open } = FramedWorkspace.record(params, ['id', 'name', 'text', 'open']);
+      if (!FramedWorkspace.isId(id)) {
+        throw new FrameRefusal('bad-params', `documents.create: "id" is the id of one of the package's kinds of document, a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
+      }
+      if (!FramedWorkspace.isDocumentName(name)) {
+        throw new FrameRefusal('bad-params', `documents.create: "name" is a file's name without its suffix, 1 to ${FRAME_DOCUMENT_NAME_MAX_CHARS} characters, in no folder: no / \\ : * ? " < > |, not starting with a dot nor ending with a dot or a space.`);
+      }
+      if (typeof text !== 'string') {
+        throw new FrameRefusal('bad-params', 'documents.create: "text" is the document\'s whole text, a string.');
+      }
+      if (new TextEncoder().encode(text).length > FRAME_MAX_DOCUMENT_BYTES) {
+        throw new FrameRefusal('bad-params', `documents.create: "text" is at most ${FRAME_MAX_DOCUMENT_BYTES} bytes as UTF-8.`);
+      }
+      if (open !== undefined && typeof open !== 'boolean') {
+        throw new FrameRefusal('bad-params', 'documents.create: "open" is true or false.');
+      }
+      const documents = workspace.deps.newDocuments;
+      if (!documents) {
+        throw new FrameRefusal('failed', 'documents.create: this workspace cannot make documents here.');
+      }
+      const suffix = documents.suffixOf(id);
+      if (suffix === null) {
+        throw new FrameRefusal('bad-params', `documents.create: the package has no kind of document "${id}" here.`);
+      }
+      if (suffix.endsWith('.json')) {
+        try {
+          JSON.parse(text);
+        } catch (err) {
+          throw new FrameRefusal('bad-params', `documents.create: a ${suffix} file holds JSON, and "text" is not JSON: ${FramedWorkspace.reasonOf(err, 'it does not parse')}`);
+        }
+      }
+      const path = `${workspace.sceneFolder()}${name}${suffix}`;
+      return documents.create(path, text).then(
+        (made) => ({
+          result: { path: workspace.deps.relativePath(made.absPath) ?? made.path },
+          // The tab opens once the frame has the path, and only while the frame that asked is still up.
+          after: open === true ? () => {
+            if (life.frame.live) {
+              documents.open(made.absPath);
+            }
+          } : undefined,
+        }),
+        (err) => {
+          throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'The document could not be made.'));
         },
       );
     },
@@ -568,8 +1035,11 @@ export class FramedWorkspace implements WorkspaceInstance {
       return {};
     },
     'model.screenshot': (workspace, params, life) => {
-      const { model: handle, ...fields } = FramedWorkspace.record(params, [...PICTURE_FIELDS, 'model']);
-      const picture = FramedWorkspace.pictureOf(fields);
+      const { model: handle, ...fields } = FramedWorkspace.record(params, [...PICTURE_FIELDS, ...TARGET_FIELDS, 'model']);
+      const picture = {
+        ...FramedWorkspace.pictureOf('model.screenshot', fields, FRAME_PICTURE_MAX_SIDE),
+        ...FramedWorkspace.targetsOf('model.screenshot', fields),
+      };
       if (handle !== undefined) {
         return workspace.modelPicture(life, workspace.heldModel(life, handle, 'model.screenshot'), picture);
       }
@@ -589,11 +1059,29 @@ export class FramedWorkspace implements WorkspaceInstance {
       });
       workspace.drawing = drawn.catch(() => undefined);
       return drawn.then(
-        png => FramedWorkspace.pictureAnswer(png),
+        png => FramedWorkspace.pictureAnswer(png, NOTHING_TO_FRAME_ON_SCREEN),
         (err) => {
           throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.screenshot: the picture could not be drawn.'));
         },
       );
+    },
+    'model.screenshots': (workspace, params, life) => {
+      const { shots, model: handle, ...fields } = FramedWorkspace.record(params, [...PICTURES_FIELDS, 'model']);
+      const shared = FramedWorkspace.pictureOf('model.screenshots', fields, FRAME_BATCH_PICTURE_MAX_SIDE);
+      const list = FramedWorkspace.shotsOf(shots);
+      if (handle !== undefined) {
+        return workspace.modelPictures(life, workspace.heldModel(life, handle, 'model.screenshots'), shared, list);
+      }
+      const model = workspace.deps.model;
+      if (!model) {
+        throw new FrameRefusal('failed', 'model.screenshots: this FluidCAD cannot take pictures of the model here.');
+      }
+      // On the same line as single pictures: the batch's are drawn one after
+      // the other, each written out before the next, and the line moves on
+      // once the last is.
+      const drawn = workspace.drawing.then(() => workspace.drawShots(life, list, (targets) => model.picture({ ...shared, ...targets }), NOTHING_TO_FRAME_ON_SCREEN));
+      workspace.drawing = drawn.catch(() => undefined);
+      return drawn.then(pictures => ({ result: { pictures } }));
     },
     'model.parameters': async (workspace, params, life) => {
       // No params, or an empty object: the model on screen. With `model`, a model the frame built.
@@ -612,6 +1100,22 @@ export class FramedWorkspace implements WorkspaceInstance {
         throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.parameters: the parameters could not be read.'));
       }
       return { result: workspace.parametersOf(source) };
+    },
+    'model.materials': async (workspace, params) => {
+      if (params !== null) {
+        throw new FrameRefusal('bad-params', 'model.materials takes no params.');
+      }
+      const model = workspace.deps.model;
+      if (!model || typeof model.materials !== 'function') {
+        throw new FrameRefusal('failed', 'model.materials: this FluidCAD cannot read the materials here.');
+      }
+      let list: readonly unknown[];
+      try {
+        list = await model.materials();
+      } catch (err) {
+        throw new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.materials: the materials could not be read.'));
+      }
+      return { result: { materials: FramedWorkspace.materialsOf(list) } };
     },
     'model.build': (workspace, params, life) => {
       const { model, params: values, configuration, queries } = FramedWorkspace.record(params === null ? {} : params, BUILD_FIELDS);
@@ -644,6 +1148,8 @@ export class FramedWorkspace implements WorkspaceInstance {
 
   private readonly permissions: ReadonlySet<WorkspacePermission>;
   private readonly commandIds: ReadonlySet<string>;
+  /** The buttons declared hidden: each new page starts with them hidden, as the first did. */
+  private readonly hiddenIds: ReadonlySet<string>;
   /** What the frame was told it picked, by workspace and document. */
   private readonly picks: WorkspacePicks;
   /** The parts the workspace can use, in its title bar: the host's button and the list it opens. */
@@ -661,15 +1167,31 @@ export class FramedWorkspace implements WorkspaceInstance {
   private life: FrameLife | null = null;
   /** What the workspace was opened with last, as the frame is told it. */
   private showArgs: unknown = null;
-  private layout: WorkspaceLayout = { stacked: false };
+  private layout: WorkspaceLayout = { stacked: false, maximized: false };
   private helloTimer: ReturnType<typeof setTimeout> | null = null;
   private stopTheme: (() => void) | null = null;
   /** The last render as a frame is told it, kept while the workspace is closed so `init` carries it; null before the first, and always for a workspace that may not read the scene. */
   private scene: FrameScene | null = null;
   /** The document writes the frames asked for, one after the other. */
   private writing: Promise<unknown> = Promise.resolve();
+  /**
+   * The writes and removals of the package's files the frames asked for, by
+   * `scope:path`: each file's one after the other. A key is dropped once
+   * its last one is done.
+   */
+  private readonly fileQueues = new Map<string, Promise<void>>();
+  /**
+   * The files the frames wrote or removed, by `scope:path`, and when (the
+   * request, and again its end): a change told of one within
+   * {@link FramedWorkspace.OWN_WRITE_MS} is that write's echo, not told.
+   */
+  private readonly ownWrites = new Map<string, number>();
   /** The pictures of the model the frames asked for, one after the other. */
   private drawing: Promise<unknown> = Promise.resolve();
+  /** A file a frame asked `files.save` for is being saved: a Save dialog may be up. */
+  private saving = false;
+  /** The print a frame asked `page.print` for, while its dialog is open: closing the workspace aborts it. */
+  private printing: AbortController | null = null;
 
   static module(deps: FramedWorkspaceDeps): WorkspaceModule<FramedWorkspace> {
     return { mount: context => new FramedWorkspace(context, deps) };
@@ -678,6 +1200,7 @@ export class FramedWorkspace implements WorkspaceInstance {
   constructor(private readonly workspace: WorkspaceContext, private readonly deps: FramedWorkspaceDeps) {
     this.permissions = new Set(deps.permissions.filter(permission => WORKSPACE_PERMISSIONS.includes(permission)));
     this.commandIds = new Set((workspace.spec.commands ?? []).map(command => command.id).filter(id => id !== deps.reload));
+    this.hiddenIds = new Set((workspace.spec.commands ?? []).filter(command => command.hidden === true && this.commandIds.has(command.id)).map(command => command.id));
     this.themes = deps.theme ?? FrameThemes;
     this.picks = deps.picks ?? new WorkspacePicks();
 
@@ -756,9 +1279,10 @@ export class FramedWorkspace implements WorkspaceInstance {
     this.load();
   }
 
-  /** A closed workspace has no frame: the package's code stops with it. */
+  /** A closed workspace has no frame: the package's code stops with it, and so does a print it opened. */
   onHide(): void {
     this.picksMenu.close();
+    this.printing?.abort();
     this.takeDown();
     this.leftNotice.classList.add('hidden');
     this.stalledNotice.classList.add('hidden');
@@ -766,7 +1290,7 @@ export class FramedWorkspace implements WorkspaceInstance {
   }
 
   onLayout(layout: WorkspaceLayout): void {
-    this.layout = { stacked: layout.stacked === true };
+    this.layout = { stacked: layout.stacked === true, maximized: layout.maximized === true };
     this.tell('layout', this.layout);
   }
 
@@ -823,9 +1347,45 @@ export class FramedWorkspace implements WorkspaceInstance {
   }
 
   dispose(): void {
+    this.printing?.abort();
     this.takeDown();
     this.stopPicks();
     this.picksMenu.dispose();
+  }
+
+  /**
+   * Files of the package's own folder `scope` changed on disk (`paths` from
+   * that folder): the frame is told `files-changed`, but for the files this
+   * workspace's frames wrote or removed in the last
+   * {@link OWN_WRITE_MS}, whose change is their own write's echo. Nothing when
+   * every path is such an echo, for a workspace not granted `files`, and while
+   * no frame is up.
+   */
+  filesChanged(scope: string, paths: readonly string[]): void {
+    if (!this.sends('files-changed') || !(FRAME_FILE_SCOPES as readonly string[]).includes(scope)) {
+      return;
+    }
+    const now = Date.now();
+    for (const [key, at] of this.ownWrites) {
+      if (now - at > FramedWorkspace.OWN_WRITE_MS) {
+        this.ownWrites.delete(key);
+      }
+    }
+    const others = paths.filter(path => typeof path === 'string' && !this.ownWrites.has(`${scope}:${path}`));
+    if (others.length > 0) {
+      this.tell('files-changed', { scope, paths: others });
+    }
+  }
+
+  /**
+   * The page loads again, as the Reload button does, when the workspace is
+   * open: its author changed it (a file under the project's `ui/`). A
+   * closed workspace has no frame, and builds a new one when it opens.
+   */
+  reload(): void {
+    if (this.workspace.isOpen) {
+      this.load();
+    }
   }
 
   /** A new frame on the workspace's page, in place of the one there and of any notice. */
@@ -898,11 +1458,11 @@ export class FramedWorkspace implements WorkspaceInstance {
       this.picksMenu.sync();
     }
     this.stage.classList.add('hidden');
-    // How the buttons looked was the page's doing (command.set): the next page starts with them as declared.
+    // How the buttons looked was the page's doing (command.set): the next page starts with them as declared, a hidden one hidden.
     for (const id of this.commandIds) {
       const command = this.workspace.command(id);
       command.setPressed(false);
-      command.setHidden(false);
+      command.setHidden(this.hiddenIds.has(id));
     }
   }
 
@@ -1115,8 +1675,11 @@ export class FramedWorkspace implements WorkspaceInstance {
    * A render as a frame is told it: where the file is in the project, the
    * scene's kind and facts, and of each row its id, type, name and parent.
    * Nothing else of a row is read: not its object, not its shapes, not a
-   * mesh. A scene with no part rows (an assembly) is told with its kind and
-   * facts and no rows; null when there is no scene at all.
+   * mesh. A scene with no part rows (an assembly) is told with its kind,
+   * facts and file and no rows; null when there is no scene at all. The
+   * file is the render's, else the one the page says is on screen: an
+   * assembly comes with no render to name it. `init` carries what this made
+   * of the last render, so the frame is told the same either way.
    */
   private sceneOf(render: WorkspaceSceneRender | undefined): FrameScene | null {
     const kind = this.deps.sceneKind();
@@ -1124,8 +1687,9 @@ export class FramedWorkspace implements WorkspaceInstance {
       return null;
     }
     const facts = this.deps.sceneFacts();
+    const file = render && typeof render.filePath === 'string' ? render.filePath : this.deps.sceneFile();
     return {
-      filePath: render && typeof render.filePath === 'string' ? this.pathOf(render.filePath) : null,
+      filePath: typeof file === 'string' ? this.pathOf(file) : null,
       kind: kind === 'part' || kind === 'assembly' ? kind : null,
       facts: Array.isArray(facts) ? facts.filter(fact => typeof fact === 'string') : null,
       complete: render ? render.complete === true : true,
@@ -1184,6 +1748,35 @@ export class FramedWorkspace implements WorkspaceInstance {
       configurations: names.map(name => ({ name, values: FramedWorkspace.cellsOf(rows[name]) })),
       globals: FramedWorkspace.globalsOf(given.globals),
     };
+  }
+
+  /**
+   * What `model.materials` answers of the table the page read: each
+   * material made anew with its five fields, `{ id, name, density,
+   * densityUnit, source }`, and nothing else; an entry without an id, a
+   * name or a density is left out.
+   */
+  private static materialsOf(list: unknown): Record<string, unknown>[] {
+    if (!Array.isArray(list)) {
+      return [];
+    }
+    const materials: Record<string, unknown>[] = [];
+    for (const entry of list) {
+      if (!FramedWorkspace.isRecord(entry) || typeof entry.id !== 'string' || typeof entry.name !== 'string') {
+        continue;
+      }
+      if (typeof entry.density !== 'number' || !Number.isFinite(entry.density)) {
+        continue;
+      }
+      materials.push({
+        id: entry.id,
+        name: entry.name,
+        density: entry.density,
+        densityUnit: FramedWorkspace.text(entry.densityUnit),
+        source: FramedWorkspace.text(entry.source),
+      });
+    }
+    return materials;
   }
 
   /**
@@ -1271,26 +1864,27 @@ export class FramedWorkspace implements WorkspaceInstance {
   }
 
   /**
-   * The params of `model.screenshot`, checked: `width` and `height` whole
-   * pixels within the bridge's limits, `view` one of its names (left out or
-   * null: the user's), `transparent` and `fitToModel` true or false (default
-   * false). Refused otherwise.
+   * How `method` draws its pictures, from the fields of {@link PICTURE_FIELDS}
+   * in `fields`, checked: `width` and `height` whole pixels from
+   * {@link FRAME_PICTURE_MIN_SIDE} to `maxSide`, `view` one of the bridge's
+   * names (left out or null: the user's), `transparent` and `fitToModel`
+   * true or false (default false). What the picture is about is none: the
+   * caller reads it ({@link targetsOf}). Refused otherwise.
    */
-  private static pictureOf(params: unknown): FramedWorkspacePicture {
-    const { width, height, view, transparent, fitToModel } = FramedWorkspace.record(params, PICTURE_FIELDS);
+  private static pictureOf(method: string, fields: Record<string, unknown>, maxSide: number): FramedWorkspacePicture {
+    const { width, height, view, transparent, fitToModel } = fields;
     for (const side of [width, height]) {
-      if (!Number.isSafeInteger(side) || (side as number) < FRAME_PICTURE_MIN_SIDE || (side as number) > FRAME_PICTURE_MAX_SIDE) {
-        throw new FrameRefusal('bad-params',
-          `model.screenshot: "width" and "height" are whole numbers of pixels, ${FRAME_PICTURE_MIN_SIDE} to ${FRAME_PICTURE_MAX_SIDE}.`);
+      if (!Number.isSafeInteger(side) || (side as number) < FRAME_PICTURE_MIN_SIDE || (side as number) > maxSide) {
+        throw new FrameRefusal('bad-params', `${method}: "width" and "height" are whole numbers of pixels, ${FRAME_PICTURE_MIN_SIDE} to ${maxSide}.`);
       }
     }
     if (view !== undefined && view !== null && !(FRAME_VIEW_NAMES as readonly unknown[]).includes(view)) {
       throw new FrameRefusal('bad-params',
-        `model.screenshot: "view" is one of ${FRAME_VIEW_NAMES.join(', ')}; left out, the picture looks the way the user does.`);
+        `${method}: "view" is one of ${FRAME_VIEW_NAMES.join(', ')}; left out, the picture looks the way the user does.`);
     }
     for (const flag of [transparent, fitToModel]) {
       if (flag !== undefined && typeof flag !== 'boolean') {
-        throw new FrameRefusal('bad-params', 'model.screenshot: "transparent" and "fitToModel" are true or false.');
+        throw new FrameRefusal('bad-params', `${method}: "transparent" and "fitToModel" are true or false.`);
       }
     }
     return {
@@ -1299,22 +1893,144 @@ export class FramedWorkspace implements WorkspaceInstance {
       view: typeof view === 'string' ? view as FrameViewName : null,
       transparent: transparent === true,
       fitToModel: fitToModel === true,
+      hide: [],
+      focus: [],
+      fitTo: null,
     };
   }
 
   /**
-   * What `model.screenshot` answers with a picture the page drew: `{ png }`
-   * for a PNG data URL short enough to send; refused for anything else.
+   * What a picture is about, from the fields of {@link TARGET_FIELDS} in
+   * `fields`, checked as the agent's screenshot checks them
+   * (`ScreenshotRequests`): `hide` and `focus` lists of 1 to
+   * {@link FRAME_MAX_PICTURE_IDS} shape or instance ids, each a string of 1
+   * to {@link FRAME_ID_MAX_CHARS} characters, never both; `fitTo`
+   * `{ shapes, margin? }`, its shapes such a list and its margin from
+   * {@link FRAME_FIT_MARGIN_MIN} to {@link FRAME_FIT_MARGIN_MAX}. Left out or
+   * null, each is none. `label` starts every refusal (`bad-params`).
    */
-  private static pictureAnswer(png: unknown): FrameAnswer {
-    if (typeof png !== 'string' || !png.startsWith(PNG_DATA_URL)) {
-      throw new FrameRefusal('failed', 'model.screenshot: the picture could not be drawn.');
+  private static targetsOf(label: string, fields: Record<string, unknown>): FramedWorkspacePictureTargets {
+    const { hide, focus, fitTo } = fields;
+    const given = (value: unknown) => value !== undefined && value !== null;
+    if (given(hide) && given(focus)) {
+      throw new FrameRefusal('bad-params', `${label}: "hide" and "focus" are exclusive: hide leaves shapes out of the picture, focus draws everything else faint.`);
     }
+    const targets: FramedWorkspacePictureTargets = { hide: [], focus: [], fitTo: null };
+    for (const [name, value] of [['hide', hide], ['focus', focus]] as const) {
+      if (given(value)) {
+        targets[name] = FramedWorkspace.idsOf(label, name, value);
+      }
+    }
+    if (given(fitTo)) {
+      if (!FramedWorkspace.isRecord(fitTo)) {
+        throw new FrameRefusal('bad-params', `${label}: "fitTo" is { shapes, margin? }: the shape or instance ids to frame.`);
+      }
+      const { shapes, margin } = FramedWorkspace.record(fitTo, ['shapes', 'margin']);
+      const ids = FramedWorkspace.idsOf(label, 'fitTo.shapes', shapes);
+      if (given(margin) && (typeof margin !== 'number' || !(margin >= FRAME_FIT_MARGIN_MIN && margin <= FRAME_FIT_MARGIN_MAX))) {
+        throw new FrameRefusal('bad-params',
+          `${label}: "fitTo.margin" is a number from ${FRAME_FIT_MARGIN_MIN} to ${FRAME_FIT_MARGIN_MAX}: 1 frames the shapes flush with the picture's edge.`);
+      }
+      targets.fitTo = { shapes: ids, margin: typeof margin === 'number' ? margin : null };
+    }
+    return targets;
+  }
+
+  /** A list of shape or instance ids a picture names under `name`, made anew; refused (`bad-params`) for anything else. */
+  private static idsOf(label: string, name: string, value: unknown): string[] {
+    if (!Array.isArray(value) || value.length < 1 || value.length > FRAME_MAX_PICTURE_IDS || !value.every(id => FramedWorkspace.isId(id))) {
+      throw new FrameRefusal('bad-params',
+        `${label}: "${name}" is a list of 1 to ${FRAME_MAX_PICTURE_IDS} shape or instance ids, each a string of 1 to ${FRAME_ID_MAX_CHARS} characters.`);
+    }
+    return [...value] as string[];
+  }
+
+  /**
+   * The `shots` of `model.screenshots`, checked: a list of at most
+   * {@link FRAME_MAX_PICTURES}, each `{ key, hide?, focus?, fitTo? }`, its
+   * key a string of 1 to {@link FRAME_KEY_MAX_CHARS} characters and the
+   * rest as {@link targetsOf} reads them. Refused (`bad-params`) whole for
+   * any shot that does not read: nothing is drawn.
+   */
+  private static shotsOf(shots: unknown): FrameShot[] {
+    if (!Array.isArray(shots) || shots.length > FRAME_MAX_PICTURES) {
+      throw new FrameRefusal('bad-params', `model.screenshots: "shots" is a list of at most ${FRAME_MAX_PICTURES} { key, hide?, focus?, fitTo? }.`);
+    }
+    return shots.map((shot, at) => {
+      const { key, ...fields } = FramedWorkspace.record(shot, ['key', ...TARGET_FIELDS]);
+      if (typeof key !== 'string' || key === '' || key.length > FRAME_KEY_MAX_CHARS) {
+        throw new FrameRefusal('bad-params',
+          `model.screenshots: shots[${at}]: "key" is a string of 1 to ${FRAME_KEY_MAX_CHARS} characters, the page's name for its picture.`);
+      }
+      return { key, ...FramedWorkspace.targetsOf(`model.screenshots: shots[${at}]`, fields) };
+    });
+  }
+
+  /**
+   * A picture the page drew, as `method` may hand it to the frame: a PNG
+   * data URL. Refused (`failed`) for anything else: for null with
+   * `nothing`, the page's reason for drawing none.
+   */
+  private static pngOf(method: string, png: unknown, nothing: string): string {
+    if (png === null) {
+      throw new FrameRefusal('failed', `${method}: ${nothing}`);
+    }
+    if (typeof png !== 'string' || !png.startsWith(PNG_DATA_URL)) {
+      throw new FrameRefusal('failed', `${method}: the picture could not be drawn.`);
+    }
+    return png;
+  }
+
+  /**
+   * What `model.screenshot` answers with a picture the page drew: `{ png }`
+   * for a PNG data URL short enough to send. Refused for anything else, and
+   * for null with `nothing`.
+   */
+  private static pictureAnswer(png: unknown, nothing: string): FrameAnswer {
+    const url = FramedWorkspace.pngOf('model.screenshot', png, nothing);
     // Base64 is one byte a character: the answer's length as JSON is the URL's and its few characters around it.
-    if (png.length + ANSWER_PNG_OVERHEAD > FRAME_MAX_OUT_BYTES) {
+    if (url.length + ANSWER_PNG_OVERHEAD > FRAME_MAX_OUT_BYTES) {
       throw new FrameRefusal('failed', `model.screenshot: the picture is longer than ${FRAME_MAX_OUT_BYTES} bytes; ask for a smaller one.`);
     }
-    return { result: { png } };
+    return { result: { png: url } };
+  }
+
+  /**
+   * The pictures of `shots`, as `model.screenshots` answers them, in their
+   * order: each drawn with `draw` once the one before it is written out,
+   * `{ key, png }`, or `{ key, error }` with the sentence for one that could
+   * not be drawn (`nothing` when the page drew none, the answer grown past
+   * {@link FRAME_MAX_OUT_BYTES}), the shots after it drawn all the same.
+   * Refused once the frame is gone: it draws no more.
+   */
+  private async drawShots(
+    life: FrameLife,
+    shots: readonly FrameShot[],
+    draw: (targets: FramedWorkspacePictureTargets) => Promise<string | null>,
+    nothing: string,
+  ): Promise<FrameShotPicture[]> {
+    const pictures: FrameShotPicture[] = [];
+    let length = ANSWER_PICTURES_OVERHEAD;
+    for (const { key, ...targets } of shots) {
+      if (life !== this.life) {
+        throw new FrameRefusal('failed', 'model.screenshots: the workspace closed before the pictures were drawn.');
+      }
+      // What an entry adds to the answer as JSON besides its picture: its key, the field names, a comma.
+      const around = JSON.stringify({ key, png: '' }).length + 1;
+      let picture: FrameShotPicture;
+      try {
+        const png = FramedWorkspace.pngOf('model.screenshots', await draw(targets), nothing);
+        if (length + around + png.length > FRAME_MAX_OUT_BYTES) {
+          throw new FrameRefusal('failed', `model.screenshots: the pictures are longer than ${FRAME_MAX_OUT_BYTES} bytes together; ask for fewer or smaller ones.`);
+        }
+        picture = { key, png };
+      } catch (err) {
+        picture = { key, error: FramedWorkspace.reasonOf(err, 'model.screenshots: the picture could not be drawn.') };
+      }
+      length += 'png' in picture ? around + picture.png.length : JSON.stringify(picture).length + 1;
+      pictures.push(picture);
+    }
+    return pictures;
   }
 
   /**
@@ -1452,23 +2168,43 @@ export class FramedWorkspace implements WorkspaceInstance {
    * The picture of a model the frame holds, as `model.screenshot` answers
    * it: drawn off screen from the build's meshes (the page builds it again
    * if the server let it go), from the named view or {@link MODEL_PICTURE_VIEW},
-   * always framed on the whole model with its background left out (the
-   * flags are taken and change nothing: an off-screen model has no view of
-   * the user's to keep). Refused when the model has nothing to draw.
+   * framed on the whole model, or on `fitTo`'s shapes, with its background
+   * left out (the flags are taken and change nothing: an off-screen model
+   * has no view of the user's to keep). `hide`, `focus` and `fitTo` name
+   * the build's own shape and instance ids. Refused when the model has
+   * nothing to draw.
    */
   private modelPicture(life: FrameLife, held: FrameModel, picture: FramedWorkspacePicture): Promise<FrameAnswer> {
-    const view = picture.view ?? MODEL_PICTURE_VIEW;
-    return this.workspace.models.picture(held.build, { width: picture.width, height: picture.height, view }, life.queries.signal).then(
-      (png) => {
-        if (png === null) {
-          throw new FrameRefusal('failed', 'model.screenshot: that model has nothing to draw: it did not build, or built no shape.');
-        }
-        return FramedWorkspace.pictureAnswer(png);
-      },
+    return this.drawModel(life, held, picture, picture).then(
+      png => FramedWorkspace.pictureAnswer(png, NOTHING_TO_DRAW_BUILT),
       (err) => {
         throw err instanceof FrameRefusal ? err : new FrameRefusal('failed', FramedWorkspace.reasonOf(err, 'model.screenshot: the picture could not be drawn.'));
       },
     );
+  }
+
+  /**
+   * The pictures of a model the frame holds, as `model.screenshots` answers
+   * them: each shot drawn as {@link modelPicture} draws one, one after the
+   * other, a shot that cannot be drawn carrying its sentence
+   * ({@link drawShots}).
+   */
+  private modelPictures(life: FrameLife, held: FrameModel, picture: FramedWorkspacePicture, shots: readonly FrameShot[]): Promise<FrameAnswer> {
+    return this.drawShots(life, shots, targets => this.drawModel(life, held, picture, targets), NOTHING_TO_DRAW_BUILT)
+      .then(pictures => ({ result: { pictures } }));
+  }
+
+  /** A picture of a model the frame holds, drawn as `picture` says and about `targets`; null when there is nothing to draw. */
+  private drawModel(life: FrameLife, held: FrameModel, picture: FramedWorkspacePicture, targets: FramedWorkspacePictureTargets): Promise<string | null> {
+    const fitTo = targets.fitTo ? { shapes: targets.fitTo.shapes, ...(targets.fitTo.margin !== null ? { margin: targets.fitTo.margin } : {}) } : null;
+    return this.workspace.models.picture(held.build, {
+      width: picture.width,
+      height: picture.height,
+      view: picture.view ?? MODEL_PICTURE_VIEW,
+      hide: targets.hide,
+      focus: targets.focus,
+      fitTo,
+    }, life.queries.signal);
   }
 
   /**
@@ -1684,10 +2420,264 @@ export class FramedWorkspace implements WorkspaceInstance {
     return { file: life.document, documents };
   }
 
+  /**
+   * The folder of the model on screen, from the project's root with a
+   * trailing slash (`shop/`), where `documents.create` makes a document;
+   * empty, the project's root, with no model or one outside the project.
+   */
+  private sceneFolder(): string {
+    const file = this.deps.sceneFile();
+    const path = file === null ? null : this.deps.relativePath(file);
+    const slash = path?.lastIndexOf('/') ?? -1;
+    return path && slash > 0 ? path.slice(0, slash + 1) : '';
+  }
+
+  /**
+   * Whether `name` may name a new document, its kind's suffix put after it:
+   * a base name, no folder, nothing a file system refuses (`/ \ : * ? " < > |`,
+   * control characters), not hidden, and not ending in what Windows drops.
+   */
+  private static isDocumentName(name: unknown): name is string {
+    return typeof name === 'string' && name.length > 0 && name.length <= FRAME_DOCUMENT_NAME_MAX_CHARS
+      && !DOCUMENT_NAME_REFUSED.test(name) && !name.startsWith('.') && !/[. ]$/.test(name) && name.trim() !== '';
+  }
+
+  /** The folders of the workspace's own package, as the page lends them; refused when it lends none. */
+  private dataOf(method: string): FramedWorkspacePackageData {
+    if (!this.deps.data) {
+      throw new FrameRefusal('failed', `${method}: this workspace cannot keep files here.`);
+    }
+    return this.deps.data;
+  }
+
+  /**
+   * Run `work` once every write and removal of the same file asked before
+   * it is done, whether those failed or not; the file is noted as this
+   * workspace's own write when it is asked and again when it is done, so its
+   * echo is not told ({@link filesChanged}).
+   */
+  private queueFile(scope: FrameFileScope, path: string, work: () => Promise<void>): Promise<void> {
+    const key = `${scope}:${path}`;
+    this.ownWrites.set(key, Date.now());
+    const done = (this.fileQueues.get(key) ?? Promise.resolve()).then(work).finally(() => {
+      this.ownWrites.set(key, Date.now());
+    });
+    const tail = done.catch(() => undefined);
+    this.fileQueues.set(key, tail);
+    void tail.then(() => {
+      if (this.fileQueues.get(key) === tail) {
+        this.fileQueues.delete(key);
+      }
+    });
+    return done;
+  }
+
+  /** Settles once every write and removal asked so far of the files whose `scope:path` `match` takes is done. */
+  private async filesSettled(match: (key: string) => boolean): Promise<void> {
+    await Promise.all([...this.fileQueues].filter(([key]) => match(key)).map(([, tail]) => tail));
+  }
+
+  /** A `files.*` method's `scope`: one of the package's two folders; refused otherwise. */
+  private static scopeOf(method: string, scope: unknown): FrameFileScope {
+    if (typeof scope !== 'string' || !(FRAME_FILE_SCOPES as readonly string[]).includes(scope)) {
+      throw new FrameRefusal('bad-params', `${method}: "scope" is "project" or "user".`);
+    }
+    return scope as FrameFileScope;
+  }
+
+  /**
+   * The file a `files.*` method names: its scope, and its path from the
+   * package's folder, a string of 1 to {@link FRAME_FILE_PATH_MAX_CHARS}
+   * characters. The store holds the path to its rules, and says which it
+   * breaks.
+   */
+  private static fileOf(method: string, record: Record<string, unknown>): { at: FrameFileScope; path: string } {
+    const at = FramedWorkspace.scopeOf(method, record.scope);
+    const { path } = record;
+    if (typeof path !== 'string' || path === '' || path.length > FRAME_FILE_PATH_MAX_CHARS) {
+      throw new FrameRefusal('bad-params', `${method}: "path" is a file's path from the package's folder, 1 to ${FRAME_FILE_PATH_MAX_CHARS} characters.`);
+    }
+    return { at, path };
+  }
+
+  /**
+   * What `files.write` puts in the file: `text` or `base64`, exactly one,
+   * at most {@link FRAME_MAX_FILE_BYTES} as bytes. Refused otherwise.
+   */
+  private static fileContentOf(record: Record<string, unknown>): { text: string } | { base64: string } {
+    const { text, base64 } = record;
+    if ((text === undefined) === (base64 === undefined)) {
+      throw new FrameRefusal('bad-params', 'files.write: give the file\'s whole content as "text" or as "base64", and only one of them.');
+    }
+    if (text !== undefined) {
+      if (typeof text !== 'string') {
+        throw new FrameRefusal('bad-params', 'files.write: "text" is a string.');
+      }
+      if (new TextEncoder().encode(text).length > FRAME_MAX_FILE_BYTES) {
+        throw new FrameRefusal('bad-params', `files.write: a file is at most ${FRAME_MAX_FILE_BYTES} bytes; "text" is more as UTF-8.`);
+      }
+      return { text };
+    }
+    if (typeof base64 !== 'string' || base64.length % 4 !== 0 || !BASE64.test(base64)) {
+      throw new FrameRefusal('bad-params', 'files.write: "base64" is the file\'s bytes in base64.');
+    }
+    const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+    if ((base64.length / 4) * 3 - padding > FRAME_MAX_FILE_BYTES) {
+      throw new FrameRefusal('bad-params', `files.write: a file is at most ${FRAME_MAX_FILE_BYTES} bytes; "base64" holds more.`);
+    }
+    return { base64 };
+  }
+
+  /**
+   * A refusal of the package data store as the frame is told it: params the
+   * store refused (`bad-path`, `bad-request`) are `bad-params`, anything
+   * else `failed`; with the store's sentence, else `fallback`.
+   */
+  private static fileRefusal(err: unknown, fallback: string): FrameRefusal {
+    if (err instanceof FrameRefusal) {
+      return err;
+    }
+    const code = (err as { code?: unknown } | null)?.code;
+    return new FrameRefusal(code === 'bad-path' || code === 'bad-request' ? 'bad-params' : 'failed', FramedWorkspace.reasonOf(err, fallback));
+  }
+
   /** What went wrong, as a sentence for the frame: the error's own, else `fallback`. */
   private static reasonOf(err: unknown, fallback: string): string {
     const reason = err instanceof Error && err.message !== '' ? err.message : fallback;
     return reason.slice(0, FRAME_MESSAGE_MAX_CHARS);
+  }
+
+  /**
+   * The params of `files.save` as the file to hand the user: its bytes in a
+   * blob of the type `mime` names (UTF-8 text by default for `text`, bytes
+   * for `base64`), its name ({@link fileNameOf}) and the dialog's file types
+   * ({@link filtersOf}). Refused: neither or both of `text` and `base64`,
+   * base64 that does not read, more than {@link FRAME_MAX_SAVE_BYTES}, a
+   * type that is not one.
+   */
+  private static savedFileOf(params: unknown): { blob: Blob; name: string; filters: DesktopFileFilter[] } {
+    const { name, mime, text, base64, filters } = FramedWorkspace.record(params, ['name', 'mime', 'text', 'base64', 'filters']);
+    const fileName = FramedWorkspace.fileNameOf(name);
+    if (mime !== undefined && (typeof mime !== 'string' || !MEDIA_TYPE.test(mime))) {
+      throw new FrameRefusal('bad-params', 'files.save: "mime" is a media type, such as "text/csv".');
+    }
+    if ((text === undefined) === (base64 === undefined)) {
+      throw new FrameRefusal('bad-params', 'files.save: the file is "text" or "base64", one of the two.');
+    }
+    let bytes: Uint8Array<ArrayBuffer>;
+    if (text !== undefined) {
+      if (typeof text !== 'string') {
+        throw new FrameRefusal('bad-params', 'files.save: "text" is the file\'s text, a string.');
+      }
+      bytes = new TextEncoder().encode(text);
+    } else {
+      bytes = FramedWorkspace.bytesOf(base64);
+    }
+    if (bytes.length > FRAME_MAX_SAVE_BYTES) {
+      throw new FrameRefusal('bad-params', `files.save: a file is at most ${FRAME_MAX_SAVE_BYTES} bytes.`);
+    }
+    const type = typeof mime === 'string' ? mime : text !== undefined ? 'text/plain;charset=utf-8' : 'application/octet-stream';
+    return { blob: new Blob([bytes], { type }), name: fileName, filters: FramedWorkspace.filtersOf(filters) };
+  }
+
+  /** The bytes `files.save`'s `base64` holds; refused when it is not base64 (a `data:` URL is not) or holds more than a file may. */
+  private static bytesOf(base64: unknown): Uint8Array<ArrayBuffer> {
+    const refused = () => new FrameRefusal('bad-params', 'files.save: "base64" is the file\'s bytes in base64, without a "data:" prefix.');
+    if (typeof base64 !== 'string') {
+      throw refused();
+    }
+    // Four characters for every three bytes: a longer text holds more than a file may, and is not decoded.
+    if (base64.length > Math.ceil(FRAME_MAX_SAVE_BYTES / 3) * 4) {
+      throw new FrameRefusal('bad-params', `files.save: a file is at most ${FRAME_MAX_SAVE_BYTES} bytes.`);
+    }
+    let binary: string;
+    try {
+      binary = atob(base64);
+    } catch {
+      throw refused();
+    }
+    const bytes = new Uint8Array(binary.length);
+    for (let at = 0; at < binary.length; at++) {
+      bytes[at] = binary.charCodeAt(at);
+    }
+    return bytes;
+  }
+
+  /**
+   * The name `files.save` offers, as a base name every system takes: what
+   * follows the last `/` or `\`, without control characters or half a
+   * surrogate pair, each character Windows refuses in a name (`<>:"|?*`)
+   * made `_`, without white space at its ends or dots at its end; cut to
+   * {@link FRAME_FILE_NAME_MAX_CHARS} characters, its extension kept.
+   * Refused when nothing is left.
+   */
+  private static fileNameOf(name: unknown): string {
+    if (typeof name !== 'string') {
+      throw new FrameRefusal('bad-params', 'files.save: "name" is the file\'s name, a string.');
+    }
+    const base = name.split(/[/\\]/).pop()!
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
+      .replace(LONE_SURROGATE, '')
+      .replace(/[<>:"|?*]/g, '_')
+      .replace(/^\s+|[\s.]+$/g, '');
+    if (base === '') {
+      throw new FrameRefusal('bad-params', 'files.save: "name" leaves no file name once its folders and the characters a name cannot hold are taken out.');
+    }
+    if (Array.from(base).length <= FRAME_FILE_NAME_MAX_CHARS) {
+      return base;
+    }
+    const dot = base.lastIndexOf('.');
+    const extension = dot > 0 && base.length - dot <= KEPT_EXTENSION_MAX_CHARS ? base.slice(dot) : '';
+    const stem = Array.from(extension === '' ? base : base.slice(0, dot));
+    return stem.slice(0, FRAME_FILE_NAME_MAX_CHARS - extension.length).join('').replace(/[\s.]+$/, '') + extension;
+  }
+
+  /**
+   * The file types `files.save` offers in the Save dialog: at most
+   * {@link FRAME_MAX_FILE_FILTERS}, each `{ name, extensions }`, its name on
+   * one line and its extensions without their dot (`csv`), or `*` for any
+   * file. None when left out.
+   */
+  private static filtersOf(filters: unknown): DesktopFileFilter[] {
+    if (filters === undefined) {
+      return [];
+    }
+    if (!Array.isArray(filters) || filters.length > FRAME_MAX_FILE_FILTERS) {
+      throw new FrameRefusal('bad-params', `files.save: "filters" is a list of at most ${FRAME_MAX_FILE_FILTERS} file types.`);
+    }
+    return filters.map((filter) => {
+      const { name, extensions } = FramedWorkspace.record(filter, ['name', 'extensions']);
+      const label = typeof name === 'string' ? FramedWorkspace.oneLine(name).slice(0, FILE_FILTER_NAME_MAX_CHARS) : '';
+      if (label === '' || !Array.isArray(extensions) || extensions.length === 0 || extensions.length > FILE_FILTER_MAX_EXTENSIONS
+        || !extensions.every(extension => typeof extension === 'string' && FILE_EXTENSION.test(extension))) {
+        throw new FrameRefusal('bad-params', `files.save: a file type is { name, extensions }: a name, and 1 to ${FILE_FILTER_MAX_EXTENSIONS} extensions without their dot, such as "csv", or "*" for any file.`);
+      }
+      return { name: label, extensions: [...extensions] as string[] };
+    });
+  }
+
+  /**
+   * The params of `page.print` as a request: `html` the whole document, at
+   * most {@link FRAME_MAX_PRINT_BYTES} as UTF-8; `title` a line, cut to
+   * {@link FRAME_PRINT_TITLE_MAX_CHARS} characters, null when empty or left
+   * out; `pdf` true or false, default false.
+   */
+  private static printOf(params: unknown): PrintRequest {
+    const { html, title, pdf } = FramedWorkspace.record(params, ['html', 'title', 'pdf']);
+    if (typeof html !== 'string' || html.trim() === '') {
+      throw new FrameRefusal('bad-params', 'page.print: "html" is the document to print, a string that is not empty.');
+    }
+    if (new TextEncoder().encode(html).length > FRAME_MAX_PRINT_BYTES) {
+      throw new FrameRefusal('bad-params', `page.print: "html" is at most ${FRAME_MAX_PRINT_BYTES} bytes as UTF-8.`);
+    }
+    if (title !== undefined && title !== null && typeof title !== 'string') {
+      throw new FrameRefusal('bad-params', 'page.print: "title" is a line of text.');
+    }
+    if (pdf !== undefined && typeof pdf !== 'boolean') {
+      throw new FrameRefusal('bad-params', 'page.print: "pdf" is true or false.');
+    }
+    const line = typeof title === 'string' ? FramedWorkspace.oneLine(title).slice(0, FRAME_PRINT_TITLE_MAX_CHARS) : '';
+    return { html, title: line === '' ? null : line, pdf: pdf === true };
   }
 
   /**
@@ -1806,15 +2796,25 @@ export class FramedWorkspace implements WorkspaceInstance {
     pick?.session.end();
   }
 
-  /** The entries of a `model.highlight`, each made anew of the fields {@link LiveHighlightEntry} has; refused when it is anything else. */
+  /**
+   * The entries of a `model.highlight`, each made anew of the fields
+   * {@link LiveHighlightEntry} has; refused when it is anything else. A
+   * face or an edge by its index; a whole solid (`kind: 'solid'`) with no
+   * index, which the viewport draws as every face of that shape. Counted
+   * as one entry each, before a solid is drawn as its faces.
+   */
   private static highlights(entries: unknown): LiveHighlightEntry[] {
     if (!Array.isArray(entries) || entries.length > FRAME_MAX_HIGHLIGHTS) {
       throw new FrameRefusal('bad-params', `model.highlight: "entries" is a list of at most ${FRAME_MAX_HIGHLIGHTS}.`);
     }
     return entries.map((entry) => {
-      const { shapeId, kind, index, instanceId, color, dim } = FramedWorkspace.record(entry, HIGHLIGHT_FIELDS);
-      if (!FramedWorkspace.isId(shapeId) || (kind !== 'face' && kind !== 'edge') || !Number.isSafeInteger(index) || (index as number) < 0) {
-        throw new FrameRefusal('bad-params', 'model.highlight: an entry is { shapeId, kind: "face" or "edge", index }, the index a whole number from 0.');
+      const record = FramedWorkspace.record(entry, HIGHLIGHT_FIELDS);
+      const { shapeId, kind, index, instanceId, color, dim } = record;
+      const solid = kind === 'solid' && !Object.hasOwn(record, 'index');
+      const entity = (kind === 'face' || kind === 'edge') && Number.isSafeInteger(index) && (index as number) >= 0;
+      if (!FramedWorkspace.isId(shapeId) || (!solid && !entity)) {
+        throw new FrameRefusal('bad-params', 'model.highlight: an entry is { shapeId, kind: "face" or "edge", index }, the index a whole number from 0, '
+          + 'or { shapeId, kind: "solid" } with no index, the whole shape.');
       }
       if (instanceId !== undefined && !FramedWorkspace.isId(instanceId)) {
         throw new FrameRefusal('bad-params', 'model.highlight: "instanceId" is a string that is not empty.');
@@ -1825,7 +2825,7 @@ export class FramedWorkspace implements WorkspaceInstance {
       if (dim !== undefined && typeof dim !== 'boolean') {
         throw new FrameRefusal('bad-params', 'model.highlight: "dim" is true or false.');
       }
-      const made: LiveHighlightEntry = { shapeId, kind, index: index as number };
+      const made: LiveHighlightEntry = solid ? { shapeId, kind: 'solid' } : { shapeId, kind: kind as 'face' | 'edge', index: index as number };
       if (typeof instanceId === 'string') {
         made.instanceId = instanceId;
       }

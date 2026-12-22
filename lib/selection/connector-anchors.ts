@@ -5,6 +5,8 @@ import { SceneObject } from "../common/scene-object.js";
 import { Plane } from "../math/plane.js";
 import { Point } from "../math/point.js";
 import { Part } from "../features/part.js";
+import { Connector } from "../features/connector.js";
+import { mmTol } from "../units/tolerance.js";
 import { anchorFrameFromShape, VertexAnchorSpec } from "../features/shape-anchor.js";
 import { EdgeQuery } from "../oc/edge-query.js";
 import { EdgeOps } from "../oc/edge-ops.js";
@@ -39,6 +41,13 @@ export type ConnectorAnchorCandidate = {
    * stands a radius off the arc, so the arc's midpoint stands in for it.
    */
   hoverPoint: Vec3;
+  /**
+   * A connector of the enclosing part that already stands on this anchor —
+   * same origin, same axes — as source code names it: its name, and the
+   * slot of a copy. A mate that picks the anchor takes that connector
+   * rather than adding a twin. Absent when none does.
+   */
+  existing?: { name: string; slot?: number };
 };
 
 export type ConnectorAnchorSuggestions =
@@ -136,6 +145,7 @@ function anchorBasics(scene: SelectionScene, ref: PickRef, purpose: AnchorPurpos
       // e.g. a degenerate edge — skip the anchor rather than failing the hover.
       continue;
     }
+    const existing = enclosing instanceof Part ? connectorStandingOn(enclosing, frame) : null;
     anchors.push({
       anchor: spec,
       suffix: renderConnectorAnchorSuffix(spec),
@@ -146,6 +156,7 @@ function anchorBasics(scene: SelectionScene, ref: PickRef, purpose: AnchorPurpos
         normal: toVec3(frame.normal),
       },
       hoverPoint: toVec3(hoverPointFor(picked, spec, frame.origin)),
+      ...(existing ? { existing } : {}),
     });
   }
   if (anchors.length === 0) {
@@ -255,6 +266,36 @@ function hoverPointFor(shape: Shape, spec: VertexAnchorSpec, origin: Point): Poi
     return EdgeOps.getEdgeMidPoint(shape);
   }
   return origin;
+}
+
+/** Two unit directions are one within this: 1 − cos of about 1e-4°. */
+const SAME_DIRECTION = 1 - 1e-12; // unit: dimensionless
+
+/**
+ * The part's connector whose built frame is `frame` — origin, Z and X alike —
+ * declared connectors first, then their copies. A connector that failed to
+ * build has no frame and matches nothing.
+ */
+function connectorStandingOn(part: Part, frame: Plane): { name: string; slot?: number } | null {
+  const reach = mmTol(1e-6);
+  const stands = (connector: Connector): boolean => {
+    let built: Plane;
+    try {
+      built = connector.getFrame();
+    } catch {
+      return false;
+    }
+    return built.origin.distanceTo(frame.origin) <= reach
+      && built.normal.dot(frame.normal) >= SAME_DIRECTION
+      && built.xDirection.dot(frame.xDirection) >= SAME_DIRECTION;
+  };
+  const connectors = part.getConnectors();
+  const match = connectors.find(c => c.copySlot() === undefined && stands(c)) ?? connectors.find(stands);
+  if (!match) {
+    return null;
+  }
+  const slot = match.copySlot();
+  return { name: match.connectorName, ...(slot !== undefined ? { slot } : {}) };
 }
 
 function allocateConnectorName(part: unknown): string {

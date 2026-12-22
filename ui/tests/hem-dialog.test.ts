@@ -323,7 +323,7 @@ describe('Hem — editing a statement', () => {
     await preview();
     expect(rig.panelText()).toContain('Edit hem');
     // The edge the argument resolved to reads as a create's pick, the argument as written its tooltip.
-    expect(rig.chips()).toEqual(['Picked edge']);
+    expect(rig.chips()).toEqual(['Edge · Tab 1']);
     expect(rig.el('edge-slot').querySelector('[title="tb.endEdges(3)"]')).not.toBeNull();
     expect(rig.el<HTMLInputElement>('length').value).toBe('6');
     // The preview stands on the edge the statement's argument resolved to.
@@ -353,9 +353,9 @@ describe('Hem — editing a statement', () => {
       sceneShapes: [{ shapeId: 'tray', shapeType: 'solid', meshes: MESH }],
     } as unknown as SceneObjectRender], 0, true);
     await preview();
-    expect(rig.chips()).toEqual(['Picked edge', 'Picked edge']);
+    expect(rig.chips()).toEqual(['Edge · Tab 1', 'Edge · Tab 1']);
     rig.el('edge-slot').querySelectorAll<HTMLButtonElement>('button[title="Remove this selection"]')[0].click();
-    expect(rig.chips()).toEqual(['Picked edge']);
+    expect(rig.chips()).toEqual(['Edge · Tab 1']);
     await preview();
     expect(sent('api/apply-feature').filter(body => body.edit).at(-1)).toMatchObject({
       feature: 'hem', edit: TARGET, edges: [{ kind: 'edge', shapeId: 'wall', index: 4 }],

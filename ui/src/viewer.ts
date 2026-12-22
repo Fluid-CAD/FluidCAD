@@ -338,8 +338,8 @@ export class Viewer {
   pickConnectors = false;
 
   private selectionHandler: ((shapeId: string | null, sub: SubSelection, instanceId: string | null, modifiers: SelectionModifiers) => void) | null = null;
-  private hoverHandler: ((shapeId: string | null, sub: SubSelection, clientX: number, clientY: number) => void) | null = null;
-  private hoverMoveHandler: ((shapeId: string, sub: SubSelection, clientX: number, clientY: number) => void) | null = null;
+  private hoverHandler: ((shapeId: string | null, sub: SubSelection, clientX: number, clientY: number, instanceId: string | null) => void) | null = null;
+  private hoverMoveHandler: ((shapeId: string, sub: SubSelection, clientX: number, clientY: number, instanceId: string | null) => void) | null = null;
   private selectedHoverHandler: ((shapeId: string, sub: SubSelection) => void) | null = null;
   /** The selected sub-shape the cursor last rested on, so its handler hears of it once. */
   private selectedHoverKey: string | null = null;
@@ -610,7 +610,7 @@ export class Viewer {
   }
 
   /** Notified when the hovered sub-shape changes (null = nothing hovered). */
-  setHoverHandler(fn: (shapeId: string | null, sub: SubSelection, clientX: number, clientY: number) => void): void {
+  setHoverHandler(fn: (shapeId: string | null, sub: SubSelection, clientX: number, clientY: number, instanceId: string | null) => void): void {
     this.hoverHandler = fn;
   }
 
@@ -624,7 +624,7 @@ export class Viewer {
   }
 
   /** Notified when the cursor moves but stays on the hovered sub-shape. */
-  setHoverMoveHandler(fn: (shapeId: string, sub: SubSelection, clientX: number, clientY: number) => void): void {
+  setHoverMoveHandler(fn: (shapeId: string, sub: SubSelection, clientX: number, clientY: number, instanceId: string | null) => void): void {
     this.hoverMoveHandler = fn;
   }
 
@@ -2588,7 +2588,7 @@ export class Viewer {
         this.hoverState.sub?.type === result.sub?.type &&
         this.hoverState.sub?.index === result.sub?.index &&
         this.hoverState.instanceId === (result.instanceId ?? null)) {
-      this.hoverMoveHandler?.(result.shapeId, result.sub, clientX, clientY);
+      this.hoverMoveHandler?.(result.shapeId, result.sub, clientX, clientY, result.instanceId ?? null);
       return;
     }
 
@@ -2640,7 +2640,7 @@ export class Viewer {
     } else if (result.sub?.type === 'connector') {
       this.setHoveredConnector(result.shapeId);
     }
-    this.hoverHandler?.(result.shapeId, result.sub, clientX, clientY);
+    this.hoverHandler?.(result.shapeId, result.sub, clientX, clientY, result.instanceId ?? null);
   }
 
   clearHover(): void {
@@ -2657,7 +2657,7 @@ export class Viewer {
       this.setHoveredConnector(null);
     }
     if (this.hoverState) {
-      this.hoverHandler?.(null, null, 0, 0);
+      this.hoverHandler?.(null, null, 0, 0, null);
     }
     this.hoverState = null;
     this.standardPlanes.setHover(null);

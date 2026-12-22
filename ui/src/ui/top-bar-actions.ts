@@ -172,11 +172,18 @@ export class TopBarActions {
   private panel: HTMLDivElement | null = null;
   private panelCleanup: (() => void) | null = null;
 
-  constructor(container: HTMLElement, private readonly handlers: TopBarActionHandlers) {
+  /** `ruled` opens the cluster with a divider, for a bar whose tabs can run right up to it. */
+  constructor(container: HTMLElement, private readonly handlers: TopBarActionHandlers, ruled = false) {
     // `self-stretch` against the bar's `items-center` so a panel's `top-full`
     // lands on the bar's bottom edge, not the button's.
     this.el = document.createElement('div');
     this.el.className = 'relative ml-auto flex items-center gap-1 self-stretch shrink-0';
+
+    if (ruled) {
+      const rule = document.createElement('div');
+      rule.className = 'w-px h-5 bg-base-content/15 mr-1 shrink-0';
+      this.el.appendChild(rule);
+    }
 
     this.inline = document.createElement('span');
     this.inline.className = 'flex items-center gap-1';

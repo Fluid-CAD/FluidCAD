@@ -8,12 +8,16 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import http from 'http';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import express from 'express';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
 import type { SceneHost } from '../src/host/scene-host.ts';
 import { createQueryRouter, QueryRequests } from '../src/routes/query.ts';
 import { defineProvider, ProviderArgsError } from '../../lib/dist/sdk/provider.js';
 import { Providers } from '../../lib/dist/sdk/provider-registry.js';
+import { ProviderMaterialTables } from '../../lib/dist/sdk/provider-materials.js';
 
 const FILE = '/ws/plate.part.js';
 
@@ -41,8 +45,13 @@ class FakeHost implements SceneHost {
   }
 }
 
-/** A scene manager whose renders are empty scenes, with or without the engine's providers. */
+/**
+ * A scene manager whose renders are empty scenes, with or without the
+ * engine's providers. Its materials table is the engine's own reading of
+ * what the server tells (`SceneManager.setProviderMaterials`).
+ */
 function fakeManager(withProviders: boolean): any {
+  let materials = ProviderMaterialTables.EMPTY;
   return {
     startScene: () => ({ unit: 'mm', getRenderedObjects: () => [], getAllSceneObjects: () => [] }),
     setCurrentFile: () => {},
@@ -51,7 +60,10 @@ function fakeManager(withProviders: boolean): any {
     getAssemblyData: () => null,
     ...(withProviders
       ? {
-          query: (scene: any, id: string, args?: unknown) => Providers.query(scene, scene.unit, id, args),
+          query: (scene: any, id: string, args?: unknown) => Providers.query(scene, scene.unit, id, args, { materials }),
+          setProviderMaterials: (list: readonly unknown[]) => {
+            materials = ProviderMaterialTables.of(list);
+          },
           providers: () => Providers.list().map(provider => provider.id),
         }
       : {}),
@@ -208,6 +220,48 @@ describe('GET /api/query/:id', () => {
       status: 200, body: { value: { count: 2, unit: 'mm', args: { a: 1, b: [2] } } },
     });
     expect(computed).toHaveLength(2);
+  });
+
+  it('asks again once a material is edited: the providers read the project\'s materials and the user\'s', async () => {
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-query-materials-'));
+    try {
+      fs.writeFileSync(path.join(project, 'fluidcad.json'), JSON.stringify({ materials: { oak: { name: 'Oak', density: 0.75 } } }));
+      await server.init(project);
+      server.setSceneManager(fakeManager(true));
+      let global: Record<string, { name: string; density: number }> = { walnut: { name: 'Walnut', density: 0.64 } };
+      server.readGlobalMaterials = () => global;
+      unregister.push(Providers.register(defineProvider({
+        id: 'query-test:wood',
+        compute: ({ materials }) => {
+          computed.push('wood');
+          return { oak: materials.oak ?? null, walnut: materials.walnut ?? null, steel: materials['fluidcad-steel-1020']?.source ?? null };
+        },
+      })));
+      await server.updateLiveCode(FILE, 'v1');
+      const base = await serve(server);
+
+      expect(await get(`${base}/query/query-test:wood`)).toEqual({
+        status: 200,
+        body: {
+          value: {
+            oak: { name: 'Oak', density: 0.75, densityUnit: 'g/cm³', source: 'project' },
+            walnut: { name: 'Walnut', density: 0.64, densityUnit: 'g/cm³', source: 'global' },
+            steel: 'builtin',
+          },
+        },
+      });
+      await get(`${base}/query/query-test:wood`);
+      expect(computed).toEqual(['wood']);
+
+      // A material picked into the project, then one edited in Settings: each is read before the next question.
+      server.adoptProjectMaterial('oak', { name: 'Oak', density: 0.8 });
+      expect((await get(`${base}/query/query-test:wood`)).body.value.oak.density).toBe(0.8);
+      global = { walnut: { name: 'Walnut', density: 0.66 } };
+      expect((await get(`${base}/query/query-test:wood`)).body.value.walnut.density).toBe(0.66);
+      expect(computed).toEqual(['wood', 'wood', 'wood']);
+    } finally {
+      fs.rmSync(project, { recursive: true, force: true });
+    }
   });
 
   it('names a package\'s provider by its id, sent encoded or as it is', async () => {

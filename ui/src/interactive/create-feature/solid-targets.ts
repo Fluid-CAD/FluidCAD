@@ -1,9 +1,11 @@
 import { SceneIndex } from '../../helpers/scene-index';
 import { modelShapesOf, type ModelShapeKind } from '../../helpers/scene-utils';
 import { SceneObjectRender } from '../../types';
+import { PickChips } from './pick-chips';
 
 /** A statement holding material a dialog can target (a solid, unless the dialog takes more), by call site. */
 export type SolidTargetOption = {
+  /** The name its feature goes by in the timeline — what its chip reads. */
   label: string;
   filePath: string;
   line: number;
@@ -46,7 +48,7 @@ export function collectSolidTargets(
       continue;
     }
     byLine.set(key, {
-      label: obj.name || obj.type || 'Solid',
+      label: PickChips.nameOf(obj, obj.type || 'Solid'),
       filePath: loc.filePath,
       line: loc.line,
       column: loc.column,

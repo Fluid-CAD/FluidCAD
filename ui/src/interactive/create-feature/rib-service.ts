@@ -13,14 +13,15 @@ import { detailGroup } from './toolbar-groups';
 import { ApplyRunner } from './apply-runner';
 import { FeatureGhostOverlay, GhostKind } from './feature-ghost';
 import { SketchUISuspender } from './sketch-suspender';
-import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import type { SolidTargetOption } from './solid-targets';
 import { enclosingPartLocOf, ScopeTargetList, scopePartLocation } from './scope-targets';
 import {
-  collectSketchProfiles, labelWithSketchNames, optionsSignature, resolveSketchByShapeId, resolveSketchRow,
+  collectSketchProfiles, resolveSketchByShapeId, resolveSketchRow,
   SketchProfileOption, sketchWireShapeIds,
 } from './sketch-profiles';
 import { iconUrl } from '../../ui/icon-url';
+import { PickChips } from './pick-chips';
 
 /**
  * The Rib dialog on the create rails: extrude a wall from an open sketch
@@ -64,7 +65,6 @@ export class RibFeatureService {
   /** The shared whole-solid highlight (the scope chips' viewport echo). */
   private solidPick: SolidPickSelection;
   private runner: ApplyRunner<RibApplyOptions | RibEditOptions>;
-  private relabeler: OptionRelabeler<SketchProfileOption[]>;
 
   constructor(
     container: HTMLElement,
@@ -148,15 +148,6 @@ export class RibFeatureService {
         },
       },
     });
-    this.relabeler = new OptionRelabeler({
-      sign: optionsSignature,
-      load: labelWithSketchNames,
-      isArmed: () => this.armed,
-      apply: (options) => {
-        this.options = options;
-        this.panel.setOptions(options);
-      },
-    });
   }
 
   get isActive(): boolean {
@@ -221,10 +212,10 @@ export class RibFeatureService {
     this.scope.setScene(sceneObjects, this.scopePartLoc(), { resolveKeeps: true });
     this.viewer.pickSketchWires = true;
     this.panel.setOptions(this.options);
+    this.syncKeptSpine();
     if (!this.sourceSpine) {
       void this.loadEditSources();
     }
-    void this.relabeler.refresh(this.options);
     this.refreshScope();
     this.runner.schedulePreview();
   }
@@ -254,7 +245,7 @@ export class RibFeatureService {
     this.scope.setScene(sceneObjects, this.scopePartLoc());
     this.viewer.pickSketchWires = true;
     this.panel.setOptions(this.options);
-    void this.relabeler.refresh(this.options);
+    this.syncKeptSpine();
     this.refreshScope();
     this.runner.schedulePreview();
   }
@@ -262,7 +253,7 @@ export class RibFeatureService {
   /**
    * Open the dialog over an existing rib statement (timeline double-click).
    * The session rolls the viewport back to just before the statement; the
-   * spine slot starts on a "Current: …" chip keeping the statement's own
+   * spine slot starts on a kept chip keeping the statement's own
    * spine, the scope slot on one kept chip per `.scope(…)` argument — both
    * re-picked like create mode. Apply rewrites the statement in place.
    */
@@ -321,7 +312,6 @@ export class RibFeatureService {
     this.syncButton();
     void this.refreshScopeVariables();
     this.panel.show(this.options);
-    void this.relabeler.refresh(this.options);
     this.refreshScope();
     this.runner.schedulePreview();
   }
@@ -453,7 +443,12 @@ export class RibFeatureService {
       () => this.armed && (this.editTarget?.line ?? null) === line);
   }
 
-  /** The statement's current spine source, for highlighting the keep slot. */
+  /** Edit mode: how the statement's own spine reads once the engine resolved it — as a pick of the same sketch would — still kept as written. */
+  private syncKeptSpine(): void {
+    this.panel.setKeptSpineChip(PickChips.kept(this.sourceSpine, this.sceneObjects, this.options));
+  }
+
+  /** The statement's own spine source, for highlighting the keep slot. */
   private async loadEditSources(): Promise<void> {
     const boundary = this.session.boundary;
     if (!boundary) {
@@ -470,6 +465,7 @@ export class RibFeatureService {
       this.sourceSpine = { kind: 'opaque' };
       this.sourceScope = [];
     }
+    this.syncKeptSpine();
     this.refreshHighlight();
     // The ghost's keep slots read the resolved sources, which land after
     // `enterEdit` already scheduled its preview — re-kick so the ghost
@@ -645,7 +641,7 @@ export class RibFeatureService {
 
   /**
    * The edit-mode apply payload: the form values plus the session fields,
-   * the re-sourced spine when the slot moved off its "Current: …" entry,
+   * the re-sourced spine when the slot moved off its kept entry,
    * and the full scope list — kept `.scope(…)` arguments by position mixed
    * with re-picked solids. An emptied slot drops the chain outright; a
    * statement that never had one stays chain-less the same way.

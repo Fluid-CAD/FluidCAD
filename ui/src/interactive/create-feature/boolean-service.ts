@@ -13,7 +13,8 @@ import { FeatureButton } from './feature-button';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
 import { collectSolidTargets, solidTargetForRow, solidTargetForShapeId, SolidTargetOption } from './solid-targets';
-import { collectSketchProfiles, sourceChip } from './sketch-profiles';
+import { PickChips } from './pick-chips';
+import { collectSketchProfiles } from './sketch-profiles';
 import { iconUrl } from '../../ui/icon-url';
 
 /** What the seeding hook hands over when the dialog arms. */
@@ -520,11 +521,7 @@ export class BooleanFeatureService {
     if (!this.armed) {
       return;
     }
-    this.panel.setTargets(this.targets.map(target => target === null
-      ? null
-      : target.kind === 'keep'
-        ? { label: `Current: ${target.label}`, removable: true }
-        : sourceChip(target.option, { removable: true })));
+    this.panel.setTargets(this.targets.map(target => target === null ? null : PickChips.target(target)));
     this.solidPick.set(this.targets.flatMap(t => t?.kind === 'option' ? t.option.shapeIds : []));
     this.solidPick.refreshHighlight();
   }

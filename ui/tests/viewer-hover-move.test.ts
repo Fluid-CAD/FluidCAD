@@ -41,9 +41,11 @@ describe('viewer hover move', () => {
     updateHover(140, 90);
 
     expect(hover).not.toHaveBeenCalled();
+    // The last argument is the instance the entity belongs to — none in a
+    // part scene; an assembly's mate dialog places its suggestion by it.
     expect(move.mock.calls).toEqual([
-      ['solid', { type: 'edge', index: 3 }, 120, 80],
-      ['solid', { type: 'edge', index: 3 }, 140, 90],
+      ['solid', { type: 'edge', index: 3 }, 120, 80, null],
+      ['solid', { type: 'edge', index: 3 }, 140, 90, null],
     ]);
   });
 });

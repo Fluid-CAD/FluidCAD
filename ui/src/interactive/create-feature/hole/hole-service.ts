@@ -18,7 +18,7 @@ import { FeatureGhostOverlay } from '../feature-ghost';
 import { ConnectorGhostOverlay } from '../connector-ghost';
 import { AnchorSuggestions } from '../anchor-suggestions';
 import { SketchUISuspender } from '../sketch-suspender';
-import { refreshScopeVariables } from '../option-relabeler';
+import { refreshScopeVariables } from '../scope-variables';
 import type { SolidTargetOption } from '../solid-targets';
 import { collectSketchProfiles } from '../sketch-profiles';
 import { ConnectorOptions } from '../connector-options';

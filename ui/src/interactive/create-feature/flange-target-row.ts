@@ -5,9 +5,9 @@ import type { SceneObjectRender, SubSelection } from '../../types';
 import type { SelectedEntity, Viewer } from '../../viewer';
 import type { ExtraPickRow, ExtraRowHighlight } from './extra-pick-row';
 import type { ArmableControl } from './operand-row-panel';
-import { ENTITY_CHIP } from './operand-slot';
+import { PickChips } from './pick-chips';
 import {
-  collectPlaneOptions, labelWithPlaneNames, planeOptionForLocation, planeOptionForShape, planeQuadShapeIds,
+  collectPlaneOptions, planeOptionForLocation, planeOptionForShape, planeQuadShapeIds,
   standardPlaneFromText, type PlaneOption,
 } from './plane-bases';
 import { PlaneSlotControl, type StandardPlane } from './plane-slot';
@@ -28,9 +28,9 @@ const PLANE_UNAVAILABLE = 'That plane cannot be referenced — only plane() feat
  * pick takes the place of what the row held; a click on the face it holds
  * takes it back off.
  *
- * An edit opens on the statement's own target as a "Current: …" chip (an
- * origin plane's name as that plane), kept as written until a pick replaces
- * it; the chip's ✕ goes back to it. It answers the target as each request
+ * An edit opens on the statement's own target (an origin plane's name as
+ * that plane), its chip reading as a pick of the same plane or face would,
+ * kept as written until a pick replaces it; the chip's ✕ goes back to it. It answers the target as each request
  * carries it: {@link createValue}, {@link editValue}, {@link ghost}.
  */
 export class FlangeTargetRow implements ArmableControl, ExtraPickRow {
@@ -79,7 +79,7 @@ export class FlangeTargetRow implements ArmableControl, ExtraPickRow {
     this.slot.reset();
   }
 
-  /** Edit mode: the statement's own target as a "Current: …" chip, or none for a flange with a length. */
+  /** Edit mode: the statement's own target, kept as written, or none for a flange with a length. */
   seedKeep(text: string | null): void {
     this.face = null;
     this.keepText = text;
@@ -87,9 +87,15 @@ export class FlangeTargetRow implements ArmableControl, ExtraPickRow {
     this.slot.seedKeep(text);
   }
 
-  /** What the engine resolved the statement's own target to: the preview stands on it and the highlight lights it. */
+  /** What the engine resolved the statement's own target to: its chip reads as it, the preview stands on it and the highlight lights it. */
   setKeptSource(source: SourceSlotRef | null): void {
     this.kept = source;
+    this.syncKept();
+  }
+
+  /** The statement's own target as its chip reads: the plane or the face the engine named, once the scene offers it. */
+  private syncKept(): void {
+    this.slot.setKeptChip(PickChips.kept(this.kept, this.sceneObjects, this.planes));
   }
 
   /** Faces and `plane()` quads. */
@@ -111,7 +117,7 @@ export class FlangeTargetRow implements ArmableControl, ExtraPickRow {
       return 'ignored';
     }
     this.face = toggleEntity(this.slot.selection?.kind === 'face' ? this.face : null, { shapeId, sub });
-    this.slot.setFaceChip(this.face ? ENTITY_CHIP.face : null);
+    this.slot.setFaceChip(this.face ? PickChips.entity(this.face, this.sceneObjects) : null);
     return 'taken';
   }
 
@@ -135,7 +141,7 @@ export class FlangeTargetRow implements ArmableControl, ExtraPickRow {
     this.sceneObjects = sceneObjects;
     this.planes = collectPlaneOptions(sceneObjects);
     this.slot.setOptions(this.planes);
-    void this.relabel();
+    this.syncKept();
     if (!opts.dropEntities || this.face === null) {
       return false;
     }
@@ -242,16 +248,6 @@ export class FlangeTargetRow implements ArmableControl, ExtraPickRow {
   /** The statement's own target is this origin plane, written as its name. */
   private writtenAs(plane: StandardPlane): boolean {
     return this.keepText?.trim().match(/^['"](xy|xz|yz)['"]$/)?.[1] === plane;
-  }
-
-  /** The planes under their variables' names, unless the scene moved on meanwhile. */
-  private async relabel(): Promise<void> {
-    const planes = this.planes;
-    const labeled = await labelWithPlaneNames(planes);
-    if (this.planes === planes) {
-      this.planes = labeled;
-      this.slot.setOptions(labeled);
-    }
   }
 
   private static faceRef(face: SelectedEntity): GhostPlaneRef {

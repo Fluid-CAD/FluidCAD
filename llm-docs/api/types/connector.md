@@ -12,6 +12,7 @@ seeAlso: [api/types/scene-object]
 interface Connector extends SceneObject {
   rotate(axis: "x" | "y" | "z", angle: number): this;
   offset(x: number, y?: number, z?: number): this;
+  implicit(): this;
   instance(slot: number): Connector;
 }
 ```
@@ -49,6 +50,13 @@ default to 0. Axes are unchanged.
 | `x` | `number` |  |
 | `y` | `number` |  *(optional)* |
 | `z` | `number` |  *(optional)* |
+
+### `implicit()`
+
+Mark the connector as made for a mate. The mate dialog writes this when
+a face or an edge is picked where no connector stands, and removes the
+connector with the last mate that reads it. The frame is unchanged;
+leave the call out of a connector that is part of the part's interface.
 
 ### `instance()`
 

@@ -1,5 +1,6 @@
-import type { TopoDS_Edge, TopoDS_Face, TopoDS_Shape } from "ocjs-fluidcad";
+import type { TopAbs_ShapeEnum, TopoDS_Edge, TopoDS_Face, TopoDS_Shape } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
+import { Explorer } from "./explorer.js";
 import { Face } from "../common/face.js";
 import { Shape } from "../common/shape.js";
 import { MM_PER_UNIT } from "../units/units.js";
@@ -179,6 +180,22 @@ export function resolveRenderMeshConfig(shape: TopoDS_Shape | Shape, quality: Me
  */
 export const DEFAULT_MESH_CONFIG: MeshConfig = resolveMeshConfig(150, DEFAULT_MESH_QUALITY, 'mm');
 
+/** What {@link Mesh.of} is asked for. */
+export type MeshOfOptions = {
+  /**
+   * The largest gap between a triangle and the surface it stands for, in
+   * the shape's own unit. Left out: 1/10 000 of the diagonal of the
+   * shape's box, the `fine` preset's share.
+   */
+  deflection?: number;
+};
+
+/**
+ * The triangles of a shape: `vertices` is `x, y, z` per vertex, `indices`
+ * three vertex indices per triangle, counter-clockwise seen from outside.
+ */
+export type ShapeMesh = { vertices: number[]; indices: number[] };
+
 export interface EnsureTriangulatedOptions {
   linDefl?: number;
   angDefl?: number;
@@ -188,6 +205,96 @@ export interface EnsureTriangulatedOptions {
 }
 
 export class Mesh {
+  /**
+   * The angle, in radians, two neighbouring triangles {@link Mesh.of}
+   * meshes may turn by on a curved face: the `fine` preset's.
+   */
+  private static readonly OF_ANGULAR_DEFLECTION = MESH_PRESETS.fine.angularRad;
+
+  /**
+   * The triangles of every face of `shape`, in the shape's own unit: one
+   * mesh, the faces' vertices one after another (a vertex an edge shares is
+   * listed once per face). The triangulation the shape already holds is
+   * read when it is at least as fine as `deflection`, the render's
+   * included; otherwise the shape is meshed again at `deflection` and keeps
+   * that triangulation, as an export does. A shape with no face (an edge,
+   * an empty compound) has no triangle.
+   */
+  static of(shape: Shape, options: MeshOfOptions = {}): ShapeMesh {
+    const deflection = options.deflection;
+    if (deflection !== undefined && !(typeof deflection === 'number' && Number.isFinite(deflection) && deflection > 0)) {
+      throw new TypeError(`Mesh.of: deflection must be a positive number of the shape's unit, not ${String(deflection)}.`);
+    }
+    const raw = shape.getShape();
+    const vertices: number[] = [];
+    const indices: number[] = [];
+    const diagonal = bboxDiagonal(raw);
+    if (diagonal <= 0) {
+      return { vertices, indices };
+    }
+    Mesh.ensureTriangulated(raw, {
+      linDefl: deflection ?? diagonal * MESH_PRESETS.fine.relative,
+      angDefl: Mesh.OF_ANGULAR_DEFLECTION,
+    });
+    const oc = getOC();
+    for (const found of Explorer.findShapes(raw, oc.TopAbs_ShapeEnum.TopAbs_FACE as TopAbs_ShapeEnum)) {
+      const face = Explorer.toFace(found);
+      try {
+        Mesh.readFaceTriangles(face, vertices, indices);
+      } finally {
+        face.delete();
+        found.delete();
+      }
+    }
+    return { vertices, indices };
+  }
+
+  /**
+   * Appends the stored triangulation of `face` to a mesh, placed where the
+   * face is and wound outward (a reversed face's triangles are turned).
+   * Lighter than {@link extractFaceTriangulationRaw}: no normals. A face
+   * the mesher left bare adds nothing.
+   */
+  private static readFaceTriangles(face: TopoDS_Face, vertices: number[], indices: number[]): void {
+    const oc = getOC();
+    const location = new oc.TopLoc_Location();
+    const triangulation = oc.BRep_Tool.Triangulation(face, location, 0);
+    if (!triangulation) {
+      location.delete();
+      return;
+    }
+    const transform = location.Transformation();
+    try {
+      const offset = vertices.length / 3;
+      const nodes = triangulation.NbNodes();
+      for (let i = 1; i <= nodes; i++) {
+        const node = triangulation.Node(i);
+        const placed = node.Transformed(transform);
+        vertices.push(placed.X(), placed.Y(), placed.Z());
+        node.delete();
+        placed.delete();
+      }
+      const reversed = face.Orientation() !== oc.TopAbs_Orientation.TopAbs_FORWARD;
+      const triangles = triangulation.NbTriangles();
+      for (let i = 1; i <= triangles; i++) {
+        const triangle = triangulation.Triangle(i);
+        const a = offset + triangle.Value(1) - 1;
+        const b = offset + triangle.Value(2) - 1;
+        const c = offset + triangle.Value(3) - 1;
+        triangle.delete();
+        if (reversed) {
+          indices.push(b, a, c);
+        } else {
+          indices.push(a, b, c);
+        }
+      }
+    } finally {
+      transform.delete();
+      triangulation.delete();
+      location.delete();
+    }
+  }
+
   // Wrapper methods (public API for external callers)
   static triangulateFace(face: Face, vertexOffset: number = 0, opts?: EnsureTriangulatedOptions): MeshData | null {
     return Mesh.triangulateFaceRaw(face.getShape() as TopoDS_Face, vertexOffset, opts);

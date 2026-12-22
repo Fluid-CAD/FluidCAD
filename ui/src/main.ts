@@ -29,7 +29,7 @@ import { PublishState } from './ui/publish/publish-state';
 import { PanelRail } from './ui/panel-rail';
 import { DEFAULT_PARAMS_FILE, GlobalParamsPanel } from './ui/global-params-panel';
 import {
-  fetchFileKinds, listProjectFiles, openDocumentFile, rawProjectFileUrl, readProjectFile, writeProjectFile,
+  createProjectFile, fetchFileKinds, listProjectFiles, openDocumentFile, rawProjectFileUrl, readProjectFile, writeProjectFile,
 } from './editor/editor-api';
 import { FileKinds } from './editor/file-kinds';
 import { Navbar } from './ui/navbar';
@@ -82,8 +82,10 @@ import { WorkspaceHost } from './workspace/workspace-host';
 import { ModelBuilds } from './workspace/model-builds';
 import { commandRegistry } from './workspace/commands';
 import { ContributedWorkspaces } from './workspace/contributed-workspaces';
+import { PackageDataClient } from './workspace/package-data-client';
 import { DocumentWorkspaces } from './workspace/document-workspaces';
 import { PackageToolbar } from './workspace/package-toolbar';
+import { PrintHost } from './workspace/print-host';
 import type { WorkspaceHandle } from './workspace/workspace';
 import { TabFeatureService, type TabPlace } from './interactive/create-feature/tab-service';
 import { FlangeFeatureService } from './interactive/create-feature/flange-service';
@@ -110,6 +112,7 @@ import { ActivePartTracker } from './interactive/active-part-tracker';
 import { SolidPickSelection } from './interactive/solid-pick';
 import { MeasureController } from './ui/measure/measure-controller';
 import { captureScreenshot, captureScreenshotMulti, ScreenshotPng } from './screenshot';
+import { ScreenshotShapeFraming } from './screenshot-shape-framing';
 import { LiveHighlight } from './scene/live-highlight';
 import { RenderedInstance, SerializedAssembly, SerializedAssemblyConnector, SerializedAssemblyInstance, SerializedAssemblyMate, SerializedAssemblyRelation } from './types';
 import { onThemeChange } from './scene/theme-colors';
@@ -129,6 +132,7 @@ import { PreviewTokens } from './interactive/generated/preview-tokens';
 import { AssemblyPoseWrites } from './scene/assembly-pose-writes';
 import { SectionViewService } from './interactive/section-view/section-view-service';
 import { AssemblyMateService } from './interactive/assembly-mate/mate-service';
+import { MateAnchorRail } from './interactive/assembly-mate/mate-anchor-rail';
 import { AssemblyRelationService } from './interactive/assembly-relation/relation-service';
 import { AssemblyReplicateService } from './interactive/assembly-replicate/replicate-service';
 import { normalizeAssemblyPayload } from './scene/assembly-payload';
@@ -3300,8 +3304,8 @@ const workspaceHost = new WorkspaceHost({
   query: queryProvider,
   // What a workspace builds off screen: one line of builds for the page, shared by every workspace.
   models: modelBuilds,
-  // A workspace's Export (the flat pane's): the Export dialog on one of the engine's outputs, for the scene on screen.
-  openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),
+  // A workspace's Export (the flat pane's): the Export dialog on one of the engine's outputs, for the scene on screen, with the data a page hands it.
+  openOutput: (id, args, input) => exportDialog.showOutput(sceneExportTarget(), id, args, input),
   // A workspace that asks for one has a button in the side rail, after the app's.
   rail: panelRail,
 });
@@ -3361,9 +3365,20 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
   pageUrl: packageUiUrl,
   iconUrl: (key, packagePath, ref) => workspaceAssetUrl(key, packagePath, ref?.version),
   relativePath: (absPath) => ContributedWorkspaces.relativeTo(editorSurface?.models.projectPath ?? knownProjectRoot, absPath),
+  // The file on screen as the render's listeners see it: set before they are
+  // told, unlike `currentSceneAbsPath`. An assembly's scene has no render to
+  // name its file, so a frame is told this one.
+  sceneFile: () => sceneDocument.current?.absPath ?? null,
   sceneKind: () => sceneDocument.current?.kind ?? null,
   sceneFacts: () => sceneFacts,
   openOutput: (id, args) => exportDialog.showOutput(sceneExportTarget(), id, args),
+  // A workspace hands the user a file it made as the Export dialog does (the
+  // desktop's Save dialog, a browser's download), copies text from the app's
+  // page, and prints a document of its own alone (the shell's native print,
+  // a browser's from a hidden frame): the frame's sandbox can do none of it.
+  deliver: (blob, name, filters) => deliverFile(blob, name, filters),
+  copyText: text => navigator.clipboard.writeText(text),
+  print: (request, signal) => new PrintHost().print(request, signal),
   toolbar: new PackageToolbar(navbar, commandRegistry),
   // A workspace a document's tab opened reads and writes that file through the
   // routes the editor uses: the editor's buffer and the file watcher see a
@@ -3378,21 +3393,68 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
       await writeProjectFile(absPath, text);
     },
   },
+  // A workspace granted files keeps files of its package's own, in the
+  // project's data/@scope/name/ and the FluidCAD folder's, through the package
+  // data routes, bound to its package: the frame never names one.
+  data: new PackageDataClient(),
+  // And makes documents of its package's own kinds (WP D3), beside the model on
+  // screen, numbered rather than over a file; open, its tab opens as the file
+  // list's would, which opens the kind's workspace on it.
+  documentKinds: {
+    list: () => FileKinds.list(),
+    create: async (path, text) => {
+      const made = await createProjectFile(path, text, { ifExists: 'unique' });
+      return { path: made.path, absPath: made.absPath };
+    },
+    open: (absPath) => withEditorSurface((surface) => void surface.openFile(absPath)),
+  },
   // A workspace asks the user to choose parts and assemblies with the Insert
   // dialog's grid (WP 5.10), from a click: it is told what was chosen, and
   // may describe only that.
   parts: new PartPickerDialog(container).workspaceParts(),
+  // A workspace opens the tab of a project file the user picked for it, from a
+  // click (WP F2), as Quick Open does: the tab is activated and the scene
+  // follows it, the editor's pane left as it is. A page without the editor
+  // (embedded) has no tabs, and refuses.
+  ...(editorSurfaceEnabled ? {
+    openModel: async (absPath: string) => withEditorSurface((surface) => void surface.openFile(absPath)),
+  } : {}),
+  // A workspace puts the assembly on screen back as it opens, from a click:
+  // every instance (or the ones it names) where the last render placed it,
+  // solved again, as the Move tool does before it picks a sub-assembly up.
+  // What the user dragged in the view is undone; nothing is written.
+  resetPose: (instances) => {
+    const controller = viewer.getAssemblyController();
+    const held = controller?.getInstanceIds() ?? [];
+    if (!controller || held.length === 0) {
+      return 'none';
+    }
+    const named = instances === null ? null : new Set(instances);
+    const ids = named === null ? held : held.filter(id => named.has(id));
+    if (ids.length === 0) {
+      return controller.isDragGestureActive() ? 'busy' : 'reset';
+    }
+    return controller.restoreRenderedPoses(ids) ? 'reset' : 'busy';
+  },
   // A workspace granted scene:read takes pictures of the model on screen and
   // reads its parameters (WP 5.11a). A picture is drawn off screen as an
   // agent's screenshot is, without what the agent pointed at, and the
   // user's camera is left exactly as it was. The parameters are what the
   // last render told the Parameters panel (each value as the user sees it:
   // the active row's, a value set for the session), with the project's
-  // parameters read from the server each time.
+  // parameters read from the server each time. The materials are the table
+  // the Properties panel picks from, read from the server each time too.
   model: {
-    picture: async ({ width, height, view, transparent, fitToModel }) => {
+    picture: async ({ width, height, view, transparent, fitToModel, hide, focus, fitTo }) => {
       if (!currentSceneAbsPath) {
         throw new Error('No model is on screen.');
+      }
+      // The ids a workspace names are passed over when the model holds none
+      // of them, as `hide` and `focus` do: `fitTo` frames the shapes drawn,
+      // and with none drawn there is nothing to frame.
+      const framed = fitTo ? ScreenshotShapeFraming.drawn(viewer.sceneContext.scene, fitTo.shapes) : [];
+      if (fitTo && framed.length === 0) {
+        return null;
       }
       const png = await agentHighlight.hidden(() => captureScreenshot(viewer.sceneContext, {
         width,
@@ -3400,6 +3462,11 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
         transparent,
         fitToModel,
         view: view === null ? { kind: 'current' } : { kind: 'named', name: view },
+        hide,
+        focus,
+        fitTo: fitTo ? { shapes: framed, ...(fitTo.margin !== null ? { margin: fitTo.margin } : {}) } : null,
+        // A picture about some shapes is of the model's bodies: no sketch, plane or axis in it.
+        solidsOnly: hide.length > 0 || focus.length > 0 || fitTo !== null,
       }));
       return ScreenshotPng.dataUrlOf(png);
     },
@@ -3413,6 +3480,13 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
         configurations: file ? renderedConfigurations : null,
         globals: await getGlobalParams().catch(() => null),
       };
+    },
+    materials: async () => {
+      const materials = await engineClient.getMaterials();
+      if (!materials) {
+        throw new Error('The materials could not be read.');
+      }
+      return materials;
     },
   },
   onApplied: () => documentWorkspaces.workspacesChanged(),
@@ -3947,6 +4021,9 @@ const sectionViewService = new SectionViewService(container, viewer, {
 // picking; apply writes the mate() statement via /api/assembly-mate.
 const assemblyMateService = new AssemblyMateService(container, viewer, {
   getAssembly: () => lastAssemblyPayload,
+  // A face or an edge of a part is a mate side too: the connector that
+  // would stand on it floats under the cursor, and Apply makes it.
+  anchors: new MateAnchorRail(viewer),
   onEnter: () => {
     // The dialog owns the viewport: dismiss the transform gizmo and any
     // face/edge selection so picks read unambiguously as connector picks.
@@ -4150,9 +4227,14 @@ function failedSetsDiffer(a: Set<string>, b: Set<string>): boolean {
 // right-click (tangent-chain selection). Otherwise the anchor rails take it:
 // the armed connector tool and the hole dialog float their anchor suggestion
 // at the hovered face/edge — the gizmo nearest the cursor.
-viewer.setHoverHandler((shapeId, sub, clientX, clientY) => {
+viewer.setHoverHandler((shapeId, sub, clientX, clientY, instanceId) => {
   // The open workspaces are told what is under the pointer (the flat pane lights its wall or bend); they take nothing from the tools.
   workspaceHost.handleModelHover(shapeId, sub);
+  // The armed mate dialog reads a part's face or edge as a connector to be.
+  if (currentRail?.kind === 'assembly' && assemblyMateService.isPicking) {
+    assemblyMateService.handleHover(shapeId, sub, clientX, clientY, instanceId);
+    return;
+  }
   if (modifyService.isActive) {
     modifyService.handleHover(shapeId, sub, clientX, clientY);
   } else {
@@ -4170,7 +4252,11 @@ viewer.setSelectedHoverHandler((shapeId, sub) => {
 
 // Moving along the hovered face/edge: the anchor rails re-pick the anchor
 // nearest the cursor (an edge's ends vs its center).
-viewer.setHoverMoveHandler((shapeId, sub, clientX, clientY) => {
+viewer.setHoverMoveHandler((shapeId, sub, clientX, clientY, instanceId) => {
+  if (currentRail?.kind === 'assembly' && assemblyMateService.isPicking) {
+    assemblyMateService.handleHover(shapeId, sub, clientX, clientY, instanceId);
+    return;
+  }
   if (modifyService.isActive) {
     return;
   }
@@ -5102,6 +5188,8 @@ function connectWebSocket() {
         // A file's page on screen loads again, beside the model or in its tab.
         htmlWorkspace.instance.handleFileEvent(msg);
         htmlPageWorkspace.instance.handleFileEvent(msg);
+        // And so does an open workspace of the project's own package, its page under ui/ edited (an installed package's never).
+        contributedWorkspaces.fileChanged(msg.path);
         // A model deleted takes the workspaces remembered open beside it, and a
         // file deleted the workspaces' picks of it (and for it, a document's);
         // one back on disk this page's life (a checkout) gets them back.
@@ -5112,6 +5200,12 @@ function connectWebSocket() {
           workspaceHost.handleFileAdded(msg.absPath);
           contributedWorkspaces.picks.fileAdded(msg.absPath);
         }
+        break;
+      case 'package-data-changed':
+        // Files of a package's own folders changed on disk, in the project's or
+        // the FluidCAD folder's: that package's workspaces tell their frames,
+        // each but for its own writes.
+        contributedWorkspaces.dataChanged(msg);
         break;
       case 'html-view':
       case 'html-view-closed':

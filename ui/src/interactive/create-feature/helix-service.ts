@@ -15,15 +15,16 @@ import { detachedLauncher, type FeatureLauncher } from './feature-button';
 import { ApplyRunner } from './apply-runner';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { SketchUISuspender } from './sketch-suspender';
-import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import { collectSketchProfiles } from './sketch-profiles';
 import {
   AXIS_UNAVAILABLE_MESSAGE, AxisOption, AxisRefs, axisLineShapeIds, axisOptionForLocation, axisOptionForShape,
-  axisOptionsSignature, collectAxisOptions, labelWithAxisNames,
+  collectAxisOptions,
 } from './axis-options';
 import { ConnectorOption } from './connector-options';
 import { ConnectorPicks } from './connector-picks';
 import { hasSolid } from '../../helpers/scene-utils';
+import { PickChips } from './pick-chips';
 
 /**
  * The Helix dialog on the create rails: a helical wire built around an axis or
@@ -68,7 +69,6 @@ export class HelixFeatureService {
   /** A full render arrived mid-session — a re-picked source's shape id died. */
   private editSceneStale = false;
   private runner: ApplyRunner<HelixApplyOptions | HelixEditOptions>;
-  private relabeler: OptionRelabeler<AxisOption[]>;
   /** The live coil drawn in the viewport while the dialog is open. */
   private ghost: FeatureGhostOverlay;
 
@@ -148,15 +148,6 @@ export class HelixFeatureService {
             this.ghost.clear();
           }
         },
-      },
-    });
-    this.relabeler = new OptionRelabeler({
-      sign: axisOptionsSignature,
-      load: labelWithAxisNames,
-      isArmed: () => this.armed,
-      apply: (axes) => {
-        this.axes = axes;
-        this.panel.setAxisOptions(axes);
       },
     });
   }
@@ -246,7 +237,7 @@ export class HelixFeatureService {
     }
     this.syncPickChannels();
     this.panel.setAxisOptions(this.axes);
-    void this.relabeler.refresh(this.axes);
+    this.syncKeptSource();
     this.refreshHighlight();
     this.runner.schedulePreview();
   }
@@ -286,7 +277,7 @@ export class HelixFeatureService {
     }
     this.panel.setConnectorOptions(this.connectors.all);
     this.panel.setAxisOptions(this.axes);
-    void this.relabeler.refresh(this.axes);
+    this.syncKeptSource();
     this.refreshHighlight();
     this.runner.schedulePreview();
   }
@@ -294,7 +285,7 @@ export class HelixFeatureService {
   /**
    * Open the dialog over an existing helix statement (timeline double-click).
    * The session rolls the viewport back to just before the statement; the
-   * source slot starts on a "Current: …" entry that keeps the statement's own
+   * source slot starts on a kept entry that keeps the statement's own
    * expression, and re-sourcing is live — the axis via a world axis, an axis
    * line or an edge in axis mode, a face in face mode. Apply rewrites the
    * statement in place.
@@ -340,6 +331,16 @@ export class HelixFeatureService {
       () => this.armed && (this.editTarget?.line ?? null) === line);
   }
 
+  /**
+   * Edit mode: how the statement's own source reads once the engine resolved
+   * it — a connector as that connector's chip, an `axis()` statement, an
+   * edge or a face as a pick of it would — still kept as written.
+   */
+  private syncKeptSource(): void {
+    const source = this.sourceSlot;
+    this.panel.setKeptSource(this.connectors.forSource(source), PickChips.kept(source, this.sceneObjects, this.axes));
+  }
+
   private async loadEditSources(): Promise<void> {
     const boundary = this.session.boundary;
     if (!boundary) {
@@ -350,8 +351,7 @@ export class HelixFeatureService {
       return;
     }
     this.sourceSlot = result.ok && result.feature === 'helix' ? result.source : { kind: 'opaque' };
-    // A connector source reads as that connector's chip, still kept as written.
-    this.panel.setKeptConnector(this.connectors.forSource(this.sourceSlot));
+    this.syncKeptSource();
     this.refreshHighlight();
     // The ghost's keep slot reads `sourceSlot`, which resolves after
     // `enterEdit` already scheduled its preview — re-kick so the kept-source
@@ -378,7 +378,6 @@ export class HelixFeatureService {
     void this.refreshScopeVariables();
     this.panel.show(this.axes);
     this.syncPickChannels();
-    void this.relabeler.refresh(this.axes);
     this.refreshHighlight();
     this.runner.schedulePreview();
   }
@@ -438,7 +437,7 @@ export class HelixFeatureService {
       }
       if (sub.type === 'edge') {
         this.sourceEdgeEntity = toggleEntity(this.sourceEdgeEntity, { shapeId, sub });
-        this.panel.setAxisEdgeChip(this.sourceEdgeEntity ? 'Picked edge' : null);
+        this.panel.setAxisEdgeChip(this.sourceEdgeEntity ? PickChips.entity(this.sourceEdgeEntity, this.sceneObjects) : null);
         this.panel.setMessage(null);
         this.refreshHighlight();
         this.runner.schedulePreview();
@@ -449,7 +448,7 @@ export class HelixFeatureService {
       return;
     }
     this.sourceFaceEntity = toggleEntity(this.sourceFaceEntity, { shapeId, sub });
-    this.panel.setFaceChip(this.sourceFaceEntity ? 'Picked face' : null);
+    this.panel.setFaceChip(this.sourceFaceEntity ? PickChips.entity(this.sourceFaceEntity, this.sceneObjects) : null);
     this.panel.setMessage(null);
     this.refreshHighlight();
     this.runner.schedulePreview();
@@ -653,7 +652,7 @@ export class HelixFeatureService {
   }
 
   /**
-   * The edit-mode apply payload. A source still on its "Current: …" entry is
+   * The edit-mode apply payload. A source still on its kept entry is
    * omitted, so the transform preserves the statement's expression byte for
    * byte; a re-sourced axis/edge/face ships as the matching ref (synthesized
    * against the session boundary for picks).

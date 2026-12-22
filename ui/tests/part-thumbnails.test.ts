@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
-import { BoxGeometry, Vector3, type PerspectiveCamera, type WebGLRenderer } from 'three';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { BoxGeometry, Object3D, Vector3, type PerspectiveCamera, type WebGLRenderer } from 'three';
 import type { SceneObjectRender } from '../src/types';
 
 // The Insert dialog's thumbnail renderer, with the options a workspace's picture
@@ -19,7 +19,8 @@ import type { SceneObjectRender } from '../src/types';
 // be mocked under the suite's shared module cache once another file loaded
 // the renderer).
 
-const drawn: { aspect: number; position: Vector3; up: Vector3; forward: Vector3 }[] = [];
+/** Each picture: its camera, and the meshes it drew, by the instance each sits in and how opaque it is drawn. */
+const drawn: { aspect: number; position: Vector3; up: Vector3; forward: Vector3; meshes: { instance: string | null; opacity: number }[] }[] = [];
 const sizes: [number, number][] = [];
 let made = 0;
 
@@ -50,14 +51,34 @@ class FakeWebGLRenderer {
   getRenderTarget() {
     return null;
   }
-  render(_scene: unknown, camera: PerspectiveCamera) {
+  render(scene: Object3D, camera: PerspectiveCamera) {
     // The environment's own passes draw through cameras of their own; a picture's is the 35° one.
     if ((camera as { isPerspectiveCamera?: boolean }).isPerspectiveCamera && camera.fov === 35) {
       const forward = new Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-      drawn.push({ aspect: camera.aspect, position: camera.position.clone(), up: camera.up.clone(), forward });
+      drawn.push({ aspect: camera.aspect, position: camera.position.clone(), up: camera.up.clone(), forward, meshes: meshesDrawn(scene) });
     }
   }
   dispose() {}
+}
+
+/** The meshes `scene` draws (visible, with every parent): the instance each sits in, and its material's opacity. */
+function meshesDrawn(scene: Object3D): { instance: string | null; opacity: number }[] {
+  const meshes: { instance: string | null; opacity: number }[] = [];
+  const walk = (node: Object3D, instance: string | null): void => {
+    if (!node.visible) {
+      return;
+    }
+    const inside = typeof node.userData.instanceId === 'string' ? node.userData.instanceId : instance;
+    const mesh = node as Object3D & { isMesh?: boolean; material?: { opacity: number; transparent: boolean } };
+    if (mesh.isMesh && mesh.material) {
+      meshes.push({ instance: inside, opacity: mesh.material.transparent ? mesh.material.opacity : 1 });
+    }
+    for (const child of node.children) {
+      walk(child, inside);
+    }
+  };
+  walk(scene, null);
+  return meshes;
 }
 
 /** A stand-in that answers every other GL call with nothing. */
@@ -179,6 +200,60 @@ describe('PartThumbnailRenderer', () => {
     expect(sizes.at(-1)).toEqual([90, 90]);
     expectNear(drawn[3].position, eye([-1, 1, 1]));
     expectNear(drawn[4].position, eye([-1, 1, 1]));
+  });
+
+  describe('a picture about some shapes, by the rows\' shape ids and instance ids', () => {
+    // The viewer runs Z-up (SceneContext sets it), and a fit poses the camera against it; the shared jsdom gets it back afterwards.
+    const savedUp = Object3D.DEFAULT_UP.clone();
+    beforeAll(() => {
+      Object3D.DEFAULT_UP.set(0, 0, 1);
+    });
+    afterAll(() => {
+      Object3D.DEFAULT_UP.copy(savedUp);
+    });
+
+    /** Two instances of the box's part: `i1` where the part is, `i2` 500 along Y. */
+    function drawAssembly(renderer: InstanceType<typeof PartThumbnailRenderer>, options: Parameters<PartThumbnailRenderer['renderAssembly']>[4]) {
+      const instance = (instanceId: string, y: number) => ({
+        instanceId, partId: 'p', position: { x: 0, y, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 },
+      } as never);
+      return renderer.renderAssembly([{ ...boxRows('p')[0], type: 'part' } as SceneObjectRender], [instance('i1', 0), instance('i2', 500)], [], [], options);
+    }
+
+    it('frames fitTo\'s instance alone from the view, closer than the whole assembly, and passes over an id it does not hold', () => {
+      const renderer = new PartThumbnailRenderer();
+      drawAssembly(renderer, {});
+      expect(drawAssembly(renderer, { fitTo: { shapes: ['gone', 'i2'] } })).toBe('data:image/png;base64,FAKE');
+      const [whole, fit] = drawn;
+      const target = CENTER.clone().add(new Vector3(0, 500, 0));
+      // From iso-ftr, looking at the second instance's centre.
+      expectNear(fit.forward, target.clone().sub(fit.position).normalize());
+      expectNear(fit.position.clone().sub(target).normalize(), new Vector3(1, -1, 1).normalize());
+      expect(fit.position.distanceTo(target)).toBeLessThan(whole.position.distanceTo(target) / 2);
+      expectNear(fit.up, new Vector3(0, 0, 1));
+      // Framed, not hidden: both instances are drawn.
+      expect(fit.meshes.map(mesh => mesh.instance).sort()).toEqual(['i1', 'i2']);
+    });
+
+    it('draws nothing for a fitTo none of whose shapes the rows hold, and goes on drawing after', () => {
+      const renderer = new PartThumbnailRenderer();
+      expect(drawAssembly(renderer, { fitTo: { shapes: ['gone'] } })).toBeNull();
+      expect(drawn).toHaveLength(0);
+      expect(drawAssembly(renderer, { fitTo: { shapes: ['p-solid'], margin: 2 } })).toBe('data:image/png;base64,FAKE');
+      expect(drawn).toHaveLength(1);
+    });
+
+    it('leaves hide\'s shapes out, draws all but focus\'s faint, and passes over an id it does not hold', () => {
+      const renderer = new PartThumbnailRenderer();
+      drawAssembly(renderer, { hide: ['i1', 'gone'] });
+      expect(drawn[0].meshes.map(mesh => mesh.instance)).toEqual(['i2']);
+      drawAssembly(renderer, { focus: ['i2', 'gone'] });
+      const byInstance = Object.fromEntries(drawn[1].meshes.map(mesh => [mesh.instance, mesh.opacity]));
+      expect(byInstance).toEqual({ i1: 0.1, i2: 1 });
+      // A focus on the part's solid keeps it in every instance.
+      drawAssembly(renderer, { focus: ['p-solid'] });
+      expect(drawn[2].meshes.every(mesh => mesh.opacity === 1)).toBe(true);
+    });
   });
 
   it('refuses a size or a view it cannot draw, before anything is drawn', () => {

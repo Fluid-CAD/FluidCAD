@@ -23,10 +23,11 @@ import { detachedLauncher, type FeatureLauncher } from './feature-button';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
-import { refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import { MODEL_KINDS } from '../../helpers/scene-utils';
 import { collectSolidTargets, solidTargetForRow, solidTargetForShapeId, SolidTargetOption } from './solid-targets';
-import { collectSketchProfiles, sourceChip } from './sketch-profiles';
+import { PickChips } from './pick-chips';
+import { collectSketchProfiles } from './sketch-profiles';
 
 /** What the seeding hook hands over when the dialog arms. */
 export type TranslateEnterSeed = {
@@ -829,9 +830,7 @@ export class TranslateFeatureService {
     if (!this.armed) {
       return;
     }
-    this.panel.setTargets(this.targets.map(target => target.kind === 'keep'
-      ? { label: `Current: ${target.label}`, removable: true }
-      : sourceChip(target.option, { removable: true })));
+    this.panel.setTargets(this.targets.map(target => PickChips.target(target)));
     this.solidPick.set(this.targets.flatMap(t => t.kind === 'option' ? t.option.shapeIds : []));
     this.solidPick.refreshHighlight();
     this.refreshAnchor();

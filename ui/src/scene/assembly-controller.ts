@@ -40,6 +40,19 @@ const DRAG_THRESHOLD_PX = 4;
  */
 const MATE_PICKING_GIZMO_OPACITY = 0.4;
 
+/** A picked frame's gizmo: as strong as the connector tool's locked preview. */
+const PROVISIONAL_CONNECTOR_OPACITY = 0.85;
+
+/** A frame a mate dialog picked on an instance where no connector stands, in the part's own space. */
+export type ProvisionalConnector = {
+  instanceId: string;
+  /** The dialog's id for it — what its provisional mate names the side by. */
+  connectorId: string;
+  frame: { origin: Vec3Like; xDirection: Vec3Like; yDirection: Vec3Like; normal: Vec3Like };
+};
+
+type Vec3Like = { x: number; y: number; z: number };
+
 type InstanceState = {
   data: SerializedAssemblyInstance;
   group: Group;
@@ -246,6 +259,18 @@ export class AssemblyController {
   } | null = null;
   private provisionalGroup = new Group();
 
+  /**
+   * Frames a mate dialog picked on instances where no connector stands —
+   * the face centre or edge point Apply will put a connector on. Each rides
+   * its instance like one of the part's own: the solve reads it as a
+   * connector of that body (so the candidate mate previews before any
+   * statement is written), and its gizmo is drawn where the instance is.
+   * Set via {@link setProvisionalConnectors}.
+   */
+  private provisionalConnectors: ProvisionalConnector[] = [];
+  /** One holder per provisional connector, posed as its instance — see {@link syncProvisionalConnectors}. */
+  private provisionalConnectorGroup = new Group();
+
   private dragState: {
     instanceId: string;
     plane: Plane;
@@ -330,6 +355,9 @@ export class AssemblyController {
     this.container.add(this.worldGroup);
     this.provisionalGroup.name = 'assemblyProvisionalReplicas';
     this.container.add(this.provisionalGroup);
+    this.provisionalConnectorGroup.name = 'assemblyProvisionalConnectors';
+    this.provisionalConnectorGroup.userData.isMetaShape = true;
+    this.container.add(this.provisionalConnectorGroup);
     this.attachPointerHandlers();
     // Face/edge colors are baked into materials at build time and the
     // viewer's theme-change rebuild deliberately skips assembly mode, so
@@ -591,6 +619,7 @@ export class AssemblyController {
     this.externalDrag = null;
     this.provisionalMate = null;
     this.provisionalRelation = null;
+    this.setProvisionalConnectors([]);
     this.disposeProvisionalReplicas();
     this.worldPinned.clear();
     this.rebuildWorldConnectors([]);
@@ -818,10 +847,34 @@ export class AssemblyController {
   private solveInput(): SolverInput {
     return this.model.input({
       poseOf: instanceId => this.instances.get(instanceId)?.group ?? null,
+      extraConnectors: this.provisionalConnectorStates(),
       extraBodies: this.replicaGhostBodies(),
       mates: this.solverMates(),
       relations: this.solverRelations(),
     });
+  }
+
+  /** The dialog's picked frames as the solve takes them, by instance — see {@link provisionalConnectors}. */
+  private provisionalConnectorStates(): Map<string, ConnectorState[]> | undefined {
+    if (this.provisionalConnectors.length === 0) {
+      return undefined;
+    }
+    const byInstance = new Map<string, ConnectorState[]>();
+    for (const picked of this.provisionalConnectors) {
+      const state = AssemblySolverModel.connectorState({
+        connectorId: picked.connectorId,
+        origin: picked.frame.origin,
+        xDirection: picked.frame.xDirection,
+        normal: picked.frame.normal,
+      });
+      const list = byInstance.get(picked.instanceId);
+      if (list) {
+        list.push(state);
+      } else {
+        byInstance.set(picked.instanceId, [state]);
+      }
+    }
+    return byInstance;
   }
 
   /**
@@ -934,6 +987,7 @@ export class AssemblyController {
         ghost.group.quaternion.copy(solved.quaternion);
       }
     }
+    this.syncProvisionalConnectors();
   }
 
   /**
@@ -1630,6 +1684,52 @@ export class AssemblyController {
   }
 
   /**
+   * The frames the mate dialog picked where no connector stands (see
+   * {@link provisionalConnectors}), replacing the ones set before; an empty
+   * list clears them. Each `connectorId` is the dialog's own and must not be
+   * a scene connector's: a provisional mate names its side by it. Setting
+   * them solves nothing — the dialog sets its provisional mate next.
+   */
+  setProvisionalConnectors(connectors: readonly ProvisionalConnector[]): void {
+    if (connectors.length === 0 && this.provisionalConnectors.length === 0) {
+      return;
+    }
+    for (const holder of [...this.provisionalConnectorGroup.children]) {
+      this.provisionalConnectorGroup.remove(holder);
+      this.disposeGroup(holder);
+    }
+    this.provisionalConnectors = connectors.map(c => ({ ...c }));
+    for (const picked of this.provisionalConnectors) {
+      const holder = new Group();
+      holder.name = `assemblyProvisionalConnector:${picked.connectorId}`;
+      holder.userData.isMetaShape = true;
+      holder.userData.provisionalInstanceId = picked.instanceId;
+      holder.renderOrder = 3;
+      holder.add(buildConnectorGizmo(picked.frame, this.camera, { opacity: PROVISIONAL_CONNECTOR_OPACITY }));
+      this.provisionalConnectorGroup.add(holder);
+    }
+    this.syncProvisionalConnectors();
+    this.requestRender();
+  }
+
+  /**
+   * Stand each provisional connector's holder where its instance is now.
+   * Called wherever instance poses change while a dialog previews: a solve
+   * applied, the preview cleared, a render taken in.
+   */
+  private syncProvisionalConnectors(): void {
+    for (const holder of this.provisionalConnectorGroup.children) {
+      const group = this.instances.get(holder.userData.provisionalInstanceId)?.group;
+      holder.visible = group !== undefined && group.visible;
+      if (group) {
+        holder.position.copy(group.position);
+        holder.quaternion.copy(group.quaternion);
+        holder.scale.copy(group.scale);
+      }
+    }
+  }
+
+  /**
    * Solve a not-yet-committed mate live (the dialog's preview), or clear it.
    * A record sharing a committed mate's id replaces that mate in the solve
    * (see {@link solverMates}) — how the edit dialog previews its candidate
@@ -1648,6 +1748,7 @@ export class AssemblyController {
         state.group.position.set(d.position.x, d.position.y, d.position.z);
         state.group.quaternion.set(d.quaternion.x, d.quaternion.y, d.quaternion.z, d.quaternion.w);
       }
+      this.syncProvisionalConnectors();
     }
     this.runSolverRefresh();
   }
@@ -1984,6 +2085,11 @@ export class AssemblyController {
     }
     this.requestRender();
     return true;
+  }
+
+  /** Every instance on screen, by id, in the order the render listed them; none for a part. */
+  getInstanceIds(): string[] {
+    return [...this.instances.keys()];
   }
 
   /**

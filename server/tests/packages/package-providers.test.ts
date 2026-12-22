@@ -211,6 +211,39 @@ describe('a package\'s providers and outputs, loaded for a project that does not
     expect((await get(`${base}/query/${encodeURIComponent(`${PKG}:sheets`)}`)).status).toBe(404);
   });
 
+  it('registers an output that takes input and writes from no provider, and runs it with the input a request hands it', async () => {
+    const cutList = [
+      ``,
+      `export const cutList = defineOutput({`,
+      `  id: 'cut-list',`,
+      `  title: 'Cut list',`,
+      `  formats: ['csv'],`,
+      `  input: true,`,
+      `  write: (data, _options, _format, { baseName, input }) => ({`,
+      `    files: [{ fileName: baseName + '-cuts.csv', data: (data === undefined ? '' : 'data!') + input.rows.join('\\n'), mime: 'text/csv' }],`,
+      `  }),`,
+      `});`,
+      ``,
+    ].join('\n');
+    installInLibrary('1.0.0', PROVIDER_MODULE + cutList, {
+      outputs: [
+        { id: 'sheets-csv', exportName: 'sheetsCsv', module: 'providers/sheets.provider.js', title: 'Sheets as CSV', formats: ['csv'], from: 'sheets' },
+        { id: 'cut-list', exportName: 'cutList', module: 'providers/sheets.provider.js', title: 'Cut list', formats: ['csv'], input: true },
+      ],
+    });
+    await start();
+    expect(await sync()).toBe(true);
+    expect(PackageProviders.problemOf(PKG, '1.0.0')).toBeNull();
+    const listed = server.listOutputs()!.find((output) => output.id === `${PKG}:cut-list`);
+    expect(listed).toEqual({ id: `${PKG}:cut-list`, title: 'Cut list', formats: ['csv'], input: true, options: {}, scenes: ['part', 'assembly'], package: PKG });
+
+    await render();
+    const written = server.runOutput(`${PKG}:cut-list`, { format: 'csv', input: { rows: ['Shelf,600', 'Leg,720'] } });
+    expect(written).toMatchObject({ ok: true, files: [{ fileName: 'plain-cuts.csv', data: 'Shelf,600\nLeg,720', mime: 'text/csv' }] });
+    // The package's other output takes none.
+    expect(server.runOutput(`${PKG}:sheets-csv`, { format: 'csv', input: { rows: [] } })).toMatchObject({ ok: false, status: 400 });
+  });
+
   it('keeps a module that throws from failing a render: it registers nothing, is logged with its package and file, and closes the package\'s workspaces', async () => {
     installInLibrary('1.0.0', `import { defineProvider } from 'fluidcad/sdk';\nthrow new Error('no sheets today');\n`);
     await start();

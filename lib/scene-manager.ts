@@ -38,7 +38,8 @@ import { flatPatternsProvider, FlatPatternsQuery } from "./features/sheet-metal/
 import { flatPatternOutput } from "./features/sheet-metal/flat-pattern-output.js";
 // Loading it registers the `flat-manifest` output, the JSON list beside the flat pattern files.
 import "./features/sheet-metal/flat-manifest-output.js";
-import { Providers } from "./sdk/provider-registry.js";
+import { Providers, type ProviderQueryOptions } from "./sdk/provider-registry.js";
+import { ProviderMaterialTables, type ProviderMaterials } from "./sdk/provider-materials.js";
 import { SceneFacts } from "./rendering/scene-facts.js";
 import { Outputs, type OutputRequest } from "./sdk/output-registry.js";
 import { OutputRefusal, UnknownOutputError, type OutputFile, type OutputSnapshot } from "./sdk/output.js";
@@ -96,6 +97,7 @@ import {
 import { resolvePartDependency } from "./selection/part-dependencies.js";
 import { Producers, type StatementProduct } from "./selection/producers.js";
 import { ContactPickResolution, resolveContactPick } from "./selection/contact-pick.js";
+import { ImplicitMateConnector, MatePickResolution, implicitMateConnectors, resolveMatePick } from "./selection/mate-pick.js";
 import { synthesizeSketchApplyFeature, resolveSketchStatementTargets, SketchTargetDescriptor } from "./selection/sketch-apply.js";
 import type { SketchApplyFeatureKind, SketchPickRef, SketchSynthesizeOptions } from "./selection/sketch-apply.js";
 import { expandBucket, expandLoop, expandTangentChain, ExpandBucketResult, ExpandLoopResult, ExpandTangentsResult } from "./selection/expand.js";
@@ -148,6 +150,8 @@ class SceneManager {
   renderInputs = new Set<string>();
   /** @internal Listeners from onSceneStarted; public only because the class type is exported anonymously. */
   sceneStartedListeners = new Set<(scene: Scene) => void>();
+  /** @internal The materials table providers read ({@link setProviderMaterials}), empty until a host tells one; public only because the class type is exported anonymously. */
+  providerMaterials: ProviderMaterials = ProviderMaterialTables.EMPTY;
 
   constructor(public rootPath: string, public readonly meshQuality: MeshQuality, projectUnit: LengthUnit) {
     this.renderer = new SceneRenderer(meshQuality);
@@ -683,12 +687,31 @@ class SceneManager {
    * What provider `id` answers about `scene`, in the scene's unit, for
    * `args` as a query sent them (parsed JSON; left out for none). The
    * answer is kept until the scene is disposed, so asking again is cheap
-   * (`Providers.query`). Throws an `UnknownProviderError` for an id no
-   * provider has and a `ProviderArgsError` for arguments it refuses; a
-   * host tells them apart by `name`.
+   * (`Providers.query`). The provider's `context.model` reads part files
+   * from the project's root ({@link rootPath}). Throws an
+   * `UnknownProviderError` for an id no provider has and a
+   * `ProviderArgsError` for arguments it refuses; a host tells them apart
+   * by `name`.
    */
   query<T = unknown>(scene: Scene, id: string, args?: unknown): T {
-    return Providers.query(scene, scene.unit, id, args) as T;
+    return Providers.query(scene, scene.unit, id, args, this.providerOptions()) as T;
+  }
+
+  /**
+   * The materials table providers read from now on (`context.materials`):
+   * the merged list `GET /api/materials` answers, `{ id, name, density,
+   * densityUnit, source }` each (`ProviderMaterialTables.of`). The host
+   * tells it before it asks the providers, since a material may have been
+   * edited since: an answer is kept per table, so a changed table asks
+   * again and the same one does not. Until told, the table is empty.
+   */
+  setProviderMaterials(materials: readonly unknown[]): void {
+    this.providerMaterials = ProviderMaterialTables.of(materials);
+  }
+
+  /** @internal What every query of this manager is asked with: the project's root, and the materials table told. */
+  providerOptions(): ProviderQueryOptions {
+    return { root: this.rootPath || null, materials: this.providerMaterials };
   }
 
   /**
@@ -699,7 +722,7 @@ class SceneManager {
    * (`WorkspaceSpec.when`).
    */
   facts(scene: Scene): string[] {
-    return SceneFacts.of(scene);
+    return SceneFacts.of(scene, { root: this.rootPath || null });
   }
 
   /** The ids a query may name, sorted. */
@@ -730,19 +753,19 @@ class SceneManager {
 
   /**
    * Output `id` written from `scene` (`Outputs.run`): the request's format,
-   * arguments and options (parsed JSON), its files named after
+   * arguments, options and input (parsed JSON), its files named after
    * `request.baseName`, their numbers in `request.unit` or else the
    * scene's. A request the output refuses comes back as why: a 400 for one
    * that does not read (an output nobody registered, with the `outputs`
-   * there are in `details`; a format it does not write; arguments or
-   * options it cannot use), a 422 for one the scene cannot satisfy (a part
-   * that cannot be unfolded). `details` holds what goes back beside the
-   * message, such as the `parts` there are.
+   * there are in `details`; a format it does not write; an input it does
+   * not take; arguments or options it cannot use), a 422 for one the scene
+   * cannot satisfy (a part that cannot be unfolded). `details` holds what
+   * goes back beside the message, such as the `parts` there are.
    */
   runOutput(scene: Scene, id: string, request: OutputRunRequest): OutputRunOutcome {
     try {
       const { unit, ...run } = request;
-      return { ok: true, ...Outputs.run(scene, unit ?? scene.unit, id, run) };
+      return { ok: true, ...Outputs.run(scene, unit ?? scene.unit, id, run, this.providerOptions()) };
     } catch (error) {
       if (error instanceof UnknownOutputError) {
         return { ok: false, status: 400, reason: error.message, details: { outputs: error.known } };
@@ -945,6 +968,25 @@ class SceneManager {
     return resolveContactPick(scene, ref);
   }
 
+  /**
+   * The part a mate dialog's face/edge pick belongs to, and whether a
+   * `connector()` statement can be written into it — a part of the project
+   * takes one in its own body, a package's or a generated part takes one the
+   * assembly declares (`connector(definition, 'name', …)`). An engine that
+   * answers this also knows `.implicit()` and that declared form.
+   */
+  resolveMatePick(scene: Scene, ref: PickRef): MatePickResolution {
+    return resolveMatePick(scene, ref);
+  }
+
+  /**
+   * The connectors a mate dialog made that the scene's mates read, where
+   * their statements stand. Empty for a scene that is not an assembly.
+   */
+  implicitMateConnectors(scene: Scene): ImplicitMateConnector[] {
+    return scene instanceof AssemblyScene ? implicitMateConnectors(scene) : [];
+  }
+
   /** 2D branch: synthesize a sketch-body statement for picked sketch edges. */
   synthesizeSketchApplyFeature(
     scene: Scene,
@@ -1106,8 +1148,9 @@ export type FlatPatternExportOutcome =
 /**
  * One run of an output (`SceneManager.runOutput`): the format to write,
  * the arguments and options as the request sent them (parsed JSON), the
- * name the files are named after (the model's file name), and the unit
- * their numbers are in (the scene's when left out).
+ * data it hands an output that takes input (`input`), the name the files
+ * are named after (the model's file name), and the unit their numbers are
+ * in (the scene's when left out).
  */
 export type OutputRunRequest = OutputRequest & { unit?: LengthUnit };
 

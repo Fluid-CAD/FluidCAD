@@ -21,14 +21,15 @@ import { repeatGroup } from './toolbar-groups';
 import { FeatureGhostOverlay } from './feature-ghost';
 import { ApplyRunner } from './apply-runner';
 import { SketchUISuspender } from './sketch-suspender';
-import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import { MODEL_KINDS } from '../../helpers/scene-utils';
 import { collectSolidTargets, solidTargetForRow, solidTargetForShapeId, SolidTargetOption } from './solid-targets';
 import {
   AXIS_UNAVAILABLE_MESSAGE, AxisOption, AxisRefs, axisLineShapeIds, axisOptionForLocation, axisOptionForShape,
-  axisOptionsSignature, collectAxisOptions, labelWithAxisNames,
+  collectAxisOptions,
 } from './axis-options';
-import { collectSketchProfiles, sourceChip } from './sketch-profiles';
+import { PickChips } from './pick-chips';
+import { collectSketchProfiles } from './sketch-profiles';
 import { iconUrl } from '../../ui/icon-url';
 
 /** What the seeding hook hands over when the dialog arms. */
@@ -133,9 +134,6 @@ export class CopyFeatureService {
    */
   private sourceSlots: { targets: SourceSlotRef[]; axes: SourceSlotRef[]; pattern: SourceSlotRef | null } | null = null;
   private runner: ApplyRunner<CopyApplyOptions | CopyEditOptions, GhostGeometry>;
-  private relabeler: OptionRelabeler<AxisOption[]>;
-  /** The followable repeats' variable names (`holes`), looked up as they change. */
-  private patternRelabeler: OptionRelabeler<PatternOption[]>;
   /** The translucent clones the current copy would place. */
   private ghost: FeatureGhostOverlay;
 
@@ -232,25 +230,6 @@ export class CopyFeatureService {
             this.ghost.clear();
           }
         },
-      },
-    });
-    this.relabeler = new OptionRelabeler({
-      sign: (axes) => axisOptionsSignature(axes),
-      load: (axes) => labelWithAxisNames(axes),
-      isArmed: () => this.armed,
-      apply: (axes) => {
-        this.axes = axes;
-        this.panel.setOptions(axes);
-      },
-    });
-    this.patternRelabeler = new OptionRelabeler({
-      sign: (options) => PatternOptions.signature(options),
-      load: (options) => PatternOptions.labelWithNames(options),
-      isArmed: () => this.armed,
-      apply: (options) => {
-        this.patternOptions = options;
-        this.rematchPattern();
-        this.refresh();
       },
     });
   }
@@ -367,7 +346,7 @@ export class CopyFeatureService {
     }
     this.panel.setOptions(this.axes);
     this.panel.setConnectorOptions(this.connectors.all);
-    this.refreshLabels();
+    this.syncKept();
     this.syncViewport();
     this.refresh();
     this.runner.schedulePreview();
@@ -410,7 +389,7 @@ export class CopyFeatureService {
     }
     this.panel.setOptions(this.axes);
     this.panel.setConnectorOptions(this.connectors.all);
-    this.refreshLabels();
+    this.syncKept();
     this.syncViewport();
     this.refresh();
     this.runner.schedulePreview();
@@ -420,7 +399,7 @@ export class CopyFeatureService {
    * Open the dialog over an existing copy statement (timeline double-click).
    * The session rolls the viewport back to just before the statement — the
    * world its arguments see, where the solids and axes it references are
-   * visible and pickable. The axis slots start on "Current: …" chips keeping
+   * visible and pickable. The axis slots start on kept chips keeping
    * the statement's own expressions; the targets slot starts on one kept
    * chip per statement target, toggled and re-picked like create mode.
    * Apply rewrites the statement in place.
@@ -507,7 +486,6 @@ export class CopyFeatureService {
       this.seedFromSelection(seeded);
     }
     this.panel.setOptions(this.axes);
-    this.refreshLabels();
     this.syncViewport();
     this.refresh();
     this.runner.schedulePreview();
@@ -620,7 +598,7 @@ export class CopyFeatureService {
       const direction = this.panel.armedAxis;
       const next = toggleEntity(this.axisEdgeEntities.get(direction) ?? null, { shapeId, sub });
       this.axisEdgeEntities.set(direction, next);
-      this.panel.setAxisEdgeChip(direction, next ? 'Picked edge' : null);
+      this.panel.setAxisEdgeChip(direction, next ? PickChips.entity(next, this.sceneObjects) : null);
       this.panel.setMessage(null);
       this.refreshHighlight();
       this.runner.schedulePreview();
@@ -902,10 +880,7 @@ export class CopyFeatureService {
     this.sourceSlots = result.ok && result.feature === 'copy'
       ? { targets: result.targets, axes: result.axes, pattern: result.pattern ?? null }
       : { targets: [], axes: [], pattern: null };
-    // A connector axis reads as that connector's chip, still kept as written.
-    for (const direction of [1, 2] as const) {
-      this.panel.setKeptConnector(direction, this.connectors.forSource(this.sourceSlots.axes[direction - 1]));
-    }
+    this.syncKept();
     this.refreshHighlight();
     // The ghost's keep slots read `sourceSlots`, which resolves after
     // `enterEdit` already scheduled its preview — re-kick so the ghost appears
@@ -1134,7 +1109,7 @@ export class CopyFeatureService {
   }
 
   /**
-   * The edit-mode apply payload. Slots still on their "Current: …" entries
+   * The edit-mode apply payload. Slots still on their kept entries
    * ship as keeps — the transform preserves the statement's expressions byte
    * for byte; the target list mixes kept statement targets with re-picked
    * solids (an untouched implicit copy keeps cloning every active solid).
@@ -1260,18 +1235,13 @@ export class CopyFeatureService {
     if (!this.armed) {
       return;
     }
-    this.panel.setTargets(this.targets.map(target => {
-      if (target.kind === 'keep') {
-        return { label: `Current: ${target.label}`, removable: true };
-      }
-      return target.kind === 'connector'
-        ? ConnectorOptions.chip(target.option, { removable: true })
-        : sourceChip(target.option, { removable: true });
-    }));
+    this.panel.setTargets(this.targets.map(target => target.kind === 'connector'
+      ? ConnectorOptions.chip(target.option, { removable: true })
+      : PickChips.target(target)));
     const pattern = this.pattern;
     this.panel.setPattern(!pattern ? null : pattern.kind === 'option'
       ? PatternOptions.chip(pattern.option, { removable: true })
-      : { label: `Current: ${pattern.label}`, removable: true });
+      : { ...PickChips.target(pattern), badge: '●' });
     // "Along a repeat" copies connectors only: a solid among the targets
     // rules it out.
     this.panel.setPatternAvailable(!this.targets.some(t => t.kind === 'option'));
@@ -1319,13 +1289,16 @@ export class CopyFeatureService {
   }
 
   /**
-   * Async label pass: axes bound to variables show their names
-   * ("ringAxis — line 5"). Applied only if the dialog is still armed on the
-   * same option set when the lookups land.
+   * Edit mode: how the statement's own axes read once the engine resolved
+   * them — a connector as that connector's chip, an `axis()` or `plane()`
+   * statement, an edge or a face as a pick of it would — still kept as
+   * written.
    */
-  private refreshLabels(): void {
-    void this.relabeler.refresh(this.axes);
-    void this.patternRelabeler.refresh(this.patternOptions);
+  private syncKept(): void {
+    for (const direction of [1, 2] as const) {
+      const axis = this.sourceSlots?.axes[direction - 1];
+      this.panel.setKeptAxis(direction, this.connectors.forSource(axis), PickChips.kept(axis, this.sceneObjects, this.axes));
+    }
   }
 
   private syncButton(): void {

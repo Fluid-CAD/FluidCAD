@@ -63,6 +63,8 @@ import { collectRenderedPartProperties, collectSceneProperties, type RenderedPar
 import { MeasureEntityResolver, type MeasureEntity } from '../measure-entities.ts';
 import type { CompileError, PackageProblem } from '../ws-protocol.ts';
 import { PROJECT_CONFIG_FILENAME, readProjectConfig, writeProjectMaterials, type LengthUnit, type ProjectMaterial, type ProjectMaterials } from '../project-config.ts';
+import { MaterialCatalog } from '../material-catalog.ts';
+import { loadPreferencesSync } from '../preferences.ts';
 import { PartPropertiesAggregator, type PartProperties } from './part-properties.ts';
 import { RenderInputs, type RenderFingerprint } from '../render-inputs.ts';
 import type {
@@ -309,6 +311,12 @@ export class FluidCadServer {
    * path, which has no project to read.
    */
   private projectMaterials: ProjectMaterials | null = null;
+  /**
+   * The user's global materials (Settings → Materials), read fresh each
+   * time the providers are asked: the merged table they read
+   * (`context.materials`) holds them. Tests put a map of their own.
+   */
+  readGlobalMaterials: () => ProjectMaterials = () => loadPreferencesSync().materials;
   /**
    * Whether the last full render paused at a breakpoint. Rollbacks don't
    * re-run the module, so they carry this last known state — without it the
@@ -2421,6 +2429,45 @@ export class FluidCadServer {
     return this.sceneManager.resolveContactPick(scene, ref);
   }
 
+  /**
+   * The part a mate dialog's face/edge pick belongs to, with what decides
+   * where a connector for it is written (its file, whether it is generated,
+   * the connector names it holds). Null when there is no rendered scene, or
+   * the project kernel predates connectors made from a pick — which is also
+   * how a route knows the kernel takes `.implicit()` and
+   * `connector(definition, …)`.
+   */
+  resolveMatePick(
+    ref: { shapeId: string; sub: { type: 'edge' | 'face'; index: number } },
+  ): any {
+    if (!this.sceneManager?.resolveMatePick) {
+      return null;
+    }
+    const scene = this.previousScenes.get(this.currentFileName);
+    if (!scene) {
+      return null;
+    }
+    return this.sceneManager.resolveMatePick(scene, ref);
+  }
+
+  /**
+   * The connectors a mate dialog made (`.implicit()`) that the rendered
+   * assembly's mates read, where their statements stand. Empty without a
+   * rendered scene, for a part scene, and on a kernel that predates them.
+   */
+  implicitMateConnectors(): { name: string; filePath: string; line: number; column: number }[] {
+    if (!this.sceneManager?.implicitMateConnectors) {
+      return [];
+    }
+    const scene = this.previousScenes.get(this.currentFileName);
+    return scene ? this.sceneManager.implicitMateConnectors(scene) : [];
+  }
+
+  /** Whether the project kernel makes mate connectors from a picked face or edge ({@link resolveMatePick}). */
+  hasMatePicks(): boolean {
+    return typeof this.sceneManager?.resolveMatePick === 'function';
+  }
+
   /** Whether the project kernel answers synthesis-free hover anchors ({@link suggestConnectorFrames}). */
   hasConnectorFrames(): boolean {
     return typeof this.sceneManager?.suggestConnectorFrames === 'function';
@@ -2681,6 +2728,8 @@ export class FluidCadServer {
     if (!scene || !this.sceneManager || typeof this.sceneManager.flatPatterns !== 'function') {
       return null;
     }
+    // Asked under the table every query is, so the pane and an export share the answer.
+    this.tellProviderMaterials();
     return options.slabs === true
       ? this.sceneManager.flatPatterns(scene, fixed, { slabs: true })
       : this.sceneManager.flatPatterns(scene, fixed);
@@ -2701,7 +2750,24 @@ export class FluidCadServer {
     if (!scene || !this.sceneManager || typeof this.sceneManager.query !== 'function') {
       return null;
     }
+    this.tellProviderMaterials();
     return { value: this.sceneManager.query(scene, id, args) };
+  }
+
+  /**
+   * Tell the engine the materials table its providers read
+   * (`context.materials`): the merged list `GET /api/materials` answers,
+   * the project's map as the last scene start read it and the user's
+   * global list read now. Told before every question to the providers, as
+   * a material may have been edited since; the engine asks a provider again
+   * only when the table changed. An engine that predates it is told nothing.
+   */
+  private tellProviderMaterials(): void {
+    const manager = this.sceneManager;
+    if (!manager || typeof manager.setProviderMaterials !== 'function') {
+      return;
+    }
+    manager.setProviderMaterials(MaterialCatalog.merged(this.getProjectMaterials(), this.readGlobalMaterials()));
   }
 
   /**
@@ -2746,6 +2812,7 @@ export class FluidCadServer {
         reason: "This project's FluidCAD engine cannot export flat patterns: it predates them. Update the fluidcad package the project uses.",
       };
     }
+    this.tellProviderMaterials();
     return this.sceneManager.exportFlatPattern(scene, { ...request, baseName: this.exportBaseName() });
   }
 
@@ -2780,6 +2847,7 @@ export class FluidCadServer {
         reason: "This project's FluidCAD engine cannot run outputs: it predates them. Update the fluidcad package the project uses.",
       };
     }
+    this.tellProviderMaterials();
     return this.sceneManager.runOutput(scene, id, { ...request, baseName: this.exportBaseName() });
   }
 
@@ -3061,6 +3129,7 @@ export class FluidCadServer {
         this.stampPackageRows(objects);
         const assembly = manager.getAssemblyData(scene);
         // Asked while the scene exists: once it is freed it answers nothing.
+        this.tellProviderMaterials();
         const answers = ScratchBuildQueries.answer(request.queries ?? [], (provider, args) => {
           if (typeof manager.query !== 'function') {
             throw new Error("This project's FluidCAD engine cannot answer queries: it predates providers. Update the fluidcad package the project uses.");

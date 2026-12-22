@@ -105,6 +105,14 @@ export type AssemblyMateEditSpec = {
    * so this module stays free of apply-feature-edit imports.
    */
   exposeCreates?: unknown[];
+  /**
+   * Picked-side find-or-create, same file: the `'connector'` create-specs
+   * (a part of this file) and `declaredConnector` specs (a part this file
+   * cannot edit) the mate's sides name, applied FIRST in the same transform
+   * exactly like {@link exposeCreates} — neither adds or removes an
+   * insert() or mate() call, nor an assembly connector's statement.
+   */
+  connectorCreates?: unknown[];
 };
 
 /** The two anchor refs of a payload, side-kind agnostic (validated upstream). */
@@ -433,7 +441,10 @@ export async function applyConnectorPropsEdit(
     return { newCode: code, error: 'the connector statement does not take the (name, source) form — edit it in the source' };
   }
   const argsText = code.slice(args[1].startIndex, args[1].endIndex);
-  const statement = `connector('${spec.name}', ${argsText})${renderConnectorPropsChain(spec)}`;
+  // The mark of a connector a mate made is no property the editor shows: a
+  // statement that carries it keeps it, last in the chain.
+  const implicit = /\.implicit\(\s*\)/.test(code.slice(base.endIndex, tail.endIndex)) ? '.implicit()' : '';
+  const statement = `connector('${spec.name}', ${argsText})${renderConnectorPropsChain(spec)}${implicit}`;
   return { newCode: spliceCode(code, tail.startIndex, tail.endIndex, statement) };
 }
 

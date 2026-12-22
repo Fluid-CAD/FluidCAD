@@ -14,8 +14,10 @@ import { EditSession, EditSessionInfo } from '../edit-session';
 import { TextPanel } from '../tools/text-panel';
 import { TextPreviewMesh } from '../tools/text-preview-mesh';
 import { ApplyRunner } from './apply-runner';
-import { refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import { SketchUISuspender } from './sketch-suspender';
+import { PickChips } from './pick-chips';
+import type { PickSlotChip } from '../pick-slot';
 
 const PREVIEW_DEBOUNCE_MS = 250;
 
@@ -49,7 +51,7 @@ export class TextEditService {
   private keepRemoved = false;
   /** The re-picked path geometry, or null. The shape ids are re-resolved by
    * owner line on every render — shape ids are per-render. */
-  private pickedPath: { shapeId: string; shapeIds: string[]; line: number; label: string } | null = null;
+  private pickedPath: { shapeId: string; shapeIds: string[]; line: number; chip: PickSlotChip } | null = null;
   /** The statement's own path resolved onto the paused sketch's shapes —
    * the keep chip's highlight and glyph preview. Null when the server can't
    * resolve it (an exotic expression, an old project kernel). */
@@ -411,9 +413,9 @@ export class TextEditService {
       shapeId: hit.shapeId,
       shapeIds: hit.shapeIds,
       line: hit.owner.sourceLocation!.line,
-      label: hit.owner.name || 'Curve',
+      chip: PickChips.statement({ ...hit.owner.sourceLocation!, label: PickChips.nameOf(hit.owner, 'Curve') }),
     };
-    this.panel.pathSlot.setChip(this.pickedPath.label);
+    this.panel.pathSlot.setChip(this.pickedPath.chip);
     this.panel.setPathMode(true);
     this.syncPathHighlight();
     this.disarmPathPick();

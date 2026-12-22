@@ -130,8 +130,8 @@ function printSummary(manifest, contents, outPath, bytes) {
   for (const [folder, counted, names] of rows) {
     console.log(`  ${folder.padEnd(12)}${counted}${names.length ? `: ${names.join(', ')}` : ''}`);
   }
-  if (contents.models === 0) {
-    console.log('  no parts or assemblies: the hub needs at least one to publish');
+  if (contents.models === 0 && contents.workspaces.length === 0) {
+    console.log('  no parts, assemblies or workspaces: the hub needs at least one to publish');
   }
   // The archive holds manifest.json beside the files it lists.
   console.log(`  ${count(manifest.files.length + 1, 'file')}, ${size(bytes)}, unit ${manifest.unit}`);

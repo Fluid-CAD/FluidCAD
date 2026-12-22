@@ -121,7 +121,7 @@ describe('HubReleases.newest', () => {
   it("answers the newest version this engine runs, asking with its engine and SDK, and keeps it 10 minutes", async () => {
     await hub.addArchive(await kit('0.1.0'));
     await hub.addArchive(await kit('0.2.0'));
-    await hub.addArchive(await kit('0.3.0', { minEngine: '0.0.99' }));
+    await hub.addArchive(await kit('0.3.0', { minEngine: '99.0.0' }));
     const feed = releases();
     expect(await feed.newest([KIT, '@acme/unknown'])).toEqual({ [KIT]: '0.2.0' });
     expect(hub.requestsTo(`/api/v1/packages/${KIT}`)[0].query).toBe(`?engine=${ENGINE}&sdk=1`);

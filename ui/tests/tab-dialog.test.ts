@@ -144,7 +144,7 @@ describe('Tab — opening from the Sheet Metal menu', () => {
 
     expect(Array.from(el('tabs').querySelectorAll('button')).map(b => b.textContent)).toEqual(['Add', 'New']);
     expect(el('profile-slot').textContent).toContain('Profile');
-    expect(el('profile-slot').textContent).toContain('Last Sketch');
+    expect(el('profile-slot').textContent).toContain('Sketch6');
     expect(Array.from(el('side-tabs').querySelectorAll('button')).map(b => b.textContent))
       .toEqual(['One side', 'Flip', 'Symmetric']);
     expect(hidden('side-wrap')).toBe(false);
@@ -366,7 +366,8 @@ describe('Tab — editing a statement', () => {
     expect(service.isEditing).toBe(true);
     expect(tab('tabs', 'New').className).toContain('btn-primary');
     expect(tab('side-tabs', 'Symmetric').className).toContain('btn-primary');
-    expect(el('profile-slot').textContent).toContain('Last Sketch: s');
+    // The statement's own profile reads as a pick of its sketch would: its name and its line.
+    expect(el('profile-slot').textContent).toContain('Sketch6');
     expect(hidden('scope-slot')).toBe(true);
     expect(hidden('side-wrap')).toBe(false);
     // The rules are those around the statement itself.

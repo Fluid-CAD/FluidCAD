@@ -1,4 +1,4 @@
-import { gotoSource, type EdgesRef, type SelectionBoundaryRef, type SourceSlotRef } from '../../api';
+import type { EdgesRef, SelectionBoundaryRef, SourceSlotRef } from '../../api';
 import { curveClosure, edgeChains, entityEdgeLine, type EdgeLine } from '../../helpers/edge-chains';
 import type { SceneObjectRender, SubSelection } from '../../types';
 import type { SelectedEntity } from '../../viewer';
@@ -6,10 +6,10 @@ import { expandDoubleClick } from '../pick-expansion';
 import { PickSlot, type PickSlotChip } from '../pick-slot';
 import { consumedReveal } from './consumed-reveal';
 import {
-  curveEdgesRef, OperandOptions, pickSource, type OperandHighlight, type OperandKind, type OperandOption, type ScenePick,
+  curveEdgesRef, OperandOptions, type OperandHighlight, type OperandKind, type OperandOption, type ScenePick,
 } from './operand-options';
+import { PickChips, type ChipTrim } from './pick-chips';
 import { NO_CHANNELS, type PickChannels, type PickOutcome } from './schema/schema-pickers';
-import { keepChip, sourceChip } from './sketch-profiles';
 
 export type { OperandKind } from './operand-options';
 
@@ -60,10 +60,6 @@ type OperandPick = ScenePick | { kind: 'kept'; sourceIndex: number };
 /** One element of the edited statement's own argument: its text, and what the engine resolved it to. */
 type OperandKeep = { text: string; ref: SourceSlotRef | null };
 
-/**
- * The chip of a statement that names none of a `lastSelection` row's
- * operands: its feature takes the `select(…)` written before it.
- */
 /** What a timeline row a row takes nothing from is told, after the row's name. */
 const ROW_REFUSAL = {
   curve: 'holds no curve — pick a sketch\'s or a curve\'s row, or edges in the viewport.',
@@ -71,22 +67,12 @@ const ROW_REFUSAL = {
   faces: 'is not a face — pick faces in the viewport.',
 } as const;
 
-/** How a chip names an edge, a face or a vertex picked as itself. */
-export const ENTITY_CHIP = { edge: 'Picked edge', face: 'Picked face', vertex: 'Picked vertex' } as const;
-
 /**
- * A pick's chip, removable: a statement by its label — one curve of a curve
- * object as `Curve 2 · ic` — with its line, which jumps to it; an edge, a
- * face or a vertex as what it is.
+ * The chip of a statement that names none of a `lastSelection` row's
+ * operands: its feature takes the `select(…)` written before it.
  */
-export function pickChip(pick: ScenePick, opts: { badge?: string } = {}): PickSlotChip {
-  return pick.kind === 'entity'
-    ? { label: ENTITY_CHIP[pick.entity.sub.type], badge: opts.badge, removable: true }
-    : sourceChip(pickSource(pick), { badge: opts.badge, removable: true });
-}
-
 const LAST_SELECTION_CHIP: PickSlotChip = {
-  label: 'Current: last selection',
+  label: 'Last selection',
   title: 'Not written in the statement: it takes the selection made before it',
   removable: true,
 };
@@ -98,7 +84,7 @@ const LAST_SELECTION_CHIP: PickSlotChip = {
  * - a **curve** row takes an edge of a curve object (a helix, a curve tool's
  *   result, a loaded curve) as the whole object while it holds one curve,
  *   and as the curve the edge lies on where it holds several — one chip,
- *   `Curve 2 · ic`, whose double-click takes the whole object; a sketch's
+ *   `Curve 2 · Intersection 1`, whose double-click takes the whole object; a sketch's
  *   wire as the whole sketch, an edge of a solid or a surface as that edge,
  *   and the timeline row of a sketch or a curve object as that object;
  * - a **surface** row takes a face as that face, of a solid or of a
@@ -122,21 +108,24 @@ const LAST_SELECTION_CHIP: PickSlotChip = {
  *
  * Whole objects are addressed by call site and re-found after each render
  * ({@link setScene}); picked edges and faces die with the render that minted
- * their ids. An edit opens on the statement's own argument as "Current: …"
- * chips ({@link seedKeep}), kept as written until a pick replaces them — a
+ * their ids. An edit opens on the statement's own argument, one chip per
+ * element ({@link seedKeep}), kept as written until a pick replaces them — a
  * list slot whose elements all resolved starts from them, so a pick adds to
- * what the statement has. A single slot emptied goes back to the
- * statement's own; a list the user emptied, kept chips included (each has
- * its ✕), stays empty. A row whose statement may name none of its operands
- * (`lastSelection`: the feature then takes the `select(…)` before it) opens
- * an edit of one on a "Current: last selection" chip, kept the same way —
- * lit as the selection, and the start a pick adds to.
+ * what the statement has. A kept chip reads as a pick of the same thing
+ * would — the statement it names, the edge or the faces it selects — with
+ * the element as written for its tooltip, and as written where the scene
+ * cannot name it. A single slot emptied goes back to the statement's own; a
+ * list the user emptied, kept chips included (each has its ✕), stays empty.
+ * A row whose statement may name none of its operands (`lastSelection`: the
+ * feature then takes the `select(…)` before it) opens an edit of one on a
+ * "Last selection" chip, kept the same way — lit as the selection, and the
+ * start a pick adds to.
  *
  * An **ordered** list is one whose picks are each a piece of their own, kept
  * one by one — in an order that matters (a composite curve's pieces: the
- * order it is walked in), or not (a thicken's surfaces). Its edit opens on one chip per element of the statement's argument,
- * in the order written, each showing the element as written and kept that
- * way by its place ({@link OperandSlotPick} `kept`) until its ✕ — or a
+ * order it is walked in), or not (a thicken's surfaces). Its edit opens on
+ * one chip per element of the statement's argument, in the order written,
+ * each kept by its place ({@link OperandSlotPick} `kept`) until its ✕ — or a
  * click on what it resolved to — takes it out: a kept element is never
  * turned into a pick, so what the user wrote is written back as it was, and
  * an element that resolved to several edges stays one chip. New picks join
@@ -186,8 +175,6 @@ export class OperandSlotControl {
   private readonly sketchEntities: boolean;
   /** The row picks entities of sketches always, whatever {@link setEntityPicking} is told. */
   private readonly alwaysEntities: boolean;
-  /** Edit mode: a kept element that resolves to one pick reads as that pick's chip. */
-  private readonly keptAsPicks: boolean;
   /** A click on a sketch's wire is the entity clicked, not the sketch — while the row does not always pick so. */
   private entityToggle = false;
   /** The whole objects the scene offers, and what a click stands for among them. */
@@ -218,11 +205,8 @@ export class OperandSlotControl {
       facesOnly?: boolean;
       /** A curve row where a click on a sketch's wire is always the one entity drawn there, never the sketch. */
       sketchEdges?: boolean;
-      /** Edit mode: a kept element that resolves to one pick reads as that pick's chip. */
-      keptAsPicks?: boolean;
     },
   ) {
-    this.keptAsPicks = opts.keptAsPicks === true;
     this.kind = opts.kind;
     this.prompt = opts.prompt;
     this.ordered = opts.ordered === true;
@@ -299,10 +283,10 @@ export class OperandSlotControl {
   }
 
   /**
-   * Edit mode: the statement's own argument as "Current: …" chips, one per
-   * element text, with what the engine resolved each to (`refs`, in the same
-   * order) — what the kept chips light up, and what a list slot's first pick
-   * starts from. An ordered list holds each element as a kept chip of its
+   * Edit mode: the statement's own argument as kept chips, one per element
+   * text, with what the engine resolved each to (`refs`, in the same order)
+   * — what the kept chips read as and light up, and what a list slot's first
+   * pick starts from. An ordered list holds each element as a kept chip of its
    * own from the start. A `lastSelection` row over a statement of no texts
    * keeps the selection before it, as one chip (`refs[0]` what it resolved
    * to) a pick starts from.
@@ -321,7 +305,7 @@ export class OperandSlotControl {
   /**
    * Edit mode: what the engine resolved the statement's own argument to,
    * once it answers or in a scene that re-minted the ids — what the kept
-   * chips light up and a list's first pick starts from. The row keeps
+   * chips read as and light up, and what a list's first pick starts from. The row keeps
    * whatever it holds; with no edit seeded there is nothing to resolve.
    */
   setKeepRefs(refs: (SourceSlotRef | null | undefined)[]): void {
@@ -354,7 +338,6 @@ export class OperandSlotControl {
     });
     this.settle(this.picked.length < before);
     this.render();
-    void this.relabel();
     return this.picked.length < before;
   }
 
@@ -779,43 +762,30 @@ export class OperandSlotControl {
     return this.catalogue.resolve(keep.ref);
   }
 
-  /** Name the row's options after their variables; the picks re-find theirs, and the chips repaint. */
-  private async relabel(): Promise<void> {
-    if (!await this.catalogue.relabel()) {
-      return;
-    }
-    this.picked = this.picked.map(pick => pick.kind === 'kept' ? pick : this.catalogue.pickLike(pick) ?? pick);
-    this.render();
-  }
-
   private chipFor(pick: OperandPick): PickSlotChip {
-    const badge = this.multiple ? undefined : '●';
-    if (pick.kind === 'kept') {
-      // The element as written; one that names a statement jumps to it.
-      const keep = this.keepAt(pick);
-      const { text, ref } = keep;
-      return this.keptChip(keep, ref?.kind === 'sketch'
-        ? { label: text, removable: true, line: ref.line, onGoto: () => gotoSource({ filePath: ref.filePath, line: ref.line, column: ref.column }) }
-        : { label: text, removable: true });
-    }
-    return pickChip(pick, { badge });
+    const trim: ChipTrim = { badge: this.multiple ? undefined : '●', removable: true };
+    return pick.kind === 'kept' ? this.keptChip(this.keepAt(pick), trim) : this.catalogue.chip(pick, trim);
   }
 
   /**
-   * A kept element's chip: on a row whose kept elements read as picks, the
-   * chip of the one pick it resolves to — as a create labels it — with the
-   * element as written for its tooltip; else `written`.
+   * A kept element's chip: what a pick of the same thing would wear — the
+   * one statement, curve or entity it resolved to, or the several edges or
+   * faces it selects as one chip — and the element as written where the
+   * scene cannot name it; one that names a statement still jumps to it.
+   * The element as written is its tooltip either way.
    */
-  private keptChip(keep: OperandKeep, written: PickSlotChip): PickSlotChip {
-    const own = this.keptAsPicks ? this.resolved(keep) : null;
-    return own?.length === 1 ? { ...pickChip(own[0]), title: keep.text } : written;
+  private keptChip(keep: OperandKeep, trim: ChipTrim): PickSlotChip {
+    const ref = keep.ref;
+    const resolved = this.catalogue.chipOfAll(this.resolved(keep) ?? [])
+      ?? (ref?.kind === 'sketch' ? PickChips.statement({ ...ref, label: keep.text }) : null);
+    return PickChips.own(keep.text, resolved, trim);
   }
 
   private render(): void {
+    // A single slot's own argument has no ✕: a re-pick is undone by its own.
     const chips = this.keeping
       ? (this.keeps ?? []).map((keep): PickSlotChip => this.keepsSelection ? LAST_SELECTION_CHIP
-        : this.multiple ? this.keptChip(keep, { label: `Current: ${keep.text}`, title: keep.text, removable: true })
-          : keepChip(keep.text))
+        : this.keptChip(keep, this.multiple ? { removable: true } : { badge: '●', removable: false }))
       : this.picked.map(pick => this.chipFor(pick));
     this.slot.setChips(chips);
     // A list keeps its prompt under the chips: it always takes one more.

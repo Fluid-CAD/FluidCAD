@@ -2,11 +2,18 @@ import type { CommandCatalogEntry, PackageRef, WorkspaceCatalog, WorkspaceCatalo
 import { ICON_PUZZLE, ICON_REFRESH } from '../ui/icons';
 import type { CommandHandle, CommandRegistry } from './commands';
 import { WORKSPACE_PERMISSIONS, type WorkspacePermission } from './frame-bridge';
-import { FramedWorkspace, type FramedWorkspaceDeps } from './framed-workspace';
+import { FramedWorkspace, type FramedWorkspaceDeps, type FramedWorkspaceNewDocuments } from './framed-workspace';
+import type { PackageDataChange, PackageDataClient } from './package-data-client';
 import { WorkspacePicks } from './workspace-picks';
 import type { WorkspaceCommandSpec, WorkspaceHandle, WorkspaceLauncher, WorkspaceSceneKind, WorkspaceSpec } from './workspace';
 import { DEFAULT_SPLIT, type WorkspaceHost } from './workspace-host';
 import type { PackageToolbar } from './package-toolbar';
+
+/** The page's kinds of file as a workspace's new documents need them (WP D3). */
+export type ContributedDocumentKinds = Pick<FramedWorkspaceNewDocuments, 'create' | 'open'> & {
+  /** Every kind of file the page knows now (`FileKinds.list`); a package's kind of document is keyed, `@acme/kerf:quote`. */
+  list(): readonly { id: string; suffix: string; role: string }[];
+};
 
 /** What the page lends the packages' workspaces and commands. */
 export type ContributedWorkspacesDeps = {
@@ -18,18 +25,41 @@ export type ContributedWorkspacesDeps = {
   iconUrl(key: string, packagePath: string, ref: PackageRef | null): string;
   /** A file's path from the project's root, at once: what a frame is told of the file on screen. */
   relativePath(absPath: string): string | null;
+  /** The model file on screen, absolute; null with none: what a frame is told of an assembly's file, whose scene has no render. */
+  sceneFile(): string | null;
   sceneKind(): WorkspaceSceneKind | null;
   sceneFacts(): readonly string[] | null;
   /** The Export dialog on one of the engine's outputs: what a command's `run.output` does. */
   openOutput(id: string, args?: Record<string, unknown>): void;
+  /** How a workspace hands the user a file it made (`files.save`); absent, it can't. */
+  deliver?: FramedWorkspaceDeps['deliver'];
+  /** How a workspace puts text on the clipboard (`clipboard.write`); absent, it can't. */
+  copyText?: FramedWorkspaceDeps['copyText'];
+  /** How a workspace prints a document of its own (`page.print`); absent, it can't. */
+  print?: FramedWorkspaceDeps['print'];
   /** The main toolbar's buttons for the commands that name a group; absent, none has a button. */
   toolbar?: PackageToolbar;
   /** Where a frame reads the app's theme; default the page's own. */
   theme?: FramedWorkspaceDeps['theme'];
   /** How a workspace a document's tab opened reads and writes that document; absent, it can't. */
   documents?: FramedWorkspaceDeps['documents'];
+  /**
+   * The package data store (WP D2): each workspace granted `files` is lent
+   * it bound to its own package; absent, none can keep files.
+   */
+  data?: Pick<PackageDataClient, 'bind'>;
+  /**
+   * The page's kinds of file, and how it makes and opens one (WP D3): each
+   * workspace granted `files` makes documents of its own package's kinds
+   * with it; absent, none can.
+   */
+  documentKinds?: ContributedDocumentKinds;
   /** The part picker and the descriptions of picks (WP 5.10); absent, a workspace can ask for neither. */
   parts?: FramedWorkspaceDeps['parts'];
+  /** Opens a model file's tab: what `model.open` does with a pick of the project's own (WP F2); absent, it is refused. */
+  openModel?: FramedWorkspaceDeps['openModel'];
+  /** Puts the assembly on screen back as it opens: what `model.resetPose` does; absent, it is refused. */
+  resetPose?: FramedWorkspaceDeps['resetPose'];
   /** Pictures and parameters of the model on screen (WP 5.11a), for the workspaces granted `scene:read`; absent, none can ask. */
   model?: FramedWorkspaceDeps['model'];
   /** The catalog was put on the page: a document's tab that waited for its workspace finds it now. */
@@ -110,6 +140,14 @@ export class ContributedWorkspaces {
   /** Counts refreshes: only the last one asked for is put on the page. */
   private ticket = 0;
   private syncing = false;
+  /** The pages of the project's own package load again when this runs out: changes under `ui/` settle first. */
+  private reloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * How long changes under `ui/` are let settle before the pages load again:
+   * a build that writes the page (`vite build --watch`) writes several files.
+   */
+  static readonly RELOAD_DELAY_MS = 300;
 
   constructor(
     private readonly host: WorkspaceHost,
@@ -136,6 +174,18 @@ export class ContributedWorkspaces {
   static packageOf(key: string): string {
     const at = key.lastIndexOf(':');
     return at < 0 ? key : key.slice(0, at);
+  }
+
+  /**
+   * How a workspace of `packageName` makes documents: of that package's own
+   * kinds only, read when asked, so kinds that came or went since are seen.
+   */
+  static newDocumentsOf(packageName: string, kinds: ContributedDocumentKinds): FramedWorkspaceNewDocuments {
+    return {
+      suffixOf: (id) => kinds.list().find(kind => kind.role === 'document' && kind.id === `${packageName}:${id}`)?.suffix ?? null,
+      create: (path, text) => kinds.create(path, text),
+      open: (absPath) => kinds.open(absPath),
+    };
   }
 
   /** The plain id in a keyed id: `@acme/nest:nest` → `nest`. */
@@ -172,9 +222,11 @@ export class ContributedWorkspaces {
     const buttons: WorkspaceCommandSpec[] = (entry.commands ?? []).map(button => ({
       id: button.id,
       title: button.title,
-      ...(button.label !== undefined ? { label: button.label } : {}),
+      // A package's label is the text beside its icon, as the package's docs say, and its name in Quick Find.
+      ...(button.label !== undefined ? { label: button.label, showLabel: true } : {}),
       iconSrc: iconOf(button.icon),
       ...(button.toggle === true ? { toggle: true } : {}),
+      ...(button.hidden === true ? { hidden: true } : {}),
       ...(button.keywords !== undefined ? { keywords: button.keywords } : {}),
       ...(button.shortcut !== undefined ? { shortcut: button.shortcut } : {}),
     }));
@@ -186,6 +238,7 @@ export class ContributedWorkspaces {
       id: entry.id,
       title: entry.title,
       slot: entry.slot === 'full' ? 'full' : 'split',
+      ...(entry.follows === 'project' ? { follows: 'project' } : {}),
       ...(entry.scenes !== undefined ? { scenes } : {}),
       ...(entry.when !== undefined ? { when: entry.when } : {}),
       ...(entry.whenMissing !== undefined ? { whenMissing: entry.whenMissing } : {}),
@@ -212,6 +265,53 @@ export class ContributedWorkspaces {
     const base = root.replace(/\\/g, '/').replace(/\/+$/, '');
     const path = absPath.replace(/\\/g, '/');
     return path.startsWith(`${base}/`) ? path.slice(base.length + 1) : null;
+  }
+
+  /** Whether a file, from the project's root, is under `ui/`: the folder a workspace of the project's own package is served from. */
+  static isUiFile(path: string): boolean {
+    return path.replace(/\\/g, '/').startsWith('ui/');
+  }
+
+  /**
+   * A file of the project was added, changed or removed (`path` from the
+   * project's root). One under `ui/` is the page of a workspace of the open
+   * project's own package, or what the page loads: once the changes have
+   * settled ({@link RELOAD_DELAY_MS}), each such workspace that is open
+   * loads its page again, as its Reload button does. An installed package's
+   * workspaces never do: their pages are the version that was packed, and
+   * read-only.
+   */
+  fileChanged(path: string): void {
+    if (!ContributedWorkspaces.isUiFile(path) || ![...this.workspaces.values()].some(held => held.entry.package === null)) {
+      return;
+    }
+    if (this.reloadTimer !== null) {
+      clearTimeout(this.reloadTimer);
+    }
+    this.reloadTimer = setTimeout(() => {
+      this.reloadTimer = null;
+      for (const held of this.workspaces.values()) {
+        if (held.entry.package === null && held.handle?.isOpen) {
+          held.handle.instance.reload();
+        }
+      }
+    }, ContributedWorkspaces.RELOAD_DELAY_MS);
+  }
+
+  /**
+   * Files of a package's own folder changed on disk (`package-data-changed`):
+   * each workspace of that package on the page is told, and tells its frame
+   * what it was not the writer of ({@link FramedWorkspace.filesChanged}).
+   */
+  dataChanged(change: PackageDataChange): void {
+    if (typeof change?.package !== 'string' || !Array.isArray(change.paths)) {
+      return;
+    }
+    for (const [key, held] of this.workspaces) {
+      if (ContributedWorkspaces.packageOf(key) === change.package) {
+        held.handle?.instance.filesChanged(change.scope, change.paths);
+      }
+    }
   }
 
   /** The workspace of a keyed id on the page; null when there is none (gone, or refused). */
@@ -312,18 +412,32 @@ export class ContributedWorkspaces {
       launcher?.setBlocked(entry.problem);
       return { signature, entry, handle: null, launcher };
     }
+    const permissions = (entry.permissions ?? []).filter((name): name is WorkspacePermission => (WORKSPACE_PERMISSIONS as readonly string[]).includes(name));
     let handle: WorkspaceHandle<FramedWorkspace>;
     try {
       handle = this.host.register(ContributedWorkspaces.specOf(entry, iconOf), FramedWorkspace.module({
         url: this.deps.pageUrl(entry.package, entry.entry),
-        permissions: (entry.permissions ?? []).filter((name): name is WorkspacePermission => (WORKSPACE_PERMISSIONS as readonly string[]).includes(name)),
+        permissions,
         relativePath: absPath => this.deps.relativePath(absPath),
+        sceneFile: () => this.deps.sceneFile(),
         sceneKind: () => this.deps.sceneKind(),
         sceneFacts: () => this.deps.sceneFacts(),
         ...(entry.package === null ? { reload: RELOAD_BUTTON.id } : {}),
         ...(this.deps.theme ? { theme: this.deps.theme } : {}),
+        ...(this.deps.deliver ? { deliver: this.deps.deliver } : {}),
+        ...(this.deps.copyText ? { copyText: this.deps.copyText } : {}),
+        ...(this.deps.print ? { print: this.deps.print } : {}),
         ...(this.deps.documents ? { documents: this.deps.documents } : {}),
+        // The folders of the workspace's own package, by the name its keyed id
+        // carries (the project's own package's too): the frame never names one.
+        ...(this.deps.data && permissions.includes('files') ? { data: this.deps.data.bind(name) } : {}),
+        // And the documents it makes: of the same package's kinds (decision D7).
+        ...(this.deps.documentKinds && permissions.includes('files')
+          ? { newDocuments: ContributedWorkspaces.newDocumentsOf(name, this.deps.documentKinds) }
+          : {}),
         ...(this.deps.parts ? { parts: this.deps.parts } : {}),
+        ...(this.deps.openModel ? { openModel: this.deps.openModel } : {}),
+        ...(this.deps.resetPose ? { resetPose: this.deps.resetPose } : {}),
         ...(this.deps.model ? { model: this.deps.model } : {}),
         picks: this.picks,
         pickButtons: ContributedWorkspaces.pickButtonsOf(entry),

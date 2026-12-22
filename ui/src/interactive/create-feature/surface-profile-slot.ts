@@ -188,7 +188,7 @@ export class SurfaceProfileSlot {
   }
 
   /**
-   * Edit mode: the statement's own profile as its "Current: …" chips — one
+   * Edit mode: the statement's own profile as its kept chips — one
    * per argument as written, or the last sketch when it names none — kept
    * until a pick replaces them, and the slot of `kind` on show. The sketch
    * slot is seeded with the same argument by its dialog.

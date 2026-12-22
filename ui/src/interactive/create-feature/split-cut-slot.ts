@@ -4,13 +4,12 @@ import type {
 } from '../../api';
 import type { SceneObjectRender, SubSelection } from '../../types';
 import type { SelectedEntity } from '../../viewer';
-import type { PickSlotChip } from '../pick-slot';
 import { consumedReveal } from './consumed-reveal';
 import type { ArmableControl } from './operand-row-panel';
 import { curveEdgesRef, ENTITY_TYPES, OperandOptions, type OperandHighlight, type OperandKind, type ScenePick } from './operand-options';
-import { pickChip } from './operand-slot';
+import { PickChips } from './pick-chips';
 import {
-  collectPlaneOptions, labelWithPlaneNames, planeOptionForLocation, planeOptionForShape, planeQuadShapeIds,
+  collectPlaneOptions, planeOptionForLocation, planeOptionForShape, planeQuadShapeIds,
   standardPlaneFromText, type PlaneOption,
 } from './plane-bases';
 import { PlaneSlotControl, type PlaneSelection, type StandardPlane } from './plane-slot';
@@ -93,9 +92,9 @@ type Blocked = { error: string };
  * curve row follows. A split names one cut, so a pick of another kind —
  * another object, faces after edges, a face of another body — takes the
  * place of what the row held, and a click on what it holds takes it back
- * off. An edit opens on the statement's own cut as a "Current: …" chip (an
- * origin-plane literal as that plane), kept as written until a pick
- * replaces it; its ✕ goes back to it.
+ * off. An edit opens on the statement's own cut (an origin-plane literal
+ * as that plane), its chip reading as a pick of the same cut would, kept
+ * as written until a pick replaces it; its ✕ goes back to it.
  *
  * The control holds the row's state over its {@link PlaneSlotControl},
  * which draws the chips, and answers the cut as each request carries it:
@@ -176,9 +175,8 @@ export class SplitCutSlotControl implements ArmableControl {
   }
 
   /**
-   * Edit mode: the statement's own cut as a "Current: …" chip — an
-   * origin-plane literal (`'xz'`) as that plane itself — kept as written
-   * until a pick replaces it.
+   * Edit mode: the statement's own cut — an origin-plane literal (`'xz'`)
+   * as that plane itself — kept as written until a pick replaces it.
    */
   seedKeep(text: string): void {
     this.seed = null;
@@ -188,11 +186,40 @@ export class SplitCutSlotControl implements ArmableControl {
     this.renderPicks();
   }
 
-  /** What the engine resolved the statement's own cut to (`ref`), and what it built it as (`kind`). */
+  /** What the engine resolved the statement's own cut to (`ref`) — what its chip reads as — and what it built it as (`kind`). */
   setKeptSource(ref: SourceSlotRef | null, kind: SplitCutKind | null): void {
     if (this.kept) {
       this.kept = { text: this.kept.text, ref, kind };
+      this.syncKept();
     }
+  }
+
+  /**
+   * The statement's own cut as its chip reads: a pick of what the engine
+   * resolved it to — a plane, a surface or a curve by its statement, a
+   * sketched edge by its own, faces or edges on the feature they are on —
+   * once the scene offers it.
+   */
+  private syncKept(): void {
+    const ref = this.kept?.ref ?? null;
+    const named = (['surface', 'curve'] as const)
+      .map(catalogue => this.catalogues[catalogue].chipOfAll(this.catalogues[catalogue].resolve(ref) ?? []))
+      .find(chip => chip !== null);
+    const seed = ref?.kind === 'sketch' ? this.seedRowAt(ref) : undefined;
+    const sketch = seed && resolveSketchRow(seed, this.sceneObjects);
+    const seeded = seed && sketch && ref?.kind === 'sketch' ? PickChips.statement({ ...ref, label: SplitCutSlotControl.seedLabel(seed, sketch) }) : null;
+    this.slot.setKeptChip(PickChips.kept(ref, this.sceneObjects, this.planes) ?? named ?? seeded);
+  }
+
+  /** The sketched edge a seed can be that is written at `loc`: one statement drawing one curve of its sketch. */
+  private seedRowAt(loc: { filePath: string; line: number; column: number }): SceneObjectRender | undefined {
+    return this.sceneObjects.find(o => o.sourceLocation?.filePath === loc.filePath && o.sourceLocation.line === loc.line
+      && o.sourceLocation.column === loc.column && ENTITY_TYPES.has(o.type as string));
+  }
+
+  /** How a seed's chip names it: the sketched edge, and the sketch it is drawn in. */
+  private static seedLabel(edge: SceneObjectRender, sketch: SceneObjectRender): string {
+    return PickChips.sketchEntityLabel(edge, PickChips.nameOf(sketch, 'Sketch'));
   }
 
   // -------------------------------------------------------------------------
@@ -301,7 +328,7 @@ export class SplitCutSlotControl implements ArmableControl {
       return pick ? [{ pick, catalogue: held.catalogue }] : [];
     });
     this.renderPicks();
-    void this.relabel();
+    this.syncKept();
     return this.picks.length < before;
   }
 
@@ -453,9 +480,9 @@ export class SplitCutSlotControl implements ArmableControl {
       shapeId,
       line: { ...owner.sourceLocation },
       sketch: { ...sketch.sourceLocation },
-      label: `Sketch ${owner.type} — line ${owner.sourceLocation.line}`,
+      label: SplitCutSlotControl.seedLabel(owner, sketch),
     };
-    this.slot.setSketchEdgeChip(this.seed.label);
+    this.slot.setSketchEdgeChip(PickChips.statement({ ...this.seed.line, label: this.seed.label }));
     return 'taken';
   }
 
@@ -498,8 +525,7 @@ export class SplitCutSlotControl implements ArmableControl {
     if (!seed) {
       return;
     }
-    const owner = this.sceneObjects.find(o => o.sourceLocation?.filePath === seed.line.filePath
-      && o.sourceLocation.line === seed.line.line && o.sourceLocation.column === seed.line.column && ENTITY_TYPES.has(o.type as string));
+    const owner = this.seedRowAt(seed.line);
     const shapeId = owner?.sceneShapes?.[0]?.shapeId ?? owner?.hiddenShapes?.[0]?.shapeId;
     if (shapeId) {
       this.seed = { ...seed, shapeId };
@@ -511,7 +537,9 @@ export class SplitCutSlotControl implements ArmableControl {
 
   /** The picks' chips, and the hidden curve or surface a pick holds drawn for as long as the row shows it. */
   private renderPicks(): void {
-    this.slot.setPickChips(this.picks.length > 0 ? this.picks.map(held => SplitCutSlotControl.chipOf(held.pick)) : null);
+    this.slot.setPickChips(this.picks.length > 0
+      ? this.picks.map(held => this.catalogues[held.catalogue].chip(held.pick, { removable: true }))
+      : null);
     const option = this.heldKind === 'picks'
       ? this.picks.flatMap(held => held.pick.kind !== 'entity' && held.pick.option.consumer ? [held.pick.option] : [])[0]
       : undefined;
@@ -565,43 +593,10 @@ export class SplitCutSlotControl implements ArmableControl {
     return this.kept?.text.trim().match(/^['"](xy|xz|yz)['"]$/)?.[1] === plane;
   }
 
-  /** Name the planes and the objects on offer after their variables; the chips repaint. */
-  private async relabel(): Promise<void> {
-    await Promise.all([this.relabelPlanes(), this.relabelPicks('surface'), this.relabelPicks('curve')]);
-  }
-
-  /** The planes under their variables' names, unless the scene moved on meanwhile. */
-  private async relabelPlanes(): Promise<void> {
-    const planes = this.planes;
-    if (planes.length === 0) {
-      return;
-    }
-    const labeled = await labelWithPlaneNames(planes);
-    if (this.planes === planes) {
-      this.planes = labeled;
-      this.slot.setOptions(labeled);
-    }
-  }
-
-  /** One catalogue's objects under their variables' names: the picks it read re-find theirs. */
-  private async relabelPicks(catalogue: OperandKind): Promise<void> {
-    if (!await this.catalogues[catalogue].relabel()) {
-      return;
-    }
-    this.picks = this.picks.map(held => held.catalogue === catalogue
-      ? { catalogue, pick: this.catalogues[catalogue].pickLike(held.pick) ?? held.pick }
-      : held);
-    this.renderPicks();
-  }
-
   /** Whether a pick joins the picks the row holds: an edge or a face of the same body as the one held. */
   private static joins(held: ScenePick, pick: ScenePick): boolean {
     return held.kind === 'entity' && pick.kind === 'entity'
       && held.entity.shapeId === pick.entity.shapeId && held.entity.sub.type === pick.entity.sub.type;
-  }
-
-  private static chipOf(pick: ScenePick): PickSlotChip {
-    return pickChip(pick);
   }
 
   /** A pick as the apply route takes it: an object by its statement's call site, a face or an edge by its viewport address, one curve by its edges. */

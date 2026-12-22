@@ -824,7 +824,7 @@ describe('editing a custom feature statement', () => {
     expect(input('height').value).toBe('10');
     expect(input('hole').value).toBe('3.2');
     expect([...panel().querySelectorAll('span.truncate[title]')].map(el => el.textContent))
-      .toEqual(['Current: pad.endFaces()', 'Extrude']);
+      .toEqual(['pad.endFaces()', 'Extrude']);
     expect(service.isEditing).toBe(true);
     expect(api.fetchFeatureSources).toHaveBeenCalledWith({ index: 5, type: 'acme.standoff', line: 11, column: 15 });
   });
@@ -879,7 +879,7 @@ describe('editing a custom feature statement', () => {
 
       expect(panel().querySelector('[data-role="title"]')!.textContent).toBe('Edit draft');
       expect([...panel().querySelectorAll('span.truncate[title]')].map(el => el.textContent))
-        .toEqual(['Current: last selected face']);
+        .toEqual(['Face · Extrude']);
       expect(lastEdit()).toMatchObject({ id: 'draft', values: {}, picks: {} });
       expect(lastEdit()!.before).toBeUndefined();
       expect(lastGhost()![0]).toMatchObject({

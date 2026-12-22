@@ -322,6 +322,7 @@ These apply to all five formats:
 | `--timeout <sec>` | Seconds to wait for the server (and, for `png`, for a browser) | `60` |
 | `--output <id>` | Write one of the engine's [outputs](#outputs) instead of the model | — |
 | `--option <name=value>` | With `--output`: set one of its options. Repeatable | The output's defaults |
+| `--input <file.json>` | With `--output`: the data an output that takes input writes from, read from a JSON file | — |
 | `--list-outputs` | Print the engine's outputs, with their formats and options, and exit | — |
 
 If the project holds more than one `.fluid.js` file, `--entry` is required — the CLI won't guess.
@@ -545,7 +546,7 @@ npx fluidcad export dxf --list-outputs      # the outputs that write DXF
       strokeWidth  Stroke width: a number in mm, default 0.25, SVG only. Also --stroke-width <mm>.
       margin       Margin: a number in mm, default 5, SVG only. Also --margin <mm>.
 
-Write one with: fluidcad export <format> --output <id> [--option name=value ...]
+Write one with: fluidcad export <format> --output <id> [--option name=value ...] [--input <file.json>]
 ```
 
 `--output <id>` writes one, in the format given before it. `--option <name>=<value>` sets one of its options, and may be given once per option:
@@ -557,6 +558,14 @@ npx fluidcad export json --output <id> -o build/<file>.json     # a format with 
 ```
 
 A value is read as its option's type: a number, `on` or `off`, or one of its choices, by value or by label. An option left out keeps its default. An id the engine does not list, a format the output does not write and an option it does not have are refused, with what it has. Without `-o`, the engine names the file. The flags of a view, a selection or a mesh (`--plane`, `--shapes`, `--resolution`, `--configuration`, …) are refused with `--output`: an output writes what it writes, and takes its options with `--option`.
+
+An output a package declares with `input: true` takes data as well, such as what a workspace's page computed; `--list-outputs` says "Takes input" under it. `--input <file.json>` hands it the file's JSON, at most 1 MiB once written as JSON ([Data a request hands it](/docs/custom-features/providers-and-outputs#data-a-request-hands-it)):
+
+```bash
+npx fluidcad export csv --output @acme/kerf:cut-list --input rows.json
+```
+
+`--input` is refused without `--output`, and for an output that takes none, before anything is exported.
 
 A server started by a FluidCAD older than outputs lists none. It still writes the flat pattern, with `--flat` or `--output flat-pattern`.
 
@@ -790,7 +799,7 @@ Packed @acme/mounting-hardware 0.1.0 → …/acme-mounting-hardware-0.1.0.fluidp
 | `--project <path>` | Path to the project | Current directory |
 | `--json` | Print the result as JSON: `name`, `version`, `fileName`, `savedTo`, `bytes`, `files`, `unit`, and `contents` (the features, parts and assemblies by folder, with `models`, their count). A refused pack prints `{ "error", "code" }`. | off |
 
-The file holds what the [`features/`, `parts/` and `assemblies/` folders](/docs/packages#making-a-package) hold, the files they import, the pictures their features declare and the files the parts read as they build (the `imports/` geometry of a STEP file a part loads, a font file its text uses), unchanged, plus `README.md`, `LICENSE` and `CHANGELOG.md` when the project has them, and three generated files: `index.js`, `manifest.json` (what the package holds, read by the installer) and a `fluidcad.json` with only the unit and materials. Test models outside the folders, `init.js`, imports no part loads and anything else not imported stay out, and nothing else is written to the project. The same project packs to the same bytes every time. A package with no part or assembly packs, and the summary notes that the hub needs at least one to publish it.
+The file holds what the [`features/`, `parts/` and `assemblies/` folders](/docs/packages#making-a-package) hold, the files they import, the pictures their features declare and the files the parts read as they build (the `imports/` geometry of a STEP file a part loads, a font file its text uses), unchanged, plus `README.md`, `LICENSE` and `CHANGELOG.md` when the project has them, and three generated files: `index.js`, `manifest.json` (what the package holds, read by the installer) and a `fluidcad.json` with only the unit and materials. Test models outside the folders, `init.js`, imports no part loads and anything else not imported stay out, and nothing else is written to the project. The same project packs to the same bytes every time. A package with no part, assembly or workspace packs, and the summary notes that the hub needs at least one to publish it.
 
 Before writing, the engine loads every file the folders export, builds every part and assembly with its default values and checks every feature. A problem stops the pack with one sentence naming the file, for example:
 

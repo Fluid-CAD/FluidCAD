@@ -96,6 +96,9 @@ const WIDE_CLASS = 'w-[468px]';
 /** An output the dialog offers, with its view. */
 type OfferedOutput = { listing: OutputSnapshot; view: OutputView };
 
+/** The output an opening asked for (`showOutput`): its id, its arguments, and the data a workspace handed it. */
+type WantedOutput = { id: string; args?: Record<string, unknown>; input?: unknown };
+
 /**
  * Why a configuration other than the one on screen can sit differently: the
  * engine solves its mates from the source's poses, as when a file opens,
@@ -208,8 +211,12 @@ export class ExportDialog {
   private views = new Map<string, { view: OutputView | null; listing: string }>();
   /** The views opened for this opening: each is opened once an opening, when its output is first offered. */
   private opened = new Set<OutputView>();
-  /** The output the opener asked for (`showOutput`) and its arguments, until it is chosen; null from any other opening. */
-  private wantedOutput: { id: string; args?: Record<string, unknown> } | null = null;
+  /**
+   * The output the opener asked for (`showOutput`), its arguments, and the
+   * data a workspace handed it (`input`), sent with every export of it in
+   * this opening; null from any other opening.
+   */
+  private wantedOutput: WantedOutput | null = null;
   private wantedChosen = false;
   /** The faces set to lie on the bench in the flat pane, one a part at most; none until a host says. */
   private flatFaces: () => readonly FlatFaceRequest[] = () => [];
@@ -336,9 +343,15 @@ export class ExportDialog {
    * stays, anything else is DXF), and the output is chosen under it. An
    * output still on its way in the engine's listing is chosen when it lands;
    * one the scene does not offer leaves the dialog as {@link show} opens it.
+   *
+   * `input` is the data a workspace's page computed for an output that
+   * takes input (plain JSON): held for this opening and sent with each of
+   * its exports, and its preview, as `input`. An output that writes from
+   * its input alone (no provider) is offered only in an opening that gave
+   * it one: it has nothing to write otherwise.
    */
-  showOutput(target: ExportTarget, id: string, args?: Record<string, unknown>): void {
-    this.open(target, { id, ...(args !== undefined ? { args } : {}) });
+  showOutput(target: ExportTarget, id: string, args?: Record<string, unknown>, input?: unknown): void {
+    this.open(target, { id, ...(args !== undefined ? { args } : {}), ...(input !== undefined ? { input } : {}) });
   }
 
   /**
@@ -370,7 +383,7 @@ export class ExportDialog {
    * again, and each output's view opened on the scene; `wanted` is the
    * output the opener asked for ({@link showOutput}), chosen once offered.
    */
-  private open(target: ExportTarget, wanted: { id: string; args?: Record<string, unknown> } | null): void {
+  private open(target: ExportTarget, wanted: WantedOutput | null): void {
     this.target = target;
     const whole = target.kind === 'assembly';
     this.titleEl.textContent = whole ? 'Export assembly' : 'Export';
@@ -611,7 +624,11 @@ export class ExportDialog {
     return this.target.fileBase !== undefined ? 'part' : null;
   }
 
-  /** The outputs that write from the scene of this opening and that this dialog can serve, each with its view. */
+  /**
+   * The outputs that write from the scene of this opening and that this
+   * dialog can serve, each with its view: an output that writes from its
+   * input alone only when this opening handed it one.
+   */
   private applicable(): OfferedOutput[] {
     const kind = this.sceneKind();
     if (kind === null) {
@@ -619,12 +636,21 @@ export class ExportDialog {
     }
     const offered: OfferedOutput[] = [];
     for (const listing of this.listing()) {
+      if (ExportOutputs.writesFromInputAlone(listing) && this.inputFor(listing) === null) {
+        continue;
+      }
       const view = ExportOutputs.writesFrom(listing, kind) ? this.viewOf(listing) : null;
       if (view) {
         offered.push({ listing, view });
       }
     }
     return offered;
+  }
+
+  /** The input this opening handed `listing`'s output, as `{ input }`; null when it handed none. */
+  private inputFor(listing: OutputSnapshot): { input: unknown } | null {
+    const wanted = this.wantedOutput;
+    return wanted !== null && wanted.id === listing.id && wanted.input !== undefined ? { input: wanted.input } : null;
   }
 
   /** The outputs offered under `format`: none under the model's own formats. */
@@ -861,7 +887,7 @@ export class ExportDialog {
       }
       this.previewNote.textContent = shown.note;
       this.previewNote.classList.toggle('hidden', shown.note === '');
-      this.preview.show(ExportDialog.outputBody(chosen.listing, 'svg', shown.request), force);
+      this.preview.show(ExportDialog.outputBody(chosen.listing, 'svg', shown.request, undefined, this.inputFor(chosen.listing)), force);
       return;
     }
     const configuration = this.configurationToExport();
@@ -1207,7 +1233,7 @@ export class ExportDialog {
         this.showProgress(several ? `Exporting ${label} (${index + 1} of ${requests.length})...` : 'Exporting...');
         let result: OutputExportResult;
         try {
-          result = await this.client.exportOutput!(ExportDialog.outputBody(listing, format, request, this.strokeWidth()));
+          result = await this.client.exportOutput!(ExportDialog.outputBody(listing, format, request, this.strokeWidth(), this.inputFor(listing)));
         } catch (err: any) {
           throw new Error(several ? `${label}: ${err?.message ?? String(err)}` : (err?.message ?? String(err)));
         }
@@ -1239,9 +1265,16 @@ export class ExportDialog {
    * The body of an output's request in `format`: its arguments, and the
    * options that apply to the format, the dialog's SVG stroke width among
    * them for an output that takes it (`strokeWidth`, when given: the
-   * preview leaves it out). Empty arguments and options are left out.
+   * preview leaves it out), and the input the opening handed it (`given`).
+   * Empty arguments and options are left out.
    */
-  private static outputBody(listing: OutputSnapshot, format: string, request: { args?: Record<string, unknown>; options?: Record<string, unknown> }, strokeWidth?: number): OutputExportRequestBody {
+  private static outputBody(
+    listing: OutputSnapshot,
+    format: string,
+    request: { args?: Record<string, unknown>; options?: Record<string, unknown> },
+    strokeWidth?: number,
+    given: { input: unknown } | null = null,
+  ): OutputExportRequestBody {
     const options: Record<string, unknown> = {};
     for (const [name, value] of Object.entries(request.options ?? {})) {
       const option = listing.options[name];
@@ -1257,6 +1290,7 @@ export class ExportDialog {
       format,
       ...(request.args && Object.keys(request.args).length > 0 ? { args: request.args } : {}),
       ...(Object.keys(options).length > 0 ? { options } : {}),
+      ...(given !== null ? { input: given.input } : {}),
     };
   }
 

@@ -1,6 +1,10 @@
 import { registerBuilder, SceneParserContext } from "../index.js";
 import { getCurrentScene } from "../scene-manager.js";
 import { Connector } from "../features/connector.js";
+import { DefinitionConnector, DefinitionConnectorSource } from "../features/definition-connector.js";
+import { PartDefinition } from "../features/part-definition.js";
+import { captureSourceLocation } from "../index.js";
+import type { IPart } from "./interfaces.js";
 import {
   ConnectorOptions,
   FreePoint,
@@ -32,6 +36,31 @@ interface ConnectorFunction {
    */
   (name: string, source: ISceneObject, options?: ConnectorOptions): IConnector;
   /**
+   * Declares a connector on a part this assembly inserts but cannot edit —
+   * a package's part, a generated part. Written at the top level of an
+   * *.assembly.js file, before the part's first `insert()`:
+   *
+   *     import { bearing } from '@acme/bearings';
+   *     connector(bearing, 'seat', () => select(face().cylinder()).center());
+   *     const b1 = insert(bearing);
+   *     mate('revolute', shaft.connectors.journal, b1.connectors.seat);
+   *
+   * The callback runs at the end of the part's own body, once per variant
+   * the assembly builds, inside the part and in the part's unit, and returns
+   * what the connector stands on: a selection, or one of the part's
+   * exposures with a point on it (`part => part.features.bore.center()`).
+   * Every instance of the part then carries the connector as
+   * `instance.connectors.<name>`, as if the part had declared it.
+   *
+   * A part of the project declares its connectors in its own file instead.
+   *
+   * @param definition - The part definition, as imported.
+   * @param name - Identifier the connector is registered under; it must not
+   *   be one of the part's own connector names.
+   * @param source - Returns the geometry the connector is attached to.
+   */
+  (definition: IPartDefinitionLike, name: string, source: (part: IPart) => ISceneObject): IDefinitionConnector;
+  /**
    * Creates an assembly connector — a mate frame placed freely in the
    * assembly's space, attached to no geometry. Declared at the top level of
    * an *.assembly.js file, it is a `mate()` side in its own right, so a base
@@ -52,6 +81,22 @@ interface ConnectorFunction {
    * @param position - World position `[x, y, z]`.
    */
   (name: string, position: AssemblyConnectorPoint): IConnector;
+}
+
+/** A part definition as `connector(definition, …)` takes it: what `part()` or `definePart()` returned. */
+export type IPartDefinitionLike = { getType(): string };
+
+/**
+ * A connector an assembly declared on a part definition: the frame
+ * adjustments it chains are applied to the connector of every variant.
+ */
+export interface IDefinitionConnector {
+  /** Rotate the connector frame around its own local X, Y or Z axis, in degrees. */
+  rotate(axis: "x" | "y" | "z", angle: number): this;
+  /** Translate the connector origin along its own local axes. */
+  offset(x: number, y?: number, z?: number): this;
+  /** Mark the connector as made for a mate — see `IConnector.implicit()`. */
+  implicit(): this;
 }
 
 function isPointTuple(value: unknown): value is AssemblyConnectorPoint {
@@ -104,9 +149,57 @@ function assemblyConnector(
   return obj;
 }
 
+/** The definition-level form: `connector(definition, 'name', part => source)`. */
+function definitionConnector(
+  scene: AssemblyScene,
+  definition: PartDefinition,
+  name: unknown,
+  source: unknown,
+): IDefinitionConnector {
+  if (scene.currentScopePath() !== "") {
+    throw new Error(
+      "connector(definition, …) inside an assembly() body — declare it at the top level of the file that is rendered, "
+      + "before the sub-assembly is inserted.",
+    );
+  }
+  validateName(name);
+  if (typeof source !== "function") {
+    throw new Error(
+      `connector(${definition.partName}, '${name}', …): the third argument is a callback returning what the connector `
+      + `stands on, e.g. () => select(face().planar()).center().`,
+    );
+  }
+  if (definition.hasVariantIn(scene)) {
+    throw new Error(
+      `connector(${definition.partName}, '${name}', …) comes after the part was inserted — `
+      + `declare it before the first insert() of ${definition.partName}, so every instance carries it.`,
+    );
+  }
+  if (scene.declaredConnectorsOf(definition).some(c => c.connectorName === name)) {
+    throw new Error(
+      `connector(): this assembly already adds a connector named "${name}" to ${definition.partName} — names must be unique within a part.`,
+    );
+  }
+  const declared = new DefinitionConnector(name, source as DefinitionConnectorSource, captureSourceLocation());
+  scene.declareConnector(definition, declared);
+  return declared;
+}
+
 function build(context: SceneParserContext): ConnectorFunction {
-  return function connector(name: string, source: unknown, options: ConnectorOptions = {}): IConnector {
+  return function connector(first: unknown, second: unknown, third: unknown = {}): any {
     const scene = getCurrentScene();
+    if (first instanceof PartDefinition) {
+      if (!(scene instanceof AssemblyScene) || scene.getActivePart()) {
+        throw new Error(
+          `connector(${first.partName}, …) adds a connector to a part from the assembly that inserts it — `
+          + "write it at the top level of an *.assembly.js file. Inside a part, connector('name', source) declares the part's own.",
+        );
+      }
+      return definitionConnector(scene, first, second, third);
+    }
+    const name = first as string;
+    const source = second;
+    const options = third as ConnectorOptions;
     const part = scene.getActivePart();
     if (!part) {
       // Registered with allowAssemblyTopLevel so assembly files reach the

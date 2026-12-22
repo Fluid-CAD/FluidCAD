@@ -5,6 +5,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { createFilesRouter } from '../../src/routes/files.ts';
+import { FileKinds } from '../../src/file-kinds.ts';
 
 // The file routes are the in-page editor's disk access. Two things are being
 // checked here: that they round-trip a real project, and that PROJECT_PATH
@@ -204,6 +205,41 @@ describe('project file routes', () => {
 
       const again = await post('/files/create', { path: 'fresh.fluid.js' });
       expect(again.status).toBe(409);
+    });
+
+    it('with ifExists "unique" makes the file under the first free numbered name, the number before its kind\'s suffix, and replaces nothing (WP D3)', async () => {
+      const remove = FileKinds.register({ id: '@acme/kerf:quote', suffix: '.quote.json', role: 'document', title: 'Quote', workspace: '@acme/kerf:quotes', subject: 'field' });
+      try {
+        fs.mkdirSync(path.join(project, 'shop'));
+        fs.writeFileSync(path.join(project, 'shop', 'bench.quote.json'), '{"total":1}');
+        fs.writeFileSync(path.join(project, 'shop', 'bench-2.quote.json'), '{"total":2}');
+        const made = await post('/files/create', { path: 'shop/bench.quote.json', content: '{"total":3}', ifExists: 'unique' });
+        expect(made.status).toBe(200);
+        expect(made.body).toMatchObject({ path: 'shop/bench-3.quote.json', absPath: path.join(project, 'shop', 'bench-3.quote.json') });
+        expect(fs.readFileSync(path.join(project, 'shop', 'bench.quote.json'), 'utf8')).toBe('{"total":1}');
+        expect(fs.readFileSync(path.join(project, 'shop', 'bench-2.quote.json'), 'utf8')).toBe('{"total":2}');
+        expect(fs.readFileSync(path.join(project, 'shop', 'bench-3.quote.json'), 'utf8')).toBe('{"total":3}');
+        expect(written).toEqual([{ absPath: path.join(project, 'shop', 'bench-3.quote.json'), content: '{"total":3}' }]);
+        // A free name is used as it is, and makes its folder.
+        const fresh = await post('/files/create', { path: 'jobs/desk v1.2.quote.json', content: '{}', ifExists: 'unique' });
+        expect(fresh.body.path).toBe('jobs/desk v1.2.quote.json');
+      } finally {
+        remove();
+      }
+      // A file of no kind is numbered before its extension; a model before its own suffix.
+      fs.writeFileSync(path.join(project, 'notes.txt'), 'one');
+      expect((await post('/files/create', { path: 'notes.txt', content: 'two', ifExists: 'unique' })).body.path).toBe('notes-2.txt');
+      fs.writeFileSync(path.join(project, 'plate.part.js'), '// one');
+      expect((await post('/files/create', { path: 'plate.part.js', ifExists: 'unique' })).body.path).toBe('plate-2.part.js');
+      expect(fs.readFileSync(path.join(project, 'plate-2.part.js'), 'utf8')).toContain("export const plate2 = part('plate-2'");
+    });
+
+    it('refuses an ifExists it does not know, and by default or with "refuse" a taken name', async () => {
+      fs.writeFileSync(path.join(project, 'taken.part.js'), '// mine');
+      expect((await post('/files/create', { path: 'taken.part.js', ifExists: 'replace' })).status).toBe(400);
+      expect((await post('/files/create', { path: 'taken.part.js', ifExists: 'refuse' })).status).toBe(409);
+      expect(fs.readFileSync(path.join(project, 'taken.part.js'), 'utf8')).toBe('// mine');
+      expect(written).toEqual([]);
     });
 
     it('renames and deletes', async () => {

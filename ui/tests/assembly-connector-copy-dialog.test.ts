@@ -343,7 +343,8 @@ describe('assembly Copy dialog', () => {
     expect(await service.enterEdit(at(8))).toBeNull();
     expect(container.textContent).toContain('Edit copy');
     expect(chips('targets-slot')).toEqual(['Connector lug']);
-    expect(text('axis-slot-1')).toContain('Current: pivot');
+    expect(text('axis-slot-1')).toContain('pivot');
+    expect(text('axis-slot-1')).not.toContain('Current');
 
     // lug is copied by the very statement being edited: toggling it is fine.
     service.pickWorldConnector('lug');

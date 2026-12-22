@@ -1,6 +1,6 @@
 import { PlaneOption } from './plane-bases';
-import { keepChip, sourceChip } from './sketch-profiles';
 import { consumedReveal } from './consumed-reveal';
+import { PickChips } from './pick-chips';
 import { PickSlot, type PickSlotChip } from '../pick-slot';
 
 
@@ -26,8 +26,10 @@ export type PlaneSelection =
  * slots: a single-chip PickSlot owning the {@link PlaneSelection} state
  * machine. Standard planes arrive programmatically (their viewport quads,
  * not quick buttons); a standard literal like `'yz'` seeds as the standard
- * selection itself. The panel owns arming policy and the service owns scene
- * data and the face entity. A slot whose cut may be no plane at all (the
+ * selection itself, and any other plane of an edited statement reads as a
+ * pick of the same thing would ({@link setKeptChip}), still kept as written.
+ * The panel owns arming policy and the service owns scene data and the face
+ * entity. A slot whose cut may be no plane at all (the
  * split's: a surface, a curve) shows its owner's picks of one as chips of
  * their own, several in a list ({@link setPickChips}).
  */
@@ -43,12 +45,14 @@ export class PlaneSlotControl {
 
   private readonly slot: PickSlot;
   private state: PlaneSelection | null = null;
-  /** The edited statement's own plane text; null in create mode. */
-  private keepLabel: string | null = null;
-  /** The picked-face chip label the service pushed. */
-  private faceLabel: string | null = null;
-  /** The picked sketch-edge chip label the service pushed. */
-  private sketchEdgeLabel: string | null = null;
+  /** The edited statement's own plane as written; null in create mode. */
+  private keepText: string | null = null;
+  /** Edit mode: how the statement's own plane reads, as a pick of the same thing would; null while the scene cannot name it. */
+  private keptChip: PickSlotChip | null = null;
+  /** The picked face's chip, as the service reads it. */
+  private faceChip: PickSlotChip | null = null;
+  /** The picked sketch edge's chip, as the service reads it. */
+  private sketchEdgeChip: PickSlotChip | null = null;
   /** The pick chips the owner pushed (the `picks` mode). */
   private pickChips: PickSlotChip[] = [];
   /** The empty slot's prompt. */
@@ -86,11 +90,12 @@ export class PlaneSlotControl {
     this.render();
   }
 
-  /** Fresh create-mode arming: no keep label, the empty pick prompt. */
+  /** Fresh create-mode arming: nothing kept, the empty pick prompt. */
   reset(): void {
-    this.keepLabel = null;
-    this.faceLabel = null;
-    this.sketchEdgeLabel = null;
+    this.keepText = null;
+    this.keptChip = null;
+    this.faceChip = null;
+    this.sketchEdgeChip = null;
     this.pickChips = [];
     this.state = null;
     this.render();
@@ -99,15 +104,27 @@ export class PlaneSlotControl {
   /**
    * Seed the edited statement's own plane (edit mode): a standard
    * origin-plane literal (`'yz'`) reads as the standard selection itself;
-   * anything else stays a verbatim "Current: …" keep. Null means the
-   * statement carries no plane.
+   * anything else is kept as written, its chip reading as what it names
+   * once the service says so ({@link setKeptChip}). Null means the statement
+   * carries no plane.
    */
-  seedKeep(label: string | null): void {
-    this.keepLabel = label;
-    this.faceLabel = null;
-    this.sketchEdgeLabel = null;
+  seedKeep(text: string | null): void {
+    this.keepText = text;
+    this.keptChip = null;
+    this.faceChip = null;
+    this.sketchEdgeChip = null;
     this.pickChips = [];
     this.state = this.fallbackState();
+    this.render();
+  }
+
+  /**
+   * Edit mode: how the statement's own plane reads — the chip a pick of the
+   * same plane statement or face would wear — once the engine resolved it
+   * and the scene names it; null shows it as written. No events fire.
+   */
+  setKeptChip(chip: PickSlotChip | null): void {
+    this.keptChip = chip;
     this.render();
   }
 
@@ -139,12 +156,13 @@ export class PlaneSlotControl {
   }
 
   /**
-   * The picked-face chip (the service owns the entity); null clears it —
-   * back to the statement's own plane (edit mode), else the prompt.
+   * The picked face's chip (the service owns the entity, and says how it
+   * reads); null clears it — back to the statement's own plane (edit mode),
+   * else the prompt.
    */
-  setFaceChip(label: string | null): void {
-    this.faceLabel = label;
-    if (label !== null) {
+  setFaceChip(chip: PickSlotChip | null): void {
+    this.faceChip = chip;
+    if (chip !== null) {
       this.state = { kind: 'face' };
     } else if (this.state?.kind === 'face') {
       this.state = this.fallbackState();
@@ -153,12 +171,13 @@ export class PlaneSlotControl {
   }
 
   /**
-   * The picked sketch-line chip (the service owns the pick); null clears it
-   * — back to the statement's own cut (edit mode), else the prompt.
+   * The picked sketch line's chip (the service owns the pick, and says how
+   * it reads); null clears it — back to the statement's own cut (edit mode),
+   * else the prompt.
    */
-  setSketchEdgeChip(label: string | null): void {
-    this.sketchEdgeLabel = label;
-    if (label !== null) {
+  setSketchEdgeChip(chip: PickSlotChip | null): void {
+    this.sketchEdgeChip = chip;
+    if (chip !== null) {
       this.state = { kind: 'sketchEdge' };
     } else if (this.state?.kind === 'sketchEdge') {
       this.state = this.fallbackState();
@@ -188,10 +207,10 @@ export class PlaneSlotControl {
 
   /** The statement-plane state a cleared slot reverts to; null in create mode. */
   private fallbackState(): PlaneSelection | null {
-    if (this.keepLabel === null) {
+    if (this.keepText === null) {
       return null;
     }
-    const standard = this.keepLabel.trim().match(/^['"](xy|xz|yz)['"]$/);
+    const standard = this.keepText.trim().match(/^['"](xy|xz|yz)['"]$/);
     if (standard) {
       return { kind: 'standard', plane: standard[1] as StandardPlane };
     }
@@ -210,7 +229,7 @@ export class PlaneSlotControl {
       this.slot.setChips(several ? this.pickChips : this.pickChips.map(chip => ({ ...chip, badge: '●' })));
       this.slot.setPrompt(null);
     } else if (state?.kind === 'keep') {
-      this.slot.setChips([keepChip(this.keepLabel ?? '')]);
+      this.slot.setChips([PickChips.own(this.keepText ?? '', this.keptChip, { badge: '●', removable: false })]);
       this.slot.setPrompt(null);
     } else if (state?.kind === 'standard') {
       this.slot.setChips([{
@@ -220,13 +239,13 @@ export class PlaneSlotControl {
       }]);
       this.slot.setPrompt(null);
     } else if (state?.kind === 'plane') {
-      this.slot.setChips([sourceChip(state.option, { badge: '●', removable: true })]);
+      this.slot.setChips([PickChips.statement(state.option, { badge: '●', removable: true })]);
       this.slot.setPrompt(null);
     } else if (state?.kind === 'face') {
-      this.slot.setChips([{ label: this.faceLabel ?? 'Picked face', badge: '●', removable: true }]);
+      this.slot.setChips([{ ...(this.faceChip ?? PickChips.written('Face')), badge: '●', removable: true }]);
       this.slot.setPrompt(null);
     } else if (state?.kind === 'sketchEdge') {
-      this.slot.setChips([{ label: this.sketchEdgeLabel ?? 'Picked sketch edge', badge: '●', removable: true }]);
+      this.slot.setChips([{ ...(this.sketchEdgeChip ?? PickChips.written('Sketch edge')), badge: '●', removable: true }]);
       this.slot.setPrompt(null);
     } else {
       this.slot.setChips([]);

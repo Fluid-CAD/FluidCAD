@@ -113,7 +113,7 @@ export class RotatePanel extends FeaturePanel {
 
   /**
    * Open prefilled from an existing statement (edit mode). The axis slot
-   * starts on a "Current: …" chip keeping the statement's own expression
+   * starts on a kept chip keeping the statement's own expression
    * verbatim (a world-axis literal reads as the standard selection itself);
    * re-sourcing is live and a re-picked chip's ✕ reverts to the kept
    * expression. The targets slot is seeded by the service.
@@ -192,9 +192,15 @@ export class RotatePanel extends FeaturePanel {
     this.axisSlot.setConnectorOptions(connectors);
   }
 
-  /** Edit mode: the statement's own axis is this connector (its sources said so); its chip shows it. */
-  setKeptConnector(option: ConnectorOption | null): void {
-    this.axisSlot.setKeptConnector(option);
+  /**
+   * Edit mode: what the statement's own axis is, as its sources said — a
+   * connector (its chip shows it, and its gizmo is drawn enlarged), or what
+   * else the scene names, reading as a pick of it would (`chip`); neither
+   * shows it as written.
+   */
+  setKeptAxis(connector: ConnectorOption | null, chip: PickSlotChip | null): void {
+    this.axisSlot.setKeptConnector(connector);
+    this.axisSlot.setKeptChip(chip);
   }
 
   /** The connector the axis slot holds — picked, or the statement's own — whose gizmo the viewport enlarges. */
@@ -203,12 +209,12 @@ export class RotatePanel extends FeaturePanel {
   }
 
   /**
-   * The axis slot's picked-edge chip (the service owns the entity); null
-   * clears it — back to the statement's own axis (edit mode), else the
-   * prompt.
+   * The axis slot's picked-edge chip (the service owns the entity, and says
+   * how it reads); null clears it — back to the statement's own axis (edit
+   * mode), else the prompt.
    */
-  setAxisEdgeChip(label: string | null): void {
-    this.axisSlot.setEdgeChip(label);
+  setAxisEdgeChip(chip: PickSlotChip | null): void {
+    this.axisSlot.setEdgeChip(chip);
   }
 
   values(): RotateValues {

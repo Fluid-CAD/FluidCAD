@@ -267,7 +267,7 @@ describe('GET /api/hub/search', () => {
   it('offers no update a row this FluidCAD cannot run, and outside a project compares with the newest installed version', async () => {
     await LibrarySeed.install(await kitArchive('0.1.0'));
     await LibrarySeed.install(await kitArchive('0.1.5'));
-    hub.searchAnswer = SearchFixture.answer([SearchFixture.row({ origin: hub.origin, version: '0.3.0', compatible: false, minEngine: '0.0.99' })]);
+    hub.searchAnswer = SearchFixture.answer([SearchFixture.row({ origin: hub.origin, version: '0.3.0', compatible: false, minEngine: '99.0.0' })]);
     const inProject = await serve();
     expect((await call(`${inProject}/hub/search`)).body.results[0].local).toEqual({ installed: ['0.1.0', '0.1.5'], pinned: null, updateAvailable: null });
 
@@ -332,7 +332,7 @@ describe('GET /api/hub/packages/@scope/name', () => {
 
   it('offers the newest version this engine runs, not a latest it cannot', async () => {
     await publish('0.1.0');
-    await publish('0.2.0', {}, { minEngine: '0.0.99' });
+    await publish('0.2.0', {}, { minEngine: '99.0.0' });
     await LibrarySeed.install(await kitArchive('0.1.0'), { project, pin: true });
     const base = await serve();
     expect((await call(`${base}/hub/packages/@acme/kit`)).body.local.updateAvailable).toBeNull();
@@ -532,14 +532,14 @@ describe('POST /api/hub/inspect → POST /api/packages/install', () => {
 
   it("takes the latest this engine runs without a version, with the resolution's note, and the setting's target", async () => {
     await publish('0.1.0');
-    await publish('0.2.0', {}, { minEngine: '0.0.99' });
+    await publish('0.2.0', {}, { minEngine: '99.0.0' });
     const base = await serve();
     const inspected = await postJson(`${base}/hub/inspect`, { name: KIT });
     expect(inspected.status).toBe(200);
     expect(inspected.body.manifest.version).toBe('0.1.0');
     expect(inspected.body.defaultTarget).toBe('library');
     expect(inspected.body.notes).toEqual([
-      `The latest @acme/kit, 0.2.0, needs FluidCAD 0.0.99 or newer; this FluidCAD is ${ENGINE}, so this installs 0.1.0, the newest version it runs.`,
+      `The latest @acme/kit, 0.2.0, needs FluidCAD 99.0.0 or newer; this FluidCAD is ${ENGINE}, so this installs 0.1.0, the newest version it runs.`,
     ]);
     PackageArchive.discard(inspected.body.token);
   });

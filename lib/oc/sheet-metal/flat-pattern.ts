@@ -246,8 +246,15 @@ export class FlatPattern {
     this.side = init.side;
   }
 
-  /** Past this many cached patterns the oldest is dropped. */
-  private static readonly CACHE_LIMIT = 64;
+  /**
+   * Past this many cached patterns of one solid — one for each face it was
+   * laid on, and for each naming of its features — the one asked for longest
+   * ago is dropped. The count of solids is not capped: a request holds the
+   * pattern of every part of its scene at once, so a pattern is freed with
+   * its solid ({@link sweep}), never to make room for another part's.
+   */
+  private static readonly PER_SOLID_LIMIT = 8;
+  /** Each solid's patterns, the one asked for last at the end. */
   private static readonly cache = new Map<Solid, CacheEntry[]>();
 
   /**
@@ -261,9 +268,18 @@ export class FlatPattern {
     FlatPattern.sweep();
     const labelOf = Labels.of(options.scene);
     const key = FlatPattern.keyOf(model, options, labelOf);
-    const entries = FlatPattern.cache.get(model.solid) ?? [];
-    let entry = entries.find(candidate => candidate.key === key);
-    if (!entry) {
+    let entries = FlatPattern.cache.get(model.solid);
+    if (!entries) {
+      entries = [];
+      FlatPattern.cache.set(model.solid, entries);
+    }
+    const at = entries.findIndex(candidate => candidate.key === key);
+    let entry: CacheEntry;
+    if (at >= 0) {
+      // Asked for again: the last to go.
+      [entry] = entries.splice(at, 1);
+      entries.push(entry);
+    } else {
       let outcome: FlatPattern | FlatPatternError;
       try {
         outcome = FlatPattern.unfold(model, options);
@@ -276,9 +292,7 @@ export class FlatPattern {
       }
       entry = { key, outcome };
       entries.push(entry);
-      FlatPattern.cache.delete(model.solid);
-      FlatPattern.cache.set(model.solid, entries);
-      FlatPattern.trimCache();
+      entries.splice(0, Math.max(0, entries.length - FlatPattern.PER_SOLID_LIMIT)).forEach(FlatPattern.releaseEntry);
     }
     if (entry.outcome instanceof FlatPatternError) {
       throw entry.outcome;
@@ -447,18 +461,6 @@ export class FlatPattern {
         entries.forEach(FlatPattern.releaseEntry);
         FlatPattern.cache.delete(solid);
       }
-    }
-  }
-
-  private static trimCache(): void {
-    let count = [...FlatPattern.cache.values()].reduce((sum, entries) => sum + entries.length, 0);
-    for (const [solid, entries] of FlatPattern.cache) {
-      if (count <= FlatPattern.CACHE_LIMIT) {
-        break;
-      }
-      entries.forEach(FlatPattern.releaseEntry);
-      count -= entries.length;
-      FlatPattern.cache.delete(solid);
     }
   }
 

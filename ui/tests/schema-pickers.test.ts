@@ -86,7 +86,7 @@ describe('face and edge values', () => {
     expect(picker.takeClick('plate-solid', edge(0).sub)).toBe('ignored');
 
     expect(picker.takeClick('plate-solid', face(4).sub)).toBe('taken');
-    expect(chips(picker)).toEqual(['Picked face']);
+    expect(chips(picker)).toEqual(['Face · Extrude']);
     expect(picker.request()).toEqual([{ kind: 'entities', entities: [face(4)] }]);
 
     // A single value swaps a new pick in.
@@ -115,7 +115,7 @@ describe('face and edge values', () => {
     expect(rims.channels().pickFilter).toBe('all');
     expect(rims.takeClick('plate-solid', face(1).sub)).toBe('taken');
     expect(rims.takeClick('plate-solid', edge(2).sub)).toBe('taken');
-    expect(chips(rims)).toEqual(['Picked face', 'Picked edge']);
+    expect(chips(rims)).toEqual(['Face · Extrude', 'Edge · Extrude']);
     // The picks as picked: tangent chains are for fillet and chamfer only, never a custom feature's.
     expect(rims.request()).toStrictEqual([{ kind: 'entities', entities: [face(1), edge(2)] }]);
   });
@@ -277,8 +277,8 @@ describe('statement values', () => {
     const picker = new SchemaPicker('profile', { picker: 'sketch', label: 'Profile', hasGeometry: true });
     picker.setScene({ objects, partLoc: null }, { dropEntities: true });
     picker.reset();
-    expect(chips(picker)).toEqual(['Last Sketch']);
-    expect(picker.request()).toEqual({ error: 'Nothing is drawn in "Last Sketch" yet.' });
+    expect(chips(picker)).toEqual(['Sketch']);
+    expect(picker.request()).toEqual({ error: 'Nothing is drawn in "Sketch" yet.' });
   });
 });
 
@@ -305,7 +305,7 @@ describe('an edited statement', () => {
   it('keeps its own elements verbatim until the value changes', () => {
     const picker = mount({ picker: 'face', multiple: true, label: 'Faces' });
     picker.seedKeeps(picks, FILE);
-    expect(chips(picker)).toEqual(['Current: e.endFaces()', 'Current: s']);
+    expect(chips(picker)).toEqual(['e.endFaces()', 's']);
     expect(picker.touched).toBe(false);
     expect(picker.request()).toBeUndefined();
 
@@ -325,7 +325,7 @@ describe('an edited statement', () => {
     expect(picker.touched).toBe(true);
     removeChip(picker, 0);
     expect(picker.touched).toBe(false);
-    expect(chips(picker)).toEqual(['Current: e.endFaces()']);
+    expect(chips(picker)).toEqual(['e.endFaces()']);
     expect(picker.row.querySelector('button[title="Remove this selection"]')).toBeNull();
 
     const optional = mount({ picker: 'face', label: 'Stop at', optional: true });
@@ -363,7 +363,7 @@ describe('an edited statement', () => {
     picker.seedKeeps(undefined, FILE);
     expect(chips(picker)).toEqual([]);
     picker.setSources([{ kind: 'entities', entities: [face(3), face(5)] }]);
-    expect(chips(picker)).toEqual(['Current: last selected face', 'Current: last selected face']);
+    expect(chips(picker)).toEqual(['Face · Extrude', 'Face · Extrude']);
     expect(picker.touched).toBe(false);
     // Untouched, the statement keeps leaving it out.
     expect(picker.request()).toBeUndefined();
@@ -566,7 +566,7 @@ describe('point values', () => {
     expect(picker.takeClick('plate-solid', face(4).sub)).toBe('ignored');
     expect(picker.takeClick('plate-solid', vertex(3).sub)).toBe('taken');
     expect(picker.takeClick('plate-solid', vertex(5).sub)).toBe('taken');
-    expect(chips(picker)).toEqual(['Extrude vertex', 'Extrude vertex']);
+    expect(chips(picker)).toEqual(['Vertex · Extrude', 'Vertex · Extrude']);
     expect(picker.request()).toEqual([
       { kind: 'point', entity: vertex(3) },
       { kind: 'point', entity: vertex(5) },
@@ -587,7 +587,7 @@ describe('point values', () => {
     }] as SceneObjectRender[];
     const picker = mountAt({ picker: 'point' }, objects);
     picker.takeClick('boss-body', vertex(0, 'boss-body').sub);
-    expect(chips(picker)).toEqual(['Boss vertex']);
+    expect(chips(picker)).toEqual(['Vertex · Boss']);
   });
 
   it("name a package feature's vertex (a keyed row, HD29) and a plain-id project feature's by the row's name", () => {
@@ -601,7 +601,7 @@ describe('point values', () => {
       }] as SceneObjectRender[];
       const picker = mountAt({ picker: 'point' }, objects);
       picker.takeClick('boss-body', vertex(0, 'boss-body').sub);
-      expect(chips(picker)).toEqual([`${name} vertex`]);
+      expect(chips(picker)).toEqual([`Vertex · ${name}`]);
     }
     CustomFeatureTypes.unregister('boss');
     expect(CustomFeatureTypes.isCustom('boss')).toBe(false);
@@ -621,7 +621,7 @@ describe('anchor values', () => {
 
     expect(picker.takeAnchor(faceCentre(4))).toBe('taken');
     expect(picker.holdsAnchor('plate-solid:face:4', 0)).toBe(true);
-    expect(chips(picker)).toEqual(['Face center']);
+    expect(chips(picker)).toEqual(['Face center · Extrude']);
     expect(picker.request()).toEqual([{ kind: 'anchor', entity: face(4), anchor: { kind: 'center' } }]);
     expect(picker.ghostRefs()).toEqual([
       { kind: 'anchor', entity: { shapeId: 'plate-solid', index: 4, kind: 'face' }, anchor: { kind: 'center' } },
@@ -690,7 +690,7 @@ describe('a value of several kinds', () => {
       { kind: 'opaque' },
       { kind: 'entities', entities: [face(4)] },
     ]);
-    expect(chips(picker)).toEqual(['Connector bolt', 'Connector bolt.instance(1)', 'Current: e.endFaces().center()']);
+    expect(chips(picker)).toEqual(['Connector bolt', 'Connector bolt.instance(1)', 'e.endFaces().center()']);
     expect(picker.request()).toBeUndefined();
     expect(picker.ghostRefs()).toEqual([{ kind: 'kept', index: 0 }, { kind: 'kept', index: 1 }, { kind: 'kept', index: 2 }]);
     const lit = new PickHighlight();

@@ -54,7 +54,7 @@ type ContourFlangeWires = {
  * as the build reads it ({@link EdgeFrames}), which the flange's
  * dimensions on the model draw from (it is a `FlangeSpanHost`). A timeline
  * double-click reopens the dialog over the statement, its profile and its
- * edges as "Current: …" chips kept as written until re-picked.
+ * edges as kept chips kept as written until re-picked.
  */
 export class ContourFlangeFeatureService extends OperandRowService<never, ContourFlangeRow, ContourFlangeWires, ContourFlangePanel> {
   /** The edge frame on show changed, or there is none. */
@@ -236,7 +236,7 @@ export class ContourFlangeFeatureService extends OperandRowService<never, Contou
     };
   }
 
-  /** The profile and the edges on the statement's own as "Current: …" chips, the options as written. */
+  /** The profile and the edges on the statement's own as kept chips, the options as written. */
   protected override seedEdit(parsed: ParsedContourFlange): void {
     this.panel.profile.seedKeep(parsed.profileText);
     if (parsed.edgeText !== null) {

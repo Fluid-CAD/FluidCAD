@@ -13,8 +13,8 @@ import { ENGINE_NAMESPACE_SPECIFIERS, engineShimModuleSource } from "../../brows
 
 const PACKAGE_JSON = path.resolve(import.meta.dirname, "../../../package.json");
 
-/** Package subpaths no model imports: the server, the browser host itself, the viewer bundle. */
-const HOST_ONLY_EXPORTS = ["./server", "./server/api", "./browser", "./viewer-ui", "./viewer-ui/style.css"];
+/** Package subpaths no model imports: the server, the browser host itself, the viewer bundle, the types of a workspace's page. */
+const HOST_ONLY_EXPORTS = ["./server", "./server/api", "./browser", "./viewer-ui", "./viewer-ui/style.css", "./workspace"];
 
 describe("the fluidcad/sdk entry points", () => {
   it("export Feature, defineFeature, definePart, Generator, defineAssembly, registerBuilder, parseCall, SDK_VERSION, and the provider and output API, never SceneObject", () => {
@@ -66,9 +66,9 @@ describe("the fluidcad/sdk entry points", () => {
     expect(Object.isFrozen(SDK_REVISION_SINCE)).toBe(true);
   });
 
-  it("keep the unstable kernel to the surface the standoff builds with, and the wrappers raw shapes come back into", () => {
+  it("keep the unstable kernel to the surface the standoff builds with, the wrappers raw shapes come back into, and what a provider measures with", () => {
     expect(Object.keys(kernel).sort()).toEqual([
-      "BodyShape", "BooleanOps", "Edge", "Face", "Primitives", "Shape", "ShapeFactory", "ShapeOps", "Sheet", "Solid", "Vertex", "Wire",
+      "BodyShape", "BooleanOps", "Edge", "Face", "Mesh", "Primitives", "Shape", "ShapeFactory", "ShapeOps", "ShapeProps", "Sheet", "Solid", "Vertex", "Wire",
     ]);
   });
 

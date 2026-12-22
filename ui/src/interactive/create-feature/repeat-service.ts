@@ -20,20 +20,21 @@ import { ApplyRunner } from './apply-runner';
 import { ConnectorOption } from './connector-options';
 import { ConnectorPicks } from './connector-picks';
 import { SketchUISuspender } from './sketch-suspender';
-import { OptionRelabeler, refreshScopeVariables } from './option-relabeler';
+import { refreshScopeVariables } from './scope-variables';
 import {
   collectRepeatTargets, connectorRepeatRefusal, RepeatTargetOption, resolveRepeatTargetRow,
 } from './repeat-targets';
 import {
   AXIS_UNAVAILABLE_MESSAGE, AxisOption, AxisRefs, axisLineShapeIds, axisOptionForLocation, axisOptionForShape,
-  axisOptionsSignature, collectAxisOptions, labelWithAxisNames,
+  collectAxisOptions,
 } from './axis-options';
 import {
-  PLANE_UNAVAILABLE_MESSAGE, collectPlaneOptions, labelWithPlaneNames, PlaneOption,
-  planeOptionForLocation, planeOptionForShape, planeOptionsSignature, resolvePlaneByShapeId,
+  PLANE_UNAVAILABLE_MESSAGE, collectPlaneOptions, PlaneOption,
+  planeOptionForLocation, planeOptionForShape, resolvePlaneByShapeId,
   standardPlaneFromText,
 } from './plane-bases';
-import { collectSketchProfiles, sourceChip } from './sketch-profiles';
+import { PickChips } from './pick-chips';
+import { collectSketchProfiles } from './sketch-profiles';
 import { iconUrl } from '../../ui/icon-url';
 
 /**
@@ -123,7 +124,6 @@ export class RepeatFeatureService {
     plane: SourceSlotRef | null;
   } | null = null;
   private runner: ApplyRunner<RepeatApplyOptions | RepeatEditOptions>;
-  private relabeler: OptionRelabeler<{ axes: AxisOption[]; planes: PlaneOption[] }>;
   /** The translucent instances the current pattern would place. */
   private ghost: FeatureGhostOverlay;
   /** The scene's connectors, which the axis slots take too. */
@@ -223,22 +223,6 @@ export class RepeatFeatureService {
         },
       },
       surfacePreviewReasons: () => this.surfaceReasons(),
-    });
-    this.relabeler = new OptionRelabeler({
-      sign: ({ axes, planes }) => `${axisOptionsSignature(axes)}#${planeOptionsSignature(planes)}`,
-      load: async ({ axes, planes }) => {
-        const [labeledAxes, labeledPlanes] = await Promise.all([
-          labelWithAxisNames(axes),
-          labelWithPlaneNames(planes),
-        ]);
-        return { axes: labeledAxes, planes: labeledPlanes };
-      },
-      isArmed: () => this.armed,
-      apply: ({ axes, planes }) => {
-        this.axes = axes;
-        this.planes = planes;
-        this.panel.setOptions(axes, planes);
-      },
     });
   }
 
@@ -361,7 +345,7 @@ export class RepeatFeatureService {
       void this.loadEditSources();
     }
     this.panel.setOptions(this.axes, this.planes);
-    this.refreshLabels();
+    this.syncKept();
     this.syncViewport();
     this.refresh();
     this.runner.schedulePreview();
@@ -410,7 +394,7 @@ export class RepeatFeatureService {
     }
     this.panel.setConnectorOptions(this.connectors.all);
     this.panel.setOptions(this.axes, this.planes);
-    this.refreshLabels();
+    this.syncKept();
     this.syncViewport();
     this.refresh();
     this.runner.schedulePreview();
@@ -421,7 +405,7 @@ export class RepeatFeatureService {
    * double-click). The session rolls the viewport back to just before the
    * statement — the world its arguments see, where the target features,
    * axes and planes it references are visible and pickable. The axis/plane
-   * slots start on "Current: …" chips keeping the statement's own
+   * slots start on kept chips keeping the statement's own
    * expressions; the targets slot starts on one kept chip per statement
    * target, toggled and re-picked in the timeline like create mode. Apply
    * rewrites the statement in place.
@@ -501,7 +485,6 @@ export class RepeatFeatureService {
       this.seedFromSelection(seeded);
     }
     this.panel.setOptions(this.axes, this.planes);
-    this.refreshLabels();
     this.syncViewport();
     this.refresh();
     this.runner.schedulePreview();
@@ -529,14 +512,14 @@ export class RepeatFeatureService {
     const edges = seed.filter(e => e.sub.type === 'edge');
     if (seed.length === 1 && edges.length === 1) {
       this.axisEdgeEntities.set(1, edges[0]);
-      this.panel.setAxisEdgeChip(1, 'Picked edge');
+      this.panel.setAxisEdgeChip(1, PickChips.entity(edges[0], this.sceneObjects));
       this.panel.armSlot('axis1');
       return;
     }
     if (seed.length === 1 && faces.length === 1) {
       this.panel.setType('mirror');
       this.planeFaceEntity = faces[0];
-      this.panel.setPlaneFaceChip('Picked face');
+      this.panel.setPlaneFaceChip(PickChips.entity(faces[0], this.sceneObjects));
       this.panel.armSlot('plane');
     }
   }
@@ -615,7 +598,7 @@ export class RepeatFeatureService {
       const direction = this.panel.armedAxis;
       const next = toggleEntity(this.axisEdgeEntities.get(direction) ?? null, { shapeId, sub });
       this.axisEdgeEntities.set(direction, next);
-      this.panel.setAxisEdgeChip(direction, next ? 'Picked edge' : null);
+      this.panel.setAxisEdgeChip(direction, next ? PickChips.entity(next, this.sceneObjects) : null);
       this.panel.setMessage(null);
       this.refreshHighlight();
       this.runner.schedulePreview();
@@ -623,7 +606,7 @@ export class RepeatFeatureService {
     }
     if (sub.type === 'face' && this.isPlanePicking) {
       this.planeFaceEntity = toggleEntity(this.planeFaceEntity, { shapeId, sub });
-      this.panel.setPlaneFaceChip(this.planeFaceEntity ? 'Picked face' : null);
+      this.panel.setPlaneFaceChip(this.planeFaceEntity ? PickChips.entity(this.planeFaceEntity, this.sceneObjects) : null);
       this.panel.setMessage(null);
       this.refreshHighlight();
       this.runner.schedulePreview();
@@ -886,8 +869,8 @@ export class RepeatFeatureService {
   }
 
   /**
-   * The edited statement's own sources, for the slots still on their "Current:
-   * …" chips: the features it replays, the axes it walks, its mirror plane.
+   * The edited statement's own sources, for the slots still on their kept
+   * chips: the features it replays, the axes it walks, its mirror plane.
    * The panel already reads a world-axis or origin-plane literal straight off
    * the argument text, so what this adds is everything else — an `axis()`
    * variable, a `plane()` statement, the face a mirror was written from.
@@ -906,10 +889,7 @@ export class RepeatFeatureService {
     this.sourceSlots = result.ok && result.feature === 'repeat'
       ? { targets: result.targets, axes: result.axes, plane: result.plane ?? null }
       : { targets: [], axes: [], plane: null };
-    // A connector axis reads as that connector's chip, still kept as written.
-    for (const direction of [1, 2] as const) {
-      this.panel.setKeptConnector(direction, this.connectors.forSource(this.sourceSlots.axes[direction - 1]));
-    }
+    this.syncKept();
     this.seedImplicitTargets();
     this.sortTargets();
     this.refresh();
@@ -1161,7 +1141,7 @@ export class RepeatFeatureService {
   }
 
   /**
-   * The edit-mode apply payload. Slots still on their "Current: …" entries
+   * The edit-mode apply payload. Slots still on their kept entries
    * ship as keeps — the transform preserves the statement's expressions byte
    * for byte; the target list mixes kept statement targets with re-picked
    * timeline rows (an untouched implicit repeat keeps consuming the previous
@@ -1285,9 +1265,7 @@ export class RepeatFeatureService {
     if (!this.armed) {
       return;
     }
-    this.panel.setTargets(this.targets.map(target => target.kind === 'keep'
-      ? { label: `Current: ${target.label}`, removable: true }
-      : sourceChip(target.option, { removable: true })));
+    this.panel.setTargets(this.targets.map(target => PickChips.target(target)));
     this.refreshHighlight();
   }
 
@@ -1346,12 +1324,17 @@ export class RepeatFeatureService {
   }
 
   /**
-   * Async label pass: axes and planes bound to variables show their names
-   * ("ringAxis — line 5"). Applied only if the dialog is still armed on the
-   * same option sets when the lookups land.
+   * Edit mode: how the statement's own axes and mirror plane read once the engine resolved
+   * them — a connector as that connector's chip, an `axis()` or `plane()`
+   * statement, an edge or a face as a pick of it would — still kept as
+   * written.
    */
-  private refreshLabels(): void {
-    void this.relabeler.refresh({ axes: this.axes, planes: this.planes });
+  private syncKept(): void {
+    for (const direction of [1, 2] as const) {
+      const axis = this.sourceSlots?.axes[direction - 1];
+      this.panel.setKeptAxis(direction, this.connectors.forSource(axis), PickChips.kept(axis, this.sceneObjects, this.axes));
+    }
+    this.panel.setKeptPlaneChip(PickChips.kept(this.sourceSlots?.plane, this.sceneObjects, this.planes));
   }
 
   private syncButton(): void {

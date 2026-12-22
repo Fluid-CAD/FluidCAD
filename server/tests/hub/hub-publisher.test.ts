@@ -212,6 +212,30 @@ describe('HubPublisher.publish', () => {
     expect(hub.uploads).toHaveLength(0);
   });
 
+  it('uploads a package with a workspace and no part or assembly: the hub shows it through its workspace', async () => {
+    const workspaceOnly: PackPackageResult = {
+      ...packed,
+      manifest: {
+        ...packed.manifest,
+        parts: [],
+        permissions: ['scene:read'],
+        workspaces: [{ id: 'sheets', title: 'Cut sheets', entry: 'ui/sheets.html', slot: 'split' }],
+      },
+    };
+    let confirmed: HubPublishSummary | null = null;
+    const result = await publisher({ pack: async () => workspaceOnly }).publish({
+      projectPath: project,
+      confirm: (summary) => {
+        confirmed = summary;
+        return true;
+      },
+    });
+    expect(result).not.toBeNull();
+    expect(hub.uploads).toHaveLength(1);
+    expect(confirmed!.contents.models).toBe(0);
+    expect(confirmed!.contents.workspaces).toEqual([{ id: 'sheets', title: 'Cut sheets' }]);
+  });
+
   it("uploads a package whose scripts and JSON files come to exactly the hub's sourcesBytes", async () => {
     hub.limits = { sourcesBytes: HubPublisher.sourcesBytes(packed.files) };
     expect(await publisher().publish({ projectPath: project, dryRun: true })).not.toBeNull();
@@ -314,11 +338,16 @@ describe('HubPublisher.publish refuses locally, before any upload', () => {
     expect(unverified.message).toContain(`Verify your email address on ${hub.origin} before you publish.`);
   });
 
-  it('when the package has no parts or assemblies (no-models)', async () => {
+  it('when the package has no parts, assemblies or workspaces (no-models)', async () => {
     const featuresOnly: PackPackageResult = { ...packed, manifest: { ...packed.manifest, parts: [] } };
     const error = await refusal(publisher({ pack: async () => featuresOnly }).publish({ projectPath: project }));
     expect(error.code).toBe('no-models');
-    expect(error.message).toContain('kit has no parts or assemblies. The hub shows a package through the models in its parts/ and assemblies/ folders');
+    expect(error.message).toBe(
+      '@acme/kit has no parts, assemblies or workspaces. The hub shows a package through the models in its parts/ and assemblies/ folders, '
+        + 'or through its workspaces, so it needs at least one to publish: add a part to parts/ or an assembly to assemblies/, '
+        + 'or declare a workspace under "workspaces" in fluidcad.json\'s package block. It still packs without one.',
+    );
+    expect(hub.uploads).toHaveLength(0);
   });
 
   it("when the archive is over the hub's limit, or the notes are", async () => {

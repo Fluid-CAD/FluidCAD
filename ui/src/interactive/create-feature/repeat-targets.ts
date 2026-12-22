@@ -1,8 +1,10 @@
 import { SceneIndex } from '../../helpers/scene-index';
 import { ConnectorData, SceneObjectRender } from '../../types';
+import { PickChips } from './pick-chips';
 
 /** A feature statement the repeat dialog can replay, by call site. */
 export type RepeatTargetOption = {
+  /** The name the feature goes by in the timeline — what its chip reads. */
   label: string;
   filePath: string;
   line: number;
@@ -57,7 +59,7 @@ export function collectRepeatTargets(sceneObjects: SceneObjectRender[]): RepeatT
       continue;
     }
     byLine.set(key, {
-      label: target.name || target.type || 'Feature',
+      label: PickChips.nameOf(target, target.type || 'Feature'),
       filePath: loc.filePath,
       line: loc.line,
       column: loc.column,

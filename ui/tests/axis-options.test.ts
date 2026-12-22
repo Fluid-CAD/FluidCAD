@@ -11,7 +11,7 @@ const line = (shapeId: string) => ({ shapeId, shapeType: 'edge', isMetaShape: tr
 
 function axisRow(id: string, at: number, over: Partial<SceneObjectRender> = {}): SceneObjectRender {
   return {
-    id, name: 'axis', parentId: null, isContainer: false, type: 'axis', uniqueType: 'axis',
+    id, name: 'Axis 1', parentId: null, isContainer: false, type: 'axis', uniqueType: 'axis',
     object: {}, sceneShapes: [line(`${id}-l`)], ownShapes: [], visible: true, sourceLocation: loc(at), ...over,
   } as SceneObjectRender;
 }
@@ -29,12 +29,17 @@ const removed = axisRow('a3', 6, { visible: false, sceneShapes: [] });
 const scene = [drawn, used, removed, revolveRow('r1', 5)];
 
 describe('collectAxisOptions', () => {
-  it('offers drawn axes plainly and used ones named after their consumer', () => {
+  it('names an axis as `.name(…)` named it, and plainly when its row carries no name', () => {
+    const named = collectAxisOptions([axisRow('a1', 2, { name: 'Hinge line' }), axisRow('a2', 4, { name: undefined })]);
+    expect(named.map(o => o.label)).toEqual(['Hinge line', 'Axis']);
+  });
+
+  it('offers drawn axes by their feature\'s name and used ones named after their consumer too', () => {
     const options = collectAxisOptions(scene);
     expect(options.map(o => o.line)).toEqual([2, 4]);
-    expect(options[0].label).toBe('Axis');
+    expect(options[0].label).toBe('Axis 1');
     expect(options[0].consumer).toBeUndefined();
-    expect(options[1].label).toBe('Axis · used by Revolve');
+    expect(options[1].label).toBe('Axis 1 · used by Revolve');
     expect(options[1].consumer).toBe('Revolve');
   });
 

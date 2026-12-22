@@ -60,7 +60,7 @@ type EndMagnitude = { magnitude: ValueExpr; newVariable?: NewVariable };
  *
  * A timeline double-click on a bridge's row reopens it over the statement:
  * the view rolls back to just before it, the ends open on the statement's
- * own as "Current: …" chips, the continuities and magnitudes as written,
+ * own as kept chips, the continuities and magnitudes as written,
  * and Apply sends only what changed — an end re-picked, a continuity, a
  * magnitude. The arming, the gestures, editing and the preview are the
  * operand-row dialogs' ({@link OperandRowService}), the ends two rows beside
@@ -179,7 +179,7 @@ export class BridgeFeatureService extends OperandRowService<never, BridgeEnd, Br
     };
   }
 
-  /** The ends on the statement's own as "Current: …" chips, each continuity and magnitude as written. */
+  /** The ends on the statement's own as kept chips, each continuity and magnitude as written. */
   protected override seedEdit(parsed: ParsedBridge): void {
     this.ends.from.seedKeep(parsed.fromText);
     this.ends.to.seedKeep(parsed.toText);

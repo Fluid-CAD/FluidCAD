@@ -476,6 +476,27 @@ describe('FileTabs active-tab reveal', () => {
   });
 });
 
+describe('FileTabs strip controls', () => {
+  it('names its scroll arrows after the tabs they scroll', () => {
+    const h = mount();
+    const names = Array.from(h.container.querySelectorAll('[aria-label^="Scroll"]'), (el) => el.getAttribute('aria-label'));
+    expect(names).toEqual(['Scroll tabs left', 'Scroll tabs right']);
+  });
+
+  it('the + stays outside the scrolled strip, and hands itself over as the anchor', () => {
+    const onAdd = vi.fn();
+    const h = mount({ onAdd });
+    const add = h.container.querySelector<HTMLButtonElement>('[aria-label="Open a file"]')!;
+    expect(h.track.contains(add)).toBe(false);
+    add.click();
+    expect(onAdd).toHaveBeenCalledWith(add);
+  });
+
+  it('has no + on a host that cannot open files', () => {
+    expect(mount().container.querySelector('[aria-label="Open a file"]')).toBeNull();
+  });
+});
+
 describe('renamedBasename', () => {
   it('keeps a model suffix the field never showed', () => {
     expect(editableNameOf('bracket.part.js')).toBe('bracket');

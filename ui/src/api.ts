@@ -828,7 +828,7 @@ export type GhostCurveProfileRef =
  * Where an up-to-face extrude ends, as the ghost endpoint resolves it: the
  * `'first-face'` / `'last-face'` literal the statement writes, or a picked
  * face by its viewport address on the rendered (edit mode: rolled-back)
- * scene. A kept "Current: …" target travels only once the sources query has
+ * scene. A kept target travels only once the sources query has
  * resolved it to such a pick — see `ExtrudeTargetSlot`.
  */
 export type GhostExtrudeTargetRef =
@@ -2829,6 +2829,13 @@ export type ConnectorAnchorCandidate = {
    * which mean the frame origin.
    */
   hoverPoint?: Vec3Data;
+  /**
+   * A connector of the part that already stands on this anchor — same
+   * origin, same axes — by the name source code gives it, and the slot of a
+   * copy. A mate that picks the anchor takes it. Absent when none does, and
+   * from kernels that predate the question.
+   */
+  existing?: { name: string; slot?: number };
 };
 
 export type ConnectorAnchorsResult =
@@ -2863,12 +2870,18 @@ export async function fetchConnectorAnchors(
   signal?: AbortSignal,
   purpose: AnchorPurpose = 'connector',
   framesOnly = false,
+  /**
+   * The anchors are for a mate side picked on the model: an engine that
+   * cannot make a connector from one refuses here, before anything is
+   * offered, with the reason to show.
+   */
+  forMate = false,
 ): Promise<ConnectorAnchorsResult> {
   const res = await fetch('api/selection/connector-anchors', {
     method: 'POST',
     headers: JSON_HEADERS,
     signal,
-    body: JSON.stringify({ entity, purpose, ...(framesOnly ? { frames: true } : {}) }),
+    body: JSON.stringify({ entity, purpose, ...(framesOnly ? { frames: true } : {}), ...(forMate ? { mate: true } : {}) }),
   });
   const body = await res.json().catch(() => null);
   if (res.ok && body?.success === true) {
@@ -5810,7 +5823,7 @@ export type FeatureSourcesResult =
    * statement by the call that built it — the order of the parsed
    * `facesTexts`. A statement of no faces (the `select(…)` before it) has
    * one slot, the selection, and empty parsed lists: the row shows
-   * "Current: last selection". The mode is read off the parsed statement.
+   * "Last selection". The mode is read off the parsed statement.
    */
   | { ok: true; feature: 'delete-face'; faces: SourceSlotRef[] }
   | { ok: true; feature: 'shell' | 'fillet' | 'chamfer'; selection: SourceSlotRef }
@@ -9265,15 +9278,18 @@ export type OutputOption = OutputValueOption | OutputLayerTableOption;
 /**
  * An output as `GET /api/outputs` lists it (the engine's `OutputSnapshot`):
  * what the Export dialog offers under each format it writes, with a form of
- * its options. `from` is the provider it writes from; `options` are in the
- * order a dialog lists them.
+ * its options. `from` is the provider it writes from, absent for one that
+ * writes from its input alone; `input` says it takes the data a workspace
+ * hands it; `options` are in the order a dialog lists them.
  */
 export type OutputSnapshot = {
   id: string;
   title: string;
   description?: string;
   formats: string[];
-  from: string;
+  from?: string;
+  /** `true` for an output that takes the data a request hands it (`outputs.open { id, input }`). */
+  input?: true;
   options: Record<string, OutputOption>;
   scenes: OutputScene[];
   /** The package that registers it (`@acme/nest`); absent for FluidCAD's own. */
@@ -9282,15 +9298,17 @@ export type OutputSnapshot = {
 
 /**
  * The body of an output export (`POST /api/export`): which output, the
- * format, and its arguments and options by name, which the engine checks.
- * An option left out is the output's default; a layer table is sent as
- * changes, laid over the project's saved table.
+ * format, its arguments and options by name, which the engine checks, and
+ * the data a workspace handed an output that takes input (`input`, plain
+ * JSON of at most 1 MiB). An option left out is the output's default; a
+ * layer table is sent as changes, laid over the project's saved table.
  */
 export type OutputExportRequestBody = {
   output: string;
   format: string;
   args?: Record<string, unknown>;
   options?: Record<string, unknown>;
+  input?: unknown;
 };
 
 /**
@@ -10242,6 +10260,20 @@ export type AssemblyMateConnectorRef = {
   slot?: number;
 };
 
+/**
+ * A mate side picked on the model where no connector stands: the face or
+ * edge, and the point of it the hover offered. Apply takes the connector
+ * that stands there by then, or makes one — in the part's own file, or, for
+ * a part the project cannot edit, declared in the assembly file.
+ */
+export type AssemblyMatePickedRef = {
+  instanceLine: number;
+  viaParts?: AssemblyMateViaEntry[];
+  replicaRow?: number;
+  pick: ApplyFeatureEntity;
+  anchor: { kind: 'center' | 'start' | 'end' };
+};
+
 /** The mate dialog's option state; no-op values are omitted from the chain. */
 export type AssemblyMateOptions = {
   flip?: boolean;
@@ -10279,8 +10311,8 @@ export type AssemblyMateFrameRef = {
 
 export type AssemblyMatePayload = {
   type: AssemblyMateType;
-  connectorA?: AssemblyMateConnectorRef;
-  connectorB?: AssemblyMateConnectorRef;
+  connectorA?: AssemblyMateConnectorRef | AssemblyMatePickedRef;
+  connectorB?: AssemblyMateConnectorRef | AssemblyMatePickedRef;
   /** Tangent sides (the per-type side-kind rule is validated server-side). */
   geometryA?: AssemblyMateGeometryRef;
   geometryB?: AssemblyMateGeometryRef;
@@ -11215,6 +11247,8 @@ export type WorkspaceCatalogButton = {
   /** A package path under `ui/` to its picture. */
   icon: string;
   toggle?: boolean;
+  /** Off the title bar until the workspace's page shows it (`command.set`), and again with each new page. */
+  hidden?: boolean;
   keywords?: string[];
   shortcut?: string;
   /**
@@ -11240,6 +11274,8 @@ export type WorkspaceCatalogEntry = WorkspaceCatalogSource & {
   /** Its page: a package path under `ui/`. */
   entry: string;
   slot: 'split' | 'full';
+  /** What a `split` workspace is open for: the model files it was opened beside (`model`, the default) or the project. */
+  follows?: 'model' | 'project';
   scenes?: ('part' | 'assembly')[];
   when?: string;
   whenMissing?: string;

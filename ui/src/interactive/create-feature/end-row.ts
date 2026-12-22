@@ -3,10 +3,12 @@ import { SceneIndex } from '../../helpers/scene-index';
 import { modelShapeIdsOf } from '../../helpers/scene-utils';
 import type { SceneObjectPart, SceneObjectRender, SubSelection, Vec3Data } from '../../types';
 import type { SelectedEntity, Viewer } from '../../viewer';
+import type { PickSlotChip } from '../pick-slot';
 import { AnchorSuggestions, type LockedAnchor } from './anchor-suggestions';
 import { ConnectorGhostOverlay } from './connector-ghost';
-import type { EndPick, EndSlotControl } from './end-slot';
+import type { EndPick, EndSlotControl, PositionOnly } from './end-slot';
 import type { ExtraPickRow, ExtraRowHighlight } from './extra-pick-row';
+import { PickChips } from './pick-chips';
 import { NO_CHANNELS, type PickChannels, type PickOutcome } from './schema/schema-pickers';
 
 /**
@@ -23,6 +25,9 @@ export type EndOwner = { row: SceneObjectRender; shape: SceneObjectPart; kind: E
 export const CLOSED_EDGE_REFUSAL = 'A closed edge has no start or end — pick an open edge near one of its ends, or a point.';
 
 /** What a vertex nothing can name is told. */
+/** How a chip names the end of an edge of a sketch, taken as the sketch vertex there. */
+const SKETCH_EDGE_END = 'Sketch edge end';
+
 const UNNAMED_VERTEX = 'That point cannot be an end — pick a corner, a point, or near the end of an edge.';
 
 /** What a sketch shape of several edges (a polyline, a rect) is told: it says nothing of which edge. */
@@ -226,15 +231,19 @@ export class EndRow implements ExtraPickRow {
     this.onPick?.({ message: reason ?? 'That edge offers no end to take.' });
   }
 
-  /** Edit mode: the statement's own end, as written, for a "Current: …" chip. */
+  /** Edit mode: the statement's own end, kept as written. */
   seedKeep(text: string): void {
     this.locked = null;
     this.control.seedKeep(text);
   }
 
-  /** What the engine resolved the statement's own end to — null when it could not say. */
+  /**
+   * What the engine resolved the statement's own end to — null when it could
+   * not say. An edge's end reads as a pick of it would; anything else (a
+   * curve's own end, a point) stays as written.
+   */
   setKeptSource(source: EndSourceSlotRef | null): void {
-    this.control.setKeptSource(source);
+    this.control.setKeptSource(source, source?.kind === 'edge-end' ? this.edgeEndChip(source.entity.shapeId, source.end) : null);
   }
 
   /** The create request's end: the pick, or null while the row holds none. */
@@ -362,13 +371,19 @@ export class EndRow implements ExtraPickRow {
       return { message: UNNAMED_VERTEX };
     }
     const entity: SelectedEntity = { shapeId, sub: { type: 'vertex', index: sub.index, position: sub.position } };
-    const looks: Record<EndOwnerKind, Pick<EndPick, 'label' | 'positionOnly'>> = {
-      body: { label: 'Corner', positionOnly: 'corner' },
-      point: { label: 'Point', positionOnly: 'point' },
-      'sketch-edge': { label: 'Sketch edge end', positionOnly: null },
-      curve: { label: 'Curve vertex', positionOnly: null },
+    const looks: Record<EndOwnerKind, { what: string; positionOnly: PositionOnly | null }> = {
+      body: { what: 'Corner', positionOnly: 'corner' },
+      point: { what: 'Point', positionOnly: 'point' },
+      'sketch-edge': { what: SKETCH_EDGE_END, positionOnly: null },
+      curve: { what: 'Curve vertex', positionOnly: null },
     };
-    return this.take({ input: { kind: 'vertex', shapeId, index: sub.index }, entities: [entity], ...looks[owner.kind] }, null);
+    const { what, positionOnly } = looks[owner.kind];
+    return this.take({
+      input: { kind: 'vertex', shapeId, index: sub.index },
+      chip: PickChips.part(what, shapeId, this.scene),
+      positionOnly,
+      entities: [entity],
+    }, null);
   }
 
   /**
@@ -392,15 +407,25 @@ export class EndRow implements ExtraPickRow {
       if (vertex === null) {
         return { message: UNNAMED_VERTEX };
       }
-      return this.take({ input: { kind: 'vertex', shapeId, index: vertex }, label: 'Sketch edge end', positionOnly: null, entities: dot }, null);
+      return this.take({
+        input: { kind: 'vertex', shapeId, index: vertex },
+        chip: PickChips.part(SKETCH_EDGE_END, shapeId, this.scene),
+        positionOnly: null,
+        entities: dot,
+      }, null);
     }
-    const word = end === 'start' ? 'start' : 'end';
     return this.take({
       input: { kind: 'edge-end', shapeId, index, end },
-      label: owner?.kind === 'curve' ? `Curve edge ${word}` : `Edge ${word}`,
+      chip: this.edgeEndChip(shapeId, end),
       positionOnly: null,
       entities: [{ shapeId, sub: { type: 'edge', index } }, ...dot],
     }, { key: locked.key, index: locked.anchorIndex });
+  }
+
+  /** The chip of an edge's start or end: which end, of an edge or of a curve's, on the feature it is on. */
+  private edgeEndChip(shapeId: string, end: 'start' | 'end'): PickSlotChip {
+    const edge = EndRow.ownerOf(shapeId, this.scene)?.kind === 'curve' ? 'Curve edge' : 'Edge';
+    return PickChips.part(`${edge} ${end}`, shapeId, this.scene);
   }
 
   /** The row takes `pick` — unless the other end already holds the same. */

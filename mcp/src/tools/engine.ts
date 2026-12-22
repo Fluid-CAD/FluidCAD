@@ -313,6 +313,12 @@ export type ExportInput = ProjectArg & {
   args?: Record<string, unknown>;
   /** With `output`: its options by name (the flat pattern's `layers`, `bendLines`, `strokeWidth`, `margin`). */
   options?: Record<string, unknown>;
+  /**
+   * With `output`: the data an output that takes input writes from (it
+   * lists `input: true`), any JSON of at most 1 MiB: what a workspace's
+   * page hands it with `outputs.open`. The engine refuses it for any other.
+   */
+  input?: unknown;
 };
 
 /** The output `flat: true` names. */
@@ -502,6 +508,9 @@ export async function exportShapes(input: ExportInput): Promise<ToolResult<Expor
   if (input.args !== undefined || input.options !== undefined) {
     return err('invalid-input', '`args` and `options` are an output\'s: they need `output` (list_outputs lists them).');
   }
+  if (input.input !== undefined) {
+    return err('invalid-input', '`input` is the data an output that takes input writes from: it needs `output` (list_outputs lists them).');
+  }
   const formatName = input.format.toUpperCase();
   // Checked above: one of the four.
   const drawing = DRAWING_FORMATS.includes(input.format as ExportFormat);
@@ -613,6 +622,7 @@ type OutputExportBody = {
   format: string;
   args?: Record<string, unknown>;
   options?: Record<string, unknown>;
+  input?: unknown;
   saveAsPath?: string;
 };
 
@@ -623,12 +633,13 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 /**
  * `output` (and `flat: true`, which is `output: "flat-pattern"`): one of
  * the engine's outputs, written in `format` from the rendered scene, as
- * `{ output, format, args, options, saveAsPath }`. The flat pattern's own
+ * `{ output, format, args, options, input, saveAsPath }`. The flat pattern's own
  * fields go in as its arguments and options — `part` and `face` as
  * `args.part` and `args.fixed: { face }`, `layers`, `strokeWidth` and
  * `margin` as options of those names — so both spellings send the same
- * request. What `args` and `options` hold is the engine's to check; the
- * flat pattern's fields are checked here as they always were.
+ * request. What `args`, `options` and `input` hold is the engine's to
+ * check (an input for an output that takes none is its 400); the flat
+ * pattern's fields are checked here as they always were.
  *
  * The engine's list of outputs (`GET /api/outputs`) is read first. A server
  * that predates outputs, or one whose project's engine lists none, writes
@@ -698,8 +709,11 @@ function readOutputRequest(input: ExportInput): ToolResult<OutputExportBody> {
       'invalid-input',
       flat
         ? `${stray.map((name) => `\`${name}\``).join(', ')} ${verb} not apply to a flat pattern. It takes \`part\`, \`face\` and \`layers\`${input.format === 'svg' ? ', and `strokeWidth` and `margin`' : ''}.`
-        : `${stray.map((name) => `\`${name}\``).join(', ')} ${verb} not apply to an output. It takes \`format\`, \`args\`, \`options\` and \`saveAsPath\`.`,
+        : `${stray.map((name) => `\`${name}\``).join(', ')} ${verb} not apply to an output. It takes \`format\`, \`args\`, \`options\`, \`input\` and \`saveAsPath\`.`,
     );
+  }
+  if (flat && input.input !== undefined) {
+    return err('invalid-input', 'The flat pattern takes no `input`: it goes with an output that lists `input: true` (list_outputs).');
   }
   if (!flat && (input.part !== undefined || input.face !== undefined || input.layers !== undefined)) {
     return err('invalid-input', '`part`, `face` and `layers` are the flat pattern\'s: another output takes its arguments in `args` and its options in `options`.');
@@ -747,6 +761,7 @@ function readOutputRequest(input: ExportInput): ToolResult<OutputExportBody> {
     format: input.format,
     ...(Object.keys(args).length > 0 ? { args } : {}),
     ...(Object.keys(options).length > 0 ? { options } : {}),
+    ...(input.input !== undefined ? { input: input.input } : {}),
     ...(input.saveAsPath !== undefined ? { saveAsPath: input.saveAsPath } : {}),
   });
 }

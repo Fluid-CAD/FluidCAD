@@ -59,7 +59,7 @@ export class TopBar {
     this.el.appendChild(this.projectName);
 
     this.tabs = new FileTabs(this.el, handlers.tabs ?? NO_TABS, handlers.tabs !== undefined);
-    this.actions = new TopBarActions(this.el, handlers);
+    this.actions = new TopBarActions(this.el, handlers, handlers.tabs !== undefined);
 
     container.appendChild(this.el);
   }

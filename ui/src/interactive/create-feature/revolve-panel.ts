@@ -181,7 +181,7 @@ export class RevolvePanel extends FeaturePanel {
 
   /**
    * Open prefilled from an existing statement (edit mode). Both slots start
-   * on a "Current: …" chip that keeps the statement's own expression
+   * on a kept chip that keeps the statement's own expression
    * verbatim; picking another sketch (or a world axis/axis/edge) re-sources
    * that slot, and its ✕ reverts to the kept expression. The op tabs, angle
    * and thin controls edit in place. A statement that ends in `.surface()`
@@ -210,7 +210,7 @@ export class RevolvePanel extends FeaturePanel {
   /**
    * Refresh the offered sketches/axes after a re-render, keeping current
    * choices when the same statement is still offered. A choice that
-   * vanished falls back to the "Current: …" chip in edit mode, or to the
+   * vanished falls back to the kept chip in edit mode, or to the
    * pick prompt. Standard-axis and picked-edge states are scene-independent
    * and survive as they are (the service re-validates edge picks itself).
    */
@@ -304,9 +304,20 @@ export class RevolvePanel extends FeaturePanel {
     this.axisSlot.setConnectorOptions(connectors);
   }
 
-  /** Edit mode: the statement's own axis is this connector (its sources said so); its chip shows it. */
-  setKeptConnector(option: ConnectorOption | null): void {
-    this.axisSlot.setKeptConnector(option);
+  /**
+   * Edit mode: what the statement's own axis is, as its sources said — a
+   * connector (its chip shows it, and its gizmo is drawn enlarged), or what
+   * else the scene names, reading as a pick of it would (`chip`); neither
+   * shows it as written.
+   */
+  setKeptAxis(connector: ConnectorOption | null, chip: PickSlotChip | null): void {
+    this.axisSlot.setKeptConnector(connector);
+    this.axisSlot.setKeptChip(chip);
+  }
+
+  /** Edit mode: how the statement's own profile reads — as a pick of the same sketch would — or null to show it as written. */
+  setKeptProfileChip(chip: PickSlotChip | null): void {
+    this.profileSlot.setKeptChip(chip);
   }
 
   /** The connector the axis slot holds — picked, or the statement's own — whose gizmo the viewport enlarges. */
@@ -315,12 +326,12 @@ export class RevolvePanel extends FeaturePanel {
   }
 
   /**
-   * The axis slot's picked-edge chip (the service owns the entity); null
-   * clears it — back to the statement's own axis (edit mode), else the
-   * prompt.
+   * The axis slot's picked-edge chip (the service owns the entity, and says
+   * how it reads); null clears it — back to the statement's own axis (edit
+   * mode), else the prompt.
    */
-  setAxisEdgeChip(label: string | null): void {
-    this.axisSlot.setEdgeChip(label);
+  setAxisEdgeChip(chip: PickSlotChip | null): void {
+    this.axisSlot.setEdgeChip(chip);
   }
 
   values(): RevolveValues {

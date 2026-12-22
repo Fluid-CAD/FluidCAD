@@ -21,6 +21,11 @@
  * `Edge.fromTopoDSEdge`, `Wire.fromTopoDSWire` and `Vertex.fromTopoDSVertex`.
  * `BodyShape` is what a `Solid` and a `Sheet` share.
  * Those are the shapes `buildTool()` returns and `setBuckets()` names.
+ *
+ * A provider measures the model's solids with them: `ShapeOps`' boxes and
+ * `orientedBox`, `ShapeProps.volume`, `area` and `centroid`, and `Mesh.of`
+ * for the triangles. They make no shape, so there is nothing to dispose;
+ * `Mesh.of` and `orientedBox` may mesh the shape finer, as an export does.
  */
 export { Shape } from "../common/shape.js";
 export { BodyShape } from "../common/body-shape.js";
@@ -34,3 +39,7 @@ export { ShapeFactory } from "../common/shape-factory.js";
 export { Primitives } from "../oc/primitives.js";
 export { BooleanOps } from "../oc/boolean-ops.js";
 export { ShapeOps } from "../oc/shape-ops.js";
+export { ShapeProps } from "../oc/props.js";
+export { Mesh } from "../oc/mesh.js";
+export type { MeshOfOptions, ShapeMesh } from "../oc/mesh.js";
+export type { OrientedBoxMeasure, Vec3 } from "../oc/oriented-box.js";

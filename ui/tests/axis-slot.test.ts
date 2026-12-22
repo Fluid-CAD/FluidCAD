@@ -49,7 +49,23 @@ describe('AxisSlotControl', () => {
 
     control.seedKeep('shaftAxis');
     expect(control.selection).toEqual({ kind: 'keep' });
-    expect(chipText(host)).toContain('Current: shaftAxis');
+    expect(chipText(host)).toContain('shaftAxis');
+    expect(chipText(host)).not.toContain('Current');
+  });
+
+  it("reads an edit's own axis as a pick of what it names, still kept as written", () => {
+    const { host, control } = make();
+    control.seedKeep('shaftAxis');
+    control.setKeptChip({ label: 'Shaft Axis', line: 7 });
+    expect(control.selection).toEqual({ kind: 'keep' });
+    expect(chipText(host)).toContain('Shaft Axis');
+    // The argument as written is the chip's tooltip.
+    expect(host.querySelector('[title="shaftAxis"]')?.textContent).toBe('Shaft Axis');
+    expect(chipText(host)).toContain('7');
+
+    // Until the scene names it, the chip reads as written.
+    control.setKeptChip(null);
+    expect(host.querySelector('[title="shaftAxis"]')?.textContent).toBe('shaftAxis');
   });
 
   it('limits kept matches to the dialog\'s own datum axes', () => {
@@ -68,15 +84,15 @@ describe('AxisSlotControl', () => {
 
   it('tracks the picked-edge chip and falls back when it clears', () => {
     const { host, control } = make();
-    control.setEdgeChip('Picked edge');
+    control.setEdgeChip({ label: 'Edge · Extrude 1' });
     expect(control.selection).toEqual({ kind: 'edge' });
-    expect(chipText(host)).toContain('Picked edge');
+    expect(chipText(host)).toContain('Edge · Extrude 1');
     control.setEdgeChip(null);
     expect(control.selection).toBeNull();
 
     // Edit mode: clearing the edge reverts to the statement's own axis.
     control.seedKeep("'x'");
-    control.setEdgeChip('Picked edge');
+    control.setEdgeChip({ label: 'Edge · Extrude 1' });
     expect(control.selection).toEqual({ kind: 'edge' });
     control.setEdgeChip(null);
     expect(control.selection).toEqual({ kind: 'standard', axis: 'x' });
@@ -84,10 +100,10 @@ describe('AxisSlotControl', () => {
 
   it('a standard pick replaces an edge pick and vice versa', () => {
     const { control } = make();
-    control.setEdgeChip('Picked edge');
+    control.setEdgeChip({ label: 'Edge · Extrude 1' });
     control.selectStandard('z');
     expect(control.selection).toEqual({ kind: 'standard', axis: 'z' });
-    control.setEdgeChip('Picked edge');
+    control.setEdgeChip({ label: 'Edge · Extrude 1' });
     expect(control.selection).toEqual({ kind: 'edge' });
   });
 
@@ -150,7 +166,7 @@ describe('AxisSlotControl', () => {
   it("shows an edit's own connector axis as that connector's chip, still kept as written", () => {
     const { host, control } = make();
     control.seedKeep('bolt.instance(1)');
-    expect(chipText(host)).toContain('Current: bolt.instance(1)');
+    expect(chipText(host)).toContain('bolt.instance(1)');
     expect(control.connector).toBeNull();
 
     control.setKeptConnector(COPY);
@@ -173,7 +189,7 @@ describe('AxisSlotControl', () => {
 
     // Gone from the scene, the chip reads as the statement's text again; a fresh create forgets it.
     control.setConnectorOptions([]);
-    expect(chipText(host)).toContain('Current: bolt.instance(1)');
+    expect(chipText(host)).toContain('bolt.instance(1)');
     control.setKeptConnector(COPY);
     control.reset();
     expect(control.connector).toBeNull();
@@ -203,9 +219,9 @@ describe('AxisSlotControl — taking planes', () => {
     expect(control.direction).toEqual({ kind: 'plane', option: PLANE });
     expect(chipText(host)).toContain('Plane');
 
-    control.setFaceChip('Picked face');
+    control.setFaceChip({ label: 'Face · Extrude 1' });
     expect(control.direction).toEqual({ kind: 'face' });
-    expect(chipText(host)).toContain('Picked face');
+    expect(chipText(host)).toContain('Face · Extrude 1');
     control.setFaceChip(null);
     expect(control.direction).toBeNull();
 
@@ -222,13 +238,14 @@ describe('AxisSlotControl — taking planes', () => {
     expect(control.direction).toEqual({ kind: 'standard-plane', plane: 'yz' });
     expect(chipText(host)).toContain('YZ plane');
 
-    control.setFaceChip('Picked face');
+    control.setFaceChip({ label: 'Face · Extrude 1' });
     clickRemove(host);
     expect(control.direction).toEqual({ kind: 'standard-plane', plane: 'yz' });
 
     control.seedKeep('topPlane');
     expect(control.direction).toEqual({ kind: 'keep' });
-    expect(chipText(host)).toContain('Current: topPlane');
+    expect(chipText(host)).toContain('topPlane');
+    expect(chipText(host)).not.toContain('Current');
   });
 
   it('re-finds a held plane statement after a render, and falls back when it is gone', () => {
@@ -244,7 +261,7 @@ describe('AxisSlotControl — taking planes', () => {
     const { host, control } = make();
     control.selectStandardPlane('xy');
     control.selectPlane(PLANE);
-    control.setFaceChip('Picked face');
+    control.setFaceChip({ label: 'Face · Extrude 1' });
     expect(control.direction).toBeNull();
     expect(chipText(host)).toContain('Pick a world axis, an axis, an edge or a connector');
 

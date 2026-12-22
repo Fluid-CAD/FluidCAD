@@ -294,11 +294,11 @@ export class ExtrudePanel extends FeaturePanel {
 
   /**
    * Open prefilled from an existing statement (edit mode). The profile slot
-   * starts on a "Current: …" chip that keeps the statement's own profile
-   * verbatim; picking another sketch — or a face — re-sources it (its ✕
-   * reverts to the kept profile). A picked-face statement opens on the "Up to face"
-   * direction with its target on the same kind of keep chip — picking a face
-   * in 3D re-sources it; a first/last-face statement opens on its own
+   * starts on the statement's own profile, kept verbatim and reading as a
+   * pick of the same sketch or face would ({@link setKeptChips}); picking
+   * another sketch — or a face — re-sources it (its ✕ reverts to the kept
+   * profile). A picked-face statement opens on the "Up to face" direction
+   * with its target kept the same way — picking a face in 3D re-sources it; a first/last-face statement opens on its own
    * direction, which carries no target to keep. The op tabs, direction,
    * distances, through-all, draft, end offset, drill and thin controls edit
    * in place. A statement that ends in `.surface()` opens on Surface, its
@@ -316,9 +316,7 @@ export class ExtrudePanel extends FeaturePanel {
     // Only a picked face is a keep-able target: switching a first/last-face
     // statement to "Up to face" must ask for a pick, not re-emit the literal.
     this.faceSlot.seedKeep(state.toFaceKind === 'selector' ? state.toFaceLabel : null);
-    // A profile argument that is not a bare variable is a face selector
-    // (`e.endFaces()`, `select(…)`) — the sources query confirms it.
-    this.profileSlot.seedKeep(state.profileLabel, state.profileLabel !== null && !IDENTIFIER.test(state.profileLabel));
+    this.profileSlot.seedKeep(state.profileLabel);
     this.kind.openEdit({ surface: state.surface, op: state.op, profileText: state.profileLabel, profileTexts: state.profileLabels });
     this.shell.setTitle('Edit extrude');
     this.directionSelect.value = directionOf(state);
@@ -345,7 +343,7 @@ export class ExtrudePanel extends FeaturePanel {
    * Refresh the offered sketches after a re-render, keeping the current
    * choice when the same sketch is still offered (matched by kind + source
    * location — scene ids change every render). A choice that vanished falls
-   * back to the "Current: …" chip in edit mode, or to the pick prompt.
+   * back to the statement's own profile in edit mode, or to the pick prompt.
    */
   setOptions(options: SketchProfileOption[]): void {
     this.profileSlot.setOptions(options);
@@ -373,17 +371,27 @@ export class ExtrudePanel extends FeaturePanel {
   }
 
   /**
-   * The profile slot's picked-face chip (the service owns the entity); null
-   * drops it — back to the sketch it replaced, the statement's own profile
-   * (edit mode), or the prompt. No change event fires.
+   * The profile slot's picked-face chip (the service owns the entity, and
+   * says how it reads); null drops it — back to the sketch it replaced, the
+   * statement's own profile (edit mode), or the prompt. No change event fires.
    */
-  setProfileFace(label: string | null): void {
-    if (label === null) {
+  setProfileFace(chip: PickSlotChip | null): void {
+    if (chip === null) {
       this.profileSlot.clearFace();
     } else {
-      this.profileSlot.selectFace(label);
+      this.profileSlot.selectFace(chip);
     }
     this.syncControls();
+  }
+
+  /**
+   * Edit mode: how the statement's own profile and up-to-face target read —
+   * each the chip a pick of the same thing would wear, or null to show it
+   * as written.
+   */
+  setKeptChips(chips: { profile: PickSlotChip | null; toFace: PickSlotChip | null }): void {
+    this.profileSlot.setKeptChip(chips.profile);
+    this.faceSlot.setKeptChip(chips.toFace);
   }
 
   /**
@@ -454,11 +462,12 @@ export class ExtrudePanel extends FeaturePanel {
   }
 
   /**
-   * The face slot's picked chip (the service owns the entity); null clears
-   * it — back to the statement's own target (edit mode), else the prompt.
+   * The face slot's picked chip (the service owns the entity, and says how
+   * it reads); null clears it — back to the statement's own target (edit
+   * mode), else the prompt.
    */
-  setFaceChip(label: string | null): void {
-    this.faceSlot.setChip(label);
+  setFaceChip(chip: PickSlotChip | null): void {
+    this.faceSlot.setChip(chip);
   }
 
   /** The face slot's state, `keep` included (edit mode only). */
@@ -665,9 +674,6 @@ export class ExtrudePanel extends FeaturePanel {
     }
   }
 }
-
-/** A bare variable name — what a bound sketch profile reads as. */
-const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 
 /** The extrusion ends on a face, so it carries no distance of its own. */
 function isFaceBounded(direction: ExtrudeDirection): boolean {

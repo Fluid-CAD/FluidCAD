@@ -7,7 +7,7 @@ import { PickSlot, type PickSlotChip } from '../pick-slot';
 import { expandDoubleClick } from '../pick-expansion';
 import type { ExtraPickRow, ExtraRowHighlight } from './extra-pick-row';
 import type { ArmableControl } from './operand-row-panel';
-import { ENTITY_CHIP } from './operand-slot';
+import { PickChips } from './pick-chips';
 import { SCOPE_CHANNELS, type PickChannels, type PickOutcome } from './schema/schema-pickers';
 
 /** The faces of bodies alone: a row of faces takes no edge. */
@@ -45,12 +45,12 @@ const FLANGE_WORDS: EdgeRowWords = {
  * An edit opens on the statement's own edge argument, kept as written until
  * a pick changes it: the first pick starts from the edges the engine
  * resolved the argument to, as a list slot's does, and adds to them or takes
- * one off. With `keptAsPicks` the argument reads as a create's picks — one
- * `Edge` chip per edge it resolved to, the argument as written their
- * tooltip — and a chip's ✕ takes that edge off, the others then picks; an
- * argument that resolved to anything but edges and faces, or not yet, keeps
- * one "Current: …" chip, whose ✕ empties the row for edges picked afresh.
- * The picks die with the render that minted their ids.
+ * one off. The argument reads as a create's picks — one chip per edge it
+ * resolved to, the argument as written their tooltip — and a chip's ✕ takes
+ * that edge off, the others then picks; an argument that resolved to
+ * anything but edges and faces, or not yet, is one chip as written, whose ✕
+ * empties the row for edges picked afresh. The picks die with the render
+ * that minted their ids.
  *
  * With `facesOnly` the row takes faces of solids and nothing else — the
  * Unbend dialog's Bends, the curved faces of the bends to lay flat.
@@ -78,7 +78,7 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
   constructor(
     host: HTMLElement,
     private readonly words: EdgeRowWords = FLANGE_WORDS,
-    private readonly opts: { keptAsPicks?: boolean; facesOnly?: boolean } = {},
+    private readonly opts: { facesOnly?: boolean } = {},
   ) {
     this.rowRefusal = words.rowRefusal ?? 'is no edge — pick an edge of a wall in the viewport.';
     this.pickedNoun = words.pickedNoun ?? 'edges';
@@ -87,8 +87,8 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
     this.slot.onArm = () => this.onArm?.();
     this.slot.onRemove = (index) => {
       if (this.keeping) {
-        // A chip of an edge the argument resolved to takes that edge off; the "Current: …" chip, all of them.
-        const kept = this.keptAsChips();
+        // A chip of an edge the argument resolved to takes that edge off; the chip of an argument as written, all of it.
+        const kept = this.keptEntities();
         this.keeping = false;
         this.picked = kept.filter((_, at) => at !== index);
       } else {
@@ -134,7 +134,7 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
     this.render();
   }
 
-  /** Edit mode: the statement's own edge argument as a "Current: …" chip, nothing picked. */
+  /** Edit mode: the statement's own edge argument, kept as written, nothing picked. */
   seedKeep(text: string): void {
     this.picked = [];
     this.keepText = text;
@@ -294,25 +294,14 @@ export class FlangeEdgeRow implements ArmableControl, ExtraPickRow {
     return entities;
   }
 
-  /** The kept argument's edges as the chips show them: one each with `keptAsPicks`, none while it reads as one "Current: …" chip. */
-  private keptAsChips(): SelectedEntity[] {
-    return this.opts.keptAsPicks ? this.keptEntities() : [];
-  }
-
   private render(): void {
-    let chips: PickSlotChip[];
-    const kept = this.keeping ? this.keptAsChips() : [];
-    if (this.keeping && this.keepText !== null && kept.length > 0) {
-      const title = this.keepText;
-      chips = kept.map((entity, at) => ({ label: ENTITY_CHIP[entity.sub.type], title, badge: String(at + 1), removable: true }));
-    } else if (this.keeping && this.keepText !== null) {
-      chips = [{ label: `Current: ${this.keepText}`, title: this.keepText, badge: '●', removable: true }];
-    } else {
-      chips = this.picked.map((entity, at) => ({
-        label: ENTITY_CHIP[entity.sub.type],
-        badge: String(at + 1),
-        removable: true,
-      }));
+    const kept = this.keeping && this.keepText !== null ? this.keepText : null;
+    const chips = this.held().map((entity, at): PickSlotChip => {
+      const chip = PickChips.entity(entity, this.sceneObjects, { badge: String(at + 1), removable: true });
+      return kept === null ? chip : { ...chip, title: kept };
+    });
+    if (kept !== null && chips.length === 0) {
+      chips.push(PickChips.own(kept, null, { badge: '●', removable: true }));
     }
     this.slot.setChips(chips);
     this.slot.setPrompt(chips.length === 0 ? this.prompt : null);

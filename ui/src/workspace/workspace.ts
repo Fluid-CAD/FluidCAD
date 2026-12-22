@@ -54,6 +54,18 @@ export type WorkspaceCommandSpec = {
   iconSrc?: string;
   /** A button that stays pressed: `aria-pressed` follows {@link WorkspaceCommand.setPressed}. */
   toggle?: boolean;
+  /**
+   * Drawn hidden until the workspace shows it ({@link WorkspaceCommand.setHidden}):
+   * a button that is there only when the workspace has something for it,
+   * which never shows before the workspace has said.
+   */
+  hidden?: boolean;
+  /**
+   * The title bar shows {@link label} beside the icon: a package's button
+   * that declares one. The app's own buttons are icons alone, their label
+   * their name in Quick Find.
+   */
+  showLabel?: boolean;
   /** More words Quick Find finds it by. */
   keywords?: readonly string[];
   /** Keys that run it while the workspace is open (a letter chord or a modifier combo). */
@@ -66,6 +78,16 @@ export type WorkspaceSpec = {
   id: string;
   title: string;
   slot: WorkspaceSlot;
+  /**
+   * What a `split` workspace is open for (D5).
+   * - `model`, the default: the model files it was opened beside. Another
+   *   model on screen takes it away, its model back brings it back.
+   * - `project`: the project, whatever model is on screen. A scene change
+   *   never takes it away; {@link scenes} and {@link when} still close it
+   *   while the scene does not hold them, as for any workspace.
+   * Any other slot ignores it.
+   */
+  follows?: 'model' | 'project';
   /** The scenes it applies to; omitted, every scene. It closes on any other. */
   scenes?: readonly WorkspaceSceneKind[];
   /**
@@ -317,15 +339,24 @@ export interface WorkspaceOutputs {
    * Open the Export dialog on output `id` (`'flat-pattern'`), with `args`
    * its arguments as the output reads them (`{ part }`, plain JSON): the
    * output chosen, on the format picked if it writes it, else on its first.
-   * Does nothing on a page that lends no Export dialog.
+   * `input` is the data an output that takes input writes from (plain
+   * JSON, its `context.input`), which the dialog holds for this opening and
+   * sends with the export; an output that writes from its input alone is
+   * offered only when opened with one. Does nothing on a page that lends no
+   * Export dialog.
    */
-  open(id: string, args?: Record<string, unknown>): void;
+  open(id: string, args?: Record<string, unknown>, input?: unknown): void;
 }
 
 /** How the workspace is seated. */
 export type WorkspaceLayout = {
   /** Under the model rather than beside it. */
   stacked: boolean;
+  /**
+   * In the model's place: the user pressed the host's maximize button on a
+   * `split` workspace's title bar. False for any other slot.
+   */
+  maximized: boolean;
 };
 
 /** What a workspace is handed when it is mounted. */
@@ -355,7 +386,7 @@ export interface WorkspaceContext extends WorkspaceSurface {
   /** The files the engine writes from the scene, through the page's Export dialog. */
   readonly outputs: WorkspaceOutputs;
   readonly model: {
-    /** Light faces and edges of the model, in place of what this workspace lit before; none clears it. */
+    /** Light faces, edges and whole solids of the model, in place of what this workspace lit before; none clears it. */
     highlight(entries: readonly LiveHighlightEntry[]): void;
     /** Take the viewport's clicks until the session ends. */
     pick(request: WorkspacePickRequest): WorkspacePickSession;
@@ -381,7 +412,7 @@ export interface WorkspaceInstance {
   onShow?(args?: unknown): void;
   /** The workspace left the screen. */
   onHide?(): void;
-  /** The workspace was seated: side by side or stacked. Its size follows a frame later ({@link onResized}). */
+  /** The workspace was seated: side by side or stacked, maximized or not. Its size follows a frame later ({@link onResized}). */
   onLayout?(layout: WorkspaceLayout): void;
   /** The workspace has its new size. */
   onResized?(): void;

@@ -79,7 +79,7 @@ describe('a loop chain in the pick set', () => {
   it('reads as connected faces when it holds faces', () => {
     const picks = new PickSelection();
     picks.addChain(face(1), [face(1), face(2)], 'loop');
-    expect(picks.chipRows()).toEqual([{ label: 'Connected faces (2 faces)', members: [face(1), face(2)] }]);
+    expect(picks.chipRows()).toEqual([{ label: 'Connected faces (2 faces)', members: [face(1), face(2)], chain: true }]);
   });
 
   it('goes whole when one of its members is clicked off, as a tangent chain does', () => {

@@ -21,6 +21,12 @@ let currentFileName: string;
 // Tangent fixtures: what resolveContactPick / synthesizeApplyFeature answer.
 let contactPickResult: any;
 let synthesizeResult: any;
+// Picked-side fixtures: what resolveMatePick / suggestConnectorFrames answer,
+// whether the kernel answers them at all, and the options each synthesis took.
+let matePickResult: any;
+let framesResult: any;
+let matePicks: boolean;
+let synthesisOptions: any[];
 
 const ASSEMBLY_CODE = [
   `import { insert, mate } from 'fluidcad/core';`,
@@ -41,7 +47,13 @@ const fakeServer = {
   getCurrentFileName: () => currentFileName,
   getParamDefinitions: () => [],
   resolveContactPick: () => contactPickResult,
-  synthesizeApplyFeature: () => synthesizeResult,
+  synthesizeApplyFeature: (_refs: unknown, _feature: unknown, _value: unknown, _chains: unknown, options: unknown) => {
+    synthesisOptions.push(options);
+    return synthesizeResult;
+  },
+  hasMatePicks: () => matePicks,
+  resolveMatePick: () => matePickResult,
+  suggestConnectorFrames: () => framesResult,
 };
 
 async function postMate(body: unknown): Promise<{ status: number; body: any }> {
@@ -115,6 +127,10 @@ describe('assembly-mate route', () => {
     currentFileName = '/ws/m.assembly.js';
     contactPickResult = null;
     synthesizeResult = null;
+    matePickResult = null;
+    framesResult = null;
+    matePicks = true;
+    synthesisOptions = [];
   });
 
   it('rejects a malformed body', async () => {
@@ -651,6 +667,304 @@ describe('assembly-mate route', () => {
         body: JSON.stringify({ pick: { shapeId: 's1', sub: { type: 'face', index: 0 } } }),
       });
       expect(badRes.status).toBe(422);
+    });
+  });
+
+  // A side picked on the model where no connector stands: Apply takes the
+  // connector already on the anchor, or makes one — in the part's own file
+  // for a part of the project, on the definition in the assembly file for a
+  // part the project cannot edit.
+  describe('picked connector sides', () => {
+    const TOP_FACE = { shapeId: 's1', sub: { type: 'face', index: 2 } };
+    const FRAME = {
+      origin: { x: 0, y: 0, z: 10 }, xDirection: { x: 1, y: 0, z: 0 },
+      yDirection: { x: 0, y: 1, z: 0 }, normal: { x: 0, y: 0, z: 1 },
+    };
+    const anchors = (existing?: { name: string; slot?: number }) => ({
+      ok: true,
+      inPart: true,
+      defaultName: 'c1',
+      filePath: '/ws/arm.part.js',
+      anchors: [{ anchor: { kind: 'center' }, suffix: '.center()', frame: FRAME, hoverPoint: FRAME.origin, ...(existing ? { existing } : {}) }],
+    });
+    const armPart = (extra: Record<string, unknown> = {}) => ({
+      ok: true,
+      part: {
+        partName: 'Arm', filePath: '/ws/arm.part.js', line: 3, column: 0,
+        connectorNames: ['hinge'], generated: false, foreignUnit: false, ...extra,
+      },
+    });
+    const pickedBody = (side: Record<string, unknown> = {}) => ({
+      filePath: '/ws/m.assembly.js',
+      create: {
+        type: 'fastened',
+        connectorA: { instanceLine: 5, pick: TOP_FACE, anchor: { kind: 'center' }, ...side },
+        connectorB: { instanceLine: 6, connectorName: 'slot' },
+      },
+    });
+    const untilMate = async (): Promise<any> => {
+      for (let i = 0; i < 100; i++) {
+        const found = relayed.find(m => m.spec.assemblyMate);
+        if (found) {
+          return found;
+        }
+        await new Promise(r => setTimeout(r, 5));
+      }
+      throw new Error('no mate spec was relayed');
+    };
+
+    it('takes the connector already standing on the anchor and writes nothing else', async () => {
+      matePickResult = armPart();
+      framesResult = anchors({ name: 'hinge' });
+      const applied = postMate(pickedBody());
+      const msg = await untilRelayed();
+      expect(msg.spec.assemblyMate.create.connectorA).toEqual({ instanceLine: 5, connectorName: 'hinge' });
+      expect(msg.spec.assemblyMate.connectorCreates).toBeUndefined();
+      expect(synthesisOptions).toEqual([]);
+      const trip = await postRoundTrip(ASSEMBLY_CODE, msg.spec);
+      expect(trip.body.newCode).toContain(`mate('fastened', arm1.connectors.hinge, base1.connectors.slot);`);
+      expect((await applied).status).toBe(200);
+    });
+
+    it('takes a copy standing on the anchor by its slot', async () => {
+      matePickResult = armPart();
+      framesResult = anchors({ name: 'hinge', slot: 3 });
+      const applied = postMate(pickedBody());
+      const msg = await untilRelayed();
+      const trip = await postRoundTrip(ASSEMBLY_CODE, msg.spec);
+      expect(trip.body.newCode).toContain(`mate('fastened', arm1.connectors.hinge.instance(3), base1.connectors.slot);`);
+      expect((await applied).status).toBe(200);
+    });
+
+    it("writes an implicit connector into another file's part before the mate", async () => {
+      matePickResult = armPart({ connectorNames: ['hinge', 'c1'] });
+      framesResult = anchors();
+      synthesizeResult = {
+        ok: true,
+        args: 'e.endFaces(0).center()',
+        spec: {
+          feature: 'connector',
+          filePath: '/ws/arm.part.js',
+          connector: { name: 'c2', part: { line: 3, column: 24 }, anchor: { kind: 'center' } },
+          producers: [{ line: 4, column: 2, featureType: 'extrude', nameHint: 'e', bind: true }],
+          parts: [{ producer: 0, accessor: 'endFaces', indices: [0], filterArgs: null }],
+          imports: [],
+        },
+      };
+      const applied = postMate(pickedBody());
+      // First relay: the part-file connector, named past the names taken.
+      const connectorMsg = await untilRelayed();
+      expect(connectorMsg.spec.feature).toBe('connector');
+      expect(connectorMsg.spec.filePath).toBe('/ws/arm.part.js');
+      expect(connectorMsg.spec.connector).toMatchObject({ name: 'c2', implicit: true });
+      const partCode = [
+        `import { part, sketch, extrude } from 'fluidcad/core';`,
+        ``,
+        `export const arm = () => part('Arm', () => {`,
+        `  const e = extrude(10)`,
+        `});`,
+      ].join('\n');
+      const partTrip = await postRoundTrip(partCode, connectorMsg.spec);
+      expect(partTrip.body.error).toBeUndefined();
+      expect(partTrip.body.newCode).toContain(`connector('c2', e.endFaces(0).center()).implicit()`);
+      // Second relay: the mate, naming the connector just made.
+      const mateMsg = await untilMate();
+      expect(mateMsg.spec.assemblyMate.create.connectorA).toEqual({ instanceLine: 5, connectorName: 'c2' });
+      const mateTrip = await postRoundTrip(ASSEMBLY_CODE, mateMsg.spec);
+      expect(mateTrip.body.newCode).toContain(`mate('fastened', arm1.connectors.c2, base1.connectors.slot);`);
+      const { status, body } = await applied;
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ success: true });
+    });
+
+    it('names the part-file connector when its write fails', async () => {
+      matePickResult = armPart();
+      framesResult = anchors();
+      synthesizeResult = {
+        ok: true,
+        args: 'e.endFaces(0).center()',
+        spec: {
+          feature: 'connector',
+          filePath: '/ws/arm.part.js',
+          connector: { name: 'c1', part: { line: 3, column: 24 }, anchor: { kind: 'center' } },
+          producers: [{ line: 4, column: 2, featureType: 'extrude', nameHint: 'e', bind: true }],
+          parts: [{ producer: 0, accessor: 'endFaces', indices: [0], filterArgs: null }],
+          imports: [],
+        },
+      };
+      const applied = postMate(pickedBody());
+      const connectorMsg = await untilRelayed();
+      const failed = await postRoundTrip(`const nothing = 1;\n`, connectorMsg.spec);
+      expect(failed.body.error).toBeDefined();
+      const { status, body } = await applied;
+      expect(status).toBe(422);
+      expect(body.reason).toContain(`connector 'c1'`);
+      expect(body.reason).toContain('arm.part.js');
+      expect(relayed.some(m => m.spec.assemblyMate)).toBe(false);
+    });
+
+    // A package's part inserted by name, as a project imports one.
+    const NAMED_ASSEMBLY = [
+      `import { insert, mate } from 'fluidcad/core';`,
+      `import { bearing } from '@acme/bearings';`,
+      `import { base } from './base.part.js';`,
+      ``,
+      `const b1 = insert(bearing);`,
+      `const base1 = insert(base).grounded();`,
+      `const b2 = insert(bearing, { Bore: 12 });`,
+      ``,
+    ].join('\n');
+    const declaredSynthesis = () => ({
+      ok: true,
+      args: `select(face().planar().onPlane('xy', 10)).center()`,
+      spec: { feature: 'connector', filePath: '/lib/@acme/bearings/1.0.0/parts/bearing.part.js', producers: [], parts: [], imports: [] },
+    });
+
+    it('declares the connector in the assembly file for a part it cannot edit', async () => {
+      currentCode = NAMED_ASSEMBLY;
+      matePickResult = armPart({ partName: 'Bearing', generated: true, connectorNames: [] });
+      framesResult = anchors();
+      synthesizeResult = declaredSynthesis();
+      const applied = postMate(pickedBody());
+      const msg = await untilRelayed();
+      // One relay only, to the assembly file: the declaration rides the mate.
+      expect(msg.spec.filePath).toBe('/ws/m.assembly.js');
+      expect(msg.spec.assemblyMate.connectorCreates).toHaveLength(1);
+      expect(msg.spec.assemblyMate.connectorCreates[0].declaredConnector).toEqual({
+        insertLine: 5,
+        name: 'c1',
+        source: `select(face().planar().onPlane('xy', 10)).center()`,
+      });
+      // The selector was asked for with no statement bindable.
+      expect(synthesisOptions).toHaveLength(1);
+      expect(synthesisOptions[0].bindable({ line: 4 })).toBe(false);
+
+      const trip = await postRoundTrip(NAMED_ASSEMBLY, msg.spec);
+      expect(trip.body.error).toBeUndefined();
+      const lines: string[] = trip.body.newCode.split('\n');
+      const declared = lines.indexOf(`connector(bearing, 'c1', () => select(face().planar().onPlane('xy', 10)).center()).implicit();`);
+      const firstInsert = lines.indexOf(`const b1 = insert(bearing);`);
+      // Before the part's first insert, and the mate names it on the instance.
+      expect(declared).toBeGreaterThan(-1);
+      expect(firstInsert).toBe(declared + 1);
+      expect(trip.body.newCode).toContain(`mate('fastened', b1.connectors.c1, base1.connectors.slot);`);
+      // Everything the statement calls is imported.
+      expect(lines[0]).toContain('connector');
+      expect(lines[0]).toContain('select');
+      expect(trip.body.newCode).toContain(`from 'fluidcad/filters'`);
+      expect((await applied).status).toBe(200);
+    });
+
+    it('declares before the first insert of the definition, whichever instance was picked', async () => {
+      currentCode = NAMED_ASSEMBLY;
+      matePickResult = armPart({ partName: 'Bearing', generated: true, connectorNames: [] });
+      framesResult = anchors();
+      synthesizeResult = declaredSynthesis();
+      const applied = postMate(pickedBody({ instanceLine: 7 }));
+      const msg = await untilRelayed();
+      const trip = await postRoundTrip(NAMED_ASSEMBLY, msg.spec);
+      expect(trip.body.error).toBeUndefined();
+      const lines: string[] = trip.body.newCode.split('\n');
+      const declared = lines.findIndex(line => line.startsWith(`connector(bearing, 'c1'`));
+      expect(lines[declared + 1]).toBe(`const b1 = insert(bearing);`);
+      expect(trip.body.newCode).toContain(`mate('fastened', b2.connectors.c1, base1.connectors.slot);`);
+      expect((await applied).status).toBe(200);
+    });
+
+    it('shares one declaration between two sides picking the same anchor of one part', async () => {
+      currentCode = NAMED_ASSEMBLY;
+      matePickResult = armPart({ partName: 'Bearing', generated: true, connectorNames: [] });
+      framesResult = anchors();
+      synthesizeResult = declaredSynthesis();
+      const applied = postMate({
+        filePath: '/ws/m.assembly.js',
+        create: {
+          type: 'fastened',
+          connectorA: { instanceLine: 5, pick: TOP_FACE, anchor: { kind: 'center' } },
+          connectorB: { instanceLine: 7, pick: TOP_FACE, anchor: { kind: 'center' } },
+        },
+      });
+      const msg = await untilRelayed();
+      expect(msg.spec.assemblyMate.connectorCreates).toHaveLength(1);
+      const trip = await postRoundTrip(NAMED_ASSEMBLY, msg.spec);
+      expect(trip.body.error).toBeUndefined();
+      expect(trip.body.newCode.match(/connector\(bearing, /g)).toHaveLength(1);
+      expect(trip.body.newCode).toContain(`mate('fastened', b1.connectors.c1, b2.connectors.c1);`);
+      expect((await applied).status).toBe(200);
+    });
+
+    it('refuses to declare on a part that is inserted by a call, not by name', async () => {
+      // ASSEMBLY_CODE inserts `arm()`: there is no definition to name.
+      matePickResult = armPart({ generated: true });
+      framesResult = anchors();
+      synthesizeResult = declaredSynthesis();
+      const { status, body } = await postMate(pickedBody());
+      expect(status).toBe(422);
+      expect(body.reason).toContain('not inserted by name');
+      expect(relayed).toEqual([]);
+    });
+
+    it('refuses a part no selector names without its own statements', async () => {
+      matePickResult = armPart({ generated: true });
+      framesResult = anchors();
+      synthesizeResult = {
+        ok: true,
+        args: `select(face().onPlane({{r0}})).center()`,
+        spec: { feature: 'connector', filePath: '/ws/arm.part.js', producers: [], parts: [], imports: [] },
+      };
+      const { status, body } = await postMate(pickedBody());
+      expect(status).toBe(422);
+      expect(body.reason).toContain("without the part's own statements");
+      expect(relayed).toEqual([]);
+    });
+
+    it('refuses a read-only part reached through a sub-assembly, a replica, or another unit', async () => {
+      framesResult = anchors();
+      matePickResult = armPart({ generated: true });
+      const nested = await postMate(pickedBody({ viaParts: [{ keys: ['arm'] }] }));
+      expect(nested.status).toBe(422);
+      expect(nested.body.reason).toContain('inserted by a sub-assembly');
+
+      const replica = await postMate(pickedBody({ replicaRow: 1 }));
+      expect(replica.status).toBe(422);
+      expect(replica.body.reason).toContain('replicate()');
+
+      matePickResult = armPart({ generated: true, foreignUnit: true });
+      const foreign = await postMate(pickedBody());
+      expect(foreign.status).toBe(422);
+      expect(foreign.body.reason).toContain('another unit');
+      expect(relayed).toEqual([]);
+    });
+
+    it('refuses when the kernel predates picked connectors, or the pick resolves to no part', async () => {
+      matePicks = false;
+      const old = await postMate(pickedBody());
+      expect(old.status).toBe(422);
+      expect(old.body.reason).toContain('predates mate connectors picked on the model');
+
+      matePicks = true;
+      matePickResult = { ok: false, reason: 'the picked geometry lies outside any part()' };
+      const outside = await postMate(pickedBody());
+      expect(outside.status).toBe(422);
+      expect(outside.body.reason).toContain('outside any part()');
+      expect(relayed).toEqual([]);
+    });
+
+    it('rejects a picked side with a bad anchor, or on a tangent mate', async () => {
+      const offset = await postMate(pickedBody({ anchor: { kind: 'offset', mode: 'relative', value: 0.3 } }));
+      expect(offset.status).toBe(400);
+      const none = await postMate(pickedBody({ anchor: undefined }));
+      expect(none.status).toBe(400);
+      const tangent = await postMate({
+        filePath: '/ws/m.assembly.js',
+        create: {
+          type: 'tangent',
+          connectorA: { instanceLine: 5, pick: TOP_FACE, anchor: { kind: 'center' } },
+          connectorB: { instanceLine: 6, pick: TOP_FACE, anchor: { kind: 'center' } },
+        },
+      });
+      expect(tangent.status).toBe(400);
+      expect(relayed).toEqual([]);
     });
   });
 

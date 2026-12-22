@@ -107,6 +107,16 @@ export class FeatureEditDispatcher {
   }
 
   /**
+   * Whether `file` belongs to an installed package (K8) — a file no edit
+   * may be sent to. For a route that writes somewhere else instead of
+   * refusing: a mate's connector on a package's part is declared in the
+   * assembly file.
+   */
+  isReadOnly(file: string | null | undefined): boolean {
+    return (this.packages?.ownerOf(file) ?? null) !== null;
+  }
+
+  /**
    * Answer 403 when one of `files` belongs to an installed package (K8),
    * for a route that must refuse before its first side effect; true when
    * it did. Every dispatch checks its own spec anyway.

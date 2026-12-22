@@ -12,6 +12,17 @@ const ARROW_BASE =
   'btn btn-circle btn-sm absolute top-1/2 -translate-y-1/2 z-10 '
   + 'bg-base-300 border border-base-content/20 text-base-content/80 shadow-lg';
 
+export interface ToolbarScrollerOptions {
+  /** What the arrows' accessible names say they scroll. Default: `tools`. */
+  noun?: string;
+  /**
+   * Arrows against the very ends of the bar instead of a step in from them,
+   * for a bar with no padding of its own: any step in would leave a sliver of
+   * the scrolled content showing past the arrow.
+   */
+  flush?: boolean;
+}
+
 /**
  * Horizontal scrolling for the {@link Navbar}. The tool groups sit on a track
  * inside a clipped viewport, and two arrows float over the ends of the bar,
@@ -42,7 +53,7 @@ export class ToolbarScroller {
   /** Resolves the item to bring into view on the next measure, if it sits outside the viewport. */
   private pendingReveal: (() => HTMLElement | null) | null = null;
 
-  constructor(bar: HTMLElement) {
+  constructor(bar: HTMLElement, options: ToolbarScrollerOptions = {}) {
     this.viewport = document.createElement('div');
     this.viewport.className = 'flex-1 min-w-0 overflow-x-clip overflow-y-visible';
 
@@ -54,8 +65,8 @@ export class ToolbarScroller {
     this.viewport.appendChild(this.track);
     bar.appendChild(this.viewport);
 
-    this.prevArrow = this.addArrow(bar, -1);
-    this.nextArrow = this.addArrow(bar, 1);
+    this.prevArrow = this.addArrow(bar, -1, options);
+    this.nextArrow = this.addArrow(bar, 1, options);
 
     bar.addEventListener('wheel', this.onWheel, { passive: false });
     // Both sides of the comparison move on their own: the viewport with the
@@ -93,11 +104,16 @@ export class ToolbarScroller {
     this.scheduleMeasure();
   }
 
-  private addArrow(bar: HTMLElement, direction: -1 | 1): HTMLButtonElement {
+  private addArrow(
+    bar: HTMLElement,
+    direction: -1 | 1,
+    { noun = 'tools', flush = false }: ToolbarScrollerOptions,
+  ): HTMLButtonElement {
     const back = direction < 0;
     const arrow = document.createElement('button');
-    arrow.className = `${ARROW_BASE} ${back ? 'left-1' : 'right-1'} hidden`;
-    arrow.setAttribute('aria-label', back ? 'Scroll tools left' : 'Scroll tools right');
+    const edge = flush ? (back ? 'left-0' : 'right-0') : (back ? 'left-1' : 'right-1');
+    arrow.className = `${ARROW_BASE} ${edge} hidden`;
+    arrow.setAttribute('aria-label', `Scroll ${noun} ${back ? 'left' : 'right'}`);
     arrow.innerHTML = `<span class="[&>svg]:size-4">${back ? ICON_SCROLL_LEFT : ICON_SCROLL_RIGHT}</span>`;
     arrow.addEventListener('click', () => this.page(direction));
     bar.appendChild(arrow);

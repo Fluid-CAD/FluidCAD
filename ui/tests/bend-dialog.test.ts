@@ -335,7 +335,7 @@ describe('the Bend dialog — picks and requests', () => {
     expect(rig.service.handleSketchPick('fold-wire')).toBe(true);
     rig.click(edge(3));
     expect(rig.service.handleTimelinePick(rowOf('ix'))).toBe(true);
-    expect(rig.chips()).toEqual(['Line · Sketch', 'Picked edge', 'Intersection 1']);
+    expect(rig.chips()).toEqual(['Line · Sketch 2', 'Edge · Tab 1', 'Intersection 1']);
     rig.click(face(2));
     expect(rig.chips()).toHaveLength(3);
 
@@ -553,7 +553,7 @@ describe('editing a bend', () => {
     const rig = await openEdit();
     expect(rig.panel().textContent).toContain('Edit bend');
     // The line as the engine resolved it, named as a pick of it is; as written, its tooltip.
-    expect(rig.chips()).toEqual(['Line · Sketch']);
+    expect(rig.chips()).toEqual(['Line · Sketch 2']);
     expect(titles(rig)).toEqual(['marks.geometries.fold']);
     expect(rig.input('angle').value).toBe('60');
     expect(rig.el<HTMLInputElement>('flip').checked).toBe(true);
@@ -586,11 +586,11 @@ describe('editing a bend', () => {
     await vi.advanceTimersByTimeAsync(0);
     rig.service.handleSceneRendered(objects, 4, true);
     await preview();
-    expect(rig.chips()).toEqual(['Line · Sketch', 'Line · Sketch']);
+    expect(rig.chips()).toEqual(['Line · Sketch 2', 'Line · Sketch 2']);
     expect(titles(rig)).toEqual(texts);
 
     rig.remove(1);
-    expect(rig.chips()).toEqual(['Line · Sketch']);
+    expect(rig.chips()).toEqual(['Line · Sketch 2']);
     expect(titles(rig)).toEqual(['marks.geometries.fold']);
     await rig.apply();
     // The line left is written back as the statement has it, by its place.
@@ -646,7 +646,7 @@ describe('editing a bend', () => {
     expect(dialog.id).toBe('bend');
     dialog.enterEdit!(TARGET, PARSED, INFO, rowOf('bd'));
     expect(rig.service.isEditing).toBe(true);
-    expect(rig.chips()).toEqual(['Current: marks.geometries.fold']);
+    expect(rig.chips()).toEqual(['marks.geometries.fold']);
 
     const REASON = 'bend() takes the line, or a list of lines, as its one argument — edit it in the source';
     server.routes.set('api/feature/parse', () => ({ error: REASON }));

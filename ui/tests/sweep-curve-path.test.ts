@@ -135,7 +135,7 @@ describe('Sweep — a curve object as the path', () => {
   it('a click on an edge of a solid is a path edge pick', async () => {
     const { service, pathChips, edge, sentPath } = mount();
     edge('block-solid', 4);
-    expect(pathChips()).toEqual(['Edge']);
+    expect(pathChips()).toEqual(['Edge · Extrude 1']);
     expect(await sentPath()).toEqual({
       kind: 'edges',
       entities: [{ shapeId: 'block-solid', sub: { type: 'edge', index: 4 } }],

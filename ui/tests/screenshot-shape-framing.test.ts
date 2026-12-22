@@ -254,4 +254,12 @@ describe('ScreenshotShapeFraming', () => {
     expect(() => ScreenshotShapeFraming.measure(scene, { shapes: ['lower', 'gone', 'conn'] }))
       .toThrow('fitTo.shapes: nothing is drawn on the page for "gone", "conn", so there is nothing to frame.');
   });
+
+  it('keeps, in their order, the ids the page draws something for: a solid, an instance, a shape inside an instance; a meta-only match is not one', () => {
+    const { scene } = buildScene();
+    expect(ScreenshotShapeFraming.drawn(scene, ['gone', 'inst-1', 'conn', 'upper', 'ell', 'lower'])).toEqual(['inst-1', 'upper', 'ell', 'lower']);
+    expect(ScreenshotShapeFraming.drawn(scene, ['gone', 'conn'])).toEqual([]);
+    // What it keeps, measure frames without refusing.
+    expect(() => ScreenshotShapeFraming.measure(scene, { shapes: ScreenshotShapeFraming.drawn(scene, ['gone', 'lower']) })).not.toThrow();
+  });
 });

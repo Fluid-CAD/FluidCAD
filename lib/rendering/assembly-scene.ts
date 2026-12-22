@@ -3,6 +3,7 @@ import { Part } from "../features/part.js";
 import type { GeneratedValues } from "../features/part.js";
 import { Connector } from "../features/connector.js";
 import { ConnectorCopy } from "../features/connector-copy.js";
+import type { DefinitionConnector } from "../features/definition-connector.js";
 import { Exposed } from "../features/exposed.js";
 import { SceneObject, SourceLocation } from "../common/scene-object.js";
 import type { ParamDefinition, ParamOverrides, ParamVal } from "../param-registry.js";
@@ -566,6 +567,29 @@ export class AssemblyScene extends Scene {
   /** The assembly's own connectors, copies included, in statement order. */
   getAssemblyConnectors(): Connector[] {
     return this._connectors;
+  }
+
+  /**
+   * Connectors this assembly declares on part definitions it inserts
+   * (`connector(definition, 'name', …)`), by definition, in statement
+   * order. Keyed by the definition object: every variant of it built into
+   * this scene takes them.
+   */
+  private _declaredConnectors = new Map<object, DefinitionConnector[]>();
+
+  /** Record a connector the assembly declares on `definition` — see {@link declaredConnectorsOf}. */
+  declareConnector(definition: object, connector: DefinitionConnector): void {
+    const declared = this._declaredConnectors.get(definition);
+    if (declared) {
+      declared.push(connector);
+    } else {
+      this._declaredConnectors.set(definition, [connector]);
+    }
+  }
+
+  /** The connectors this assembly declared on `definition`, in statement order. */
+  declaredConnectorsOf(definition: object): readonly DefinitionConnector[] {
+    return this._declaredConnectors.get(definition) ?? [];
   }
 
   /**

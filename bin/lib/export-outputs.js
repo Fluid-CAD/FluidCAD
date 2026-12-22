@@ -22,7 +22,10 @@ export const FLAT_MANIFEST_OUTPUT = 'flat-manifest';
  * file, the output and its options. Any other flag of a format's command is
  * a view, a selection or a mesh setting, and is refused.
  */
-const OUTPUT_KEYS = ['project', 'workspace', 'entry', 'out', 'port', 'timeout', 'listOutputs', 'output', 'option', 'flat', 'layer', 'bendLines', 'manifest', 'slabs'];
+const OUTPUT_KEYS = ['project', 'workspace', 'entry', 'out', 'port', 'timeout', 'listOutputs', 'output', 'option', 'input', 'flat', 'layer', 'bendLines', 'manifest', 'slabs'];
+
+/** The longest input an output takes, as JSON in UTF-8 bytes: what the export route takes (`OutputRequests.MAX_INPUT_BYTES`). */
+export const MAX_INPUT_BYTES = 1024 * 1024;
 
 /** The outputs `--slabs` goes with: those written from the flat patterns, which take it as their `slabs` argument. */
 const SLAB_OUTPUTS = [FLAT_PATTERN_OUTPUT, FLAT_MANIFEST_OUTPUT];
@@ -57,6 +60,8 @@ Outputs (--output):
   with its formats and options. --output <id> writes one in this format,
   and --option name=value sets one of its options (repeatable):
     ${example}
+  An output that takes input writes from the data a workspace's page
+  computed: --input <file.json> hands it that data, as a page would.
   A view's flags (--plane, --shapes, …) do not apply to an output.`;
 }
 
@@ -79,10 +84,15 @@ const OFF = ['off', 'false', 'no'];
  * manifest beside their files (`manifest: true`), and so goes with the
  * flat pattern only. `--slabs` asks for the plain slabs too — flat plates
  * no sheet metal tool built — (`slabs: true`), and goes with the flat
- * pattern and its manifest: it is their argument of that name.
+ * pattern and its manifest: it is their argument of that name. `--input
+ * <file.json>` names the file of data an output that takes input writes
+ * from (`inputPath`), read with {@link readOutputInput}.
  */
 export function readOutputFlags(opts, format, given = []) {
   const output = outputIdOf(opts);
+  if (opts.input !== undefined && (typeof opts.input !== 'string' || opts.input.trim() === '')) {
+    throw new Error('--input needs a JSON file: the data an output that takes input writes from, e.g. --input quote.json.');
+  }
   const manifest = opts.manifest === true;
   if (manifest && output !== FLAT_PATTERN_OUTPUT) {
     throw new Error(`--manifest writes the flat patterns' manifest beside their files: it goes with --flat (--output ${FLAT_PATTERN_OUTPUT}). For the manifest alone: fluidcad export json --output ${FLAT_MANIFEST_OUTPUT}.`);
@@ -126,7 +136,30 @@ export function readOutputFlags(opts, format, given = []) {
     }
     settings.push({ name, text: text.slice(at + 1), flag: `--option ${text}` });
   }
-  return { output, format, layers: [...(opts.layer ?? [])], settings, manifest, slabs };
+  return {
+    output, format, layers: [...(opts.layer ?? [])], settings, manifest, slabs,
+    ...(opts.input !== undefined ? { inputPath: opts.input } : {}),
+  };
+}
+
+/**
+ * The input `--input <path>` hands an output, from the file's `text`: any
+ * JSON, at most {@link MAX_INPUT_BYTES} once written as JSON, as the
+ * export route measures it. Text that is no JSON, or too long, is refused
+ * naming the file.
+ */
+export function readOutputInput(text, path) {
+  let input;
+  try {
+    input = JSON.parse(text);
+  } catch (err) {
+    throw new Error(`--input ${path} is not JSON: ${err?.message ?? err}`);
+  }
+  const bytes = Buffer.byteLength(JSON.stringify(input), 'utf8');
+  if (bytes > MAX_INPUT_BYTES) {
+    throw new Error(`--input ${path} is ${bytes} bytes as JSON: an output's input is at most ${MAX_INPUT_BYTES} bytes (1 MiB).`);
+  }
+  return input;
 }
 
 /** The output the flags name: `--output`, or `--flat` for the flat pattern; the two together name the same one or are refused. */
@@ -260,15 +293,16 @@ export function optionValue(name, spec, text, flag = `--option ${name}=${String(
 
 /**
  * The request `POST /api/export` takes for one run of an output:
- * `{ output, format, args, options }`, `args` and `options` left out when
- * empty.
+ * `{ output, format, args, options, input }`, `args` and `options` left out
+ * when empty, `input` when none was given.
  */
-export function outputExportBody(output, format, options = {}, args = undefined) {
+export function outputExportBody(output, format, options = {}, args = undefined, input = undefined) {
   return {
     output,
     format,
     ...(args !== undefined && Object.keys(args).length > 0 ? { args } : {}),
     ...(Object.keys(options).length > 0 ? { options } : {}),
+    ...(input !== undefined ? { input } : {}),
   };
 }
 
@@ -339,6 +373,11 @@ export function formatOutputList(outputs, format = null) {
       lines.push(`    ${output.description}`);
     }
     lines.push(`    Formats: ${output.formats.join(', ')}. Written from ${scenesOf(output.scenes)}.`);
+    if (output.input === true) {
+      lines.push(output.from === undefined
+        ? '    Takes input, all it writes from: --input <file.json>, the data a workspace\'s page hands it.'
+        : '    Takes input: --input <file.json>, the data a workspace\'s page hands it.');
+    }
     const names = Object.keys(output.options ?? {});
     if (names.length > 0) {
       lines.push('    Options:');
@@ -348,7 +387,7 @@ export function formatOutputList(outputs, format = null) {
       }
     }
   }
-  lines.push('', 'Write one with: fluidcad export <format> --output <id> [--option name=value ...]');
+  lines.push('', 'Write one with: fluidcad export <format> --output <id> [--option name=value ...] [--input <file.json>]');
   return lines.join('\n');
 }
 

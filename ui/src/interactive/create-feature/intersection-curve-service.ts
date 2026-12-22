@@ -36,7 +36,7 @@ type IntersectionWires = {
  *
  * A timeline double-click reopens it over an existing statement: the view
  * rolls back to just before it, each row opens on the statement's own
- * argument as "Current: …" chips, and Apply rewrites only the row that was
+ * argument as kept chips, and Apply rewrites only the row that was
  * re-picked — a row left alone (a `plane()` the dialog cannot pick among
  * them) is written back as it was. The rows, the gestures, editing and the
  * preview are the operand-row dialogs' ({@link OperandRowService}); the

@@ -106,6 +106,26 @@ describe("outputs", () => {
       .toThrow("option 'layers': 'table' must be a layer table");
   });
 
+  it("takes input with input: true, and may then leave 'from' out; refuses an output with neither, and an input that is not true", () => {
+    const { provider } = counting("test-input-define");
+    const write = () => ({ files: [] });
+    const base = { id: 'test-in', title: 'Test', formats: ['json'], write };
+    expect(() => defineOutput(base as any)).toThrow("output 'test-in': 'from' must be the provider it writes from, as defineProvider({ id, compute }) makes it; only an output with input: true may leave it out");
+    expect(() => defineOutput({ ...base, input: 'yes' } as any)).toThrow("output 'test-in': 'input' must be true, to take the data a request hands it, or left out");
+    expect(() => defineOutput({ ...base, input: false } as any)).toThrow("'input' must be true");
+    expect(() => defineOutput({ ...base, from: { id: 'x' }, input: true } as any)).toThrow("'from' must be the provider it writes from");
+
+    const alone = defineOutput({ ...base, input: true });
+    expect(alone.from).toBeNull();
+    expect(alone.takesInput).toBe(true);
+    expect(alone.snapshot()).toEqual({ id: 'test-in', title: 'Test', formats: ['json'], input: true, options: {}, scenes: ['part', 'assembly'] });
+    const both = defineOutput({ ...base, from: provider, input: true });
+    expect(both.snapshot()).toMatchObject({ from: 'test-input-define', input: true });
+    const plain = defineOutput({ ...base, from: provider });
+    expect(plain.takesInput).toBe(false);
+    expect('input' in plain.snapshot()).toBe(false);
+  });
+
   it("lists every output as plain data, by id: typed-in options as a feature's snapshot lists them, a layer table as its rows", () => {
     const { provider } = counting("test-list");
     registered(provider);
@@ -188,6 +208,50 @@ describe("outputs", () => {
     // A new render computes again.
     Outputs.run(renderBox(12), 'mm', 'test-run', { format: 'txt', args: { n: 3 }, baseName: 'box' });
     expect(compute).toHaveBeenCalledTimes(3);
+  });
+
+  it("hands an output that takes input the request's input as context.input, fresh for every run; one without a provider gets no data", () => {
+    const { provider, compute } = counting("test-input-run");
+    registered(provider);
+    const alone = vi.fn((data: unknown, _options: unknown, format: string, context: { input?: unknown; baseName: string }) => ({
+      files: [{ fileName: `${context.baseName}-cuts.${format}`, data: JSON.stringify({ data: data ?? null, input: context.input ?? null }), mime: 'text/csv' }],
+    }));
+    registered(defineOutput({ id: 'test-cut-list', title: 'Cut list', formats: ['csv'], input: true, write: alone }));
+    const { output: both, write: bothWrite } = echo('test-input-both', provider, { input: true });
+    registered(both);
+    const scene = renderBox(10);
+
+    const first = Outputs.run(scene, 'mm', 'test-cut-list', { format: 'csv', input: { rows: [['Shelf', 600, 2]] }, baseName: 'desk' });
+    expect(first.files[0].fileName).toBe('desk-cuts.csv');
+    expect(JSON.parse(first.files[0].data as string)).toEqual({ data: null, input: { rows: [['Shelf', 600, 2]] } });
+    expect(alone.mock.calls[0][0]).toBeUndefined();
+    expect(alone.mock.calls[0][3]).toMatchObject({ scene, unit: 'mm', baseName: 'desk', input: { rows: [['Shelf', 600, 2]] } });
+    // Another input writes another file: nothing is kept by the input.
+    const second = Outputs.run(scene, 'mm', 'test-cut-list', { format: 'csv', input: { rows: [['Top', 800, 1]] }, baseName: 'desk' });
+    expect(JSON.parse(second.files[0].data as string).input).toEqual({ rows: [['Top', 800, 1]] });
+    // Without one, input is undefined.
+    Outputs.run(scene, 'mm', 'test-cut-list', { format: 'csv', baseName: 'desk' });
+    expect(alone.mock.calls[2][3].input).toBeUndefined();
+
+    // With a provider as well: its answer, asked once whatever the input, and the input beside it.
+    Outputs.run(scene, 'mm', 'test-input-both', { format: 'json', input: [1], baseName: 'b' });
+    Outputs.run(scene, 'mm', 'test-input-both', { format: 'json', input: [2], baseName: 'b' });
+    expect(compute).toHaveBeenCalledTimes(1);
+    expect(bothWrite.mock.calls.map(call => (call[3] as { input?: unknown }).input)).toEqual([[1], [2]]);
+    expect(bothWrite.mock.calls[1][0]).toEqual({ objects: scene.getAllSceneObjects().length, unit: 'mm', args: undefined });
+  });
+
+  it("refuses an input for an output that takes none, as a 400, before it writes", () => {
+    const { provider } = counting("test-no-input");
+    registered(provider);
+    const { output, write } = echo('test-no-input', provider);
+    registered(output);
+    const scene = renderBox(10);
+    expect(() => Outputs.run(scene, 'mm', 'test-no-input', { format: 'json', input: { rows: [] }, baseName: 'b' })).toThrow(expect.objectContaining({
+      name: 'OutputRefusal', status: 400, message: 'Echo (test-no-input) takes no input: only an output that declares input: true reads the data a request hands it.',
+    }));
+    expect(write).not.toHaveBeenCalled();
+    expect(getSceneManager().runOutput(scene, 'test-no-input', { format: 'json', input: null, baseName: 'b' })).toMatchObject({ ok: false, status: 400 });
   });
 
   it("refuses an unknown id with the ids there are, a format the output does not write, and a scene it does not write from", () => {

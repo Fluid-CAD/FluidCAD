@@ -16,7 +16,7 @@ A custom feature adds geometry to a model. A provider and an output read a model
 
 FluidCAD's flat pattern is built this way. The `flat-patterns` provider unfolds each sheet metal part, the flat pattern pane draws its answer, and the `flat-pattern` output writes one part as a DXF or an SVG. A package can add its own.
 
-This page writes a parts summary: a provider that lists each part of a model with the box round its solids, and an output that writes that list as a CSV or JSON table.
+This page writes a parts summary: a provider that lists each part of a model with how many the model holds and the box round its solids, and an output that writes that list as a CSV or JSON table.
 
 ## Where they live
 
@@ -44,18 +44,20 @@ On the test model, a plate and a pin, the provider answers:
 
 ```json
 [
-  { "name": "Plate", "solids": 1, "min": [0, 0, 0], "max": [40, 20, 5], "size": [40, 20, 5] },
-  { "name": "Pin", "solids": 1, "min": [-3, -3, 0], "max": [3, 3, 12], "size": [6, 6, 12] }
+  { "name": "Plate", "count": 1, "solids": 1, "min": [0, 0, 0], "max": [40, 20, 5], "size": [40, 20, 5] },
+  { "name": "Pin", "count": 1, "solids": 1, "min": [-3, -3, 0], "max": [3, 3, 12], "size": [6, 6, 12] }
 ]
 ```
 
 and the output writes `bench-parts.csv`:
 
 ```text
-part,solids,x (mm),y (mm),z (mm)
-Plate,1,40.00,20.00,5.00
-Pin,1,6.00,6.00,12.00
+part,count,solids,x (mm),y (mm),z (mm)
+Plate,1,1,40.00,20.00,5.00
+Pin,1,1,6.00,6.00,12.00
 ```
+
+On an assembly that inserts the plate twice and the pin once, the plate's row says `"count": 2`, and its box is the plate's own, wherever the assembly places it.
 
 ## A provider
 
@@ -64,14 +66,14 @@ Pin,1,6.00,6.00,12.00
 | Field | Meaning |
 |---|---|
 | `id` | Required. The plain id, such as `parts`: letters, digits, `-` and `_`, starting with a letter (dots may join several such words). Installed, it is asked for as `@acme/parts-summary:parts`. |
-| `compute(context, args)` | Required. The answer: plain JSON, since it is sent as it is. `context.scene` is the rendered model, and `context.unit` the unit the answer's numbers are in. |
+| `compute(context, args)` | Required. The answer: plain JSON, since it is sent as it is. `context.model` is the rendered model, `context.materials` the materials table, `context.query` asks another provider ([what a provider can read](#what-a-provider-can-read)), and `context.unit` is the unit the answer's numbers are in. |
 | `args(raw)` | Reads the arguments a query sent (parsed JSON, or `undefined` for none) into the ones `compute` takes, and fills in defaults. Left out, `compute` takes them as they came. |
-| `fact(scene)` | Whether the model holds what the provider answers about. Asked after every render, whether anyone asks the provider or not, so it must only look: never compute the answer to find out. A [workspace](/docs/custom-features/workspaces#workspaces) of the package can wait on it to open. |
+| `fact(scene, model)` | Whether the model holds what the provider answers about. `model` is the same view `context.model` gives. Asked after every render, whether anyone asks the provider or not, so it must only look: never compute the answer to find out. A [workspace](/docs/custom-features/workspaces#workspaces) of the package can wait on it to open. |
 | `dispose(value)` | Frees what an answer holds of the kernel when its model is gone. An answer of plain data needs none. |
 
-- **An answer is kept.** FluidCAD computes it once per render, unit and arguments, and gives the same one until the model renders again.
+- **An answer is kept.** FluidCAD computes it once per render, unit, arguments and materials table, and gives the same one until the model renders again or a material is edited.
 - **Refuse arguments with `ProviderArgsError`**, in words for whoever sent them: `parts takes only part, the name of one part; name is not one of its arguments.` Whoever asked gets the sentence as a refusal of the request (a 400), not as a failure of FluidCAD. Throw one from `compute` too when the arguments don't fit the model, such as a part it doesn't hold.
-- **Lengths are in `context.unit`.** The model's geometry is in its own unit, `scene.unit`. FluidCAD asks in the model's unit, but an output may be asked for another, so convert with `convertLength(value, scene.unit, unit)` from `fluidcad/units`.
+- **Lengths are in `context.unit`.** The model's geometry is in its own unit, `model.unit`. FluidCAD asks in the model's unit, but an output may be asked for another, so convert with `convertLength(value, model.unit, unit)` from `fluidcad/units`.
 - Any other error thrown from `compute` fails that query only. A module that throws as it loads registers nothing: FluidCAD logs it with the package and the file, the package's features and parts still work, and its workspaces stay closed until it loads.
 
 ### Asking a provider
@@ -85,27 +87,172 @@ Pin,1,6.00,6.00,12.00
 
 The answer is about the model on screen. Each answer is `{ value }`, the provider's answer as `compute` returned it.
 
+### Ids of shapes
+
+A provider returns a solid's `shape.id` and an assembly instance's `instanceId` in its answer, so that a workspace's page can name what a row is about:
+
+```js
+compute(context) {
+  return context.scene.getAllSceneObjects()
+    .filter(object => object.getType() === 'part')
+    .flatMap(part => part.getShapes(undefined, 'solid').map(solid => ({ part: part.getName(), shapeId: solid.id })));
+}
+```
+
+`shape.id` and an instance's `instanceId` are what `model.screenshot`, `model.highlight` and the selection events name. They are one render's: ask again after a `scene` event.
+
+- A page draws a picture of each row with [`model.screenshots`](/docs/custom-features/workspaces#pictures-parameters-and-builds), `fitTo` and `focus` on its ids.
+- The answers about a model a workspace [built off screen](/docs/custom-features/workspaces#building-off-screen) name that build's ids, for that build's pictures.
+- A key that survives a rebuild is the provider's own to return: a part's name, an instance's name. FluidCAD tracks a body across renders by its `lineageKey`, but that is the engine's and not exposed yet.
+
 ## What a provider can read
 
-`context.scene` is FluidCAD's own scene object. Like the [kernel](/docs/custom-features/geometry), it is unstable: its names may change while the SDK settles. These are the parts of it the parts summary relies on:
+`context.model` is the rendered model, read-only. It is the same for every provider asked about one render, and each list is worked out once, when first asked.
 
 | Member | What it gives |
 |---|---|
-| `scene.getAllSceneObjects()` | Every object the render made, in model order, the statements inside each `part()` included. |
-| `scene.unit` | The unit the model's geometry is in. |
-| `object.getParent()` | The `part()` (or sketch, or other container) a statement sits in; `null` at the top level. |
-| `object.getType()` | `'part'` for a `part()`, and the statement's type for anything else: `'extrude'`, `'sketch'`. |
-| `object.getName()` | A part's name, `'Plate'`. |
-| `object.getShapes(undefined, 'solid')` | The solids the object holds now, after every later feature. A part's are those of its statements. |
+| `model.kind` | `'part'` for a part file, `'assembly'` for an assembly. |
+| `model.unit` | The unit the model's geometry is in. |
+| `model.parts()` | In a part file, each `part()` in model order. In an assembly, each part the assembly inserts, once however often it is inserted, in the order first inserted. A part inserted with other values, another configuration or other parameters, is another part. |
+| `model.solids()` | The solids outside every `part()`, in model order: a part file's loose extrudes. Empty when there are none. |
+| `model.instances()` | In an assembly, every inserted part, those in sub-assemblies and the replicas included, in insert order. Empty for a part file. |
+| `model.occurrences()` | In an assembly, every inserted sub-assembly, each after the one it sits in. Empty for a part file. |
+| `model.mates()` | In an assembly, every mate, those in sub-assemblies and the replicated ones included, in the order written. Empty for a part file. |
+| `model.solution()` | In an assembly, [where the mates put the instances](#where-the-mates-put-the-parts), and how each mate came out. `null` for a part file. |
 
-The solids are the kernel's `Solid` wrappers, so `fluidcad/sdk/kernel` measures them: `ShapeOps.getExactBoundingBox(solid)` is the box round one, and `ShapeOps.unionBoundingBoxes(boxes)` the box round several. Never dispose a solid the model holds.
+A part:
+
+| Field | What it holds |
+|---|---|
+| `id` | The part's id in this render. |
+| `name` | The name `part('Plate', …)` gave it. |
+| `file` | The file its `part()` is written in, from the project's root: `parts/plate.part.js`. `null` for a part outside the project, such as an installed package's. |
+| `material` | The material id `.material(id)` gave it, or `null`. |
+| `properties` | The values its body published with `property()`, by name: `{}` when it publishes none. |
+| `configuration` | In an assembly, the configuration `insert(def, 'Long')` built it from; `null` for the literals, and in a part file. |
+| `solids` | The solids it holds now, after every later feature, in the part's own frame: in an assembly, where the part file builds it, not where an instance places it. |
+
+An instance is `{ id, name, owner, part, replica }`: its id, its name (the part's, or what `.name()` gave it), the sub-assembly it sits in (`owner`, an occurrence's id, `''` at the top), the part it inserts (the same object `model.parts()` lists, so count instances by it), and whether `replicate()` made it. An occurrence is `{ id, name, assembly, parent }`: its id, its name, the name of the `assembly()` it inserts, and the occurrence it sits in (`''` at the top).
+
+A mate is what its `mate()` statement says:
+
+| Field | What it holds |
+|---|---|
+| `id` | The mate's id in this render: `mate-0`, `asm-0/mate-1`. |
+| `name` | The name `.name()` gave it, or `null`. |
+| `owner` | The sub-assembly it is written in, an occurrence's id; `''` at the top. |
+| `type` | `fastened`, `revolute`, `slider`, `cylindrical`, `planar`, `parallel`, `pin-slot` or `tangent`. |
+| `a`, `b` | Its two sides, in the order `mate()` was given them. |
+| `rotate` | What `.rotate()` turned it by, in degrees; `0` without one. |
+| `flip` | Whether `.flip()` turned the second side over. |
+| `offset` | What `.offset(x, y, z)` moved it by, in the model's unit; `[0, 0, 0]` without one. |
+| `limits` | What `.limits(min, max)` bounds the motion to, `[min, max]`: degrees on a revolute, the model's unit on a slider. `null` without limits. |
+| `propagate` | `false` on a tangent mate after `.noPropagate()`; `true` otherwise. |
+| `replica` | Whether `replicate()` made it. |
+
+A side is `{ kind, instance, name }`. `kind` is `connector` for a part's connector (`base.connectors.axle`), `assembly-connector` for a `connector()` of the assembly itself, or `exposed` for the geometry a tangent mate sits on (`cam.features.profile`). `instance` is the instance the side is on, the same object `model.instances()` lists, and `null` for an assembly connector. `name` is the connector's name, or the exposed geometry's.
+
+```js
+compute({ model }) {
+  return model.mates()
+    .filter(mate => mate.type === 'revolute')
+    .map(mate => ({ hinge: mate.name ?? mate.id, between: [mate.a.instance?.name, mate.b.instance?.name], limits: mate.limits }));
+}
+```
+
+The mates are the file's statements; what the solve made of them is `model.solution()`. [Relations](/docs/assembly/gear) are not listed.
+
+### Where the mates put the parts
+
+`model.solution()` is the assembly solved: every instance where its mates put it, starting from where the `insert()` statements stand the parts. It is the configuration the model opens in.
+
+| Field | What it holds |
+|---|---|
+| `status` | `okay`: every enforced mate holds. `inconsistent`: at least one does not, and the poses are the solver's nearest. `unsolved`: the solve could not run, and the poses are the ones the `insert()` statements give. |
+| `dof` | The degrees of freedom the mates leave the assembly; `null` when `unsolved`. |
+| `error` | What stopped an `unsolved` solve; `null` otherwise. |
+| `poses` | One pose per instance, in the order of `model.instances()`. |
+| `mates` | One state per mate, in the order of `model.mates()`; empty when `unsolved`. |
+| `poseOf(instance)` | The pose of one of `model.instances()`. |
+| `stateOf(mate)` | The state of one of `model.mates()`; `null` when `unsolved`. |
+
+A pose is `{ instance, position, quaternion, axes }`, in the model's unit:
+
+- `position` is where the part's origin sits, `[x, y, z]`.
+- `quaternion` is how the part is turned, `[x, y, z, w]`.
+- `axes` is the same turn as three directions: where the part's X, Y and Z point in the assembly. A point `[x, y, z]` of the part, such as a corner of one of `part.solids`, sits at `position + x·axes[0] + y·axes[1] + z·axes[2]`.
+
+A mate's state is `{ mate, status, value, outsideLimits, gap, gapAxis, tilt }`:
+
+| Field | What it holds |
+|---|---|
+| `status` | `satisfied`, `failed` (the assembly can't close it) or `unenforced` (a side didn't build, so it constrains nothing). |
+| `value` | A revolute's angle in degrees, a slider's travel in the model's unit, measured as its `limits` are. `null` for the other types. |
+| `outsideLimits` | `true` when nothing was free to move the joint into its `limits`. |
+| `gap`, `gapAxis`, `tilt` | A failed mate's misclosure: the distance between its sides, the axis it runs along (`x`, `y`, `z` or `null`) and the error of orientation in degrees. `null` otherwise. |
+
+```js
+compute({ model }) {
+  const solution = model.solution();
+  return model.instances().map(instance => {
+    const { position, quaternion } = solution.poseOf(instance);
+    return { id: instance.id, name: instance.name, position, quaternion };
+  });
+}
+```
+
+- **It is one configuration.** Mates that leave motion free (`dof` above zero) allow many. This is the one the solve lands on, not where the user has dragged a part or the Animate bar has driven a joint: that lives in their view only.
+- **The first ask runs the solve**, and the render keeps it for every provider after. Never ask from a `fact`.
+
+The solids are the kernel's `Solid` wrappers, so `fluidcad/sdk/kernel` [measures them](/docs/custom-features/geometry#measuring): `ShapeOps.getExactBoundingBox(solid)` is the box round one along the world axes, and `ShapeOps.unionBoundingBoxes(boxes)` the box round several; `ShapeOps.orientedBox(solid)` is the smallest box turned to fit it, the board it is cut from; `ShapeProps.volume(solid)`, `ShapeProps.area(solid)` and `ShapeProps.centroid(solid)` its volume, its area and the centre of its volume; `Mesh.of(solid)` its triangles. The model owns the solids: never dispose one.
+
+### Materials
+
+`context.materials` is the materials table, by id: FluidCAD's built-ins, the project's (`fluidcad.json`) and the user's own (**Settings → Materials**), the list the Properties panel picks from. Each entry is `{ name, density, densityUnit, source }`: `densityUnit` is one of `g/cm³`, `kg/m³`, `g/mm³` and `lbs/in³`, and `source` is `builtin`, `project` or `global`. A part's `.material(id)` resolves against the built-ins and the project's only: a `global` material is the user's, and a part names it once it is picked into the project. A part of an installed package resolves against its package's own `fluidcad.json`, which the table does not hold. The table is empty when FluidCAD has none to tell, as when a test asks.
+
+A part's mass is its volume times its material's density, in units that agree. Turn the volume into the density's cubic unit, then multiply:
+
+```js
+import { ShapeProps } from 'fluidcad/sdk/kernel';
+import { convertLength } from 'fluidcad/units';
+
+// The length each density unit is per: g/cm³ is grams per cubic cm.
+const LENGTH = { 'g/cm³': 'cm', 'kg/m³': 'm', 'g/mm³': 'mm', 'lbs/in³': 'in' };
+
+function massOf(part, model, materials) {
+  const material = part.material === null ? undefined : materials[part.material];
+  if (!material) {
+    return null;
+  }
+  const side = convertLength(1, model.unit, LENGTH[material.densityUnit]);
+  const volume = part.solids.reduce((sum, solid) => sum + ShapeProps.volume(solid), 0);
+  return volume * side ** 3 * material.density;   // in g, kg, g or lbs, as the density says
+}
+```
+
+An answer is kept per table: editing a material asks the provider again, and the same table gives the same answer.
+
+### Another provider's answer
+
+`context.query(id, args)` is another provider's answer about the same model, in the same unit: the answer it keeps, computed first when nobody asked for it yet. A plain id names a provider of your own package, or FluidCAD's own (`flat-patterns`) when your package has none by that id; another package's provider is named by its key, `@acme/nest:sheets`.
+
+```js
+compute({ query }, args) {
+  const parts = query('parts', { part: args.part });   // @acme/parts-summary:parts
+  const flats = query('flat-patterns');                // FluidCAD's own
+  …
+}
+```
+
+What the other provider throws comes through: a `ProviderArgsError` for arguments it refuses reaches whoever asked as a refusal. Asking for an id no provider answers fails your provider. A provider that would wait on its own answer, `parts` asking `nest` which asks `parts` with the same arguments, fails with the chain: `"@acme/x:parts" asks "@acme/x:nest", which asks "@acme/x:parts"`.
+
+### What it can't read
+
+`context.scene` is still there: FluidCAD's own scene object, for whatever the model doesn't reach. Like the [kernel](/docs/custom-features/geometry), it is unstable, and its names may change while the SDK settles.
 
 A provider can't read these yet:
 
-- **The parts of an assembly as it places them.** On an assembly, the scene lists each part the assembly inserts once, at the part's own origin. How many times it is inserted, and where, is not readable, nor is whether the model is a part file or an assembly. The parts table is written from part files only (`scenes: ['part']`).
-- **Another provider's answer.** A provider can't ask `flat-patterns` for the outlines of the sheet metal parts, and an output writes only from a provider of its own package.
-- **Volume, area and mass.** The kernel doesn't measure them. Raw OpenCascade ([`fluidcad/sdk/occt`](/docs/custom-features/geometry#raw-opencascade)) can, at the risk that page describes.
-- **A part's material and properties.** The part holds them, but no member for them is documented yet.
+- **Where the user has moved a part.** [`model.solution()`](#where-the-mates-put-the-parts) is the assembly as it opens. A part dragged along a free motion, or a joint the Animate bar drives, is not part of the model.
 
 ## An output
 
@@ -117,8 +264,9 @@ A provider can't read these yet:
 | `title` | Required. What the Export dialog calls it: **Parts table**. |
 | `description` | A sentence the dialog shows under the title. |
 | `formats` | Required. The formats it writes, by file extension in lower case: `['csv', 'json']`. |
-| `from` | Required. The provider whose answer it writes: one this package's `providers/` folder exports. |
-| `write(data, options, format, context)` | Required. The files. `data` is the provider's answer; `options` the options the request set; `context` holds `scene`, `unit`, `args` and `baseName`, the model's file name without `.part.js`. |
+| `from` | The provider whose answer it writes: one this package's `providers/` folder exports. Required unless `input` is `true`. |
+| `input` | `true` to write from the data a request hands it as well, such as what a workspace's page computed. See [Data a request hands it](#data-a-request-hands-it). |
+| `write(data, options, format, context)` | Required. The files. `data` is the provider's answer, or `undefined` without `from`; `options` the options the request set; `context` holds `scene`, `unit`, `args`, `input` and `baseName`, the model's file name without `.part.js`. |
 | `options` | The options a request may set, by name, in the order the dialog lists them. |
 | `scenes` | The models it writes from: `['part']`, `['assembly']`, or both when left out. |
 | `args(raw)` | Reads the arguments a request sent. Left out, they go to the provider as they came. |
@@ -136,21 +284,47 @@ Refuse a request with `OutputRefusal(message, status)`: status 400 for a request
 
 An option is a typed-in value, declared as a [custom feature's input](/docs/custom-features/inputs) is, without pickers: `{ type: 'integer', default: 2, min: 0, max: 6, label: 'Decimals' }`. `formats` limits it to some of the output's formats; the parts table's `decimals` applies to CSV only, and a JSON request that sets it is refused. An option the request leaves out is absent from `options`, so `write` applies the default itself, as the parts table does with `options.decimals ?? 2`.
 
+### Data a request hands it
+
+An output with `input: true` writes from data a request hands it as well: a cut list from the rows a workspace's page laid out, a quote from the prices the user typed in. The data is plain JSON of at most 1 MiB, and `write` reads it as `context.input`; it is `undefined` when the request sent none.
+
+```js
+export const cutList = defineOutput({
+  id: 'cut-list',
+  title: 'Cut list',
+  formats: ['csv'],
+  input: true,
+  write(_data, _options, _format, { baseName, input }) {
+    if (!input) throw new OutputRefusal('The cut list is written from the Kerf workspace.', 400);
+    const lines = input.rows.map(row => row.join(','));
+    return { files: [{ fileName: `${baseName}-cuts.csv`, data: lines.join('\n'), mime: 'text/csv' }] };
+  },
+});
+```
+
+- **Without `from`**, the input is all it writes from and `data` is `undefined`. The Export dialog offers such an output only when a workspace opened it with `outputs.open { id, input }`: on its own the dialog has nothing to hand it. With `from` as well, it writes from both and is offered as any output is.
+- **A workspace's page** opens the dialog with `window.fluidcad.workspace.outputs.open('@acme/kerf:cut-list', { input: { rows } })`. The dialog sends that input with each file it writes and with its preview, for that output and that opening only ([Workspaces](/docs/custom-features/workspaces#requests)).
+- **The terminal** reads it from a file: `npx fluidcad export csv --output @acme/kerf:cut-list --input rows.json`. **An agent** passes it as `input` to the MCP `export` tool.
+- **An output without `input: true` refuses an input** (a 400), and so does the flat pattern.
+- Nothing is kept by the input: each request writes its file afresh. The provider's answer is still kept per render, since the input never reaches the provider.
+
 ### Writing an output
 
 | From | How |
 |---|---|
 | The Export dialog | The output's formats get a pill each (**CSV**, **JSON**). Under one, the output is offered by its title, and its form reads **Parts table, from @acme/parts-summary**, with its options. |
-| The terminal | `npx fluidcad export csv --output @acme/parts-summary:parts-table --option decimals=1`. `--list-outputs` lists every output ([CLI](/docs/cli#outputs)). |
-| An agent | The MCP `export` tool with `output` and `format`; `list_outputs` lists them. |
+| The terminal | `npx fluidcad export csv --output @acme/parts-summary:parts-table --option decimals=1`, and `--input <file.json>` for an output that takes input. `--list-outputs` lists every output ([CLI](/docs/cli#outputs)). |
+| An agent | The MCP `export` tool with `output` and `format`, and `input` for an output that takes input; `list_outputs` lists them. |
 
 ## Packing
 
 Packing a package with a `providers/` folder loads each of its modules ([Making a package](/docs/packages#making-a-package)):
 
-- A module must load and export at least one provider or output. Each id is plain and used once in the package, and each output writes from one of the package's own providers.
+- A module must load and export at least one provider or output. Each id is plain and used once in the package, and each output writes from one of the package's own providers, or takes input (`input: true`), or both. An output with neither stops packing.
 - A `*.provider.js` file outside `providers/`, or a feature, part or assembly inside it, stops packing.
 - A package with providers runs on FluidCAD 0.2.0 or newer, and its `minEngine` may not say less. Packing refuses a lower one, naming the provider and the version to set.
+- An output that takes input arrives in FluidCAD 0.3.0: packing refuses a `minEngine` lower than that, naming the output.
+- `context.model` and the model a `fact` is told arrive in FluidCAD 0.3.0, as do `context.materials`, `context.query`, `ShapeOps.orientedBox`, `ShapeProps` and `Mesh.of`. Packing can't tell that a provider uses them, so set `minEngine` to 0.3.0 or later yourself when yours does.
 - The manifest lists each provider and output by its plain id, and the summary has a line for them:
 
 ```text

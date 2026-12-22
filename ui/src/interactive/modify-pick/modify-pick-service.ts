@@ -4,7 +4,7 @@ import {
   FeatureEditTarget, FeatureExprValue, FeatureGhostRequest, NewVariable, ParsedFeatureStatement, SelectionGroupKind,
   ShellJoinType, SketchSourceRef, ValueExpr,
 } from '../../api';
-import { mergeUniqueEntities } from '../../helpers/entities';
+import { mergeUniqueEntities, type SelectionChipRow } from '../../helpers/entities';
 import { ExpressionMode } from '../create-feature/expression-mode';
 import { findActiveSketch, hasSolid } from '../../helpers/scene-utils';
 import { collectPlaneOptions, planeOptionForLocation, PlaneOption, resolvePlaneByShapeId } from '../create-feature/plane-bases';
@@ -13,7 +13,7 @@ import { FeatureGhostOverlay } from '../create-feature/feature-ghost';
 import { FeatureButton } from '../create-feature/feature-button';
 import { createGroup, modifyGroup } from '../create-feature/toolbar-groups';
 import { SketchUISuspender } from '../create-feature/sketch-suspender';
-import { refreshScopeVariables } from '../create-feature/option-relabeler';
+import { refreshScopeVariables } from '../create-feature/scope-variables';
 import { EditSession, EditSessionInfo } from '../edit-session';
 import { expandDoubleClick } from '../pick-expansion';
 import { PickSelection } from '../pick-selection';
@@ -26,6 +26,8 @@ import { ChamferKind, FEATURES, FEATURE_ORDER, ModifyFeatureKind } from './featu
 import { ModifyPanel } from './modify-panel';
 import { TeachTooltip } from './teach-tooltip';
 import { iconUrl } from '../../ui/icon-url';
+import { PickChips } from '../create-feature/pick-chips';
+import type { PickSlotChip } from '../pick-slot';
 
 export type { ModifyFeatureKind } from './feature-config';
 
@@ -43,7 +45,8 @@ const DEFAULT_CHAMFER_ANGLE = 45;
  */
 type SketchSession = {
   tracking: boolean;
-  label: string;
+  /** How the sketch's target reads in the dialog's chip. */
+  chip: PickSlotChip;
   /**
    * This dialog WROTE the sketch statement, so Cancel undoes it by deleting
    * the statement. False for a session that merely adopted a sketch already
@@ -197,7 +200,7 @@ export class ModifyPickService {
   private sketchPanel: SketchStartPanel;
   private panel: ModifyPanel;
   /** The rendered selection chip rows — chip index to pick members. */
-  private chipRows: { label: string; members: SelectedEntity[] }[] = [];
+  private chipRows: SelectionChipRow[] = [];
   private applying = false;
   /** The chamfer type while a chamfer dialog is up; every arming starts equal. */
   private chamferKind: ChamferKind = 'equal';
@@ -874,7 +877,7 @@ export class ModifyPickService {
   private handleSketchEscape(): void {
     if (this.feature === 'sketch' && this.sketchSession) {
       this.sketchSession.tracking = true;
-      this.sketchPanel.setTarget(this.sketchSession.label);
+      this.sketchPanel.setTarget(this.sketchSession.chip);
       this.sketchPanel.setMessage(null);
       this.exitSketchPicking('immediate');
       return;
@@ -1024,9 +1027,9 @@ export class ModifyPickService {
     this.pendingSketchEditConsumed = false;
     this.pendingSketchEditClosed = false;
     this.dismissedSketchKey = null;
-    this.sketchSession = { tracking: true, label: 'Sketch target', created: false, breakpoint: fromEdit, consumed, wasClosed };
+    this.sketchSession = { tracking: true, chip: PickChips.written('Sketch target'), created: false, breakpoint: fromEdit, consumed, wasClosed };
     this.syncSketchPanelMode();
-    this.sketchPanel.setTarget(this.sketchSession.label);
+    this.sketchPanel.setTarget(this.sketchSession.chip);
     this.sketchPanel.setMessage(null);
     this.sketchPanel.show();
     void this.refreshAdoptedLabel({ filePath: loc.filePath, line: loc.line, column: loc.column });
@@ -1060,9 +1063,9 @@ export class ModifyPickService {
     if (!result.ok || result.parsed.feature !== 'sketch') {
       return;
     }
-    const label = ModifyPickService.sketchTargetLabel(result.parsed.targetText);
-    this.sketchSession.label = label;
-    this.sketchPanel.setTarget(label);
+    const chip = PickChips.written(ModifyPickService.sketchTargetLabel(result.parsed.targetText));
+    this.sketchSession.chip = chip;
+    this.sketchPanel.setTarget(chip);
   }
 
   /** Chip label for a parsed sketch target argument. */
@@ -1075,8 +1078,7 @@ export class ModifyPickService {
     if (standard) {
       return `${standard[1].toUpperCase()} plane`;
     }
-    // A bare identifier is a plane bound to a variable — its name IS the
-    // label, matching the plane dropdown's relabeling.
+    // A bare identifier is a plane bound to a variable: shown as written.
     if (/^[A-Za-z_$][\w$]*$/.test(text)) {
       return text;
     }
@@ -1107,13 +1109,6 @@ export class ModifyPickService {
     return null;
   }
 
-  /** Chip label for a picked face: "Face — <owning object's name>". */
-  private faceLabel(shapeId: string): string {
-    const owner = this.viewer.currentSceneObjects.find(o =>
-      o.sceneShapes?.some(s => s.shapeId === shapeId));
-    return owner?.name ? `Face — ${owner.name}` : 'Face';
-  }
-
   /**
    * The one-pick sketch apply: create the sketch statement and enter it —
    * or, on the re-pick after ✕, move the tracked statement's target
@@ -1137,9 +1132,10 @@ export class ModifyPickService {
       this.closeSketchSession();
       return;
     }
-    const label = target.kind === 'face' ? this.faceLabel(target.entity.shapeId)
-      : target.kind === 'standard' ? `${target.plane.toUpperCase()} plane`
-        : target.option.label;
+    // The target reads as every dialog's pick of it does: a face on its feature, a plane() by its name, an origin plane by its own.
+    const chip = target.kind === 'face' ? PickChips.entity(target.entity, this.viewer.currentSceneObjects)
+      : target.kind === 'standard' ? PickChips.written(`${target.plane.toUpperCase()} plane`)
+        : PickChips.statement(target.option);
     this.applying = true;
     try {
       const result = await applyFeature('sketch', null, target.kind === 'face' ? [target.entity] : [], {
@@ -1158,14 +1154,14 @@ export class ModifyPickService {
         // sketch, an edit session still exits without touching the code.
         this.sketchSession = {
           tracking: true,
-          label,
+          chip,
           created: repick ? prev!.created : true,
           breakpoint: repick ? prev!.breakpoint : false,
           consumed: repick ? prev!.consumed : false,
           wasClosed: repick ? prev!.wasClosed : false,
         };
         this.syncSketchPanelMode();
-        this.sketchPanel.setTarget(label);
+        this.sketchPanel.setTarget(chip);
         this.sketchPanel.setMessage(null);
         // The editor round-trip re-renders the scene; the incoming render
         // enters the (new or moved) sketch — the resume stays lazy.
@@ -1333,7 +1329,7 @@ export class ModifyPickService {
     }
     this.sketchSession = { ...displaced, tracking: true };
     this.syncSketchPanelMode();
-    this.sketchPanel.setTarget(displaced.label);
+    this.sketchPanel.setTarget(displaced.chip);
     this.sketchPanel.setMessage(null);
     this.sketchPanel.show();
   }
@@ -1626,11 +1622,8 @@ export class ModifyPickService {
     // chain as a single chip — its ✕ removes the chain like a viewport click
     // on a member would.
     this.chipRows = this.selection.chipRows();
-    this.panel.setChips(this.chipRows.map((row, index) => ({
-      label: row.label,
-      badge: String(index + 1),
-      removable: true,
-    })));
+    this.panel.setChips(this.chipRows.map((row, index) =>
+      PickChips.row(row, this.viewer.currentSceneObjects, { badge: String(index + 1), removable: true })));
     // Empty selection: prompt for the first pick; face-only features ask for
     // a face, the rest an edge.
     if (this.chipRows.length === 0) {

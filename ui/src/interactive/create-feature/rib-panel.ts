@@ -114,9 +114,9 @@ export class RibPanel extends FeaturePanel {
 
   /**
    * Open prefilled from an existing statement (edit mode). The spine slot
-   * starts on a "Current: …" chip that keeps the statement's own spine
-   * verbatim; picking another sketch re-sources it (its ✕ reverts to the
-   * kept spine). The scope chips are the service's — it seeds one kept chip
+   * starts on the statement's own spine, kept verbatim and reading as a pick
+   * of the same sketch would ({@link setKeptSpineChip}); picking another
+   * sketch re-sources it (its ✕ reverts to the kept spine). The scope chips are the service's — it seeds one kept chip
    * per statement target, toggled and re-picked like create mode.
    */
   showEdit(state: RibOptionValues & { spineLabel: string | null }): void {
@@ -134,11 +134,16 @@ export class RibPanel extends FeaturePanel {
   /**
    * Refresh the offered sketches after a re-render, keeping the current
    * choice when the same sketch is still offered. A choice that vanished
-   * falls back to the "Current: …" chip in edit mode, or to the pick prompt.
+   * falls back to the statement's own spine in edit mode, or to the pick prompt.
    */
   setOptions(options: SketchProfileOption[]): void {
     this.spineSlot.setOptions(options);
     this.syncSpineArmed();
+  }
+
+  /** Edit mode: how the statement's own spine reads — as a pick of the same sketch would — or null to show it as written. */
+  setKeptSpineChip(chip: PickSlotChip | null): void {
+    this.spineSlot.setKeptChip(chip);
   }
 
   selectedOption(): SketchProfileOption | null {

@@ -125,7 +125,7 @@ describe('ExtrudePanel — viewport pick ownership', () => {
     const { panel, container } = openPanel();
     setDirection(container, 'to-face');
     expect(panel.values()).toEqual({ error: 'Pick the face to extrude up to.' });
-    panel.setFaceChip('Picked face');
+    panel.setFaceChip('Face · Extrude 1');
     expect(panel.values()).not.toHaveProperty('error');
   });
 });
@@ -134,11 +134,11 @@ describe('ExtrudePanel — a face as the profile', () => {
   it('shows the picked face in the profile slot and hands the slot back when it is dropped', () => {
     const { panel, container } = openPanel();
     expect(panel.profileSelection()).toBeNull();
-    panel.setProfileFace('Picked face');
-    expect(panel.profileSelection()).toEqual({ kind: 'face', label: 'Picked face' });
+    panel.setProfileFace({ label: 'Face · Extrude 1' });
+    expect(panel.profileSelection()).toEqual({ kind: 'face', chip: { label: 'Face · Extrude 1' } });
     expect(panel.selectedOption()).toBeNull();
     expect(panel.profileIsFace()).toBe(true);
-    expect(container.querySelector('[data-role="profile-slot"]')!.textContent).toContain('Picked face');
+    expect(container.querySelector('[data-role="profile-slot"]')!.textContent).toContain('Face · Extrude 1');
     panel.setProfileFace(null);
     expect(panel.profileSelection()).toBeNull();
     expect(panel.profileIsFace()).toBe(false);
@@ -151,7 +151,7 @@ describe('ExtrudePanel — a face as the profile', () => {
     thinToggle(container).click();
     expect(thinToggle(container).checked).toBe(true);
 
-    panel.setProfileFace('Picked face');
+    panel.setProfileFace({ label: 'Face · Extrude 1' });
     expect(hidden(container, 'drill-wrap')).toBe(true);
     expect(hidden(container, 'through-wrap')).toBe(true);
     expect(thinToggle(container).disabled).toBe(true);
@@ -170,7 +170,7 @@ describe('ExtrudePanel — a face as the profile', () => {
     const through = container.querySelector<HTMLInputElement>('[data-role="through"]')!;
     through.click();
     expect(panel.values()).toMatchObject({ distance: null });
-    panel.setProfileFace('Picked face');
+    panel.setProfileFace({ label: 'Face · Extrude 1' });
     expect(panel.values()).toMatchObject({ distance: 25 });
   });
 
@@ -180,14 +180,14 @@ describe('ExtrudePanel — a face as the profile', () => {
       op: 'add', distance: 10, distance2: null, symmetric: false, draft: null, endOffset: null,
       drill: true, thin: null, profileLabel: 'e.endFaces()', toFaceLabel: null, toFaceKind: null,
     });
-    expect(container.querySelector('[data-role="profile-slot"]')!.textContent).toContain('Current: e.endFaces()');
+    expect(container.querySelector('[data-role="profile-slot"]')!.textContent).toContain('e.endFaces()');
     expect(panel.profileIsFace()).toBe(false);
     panel.setKeptProfileIsFace(true);
     expect(panel.profileIsFace()).toBe(true);
     expect(hidden(container, 'drill-wrap')).toBe(true);
     // A re-picked face takes the slot; its removal goes back to the kept profile.
-    panel.setProfileFace('Picked face');
-    expect(panel.profileSelection()).toEqual({ kind: 'face', label: 'Picked face' });
+    panel.setProfileFace({ label: 'Face · Extrude 1' });
+    expect(panel.profileSelection()).toEqual({ kind: 'face', chip: { label: 'Face · Extrude 1' } });
     panel.setProfileFace(null);
     expect(panel.profileSelection()).toEqual({ kind: 'keep' });
   });

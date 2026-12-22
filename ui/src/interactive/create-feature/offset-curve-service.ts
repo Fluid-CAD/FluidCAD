@@ -41,7 +41,7 @@ type OffsetCurveWires = {
  *
  * A timeline double-click on an offset curve's row reopens it over the
  * statement: the view rolls back to just before it, the rows open on the
- * statement's own arguments as "Current: …" chips and the field on its own
+ * statement's own arguments as kept chips and the field on its own
  * distance, and Apply sends only what changed — a re-picked row, a new
  * distance. The rows, the gestures, editing and the preview are the
  * operand-row dialogs' ({@link OperandRowService}). The sketch tool's

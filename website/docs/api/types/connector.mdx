@@ -63,6 +63,19 @@ default to 0. Axes are unchanged.
 
 ---
 
+### implicit()
+
+```ts
+implicit(): this
+```
+
+Mark the connector as made for a mate. The mate dialog writes this when
+a face or an edge is picked where no connector stands, and removes the
+connector with the last mate that reads it. The frame is unchanged;
+leave the call out of a connector that is part of the part's interface.
+
+---
+
 ### instance()
 
 ```ts

@@ -384,7 +384,7 @@ describe('the Split dialog — tabs and rows', () => {
     service.dialogPanel.setMode('face');
     expect(shown.planes).toBe(false);
     click(face(2));
-    expect(chips('targets')).toEqual(['Picked face']);
+    expect(chips('targets')).toEqual(['Face · Block']);
     expect(service.dialogPanel.armedRow).toBe('targets');
     arm('cut');
     expect(channels).toMatchObject({ pickFilter: 'all', pickSketchWires: true, pickPlanes: true });
@@ -454,11 +454,11 @@ describe('the Split dialog — Solid tab', () => {
     originPlane('xz');
     expect(chips('cut')).toEqual(['XZ plane']);
     service.handlePlanePick('plane-quad');
-    expect(chips('cut')).toEqual(['Plane']);
+    expect(chips('cut')).toEqual(['Plane 1']);
     expect(highlights.at(-1)).toMatchObject({ planeQuadIds: ['plane-quad'] });
     expect(service.handleSketchPick('seam-wire')).toBe(true);
     await settle();
-    expect(chips('cut')).toEqual(['Sketch line — line 3']);
+    expect(chips('cut')).toEqual(['Line · Sketch 1']);
     expect(highlights.at(-1)).toMatchObject({ wireIds: ['seam-wire'] });
     service.handleSketchPick('box-wire');
     await settle();
@@ -468,10 +468,10 @@ describe('the Split dialog — Solid tab', () => {
     click(face(1));
     click(face(3));
     await settle();
-    expect(chips('cut')).toEqual(['Picked face', 'Picked face']);
+    expect(chips('cut')).toEqual(['Face · Block', 'Face · Block']);
     click(face(0, 'sheet-surface'));
     await settle();
-    expect(chips('cut')).toEqual(['Picked face']);
+    expect(chips('cut')).toEqual(['Face · Sheet']);
     expect(highlights.at(-1)).toMatchObject({ entities: [face(0, 'sheet-surface')] });
 
     service.handleTimelinePick(rowOf('wall'));
@@ -480,7 +480,7 @@ describe('the Split dialog — Solid tab', () => {
     expect(message()).toBe('Projected Curve 1 parts no solid — divide faces with it in the Face tab.');
     service.handleTimelinePick(rowOf('sk'));
     expect(message()).toBe('Sketch 1 is no cut for solids — pick a plane\'s row or a sketch line\'s, or a plane, a flat face or a sketch line in the viewport.');
-    expect(chips('cut')).toEqual(['Picked face']);
+    expect(chips('cut')).toEqual(['Face · Sheet']);
     // A curve's edge reaching the row is refused alike.
     click(edge(0, 'pc-wire'));
     await settle();
@@ -495,7 +495,7 @@ describe('the Split dialog — Solid tab', () => {
     expect(chips('solids')).toEqual(['Block']);
     expect(service.dialogPanel.armedRow).toBe('solids');
     service.handleTimelinePick(rowOf('pl'));
-    expect(chips('cut')).toEqual(['Plane']);
+    expect(chips('cut')).toEqual(['Plane 1']);
     expect(service.dialogPanel.armedRow).toBe('cut');
   });
 
@@ -503,7 +503,7 @@ describe('the Split dialog — Solid tab', () => {
     const rig = mount(scene(), { onEnter: () => ({ seed: [face(1), edge(2, 'post-solid'), face(0, 'sheet-surface')], pendingPlaneShapeId: 'plane-quad' }) });
     rig.service.enter();
     expect(rig.activeTab()).toBe('Solid');
-    expect(rig.chips('cut')).toEqual(['Plane']);
+    expect(rig.chips('cut')).toEqual(['Plane 1']);
     expect(rig.chips('solids')).toEqual(['Block', 'Post']);
     expect(rig.service.dialogPanel.armedRow).toBe('solids');
   });
@@ -569,7 +569,7 @@ describe('the Split dialog — Solid tab', () => {
     rig.click(face(2));
     await settle();
     rig.tab('Solid');
-    expect(rig.chips('cut')).toEqual(['Picked face', 'Picked face']);
+    expect(rig.chips('cut')).toEqual(['Face · Block', 'Face · Block']);
   });
 });
 
@@ -581,18 +581,18 @@ describe('the Split dialog — Face tab', () => {
     click(face(2));
     click(face(1, 'skin-surface'));
     click(face(0, 'sheet-surface'));
-    expect(chips('targets')).toEqual(['Picked face', 'Picked face', 'Sheet']);
+    expect(chips('targets')).toEqual(['Face · Block', 'Face · Skin', 'Sheet']);
     expect(highlights.at(-1)).toMatchObject({ entities: [face(2), face(1, 'skin-surface')], shapeIds: ['sheet-surface'] });
     service.handleTimelinePick(rowOf('skin'));
-    expect(chips('targets')).toEqual(['Picked face', 'Picked face', 'Sheet', 'Skin']);
+    expect(chips('targets')).toEqual(['Face · Block', 'Face · Skin', 'Sheet', 'Skin']);
     expect(service.handleTimelinePick(rowOf('block'))).toBe(true);
     expect(message()).toContain('Block holds no surface');
     // An edge is no face: the row stays as it was.
     click(edge(3));
-    expect(chips('targets')).toEqual(['Picked face', 'Picked face', 'Sheet', 'Skin']);
+    expect(chips('targets')).toEqual(['Face · Block', 'Face · Skin', 'Sheet', 'Skin']);
     // A click on what it holds takes it back off.
     click(face(1, 'skin-surface'));
-    expect(chips('targets')).toEqual(['Picked face', 'Sheet', 'Skin']);
+    expect(chips('targets')).toEqual(['Face · Block', 'Sheet', 'Skin']);
   });
 
   it('grows Targets by a face\'s bucket on a double-click and by a right-click group, as plain faces; Cut grows by neither', async () => {
@@ -607,7 +607,7 @@ describe('the Split dialog — Face tab', () => {
     click(face(1));
     await settle();
     await service.handleDoubleClick('block-solid', face(1).sub);
-    expect(chips('cut')).toEqual(['Picked face']);
+    expect(chips('cut')).toEqual(['Face · Block']);
   });
 
   it('cuts with a plane, a sketch line, a surface — whole or as faces — or a curve — whole or as edges', async () => {
@@ -619,21 +619,21 @@ describe('the Split dialog — Face tab', () => {
     expect(chips('cut')).toEqual(['YZ plane']);
     service.handleSketchPick('seam-wire');
     await settle();
-    expect(chips('cut')).toEqual(['Sketch line — line 3']);
+    expect(chips('cut')).toEqual(['Line · Sketch 1']);
     click(face(0, 'wall-surface'));
     await settle();
     expect(chips('cut')).toEqual(['Wall']);
     expect(highlights.at(-1)).toMatchObject({ shapeIds: ['wall-surface'] });
     click(face(2, 'skin-surface'));
     await settle();
-    expect(chips('cut')).toEqual(['Picked face']);
+    expect(chips('cut')).toEqual(['Face · Skin']);
     click(edge(0, 'pc-wire'));
     await settle();
     expect(chips('cut')).toEqual(['Projected Curve 1']);
     click(edge(1, 'wall-surface'));
     click(edge(2, 'wall-surface'));
     await settle();
-    expect(chips('cut')).toEqual(['Picked edge', 'Picked edge']);
+    expect(chips('cut')).toEqual(['Edge · Wall', 'Edge · Wall']);
     service.handleTimelinePick(rowOf('skin'));
     expect(chips('cut')).toEqual(['Skin']);
     service.handleTimelinePick(rowOf('pc'));
@@ -653,7 +653,7 @@ describe('the Split dialog — Face tab', () => {
     service.handleTimelinePick(rowOf('sheet'));
     expect(chips('targets')).toEqual(['Sheet']);
     service.handleTimelinePick(rowOf('pl'));
-    expect(chips('cut')).toEqual(['Plane']);
+    expect(chips('cut')).toEqual(['Plane 1']);
   });
 
   it('refuses an Apply with no target, then applies the faces in pick order, the tab and the cut', async () => {
@@ -720,7 +720,7 @@ describe('the Split dialog — Face tab', () => {
     const rig = mount(scene(), { onEnter: () => ({ seed: [face(1), face(0, 'sheet-surface'), face(2, 'skin-surface')] }) });
     rig.service.enter();
     expect(rig.activeTab()).toBe('Face');
-    expect(rig.chips('targets')).toEqual(['Picked face', 'Sheet', 'Picked face']);
+    expect(rig.chips('targets')).toEqual(['Face · Block', 'Sheet', 'Face · Skin']);
     expect(rig.chips('solids')).toEqual([]);
     expect(rig.service.dialogPanel.armedRow).toBe('targets');
     // A solid's face among them: Keep stays on Both.
@@ -945,9 +945,9 @@ describe('editing a split', () => {
   it('reopens a split of faces on the Face tab — its cut, its targets kept, its side — and sends the tab only with a changed list', async () => {
     const rig = await openEdit(FACE_PARSED, FACE_SOURCES);
     expect(rig.activeTab()).toBe('Face');
-    expect(rig.chips('cut')).toEqual(['Current: wall']);
+    expect(rig.chips('cut')).toEqual(['Wall']);
     // A kept target reads as written.
-    expect(rig.chips('targets')).toEqual(['sheet']);
+    expect(rig.chips('targets')).toEqual(['Sheet']);
     expect(rig.chips('solids')).toEqual([]);
     expect(rig.keepSelect().value).toBe('front');
     expect(rig.keepNote()).toBeNull();
@@ -961,7 +961,7 @@ describe('editing a split', () => {
     // One more face: the whole list, the statement's own by its place, the face against the boundary.
     const more = await openEdit(FACE_PARSED, FACE_SOURCES);
     more.click(face(1, 'skin-surface'));
-    expect(more.chips('targets')).toEqual(['sheet', 'Picked face']);
+    expect(more.chips('targets')).toEqual(['Sheet', 'Face · Skin']);
     more.apply();
     await settle();
     expect(applies().at(-1)).toEqual({
@@ -976,7 +976,7 @@ describe('editing a split', () => {
       { mode: 'face', targets: [{ kind: 'entities', entities: [face(5)] }] },
     );
     expect(rig.activeTab()).toBe('Face');
-    expect(rig.chips('targets')).toEqual(['top']);
+    expect(rig.chips('targets')).toEqual(['Face · Block']);
     expect(rig.chips('solids')).toEqual([]);
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [face(5)] });
     expect(rig.keepSelect().value).toBe('both');
@@ -1003,7 +1003,7 @@ describe('editing a split', () => {
     const solids = await openEdit(FACE_PARSED, FACE_SOURCES);
     solids.tab('Solid');
     expect(solids.chips('solids')).toEqual([]);
-    expect(solids.chips('targets')).toEqual(['sheet']);
+    expect(solids.chips('targets')).toEqual(['Sheet']);
     // The statement's own surface cut, refused for solids, is the engine's to say.
     solids.apply();
     await settle();
@@ -1039,20 +1039,21 @@ describe('editing a split', () => {
     back.click(edge(0, 'pc-wire'));
     expect(back.chips('cut')).toEqual(['Projected Curve 1']);
     back.remove('cut', 0);
-    expect(back.chips('cut')).toEqual(['Current: wall']);
+    expect(back.chips('cut')).toEqual(['Wall']);
   });
 
   it('previews a kept curve, faces, a seed line and a plane() as the engine resolved and built them', async () => {
-    const cases: [Partial<typeof SOURCES>, unknown][] = [
-      [{ plane: { kind: 'sketch', ...at(10) }, cutKind: 'curve' }, { cut: [statementGhost(10)] }],
-      [{ plane: { kind: 'entities', entities: [face(1), face(3)] }, cutKind: 'surface' }, { cut: [ref(face(1)), ref(face(3))] }],
-      [{ plane: { kind: 'entities', entities: [face(1)] }, cutKind: 'plane' }, { cut: [ref(face(1))] }],
-      [{ plane: { kind: 'sketch', ...at(3, 2) }, cutKind: 'sheet' }, { plane: SEAM_GHOST }],
-      [{ plane: { kind: 'sketch', ...at(5) }, cutKind: 'plane' }, { plane: { kind: 'plane', filePath: FILE, line: 5 } }],
+    // Each reads as a pick of the same cut would, whatever the statement writes it as.
+    const cases: [Partial<typeof SOURCES>, unknown, string][] = [
+      [{ plane: { kind: 'sketch', ...at(10) }, cutKind: 'curve' }, { cut: [statementGhost(10)] }, 'Projected Curve 1'],
+      [{ plane: { kind: 'entities', entities: [face(1), face(3)] }, cutKind: 'surface' }, { cut: [ref(face(1)), ref(face(3))] }, '2 faces · Block'],
+      [{ plane: { kind: 'entities', entities: [face(1)] }, cutKind: 'plane' }, { cut: [ref(face(1))] }, 'Face · Block'],
+      [{ plane: { kind: 'sketch', ...at(3, 2) }, cutKind: 'sheet' }, { plane: SEAM_GHOST }, 'Line · Sketch 1'],
+      [{ plane: { kind: 'sketch', ...at(5) }, cutKind: 'plane' }, { plane: { kind: 'plane', filePath: FILE, line: 5 } }, 'Plane 1'],
     ];
-    for (const [sources, cut] of cases) {
+    for (const [sources, cut, chip] of cases) {
       const rig = await openEdit({ planeText: 'cutter' }, sources);
-      expect(rig.chips('cut')).toEqual(['Current: cutter']);
+      expect(rig.chips('cut'), JSON.stringify(sources)).toEqual([chip]);
       const ghost = sent('api/feature-ghost').at(-1);
       expect(ghost, JSON.stringify(sources)).toEqual({ feature: 'split', ...cut as object, keep: 'back', targets: [targetGhost(6), targetGhost(7)], exclude: EXCLUDE });
     }
@@ -1067,7 +1068,7 @@ describe('editing a split', () => {
 
     const previews = server.count('api/feature-ghost');
     const opaque = await openEdit({ planeText: 'cutAt(3)' }, { plane: { kind: 'opaque' }, cutKind: 'plane' });
-    expect(opaque.chips('cut')).toEqual(['Current: cutAt(3)']);
+    expect(opaque.chips('cut')).toEqual(['cutAt(3)']);
     expect(server.count('api/feature-ghost')).toBe(previews);
     // Applied untouched, it is written back as it was.
     opaque.apply();

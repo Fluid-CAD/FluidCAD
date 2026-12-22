@@ -1246,6 +1246,27 @@ describe("FlatPattern", () => {
       expect(described(FlatPattern.of(build(31).model))).toEqual(before);
     });
 
+    it("keeps the last few patterns of a solid laid on many faces, the one asked for again among them (#125)", () => {
+      const { scene, model } = build(null);
+      // A base and four flanges, either side down: ten patterns of one solid.
+      const sides = model.walls.flatMap(wall => [{ wall: wall.id, side: "a" as const }, { wall: wall.id, side: "b" as const }]);
+      expect(sides.length).toBeGreaterThan(8);
+      const kept = FlatPattern.of(model, { scene, fixed: sides[0] });
+      const dropped = FlatPattern.of(model, { scene, fixed: sides[1] });
+      for (const fixed of sides.slice(2)) {
+        // Asked for between every other: never the one asked for longest ago.
+        expect(FlatPattern.of(model, { scene, fixed: sides[0] })).toBe(kept);
+        // The pattern answered with is never the one freed to make room.
+        expect(FlatPattern.of(model, { scene, fixed }).faces[0].isReleased()).toBe(false);
+      }
+      expect(kept.faces[0].isReleased()).toBe(false);
+      expect(dropped.faces[0].isReleased()).toBe(true);
+      // Asked for again, it is unfolded again.
+      const again = FlatPattern.of(model, { scene, fixed: sides[1] });
+      expect(again).not.toBe(dropped);
+      expect(again.faces[0].isReleased()).toBe(false);
+    });
+
     it("remembers a refusal, and clearCache forgets everything", () => {
       sheetMetal(2);
       basePlate();

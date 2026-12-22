@@ -305,7 +305,16 @@ export class PartDefinition<T = unknown> {
         scene.startProgressiveContainer(partObj);
         registry.beginBody(this.partName, "part", this.sourceLocation?.filePath ?? null);
         try {
-          return this.runBody(scene, partObj, overrides);
+          const result = this.runBody(scene, partObj, overrides);
+          // Connectors the consuming assembly declared on this definition
+          // (`connector(def, 'name', …)`) are made last, still inside the
+          // part and in its unit: they stand on the finished body.
+          if (scene instanceof AssemblyScene) {
+            for (const declared of scene.declaredConnectorsOf(this)) {
+              declared.attach(scene, partObj);
+            }
+          }
+          return result;
         } finally {
           registry.endBody();
           scene.endProgressiveContainer();

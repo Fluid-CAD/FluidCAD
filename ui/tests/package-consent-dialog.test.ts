@@ -210,6 +210,15 @@ describe('PackageConsentDialog: a package\'s workspaces', () => {
     expect(trust.nextElementSibling!.textContent).toBe('Install into');
   });
 
+  it('says the workspaces keep files of their own in the package\'s folder of the project, by its name, and read no other file', () => {
+    const h = mountDialog();
+    void h.dialog.open({ inspection: withWorkspaces([SHEETS], ['files', 'scene:read']), reinspect: reinspect(), projectOpen: true });
+    expect([...h.ref('permissions').children].map((line) => line.textContent)).toEqual([
+      SCENE_READ,
+      'Its workspace can keep files of its own in this project (data/@acme/kit/) and in your FluidCAD folder. It cannot read your other files.',
+    ]);
+  });
+
   it('says the workspaces read nothing of the model when they ask for nothing, in the plural for several, and names a permission it does not know', () => {
     const h = mountDialog();
     void h.dialog.open({ inspection: withWorkspaces([SHEETS]), reinspect: reinspect(), projectOpen: true });

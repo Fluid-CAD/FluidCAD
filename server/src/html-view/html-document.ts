@@ -124,6 +124,34 @@ export class HtmlDocuments {
     return { 'Content-Security-Policy': HtmlDocuments.policy(base, options), ...FIXED_HEADERS };
   }
 
+  /**
+   * The headers of every answer under `/api/print-view/` (workspace plan
+   * 3.3.1): the policy of {@link printPolicy} and the fixed headers.
+   */
+  static printHeaders(nonce: string | null): Record<string, string> {
+    return { 'Content-Security-Policy': HtmlDocuments.printPolicy(nonce), ...FIXED_HEADERS };
+  }
+
+  /**
+   * A print view's policy: the HTML view's of {@link POLICY}, except that the
+   * sandbox allows modals (`print()` is one) besides scripts and nothing
+   * else, and scripts run only with `nonce`: the one script the server puts
+   * in the document, never the document's own. Nothing is lent, no files and
+   * no network: a print document is self-contained. A null `nonce` runs no
+   * script at all, for an answer that is no document.
+   */
+  static printPolicy(nonce: string | null): string {
+    return POLICY.map((row) => {
+      if (row.directive === 'sandbox') {
+        return 'sandbox allow-modals allow-scripts';
+      }
+      if (row.directive === 'script-src') {
+        return `script-src ${nonce === null ? "'none'" : `'nonce-${nonce}'`}`;
+      }
+      return `${row.directive} ${row.sources.join(' ')}`;
+    }).join('; ');
+  }
+
   /** The Content-Security-Policy value alone. */
   static policy(base: string | null, options: HtmlDocumentOptions = {}): string {
     return POLICY.map((row) => {

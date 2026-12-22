@@ -63,6 +63,15 @@ describe('project watcher', () => {
     expect(removed.mtimeMs).toBeUndefined();
   });
 
+  it('reports a file of a package\'s data folder with its project path, as any project file (workspace-improvements-plan D1)', async () => {
+    const file = path.join(project, 'data', '@acme', 'nest', 'quotes', 'desk.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{}');
+    const added = await untilEvent((e) => e.type === 'file-added' && e.path.startsWith('data/'));
+    expect(added.path).toBe('data/@acme/nest/quotes/desk.json');
+    expect(added.absPath).toBe(file);
+  });
+
   it('stays quiet for node_modules and gitignored paths', async () => {
     fs.writeFileSync(path.join(project, '.gitignore'), 'ignored/\n');
     await untilEvent((e) => e.path === '.gitignore');

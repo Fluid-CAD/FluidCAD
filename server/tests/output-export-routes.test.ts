@@ -31,13 +31,16 @@ import sheetMetal from '../../lib/core/sheet-metal/sheet-metal.js';
 import tab from '../../lib/core/sheet-metal/tab.js';
 import flange from '../../lib/core/sheet-metal/flange.js';
 import { line, circle } from '../../lib/core/2d/index.js';
+import { defineOutput } from '../../lib/sdk/output.js';
+import { Outputs } from '../../lib/sdk/output-registry.js';
 
 const FILE = '/ws/tray.part.js';
 
 /** Serves the export and flat pattern routes over `host`, in `project`. */
 async function serve(host: unknown, project: string): Promise<{ base: string; close: () => Promise<void> }> {
   const app = express();
-  app.use(express.json());
+  // The server's own limit (server/src/index.ts), so a body is refused by the route, not by the parser.
+  app.use(express.json({ limit: '50mb' }));
   app.use('/api', createExportRouter(host as never, project));
   app.use('/api', createFlatPatternRouter(host as never, project));
   const server = http.createServer(app);
@@ -243,7 +246,7 @@ describe('outputs through the export route', () => {
       [{ output: '', format: 'dxf' }, 400, { error: 'output must be the id of an output, as GET /api/outputs lists them.' }],
       [{ output: 'flat-pattern' }, 400, { error: 'format must be one of the formats the output writes, as GET /api/outputs lists them.' }],
       [{ output: 'flat-pattern', format: 'dxf', part: 'Tab 1', plane: 'top' }, 400, {
-        error: 'part, plane do not apply to an output export. It takes output, format, args and options (the output\'s arguments and options, by name) and saveAsPath.',
+        error: 'part, plane do not apply to an output export. It takes output, format, args and options (the output\'s arguments and options, by name), input (the data an output that takes input writes from) and saveAsPath.',
       }],
       [{ output: 'flat-pattern', format: 'dxf', args: ['Tab 1'] }, 400, { error: 'args must be an object of the output\'s arguments by name.' }],
       [{ output: 'flat-pattern', format: 'dxf', options: 'layers' }, 400, { error: 'options must be an object of the output\'s options by name.' }],
@@ -267,6 +270,61 @@ describe('outputs through the export route', () => {
       expect(await post(`${served.base}/export`, body), JSON.stringify(body)).toMatchObject({ status, body: answer });
     }
     await served.close();
+  });
+
+  it('input: an output that takes it writes from the body\'s input, afresh at every request; any other output, and the older spelling, refuse one', async () => {
+    const { host, predating } = tray();
+    const writes: unknown[] = [];
+    const unregister = Outputs.register(defineOutput({
+      id: 'route-cut-list', title: 'Cut list', formats: ['csv'], input: true,
+      write: (data, _options, format, { baseName, input }) => {
+        writes.push({ data, input });
+        const rows = (input as { rows: [string, number][] }).rows;
+        return { files: [{ fileName: `${baseName}-cuts.${format}`, data: rows.map(row => row.join(',')).join('\n'), mime: 'text/csv' }] };
+      },
+    }));
+    try {
+      const dir = project();
+      const served = await serve(host, dir);
+      const listed = (await get(`${served.base}/outputs`)).body.outputs.find((output: any) => output.id === 'route-cut-list');
+      expect(listed).toEqual({ id: 'route-cut-list', title: 'Cut list', formats: ['csv'], input: true, options: {}, scenes: ['part', 'assembly'] });
+
+      const first = await post(`${served.base}/export`, { output: 'route-cut-list', format: 'csv', input: { rows: [['Shelf', 600]] } });
+      expect(first.status).toBe(200);
+      expect(first.bytes.toString('utf-8')).toBe('Shelf,600');
+      expect(first.headers.get('content-disposition')).toBe('attachment; filename="tray-cuts.csv"');
+      // The same request with another input: another file, never the first one kept.
+      const second = await post(`${served.base}/export`, { output: 'route-cut-list', format: 'csv', input: { rows: [['Top', 800], ['Leg', 720]] } });
+      expect(second.bytes.toString('utf-8')).toBe('Top,800\nLeg,720');
+      expect(writes).toEqual([{ data: undefined, input: { rows: [['Shelf', 600]] } }, { data: undefined, input: { rows: [['Top', 800], ['Leg', 720]] } }]);
+      const saved = await post(`${served.base}/export`, { output: 'route-cut-list', format: 'csv', input: { rows: [['Side', 400]] }, saveAsPath: 'cuts.csv' });
+      expect(saved.body).toMatchObject({ bytesWritten: 8 });
+      expect(fs.readFileSync(path.join(dir, 'cuts.csv'), 'utf-8')).toBe('Side,400');
+
+      const refusals: [Record<string, unknown>, Record<string, unknown>][] = [
+        [{ output: 'flat-pattern', format: 'dxf', input: { rows: [] } }, {
+          error: 'Flat pattern (flat-pattern) takes no input: only an output that declares input: true reads the data a request hands it.',
+        }],
+        [{ output: 'route-cut-list', format: 'csv', input: 'x'.repeat(1024 * 1024) }, { error: 'input must be at most 1048576 bytes as JSON (1 MiB).' }],
+        [{ format: 'dxf', flat: true, input: { rows: [] } }, {
+          error: 'flat: true is the older spelling of output: "flat-pattern", and input belongs to the newer one: send one spelling.',
+        }],
+      ];
+      for (const [body, answer] of refusals) {
+        expect(await post(`${served.base}/export`, body), JSON.stringify(body).slice(0, 120)).toMatchObject({ status: 400, body: answer });
+      }
+      expect(writes).toHaveLength(3);
+      await served.close();
+
+      // An engine that predates outputs writes the flat pattern alone, which takes no input.
+      const old = await serve(predating, project());
+      expect(await post(`${old.base}/export`, { output: 'flat-pattern', format: 'dxf', input: [1] })).toMatchObject({
+        status: 400, body: { error: 'The flat pattern (flat-pattern) takes no input.' },
+      });
+      await old.close();
+    } finally {
+      unregister();
+    }
   });
 
   it('on an assembly: lists each sheet metal part once with its quantity, writes a flat a part, and the manifest beside them', async () => {

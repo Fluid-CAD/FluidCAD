@@ -67,7 +67,8 @@ function nestCommand(over: Partial<CommandCatalogEntry> = {}): CommandCatalogEnt
 }
 
 let catalog: WorkspaceCatalog | null;
-let page: { kind: WorkspaceSceneKind | null; facts: readonly string[] | null; outputs: { id: string; args: unknown }[] };
+/** The page around the host: the model file on screen, its scene's kind and facts, and the outputs opened. */
+let page: { file: string | null; kind: WorkspaceSceneKind | null; facts: readonly string[] | null; outputs: { id: string; args: unknown }[] };
 let container: HTMLDivElement;
 let index: ToolIndex;
 let shortcuts: ShortcutManager;
@@ -83,6 +84,10 @@ let documents: { reads: string[]; writes: { absPath: string; text: string }[]; a
 let partsAsked: PartPickRequest[];
 /** The pictures of the model on screen the workspaces asked the page for, and how often they read its parameters. */
 let model: { pictures: unknown[]; parameterReads: number };
+/** The packages the page bound its package data store to, one a workspace granted files; and what each bound store was asked. */
+let data: { bound: string[]; calls: { package: string; op: string; scope: string; path: string }[] };
+/** The page's kinds of file (WP D3), the files it was asked to make, and the tabs it opened. */
+let kinds: { list: { id: string; suffix: string; role: string }[]; made: { path: string; text: string }[]; opened: string[] };
 const PICK: PartPick = { absPath: '/ws/parts/bracket.part.js', path: 'parts/bracket.part.js', exportName: 'bracket', kind: 'part', name: 'Bracket', quantity: 2 };
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -137,6 +142,7 @@ function build(): void {
     pageUrl: packageUiUrl,
     iconUrl: (key, packagePath, ref) => workspaceAssetUrl(key, packagePath, ref?.version),
     relativePath: absPath => ContributedWorkspaces.relativeTo('/ws', absPath),
+    sceneFile: () => page.file,
     sceneKind: () => page.kind,
     sceneFacts: () => page.facts,
     openOutput: (id, args) => void page.outputs.push({ id, args }),
@@ -166,6 +172,31 @@ function build(): void {
         return { file: '/ws/a.part.js', kind: 'part', unit: 'mm', params: [], configurations: null, globals: null };
       },
     },
+    data: {
+      bind: (name) => {
+        data.bound.push(name);
+        return {
+          list: async (scope, dir) => {
+            data.calls.push({ package: name, op: 'list', scope, path: dir });
+            return [];
+          },
+          read: async (scope, path) => {
+            data.calls.push({ package: name, op: 'read', scope, path });
+            return { type: 'application/json', text: '{}' };
+          },
+          write: async (scope, path) => void data.calls.push({ package: name, op: 'write', scope, path }),
+          remove: async (scope, path) => void data.calls.push({ package: name, op: 'remove', scope, path }),
+        };
+      },
+    },
+    documentKinds: {
+      list: () => kinds.list,
+      create: async (path, text) => {
+        kinds.made.push({ path, text });
+        return { path, absPath: `/ws/${path}` };
+      },
+      open: (absPath) => void kinds.opened.push(absPath),
+    },
     onApplied: () => {
       documents.applied += 1;
     },
@@ -183,11 +214,22 @@ const launcher = () => registry.get('workspace:@acme/nest:sheets');
 beforeEach(() => {
   document.body.innerHTML = '';
   localStorage.clear();
-  page = { kind: 'part', facts: ['sheetMetal'], outputs: [] };
+  page = { file: '/ws/a.part.js', kind: 'part', facts: ['sheetMetal'], outputs: [] };
   catalog = { workspaces: [sheetsWorkspace()], commands: [nestCommand()] };
   documents = { reads: [], writes: [], applied: 0 };
   partsAsked = [];
   model = { pictures: [], parameterReads: 0 };
+  data = { bound: [], calls: [] };
+  kinds = {
+    list: [
+      { id: 'part', suffix: '.part.js', role: 'model' },
+      { id: '@acme/nest:job', suffix: '.job.json', role: 'document' },
+      { id: '@acme/gears:quote', suffix: '.quote.json', role: 'document' },
+      { id: '@acme/nest:helper', suffix: '.helper.js', role: 'module' },
+    ],
+    made: [],
+    opened: [],
+  };
   build();
 });
 
@@ -278,6 +320,95 @@ describe('a package\'s workspace on the page', () => {
     catalog = { workspaces: [sheetsWorkspace()], commands: [] };
     await refresh();
     expect(workspaceOf()!.surface.root.querySelector('[data-ref="fluidcad:reload"]')).toBeNull();
+  });
+});
+
+describe('a package\'s title bar buttons (WP A3)', () => {
+  it('a button declared hidden starts hidden, until its page shows it; its label shows beside its icon', async () => {
+    catalog = {
+      workspaces: [sheetsWorkspace({
+        commands: [
+          { id: 'fit', title: 'Fit the sheet', icon: 'ui/fit.svg' },
+          { id: 'shown', title: 'Nest what is on screen', label: 'On screen', icon: 'ui/shown.svg', hidden: true },
+        ],
+      })],
+      commands: [],
+    };
+    await refresh();
+    const workspace = workspaceOf()!;
+    const button = (id: string) => workspace.surface.root.querySelector<HTMLButtonElement>(`[data-ref="${id}"]`)!;
+    expect(button('shown').classList.contains('hidden')).toBe(true);
+    expect(registry.get('@acme/nest:sheets.shown')!.hidden).toBe(true);
+    workspace.open();
+    expect(button('shown').classList.contains('hidden')).toBe(true);
+    expect(button('fit').classList.contains('hidden')).toBe(false);
+    // The page shows it with command.set.
+    const own = frame()!.contentWindow!;
+    const sent: any[] = [];
+    vi.spyOn(own, 'postMessage').mockImplementation(((data: unknown) => void sent.push(data)) as typeof own.postMessage);
+    const say = (data: object) => window.dispatchEvent(new MessageEvent('message', { data: { channel: 'fluidcad-frame', version: 1, ...data }, source: own }));
+    say({ type: 'hello', api: 1 });
+    expect(button('shown').classList.contains('hidden')).toBe(true);
+    const token = sent.find(message => message.type === 'init').token;
+    say({ type: 'request', id: 1, token, method: 'command.set', params: { id: 'shown', hidden: false } });
+    expect(sent.find(message => message.type === 'response')).toMatchObject({ id: 1, ok: true });
+    expect(button('shown').classList.contains('hidden')).toBe(false);
+    expect(registry.get('@acme/nest:sheets.shown')!.hidden).toBe(false);
+    expect(button('shown').querySelector('[data-ref="label"]')!.textContent).toBe('On screen');
+    expect(button('fit').querySelector('[data-ref="label"]')).toBeNull();
+  });
+});
+
+describe('the pages of the project\'s own package, edited (WP A3)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('load again on a change under ui/, once the changes have settled, as Reload does', async () => {
+    catalog = { workspaces: [sheetsWorkspace({ id: 'my-shop:sheets', package: null })], commands: [] };
+    await refresh();
+    const workspace = contributed.workspace('my-shop:sheets')!;
+    const frameOf = () => workspace.surface.root.querySelector<HTMLIFrameElement>('[data-ref="frame"]');
+    workspace.open();
+    const first = frameOf()!;
+    vi.useFakeTimers();
+    // A build writing the page writes several files: one load, once they have settled.
+    contributed.fileChanged('ui/index.html');
+    contributed.fileChanged('ui/assets/index-a1.js');
+    vi.advanceTimersByTime(ContributedWorkspaces.RELOAD_DELAY_MS - 1);
+    expect(frameOf()).toBe(first);
+    contributed.fileChanged('ui/assets/index-b2.css');
+    vi.advanceTimersByTime(ContributedWorkspaces.RELOAD_DELAY_MS - 1);
+    expect(frameOf()).toBe(first);
+    vi.advanceTimersByTime(1);
+    const second = frameOf()!;
+    expect(second).not.toBe(first);
+    expect(second.getAttribute('src')).toBe('api/package-ui/project/sheets.html');
+    vi.advanceTimersByTime(ContributedWorkspaces.RELOAD_DELAY_MS * 2);
+    expect(frameOf()).toBe(second);
+    // A file elsewhere is not the page's.
+    contributed.fileChanged('parts/bracket.part.js');
+    contributed.fileChanged('app/ui/main.tsx');
+    vi.advanceTimersByTime(ContributedWorkspaces.RELOAD_DELAY_MS);
+    expect(frameOf()).toBe(second);
+    // Closed, it has no page to load: it builds a new one when it opens.
+    workspace.setOpen(false);
+    contributed.fileChanged('ui/index.html');
+    vi.advanceTimersByTime(ContributedWorkspaces.RELOAD_DELAY_MS);
+    expect(workspace.isOpen).toBe(false);
+    expect(frameOf()).toBeNull();
+  });
+
+  it('leave an installed package\'s workspace as it is: its page is the version that was packed, and read-only', async () => {
+    catalog = { workspaces: [sheetsWorkspace(), sheetsWorkspace({ id: 'my-shop:list', title: 'List', package: null, rail: undefined, commands: [] })], commands: [] };
+    await refresh();
+    workspaceOf()!.open();
+    const first = frame()!;
+    vi.useFakeTimers();
+    contributed.fileChanged('ui/sheets.html');
+    vi.advanceTimersByTime(ContributedWorkspaces.RELOAD_DELAY_MS);
+    expect(frame()).toBe(first);
+    expect(contributed.workspace('my-shop:list')!.isOpen).toBe(false);
   });
 });
 
@@ -625,6 +756,25 @@ describe('the host', () => {
     show('/ws/b.part.js');
     expect(workspaceOf()!.isOpen).toBe(false);
   });
+
+  it('one that declares follows: project stays open whatever model is on screen, and its memory names no model (WP F3)', async () => {
+    const show = (filePath: string) => host.handleSceneRendered({ rows: [], filePath, complete: true });
+    catalog = { workspaces: [sheetsWorkspace({ follows: 'project' })], commands: [] };
+    await refresh();
+    expect(workspaceOf()!.spec.follows).toBe('project');
+    show('/ws/bench.part.js');
+    launcher()!.run();
+    expect(workspaceOf()!.isOpen).toBe(true);
+    show('/ws/other.part.js');
+    expect(workspaceOf()!.isOpen).toBe(true);
+    expect(frame()).not.toBeNull();
+    expect(JSON.parse(localStorage.getItem(MEMORY_KEY)!)).toMatchObject({ open: true });
+    expect(JSON.parse(localStorage.getItem(MEMORY_KEY)!)).not.toHaveProperty('files');
+    // Left out, it follows the model.
+    catalog = { workspaces: [sheetsWorkspace()], commands: [] };
+    await refresh();
+    expect(workspaceOf()!.spec).not.toHaveProperty('follows');
+  });
 });
 
 describe('a package\'s workspace a document opens (WP 4.3)', () => {
@@ -668,6 +818,118 @@ describe('a package\'s workspace a document opens (WP 4.3)', () => {
   });
 });
 
+describe('a package\'s files, for a workspace granted files (WP D2)', () => {
+  /** Open the workspace of `key`, greet its frame, and list a folder; answers what the frame was told. */
+  async function list(key: string): Promise<any[]> {
+    const workspace = contributed.workspace(key)!;
+    workspace.open();
+    const own = workspace.surface.root.querySelector<HTMLIFrameElement>('[data-ref="frame"]')!.contentWindow!;
+    const sent: any[] = [];
+    vi.spyOn(own, 'postMessage').mockImplementation(((message: unknown) => void sent.push(message)) as typeof own.postMessage);
+    const say = (message: object) => window.dispatchEvent(new MessageEvent('message', { data: { channel: 'fluidcad-frame', version: 1, ...message }, source: own }));
+    say({ type: 'hello', api: 1 });
+    const token = sent.find(message => message.type === 'init').token;
+    say({ type: 'request', id: 1, token, method: 'files.list', params: { scope: 'user' } });
+    await settle();
+    return sent.filter(message => message.type === 'response');
+  }
+
+  it('lends each workspace the store bound to its own package, by the name its keyed id carries, the project\'s own package\'s too', async () => {
+    catalog = {
+      workspaces: [
+        sheetsWorkspace({ permissions: ['files'] }),
+        sheetsWorkspace({ id: '@acme/gears:teeth', title: 'Teeth', package: null, rail: false, commands: [], permissions: ['files', 'scene:read'] }),
+      ],
+      commands: [],
+    };
+    await refresh();
+    expect(data.bound).toEqual(['@acme/nest', '@acme/gears']);
+    expect((await list('@acme/nest:sheets'))[0]).toMatchObject({ ok: true, result: { entries: [] } });
+    expect((await list('@acme/gears:teeth'))[0]).toMatchObject({ ok: true });
+    expect(data.calls).toEqual([
+      { package: '@acme/nest', op: 'list', scope: 'user', path: '' },
+      { package: '@acme/gears', op: 'list', scope: 'user', path: '' },
+    ]);
+  });
+
+  it('lends none to a workspace without files, whose frame is denied and the store asked nothing', async () => {
+    await refresh();
+    expect(data.bound).toEqual([]);
+    expect((await list('@acme/nest:sheets'))[0]).toMatchObject({ ok: false, error: { code: 'denied' } });
+    expect(data.calls).toEqual([]);
+  });
+
+  it('tells a change of a package\'s folder to that package\'s workspaces only', async () => {
+    catalog = {
+      workspaces: [
+        sheetsWorkspace({ permissions: ['files'] }),
+        sheetsWorkspace({ id: '@lib/tools:bench', title: 'Bench', package: TOOLS, rail: false, commands: [], permissions: ['files'] }),
+      ],
+      commands: [],
+    };
+    await refresh();
+    const nest = vi.spyOn(contributed.workspace('@acme/nest:sheets')!.instance, 'filesChanged');
+    const tools = vi.spyOn(contributed.workspace('@lib/tools:bench')!.instance, 'filesChanged');
+    contributed.dataChanged({ package: '@acme/nest', scope: 'user', paths: ['materials.json'] });
+    expect(nest).toHaveBeenCalledWith('user', ['materials.json']);
+    expect(tools).not.toHaveBeenCalled();
+    contributed.dataChanged({ package: '@acme/other', scope: 'project', paths: ['a.json'] });
+    contributed.dataChanged({ package: '@acme/nest', scope: 'project', paths: 'a.json' } as any);
+    expect(nest).toHaveBeenCalledTimes(1);
+    expect(tools).not.toHaveBeenCalled();
+  });
+});
+
+describe('the documents a workspace granted files makes (WP D3)', () => {
+  /** Open the workspace of `key`, greet its frame, and ask it to make each of `asked`; answers what the frame was told. */
+  async function create(key: string, asked: object[]): Promise<any[]> {
+    const workspace = contributed.workspace(key)!;
+    workspace.open();
+    const own = workspace.surface.root.querySelector<HTMLIFrameElement>('[data-ref="frame"]')!.contentWindow!;
+    const sent: any[] = [];
+    vi.spyOn(own, 'postMessage').mockImplementation(((message: unknown) => void sent.push(message)) as typeof own.postMessage);
+    const say = (message: object) => window.dispatchEvent(new MessageEvent('message', { data: { channel: 'fluidcad-frame', version: 1, ...message }, source: own }));
+    say({ type: 'hello', api: 1 });
+    const token = sent.find(message => message.type === 'init').token;
+    asked.forEach((params, at) => say({ type: 'request', id: at + 1, token, method: 'documents.create', params }));
+    await settle();
+    await settle();
+    // In the order asked: a refusal is answered before a file is made.
+    return sent.filter(message => message.type === 'response').sort((one, two) => one.id - two.id);
+  }
+
+  it('are of its own package\'s kinds of document only, by their plain id, beside the model on screen', async () => {
+    catalog = { workspaces: [sheetsWorkspace({ permissions: ['files'] })], commands: [] };
+    page.file = '/ws/shop/a.part.js';
+    await refresh();
+    const answers = await create('@acme/nest:sheets', [
+      { id: 'job', name: 'plate', text: '{"model":"shop/a.part.js"}', open: true },
+      // Another package's kind, a module, a model: none is a document of its package.
+      { id: 'quote', name: 'plate', text: '{}' },
+      { id: 'helper', name: 'plate', text: '' },
+      { id: 'part', name: 'plate', text: '' },
+    ]);
+    expect(answers.map(answer => answer.ok ? answer.result : answer.error.code)).toEqual([{ path: 'shop/plate.job.json' }, 'bad-params', 'bad-params', 'bad-params']);
+    expect(kinds.made).toEqual([{ path: 'shop/plate.job.json', text: '{"model":"shop/a.part.js"}' }]);
+    expect(kinds.opened).toEqual(['/ws/shop/plate.job.json']);
+  });
+
+  it('read the kinds when asked: a kind the page learned since is made; the project\'s own package\'s too', async () => {
+    catalog = { workspaces: [sheetsWorkspace({ id: '@acme/gears:teeth', title: 'Teeth', package: null, rail: false, commands: [], permissions: ['files'] })], commands: [] };
+    await refresh();
+    kinds.list = [...kinds.list, { id: '@acme/gears:order', suffix: '.order.json', role: 'document' }];
+    const answers = await create('@acme/gears:teeth', [{ id: 'order', name: 'gear', text: '[]' }, { id: 'job', name: 'gear', text: '{}' }]);
+    expect(answers.map(answer => answer.ok ? answer.result : answer.error.code)).toEqual([{ path: 'gear.order.json' }, 'bad-params']);
+  });
+
+  it('are refused to a workspace without files, and the page is asked nothing', async () => {
+    await refresh();
+    const answers = await create('@acme/nest:sheets', [{ id: 'job', name: 'plate', text: '{}' }]);
+    expect(answers[0]).toMatchObject({ ok: false, error: { code: 'denied' } });
+    expect(kinds.made).toEqual([]);
+  });
+});
+
 describe('the model on screen, for a workspace granted scene:read (WP 5.11a)', () => {
   /** Open the workspace, greet its frame, and ask for a picture and the parameters; answers what the frame was told. */
   async function ask(): Promise<any[]> {
@@ -688,7 +950,7 @@ describe('the model on screen, for a workspace granted scene:read (WP 5.11a)', (
 
   it('reaches the page\'s pictures and parameters through the workspace', async () => {
     const answers = await ask();
-    expect(model.pictures).toEqual([{ width: 320, height: 200, view: 'top', transparent: false, fitToModel: false }]);
+    expect(model.pictures).toEqual([{ width: 320, height: 200, view: 'top', transparent: false, fitToModel: false, hide: [], focus: [], fitTo: null }]);
     expect(model.parameterReads).toBe(1);
     expect(answers.find(answer => answer.id === 1)).toMatchObject({ ok: true, result: { png: 'data:image/png;base64,iVBORw0KGgo=' } });
     expect(answers.find(answer => answer.id === 2)).toMatchObject({ ok: true, result: { file: 'a.part.js', kind: 'part', unit: 'mm' } });
@@ -699,6 +961,20 @@ describe('the model on screen, for a workspace granted scene:read (WP 5.11a)', (
     const answers = await ask();
     expect(answers.map(answer => answer.error?.code)).toEqual(['denied', 'denied']);
     expect(model).toEqual({ pictures: [], parameterReads: 0 });
+  });
+
+  it('tells the frame an assembly\'s file, which the page names and no render does', async () => {
+    catalog = { workspaces: [sheetsWorkspace({ scenes: ['assembly'] })], commands: [] };
+    page.file = '/ws/bench.assembly.js';
+    page.kind = 'assembly';
+    await refresh();
+    host.handleSceneRendered(undefined);
+    workspaceOf()!.open();
+    const own = frame()!.contentWindow!;
+    const sent: any[] = [];
+    vi.spyOn(own, 'postMessage').mockImplementation(((data: unknown) => void sent.push(data)) as typeof own.postMessage);
+    window.dispatchEvent(new MessageEvent('message', { data: { channel: 'fluidcad-frame', version: 1, type: 'hello', api: 1 }, source: own }));
+    expect(sent.find(message => message.type === 'init').scene).toMatchObject({ filePath: 'bench.assembly.js', kind: 'assembly', rows: [] });
   });
 });
 

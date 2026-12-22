@@ -14,7 +14,7 @@ import {
 import { anchorChipLabel, type LockedAnchor } from '../anchor-suggestions';
 import { ConnectorOptions } from '../connector-options';
 import { consumedReveal } from '../consumed-reveal';
-import { vertexLabel } from '../hole/hole-placements';
+import { vertexChip } from '../hole/hole-placements';
 import {
   collectPlaneOptions, planeOptionForLocation, planeOptionForShape, planeQuadShapeIds, resolvePlaneRow,
 } from '../plane-bases';
@@ -22,9 +22,10 @@ import { resolveRepeatTargetRow } from '../repeat-targets';
 import { partScopedSolidTargets } from '../scope-targets';
 import {
   collectSketchProfiles, collectWireSources, resolveSketchByShapeId, resolveSketchRow, resolveWireByShapeId,
-  resolveWireRow, sketchWireShapeIds, sourceChip,
+  resolveWireRow, sketchWireShapeIds,
 } from '../sketch-profiles';
 import { FeatureSchema } from './feature-schema';
+import { PickChips } from '../pick-chips';
 
 /** A world axis or an origin plane, as a picked value names it. */
 export type StandardDatum = StandardAxisId | StandardPlaneId;
@@ -1105,53 +1106,41 @@ export class SchemaPicker {
   private chipFor(element: PickElement, index: number): PickSlotChip {
     const badge = this.isList ? (this.spec.ordered ? String(index + 1) : undefined) : '●';
     const removable = this.isList || !this.isKept(element) || this.spec.optional === true;
-    if (element.kind === 'entity' && this.keeps.includes(element)) {
-      // What the feature took for a value its statement leaves out — the last selection.
-      return {
-        label: `Current: last selected ${element.entity.sub.type}`,
-        title: 'Not written in the statement: its feature takes the last selection',
-        badge,
-        removable,
-      };
-    }
+    const trim = { badge, removable };
     switch (element.kind) {
       case 'keep': {
         if (element.option) {
-          return this.optionChip(element.option, { badge, removable });
+          return this.optionChip(element.option, trim);
         }
+        // A world axis or an origin plane by its name; anything else the scene cannot name, as written.
         const standard = this.standardOf(element.text);
-        return {
-          label: standard ? SchemaPicker.standardLabel(standard) : `Current: ${element.text}`,
-          title: element.text,
-          badge,
-          removable,
-        };
+        return PickChips.own(element.text, standard ? PickChips.written(SchemaPicker.standardLabel(standard)) : null, trim);
       }
       case 'statement':
-        return this.optionChip(element.option, { badge, removable });
+        return this.optionChip(element.option, trim);
       case 'standard':
-        return { label: SchemaPicker.standardLabel(element.name), badge, removable };
+        return { label: SchemaPicker.standardLabel(element.name), ...trim };
       case 'anchor': {
         const anchor = element.locked.anchors[element.locked.anchorIndex];
-        const label = anchorChipLabel(element.locked.entity, anchor);
-        return { label, title: element.locked.args ? `${element.locked.args}${anchor.suffix}` : label, badge, removable };
+        const chip = PickChips.part(anchorChipLabel(element.locked.entity, anchor), element.locked.entity.shapeId, this.scene.objects, trim);
+        return element.locked.args ? { ...chip, title: `${element.locked.args}${anchor.suffix}` } : chip;
       }
       default: {
-        const type = element.entity.sub.type;
-        if (type === 'vertex') {
-          return { label: vertexLabel(element.entity.shapeId, this.scene.objects), badge, removable };
-        }
-        return { label: type === 'edge' ? 'Picked edge' : 'Picked face', badge, removable };
+        const { entity } = element;
+        const chip = entity.sub.type === 'vertex'
+          ? vertexChip(entity.shapeId, this.scene.objects, trim)
+          : PickChips.entity(entity, this.scene.objects, trim);
+        // What the feature took for a value its statement leaves out — the last selection — reads as a pick of it.
+        return this.keeps.includes(element)
+          ? { ...chip, title: 'Not written in the statement: its feature takes the last selection' }
+          : chip;
       }
     }
   }
 
   /** A statement's chip: a connector by how code names it, anything else by its row. */
   private optionChip(option: PickerOption, opts: { badge?: string; removable?: boolean }): PickSlotChip {
-    if (option.picker === 'connector') {
-      return { ...sourceChip(option, opts), label: `Connector ${option.label}`, title: `Connector ${option.label}` };
-    }
-    return sourceChip(option, opts);
+    return PickChips.statement(option.picker === 'connector' ? { ...option, label: `Connector ${option.label}` } : option, opts);
   }
 
   private render(): void {
@@ -1240,7 +1229,7 @@ export class SchemaPicker {
         continue;
       }
       byLine.set(key, {
-        label: row.name || row.type || 'Feature',
+        label: PickChips.nameOf(row, row.type || 'Feature'),
         filePath: loc.filePath,
         line: loc.line,
         column: loc.column,

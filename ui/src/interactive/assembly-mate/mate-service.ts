@@ -3,7 +3,6 @@ import { ConnectorPickMenu } from './connector-pick-menu';
 import {
   applyAssemblyMate,
   classifyContactPick,
-  AssemblyMateConnectorRef,
   AssemblyMateGeometryRef,
   AssemblyMateOptions,
   AssemblyMateType,
@@ -15,17 +14,19 @@ import type { ContactEntity, MateRecord } from '../../../../lib/assembly-solver/
 import { WORLD_BODY_ID, worldConnectorRef } from '../../../../lib/assembly-solver/index.js';
 import { contactChainsRowCount } from '../../../../lib/assembly-solver/contact-model.js';
 
+import type { MateAnchorPick, MateAnchorSource } from './mate-anchor-rail';
 import {
   connectorChipLabel,
-  connectorRefFor,
   findInstanceByAddress,
   frameRefFor,
   previewConnectorRef,
   reresolveSlot,
   resolveConnectorPick,
+  resolvePendingPick,
   resolveSideChain,
   resolveWorldPick,
   sameConnectorSlot,
+  sideRefFor,
   worldChipLabel,
   worldConnectorLabel,
   type ConnectorSlotState,
@@ -58,6 +59,12 @@ type TangentSlotState = {
 const PREVIEW_MATE_ID = '__mate-preview__';
 
 /**
+ * The id a slot's picked frame goes by while no connector stands on it — one
+ * per slot, never a scene connector's id.
+ */
+const pendingConnectorId = (slot: MateSlotKey): string => `__mate-pick-${slot}__`;
+
+/**
  * The mate statement an open dialog is editing: its stable source address
  * (what Apply rewrites) plus the committed record's id in the current
  * render — the provisional preview reuses that id so the solver swaps the
@@ -81,6 +88,13 @@ type MateEditTarget = {
  * if it closes without applying. Apply writes the `mate()` statement through
  * `api/assembly-mate`; the render it triggers shows the committed joint.
  *
+ * A slot is also filled by a face or an edge of a part: hovering one floats
+ * the connector that would stand on its nearest anchor (the face's centre,
+ * the edge's centre or an end), and a click takes it. Where a connector
+ * already stands on that anchor the slot takes that connector. Where none
+ * does the slot holds the pick, previews with its frame, and Apply makes the
+ * connector with the mate — nothing is written while the dialog is open.
+ *
  * The joints panel's "Edit mate" opens the same dialog seeded from an
  * existing statement ({@link beginEdit}): slots pre-filled from the record,
  * re-picking live, the provisional preview REPLACING the committed mate in
@@ -93,6 +107,8 @@ export class AssemblyMateService {
   private applying = false;
   private editTarget: MateEditTarget | null = null;
   private slots: Record<MateSlotKey, MateSlotState | null> = { a: null, b: null };
+  /** Whether the controller holds frames of pending picks — see {@link showPendingFrames}. */
+  private pendingFramesShown = false;
   /** Tangent picks fill these instead — the two side kinds never mix. */
   private tangentSlots: Record<MateSlotKey, TangentSlotState | null> = { a: null, b: null };
 
@@ -108,6 +124,12 @@ export class AssemblyMateService {
       onEditConnector?: (state: ConnectorSlotState) => void;
       /** An assembly-connector chip's pen — open the assembly connector dialog on it. */
       onEditWorldConnector?: (state: WorldSlotState) => void;
+      /**
+       * Reads a face or an edge of the model as a connector to be — the
+       * hover's suggestion and the click's anchor. Without it a side is a
+       * connector gizmo only.
+       */
+      anchors?: MateAnchorSource;
     },
   ) {
     this.panel = new MatePanel(container);
@@ -129,11 +151,22 @@ export class AssemblyMateService {
     this.panel.onEditConnector = (slot) => {
       const state = this.slots[slot];
       if (state?.kind === 'connector') {
-        this.hooks.onEditConnector?.(state);
+        // A pending pick has no statement to edit yet.
+        if (!state.pending) {
+          this.hooks.onEditConnector?.(state);
+        }
       } else if (state?.kind === 'world') {
         this.hooks.onEditWorldConnector?.(state);
       }
     };
+    if (this.hooks.anchors) {
+      this.hooks.anchors.onPick = pick => this.pickAnchor(pick);
+      this.hooks.anchors.onRefuse = (reason) => {
+        if (this.armed) {
+          this.panel.setMessage(reason ?? 'No connector can stand on that face or edge.');
+        }
+      };
+    }
   }
 
   get isActive(): boolean {
@@ -312,6 +345,18 @@ export class AssemblyMateService {
   }
 
   /**
+   * Viewport hover while armed: a face or an edge of a part floats the
+   * connector a click would stand on it. Tangent mates read faces and edges
+   * as themselves, so they float none.
+   */
+  handleHover(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number, instanceId: string | null): void {
+    if (!this.armed || this.panel.getType() === 'tangent') {
+      return;
+    }
+    this.hooks.anchors?.handleHover(shapeId, sub, clientX, clientY, instanceId);
+  }
+
+  /**
    * A row click in the rail's Connectors section while picking: the
    * assembly connector fills the armed slot — no gizmo to hunt for under a
    * coincident part connector, and hidden connectors stay reachable.
@@ -371,9 +416,13 @@ export class AssemblyMateService {
     }
     if (sub.type !== 'connector') {
       if (sub.type === 'face' || sub.type === 'edge') {
-        this.panel.setMessage(
-          'Mates connect existing connectors — click a connector gizmo, or add one to the part with the Connector tool first.',
-        );
+        // The rail answers through pickAnchor — at once for a face it has
+        // hovered, once the kernel answers for a click that outran it.
+        if (!this.hooks.anchors?.handleClick(shapeId, sub, instanceId)) {
+          this.panel.setMessage(
+            'Mates connect existing connectors — click a connector gizmo, or add one to the part with the Connector tool first.',
+          );
+        }
       }
       return;
     }
@@ -411,6 +460,54 @@ export class AssemblyMateService {
     }
     this.slots[slot] = state;
     this.panel.setSlotChip(slot, connectorChipLabel(state));
+    this.panel.setMessage(null);
+    if (!this.slots[other]) {
+      this.panel.armSlot(other);
+    }
+    this.refreshPreview();
+  }
+
+  /**
+   * A face or an edge clicked at one of its anchors (the rail's answer). A
+   * connector standing on the anchor fills the slot as if its gizmo had been
+   * clicked; otherwise the slot holds the pick, to be made a connector on
+   * Apply.
+   */
+  private pickAnchor(pick: MateAnchorPick): void {
+    if (!this.armed || this.panel.getType() === 'tangent') {
+      return;
+    }
+    const controller = this.viewer.getAssemblyController();
+    const standing = pick.anchor.existing;
+    if (standing) {
+      const connectorId = controller?.findConnectorId(pick.instanceId, standing.name, standing.slot);
+      if (connectorId) {
+        this.pickConnectorSide(connectorId, { type: 'connector', index: 0 }, pick.instanceId);
+        return;
+      }
+    }
+    const kind = pick.anchor.anchor.kind;
+    if (kind !== 'center' && kind !== 'start' && kind !== 'end') {
+      return;
+    }
+    const slot = this.panel.getArmedSlot();
+    const other: MateSlotKey = slot === 'a' ? 'b' : 'a';
+    const state = resolvePendingPick(this.hooks.getAssembly(), pick.instanceId, pendingConnectorId(slot), {
+      entity: pick.entity,
+      anchor: { kind },
+      frame: pick.anchor.frame,
+      label: pick.label,
+    });
+    if ('error' in state) {
+      this.panel.setMessage(state.error);
+      return;
+    }
+    if (this.sameConnector(this.slots[other], state)) {
+      this.panel.setMessage('A connector cannot be mated to itself — pick a different one.');
+      return;
+    }
+    this.slots[slot] = state;
+    this.panel.setSlotChip(slot, connectorChipLabel(state), { pen: false });
     this.panel.setMessage(null);
     if (!this.slots[other]) {
       this.panel.armSlot(other);
@@ -577,6 +674,9 @@ export class AssemblyMateService {
     }
     // The controller rebuilt its groups — re-assert pick arming on it.
     this.syncViewport();
+    // Every answer the rail holds names the previous render's ids.
+    this.hooks.anchors?.clear();
+    let pickDropped = false;
     for (const key of ['a', 'b'] as const) {
       const state = this.slots[key];
       if (!state) continue;
@@ -584,9 +684,12 @@ export class AssemblyMateService {
       this.slots[key] = fresh;
       if (!fresh) {
         this.panel.setSlotChip(key, null);
+        // A pick where no connector stood has no address a render keeps.
+        if (state.kind === 'connector' && state.pending) {
+          pickDropped = true;
+        }
       }
     }
-    let tangentDropped = false;
     for (const key of ['a', 'b'] as const) {
       const state = this.tangentSlots[key];
       if (!state) continue;
@@ -611,9 +714,9 @@ export class AssemblyMateService {
       // face.
       this.tangentSlots[key] = null;
       this.panel.setSlotChip(key, null);
-      tangentDropped = true;
+      pickDropped = true;
     }
-    if (tangentDropped) {
+    if (pickDropped) {
       this.panel.setMessage('The scene re-rendered — re-pick the dropped face/edge.');
     }
     this.refreshPreview();
@@ -632,10 +735,12 @@ export class AssemblyMateService {
     // (and its gizmo reveal) stays off; setMatePicking still suppresses
     // the drag-vs-pick ambiguity while the dialog is armed.
     this.viewer.pickConnectors = this.armed && !tangent;
+    this.hooks.anchors?.setEnabled(this.armed && !tangent);
     const controller = this.viewer.getAssemblyController();
     controller?.setMatePicking(this.armed, this.editTarget === null && !tangent);
     if (!this.armed) {
       controller?.setProvisionalMate(null);
+      this.showPendingFrames([]);
     }
   }
 
@@ -761,13 +866,18 @@ export class AssemblyMateService {
     // pinned per instance in the edit dialog's hover-reveal) — re-sent
     // every refresh because renders re-mint the scene ids. An assembly
     // connector pins under the world body id.
+    const filled = [this.slots.a, this.slots.b].filter((s): s is MateSlotState => s !== null);
+    const pending = filled.filter((s): s is ConnectorSlotState => s.kind === 'connector' && s.pending !== undefined);
     this.viewer.getAssemblyController()?.setMatePickedConnectors(
-      [this.slots.a, this.slots.b]
-        .filter((s): s is MateSlotState => s !== null)
+      filled
+        // A pending pick has no gizmo of the scene to pin: its frame is
+        // drawn as a provisional connector instead.
+        .filter(s => !pending.includes(s as ConnectorSlotState))
         .map(s => s.kind === 'world'
           ? { instanceId: WORLD_BODY_ID, connectorId: s.connectorId }
           : { instanceId: s.instanceId, connectorId: s.connectorId }),
     );
+    this.showPendingFrames(pending);
     const values = this.panel.values();
     if ('error' in values) {
       this.panel.setMessage(values.error);
@@ -828,6 +938,23 @@ export class AssemblyMateService {
     } else {
       controller?.setProvisionalMate(null);
     }
+  }
+
+  /**
+   * Hand the controller the frames of the slots picked where no connector
+   * stands: it draws each on its instance and solves the candidate mate with
+   * them. Asked only while there are some, or some to take down.
+   */
+  private showPendingFrames(pending: ConnectorSlotState[]): void {
+    if (pending.length === 0 && !this.pendingFramesShown) {
+      return;
+    }
+    this.pendingFramesShown = pending.length > 0;
+    this.viewer.getAssemblyController()?.setProvisionalConnectors(pending.map(s => ({
+      instanceId: s.instanceId,
+      connectorId: s.connectorId,
+      frame: s.pending!.frame,
+    })));
   }
 
   /**
@@ -933,11 +1060,11 @@ export class AssemblyMateService {
     this.applying = true;
     this.panel.setApplyEnabled(false);
     try {
-      const connectorRef = (s: ConnectorSlotState, chain: ResolvedSideChain): AssemblyMateConnectorRef =>
-        connectorRefFor(s, chain);
+      // A slot picked where no connector stands sends its pick: the server
+      // makes the connector as it writes the mate.
       const sideRef = (key: 'A' | 'B', s: MateSlotState, chain: ResolvedSideChain | null) => s.kind === 'world'
         ? { [`frame${key}`]: frameRefFor(s) }
-        : { [`connector${key}`]: connectorRef(s, chain!) };
+        : { [`connector${key}`]: sideRefFor(s, chain!) };
       const target = this.editTarget;
       const payload = {
         type: values.type,

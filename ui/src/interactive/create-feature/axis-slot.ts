@@ -2,9 +2,9 @@ import { AxisOption } from './axis-options';
 import { ConnectorOption, ConnectorOptions, type ConnectorSite } from './connector-options';
 import type { PlaneOption } from './plane-bases';
 import type { StandardPlane } from './plane-slot';
-import { keepChip, sourceChip } from './sketch-profiles';
 import { consumedReveal } from './consumed-reveal';
-import { PickSlot } from '../pick-slot';
+import { PickChips } from './pick-chips';
+import { PickSlot, type PickSlotChip } from '../pick-slot';
 
 
 export type StandardAxis = 'x' | 'y' | 'z';
@@ -49,10 +49,11 @@ export type DirectionSelection = AxisSelection | PlaneDirectionSelection;
  * picked-edge chip. Every pick comes from the viewport or the timeline: the
  * world axes shown while the slot is armed, an axis statement's line, a
  * solid edge, or a connector — a gizmo or a connector row — re-found after
- * renders by its site like an axis statement. An edit whose own axis is a
- * connector (the sources say so) shows that connector's chip, still kept as
- * written. The panel owns arming policy and the service owns scene data and
- * the edge entity.
+ * renders by its site like an axis statement. An edit's own axis reads as a
+ * pick of the same thing would — the connector it is ({@link setKeptConnector}),
+ * the axis statement or the edge it names ({@link setKeptChip}) — and is
+ * still kept as written. The panel owns arming policy and the service owns
+ * scene data and the edge entity.
  *
  * With `planes` the slot is a direction's: it takes a plane too, which
  * stands for its normal — an origin plane, a plane statement's quad, a
@@ -70,12 +71,14 @@ export class AxisSlotControl {
 
   private readonly slot: PickSlot;
   private state: DirectionSelection | null = null;
-  /** The edited statement's own axis text; null in create mode. */
-  private keepLabel: string | null = null;
-  /** The picked-edge chip label the service pushed. */
-  private edgeLabel: string | null = null;
-  /** The picked-face chip label the owner pushed (a plane-taking slot). */
-  private faceLabel: string | null = null;
+  /** The edited statement's own axis as written; null in create mode. */
+  private keepText: string | null = null;
+  /** Edit mode: how the statement's own axis reads, as a pick of the same thing would; null while the scene cannot name it. */
+  private keptChip: PickSlotChip | null = null;
+  /** The picked edge's chip, as the service reads it. */
+  private edgeChip: PickSlotChip | null = null;
+  /** The picked face's chip, as the owner reads it (a plane-taking slot). */
+  private faceChip: PickSlotChip | null = null;
   /** Edit mode: the connector the statement's own axis is, as this scene offers it. */
   private keptConnector: ConnectorOption | null = null;
   /** Its site, which outlives the scene ids. */
@@ -151,11 +154,12 @@ export class AxisSlotControl {
     return this.state?.kind === 'keep' ? this.keptConnector : null;
   }
 
-  /** Fresh create-mode arming: no keep label, the empty pick prompt. */
+  /** Fresh create-mode arming: nothing kept, the empty pick prompt. */
   reset(): void {
-    this.keepLabel = null;
-    this.edgeLabel = null;
-    this.faceLabel = null;
+    this.keepText = null;
+    this.keptChip = null;
+    this.edgeChip = null;
+    this.faceChip = null;
     this.keptConnector = null;
     this.keptConnectorSite = null;
     this.state = null;
@@ -166,12 +170,14 @@ export class AxisSlotControl {
    * Seed the edited statement's own axis (edit mode): a standard world-axis
    * literal (`'z'`) reads as the standard selection itself, so the chip
    * reads "World Z axis" and the viewport axis lights up; anything else (a
-   * variable, an axis() call) stays a verbatim "Current: …" keep.
+   * variable, an axis() call) is kept as written, its chip reading as what
+   * it names once the service says so ({@link setKeptChip}).
    */
-  seedKeep(label: string | null): void {
-    this.keepLabel = label;
-    this.edgeLabel = null;
-    this.faceLabel = null;
+  seedKeep(text: string | null): void {
+    this.keepText = text;
+    this.keptChip = null;
+    this.edgeChip = null;
+    this.faceChip = null;
     this.keptConnector = null;
     this.keptConnectorSite = null;
     this.state = this.fallbackState();
@@ -187,6 +193,17 @@ export class AxisSlotControl {
   setKeptConnector(option: ConnectorOption | null): void {
     this.keptConnector = option;
     this.keptConnectorSite = option ? { filePath: option.filePath, line: option.line, slot: option.slot } : null;
+    this.render();
+  }
+
+  /**
+   * Edit mode: how the statement's own axis reads — the chip a pick of the
+   * same axis statement, plane or edge would wear — once the engine resolved
+   * it and the scene names it; null shows it as written. A kept connector
+   * has its own chip ({@link setKeptConnector}). No events fire.
+   */
+  setKeptChip(chip: PickSlotChip | null): void {
+    this.keptChip = chip;
     this.render();
   }
 
@@ -264,12 +281,13 @@ export class AxisSlotControl {
   }
 
   /**
-   * The picked-edge chip (the service owns the entity); null clears it —
-   * back to the statement's own axis (edit mode), else the prompt.
+   * The picked edge's chip (the service owns the entity, and says how it
+   * reads); null clears it — back to the statement's own axis (edit mode),
+   * else the prompt.
    */
-  setEdgeChip(label: string | null): void {
-    this.edgeLabel = label;
-    if (label !== null) {
+  setEdgeChip(chip: PickSlotChip | null): void {
+    this.edgeChip = chip;
+    if (chip !== null) {
       this.state = { kind: 'edge' };
     } else if (this.state?.kind === 'edge') {
       this.state = this.fallbackState();
@@ -316,16 +334,16 @@ export class AxisSlotControl {
   }
 
   /**
-   * The picked-face chip of a plane-taking slot (the owner keeps the
-   * entity); null clears it — back to the statement's own direction (edit
-   * mode), else the prompt.
+   * The picked face's chip of a plane-taking slot (the owner keeps the
+   * entity, and says how it reads); null clears it — back to the
+   * statement's own direction (edit mode), else the prompt.
    */
-  setFaceChip(label: string | null): void {
+  setFaceChip(chip: PickSlotChip | null): void {
     if (!this.opts.planes) {
       return;
     }
-    this.faceLabel = label;
-    if (label !== null) {
+    this.faceChip = chip;
+    if (chip !== null) {
       this.state = { kind: 'face' };
     } else if (this.state?.kind === 'face') {
       this.state = this.fallbackState();
@@ -356,16 +374,16 @@ export class AxisSlotControl {
 
   /** The statement-axis state a cleared slot reverts to; null in create mode. */
   private fallbackState(): DirectionSelection | null {
-    if (this.keepLabel === null) {
+    if (this.keepText === null) {
       return null;
     }
     const matcher = this.opts.keepMatcher ?? /^['"]([xyz])['"]$/;
-    const standard = this.keepLabel.trim().match(matcher);
+    const standard = this.keepText.trim().match(matcher);
     const keepAxes = this.opts.keepAxes ?? STANDARD_AXES;
     if (standard && keepAxes.includes(standard[1] as StandardAxis)) {
       return { kind: 'standard', axis: standard[1] as StandardAxis };
     }
-    const plane = this.opts.planes ? this.keepLabel.trim().match(/^['"](xy|xz|yz)['"]$/) : null;
+    const plane = this.opts.planes ? this.keepText.trim().match(/^['"](xy|xz|yz)['"]$/) : null;
     if (plane && STANDARD_PLANES.includes(plane[1] as StandardPlane)) {
       return { kind: 'standard-plane', plane: plane[1] as StandardPlane };
     }
@@ -382,7 +400,7 @@ export class AxisSlotControl {
       const removable = this.opts.clearable === true;
       this.slot.setChips([this.keptConnector
         ? ConnectorOptions.chip(this.keptConnector, { badge: '●', removable })
-        : { ...keepChip(this.keepLabel ?? ''), removable }]);
+        : PickChips.own(this.keepText ?? '', this.keptChip, { badge: '●', removable })]);
       this.slot.setPrompt(null);
     } else if (state?.kind === 'standard') {
       this.slot.setChips([{
@@ -392,10 +410,10 @@ export class AxisSlotControl {
       }]);
       this.slot.setPrompt(null);
     } else if (state?.kind === 'axis') {
-      this.slot.setChips([sourceChip(state.option, { badge: '●', removable: true })]);
+      this.slot.setChips([PickChips.statement(state.option, { badge: '●', removable: true })]);
       this.slot.setPrompt(null);
     } else if (state?.kind === 'edge') {
-      this.slot.setChips([{ label: this.edgeLabel ?? 'Picked edge', badge: '●', removable: true }]);
+      this.slot.setChips([{ ...(this.edgeChip ?? PickChips.written('Edge')), badge: '●', removable: true }]);
       this.slot.setPrompt(null);
     } else if (state?.kind === 'connector') {
       this.slot.setChips([ConnectorOptions.chip(state.option, { badge: '●', removable: true })]);
@@ -404,10 +422,10 @@ export class AxisSlotControl {
       this.slot.setChips([{ label: `${state.plane.toUpperCase()} plane`, badge: '●', removable: true }]);
       this.slot.setPrompt(null);
     } else if (state?.kind === 'plane') {
-      this.slot.setChips([sourceChip(state.option, { badge: '●', removable: true })]);
+      this.slot.setChips([PickChips.statement(state.option, { badge: '●', removable: true })]);
       this.slot.setPrompt(null);
     } else if (state?.kind === 'face') {
-      this.slot.setChips([{ label: this.faceLabel ?? 'Picked face', badge: '●', removable: true }]);
+      this.slot.setChips([{ ...(this.faceChip ?? PickChips.written('Face')), badge: '●', removable: true }]);
       this.slot.setPrompt(null);
     } else {
       this.slot.setChips([]);

@@ -88,6 +88,25 @@ function uniqueSibling(absPath: string): string {
   }
 }
 
+/** How many numbered names `files/create` tries with `ifExists: 'unique'` before it gives up: `name-2` to `name-1000`. */
+const MAX_NUMBERED_NAMES = 1000;
+
+/**
+ * `absPath` numbered `n`, the number before the suffix of the file's kind:
+ * `bench.quote.json` → `bench-2.quote.json`, `plate.part.js` →
+ * `plate-2.part.js`; before the extension for a file of no kind
+ * (`notes.txt` → `notes-2.txt`). The `ifExists: 'unique'` policy of a
+ * create, so a document a workspace makes never replaces another.
+ */
+function numberedSibling(absPath: string, n: number): string {
+  const base = path.basename(absPath);
+  const kind = FileKinds.of(base);
+  const suffix = (kind ? FileKinds.suffixesOf(kind).filter((candidate) => base.endsWith(candidate)) : [])
+    .reduce((longest, candidate) => (candidate.length > longest.length ? candidate : longest), '')
+    || path.extname(base);
+  return path.join(path.dirname(absPath), `${base.slice(0, base.length - suffix.length)}-${n}${suffix}`);
+}
+
 function fileInfo(file: ProjectFile, stat: fs.Stats) {
   return {
     path: file.relPath,
@@ -265,26 +284,46 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
     res.json({ success: true, path: file.relPath, absPath: file.absPath });
   });
 
+  // A new file, never over one that is there: a taken name is refused
+  // (409), or with `ifExists: 'unique'` the file is made under the first
+  // free numbered name (`bench-2.quote.json`), whose path the answer gives.
   router.post('/files/create', (req, res) => {
-    const content = req.body?.content;
+    const { content, ifExists } = req.body ?? {};
     if (content !== undefined && typeof content !== 'string') {
       res.status(400).json({ error: 'Invalid request body: content must be a string.' });
       return;
     }
+    if (ifExists !== undefined && ifExists !== 'refuse' && ifExists !== 'unique') {
+      res.status(400).json({ error: "Invalid request body: ifExists must be 'refuse' or 'unique'." });
+      return;
+    }
     try {
-      const file = resolveWritableFile(projectPath, req.body?.path);
-      if (fs.existsSync(file.absPath)) {
-        res.status(409).json({ error: `${file.relPath} already exists.` });
+      const requested = resolveWritableFile(projectPath, req.body?.path);
+      fs.mkdirSync(path.dirname(requested.absPath), { recursive: true });
+      for (let n = 1; n <= MAX_NUMBERED_NAMES; n++) {
+        const file = n === 1 ? requested : resolveWritableFile(projectPath, numberedSibling(requested.absPath, n));
+        // A file created with no content still starts useful: a part file gets
+        // an empty part() and an assembly file its assembly() wrapper, so what
+        // the tools emit lands inside the body.
+        const initial = content || newFileContent(file.relPath);
+        try {
+          // `wx`: made only if nothing is there, so no file is ever replaced, even one made meanwhile.
+          fs.writeFileSync(file.absPath, initial, { encoding: 'utf8', flag: 'wx' });
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
+            throw err;
+          }
+          if (ifExists !== 'unique') {
+            res.status(409).json({ error: `${file.relPath} already exists.` });
+            return;
+          }
+          continue;
+        }
+        deps.onWrite?.(file.absPath, initial);
+        res.json(fileInfo(file, fs.statSync(file.absPath)));
         return;
       }
-      // A file created with no content still starts useful: a part file gets
-      // an empty part() and an assembly file its assembly() wrapper, so what
-      // the tools emit lands inside the body.
-      const initial = content || newFileContent(file.relPath);
-      fs.mkdirSync(path.dirname(file.absPath), { recursive: true });
-      fs.writeFileSync(file.absPath, initial, 'utf8');
-      deps.onWrite?.(file.absPath, initial);
-      res.json(fileInfo(file, fs.statSync(file.absPath)));
+      res.status(409).json({ error: `${requested.relPath} and its numbered names up to ${MAX_NUMBERED_NAMES} already exist.` });
     } catch (err) {
       respondToError(res, err);
     }

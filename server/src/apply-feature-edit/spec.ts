@@ -29,6 +29,7 @@ import type {
 } from '../assembly-mate-edit.ts';
 import type { AssemblyReplicateEditSpec } from '../assembly-replicate-edit.ts';
 import type { AssemblyRelationEditSpec } from '../assembly-relation-edit.ts';
+import type { DeclaredConnectorEditSpec } from './apply/declared-connector.ts';
 import type { BooleanEditOptions, BooleanKind } from './features/boolean.ts';
 import type { ColorEditOptions } from './features/color.ts';
 import type { ChamferEditOptions } from './features/chamfer.ts';
@@ -454,6 +455,14 @@ export type ApplyFeatureEditSpec = {
    * spec field is ignored.
    */
   assemblyMate?: AssemblyMateEditSpec;
+  /**
+   * Mate-dialog prerequisite for a picked face or edge of a part whose file
+   * is not the project's to edit: declare the connector in the assembly
+   * file, on the definition (`connector(def, 'name', () => …).implicit()`).
+   * Folded into the mate's own transform (`assemblyMate.connectorCreates`);
+   * every other spec field is ignored.
+   */
+  declaredConnector?: DeclaredConnectorEditSpec;
   /**
    * Assembly-connector dialog write: append a `const <name> = connector('<name>',
    * [x, y, z])<rotates>` statement at the assembly's top level, or rewrite

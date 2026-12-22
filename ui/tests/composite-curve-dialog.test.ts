@@ -301,7 +301,7 @@ describe('the Composite Curve dialog', () => {
     rig.click(edge(4));
     rig.click(edge(0, 'br-wire'));
     expect(rig.service.handleSketchPick('tail-wire')).toBe(true);
-    expect(rig.chips()).toEqual(['Picked edge', 'Bridge 1', 'Sketch']);
+    expect(rig.chips()).toEqual(['Edge · Extrude 1', 'Bridge 1', 'Sketch 1']);
     // One row: it keeps the border for the next piece.
     expect(rig.service.dialogPanel.armedRow).toBe('parts');
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [edge(4)], wireIds: ['br-wire', 'tail-wire'] });
@@ -310,7 +310,7 @@ describe('the Composite Curve dialog', () => {
     rig.click(face(2));
     expect(rig.chips()).toHaveLength(3);
     rig.click(edge(1, 'br-wire'));
-    expect(rig.chips()).toEqual(['Picked edge', 'Sketch']);
+    expect(rig.chips()).toEqual(['Edge · Extrude 1', 'Sketch 1']);
   });
 
   it('takes a sketch\'s or a curve\'s row of the timeline, and refuses a row that holds no curve', () => {
@@ -320,7 +320,7 @@ describe('the Composite Curve dialog', () => {
     expect(rig.message()).toBe('Extrude 1 holds no curve — pick a sketch\'s or a curve\'s row, or edges in the viewport.');
     expect(rig.service.handleTimelinePick(rowOf('br'))).toBe(true);
     expect(rig.service.handleTimelinePick(rowOf('tail'))).toBe(true);
-    expect(rig.chips()).toEqual(['Bridge 1', 'Sketch']);
+    expect(rig.chips()).toEqual(['Bridge 1', 'Sketch 1']);
     expect(rig.message()).toBe('');
   });
 
@@ -368,13 +368,13 @@ describe('the Composite Curve dialog', () => {
     const rig = mount();
     pickThree(rig);
     rig.remove(0);
-    expect(rig.chips()).toEqual(['Bridge 1', 'Sketch']);
+    expect(rig.chips()).toEqual(['Bridge 1', 'Sketch 1']);
     await vi.advanceTimersByTimeAsync(300);
     // The curve now starts at the bridge.
     expect(sent('api/feature-ghost').at(-1)).toEqual({ feature: 'curve', parts: [ghostOf(BRIDGE), ghostOf(SKETCH)] });
 
     rig.click(edge(4));
-    expect(rig.chips()).toEqual(['Bridge 1', 'Sketch', 'Picked edge']);
+    expect(rig.chips()).toEqual(['Bridge 1', 'Sketch 1', 'Edge · Extrude 1']);
     await vi.advanceTimersByTimeAsync(300);
     expect(sent('api/feature-ghost').at(-1)).toEqual({ feature: 'curve', parts: [ghostOf(BRIDGE), ghostOf(SKETCH), RIM] });
     rig.apply();
@@ -442,7 +442,7 @@ describe('the Composite Curve dialog', () => {
     const items = [...rig.container.querySelectorAll<HTMLButtonElement>('#fluidcad-curve-select-menu button')];
     expect(items.map(item => item.textContent)).toEqual(['Tangent Chain (3)']);
     items[0].click();
-    expect(rig.chips()).toEqual(['Picked edge', 'Picked edge', 'Picked edge']);
+    expect(rig.chips()).toEqual(['Edge · Extrude 1', 'Edge · Extrude 1', 'Edge · Extrude 1']);
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies()).toEqual([{
@@ -478,7 +478,6 @@ describe('the Composite Curve dialog — one curve of a curve object', () => {
   const RUN = { kind: 'edges', shapeId: 'ic-run', indices: [0, 1] };
 
   beforeEach(() => {
-    server.routes.set('api/sketch-names', body => ({ names: body.lines.map((line: number) => line === 11 ? 'ic' : null) }));
     server.routes.set('api/feature-ghost', () => TWO_RUNS);
   });
 
@@ -489,7 +488,7 @@ describe('the Composite Curve dialog — one curve of a curve object', () => {
     await vi.advanceTimersByTimeAsync(0);
     rig.click(edge(1, 'ic-run'));
     rig.click(edge(0, 'ic-loop'));
-    expect(rig.chips()).toEqual(['Curve 2 · ic', 'Curve 1 · ic']);
+    expect(rig.chips()).toEqual(['Curve 2 · Intersection Curve 1', 'Curve 1 · Intersection Curve 1']);
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [], wireIds: ['ic-run', 'ic-loop'] });
     await vi.advanceTimersByTimeAsync(300);
     expect(sent('api/feature-ghost').at(-1)).toEqual({ feature: 'curve', parts: [RUN, LOOP] });
@@ -508,7 +507,7 @@ describe('the Composite Curve dialog — one curve of a curve object', () => {
     rig.click(edge(0, 'ic-run'));
     rig.click(edge(0, 'ic-run'));
     await rig.service.handleDoubleClick('ic-run', edge(0, 'ic-run').sub);
-    expect(rig.chips()).toEqual(['ic']);
+    expect(rig.chips()).toEqual(['Intersection Curve 1']);
     expect(rig.highlights.at(-1)).toMatchObject({ wireIds: ['ic-loop', 'ic-run'] });
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
@@ -554,7 +553,7 @@ describe('editing a composite curve', () => {
   it('reopens on one chip per piece in the order written, each showing the piece as written and lit as the engine resolved it', async () => {
     const { panel, chips, highlights } = await openEdit();
     expect(panel().textContent).toContain('Edit composite curve');
-    expect(chips()).toEqual(['rim', 'br', 'tail']);
+    expect(chips()).toEqual(['2 edges · Extrude 1', 'Bridge 1', 'Sketch 1']);
     expect(server.bodies('api/feature/sources')).toEqual([{ before: BOUNDARY }]);
     expect(highlights.at(-1)).toMatchObject({ entities: [edge(4), edge(5)], wireIds: ['br-wire', 'tail-wire'] });
     // The preview stands on what the pieces resolved to, in the order written.
@@ -578,7 +577,7 @@ describe('editing a composite curve', () => {
   it('sends the pieces left when one is removed, each kept by its place, with no boundary', async () => {
     const rig = await openEdit();
     rig.remove(0);
-    expect(rig.chips()).toEqual(['br', 'tail']);
+    expect(rig.chips()).toEqual(['Bridge 1', 'Sketch 1']);
     await vi.advanceTimersByTimeAsync(300);
     expect(sent('api/feature-ghost').at(-1)).toEqual({ feature: 'curve', parts: [ghostOf(BRIDGE), ghostOf(SKETCH)] });
     rig.apply();
@@ -589,7 +588,7 @@ describe('editing a composite curve', () => {
   it('sends a new piece after the kept ones: an edge with the boundary, a sketch without', async () => {
     const withEdge = await openEdit();
     withEdge.click(edge(9));
-    expect(withEdge.chips()).toEqual(['rim', 'br', 'tail', 'Picked edge']);
+    expect(withEdge.chips()).toEqual(['2 edges · Extrude 1', 'Bridge 1', 'Sketch 1', 'Edge · Extrude 1']);
     withEdge.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toEqual({
@@ -598,7 +597,7 @@ describe('editing a composite curve', () => {
 
     const withSketch = await openEdit();
     withSketch.service.handleSketchPick('spur-wire');
-    expect(withSketch.chips()).toEqual(['rim', 'br', 'tail', 'Sketch']);
+    expect(withSketch.chips()).toEqual(['2 edges · Extrude 1', 'Bridge 1', 'Sketch 1', 'Sketch 2']);
     withSketch.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toEqual({ ...EDIT, parts: [...kept(0, 1, 2), { kind: 'statement', ...at(8) }] });
@@ -610,7 +609,7 @@ describe('editing a composite curve', () => {
     rig.service.handleSketchPick('spur-wire');
     // The sketch the statement names as `tail`, picked again: its own piece, not a new pick.
     rig.service.handleSketchPick('tail-wire');
-    expect(rig.chips()).toEqual(['rim', 'br', 'Sketch', 'tail']);
+    expect(rig.chips()).toEqual(['2 edges · Extrude 1', 'Bridge 1', 'Sketch 2', 'Sketch 1']);
     await vi.advanceTimersByTimeAsync(300);
     expect(sent('api/feature-ghost').at(-1)).toEqual({
       feature: 'curve',
@@ -636,14 +635,14 @@ describe('editing a composite curve', () => {
     const rig = await openEdit();
     // `rim` resolved to two edges: one chip, never two picked edges.
     rig.service.handleSketchPick('spur-wire');
-    expect(rig.chips()).toEqual(['rim', 'br', 'tail', 'Sketch']);
+    expect(rig.chips()).toEqual(['2 edges · Extrude 1', 'Bridge 1', 'Sketch 1', 'Sketch 2']);
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toEqual({ ...EDIT, parts: [...kept(0, 1, 2), { kind: 'statement', ...at(8) }] });
 
     const out = await openEdit();
     out.click(edge(5));
-    expect(out.chips()).toEqual(['br', 'tail']);
+    expect(out.chips()).toEqual(['Bridge 1', 'Sketch 1']);
     out.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toEqual({ ...EDIT, parts: kept(1, 2) });
@@ -653,7 +652,7 @@ describe('editing a composite curve', () => {
     const rig = await openEdit();
     rig.remove(2);
     rig.service.handleSketchPick('tail-wire');
-    expect(rig.chips()).toEqual(['rim', 'br', 'tail']);
+    expect(rig.chips()).toEqual(['2 edges · Extrude 1', 'Bridge 1', 'Sketch 1']);
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies()).toEqual([EDIT]);
@@ -732,10 +731,10 @@ describe('a composite curve in another dialog\'s curve row', () => {
     rig.service.enter();
     rig.click(edge(1, 'cc-wire'));
     rig.click(edge(4));
-    expect(rig.chips()).toEqual(['Composite Curve 1', 'Picked edge']);
+    expect(rig.chips()).toEqual(['Composite Curve 1', 'Edge · Extrude 1']);
     // A curve is never used up: the bridge the first composite hid is offered again, named after it.
     expect(rig.service.handleTimelinePick(rowOf('br', scene(true)))).toBe(true);
-    expect(rig.chips()).toEqual(['Composite Curve 1', 'Picked edge', 'Bridge 1 · used by Composite Curve 1']);
+    expect(rig.chips()).toEqual(['Composite Curve 1', 'Edge · Extrude 1', 'Bridge 1 · used by Composite Curve 1']);
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies()).toEqual([{ feature: 'curve', parts: [COMPOSITE, RIM, BRIDGE] }]);

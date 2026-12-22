@@ -8,7 +8,7 @@ import { SelectedEntity, Viewer } from '../viewer';
 import { ApplyRunner } from './create-feature/apply-runner';
 import { ForeignConfirmation } from './create-feature/foreign-confirmation';
 import {
-  keepChip, resolveSketchByShapeId, sketchWireShapeIds, sourceChip,
+  resolveSketchByShapeId, sketchWireShapeIds,
 } from './create-feature/sketch-profiles';
 import { SketchUISuspender } from './create-feature/sketch-suspender';
 import { EditSession, EditSessionInfo } from './edit-session';
@@ -17,6 +17,7 @@ import { PickSelection } from './pick-selection';
 import { PROJECTION_OP_SPECS, ProjectionOpSpec } from './projection-op';
 import { ProjectionPanel } from './projection-panel';
 import { SelectionContextMenu } from './selection-menu';
+import { PickChips } from './create-feature/pick-chips';
 
 /**
  * The apply payload: the 3D picks, the previous sketches referenced whole,
@@ -709,11 +710,11 @@ export class ProjectionPickService {
       // An edit whose sources could not be seeded (and one whose picks were
       // all removed) shows the statement's own argument text as the keep
       // chip — it stands until something is picked.
-      this.panel.setChips([keepChip(this.editArgsText)]);
+      this.panel.setChips([PickChips.own(this.editArgsText, null, { badge: '●', removable: false })]);
       this.panel.setPrompt(this.spec.repickPrompt);
     } else {
       this.panel.setChips(rows.map(row => row.sketch
-        ? sourceChip({ ...row.sketch.loc, label: row.label }, { badge: '●', removable: true })
+        ? PickChips.statement({ ...row.sketch.loc, label: row.label }, { badge: '●', removable: true })
         : { label: row.label, badge: '●', removable: true }));
       this.panel.setPrompt(null);
     }

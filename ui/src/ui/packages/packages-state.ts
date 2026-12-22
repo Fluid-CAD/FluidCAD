@@ -71,6 +71,13 @@ export class PackagesState {
 
 /** How the package UI words a package: its name and version, its contents, its size. */
 export class PackageText {
+  /**
+   * A package's name, `@acme/nest`, as the engine's `PackageName.PATTERN`
+   * has it: what the sentence of `files` names a folder with. A manifest's
+   * name is its author's: one that is not a package's is left out of it.
+   */
+  private static readonly PACKAGE_NAME = /^@[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
   /** `@acme/gears 1.2.0`. */
   static label(name: string, version: string | null): string {
     return version ? `${name} ${version}` : name;
@@ -125,13 +132,15 @@ export class PackageText {
    * sentence the user reads before trusting the package; `workspaces` is how
    * many it has. Each says what the workspace's page may do and no more: the
    * package's own code runs in the engine whatever its workspaces may do,
-   * which the install dialog's last sentence says. A name this FluidCAD
+   * which the install dialog's last sentence says. `packageName` is the
+   * package's, when it is known: the sentence of `files` names the package's
+   * folder in the project with it (`data/@acme/nest/`). A name this FluidCAD
    * does not know is said as such: it is not granted. The engine keeps the
    * same words for `fluidcad install` and the MCP tools
    * (`PackageContributions.permissionSentence`), and
    * `server/tests/workspace-api-version.test.ts` fails when they differ.
    */
-  static permission(name: string, workspaces: number): string {
+  static permission(name: string, workspaces: number, packageName?: string | null): string {
     const subject = workspaces === 1 ? 'Its workspace' : 'Its workspaces';
     switch (name) {
       case 'scene:read':
@@ -140,6 +149,12 @@ export class PackageText {
       case 'selection':
         return `${subject} can see what you point at and select in the 3D view, clear the selection, `
           + 'light up faces and edges there, and ask you to click on the model to pick something.';
+      case 'files': {
+        const folder = typeof packageName === 'string' && PackageText.PACKAGE_NAME.test(packageName) ? `data/${packageName}/` : 'its folder under data/';
+        return workspaces === 1
+          ? `${subject} can keep files of its own in this project (${folder}) and in your FluidCAD folder. It cannot read your other files.`
+          : `${subject} can keep files of their own in this project (${folder}) and in your FluidCAD folder. They cannot read your other files.`;
+      }
       default:
         return `${subject} ${workspaces === 1 ? 'asks' : 'ask'} for ${JSON.stringify(name)}, which this FluidCAD does not know and will not grant.`;
     }
@@ -157,18 +172,22 @@ export class PackageText {
    * permission this FluidCAD grants, in the order of `WORKSPACE_PERMISSIONS`,
    * or the no-permission sentence when there is none; then one for each
    * name it declares that this FluidCAD does not know. Empty for a package
-   * without workspaces.
+   * without workspaces. The manifest's `name` is the package's, for the
+   * sentence of `files`.
    */
-  static workspaceAccess(manifest: Pick<PackageManifest, 'workspaces' | 'permissions'> | null): string[] {
+  static workspaceAccess(manifest: (Pick<PackageManifest, 'workspaces' | 'permissions'> & { name?: unknown }) | null): string[] {
     const workspaces = PackageText.workspacesOf(manifest).length;
     if (workspaces === 0) {
       return [];
     }
     const declared = Array.isArray(manifest?.permissions) ? manifest.permissions : [];
+    const packageName = typeof manifest?.name === 'string' ? manifest.name : null;
     const names = declared.filter((name): name is string => typeof name === 'string');
     const granted = WORKSPACE_PERMISSIONS.filter((name) => names.includes(name));
     const unknown = [...new Set(names.filter((name) => !(WORKSPACE_PERMISSIONS as readonly string[]).includes(name)))];
-    const lines = granted.length > 0 ? granted.map((name) => PackageText.permission(name, workspaces)) : [PackageText.noPermission(workspaces)];
+    const lines = granted.length > 0
+      ? granted.map((name) => PackageText.permission(name, workspaces, packageName))
+      : [PackageText.noPermission(workspaces)];
     return [...lines, ...unknown.map((name) => PackageText.permission(name, workspaces))];
   }
 

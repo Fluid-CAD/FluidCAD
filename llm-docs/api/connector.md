@@ -1,7 +1,7 @@
 ---
 id: api/connector
-title: "connector(name, source, options?) / connector(name, [x, y, z])"
-summary: "Declares a named mate frame. Inside part() it is attached to real geometry (a face, edge, vertex, anchored vertex or plane) and appears on every instance as instance.connectors.name; at the top level of an assembly file it is a free frame at a world point. Chain .offset(x, y, z) and .rotate(axis, deg) to move it in its own axes. copy() patterns it into read-only copies addressed bolt.instance(k)."
+title: "connector(name, source, options?) / connector(name, [x, y, z]) / connector(definition, name, part => source)"
+summary: "Declares a named mate frame. Inside part() it is attached to real geometry (a face, edge, vertex, anchored vertex or plane) and appears on every instance as instance.connectors.name; at the top level of an assembly file it is a free frame at a world point, or — connector(definition, name, part => source) — a connector the assembly adds to a part it cannot edit (a package's part, a generated part), made at the end of that part's body for every variant. Chain .offset(x, y, z) and .rotate(axis, deg) to move it in its own axes; .implicit() marks a connector the mate dialog made for a mate, which the editor removes with the last mate that reads it. copy() patterns it into read-only copies addressed bolt.instance(k)."
 tags: [api, part, assembly, mate]
 symbols: [connector]
 seeAlso: [api/mate, api/part, api/insert, api/select, api/copy, api/replicate, concepts/assemblies, api/feature-params, api/feature-frames, api/define-part, api/generator]
@@ -14,6 +14,7 @@ Imported from `fluidcad/core`.
 ```ts
 connector(name: string, source: SceneObject, options?: { xDirection?: AxisLike }): Connector   // inside part()
 connector(name: string, position: [x, y, z]): Connector                                        // assembly top level
+connector(definition, name: string, source: (part) => SceneObject)                             // assembly top level, on a part it inserts
 ```
 
 A connector is a coordinate frame — origin, X direction, Z normal — that
@@ -53,6 +54,62 @@ generator's part the frames its `g.part(type, { connectors })` gives
 The assembly-level form, `connector('name', [x, y, z])` at the top level of
 a `*.assembly.js` file, is a free frame in the assembly's space with world
 axes at the point; it is a mate side in its own right (root scope only).
+
+## On a part the assembly cannot edit
+
+A package's part and a generated part have no body of the project's to put a
+`connector()` statement in. The assembly that inserts one declares the
+connector on the **definition** instead, at its own top level and before the
+part's first `insert()`:
+
+```js
+import { insert, mate, connector, select } from "fluidcad/core";
+import { face } from "fluidcad/filters";
+import { bearing } from "@acme/bearings";
+import { shaft } from "./shaft.part.js";
+
+// The bearing's flat face, as a connector named `seat` on every instance.
+connector(bearing, "seat", () => select(face().planar().onPlane("xy", 0)).center());
+
+const s1 = insert(shaft).grounded();
+const b1 = insert(bearing);
+mate("fastened", s1.connectors.shoulder, b1.connectors.seat);
+```
+
+- The callback runs **at the end of the part's own body**, once per variant
+  the assembly builds, inside the part and in the part's unit. It returns
+  what a part's own `connector()` takes as its source. It is handed the part,
+  so an exposure the part publishes is a source too:
+  `part => part.features.bore.center()` — prefer one where the part has it,
+  since a `select()` filter is the only other way to name the part's
+  geometry from outside it.
+- The connector is the part's from then on: every instance carries it as
+  `instance.connectors.<name>`, a mate side and a `replicate()` cell like any
+  other. `.offset()` and `.rotate()` chain on the declaration.
+- Rules, each an error naming the statement: the definition is given **by
+  name** (`connector(bearing, …)`, the name `insert(bearing)` uses); the
+  declaration stands at the **top level** of the file that is rendered (not
+  inside an `assembly()` body) and **before** the part's first `insert()`;
+  the name is not one the part already uses, nor one this assembly already
+  added to it.
+- A part of the project declares its connectors in its own file, as above.
+  This form is for parts whose file the project does not own.
+
+## `.implicit()`: connectors the mate dialog makes
+
+In the editor a mate side can be picked on a face or an edge where no
+connector stands. Apply then writes the connector with the mate:
+`connector('c1', e.endFaces().center()).implicit()` in the part's own body,
+or the declared form above — `connector(bearing, 'c1', () => …).implicit()`
+in the assembly file — for a part the project cannot edit. `.implicit()`
+changes nothing about the frame. It marks the connector as the mate's: the
+editor removes it when the last mate reading it is deleted, wherever in the
+project that mate is.
+
+Do not write `.implicit()` on a connector that is part of a part's
+interface, and do not remove it from one the dialog made unless the
+connector is meant to stay. A connector written by hand or through MCP is an
+ordinary one, without the mark.
 
 ## Example
 

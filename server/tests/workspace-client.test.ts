@@ -20,11 +20,23 @@ type Workspace = {
   on(name: string, listener: (data: any) => void): () => void;
   close(): Promise<any>;
   state: { get(key: string, fallback?: unknown): any; set(key: string, value: unknown): Promise<any> };
+  files: {
+    list(scope: string, dir?: string): Promise<any>;
+    read(scope: string, path: string, options?: { as?: string }): Promise<any>;
+    write(scope: string, path: string, content: unknown): Promise<any>;
+    delete(scope: string, path: string): Promise<any>;
+    url(scope: string, path: string): Promise<any>;
+  };
   session: { get(key: string, fallback?: unknown): any; set(key: string, value: unknown): Promise<any> };
   command(id: string): { set(look: { pressed?: boolean; hidden?: boolean }): Promise<any> };
+  outputs: { open(id: unknown, options?: unknown): Promise<any> };
+  files: { save(options: unknown): Promise<any> };
+  clipboard: { write(text: unknown): Promise<any> };
+  print(options: unknown): Promise<any>;
   document: { read(): Promise<{ text: string }>; write(text: string): Promise<any> };
+  documents: { create(options: unknown): Promise<any> };
   parts: { pick(options?: unknown): Promise<any>; describe(part: unknown): Promise<any>; picked(): Promise<any>; forget(parts?: unknown): Promise<any> };
-  model: { screenshot(options?: unknown): Promise<any>; parameters(options?: unknown): Promise<any>; build(options?: unknown): Promise<any> };
+  model: { open(part: unknown): Promise<any>; screenshot(options?: unknown): Promise<any>; parameters(options?: unknown): Promise<any>; build(options?: unknown): Promise<any> };
   theme: any;
   layout: any;
 };
@@ -270,8 +282,9 @@ describe('workspace-client.js', () => {
     tell(envelope({ type: 'event', name: 'command', data: { id: 'fit' } }));
     expect(commands).toHaveLength(1);
     expect(again).toHaveLength(2);
-    tell(envelope({ type: 'event', name: 'layout', data: { stacked: false } }));
-    expect(workspace.layout).toEqual({ stacked: false });
+    // The host's maximize button pressed: the page hears only how it is seated.
+    tell(envelope({ type: 'event', name: 'layout', data: { stacked: false, maximized: true } }));
+    expect(workspace.layout).toEqual({ stacked: false, maximized: true });
     tell(envelope({ type: 'event', name: 'state', data: { state: { fold: false, side: 'left' } } }));
     expect(workspace.state.get('side', null)).toBe('left');
     expect(workspace.state.get('fold', null)).toBe(false);
@@ -307,6 +320,65 @@ describe('workspace-client.js', () => {
     expect(workspace.session.get('zoom', null)).toBe(3);
   });
 
+  it('opens the Export dialog on an output with its args and the input the page computed, sending only what was given (WP C3)', async () => {
+    const workspace = page.fluidcad!.workspace;
+    tell(init());
+    const opened = workspace.outputs.open('@acme/kerf:cut-list', { input: { rows: [['Shelf', 600, 2]] }, label: 'ignored' });
+    void workspace.outputs.open('flat-pattern', { args: { part: 'Tray' } });
+    void workspace.outputs.open('@acme/kerf:quote', { args: { sheet: 1 }, input: null });
+    void workspace.outputs.open('flat-pattern');
+    await settle();
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'outputs.open', params: { id: '@acme/kerf:cut-list', input: { rows: [['Shelf', 600, 2]] } } },
+      { method: 'outputs.open', params: { id: 'flat-pattern', args: { part: 'Tray' } } },
+      { method: 'outputs.open', params: { id: '@acme/kerf:quote', args: { sheet: 1 }, input: null } },
+      { method: 'outputs.open', params: { id: 'flat-pattern' } },
+    ]);
+    tell(envelope({ type: 'response', id: requests()[0].id, ok: true, result: null }));
+    await expect(opened).resolves.toBeNull();
+  });
+
+  it('lists, reads, writes and deletes files of the package\'s own folders, naming no package; hears files-changed (WP D2)', async () => {
+    const workspace = page.fluidcad!.workspace;
+    tell(init({ permissions: ['files'] }));
+    const changes: unknown[] = [];
+    workspace.on('files-changed', (data) => changes.push(data));
+    const listed = workspace.files.list('user');
+    void workspace.files.list('project', 'quotes');
+    void workspace.files.list('project', '');
+    const read = workspace.files.read('user', 'materials.json');
+    void workspace.files.read('project', 'thumbs/desk.png', { as: 'base64' });
+    void workspace.files.write('user', 'materials.json', '{"pom":1.41}');
+    void workspace.files.write('project', 'thumbs/desk.png', { base64: 'iVBORw0K' });
+    void workspace.files.write('project', 'notes.md', { text: '# Desk', more: 1 });
+    void workspace.files.delete('project', 'quotes/old.json');
+    const url = workspace.files.url('project', 'thumbs/desk.png');
+    await settle();
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'files.list', params: { scope: 'user' } },
+      { method: 'files.list', params: { scope: 'project', dir: 'quotes' } },
+      { method: 'files.list', params: { scope: 'project' } },
+      { method: 'files.read', params: { scope: 'user', path: 'materials.json' } },
+      { method: 'files.read', params: { scope: 'project', path: 'thumbs/desk.png', as: 'base64' } },
+      { method: 'files.write', params: { scope: 'user', path: 'materials.json', text: '{"pom":1.41}' } },
+      { method: 'files.write', params: { scope: 'project', path: 'thumbs/desk.png', base64: 'iVBORw0K' } },
+      // What else the object holds goes too: the host refuses a field it does not read.
+      { method: 'files.write', params: { scope: 'project', path: 'notes.md', text: '# Desk', more: 1 } },
+      { method: 'files.delete', params: { scope: 'project', path: 'quotes/old.json' } },
+      { method: 'files.url', params: { scope: 'project', path: 'thumbs/desk.png' } },
+    ]);
+    const [list, , , readOne] = requests();
+    const last = requests().at(-1);
+    tell(envelope({ type: 'response', id: list.id, ok: true, result: { entries: [{ path: 'materials.json', size: 12, mtimeMs: 1, dir: false }] } }));
+    tell(envelope({ type: 'response', id: readOne.id, ok: false, error: { code: 'failed', message: 'There is no file materials.json in the package\'s folder.' } }));
+    tell(envelope({ type: 'response', id: last.id, ok: true, result: { url: 'data:image/png;base64,iVBORw0K' } }));
+    await expect(listed).resolves.toEqual({ entries: [{ path: 'materials.json', size: 12, mtimeMs: 1, dir: false }] });
+    await expect(read).rejects.toMatchObject({ code: 'failed', message: 'There is no file materials.json in the package\'s folder.' });
+    await expect(url).resolves.toEqual({ url: 'data:image/png;base64,iVBORw0K' });
+    tell(envelope({ type: 'event', name: 'files-changed', data: { scope: 'user', paths: ['materials.json'] } }));
+    expect(changes).toEqual([{ scope: 'user', paths: ['materials.json'] }]);
+  });
+
   it('reads and writes the document whose tab opened the workspace, naming no file', async () => {
     const workspace = page.fluidcad!.workspace;
     tell(init({ show: { args: { document: 'cuts/a.job.json', subject: 'parts/bracket.part.js' } } }));
@@ -322,6 +394,18 @@ describe('workspace-client.js', () => {
     tell(envelope({ type: 'response', id: two.id, ok: false, error: { code: 'failed', message: 'This workspace was not opened on a document.' } }));
     await expect(read).resolves.toEqual({ text: '{}' });
     await expect(written).rejects.toMatchObject({ code: 'failed' });
+  });
+
+  it('makes a document of the package\'s own kinds with documents.create, naming no package nor folder (WP D3)', async () => {
+    const workspace = page.fluidcad!.workspace;
+    tell(init({ permissions: ['files'] }));
+    const made = workspace.documents.create({ id: 'quote', name: 'bench', text: '{"total":42}', open: true });
+    await settle();
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'documents.create', params: { id: 'quote', name: 'bench', text: '{"total":42}', open: true } },
+    ]);
+    tell(envelope({ type: 'response', id: requests()[0].id, ok: true, result: { path: 'shop/bench-2.quote.json' } }));
+    await expect(made).resolves.toEqual({ path: 'shop/bench-2.quote.json' });
   });
 
   it('opens the part picker with the options given, and waits for the user with no time limit', async () => {
@@ -360,6 +444,60 @@ describe('workspace-client.js', () => {
     delete (page.navigator as any).userActivation;
   });
 
+  it('saves a file and copies text from a click only, sending nothing without user activation; a Save dialog waits with no time limit', async () => {
+    const workspace = page.fluidcad!.workspace;
+    tell(init());
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: false }, configurable: true });
+    await expect(workspace.files.save({ name: 'a.csv', text: 'a' }))
+      .rejects.toMatchObject({ code: 'denied', message: 'files.save saves only from a click: call it in the click\'s handler.' });
+    await expect(workspace.clipboard.write('a'))
+      .rejects.toMatchObject({ code: 'denied', message: 'clipboard.write copies only from a click: call it in the click\'s handler.' });
+    await settle();
+    expect(requests()).toEqual([]);
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: true }, configurable: true });
+    vi.useFakeTimers();
+    const filters = [{ name: 'Spreadsheets', extensions: ['csv'] }];
+    const saved = workspace.files.save({ name: 'cuts.csv', mime: 'text/csv', text: 'a,b', filters });
+    const copied = workspace.clipboard.write('a,b');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'files.save', params: { name: 'cuts.csv', mime: 'text/csv', text: 'a,b', filters } },
+      { method: 'clipboard.write', params: { text: 'a,b' } },
+    ]);
+    const [save, copy] = requests();
+    tell(envelope({ type: 'response', id: copy.id, ok: true, result: null }));
+    await expect(copied).resolves.toBeNull();
+    // The user takes their time in the Save dialog: a minute later the request still waits.
+    const outcome = saved.then(value => value, (error: any) => error.code);
+    await vi.advanceTimersByTimeAsync(60_000);
+    tell(envelope({ type: 'response', id: save.id, ok: true, result: { result: 'saved' } }));
+    await expect(outcome).resolves.toEqual({ result: 'saved' });
+    delete (page.navigator as any).userActivation;
+  });
+
+  it('prints a document from a click only, sending nothing without user activation; the print dialog waits with no time limit', async () => {
+    const workspace = page.fluidcad!.workspace;
+    tell(init());
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: false }, configurable: true });
+    await expect(workspace.print({ html: '<p>Quote</p>' }))
+      .rejects.toMatchObject({ code: 'denied', message: 'page.print prints only from a click: call it in the click\'s handler.' });
+    await settle();
+    expect(requests()).toEqual([]);
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: true }, configurable: true });
+    vi.useFakeTimers();
+    const printed = workspace.print({ html: '<p>Quote</p>', title: 'Quote', pdf: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'page.print', params: { html: '<p>Quote</p>', title: 'Quote', pdf: true } },
+    ]);
+    // The user takes their time in the print dialog: a minute later the request still waits.
+    const outcome = printed.then(value => value, (error: any) => error.code);
+    await vi.advanceTimersByTimeAsync(60_000);
+    tell(envelope({ type: 'response', id: requests()[0].id, ok: true, result: { result: 'closed' } }));
+    await expect(outcome).resolves.toEqual({ result: 'closed' });
+    delete (page.navigator as any).userActivation;
+  });
+
   it('describes a part by the path and the export it was told, whatever else the object holds; hears parts-picked', async () => {
     const workspace = page.fluidcad!.workspace;
     tell(init());
@@ -373,6 +511,48 @@ describe('workspace-client.js', () => {
     const data = { button: 'add', picked: [{ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A' }] };
     tell(envelope({ type: 'event', name: 'parts-picked', data }));
     expect(heard).toEqual([data]);
+  });
+
+  it('puts the assembly back as it opens, every instance or the ones named, only from a click', async () => {
+    const workspace = page.fluidcad!.workspace;
+    tell(init());
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: false }, configurable: true });
+    await expect(workspace.model.resetPose())
+      .rejects.toMatchObject({ code: 'denied', message: 'model.resetPose moves the parts only from a click: call it in the click\'s handler.' });
+    await settle();
+    expect(requests()).toEqual([]);
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: true }, configurable: true });
+    const reset = workspace.model.resetPose();
+    void workspace.model.resetPose({ instances: ['inst-0'] });
+    await settle();
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'model.resetPose', params: {} },
+      { method: 'model.resetPose', params: { instances: ['inst-0'] } },
+    ]);
+    tell(envelope({ type: 'response', id: requests()[0].id, ok: true, result: null }));
+    await expect(reset).resolves.toBeNull();
+    delete (page.navigator as any).userActivation;
+  });
+
+  it('opens a picked file\'s tab by its path and its export, whatever else the object holds, only from a click (WP F2)', async () => {
+    const workspace = page.fluidcad!.workspace;
+    tell(init());
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: false }, configurable: true });
+    await expect(workspace.model.open({ path: 'parts/a.part.js', exportName: 'a' }))
+      .rejects.toMatchObject({ code: 'denied', message: 'model.open opens a file only from a click: call it in the click\'s handler.' });
+    await settle();
+    expect(requests()).toEqual([]);
+    Object.defineProperty(page.navigator, 'userActivation', { value: { isActive: true }, configurable: true });
+    const opened = workspace.model.open({ path: 'parts/a.part.js', exportName: 'a', kind: 'part', name: 'A', quantity: 2 });
+    void workspace.model.open({ path: 'parts/b.part.js' });
+    await settle();
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'model.open', params: { path: 'parts/a.part.js', exportName: 'a' } },
+      { method: 'model.open', params: { path: 'parts/b.part.js' } },
+    ]);
+    tell(envelope({ type: 'response', id: requests()[0].id, ok: true, result: null }));
+    await expect(opened).resolves.toBeNull();
+    delete (page.navigator as any).userActivation;
   });
 
   it('lists the parts the workspace may use and forgets some or all, each by its path and export; hears picks-changed (WP 5.12)', async () => {
@@ -409,13 +589,15 @@ describe('workspace-client.js', () => {
     const picture = workspace.model.screenshot({ width: 640, height: 480, view: 'iso-ftr', transparent: true, fitToModel: true });
     const bare = workspace.model.screenshot();
     const parameters = workspace.model.parameters();
+    const materials = workspace.model.materials();
     await vi.advanceTimersByTimeAsync(0);
     expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
       { method: 'model.screenshot', params: { width: 640, height: 480, view: 'iso-ftr', transparent: true, fitToModel: true } },
       { method: 'model.screenshot', params: {} },
       { method: 'model.parameters', params: undefined },
+      { method: 'model.materials', params: undefined },
     ]);
-    const [first, second, third] = requests();
+    const [first, second, third, fourth] = requests();
     const png = 'data:image/png;base64,iVBORw0KGgo=';
     tell(envelope({ type: 'response', id: first.id, ok: true, result: { png } }));
     tell(envelope({ type: 'response', id: second.id, ok: false, error: { code: 'bad-params', message: 'model.screenshot: "width" and "height" are whole numbers of pixels, 16 to 2048.' } }));
@@ -424,10 +606,45 @@ describe('workspace-client.js', () => {
     await expect(picture).resolves.toEqual({ png });
     await expect(bare).rejects.toMatchObject({ code: 'bad-params' });
     await expect(parameters).resolves.toEqual(told);
+    const table = { materials: [{ id: 'walnut', name: 'Walnut', density: 640, densityUnit: 'kg/m³', source: 'global' }] };
+    tell(envelope({ type: 'response', id: fourth.id, ok: true, result: table }));
+    await expect(materials).resolves.toEqual(table);
     // A picture not answered in time is a timeout, as any request.
     const late = workspace.model.screenshot({ width: 64, height: 64 }).catch((error: any) => error.code);
     await vi.advanceTimersByTimeAsync(30_000);
     await expect(late).resolves.toBe('timeout');
+  });
+
+  it('takes several pictures of the model on screen in one request, with what each is about, and waits for them with no time limit', async () => {
+    // The batch's member, beside the members the type above lists.
+    const workspace = page.fluidcad!.workspace as Workspace & { model: { screenshots(options?: unknown): Promise<any> } };
+    tell(init({ permissions: ['scene:read'] }));
+    await settle();
+    vi.useFakeTimers();
+    const options = {
+      width: 128, height: 96, view: 'iso-ftr', transparent: true,
+      shots: [{ key: 'leg', focus: ['inst-0'], fitTo: { shapes: ['inst-0'], margin: 1.5 } }, { key: 'top', hide: ['s1'] }],
+    };
+    const batch = workspace.model.screenshots(options);
+    const bare = workspace.model.screenshots();
+    const single = workspace.model.screenshot({ width: 64, height: 64, focus: ['inst-0'], fitTo: { shapes: ['inst-0'] } }).catch((error: any) => error.code);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests().map(({ method, params }) => ({ method, params }))).toEqual([
+      { method: 'model.screenshots', params: options },
+      { method: 'model.screenshots', params: {} },
+      { method: 'model.screenshot', params: { width: 64, height: 64, focus: ['inst-0'], fitTo: { shapes: ['inst-0'] } } },
+    ]);
+    const [first, second] = requests();
+    // Fifty pictures can take longer than a request's 30 seconds.
+    await vi.advanceTimersByTimeAsync(120_000);
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    const pictures = [{ key: 'leg', png }, { key: 'top', error: 'model.screenshots: none of the shapes to frame is in the model on screen.' }];
+    tell(envelope({ type: 'response', id: first.id, ok: true, result: { pictures } }));
+    tell(envelope({ type: 'response', id: second.id, ok: false, error: { code: 'bad-params', message: 'model.screenshots: "width" and "height" are whole numbers of pixels, 16 to 512.' } }));
+    await expect(batch).resolves.toEqual({ pictures });
+    await expect(bare).rejects.toMatchObject({ code: 'bad-params' });
+    // The single picture kept its time limit.
+    await expect(single).resolves.toBe('timeout');
   });
 
   it('builds a model off screen: the number answered at once, the outcome waited for with no time limit, then what can be asked of it', async () => {
@@ -463,6 +680,7 @@ describe('workspace-client.js', () => {
 
     const png = 'data:image/png;base64,iVBORw0KGgo=';
     const shot = model.screenshot({ width: 64, height: 48, view: 'top' }).catch((error: any) => error.code);
+    const shots = model.screenshots({ width: 64, height: 64, shots: [{ key: 'leg', fitTo: { shapes: ['inst-1'] } }] }).catch((error: any) => error.code);
     void model.parameters();
     void model.query('flat-patterns', { part: 'A' });
     void model.query('bend-table');
@@ -470,6 +688,7 @@ describe('workspace-client.js', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(requests().slice(1).map(({ method, params }) => ({ method, params }))).toEqual([
       { method: 'model.screenshot', params: { width: 64, height: 48, view: 'top', model: 3 } },
+      { method: 'model.screenshots', params: { width: 64, height: 64, shots: [{ key: 'leg', fitTo: { shapes: ['inst-1'] } }], model: 3 } },
       { method: 'model.parameters', params: { model: 3 } },
       { method: 'data.query', params: { provider: 'flat-patterns', model: 3, args: { part: 'A' } } },
       { method: 'data.query', params: { provider: 'bend-table', model: 3 } },
@@ -480,6 +699,8 @@ describe('workspace-client.js', () => {
     await expect(released).resolves.toBe('timeout');
     tell(envelope({ type: 'response', id: requests()[1].id, ok: true, result: { png } }));
     await expect(shot).resolves.toEqual({ png });
+    tell(envelope({ type: 'response', id: requests()[2].id, ok: true, result: { pictures: [{ key: 'leg', png }] } }));
+    await expect(shots).resolves.toEqual({ pictures: [{ key: 'leg', png }] });
 
     // The same through workspace.model, the model named by its number; the screen's picture keeps its time limit.
     const named = workspace.model.screenshot({ width: 64, height: 64, model: 3 }).catch((error: any) => error.code);

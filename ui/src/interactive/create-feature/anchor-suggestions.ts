@@ -1,4 +1,4 @@
-import { Camera, Vector3 } from 'three';
+import { Camera, Matrix4, Vector3 } from 'three';
 import {
   AnchorPurpose, ApplyFeatureEntity, ConnectorAnchor, ConnectorAnchorCandidate, ConnectorAnchorsResult, fetchConnectorAnchors,
 } from '../../api';
@@ -31,6 +31,12 @@ export type LockedAnchor = {
   inPart: boolean;
   /** A connector name unique within the enclosing part (`c1`, `c2`, …); null outside a part. */
   defaultName: string | null;
+  /**
+   * What the click stood on, as the owner told the rail — an assembly's
+   * instance, for the same face of two instances of one part. Undefined
+   * for an owner that passes none.
+   */
+  scope?: string | null;
 };
 
 export function anchorEntityKey(entity: ApplyFeatureEntity): string {
@@ -73,7 +79,7 @@ export class AnchorSuggestions {
 
   private enabled = false;
   /** The face/edge under the cursor, or null. */
-  private hover: { key: string; entity: ApplyFeatureEntity } | null = null;
+  private hover: { key: string; entity: ApplyFeatureEntity; scope: string | null } | null = null;
   private hoverTimer: number | null = null;
   private lastCursor: { x: number; y: number } | null = null;
   /** Answers per entity key, until {@link clear} (shape ids are per render). */
@@ -81,9 +87,9 @@ export class AnchorSuggestions {
   /** The one request in flight; its answer is cached whatever the cursor did meanwhile. */
   private inFlight: { key: string; abort: AbortController } | null = null;
   /** A click waiting for its entity's answer. */
-  private pendingLock: { key: string; entity: ApplyFeatureEntity } | null = null;
-  /** The suggestion gizmo currently drawn, keyed by entity + anchor. */
-  private suggestionShown: { key: string; index: number } | null = null;
+  private pendingLock: { key: string; entity: ApplyFeatureEntity; scope: string | null } | null = null;
+  /** The suggestion gizmo currently drawn, keyed by entity + anchor, where it was placed. */
+  private suggestionShown: { key: string; index: number; scope: string | null } | null = null;
 
   constructor(
     private readonly viewer: Viewer,
@@ -93,7 +99,7 @@ export class AnchorSuggestions {
        * An anchor already taken (the connector tool's locked pick, a hole
        * placement) — hovering it floats no faint twin underneath.
        */
-      isTaken?: (key: string, anchorIndex: number) => boolean;
+      isTaken?: (key: string, anchorIndex: number, scope: string | null) => boolean;
       /** What the anchor becomes; a hole placement may sit outside a part. Defaults to a connector. */
       purpose?: AnchorPurpose;
       /** Locks carry the synthesized source expression (`LockedAnchor.args`). */
@@ -114,6 +120,14 @@ export class AnchorSuggestions {
        * hands it the one it imports), `fetchConnectorAnchors` when left out.
        */
       request?: typeof fetchConnectorAnchors;
+      /**
+       * Where a face's or edge's anchors stand in the scene. The kernel
+       * answers in the part's own space, which is the scene's for a part
+       * file; an assembly places each instance, and answers its matrix for
+       * the `scope` a hover or click named (the instance's id). Left out,
+       * or answering null, the frames are drawn as answered.
+       */
+      place?: (scope: string | null) => Matrix4 | null;
     } = {},
   ) {}
 
@@ -134,7 +148,7 @@ export class AnchorSuggestions {
    * pick doesn't stop the hunt — other faces/edges keep floating suggestions
    * so the next click can lock there.
    */
-  handleHover(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number): void {
+  handleHover(shapeId: string | null, sub: SubSelection, clientX: number, clientY: number, scope: string | null = null): void {
     if (!this.enabled) {
       return;
     }
@@ -151,14 +165,15 @@ export class AnchorSuggestions {
     const cached = this.cache.get(key);
     if (cached) {
       this.cancelHoverTimer();
-      this.hover = { key, entity: cached.entity };
+      this.hover = { key, entity: cached.entity, scope };
       this.paint(key, cached.result);
       return;
     }
     if (this.hover?.key === key) {
+      this.hover.scope = scope;
       return; // fetch already scheduled or in flight
     }
-    this.hover = { key, entity: { shapeId, sub: { type: sub.type, index: sub.index } } };
+    this.hover = { key, entity: { shapeId, sub: { type: sub.type, index: sub.index } }, scope };
     this.cancelHoverTimer();
     this.hoverTimer = window.setTimeout(() => {
       this.hoverTimer = null;
@@ -170,7 +185,7 @@ export class AnchorSuggestions {
    * Viewport click: lock the floated suggestion. Returns whether the click
    * was a face/edge pick this rail handles (the owner then leaves it alone).
    */
-  handleClick(shapeId: string | null, sub: SubSelection): boolean {
+  handleClick(shapeId: string | null, sub: SubSelection, scope: string | null = null): boolean {
     if (!this.enabled || !shapeId || !sub || (sub.type !== 'face' && sub.type !== 'edge')) {
       return false;
     }
@@ -178,12 +193,12 @@ export class AnchorSuggestions {
     const cached = this.cache.get(key);
     if (cached && this.canLock(cached)) {
       this.pendingLock = null;
-      this.settle(cached.entity, cached.result);
+      this.settle(cached.entity, cached.result, scope);
       return true;
     }
     // Not answered yet (click before the hover settled), or answered without
     // the expression a lock needs — fetch and lock when it lands.
-    this.pendingLock = { key, entity: { shapeId, sub: { type: sub.type, index: sub.index } } };
+    this.pendingLock = { key, entity: { shapeId, sub: { type: sub.type, index: sub.index } }, scope };
     this.pump();
     return true;
   }
@@ -207,6 +222,12 @@ export class AnchorSuggestions {
     }
   }
 
+  /** The anchors the kernel answered for a face or edge this scene, if it has — for an owner drawing them itself. */
+  answered(entity: ApplyFeatureEntity): ConnectorAnchorCandidate[] | null {
+    const cached = this.cache.get(anchorEntityKey(entity));
+    return cached?.result.ok ? cached.result.anchors : null;
+  }
+
   dispose(): void {
     this.clear();
   }
@@ -222,8 +243,9 @@ export class AnchorSuggestions {
     if (this.pendingLock) {
       const cached = this.cache.get(this.pendingLock.key);
       if (cached && this.canLock(cached)) {
+        const { scope } = this.pendingLock;
         this.pendingLock = null;
-        this.settle(cached.entity, cached.result);
+        this.settle(cached.entity, cached.result, scope);
       } else {
         void this.fetch(this.pendingLock.key, this.pendingLock.entity, this.opts.needsArgs === true);
         return;
@@ -298,7 +320,7 @@ export class AnchorSuggestions {
   }
 
   /** A click's outcome: the nearest anchor locked, or the kernel's refusal. */
-  private settle(entity: ApplyFeatureEntity, result: ConnectorAnchorsResult): void {
+  private settle(entity: ApplyFeatureEntity, result: ConnectorAnchorsResult, scope: string | null): void {
     // strictNullChecks is off — `'reason' in` narrows where `.ok` can't.
     if ('reason' in result) {
       this.onRefuse?.(result.reason ?? null);
@@ -307,7 +329,7 @@ export class AnchorSuggestions {
     if (result.anchors.length === 0) {
       return;
     }
-    const anchorIndex = this.lastCursor ? this.nearestIndex(result.anchors, this.lastCursor) : 0;
+    const anchorIndex = this.lastCursor ? this.nearestIndex(result.anchors, this.lastCursor, scope) : 0;
     // The faint suggestion graduates to whatever the owner draws for a lock.
     this.clearSuggestionGhost();
     this.onLock?.({
@@ -318,6 +340,7 @@ export class AnchorSuggestions {
       args: result.args,
       inPart: result.inPart,
       defaultName: result.defaultName,
+      scope,
     });
   }
 
@@ -327,18 +350,20 @@ export class AnchorSuggestions {
       this.clearSuggestionGhost();
       return;
     }
-    const nearest = this.lastCursor ? this.nearestIndex(anchors, this.lastCursor) : 0;
+    const scope = this.hover?.scope ?? null;
+    const nearest = this.lastCursor ? this.nearestIndex(anchors, this.lastCursor, scope) : 0;
     // Hovering a taken anchor: the owner's strong preview already marks it —
     // a faint twin underneath would just be noise.
-    if (this.opts.isTaken?.(key, nearest)) {
+    if (this.opts.isTaken?.(key, nearest, scope)) {
       this.clearSuggestionGhost();
       return;
     }
-    if (!force && this.suggestionShown?.key === key && this.suggestionShown.index === nearest) {
+    if (!force && this.suggestionShown?.key === key && this.suggestionShown.index === nearest
+      && this.suggestionShown.scope === scope) {
       return;
     }
-    this.suggestionShown = { key, index: nearest };
-    this.ghost.showSuggestion(anchors[nearest].frame);
+    this.suggestionShown = { key, index: nearest, scope };
+    this.ghost.showSuggestion(placedFrame(anchors[nearest].frame, this.opts.place?.(scope) ?? null));
   }
 
   private clearSuggestionGhost(): void {
@@ -346,10 +371,30 @@ export class AnchorSuggestions {
     this.ghost.clearSuggestion();
   }
 
-  private nearestIndex(anchors: ConnectorAnchorCandidate[], cursor: { x: number; y: number }): number {
+  private nearestIndex(anchors: ConnectorAnchorCandidate[], cursor: { x: number; y: number }, scope: string | null): number {
     const rect = this.viewer.sceneContext.renderer.domElement.getBoundingClientRect();
-    return nearestAnchorIndex(anchors, cursor, this.viewer.sceneContext.camera, rect);
+    return nearestAnchorIndex(anchors, cursor, this.viewer.sceneContext.camera, rect, this.opts.place?.(scope) ?? null);
   }
+}
+
+type AnchorFrame = ConnectorAnchorCandidate['frame'];
+
+/** An anchor frame carried from the part's space into the scene by `matrix` — as answered, without one. */
+export function placedFrame(frame: AnchorFrame, matrix: Matrix4 | null): AnchorFrame {
+  if (!matrix) {
+    return frame;
+  }
+  const point = new Vector3(frame.origin.x, frame.origin.y, frame.origin.z).applyMatrix4(matrix);
+  const direction = (v: { x: number; y: number; z: number }) => {
+    const d = new Vector3(v.x, v.y, v.z).transformDirection(matrix);
+    return { x: d.x, y: d.y, z: d.z };
+  };
+  return {
+    origin: { x: point.x, y: point.y, z: point.z },
+    xDirection: direction(frame.xDirection),
+    yDirection: direction(frame.yDirection),
+    normal: direction(frame.normal),
+  };
 }
 
 /**
@@ -361,13 +406,18 @@ export function nearestAnchorIndex(
   cursor: { x: number; y: number },
   camera: Camera,
   rect: { left: number; top: number; width: number; height: number },
+  placement: Matrix4 | null = null,
 ): number {
   let best = 0;
   let bestDist = Number.POSITIVE_INFINITY;
   const projected = new Vector3();
   anchors.forEach((anchor, index) => {
     const point = anchor.hoverPoint ?? anchor.frame.origin;
-    projected.set(point.x, point.y, point.z).project(camera);
+    projected.set(point.x, point.y, point.z);
+    if (placement) {
+      projected.applyMatrix4(placement);
+    }
+    projected.project(camera);
     const x = rect.left + ((projected.x + 1) / 2) * rect.width;
     const y = rect.top + ((1 - projected.y) / 2) * rect.height;
     const dist = (x - cursor.x) ** 2 + (y - cursor.y) ** 2;

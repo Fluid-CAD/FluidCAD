@@ -357,9 +357,9 @@ describe('the Jog dialog — picks and requests', () => {
     expect(rig.channels).toMatchObject({ pickFilter: 'edge', pickSketchWires: true, pickVertices: false });
 
     expect(rig.service.handleSketchPick('fold-wire')).toBe(true);
-    expect(rig.chips()).toEqual(['Line · Sketch']);
+    expect(rig.chips()).toEqual(['Line · Sketch 2']);
     rig.click(face(2));
-    expect(rig.chips()).toEqual(['Line · Sketch']);
+    expect(rig.chips()).toEqual(['Line · Sketch 2']);
     await rig.apply();
     expect(applies()).toEqual([{ feature: 'jog', line: [LINE_PICK], ...OPTIONS }]);
     expect(rig.service.isActive).toBe(false);
@@ -374,7 +374,7 @@ describe('the Jog dialog — picks and requests', () => {
     const straight = mount();
     straight.service.enter();
     straight.click(edge(3));
-    expect(straight.chips()).toEqual(['Picked edge']);
+    expect(straight.chips()).toEqual(['Edge · Tab 1']);
     await straight.apply();
     expect(applies().at(-1)).toEqual({ feature: 'jog', line: [EDGE], ...OPTIONS });
   });
@@ -384,7 +384,7 @@ describe('the Jog dialog — picks and requests', () => {
     rig.service.enter();
     rig.service.handleSketchPick('fold-wire');
     rig.click(edge(3));
-    expect(rig.chips()).toEqual(['Line · Sketch', 'Picked edge']);
+    expect(rig.chips()).toEqual(['Line · Sketch 2', 'Edge · Tab 1']);
     await preview();
     expect(server.count('api/feature-ghost')).toBe(0);
     await rig.apply();
@@ -651,7 +651,7 @@ describe('editing a jog', () => {
     const rig = await openEdit();
     expect(rig.panel().textContent).toContain('Edit jog');
     // The line as the engine resolved it, named as a pick of it is; as written, its tooltip.
-    expect(rig.chips()).toEqual(['Line · Sketch']);
+    expect(rig.chips()).toEqual(['Line · Sketch 2']);
     expect(titles(rig)).toEqual(['marks.geometries.fold']);
     expect(rig.input('offset').value).toBe('depth * 2');
     expect(rig.chosen('measure-tabs')).toEqual(['Outside']);
@@ -728,7 +728,7 @@ describe('editing a jog', () => {
     const both = await openEdit();
     const before = applies().length;
     both.click(edge(3));
-    expect(both.chips()).toEqual(['Line · Sketch', 'Picked edge']);
+    expect(both.chips()).toEqual(['Line · Sketch 2', 'Edge · Tab 1']);
     await both.apply();
     expect(both.message()).toBe(ONE_LINE);
     expect(applies()).toHaveLength(before);
@@ -753,7 +753,7 @@ describe('editing a jog', () => {
     expect(dialog.id).toBe('jog');
     dialog.enterEdit!(TARGET, PARSED, INFO, rowOf('jg'));
     expect(rig.service.isEditing).toBe(true);
-    expect(rig.chips()).toEqual(['Current: marks.geometries.fold']);
+    expect(rig.chips()).toEqual(['marks.geometries.fold']);
 
     const REASON = 'jog() takes the line and the offset as its two arguments — edit it in the source';
     server.routes.set('api/feature/parse', () => ({ error: REASON }));

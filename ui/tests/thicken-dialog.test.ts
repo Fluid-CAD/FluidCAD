@@ -295,14 +295,14 @@ describe('the Thicken dialog — picks', () => {
 
     click(face(0, 'sheet-surface'));
     click(face(2));
-    expect(chips('surfaces')).toEqual(['Extrude 1', 'Picked face']);
+    expect(chips('surfaces')).toEqual(['Extrude 1', 'Face · Extrude 2']);
     // An edge is no surface; the row stays armed for more.
     click(edge(4));
-    expect(chips('surfaces')).toEqual(['Extrude 1', 'Picked face']);
+    expect(chips('surfaces')).toEqual(['Extrude 1', 'Face · Extrude 2']);
     expect(panel.armedRow).toBe('surfaces');
     // A click on what it holds takes it back off.
     click(face(1, 'sheet-surface'));
-    expect(chips('surfaces')).toEqual(['Picked face']);
+    expect(chips('surfaces')).toEqual(['Face · Extrude 2']);
   });
 
   it('takes a surface\'s timeline row, and refuses a solid\'s in the row\'s words', () => {
@@ -334,7 +334,7 @@ describe('the Thicken dialog — picks', () => {
   it('fills Surfaces from a selection made before it opened, all of it or none', () => {
     const surface = mount(scene(), { onEnter: () => ({ seed: [face(0, 'sheet-surface'), face(2)] }) });
     surface.service.enter();
-    expect(surface.chips('surfaces')).toEqual(['Extrude 1', 'Picked face']);
+    expect(surface.chips('surfaces')).toEqual(['Extrude 1', 'Face · Extrude 2']);
 
     // An edge among them is nothing a surface row takes: the row opens empty.
     const mixed = mount(scene(), { onEnter: () => ({ seed: [face(2), edge(4)] }) });
@@ -611,7 +611,7 @@ describe('editing a thicken', () => {
   it('reopens on one kept chip per surface, the options and the scope as written, previewing the surfaces as they were', async () => {
     const rig = await openEdit();
     expect(rig.panel().textContent).toContain('Edit thicken');
-    expect(rig.chips('surfaces')).toEqual(['sheet', 'block.sideFaces()']);
+    expect(rig.chips('surfaces')).toEqual(['Extrude 1', '2 faces · Extrude 2']);
     expect(rig.service.dialogPanel.op).toBe('add');
     expect(rig.thicknessInput().value).toBe('2');
     expect(rig.symmetricToggle().checked).toBe(true);
@@ -704,7 +704,7 @@ describe('editing a thicken', () => {
     const rig = await openEdit();
     rig.remove('surfaces', 0);
     rig.click(face(0, 'wing-surface'));
-    expect(rig.chips('surfaces')).toEqual(['block.sideFaces()', 'Load 1']);
+    expect(rig.chips('surfaces')).toEqual(['2 faces · Extrude 2', 'Load 1']);
     await vi.advanceTimersByTimeAsync(300);
     expect(sent('api/feature-ghost').at(-1)).toMatchObject({
       surfaces: [
@@ -772,7 +772,7 @@ describe('Thicken on a face of a surface', () => {
     rig.service.enter();
     rig.click(face(0, 'disc'));
     rig.click(face(1, 'holed'));
-    expect(rig.chips('surfaces')).toEqual(['Picked face', 'Picked face']);
+    expect(rig.chips('surfaces')).toEqual(['Face · Split 2', 'Face · Split 2']);
     expect(rig.highlights.at(-1)).toMatchObject({ entities: [face(0, 'disc'), face(1, 'holed')], shapeIds: [] });
     await vi.advanceTimersByTimeAsync(300);
     const FACES = [{ kind: 'face', shapeId: 'disc', index: 0 }, { kind: 'face', shapeId: 'holed', index: 1 }];
@@ -827,7 +827,7 @@ describe('Thicken on a face of a surface', () => {
     };
 
     const untouched = await open();
-    expect(untouched.chips('surfaces')).toEqual(['sp.front()']);
+    expect(untouched.chips('surfaces')).toEqual(['Face · Split 2']);
     expect(untouched.highlights.at(-1)).toMatchObject({ entities: [face(0, 'disc')] });
     expect(sent('api/feature-ghost').at(-1)).toMatchObject({ surfaces: [{ kind: 'face', shapeId: 'disc', index: 0 }] });
     untouched.apply();
@@ -838,7 +838,7 @@ describe('Thicken on a face of a surface', () => {
     const other = await open();
     other.remove('surfaces', 0);
     other.click(face(1, 'holed'));
-    expect(other.chips('surfaces')).toEqual(['Picked face']);
+    expect(other.chips('surfaces')).toEqual(['Face · Split 2']);
     other.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toEqual({

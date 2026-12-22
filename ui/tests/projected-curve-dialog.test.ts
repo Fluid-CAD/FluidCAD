@@ -321,12 +321,12 @@ describe('the Project dialog', () => {
     expect(shown.axes).toBe(false);
 
     expect(service.handleSketchPick('ring-wire')).toBe(true);
-    expect(chips('source')).toEqual(['Sketch']);
+    expect(chips('source')).toEqual(['Sketch 1']);
     expect(panel.armedRow).toBe('target');
     expect(channels).toMatchObject({ pickFilter: 'face', pickSketchWires: false });
 
     click(face(3));
-    expect(chips('target')).toEqual(['Picked face']);
+    expect(chips('target')).toEqual(['Face · Revolve 1']);
     // An Onto that holds a pick stays armed for more; Direction waits for a click.
     expect(panel.armedRow).toBe('target');
 
@@ -339,7 +339,7 @@ describe('the Project dialog', () => {
     armRow('source');
     expect(shown).toMatchObject({ axes: false, planes: false });
     click(edge(4));
-    expect(chips('source')).toEqual(['Sketch', 'Picked edge']);
+    expect(chips('source')).toEqual(['Sketch 1', 'Edge · Revolve 1']);
     expect(panel.armedRow).toBe('source');
   });
 
@@ -349,7 +349,7 @@ describe('the Project dialog', () => {
     expect(service.handleTimelinePick(scene()[2])).toBe(true);
     expect(message()).toContain('Revolve 1 holds no curve');
     expect(service.handleTimelinePick(scene()[0])).toBe(true);
-    expect(chips('source')).toEqual(['Sketch']);
+    expect(chips('source')).toEqual(['Sketch 1']);
     expect(service.handleTimelinePick(scene()[3])).toBe(true);
     expect(chips('target')).toEqual(['Load 1']);
 
@@ -357,7 +357,7 @@ describe('the Project dialog', () => {
     expect(service.handleTimelinePick(scene()[2])).toBe(true);
     expect(message()).toContain('Revolve 1 gives no direction');
     expect(service.handleTimelinePick(scene()[4])).toBe(true);
-    expect(chips('direction')).toEqual(['Axis']);
+    expect(chips('direction')).toEqual(['Axis 1']);
   });
 
   it('previews nothing until both rows hold a pick, then sends the rows with the defaults, the curve drawn as a wire', async () => {
@@ -410,7 +410,7 @@ describe('the Project dialog', () => {
 
     rig.click(edge(2));
     await vi.advanceTimersByTimeAsync(0);
-    expect(rig.chips('direction')).toEqual(['Picked edge']);
+    expect(rig.chips('direction')).toEqual(['Edge · Revolve 1']);
     expect(await lastGhost()).toMatchObject({ direction: { kind: 'edge', shapeId: 'dome-solid', index: 2 } });
     expect(rig.highlights.at(-1)!.entities).toContainEqual(edge(2));
 
@@ -419,7 +419,7 @@ describe('the Project dialog', () => {
     expect(await lastGhost()).toMatchObject({ direction: { kind: 'face', shapeId: 'dome-solid', index: 0 } });
 
     rig.service.handlePlanePick('plane-quad');
-    expect(rig.chips('direction')).toEqual(['Plane']);
+    expect(rig.chips('direction')).toEqual(['Plane 1']);
     expect(await lastGhost()).toMatchObject({ direction: { kind: 'plane', filePath: FILE, line: 8 } });
     expect(sent('api/apply-feature').at(-1)).toMatchObject({ direction: { kind: 'plane', ...at(8) } });
 
@@ -504,7 +504,7 @@ describe('the Project dialog', () => {
     rig.service.enter();
     rig.service.handleSketchPick('ring-wire');
     rig.click(face(2, 'wing-surface'));
-    expect(rig.chips('target')).toEqual(['Picked face']);
+    expect(rig.chips('target')).toEqual(['Face · Load 1']);
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(sent('api/apply-feature').filter(body => !body.preview).at(-1))
@@ -534,10 +534,10 @@ describe('the Project dialog', () => {
     // the face behind the edge into Onto, and the double-click names it too.
     click(edge(1));
     click(face(4));
-    expect(chips('target')).toEqual(['Picked face']);
+    expect(chips('target')).toEqual(['Face · Revolve 1']);
     await service.handleDoubleClick('dome-solid', face(4).sub);
     // The face is taken back out of Onto; Curves grows from the edge.
-    expect(chips('source')).toEqual(['Picked edge', 'Picked edge', 'Picked edge']);
+    expect(chips('source')).toEqual(['Edge · Revolve 1', 'Edge · Revolve 1', 'Edge · Revolve 1']);
     expect(chips('target')).toEqual([]);
     expect(service.dialogPanel.armedRow).toBe('target');
     expect(server.bodies('api/selection/expand-loop').map(body => body.entity)).toEqual([edge(1)]);
@@ -547,7 +547,7 @@ describe('the Project dialog', () => {
     click(face(5));
     click(face(5));
     await service.handleDoubleClick('dome-solid', face(5).sub);
-    expect(chips('target')).toEqual(['Picked face', 'Picked face']);
+    expect(chips('target')).toEqual(['Face · Revolve 1', 'Face · Revolve 1']);
     expect(chips('source')).toHaveLength(3);
   });
 
@@ -557,7 +557,7 @@ describe('the Project dialog', () => {
     service.handleSketchPick('ring-wire');
     service.handleClick('dome-solid', face(3).sub);
     await service.handleDoubleClick('dome-solid', face(3).sub);
-    expect(chips('source')).toEqual(['Sketch']);
+    expect(chips('source')).toEqual(['Sketch 1']);
     expect(chips('target')).toEqual([]);
     // A sketch is whole already: nothing to grow, and Onto takes the border again.
     expect(service.dialogPanel.armedRow).toBe('target');
@@ -573,7 +573,7 @@ describe('the Project dialog', () => {
     const items = [...container.querySelectorAll<HTMLButtonElement>('#fluidcad-projected-curve-select-menu button')];
     expect(items.map(item => item.textContent)).toEqual(['Tangent Edges (2)']);
     items[0].click();
-    expect(chips('source')).toEqual(['Picked edge', 'Picked edge']);
+    expect(chips('source')).toEqual(['Edge · Revolve 1', 'Edge · Revolve 1']);
     expect(chips('target')).toEqual([]);
     expect(service.dialogPanel.armedRow).toBe('target');
 
@@ -629,9 +629,9 @@ describe('editing a projected curve', () => {
   it('reopens on every choice: the rows and the direction as Current chips, lit as the engine resolved them, the mode and Keep', async () => {
     const { panel, chips, activeTab, directionShown, highlights } = await openEdit();
     expect(panel().textContent).toContain('Edit project');
-    expect(chips('source')).toEqual(['Current: sk']);
-    expect(chips('target')).toEqual(['Current: dome.faces()']);
-    expect(chips('direction')).toEqual(['Current: datum']);
+    expect(chips('source')).toEqual(['Sketch 1']);
+    expect(chips('target')).toEqual(['2 faces · Revolve 1']);
+    expect(chips('direction')).toEqual(['Plane 1']);
     expect(activeTab('mode')).toBe('Along direction');
     expect(activeTab('keep')).toBe('All');
     expect(directionShown()).toBe(true);
@@ -693,7 +693,7 @@ describe('editing a projected curve', () => {
     // The statement's faces all resolved: a pick adds to them.
     rig.armRow('target');
     rig.click(face(5));
-    expect(rig.chips('target')).toEqual(['Picked face', 'Picked face', 'Picked face']);
+    expect(rig.chips('target')).toEqual(['Face · Revolve 1', 'Face · Revolve 1', 'Face · Revolve 1']);
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toEqual({
@@ -721,7 +721,7 @@ describe('editing a projected curve', () => {
     rig.armRow('direction');
     rig.click(edge(2));
     await vi.advanceTimersByTimeAsync(0);
-    expect(rig.chips('direction')).toEqual(['Picked edge']);
+    expect(rig.chips('direction')).toEqual(['Edge · Revolve 1']);
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toEqual({ ...EDIT, before: BOUNDARY, direction: { kind: 'edge', entity: edge(2) } });
@@ -731,7 +731,7 @@ describe('editing a projected curve', () => {
     cleared.armRow('direction');
     cleared.shown.onPick!('y');
     cleared.removeDirection();
-    expect(cleared.chips('direction')).toEqual(['Current: datum']);
+    expect(cleared.chips('direction')).toEqual(['Plane 1']);
     cleared.removeDirection();
     expect(cleared.chips('direction')).toEqual([]);
     await vi.advanceTimersByTimeAsync(300);
@@ -763,7 +763,7 @@ describe('editing a projected curve', () => {
     const back = await openEdit();
     back.tab('mode', 'Normal to surface').click();
     back.tab('mode', 'Along direction').click();
-    expect(back.chips('direction')).toEqual(['Current: datum']);
+    expect(back.chips('direction')).toEqual(['Plane 1']);
     back.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies().at(-1)).toEqual(EDIT);

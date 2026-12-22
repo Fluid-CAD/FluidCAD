@@ -353,18 +353,18 @@ describe('the Bridge dialog — picking the ends', () => {
     expect(rig.magnitudeInput('from').value).toBe('1');
 
     await rig.pickEdgeEnd(edge(3), BOX[5]);
-    expect(rig.chips('from')).toEqual(['Edge end']);
+    expect(rig.chips('from')).toEqual(['Edge end · Extrude 1']);
     expect(panel.armedRow).toBe('to');
 
     await rig.pickEdgeEnd(edge(0, 'pc-wire'), RAIL[0]);
-    expect(rig.chips('to')).toEqual(['Curve edge start']);
+    expect(rig.chips('to')).toEqual(['Curve edge start · Projected Curve 1']);
     // To holds a pick: it keeps the border for a re-pick.
     expect(panel.armedRow).toBe('to');
 
     // Back on From, To holding an end: From keeps the border, its pick replaced.
     rig.armEnd('from');
     await rig.pickEdgeEnd(edge(3), BOX[4]);
-    expect(rig.chips('from')).toEqual(['Edge start']);
+    expect(rig.chips('from')).toEqual(['Edge start · Extrude 1']);
     expect(panel.armedRow).toBe('from');
   });
 
@@ -381,7 +381,7 @@ describe('the Bridge dialog — picking the ends', () => {
     rig.service.handleHover('box-solid', edge(3).sub, middle.x, middle.y);
     rig.service.handleClick('box-solid', edge(3).sub);
     await vi.advanceTimersByTimeAsync(0);
-    expect(rig.chips('from')).toEqual(['Edge end']);
+    expect(rig.chips('from')).toEqual(['Edge end · Extrude 1']);
   });
 
   it('takes an edge end of a solid and of a curve as that edge\'s start or end, lit with the dot at its end', async () => {
@@ -405,7 +405,7 @@ describe('the Bridge dialog — picking the ends', () => {
     expect(server.bodies('api/selection/connector-anchors').at(-1)).toEqual({ entity: edge(0, 'l1-edge'), purpose: 'hole', frames: true });
     expect(rig.service.handleSketchPick('l1-edge')).toBe(true);
     await vi.advanceTimersByTimeAsync(0);
-    expect(rig.chips('from')).toEqual(['Sketch edge end']);
+    expect(rig.chips('from')).toEqual(['Sketch edge end · Sketch 1']);
     expect(rig.highlights.at(-1)!.entities).toEqual([
       { shapeId: 'l1-edge', sub: { type: 'vertex', index: 0, position: { x: 0, y: 30, z: 0 } } },
     ]);
@@ -418,7 +418,7 @@ describe('the Bridge dialog — picking the ends', () => {
     await rig.pickEdgeEnd(edge(3), BOX[5]);
     rig.chooseContinuity('to', 'Curvature');
     await rig.pickEdgeEnd(edge(0, 'l1-edge'), LINE[1]);
-    expect(rig.chips('to')).toEqual(['Sketch edge end']);
+    expect(rig.chips('to')).toEqual(['Sketch edge end · Sketch 1']);
     expect(rig.continuity('to')).toBe('Curvature');
     expect(rig.muted('to')).toEqual([]);
     rig.apply();
@@ -433,7 +433,7 @@ describe('the Bridge dialog — picking the ends', () => {
     rig.service.enter();
     rig.chooseContinuity('from', 'Curvature');
     await rig.pickVertex('box-solid', 6, BOX[6]);
-    expect(rig.chips('from')).toEqual(['Corner']);
+    expect(rig.chips('from')).toEqual(['Corner · Extrude 1']);
     expect(rig.continuity('from')).toBe('Position');
     expect(rig.muted('from')).toEqual(['Tangent', 'Curvature']);
     expect(rig.hint('from').textContent).toBe(POSITION_ONLY_HINT.corner);
@@ -459,7 +459,7 @@ describe('the Bridge dialog — picking the ends', () => {
     rig.armEnd('from');
     await rig.pickVertex('box-solid', 6, BOX[6]);
     expect(rig.continuity('from')).toBe('Position');
-    rig.panel().querySelector<HTMLElement>('[data-role="from-slot"] button')!.click();
+    rig.panel().querySelector<HTMLElement>('[data-role="from-slot"] button[title="Remove this selection"]')!.click();
     expect(rig.chips('from')).toEqual([]);
     expect(rig.continuity('from')).toBe('Curvature');
   });
@@ -468,11 +468,11 @@ describe('the Bridge dialog — picking the ends', () => {
     const rig = mount();
     rig.service.enter();
     await rig.pickVertex('p1-vertex', 0, POINT);
-    expect(rig.chips('from')).toEqual(['Point']);
+    expect(rig.chips('from')).toEqual(['Point · Sketch 1']);
     expect(rig.continuity('from')).toBe('Position');
     expect(rig.hint('from').textContent).toBe(POSITION_ONLY_HINT.point);
     await rig.pickVertex('box-solid', 6, BOX[6]);
-    expect(rig.chips('to')).toEqual(['Corner']);
+    expect(rig.chips('to')).toEqual(['Corner · Extrude 1']);
     rig.apply();
     await vi.advanceTimersByTimeAsync(0);
     expect(applies()).toEqual([{
@@ -522,7 +522,7 @@ describe('the Bridge dialog — picking the ends', () => {
     await vi.advanceTimersByTimeAsync(0);
     await rig.service.handleDoubleClick('box-solid', edge(3).sub);
     await vi.advanceTimersByTimeAsync(0);
-    expect(rig.chips('from')).toEqual(['Edge end']);
+    expect(rig.chips('from')).toEqual(['Edge end · Extrude 1']);
     expect(rig.chips('to')).toEqual([]);
     expect(rig.message()).toBe('The bridge already starts there — pick another end.');
     expect(rig.service.dialogPanel.armedRow).toBe('to');
@@ -539,7 +539,7 @@ describe('the Bridge dialog — picking the ends', () => {
     expect(server.requests.slice(asked).map(request => request.route))
       .not.toEqual(expect.arrayContaining(['api/selection/expand-loop', 'api/selection/expand-bucket', 'api/selection/groups']));
     expect(rig.container.querySelector('#fluidcad-bridge-select-menu button')).toBeNull();
-    expect(rig.chips('from')).toEqual(['Edge end']);
+    expect(rig.chips('from')).toEqual(['Edge end · Extrude 1']);
     expect(rig.chips('to')).toEqual([]);
   });
 });
@@ -713,8 +713,8 @@ describe('editing a bridge', () => {
   it('reopens on both ends as Current chips lit as the engine resolved them, each continuity and magnitude as written', async () => {
     const rig = await openEdit();
     expect(rig.panel().textContent).toContain('Edit bridge');
-    expect(rig.chips('from')).toEqual(['Current: e.sideEdges(2).end()']);
-    expect(rig.chips('to')).toEqual(['Current: pc.start()']);
+    expect(rig.chips('from')).toEqual(['Edge end · Extrude 1']);
+    expect(rig.chips('to')).toEqual(['pc.start()']);
     expect(rig.continuity('from')).toBe('Curvature');
     expect(rig.continuity('to')).toBe('Tangent');
     expect(rig.magnitudeInput('from').value).toBe('1.5');
@@ -738,7 +738,7 @@ describe('editing a bridge', () => {
     await vi.advanceTimersByTimeAsync(0);
     rig.service.handleSceneRendered(scene(true), 5, true);
     await vi.advanceTimersByTimeAsync(300);
-    expect(rig.chips('from')).toEqual(['Current: sk.geometries.p1']);
+    expect(rig.chips('from')).toEqual(['sk.geometries.p1']);
     expect(rig.continuity('to')).toBe('Position');
     // Nothing locks it: what the statement says, it may change.
     expect(rig.muted('to')).toEqual([]);
@@ -801,8 +801,8 @@ describe('editing a bridge', () => {
     const rig = await openEdit();
     rig.armEnd('to');
     await rig.pickEdgeEnd(edge(9), BOX[6]);
-    expect(rig.chips('to')).toEqual(['Edge end']);
-    expect(rig.chips('from')).toEqual(['Current: e.sideEdges(2).end()']);
+    expect(rig.chips('to')).toEqual(['Edge end · Extrude 1']);
+    expect(rig.chips('from')).toEqual(['Edge end · Extrude 1']);
     await vi.advanceTimersByTimeAsync(300);
     // The kept From stands in the preview as the engine resolved it.
     expect(sent('api/feature-ghost').at(-1)).toMatchObject({ from: KEPT_FROM, to: { kind: 'edge-end', shapeId: 'box-solid', index: 9, end: 'end' } });
@@ -830,7 +830,7 @@ describe('editing a bridge', () => {
     rig.service.handleSceneRendered(scene(true), 5, true);
     await vi.advanceTimersByTimeAsync(0);
     expect(rig.message()).toBe('The code changed — the re-picked ends were reset.');
-    expect(rig.chips('to')).toEqual(['Current: pc.start()']);
+    expect(rig.chips('to')).toEqual(['pc.start()']);
   });
 
   it('opens from a bridge row through the registry', async () => {
@@ -847,7 +847,7 @@ describe('editing a bridge', () => {
     expect(dialog.id).toBe('bridge');
     dialog.enterEdit!(TARGET, PARSED, INFO, rowOf('br'));
     expect(rig.service.isEditing).toBe(true);
-    expect(rig.chips('from')).toEqual(['Current: e.sideEdges(2).end()']);
+    expect(rig.chips('from')).toEqual(['e.sideEdges(2).end()']);
 
     // Armed, the hover reaches it through the registry, and a click too.
     expect(registry.routeHover('box-solid', edge(3).sub, 1, 2)).toBe(true);

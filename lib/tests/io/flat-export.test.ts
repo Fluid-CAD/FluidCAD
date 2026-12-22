@@ -266,6 +266,19 @@ describe("flat pattern export", () => {
     expect(FileExport.flatFileName('Bracket set', 'Side Panel', 'svg')).toBe('bracket-set-side-panel-flat.svg');
   });
 
+  it("names a set of files, one a part, no two alike: a name one part alone makes is as it was", () => {
+    expect(FileExport.flatFileNames('tray', ['Tray'], 'dxf')).toEqual(['tray-flat.dxf']);
+    expect(FileExport.flatFileNames('two', ['L bracket', 'U channel'], 'svg')).toEqual(['two-l-bracket-flat.svg', 'two-u-channel-flat.svg']);
+    // One part's three bodies, and a part whose own name is the number the second would take.
+    expect(FileExport.flatFileNames('kit', ['Plate', 'Plate', 'Plate', 'Plate 2'], 'dxf'))
+      .toEqual(['kit-plate-flat.dxf', 'kit-plate-3-flat.dxf', 'kit-plate-4-flat.dxf', 'kit-plate-2-flat.dxf']);
+    // Names that are one once cleaned up, by their separators or their case.
+    expect(FileExport.flatFileNames('kit', ['Side panel', 'side-panel', 'SIDE PANEL'], 'svg'))
+      .toEqual(['kit-side-panel-flat.svg', 'kit-side-panel-2-flat.svg', 'kit-side-panel-3-flat.svg']);
+    // Names with nothing a file name keeps, beside a part named with the number alone.
+    expect(FileExport.flatFileNames('kit', ['板', '盤', '2'], 'svg')).toEqual(['kit-flat.svg', 'kit-3-flat.svg', 'kit-2-flat.svg']);
+  });
+
   describe("the face on the bench, asked with the export", () => {
     /** A handed part: a tab 100 × 60 with a flange 20 high on its short edge and one 35 high on the long edge beside it, mitred where they meet. */
     function handedPart() {

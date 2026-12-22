@@ -781,7 +781,8 @@ class SceneManager {
    * One sheet metal part's flat pattern as a DXF or SVG: the `flat-pattern`
    * output's run (`runOutput`), in the shape this method has always
    * answered. Named `<baseName>-flat.<format>`, or
-   * `<baseName>-<part>-flat.<format>` when the scene has several. A part
+   * `<baseName>-<part>-flat.<format>` when the scene has several, with a
+   * number after the part where two would be named alike. A part
    * that cannot be unfolded is refused with the engine's reason.
    */
   exportFlatPattern(scene: Scene, request: FlatPatternExportRequest): FlatPatternExportOutcome {

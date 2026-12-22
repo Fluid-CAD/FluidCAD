@@ -223,7 +223,8 @@ function parseAssemblyPoses(assembly: unknown): AssemblyExportPose[] | undefined
  * table, and `options.strokeWidth` and `options.margin` put an SVG on its
  * page. A part that cannot be unfolded is a 422 that says why. The file is
  * `<file>-flat.<fmt>`, or `<file>-<part>-flat.<fmt>` when the scene has
- * several parts; the part comes back in `X-FluidCAD-Flat-Part` (or as
+ * several parts, numbered (`<file>-<part>-2-flat.<fmt>`) from the second
+ * of the parts whose names make the same one; the part comes back in `X-FluidCAD-Flat-Part` (or as
  * `part` beside `savedTo`). On an assembly the parts are its part
  * templates, each once in its own frame and named as `GET
  * /api/flat-pattern` lists them (`tray`, `tray (Long)`): a file a part,

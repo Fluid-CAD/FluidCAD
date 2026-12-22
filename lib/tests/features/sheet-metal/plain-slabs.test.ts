@@ -463,6 +463,58 @@ describe("plain slabs", () => {
     }
   });
 
+  describe("parts whose names make the same file name", () => {
+    /** A `width` × 8 plate 1 thick at `x`, a body of its own. */
+    const plate = (x: number, width: number) => {
+      sketch("xy", () => { testRect(width, 8, { at: [x, 0] }); });
+      extrude(1).new();
+    };
+
+    /**
+     * Every flat a request lists, written one run each as the CLI and the
+     * export dialog do: the names, each file's flat told by its width, and
+     * the manifest's rows as `[file, width]`.
+     */
+    const writeAll = (scene: Scene, format: "dxf" | "svg") => {
+      const views = flatsOf(scene).filter(view => view.error === null);
+      const written = views.map(view => {
+        const { files } = run(scene, "flat-pattern", { format, args: { slabs: true, part: view.shapeId } });
+        expect(files).toHaveLength(1);
+        return [files[0].fileName, view.size!.width];
+      });
+      const manifest: FlatManifest = JSON.parse(run(scene, "flat-manifest", { format: "json", args: { slabs: true }, options: { files: format } }).files[0].data as string);
+      expect(manifest.parts.map(row => [row.file, row.size.width])).toEqual(written);
+      return written;
+    };
+
+    it("three plates of one part are three files, numbered from the second, and the manifest names each", () => {
+      part("Plates", () => { plate(0, 10); plate(20, 11); plate(40, 12); });
+      const scene = render();
+      expect(errorsOf(scene)).toEqual([]);
+      expect(flatsOf(scene).map(view => view.label)).toEqual(["Plates", "Plates", "Plates"]);
+      expect(writeAll(scene, "svg")).toEqual([["kit-plates-flat.svg", 10], ["kit-plates-2-flat.svg", 11], ["kit-plates-3-flat.svg", 12]]);
+      expect(writeAll(scene, "dxf")).toEqual([["kit-plates-flat.dxf", 10], ["kit-plates-2-flat.dxf", 11], ["kit-plates-3-flat.dxf", 12]]);
+    });
+
+    it("a number never takes another part's name, and a name one part alone makes is left as it is", () => {
+      part("Plate", () => { plate(0, 10); plate(20, 11); });
+      part("Plate 2", () => { plate(40, 12); });
+      part("Side panel", () => { plate(60, 13); });
+      part("side-panel", () => { plate(80, 14); });
+      part("Lid", () => { plate(100, 15); });
+      part("LID", () => { plate(120, 16); });
+      part("Cover", () => { plate(140, 17); });
+      const scene = render();
+      expect(errorsOf(scene)).toEqual([]);
+      expect(writeAll(scene, "svg")).toEqual([
+        ["kit-plate-flat.svg", 10], ["kit-plate-3-flat.svg", 11], ["kit-plate-2-flat.svg", 12],
+        ["kit-side-panel-flat.svg", 13], ["kit-side-panel-2-flat.svg", 14],
+        ["kit-lid-flat.svg", 15], ["kit-lid-2-flat.svg", 16],
+        ["kit-cover-flat.svg", 17],
+      ]);
+    });
+  });
+
   describe("an assembly of panels modelled as plain extrudes", () => {
     /** A box of laser-cut panels: two sides, a base, and a standoff that is no panel. */
     function kit(): Scene {

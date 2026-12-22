@@ -200,6 +200,34 @@ describe("sheet metal flats of an assembly", () => {
     expect(run(scene, "flat-pattern", { format: "dxf", args: { part: "tray (long)" } }).files[0].fileName).toBe("rig-tray-long-flat.dxf");
   });
 
+  it("name the file of each part apart where two labels make the same one, each part still once with its quantity", () => {
+    getSceneManager().startScene();
+    const scene = getSceneManager().startAssemblyScene();
+    const plate = (name: string, width: number) => part(name, () => {
+      sheetMetal(1.5);
+      tab(sketch("xy", () => { testRect(width, 40); }));
+    });
+    const upper = plate("Side panel", 80);
+    const lower = plate("side-panel", 90);
+    const third = plate("Side panel 2", 100);
+    insert(upper).grounded();
+    insert(lower).translate(0, 100, 0);
+    insert(upper).translate(0, 200, 0);
+    insert(third).translate(0, 300, 0);
+    render();
+    for (const files of ["dxf", "svg"] as const) {
+      const rows = manifestOf(scene, { options: { files } }).parts;
+      expect(rows.map(row => [row.part, row.file, row.quantity, row.size.width])).toEqual([
+        ["Side panel", `rig-side-panel-flat.${files}`, 2, 80],
+        ["side-panel", `rig-side-panel-3-flat.${files}`, 1, 90],
+        ["Side panel 2", `rig-side-panel-2-flat.${files}`, 1, 100],
+      ]);
+      for (const row of rows) {
+        expect(run(scene, "flat-pattern", { format: files, args: { part: row.part } }).files[0].fileName).toBe(row.file);
+      }
+    }
+  });
+
   it("lay the face a request names on the bench, and measure the origin along the flat it gives", () => {
     const scene = rig();
     const [part] = FlatPatterns.of(scene).filter(flat => flat.label === "plate");

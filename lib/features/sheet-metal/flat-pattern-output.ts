@@ -101,6 +101,17 @@ export class FlatPatternOutput {
     return views.filter(view => !FlatPatternViews.isNoSlab(view));
   }
 
+  /**
+   * The name of each part's flat pattern file, in the order of `parts` (as
+   * {@link partsOf} gives them), no two alike: what a run writes its part
+   * under, and what the manifest lists. Every part counts, one that cannot
+   * be unfolded too, so a part's file is named the same whichever part the
+   * run asks for and whatever face it lays on the bench.
+   */
+  static fileNamesOf(parts: readonly FlatPatternView[], baseName: string, format: DrawingFormat): string[] {
+    return FileExport.flatFileNames(baseName, parts.map(view => view.label), format);
+  }
+
   /** Why none of `views` — bodies asked for as plain slabs — can be written: the one's reason, or each one's by its label. */
   static noSlabAmong(views: readonly FlatPatternView[]): string {
     return views.length === 1
@@ -139,7 +150,9 @@ export class FlatPatternOutput {
    * unfold of that part (`FlatPatterns.of`, cached per solid and face), so
    * its curves are the kernel's, not the view's polylines. Named
    * `<baseName>-flat.<format>`, or `<baseName>-<part>-flat.<format>` when
-   * the scene has several parts; `info.part` is the part's label, and on an
+   * the scene has several parts, with a number after the part where two
+   * parts' names make the same file name ({@link fileNamesOf}): a run a part
+   * never names two files alike. `info.part` is the part's label, and on an
    * assembly `info.quantity` how many of it the assembly holds.
    *
    * With slabs asked for, a body that is no slab is not one of the parts:
@@ -192,7 +205,7 @@ export class FlatPatternOutput {
       unit: context.unit,
       ...(Object.keys(page).length > 0 ? { svg: page } : {}),
     };
-    const fileName = FileExport.flatFileName(context.baseName, parts.length > 1 ? view.label : null, format);
+    const fileName = FlatPatternOutput.fileNamesOf(parts, context.baseName, format)[parts.indexOf(view)];
     const result = FileExport.exportFlat(part.pattern, flat, fileName);
     return {
       files: [{ fileName: result.fileName, data: result.data, mime: FlatPatternOutput.MIME[format] }],

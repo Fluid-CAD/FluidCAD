@@ -137,9 +137,11 @@ Flat pattern (--flat):
   --flat is --output flat-pattern. Every sheet metal part of the model
   unfolded, one file each: <model>-flat.<ext>, or <model>-<part>-flat.<ext>
   when there are several (with -o, its path minus the extension is the base
-  name). On an assembly each part is written once, in its own frame,
-  however many times it is inserted; a configuration is a part of its own
-  (<model>-tray-long-flat.<ext>). --manifest also writes
+  name). Parts whose names make the same file name are numbered from the
+  second on (<model>-<part>-2-flat.<ext>). On an assembly each part is
+  written once, in its own frame, however many times it is inserted; a
+  configuration is a part of its own (<model>-tray-long-flat.<ext>).
+  --manifest also writes
   <model>-flat-manifest.json (with -o, <base>-manifest.json): each part's
   file, how many to cut, its material and property() values, its
   thickness, its size, and where the flat sits from the part's origin
@@ -180,16 +182,18 @@ export function flatManifestOutPath(fileName, { outOption, extension, cwd = proc
  * The manifest's text with each part's `file` naming the file the CLI
  * wrote for that part (`written`: `{ part, path }`, the part by its
  * label), relative to the manifest's directory, so it still points at the
- * flats when -o renamed them. A part the CLI wrote no file for keeps the
- * server's name. Written back as the server wrote it: two spaces, a
- * newline at the end.
+ * flats when -o renamed them. Parts that share a label (two bodies of one
+ * part) take their files in turn: the manifest lists the parts in the order
+ * they were written. A part the CLI wrote no file for keeps the server's
+ * name. Written back as the server wrote it: two spaces, a newline at the
+ * end.
  */
 export function manifestWithFiles(text, written, manifestPath) {
   const manifest = JSON.parse(text);
   const at = dirname(manifestPath);
-  const paths = new Map(written.map(({ part, path }) => [part, path]));
+  const paths = Map.groupBy(written, ({ part }) => part);
   for (const row of Array.isArray(manifest?.parts) ? manifest.parts : []) {
-    const path = paths.get(row?.part);
+    const path = paths.get(row?.part)?.shift()?.path;
     if (typeof path === 'string') {
       row.file = relative(at, path).split(sep).join('/');
     }
@@ -223,4 +227,14 @@ export function flatOutPaths(files, { outOption, modelSlug, extension, cwd = pro
     const piece = stem.startsWith(`${modelSlug}-`) ? stem.slice(modelSlug.length + 1) : stem;
     return `${base}-${piece}${extension}`;
   });
+}
+
+/**
+ * The `n`th of several flats that would all be written at `path`: the
+ * number goes after the part's name, where the engine puts it
+ * (`<model>-<part>-2-flat.<ext>`, or with -o `<base>-<part>-2.<ext>`).
+ */
+export function numberedFlatPath(path, n, extension) {
+  const tail = path.endsWith(`-flat${extension}`) ? `-flat${extension}` : extension;
+  return `${path.slice(0, -tail.length)}-${n}${tail}`;
 }

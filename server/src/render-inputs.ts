@@ -1,5 +1,4 @@
-import { readFileSync, statSync } from 'fs';
-import { platform } from '../../lib/dist/platform/index.js';
+import { platform, type FileStat } from '../../lib/dist/platform/index.js';
 import { normalizePath } from './normalize-path.ts';
 import type { SceneHost } from './host/scene-host.ts';
 
@@ -100,10 +99,13 @@ export class RenderInputs {
 
   /** Hash of the file's bytes on disk, or null when it cannot be read. */
   diskHash(file: string): string | null {
-    let stats: { mtimeMs: number; size: number };
+    let stats: FileStat | null = null;
     try {
-      stats = statSync(file);
+      stats = platform.files.stat(file);
     } catch {
+      // Not to be told: as good as gone.
+    }
+    if (!stats) {
       this.diskHashes.delete(file);
       return null;
     }
@@ -113,7 +115,7 @@ export class RenderInputs {
     }
     let hash: string;
     try {
-      hash = RenderInputs.hashOf(readFileSync(file));
+      hash = RenderInputs.hashOf(platform.files.readBytes(file));
     } catch {
       this.diskHashes.delete(file);
       return null;

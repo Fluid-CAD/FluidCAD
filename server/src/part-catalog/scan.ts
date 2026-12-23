@@ -1,4 +1,4 @@
-import { readFile } from 'fs/promises';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { normalizePath } from '../normalize-path.ts';
 import { detectKind } from '../file-kind.ts';
 import type { SceneHost } from '../host/scene-host.ts';
@@ -557,7 +557,7 @@ async function readDeclaredUnitOf(host: SceneHost, absPath: string): Promise<Len
   let code = host.getBuffer(absPath);
   if (code === null) {
     try {
-      code = await readFile(absPath, 'utf8');
+      code = await platform.files.readTextLater(absPath);
     } catch {
       return null;
     }

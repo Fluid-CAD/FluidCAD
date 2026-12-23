@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import ignoreFactory, { type Ignore } from 'ignore';
+import { platform } from '../../lib/dist/platform/index.js';
 import { INSTANCE_DIR_NAME } from './instance-file.ts';
 
 /** What {@link ProjectGitignore.ensure} did. */
@@ -33,7 +34,7 @@ export class ProjectGitignore {
     const file = path.join(projectDir, ProjectGitignore.FILENAME);
     let text: string;
     try {
-      text = fs.readFileSync(file, 'utf8');
+      text = platform.files.readText(file);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
         throw err;

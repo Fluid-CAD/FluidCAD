@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { Router, type RouteResponse } from '../http/router.ts';
 import { ShapeExportSelection, type FluidCadServer, type ScratchRender } from '../fluidcad-server/index.ts';
 import type { AssemblyExportPose, DrawingExportOptions, ExportOptions, SolidExportOptions } from '../../../lib/dist/index.js';
@@ -261,7 +262,7 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
   // we actually allow writes into.
   const projectRoot = (() => {
     try {
-      return fs.realpathSync(projectPath);
+      return platform.files.canonical(projectPath);
     } catch {
       return path.resolve(projectPath);
     }
@@ -292,7 +293,7 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
       const parent = path.dirname(candidate);
       let parentReal: string;
       try {
-        parentReal = fs.realpathSync(parent);
+        parentReal = platform.files.canonical(parent);
       } catch {
         res.status(400).json({ error: `Parent directory does not exist: ${parent}` });
         return;

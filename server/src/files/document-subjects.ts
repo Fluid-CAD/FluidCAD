@@ -1,10 +1,11 @@
-import fs from 'fs';
 import path from 'path';
 import type { Plugin } from 'esbuild';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { detectKind } from '../file-kind.ts';
 import type { FileKindSubject } from '../file-kinds.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { ModuleClosure } from '../packages/module-closure.ts';
+import { statOf } from './stat-of.ts';
 
 /**
  * The model a document is about, its subject (workspace-panels-plan 2.5,
@@ -42,8 +43,8 @@ export class DocumentSubjects {
     let project: string;
     let document: string;
     try {
-      project = normalizePath(fs.realpathSync(projectAbs));
-      document = normalizePath(fs.realpathSync(documentAbs));
+      project = normalizePath(platform.files.canonical(projectAbs));
+      document = normalizePath(platform.files.canonical(documentAbs));
     } catch {
       return null;
     }
@@ -58,8 +59,8 @@ export class DocumentSubjects {
       return null;
     }
     try {
-      const real = normalizePath(fs.realpathSync(path.join(project, found)));
-      return fs.statSync(real).isFile() ? DocumentSubjects.inside(project, real) : null;
+      const real = normalizePath(platform.files.canonical(path.join(project, found)));
+      return statOf(real).kind === 'file' ? DocumentSubjects.inside(project, real) : null;
     } catch {
       return null;
     }
@@ -104,10 +105,10 @@ export class DocumentSubjects {
   private static modelField(document: string, rel: string): string | null {
     let model: unknown;
     try {
-      if (fs.statSync(document).size > DocumentSubjects.MAX_DOCUMENT_BYTES) {
+      if (statOf(document).size > DocumentSubjects.MAX_DOCUMENT_BYTES) {
         return null;
       }
-      const parsed = JSON.parse(fs.readFileSync(document, 'utf8')) as unknown;
+      const parsed = JSON.parse(platform.files.readText(document)) as unknown;
       model = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>).model : undefined;
     } catch {
       return null;

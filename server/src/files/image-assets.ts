@@ -1,6 +1,6 @@
-import type { RouteResponse } from '../http/router.ts';
-import { readFile } from 'fs/promises';
 import { extname } from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
+import type { RouteResponse } from '../http/router.ts';
 
 /**
  * Serving a declared image — a custom feature's icon and option pictures,
@@ -40,7 +40,7 @@ export class ImageAssets {
       return;
     }
     try {
-      const content = await readFile(file);
+      const content = await platform.files.readBytesLater(file);
       res.setHeader('Content-Type', type);
       res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
       res.setHeader('X-Content-Type-Options', 'nosniff');

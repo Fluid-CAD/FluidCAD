@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { Router } from '../http/router.ts';
 import { INSTANCE_DIR_NAME } from '../instance-file.ts';
 
@@ -56,7 +57,7 @@ export function readProjectEditorState(projectPath: string): ProjectEditorState 
     return { ...EMPTY };
   }
   try {
-    const parsed = JSON.parse(fs.readFileSync(stateFilePath(projectPath), 'utf8'));
+    const parsed = JSON.parse(platform.files.readText(stateFilePath(projectPath)));
     const openTabs = Array.isArray(parsed?.openTabs)
       ? parsed.openTabs.filter((tab: unknown): tab is string => typeof tab === 'string')
       : [];
@@ -114,7 +115,7 @@ export class ProjectUiStateStore {
     }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(fs.readFileSync(ProjectUiStateStore.filePath(projectPath), 'utf8'));
+      parsed = JSON.parse(platform.files.readText(ProjectUiStateStore.filePath(projectPath)));
     } catch {
       return state;
     }

@@ -1,4 +1,4 @@
-import { readFile } from 'fs/promises';
+import { platform } from '../../../lib/dist/platform/index.js';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import {
   resolvePartBindingIdent,
@@ -264,7 +264,7 @@ export class ForeignPickResolver {
     }
     let donorCode: string;
     try {
-      donorCode = await readFile(donor.filePath, 'utf8');
+      donorCode = await platform.files.readTextLater(donor.filePath);
     } catch {
       return { error: `could not read the donor part's file (${donor.filePath})` };
     }

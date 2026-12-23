@@ -1,8 +1,7 @@
 // FluidCadServer: owns the scene host, live buffers, renders, rollbacks and parameter overrides.
 
 import { basename, join, relative } from 'path';
-import { existsSync, readFileSync, realpathSync } from 'fs';
-import { readFile } from 'fs/promises';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { isAssemblyDefinition, isPartDefinition, type LoadModuleOptions, type SceneHost } from '../host/scene-host.ts';
 import { LocalSceneHost } from '../host/local-scene-host.ts';
 import { Bytes } from '../bytes.ts';
@@ -10,7 +9,6 @@ import { normalizePath } from '../normalize-path.ts';
 import { findLibIdentityMismatch } from '../lib-identity.ts';
 import { detectKind, type FluidScriptKind } from '../file-kind.ts';
 import { BreakpointHit } from '../../../lib/dist/common/breakpoint-hit.js';
-import { platform } from '../../../lib/dist/platform/index.js';
 import { DEFAULT_CONFIGURATION, type ConfigurationsSummary } from '../../../lib/dist/param-registry.js';
 import { readProjectConfiguration, rememberProjectConfiguration } from '../routes/project-state.ts';
 import { listBreakpoints, type BreakpointSite } from '../code-editor/index.ts';
@@ -440,7 +438,7 @@ export class FluidCadServer {
     await this.host.init(projectPath);
 
     const initFilePath = normalizePath(join(projectPath, 'init.js'));
-    if (!existsSync(initFilePath)) {
+    if (!platform.files.exists(initFilePath)) {
       // No engine to build with. Recorded rather than thrown so the server
       // still starts — the UI comes up, the file opens in the editor, and the
       // one thing that can't work says why. Reported by every render path;
@@ -757,7 +755,7 @@ export class FluidCadServer {
         const readTimelineSource = (path: string): string | null => {
           const buffer = this.host.getBuffer(path);
           if (buffer !== null) return buffer;
-          try { return readFileSync(path, 'utf8'); } catch { return null; }
+          try { return platform.files.readText(path); } catch { return null; }
         };
         const timelineSources = new Map([normalizedFileName, ...this.timelineHistory.sourceFiles(sessionId)]
           .map(path => [path, readTimelineSource(path)]));
@@ -1413,7 +1411,7 @@ export class FluidCadServer {
     }
     let code: string;
     try {
-      code = await readFile(fileName, 'utf8');
+      code = await platform.files.readTextLater(fileName);
     } catch {
       // Unreadable: the render reports that itself.
       return;
@@ -1450,7 +1448,7 @@ export class FluidCadServer {
       return;
     }
     try {
-      this.seedBuffer(fileName, readFileSync(fileName, 'utf8'));
+      this.seedBuffer(fileName, platform.files.readText(fileName));
     } catch {
       // Vanished between the stat and the read: the render reports that itself.
     }
@@ -3509,7 +3507,7 @@ export class FluidCadServer {
       return { code: buffer, from: 'buffer' };
     }
     try {
-      return { code: await readFile(file, 'utf8'), from: 'disk' };
+      return { code: await platform.files.readTextLater(file), from: 'disk' };
     } catch {
       if (buffer !== null) {
         return { code: buffer, from: 'buffer' };
@@ -3927,7 +3925,7 @@ export class FluidCadServer {
   private static pathForms(absPath: string): string[] {
     const file = normalizePath(absPath);
     try {
-      const real = normalizePath(realpathSync(file));
+      const real = normalizePath(platform.files.canonical(file));
       return real === file ? [file] : [file, real];
     } catch {
       return [file];

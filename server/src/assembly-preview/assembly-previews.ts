@@ -1,6 +1,6 @@
 // AssemblyPreviews: the server side of an assembly dialog's live preview (generators G4, P4, P7).
 
-import { readFile } from 'fs/promises';
+import { platform } from '../../../lib/dist/platform/index.js';
 import type { FeatureEditDispatcher, DispatchRefusal } from '../edit-dispatch.ts';
 import { detectKind } from '../file-kind.ts';
 import type { FluidCadServer } from '../fluidcad-server/server.ts';
@@ -220,7 +220,7 @@ export class AssemblyPreviews {
     if (!file || this.deps.engine.previewTokenOf(file) !== token) {
       return { status: 200, body: { state: 'inactive', token } };
     }
-    const code = this.deps.engine.getCurrentCode() ?? await readFile(file, 'utf8').catch((): null => null);
+    const code = this.deps.engine.getCurrentCode() ?? await platform.files.readTextLater(file).catch((): null => null);
     if (code === null) {
       return { status: 404, body: { error: `${file} can't be read.` } };
     }

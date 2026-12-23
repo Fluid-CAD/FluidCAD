@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { platform } from '../../lib/dist/platform/index.js';
 import { PROJECT_CONFIG_FILENAME, writeEnginePin, writeProjectUnit, type LengthUnit } from './project-config.ts';
 import { ProjectGitignore } from './project-gitignore.ts';
 import { ProjectJsconfig } from './project-jsconfig.ts';
@@ -73,7 +74,7 @@ export const part1 = part('Part 1', () => {
 
   /** A folder with an `init.js` is a project already. */
   protected static refuseProject(projectPath: string): void {
-    if (fs.existsSync(path.join(projectPath, ProjectScaffold.INIT_FILE))) {
+    if (platform.files.exists(path.join(projectPath, ProjectScaffold.INIT_FILE))) {
       throw new ProjectScaffoldError(`${ProjectScaffold.INIT_FILE} already exists in this directory.`);
     }
   }
@@ -86,7 +87,7 @@ export const part1 = part('Part 1', () => {
   /** The empty starter part at `rel` (its folder created), unless a file is already there: that one is the user's. */
   protected static writePart(projectPath: string, rel: string): string[] {
     const partPath = path.join(projectPath, rel);
-    if (fs.existsSync(partPath)) {
+    if (platform.files.exists(partPath)) {
       return [];
     }
     fs.mkdirSync(path.dirname(partPath), { recursive: true });
@@ -105,7 +106,7 @@ export const part1 = part('Part 1', () => {
   protected static writeTooling(projectPath: string): string[] {
     const written: string[] = [];
     const jsconfigPath = path.join(projectPath, ProjectJsconfig.FILENAME);
-    if (!fs.existsSync(jsconfigPath)) {
+    if (!platform.files.exists(jsconfigPath)) {
       fs.writeFileSync(jsconfigPath, ProjectJsconfig.text());
       written.push(ProjectJsconfig.FILENAME);
     }
@@ -125,7 +126,7 @@ export const part1 = part('Part 1', () => {
    */
   protected static writeConfig(projectPath: string, options: ScaffoldOptions): string[] {
     let written = false;
-    if (!fs.existsSync(path.join(projectPath, PROJECT_CONFIG_FILENAME))) {
+    if (!platform.files.exists(path.join(projectPath, PROJECT_CONFIG_FILENAME))) {
       writeEnginePin(projectPath, options.engineVersion);
       written = true;
     }

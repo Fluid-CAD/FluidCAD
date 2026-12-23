@@ -3,8 +3,8 @@
 // file declares (a renamed param's readers, the assemblies mating on a part's
 // connector).
 
-import { readFile } from 'fs/promises';
 import { join } from 'path';
+import { platform } from '../../lib/dist/platform/index.js';
 import { ProjectFiles } from './files/project-files.ts';
 import { isScriptPath } from './file-unit.ts';
 import { normalizePath } from './normalize-path.ts';
@@ -37,7 +37,7 @@ export class ProjectScripts {
       return buffer;
     }
     try {
-      return await readFile(wanted, 'utf8');
+      return await platform.files.readTextLater(wanted);
     } catch {
       return null;
     }

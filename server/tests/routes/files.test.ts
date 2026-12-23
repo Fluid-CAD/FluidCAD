@@ -207,6 +207,16 @@ describe('project file routes', () => {
       expect(again.status).toBe(409);
     });
 
+    it('answers 500, not 404, for a path that leads through a file', async () => {
+      fs.writeFileSync(path.join(project, 'a.js'), 'a');
+
+      const read = await get('/files/read?path=a.js/b.js');
+      expect(read.status).toBe(500);
+      expect(read.body.error).toContain('ENOTDIR: not a directory, stat ');
+      expect((await post('/files/rename', { path: 'a.js/b.js', newPath: 'c.js' })).status).toBe(500);
+      expect((await post('/files/delete', { path: 'a.js/b.js' })).status).toBe(500);
+    });
+
     it('with ifExists "unique" makes the file under the first free numbered name, the number before its kind\'s suffix, and replaces nothing (WP D3)', async () => {
       const remove = FileKinds.register({ id: '@acme/kerf:quote', suffix: '.quote.json', role: 'document', title: 'Quote', workspace: '@acme/kerf:quotes', subject: 'field' });
       try {

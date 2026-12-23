@@ -1,5 +1,7 @@
-import { realpathSync, statSync } from 'fs';
-import { basename, dirname, resolve, sep } from 'path';
+import { basename, dirname, resolve } from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
+import { isWithin } from '../files/is-within.ts';
+import { statOf } from '../files/stat-of.ts';
 import { normalizePath } from '../normalize-path.ts';
 import {
   GeneratedSchemas,
@@ -144,16 +146,16 @@ export class GeneratedAssets {
     let realRoot: string;
     let realFile: string;
     try {
-      realRoot = realpathSync(root);
-      realFile = realpathSync(resolve(dirname(module), path));
+      realRoot = platform.files.canonical(root);
+      realFile = platform.files.canonical(resolve(dirname(module), path));
     } catch {
       return { status: 404, error: `${label}: the image '${path}' does not exist next to ${basename(module)}` };
     }
-    if (!realFile.startsWith(realRoot + sep)) {
+    if (!isWithin(realRoot, realFile)) {
       return { status: 403, error: `${label}: the image '${path}' leads outside ${GeneratedAssets.describeRoot(root)}` };
     }
     try {
-      if (!statSync(realFile).isFile()) {
+      if (statOf(realFile).kind !== 'file') {
         return { status: 404, error: `${label}: the image '${path}' is not a file` };
       }
     } catch {
@@ -165,9 +167,9 @@ export class GeneratedAssets {
   /** Whether `file` lies inside `root` once both are read with their links resolved (a symlinked project names its files either way). */
   static isInside(file: string, root: string): boolean {
     try {
-      const realRoot = realpathSync(root);
-      const realDir = realpathSync(dirname(file));
-      return realDir === realRoot || realDir.startsWith(realRoot + sep);
+      const realRoot = platform.files.canonical(root);
+      const realDir = platform.files.canonical(dirname(file));
+      return realDir === realRoot || isWithin(realRoot, realDir);
     } catch {
       return false;
     }

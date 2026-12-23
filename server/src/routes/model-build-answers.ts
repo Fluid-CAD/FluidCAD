@@ -1,6 +1,6 @@
-import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import type { FluidScriptKind } from '../file-kind.ts';
 import type {
   ScratchBuildAnswer,
@@ -179,7 +179,7 @@ export class ModelBuildPaths {
     const given = normalizePath(path.resolve(root)).replace(/\/+$/, '');
     let real = given;
     try {
-      real = normalizePath(fs.realpathSync(given)).replace(/\/+$/, '');
+      real = normalizePath(platform.files.canonical(given)).replace(/\/+$/, '');
     } catch {
       // Not there: only the spelling given can appear.
     }

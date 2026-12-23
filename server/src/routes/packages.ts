@@ -1,7 +1,9 @@
-import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { Router, type RouteResponse } from '../http/router.ts';
 import { ImageAssets } from '../files/image-assets.ts';
+import { isWithin } from '../files/is-within.ts';
+import { statOf } from '../files/stat-of.ts';
 import { loadPreferences } from '../preferences.ts';
 import { PackageArchive, PackageArchiveError } from '../packages/package-archive.ts';
 import { PackageInstallError, PackageInstaller } from '../packages/package-installer.ts';
@@ -186,14 +188,14 @@ export function createPackagesRouter(options: PackagesRouterOptions): Router {
     try {
       const file = path.join(location.directory, ...segments);
       // A link out of the package is never followed.
-      const real = await fs.promises.realpath(file);
-      const root = await fs.promises.realpath(location.directory);
-      if (real !== root && !real.startsWith(root + path.sep)) {
+      const real = platform.files.canonical(file);
+      const root = platform.files.canonical(location.directory);
+      if (real !== root && !isWithin(root, real)) {
         res.status(404).json({ error: `${name} ${version} has no file ${JSON.stringify(relative)}.`, code: 'not-found' });
         return;
       }
-      const stat = await fs.promises.stat(real);
-      if (!stat.isFile()) {
+      const stat = statOf(real);
+      if (stat.kind !== 'file') {
         res.status(404).json({ error: `${name} ${version} has no file ${JSON.stringify(relative)}.`, code: 'not-found' });
         return;
       }
@@ -201,13 +203,13 @@ export function createPackagesRouter(options: PackagesRouterOptions): Router {
         res.status(413).json({ error: `${relative} is ${stat.size} bytes, over the ${MAX_PACKAGE_FILE_BYTES / 1024} kB this route reads.`, code: 'too-large' });
         return;
       }
-      const bytes = await fs.promises.readFile(real);
+      const bytes = await platform.files.readBytesLater(real);
       if (bytes.includes(0)) {
         res.status(415).json({ error: `${relative} is not a text file.`, code: 'not-text' });
         return;
       }
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ name, version, path: relative, target: location.target, content: bytes.toString('utf8') });
+      res.json({ name, version, path: relative, target: location.target, content: new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) });
     } catch (err: any) {
       if (err?.code === 'ENOENT') {
         res.status(404).json({ error: `${name} ${version} has no file ${JSON.stringify(relative)}.`, code: 'not-found' });

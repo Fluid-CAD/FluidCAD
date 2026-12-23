@@ -1,5 +1,5 @@
 import { Router } from '../http/router.ts';
-import { readFile } from 'fs/promises';
+import { platform } from '../../../lib/dist/platform/index.js';
 import type { FluidCadServer, SelectionSynthesisOptions } from '../fluidcad-server/index.ts';
 import type { SynthesizedProducer, SynthesizedSelection } from '../../../lib/dist/index.js';
 import { SelectionRequests } from './selection-requests.ts';
@@ -165,7 +165,7 @@ class SynthesisContext {
     }
     let probe = this.probes.get(filePath);
     if (!probe) {
-      probe = readFile(filePath, 'utf8')
+      probe = platform.files.readTextLater(filePath)
         .then(async code => makeProducerBoundProbe(code, await this.callees.calleesFor(code, filePath)))
         .catch((): undefined => undefined);
       this.probes.set(filePath, probe);

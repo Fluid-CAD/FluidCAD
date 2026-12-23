@@ -12,7 +12,7 @@ import {
   type FeatureCalleeSource,
 } from '../../apply-feature-edit/index.ts';
 import { createHash } from 'crypto';
-import { readFile } from 'fs/promises';
+import { platform } from '../../../../lib/dist/platform/index.js';
 import { normalizePath } from '../../normalize-path.ts';
 import type { SketchLoc } from './locations.ts';
 import type { Pick, PickChain } from './picks.ts';
@@ -301,7 +301,7 @@ export function makeSynthesisOptionsForFile(
       code = fluidCadServer.getCurrentCode();
     } else {
       try {
-        code = await readFile(filePath, 'utf8');
+        code = await platform.files.readTextLater(filePath);
       } catch {
         code = null;
       }

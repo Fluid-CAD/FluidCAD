@@ -1,8 +1,9 @@
-import { existsSync, realpathSync, statSync } from 'fs';
 import { isAbsolute, relative } from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { normalizePath } from '../normalize-path.ts';
 import { ModuleClosure } from '../packages/module-closure.ts';
 import { PackageRoots, type PackageLocation } from '../packages/package-roots.ts';
+import { statOf } from './stat-of.ts';
 
 /**
  * Where a file a render read beside its modules lies:
@@ -43,11 +44,11 @@ export class RenderAssets {
    * `load()` and `.font()` read there (`PackageAssetRoots`).
    */
   static locate(assetAbs: string, project: string): RenderAssetLocation {
-    if (!existsSync(assetAbs)) {
+    if (!platform.files.exists(assetAbs)) {
       return { kind: 'missing' };
     }
-    const real = realpathSync(assetAbs);
-    if (!statSync(real).isFile()) {
+    const real = platform.files.canonical(assetAbs);
+    if (statOf(real).kind !== 'file') {
       return { kind: 'missing' };
     }
     const owner = PackageRoots.owner(assetAbs, project) ?? PackageRoots.owner(real, project);

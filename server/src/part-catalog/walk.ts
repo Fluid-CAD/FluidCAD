@@ -1,5 +1,5 @@
 import { join } from 'path';
-import { readFile } from 'fs/promises';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { normalizePath } from '../normalize-path.ts';
 import { ProjectFiles } from '../files/project-files.ts';
 import { isScriptPath, readDeclaredUnit } from '../file-unit.ts';
@@ -64,7 +64,7 @@ export async function listCandidateFiles(
     let content = readContent?.(absPath) ?? null;
     if (content === null) {
       try {
-        content = await readFile(absPath, 'utf8');
+        content = await platform.files.readTextLater(absPath);
       } catch {
         continue;
       }

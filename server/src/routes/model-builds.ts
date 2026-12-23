@@ -1,5 +1,5 @@
-import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { Router } from '../http/router.ts';
 import {
   ScratchBuildRefusal,
@@ -121,7 +121,7 @@ export class ModelBuildRequests {
         : inProject;
     }
     // A project folder may start with `@`; a package spelling nothing offers and no such file is a package's name gone wrong.
-    if (catalogSpelling && !fs.existsSync(inProject.absPath)) {
+    if (catalogSpelling && !platform.files.exists(inProject.absPath)) {
       return { status: 404, error: `No installed package offers ${file}: the part catalog lists a package's parts as @scope/name/<module>, by the version the project pins or else the library's newest.` };
     }
     return inProject;
@@ -144,7 +144,7 @@ export class ModelBuildRequests {
     }
     let real = absPath;
     try {
-      real = normalizePath(fs.realpathSync(absPath));
+      real = normalizePath(platform.files.canonical(absPath));
     } catch {
       // Not there: the build answers that it cannot be read.
     }

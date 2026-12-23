@@ -1,11 +1,13 @@
 import fs from 'fs';
 import path from 'path';
+import { platform, type FileStat } from '../../../lib/dist/platform/index.js';
 import { Router, type RouteResponse } from '../http/router.ts';
 import { listProjectFiles, classifyFile } from '../files/file-tree.ts';
 import { isDocumentFile, newFileContent } from '../file-kind.ts';
 import { FileKinds } from '../file-kinds.ts';
 import { DocumentSubjects } from '../files/document-subjects.ts';
 import { resolveProjectFile, ProjectPathError, type ProjectFile } from '../files/project-paths.ts';
+import { statOf } from '../files/stat-of.ts';
 import { applyImportUpdates, planImportUpdates } from '../files/import-rewriter.ts';
 import { PackageRoots } from '../packages/package-roots.ts';
 
@@ -74,7 +76,7 @@ const RAW_CONTENT_TYPES: Record<string, string> = {
  * second upload of `side.png` never clobbers the first.
  */
 function uniqueSibling(absPath: string): string {
-  if (!fs.existsSync(absPath)) {
+  if (!platform.files.exists(absPath)) {
     return absPath;
   }
   const dir = path.dirname(absPath);
@@ -82,7 +84,7 @@ function uniqueSibling(absPath: string): string {
   const stem = path.basename(absPath, ext);
   for (let n = 2; ; n++) {
     const candidate = path.join(dir, `${stem}-${n}${ext}`);
-    if (!fs.existsSync(candidate)) {
+    if (!platform.files.exists(candidate)) {
       return candidate;
     }
   }
@@ -107,7 +109,7 @@ function numberedSibling(absPath: string, n: number): string {
   return path.join(path.dirname(absPath), `${base.slice(0, base.length - suffix.length)}-${n}${suffix}`);
 }
 
-function fileInfo(file: ProjectFile, stat: fs.Stats) {
+function fileInfo(file: ProjectFile, stat: FileStat) {
   return {
     path: file.relPath,
     absPath: file.absPath,
@@ -128,17 +130,6 @@ function readBuffers(raw: unknown): Record<string, string> {
     }
   }
   return out;
-}
-
-/** Whether two paths name one file on disk (same device and inode). */
-function isSameFile(a: string, b: string): boolean {
-  try {
-    const sa = fs.statSync(a);
-    const sb = fs.statSync(b);
-    return sa.dev === sb.dev && sa.ino === sb.ino && sa.ino !== 0;
-  } catch {
-    return false;
-  }
 }
 
 /** A document's subject (`relPath`) as the routes name a project file; null when it is none. */
@@ -193,8 +184,8 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
   router.get('/files/read', (req, res) => {
     try {
       const file = resolveProjectFile(projectPath, req.query.path);
-      const stat = fs.statSync(file.absPath);
-      if (!stat.isFile()) {
+      const stat = statOf(file.absPath);
+      if (stat.kind !== 'file') {
         res.status(400).json({ error: `Not a file: ${file.relPath}` });
         return;
       }
@@ -202,7 +193,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
         res.status(413).json({ error: `${file.relPath} is too large to open in the editor.` });
         return;
       }
-      res.json({ ...fileInfo(file, stat), content: fs.readFileSync(file.absPath, 'utf8') });
+      res.json({ ...fileInfo(file, stat), content: platform.files.readText(file.absPath) });
     } catch (err: any) {
       if (err?.code === 'ENOENT') {
         res.status(404).json({ error: 'File not found.' });
@@ -223,7 +214,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
       fs.mkdirSync(path.dirname(file.absPath), { recursive: true });
       fs.writeFileSync(file.absPath, content, 'utf8');
       deps.onWrite?.(file.absPath, content);
-      res.json(fileInfo(file, fs.statSync(file.absPath)));
+      res.json(fileInfo(file, statOf(file.absPath)));
     } catch (err) {
       respondToError(res, err);
     }
@@ -233,7 +224,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
     let file: ProjectFile;
     try {
       file = resolveProjectFile(projectPath, req.body?.path);
-      if (!fs.existsSync(file.absPath)) {
+      if (!platform.files.exists(file.absPath)) {
         res.status(404).json({ error: 'File not found.' });
         return;
       }
@@ -320,7 +311,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
           continue;
         }
         deps.onWrite?.(file.absPath, initial);
-        res.json(fileInfo(file, fs.statSync(file.absPath)));
+        res.json(fileInfo(file, statOf(file.absPath)));
         return;
       }
       res.status(409).json({ error: `${requested.relPath} and its numbered names up to ${MAX_NUMBERED_NAMES} already exist.` });
@@ -337,7 +328,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
   router.post('/files/mkdir', (req, res) => {
     try {
       const folder = resolveWritableFile(projectPath, req.body?.path);
-      if (fs.existsSync(folder.absPath) && !fs.statSync(folder.absPath).isDirectory()) {
+      if (platform.files.exists(folder.absPath) && statOf(folder.absPath).kind !== 'directory') {
         res.status(409).json({ error: `${folder.relPath} already exists and is not a folder.` });
         return;
       }
@@ -377,9 +368,9 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
       return;
     }
     try {
-      let stat: fs.Stats;
+      let stat: FileStat;
       try {
-        stat = fs.statSync(from.absPath);
+        stat = statOf(from.absPath);
       } catch (err: any) {
         if (err?.code === 'ENOENT') {
           res.status(404).json({ error: 'File not found.' });
@@ -387,7 +378,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
         }
         throw err;
       }
-      if (!stat.isFile()) {
+      if (stat.kind !== 'file') {
         res.status(400).json({ error: `Not a file: ${from.relPath}` });
         return;
       }
@@ -398,7 +389,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
       // Never replace another file. The one exception is a case-only rename
       // on a case-insensitive filesystem, where "the destination exists"
       // means the source itself.
-      if (fs.existsSync(to.absPath) && !isSameFile(from.absPath, to.absPath)) {
+      if (platform.files.exists(to.absPath) && !platform.files.sameFile(from.absPath, to.absPath)) {
         res.status(409).json({ error: `${to.relPath} already exists.` });
         return;
       }
@@ -419,13 +410,13 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
       // The `fluidcad serve` watcher sees the rename as a fresh model file and
       // would switch the viewport to it; the ledger lets it recognise the bytes.
       if (deps.onWrite && classifyFile(to.relPath) === 'model') {
-        deps.onWrite(to.absPath, fs.readFileSync(to.absPath, 'utf8'));
+        deps.onWrite(to.absPath, platform.files.readText(to.absPath));
       }
 
       const imports = plan ? applyImportUpdates(plan, deps.onWrite) : undefined;
       res.json({
         from: from.relPath,
-        ...fileInfo(to, fs.statSync(to.absPath)),
+        ...fileInfo(to, statOf(to.absPath)),
         ...(imports ? { imports } : {}),
       });
     } catch (err) {
@@ -473,8 +464,8 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
   router.get('/files/raw', (req, res) => {
     try {
       const file = resolveProjectFile(projectPath, req.query.path);
-      const stat = fs.statSync(file.absPath);
-      if (!stat.isFile()) {
+      const stat = statOf(file.absPath);
+      if (stat.kind !== 'file') {
         res.status(400).json({ error: `Not a file: ${file.relPath}` });
         return;
       }
@@ -486,7 +477,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
       res.setHeader('Content-Type', type);
       res.setHeader('Content-Length', String(stat.size));
       res.setHeader('Cache-Control', 'no-cache');
-      res.send(fs.readFileSync(file.absPath));
+      res.send(platform.files.readBytes(file.absPath));
     } catch (err: any) {
       if (err?.code === 'ENOENT') {
         res.status(404).json({ error: 'File not found.' });
@@ -499,8 +490,8 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
   router.post('/files/delete', (req, res) => {
     try {
       const file = resolveWritableFile(projectPath, req.body?.path);
-      const stat = fs.statSync(file.absPath);
-      if (!stat.isFile()) {
+      const stat = statOf(file.absPath);
+      if (stat.kind !== 'file') {
         res.status(400).json({ error: `Not a file: ${file.relPath}` });
         return;
       }

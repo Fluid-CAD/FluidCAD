@@ -1,9 +1,10 @@
-import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { getJavaScriptParser, spliceCode, walkTree, type TSNode } from '../code-editor/index.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { listProjectFiles } from './file-tree.ts';
 import { relativeSpecifierFromDir } from './relative-specifier.ts';
+import { statOf } from './stat-of.ts';
 import { writeFileAtomically } from './atomic-write.ts';
 
 /**
@@ -252,8 +253,8 @@ export async function planImportUpdates(options: PlanOptions): Promise<ImportUpd
         continue;
       }
       try {
-        content = fs.readFileSync(entry.absPath, 'utf8');
-        const stat = fs.statSync(entry.absPath);
+        content = platform.files.readText(entry.absPath);
+        const stat = statOf(entry.absPath);
         guard = { mtimeMs: stat.mtimeMs, size: stat.size };
       } catch (err) {
         skipped.push({ path: location.path, reason: `it could not be read (${(err as Error).message})` });
@@ -302,14 +303,14 @@ export function applyImportUpdates(
       continue;
     }
     try {
-      const before = fs.statSync(file.absPath);
+      const before = statOf(file.absPath);
       if (file.guard && (before.mtimeMs !== file.guard.mtimeMs || before.size !== file.guard.size)) {
         skipped.push({ path: file.path, reason: 'it changed on disk while the rename was running' });
         continue;
       }
       writeFileAtomically(file.absPath, file.content);
       onWrite?.(file.absPath, file.content);
-      const after = fs.statSync(file.absPath);
+      const after = statOf(file.absPath);
       updated.push({ path: file.path, absPath: file.absPath, content: file.content, replacements: file.replacements, mtimeMs: after.mtimeMs });
     } catch (err) {
       skipped.push({ path: file.path, reason: `it could not be written (${(err as Error).message})` });

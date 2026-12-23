@@ -146,6 +146,8 @@ export interface EngineApp {
   noteProjectFileEvent(event: ProjectFileEvent): void;
   /** Watch the folders of the packages in use now. */
   syncPackageData(): void;
+  /** Tells the pages how much of the kernel has come, in bytes, where it is downloaded before {@link start} is over. */
+  noteKernelDownload(loaded: number, total: number): void;
   /**
    * Loads the engine the project names, and tells the pages and the editor
    * host once it can render, or why it can't. Never rejects. The routes answer
@@ -576,6 +578,16 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
     });
   }
 
+  /** The last share told, in whole percent: the pages show no finer. */
+  let kernelPercent = -1;
+  function noteKernelDownload(loaded: number, total: number): void {
+    const percent = Math.min(100, Math.floor((loaded / total) * 100));
+    if (percent !== kernelPercent) {
+      kernelPercent = percent;
+      broadcastToUI({ type: 'init-progress', percent });
+    }
+  }
+
   function start(): Promise<void> {
     // The stored worker count reaches the kernel first: loading it (from the
     // project's init.js) fixes how many workers it starts with.
@@ -618,6 +630,7 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
     handleExtensionMessage,
     noteProjectFileEvent,
     syncPackageData: packages.syncPackageData,
+    noteKernelDownload,
     start,
     close,
   };

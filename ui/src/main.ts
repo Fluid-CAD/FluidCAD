@@ -5074,6 +5074,9 @@ function connectWebSocket() {
           void contributedWorkspaces.refresh();
         }
         break;
+      case 'init-progress':
+        loadingOverlay.show(`Loading FluidCAD... ${msg.percent}%`);
+        break;
       case 'features-changed':
         // A feature module (or a file one imports) changed: its dialog follows.
         // So does fluidcad.json — the pins — which the packages read too —

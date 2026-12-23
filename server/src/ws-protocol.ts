@@ -731,6 +731,12 @@ export type UIInitCompleteMessage = {
   error?: string;
 };
 
+/** The engine is still loading: how much of the kernel has been downloaded, where it has to be. */
+export type UIInitProgressMessage = {
+  type: 'init-progress';
+  percent: number;
+};
+
 export type UIProcessingFileMessage = {
   type: 'processing-file';
 };
@@ -1040,6 +1046,7 @@ export type UIGlobalParamsMessage = { type: 'global-params' } & GlobalParamsSnap
 export type ServerToUIMessage =
   | UIGlobalParamsMessage
   | UIInitCompleteMessage
+  | UIInitProgressMessage
   | UIProcessingFileMessage
   | UISceneClosedMessage
   | UISceneRenderedMessage

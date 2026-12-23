@@ -154,6 +154,13 @@ describe('the engine app with no server and no disk', () => {
     expect(page.told()).toEqual(['scene-closed']);
   });
 
+  it('tells the pages how much of the kernel has come, a percent at a time', () => {
+    const { app, pages } = open(PROJECT, PIN_PROJECT);
+    const page = pages.open();
+    [0, 10, 15, 990, 1000].forEach((loaded) => app.noteKernelDownload(loaded, 1000));
+    expect(page.received).toEqual([0, 1, 99, 100].map((percent) => ({ type: 'init-progress', percent })));
+  });
+
   it('renders again when a file the model imports changes', async () => {
     const { app, pages, ask } = open(PROJECT, PIN_PROJECT);
     await app.start();

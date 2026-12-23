@@ -4,6 +4,7 @@
     { "path": "lib" },
     { "path": "server" },
     { "path": "ui" },
-    { "path": "web/start" }
+    { "path": "web/start" },
+    { "path": "web" }
   ]
 }

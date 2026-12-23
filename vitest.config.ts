@@ -13,6 +13,7 @@ const EVERY_TEST = [
   "launcher/tests/**/*.test.ts",
   "bin/tests/**/*.test.ts",
   "web/start/tests/**/*.test.ts",
+  "web/tests/**/*.test.ts",
 ];
 
 /** The server's and the MCP's tests that import `server/tests/fixtures/<fixture>`, themselves or through another fixture. */

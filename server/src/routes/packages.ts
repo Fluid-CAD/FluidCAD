@@ -14,7 +14,7 @@ import { PackageName } from '../packages/package-name.ts';
 import { PackagePinError, PackagePins } from '../packages/package-pins.ts';
 import { PackageRoots, type PackageTarget } from '../packages/package-roots.ts';
 import { ProjectPackages } from '../packages/project-packages.ts';
-import { PackageTypeLibs } from '../packages/package-editor-types.ts';
+import { PackageTypeLibs } from '../packages/package-type-libs.ts';
 import { Semver } from '../packages/semver.ts';
 import type { HubReleases } from '../hub/hub-releases.ts';
 

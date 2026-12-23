@@ -1,10 +1,10 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { TreeHash } from '../../src/packages/tree-hash.ts';
 import { PackageRoots } from '../../src/packages/package-roots.ts';
 import { PackageIntegrity } from '../../src/packages/package-integrity.ts';
-import { PackageScratch } from '../../src/packages/package-scratch.ts';
 
 /** The hand-written installed packages the engine tests load: `@acme/kit` 0.1.0 and 0.2.0. */
 export const PACKAGE_FIXTURES = path.resolve(__dirname, '../fixtures/packages');
@@ -83,7 +83,7 @@ export class PackageProject {
     }
     PackageRoots.forget();
     PackageIntegrity.forget();
-    PackageScratch.removeTree(this.scratch);
+    platform.files.removeTree(this.scratch);
   }
 
   /** chmod every file under `dir` (directories stay writable, as the installer leaves them). */

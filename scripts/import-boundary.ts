@@ -4,7 +4,8 @@
 //   npx tsx scripts/import-boundary.ts --shrink   drops what no longer does from the allow list
 //
 // `lib` and `server/src` are common code but for the Node layer listed here,
-// which may use anything. Common code may not:
+// and the files a browser build replaces, which may use anything. Common code
+// may not:
 //
 //   - import a Node module, other than `path` (a browser build has a POSIX one),
 //     or a package that is no use without Node;
@@ -63,8 +64,6 @@ export class ImportBoundary {
     'server/src/packages/package-data-watcher.ts',
     'server/src/packages/package-editor-types.ts',
     'server/src/packages/package-scaffold.ts',
-    'server/src/packages/package-scratch.ts',
-    'server/src/packages/package-type-links.ts',
     'server/src/platform/node.ts',
     'server/src/routes/agent.ts',
     'server/src/routes/engine-types.ts',
@@ -72,7 +71,11 @@ export class ImportBoundary {
   ]);
 
   /** The files a browser build puts its own in place of: common code may import them, and they the Node layer. */
-  private static readonly REPLACED = new Set(['lib/platform/default.ts', 'server/src/platform/default.ts']);
+  private static readonly REPLACED = new Set([
+    'lib/platform/default.ts',
+    'server/src/packages/scratch-owner.ts',
+    'server/src/platform/default.ts',
+  ]);
 
   private static readonly ALLOWED_MODULES = new Set(['path', 'node:path']);
 

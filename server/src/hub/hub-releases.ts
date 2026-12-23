@@ -3,7 +3,7 @@ import { PackageName } from '../packages/package-name.ts';
 import { HubClient } from './hub-client.ts';
 import { HubConfig } from './hub-config.ts';
 import { HubRequestError } from './hub-request-error.ts';
-import { HubTransport } from './hub-transport.ts';
+import type { HubSender } from './hub-sender.ts';
 
 /**
  * The hub's releases for packages a project pins (hub-plan H10, "Feeding
@@ -27,10 +27,10 @@ export type HubReleasesOptions = {
   engineVersion: string;
   /** Defaults to the lib's `SDK_VERSION`. */
   sdkVersion?: number;
-  /** Where the hub URL is read; defaults to `process.env`. */
+  /** Where the hub URL is read; defaults to the environment. */
   env?: NodeJS.ProcessEnv;
-  /** Defaults to an app transport with {@link HubReleases.REQUEST_TIMEOUT_MS}. */
-  transport?: HubTransport;
+  /** Used with a limit of {@link HubReleases.REQUEST_TIMEOUT_MS} a request. */
+  transport: HubSender;
   /** Defaults to {@link HubReleases.WAIT_MS}. */
   waitMs?: number;
   /** The clock; defaults to `Date.now`. */
@@ -55,7 +55,7 @@ export class HubReleases {
 
   private readonly options: HubReleasesOptions;
   private readonly sdkVersion: number;
-  private transportInUse: HubTransport | null;
+  private readonly transport: HubSender;
   private readonly now: () => number;
   private readonly known = new Map<string, Release>();
   private readonly asking = new Map<string, Promise<Release>>();
@@ -63,7 +63,7 @@ export class HubReleases {
   constructor(options: HubReleasesOptions) {
     this.options = options;
     this.sdkVersion = options.sdkVersion ?? SDK_VERSION;
-    this.transportInUse = options.transport ?? null;
+    this.transport = options.transport.within(HubReleases.REQUEST_TIMEOUT_MS);
     this.now = options.now ?? Date.now;
   }
 
@@ -144,7 +144,7 @@ export class HubReleases {
   }
 
   private async lookup(config: HubConfig, name: string): Promise<Release> {
-    const client = new HubClient(config, this.transport());
+    const client = new HubClient(config, this.transport);
     try {
       const detail = await client.package(name, { engine: this.options.engineVersion, sdk: this.sdkVersion });
       const newest = detail ? (detail.compatibility ? detail.compatibility.newestCompatible : detail.latestVersion) : null;
@@ -156,13 +156,6 @@ export class HubReleases {
       }
       throw err;
     }
-  }
-
-  private transport(): HubTransport {
-    if (!this.transportInUse) {
-      this.transportInUse = new HubTransport({ version: this.options.engineVersion, client: 'app', timeoutMs: HubReleases.REQUEST_TIMEOUT_MS });
-    }
-    return this.transportInUse;
   }
 
   private static keyOf(config: HubConfig, name: string): string {

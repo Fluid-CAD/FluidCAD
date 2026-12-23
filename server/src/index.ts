@@ -47,7 +47,13 @@ import { createPublishRouter } from './routes/publish.ts';
 import { createPackagesRouter } from './routes/packages.ts';
 import { createHubRouter } from './routes/hub.ts';
 import { createHostActionsRouter } from './routes/host-actions.ts';
+import { HubAppLogin } from './hub/hub-app-login.ts';
+import { HubConfig } from './hub/hub-config.ts';
+import { HubCredentials } from './hub/hub-credentials.ts';
+import { HubFileCache } from './hub/hub-file-cache.ts';
+import { HubPublisher } from './hub/hub-publisher.ts';
 import { HubReleases } from './hub/hub-releases.ts';
+import { HubTransport } from './hub/hub-transport.ts';
 import { PackageInstaller } from './packages/package-installer.ts';
 import { PackageEditGuard } from './packages/package-edit-guard.ts';
 import { PackageFileKinds } from './packages/package-file-kinds.ts';
@@ -407,10 +413,22 @@ api.use(createUnitRouter({
   broadcastToUI,
 }));
 api.use(createPackRouter(fluidCadServer, PROJECT_PATH, PACKAGE_VERSION));
-api.use(createPublishRouter({ projectPath: PROJECT_PATH, engineVersion: PACKAGE_VERSION, engine: fluidCadServer }));
+const hubTransport = new HubTransport({ version: PACKAGE_VERSION, client: 'app' });
+const hubCredentials = HubCredentials.store();
+api.use(createPublishRouter({
+  projectPath: PROJECT_PATH,
+  engine: fluidCadServer,
+  publisher: (config, pack) => new HubPublisher({
+    config,
+    credential: hubCredentials.read(config.origin),
+    version: PACKAGE_VERSION,
+    transport: hubTransport,
+    pack,
+  }),
+}));
 api.use(createPackagesRouter({
   projectPath: PROJECT_PATH,
-  releases: new HubReleases({ engineVersion: PACKAGE_VERSION }),
+  releases: new HubReleases({ engineVersion: PACKAGE_VERSION, transport: hubTransport }),
   // A package installed, copied or removed: the packages' kinds of document,
   // providers and outputs follow.
   onChanged: () => projectPackagesChanged(),
@@ -418,6 +436,10 @@ api.use(createPackagesRouter({
 api.use(createHubRouter({
   projectPath: PROJECT_PATH,
   engineVersion: PACKAGE_VERSION,
+  transport: hubTransport,
+  credentials: hubCredentials,
+  cache: new HubFileCache(),
+  login: new HubAppLogin({ config: () => HubConfig.resolve(), version: PACKAGE_VERSION }),
   // An agent installed or pinned a package (`POST /api/hub/install`). The
   // page didn't do it, so it is told what it tells itself after its own
   // install: the toolbar's catalog, the Packages dialog and the editors'

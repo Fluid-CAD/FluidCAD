@@ -11,7 +11,7 @@ import { HubConfig } from './hub-config.ts';
 import { HubDownload } from './hub-download.ts';
 import { HubInstallError } from './hub-install-error.ts';
 import { HubRequestError } from './hub-request-error.ts';
-import { HubTransport } from './hub-transport.ts';
+import type { HubSender } from './hub-sender.ts';
 
 /**
  * `fluidcad install` from the hub (hub-plan H8; research "Install from the
@@ -57,8 +57,7 @@ export type HubInstallerOptions = {
   engineVersion: string;
   /** This engine's `SDK_VERSION`; defaults to the lib's own. */
   sdkVersion?: number;
-  /** Defaults to a CLI transport. */
-  transport?: HubTransport;
+  transport: HubSender;
   /** The download's stall limit; defaults to {@link HubDownload.STALL_MS}. */
   stallMs?: number;
   /** The download's total limit; defaults to {@link HubDownload.TIMEOUT_MS}. */
@@ -146,8 +145,7 @@ export class HubInstaller {
 
   constructor(options: HubInstallerOptions) {
     this.config = options.config;
-    const transport = options.transport ?? new HubTransport({ version: options.engineVersion, client: 'cli' });
-    this.client = new HubClient(options.config, transport, options.token || null);
+    this.client = new HubClient(options.config, options.transport, options.token || null);
     this.engineVersion = options.engineVersion;
     this.sdkVersion = options.sdkVersion ?? SDK_VERSION;
     this.stallMs = options.stallMs;

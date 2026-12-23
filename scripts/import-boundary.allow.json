@@ -1,8 +1,3 @@
 {
-  "server/src/hub/hub-bridge.ts": ["server/src/hub/hub-credentials.ts", "server/src/hub/hub-file-cache.ts", "server/src/hub/hub-transport.ts"],
-  "server/src/hub/hub-installer.ts": ["server/src/hub/hub-download.ts", "server/src/hub/hub-transport.ts"],
-  "server/src/hub/hub-releases.ts": ["server/src/hub/hub-transport.ts"],
-  "server/src/routes/hub.ts": ["server/src/hub/hub-app-login.ts", "server/src/hub/hub-logout.ts", "server/src/hub/hub-transport.ts"],
-  "server/src/routes/preferences.ts": ["server/src/agent-credentials.ts"],
-  "server/src/routes/publish.ts": ["server/src/hub/hub-app-publish.ts"]
+  "server/src/routes/preferences.ts": ["server/src/agent-credentials.ts"]
 }

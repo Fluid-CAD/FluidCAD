@@ -1,5 +1,6 @@
 import { EnvHttpProxyAgent, setGlobalDispatcher } from 'undici';
 import { HubRequestError } from './hub-request-error.ts';
+import type { HubClientKind, HubSender, HubTransportRequest } from './hub-sender.ts';
 import { StallWatchdog } from './hub-stall-watchdog.ts';
 
 /**
@@ -23,8 +24,6 @@ import { StallWatchdog } from './hub-stall-watchdog.ts';
  * `fluidcad/<version> (<platform>; <arch>; cli|app)`.
  */
 
-export type HubClientKind = 'cli' | 'app';
-
 export type HubTransportOptions = {
   /** This FluidCAD's version, for the user agent. */
   version: string;
@@ -38,28 +37,7 @@ export type HubTransportOptions = {
   env?: NodeJS.ProcessEnv;
 };
 
-export type HubTransportRequest = {
-  method?: string;
-  headers?: Record<string, string>;
-  /** JSON text, or a stream (an upload; never retried). */
-  body?: string | ReadableStream<Uint8Array>;
-  /** Overrides the transport's limit for this request: the total, a streamed body's sending included. */
-  timeoutMs?: number;
-  /** A streamed body: fail when nothing moves for this long. Defaults to {@link HubTransport.STALL_MS}. */
-  stallMs?: number;
-  /** A streamed body: how long the answer may take after its last byte. Defaults to {@link HubTransport.ANSWER_MS}. */
-  answerMs?: number;
-  /** A streamed body: the bytes the request has taken so far, as it takes them. */
-  onBodyProgress?: (sent: number) => void;
-  /**
-   * The caller's abort (a download's stall watchdog, a closed window). It
-   * also ends a response body still being read. A request it stops throws
-   * {@link HubRequestError.ABORTED}.
-   */
-  signal?: AbortSignal;
-};
-
-export class HubTransport {
+export class HubTransport implements HubSender {
   static readonly JSON_TIMEOUT_MS = 20_000;
   static readonly RETRY_DELAY_MS = 500;
   /** A streamed body that takes nothing for this long has stalled. */
@@ -72,10 +50,12 @@ export class HubTransport {
   private static proxyFollowed = false;
 
   readonly userAgent: string;
+  private readonly options: HubTransportOptions;
   private readonly timeoutMs: number;
   private readonly retryDelayMs: number;
 
   constructor(options: HubTransportOptions) {
+    this.options = options;
     this.userAgent = HubTransport.userAgent(options.version, options.client ?? 'cli');
     this.timeoutMs = options.timeoutMs ?? HubTransport.JSON_TIMEOUT_MS;
     this.retryDelayMs = options.retryDelayMs ?? HubTransport.RETRY_DELAY_MS;
@@ -83,6 +63,10 @@ export class HubTransport {
       HubTransport.proxyFollowed = true;
       HubTransport.followProxyEnvironment(options.env ?? process.env);
     }
+  }
+
+  within(timeoutMs: number): HubTransport {
+    return new HubTransport({ ...this.options, timeoutMs: Math.min(this.timeoutMs, timeoutMs) });
   }
 
   /** `fluidcad/0.0.46 (darwin; arm64; cli)`. */

@@ -218,9 +218,12 @@ describe.each([["on the disk", onDisk], ["in memory", inMemory]])("project files
       files.append(`${root}/latin.txt`, "ö");
       files.append(`${root}/new.txt`, "one");
       files.append(`${root}/new.txt`, " two");
+      files.append(`${root}/bytes.bin`, new Uint8Array([0, 255]));
+      files.append(`${root}/bytes.bin`, new Uint8Array([7, 8, 9]).subarray(1));
 
       expect([...files.readBytes(`${root}/latin.txt`)]).toEqual([0x67, 0xf6, 10, 0xc3, 0xb6]);
       expect(files.readText(`${root}/new.txt`)).toBe("one two");
+      expect([...files.readBytes(`${root}/bytes.bin`)]).toEqual([0, 255, 8, 9]);
       expect(codeOf(() => files.append(`${root}/missing/a.txt`, "a"))).toBe("ENOENT");
       expect(codeOf(() => files.append(root, "a"))).toBe("EISDIR");
     });
@@ -443,6 +446,23 @@ describe("a project in memory", () => {
       { kind: "remove", path: "/project/c", recursive: true },
     ]);
     expect(files.takeChanges()).toEqual([]);
+  });
+
+  it("records a file appended to in pieces as one change, with all of it", () => {
+    const files = new MemoryFiles();
+    files.load("/project/a.txt", "a");
+    files.append("/project/a.txt", "b");
+    files.append("/project/./a.txt", "c");
+    files.write("/project/b.txt", "b");
+    files.append("/project/a.txt", "d");
+
+    expect(files.takeChanges().map((change) => (change.kind === "write"
+      ? [change.path, new TextDecoder().decode(change.bytes)]
+      : change))).toEqual([
+      ["/project/a.txt", "abc"],
+      ["/project/b.txt", "b"],
+      ["/project/a.txt", "abcd"],
+    ]);
   });
 
   it("records nothing for a change that failed or changed nothing", () => {

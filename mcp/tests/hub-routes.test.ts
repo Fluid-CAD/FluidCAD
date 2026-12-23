@@ -17,11 +17,11 @@ import os from 'os';
 import path from 'path';
 import { createHubRouter } from '../../server/src/routes/hub.ts';
 import { createPackagesRouter } from '../../server/src/routes/packages.ts';
-import { HubTransport } from '../../server/src/hub/hub-transport.ts';
 import { PackageRoots } from '../../server/src/packages/package-roots.ts';
 import { normalizePath } from '../../server/src/normalize-path.ts';
 import { readProjectConfig } from '../../server/src/project-config.ts';
 import { ArchiveFixture } from '../../server/tests/packages/archive-fixture.ts';
+import { HubParts } from '../../server/tests/fixtures/hub-parts.ts';
 import { FakeHub } from '../../server/tests/fixtures/fake-hub.ts';
 import { SearchFixture } from '../../server/tests/fixtures/search-fixture.ts';
 import { getHubPackage, installPackage, listPackages, readPackageFile, searchHub } from '../src/tools/hub.ts';
@@ -105,10 +105,8 @@ beforeEach(async () => {
   app.use('/api', createPackagesRouter({ projectPath: project }));
   app.use('/api', createHubRouter({
     projectPath: project,
-    engineVersion: ENGINE,
+    ...HubParts.forRoutes(ENGINE, { FLUIDCAD_HUB_URL: hub.origin }),
     sdkVersion: 1,
-    env: { FLUIDCAD_HUB_URL: hub.origin },
-    transport: new HubTransport({ version: ENGINE, client: 'app', retryDelayMs: 1 }),
   }));
   engine = http.createServer(app);
   await new Promise<void>((resolve) => engine.listen(0, '127.0.0.1', () => resolve()));

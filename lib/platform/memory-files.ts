@@ -123,12 +123,17 @@ export class MemoryFiles implements ProjectFiles {
     this.put(directory, name, path, MemoryFiles.copied(content));
   }
 
-  append(path: string, text: string): void {
+  append(path: string, content: string | Uint8Array): void {
     const before = this.exists(path) ? this.fileAt(path).bytes : new Uint8Array();
-    const added = encoder.encode(text);
+    const added = typeof content === "string" ? encoder.encode(content) : content;
     const bytes = new Uint8Array(before.length + added.length);
     bytes.set(before);
     bytes.set(added, before.length);
+    // A file that arrives in pieces is one change: each record holds it whole.
+    const last = this.changes.at(-1);
+    if (last?.kind === "write" && last.path === this.spelled(path)) {
+      this.changes.pop();
+    }
     this.write(path, bytes);
   }
 

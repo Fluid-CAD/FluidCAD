@@ -3,6 +3,7 @@ import { HubClient } from './hub-client.ts';
 import type { HubConfig } from './hub-config.ts';
 import { HubLogin, HubLoginError, type HubLoginResult, type HubLoginSession } from './hub-login.ts';
 import { HubRequestError } from './hub-request-error.ts';
+import type { HubAppLoginStart, HubAppLoginState, HubSignIn } from './hub-sign-in.ts';
 import { HubTransport } from './hub-transport.ts';
 
 /**
@@ -29,40 +30,8 @@ import { HubTransport } from './hub-transport.ts';
  * carries a sentence in the app's words; the CLI's say `fluidcad login`.
  */
 
-export type HubAppLoginStatus = 'pending' | 'signed-in' | 'denied' | 'expired' | 'cancelled' | 'failed';
-
-/** Why a `failed` sign-in failed. */
-export type HubAppLoginFailure = 'hub-unreachable' | 'exchange-failed' | 'state-mismatch' | 'callback-error' | 'loopback';
-
-/** `GET /api/hub/login`: one sign-in, as the page follows it. */
-export type HubAppLoginState = {
-  /** Tells one sign-in from the next. */
-  id: string;
-  /** The hub's origin. */
-  hub: string;
-  status: HubAppLoginStatus;
-  /** The page to open in the browser, while it waits; null once it has ended. */
-  authorizeUrl: string | null;
-  startedAt: string;
-  /** When a sign-in still waiting for the browser ends as `expired`. */
-  expiresAt: string;
-  /** Who signed in (`signed-in`); null otherwise, or for an account without a handle yet. */
-  handle: string | null;
-  /** Why it `failed`; null otherwise. */
-  code: HubAppLoginFailure | null;
-  /** What happened, for any ended state but `signed-in`. */
-  error: string | null;
-};
-
-/** `POST /api/hub/login`. */
-export type HubAppLoginStart = {
-  login: HubAppLoginState;
-  /** True when a sign-in was already waiting and this is it. */
-  resumed: boolean;
-};
-
 export type HubAppLoginOptions = {
-  /** Which hub, resolved at each start (the bridge's own `config()`); a bad URL throws `HubConfigError`. */
+  /** Which hub, resolved at each start (the environment's, as the bridge's `config()`); a bad URL throws `HubConfigError`. */
   config: () => HubConfig;
   /** This FluidCAD's version: the device panel and the user agent. */
   version: string;
@@ -74,7 +43,7 @@ export type HubAppLoginOptions = {
 
 type Attempt = { state: HubAppLoginState; session: HubLoginSession };
 
-export class HubAppLogin {
+export class HubAppLogin implements HubSignIn {
   /** How long {@link start} waits for the hub to answer before it refuses. */
   static readonly REACH_TIMEOUT_MS = 5_000;
 

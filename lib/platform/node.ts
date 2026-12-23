@@ -67,8 +67,8 @@ export class NodeFiles implements ProjectFiles {
     fs.writeFileSync(path, content, { encoding: "utf8", flag: options?.exclusive ? "wx" : "w" });
   }
 
-  append(path: string, text: string): void {
-    fs.appendFileSync(path, text);
+  append(path: string, content: string | Uint8Array): void {
+    fs.appendFileSync(path, content);
   }
 
   makeDirectory(path: string): void {

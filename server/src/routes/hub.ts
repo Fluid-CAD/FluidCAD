@@ -4,16 +4,17 @@ import { PackageArchiveError } from '../packages/package-archive.ts';
 import { PackageInstallError } from '../packages/package-install-error.ts';
 import { PackagePinError } from '../packages/package-pins.ts';
 import { PackageRoots, type PackageTarget } from '../packages/package-roots.ts';
-import { HubAppLogin } from '../hub/hub-app-login.ts';
 import { HubBridge, HubBridgeError, type HubBridgeInstall, type HubProxiedFile } from '../hub/hub-bridge.ts';
 import { HubClient } from '../hub/hub-client.ts';
 import { HubConfigError } from '../hub/hub-config.ts';
-import type { HubFileCache } from '../hub/hub-file-cache.ts';
+import type { HubCredentialStore } from '../hub/hub-credential-store.ts';
+import type { HubFileStore } from '../hub/hub-file-store.ts';
 import { HubInstallError } from '../hub/hub-install-error.ts';
 import { HubLogout } from '../hub/hub-logout.ts';
 import { HubRequestError } from '../hub/hub-request-error.ts';
 import { HubSearchQuery } from '../hub/hub-search-query.ts';
-import { HubTransport } from '../hub/hub-transport.ts';
+import type { HubSender } from '../hub/hub-sender.ts';
+import type { HubSignIn } from '../hub/hub-sign-in.ts';
 
 export type HubRouterOptions = {
   /** The open project; empty when the server runs without one (no project marks, no project target). */
@@ -22,16 +23,16 @@ export type HubRouterOptions = {
   engineVersion: string;
   /** This engine's `SDK_VERSION`; defaults to the lib's. */
   sdkVersion?: number;
-  /** Where the hub URL and the token are read; defaults to `process.env` (tests pass their own). */
+  /** Where the hub URL is read; defaults to the environment (tests pass their own). */
   env?: NodeJS.ProcessEnv;
-  /** Tests: a transport that doesn't wait between retries. */
-  transport?: HubTransport;
-  /** Defaults to `$FLUIDCAD_HOME/cache/hub`. */
-  cache?: HubFileCache;
-  /** Tests: how long a sign-in waits for the browser (defaults to the hub request's five minutes). */
-  loginTimeoutMs?: number;
-  /** Tests: the sign-in the routes drive, to stop one left waiting. */
-  onLogin?: (login: HubAppLogin) => void;
+  /** What carries every request to the hub, naming the app. */
+  transport: HubSender;
+  /** The sign-ins of this machine, where {@link login} leaves its own. */
+  credentials: HubCredentialStore;
+  /** Where the hub's files and screenshots are kept; without one the hub is asked each time. */
+  cache?: HubFileStore;
+  /** The sign-in the routes drive, for the hub `env` names. */
+  login: HubSignIn;
   /**
    * After `POST /api/hub/install` installed or pinned something: the page
    * didn't do it, so the engine tells it (the catalogs, the Packages dialog
@@ -113,17 +114,11 @@ export function createHubRouter(options: HubRouterOptions): Router {
     engineVersion: options.engineVersion,
     sdkVersion: options.sdkVersion,
     env: options.env,
-    client: 'app',
     transport: options.transport,
+    credentials: options.credentials,
     cache: options.cache,
   });
-  const login = new HubAppLogin({
-    config: () => bridge.config(),
-    version: options.engineVersion,
-    transport: options.transport,
-    timeoutMs: options.loginTimeoutMs,
-  });
-  options.onLogin?.(login);
+  const { login } = options;
 
   router.get('/hub/status', async (_req, res) => {
     try {
@@ -283,8 +278,7 @@ export function createHubRouter(options: HubRouterOptions): Router {
     }
     try {
       const config = bridge.config();
-      const transport = options.transport ?? new HubTransport({ version: options.engineVersion, client: 'app' });
-      const logout = await HubLogout.run({ config, client: new HubClient(config, transport), env: options.env });
+      const logout = await HubLogout.run({ config, client: new HubClient(config, options.transport), credentials: options.credentials });
       res.setHeader('Cache-Control', 'no-store');
       res.json({ logout });
     } catch (err) {

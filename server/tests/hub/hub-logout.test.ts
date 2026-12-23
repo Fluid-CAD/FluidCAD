@@ -25,7 +25,7 @@ let savedHome: string | undefined;
 function logout(origin: string = hub.origin, env: NodeJS.ProcessEnv = {}) {
   const config = HubConfig.resolve({ hub: origin, env: {} });
   const transport = new HubTransport({ version: '0.0.46', client: 'app', retryDelayMs: 1 });
-  return HubLogout.run({ config, client: new HubClient(config, transport), env });
+  return HubLogout.run({ config, client: new HubClient(config, transport), credentials: HubCredentials.store(env) });
 }
 
 /** A signed-in machine: a token the hub issued, saved for `origin` as `fluidcad login` saves it. */

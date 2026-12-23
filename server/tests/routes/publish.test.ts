@@ -8,9 +8,9 @@ import path from 'path';
 import { createPublishRouter } from '../../src/routes/publish.ts';
 import type { PublishSession } from '../../src/hub/hub-app-publish.ts';
 import { HubCredentials } from '../../src/hub/hub-credentials.ts';
-import { HubTransport } from '../../src/hub/hub-transport.ts';
 import { packPackage, type PackPackageResult } from '../../src/packages/package-builder.ts';
 import { TreeHash } from '../../src/packages/tree-hash.ts';
+import { HubParts } from '../fixtures/hub-parts.ts';
 import { FakeHub, type FakeHubVersion } from '../fixtures/fake-hub.ts';
 
 /**
@@ -40,13 +40,13 @@ let servers: http.Server[];
 let sessions: PublishSession[];
 
 async function serve(options: { projectPath?: string; hubUrl?: string; confirmTimeoutMs?: number } = {}): Promise<string> {
+  const env = { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin };
   const app = express();
   app.use(express.json());
   app.use('/api', createPublishRouter({
     projectPath: options.projectPath ?? project,
-    engineVersion: ENGINE,
-    env: { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin },
-    transport: new HubTransport({ version: ENGINE, client: 'app', retryDelayMs: 1 }),
+    env,
+    publisher: HubParts.publisher(ENGINE, env),
     pack: async () => {
       packCalls += 1;
       return packed;

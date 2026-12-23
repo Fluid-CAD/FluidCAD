@@ -108,6 +108,12 @@ describe('HubTransport', () => {
       expect(err.message).toBe(`http://127.0.0.1:${port} didn't answer within 150 ms.`);
       // A timeout is not retried.
       expect(Date.now() - started).toBeLessThan(1500);
+      // A shorter limit for some requests, never a longer one.
+      const transport = new HubTransport({ version: '1.0.0', timeoutMs: 150, retryDelayMs: 1 });
+      const refusal = (limit: number) => new HubClient(config, transport.within(limit)).meta().catch((e) => e.message);
+      expect(await refusal(40)).toBe(`http://127.0.0.1:${port} didn't answer within 40 ms.`);
+      expect(await refusal(60_000)).toBe(`http://127.0.0.1:${port} didn't answer within 150 ms.`);
+      expect(transport.within(40).userAgent).toBe(transport.userAgent);
     } finally {
       silent.closeAllConnections();
       await new Promise<void>((resolve) => silent.close(() => resolve()));

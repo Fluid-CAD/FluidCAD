@@ -12,7 +12,7 @@ import { Semver } from '../packages/semver.ts';
 import { TreeHash } from '../packages/tree-hash.ts';
 import { HubClient, type HubLimits, type HubMe, type HubMeta, type HubPackageStatus, type HubUploadResult, type HubVersionStatus } from './hub-client.ts';
 import { HubConfig } from './hub-config.ts';
-import type { ResolvedHubCredential } from './hub-credentials.ts';
+import type { ResolvedHubCredential } from './hub-credential-store.ts';
 import { HubPublishError } from './hub-publish-error.ts';
 import { HubRequestError } from './hub-request-error.ts';
 import { HubTransport } from './hub-transport.ts';

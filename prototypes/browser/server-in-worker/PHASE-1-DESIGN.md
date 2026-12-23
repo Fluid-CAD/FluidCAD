@@ -21,6 +21,7 @@ export interface Platform {
   engineAsset(name: EngineAsset): string;          // URL or path: the grammar, bridge.js, the workspace kit
   preferences: PreferenceStore;                    // read(), readSync(), write()
   fonts: FontSource;                               // list(), open(path)
+  framesOf: ((stack: string) => StackFrame[]) | null;  // the module host's reading of a stack; null: lib parses it
   bundle: ModuleBundler | null;                    // esbuild; esbuild-wasm later
 }
 export function installPlatform(platform: Platform): void;
@@ -72,6 +73,10 @@ The in-memory implementation journals its writes, because 44 of the calls write:
 
 Fourteen uses of `sep` in kept code, listed in `INJECTION-LIST.md`. All but `lib/project-unit.ts:125` are containment tests of the form `real.startsWith(root + sep)`. A single `platform.files`-based helper, `isWithin(root, path)`, can replace them. The rest of the code already sends `relative()` results through `normalizePath`. Browser roots are POSIX paths on every operating system, so the POSIX alias is right even on Windows.
 
+## Stack frames
+
+`lib/common/stack-frames.ts` parses `Error.stack` itself, which cannot work in WebKit: models load from Blob URLs there, and only the host knows whose each URL is. `StackFrames.parse` should ask `platform.framesOf` when a host sets it. The prototype replaces the method from outside, and with that lines, apply-feature and compile errors are right in WebKit. It belongs in commit 4.
+
 ## Hashing
 
 All nine `createHash` sites are synchronous and WebCrypto's digest is not, so the browser needs a JavaScript implementation. The prototype's agrees with Node on 36 digests and runs at 64 MB/s for sha256 and 30 MB/s for sha1 in V8. **This changes the plan's Phase 5 row, which names WebCrypto.** WebCrypto could still serve an install, which is asynchronous anyway.
@@ -81,6 +86,8 @@ All nine `createHash` sites are synchronous and WebCrypto's digest is not, so th
 `server/src/http/router.ts`: `Router`, `RouteRequest`, `RouteResponse`, `dispatch`. The prototype's is 230 lines over `path-to-regexp`, the matcher Express 5 itself uses. Fifty-two router files change one import line.
 
 **The desktop keeps Express.** Routers are declared on the neutral `Router`, and `toExpress(router)` declares them again on a real `express.Router` (`src/transport/express-replay.ts`, 33 lines). Express goes on parsing, matching and answering, so ETags, HEAD and body limits do not change. Both ways were run against the repository's route tests; see `FINDINGS.md`.
+
+**Replies and pushes go over one `MessagePort`**, or a reply can overtake the push that was sent before it (seen in WebKit).
 
 The dispatcher must give a handler `res.on('close')` with `writableFinished` false when a caller aborts: model builds and hub installs use it to cancel. The host guard stays in the Node entry, since a worker's calls carry no `Host` header and would all be refused.
 
@@ -92,7 +99,7 @@ The dispatcher must give a handler `res.on('close')` with `writableFinished` fal
 - The engine-identity check (`lib-identity.ts`) moves behind the Vite host, the only one it concerns.
 - `readProjectConfiguration` and `rememberProjectConfiguration` move out of `routes/project-state.ts`: the engine imports a route file for them today.
 - **`index.ts` has to be split, which the plan does not mention.** Its 1,322 lines hold the render orchestration (`runLiveRender`, `emitSuccess`, `closeFile`, the version counter, the last scene by file) as module state beside the port, the IPC and the shutdown. Nothing can import it. `createEngineApp({ server, project, connections, engineVersion })` takes the orchestration and mounts the routers; `index.ts` keeps the process, the HTTP server, the host guard, the static UI, the watchers and discovery. The prototype had to copy a shortened `runLiveRender` (`src/engine-app.ts`) for want of this.
-- **A browser host must give up one event-loop turn before it loads a module.** Without it, renders queued in a burst are never superseded: ten of ten were built and sent, against one of ten on the desktop. Phase 2 owns this; Phase 1 should state it on `SceneHost.loadModule`.
+- **A browser host must give up one event-loop turn before it loads a module.** Without it, renders queued in a burst are never superseded: ten of ten were built and sent in Chromium and Firefox, against one of ten on the desktop. Phase 2 owns this; Phase 1 should state it on `SceneHost.loadModule`.
 
 ## Module boundary
 
@@ -113,7 +120,7 @@ Files the CLI and MCP import by path from `server/dist` (the hub publisher, the 
 | 1 | `test(server)`: `pause-after` and `project-state` go through HTTP, not Express's internals | 2 files | none |
 | 2 | `refactor(server)`: neutral router, replayed on Express; the route tests run a second time through the dispatcher | 52 import lines, 2 new files | low; proven here |
 | 3 | `feat(engine)`: the platform, its Node and in-memory file implementations and one contract test for both | new files | none |
-| 4 | `refactor(engine)`: `lib` reads and writes through it; the font source | 19 uses in 3 files, and `font-registry.ts` | low; check the viewer build |
+| 4 | `refactor(engine)`: `lib` reads and writes through it; the font source; stack frames | 19 uses in 3 files, and `font-registry.ts` | low; check the viewer build |
 | 5 | `refactor(server)`: core file reads and containment | most of 119 calls in 36 files | medium: hot paths |
 | 6 | `refactor(server)`: core file writes | the rest of them | medium: atomicity, exclusive create |
 | 7 | `refactor(server)`: packages | 91 calls in 15 files | medium; 31 package test files cover it |

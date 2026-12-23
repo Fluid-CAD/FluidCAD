@@ -8,6 +8,7 @@ import { process } from './shims/globals.ts';
 import { served } from './shims/http.ts';
 import { sockets } from './shims/ws.ts';
 
+let port: MessagePort;
 self.onmessage = async ({ data }: MessageEvent) => {
   try {
     if (data.type === 'start') {
@@ -15,7 +16,8 @@ self.onmessage = async ({ data }: MessageEvent) => {
       for (const [path, text] of Object.entries(FILES)) { snapshot.write(path, text); }
       process.env.FLUIDCAD_PROJECT_PATH = PROJECT;
       await import('../../../../server/src/index.ts');
-      sockets[0].connect(data.port);
+      port = data.port;
+      sockets[0].connect(port);
       self.postMessage({ type: 'started', ms: Math.round(performance.now() - startedAt) });
     } else if (data.type === 'call') {
       // index.ts mounts the host guard, which answers 403 to a call without the
@@ -23,7 +25,7 @@ self.onmessage = async ({ data }: MessageEvent) => {
       const call = { ...data.call, headers: { host: 'localhost', ...data.call.headers } };
       const answer = await dispatch(served.app, call).reply;
       const body = answer.body instanceof Uint8Array ? answer.body.slice().buffer : answer.body;
-      self.postMessage({ type: 'reply', id: data.id, ...answer, body });
+      port.postMessage({ type: 'reply', id: data.id, ...answer, body });
     } else if (data.type === 'fs-calls') {
       self.postMessage({ type: 'fs-calls', calls: Object.fromEntries(snapshot.calls), files: [...snapshot.files.keys()] });
       snapshot.calls.clear();

@@ -70,6 +70,6 @@ export async function buildFull() {
 if (process.argv[1] === resolve(HERE, 'build.mjs')) {
   const metafile = process.argv.includes('--full') ? await buildFull() : await buildAll();
   const inputs = Object.keys(metafile.inputs);
-  const bytes = Object.values(metafile.outputs)[0].bytes;
+  const bytes = Object.entries(metafile.outputs).find(([name]) => name.endsWith('.js'))[1].bytes;
   console.log(`${process.argv.includes('--full') ? 'full-worker' : 'worker'}.js ${(bytes / 1e6).toFixed(2)} MB from ${inputs.filter((f) => f.startsWith('server/')).length} server and ${inputs.filter((f) => f.startsWith('lib/')).length} lib files`);
 }

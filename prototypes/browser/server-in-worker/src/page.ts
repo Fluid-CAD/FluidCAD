@@ -21,13 +21,14 @@ export class EngineConnection {
       if (data.type === 'started') { this.started.resolve(data); }
       else if (data.type === 'failed') { this.started.reject(new Error(`${data.message}\n${data.stack}`)); console.error(data.message, data.stack); }
       else if (data.type === 'fs-calls') { this.fsCalls.resolve(data); this.fsCalls = Promise.withResolvers(); }
-      else if (data.type === 'reply') {
-        this.waiting.get(data.id)?.resolve(new Response(data.status === 204 ? null : data.body, { status: data.status, headers: data.headers }));
-        this.waiting.delete(data.id);
-      }
     };
     this.worker.onerror = (event) => this.started.reject(new Error(`worker: ${event.message} ${event.filename}:${event.lineno}`));
     this.channel.port1.onmessage = ({ data }) => {
+      if (typeof data !== 'string') {
+        this.waiting.get(data.id)?.resolve(new Response(data.status === 204 ? null : data.body, { status: data.status, headers: data.headers }));
+        this.waiting.delete(data.id);
+        return;
+      }
       const message = JSON.parse(data);
       this.messages.push(message);
       this.onMessage(message);

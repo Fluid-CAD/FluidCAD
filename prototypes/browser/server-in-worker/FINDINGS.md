@@ -1,6 +1,6 @@
 # Can `FluidCadServer` and its routers run in a worker?
 
-**Yes. Option A of feature 1 stands.** `FluidCadServer`, the render route, the code-transform routes and the apply-feature route run in a Web Worker on the real kernel, answered through a function with the shape of `fetch`, in Chromium and Firefox. No product file was changed. The whole of `server/src/index.ts` also starts and answers in a Chromium worker with the same shims.
+**Yes. Option A of feature 1 stands.** `FluidCadServer`, the render route, the code-transform routes and the apply-feature route run in a Web Worker on the real kernel, answered through a function with the shape of `fetch`, in Chromium, Firefox and WebKit. No product file was changed. The whole of `server/src/index.ts` also starts and answers in a worker in all three, with the same shims.
 
 **Phase 1 is larger than the plan says**, in three ways:
 
@@ -8,42 +8,44 @@
 - `server/src/index.ts` holds the render orchestration as module state that nothing can import. Splitting it is the riskiest commit in the phase, and the plan does not list it.
 - Hashing cannot use WebCrypto where the code hashes today: all nine sites are synchronous.
 
-It is also simpler in one: the plan's asset writer and asset stamps need no seams of their own, because the file interface covers them.
+**WebKit needs one more seam:** the engine reads its callers off `Error.stack`, and there the module host has to say which file a frame belongs to. `PHASE-1-DESIGN.md` has it as `platform.framesOf`.
+
+Phase 1 is also simpler in one way: the plan's asset writer and asset stamps need no seams of their own, because the file interface covers them.
 
 The work is in `INJECTION-LIST.md` (every use, sorted) and `PHASE-1-DESIGN.md` (interface, boundary, commits).
 
 ## Answers
 
-Chromium is 145.0.7632.6 and Firefox 146.0.1, both from Playwright, headless, on an isolated page. The host is a fake `SceneHost` over a two-file in-memory project; `lib` and the threaded kernel are real.
+Chromium is 145.0.7632.6, Firefox 146.0.1 and WebKit 26.0, all from Playwright, headless, on an isolated page. The host is the runner prototype's `BrowserSceneHost` over a small in-memory project, with one event-loop turn before each load; `lib` and the threaded kernel are real.
 
 | Question | Answer | Engine | How |
 |---|---|---|---|
 | What breaks with no shims? | 229 bundling errors. 47 of the 1,126 own source files reached import Node (43 server, 4 `lib`), and 25 npm packages do, almost all through Vite and Express. | esbuild | **measured**, `raw-bundle.mjs`, chains in `evidence/raw-node-imports.txt` |
 | How much Node is there in all? | 995 uses in 161 of 1,312 files. 299 are in files the browser leaves out. | TypeScript API | **measured**, `scan/injection-list.mjs`; its import graph matches esbuild's |
-| Render, transform, apply-feature through the shim? | All work. The fillet edit came back with a synthesized selector and rendered. | Chromium, Firefox | **measured**, `run.mjs`, 11 of 11 checks in each |
-| Binary replies? | STL (15,090 bytes) and STEP (20,086 bytes) arrive whole. | Chromium, Firefox | **measured** |
-| Worker asks the page? | The screenshot round trip returns the page's PNG. | Chromium, Firefox | **measured** |
-| Pushes in order? | Yes, over one `MessagePort`. | Chromium, Firefox | **measured** |
-| Errors? | 400, 404 and a compile error with the right file and line. | Chromium, Firefox | **measured** |
+| Render, transform, apply-feature through the shim? | All work. The fillet edit came back with a synthesized selector and rendered. | all three | **measured**, `run.mjs`, 11 of 11 checks in each |
+| Binary replies? | STL (15,090 bytes) and STEP (20,086 bytes) arrive whole. | all three | **measured** |
+| Worker asks the page? | The screenshot round trip returns the page's PNG. | all three | **measured** |
+| Pushes in order? | Yes, over one `MessagePort`, replies included. | all three | **measured** |
+| Errors? | 400, 404 and a compile error with the right file, line and column. | all three | **measured** |
 | Does it need Express? | No. Express adds 789 KB minified and 14 Node modules; the neutral router adds 9 KB. | esbuild | **measured** |
 | Do the repository's route tests pass on the neutral router? | 2,141 of 2,154. Twelve failures are `pause-after.test.ts` reading `router.stack`. One, in `engine-types.test.ts`, also fails on Express here. | Node | **measured**, 117 files |
 | Can the desktop keep Express under the same routers? | Yes: 2,139 of 2,154 with routes declared on the neutral router and replayed on Express. The two further failures are `project-state.test.ts` calling a router directly as middleware. | Node | **measured**, `REPLAY=1` |
-| Does the whole server start? | Yes, in about 100 ms. Of 53 calls 34 answered below 400 and none 5xx. The rest lacked parameters, or needed what the build leaves out. | Chromium | **measured**, `run-full.mjs` |
+| Does the whole server start? | Yes, in 80 to 190 ms. Of 53 calls 34 answered below 400 and none 5xx. The rest lacked parameters, or needed what the build leaves out. | all three | **measured**, `run-full.mjs` |
 | How many routes are not JSON in, JSON out? | 31 of 232. | TypeScript API | **measured**, `scan/routes.mjs`, list below |
-| Do superseded renders work? | Only if the host yields. See below. | Chromium, Firefox | **measured** |
+| Do superseded renders work? | In Chromium and Firefox only if the host yields. See below. | all three | **measured** |
 
 ### Timings
 
-| | Chromium | Firefox |
-|---|---|---|
-| Worker start to kernel ready | 209 ms | 798 ms |
-| First render | 138 ms | 67 ms |
-| Same code again | 0.8 ms | 0.9 ms |
-| Code transform | 1.6 ms | 2.6 ms |
-| Apply-feature | 26 ms | 25 ms |
-| Small call, median | 0.30 ms | 0.42 ms |
+| | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| Worker start to kernel ready | 289 ms | 1,080 ms | 519 ms |
+| First render | 212 ms | 87 ms | 185 ms |
+| Same code again | 1.1 ms | 1.3 ms | 1.4 ms |
+| Code transform | 2.9 ms | 3.2 ms | 4.3 ms |
+| Apply-feature | 37 ms | 31 ms | 59 ms |
+| Small call, median | 0.47 ms | 0.64 ms | 0.38 ms |
 
-One run each on a machine shared with other agents, with a two-feature model. They show the transport costs nothing that matters; they are not a benchmark. The same small call takes 0.79 ms over HTTP on the desktop. The worker script is 8.3 MB unminified.
+One run each on a machine shared with other agents, with a two-feature model. They show the transport costs nothing that matters; they are not a benchmark, and later runs differed by up to about half. The same small call takes 0.79 ms over HTTP on the desktop. The worker script is 8.5 MB unminified.
 
 ### File operations per interaction
 
@@ -51,7 +53,9 @@ Counted in the whole server (**measured**, Chromium, `trace-hot.mjs`): render 13
 
 ## What surprised
 
-- **Bursts of renders are not superseded unless the host yields.** With an in-memory host the render never leaves the microtask queue, so the worker does not see the next request until it has finished: ten of ten renders were built and sent. The desktop built one and answered nine as superseded. Yielding one event-loop turn before each module load gave one of ten.
+- **WebKit gives a frame of evaluated code no file or line**, whatever its `sourceURL` says: `named@` where Firefox gives `named@file:///p/a.part.js:1:27`. The first version of this prototype evaluated models that way. In WebKit its rows had no lines, so apply-feature had no statement to edit, and 4 of 11 checks failed. On the runner prototype's host, which loads each file from a Blob URL there, all 11 pass, in six WebKit runs of six.
+- **Replies and pushes must share one channel.** Replies first went out on the worker's own channel and pushes on a `MessagePort`. The browser promises no order between the two, and one WebKit run got a render's reply before its `scene-rendered` push. Both now use the port.
+- **Bursts of renders are not superseded unless the host yields.** With an in-memory host the render never leaves the microtask queue, so the worker does not see the next request until it has finished: ten of ten renders were built and sent. The desktop built one and answered nine as superseded. Yielding one event-loop turn before each module load gave one of ten. WebKit gives one of ten either way, probably because importing a Blob URL already yields (inferred).
 - **The host guard refuses every in-worker call**, because none carries a `Host` header. It belongs in the Node entry.
 - **fontkit's browser build has no `openSync`**, which `lib/io/font-registry.ts` calls. That breaks the bundle without being a Node import.
 - **The apply-feature route imports the package installer**, through the part catalog.
@@ -73,8 +77,7 @@ No router in `server/src` streams. The UI builds URLs for most of the second row
 
 ## Not tested here
 
-- **WebKit and Safari.** The WebKit container was not running whenever this was checked. `ENGINES=webkit node run.mjs` runs the scenario once it is up.
-- **A real module loader.** The fake host's is a few regular expressions. The runner prototype answers that question.
+- **Real Safari.** Playwright's WebKit shares its engine, not its release schedule or policies.
 - **Installed packages, assemblies, STEP import, text and fonts, large models** in the worker. Fonts are stubbed.
 - **The file interface itself.** The prototype aliases `fs` to an in-memory shim, which shows that synchronous in-memory files suffice, not that the proposed interface fits all 227 calls.
 - **Windows.** The separator list comes from reading.
@@ -86,8 +89,8 @@ From this directory, after `npm install` in `prototypes/browser`:
 
 | Command | Does |
 |---|---|
-| `node run.mjs` | builds and runs the browser scenario; about 5 seconds for two engines |
-| `node run-full.mjs` | the whole server in a worker (Chromium) |
+| `node run.mjs` | builds and runs the browser scenario; about 10 seconds; WebKit needs `npm run webkit` in `prototypes/browser` first |
+| `node run-full.mjs` | the whole server in a worker |
 | `node trace-hot.mjs` | file and hash operations per interaction (Chromium) |
 | `node raw-bundle.mjs` | the shimless bundle and its import chains |
 | `node scan/injection-list.mjs` | rescans and rewrites `INJECTION-LIST.md`; exits 1 on a use no rule sorts |

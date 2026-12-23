@@ -18,8 +18,7 @@ const refusal = (name: string, message: string = name) => new DOMException(messa
 
 /**
  * A disk, and the `FileSystemDirectoryHandle` a browser gives of a folder on
- * it, with what was seen of Chromium's and Firefox's (measured in real
- * browsers, `prototypes/browser/storage/FINDINGS.md`):
+ * it, with what was seen of Chromium's and Firefox's:
  *
  * - A write goes to a `.crswap` file beside the target, which takes its place
  *   as the stream closes. A new file is there from the start, empty. What

@@ -18,6 +18,7 @@ export class BrowserBundle {
     'server/src/module-runner/module-runner.ts',
     'server/src/module-runner/project-resolver.ts',
     'server/src/project-store/project-store.ts',
+    'server/src/project-store/stored-projects.ts',
   ];
 
   /**

@@ -12,6 +12,8 @@ Throwaway code that answers the questions the browser plan (`docs/browser-versio
 
 `scene-host/` is no prototype: it puts the product's module runner and `BrowserSceneHost` to the desktop's answers in real browsers (`npm start` there; `ENGINES=chromium,firefox` without the WebKit container).
 
+Nor is `page-transport/`: it puts the page's end of the message port (`ui/src/engine-transport`) and the server's (`message-port-connections.ts`) to work in real browsers, over the product's `createEngineApp` in a worker (`npm start` there).
+
 ## Harness
 
 `npm install` here once, then:

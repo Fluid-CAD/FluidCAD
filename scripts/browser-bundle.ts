@@ -14,6 +14,7 @@ export class BrowserBundle {
     'lib/browser/index.ts',
     'server/src/engine-app.ts',
     'server/src/host/browser-scene-host.ts',
+    'server/src/message-port-connections.ts',
     'server/src/module-runner/module-runner.ts',
     'server/src/module-runner/project-resolver.ts',
   ];

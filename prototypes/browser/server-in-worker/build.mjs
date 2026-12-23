@@ -50,14 +50,14 @@ export async function buildWorker(entry, name, { extraPlugins = [], minify = fal
  * its own file in place of each one below. tree-sitter's `require('fs')` sits
  * behind a check for Node and never runs.
  */
-async function buildProductWorker() {
+export async function buildProductWorker(entry = resolve(HERE, 'src/worker.ts'), outdir = DIST) {
   const replaced = {
     [resolve(REPO, 'lib/dist/platform/default.js')]: resolve(REPO, 'lib/dist/platform/browser.js'),
     [resolve(REPO, 'server/src/platform/default.ts')]: resolve(HERE, 'src/server-platform.ts'),
     [resolve(REPO, 'server/src/packages/scratch-owner.ts')]: resolve(HERE, 'src/scratch-owner.ts'),
   };
   const { metafile } = await esbuild.build({
-    ...common, entryPoints: { worker: resolve(HERE, 'src/worker.ts') }, outdir: DIST, metafile: true, sourcemap: 'external',
+    ...common, entryPoints: { worker: entry }, outdir, metafile: true, sourcemap: 'external',
     alias: { path: ALIASES.path, 'ocjs-fluidcad': ALIASES['ocjs-fluidcad'] },
     external: ['fs'],
     plugins: [{

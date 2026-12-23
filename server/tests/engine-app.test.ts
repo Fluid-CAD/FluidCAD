@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { PortEngineTransport } from '../../ui/src/engine-transport/port-engine-transport.ts';
 import { installPlatform } from '../../lib/dist/platform/index.js';
 import { MemoryFiles } from '../../lib/dist/platform/memory-files.js';
 import { nodePlatform } from '../../lib/dist/platform/node.js';
@@ -7,6 +8,7 @@ import { createEngineApp, type EngineApp } from '../src/engine-app.ts';
 import { BrowserSceneHost } from '../src/host/browser-scene-host.ts';
 import { dispatch } from '../src/http/dispatch.ts';
 import { Router } from '../src/http/router.ts';
+import { MessagePortConnections } from '../src/message-port-connections.ts';
 import { browserServerPlatform } from '../src/platform/browser.ts';
 import { installServerPlatform } from '../src/platform/index.ts';
 import { nodeServerPlatform } from '../src/platform/node.ts';
@@ -97,12 +99,12 @@ describe('the engine app with no server and no disk', () => {
     installServerPlatform(nodeServerPlatform);
   });
 
-  function open(project: string, contents: Record<string, string>) {
+  function open(project: string, contents: Record<string, string>, connections?: ConnectionSource) {
     Object.entries(contents).forEach(([name, text]) => files.load(`${project}/${name}`, text));
     const pages = new MemoryPages();
     const host = new BrowserSceneHost();
     const app = createEngineApp({
-      projectPath: project, host, connections: pages, startedAt: '2026-01-01T00:00:00.000Z',
+      projectPath: project, host, connections: connections ?? pages, startedAt: '2026-01-01T00:00:00.000Z',
     });
     opened.push({ app, host });
     const root = new Router().use('/api', app.api);
@@ -112,7 +114,7 @@ describe('the engine app with no server and no disk', () => {
       });
       return { status: reply.status, body: typeof reply.body === 'string' ? JSON.parse(reply.body) : reply.body };
     };
-    return { app, pages, ask };
+    return { app, pages, ask, root };
   }
 
   const PIN_PROJECT = {
@@ -173,6 +175,30 @@ describe('the engine app with no server and no disk', () => {
     page.told();
     expect((await ask('POST', '/api/clear-breakpoints', {})).status).toBe(200);
     expect(page.received).toEqual([{ type: 'host-message', message: expect.objectContaining({ type: 'clear-breakpoints' }) }]);
+  });
+
+  it('is all a page needs over a message port', async () => {
+    const ports = new MessagePortConnections({ answer: (call) => dispatch(root, call) });
+    const { app, root } = open(PROJECT, PIN_PROJECT, ports);
+    await app.start();
+    const { port1, port2 } = new MessageChannel();
+    ports.accept(port2 as unknown as MessagePort);
+    const page = new PortEngineTransport(port1 as unknown as MessagePort);
+    const stream = page.openStream();
+    const told: any[] = [];
+    stream.addEventListener('message', (event) => told.push(JSON.parse(event.data)));
+    const post = (url: string, body: unknown) => (
+      page.fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    );
+
+    expect((await post('api/files/open', { path: 'pin.part.js' })).status).toBe(200);
+    // All of the render, before the answer to what asked for it.
+    expect(told.map(({ type }) => type)).toEqual(['init-complete', 'render-version', 'processing-file', 'scene-rendered', 'render-version']);
+    expect(await (await post('api/render', { filePath: MODEL, code: pin(6) })).json()).toMatchObject({ state: 'rendered', version: 2 });
+    const step = await post('api/export', { format: 'step', shapeIds: 'all' });
+    expect((await step.text()).startsWith('ISO-10303-21;')).toBe(true);
+    expect((await page.fetch('api/engine/types')).status).toBe(404);
+    page.close();
   });
 
   it('has no routes for what it was not given, and refuses to restart', async () => {

@@ -56,7 +56,8 @@ export async function openStored(disk: FakeDisk, { keepOpen = false, ...options 
 export async function atRest(disk: FakeDisk): Promise<void> {
   for (let quiet = 0, before = -1; quiet < 3; quiet = disk.operations === before ? quiet + 1 : 0) {
     before = disk.operations;
-    await new Promise((resolve) => setImmediate(resolve));
+    // Longer than the store itself ever waits between two operations.
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 

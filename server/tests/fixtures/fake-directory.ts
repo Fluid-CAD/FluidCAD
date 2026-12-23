@@ -26,6 +26,7 @@ const refusal = (name: string, message: string = name) => new DOMException(messa
  * - Links and some names (`~a`, `a.lnk`, `a:b`) are not listed and cannot be
  *   opened, but a recursive removal takes them along.
  * - A `File` can no longer be read once its file was changed.
+ * - A file with the time 0 is from whenever that is asked.
  * - Two writes to one file at a time fail.
  * - A lost permission, a full disk and a refusal arrive at any step, the
  *   last ones at `close`.
@@ -318,6 +319,9 @@ class FakeFileHandle extends FakeHandle {
       return bytes.buffer;
     };
     const answered = Object.assign(new File([bytes], this.name, { lastModified: file.mtimeMs }), { arrayBuffer: read });
+    if (file.mtimeMs === 0) {
+      Object.defineProperty(answered, 'lastModified', { get: () => Date.now() });
+    }
     this.disk.after('get-file', this.path.join('/'));
     return answered;
   }

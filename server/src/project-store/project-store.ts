@@ -422,8 +422,10 @@ export class ProjectStore {
 
   /** Starts every step that need not wait for an earlier one. */
   private pump(): void {
+    // Each write takes the room of the old file and the new one, so on a full disk one that fits must not start beside one that does not.
+    const isFull = [...this.unsaved.values()].some(({ failure }) => failure.reason === 'quota');
     for (const step of this.queue) {
-      if (this.running.size >= STEPS_AT_ONCE) {
+      if (this.running.size >= (isFull ? 1 : STEPS_AT_ONCE)) {
         break;
       }
       if (!this.running.has(step) && this.isFree(step)) {

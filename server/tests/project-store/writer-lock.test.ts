@@ -69,12 +69,19 @@ describe.skipIf(!globalThis.navigator?.locks)('the right to write a project', ()
 
   it('is taken from a tab that does not answer, which is told', async () => {
     project = 'frozen';
-    const first = await tab();
-    // A frozen tab hears nothing on its channel.
-    (first.lock as unknown as { channel: BroadcastChannel }).channel.onmessage = null;
+    let yields = 0;
+    const first = await tab({ onYield: async () => { yields++; } });
+    // A frozen tab hears what was said on its channel only later.
+    const { channel } = first.lock as unknown as { channel: BroadcastChannel };
+    const { onmessage } = channel;
+    const heard: MessageEvent[] = [];
+    channel.onmessage = (event: MessageEvent) => heard.push(event);
     const second = await tab();
     expect(await second.lock.takeOver()).toBe(true);
     await expect.poll(() => first.lock.state).toBe('stolen');
+    heard.forEach((event) => onmessage.call(channel, event));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(yields).toBe(0);
     expect(first.states).toEqual(['writing', 'stolen']);
     expect(second.lock.state).toBe('writing');
   });

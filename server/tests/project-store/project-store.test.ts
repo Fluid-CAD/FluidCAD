@@ -277,6 +277,18 @@ describe('a change that cannot be stored', () => {
     expect(Object.keys(disk.outside.tree())).toEqual(['new.js']);
   });
 
+  it('on a full disk keeps no file from it that fits', async () => {
+    const disk = new FakeDisk();
+    disk.quota = 100;
+    const { files, store, at } = await openStored(disk);
+    files.write(at('large.step'), 'x'.repeat(300));
+    files.write(at('small.js'), 'y'.repeat(90));
+    files.write(at('tiny.js'), 'z');
+    await store.flush();
+    expect((await store.flush()).unsaved).toMatchObject([{ path: 'large.step', reason: 'quota' }]);
+    expect(Object.keys(disk.outside.tree())).toEqual(['small.js', 'tiny.js']);
+  });
+
   it('gives way to the next change of the file', async () => {
     const disk = diskOf({ 'a.js': 'a' });
     disk.outside.makeReadOnly('a.js');
@@ -532,6 +544,18 @@ describe('what another program does', () => {
     const { unsaved: [{ conflict }] } = await store.resolveConflict('a.js', 'ours');
     expect(text(conflict.theirs)).toBe('second');
     expect(disk.outside.tree()).toEqual({ 'a.js': 'second' });
+  });
+
+  it('is not seen in a file that has no time, as some tools leave them', async () => {
+    const disk = new FakeDisk();
+    disk.outside.write('a.js', 'a', 0);
+    const { files, store, at, events } = await openStored(disk);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await store.adoptOutsideChanges();
+    expect(events.outside).toEqual([]);
+    files.write(at('a.js'), 'b');
+    expect((await store.flush()).status).toBe('saved');
+    expect(disk.outside.tree()).toEqual({ 'a.js': 'b' });
   });
 
   it('at the new name of a rename leaves both files, whichever the user keeps', async () => {

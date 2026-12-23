@@ -157,15 +157,21 @@ export class WriterLock {
         this.waitForIt();
       }
     } else if (this.current === 'writing') {
-      this.post({ kind: 'giving-up', from: this.id, to: from });
-      if (!this.isYielding) {
-        this.isYielding = true;
-        void this.yield();
-      }
+      void this.yieldTo(from);
     }
   }
 
-  private async yield(): Promise<void> {
+  private async yieldTo(tab: string): Promise<void> {
+    // This tab may have hung, and hear the question only after it lost the lock for not answering. The browser tells that before it answers this.
+    await navigator.locks.query();
+    if (this.current !== 'writing') {
+      return;
+    }
+    this.post({ kind: 'giving-up', from: this.id, to: tab });
+    if (this.isYielding) {
+      return;
+    }
+    this.isYielding = true;
     try {
       await this.options.onYield?.();
     } catch {

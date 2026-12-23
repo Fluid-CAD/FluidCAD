@@ -147,7 +147,7 @@ export class DirectoryFiles {
     await collect(this.root, '');
     await DirectoryFiles.eachAtOnce(found, async ([path, handle]) => {
       try {
-        const stamp = DirectoryFiles.stampOf(await handle.getFile());
+        const stamp = await DirectoryFiles.stampOf(await handle.getFile());
         (StorePath.isLeftover(path) ? listing.leftovers : listing.files).set(path, stamp);
       } catch (error) {
         DirectoryFiles.noteUnreadable(listing.unreadable, path, error);
@@ -160,7 +160,7 @@ export class DirectoryFiles {
   async stat(path: string): Promise<FileStamp | null> {
     const handle = await this.find(path);
     try {
-      return handle && DirectoryFiles.stampOf(await handle.getFile());
+      return handle && await DirectoryFiles.stampOf(await handle.getFile());
     } catch (error) {
       return DirectoryFiles.nullIfMissing(error) ?? this.missing();
     }
@@ -175,7 +175,7 @@ export class DirectoryFiles {
           return null;
         }
         const file = await handle.getFile();
-        return { stamp: DirectoryFiles.stampOf(file), bytes: new Uint8Array(await file.arrayBuffer()) };
+        return { stamp: await DirectoryFiles.stampOf(file), bytes: new Uint8Array(await file.arrayBuffer()) };
       } catch (error) {
         if (attempt === READ_ATTEMPTS) {
           throw error;
@@ -413,8 +413,16 @@ export class DirectoryFiles {
     }
   }
 
-  private static stampOf(file: File): FileStamp {
-    return { size: file.size, mtimeMs: file.lastModified };
+  private static async stampOf(file: File): Promise<FileStamp> {
+    const { size } = file;
+    const now = Date.now();
+    const mtimeMs = file.lastModified;
+    if (mtimeMs >= now) {
+      // Of a file from 1 January 1970, as some build tools and archives make them, Chromium says that it is from this very moment, whenever it is asked.
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      return { size, mtimeMs: file.lastModified === mtimeMs ? mtimeMs : 0 };
+    }
+    return { size, mtimeMs };
   }
 
   private static async eachAtOnce<T>(items: Iterable<T>, task: (item: T) => Promise<void>): Promise<void> {

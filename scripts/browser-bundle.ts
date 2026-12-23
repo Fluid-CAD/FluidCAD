@@ -12,6 +12,8 @@ export class BrowserBundle {
   /** Every module of the repository that has to bundle for a browser. */
   static readonly ENTRIES = [
     'lib/browser/index.ts',
+    'server/src/module-runner/module-runner.ts',
+    'server/src/module-runner/project-resolver.ts',
   ];
 
   /**

@@ -14,6 +14,8 @@ Throwaway code that answers the questions the browser plan (`docs/browser-versio
 
 Nor is `page-transport/`: it puts the page's end of the message port (`ui/src/engine-transport`) and the server's (`message-port-connections.ts`) to work in real browsers, over the product's `createEngineApp` in a worker (`npm start` there).
 
+`project-store/` is a check of the product too: it runs the store that keeps a project's files in the browser (`server/src/project-store`) in a worker, over the browser's own storage in Chromium and Firefox and over a real folder in Chromium, which it kills while it writes (`npm start` there; `node run.mjs storage` or `folder` for one of the two). No WebKit that runs on Linux has what the store needs.
+
 ## Harness
 
 `npm install` here once, then:

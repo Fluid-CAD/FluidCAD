@@ -16,7 +16,7 @@ export const engines = () => process.env.ENGINES?.split(',') ?? ['chromium', 'fi
  * leaves behind for these folders. No protocol command grants write access to a
  * folder, and the prompt is browser UI a script cannot click.
  */
-function grantFolders(profile, origin, folders) {
+export function grantFolders(profile, origin, folders) {
   if (folders.length === 0) {
     return;
   }

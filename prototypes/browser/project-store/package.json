@@ -1,0 +1,8 @@
+{
+  "name": "project-store-check",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node run.mjs"
+  }
+}

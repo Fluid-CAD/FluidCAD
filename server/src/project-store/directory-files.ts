@@ -52,6 +52,10 @@ const READ_ATTEMPTS = 3;
 /** A younger swap file may be another browser's, still writing. */
 const SWAP_AGE_MS = 60_000;
 
+/** How often a project is looked at for a moment at which no other tab changes it, and how long apart. */
+const STEADY_ATTEMPTS = 25;
+const STEADY_WAIT_MS = 200;
+
 /** Never the stamp of a file, so the next look at the disk finds a difference. */
 const UNKNOWN_TIME = -1;
 
@@ -86,6 +90,28 @@ export class DirectoryFiles {
       listing = await this.list();
       unreadable.forEach((reason, path) => listing.unreadable.set(path, reason));
     }
+    return this.readListed(listing, limits);
+  }
+
+  /**
+   * As {@link readTree}, while another tab may be writing: the files as they
+   * all were at one moment. Nothing is cleared up, since what looks
+   * unfinished is that tab's. Throws when it is never done.
+   */
+  async readSteadyTree(limits: TreeLimits): Promise<DirectoryListing<StoredFile>> {
+    for (let attempt = 1; attempt <= STEADY_ATTEMPTS; attempt++) {
+      const tree = await this.readListed(await this.list(), limits);
+      const now = await this.list();
+      const isSame = now.files.size === tree.files.size && [...now.files].every(([path, stamp]) => DirectoryFiles.sameStamp(stamp, tree.files.get(path)?.stamp ?? null));
+      if (isSame && ![...now.leftovers.keys()].some((path) => StorePath.isAside(path))) {
+        return tree;
+      }
+      await new Promise((resolve) => setTimeout(resolve, STEADY_WAIT_MS));
+    }
+    throw new Error('Its files are being changed all the time.');
+  }
+
+  private async readListed(listing: DirectoryListing<FileStamp>, limits: TreeLimits): Promise<DirectoryListing<StoredFile>> {
     const bytes = [...listing.files.values()].reduce((sum, { size }) => sum + size, 0);
     if (listing.files.size > limits.maxFiles || bytes > limits.maxBytes) {
       throw new ProjectTooLargeError(listing.files.size, bytes);

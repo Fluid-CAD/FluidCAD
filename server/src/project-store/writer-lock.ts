@@ -36,6 +36,8 @@ type Message = { kind: 'give-up' | 'giving-up'; from: string; to?: string };
  * program that edits the files (`ProjectStore`'s conflicts).
  */
 export class WriterLock {
+  private static readonly PREFIX = 'fluidcad-project:';
+
   private current: WriterState = 'waiting';
   private readonly id = crypto.randomUUID();
   private readonly name: string;
@@ -67,6 +69,12 @@ export class WriterLock {
       }
       return task();
     });
+  }
+
+  /** The ids of the projects that some tab has now. */
+  static async taken(): Promise<Set<string>> {
+    const { held } = await navigator.locks.query();
+    return new Set(held.filter(({ name }) => name.startsWith(WriterLock.PREFIX)).map(({ name }) => name.slice(WriterLock.PREFIX.length)));
   }
 
   private constructor(projectId: string, options: WriterLockOptions) {
@@ -200,6 +208,6 @@ export class WriterLock {
   }
 
   private static nameOf(projectId: string): string {
-    return `fluidcad-project:${projectId}`;
+    return WriterLock.PREFIX + projectId;
   }
 }

@@ -1,9 +1,11 @@
+import { MemoryFiles } from '../../../lib/dist/platform/memory-files.js';
 import { DirectoryFiles } from './directory-files.ts';
-import { ProjectArchive } from './project-archive.ts';
+import { ProjectArchive, type ProjectContents } from './project-archive.ts';
 import { ProjectStore, type ProjectStoreOptions } from './project-store.ts';
 import { IndexedDbTable, type RecordTable } from './record-table.ts';
+import { StorePath } from './store-path.ts';
 import type { StoreState } from './store-state.ts';
-import { WriterLock } from './writer-lock.ts';
+import { ProjectInUseError, WriterLock } from './writer-lock.ts';
 
 /** A project kept in the browser's own storage. */
 export interface StoredProjectRecord {
@@ -51,10 +53,10 @@ const MAX_NAME = 200;
  * named by its id; its name and its times are in a table beside, where every
  * tab sees them.
  *
- * What a tab that ends may leave: of making a project, its record without a
- * directory, which is an empty project; of deleting one, its record with
- * some of the files, to be deleted again; of importing one, either no
- * project, or one that is completed when it is next opened.
+ * What a tab that ends may leave: of making a project, a directory without a
+ * record, which is no project; of deleting one, its record with some of the
+ * files, to be deleted again; of importing one, either no project, or one
+ * that is completed when it is next opened.
  */
 export class StoredProjects {
   private static readonly DIRECTORY = 'projects';
@@ -90,12 +92,23 @@ export class StoredProjects {
     return (await this.table.all()).sort((a, b) => b.openedAt - a.openedAt);
   }
 
-  /** Makes an empty project. */
-  async create(name: string): Promise<StoredProjectRecord> {
+  /** Makes a project that holds `contents`, which are not the user's work yet. */
+  async create(name: string, contents: ProjectContents = { files: new Map(), directories: new Set() }): Promise<StoredProjectRecord> {
     const now = Date.now();
     const record: StoredProjectRecord = { id: crypto.randomUUID(), name: StoredProjects.checkedName(name), createdAt: now, openedAt: now, changedAt: null, downloadedAt: null };
-    await this.table.update(record.id, () => record);
-    return record;
+    const at = (path: string) => `${StoredProjects.DIRECTORY}/${record.id}/${path}`;
+    try {
+      for (const path of StorePath.outermostFirst(contents.directories)) {
+        await this.top.makeDirectory(at(path));
+      }
+      for (const path of StorePath.inWriteOrder(contents.files.keys())) {
+        await this.top.write(at(path), contents.files.get(path), null);
+      }
+      return await this.table.update(record.id, () => record);
+    } catch (error) {
+      await this.removeFiles(record.id).catch(() => {});
+      throw error;
+    }
   }
 
   /**
@@ -127,15 +140,7 @@ export class StoredProjects {
   /** Deletes the project and its files for good. Throws `ProjectInUseError` while a tab has it, this one included. */
   async delete(id: string): Promise<void> {
     await WriterLock.whileFree(id, async () => {
-      const projects = await this.directory(StoredProjects.DIRECTORY);
-      try {
-        // Nothing but this app's own files is in there, so all of it may go at once.
-        await projects.removeEntry(id, { recursive: true });
-      } catch (error) {
-        if ((error as DOMException).name !== 'NotFoundError') {
-          throw error;
-        }
-      }
+      await this.removeFiles(id);
       await this.removeArchive(id);
       await this.table.update(id, () => null);
     });
@@ -145,6 +150,56 @@ export class StoredProjects {
   async sizeOf(id: string): Promise<number> {
     const { files } = await new DirectoryFiles(await this.directoryOf(id)).list();
     return [...files.values()].reduce((sum, { size }) => sum + size, 0);
+  }
+
+  /** One file of the project as it is stored, null when it has none at `path`. Whoever has the project open is not disturbed. */
+  async readFile(id: string, path: string): Promise<Uint8Array | null> {
+    const file = await new DirectoryFiles(await this.directoryOf(id)).read(path);
+    if (file !== null && file.bytes.length > 0) {
+      return file.bytes;
+    }
+    return (await this.unpackingOf(id))?.files.get(path) ?? file?.bytes ?? null;
+  }
+
+  /** Replaces one file of the project, or makes it. Throws `ProjectInUseError` while a tab has the project: that one writes its files. */
+  async writeFile(id: string, path: string, bytes: Uint8Array): Promise<void> {
+    await WriterLock.whileFree(id, async () => {
+      const files = new DirectoryFiles(await this.directoryOf(id));
+      await this.noteChanged(id);
+      await files.write(path, bytes, await files.stat(path));
+    });
+  }
+
+  /**
+   * The project as a project file, and the time to hand to
+   * {@link noteDownloaded} once the user has it. A tab may have the project
+   * open: what it has not stored yet is not in the file.
+   */
+  async pack(id: string): Promise<{ archive: Blob; at: number }> {
+    const at = Date.now();
+    const disk = new DirectoryFiles(await this.directoryOf(id));
+    // Asked first: once all of it is stored, the files below are the whole project.
+    const unpacking = await this.unpackingOf(id);
+    const { files, directories, unreadable } = await WriterLock.whileFree(id, () => disk.readTree(ProjectStore.LIMITS)).catch((error) => {
+      if (error instanceof ProjectInUseError) {
+        return disk.readSteadyTree(ProjectStore.LIMITS);
+      }
+      throw error;
+    });
+    if (unreadable.size > 0) {
+      throw new Error(`These files could not be read: ${[...unreadable.keys()].join(', ')}.`);
+    }
+    const packed = new MemoryFiles();
+    const root = ProjectStore.rootOf(id);
+    [...directories, ...unpacking?.directories ?? []].forEach((path) => packed.loadDirectory(`${root}/${path}`));
+    unpacking?.files.forEach((bytes, path) => packed.load(`${root}/${path}`, bytes));
+    files.forEach(({ bytes, stamp }, path) => {
+      // Empty beside one that is not: an unpacking that was cut off there.
+      if (bytes.length > 0 || !unpacking?.files.get(path)?.length) {
+        packed.load(`${root}/${path}`, bytes, stamp.mtimeMs);
+      }
+    });
+    return { archive: await ProjectArchive.pack(packed, root), at };
   }
 
   /**
@@ -162,8 +217,8 @@ export class StoredProjects {
       if (phase === 'unpacking' && status === 'saved') {
         phase = 'open';
         void this.finishUnpacking(id, hasOwnWork);
-      } else if (phase === 'open' && wasSaved && status !== 'saved') {
-        // Kept as storing begins: a tab that ends before it is over may have changed something.
+      } else if (phase === 'open' && wasSaved !== (status === 'saved')) {
+        // As storing begins, since a tab that ends before it is over may have changed something; and as it ends, for what a copy made meanwhile lacks.
         void this.noteChanged(id);
       }
       wasSaved = status === 'saved';
@@ -212,6 +267,24 @@ export class StoredProjects {
       const id = name.slice(0, -ProjectArchive.EXTENSION.length);
       if (!(await this.table.get(id))?.isUnpacking) {
         await this.removeArchive(id);
+      }
+    }
+  }
+
+  /** What the project was made from, while not all of it is stored one by one; null for any other project. */
+  private async unpackingOf(id: string): Promise<ProjectContents | null> {
+    const archive = (await this.table.get(id))?.isUnpacking ? await this.top.read(StoredProjects.archiveOf(id)) : null;
+    return archive && ProjectArchive.read(archive.bytes);
+  }
+
+  private async removeFiles(id: string): Promise<void> {
+    const projects = await this.directory(StoredProjects.DIRECTORY);
+    try {
+      // Nothing but this app's own files is in there, so all of it may go at once.
+      await projects.removeEntry(id, { recursive: true });
+    } catch (error) {
+      if ((error as DOMException).name !== 'NotFoundError') {
+        throw error;
       }
     }
   }

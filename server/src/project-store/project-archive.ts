@@ -1,4 +1,5 @@
-import JSZip, { type JSZipObject } from 'jszip';
+import type JSZip from 'jszip';
+import type { JSZipObject } from 'jszip';
 import type { MemoryFiles } from '../../../lib/dist/platform/memory-files.js';
 import { ArchiveEntry } from '../files/archive-entry.ts';
 import { PROJECT_CONFIG_FILENAME } from '../project-config.ts';
@@ -22,6 +23,13 @@ export interface ProjectContents {
   files: Map<string, Uint8Array>;
   /** Every one, those that hold files included. */
   directories: Set<string>;
+}
+
+/** An entry of an archive to be made; no `bytes` for a folder. */
+interface ArchivedEntry {
+  name: string;
+  bytes: Uint8Array | null;
+  options: JSZip.JSZipFileOptions;
 }
 
 /** What JSZip knows of an entry it has not unpacked, which it declares nowhere: the sizes and the checksum the archive claims. */
@@ -56,9 +64,11 @@ export class ProjectArchive {
    * out, `node_modules` and `.git`, is not in it.
    */
   static async pack(files: MemoryFiles, root: string): Promise<Blob> {
-    const zip = new JSZip();
     // All taken before the first wait, so it is the project of one moment.
-    ProjectArchive.addTo(zip, files, root, '');
+    const entries: ArchivedEntry[] = [];
+    ProjectArchive.collect(entries, files, root, '');
+    const zip = new (await ProjectArchive.zipLibrary())();
+    entries.forEach(({ name, bytes, options }) => zip.file(name, bytes, options));
     return zip.generateAsync({ type: 'blob', mimeType: 'application/zip', compression: 'DEFLATE', compressionOptions: { level: ProjectArchive.LEVEL } });
   }
 
@@ -122,7 +132,12 @@ export class ProjectArchive {
     }
   }
 
-  private static addTo(zip: JSZip, files: MemoryFiles, root: string, directory: string): void {
+  /** Loaded when the first project file is made or opened: half of what the start page would weigh, and most visits need none of it. */
+  private static async zipLibrary(): Promise<typeof JSZip> {
+    return (await import('jszip')).default;
+  }
+
+  private static collect(entries: ArchivedEntry[], files: MemoryFiles, root: string, directory: string): void {
     for (const { name, kind } of files.list(directory === '' ? root : `${root}/${directory}`).sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const path = directory === '' ? name : `${directory}/${name}`;
       if (StorePath.isSkipped(path) || StorePath.isLeftover(path) || ProjectArchive.NOISE.test(path)) {
@@ -130,11 +145,11 @@ export class ProjectArchive {
       }
       const date = ProjectArchive.dateOf(files.stat(`${root}/${path}`).mtimeMs);
       if (kind === 'directory') {
-        zip.file(`${path}/`, null, { dir: true, date });
-        ProjectArchive.addTo(zip, files, root, path);
+        entries.push({ name: `${path}/`, bytes: null, options: { dir: true, date } });
+        ProjectArchive.collect(entries, files, root, path);
       } else {
         const compression = ProjectArchive.COMPRESSED.test(path) ? 'STORE' : 'DEFLATE';
-        zip.file(path, files.readBytes(`${root}/${path}`), { createFolders: false, date, compression });
+        entries.push({ name: path, bytes: files.readBytes(`${root}/${path}`), options: { createFolders: false, date, compression } });
       }
     }
   }
@@ -147,8 +162,9 @@ export class ProjectArchive {
   }
 
   private static async open(bytes: Uint8Array): Promise<JSZip> {
+    const library = await ProjectArchive.zipLibrary();
     try {
-      return await JSZip.loadAsync(bytes);
+      return await library.loadAsync(bytes);
     } catch (error) {
       throw new ProjectArchiveError('not-a-zip', `This is not a project file, or it is damaged: ${(error as Error).message.split(' : ')[0]}`);
     }

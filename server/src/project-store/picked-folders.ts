@@ -17,13 +17,14 @@ export interface PickedFolderRecord {
 /** The permission calls, which TypeScript's DOM library lacks: only Chromium has them. */
 interface PermissionHandle {
   queryPermission?(descriptor: { mode: 'readwrite' }): Promise<PermissionState>;
+  requestPermission?(descriptor: { mode: 'readwrite' }): Promise<PermissionState>;
 }
 
 /**
  * The folders the user opened. The browser keeps a handle for as long as
  * the app's data; the permission that goes with it may last no longer than
- * the visit. Then `handle.requestPermission({ mode: 'readwrite' })` asks the
- * user, which a page can do on a click and a worker cannot.
+ * the visit. Then {@link askPermission} asks the user, which a page can do on
+ * a click and a worker cannot.
  */
 export class PickedFolders {
   /** @param table What is remembered; a parameter for the tests. */
@@ -54,6 +55,12 @@ export class PickedFolders {
     return await (handle as PermissionHandle).queryPermission?.({ mode: 'readwrite' }) ?? 'granted';
   }
 
+  /** Has the browser ask the user for the folder, where it must. Answers what the user said. */
+  static async askPermission(handle: FileSystemDirectoryHandle): Promise<PermissionState> {
+    const current = await PickedFolders.permissionOf(handle);
+    return current === 'granted' ? current : await (handle as PermissionHandle).requestPermission({ mode: 'readwrite' });
+  }
+
   /**
    * Opens the folder's files, `root` and `directory` filled in. The caller
    * holds the `WriterLock` of `id` until the store is closed. Rejects with the
@@ -67,7 +74,8 @@ export class PickedFolders {
     return ProjectStore.open({ ...options, directory: record.handle, root: ProjectStore.rootOf(id) });
   }
 
-  private async recordOf(handle: FileSystemDirectoryHandle): Promise<PickedFolderRecord | null> {
+  /** What is remembered of the folder, null when it never was picked. */
+  async recordOf(handle: FileSystemDirectoryHandle): Promise<PickedFolderRecord | null> {
     for (const record of await this.table.all()) {
       if (await record.handle.isSameEntry(handle)) {
         return record;

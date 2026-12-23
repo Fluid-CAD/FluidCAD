@@ -9,6 +9,9 @@ import { ProjectInUseError, WriterLock } from '../../src/project-store/writer-lo
 import { FakeDisk } from '../fixtures/fake-directory.ts';
 import { MemoryTable } from '../fixtures/memory-table.ts';
 
+const bytes = (content: string) => new TextEncoder().encode(content);
+const text = (content: Uint8Array) => new TextDecoder().decode(content);
+
 // Node has the locks from version 24.5.
 describe.skipIf(!globalThis.navigator?.locks)('the projects in the browser\'s storage', () => {
   let disk: FakeDisk;
@@ -64,6 +67,67 @@ describe.skipIf(!globalThis.navigator?.locks)('the projects in the browser\'s st
       await expect(ask()).rejects.toThrow(UnknownProjectError);
     }
     expect(disk.outside.tree()).toEqual({});
+  });
+
+  it('are made with files at once, or not at all', async () => {
+    const contents = { files: new Map([['fluidcad.json', bytes('{}')], ['parts/a.js', bytes('a')]]), directories: new Set(['parts', 'empty']) };
+    const { id } = await projects.create('Lamp', contents);
+    expect(disk.outside.tree()).toEqual({ [`projects/${id}/fluidcad.json`]: '{}', [`projects/${id}/parts/a.js`]: 'a', [`projects/${id}/empty`]: null });
+    expect(StoredProjects.hasUndownloadedWork((await projects.list())[0])).toBe(false);
+    await projects.delete(id);
+
+    disk.quota = 2;
+    await expect(projects.create('Lamp', contents)).rejects.toMatchObject({ name: 'QuotaExceededError' });
+    expect(await projects.list()).toEqual([]);
+    expect(disk.outside.tree()).toEqual({ projects: null });
+  });
+
+  it('give one file without being opened, and take one while no tab has them', async () => {
+    const { id } = await projects.create('Lamp', { files: new Map([['fluidcad.json', bytes('{}')]]), directories: new Set() });
+    expect(text(await projects.readFile(id, 'fluidcad.json'))).toBe('{}');
+    expect(await projects.readFile(id, 'package.json')).toBeNull();
+
+    const lock = await WriterLock.request(id);
+    expect([...await WriterLock.taken()]).toEqual([id]);
+    await expect(projects.writeFile(id, 'fluidcad.json', bytes('{ }'))).rejects.toThrow(ProjectInUseError);
+    expect(text(await projects.readFile(id, 'fluidcad.json'))).toBe('{}');
+    lock.release();
+    await expect.poll(() => WriterLock.taken()).toEqual(new Set());
+    await projects.writeFile(id, 'fluidcad.json', bytes('{ }'));
+    expect(text(await projects.readFile(id, 'fluidcad.json'))).toBe('{ }');
+    expect(StoredProjects.hasUndownloadedWork((await projects.list())[0])).toBe(true);
+  });
+
+  it('are packed as they are stored, also while a tab has them', async () => {
+    const { id } = await projects.create('Lamp', { files: new Map([['a.js', bytes('a')]]), directories: new Set(['empty']) });
+    const packed = async () => {
+      const { files, directories } = await ProjectArchive.read((await projects.pack(id)).archive);
+      return { files: Object.fromEntries([...files].map(([path, content]) => [path, text(content)])), directories: [...directories] };
+    };
+    expect(await packed()).toEqual({ files: { 'a.js': 'a' }, directories: ['empty'] });
+
+    const lock = await WriterLock.request(id);
+    // What that tab is in the middle of is its own, and neither packed nor cleared up.
+    disk.outside.write(`projects/${id}/a.js.crswap`, 'half');
+    expect(await packed()).toEqual({ files: { 'a.js': 'a' }, directories: ['empty'] });
+    expect(disk.outside.exists(`projects/${id}/a.js.crswap`)).toBe(true);
+
+    let isChanged = false;
+    disk.after = (operation) => {
+      if (operation === 'get-file' && !isChanged) {
+        isChanged = true;
+        disk.outside.write(`projects/${id}/a.js`, 'a2');
+        disk.outside.write(`projects/${id}/b.js`, 'b2');
+      }
+    };
+    expect(await packed()).toEqual({ files: { 'a.js': 'a2', 'b.js': 'b2' }, directories: ['empty'] });
+    lock.release();
+  });
+
+  it('are not packed without a file that cannot be read', async () => {
+    const { id } = await projects.create('Lamp', { files: new Map([['a.js', bytes('a')], ['b.js', bytes('b')]]), directories: new Set() });
+    disk.fails = (operation, path) => (operation === 'read' && path.endsWith('b.js') ? new DOMException('bad', 'NotReadableError') : null);
+    await expect(projects.pack(id)).rejects.toThrow('b.js');
   });
 
   it('are not deleted from under the tab that has them', async () => {
@@ -160,6 +224,15 @@ describe.skipIf(!globalThis.navigator?.locks)('the projects in the browser\'s st
         expect(others).toEqual({ 'fluidcad.json': '{}', 'parts/b.js': 'b' });
         expect(isWhole ? ['edited'] : ['a', 'edited']).toContain(a);
       }
+    });
+
+    it('are read and packed whole before they are first opened', async () => {
+      const { id } = await projects.import('Lamp', await projectFile());
+      expect(text(await projects.readFile(id, 'fluidcad.json'))).toBe('{}');
+      disk.outside.write(`projects/${id}/a.js`, '');
+      disk.outside.write(`projects/${id}/parts/b.js`, 'edited');
+      const { files } = await ProjectArchive.read((await projects.pack(id)).archive);
+      expect(Object.fromEntries([...files].map(([path, content]) => [path, text(content)]))).toEqual({ ...contents, 'parts/b.js': 'edited' });
     });
 
     it('are none when the file is refused or could not be kept, and what was left of it goes with the next', async () => {

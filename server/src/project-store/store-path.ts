@@ -68,7 +68,12 @@ export class StorePath {
 
   /** Whether `path` is what an interrupted write or rename left, and no file of the project. */
   static isLeftover(path: string): boolean {
-    return path.split('/').some((name) => name.endsWith(StorePath.ASIDE) || StorePath.SWAP.test(name));
+    return StorePath.isAside(path) || path.split('/').some((name) => StorePath.SWAP.test(name));
+  }
+
+  /** Whether `path` is between the two halves of a rename. */
+  static isAside(path: string): boolean {
+    return path.split('/').some((name) => name.endsWith(StorePath.ASIDE));
   }
 
   /** The name of the file the swap file `name` was to replace, or null when it is none. */

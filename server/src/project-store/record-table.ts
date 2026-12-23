@@ -14,13 +14,28 @@ export interface RecordTable<T extends { id: string }> {
   update(id: string, change: (record: T | null) => T | null): Promise<T | null>;
 }
 
-const DATABASE = 'fluidcad-projects';
+/**
+ * Every version of the app at this address opens the same databases, old
+ * ones too. So neither a database's version nor its tables ever change, for a
+ * browser refuses the older version of one that is newer: what is to be kept
+ * besides goes in a database of its own.
+ */
 const VERSION = 1;
-/** Projects in the browser's own storage, and folders the user picked. */
-const TABLES = ['projects', 'folders'] as const;
+const TABLES = {
+  /** Projects in the browser's own storage, and folders the user picked. */
+  'fluidcad-projects': ['projects', 'folders'],
+  /** What the user set, whatever the project. */
+  'fluidcad-preferences': ['preferences'],
+} as const;
+
+type Database = keyof typeof TABLES;
 
 export class IndexedDbTable<T extends { id: string }> implements RecordTable<T> {
-  constructor(private readonly name: (typeof TABLES)[number]) {}
+  private readonly database: Database;
+
+  constructor(private readonly name: (typeof TABLES)[Database][number]) {
+    this.database = (Object.keys(TABLES) as Database[]).find((database) => (TABLES[database] as readonly string[]).includes(name));
+  }
 
   all(): Promise<T[]> {
     return this.transact('readonly', (table, answer) => {
@@ -54,7 +69,7 @@ export class IndexedDbTable<T extends { id: string }> implements RecordTable<T> 
   /** Resolves with what `work` answered once the transaction is over, and rejects when it did not go through. */
   private async transact<R>(mode: IDBTransactionMode, work: (table: IDBObjectStore, answer: (result: R) => void) => void): Promise<R> {
     // Opened each time: an open connection would keep a tab with a newer version of the app from starting.
-    const database = await IndexedDbTable.open();
+    const database = await this.open();
     try {
       return await new Promise<R>((resolve, reject) => {
         const transaction = database.transaction(this.name, mode);
@@ -68,10 +83,10 @@ export class IndexedDbTable<T extends { id: string }> implements RecordTable<T> 
     }
   }
 
-  private static open(): Promise<IDBDatabase> {
+  private open(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
-      const request = indexedDB.open(DATABASE, VERSION);
-      request.onupgradeneeded = () => TABLES.forEach((name) => request.result.createObjectStore(name, { keyPath: 'id' }));
+      const request = indexedDB.open(this.database, VERSION);
+      request.onupgradeneeded = () => TABLES[this.database].forEach((name) => request.result.createObjectStore(name, { keyPath: 'id' }));
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

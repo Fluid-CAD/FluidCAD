@@ -11,14 +11,16 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 export class BrowserBundle {
   /** Every module of the repository that has to bundle for a browser. */
   static readonly ENTRIES = [
-    'lib/platform/browser.ts',
+    'lib/browser/index.ts',
   ];
 
   /**
    * What keeps `entry` from bundling for a browser, a line each; empty when
    * nothing does. The bundle is made and thrown away.
    *
-   * `path` stays an import: a browser build gives it a POSIX one.
+   * Two imports stay as they are. A browser build gives `path` a POSIX one.
+   * The kernel is served as its package ships it, never bundled: its threads
+   * start from that same file, by its URL.
    */
   static async problemsOf(entry: string): Promise<string[]> {
     try {
@@ -30,7 +32,7 @@ export class BrowserBundle {
         format: 'esm',
         platform: 'browser',
         logLevel: 'silent',
-        external: ['path'],
+        external: ['path', 'ocjs-fluidcad'],
         plugins: [{
           name: 'browser-platform',
           setup({ onResolve }) {

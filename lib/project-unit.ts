@@ -1,20 +1,14 @@
-// Node-only lookup of a project's unit in `fluidcad.json`. Imports `fs`
-// directly like lib/io/file-import.ts: the browser bundle stubs the module,
-// and every entry point here bails out first when there is no `process`.
+// Lookup of a project's unit in `fluidcad.json`.
 
-import * as fs from "fs";
 import { dirname, join, sep } from "path";
 import { DEFAULT_LENGTH_UNIT, parseLengthUnit } from "./units/units.js";
 import type { LengthUnit } from "./units/units.js";
 import type { FluidCADOptions } from "./index.js";
+import { platform } from "./platform/index.js";
 
 export const PROJECT_CONFIG_FILENAME = "fluidcad.json";
 /** The generated file that marks an installed package's root. */
 export const PACKAGE_MANIFEST_FILENAME = "manifest.json";
-
-function isNode(): boolean {
-  return typeof process !== "undefined" && typeof fs.readFileSync === "function";
-}
 
 /**
  * The `unit` key of `<dir>/fluidcad.json`: null when the file or the key is
@@ -22,13 +16,13 @@ function isNode(): boolean {
  * render — the file's other keys (the engine pin) stay meaningful.
  */
 export function readProjectUnit(dir: string): LengthUnit | null {
-  if (!isNode() || !dir) {
+  if (!dir) {
     return null;
   }
   const configPath = join(dir, PROJECT_CONFIG_FILENAME);
   let raw: string;
   try {
-    raw = fs.readFileSync(configPath, "utf8");
+    raw = platform.files.readText(configPath);
   } catch {
     return null;
   }
@@ -51,7 +45,7 @@ export function readProjectUnit(dir: string): LengthUnit | null {
   }
 }
 
-/** init({ unit }) → <project>/fluidcad.json "unit" (Node only) → mm. */
+/** init({ unit }) → <project>/fluidcad.json "unit" → mm. */
 export function resolveProjectUnit(projectPath: string, options?: FluidCADOptions): LengthUnit {
   if (options?.unit !== undefined) {
     return parseLengthUnit(options.unit);
@@ -63,11 +57,7 @@ function isNodeModulesPackageRoot(dir: string): boolean {
   if (!dir.split(/[\\/]/).includes("node_modules")) {
     return false;
   }
-  try {
-    return fs.existsSync(join(dir, "package.json"));
-  } catch {
-    return false;
-  }
+  return platform.files.exists(join(dir, "package.json"));
 }
 
 /**
@@ -77,11 +67,7 @@ function isNodeModulesPackageRoot(dir: string): boolean {
  * of the user library into whatever `fluidcad.json` lies above it.
  */
 function isInstalledPackageRoot(dir: string): boolean {
-  try {
-    return fs.existsSync(join(dir, PACKAGE_MANIFEST_FILENAME)) && fs.existsSync(join(dir, PROJECT_CONFIG_FILENAME));
-  } catch {
-    return false;
-  }
+  return platform.files.exists(join(dir, PACKAGE_MANIFEST_FILENAME)) && platform.files.exists(join(dir, PROJECT_CONFIG_FILENAME));
 }
 
 function sameDir(a: string, b: string): boolean {
@@ -96,10 +82,7 @@ function sameDir(a: string, b: string): boolean {
  * installed FluidCAD package's root. Results are cached per hook instance,
  * i.e. per registry / render.
  */
-export function createProjectUnitLookup(rootPath: string): ((file: string) => LengthUnit | null) | undefined {
-  if (!isNode()) {
-    return undefined;
-  }
+export function createProjectUnitLookup(rootPath: string): (file: string) => LengthUnit | null {
   const cache = new Map<string, LengthUnit | null>();
   const lookup = (dir: string): LengthUnit | null => {
     const cached = cache.get(dir);

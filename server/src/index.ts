@@ -120,7 +120,7 @@ const PORT = parseInt(process.env.FLUIDCAD_SERVER_PORT || '3100', 10);
 // is the security boundary (host-guard.ts). Set FLUIDCAD_SERVER_HOST to
 // expose it deliberately, which also lifts the Host header check.
 const HOST = process.env.FLUIDCAD_SERVER_HOST || '127.0.0.1';
-const PROJECT_PATH = normalizePath(projectPathFromEnv(process.env));
+const PROJECT_PATH = normalizePath(projectPathFromEnv((name) => process.env[name]));
 const UI_DIST = path.resolve(import.meta.dirname, '../../ui/dist');
 
 function readPackageVersion(): string {

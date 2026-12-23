@@ -1,16 +1,9 @@
-import getSystemFontsDefault from "get-system-fonts";
-import { openSync, create } from "fontkit";
+import { create } from "fontkit";
 import type { Font, FontCollection } from "fontkit";
 import { FileImport } from "./file-import.js";
 import { AssetRoots, type AssetRoot } from "./asset-roots.js";
 import { info } from "../common/log.js";
-
-// get-system-fonts ships a CJS default export; nodenext types the default import
-// as the module namespace, so cast it to its callable signature (the runtime
-// default import is the function).
-const listSystemFonts = getSystemFontsDefault as unknown as (
-  opts?: { extensions?: string[]; additionalFolders?: string[] },
-) => Promise<string[]>;
+import { platform } from "../platform/index.js";
 
 /**
  * A single registered font face within a family (one weight/style variant).
@@ -31,7 +24,7 @@ const FONT_FILE_RE = /\.(ttf|otf|ttc|woff2?|dfont)$/i;
 /**
  * Fallback families for common names that may be absent on a given OS. The OS
  * matcher (fontconfig/CoreText/DirectWrite) would normally substitute these;
- * since `get-system-fonts` only lists files, we substitute ourselves.
+ * since the platform only lists files, we substitute ourselves.
  */
 const FAMILY_ALIASES: Record<string, string[]> = {
   "arial": ["helvetica", "helvetica neue", "liberation sans", "arimo", "dejavu sans", "noto sans"],
@@ -82,7 +75,7 @@ function weightOf(font: Font): number {
 /**
  * Resolves font names/paths to ready-to-use fontkit `Font` instances.
  *
- * `init()` enumerates system fonts (via `get-system-fonts`) once per process and
+ * `init()` enumerates system fonts (the platform's `fonts`) once per process and
  * builds a family -> variants index (via `fontkit`). `resolve()` is synchronous
  * so it can be called from `SceneObject.build()`; it requires `init()` to have
  * completed first, mirroring `getOC()` / `loadOC()`.
@@ -100,7 +93,7 @@ export class FontRegistry {
     const index = new Map<string, FontVariant[]>();
     let files: string[] = [];
     try {
-      files = await listSystemFonts();
+      files = await platform.fonts.list();
     } catch (e) {
       console.warn("FontRegistry: failed to list system fonts:", (e as Error).message);
     }
@@ -108,7 +101,7 @@ export class FontRegistry {
 
     for (const file of files) {
       try {
-        for (const face of faces(openSync(file))) {
+        for (const face of faces(platform.fonts.open(file))) {
           if (!face || !face.familyName) {
             continue;
           }
@@ -304,11 +297,9 @@ export class FontRegistry {
     }
     let font: Font | null = null;
     try {
-      // Do NOT pass the postscriptName as openSync's 2nd argument: for a single
-      // (non-collection) font that arg is treated as a *variation instance*
-      // name and throws on non-variable fonts. Open the file, then pick the
-      // matching face out of a collection (.ttc) ourselves.
-      const list = faces(openSync(variant.path));
+      // Open the file, then pick the matching face out of a collection (.ttc)
+      // ourselves.
+      const list = faces(platform.fonts.open(variant.path));
       const picked = list.find(f => f.postscriptName === variant.psName) ?? list[0];
       // Weight/italic come from face selection above; we never call fontkit
       // getVariation() — some fonts declare an fvar wght axis without the
@@ -328,7 +319,7 @@ export class FontRegistry {
 
   private static tryOpenFile(file: string): Font | null {
     try {
-      const face = faces(openSync(file))[0];
+      const face = faces(platform.fonts.open(file))[0];
       if (face?.familyName && this.canRender(face)) {
         return face;
       }

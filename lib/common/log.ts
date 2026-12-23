@@ -1,3 +1,8 @@
+import { platform } from "../platform/index.js";
+
+/** Whether {@link debug} prints, read on its first call: it is called too often to ask the environment each time. */
+let enabled: boolean | undefined;
+
 /**
  * Trace output for the per-object and per-shape steps of a render — one line
  * per scene object, per vertex, per face split. A large scene prints tens of
@@ -6,9 +11,8 @@
  * user should see (warnings, one-per-render milestones) go through {@link info}
  * or stay on `console`.
  */
-const enabled = typeof process !== 'undefined' && Boolean(process.env?.FLUIDCAD_DEBUG);
-
 export function debug(...args: unknown[]): void {
+  enabled ??= Boolean(platform.env('FLUIDCAD_DEBUG'));
   if (enabled) {
     info(...args);
   }
@@ -21,7 +25,7 @@ export function debug(...args: unknown[]): void {
  * engine loads.
  */
 function destination(): 'stdout' | 'stderr' | 'silent' {
-  const wanted = typeof process !== 'undefined' ? process.env?.FLUIDCAD_LOG : undefined;
+  const wanted = platform.env('FLUIDCAD_LOG');
   return wanted === 'stderr' || wanted === 'silent' ? wanted : 'stdout';
 }
 

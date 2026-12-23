@@ -8,9 +8,21 @@ export type StackFrame = {
 };
 
 /**
+ * Reads the frames of a stack that name a file and a line, innermost first,
+ * each file the path of the module it was loaded from. A frame of the engine
+ * may be left out.
+ */
+export type StackFrameReader = (stack: string) => StackFrame[];
+
+/**
  * Reading the frames of a JavaScript stack: what attributes a statement to
  * its line in a script (`captureSourceLocation`) and a `load()` or a
  * `.font()` to the file that wrote the call (`AssetRoots`).
+ *
+ * A scene host that loads modules under names of its own installs the reader
+ * that knows them ({@link use}): Safari gives evaluated code no file or line,
+ * so a script is loaded there from a Blob URL, and only the host knows which
+ * file each URL is.
  */
 export class StackFrames {
   /**
@@ -23,6 +35,22 @@ export class StackFrames {
   static readonly CAPTURE_LIMIT = 50;
 
   private static readonly VIRTUAL_PREFIX = 'virtual:live-render:';
+
+  /**
+   * A frame as Firefox and Safari write it, `name@file:line:column`, the name
+   * empty for a module's own body. The first `@` ends the name: a scoped
+   * package's directory puts another in the path.
+   */
+  private static readonly AT_SIGN_FRAME = /^[^@]*@((?:\/|[a-z][a-z\d+.-]*:).*?):(\d+)(?::(\d+))?\s*$/i;
+
+  private static reader: StackFrameReader | null = null;
+
+  /** Install the scene host's reader (null: stacks are read here); answers the one it replaces. */
+  static use(reader: StackFrameReader | null): StackFrameReader | null {
+    const previous = StackFrames.reader;
+    StackFrames.reader = reader;
+    return previous;
+  }
 
   /**
    * The stack where this is called, {@link CAPTURE_LIMIT} frames deep, or
@@ -49,15 +77,29 @@ export class StackFrames {
 
   /**
    * The frames of `stack` that name a file and a line, innermost first, each
-   * file read as a path ({@link filePath}).
+   * file read as a path: the scene host's reading when it installed one, else
+   * {@link parseText}'s.
    */
   static parse(stack: string): StackFrame[] {
+    return StackFrames.reader ? StackFrames.reader(stack) : StackFrames.parseText(stack);
+  }
+
+  /** The frames as the stack's own text names them, each file read by {@link filePath}. */
+  static parseText(stack: string): StackFrame[] {
     const frames: StackFrame[] = [];
-    for (const frame of parseStackTrace(stack)) {
-      if (!frame.file || frame.lineNumber == null) {
+    for (const text of stack.split('\n')) {
+      const atSign = /^\s*at /.test(text) ? null : StackFrames.AT_SIGN_FRAME.exec(text);
+      if (atSign) {
+        const [, file, line, column] = atSign;
+        frames.push({ filePath: StackFrames.filePath(file), line: Number(line), column: Number(column ?? 0) });
         continue;
       }
-      frames.push({ filePath: StackFrames.filePath(frame.file), line: frame.lineNumber, column: frame.column ?? 0 });
+      for (const frame of parseStackTrace(text)) {
+        if (!frame.file || frame.lineNumber == null) {
+          continue;
+        }
+        frames.push({ filePath: StackFrames.filePath(frame.file), line: frame.lineNumber, column: frame.column ?? 0 });
+      }
     }
     return frames;
   }

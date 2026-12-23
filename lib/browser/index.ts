@@ -1,8 +1,8 @@
 /**
  * fluidcad/browser — the engine surface a browser viewer embeds in a Web
- * Worker. Everything here is browser-safe by construction: no Node builtins
- * on any import path (the bundler supplies inert stubs for lib's fs/font
- * touchpoints, which are unreached once an AssetProvider is installed).
+ * Worker. lib reaches Node only through `platform/default.js`: a bundler
+ * replaces that module with `platform/browser.js`, or gives the Node modules
+ * it imports inert stubs, unreached once an AssetProvider is installed.
  */
 export { BrowserEngineHost, detectSceneKind, type ModuleEvaluator } from "./host.js";
 export { VIEWER_PROTOCOL_VERSION } from "./types.js";

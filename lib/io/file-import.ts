@@ -1,4 +1,3 @@
-import * as fs from "fs";
 import { join } from "path";
 import { Shape } from "../common/shape.js";
 import { OcIO, type ImportedBodyKind, type ImportedFaceColor } from "../oc/io.js";
@@ -10,6 +9,7 @@ import type { StepFileUnits } from "../oc/step-units.js";
 import { AssetRoots, type AssetRoot } from "./asset-roots.js";
 import { describeImportContents, type ImportContents } from "./import-contents.js";
 import { info } from "../common/log.js";
+import { platform } from "../platform/index.js";
 
 export type { ImportContents } from "./import-contents.js";
 
@@ -66,7 +66,7 @@ export function setAssetProvider(provider: AssetProvider | null): void {
  */
 function ensureImportsDir(projectPath: string): string {
   const dir = join(projectPath, 'imports');
-  fs.mkdirSync(dir, { recursive: true });
+  platform.files.makeDirectory(dir);
   return dir;
 }
 
@@ -100,7 +100,7 @@ export class FileImport {
     const file = OcIO.writeBRep(shape, fileName);
 
     info(`Writing file ${fileName} to actual filesystem at ${projectPath}`);
-    fs.writeFileSync(
+    platform.files.write(
       join(ensureImportsDir(projectPath), fileName.replace(/\.(step|stp)$/i, '.brep')),
       file);
   }
@@ -141,11 +141,11 @@ export class FileImport {
     const importsDir = ensureImportsDir(projectPath);
     const brepFileName = fileName.replace(/\.(step|stp)$/i, '.brep');
     const brepContent = OcIO.writeBodiesAsBRep(bodies.map(b => b.shape), brepFileName);
-    fs.writeFileSync(join(importsDir, brepFileName), brepContent);
+    platform.files.write(join(importsDir, brepFileName), brepContent);
 
     const jsonFileName = fileName.replace(/\.(step|stp)$/i, '.colors.json');
     const jsonPath = join(importsDir, jsonFileName);
-    fs.writeFileSync(jsonPath, JSON.stringify(colorData, null, 2));
+    platform.files.write(jsonPath, JSON.stringify(colorData, null, 2));
     info(`Written color metadata to ${jsonPath}`);
 
     // The reader converts every file unit into mm, so the cache is mm
@@ -158,7 +158,7 @@ export class FileImport {
       contents,
     };
     const metaPath = join(importsDir, fileName.replace(/\.(step|stp)$/i, '.import.json'));
-    fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
+    platform.files.write(metaPath, JSON.stringify(meta, null, 2));
 
     info(`Imported ${describeImportContents(contents) ?? 'nothing'} with color metadata (file units: ${sourceUnits.length.join(', ') || 'undeclared'})`);
     return { bodies, contents, unit: 'mm', sourceUnits };
@@ -183,10 +183,10 @@ export class FileImport {
       }
     }
     const filePath = join(root ? root.dir : getSceneManager()!.rootPath, relPath);
-    if (!fs.existsSync(filePath)) {
+    if (!platform.files.exists(filePath)) {
       return { exists: false };
     }
-    return { text: fs.readFileSync(filePath, 'utf8'), exists: true };
+    return { text: platform.files.readText(filePath), exists: true };
   }
 
   /**
@@ -209,10 +209,10 @@ export class FileImport {
       return null;
     }
     const filePath = join(base, relPath);
-    if (!fs.existsSync(filePath)) {
+    if (!platform.files.exists(filePath)) {
       return null;
     }
-    return fs.readFileSync(filePath);
+    return platform.files.readBytes(filePath);
   }
 
   /**
@@ -315,8 +315,8 @@ export class FileImport {
       const filePath = join(base, normalized);
       sceneManager.recordRenderInput(filePath);
       try {
-        const stats = fs.statSync(filePath);
-        stamps.push(`${stats.mtimeMs}:${stats.size}`);
+        const stats = platform.files.stat(filePath);
+        stamps.push(stats ? `${stats.mtimeMs}:${stats.size}` : '-');
       } catch {
         stamps.push('-');
       }

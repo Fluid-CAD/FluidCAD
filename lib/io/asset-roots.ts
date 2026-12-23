@@ -176,17 +176,19 @@ export class AssetRoots {
 
   /**
    * The directory the engine's modules sit under, ending in a slash: two
-   * levels above this module's own frame (`<engine>/io/asset-roots.js`).
-   * Read off a stack, not `import.meta`, so bundles that rewrite it keep
-   * the answer; null when the engine gives no stack.
+   * levels above the module that captures a stack, whose frame is the
+   * innermost (`<engine>/common/stack-frames.js`). Read off a stack, not
+   * `import.meta`, so bundles that rewrite it keep the answer, and off its
+   * text, since a scene host's reader may leave the engine's frames out.
+   * Null when there is no stack, or the engine was not loaded from a path.
    */
   private static ownDir(): string | null {
     if (AssetRoots.engineDir !== undefined) {
       return AssetRoots.engineDir;
     }
-    const stack = new Error().stack;
-    const self = stack ? StackFrames.parse(stack).find((frame) => AssetRoots.isPath(frame.filePath)) : undefined;
-    if (!self) {
+    const stack = StackFrames.capture();
+    const self = stack ? StackFrames.parseText(stack)[0] : undefined;
+    if (!self || !AssetRoots.isPath(self.filePath)) {
       AssetRoots.engineDir = null;
       return null;
     }

@@ -1,10 +1,4 @@
 {
-  "lib/common/log.ts": ["process"],
-  "lib/index.ts": ["process"],
-  "lib/io/file-import.ts": ["fs"],
-  "lib/io/font-registry.ts": ["get-system-fonts"],
-  "lib/project-unit.ts": ["fs", "process"],
-  "lib/rendering/entry-file.ts": ["fs", "process"],
   "server/src/assembly-preview/assembly-previews.ts": ["fs/promises"],
   "server/src/assembly-side-refs.ts": ["fs/promises"],
   "server/src/code-editor/parser.ts": ["import.meta.dirname"],

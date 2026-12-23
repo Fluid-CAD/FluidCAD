@@ -11,8 +11,6 @@ export class EngineConnection {
   readonly messages: Wire[] = [];
   onMessage: (message: Wire) => void = () => {};
   private readonly started = Promise.withResolvers<any>();
-  /** Renders that never yield to waiting calls (see fake-scene-host.ts). */
-  eager = false;
   private fsCalls = Promise.withResolvers<any>();
 
   constructor(script = './worker.js') {
@@ -50,7 +48,7 @@ export class EngineConnection {
     });
     this.waiting.set(id, { resolve, reject });
     const headers = Object.fromEntries(new Headers(init.headers).entries());
-    this.worker.postMessage({ type: 'call', id, eager: this.eager, call: { method: init.method ?? 'GET', url: url.replace(/^\/?/, '/'), headers, body: init.body ?? null } });
+    this.worker.postMessage({ type: 'call', id, call: { method: init.method ?? 'GET', url: url.replace(/^\/?/, '/'), headers, body: init.body ?? null } });
   });
 
   /** What the page's socket would `send`. */
@@ -99,7 +97,6 @@ export async function scenario() {
   const shapes = (m: Wire) => m.result.flatMap((row: any) => (row.sceneShapes ?? []).map((s: any) => ({ id: s.shapeId, row: row.name ?? row.type, line: row.sourceLocation?.line, column: row.sourceLocation?.column, meshes: s.meshes?.length })));
   const again = await json('/api/render', post({ filePath: MODEL, code: buffer }));
   const summary = await json('/api/scene/summary');
-  const renderFs = await engine.readFsCalls();
 
   // 2. A code transform: text in, text out.
   const transform = await json('/api/code/set-feature-name', post({ code: buffer, sourceLine: 9, name: 'Base' }));
@@ -121,10 +118,6 @@ export async function scenario() {
   const broken = await json('/api/render', post({ filePath: MODEL, code: buffer.replace('extrude(10)', 'extrude(10).nope()') }));
   // Ten edits at once: the superseded ones say so, and the versions the page hears never go back.
   const tenRenders = () => Promise.all(Array.from({ length: 10 }, (_, i) => json('/api/render', post({ filePath: MODEL, code: buffer.replace('extrude(10)', `extrude(${11 + i})`) }))));
-  engine.eager = true;
-  const burstEager = await tenRenders();
-  engine.eager = false;
-  await json('/api/render', post({ filePath: MODEL, code: buffer }));
   const burst = await tenRenders();
   const versions = engine.messages.filter((m) => m.type === 'render-version' && m.state === 'start').map((m) => m.version);
   const small: number[] = [];
@@ -134,12 +127,12 @@ export async function scenario() {
     small.push(performance.now() - at);
   }
   return {
-    started, first, again: again.ms, summaryRows: summary.body.objects?.length, renderFs: renderFs.calls, files: renderFs.files,
+    started, first, again: again.ms, summaryRows: summary.body.objects?.length,
     rows: shapes(scene), transform: { status: transform.status, statement: transform.body.newCode?.split('\n')[8], error: transform.body.error, ms: transform.ms },
     apply: edges, buffer, afterEdit: afterEdit.map((r) => ({ state: r.body.state, ms: r.ms, objectErrors: r.body.objectErrors })),
     stl: await head(stl), step: await head(step), png: await head(png),
     bad, missing: missing.status, broken: { state: broken.body.state, error: broken.body.compileError },
-    burstEager: burstEager.map((r) => r.body.state), burst: burst.map((r) => r.body.state), versionsInOrder: versions.every((v, i) => i === 0 || v > versions[i - 1]),
+    burst: burst.map((r) => r.body.state), versionsInOrder: versions.every((v, i) => i === 0 || v > versions[i - 1]),
     messageTypes: engine.messages.map((m) => m.type), callMedianMs: Math.round(small.sort((a, b) => a - b)[100] * 100) / 100,
   };
 }

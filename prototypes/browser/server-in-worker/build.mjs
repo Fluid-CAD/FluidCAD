@@ -44,9 +44,38 @@ export async function buildWorker(entry, name, { extraPlugins = [], minify = fal
   return result.metafile;
 }
 
+/**
+ * The worker over the product's own `createEngineApp`: no shims, only what a
+ * browser build supplies. That is a POSIX `path`, the kernel by its URL, and
+ * its own file in place of each one below. tree-sitter's `require('fs')` sits
+ * behind a check for Node and never runs.
+ */
+async function buildProductWorker() {
+  const replaced = {
+    [resolve(REPO, 'lib/dist/platform/default.js')]: resolve(REPO, 'lib/dist/platform/browser.js'),
+    [resolve(REPO, 'server/src/platform/default.ts')]: resolve(HERE, 'src/server-platform.ts'),
+    [resolve(REPO, 'server/src/packages/scratch-owner.ts')]: resolve(HERE, 'src/scratch-owner.ts'),
+  };
+  const { metafile } = await esbuild.build({
+    ...common, entryPoints: { worker: resolve(HERE, 'src/worker.ts') }, outdir: DIST, metafile: true, sourcemap: 'external',
+    alias: { path: ALIASES.path, 'ocjs-fluidcad': ALIASES['ocjs-fluidcad'] },
+    external: ['fs'],
+    plugins: [{
+      name: 'browser-build',
+      setup(build) {
+        build.onResolve({ filter: /\/(default|scratch-owner)\.(js|ts)$/ }, ({ path, resolveDir }) => {
+          const own = replaced[resolve(resolveDir, path)];
+          return own ? { path: own } : undefined;
+        });
+      },
+    }],
+  });
+  return metafile;
+}
+
 export async function buildAll() {
   mkdirSync(DIST, { recursive: true });
-  const metafile = await buildWorker(resolve(HERE, 'src/worker.ts'), 'worker');
+  const metafile = await buildProductWorker();
   await esbuild.build({ ...common, entryPoints: { page: resolve(HERE, 'src/page.ts') }, outdir: DIST });
   copyFileSync(resolve(REPO, 'node_modules/web-tree-sitter/tree-sitter.wasm'), resolve(DIST, 'tree-sitter.wasm'));
   writeFileSync(resolve(DIST, 'index.html'), '<!doctype html><meta charset="utf-8"><title>server in a worker</title><script type="module" src="./page.js"></script>\n');

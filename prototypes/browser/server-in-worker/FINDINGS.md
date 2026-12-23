@@ -85,11 +85,13 @@ No router in `server/src` streams. The UI builds URLs for most of the second row
 
 ## Running it
 
+`run.mjs` now runs the product's own `createEngineApp` and `BrowserSceneHost` with no shims, and passes the same 11 checks in Chromium and Firefox. The numbers above, and `evidence/browser-results.json`, are from the prototype's copy before that. The other scripts still use the shims.
+
 From this directory, after `npm install` in `prototypes/browser`:
 
 | Command | Does |
 |---|---|
-| `node run.mjs` | builds and runs the browser scenario; about 10 seconds; WebKit needs `npm run webkit` in `prototypes/browser` first |
+| `node --experimental-transform-types run.mjs` | builds and runs the browser scenario; about 10 seconds; WebKit needs `npm run webkit` in `prototypes/browser` first |
 | `node run-full.mjs` | the whole server in a worker |
 | `node trace-hot.mjs` | file and hash operations per interaction (Chromium) |
 | `node raw-bundle.mjs` | the shimless bundle and its import chains |

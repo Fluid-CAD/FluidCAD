@@ -1,4 +1,5 @@
 // Reproduces the browser results: builds, then runs the scenario in each engine.
+// lib/dist must be built.
 //   node run.mjs                    ENGINES=chromium,firefox narrows it
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -42,7 +43,6 @@ for (const { name, version, ok, value: v, error, log } of results) {
   const wrong = Object.entries(checks).filter(([, good]) => !good).map(([what]) => what);
   failed ||= wrong.length > 0;
   console.log(`${name} ${version}: ${wrong.length === 0 ? `all ${Object.keys(checks).length} checks pass` : `WRONG: ${wrong.join('; ')}`}`);
-  console.log(`  ten renders at once, host that never yields: ${v.burstEager.filter((s) => s === 'rendered').length} rendered; host that yields before a load: ${v.burst.filter((s) => s === 'rendered').length} rendered`);
   console.log(`  start ${v.started.ms} ms, first render ${v.first.ms} ms, same code again ${v.again} ms, transform ${v.transform.ms} ms, apply-feature ${v.apply.ms} ms, small call median ${v.callMedianMs} ms`);
 }
 process.exitCode = failed ? 1 : 0;

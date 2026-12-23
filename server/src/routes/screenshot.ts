@@ -1,3 +1,4 @@
+import { Bytes } from '../bytes.ts';
 import { Router } from '../http/router.ts';
 import { ScreenshotRequests, type ScreenshotSceneIds, type ScreenshotSelectionResolver } from './screenshot-overlays.ts';
 import type { SectionSceneObjectLookup } from './screenshot-section.ts';
@@ -191,7 +192,7 @@ export function createScreenshotRouter(
         : await requestScreenshot(options);
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Content-Disposition', 'inline; filename="screenshot.png"');
-      res.send(png);
+      res.send(Bytes.giveAway(png));
     } catch (err: any) {
       if (err instanceof ConfigurationSwitchError) {
         res.status(err.status).json({ error: err.message, ...(err.names.length > 0 ? { names: err.names } : {}) });

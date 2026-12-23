@@ -17,6 +17,9 @@ const counted = new Uint8Array(64 * 1024);
 /** The characters sure to fit there: none takes more than three bytes. */
 const COUNTED_CHARS = Math.floor(counted.length / 3);
 
+/** What {@link Bytes.giveAway} was told of. */
+const givenAway = new WeakSet<Uint8Array>();
+
 /** Bytes and their spellings, for code that runs in a browser too: what Node's `Buffer` does there is not. */
 export class Bytes {
   /** `text` as UTF-8. */
@@ -112,6 +115,28 @@ export class Bytes {
       }
     }
     return a.length - b.length;
+  }
+
+  /**
+   * Says that whoever is handed `bytes` is the last to read them: a transport
+   * may then move their memory to the page instead of copying it, which
+   * leaves them empty here. Never for bytes that anything keeps, a file's
+   * included.
+   */
+  static giveAway(bytes: Uint8Array): Uint8Array {
+    givenAway.add(bytes);
+    return bytes;
+  }
+
+  /**
+   * `bytes` in a buffer of its own, which may be moved: theirs when they were
+   * given away and fill it, else a copy.
+   */
+  static movable(bytes: Uint8Array): ArrayBuffer {
+    const { buffer } = bytes;
+    return givenAway.has(bytes) && buffer instanceof ArrayBuffer && buffer.byteLength === bytes.byteLength
+      ? buffer
+      : new Uint8Array(bytes).buffer;
   }
 
   /** The first half of a character written as two, which are not to be parted. */

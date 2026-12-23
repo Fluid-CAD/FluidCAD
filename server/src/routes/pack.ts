@@ -68,7 +68,7 @@ export function createPackRouter(
       res.setHeader('X-FluidCAD-Package-Name', manifest.name);
       res.setHeader('X-FluidCAD-Package-Version', manifest.version);
       res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
-      res.send(zip);
+      res.send(Bytes.giveAway(zip));
     } catch (err: any) {
       if (err instanceof PackageBuildError) {
         res.status(400).json({ error: err.message, code: err.code });

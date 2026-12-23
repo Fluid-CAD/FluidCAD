@@ -318,7 +318,7 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
       // Header values are Latin-1: the list travels URI-encoded.
       res.setHeader(EXPORT_WARNINGS_HEADER, encodeURIComponent(JSON.stringify(warnings)));
     }
-    res.send(bytes);
+    res.send(Bytes.giveAway(bytes));
   }
 
   router.get('/outputs', (_req, res) => {

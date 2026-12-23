@@ -1,7 +1,8 @@
 /**
  * How the server core reaches the pages: text both ways, whatever carries
  * it. On the HTTP server that is a WebSocket per page
- * (`web-socket-connections.ts`).
+ * (`web-socket-connections.ts`); with no server, a page's `MessagePort`
+ * (`message-port-connections.ts`).
  */
 
 /** One page's connection. */

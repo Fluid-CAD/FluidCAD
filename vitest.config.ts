@@ -53,6 +53,9 @@ export default defineConfig({
       // The tests of a server over a project again, with no Vite: the
       // browser's scene host evaluates the models.
       { extends: true, test: { name: "browser-host", include: testsUsing("project-host.ts"), env: { SCENE_HOST: "browser" } } },
+      // The file routes again, with no disk: the project is in memory, and a
+      // browser's store writes it to a folder's handle.
+      { extends: true, test: { name: "stored-project", include: testsUsing("project-disk.ts"), env: { PROJECT_FILES: "store" } } },
     ],
   },
 });

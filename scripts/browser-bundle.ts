@@ -17,6 +17,7 @@ export class BrowserBundle {
     'server/src/message-port-connections.ts',
     'server/src/module-runner/module-runner.ts',
     'server/src/module-runner/project-resolver.ts',
+    'server/src/project-store/project-store.ts',
   ];
 
   /**

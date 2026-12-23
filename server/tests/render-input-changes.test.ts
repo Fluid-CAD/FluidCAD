@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from './fixtures/project-host.ts';
 import { RenderInputChanges } from '../src/files/render-input-changes.ts';
 
 // Saving a module the open model imports — a `*.feature.js`, a helper, at any
@@ -91,7 +91,7 @@ function sceneManager() {
 
 describe('FluidCadServer.isRenderBehind', () => {
   let root: string;
-  let host: LocalSceneHost;
+  let host: ProjectSceneHost;
   let server: FluidCadServer;
   let manager: ReturnType<typeof sceneManager>;
 
@@ -125,12 +125,12 @@ describe('FluidCadServer.isRenderBehind', () => {
 
   beforeAll(async () => {
     root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'fluidcad-render-inputs-'));
-    host = new LocalSceneHost();
+    host = projectHost();
     await host.init(root);
   });
 
   afterAll(async () => {
-    await host?.server.close();
+    await host?.close();
     fs.rmSync(root, { recursive: true, force: true });
   });
 

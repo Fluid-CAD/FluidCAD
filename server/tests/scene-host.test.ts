@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import { FluidCadServer as PublishedFluidCadServer } from '../src/api.ts';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
+import { BrowserSceneHost } from '../src/host/browser-scene-host.ts';
 import { LocalSceneHost } from '../src/host/local-scene-host.ts';
 import type { SceneHost } from '../src/host/scene-host.ts';
 import { nextTurn } from '../src/next-turn.ts';
@@ -65,9 +66,12 @@ describe('the check that the project loads the library the server does', () => {
   });
 });
 
-describe('loadModule of the Vite host', () => {
+describe.each<[string, () => LocalSceneHost | BrowserSceneHost]>([
+  ['the Vite host', () => new LocalSceneHost(undefined, { linkEngine: false })],
+  ['the browser\'s host', () => new BrowserSceneHost()],
+])('loadModule of %s', (_, hostOf) => {
   it('lets the event loop go round before it evaluates, on every load, so a later render is heard of first', async () => {
-    const host = new LocalSceneHost(undefined, { linkEngine: false });
+    const host = hostOf();
     const file = normalizePath(path.join(project, 'model.part.js'));
     const seen: boolean[] = [];
     (globalThis as any).sceneHostTurn = { came: false, evaluated: () => seen.push((globalThis as any).sceneHostTurn.came) };

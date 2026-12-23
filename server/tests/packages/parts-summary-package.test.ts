@@ -9,7 +9,7 @@ import { PackageManifests } from '../../src/packages/package-manifests.ts';
 import { PackageProviders } from '../../src/packages/package-providers.ts';
 import { TreeHash } from '../../src/packages/tree-hash.ts';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from '../fixtures/project-host.ts';
 import { createQueryRouter } from '../../src/routes/query.ts';
 import { normalizePath } from '../../src/normalize-path.ts';
 import { Providers } from '../../../lib/dist/sdk/provider-registry.js';
@@ -111,7 +111,7 @@ describe('the parts summary package: packing', () => {
 
 describe('the parts summary package: installed in a project whose model never imports it', () => {
   let project: PackageProject;
-  let host: LocalSceneHost | null = null;
+  let host: ProjectSceneHost | null = null;
   let server: FluidCadServer;
   const closers: (() => Promise<void>)[] = [];
 
@@ -147,7 +147,7 @@ describe('the parts summary package: installed in a project whose model never im
     while (closers.length > 0) {
       await closers.pop()!();
     }
-    await host?.server.close();
+    await host?.close();
     host = null;
     PackageManifests.forget();
     project.dispose();
@@ -158,7 +158,7 @@ describe('the parts summary package: installed in a project whose model never im
     project = new PackageProject('fluidcad-parts-summary-installed-');
     await installAndPin();
     project.write('plates.part.js', MODEL);
-    host = new LocalSceneHost();
+    host = projectHost();
     server = new FluidCadServer(host);
     await quietly(() => server.init(project.root));
     expect(await PackageProviders.sync(project.root, server)).toBe(true);
@@ -215,7 +215,7 @@ describe('the parts summary package: installed in a project whose model never im
     await installAndPin();
     project.write('plates.part.js', MODEL);
     project.write('rig.assembly.js', RIG);
-    host = new LocalSceneHost();
+    host = projectHost();
     server = new FluidCadServer(host);
     await quietly(() => server.init(project.root));
     await PackageProviders.sync(project.root, server);
@@ -242,7 +242,7 @@ describe('the parts summary package: installed in a project whose model never im
     await installAndPin();
     const loose = `import { cylinder } from 'fluidcad/core';\n\ncylinder(5, 10);\ncylinder(2, 30);\n`;
     project.write('loose.part.js', loose);
-    host = new LocalSceneHost();
+    host = projectHost();
     server = new FluidCadServer(host);
     await quietly(() => server.init(project.root));
     await PackageProviders.sync(project.root, server);

@@ -10,7 +10,7 @@ import { PackageManifests } from '../../src/packages/package-manifests.ts';
 import { InProcessEngine } from '../../src/packages/in-process-engine.ts';
 import { TreeHash } from '../../src/packages/tree-hash.ts';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from '../fixtures/project-host.ts';
 import { createPartCatalogRouter } from '../../src/routes/part-catalog.ts';
 import { FeatureEditDispatcher } from '../../src/edit-dispatch.ts';
 import { ArchiveFixture } from './archive-fixture.ts';
@@ -219,7 +219,7 @@ describe('installing generated definitions', () => {
 
   it('lists an installed package\'s generated definitions and serves their images from inside the package', async () => {
     const project = new PackageProject('fluidcad-generated-installed-');
-    let host: LocalSceneHost | null = null;
+    let host: ProjectSceneHost | null = null;
     let server: http.Server | null = null;
     try {
       const dir = project.packageDir('@acme/generated', '0.1.0');
@@ -233,7 +233,7 @@ describe('installing generated definitions', () => {
       PackageManifests.forget();
       expect(PackageManifests.of(dir)?.parts.map(part => part.exportName)).toEqual(['crate', 'spurPart']);
 
-      host = new LocalSceneHost();
+      host = projectHost();
       const fluid = new FluidCadServer(host);
       await quietly(() => fluid.init(project.root));
       const app = express();
@@ -264,7 +264,7 @@ describe('installing generated definitions', () => {
       if (server) {
         await new Promise<void>(resolve => server!.close(() => resolve()));
       }
-      await host?.server?.close();
+      await host?.close();
       project.dispose();
     }
   });

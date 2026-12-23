@@ -7,7 +7,7 @@ import path from 'path';
 import { WebSocket } from 'ws';
 import { FluidCadServer, sceneStopFields, sceneUnitFields } from '../src/fluidcad-server/index.ts';
 import type { SceneRenderedData } from '../src/fluidcad-server/render-types.ts';
-import { LocalSceneHost } from '../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from './fixtures/project-host.ts';
 import { createServerCore, type ServerCore } from '../src/server-core.ts';
 import { WebSocketConnections } from '../src/web-socket-connections.ts';
 import { MeshesRoute } from '../src/routes/meshes.ts';
@@ -49,7 +49,7 @@ type Client = { ws: WebSocket; scenes: any[] };
 
 describe('mesh references over real renders', () => {
   let root: string;
-  let host: LocalSceneHost;
+  let host: ProjectSceneHost;
   let engine: FluidCadServer;
   let httpServer: http.Server;
   let core: ServerCore;
@@ -99,7 +99,7 @@ describe('mesh references over real renders', () => {
     root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'fluidcad-mesh-refs-')).replace(/\\/g, '/');
     fs.cpSync(FIXTURE, root, { recursive: true });
     fs.writeFileSync(path.join(root, 'shop.assembly.js'), shop(20));
-    host = new LocalSceneHost();
+    host = projectHost();
     engine = new FluidCadServer(host);
     await quietly(() => engine.init(root));
     (engine as any).sceneManager.clearGeneratedTemplates();
@@ -118,7 +118,7 @@ describe('mesh references over real renders', () => {
       client.ws.close();
     }
     await new Promise<void>((resolve) => httpServer.close(() => resolve()));
-    await host.server?.close();
+    await host.close();
     fs.rmSync(root, { recursive: true, force: true });
   });
 

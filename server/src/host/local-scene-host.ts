@@ -3,11 +3,10 @@ import type { ModuleRunner } from 'vite/module-runner';
 import { realpathSync } from 'fs';
 import { dirname, resolve, isAbsolute } from 'path';
 import { ENGINE_NAMESPACE_SPECIFIERS } from '../../../lib/dist/browser/linking.js';
-import { ModuleExports } from '../../../lib/dist/common/module-exports.js';
 import { findLibIdentityMismatch } from '../lib-identity.ts';
 import { normalizePath } from '../normalize-path.ts';
 import type { LoadModuleOptions, RenderOverlay, SceneHost } from './scene-host.ts';
-import { isAssemblyDefinition, isPartDefinition } from './scene-host.ts';
+import { buildEntryExports } from './entry-exports.ts';
 import { BlockedImports } from './blocked-imports.ts';
 import {
   ENGINE_PACKAGE_ROOT,
@@ -365,32 +364,7 @@ export class LocalSceneHost implements SceneHost {
 
   async loadModule(filePath: string, options: LoadModuleOptions = {}) {
     const mod = await this.runner.import(filePath);
-    // Every export resolved first (a factory called for what it returns;
-    // a class — a generator beside its defineAssembly() — is a declaration
-    // and is never called), so the render can refuse the parts the module
-    // does not export before any export builds.
-    const exports: [string, unknown][] = [];
-    for (const [name, value] of Object.entries(mod)) {
-      exports.push([name, await ModuleExports.resolve(value)]);
-    }
-    options.onExports?.(exports);
-    for (const [, result] of exports) {
-      // assembly() definitions are LAZY — an exported factory (or a direct
-      // definition export) creates no scene records until run. Entry-file
-      // renders execute the definition at ROOT scope, so its `.grounded()`
-      // declarations apply natively — this is what makes standalone editing
-      // of a sub-assembly file work without a "grounded" parameter hack.
-      if (isAssemblyDefinition(result)) {
-        result.run();
-      }
-      // part() definitions are lazy too — exported ones materialize their
-      // default variant so the defining file renders standalone (the
-      // definition's own variant cache dedupes when an insert already
-      // built it).
-      if (isPartDefinition(result)) {
-        result.materialize();
-      }
-    }
+    await buildEntryExports(mod, options);
     return mod;
   }
 

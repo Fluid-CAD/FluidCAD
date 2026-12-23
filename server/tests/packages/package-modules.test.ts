@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
+import { OVER_VITE, projectHost, type ProjectSceneHost } from '../fixtures/project-host.ts';
 import { ENGINE_PACKAGE_ROOT } from '../../src/host/engine-resolution.ts';
 import { PackageResolveError, PackageResolver } from '../../src/packages/resolver.ts';
 import type { SceneRenderedData } from '../../src/fluidcad-server/render-types.ts';
@@ -84,7 +84,7 @@ const SPACER = Math.PI * 0.25 ** 2 * 0.5 * 25.4 ** 3;
 let project: PackageProject;
 let root: string;
 let kit: string;
-let host: LocalSceneHost | null;
+let host: ProjectSceneHost | null;
 let server: FluidCadServer;
 
 const at = (rel: string) => path.join(root, rel).replace(/\\/g, '/');
@@ -104,7 +104,7 @@ async function pinKit(edit?: (dir: string) => void): Promise<void> {
 /** Pin the kit and boot a host over the project. */
 async function start(edit?: (dir: string) => void): Promise<void> {
   await pinKit(edit);
-  host = new LocalSceneHost();
+  host = projectHost();
   server = new FluidCadServer(host);
   await server.init(root);
 }
@@ -165,7 +165,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await host?.server.close();
+  await host?.close();
   project.dispose();
 });
 
@@ -263,7 +263,7 @@ describe('a model importing an installed package', () => {
     expect(pkg.Standoff.prototype).toBeInstanceOf(probe.Feature);
   });
 
-  it('loads the package in a project that has its own node_modules/fluidcad', async () => {
+  it.runIf(OVER_VITE)('loads the package in a project that has its own node_modules/fluidcad', async () => {
     fs.mkdirSync(at('node_modules'), { recursive: true });
     fs.symlinkSync(ENGINE_PACKAGE_ROOT, at('node_modules/fluidcad'), 'junction');
     await start();
@@ -300,7 +300,7 @@ describe('a model importing an installed package', () => {
     await expect(quietly(() => render())).rejects.toThrow(/FluidCAD packages never load from node_modules/);
   });
 
-  it('keeps the package\'s files out of Vite\'s watcher', async () => {
+  it.runIf(OVER_VITE)('keeps the package\'s files out of Vite\'s watcher', async () => {
     await start();
     await render();
     const watched = Object.keys(host!.server.watcher.getWatched()).map(dir => dir.replace(/\\/g, '/'));

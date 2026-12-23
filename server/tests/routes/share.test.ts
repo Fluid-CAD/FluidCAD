@@ -5,7 +5,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from '../fixtures/project-host.ts';
 import { createShareRouter, type ShareFilesResponse } from '../../src/routes/share.ts';
 import type { SceneRenderedData } from '../../src/fluidcad-server/render-types.ts';
 
@@ -45,7 +45,7 @@ const RIG_ASSEMBLY = [
 const MOTOR_ASSETS = ['imports/motor.brep', 'imports/motor.colors.json', 'imports/motor.import.json'];
 
 let project: string;
-let host: LocalSceneHost;
+let host: ProjectSceneHost;
 let server: FluidCadServer;
 let http_: http.Server;
 let baseUrl: string;
@@ -67,7 +67,7 @@ beforeAll(async () => {
   project = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'fluidcad-share-'));
   fs.writeFileSync(at('init.js'), `import { init } from 'fluidcad'\n\nexport default await init()\n`);
   fs.writeFileSync(at('block.part.js'), BLOCK_PART);
-  host = new LocalSceneHost();
+  host = projectHost();
   server = new FluidCadServer(host);
   // The test files share one engine (init() hands back the one that
   // exists): the server roots it here, wherever it was first made.
@@ -97,7 +97,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await new Promise<void>((resolve) => http_?.close(() => resolve()));
-  await host?.server.close();
+  await host?.close();
   fs.rmSync(project, { recursive: true, force: true });
 });
 

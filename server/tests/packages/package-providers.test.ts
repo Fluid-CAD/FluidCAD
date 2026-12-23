@@ -4,7 +4,7 @@ import path from 'path';
 import express from '../fixtures/express.ts';
 import type { AddressInfo } from 'net';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from '../fixtures/project-host.ts';
 import { PackageProviders } from '../../src/packages/package-providers.ts';
 import { WorkspaceCatalog } from '../../src/packages/workspace-catalog.ts';
 import { PackageLayout } from '../../src/packages/package-manifest.ts';
@@ -57,7 +57,7 @@ const PROVIDER_MODULE = [
 ].join('\n');
 
 let project: PackageProject;
-let host: LocalSceneHost | null;
+let host: ProjectSceneHost | null;
 let server: FluidCadServer;
 
 /** Write `@scratch/sheets@version` into the temp library: a manifest as pack writes it, its provider module, a workspace waiting on its fact. */
@@ -98,7 +98,7 @@ function installInLibrary(version: string, providerModule = PROVIDER_MODULE, ext
 }
 
 async function start(): Promise<void> {
-  host = new LocalSceneHost();
+  host = projectHost();
   server = new FluidCadServer(host);
   await server.init(project.root);
 }
@@ -146,7 +146,7 @@ afterEach(async () => {
   while (closers.length > 0) {
     await closers.pop()!();
   }
-  await host?.server.close();
+  await host?.close();
   PackageManifests.forget();
   project.dispose();
   vi.restoreAllMocks();
@@ -318,7 +318,7 @@ describe('a package\'s providers and outputs, loaded for a project that does not
 
   it('loads nothing before the engine is up, and again once it is', async () => {
     installInLibrary('1.0.0');
-    host = new LocalSceneHost();
+    host = projectHost();
     server = new FluidCadServer(host);
     expect(await sync()).toBe(false);
     expect(Providers.get(`${PKG}:sheets`)).toBeNull();

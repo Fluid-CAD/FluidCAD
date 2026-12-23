@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from '../fixtures/project-host.ts';
 import { FeatureCatalog } from '../../src/feature-catalog/catalog.ts';
 import { FeatureScanner } from '../../src/feature-catalog/scan.ts';
 import { PackageAdoption } from '../../src/packages/package-adoption.ts';
@@ -48,7 +48,7 @@ const MODEL = [
 type Row = { type: string; hasError?: boolean; errorMessage?: string };
 
 let project: PackageProject;
-let host: LocalSceneHost;
+let host: ProjectSceneHost;
 let server: FluidCadServer;
 
 function render(): Promise<SceneRenderedData | null> {
@@ -68,12 +68,12 @@ beforeEach(async () => {
   project = new PackageProject('fluidcad-package-adoption-');
   project.write('model.part.js', MODEL);
   PackageManifests.forget();
-  host = new LocalSceneHost();
+  host = projectHost();
   server = new FluidCadServer(host);
 });
 
 afterEach(async () => {
-  await host.server?.close();
+  await host.close();
   project.dispose();
 });
 

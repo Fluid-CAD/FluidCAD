@@ -14,20 +14,17 @@ const EVERY_TEST = [
   "bin/tests/**/*.test.ts",
 ];
 
-/**
- * The tests that send requests to the server's routers: the ones that import
- * `server/tests/fixtures/express.ts`, themselves or through another fixture.
- */
-function routeTests(): string[] {
+/** The server's and the MCP's tests that import `server/tests/fixtures/<fixture>`, themselves or through another fixture. */
+function testsUsing(fixture: string): string[] {
   const root = import.meta.dirname;
   const reads = (file: string, fixtures: string[]) => {
     const text = readFileSync(path.join(root, file), "utf8");
     return fixtures.some((name) => text.includes(`/${name}';`));
   };
   const fixtures = globSync("server/tests/fixtures/*.ts", { cwd: root });
-  const serving = ["express.ts", ...fixtures.filter((file) => reads(file, ["express.ts"])).map((file) => path.basename(file))];
+  const using = [fixture, ...fixtures.filter((file) => reads(file, [fixture])).map((file) => path.basename(file))];
   return globSync("{server,mcp}/tests/**/*.test.ts", { cwd: root })
-    .filter((file) => reads(file, serving.map((name) => `fixtures/${name}`)))
+    .filter((file) => reads(file, using.map((name) => `fixtures/${name}`)))
     .map((file) => file.replaceAll(path.sep, "/"));
 }
 
@@ -52,7 +49,10 @@ export default defineConfig({
       { extends: true, test: { name: "tests", include: EVERY_TEST } },
       // The route tests again, with no Express: `dispatch` answers them, as
       // it must where no server listens.
-      { extends: true, test: { name: "routes-dispatched", include: routeTests(), env: { ROUTE_TRANSPORT: "dispatch" } } },
+      { extends: true, test: { name: "routes-dispatched", include: testsUsing("express.ts"), env: { ROUTE_TRANSPORT: "dispatch" } } },
+      // The tests of a server over a project again, with no Vite: the
+      // browser's scene host evaluates the models.
+      { extends: true, test: { name: "browser-host", include: testsUsing("project-host.ts"), env: { SCENE_HOST: "browser" } } },
     ],
   },
 });

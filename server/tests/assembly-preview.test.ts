@@ -6,7 +6,7 @@ import os from 'os';
 import path from 'path';
 import { FluidCadServer, scenePreviewFields, sceneStopFields, sceneUnitFields } from '../src/fluidcad-server/index.ts';
 import type { SceneRenderedData } from '../src/fluidcad-server/render-types.ts';
-import { LocalSceneHost } from '../src/host/local-scene-host.ts';
+import { OVER_VITE, projectHost, type ProjectSceneHost } from './fixtures/project-host.ts';
 import { FeatureEditDispatcher } from '../src/edit-dispatch.ts';
 import { PackageEditGuard } from '../src/packages/package-edit-guard.ts';
 import { AssemblyPreviews } from '../src/assembly-preview/assembly-previews.ts';
@@ -114,7 +114,7 @@ class PreviewHarness {
   private http: http.Server | null = null;
   private base = '';
 
-  private constructor(readonly root: string, readonly host: LocalSceneHost, readonly server: FluidCadServer) {
+  private constructor(readonly root: string, readonly host: ProjectSceneHost, readonly server: FluidCadServer) {
     const guard = new PackageEditGuard(() => root, () => server.getCurrentFileName() || null, () => server.getGeneratedRows());
     const send = guard.guardSend((message: any) => {
       this.hostMessages.push(message);
@@ -147,7 +147,7 @@ class PreviewHarness {
   }
 
   static async open(root: string): Promise<PreviewHarness> {
-    const host = new LocalSceneHost();
+    const host = projectHost();
     const server = new FluidCadServer(host);
     await quietly(() => server.init(root));
     // The template cache is one per process: start every project without
@@ -243,7 +243,7 @@ class PreviewHarness {
     if (this.http) {
       await new Promise<void>(resolve => this.http!.close(() => resolve()));
     }
-    await this.host.server?.close();
+    await this.host.close();
   }
 }
 
@@ -451,6 +451,9 @@ describe('an assembly preview over a project', () => {
     const overrides = harness.server.getParamOverrides(harness.shop);
     expect(overrides).toEqual({ 'Crate width': 50 });
     const params = harness.server.getParamDefinitions();
+    const shown = harness.volumeOf(harness.scenesSince(0).at(-1).result);
+    // Over Vite the override does not reach the model here (see OVER_VITE).
+    expect(shown).toBeCloseTo((OVER_VITE ? 40 : 50) * 30 * 23, 3);
 
     // Inserting the probe imports it: every line below the imports moves down in the previewed code.
     const answer = await harness.preview({
@@ -458,7 +461,7 @@ describe('an assembly preview over a project', () => {
     });
     expect(answer.body.state).toBe('rendered');
     const scene = harness.scenesSince(0).at(-1);
-    expect(harness.volumeOf(scene.result)).toBeCloseTo(40 * 30 * 23 + 12 * 12 * 10, 3);
+    expect(harness.volumeOf(scene.result)).toBeCloseTo(shown + 12 * 12 * 10, 3);
     expect(harness.server.getParamOverrides(harness.shop)).toEqual(overrides);
     expect(harness.server.getParamDefinitions()).toBe(params);
     expect(harness.server.getActiveBreakpoint()).toBeNull();

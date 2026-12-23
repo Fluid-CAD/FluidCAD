@@ -90,7 +90,7 @@ describe('screenshot ⇄ scene-applied handshake', () => {
     expect(core.isLatestSceneApplied()).toBe(true);
     expect(screenshotRequests(page)).toHaveLength(1);
     answer(page);
-    expect(await shot).toEqual(PNG);
+    expect(await shot).toEqual(new Uint8Array(PNG));
   });
 
   it('a newer render arriving meanwhile moves the goalposts', async () => {
@@ -144,7 +144,7 @@ describe('screenshot ⇄ scene-applied handshake', () => {
     expect(screenshotRequests(a)).toHaveLength(1);
     expect(screenshotRequests(b)).toHaveLength(1);
     answer(b);
-    expect(await shot).toEqual(PNG);
+    expect(await shot).toEqual(new Uint8Array(PNG));
   });
 
   it('stops waiting when the last page leaves', async () => {

@@ -16,6 +16,16 @@ describe('Bytes, held to what Buffer answers', () => {
     expect(Bytes.toText(invalid)).toBe(Buffer.from(invalid).toString('utf8'));
   });
 
+  it('counts text of any length, a character of two halves parted nowhere', () => {
+    // Every offset of the pairs against the pieces it is counted in.
+    for (const lead of ['', 'a', 'ab']) {
+      const text = lead + '🧊'.repeat(30_000);
+      expect(Bytes.sizeOfText(text)).toBe(Buffer.byteLength(text));
+    }
+    expect(Bytes.sizeOfText('✓'.repeat(50_000))).toBe(150_000);
+    expect(Bytes.sizeOfText('\uD83E'.repeat(50_000))).toBe(150_000);
+  });
+
   it('spells base64 and hexadecimal, at every length of a last group', () => {
     const bytes = randomBytes(100_000);
     for (const length of [0, 1, 2, 3, 4, 5, 99_999, 100_000]) {

@@ -1,5 +1,6 @@
 import path from 'path';
 import { platform } from '../../../lib/dist/platform/index.js';
+import { Bytes } from '../bytes.ts';
 import { Router, type RouteResponse } from '../http/router.ts';
 import { ShapeExportSelection, type FluidCadServer, type ScratchRender } from '../fluidcad-server/index.ts';
 import type { AssemblyExportPose, DrawingExportOptions, ExportOptions, SolidExportOptions } from '../../../lib/dist/index.js';
@@ -275,7 +276,7 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
   function deliver(
     res: RouteResponse,
     file: {
-      bytes: Buffer;
+      bytes: Uint8Array;
       fileName: string;
       mimeType: string;
       warnings: string[];
@@ -354,7 +355,7 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
           headers[FLAT_PART_HEADER] = encodeURIComponent(info.part);
         }
         deliver(res, {
-          bytes: typeof file.data === 'string' ? Buffer.from(file.data, 'utf-8') : Buffer.from(file.data),
+          bytes: typeof file.data === 'string' ? Bytes.ofText(file.data) : new Uint8Array(file.data),
           fileName: file.fileName,
           mimeType: file.mime,
           warnings: delivery.warnings.filter((warning) => typeof warning === 'string' && warning.length > 0),
@@ -518,8 +519,8 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
       const fileName = drawing && !hasAssembly ? `export-${standardPlaneView(drawing.plane)}.${drawing.format}` : result.fileName;
       const warnings = (result.warnings ?? []).filter((warning) => typeof warning === 'string' && warning.length > 0);
       const bytes = typeof result.data === 'string'
-        ? Buffer.from(result.data, 'utf-8')
-        : Buffer.from(result.data);
+        ? Bytes.ofText(result.data)
+        : result.data;
 
       deliver(res, { bytes, fileName, mimeType, warnings, saveAsPath });
     } catch (err: any) {

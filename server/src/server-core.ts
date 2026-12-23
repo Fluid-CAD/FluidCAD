@@ -1,4 +1,4 @@
-import crypto from 'crypto';
+import { Bytes } from './bytes.ts';
 import type { Connection, ConnectionSource } from './connections.ts';
 import type { CameraStateMessage, ServerToUIMessage } from './ws-protocol.ts';
 import { MeshLedger } from './scene-meshes/mesh-ledger.ts';
@@ -71,7 +71,7 @@ export interface ServerCore {
    * on screen, then asks that one page — so a capture never shows the scene
    * before the render it followed, and its timeout measures the capture only.
    */
-  requestScreenshot(options: Record<string, unknown>): Promise<Buffer>;
+  requestScreenshot(options: Record<string, unknown>): Promise<Uint8Array>;
   /**
    * Whether some connected page has the latest broadcast scene on screen.
    * False with no page connected, and while every page is still applying it.
@@ -142,7 +142,7 @@ export function createServerCore(connections: ConnectionSource, options: ServerC
   let disconnectHandler: ((sessionId: string) => void) | null = null;
 
   const pendingScreenshots = new Map<string, {
-    resolve: (data: Buffer) => void;
+    resolve: (data: Uint8Array) => void;
     reject: (err: Error) => void;
   }>();
 
@@ -172,7 +172,7 @@ export function createServerCore(connections: ConnectionSource, options: ServerC
         client.connection.send(data);
       }
     }
-    return Buffer.byteLength(data);
+    return Bytes.sizeOfText(data);
   }
 
   /**
@@ -193,12 +193,12 @@ export function createServerCore(connections: ConnectionSource, options: ServerC
       const data = client.meshRefs && client.meshLedger ? scene.forPage(client.meshLedger) : scene.full();
       client.connection.send(data);
       sent = true;
-      largest = Math.max(largest, Buffer.byteLength(data));
+      largest = Math.max(largest, Bytes.sizeOfText(data));
       if (client.meshLedger) {
         scene.noteSent(client.meshLedger);
       }
     }
-    return sent ? largest : Buffer.byteLength(scene.full());
+    return sent ? largest : Bytes.sizeOfText(scene.full());
   }
 
   function sendToSession(sessionId: string, msg: ServerToUIMessage) {
@@ -294,13 +294,13 @@ export function createServerCore(connections: ConnectionSource, options: ServerC
     });
   }
 
-  async function requestScreenshot(options: Record<string, unknown>): Promise<Buffer> {
+  async function requestScreenshot(options: Record<string, unknown>): Promise<Uint8Array> {
     const target = await awaitClientShowingLatestScene();
     return captureFrom(target, options);
   }
 
   /** Ask one page (or, with none to single out, every page) for a capture. */
-  function captureFrom(target: UIClient | null, options: Record<string, unknown>): Promise<Buffer> {
+  function captureFrom(target: UIClient | null, options: Record<string, unknown>): Promise<Uint8Array> {
     return new Promise((resolve, reject) => {
       const requestId = crypto.randomUUID();
       const timeout = setTimeout(() => {
@@ -360,7 +360,7 @@ export function createServerCore(connections: ConnectionSource, options: ServerC
       const pending = pendingScreenshots.get(msg.requestId);
       if (!pending) { return true; }
       if (msg.success && msg.data) {
-        pending.resolve(Buffer.from(msg.data, 'base64'));
+        pending.resolve(Bytes.ofBase64(msg.data));
       } else {
         pending.reject(new Error(msg.error || 'Screenshot failed.'));
       }

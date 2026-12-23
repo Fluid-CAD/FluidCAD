@@ -1,5 +1,6 @@
 import path from 'path';
 import { platform, type FileStat } from '../../../lib/dist/platform/index.js';
+import { Bytes } from '../bytes.ts';
 import { Router, type RouteResponse } from '../http/router.ts';
 import { listProjectFiles, classifyFile } from '../files/file-tree.ts';
 import { isDocumentFile, newFileContent } from '../file-kind.ts';
@@ -439,7 +440,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
     }
     try {
       const requested = resolveProjectFile(projectPath, req.body?.path);
-      const bytes = Buffer.from(data, 'base64');
+      const bytes = Bytes.ofBase64(data);
       if (bytes.length === 0) {
         res.status(400).json({ error: 'Invalid request body: data is not base64.' });
         return;

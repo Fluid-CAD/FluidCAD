@@ -128,7 +128,7 @@ describe('the server core over connections that are no WebSockets', () => {
     await vi.waitFor(() => expect(page.types()).toContain('take-screenshot'));
     const { requestId } = page.received.find((msg) => msg.type === 'take-screenshot');
     page.send({ type: 'screenshot-result', requestId, success: true, data: Buffer.from('png').toString('base64') });
-    expect(String(await shot)).toBe('png');
+    expect(Buffer.from(await shot).toString()).toBe('png');
   });
 
   it('forgets a page that left, and sends it nothing more', async () => {
@@ -161,6 +161,14 @@ describe('createServerCore of fluidcad/server/api', () => {
       });
       expect(JSON.parse(first)).toEqual({ type: 'init-complete', success: true });
       expect(core.wss.clients.size).toBe(1);
+      page.on('message', (raw) => {
+        const { type, requestId } = JSON.parse(String(raw));
+        if (type === 'take-screenshot') {
+          page.send(JSON.stringify({ type: 'screenshot-result', requestId, success: true, data: Buffer.from('png').toString('base64') }));
+        }
+      });
+      // A `Buffer`, as hosts have always been given.
+      expect((await core.requestScreenshot({})).toString('utf8')).toBe('png');
       const refused = new WebSocket(url, { origin: 'http://stranger.example' });
       expect((await new Promise<Error>((resolve) => refused.once('error', resolve))).message).toMatch(/401/);
       page.close();

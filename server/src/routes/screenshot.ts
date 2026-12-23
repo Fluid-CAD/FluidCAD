@@ -20,11 +20,11 @@ import { ConfigurationSwitchError } from './screenshot-configuration.ts';
  * without the hook the option is refused.
  */
 export function createScreenshotRouter(
-  requestScreenshot: (options: Record<string, unknown>) => Promise<Buffer>,
+  requestScreenshot: (options: Record<string, unknown>) => Promise<Uint8Array>,
   resolveSelection?: ScreenshotSelectionResolver,
   sceneIds?: ScreenshotSceneIds,
   sceneObject?: SectionSceneObjectLookup,
-  withConfiguration?: (name: string, capture: () => Promise<Buffer>) => Promise<Buffer>,
+  withConfiguration?: (name: string, capture: () => Promise<Uint8Array>) => Promise<Uint8Array>,
 ): Router {
   const router = new Router();
 

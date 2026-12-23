@@ -1,3 +1,4 @@
+import { Bytes } from '../bytes.ts';
 import { Router, type RouteRequest, type RouteResponse } from '../http/router.ts';
 import { HtmlDocuments } from '../html-view/html-document.ts';
 import { PackageUi, type PackageUiFile, type PackageUiRefusal } from '../packages/package-ui.ts';
@@ -113,7 +114,7 @@ export class PackageUiRoutes {
       }
       res.setHeader('Content-Type', found.type);
       if (found.document) {
-        res.send(HtmlDocuments.withBridge(Buffer.from(content).toString('utf8'), HtmlDocuments.bridgeScript(), HtmlDocuments.workspaceClientScript()));
+        res.send(HtmlDocuments.withBridge(Bytes.toText(content), HtmlDocuments.bridgeScript(), HtmlDocuments.workspaceClientScript()));
         return;
       }
       if (req.method === 'GET') {

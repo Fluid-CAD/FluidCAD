@@ -12,6 +12,11 @@ BASE64_VALUES['-'.charCodeAt(0)] = 62;
 BASE64_VALUES['_'.charCodeAt(0)] = 63;
 const PADDING = '='.charCodeAt(0);
 
+/** Where {@link Bytes.sizeOfText} encodes text to count it. */
+const counted = new Uint8Array(64 * 1024);
+/** The characters sure to fit there: none takes more than three bytes. */
+const COUNTED_CHARS = Math.floor(counted.length / 3);
+
 /** Bytes and their spellings, for code that runs in a browser too: what Node's `Buffer` does there is not. */
 export class Bytes {
   /** `text` as UTF-8. */
@@ -24,9 +29,18 @@ export class Bytes {
     return decoder.decode(bytes);
   }
 
-  /** How many bytes `text` takes as UTF-8. */
+  /** How many bytes `text` takes as UTF-8. Counted a piece at a time: a scene's message is many megabytes, too many to encode only to be measured. */
   static sizeOfText(text: string): number {
-    return encoder.encode(text).length;
+    let size = 0;
+    let end = 0;
+    for (let start = 0; start < text.length; start = end) {
+      end = Math.min(start + COUNTED_CHARS, text.length);
+      if (end < text.length && Bytes.isHighSurrogate(text.charCodeAt(end - 1))) {
+        end -= 1;
+      }
+      size += encoder.encodeInto(text.slice(start, end), counted).written;
+    }
+    return size;
   }
 
   /**
@@ -98,5 +112,10 @@ export class Bytes {
       }
     }
     return a.length - b.length;
+  }
+
+  /** The first half of a character written as two, which are not to be parted. */
+  private static isHighSurrogate(code: number): boolean {
+    return (code & 0xfc00) === 0xd800;
   }
 }

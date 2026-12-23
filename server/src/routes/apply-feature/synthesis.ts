@@ -11,7 +11,6 @@ import {
   type ApplyFeatureEditSpec,
   type FeatureCalleeSource,
 } from '../../apply-feature-edit/index.ts';
-import { createHash } from 'crypto';
 import { platform } from '../../../../lib/dist/platform/index.js';
 import { normalizePath } from '../../normalize-path.ts';
 import type { SketchLoc } from './locations.ts';
@@ -319,10 +318,7 @@ export function makeSynthesisOptionsForFile(
       namer: await makeProducerNamer(code, fileCallees),
       bindable: await makeProducerBindable(code, fileCallees),
       params,
-      key: createHash('sha1')
-        .update(filePath ?? '').update('\0').update(code).update('\0').update(JSON.stringify(params))
-        .update('\0').update(fileCallees.key())
-        .digest('hex'),
+      key: platform.sha1([filePath ?? '', code, JSON.stringify(params), fileCallees.key()].join('\0')),
     };
   };
 }

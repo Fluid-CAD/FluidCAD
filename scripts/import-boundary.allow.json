@@ -5,16 +5,8 @@
   "server/src/packages/package-archive.ts": ["server/src/packages/package-scratch.ts"],
   "server/src/packages/package-installer.ts": ["server/src/packages/package-scratch.ts"],
   "server/src/packages/package-roots.ts": ["server/src/packages/package-scratch.ts", "server/src/packages/package-type-links.ts"],
-  "server/src/routes/apply-feature/synthesis.ts": ["crypto"],
-  "server/src/routes/export.ts": ["Buffer"],
-  "server/src/routes/files.ts": ["Buffer"],
   "server/src/routes/hub.ts": ["server/src/hub/hub-app-login.ts", "server/src/hub/hub-logout.ts", "server/src/hub/hub-transport.ts"],
-  "server/src/routes/model-builds.ts": ["Buffer"],
-  "server/src/routes/output-exports.ts": ["Buffer"],
-  "server/src/routes/package-data.ts": ["Buffer"],
-  "server/src/routes/package-ui.ts": ["Buffer"],
   "server/src/routes/packages.ts": ["server/src/packages/package-editor-types.ts"],
   "server/src/routes/preferences.ts": ["server/src/agent-credentials.ts"],
-  "server/src/routes/publish.ts": ["server/src/hub/hub-app-publish.ts"],
-  "server/src/server-core.ts": ["Buffer", "crypto"]
+  "server/src/routes/publish.ts": ["server/src/hub/hub-app-publish.ts"]
 }

@@ -1,3 +1,4 @@
+import { Bytes } from '../bytes.ts';
 import { Router, type RouteResponse } from '../http/router.ts';
 import { PackageData, PackageDataError } from '../packages/package-data.ts';
 import { PackageName } from '../packages/package-name.ts';
@@ -55,7 +56,7 @@ export function createPackageDataRouter(deps: PackageDataRouterDeps): Router {
         throw PackageDataRoutes.badRequest("as must be 'text' or 'base64'.");
       }
       const { file, bytes } = PackageData.read(root, PackageDataRoutes.path(req.query.path));
-      return as === 'text' ? { ...file, text: Buffer.from(bytes).toString('utf8') } : { ...file, base64: Buffer.from(bytes).toString('base64') };
+      return as === 'text' ? { ...file, text: Bytes.toText(bytes) } : { ...file, base64: Bytes.toBase64(bytes) };
     });
   });
 
@@ -129,7 +130,7 @@ export class PackageDataRoutes {
   }
 
   /** The bytes a write carries: `text` as UTF-8, or `base64`; exactly one of them. */
-  static content(body: Record<string, unknown>): Buffer {
+  static content(body: Record<string, unknown>): Uint8Array {
     const hasText = body.text !== undefined;
     const hasBase64 = body.base64 !== undefined;
     if (hasText === hasBase64) {
@@ -139,12 +140,12 @@ export class PackageDataRoutes {
       if (typeof body.text !== 'string') {
         throw PackageDataRoutes.badRequest('text must be a string.');
       }
-      return Buffer.from(body.text, 'utf8');
+      return Bytes.ofText(body.text);
     }
     if (typeof body.base64 !== 'string' || body.base64.length % 4 !== 0 || !PackageDataRoutes.BASE64.test(body.base64)) {
       throw PackageDataRoutes.badRequest('base64 must be a base64 string.');
     }
-    return Buffer.from(body.base64, 'base64');
+    return Bytes.ofBase64(body.base64);
   }
 
   static badRequest(message: string): PackageDataError {

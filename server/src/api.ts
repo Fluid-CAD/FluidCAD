@@ -32,7 +32,7 @@ import * as resolveSelection from './routes/resolve-selection.ts';
 import * as scene from './routes/scene.ts';
 import * as screenshot from './routes/screenshot.ts';
 import * as validate from './routes/validate.ts';
-import { createServerCore as createCore, type ServerCore, type ServerCoreOptions } from './server-core.ts';
+import { createServerCore as createCore, type ServerCore as Core, type ServerCoreOptions } from './server-core.ts';
 import { WebSocketConnections, type WebSocketConnectionsOptions } from './web-socket-connections.ts';
 
 // --- Engine -----------------------------------------------------------------
@@ -70,15 +70,24 @@ export { LocalSceneHost };
 export { BLOCKED_NODE_MODULES, getBlockedNodeModule } from './host/blocked-imports.ts';
 
 // --- Server plumbing --------------------------------------------------------
+/** The core as this surface has always had it: a screenshot is a Node `Buffer`. */
+export type ServerCore = Omit<Core, 'requestScreenshot'> & {
+  requestScreenshot(options: Record<string, unknown>): Promise<Buffer>;
+};
 /** The core over the WebSockets of the host's own HTTP server, with that `ws` server beside it. */
 export function createServerCore(
   httpServer: Server,
   options: ServerCoreOptions & WebSocketConnectionsOptions = {},
 ): ServerCore & { wss: WebSocketServer } {
   const connections = new WebSocketConnections(httpServer, options);
-  return { ...createCore(connections, options), wss: connections.wss };
+  const core = createCore(connections, options);
+  return {
+    ...core,
+    requestScreenshot: async (request) => Buffer.from(await core.requestScreenshot(request)),
+    wss: connections.wss,
+  };
 }
-export type { ServerCore, UIClient } from './server-core.ts';
+export type { UIClient } from './server-core.ts';
 export type { Connection } from './connections.ts';
 
 // --- Read-only route factories ---------------------------------------------

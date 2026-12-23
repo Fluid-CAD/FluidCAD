@@ -1,6 +1,6 @@
 // POST /apply-feature: validate the request-wide fields, then hand the body to the feature branch it names.
 
-import type { Router } from 'express';
+import type { Router } from '../../http/router.ts';
 import { normalizePath } from '../../normalize-path.ts';
 import { validateSketchLoc, type SketchLoc } from './locations.ts';
 import { validateNewVariables } from './validate/common.ts';

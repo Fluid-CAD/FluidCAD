@@ -1,6 +1,6 @@
 // POST /apply-feature, in-place statement edit: re-parse the statement, apply the dialog options, re-render.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   BEND_EXPORTS,
   BEND_ROWS,
@@ -69,7 +69,7 @@ const REPICKED_EDGE_CROSS_FILE = 'a re-picked edge lives in a different file tha
 // dialog options replaced. Re-sourced slots (re-picked selections,
 // profiles, paths) synthesize selectors against the scene truncated to
 // the `before` boundary — the world the statement's arguments see.
-export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleStatementEdit(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   // A custom feature's statement reads and writes through its call shape.
   if (req.body?.feature === 'custom') {
     await handleCustomFeatureEdit(ctx, req, res);

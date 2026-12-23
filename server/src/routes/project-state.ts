@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { INSTANCE_DIR_NAME } from '../instance-file.ts';
 
 /**
@@ -191,7 +191,7 @@ export function rememberProjectConfiguration(projectPath: string, relPath: strin
 }
 
 export function createProjectStateRouter(projectPath: string): Router {
-  const router = Router();
+  const router = new Router();
 
   router.get('/project/ui-state', (_req, res) => {
     res.json(ProjectUiStateStore.read(projectPath));

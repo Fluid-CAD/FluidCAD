@@ -5,7 +5,7 @@
 // must forward the scope verbatim and reject anything it doesn't know.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import { createTimelineRouter } from '../../src/routes/timeline.ts';
 import type { FluidCadServer, SceneRenderedData } from '../../src/fluidcad-server/index.ts';

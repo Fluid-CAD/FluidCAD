@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import express from 'express';
+import express from './fixtures/express.ts';
 import { loadPreferences, preferredNewProjectUnit, resetPreferences, savePreferences, updateAgentPreferences, type Preferences } from '../src/preferences.ts';
 import { createPreferencesRouter } from '../src/routes/preferences.ts';
 import { AgentCredentials } from '../src/agent-credentials.ts';

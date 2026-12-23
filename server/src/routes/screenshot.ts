@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { ScreenshotRequests, type ScreenshotSceneIds, type ScreenshotSelectionResolver } from './screenshot-overlays.ts';
 import type { SectionSceneObjectLookup } from './screenshot-section.ts';
 import type { ScreenshotView } from '../ws-protocol.ts';
@@ -26,7 +26,7 @@ export function createScreenshotRouter(
   sceneObject?: SectionSceneObjectLookup,
   withConfiguration?: (name: string, capture: () => Promise<Buffer>) => Promise<Buffer>,
 ): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/screenshot', async (req, res) => {
     const {

@@ -1,6 +1,6 @@
 // POST /apply-feature, the composite curve create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   COMPOSITE_CURVE_FEATURE,
   COMPOSITE_CURVE_ROWS,
@@ -15,7 +15,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // body, each edge synthesized on its own into its own selector, since every
 // pick is an argument of its own and the curve is walked in pick order. It
 // has no options.
-export async function handleCompositeCurve(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleCompositeCurve(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const request = validateCompositeCurve(req.body);
   if ('error' in request) {
     res.status(400).json({ error: request.error });

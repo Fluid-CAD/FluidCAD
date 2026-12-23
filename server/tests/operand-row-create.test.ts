@@ -6,7 +6,7 @@
 // each refusal answering the request.
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import type { Response } from 'express';
+import type { RouteResponse } from '../src/http/router.ts';
 import {
   FeatureCallees,
   OperandRows,
@@ -54,7 +54,7 @@ let synthesized: { picks: unknown[]; feature: string }[];
 /** What the fake synthesis answers next: a spec over the body on line 5, or a refusal. */
 let synthesis: 'ok' | 'refused' | 'none' | 'other-file';
 
-function fakeResponse(): Response {
+function fakeResponse(): RouteResponse {
   let status = 200;
   const res = {
     status(code: number) {
@@ -66,7 +66,7 @@ function fakeResponse(): Response {
       return res;
     },
   };
-  return res as unknown as Response;
+  return res as unknown as RouteResponse;
 }
 
 function context(preview: boolean): ApplyFeatureRequestContext {
@@ -94,7 +94,7 @@ function context(preview: boolean): ApplyFeatureRequestContext {
     },
   };
   const dispatcher = {
-    dispatch: async (_res: Response, spec: ApplyFeatureEditSpec, body: unknown) => {
+    dispatch: async (_res: RouteResponse, spec: ApplyFeatureEditSpec, body: unknown) => {
       dispatched.push({ spec, body });
     },
   };

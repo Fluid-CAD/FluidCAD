@@ -1,6 +1,6 @@
 // POST /apply-feature, the revolve create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderCreatedRevolve,
   renderRevolveAxisExpr,
@@ -22,7 +22,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // statement, or, for a surface, curves: a curve bound by its statement or
 // picked edges synthesized into their one selector, through the curve
 // operand layer.
-export async function handleRevolve(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleRevolve(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateRevolve(req.body);
   if ('error' in request) {

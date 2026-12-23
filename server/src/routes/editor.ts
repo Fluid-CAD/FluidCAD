@@ -1,5 +1,5 @@
 import fs from 'fs';
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { normalizePath } from '../normalize-path.ts';
 import type { FeatureEditDispatcher } from '../edit-dispatch.ts';
 
@@ -79,7 +79,7 @@ export class DirtyBufferState {
 }
 
 export function createEditorRouter(state: DirtyBufferState, dispatcher: FeatureEditDispatcher): Router {
-  const router = Router();
+  const router = new Router();
 
   router.get('/editor/dirty-files', (_req, res) => {
     res.json(state.list());

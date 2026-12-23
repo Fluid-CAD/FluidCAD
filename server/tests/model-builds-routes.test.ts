@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
-import express from 'express';
+import express, { type RouteApp } from './fixtures/express.ts';
 import fs from 'fs';
 import http from 'http';
 import net from 'net';
@@ -47,7 +47,7 @@ async function quietly<T>(fn: () => Promise<T>): Promise<T> {
 async function serve(
   engine: FluidCadServer,
   project: string,
-  extra: (app: express.Express) => void = () => {},
+  extra: (app: RouteApp) => void = () => {},
 ): Promise<{ base: string; port: number; server: http.Server; close: () => Promise<void> }> {
   const app = express();
   app.use(express.json({ limit: '50mb' }));

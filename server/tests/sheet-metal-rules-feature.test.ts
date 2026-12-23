@@ -6,7 +6,7 @@
 // transform is exercised on code alone; the routes on a fake server.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from './fixtures/express.ts';
 import http from 'http';
 import {
   applyFeatureEdit,

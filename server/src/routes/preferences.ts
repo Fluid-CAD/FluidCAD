@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import {
   EDITOR_FONT_SIZE_RANGE,
   GRID_MAJOR_EVERY_RANGE,
@@ -68,7 +68,7 @@ export type PreferencesRouterOptions = {
  * count) apply without waiting for a restart.
  */
 export function createPreferencesRouter(onSaved: (prefs: Preferences) => void = () => {}, options: PreferencesRouterOptions = {}): Router {
-  const router = Router();
+  const router = new Router();
   const credentials = options.agentCredentials ?? new AgentCredentials();
   // Writes are read-modify-write on one file, so two POSTs in flight at once
   // (the grid chip persists a pitch and the lock back to back) would each

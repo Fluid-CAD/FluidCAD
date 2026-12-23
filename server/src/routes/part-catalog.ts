@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { relativeSpecifier } from '../files/relative-specifier.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import type { FeatureEditDispatcher } from '../edit-dispatch.ts';
@@ -42,7 +42,7 @@ export function createPartCatalogRouter(
   projectPath: string,
   dispatcher: FeatureEditDispatcher,
 ): Router {
-  const router = Router();
+  const router = new Router();
   const cache = new PartScanCache();
 
   const inProject = (absPath: string): boolean =>

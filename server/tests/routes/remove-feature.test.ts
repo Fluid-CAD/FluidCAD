@@ -4,7 +4,7 @@
 // from another file of the project — is not one of them.
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import { mkdtemp, writeFile, mkdir, rm } from 'fs/promises';
 import { tmpdir } from 'os';

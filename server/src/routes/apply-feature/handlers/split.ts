@@ -1,6 +1,6 @@
 // POST /apply-feature, the split create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderSplitCutExpr,
   renderSplitStatement,
@@ -37,7 +37,7 @@ type SplitRow = 'cut' | 'targets';
 // Every create runs as an operand-row tool's: its rows — a surface or curve
 // cut, the faces divided — resolved first, then its solids and a plane cut,
 // then a seed edge staged into its export for the preview.
-export async function handleSplit(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleSplit(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const request = validateSplit(req.body);
   if ('error' in request) {
     res.status(400).json({ error: request.error });

@@ -1,6 +1,6 @@
 // POST /apply-feature, the thicken create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import { renderThickenStatement, THICKEN_ROWS } from '../../../apply-feature-edit/index.ts';
 import { createFromOperandRows } from '../operand-row-create.ts';
 import { validateThicken } from '../validate/thicken.ts';
@@ -10,7 +10,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // row of surface picks (a surface whole, bound to its variable, or faces of
 // surfaces and solids synthesized together into selectors), then
 // `.symmetric()`, its operation and the solids its `.scope(…)` names.
-export async function handleThicken(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleThicken(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const request = validateThicken(req.body);
   if ('error' in request) {
     res.status(400).json({ error: request.error });

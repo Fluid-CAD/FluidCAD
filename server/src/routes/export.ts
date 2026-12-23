@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { Router } from 'express';
+import { Router, type RouteResponse } from '../http/router.ts';
 import { ShapeExportSelection, type FluidCadServer, type ScratchRender } from '../fluidcad-server/index.ts';
 import type { AssemblyExportPose, DrawingExportOptions, ExportOptions, SolidExportOptions } from '../../../lib/dist/index.js';
 import { STANDARD_PLANES, isStandardPlane, standardPlaneView } from '../../../lib/dist/math/plane.js';
@@ -256,7 +256,7 @@ function parseAssemblyPoses(assembly: unknown): AssemblyExportPose[] | undefined
  * plain data (`OutputSnapshot`); empty for an engine that predates outputs.
  */
 export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: string): Router {
-  const router = Router();
+  const router = new Router();
   // Resolve the project root once so symlink checks below match the path
   // we actually allow writes into.
   const projectRoot = (() => {
@@ -273,7 +273,7 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
    * `X-FluidCAD-Export-Warnings`, or as `warnings` beside `savedTo`.
    */
   function deliver(
-    res: import('express').Response,
+    res: RouteResponse,
     file: {
       bytes: Buffer;
       fileName: string;

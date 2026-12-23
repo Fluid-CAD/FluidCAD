@@ -1,6 +1,6 @@
 // POST /apply-feature, the fill create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   FILL_ROWS,
   FILL_EXPORTS,
@@ -23,7 +23,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // sketch's vertex as its sketch point, exported from the sketch by the
 // transform); and its operation, `.new()` for a fill kept apart from the
 // surfaces whose rim it runs along.
-export async function handleFill(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleFill(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const request = validateFill(req.body);
   if ('error' in request) {
     res.status(400).json({ error: request.error });

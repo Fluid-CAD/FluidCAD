@@ -1,6 +1,6 @@
 // Code-level endpoints: new part bodies and the editor-host apply-feature ack round trip.
 
-import type { Router } from 'express';
+import type { Router } from '../../../http/router.ts';
 import { detectKind } from '../../../file-kind.ts';
 import type { ApplyFeatureServices } from '../context.ts';
 

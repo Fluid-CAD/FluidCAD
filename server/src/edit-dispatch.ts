@@ -1,4 +1,4 @@
-import type { Response } from 'express';
+import type { RouteResponse } from './http/router.ts';
 import type { FluidCadServer } from './fluidcad-server/index.ts';
 import { EditAckRegistry } from './edit-acks.ts';
 import { applyFeatureEdit, type ApplyFeatureEditSpec, type FeatureCalleeSource } from './apply-feature-edit/index.ts';
@@ -121,7 +121,7 @@ export class FeatureEditDispatcher {
    * for a route that must refuse before its first side effect; true when
    * it did. Every dispatch checks its own spec anyway.
    */
-  refuseReadOnly(res: Response, ...files: (string | null | undefined)[]): boolean {
+  refuseReadOnly(res: RouteResponse, ...files: (string | null | undefined)[]): boolean {
     return this.packages?.refuse(res, ...files) ?? false;
   }
 
@@ -131,7 +131,7 @@ export class FeatureEditDispatcher {
    * a route that must refuse before its first side effect; true when it
    * did. Every dispatch checks its own spec anyway.
    */
-  refuseRow(res: Response, target: RowTarget): boolean {
+  refuseRow(res: RouteResponse, target: RowTarget): boolean {
     return this.packages?.refuseRow(res, target) ?? false;
   }
 
@@ -150,7 +150,7 @@ export class FeatureEditDispatcher {
    * answers the request and nothing is sent.
    */
   async dispatch(
-    res: Response,
+    res: RouteResponse,
     spec: ApplyFeatureEditSpec,
     successBody: Record<string, unknown>,
     options: { beforeSend?: () => Promise<DispatchRefusal | null> } = {},
@@ -252,7 +252,7 @@ export class FeatureEditDispatcher {
    * success — without an editor there is no history to step.
    */
   async dispatchAction(
-    res: Response,
+    res: RouteResponse,
     buildMessage: (editId: string) => Record<string, unknown>,
   ): Promise<void> {
     if (this.packages && this.refuseReadOnly(res, ...this.packages.targetsOf(buildMessage('')))) {

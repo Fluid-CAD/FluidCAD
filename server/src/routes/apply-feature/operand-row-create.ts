@@ -1,6 +1,6 @@
 // POST /apply-feature for a tool written from rows of curve or surface picks: the synthesis its rows share, the same-file check, the statement under the namer's variables, and the preview or the transform.
 
-import type { Response } from 'express';
+import type { RouteResponse } from '../../http/router.ts';
 import {
   extractNumericParams,
   makeProducerNamer,
@@ -156,7 +156,7 @@ type Synthesis =
  */
 export async function createFromOperandRows<R extends string, P, G extends R = never>(
   ctx: ApplyFeatureRequestContext,
-  res: Response,
+  res: RouteResponse,
   creation: OperandRowCreation<R, P, G>,
 ): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;

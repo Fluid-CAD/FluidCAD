@@ -1,6 +1,6 @@
 // POST /apply-feature, the bend create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   BEND_EXPORTS,
   BEND_ROWS,
@@ -19,7 +19,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // selector — one bare, several as a list — then its angle, its flip, the
 // side it keeps, where its strip lies on the line, and its own radius and
 // K-factor.
-export async function handleBend(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleBend(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const request = validateBend(req.body);
   if ('error' in request) {
     res.status(400).json({ error: request.error });

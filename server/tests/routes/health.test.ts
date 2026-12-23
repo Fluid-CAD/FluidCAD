@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import net from 'net';
 import { createHealthRouter, type HealthInfo } from '../../src/routes/health.ts';

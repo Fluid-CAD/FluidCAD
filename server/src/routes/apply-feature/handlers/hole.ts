@@ -1,6 +1,6 @@
 // POST /apply-feature, the hole create branch, and the placement resolution the edit branch shares.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import type { FluidCadServer, SelectionBoundary } from '../../../fluidcad-server/index.ts';
 import {
   extractNumericParams,
@@ -189,7 +189,7 @@ export async function resolveHolePlacements(
   return { placements, filePath };
 }
 
-export async function handleHole(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleHole(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor, synthesisOptionsForFile } = ctx;
   const request = validateHole(req.body);
   if ('error' in request) {

@@ -1,6 +1,6 @@
 // POST /apply-feature, the connector create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderConnectorChain,
   validConnectorAnchor,
@@ -16,7 +16,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // kernel stamps the name and the enclosing part() call site into the
 // spec; the transform lands the statement inside that part's callback
 // body, before a trailing return.
-export async function handleConnector(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleConnector(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, synthesisOptionsForFile, preview, selectorOverride } = ctx;
   const picks = validatePicks(req.body?.entities);
   if (!picks) {

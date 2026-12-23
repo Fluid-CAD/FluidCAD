@@ -4,7 +4,7 @@
 // declaring file's own, and only then renames the part and its variable.
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import { mkdtemp, writeFile, readFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';

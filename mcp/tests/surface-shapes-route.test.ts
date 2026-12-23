@@ -7,7 +7,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import http from 'http';
-import express from 'express';
+import express from '../../server/tests/fixtures/express.ts';
 import { setupOC, render } from '../../lib/tests/setup.js';
 import { useLoadedBodies, loadShapes } from '../../lib/tests/helpers/loaded-bodies.js';
 import { TestSheets } from '../../lib/tests/helpers/sheets.js';

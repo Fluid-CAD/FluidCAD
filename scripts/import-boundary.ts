@@ -56,6 +56,7 @@ export class ImportBoundary {
     'server/src/hub/hub-maintainer.ts',
     'server/src/hub/hub-publisher.ts',
     'server/src/hub/hub-transport.ts',
+    'server/src/http/express.ts',
     'server/src/index.ts',
     'server/src/instance-file.ts',
     'server/src/lib-identity.ts',

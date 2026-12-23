@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { FileKinds } from '../file-kinds.ts';
 import type { RefusedFileKind } from '../packages/package-file-kinds.ts';
 
@@ -24,7 +24,7 @@ export type FileKindsRouterOptions = {
  * the suffix, or the package can't be used here).
  */
 export function createFileKindsRouter(options: FileKindsRouterOptions = {}): Router {
-  const router = Router();
+  const router = new Router();
 
   router.get('/file-kinds', (_req, res) => {
     options.sync?.();

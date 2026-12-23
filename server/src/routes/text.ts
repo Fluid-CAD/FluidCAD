@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import { getOC } from '../../../lib/dist/oc/init.js';
 import { FontRegistry } from '../../../lib/dist/io/font-registry.js';
@@ -37,7 +37,7 @@ function readNumber(value: unknown, fallback: number): number {
  * never this repo's lib.
  */
 export function createTextRouter(fluidCadServer: FluidCadServer): Router {
-  const router = Router();
+  const router = new Router();
 
   router.get('/fonts', async (_req, res) => {
     try {

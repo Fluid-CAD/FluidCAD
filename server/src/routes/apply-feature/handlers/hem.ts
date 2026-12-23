@@ -1,6 +1,6 @@
 // POST /apply-feature, the hem create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderCreatedHem,
   type ApplyFeatureEditSpec,
@@ -16,7 +16,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // flange's into the selectors that name them (a whole outline into its
 // accessor), and its chained options. The statement lands in the file of
 // the edges' producers, where a flange's would.
-export async function handleHem(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleHem(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateHem(req.body);
   if ('error' in request) {

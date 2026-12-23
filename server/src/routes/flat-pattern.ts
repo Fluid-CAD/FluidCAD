@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { FlatFaceRequests } from '../../../lib/dist/features/sheet-metal/flat-face-request.js';
 import type { FlatFaceRequest } from '../../../lib/dist/features/sheet-metal/flat-face-request.js';
 import { FlatLayers } from '../../../lib/dist/io/drawing/flat-layers.js';
@@ -105,7 +105,7 @@ export function slabsOf(raw: unknown): { slabs: boolean } | { error: string } {
  *   to the defaults. A table that cannot be used is a 400 that says why.
  */
 export function createFlatPatternRouter(fluidCadServer: Pick<FluidCadServer, 'getFlatPatterns'>, projectPath: string): Router {
-  const router = Router();
+  const router = new Router();
 
   router.get('/flat-pattern', (req, res) => {
     const asked = fixedFacesOf(req.query.fixed);

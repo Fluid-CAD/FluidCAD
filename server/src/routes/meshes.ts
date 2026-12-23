@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { MeshStore, type MeshLookup } from '../scene-meshes/mesh-store.ts';
 
 /** The longest key the route reads: a mesh key is a few dozen characters. */
@@ -33,7 +33,7 @@ export class MeshesRoute {
   }
 
   static router(store: Pick<MeshStore, 'lookup'>): Router {
-    const router = Router();
+    const router = new Router();
     router.post('/meshes', (req, res) => {
       const keys = MeshesRoute.keysOf(req.body);
       if (!Array.isArray(keys)) {

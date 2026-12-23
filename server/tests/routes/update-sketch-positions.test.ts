@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import { createSketchEditsRouter } from '../../src/routes/sketch-edits.ts';
 import { FeatureEditDispatcher } from '../../src/edit-dispatch.ts';

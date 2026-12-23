@@ -1,6 +1,6 @@
 // The feature-ghost router: validates a ghost request and asks the server for the preview solids.
 
-import { Router } from 'express';
+import { Router } from '../../http/router.ts';
 import {
   BEND_ALIGN,
   BEND_DEFAULT_ANGLE,
@@ -133,7 +133,7 @@ export type FeatureGhostRouterOptions = {
 };
 
 export function createFeatureGhostRouter(fluidCadServer: FluidCadServer, options: FeatureGhostRouterOptions = {}): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/feature-ghost', async (req, res) => {
     const body = (req.body ?? {}) as GhostBody;

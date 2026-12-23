@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from 'express';
+import { Router, type RouteRequest, type RouteResponse } from '../http/router.ts';
 import { HtmlDocuments } from '../html-view/html-document.ts';
 import { PackageUi, type PackageUiFile, type PackageUiRefusal } from '../packages/package-ui.ts';
 import { PackageName } from '../packages/package-name.ts';
@@ -43,7 +43,7 @@ const PROJECT = 'project';
  * allowed. Pages and refusals go out without it.
  */
 export function createPackageUiRouter(projectPath: string): Router {
-  const router = Router();
+  const router = new Router();
   const project = projectPath || null;
 
   router.get(`/package-ui/${PROJECT}/*path`, async (req, res) => {
@@ -76,7 +76,7 @@ export class PackageUiRoutes {
    * Set the isolation headers of an answer about the pages under `prefix`
    * (`@acme/nest/0.3.0/`, `project/`); null lends the page no files.
    */
-  static isolate(req: Request, res: Response, prefix: string | null): void {
+  static isolate(req: RouteRequest, res: RouteResponse, prefix: string | null): void {
     const [base = null, ...sources] = prefix === null ? [] : PackageUiRoutes.sources(req, prefix);
     for (const [name, value] of Object.entries(HtmlDocuments.headers(base, { sources }))) {
       res.setHeader(name, value);
@@ -89,18 +89,18 @@ export class PackageUiRoutes {
    * one per address the page goes by ({@link PublicBases}). None for a Host
    * a source expression cannot hold.
    */
-  static sources(req: Request, prefix: string): string[] {
+  static sources(req: RouteRequest, prefix: string): string[] {
     return PublicBases.of(req).map(base => `${base}${req.baseUrl}/package-ui/${prefix}`);
   }
 
   /** The path under `ui/` a request names, one decoded segment each. */
-  static segments(req: Request): string[] {
+  static segments(req: RouteRequest): string[] {
     const value: unknown = req.params.path;
     return Array.isArray(value) ? value.map(String) : [String(value ?? '')];
   }
 
   /** Answer with the file, or with the refusal. */
-  static async send(req: Request, res: Response, found: PackageUiFile | PackageUiRefusal): Promise<void> {
+  static async send(req: RouteRequest, res: RouteResponse, found: PackageUiFile | PackageUiRefusal): Promise<void> {
     try {
       if ('status' in found) {
         PackageUiRoutes.refuse(res, found);
@@ -125,7 +125,7 @@ export class PackageUiRoutes {
     }
   }
 
-  static refuse(res: Response, refusal: PackageUiRefusal): void {
+  static refuse(res: RouteResponse, refusal: PackageUiRefusal): void {
     res.status(refusal.status).json({ error: refusal.error, code: refusal.code });
   }
 }

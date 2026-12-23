@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { LengthUnit } from '../project-config.ts';
 
 /**
@@ -30,7 +30,7 @@ export type HealthInfo = {
 } & ({ projectPath: string } | { /** @deprecated The name of `projectPath` through 0.1.0. */ workspacePath: string });
 
 export function createHealthRouter(info: HealthInfo): Router {
-  const router = Router();
+  const router = new Router();
 
   const projectPath = 'projectPath' in info ? info.projectPath : info.workspacePath;
   router.get('/health', (_req, res) => {

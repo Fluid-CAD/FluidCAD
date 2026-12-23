@@ -1,6 +1,6 @@
 // POST /apply-feature, the jog create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   JOG_EXPORTS,
   JOG_ROWS,
@@ -19,7 +19,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // selector — then its offset, how the offset is measured, its angle, its
 // flip, the side it keeps, whether the far side keeps its place, and its
 // own radius and K-factor.
-export async function handleJog(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleJog(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const request = validateJog(req.body);
   if ('error' in request) {
     res.status(400).json({ error: request.error });

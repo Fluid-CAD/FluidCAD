@@ -1,6 +1,6 @@
 // POST /apply-feature, the flange create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderCreatedFlange,
   type ApplyFeatureEditSpec,
@@ -19,7 +19,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // a target — an origin plane, a plane statement bound to its variable, or a
 // picked face synthesized on its own. The statement lands in the file of the
 // edges' producers.
-export async function handleFlange(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleFlange(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateFlange(req.body);
   if ('error' in request) {

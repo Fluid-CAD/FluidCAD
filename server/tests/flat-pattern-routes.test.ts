@@ -10,7 +10,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import http from 'http';
-import express from 'express';
+import express from './fixtures/express.ts';
 import { setupOC } from '../../lib/tests/setup.js';
 import { FlatPattern } from '../../lib/oc/sheet-metal/flat-pattern.js';
 import { FlatPatterns } from '../../lib/features/sheet-metal/flat-pattern-service.js';

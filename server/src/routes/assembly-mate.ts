@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { basename } from 'path';
 import { readFile } from 'fs/promises';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
@@ -166,7 +166,7 @@ export function createAssemblyMateRouter(
   dispatcher: FeatureEditDispatcher,
   callees: FeatureCalleeSource = FeatureCallees.BUILT_IN_SOURCE,
 ): Router {
-  const router = Router();
+  const router = new Router();
   const synthesisOptionsForFile = makeSynthesisOptionsForFile(fluidCadServer, callees);
 
   /**

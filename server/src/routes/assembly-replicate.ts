@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { basename } from 'path';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import type { FeatureEditDispatcher } from '../edit-dispatch.ts';
@@ -44,7 +44,7 @@ export function createAssemblyReplicateRouter(
   fluidCadServer: FluidCadServer,
   dispatcher: FeatureEditDispatcher,
 ): Router {
-  const router = Router();
+  const router = new Router();
   const prepareSides = makeSidePreparer(fluidCadServer, dispatcher);
 
   router.post('/assembly-replicate', async (req, res) => {

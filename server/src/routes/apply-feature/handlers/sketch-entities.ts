@@ -1,6 +1,6 @@
 // POST /apply-feature, sketch-edge picks: fillet, offset, text, in-sketch copy and mirror inside a sketch body.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   extractNumericParams,
   makeProducerNamer,
@@ -29,7 +29,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // Sketch-edge picks (2D branch): 1 shapeId = 1 sketch edge, no sub refs.
 // Synthesis resolves them through the sketch edge index and the emitted
 // statement lands inside the sketch body via the same edit-spec transform.
-export async function handleSketchEntities(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleSketchEntities(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, feature, value, preview, selectorOverride, newVariables } = ctx;
   const sketchPicks = validateSketchPicks(req.body.sketchEntities);
   if (!sketchPicks) {

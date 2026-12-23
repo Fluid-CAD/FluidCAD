@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from 'express';
+import { Router, type RouteRequest, type RouteResponse } from '../http/router.ts';
 import { HubBridge } from '../hub/hub-bridge.ts';
 import {
   PublishRefusal,
@@ -90,7 +90,7 @@ export type PublishRefusalResponse = { error: string; code: string; details?: un
  * site can't publish, withdraw or bump without CORS letting it.
  */
 export function createPublishRouter(options: PublishRouterOptions): Router {
-  const router = Router();
+  const router = new Router();
   const bridge = new HubBridge({
     project: options.projectPath || null,
     engineVersion: options.engineVersion,
@@ -207,7 +207,7 @@ class PublishRoutes {
   static readonly CLIENT: HubClientKind = 'app';
 
   /** A JSON body on every POST: a page on another site can't publish without CORS letting it. */
-  static jsonBody(req: Request, res: Response): boolean {
+  static jsonBody(req: RouteRequest, res: RouteResponse): boolean {
     if (req.is('application/json')) {
       return true;
     }
@@ -233,13 +233,13 @@ class PublishRoutes {
     return { notes: (notes as string | null | undefined) ?? null, dryRun: dryRun === true };
   }
 
-  static answer(res: Response, body: unknown): void {
+  static answer(res: RouteResponse, body: unknown): void {
     res.setHeader('Cache-Control', 'no-store');
     res.json(body);
   }
 
   /** The status and withdraw routes outside a package project: the pack's own codes, so the dialog reads one rule. */
-  static notAPackage(res: Response, problem: string | null): void {
+  static notAPackage(res: RouteResponse, problem: string | null): void {
     const body: PublishRefusalResponse = problem
       ? { error: `${problem} Fix it, then try again.`, code: 'bad-config' }
       : { error: PackageAuthoring.NOT_A_PACKAGE, code: 'not-a-package' };
@@ -248,7 +248,7 @@ class PublishRoutes {
   }
 
   /** `{ error, code, details? }` with the status the refusal calls for ({@link PublishRefusal}). */
-  static refuse(res: Response, err: unknown, bridge: HubBridge): void {
+  static refuse(res: RouteResponse, err: unknown, bridge: HubBridge): void {
     if (res.headersSent || res.destroyed) {
       return;
     }

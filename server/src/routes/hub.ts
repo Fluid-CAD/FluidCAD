@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from 'express';
+import { Router, type RouteRequest, type RouteResponse } from '../http/router.ts';
 import { loadPreferences } from '../preferences.ts';
 import { PackageArchiveError } from '../packages/package-archive.ts';
 import { PackageInstallError } from '../packages/package-installer.ts';
@@ -106,7 +106,7 @@ export type HubRouterOptions = {
  * refusals keep their status and code (a 400 keeps its sentence).
  */
 export function createHubRouter(options: HubRouterOptions): Router {
-  const router = Router();
+  const router = new Router();
   const project = options.projectPath || null;
   const bridge = new HubBridge({
     project,
@@ -297,13 +297,13 @@ export function createHubRouter(options: HubRouterOptions): Router {
 
 /** What the routes share: the raw query, a wildcard's segments, files, the install target, aborts. */
 class HubRoutes {
-  /** The query string as sent: repeated keys stay repeated, whatever Express's query parser does. */
-  static params(req: Request): URLSearchParams {
+  /** The query string as sent: repeated keys stay repeated, whatever the router's query parser does. */
+  static params(req: RouteRequest): URLSearchParams {
     const at = req.originalUrl.indexOf('?');
     return new URLSearchParams(at === -1 ? '' : req.originalUrl.slice(at + 1));
   }
 
-  /** `*path`: Express 5 hands the segments as an array. */
+  /** `*path`: the segments come as an array. */
   static rest(value: unknown): string {
     return Array.isArray(value) ? value.join('/') : String(value ?? '');
   }
@@ -315,7 +315,7 @@ class HubRoutes {
    * (`FLUIDCAD_HUB_URL`) must not leave the browser holding another hub's
    * bytes under the same path.
    */
-  static sendFile(res: Response, file: HubProxiedFile): void {
+  static sendFile(res: RouteResponse, file: HubProxiedFile): void {
     res.setHeader('Content-Type', file.contentType);
     res.setHeader('Content-Security-Policy', file.headers['content-security-policy'] ?? "default-src 'none'; style-src 'unsafe-inline'; sandbox");
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -332,7 +332,7 @@ class HubRoutes {
   }
 
   /** Aborted when the page goes away before the answer (a stale search, a closed window): the hub request stops too. */
-  static abortOnClose(res: Response): AbortController {
+  static abortOnClose(res: RouteResponse): AbortController {
     const controller = new AbortController();
     res.on('close', () => {
       if (!res.writableEnded) {
@@ -371,7 +371,7 @@ class HubRefusal {
     'unexpected-response': 502,
   };
 
-  static send(res: Response, err: unknown, bridge: HubBridge): void {
+  static send(res: RouteResponse, err: unknown, bridge: HubBridge): void {
     if (res.headersSent || res.destroyed) {
       return;
     }

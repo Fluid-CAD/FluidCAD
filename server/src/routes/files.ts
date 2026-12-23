@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { Router, type Response } from 'express';
+import { Router, type RouteResponse } from '../http/router.ts';
 import { listProjectFiles, classifyFile } from '../files/file-tree.ts';
 import { isDocumentFile, newFileContent } from '../file-kind.ts';
 import { FileKinds } from '../file-kinds.ts';
@@ -151,7 +151,7 @@ function subjectFile(projectPath: string, relPath: string): ProjectFile | null {
 }
 
 /** Answers a thrown `ProjectPathError` with 403 and anything else with 500. */
-function respondToError(res: Response, err: unknown): void {
+function respondToError(res: RouteResponse, err: unknown): void {
   if (err instanceof ProjectPathError) {
     res.status(403).json({ error: err.message });
     return;
@@ -178,7 +178,7 @@ function resolveWritableFile(projectPath: string, requested: unknown): ProjectFi
 }
 
 export function createFilesRouter(deps: FilesRouterDeps): Router {
-  const router = Router();
+  const router = new Router();
   const { projectPath } = deps;
 
   router.get('/files/tree', (_req, res) => {

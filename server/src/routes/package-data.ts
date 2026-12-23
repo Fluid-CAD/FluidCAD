@@ -1,4 +1,4 @@
-import { Router, type Response } from 'express';
+import { Router, type RouteResponse } from '../http/router.ts';
 import { PackageData, PackageDataError } from '../packages/package-data.ts';
 import { PackageName } from '../packages/package-name.ts';
 
@@ -33,7 +33,7 @@ export interface PackageDataRouterDeps {
  * sentence is written to be shown to the person as it is.
  */
 export function createPackageDataRouter(deps: PackageDataRouterDeps): Router {
-  const router = Router();
+  const router = new Router();
   const project = deps.projectPath || null;
 
   router.get('/package-data/list', (req, res) => {
@@ -93,7 +93,7 @@ export class PackageDataRoutes {
   private static readonly BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
   /** Answer with what `run` returns, or with its refusal. */
-  static answer(res: Response, run: () => unknown): void {
+  static answer(res: RouteResponse, run: () => unknown): void {
     try {
       res.json(run());
     } catch (err) {

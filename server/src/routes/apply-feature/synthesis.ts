@@ -1,6 +1,6 @@
 // Selector synthesis helpers: pick synthesizers, producer merging and variable allocation.
 
-import type { Response } from 'express';
+import type { RouteResponse } from '../../http/router.ts';
 import type { FluidCadServer } from '../../fluidcad-server/index.ts';
 import {
   extractNumericParams,
@@ -99,7 +99,7 @@ export type FoldedSynthesis = {
  * answers what it folded, or null after refusing with a response.
  */
 export function makeSelectorSynthesizer(deps: {
-  res: Response;
+  res: RouteResponse;
   fluidCadServer: FluidCadServer;
   code: string | null;
   /** The statement's file when the arm knows it before any synthesis; null lets the first answer it. */
@@ -191,7 +191,7 @@ export function makeSelectorSynthesizer(deps: {
  * refusing with a response.
  */
 export function makePickSynthesizer(deps: {
-  res: Response;
+  res: RouteResponse;
   fluidCadServer: FluidCadServer;
   code: string | null;
   filePath: string;

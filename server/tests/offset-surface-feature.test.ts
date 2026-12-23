@@ -12,7 +12,7 @@
 // over a project.
 
 import { describe, it, expect, beforeEach, beforeAll, afterAll, vi } from 'vitest';
-import express from 'express';
+import express from './fixtures/express.ts';
 import fs from 'fs';
 import http from 'http';
 import os from 'os';

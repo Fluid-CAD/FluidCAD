@@ -1,5 +1,5 @@
 import path from 'path';
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { ScratchBuildRefusal, ScratchBuildStore, type FluidCadServer, type ScratchBuildRequest } from '../fluidcad-server/index.ts';
 import { resolveProjectFile, ProjectPathError } from '../files/project-paths.ts';
 import { detectKind } from '../file-kind.ts';
@@ -133,7 +133,7 @@ export class ScratchBuildRequests {
  * `ScratchBuildStore`): build it again.
  */
 export function createScratchBuildRouter(fluidCadServer: FluidCadServer, projectPath: string): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/scratch-build', async (req, res) => {
     let request: ReturnType<typeof ScratchBuildRequests.parse>;

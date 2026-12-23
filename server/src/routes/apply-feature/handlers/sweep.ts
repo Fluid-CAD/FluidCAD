@@ -1,6 +1,6 @@
 // POST /apply-feature, the sweep create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderCreatedSweep,
   type ApplyFeatureEditSpec,
@@ -19,7 +19,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // sketch statement, or, for a surface, curves: sketches and curves bound by
 // their statements, entities of a sketch, and picked edges synthesized into
 // their selectors, through the curve operand layer.
-export async function handleSweep(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleSweep(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateSweep(req.body);
   if ('error' in request) {

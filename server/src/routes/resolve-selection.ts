@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { readFile } from 'fs/promises';
 import type { FluidCadServer, SelectionSynthesisOptions } from '../fluidcad-server/index.ts';
 import type { SynthesizedProducer, SynthesizedSelection } from '../../../lib/dist/index.js';
@@ -31,7 +31,7 @@ export function createResolveSelectionRouter(
   fluidCadServer: FluidCadServer,
   callees: FeatureCalleeSource = FeatureCallees.BUILT_IN_SOURCE,
 ): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/resolve-selection', async (req, res) => {
     const { expression, picks, scope, before } = req.body ?? {};

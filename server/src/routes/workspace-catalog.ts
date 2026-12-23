@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { WORKSPACE_API_VERSION } from '../../../lib/dist/sdk/version.js';
 import { ImageAssets } from '../files/image-assets.ts';
 import { WorkspaceCatalog } from '../packages/workspace-catalog.ts';
@@ -10,7 +10,7 @@ import { WorkspaceCatalog } from '../packages/workspace-catalog.ts';
  * those declarations name.
  */
 export function createWorkspaceCatalogRouter(projectPath: string): Router {
-  const router = Router();
+  const router = new Router();
   const project = projectPath || null;
 
   // `api`: the workspace API this engine speaks (`WORKSPACE_API_VERSION`), the

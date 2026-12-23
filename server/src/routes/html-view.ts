@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { Router, type Request, type Response } from 'express';
+import { Router, type RouteRequest, type RouteResponse } from '../http/router.ts';
 import { HtmlDocuments } from '../html-view/html-document.ts';
 import { HtmlViewError, HtmlViews, type HtmlViewReport, type HtmlViewSource } from '../html-view/html-views.ts';
 import { resolveProjectFile, ProjectPathError, type ProjectFile } from '../files/project-paths.ts';
@@ -64,14 +64,14 @@ export type HtmlViewRouterDeps = {
  * project confinement every file route uses.
  */
 export function createHtmlViewRouter(deps: HtmlViewRouterDeps): Router {
-  const router = Router();
+  const router = new Router();
   const { projectPath, views } = deps;
   const waitMs = deps.reportWaitMs ?? HTML_VIEW_REPORT_WAIT_MS;
   const graceMs = deps.reportGraceMs ?? HTML_VIEW_ERROR_GRACE_MS;
   const network = () => (deps.network ? deps.network() : readHtmlViewNetwork(projectPath));
 
   /** The isolation headers of an answer about view `id` (null: no view, so no files to lend). */
-  const isolate = (req: Request, res: Response, id: string | null) => {
+  const isolate = (req: RouteRequest, res: RouteResponse, id: string | null) => {
     const [base = null, ...sources] = id === null ? [] : HtmlViewRoutes.filesSources(req, id);
     for (const [name, value] of Object.entries(HtmlDocuments.headers(base, { network: network(), sources }))) {
       res.setHeader(name, value);
@@ -322,7 +322,7 @@ export class HtmlViewRoutes {
   }
 
   /** A file view's document, read now, the bridge first in it. */
-  static async sendDocument(res: Response, document: { absPath: string; relPath: string }): Promise<void> {
+  static async sendDocument(res: RouteResponse, document: { absPath: string; relPath: string }): Promise<void> {
     const stat = await HtmlViewRoutes.statFile(document);
     if (stat.size > MAX_FILE_DOCUMENT_BYTES) {
       throw new HtmlViewError(413, `${document.relPath} is ${stat.size} bytes; a view's document is at most ${MAX_FILE_DOCUMENT_BYTES}.`, 'too-large');
@@ -350,7 +350,7 @@ export class HtmlViewRoutes {
    * and a port): the page is then lent no files rather than a policy the
    * Host could rewrite.
    */
-  static filesSources(req: Request, id: string): string[] {
+  static filesSources(req: RouteRequest, id: string): string[] {
     return PublicBases.of(req).map(base => `${base}${req.baseUrl}/html-view/${id}/files/`);
   }
 
@@ -359,7 +359,7 @@ export class HtmlViewRoutes {
    * proxy's prefix, which the page resolves against whichever origin it was
    * loaded from; served directly, absolute when the Host allows, else the path.
    */
-  static documentUrl(req: Request, id: string): string {
+  static documentUrl(req: RouteRequest, id: string): string {
     const pathname = `${req.baseUrl}/html-view/${id}/`;
     if (PublicBases.announced(req.headers).length > 0) {
       return `${PublicBases.pathPrefix(req.headers)}${pathname}`;
@@ -374,7 +374,7 @@ export class HtmlViewRoutes {
   }
 
   /** Answer a refusal: its status and sentence, a confinement as 403, anything else 500. */
-  static refuse(res: Response, err: unknown): void {
+  static refuse(res: RouteResponse, err: unknown): void {
     if (err instanceof HtmlViewError) {
       res.status(err.status).json({ error: err.message, code: err.code });
       return;

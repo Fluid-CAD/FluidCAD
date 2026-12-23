@@ -1,4 +1,4 @@
-import { Router, type Response } from 'express';
+import { Router, type RouteResponse } from '../http/router.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import type { FeatureEditDispatcher } from '../edit-dispatch.ts';
 import type { ApplyFeatureEditSpec } from '../apply-feature-edit/index.ts';
@@ -60,12 +60,12 @@ export function createPropertyEditsRouter(
   dispatcher: FeatureEditDispatcher,
   projectPath = '',
 ): Router {
-  const router = Router();
+  const router = new Router();
   // A rename or delete reaches every file that reads the property through
   // `.properties.<name>`, sent ahead of the declaring file's own edit.
   const refactor = new DeclarationRefactor(fluidCadServer, projectPath, dispatcher);
 
-  async function dispatchPropertyEdit(res: Response, propertyEdit: PropertyEditSpec, declaringFile?: string): Promise<void> {
+  async function dispatchPropertyEdit(res: RouteResponse, propertyEdit: PropertyEditSpec, declaringFile?: string): Promise<void> {
     // The edit follows the declaration's file, not the file on screen; a
     // new declaration has no home yet and lands in the chosen part's file.
     const filePath = declaringFile || fluidCadServer.getCurrentFileName();

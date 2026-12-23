@@ -17,6 +17,16 @@
  * hub-specific concerns OUT of this file and out of the public repo.
  */
 
+import { expressFactory } from './http/express.ts';
+import * as health from './routes/health.ts';
+import * as hitTest from './routes/hit-test.ts';
+import * as interfere from './routes/interfere.ts';
+import * as preferences from './routes/preferences.ts';
+import * as resolveSelection from './routes/resolve-selection.ts';
+import * as scene from './routes/scene.ts';
+import * as screenshot from './routes/screenshot.ts';
+import * as validate from './routes/validate.ts';
+
 // --- Engine -----------------------------------------------------------------
 export { FluidCadServer } from './fluidcad-server/index.ts';
 export type {
@@ -55,18 +65,21 @@ export type { ServerCore, UIClient } from './server-core.ts';
 // (params, timeline, sketch-edits, editor, render, lint, export, pack) are
 // intentionally NOT exported — a read-only host should not be able to reach
 // for them by accident.
-export { createHealthRouter } from './routes/health.ts';
+// They make Express routers, to mount on the host's own Express app.
+export const createHealthRouter = expressFactory(health.createHealthRouter);
 export type { HealthInfo } from './routes/health.ts';
-export { createSceneRouter } from './routes/scene.ts';
+export const createSceneRouter = expressFactory(scene.createSceneRouter);
 export type { CameraStateGetter } from './routes/scene.ts';
-export { createHitTestRouter } from './routes/hit-test.ts';
-export { createResolveSelectionRouter } from './routes/resolve-selection.ts';
-export { createValidateRouter, ValidateRequests } from './routes/validate.ts';
-export { createInterfereRouter, InterfereRequests } from './routes/interfere.ts';
-export { createScreenshotRouter } from './routes/screenshot.ts';
+export const createHitTestRouter = expressFactory(hitTest.createHitTestRouter);
+export const createResolveSelectionRouter = expressFactory(resolveSelection.createResolveSelectionRouter);
+export const createValidateRouter = expressFactory(validate.createValidateRouter);
+export { ValidateRequests } from './routes/validate.ts';
+export const createInterfereRouter = expressFactory(interfere.createInterfereRouter);
+export { InterfereRequests } from './routes/interfere.ts';
+export const createScreenshotRouter = expressFactory(screenshot.createScreenshotRouter);
 export { ScreenshotRequests } from './routes/screenshot-overlays.ts';
 export type { ScreenshotOverlayOptions, ScreenshotSelectionResolver } from './routes/screenshot-overlays.ts';
-export { createPreferencesRouter } from './routes/preferences.ts';
+export const createPreferencesRouter = expressFactory(preferences.createPreferencesRouter);
 
 // --- Wire protocol (types only) --------------------------------------------
 export type * from './ws-protocol.ts';

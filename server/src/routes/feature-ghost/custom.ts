@@ -1,6 +1,6 @@
 // A custom feature's ghost: the dialog's values and picks, checked against the feature's metadata.
 
-import type { Response } from 'express';
+import type { RouteResponse } from '../../http/router.ts';
 import type { FeatureMetaSnapshot, ParamSpecSnapshot } from '../../../../lib/dist/index.js';
 import { TypedInKinds, type TypedInKind, type TypedInSpec } from '../../apply-feature-edit/index.ts';
 import type { FeatureCatalogEntry } from '../../feature-catalog/catalog.ts';
@@ -55,7 +55,7 @@ export class CustomGhostRoute {
 
   static async handle(
     body: CustomGhostBody,
-    res: Response,
+    res: RouteResponse,
     fluidCadServer: FluidCadServer,
     catalog: GhostFeatureCatalog | undefined,
   ): Promise<void> {

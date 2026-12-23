@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import type { AddressInfo } from 'net';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
 import { LocalSceneHost } from '../../src/host/local-scene-host.ts';

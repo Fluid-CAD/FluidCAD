@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { EngineHealth } from '../engine-health.ts';
 
 export type EngineRouterOptions = {
@@ -22,7 +22,7 @@ export type EngineRouterOptions = {
  * restart instead.
  */
 export function createEngineRouter(health: EngineHealth, options: EngineRouterOptions): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/engine/restart', (_req, res) => {
     const exitCode = health.restartExitCode;

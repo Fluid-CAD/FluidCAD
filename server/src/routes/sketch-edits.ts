@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { describeOcException } from '../../../lib/dist/index.js';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import {
@@ -97,7 +97,7 @@ export function createSketchEditsRouter(
   dispatcher?: FeatureEditDispatcher,
   globals?: GlobalParamCatalog,
 ): Router {
-  const router = Router();
+  const router = new Router();
 
   /** The project parameters an expression field offers in the current file (§2.8), or none without a catalog. */
   const scopeGlobals = async (): Promise<ScopeGlobals | undefined> => {

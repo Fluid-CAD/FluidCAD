@@ -7,6 +7,8 @@ import { CompileErrors } from './fluidcad-server/compile-errors.ts';
 import { AssemblyPreviews } from './assembly-preview/assembly-previews.ts';
 import { createAssemblyPreviewRouter } from './routes/assembly-preview.ts';
 import type { SceneRenderedData } from './fluidcad-server/index.ts';
+import { Router } from './http/router.ts';
+import { toExpress } from './http/express.ts';
 import { createServerCore } from './server-core.ts';
 import { MeshesRoute } from './routes/meshes.ts';
 import { createHostGuard, createHostGuardVerifyClient } from './host-guard.ts';
@@ -334,7 +336,9 @@ const globalParamsDeps: GlobalParamsRouterDeps = {
   onChanged: noteParamsFileChange,
 };
 
-app.use('/api', createHealthRouter({
+// Every router of `/api/`, in the order they are asked.
+const api = new Router();
+api.use(createHealthRouter({
   version: PACKAGE_VERSION,
   projectPath: PROJECT_PATH,
   startedAt: STARTED_AT,
@@ -342,27 +346,27 @@ app.use('/api', createHealthRouter({
   unit: PROJECT_CONFIG.unit,
   readUnit: projectUnitNow,
 }));
-app.use('/api', createPropertiesRouter(fluidCadServer));
-app.use('/api', createParamsRouter(fluidCadServer, sendToHost, broadcastToUI, editDispatcher, core.awaitLatestSceneApplied, PROJECT_PATH, globalParamsDeps));
-app.use('/api', createConfigurationsRouter(fluidCadServer, sendToHost, broadcastToUI, editDispatcher));
-app.use('/api', createPropertyEditsRouter(fluidCadServer, editDispatcher, PROJECT_PATH));
-app.use('/api', createHitTestRouter(fluidCadServer));
-app.use('/api', createMeasureRouter(fluidCadServer));
-app.use('/api', createResolveSelectionRouter(fluidCadServer, featureCatalog));
-app.use('/api', createValidateRouter(fluidCadServer));
-app.use('/api', createInterfereRouter(fluidCadServer));
-app.use('/api', createTimelineRouter(fluidCadServer, sendToHost, broadcastToUI, {
+api.use(createPropertiesRouter(fluidCadServer));
+api.use(createParamsRouter(fluidCadServer, sendToHost, broadcastToUI, editDispatcher, core.awaitLatestSceneApplied, PROJECT_PATH, globalParamsDeps));
+api.use(createConfigurationsRouter(fluidCadServer, sendToHost, broadcastToUI, editDispatcher));
+api.use(createPropertyEditsRouter(fluidCadServer, editDispatcher, PROJECT_PATH));
+api.use(createHitTestRouter(fluidCadServer));
+api.use(createMeasureRouter(fluidCadServer));
+api.use(createResolveSelectionRouter(fluidCadServer, featureCatalog));
+api.use(createValidateRouter(fluidCadServer));
+api.use(createInterfereRouter(fluidCadServer));
+api.use(createTimelineRouter(fluidCadServer, sendToHost, broadcastToUI, {
   dispatcher: editDispatcher, projectPath: PROJECT_PATH, callees: featureCatalog, renderVersion: () => renderVersion,
 }));
-app.use('/api', createSketchEditsRouter(fluidCadServer, sendToHost, PROJECT_PATH, editDispatcher, globalParamCatalog));
-app.use('/api', createApplyFeatureRouter(fluidCadServer, sendToHost, {
+api.use(createSketchEditsRouter(fluidCadServer, sendToHost, PROJECT_PATH, editDispatcher, globalParamCatalog));
+api.use(createApplyFeatureRouter(fluidCadServer, sendToHost, {
   dispatcher: editDispatcher, callees: sceneCallees, catalog: featureCatalog, globals: globalParamCatalog,
 }));
-app.use('/api', createExportRouter(fluidCadServer, PROJECT_PATH));
-app.use('/api', createFlatPatternRouter(fluidCadServer, PROJECT_PATH));
-app.use('/api', createQueryRouter(fluidCadServer));
-app.use('/api', createShareRouter(fluidCadServer, PROJECT_PATH, PACKAGE_VERSION));
-app.use('/api', createScreenshotRouter(
+api.use(createExportRouter(fluidCadServer, PROJECT_PATH));
+api.use(createFlatPatternRouter(fluidCadServer, PROJECT_PATH));
+api.use(createQueryRouter(fluidCadServer));
+api.use(createShareRouter(fluidCadServer, PROJECT_PATH, PACKAGE_VERSION));
+api.use(createScreenshotRouter(
   requestScreenshot,
   request => fluidCadServer.resolveSelection(request),
   () => fluidCadServer.getSceneTargetIds(),
@@ -373,15 +377,15 @@ app.use('/api', createScreenshotRouter(
     () => core.awaitLatestSceneApplied(UI_APPLY_WAIT_MS),
   ),
 ));
-app.use('/api', createPreferencesRouter((prefs) => setMaxWorkers(prefs.maxWorkers)));
-app.use('/api', createSceneRouter(fluidCadServer, getLastCameraState, async () =>
+api.use(createPreferencesRouter((prefs) => setMaxWorkers(prefs.maxWorkers)));
+api.use(createSceneRouter(fluidCadServer, getLastCameraState, async () =>
   (await globalParamCatalog.list()).map(({ name, label, value, relPath }) => ({ name, label, value, file: relPath }))));
-app.use('/api', createEditorRouter(dirtyBufferState, editDispatcher));
-app.use('/api', createRenderRouter((fileName, code, options) => runLiveRender(fileName, code, options), core.awaitLatestSceneApplied));
-app.use('/api', createLintRouter({ projectUnit: projectUnitNow, globals: () => globalParamCatalog.list() }));
-app.use('/api', createTextRouter(fluidCadServer));
-app.use('/api', createFeatureGhostRouter(fluidCadServer, { catalog: featureCatalog, globals: globalParamCatalog }));
-app.use('/api', createFilesRouter({
+api.use(createEditorRouter(dirtyBufferState, editDispatcher));
+api.use(createRenderRouter((fileName, code, options) => runLiveRender(fileName, code, options), core.awaitLatestSceneApplied));
+api.use(createLintRouter({ projectUnit: projectUnitNow, globals: () => globalParamCatalog.list() }));
+api.use(createTextRouter(fluidCadServer));
+api.use(createFeatureGhostRouter(fluidCadServer, { catalog: featureCatalog, globals: globalParamCatalog }));
+api.use(createFilesRouter({
   projectPath: PROJECT_PATH,
   openFile: (absPath) => processFile(absPath),
   closeFile: (absPath) => closeFile(absPath),
@@ -391,34 +395,34 @@ app.use('/api', createFilesRouter({
 // The packages' kinds of document are brought up to date before the page
 // reads the kinds: a pin another process wrote, or a package installed into
 // the library, is seen then.
-app.use('/api', createFileKindsRouter({
+api.use(createFileKindsRouter({
   sync: () => projectPackagesChanged(),
   refused: () => PackageFileKinds.refused(),
 }));
-app.use('/api', createEngineTypesRouter(PACKAGE_VERSION));
-app.use('/api', createEngineRouter(engineHealth, {
+api.use(createEngineTypesRouter(PACKAGE_VERSION));
+api.use(createEngineRouter(engineHealth, {
   exit: (code) => {
     cleanupDiscovery();
     process.exit(code);
   },
 }));
-app.use('/api', createProjectStateRouter(PROJECT_PATH));
-app.use('/api', createUnitRouter({
+api.use(createProjectStateRouter(PROJECT_PATH));
+api.use(createUnitRouter({
   projectPath: PROJECT_PATH,
   fluidCadServer,
   sendToExtension: sendToHost,
   broadcastToUI,
 }));
-app.use('/api', createPackRouter(fluidCadServer, PROJECT_PATH, PACKAGE_VERSION));
-app.use('/api', createPublishRouter({ projectPath: PROJECT_PATH, engineVersion: PACKAGE_VERSION, engine: fluidCadServer }));
-app.use('/api', createPackagesRouter({
+api.use(createPackRouter(fluidCadServer, PROJECT_PATH, PACKAGE_VERSION));
+api.use(createPublishRouter({ projectPath: PROJECT_PATH, engineVersion: PACKAGE_VERSION, engine: fluidCadServer }));
+api.use(createPackagesRouter({
   projectPath: PROJECT_PATH,
   releases: new HubReleases({ engineVersion: PACKAGE_VERSION }),
   // A package installed, copied or removed: the packages' kinds of document,
   // providers and outputs follow.
   onChanged: () => projectPackagesChanged(),
 }));
-app.use('/api', createHubRouter({
+api.use(createHubRouter({
   projectPath: PROJECT_PATH,
   engineVersion: PACKAGE_VERSION,
   // An agent installed or pinned a package (`POST /api/hub/install`). The
@@ -438,21 +442,22 @@ app.use('/api', createHubRouter({
     broadcastToUI({ type: 'features-changed', absPath: config });
   },
 }));
-app.use('/api', createHostActionsRouter({ send: sendToHost, hasHost: () => hosts.effectiveCapabilities() !== null }));
-app.use('/api', createPartCatalogRouter(fluidCadServer, PROJECT_PATH, editDispatcher));
-app.use('/api', createScratchBuildRouter(fluidCadServer, PROJECT_PATH));
+api.use(createHostActionsRouter({ send: sendToHost, hasHost: () => hosts.effectiveCapabilities() !== null }));
+api.use(createPartCatalogRouter(fluidCadServer, PROJECT_PATH, editDispatcher));
+api.use(createScratchBuildRouter(fluidCadServer, PROJECT_PATH));
 // The workspaces' off-screen builds: no model text, a store of their own, behind the user's renders.
-app.use('/api', createModelBuildsRouter(fluidCadServer, PROJECT_PATH));
-app.use('/api', createFeatureCatalogRouter(featureCatalog, PROJECT_PATH));
-app.use('/api', createWorkspaceCatalogRouter(PROJECT_PATH));
-app.use('/api', createGlobalParamsRouter(globalParamsDeps));
-app.use('/api', createInstancePoseRouter(fluidCadServer, editDispatcher, PROJECT_PATH));
-app.use('/api', createSectionRouter(fluidCadServer, editDispatcher));
-app.use('/api', createAssemblyMateRouter(fluidCadServer, editDispatcher, featureCatalog));
-app.use('/api', createAssemblyReplicateRouter(fluidCadServer, editDispatcher));
-app.use('/api', createAssemblyConnectorRouter(fluidCadServer, editDispatcher));
-app.use('/api', createAssemblyPreviewRouter(previews));
-// The in-app agent (agent/), loaded on its first request.
+api.use(createModelBuildsRouter(fluidCadServer, PROJECT_PATH));
+api.use(createFeatureCatalogRouter(featureCatalog, PROJECT_PATH));
+api.use(createWorkspaceCatalogRouter(PROJECT_PATH));
+api.use(createGlobalParamsRouter(globalParamsDeps));
+api.use(createInstancePoseRouter(fluidCadServer, editDispatcher, PROJECT_PATH));
+api.use(createSectionRouter(fluidCadServer, editDispatcher));
+api.use(createAssemblyMateRouter(fluidCadServer, editDispatcher, featureCatalog));
+api.use(createAssemblyReplicateRouter(fluidCadServer, editDispatcher));
+api.use(createAssemblyConnectorRouter(fluidCadServer, editDispatcher));
+api.use(createAssemblyPreviewRouter(previews));
+// The in-app agent (agent/), loaded on its first request. On the app itself:
+// it streams its events, so its routes are Express's own.
 app.use('/api', createAgentRoutes({
   projectPath: PROJECT_PATH,
   port: PORT,
@@ -474,7 +479,7 @@ app.use('/api', createAgentRoutes({
 // Page workspace beside the model, by an agent or from a project .html file,
 // each served isolated under /api/html-view/<id>/. Held in memory: a
 // restart forgets them.
-app.use('/api', createHtmlViewRouter({
+api.use(createHtmlViewRouter({
   projectPath: PROJECT_PATH,
   views: new HtmlViews(),
   broadcast: (msg) => broadcastToUI(msg),
@@ -483,22 +488,23 @@ app.use('/api', createHtmlViewRouter({
 // Print views (docs/workspace-improvements-plan.md, 3.3.1): a document a
 // workspace hands over to print, served alone so it prints alone, running
 // only the print script the server puts in it. Held in memory, briefly.
-app.use('/api', createPrintViewRouter({ views: new PrintViews() }));
+api.use(createPrintViewRouter({ views: new PrintViews() }));
 // The pages of package workspaces (docs/workspace-panels-plan.md, 2.11): a
 // package's ui/ folder, served isolated under /api/package-ui/ as an HTML
 // view is.
-app.use('/api', createPackageUiRouter(PROJECT_PATH));
+api.use(createPackageUiRouter(PROJECT_PATH));
 // The files packages keep of their own (docs/workspace-improvements-plan.md,
 // 3.1): `<project>/data/@scope/name/` and `~/.fluidcad/data/@scope/name/`.
-app.use('/api', createPackageDataRouter({
+api.use(createPackageDataRouter({
   projectPath: PROJECT_PATH,
   // The first write may have made the folder the watcher could not see.
   onWrite: () => {
     void packageDataWatcher.noteWrite();
   },
 }));
-app.use('/api', MeshesRoute.router(core.meshes));
-app.use('/api', PackageEditGuard.errorHandler());
+api.use(MeshesRoute.router(core.meshes));
+api.use(PackageEditGuard.errorHandler());
+app.use('/api', toExpress(api));
 
 /** How the open model's last render went, as the agent is told each turn (§7.2). */
 function agentRenderState(): AgentRenderState {

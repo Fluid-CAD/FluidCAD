@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import type { AddressInfo } from 'net';
 import { packPackage, type PackPackageResult } from '../../src/packages/package-builder.ts';
 import { PackageManifests } from '../../src/packages/package-manifests.ts';

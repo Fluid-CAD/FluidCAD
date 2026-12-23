@@ -1,6 +1,6 @@
 // POST /apply-feature, the projected curve create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   PROJECTED_CURVE_ROWS,
   renderProjectedCurveStatement,
@@ -19,7 +19,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // then its options: the mode, the direction (a literal, a statement bound to
 // its variable, or a picked edge or face synthesized into its selector) and
 // what is kept.
-export async function handleProjectedCurve(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleProjectedCurve(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const request = validateProjectedCurve(req.body);
   if ('error' in request) {
     res.status(400).json({ error: request.error });

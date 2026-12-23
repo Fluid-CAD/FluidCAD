@@ -1,6 +1,6 @@
 // POST /apply-feature, the translate create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderTranslateStatement,
   type TranslateEditOptions,
@@ -9,7 +9,7 @@ import { allocateProducerVars, makeProducerMerger } from '../synthesis.ts';
 import { validateTranslate } from '../validate/translate.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
 
-export async function handleTranslate(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleTranslate(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables } = ctx;
   const request = validateTranslate(req.body);
   if ('error' in request) {

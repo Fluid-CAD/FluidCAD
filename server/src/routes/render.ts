@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { CompileError } from '../ws-protocol.ts';
 import type { ObjectBuildError } from '../fluidcad-server/index.ts';
 import type { RenderChanges } from '../../../lib/dist/index.js';
@@ -89,7 +89,7 @@ export function createRenderRouter(
   runLiveRender: (fileName: string, code: string, options: LiveRenderOptions) => Promise<RenderOutcome>,
   awaitSceneApplied: (timeoutMs: number) => Promise<boolean> = async () => false,
 ): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/render', async (req, res) => {
     const { filePath, code, keepCurrent, changes, awaitUi, fitView } = req.body ?? {};

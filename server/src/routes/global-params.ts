@@ -1,4 +1,4 @@
-import { Router, type Response } from 'express';
+import { Router, type RouteResponse } from '../http/router.ts';
 import { isAbsolute, join } from 'path';
 import { coerceParamOverride } from '../../../lib/dist/index.js';
 import type { FeatureEditDispatcher } from '../edit-dispatch.ts';
@@ -46,7 +46,7 @@ export type GlobalParamsRouterDeps = {
 };
 
 export function createGlobalParamsRouter(deps: GlobalParamsRouterDeps): Router {
-  const router = Router();
+  const router = new Router();
 
   router.get('/global-params', async (_req, res) => {
     try {
@@ -210,7 +210,7 @@ export class GlobalParamEdits {
    * params-file template when it does not exist yet. `spec.name` is the
    * identifier; without one the label's camel-case is used.
    */
-  async add(res: Response, absPath: string, spec: ParamSpec): Promise<void> {
+  async add(res: RouteResponse, absPath: string, spec: ParamSpec): Promise<void> {
     let code = await this.refactor.readFile(absPath);
     let created = false;
     if (code === null) {
@@ -242,7 +242,7 @@ export class GlobalParamEdits {
    * reads (an aliased import keeps its local name). A changed label only
    * touches the literal — a global has no `insert()` overrides to follow.
    */
-  async update(res: Response, absPath: string, label: string, line: number | undefined, spec: ParamSpec): Promise<void> {
+  async update(res: RouteResponse, absPath: string, label: string, line: number | undefined, spec: ParamSpec): Promise<void> {
     const code = await this.refactor.readFile(absPath);
     if (code === null) {
       res.status(404).json({ success: false, reason: `could not read ${absPath}` });
@@ -284,7 +284,7 @@ export class GlobalParamEdits {
    * reads (a derived export). Refused before any file changes when the
    * value would not mean the same where it is read.
    */
-  async remove(res: Response, absPath: string, label: string, line: number | undefined): Promise<void> {
+  async remove(res: RouteResponse, absPath: string, label: string, line: number | undefined): Promise<void> {
     const code = await this.refactor.readFile(absPath);
     if (code === null) {
       res.status(404).json({ success: false, reason: `could not read ${absPath}` });
@@ -322,7 +322,7 @@ export class GlobalParamEdits {
    * the declaring file untouched, naming how many files already changed.
    */
   private async commit(
-    res: Response,
+    res: RouteResponse,
     declaringFile: string,
     consumers: ApplyFeatureEditSpec[],
     declaring: ApplyFeatureEditSpec,

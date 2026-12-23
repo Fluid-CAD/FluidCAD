@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import express from 'express';
+import express, { type RouteApp } from '../fixtures/express.ts';
 import http from 'http';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
 import { createValidateRouter, ValidateRequests } from '../../src/routes/validate.ts';
@@ -67,7 +67,7 @@ async function post(url: string, body: unknown): Promise<{ status: number; body:
   return { status: res.status, body: await res.json() };
 }
 
-async function listen(app: express.Express): Promise<{ server: http.Server; url: string }> {
+async function listen(app: RouteApp): Promise<{ server: http.Server; url: string }> {
   const created = http.createServer(app);
   await new Promise<void>((resolve) => {
     created.listen(0, '127.0.0.1', () => resolve());

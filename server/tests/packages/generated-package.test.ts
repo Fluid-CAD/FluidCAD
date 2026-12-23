@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'node:http';
 import { PackageBuildError, packPackage, type PackPackageResult } from '../../src/packages/package-builder.ts';
 import { PackageArchive, PackageArchiveError } from '../../src/packages/package-archive.ts';

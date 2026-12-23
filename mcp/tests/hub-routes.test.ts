@@ -9,7 +9,7 @@
 // see it in the project, read its doc page offline.
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from '../../server/tests/fixtures/express.ts';
 import fs from 'fs';
 import http from 'http';
 import net from 'net';

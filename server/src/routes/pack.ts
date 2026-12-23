@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import { PackageBuildError, packPackage, type PackWarning } from '../packages/package-builder.ts';
 import { PackageLayout, type PackageContents } from '../packages/package-manifest.ts';
@@ -43,7 +43,7 @@ export function createPackRouter(
   projectPath: string,
   fluidcadVersion: string,
 ): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/pack', async (req, res) => {
     const asJson = req.body?.format === 'json';

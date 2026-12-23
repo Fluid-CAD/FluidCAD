@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { basename } from 'path';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import type { FeatureEditDispatcher } from '../edit-dispatch.ts';
@@ -45,7 +45,7 @@ export function createAssemblyConnectorRouter(
   fluidCadServer: FluidCadServer,
   dispatcher: FeatureEditDispatcher,
 ): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/assembly-connector', async (req, res) => {
     const { filePath, create, edit, position, rotateXYZ, positionExprs, rotateExprs, newVariables } = req.body ?? {};

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import express from 'express';
+import express, { type RouteApp } from './fixtures/express.ts';
 import http from 'http';
 import { setupOC, render } from '../../lib/tests/setup.js';
 import { getSceneManager } from '../../lib/scene-manager.js';
@@ -167,7 +167,7 @@ describe('the engine after its kernel trapped', () => {
 });
 
 describe('POST /api/engine/restart', () => {
-  function listen(app: express.Express): Promise<{ server: http.Server; baseUrl: string }> {
+  function listen(app: RouteApp): Promise<{ server: http.Server; baseUrl: string }> {
     const created = http.createServer(app);
     return new Promise((resolve) => {
       created.listen(0, '127.0.0.1', () => {

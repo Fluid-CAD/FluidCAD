@@ -1,6 +1,6 @@
 // POST /apply-feature, the plane create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   extractNumericParams,
   renderPlaneBaseExprs,
@@ -19,7 +19,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // faces/edges, or existing plane features, mixed freely. Picks run
 // synthesis one at a time like loft profiles, so each base keeps its own
 // selector part.
-export async function handlePlane(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handlePlane(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const {
     fluidCadServer, dispatcher, foreignPicks, dispatchCrossFileCreates, foreignBody,
     preview, newVariables, activePartLoc, activePartFor,

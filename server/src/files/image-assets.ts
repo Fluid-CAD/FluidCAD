@@ -1,4 +1,4 @@
-import type { Response } from 'express';
+import type { RouteResponse } from '../http/router.ts';
 import { readFile } from 'fs/promises';
 import { extname } from 'path';
 
@@ -33,7 +33,7 @@ export class ImageAssets {
    * Answer `res` with the image at `file` (a path already checked by the
    * caller), or 415 with `notImage` when its extension is no image type.
    */
-  static async send(res: Response, file: string, notImage: string): Promise<void> {
+  static async send(res: RouteResponse, file: string, notImage: string): Promise<void> {
     const type = ImageAssets.typeOf(file);
     if (!type) {
       res.status(415).json({ error: notImage });

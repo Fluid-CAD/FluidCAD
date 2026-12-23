@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { lintFluidJs } from '../lint-fluid-js.ts';
 import { isParamsFile } from '../file-kind.ts';
 import { readDeclaredUnit } from '../file-unit.ts';
@@ -22,7 +22,7 @@ export type LintRouterDeps = {
  * Response:     `{ missing: MissingImport[], suggestion: string, diagnostics: LintDiagnostic[] }`
  */
 export function createLintRouter(deps: LintRouterDeps = {}): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/lint-fluid-js', async (req, res) => {
     const { code, filePath } = req.body ?? {};

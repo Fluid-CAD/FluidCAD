@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import { MeasureEntityResolver } from '../measure-entities.ts';
 import { SelectionRequests } from './selection-requests.ts';
@@ -27,7 +27,7 @@ export class PoseRequests {
 }
 
 export function createMeasureRouter(fluidCadServer: FluidCadServer): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/measure', (req, res) => {
     const entities = req.body?.entities;

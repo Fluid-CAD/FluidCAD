@@ -1,6 +1,6 @@
 // Solved-sketch editing endpoints: constraints, split, trim, fillet, delete, distance tangency, dimension label placement and solved insertion.
 
-import type { Router } from 'express';
+import type { Router } from '../../../http/router.ts';
 import type { ApplyFeatureEditSpec } from '../../../apply-feature-edit/index.ts';
 import { isExpressionText } from '../../../code-editor/index.ts';
 import {

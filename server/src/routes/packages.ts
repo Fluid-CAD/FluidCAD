@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { Router, type Response } from 'express';
+import { Router, type RouteResponse } from '../http/router.ts';
 import { ImageAssets } from '../files/image-assets.ts';
 import { loadPreferences } from '../preferences.ts';
 import { PackageArchive, PackageArchiveError } from '../packages/package-archive.ts';
@@ -79,7 +79,7 @@ export type PackagesRouterOptions = {
 export const MAX_PACKAGE_FILE_BYTES = 512 * 1024;
 
 export function createPackagesRouter(options: PackagesRouterOptions): Router {
-  const router = Router();
+  const router = new Router();
   const project = options.projectPath || null;
 
   router.post('/packages/install', async (req, res) => {
@@ -288,7 +288,7 @@ export function createPackagesRouter(options: PackagesRouterOptions): Router {
 
 /** How the package routes answer a refusal: 409 for what conflicts with what is there, 404 for a token that is gone, 400 otherwise. */
 class PackageRefusal {
-  static send(res: Response, err: unknown): void {
+  static send(res: RouteResponse, err: unknown): void {
     const status = PackageRefusal.status(err);
     if (status === null) {
       res.status(500).json({ error: (err as Error)?.message ?? String(err) });

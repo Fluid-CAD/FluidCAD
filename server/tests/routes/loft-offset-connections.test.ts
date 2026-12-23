@@ -2,7 +2,7 @@
 // index-based `o.edge(i)` reference through the same sketch-export rail as
 // named entities — hoisting the offset statement, exporting it, executing.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import { createApplyFeatureRouter } from '../../src/routes/apply-feature/index.ts';
 import { applyFeatureEdit } from '../../src/apply-feature-edit/index.ts';

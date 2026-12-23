@@ -1,4 +1,4 @@
-import { Router, type Response } from 'express';
+import { Router, type RouteResponse } from '../http/router.ts';
 import { sceneFactFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
 import { UI_APPLY_WAIT_MS } from './render.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
@@ -146,7 +146,7 @@ export function createParamsRouter(
   projectPath = '',
   globals?: GlobalParamsRouterDeps,
 ): Router {
-  const router = Router();
+  const router = new Router();
   // A rename or delete reaches every file that reads the declaration, not
   // just the one on screen: the refactor finds them across the project and
   // sends their edits ahead of the declaring file's.
@@ -161,7 +161,7 @@ export function createParamsRouter(
    * targets no params file; `'answered'` when it does but the request was
    * refused here (no globals support, a file outside the project).
    */
-  function globalTarget(res: Response, file: unknown): 'none' | 'answered' | { edits: GlobalParamEdits; absPath: string } {
+  function globalTarget(res: RouteResponse, file: unknown): 'none' | 'answered' | { edits: GlobalParamEdits; absPath: string } {
     if (!GlobalParamEdits.targets(file)) {
       return 'none';
     }
@@ -182,7 +182,7 @@ export function createParamsRouter(
    * Answers the request itself when there is no scene; a true return means the
    * caller still owns the response.
    */
-  async function recomputeAndBroadcast(res: Response): Promise<boolean> {
+  async function recomputeAndBroadcast(res: RouteResponse): Promise<boolean> {
     const data = await fluidCadServer.recomputeCurrentFile();
     if (!data) {
       res.status(404).json({ error: 'No active scene' });
@@ -221,7 +221,7 @@ export function createParamsRouter(
    * label-keyed override bookkeeping hangs off.
    */
   async function dispatchParamEdit(
-    res: Response,
+    res: RouteResponse,
     paramEdit: ParamEditSpec,
     declaringFile?: string,
   ): Promise<boolean> {

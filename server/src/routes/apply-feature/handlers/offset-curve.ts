@@ -1,6 +1,6 @@
 // POST /apply-feature, the offset curve create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import { OFFSET_CURVE_ROWS, renderOffsetCurveStatement } from '../../../apply-feature-edit/index.ts';
 import { createFromOperandRows } from '../operand-row-create.ts';
 import { validateOffsetCurve } from '../validate/offset-curve.ts';
@@ -11,7 +11,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // whole, bound to its variable, or edges of bodies) and a row of surface
 // picks (a surface whole, or faces of bodies), each row's edges or faces
 // synthesized together into selectors. It has no other option.
-export async function handleOffsetCurve(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleOffsetCurve(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const request = validateOffsetCurve(req.body);
   if ('error' in request) {
     res.status(400).json({ error: request.error });

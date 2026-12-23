@@ -27,6 +27,8 @@ export type HealthInfo = {
    * it wins over `unit`.
    */
   readUnit?: () => LengthUnit | null;
+  /** The engine's process, by which a client tells one run from the next; null where there is none. */
+  pid?: number | null;
 } & ({ projectPath: string } | { /** @deprecated The name of `projectPath` through 0.1.0. */ workspacePath: string });
 
 export function createHealthRouter(info: HealthInfo): Router {
@@ -43,7 +45,7 @@ export function createHealthRouter(info: HealthInfo): Router {
       startedAt: info.startedAt,
       enginePin: info.enginePin ?? null,
       unit: (info.readUnit ? info.readUnit() : info.unit) ?? null,
-      pid: process.pid,
+      pid: info.pid ?? null,
     });
   });
 

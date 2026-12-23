@@ -21,6 +21,7 @@ import type { Server } from 'http';
 import type { WebSocketServer } from 'ws';
 import { expressFactory } from './http/express.ts';
 import * as health from './routes/health.ts';
+import type { HealthInfo } from './routes/health.ts';
 import * as hitTest from './routes/hit-test.ts';
 import * as interfere from './routes/interfere.ts';
 import * as preferences from './routes/preferences.ts';
@@ -78,7 +79,7 @@ export type { Connection } from './connections.ts';
 // intentionally NOT exported — a read-only host should not be able to reach
 // for them by accident.
 // They make Express routers, to mount on the host's own Express app.
-export const createHealthRouter = expressFactory(health.createHealthRouter);
+export const createHealthRouter = expressFactory((info: HealthInfo) => health.createHealthRouter({ pid: process.pid, ...info }));
 export type { HealthInfo } from './routes/health.ts';
 export const createSceneRouter = expressFactory(scene.createSceneRouter);
 export type { CameraStateGetter } from './routes/scene.ts';

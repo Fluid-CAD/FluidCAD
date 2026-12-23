@@ -12,7 +12,7 @@ describe('the route factories of fluidcad/server/api', () => {
     try {
       const res = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/health`);
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({ version: '9.9.9' });
+      expect(await res.json()).toMatchObject({ version: '9.9.9', pid: process.pid });
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

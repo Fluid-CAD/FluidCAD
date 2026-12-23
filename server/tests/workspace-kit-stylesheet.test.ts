@@ -31,10 +31,10 @@ const RULES = [...CODE.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body
 describe('the workspace kit stylesheet', () => {
   it('is the kit\'s one file, found beside the server, and the one build:server copies into server/dist', () => {
     expect(WorkspaceKit.FILES).toEqual(['workspace-kit.css']);
-    expect(WorkspaceKit.file('workspace-kit.css')).not.toBeNull();
-    expect(fs.readFileSync(WorkspaceKit.file('workspace-kit.css')!, 'utf8')).toBe(SHEET);
-    expect(WorkspaceKit.file('workspace-kit.js')).toBeNull();
-    expect(WorkspaceKit.file('../html-document.ts')).toBeNull();
+    expect(WorkspaceKit.named('workspace-kit.css')).toBe('workspace-kit.css');
+    expect(WorkspaceKit.read('workspace-kit.css')).toBe(SHEET);
+    expect(WorkspaceKit.named('workspace-kit.js')).toBeNull();
+    expect(WorkspaceKit.named('../html-document.ts')).toBeNull();
     const pkg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../../package.json'), 'utf8'));
     expect(pkg.scripts['build:server']).toContain("'workspace-kit.css'");
   });

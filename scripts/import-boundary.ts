@@ -65,13 +65,14 @@ export class ImportBoundary {
     'server/src/packages/package-scaffold.ts',
     'server/src/packages/package-scratch.ts',
     'server/src/packages/package-type-links.ts',
+    'server/src/platform/node.ts',
     'server/src/routes/agent.ts',
     'server/src/routes/engine-types.ts',
     'server/src/web-socket-connections.ts',
   ]);
 
-  /** The file a browser build puts its own in place of: common code may import it, and it the Node layer. */
-  private static readonly REPLACED = 'lib/platform/default.ts';
+  /** The files a browser build puts its own in place of: common code may import them, and they the Node layer. */
+  private static readonly REPLACED = new Set(['lib/platform/default.ts', 'server/src/platform/default.ts']);
 
   private static readonly ALLOWED_MODULES = new Set(['path', 'node:path']);
 
@@ -84,7 +85,7 @@ export class ImportBoundary {
   static scan(): Violations {
     const found: Violations = {};
     for (const file of ImportBoundary.SOURCES.flatMap((dir) => ImportBoundary.sourcesIn(dir)).sort()) {
-      if (ImportBoundary.NODE_LAYER.has(file) || file === ImportBoundary.REPLACED) {
+      if (ImportBoundary.NODE_LAYER.has(file) || ImportBoundary.REPLACED.has(file)) {
         continue;
       }
       const used = ImportBoundary.violationsOf(file, fs.readFileSync(path.join(REPO_ROOT, file), 'utf8'));
@@ -153,7 +154,7 @@ export class ImportBoundary {
 
   /** The files of the Node layer that are gone, which the list must drop. */
   static missingNodeFiles(): string[] {
-    return [...ImportBoundary.NODE_LAYER, ImportBoundary.REPLACED].filter((file) => !fs.existsSync(path.join(REPO_ROOT, file)));
+    return [...ImportBoundary.NODE_LAYER, ...ImportBoundary.REPLACED].filter((file) => !fs.existsSync(path.join(REPO_ROOT, file)));
   }
 
   /** Whether `source` as written, types and all, names something forbidden: most files do not, and are read no further. */

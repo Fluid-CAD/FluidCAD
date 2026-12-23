@@ -3,26 +3,13 @@ import { platform } from '../../../lib/dist/platform/index.js';
 import { statOf } from '../files/stat-of.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { PackageArchive } from './package-archive.ts';
+import { PackageInstallError, type PackageInstallErrorCode } from './package-install-error.ts';
 import { PackageLayout, type PackageManifest } from './package-manifest.ts';
 import { PackageRoots, type PackageLocation, type PackageTarget } from './package-roots.ts';
 import { PackageScratch } from './package-scratch.ts';
 import { TreeHash } from './tree-hash.ts';
 
-export type PackageInstallErrorCode =
-  | 'unknown-token'
-  | 'conflict'
-  | 'not-a-package-folder'
-  | 'not-installed'
-  | 'which-version'
-  | 'copy-changed';
-
-/** A refusal of an install, copy or remove, worded for the user. */
-export class PackageInstallError extends Error {
-  constructor(readonly code: PackageInstallErrorCode, message: string) {
-    super(message);
-    this.name = 'PackageInstallError';
-  }
-}
+export { PackageInstallError, type PackageInstallErrorCode };
 
 /** `installed`: new; `unchanged`: the same tree was already there; `replaced`: another tree with the same version was. */
 export type PackageInstallStatus = 'installed' | 'unchanged' | 'replaced';

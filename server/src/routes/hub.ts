@@ -325,10 +325,9 @@ class HubRoutes {
     res.send(file.body);
   }
 
-  /** The "New packages go to" setting; the project only when one is open. */
+  /** The "New packages go to" setting, as far as it can be followed here. */
   static async preferredTarget(project: string | null): Promise<PackageTarget> {
-    const preferred = (await loadPreferences()).packageInstallTarget;
-    return preferred === 'project' && project ? 'project' : 'library';
+    return PackageRoots.targetFor((await loadPreferences()).packageInstallTarget, project);
   }
 
   /** Aborted when the page goes away before the answer (a stale search, a closed window): the hub request stops too. */

@@ -1,7 +1,7 @@
 import path from 'path';
 import { platform } from '../../../lib/dist/platform/index.js';
 import { SDK_VERSION } from '../../../lib/dist/sdk/version.js';
-import { ENGINE_PACKAGE_ROOT } from '../host/engine-resolution.ts';
+import { serverPlatform } from '../platform/index.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { readProjectConfig, type PackageDependencies } from '../project-config.ts';
 import { PackageIntegrity } from './package-integrity.ts';
@@ -112,7 +112,7 @@ export class PackageResolver {
 
   constructor(options: PackageResolverOptions = {}) {
     this.project = options.project ? PackageResolver.canonicalDirectory(options.project) : null;
-    this.engineVersion = options.engineVersion ?? PackageResolver.runningEngineVersion();
+    this.engineVersion = options.engineVersion ?? serverPlatform.engineVersion;
     this.sdkVersion = options.sdkVersion ?? SDK_VERSION;
   }
 
@@ -343,16 +343,6 @@ export class PackageResolver {
       }
     }
     return this.pins;
-  }
-
-  /** This engine's version, from its own `package.json`. */
-  private static runningEngineVersion(): string {
-    try {
-      const parsed = JSON.parse(platform.files.readText(path.join(ENGINE_PACKAGE_ROOT, 'package.json')));
-      return typeof parsed?.version === 'string' ? parsed.version : '0.0.0';
-    } catch {
-      return '0.0.0';
-    }
   }
 
   private static importerFile(importer: string): string {

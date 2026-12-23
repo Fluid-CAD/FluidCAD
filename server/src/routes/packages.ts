@@ -279,10 +279,9 @@ export function createPackagesRouter(options: PackagesRouterOptions): Router {
     }
   });
 
-  /** The "New packages go to" setting; the project only when one is open. */
+  /** The "New packages go to" setting, as far as it can be followed here. */
   async function preferredTarget(): Promise<PackageTarget> {
-    const preferred = (await loadPreferences()).packageInstallTarget;
-    return preferred === 'project' && project ? 'project' : 'library';
+    return PackageRoots.targetFor((await loadPreferences()).packageInstallTarget, project);
   }
 
   return router;

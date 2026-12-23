@@ -11543,7 +11543,7 @@ export type PackageProblem = { code: string; name: string; version: string | nul
 
 /** `GET /api/packages`. */
 export type PackagesOverview = {
-  library: { path: string; source: 'env' | 'preference' | 'default'; packages: InstalledPackage[] };
+  library: { path: string | null; source: 'env' | 'preference' | 'default'; packages: InstalledPackage[] };
   project: { path: string; packages: InstalledPackage[] } | null;
   pins: PinnedPackage[] | null;
   pinsProblem?: string;

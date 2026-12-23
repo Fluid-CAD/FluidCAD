@@ -45,6 +45,7 @@ export type PackageDataFile = {
  * - `bad-request` (400): no package name, no scope, or a body that is not what the route takes;
  * - `bad-path` (400): a path the rules refuse ({@link PackageData.checkPath});
  * - `no-project` (409): the project scope, on a server with no project;
+ * - `no-user-folder` (409): the user scope, in a browser, which keeps nothing for the user;
  * - `not-used` (403): a package the project does not use, or one that can't be used here;
  * - `outside` (403): a path, or the package's folder itself, that links lead outside;
  * - `not-found` (404), `not-a-file` (400), `not-a-folder` (400);
@@ -55,6 +56,7 @@ export type PackageDataErrorCode =
   | 'bad-request'
   | 'bad-path'
   | 'no-project'
+  | 'no-user-folder'
   | 'not-used'
   | 'no-permission'
   | 'outside'
@@ -210,11 +212,13 @@ export class PackageData {
 
   /**
    * The `data/` folder of `scope`: `<project>/data`, or `data` in the
-   * FluidCAD folder; null for the project scope with no project.
+   * FluidCAD folder; null for the project scope with no project, and for the
+   * user scope where nothing is kept for the user.
    */
   static dataDir(scope: PackageDataScope, projectPath: string | null): string | null {
     if (scope === 'user') {
-      return normalizePath(FluidcadHome.file(PackageData.DIR));
+      const home = FluidcadHome.find();
+      return home === null ? null : normalizePath(path.join(home, PackageData.DIR));
     }
     return projectPath ? normalizePath(path.join(path.resolve(projectPath), PackageData.DIR)) : null;
   }
@@ -223,7 +227,8 @@ export class PackageData {
    * The folder of package `packageName` in `scope`, absolute:
    * `<project>/data/@acme/nest`, or `~/.fluidcad/data/@acme/nest`. It need
    * not exist. Refused with no project for the project scope
-   * (`no-project`), and when links lead the folder outside the project, or
+   * (`no-project`), with no FluidCAD folder for the user's (`no-user-folder`),
+   * and when links lead the folder outside the project, or
    * outside the FluidCAD folder (`outside`).
    */
   static root(scope: PackageDataScope, projectPath: string | null, packageName: string): string {
@@ -233,7 +238,11 @@ export class PackageData {
     if (scope === 'project' && !projectPath) {
       throw new PackageDataError('This server has no project open, so a package has no project folder.', 'no-project', 409);
     }
-    const base = scope === 'user' ? FluidcadHome.dir() : path.resolve(projectPath!);
+    const home = FluidcadHome.find();
+    if (scope === 'user' && home === null) {
+      throw new PackageDataError("There is no folder of yours here, so a package keeps its files in the project's.", 'no-user-folder', 409);
+    }
+    const base = scope === 'user' ? home! : path.resolve(projectPath!);
     const root = path.join(base, PackageData.DIR, ...packageName.split('/'));
     if (!PackageData.isStrictlyInside(realpathOfDeepestExisting(root), realpathOfDeepestExisting(base))) {
       const where = scope === 'user' ? 'your FluidCAD folder' : 'the project';

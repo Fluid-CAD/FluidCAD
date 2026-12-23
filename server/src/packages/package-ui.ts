@@ -12,8 +12,8 @@ import { Semver } from './semver.ts';
 
 /** A file of a package's `ui/` that may be served. */
 export type PackageUiFile = {
-  /** The file on disk, links resolved, inside the package's `ui/`. */
-  file: string;
+  /** The file on disk, links resolved, inside the package's `ui/`; or the bytes of one FluidCAD lends the page (`WorkspaceKit`). */
+  file: string | Uint8Array;
   /** The package path, `ui/sheets.html`: what a refusal names. */
   packagePath: string;
   /** What it is served as. */
@@ -89,6 +89,9 @@ export class PackageUi {
    * read from the open file, so what is measured is what is sent.
    */
   static async read(found: PackageUiFile): Promise<Uint8Array | PackageUiRefusal> {
+    if (typeof found.file !== 'string') {
+      return found.file;
+    }
     try {
       // The path is a real one already; a link put in its place since is not followed.
       return await platform.files.readBytesLater(found.file, { followLinks: false, maxBytes: PackageLayout.UI_FILE_BYTES });
@@ -157,16 +160,16 @@ export class PackageUi {
    * build that lacks it.
    */
   private static kit(segments: readonly string[], packagePath: string): PackageUiFile | PackageUiRefusal {
-    const name = segments.length === 2 && segments[0] === WorkspaceKit.DIR ? segments[1] : null;
-    if (name === null || !WorkspaceKit.FILES.includes(name)) {
+    const name = segments.length === 2 && segments[0] === WorkspaceKit.DIR ? WorkspaceKit.named(segments[1]) : null;
+    if (name === null) {
       return { status: 404, code: 'not-found', error: `FluidCAD lends a workspace's page ${WorkspaceKit.FILES.map((file) => `${WorkspaceKit.DIR}/${file}`).join(', ')} and nothing else under ${WorkspaceKit.DIR}/.` };
     }
-    const file = WorkspaceKit.file(name);
+    const text = WorkspaceKit.read(name);
     const type = HtmlDocuments.fileType(name);
-    if (file === null || type === null) {
+    if (text === null || type === null) {
       return { status: 404, code: 'not-found', error: `This FluidCAD's build is missing ${WorkspaceKit.DIR}/${name}.` };
     }
-    return { file, packagePath, type, document: false };
+    return { file: new TextEncoder().encode(text), packagePath, type, document: false };
   }
 
   /** A refusal for a path that is not one of plain segments, else null. */

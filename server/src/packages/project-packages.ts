@@ -64,8 +64,12 @@ export type PackageIdentity = { name: string; version: string };
 
 /** The two roots and a project's pins, as `fluidcad packages` and `GET /api/packages` show them. */
 export type PackagesOverview = {
-  /** `source`: where the path comes from — `FLUIDCAD_PACKAGES`, the Settings preference, or the default. */
-  library: { path: string; source: 'env' | 'preference' | 'default'; packages: InstalledPackage[] };
+  /**
+   * `source`: where the path comes from — `FLUIDCAD_PACKAGES`, the Settings
+   * preference, or the default. `path` is null, and nothing is installed,
+   * where there is no library (a browser).
+   */
+  library: { path: string | null; source: 'env' | 'preference' | 'default'; packages: InstalledPackage[] };
   /** Null outside a project. */
   project: { path: string; packages: InstalledPackage[] } | null;
   /** Null outside a project. */
@@ -245,8 +249,9 @@ export class ProjectPackages {
   }
 
   static overview(project?: string | null): PackagesOverview {
+    const library = PackageRoots.libraryPath();
     const overview: PackagesOverview = {
-      library: { path: PackageRoots.libraryPath(), source: PackageRoots.librarySource(), packages: PackageInstaller.list('library', project) },
+      library: { path: library, source: PackageRoots.librarySource(), packages: library === null ? [] : PackageInstaller.list('library', project) },
       project: null,
       pins: null,
       package: null,

@@ -1,6 +1,6 @@
 // The tree-sitter JavaScript parser: node/tree types and the lazily loaded parser instance.
 
-import path from 'path';
+import { serverPlatform } from '../platform/index.ts';
 
 export type TSNode = {
   type: string;
@@ -32,7 +32,7 @@ async function loadTreeSitter() {
   return mod.default as any as {
     init(): Promise<void>;
     new(): TSParser;
-    Language: { load(path: string): Promise<any> };
+    Language: { load(location: string): Promise<any> };
   };
 }
 
@@ -63,18 +63,7 @@ export async function getParser(): Promise<TSParser> {
   const TreeSitter = await loadTreeSitter();
   await TreeSitter.init();
   const fresh = new TreeSitter();
-  // The JavaScript grammar is vendored in this package (`server/vendor/`)
-  // rather than pulled from `tree-sitter-wasms`, which ships 50 MB of grammars
-  // for every language to deliver the one file we load. Resolving it against
-  // our own directory — the same trick `UI_DIST` uses in `index.ts` — works
-  // from `server/src/code-editor` (the --experimental-transform-types dev
-  // path) and from `server/dist/code-editor` (the packaged build) alike, since
-  // both sit two levels under `server/`. This must not regress to a lookup
-  // that depends on where npm
-  // hoisted a dependency: that is what broke the earlier relative-path
-  // approach when fluidcad was installed from npm.
-  const wasmPath = path.resolve(import.meta.dirname, '../../vendor/tree-sitter-javascript.wasm');
-  const lang = await TreeSitter.Language.load(wasmPath);
+  const lang = await TreeSitter.Language.load(serverPlatform.grammarLocation);
   fresh.setLanguage(lang);
   // Cache only after the language is attached: a parser cached mid-init would
   // make every later parse() throw an opaque "Parsing failed" instead of the

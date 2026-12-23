@@ -29,7 +29,7 @@ afterEach(async () => {
 
 describe('GET /api/health', () => {
   it('names the project under projectPath, and under workspacePath for a client of 0.1.0', async () => {
-    const body = await health({ version: '0.2.0', projectPath: '/cad/bracket', startedAt: '2026-12-01T00:00:00.000Z', unit: 'in' });
+    const body = await health({ version: '0.2.0', projectPath: '/cad/bracket', startedAt: '2026-12-01T00:00:00.000Z', unit: 'in', pid: 4321 });
     expect(body).toEqual({
       ok: true,
       version: '0.2.0',
@@ -38,8 +38,13 @@ describe('GET /api/health', () => {
       startedAt: '2026-12-01T00:00:00.000Z',
       enginePin: null,
       unit: 'in',
-      pid: process.pid,
+      pid: 4321,
     });
+  });
+
+  it('has no pid where the engine is no process', async () => {
+    const body = await health({ version: '0.2.0', projectPath: '/cad/bracket', startedAt: '2026-12-01T00:00:00.000Z' });
+    expect(body.pid).toBeNull();
   });
 
   it('takes the project from workspacePath, from a host written against 0.1.0', async () => {

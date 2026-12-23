@@ -1,5 +1,6 @@
-import { build, type Metafile, type Plugin } from 'esbuild';
+import type { Metafile, Plugin } from 'esbuild';
 import { normalizePath } from '../normalize-path.ts';
+import { serverPlatform } from '../platform/index.ts';
 import { EsbuildPlugins } from './esbuild-plugins.ts';
 import { PackageResolver } from './resolver.ts';
 
@@ -53,7 +54,8 @@ export class ModuleClosure {
   /**
    * Resolve `options.entries` from `projectAbs`; a resolution error
    * rejects, as esbuild reports it, and an import of a pinned package
-   * rejects with {@link ModuleClosurePackageError}.
+   * rejects with {@link ModuleClosurePackageError}. Without a bundler, as
+   * in a browser that ships none, every call rejects.
    */
   static async of(projectAbs: string, options: ModuleClosureOptions): Promise<ModuleClosure> {
     const project = normalizePath(projectAbs);
@@ -73,9 +75,13 @@ export class ModuleClosure {
         });
       },
     }];
+    if (serverPlatform.loadBundler === null) {
+      throw new Error("FluidCAD can't tell which files a model needs here: this build has no bundler.");
+    }
+    const bundler = await serverPlatform.loadBundler();
     let result;
     try {
-      result = await build({
+      result = await bundler.build({
         stdin: {
           contents: options.entries.map((rel) => `import ${JSON.stringify(rel)};\n`).join(''),
           resolveDir: project,

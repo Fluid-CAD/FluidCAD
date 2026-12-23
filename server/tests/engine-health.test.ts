@@ -139,9 +139,9 @@ describe('the engine after its kernel trapped', () => {
   });
 
   it('offers the restart when the engine\'s host restarts it on an exit code', async () => {
-    expect(EngineHealth.restartFromEnv({ [EngineHealth.RESTART_EXIT_CODE_ENV]: '75' })).toEqual({ kind: 'exit', exitCode: 75 });
-    expect(EngineHealth.restartFromEnv({})).toEqual({ kind: 'none' });
-    expect(EngineHealth.restartFromEnv({ [EngineHealth.RESTART_EXIT_CODE_ENV]: 'soon' })).toEqual({ kind: 'none' });
+    expect(EngineHealth.restartFromEnv((name) => (name === EngineHealth.RESTART_EXIT_CODE_ENV ? '75' : undefined))).toEqual({ kind: 'exit', exitCode: 75 });
+    expect(EngineHealth.restartFromEnv(() => undefined)).toEqual({ kind: 'none' });
+    expect(EngineHealth.restartFromEnv(() => 'soon')).toEqual({ kind: 'none' });
 
     const { sent } = healthWatching({ kind: 'exit', exitCode: 75 });
     renderTrap();

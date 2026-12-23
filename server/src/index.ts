@@ -97,6 +97,7 @@ import {
   describeProjectDependenciesProblem,
   type LengthUnit,
 } from './project-config.ts';
+import { serverPlatform } from './platform/index.ts';
 import { PageWriteLedger } from './files/page-write-ledger.ts';
 import { importFileProject, type CompileError, type ExportPosesSource, type SerializedAssembly, type ServerToUIMessage } from './ws-protocol.ts';
 import { detectKind, isDocumentFile, isParamsFile } from './file-kind.ts';
@@ -126,21 +127,7 @@ const HOST = process.env.FLUIDCAD_SERVER_HOST || '127.0.0.1';
 const PROJECT_PATH = normalizePath(projectPathFromEnv((name) => process.env[name]));
 const UI_DIST = path.resolve(import.meta.dirname, '../../ui/dist');
 
-function readPackageVersion(): string {
-  try {
-    const pkgPath = path.resolve(import.meta.dirname, '../../package.json');
-    const raw = fs.readFileSync(pkgPath, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (typeof parsed.version === 'string') {
-      return parsed.version;
-    }
-  } catch {
-    // Fall through to unknown.
-  }
-  return '0.0.0';
-}
-
-const PACKAGE_VERSION = readPackageVersion();
+const PACKAGE_VERSION = serverPlatform.engineVersion;
 const STARTED_AT = new Date().toISOString();
 // Read once at startup: the pin describes the project, and a project doesn't
 // change which engine it was authored against while its server is running.
@@ -349,6 +336,7 @@ api.use(createHealthRouter({
   enginePin: PROJECT_CONFIG.engine,
   unit: PROJECT_CONFIG.unit,
   readUnit: projectUnitNow,
+  pid: process.pid,
 }));
 api.use(createPropertiesRouter(fluidCadServer));
 api.use(createParamsRouter(fluidCadServer, sendToHost, broadcastToUI, editDispatcher, core.awaitLatestSceneApplied, PROJECT_PATH, globalParamsDeps));
@@ -475,7 +463,7 @@ app.use('/api', createAgentRoutes({
   // The Hub panel's choice for this project first, as its Install dropdown starts.
   installTarget: async () => {
     const target = ProjectUiStateStore.read(PROJECT_PATH).hubInstallTarget ?? (await loadPreferences()).packageInstallTarget;
-    return target === 'project' && PROJECT_PATH ? 'project' : 'library';
+    return PackageRoots.targetFor(target, PROJECT_PATH);
   },
   modelParams: () => fluidCadServer.getParamDefinitions(),
 }));

@@ -93,9 +93,10 @@ export class PackageOffers {
     return { name, version, availability: 'dependency', directory: location.directory, manifest, problem };
   }
 
-  /** The newest installed version of each package in the user library. */
+  /** The newest installed version of each package in the user library; none where there is no library. */
   private static newestInLibrary(project: string): ReturnType<typeof PackageRoots.installedIn> {
-    const installed = PackageRoots.installedIn({ target: 'library', root: PackageRoots.libraryPath() }, project);
+    const library = PackageRoots.libraryPath();
+    const installed = library === null ? [] : PackageRoots.installedIn({ target: 'library', root: library }, project);
     const newest = new Map<string, (typeof installed)[number]>();
     for (const location of installed) {
       // installedIn sorts each name's versions by precedence, so the last one wins.

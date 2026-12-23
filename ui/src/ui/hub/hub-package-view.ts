@@ -774,37 +774,41 @@ export class HubPackageView {
     const runs = v.status === 'published' && !v.removed
       && (!v.minEngine || !engine.engine || HubText.compareVersions(v.minEngine, engine.engine) <= 0)
       && (v.sdkVersion === null || engine.sdk === null || v.sdkVersion === engine.sdk);
-    if (runs && !pkg.local.installed.includes(v.version)) {
+    const hasLibrary = this.deps.target.hasLibrary();
+    // A library holds any number of versions; a project one, which the Install control above moves.
+    if (runs && !pkg.local.installed.includes(v.version) && (hasLibrary || !pkg.local.pinned)) {
       const install = document.createElement('button');
       install.type = 'button';
       install.dataset.ref = 'install-version';
       install.className = 'btn btn-ghost btn-xs text-hub-xs font-normal shrink-0';
       install.textContent = 'Install';
-      install.title = 'Installs this version into your library';
+      install.title = `Installs this version into ${hasLibrary ? 'your library' : 'this project'}`;
       install.addEventListener('click', () => void this.installVersion(pkg, v.version, install));
       row.appendChild(install);
     }
     return row;
   }
 
-  /** A version from the list: into the library, pinned only when the project uses no version of the package yet. */
+  /** A version from the list: into the library where there is one, pinned only when the project uses no version of the package yet. */
   private async installVersion(pkg: HubPackage, version: string, button: HTMLButtonElement): Promise<void> {
     button.disabled = true;
     button.textContent = 'Installing…';
-    const inspected = await this.deps.hub.inspect({ name: pkg.name, version, target: 'library' });
+    const target = this.deps.target.hasLibrary() ? 'library' : 'project';
+    const inspected = await this.deps.hub.inspect({ name: pkg.name, version, target });
     if (inspected.ok === false) {
       this.versionInstalls.set(version, HubInstallControl.refusal(inspected, { name: pkg.name, offered: version, local: pkg.local, projectOpen: this.deps.projectOpen(), host: this.host(), size: null }, version));
       this.render();
       return;
     }
     const pin = this.deps.projectOpen() && !pkg.local.pinned;
-    const installed = await this.deps.packages.install({ token: inspected.inspection.token, target: 'library', pin });
+    const installed = await this.deps.packages.install({ token: inspected.inspection.token, target, pin });
     if (installed.ok === false) {
       this.versionInstalls.set(version, installed.error);
       this.render();
       return;
     }
-    this.versionInstalls.set(version, pin ? `Installed ${version} in your library, and this project uses it.` : `Installed ${version} in your library.`);
+    const where = target === 'library' ? 'your library' : 'this project\'s packages/ folder';
+    this.versionInstalls.set(version, `Installed ${version} in ${where}${pin ? ', and this project uses it' : ''}.`);
     this.deps.onInstalled({ name: pkg.name, version, outcome: installed.outcome, upgrade: false });
     await this.reload();
   }

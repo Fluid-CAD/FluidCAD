@@ -29,8 +29,8 @@ const CHIP = 'badge badge-xs shrink-0 whitespace-nowrap';
  *   its package (committed to git, zipped for a teammate, opened offline).
  * - **Use from library** on a project copy puts the same tree in the
  *   library (or finds it there with the same contents), then removes the
- *   copy. A library holding other contents under that version refuses it,
- *   and the copy stays.
+ *   copy; a host without a library has no such button. A library holding
+ *   other contents under that version refuses it, and the copy stays.
  * - A pin installed nowhere says so in its own row, in the error tone,
  *   under it the command that downloads it,
  *   `fluidcad install @acme/kit@0.1.0`, and as its action Install from
@@ -79,8 +79,8 @@ export class ProjectPackagesDialog {
           </button>
         </div>
         <p class="text-xs text-base-content/55 leading-snug mb-3 shrink-0">
-          The project records the exact version of each package it uses. A package loads from your library,
-          or from a copy in the project's <span class="font-mono">packages/</span> folder when there is one.
+          The project records the exact version of each package it uses. A package loads from <span data-ref="library-source">your library,
+          or from a copy in</span> the project's <span class="font-mono">packages/</span> folder<span data-ref="copy-source"> when there is one</span>.
         </p>
         <div data-ref="list" class="overflow-y-auto min-h-0 border border-base-content/10 rounded-md"></div>
         <div data-ref="library-workspaces" class="hidden flex flex-col min-h-0 mt-3"></div>
@@ -151,6 +151,9 @@ export class ProjectPackagesDialog {
   // ---------------------------------------------------------------------------
 
   private render(overview: PackagesOverview | null): void {
+    for (const words of this.overlay.querySelectorAll('[data-ref="library-source"], [data-ref="copy-source"]')) {
+      words.classList.toggle('hidden', !this.deps.state.hasLibrary);
+    }
     this.list.replaceChildren();
     this.renderLibraryWorkspaces(overview);
     if (!overview) {
@@ -352,6 +355,10 @@ export class ProjectPackagesDialog {
 
   private actionFor(pin: PinnedPackage): HTMLButtonElement | null {
     if (pin.availability === 'missing' && !this.deps.onInstallMissing) {
+      return null;
+    }
+    // The copy is all there is.
+    if (pin.availability === 'project' && !this.deps.state.hasLibrary) {
       return null;
     }
     const button = document.createElement('button');

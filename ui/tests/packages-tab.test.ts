@@ -283,3 +283,21 @@ describe('Settings → Packages: the hub (H11)', () => {
     expect(h.onFindPackages).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Settings → Packages without a library', () => {
+  it('leaves out the folder, where packages go and the list, and says where a package installs', async () => {
+    const h = mount(new FakePackagesClient(FakePackagesClient.withoutLibrary()));
+    await settle();
+    const hidden = (name: string) => h.ref(name).closest('.hidden') !== h.tab.closest('.hidden');
+    expect(['library-path', 'install-target', 'library-list', 'offer'].map(hidden)).toEqual([true, true, true, true]);
+    const shown = h.tab.cloneNode(true) as HTMLElement;
+    shown.querySelectorAll('.hidden').forEach((el) => el.remove());
+    expect(shown.textContent).not.toMatch(/my library|your library/i);
+    expect(shown.textContent).toContain('A package installs into the project that uses it');
+    expect(h.dot()).toBe(false);
+
+    h.client.overviewValue = FakePackagesClient.overview();
+    await h.state.refresh();
+    expect(['library-path', 'install-target', 'library-list'].map(hidden)).toEqual([false, false, false]);
+  });
+});

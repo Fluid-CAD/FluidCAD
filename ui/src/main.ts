@@ -1214,6 +1214,7 @@ function projectOpen(): boolean {
   const overview = packagesState.current;
   return overview ? overview.project !== null : true;
 }
+const hasLibrary = () => packagesState.hasLibrary;
 // The consent dialog, for the missing-package banner's Install from the hub
 // (it keeps its consent, the user's decision of 2026-10-10); the Hub panel's
 // own Install has none (H11 decision 6).
@@ -1223,6 +1224,7 @@ const missingPackageInstall = new HubMissingInstall({
   consent: packageConsentDialog,
   installSetting: () => packageSettings.current.installTarget,
   projectOpen,
+  hasLibrary,
   onBusy: (busy) => errorBanner.setInstallBusy(busy),
   onError: (message) => showToast(message),
   onInstalled: () => packagesChanged(),
@@ -1413,6 +1415,7 @@ const hubPanel = new HubPanel({
   packages: packagesClient,
   installSetting: () => packageSettings.current.installTarget,
   projectOpen,
+  hasLibrary,
   targetMemory: HubTargetMemories.project(new ProjectUiStateClient()),
   openExternal: (url) => void ExternalLinks.open(url),
   onPackagesChanged: () => packagesChanged({ fromHubPanel: true }),

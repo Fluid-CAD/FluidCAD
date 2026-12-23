@@ -30,7 +30,7 @@ export class HubTargetMemories {
  * ({@link restore}), across reloads and restarts. Until a project has a
  * choice, it starts at Settings → Packages' "New packages go to", which is
  * My library unless changed. Without an open project it is the library,
- * and nothing is saved.
+ * and nothing is saved. Where there is no library it is always the project.
  */
 export class HubInstallTarget {
   private chosen: PackageTarget | null = null;
@@ -39,9 +39,14 @@ export class HubInstallTarget {
     private readonly setting: () => PackageTarget,
     private readonly projectOpen: () => boolean,
     private readonly memory: HubTargetMemory | null = null,
+    /** Whether there is a user library to install into. */
+    readonly hasLibrary: () => boolean = () => true,
   ) {}
 
   get current(): PackageTarget {
+    if (!this.hasLibrary()) {
+      return 'project';
+    }
     const target = this.chosen ?? this.setting();
     return target === 'project' && this.projectOpen() ? 'project' : 'library';
   }
@@ -107,7 +112,8 @@ type Action = { kind: 'install' | 'upgrade' | 'installed' | 'none'; label: strin
  * - **The split button.** The chevron opens the targets (My library: the
  *   library, used by the open project; This project: a copy in its
  *   `packages/` folder) and selects one; the chosen one shows beside the
- *   button, and Install installs there.
+ *   button, and Install installs there. Where there is no library there is
+ *   nothing to choose, so no chevron.
  * - **Install X** downloads and checks the package (`POST /api/hub/inspect`),
  *   then installs it with its token (`POST /api/packages/install`), pinned
  *   in the open project; progress, the hub's notes and the result show
@@ -250,7 +256,10 @@ export class HubInstallControl {
         }
       });
     }
-    join.append(main, chevron);
+    join.append(main);
+    if (this.deps.target.hasLibrary()) {
+      join.append(chevron);
+    }
     if (this.menuOpen) {
       this.menu = this.targetMenu(model.projectOpen);
       join.appendChild(this.menu);

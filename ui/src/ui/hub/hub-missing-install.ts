@@ -10,6 +10,8 @@ export type HubMissingInstallDeps = {
   /** Settings → Packages' "New packages go to". */
   installSetting(): PackageTarget;
   projectOpen(): boolean;
+  /** Whether there is a user library to install into; one is assumed when absent. */
+  hasLibrary?(): boolean;
   /** The download is running (the banner's button waits). */
   onBusy?(busy: boolean): void;
   /** Something refused before the consent dialog: the sentence to show. */
@@ -43,7 +45,8 @@ export class HubMissingInstall {
     this.deps.onBusy?.(true);
     const projectOpen = this.deps.projectOpen();
     const setting = this.deps.installSetting();
-    const target: PackageTarget = setting === 'project' && projectOpen ? 'project' : 'library';
+    const hasLibrary = this.deps.hasLibrary?.() ?? true;
+    const target: PackageTarget = !hasLibrary || (setting === 'project' && projectOpen) ? 'project' : 'library';
     let inspected;
     try {
       inspected = await this.deps.hub.inspect({ name: pin.name, version: pin.version, target });
@@ -59,6 +62,7 @@ export class HubMissingInstall {
     const outcome = await this.deps.consent.open({
       inspection,
       projectOpen,
+      hasLibrary,
       pin: projectOpen,
       note: inspection.notes.length > 0 ? inspection.notes.join(' ') : undefined,
       reinspect: async (again) => {

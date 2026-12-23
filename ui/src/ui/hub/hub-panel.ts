@@ -18,6 +18,8 @@ export type HubPanelDeps = {
   installSetting(): PackageTarget;
   /** Whether a project is open (pins, the project target). */
   projectOpen(): boolean;
+  /** Whether there is a user library to install into; one is assumed when absent. */
+  hasLibrary?(): boolean;
   /** Where each project keeps its last install target (H12); absent, the choice lasts while the page is open. */
   targetMemory?: HubTargetMemory;
   /** Open a web page in the user's browser, through the host. */
@@ -78,7 +80,7 @@ export class HubPanel {
   constructor(private readonly deps: HubPanelDeps) {
     this.leaveSlot = deps.slot.register(this);
     this.state = new HubPanelState(deps.hub, deps.timers);
-    this.target = new HubInstallTarget(() => deps.installSetting(), () => deps.projectOpen(), deps.targetMemory ?? null);
+    this.target = new HubInstallTarget(() => deps.installSetting(), () => deps.projectOpen(), deps.targetMemory ?? null, () => deps.hasLibrary?.() ?? true);
     void this.target.restore();
 
     this.el = document.createElement('aside');

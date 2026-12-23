@@ -636,6 +636,19 @@ describe("the missing-package banner's Install from the hub", () => {
     consent.destroy();
   });
 
+  it('goes into the project where there is no library', async () => {
+    const hub = new FakeHubClient();
+    const consent = new PackageConsentDialog(document.body, new FakePackagesClient());
+    const install = new HubMissingInstall({
+      hub, consent, installSetting: () => 'library', projectOpen: () => true, hasLibrary: () => false, onError: vi.fn(), onInstalled: vi.fn(),
+    });
+    void install.run({ name: '@acme/feature-tests', version: '0.1.0' });
+    await settle();
+    expect(hub.inspect).toHaveBeenCalledWith({ name: '@acme/feature-tests', version: '0.1.0', target: 'project' });
+    expect(document.querySelector('input[name="package-target"][value="library"]')).toBeNull();
+    consent.destroy();
+  });
+
   it("says it couldn't reach the hub, with no dialog", async () => {
     const hub = new FakeHubClient();
     hub.inspectRefusal = { status: 503, error: 'ECONNREFUSED', code: 'hub-unreachable' };

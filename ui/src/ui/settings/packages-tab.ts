@@ -58,6 +58,9 @@ const NOTE_BOX = 'border border-base-content/10 rounded-md px-3 py-2.5 text-xs l
  *   it will ask for it again). Packages install only from the hub (HD31):
  *   "Find packages in the Hub panel" opens it.
  *
+ * Where the engine has no library (a browser) only the Hub row and the way to
+ * the Hub panel are left: a package can go nowhere but into its project.
+ *
  * The two settings are drafts saved by the dialog's Save, like every tab;
  * Remove and the copy act at once, like Advanced's reset.
  */
@@ -72,6 +75,9 @@ export class PackagesTab implements SettingsTab {
   private listEl!: HTMLDivElement;
   private listStatus!: HTMLParagraphElement;
   private offerEl!: HTMLDivElement;
+  private introEl!: HTMLParagraphElement;
+  /** What is about the user library, shown where there is one. */
+  private libraryEls: HTMLElement[] = [];
   private hubRow: HTMLDivElement | null = null;
   private draftPath = packageSettings.current.libraryPath;
   private draftTarget: PackageTarget = packageSettings.current.installTarget;
@@ -85,11 +91,9 @@ export class PackagesTab implements SettingsTab {
 
   mount(root: HTMLElement, ctx: SettingsContext): void {
     this.ctx = ctx;
-    const intro = document.createElement('p');
-    intro.className = `${FIELD_HINT} mb-3 leading-snug`;
-    intro.textContent = 'Packages bring custom features, parts and workspaces. A package installs once into your library and every '
-      + 'project can use it; a project records only the version it uses.';
-    root.appendChild(intro);
+    this.introEl = document.createElement('p');
+    this.introEl.className = `${FIELD_HINT} mb-3 leading-snug`;
+    root.appendChild(this.introEl);
 
     if (this.deps?.hub) {
       root.appendChild(this.buildHubRow());
@@ -183,6 +187,8 @@ export class PackagesTab implements SettingsTab {
     this.listStatus.dataset.ref = 'list-status';
     this.listStatus.className = 'text-xs mt-2 min-h-4';
     root.appendChild(this.listStatus);
+
+    this.libraryEls = [pathField, targetField, heading, this.listEl, this.listStatus];
 
     this.unsubscribe = this.deps?.state.subscribe((overview) => this.renderOverview(overview)) ?? null;
     this.sync();
@@ -366,6 +372,14 @@ export class PackagesTab implements SettingsTab {
   // ---------------------------------------------------------------------------
 
   private renderOverview(overview: PackagesOverview | null): void {
+    const hasLibrary = this.deps?.state.hasLibrary ?? true;
+    this.introEl.textContent = 'Packages bring custom features, parts and workspaces. '
+      + (hasLibrary
+        ? 'A package installs once into your library and every project can use it; a project records only the version it uses.'
+        : 'A package installs into the project that uses it, in its packages/ folder.');
+    for (const el of this.libraryEls) {
+      el.classList.toggle('hidden', !hasLibrary);
+    }
     this.renderPathHint(overview);
     this.renderOffer(overview);
     this.listEl.replaceChildren();

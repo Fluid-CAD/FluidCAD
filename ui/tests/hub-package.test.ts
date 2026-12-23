@@ -24,7 +24,7 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-async function mount(pkg: HubPackage = FakeHubClient.pkg(), options: { projectOpen?: boolean; setting?: PackageTarget } = {}) {
+async function mount(pkg: HubPackage = FakeHubClient.pkg(), options: { projectOpen?: boolean; setting?: PackageTarget; hasLibrary?: boolean } = {}) {
   const hub = new FakeHubClient();
   hub.packages.set(pkg.name, pkg);
   hub.versions.set('@acme/feature-tests@0.1.1', FakeHubClient.version());
@@ -34,7 +34,7 @@ async function mount(pkg: HubPackage = FakeHubClient.pkg(), options: { projectOp
   const onBack = vi.fn();
   const onPublisher = vi.fn();
   const projectOpen = options.projectOpen ?? true;
-  const target = new HubInstallTarget(() => options.setting ?? 'library', () => projectOpen);
+  const target = new HubInstallTarget(() => options.setting ?? 'library', () => projectOpen, null, () => options.hasLibrary ?? true);
   const view = new HubPackageView({
     hub,
     packages,
@@ -522,5 +522,32 @@ describe('HubMarkdown', () => {
     img.dispatchEvent(new Event('error'));
     expect(root.querySelector('img')).toBeNull();
     expect(root.textContent).toContain('[image: kept]');
+  });
+});
+
+describe('without a library', () => {
+  it('Install goes into the project, with no place to choose', async () => {
+    const h = await mount(FakeHubClient.pkg(), { hasLibrary: false, setting: 'library' });
+    expect(h.$('[data-ref="target"]')!.textContent).toBe('into this project');
+    expect(h.$('[data-ref="target-menu"]')).toBeNull();
+    h.install().click();
+    await settle();
+    expect(h.packages.install).toHaveBeenCalledWith(expect.objectContaining({ target: 'project', pin: true }));
+  });
+
+  it('Versions: Install goes into the project, unless it already uses the package', async () => {
+    const h = await mount(FakeHubClient.pkg(), { hasLibrary: false });
+    await h.tab('versions');
+    const button = h.$('[data-version="0.1.0"] [data-ref="install-version"]')!;
+    expect(button.title).toBe('Installs this version into this project');
+    button.click();
+    await settle();
+    expect(h.packages.install).toHaveBeenCalledWith(expect.objectContaining({ target: 'project', pin: true }));
+
+    views.splice(0).forEach((view) => view.destroy());
+    const pinned = await mount(FakeHubClient.pkg({ local: { installed: ['0.1.0'], pinned: '0.1.0', updateAvailable: '0.1.1' } }), { hasLibrary: false });
+    await pinned.tab('versions');
+    expect(pinned.$('[data-ref="install-version"]')).toBeNull();
+    expect(pinned.install().textContent).toBe('Upgrade to 0.1.1');
   });
 });

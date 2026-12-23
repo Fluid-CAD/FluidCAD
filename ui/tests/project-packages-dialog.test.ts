@@ -301,3 +301,16 @@ describe("the project's Packages: the hub (H11)", () => {
     expect(dialog.isOpen()).toBe(false);
   });
 });
+
+describe('the project\'s Packages without a library', () => {
+  it('names no library, and offers no way into one', async () => {
+    const [, kit, missing] = PINS.pins!;
+    const h = await mount(FakePackagesClient.withoutLibrary({ pins: [kit, missing] }));
+    expect(h.pin('@acme/kit').querySelector('[data-action]')).toBeNull();
+    expect(h.pin('@acme/kit').querySelector('[data-ref="where"]')!.textContent).toBe("Copied into this project's packages/ folder");
+    const shown = h.overlay.cloneNode(true) as HTMLElement;
+    shown.querySelectorAll('.hidden').forEach((el) => el.remove());
+    expect(shown.textContent!.replace(/\s+/g, ' ')).toContain("A package loads from the project's packages/ folder.");
+    expect(shown.textContent).not.toMatch(/library/);
+  });
+});

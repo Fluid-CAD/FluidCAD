@@ -72,6 +72,11 @@ export class FakePackagesClient implements PackagesClient {
     };
   }
 
+  /** The overview of an engine that keeps no user library: a browser's. */
+  static withoutLibrary(extra: Partial<PackagesOverview> = {}): PackagesOverview {
+    return FakePackagesClient.overview({ library: { path: null, source: 'default', packages: [] }, ...extra });
+  }
+
   static overview(extra: Partial<PackagesOverview> = {}): PackagesOverview {
     return {
       library: { path: '/lib', source: 'default', packages: [FakePackagesClient.installed('@acme/kit', '0.1.0')] },

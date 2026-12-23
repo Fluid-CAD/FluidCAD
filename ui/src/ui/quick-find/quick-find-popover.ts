@@ -3,6 +3,7 @@ import type { HubSearchSnapshot } from '../hub/hub-panel-state';
 import { HubIcons, HubImage } from '../hub/hub-icons';
 import { ICON_PIN, ICON_PINNED_OFF } from '../icons';
 import { DEFAULT_ICON_SRC } from '../object-icons';
+import { engineImages } from '../../engine-transport/engine-images';
 import { QuickFindPins } from './quick-find-pins';
 import type { QuickFindTool, ToolIndex } from './tool-index';
 
@@ -651,7 +652,7 @@ export class QuickFindPopover {
   private icon(tool: QuickFindTool, cls: string): HTMLElement {
     if (tool.iconSrc) {
       const img = document.createElement('img');
-      img.src = tool.iconSrc;
+      img.src = engineImages.srcOf(tool.iconSrc);
       img.alt = '';
       img.className = cls;
       img.addEventListener('error', () => {

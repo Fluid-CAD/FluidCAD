@@ -12,6 +12,7 @@ import { ScopeSlotControl } from '../scope-slot';
 import { FeatureSchema, type DialogValues } from './feature-schema';
 import { SchemaField, type FieldValue } from './schema-fields';
 import { ValueConditions } from '../../../../../lib/sdk/value-conditions';
+import { engineImages } from '../../../engine-transport/engine-images';
 import { SchemaPicker } from './schema-pickers';
 
 /** The slot the next viewport pick lands in: a picked value by name, or the `.scope(…)` row. */
@@ -563,7 +564,7 @@ export class SchemaFeaturePanel extends FeaturePanel {
       field.refreshImages();
     }
     for (const { img, path } of this.images) {
-      img.src = this.schema.assetUrl(path);
+      img.src = engineImages.srcOf(this.schema.assetUrl(path));
     }
   }
 
@@ -875,7 +876,7 @@ export class SchemaFeaturePanel extends FeaturePanel {
     img.dataset.role = 'image';
     img.className = 'block max-w-full mx-auto object-contain';
     img.alt = item.alt ?? '';
-    img.src = this.schema.assetUrl(item.image);
+    img.src = engineImages.srcOf(this.schema.assetUrl(item.image));
     if (item.height !== undefined) {
       img.style.height = `${item.height}px`;
     }

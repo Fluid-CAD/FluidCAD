@@ -12,6 +12,7 @@ import { PartThumbnailRenderer } from './part-thumbnails';
 import { sceneUnit } from '../../units/scene-unit';
 import { MM_PER_UNIT, type LengthUnit } from '../../units/units';
 import { GeneratedDefinition } from '../../interactive/generated/generated-definition';
+import { engineImages } from '../../engine-transport/engine-images';
 import type { PickKind } from '../../workspace/workspace-picks';
 
 type CatalogFilter = 'all' | 'parts' | 'assemblies';
@@ -717,7 +718,7 @@ export class PartPicker<T extends PartPickerEntry> {
     tile.title = `${definition.tip} — opens its dialog with a live preview`;
     const img = document.createElement('img');
     img.className = 'w-24 h-24 object-contain p-4 pointer-events-none';
-    img.src = definition.iconSrc;
+    img.src = engineImages.srcOf(definition.iconSrc);
     img.alt = definition.label;
     const name = document.createElement('span');
     name.className = 'text-xs text-base-content/90 truncate w-full text-center';

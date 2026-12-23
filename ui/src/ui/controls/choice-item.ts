@@ -1,4 +1,5 @@
 import { SUGGESTION_CHIP_CLASS } from '../expression-core';
+import { engineImages } from '../../engine-transport/engine-images';
 
 /**
  * One choice of a platform choice control (`OptionPopover`, `OptionButton`,
@@ -150,7 +151,7 @@ export class ChoiceImage {
       img.remove();
       box.setAttribute(ChoiceImage.PLACEHOLDER, '');
     });
-    img.src = src;
+    img.src = engineImages.srcOf(src);
     box.appendChild(img);
     return box;
   }

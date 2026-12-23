@@ -6,6 +6,7 @@ import { iconUrl } from '../../../ui/icon-url';
 import { DEFAULT_ICON_SRC, ObjectIcons } from '../../../ui/object-icons';
 import { CustomFeatureTypes } from '../../../ui/custom-feature-types';
 import type { Navbar } from '../../../ui/navbar';
+import { engineImages } from '../../../engine-transport/engine-images';
 import type { FeatureDialogRegistry } from '../../feature-dialog-registry';
 import { FeatureButton, type FeatureLauncher } from '../feature-button';
 import { createGroup } from '../toolbar-groups';
@@ -132,9 +133,9 @@ export class FeatureCatalogDialogs {
   /** Point every feature image under `root` at `revision`, so the browser fetches the file again. */
   private static repoint(root: ParentNode, revision: number): void {
     for (const img of root.querySelectorAll('img')) {
-      const src = img.getAttribute('src');
-      if (src?.startsWith(FEATURE_ASSET_PREFIX)) {
-        img.setAttribute('src', `${src.replace(/&v=\d+$/, '')}&v=${revision}`);
+      const url = engineImages.urlOf(img.getAttribute('src') ?? '');
+      if (url.startsWith(FEATURE_ASSET_PREFIX)) {
+        img.setAttribute('src', engineImages.srcOf(`${url.replace(/&v=\d+$/, '')}&v=${revision}`));
       }
     }
   }

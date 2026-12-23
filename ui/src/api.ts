@@ -15,6 +15,7 @@ import type {
   UIConfigurations,
   Vec3Data,
 } from './types';
+import { engineImages } from './engine-transport/engine-images';
 import { engineFetch } from './engine-transport/engine-transport';
 
 export type { SourceLocation };
@@ -9882,7 +9883,15 @@ export type GeneratedCatalogEntry = {
  */
 export async function getGeneratedCatalog(signal?: AbortSignal): Promise<GeneratedCatalogEntry[] | null> {
   const data = await getJson<{ entries: GeneratedCatalogEntry[] }>('api/part-catalog/generated', undefined, signal);
-  return data?.entries ?? null;
+  if (!data?.entries) {
+    return null;
+  }
+  await engineImages.load('generated', data.entries.flatMap(generatedImageUrls));
+  return data.entries;
+}
+
+function generatedImageUrls({ assetUrls }: Pick<CatalogGeneratedFields, 'assetUrls'>): string[] {
+  return assetUrls ? [...Object.values(assetUrls.definition), ...Object.values(assetUrls.class)] : [];
 }
 
 /**
@@ -9942,11 +9951,15 @@ export async function getPartCatalogFiles(
 }
 
 /** Evaluate one candidate file server-side and list its exported parts. */
-export function scanPartCatalogFile(
+export async function scanPartCatalogFile(
   absPath: string,
   signal?: AbortSignal,
 ): Promise<CatalogScanResult | null> {
-  return postJson('api/part-catalog/scan', { file: absPath }, signal);
+  const result = await postJson<CatalogScanResult>('api/part-catalog/scan', { file: absPath }, signal);
+  if (result) {
+    await engineImages.load(`generated:${absPath}`, [...result.parts ?? [], ...result.assemblies ?? []].flatMap(generatedImageUrls));
+  }
+  return result;
 }
 
 /** One entry of the Insert dialog's basket. */
@@ -11223,7 +11236,27 @@ export async function restartEngine(): Promise<{ ok: true } | { ok: false; error
  */
 export async function getFeatureCatalog(signal?: AbortSignal): Promise<FeatureCatalogEntry[] | null> {
   const data = await getJson<{ features: FeatureCatalogEntry[] }>('api/features/catalog', undefined, signal);
-  return data?.features ?? null;
+  if (!data?.features) {
+    return null;
+  }
+  await engineImages.load('features', data.features.flatMap(featureImageUrls));
+  return data.features;
+}
+
+/** Every image a feature of the project declares: its icon, its options', its layout's and its asides'. */
+function featureImageUrls({ id, builtIn, meta }: FeatureCatalogEntry): string[] {
+  if (id === null || builtIn || !meta) {
+    return [];
+  }
+  const paths = meta.icon ? [meta.icon] : [];
+  // Only an option and an image of a layout or an aside have an `image`, wherever they stand.
+  JSON.stringify([meta.params, meta.layout, meta.aside], (key, value) => {
+    if (key === 'image' && typeof value === 'string') {
+      paths.push(value);
+    }
+    return value;
+  });
+  return paths.map((path) => featureAssetUrl(id, path));
 }
 
 /**
@@ -11319,7 +11352,17 @@ export async function fetchWorkspaceCatalog(signal?: AbortSignal): Promise<Works
   if (!data || !Array.isArray(data.workspaces) || !Array.isArray(data.commands)) {
     return null;
   }
+  await engineImages.load('workspaces', workspaceImageUrls(data.workspaces, data.commands));
   return { workspaces: data.workspaces, commands: data.commands, ...(typeof data.api === 'number' ? { api: data.api } : {}) };
+}
+
+/** Every icon the packages' workspaces and commands declare, a workspace's buttons' among them. */
+function workspaceImageUrls(workspaces: WorkspaceCatalogEntry[], commands: CommandCatalogEntry[]): string[] {
+  const icons = [
+    ...workspaces.flatMap((entry) => [entry, ...entry.commands ?? []].map(({ icon }) => ({ entry, icon }))),
+    ...commands.map((entry) => ({ entry, icon: entry.icon })),
+  ];
+  return icons.flatMap(({ entry, icon }) => (icon === undefined ? [] : [workspaceAssetUrl(entry.id, icon, entry.package?.version)]));
 }
 
 /**

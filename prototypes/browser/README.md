@@ -10,6 +10,8 @@ Throwaway code that answers the questions the browser plan (`docs/browser-versio
 | `storage/` | How do a real folder and browser storage behave as the project store? |
 | `server-in-worker/` | What breaks when `FluidCadServer` is bundled for a worker? |
 
+`scene-host/` is no prototype: it puts the product's module runner and `BrowserSceneHost` to the desktop's answers in real browsers (`npm start` there; `ENGINES=chromium,firefox` without the WebKit container).
+
 ## Harness
 
 `npm install` here once, then:

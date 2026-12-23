@@ -123,6 +123,15 @@ export class MemoryFiles implements ProjectFiles {
     this.put(directory, name, path, MemoryFiles.copied(content));
   }
 
+  append(path: string, text: string): void {
+    const before = this.exists(path) ? this.fileAt(path).bytes : new Uint8Array();
+    const added = encoder.encode(text);
+    const bytes = new Uint8Array(before.length + added.length);
+    bytes.set(before);
+    bytes.set(added, before.length);
+    this.write(path, bytes);
+  }
+
   makeDirectory(path: string): void {
     if (!path.startsWith("/")) {
       throw new FileError("ENOENT", "mkdir", path);

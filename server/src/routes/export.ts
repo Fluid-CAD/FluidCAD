@@ -1,4 +1,3 @@
-import fs from 'fs';
 import path from 'path';
 import { platform } from '../../../lib/dist/platform/index.js';
 import { Router, type RouteResponse } from '../http/router.ts';
@@ -304,7 +303,7 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
         res.status(400).json({ error: `saveAsPath escapes project root: ${saveAsPath}` });
         return;
       }
-      fs.writeFileSync(canonical, bytes);
+      platform.files.write(canonical, bytes);
       res.json({ savedTo: canonical, bytesWritten: bytes.length, ...(file.extra ?? {}), ...(warnings.length > 0 ? { warnings } : {}) });
       return;
     }

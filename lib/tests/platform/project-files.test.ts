@@ -213,6 +213,18 @@ describe.each([["on the disk", onDisk], ["in memory", inMemory]])("project files
       expect(files.readText(`${root}/a.txt`)).toBe("mine");
     });
 
+    it("appends to a file without touching what it holds, and makes one that is missing", () => {
+      files.write(`${root}/latin.txt`, new Uint8Array([0x67, 0xf6, 10]));
+      files.append(`${root}/latin.txt`, "ö");
+      files.append(`${root}/new.txt`, "one");
+      files.append(`${root}/new.txt`, " two");
+
+      expect([...files.readBytes(`${root}/latin.txt`)]).toEqual([0x67, 0xf6, 10, 0xc3, 0xb6]);
+      expect(files.readText(`${root}/new.txt`)).toBe("one two");
+      expect(codeOf(() => files.append(`${root}/missing/a.txt`, "a"))).toBe("ENOENT");
+      expect(codeOf(() => files.append(root, "a"))).toBe("EISDIR");
+    });
+
     it("says why a file cannot be written", () => {
       files.write(`${root}/a.txt`, "");
 

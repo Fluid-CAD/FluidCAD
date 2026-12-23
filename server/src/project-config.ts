@@ -1,4 +1,3 @@
-import fs from 'fs';
 import path from 'path';
 import { platform } from '../../lib/dist/platform/index.js';
 import { PackageFields, type PackageDependencies, type PackageInfo, type PackagePin } from './packages/package-fields.ts';
@@ -476,7 +475,7 @@ function mergeIntoProjectConfig(projectPath: string, patch: Record<string, unkno
   const configPath = path.join(projectPath, PROJECT_CONFIG_FILENAME);
   const next = { ...(readConfigRecord(projectPath) ?? {}), ...patch };
   // JSON.stringify drops the undefined values, which is the removal.
-  fs.writeFileSync(configPath, JSON.stringify(next, null, 2) + '\n');
+  platform.files.write(configPath, JSON.stringify(next, null, 2) + '\n');
   return configPath;
 }
 

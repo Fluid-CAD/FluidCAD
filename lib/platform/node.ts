@@ -63,7 +63,12 @@ export class NodeFiles implements ProjectFiles {
       NodeFiles.replace(path, content);
       return;
     }
-    fs.writeFileSync(path, content, { flag: options?.exclusive ? "wx" : "w" });
+    // Named, though the default: Node writes text in one call only when told it is UTF-8.
+    fs.writeFileSync(path, content, { encoding: "utf8", flag: options?.exclusive ? "wx" : "w" });
+  }
+
+  append(path: string, text: string): void {
+    fs.appendFileSync(path, text);
   }
 
   makeDirectory(path: string): void {
@@ -156,7 +161,7 @@ export class NodeFiles implements ProjectFiles {
     } catch {
       // New file: the default mode is fine.
     }
-    fs.writeFileSync(temp, content, { flag: "wx" });
+    fs.writeFileSync(temp, content, { encoding: "utf8", flag: "wx" });
     try {
       if (mode !== undefined) {
         fs.chmodSync(temp, mode);

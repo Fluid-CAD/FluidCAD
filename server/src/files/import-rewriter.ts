@@ -5,7 +5,6 @@ import { normalizePath } from '../normalize-path.ts';
 import { listProjectFiles } from './file-tree.ts';
 import { relativeSpecifierFromDir } from './relative-specifier.ts';
 import { statOf } from './stat-of.ts';
-import { writeFileAtomically } from './atomic-write.ts';
 
 /**
  * Keeping imports pointed at a file that was just renamed.
@@ -308,7 +307,7 @@ export function applyImportUpdates(
         skipped.push({ path: file.path, reason: 'it changed on disk while the rename was running' });
         continue;
       }
-      writeFileAtomically(file.absPath, file.content);
+      platform.files.write(file.absPath, file.content, { atomic: true });
       onWrite?.(file.absPath, file.content);
       const after = statOf(file.absPath);
       updated.push({ path: file.path, absPath: file.absPath, content: file.content, replacements: file.replacements, mtimeMs: after.mtimeMs });

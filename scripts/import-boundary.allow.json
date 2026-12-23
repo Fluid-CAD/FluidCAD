@@ -1,7 +1,6 @@
 {
   "server/src/code-editor/parser.ts": ["import.meta.dirname"],
   "server/src/engine-health.ts": ["process"],
-  "server/src/files/import-rewriter.ts": ["server/src/files/atomic-write.ts"],
   "server/src/fluidcad-home.ts": ["os", "process"],
   "server/src/fluidcad-server/server.ts": ["server/src/host/local-scene-host.ts", "server/src/lib-identity.ts"],
   "server/src/html-view/html-document.ts": ["fs", "import.meta.dirname"],
@@ -17,12 +16,10 @@
   "server/src/packages/package-roots.ts": ["process", "server/src/packages/package-scratch.ts", "server/src/packages/package-type-links.ts"],
   "server/src/packages/resolver.ts": ["server/src/host/engine-resolution.ts"],
   "server/src/preferences.ts": ["fs", "fs/promises", "os", "process"],
-  "server/src/project-config.ts": ["fs"],
-  "server/src/project-gitignore.ts": ["fs", "server/src/instance-file.ts"],
-  "server/src/project-scaffold.ts": ["fs"],
+  "server/src/project-gitignore.ts": ["server/src/instance-file.ts"],
   "server/src/routes/apply-feature/synthesis.ts": ["crypto"],
-  "server/src/routes/export.ts": ["Buffer", "fs"],
-  "server/src/routes/files.ts": ["Buffer", "fs"],
+  "server/src/routes/export.ts": ["Buffer"],
+  "server/src/routes/files.ts": ["Buffer"],
   "server/src/routes/health.ts": ["process"],
   "server/src/routes/hub.ts": ["server/src/hub/hub-app-login.ts", "server/src/hub/hub-logout.ts", "server/src/hub/hub-transport.ts"],
   "server/src/routes/model-build-answers.ts": ["os"],
@@ -32,7 +29,7 @@
   "server/src/routes/package-ui.ts": ["Buffer"],
   "server/src/routes/packages.ts": ["server/src/packages/package-editor-types.ts"],
   "server/src/routes/preferences.ts": ["server/src/agent-credentials.ts"],
-  "server/src/routes/project-state.ts": ["fs", "server/src/instance-file.ts"],
+  "server/src/routes/project-state.ts": ["server/src/instance-file.ts"],
   "server/src/routes/publish.ts": ["server/src/hub/hub-app-publish.ts"],
   "server/src/server-core.ts": ["Buffer", "crypto"]
 }

@@ -77,6 +77,9 @@ export interface ProjectFiles {
   /** Writes the file, replacing one that is there. Its directory must exist. */
   write(path: string, content: string | Uint8Array, options?: WriteOptions): void;
 
+  /** Adds `text` to the end of the file and leaves what it holds as it is, whatever its encoding. The file is made when there is none. */
+  append(path: string, text: string): void;
+
   /** Makes the directory and its parents; one that is there already is fine. */
   makeDirectory(path: string): void;
 

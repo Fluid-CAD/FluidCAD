@@ -38,7 +38,6 @@ export class ImportBoundary {
     'lib/platform/node.ts',
     'server/src/agent-credentials.ts',
     'server/src/api.ts',
-    'server/src/files/atomic-write.ts',
     'server/src/files/project-watcher.ts',
     'server/src/global-registry.ts',
     'server/src/host/engine-import-resolver.ts',

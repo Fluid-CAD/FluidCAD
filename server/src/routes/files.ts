@@ -1,4 +1,3 @@
-import fs from 'fs';
 import path from 'path';
 import { platform, type FileStat } from '../../../lib/dist/platform/index.js';
 import { Router, type RouteResponse } from '../http/router.ts';
@@ -211,8 +210,8 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
     }
     try {
       const file = resolveWritableFile(projectPath, req.body?.path);
-      fs.mkdirSync(path.dirname(file.absPath), { recursive: true });
-      fs.writeFileSync(file.absPath, content, 'utf8');
+      platform.files.makeDirectory(path.dirname(file.absPath));
+      platform.files.write(file.absPath, content);
       deps.onWrite?.(file.absPath, content);
       res.json(fileInfo(file, statOf(file.absPath)));
     } catch (err) {
@@ -290,7 +289,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
     }
     try {
       const requested = resolveWritableFile(projectPath, req.body?.path);
-      fs.mkdirSync(path.dirname(requested.absPath), { recursive: true });
+      platform.files.makeDirectory(path.dirname(requested.absPath));
       for (let n = 1; n <= MAX_NUMBERED_NAMES; n++) {
         const file = n === 1 ? requested : resolveWritableFile(projectPath, numberedSibling(requested.absPath, n));
         // A file created with no content still starts useful: a part file gets
@@ -298,8 +297,8 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
         // the tools emit lands inside the body.
         const initial = content || newFileContent(file.relPath);
         try {
-          // `wx`: made only if nothing is there, so no file is ever replaced, even one made meanwhile.
-          fs.writeFileSync(file.absPath, initial, { encoding: 'utf8', flag: 'wx' });
+          // Made only if nothing is there, so no file is ever replaced, even one made meanwhile.
+          platform.files.write(file.absPath, initial, { exclusive: true });
         } catch (err) {
           if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
             throw err;
@@ -332,7 +331,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
         res.status(409).json({ error: `${folder.relPath} already exists and is not a folder.` });
         return;
       }
-      fs.mkdirSync(folder.absPath, { recursive: true });
+      platform.files.makeDirectory(folder.absPath);
       res.json({ success: true, path: folder.relPath, absPath: folder.absPath });
     } catch (err) {
       respondToError(res, err);
@@ -405,8 +404,8 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
           })
         : null;
 
-      fs.mkdirSync(path.dirname(to.absPath), { recursive: true });
-      fs.renameSync(from.absPath, to.absPath);
+      platform.files.makeDirectory(path.dirname(to.absPath));
+      platform.files.move(from.absPath, to.absPath);
       // The `fluidcad serve` watcher sees the rename as a fresh model file and
       // would switch the viewport to it; the ledger lets it recognise the bytes.
       if (deps.onWrite && classifyFile(to.relPath) === 'model') {
@@ -451,8 +450,8 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
       }
       const absPath = ifExists === 'unique' ? uniqueSibling(requested.absPath) : requested.absPath;
       const file = resolveProjectFile(projectPath, absPath);
-      fs.mkdirSync(path.dirname(file.absPath), { recursive: true });
-      fs.writeFileSync(file.absPath, bytes);
+      platform.files.makeDirectory(path.dirname(file.absPath));
+      platform.files.write(file.absPath, bytes);
       res.json({ path: file.relPath, absPath: file.absPath, size: bytes.length });
     } catch (err) {
       respondToError(res, err);
@@ -495,7 +494,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
         res.status(400).json({ error: `Not a file: ${file.relPath}` });
         return;
       }
-      fs.unlinkSync(file.absPath);
+      platform.files.removeFile(file.absPath);
       res.json({ success: true, path: file.relPath, absPath: file.absPath });
     } catch (err: any) {
       if (err?.code === 'ENOENT') {

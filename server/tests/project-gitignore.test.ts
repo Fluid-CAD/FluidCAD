@@ -38,6 +38,12 @@ describe('ProjectGitignore.ensure', () => {
     expect(read()).toBe('node_modules/\n# exports\n*.stl\n.fluidcad/\n');
   });
 
+  it('keeps bytes that are no UTF-8 as they are', () => {
+    fs.writeFileSync(file(), Buffer.from([0x67, 0xf6, 0x0a]));
+    expect(ProjectGitignore.ensure(dir)).toBe('added');
+    expect([...fs.readFileSync(file())]).toEqual([0x67, 0xf6, 0x0a, ...Buffer.from('.fluidcad/\n')]);
+  });
+
   it('starts its own line when the file does not end with a newline, and handles an empty file', () => {
     fs.writeFileSync(file(), 'dist');
     expect(ProjectGitignore.ensure(dir)).toBe('added');

@@ -1,4 +1,3 @@
-import fs from 'fs';
 import path from 'path';
 import { platform } from '../../../lib/dist/platform/index.js';
 import { Router } from '../http/router.ts';
@@ -76,8 +75,8 @@ export function readProjectEditorState(projectPath: string): ProjectEditorState 
 
 export function writeProjectEditorState(projectPath: string, state: ProjectEditorState): void {
   const dir = path.join(projectPath, INSTANCE_DIR_NAME);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(stateFilePath(projectPath), JSON.stringify(state, null, 2) + '\n');
+  platform.files.makeDirectory(dir);
+  platform.files.write(stateFilePath(projectPath), JSON.stringify(state, null, 2) + '\n');
 }
 
 /** Per-project UI choices beside the editor's tabs (`.fluidcad/ui-state.json`): each key what one surface remembers for this project. */
@@ -149,8 +148,8 @@ export class ProjectUiStateStore {
       (state as Record<string, unknown>)[key] = value;
     }
     const dir = path.join(projectPath, INSTANCE_DIR_NAME);
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(ProjectUiStateStore.filePath(projectPath), JSON.stringify(state, null, 2) + '\n');
+    platform.files.makeDirectory(dir);
+    platform.files.write(ProjectUiStateStore.filePath(projectPath), JSON.stringify(state, null, 2) + '\n');
     return state;
   }
 

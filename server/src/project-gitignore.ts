@@ -1,4 +1,3 @@
-import fs from 'fs';
 import path from 'path';
 import ignoreFactory, { type Ignore } from 'ignore';
 import { platform } from '../../lib/dist/platform/index.js';
@@ -39,14 +38,14 @@ export class ProjectGitignore {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
         throw err;
       }
-      fs.writeFileSync(file, `${ProjectGitignore.ENTRY}\n`);
+      platform.files.write(file, `${ProjectGitignore.ENTRY}\n`);
       return 'created';
     }
     if (ProjectGitignore.covers(text)) {
       return 'present';
     }
     const separator = text === '' || text.endsWith('\n') ? '' : '\n';
-    fs.appendFileSync(file, `${separator}${ProjectGitignore.ENTRY}\n`);
+    platform.files.append(file, `${separator}${ProjectGitignore.ENTRY}\n`);
     return 'added';
   }
 

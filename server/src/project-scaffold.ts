@@ -1,4 +1,3 @@
-import fs from 'fs';
 import path from 'path';
 import { platform } from '../../lib/dist/platform/index.js';
 import { PROJECT_CONFIG_FILENAME, writeEnginePin, writeProjectUnit, type LengthUnit } from './project-config.ts';
@@ -80,7 +79,7 @@ export const part1 = part('Part 1', () => {
   }
 
   protected static writeInit(projectPath: string): string[] {
-    fs.writeFileSync(path.join(projectPath, ProjectScaffold.INIT_FILE), ProjectScaffold.INIT_JS);
+    platform.files.write(path.join(projectPath, ProjectScaffold.INIT_FILE), ProjectScaffold.INIT_JS);
     return [ProjectScaffold.INIT_FILE];
   }
 
@@ -90,8 +89,8 @@ export const part1 = part('Part 1', () => {
     if (platform.files.exists(partPath)) {
       return [];
     }
-    fs.mkdirSync(path.dirname(partPath), { recursive: true });
-    fs.writeFileSync(partPath, ProjectScaffold.PART_JS);
+    platform.files.makeDirectory(path.dirname(partPath));
+    platform.files.write(partPath, ProjectScaffold.PART_JS);
     return [rel];
   }
 
@@ -107,7 +106,7 @@ export const part1 = part('Part 1', () => {
     const written: string[] = [];
     const jsconfigPath = path.join(projectPath, ProjectJsconfig.FILENAME);
     if (!platform.files.exists(jsconfigPath)) {
-      fs.writeFileSync(jsconfigPath, ProjectJsconfig.text());
+      platform.files.write(jsconfigPath, ProjectJsconfig.text());
       written.push(ProjectJsconfig.FILENAME);
     }
     if (ProjectGitignore.ensure(projectPath) !== 'present') {

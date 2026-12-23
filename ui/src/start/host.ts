@@ -1,5 +1,6 @@
 /**
- * The start screen's contract with whatever hosts it: a launcher.
+ * The start screen's contract with whatever hosts it: a launcher, or the web
+ * app's own page (`web/start`), whose host runs beside it.
  *
  * Two launchers host this page. The desktop app serves it over
  * `fluidcad-app://start/` and answers through `window.fluidcadShell.start`;
@@ -72,6 +73,8 @@ export type OpeningSource = 'project' | 'cache' | 'builtin' | 'downloaded';
 export type OpeningStatus =
   /** `package` names the package project being set up; absent for a plain project. */
   | { step: 'creating'; package?: string }
+  /** A project file is read, and then written to a folder: `total` files, null until that is known. */
+  | { step: 'unpacking'; written: number; total: number | null }
   | { step: 'resolving' }
   | { step: 'downloading'; version: string; receivedBytes: number; totalBytes: number | null }
   | { step: 'starting'; version: string; source: OpeningSource };
@@ -109,9 +112,21 @@ export type StartProject = {
    * for the card's "Package" badge. Absent from a launcher that predates it.
    */
   package?: { name: string; version: string } | null;
+  /** It is kept in the browser's own storage, and the user has no more of it than they downloaded. */
+  stored?: { downloadedAt: string | null; hasUndownloadedWork: boolean };
+  /**
+   * It is a folder a browser remembers, which does not say where that is:
+   * `path` is no path then. `locked`: the browser asks the user before it
+   * lets the page in again. `gone`: it is not where it was.
+   */
+  folder?: 'ready' | 'locked' | 'gone';
 };
 
-export type StartProjectList = { projects: StartProject[] };
+export type StartProjectList = {
+  projects: StartProject[];
+  /** Why there can be no projects here at all, and what to do: shown in place of them. */
+  unavailable?: { title: string; text: string };
+};
 
 export type FeedTutorial = {
   id: string;
@@ -252,7 +267,46 @@ export type ProjectDialogs =
       check(parent: string, name: string): Promise<FolderCheck>;
       /** Set a project (or the package named) up at `path` (a folder that is missing or empty) and open it. */
       create(path: string, options?: CreateOptions): Promise<void>;
+    }
+  | {
+      /** The host keeps the projects itself: a new one needs a name, and there is no folder to open. */
+      kind: 'name';
+      create(name: string): Promise<void>;
     };
+
+/** What a launcher has and another host may not; the page does not offer what is lacking. */
+export type HostLack =
+  /** Other engine versions to compare with and move to. */
+  | 'engine-choice'
+  | 'packages'
+  /** Closing a project that is open elsewhere. */
+  | 'closing';
+
+/** A question of the host's, in the page's dialog. */
+export type Question = {
+  title: string;
+  text: string;
+  /** The button that agrees; the other one is Cancel. */
+  action: string;
+  /** Agreeing loses something for good. */
+  danger?: boolean;
+};
+
+/** Opens a project packed in one file. */
+export type ProjectFileOpener = {
+  /** The kinds of file, as a file input's `accept` has them. */
+  accept: string;
+  open(file: File): Promise<void>;
+};
+
+/** What can be done with a project the host keeps itself ({@link StartProject.stored}). */
+export type ProjectStorage = {
+  /** Hand the user a file that holds all of the project. */
+  download(path: string): Promise<void>;
+  rename(path: string, name: string): Promise<void>;
+  /** For good. The page has asked the user. */
+  delete(path: string): Promise<void>;
+};
 
 export interface StartScreenHost {
   /** The first call. A protocol mismatch makes the shell replace this page with its fallback. */
@@ -288,14 +342,25 @@ export interface StartScreenHost {
   onChanged(handler: () => void): void;
   /** The launcher asks the page to do something (a menu item with no native dialog of its own). */
   onCommand(handler: (command: StartCommand) => void): void;
+  /** What this host goes without; a launcher lacks nothing. */
+  readonly lacks?: ReadonlySet<HostLack>;
+  /** Present where projects come as files, from the user's downloads. */
+  readonly projectFiles?: ProjectFileOpener;
+  /** Present where the host keeps projects itself. */
+  readonly storage?: ProjectStorage;
+  /** Called once, for a host that has no dialogs of its own: `ask` answers whether the user agreed. */
+  onQuestion?(ask: (question: Question) => Promise<boolean>): void;
 }
+
+/** What only a host that is no launcher has. */
+type HostExtra = 'lacks' | 'projectFiles' | 'storage' | 'onQuestion';
 
 /**
  * The desktop app's bridge as its preload exposes it: the host's calls, with
  * the native dialogs as calls of their own and replies nobody has checked yet.
  */
 export type StartScreenBridge = {
-  [K in Exclude<keyof StartScreenHost, 'dialogs'> | 'openDialog' | 'newProject']: (...args: any[]) => any;
+  [K in Exclude<keyof StartScreenHost, 'dialogs' | HostExtra> | 'openDialog' | 'newProject']: (...args: any[]) => any;
 };
 
 declare global {

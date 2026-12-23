@@ -187,7 +187,8 @@ const windowState: Guard<WindowState> = (value, where) => {
 
 const appearance = object<Appearance>({ theme: string });
 
-const startProject = object<StartProject>({
+// No launcher keeps projects in a browser, so what is only said of those is not looked for.
+const startProject = object<Omit<StartProject, 'stored' | 'folder'>>({
   path: string,
   name: string,
   engine: nullable(string),
@@ -200,7 +201,7 @@ const startProject = object<StartProject>({
   package: optional(nullable(object<{ name: string; version: string }>({ name: string, version: string }))),
 });
 
-const projectList = object<StartProjectList>({ projects: arrayOf(startProject) });
+const projectList = object<Omit<StartProjectList, 'unavailable'>>({ projects: arrayOf(startProject) });
 
 const feedTutorial = object<FeedTutorial>({
   id: string,

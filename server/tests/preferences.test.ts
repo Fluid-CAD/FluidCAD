@@ -44,7 +44,7 @@ const onLinux = process.platform === 'linux';
 async function withServer<T>(run: (base: string) => Promise<T>, onSaved?: (prefs: Preferences) => void): Promise<T> {
   const app = express();
   app.use(express.json());
-  app.use('/api', createPreferencesRouter(onSaved));
+  app.use('/api', createPreferencesRouter(onSaved ?? (() => {}), { agentCredentials: new AgentCredentials() }));
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as { port: number };

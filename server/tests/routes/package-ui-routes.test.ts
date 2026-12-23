@@ -36,7 +36,7 @@ let servers: http.Server[];
 async function serve(): Promise<string> {
   const app = express();
   app.use(express.json());
-  app.use('/api', createPreferencesRouter());
+  app.use('/api', createPreferencesRouter(() => {}, { agentCredentials: null }));
   app.use('/api', createPackagesRouter({ projectPath: project }));
   const server = http.createServer(app);
   servers.push(server);

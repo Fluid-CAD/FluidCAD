@@ -47,6 +47,7 @@ import { createPublishRouter } from './routes/publish.ts';
 import { createPackagesRouter } from './routes/packages.ts';
 import { createHubRouter } from './routes/hub.ts';
 import { createHostActionsRouter } from './routes/host-actions.ts';
+import { AgentCredentials } from './agent-credentials.ts';
 import { HubAppLogin } from './hub/hub-app-login.ts';
 import { HubConfig } from './hub/hub-config.ts';
 import { HubCredentials } from './hub/hub-credentials.ts';
@@ -376,7 +377,7 @@ api.use(createScreenshotRouter(
     () => core.awaitLatestSceneApplied(UI_APPLY_WAIT_MS),
   ),
 ));
-api.use(createPreferencesRouter((prefs) => setMaxWorkers(prefs.maxWorkers)));
+api.use(createPreferencesRouter((prefs) => setMaxWorkers(prefs.maxWorkers), { agentCredentials: new AgentCredentials() }));
 api.use(createSceneRouter(fluidCadServer, getLastCameraState, async () =>
   (await globalParamCatalog.list()).map(({ name, label, value, relPath }) => ({ name, label, value, file: relPath }))));
 api.use(createEditorRouter(dirtyBufferState, editDispatcher));

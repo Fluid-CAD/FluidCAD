@@ -19,6 +19,8 @@
 
 import type { Server } from 'http';
 import type { WebSocketServer } from 'ws';
+import { AgentCredentials } from './agent-credentials.ts';
+import type { Preferences } from './preferences.ts';
 import { FluidCadServer as HostedFluidCadServer } from './fluidcad-server/index.ts';
 import { LocalSceneHost } from './host/local-scene-host.ts';
 import type { SceneHost } from './host/scene-host.ts';
@@ -109,7 +111,11 @@ export { InterfereRequests } from './routes/interfere.ts';
 export const createScreenshotRouter = expressFactory(screenshot.createScreenshotRouter);
 export { ScreenshotRequests } from './routes/screenshot-overlays.ts';
 export type { ScreenshotOverlayOptions, ScreenshotSelectionResolver } from './routes/screenshot-overlays.ts';
-export const createPreferencesRouter = expressFactory(preferences.createPreferencesRouter);
+/** With no key store given, a provider that goes takes its key with it from this machine's own. */
+export const createPreferencesRouter = expressFactory((
+  onSaved: (prefs: Preferences) => void = () => {},
+  options: Partial<preferences.PreferencesRouterOptions> = {},
+) => preferences.createPreferencesRouter(onSaved, { agentCredentials: options.agentCredentials ?? new AgentCredentials() }));
 
 // --- Wire protocol (types only) --------------------------------------------
 export type * from './ws-protocol.ts';

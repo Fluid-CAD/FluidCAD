@@ -116,11 +116,13 @@ export class StoredProjects {
    * that is not to be trusted. Storing its files one by one can take a
    * while: it begins when the project is opened, whose {@link ProjectStore.state}
    * tells how far it is.
+   *
+   * @param check Told what is in it before any of it is kept; throws to refuse it.
    */
-  async import(name: string, archive: Blob | Uint8Array): Promise<StoredProjectRecord> {
+  async import(name: string, archive: Blob | Uint8Array, check: (contents: ProjectContents) => void = () => {}): Promise<StoredProjectRecord> {
     const bytes = archive instanceof Uint8Array ? archive : new Uint8Array(await archive.arrayBuffer());
     const checkedName = StoredProjects.checkedName(name);
-    await ProjectArchive.read(bytes);
+    check(await ProjectArchive.read(bytes));
     // One tab at a time: a project file without a record is not another tab's, about to get one.
     return navigator.locks.request('fluidcad-import', async () => {
       await this.sweepUnpacking();
@@ -159,6 +161,18 @@ export class StoredProjects {
       return file.bytes;
     }
     return (await this.unpackingOf(id))?.files.get(path) ?? file?.bytes ?? null;
+  }
+
+  /** The names of the files at the project's top. */
+  async listTop(id: string): Promise<string[]> {
+    const names = new Set<string>();
+    for await (const [name, { kind }] of (await this.directoryOf(id)).entries()) {
+      if (kind === 'file' && !StorePath.isLeftover(name)) {
+        names.add(name);
+      }
+    }
+    [...(await this.unpackingOf(id))?.files.keys() ?? []].filter((path) => !path.includes('/')).forEach((name) => names.add(name));
+    return [...names];
   }
 
   /** Replaces one file of the project, or makes it. Throws `ProjectInUseError` while a tab has the project: that one writes its files. */

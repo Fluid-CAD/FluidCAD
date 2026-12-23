@@ -41,6 +41,8 @@ export class FakeDisk {
   /** Called after each operation, for what another program does just then. */
   after: (operation: Operation, path: string) => void = () => {};
   permission: PermissionState = 'granted';
+  /** What the user says when a page asks for the folder again. */
+  answer: PermissionState = 'granted';
   /** Bytes all files together may take. */
   quota = Infinity;
   isThere = true;
@@ -225,6 +227,13 @@ abstract class FakeHandle {
   }
 
   async queryPermission(): Promise<PermissionState> {
+    return this.disk.permission;
+  }
+
+  async requestPermission(): Promise<PermissionState> {
+    if (this.disk.permission !== 'granted') {
+      this.disk.permission = this.disk.answer;
+    }
     return this.disk.permission;
   }
 

@@ -86,6 +86,7 @@ describe.skipIf(!globalThis.navigator?.locks)('the projects in the browser\'s st
     const { id } = await projects.create('Lamp', { files: new Map([['fluidcad.json', bytes('{}')]]), directories: new Set() });
     expect(text(await projects.readFile(id, 'fluidcad.json'))).toBe('{}');
     expect(await projects.readFile(id, 'package.json')).toBeNull();
+    expect(await projects.listTop(id)).toEqual(['fluidcad.json']);
 
     const lock = await WriterLock.request(id);
     expect([...await WriterLock.taken()]).toEqual([id]);
@@ -229,6 +230,7 @@ describe.skipIf(!globalThis.navigator?.locks)('the projects in the browser\'s st
     it('are read and packed whole before they are first opened', async () => {
       const { id } = await projects.import('Lamp', await projectFile());
       expect(text(await projects.readFile(id, 'fluidcad.json'))).toBe('{}');
+      expect((await projects.listTop(id)).sort()).toEqual(['a.js', 'fluidcad.json']);
       disk.outside.write(`projects/${id}/a.js`, '');
       disk.outside.write(`projects/${id}/parts/b.js`, 'edited');
       const { files } = await ProjectArchive.read((await projects.pack(id)).archive);

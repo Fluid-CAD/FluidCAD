@@ -642,10 +642,15 @@ export function fetchMeshes(keys: string[]): Promise<MeshLookup | null> {
   return postJson<MeshLookup>('api/meshes', { keys });
 }
 
+/** The version of the engine serving this page and what it has (`EngineFacilities.update`), or null when the server doesn't answer. */
+export async function getEngineInfo(): Promise<{ version: string | null; has?: unknown } | null> {
+  const data = await getJson<{ version?: string; has?: unknown }>('api/health');
+  return data && { version: typeof data.version === 'string' ? data.version : null, has: data.has };
+}
+
 /** The version of the engine serving this page, or null when the server doesn't answer. */
 export async function getEngineVersion(): Promise<string | null> {
-  const data = await getJson<{ version?: string }>('api/health');
-  return typeof data?.version === 'string' ? data.version : null;
+  return (await getEngineInfo())?.version ?? null;
 }
 
 export async function getFontFamilies(): Promise<string[]> {

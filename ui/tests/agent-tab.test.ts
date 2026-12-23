@@ -45,6 +45,18 @@ function mount(claude: AgentInstall = CLAUDE) {
 }
 
 describe('Settings → Agent', () => {
+  it('is not a tab where the engine can have no agents', () => {
+    const modal = new SettingsModal(document.body, {
+      savePreference: vi.fn(), resetPreferences: async () => null, applyPreferences: () => undefined,
+      agent: { isAvailable: () => false, agents: async () => null },
+    });
+    modal.show('agent');
+    const overlay = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(overlay.querySelector('[data-tab="agent"]')!.classList.contains('hidden')).toBe(true);
+    expect(overlay.querySelector('[data-panel="agent"]')!.classList.contains('hidden')).toBe(true);
+    expect(overlay.querySelectorAll('[data-panel]:not(.hidden)')).toHaveLength(1);
+  });
+
   it('reads the stored preference, shows Detected Agents, and saves its own fields in one key', async () => {
     applyAgentPreferences({
       agent: { defaultAgent: 'claude', claudePath: '/opt/claude', claudeModel: 'opus', claudeEffort: 'max', permissionMode: 'ask' },

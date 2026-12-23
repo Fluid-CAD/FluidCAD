@@ -1,5 +1,6 @@
 import { Viewer, type SelectedEntity } from './viewer';
 import { HttpEngineClient } from './http-engine-client';
+import { EngineFacilities } from './engine-facilities';
 import { ShapePropertiesModal } from './ui/shape-properties-modal';
 import { SetMaterialDialog } from './ui/set-material-dialog';
 import { SetAppearanceDialog } from './ui/set-appearance-dialog';
@@ -118,7 +119,7 @@ import { RenderedInstance, SerializedAssembly, SerializedAssemblyConnector, Seri
 import { onThemeChange } from './scene/theme-colors';
 import { engineFetch, engineTransport, type EngineStream } from './engine-transport/engine-transport';
 import { fetchWorkspaceCatalog, listHtmlViews, packageUiUrl, workspaceAssetUrl, queryProvider, reportHtmlView, showHtmlFile } from './api';
-import { loadPreferences, savePreference, savePreferenceNow, resetPreferences, gotoSource, parseFeatureAt, addBreakpoint, pauseAfterStatement, removeFeature, setSketchClosed, applyInstancePose, renameInstance, setInstanceTransparency, getInstancePoseExpressions, getScopeVariables, setActivePartProvider, explainSelection, getEngineVersion, applyAssemblyConnectorCopy, restartEngine, getGlobalParams, setGlobalParam, EVERY_SOLID, type PauseAfterResult, type ShapeSelection, type UserPreferences } from './api';
+import { loadPreferences, savePreference, savePreferenceNow, resetPreferences, gotoSource, parseFeatureAt, addBreakpoint, pauseAfterStatement, removeFeature, setSketchClosed, applyInstancePose, renameInstance, setInstanceTransparency, getInstancePoseExpressions, getScopeVariables, setActivePartProvider, explainSelection, getEngineInfo, getEngineVersion, applyAssemblyConnectorCopy, restartEngine, getGlobalParams, setGlobalParam, EVERY_SOLID, type PauseAfterResult, type ShapeSelection, type UserPreferences } from './api';
 import { SceneIndex } from './helpers/scene-index';
 import { setActivePartLocationProvider, isRollbackViewTruncated, sourceLocKey, findActiveSketch, isHideableRow } from './helpers/scene-utils';
 import { renderVersions } from './render-versions';
@@ -1166,6 +1167,9 @@ currentRail = initialRail;
 const packagesClient = new HttpPackagesClient();
 const packagesState = new PackagesState(packagesClient);
 const hubClient = new HttpHubClient();
+/** What this page's engine has: what it lacks is not offered. */
+const facilities = new EngineFacilities();
+const hasHub = () => facilities.current.hub;
 function packagesChanged(options: { fromHubPanel?: boolean } = {}): void {
   void packagesState.refresh();
   void featureCatalog.refresh();
@@ -1232,6 +1236,7 @@ const missingPackageInstall = new HubMissingInstall({
 const projectPackagesDialog = new ProjectPackagesDialog(container, {
   state: packagesState,
   onChanged: () => packagesChanged(),
+  hasHub,
   onFindPackages: () => hubPanel.show(),
   onInstallMissing: (pin) => void missingPackageInstall.run(pin),
 });
@@ -1259,6 +1264,7 @@ const settingsModal = new SettingsModal(container, {
     state: packagesState,
     onLibraryChanged: () => packagesChanged(),
     hub: {
+      isAvailable: hasHub,
       status: async () => {
         const answer = await hubClient.status();
         return answer.ok ? answer.status : null;
@@ -1270,6 +1276,7 @@ const settingsModal = new SettingsModal(container, {
     },
   },
   agent: {
+    isAvailable: () => facilities.current.agent,
     agents: async (fresh) => {
       const answer = await chatClient.agents(fresh);
       return answer.ok ? answer.value : null;
@@ -1326,10 +1333,11 @@ const topBar = new TopBar(container, {
   },
   onImport: () => fileImporter.openPicker(),
 });
-void getEngineVersion().then((version) => {
-  if (version) {
-    topBar.setEngineVersion(version);
+void getEngineInfo().then((engine) => {
+  if (engine?.version) {
+    topBar.setEngineVersion(engine.version);
   }
+  facilities.update(engine?.has);
 });
 
 // Share: the rendered model opens in the public viewer as a link that
@@ -1369,13 +1377,15 @@ const publishAction: TopBarAction = {
 };
 const shareButton = topBar.addAction(shareAction);
 let publishShown = false;
-packagesState.subscribe(() => {
-  const publish = packagesState.isPackageProject;
+function syncPublish(): void {
+  const publish = packagesState.isPackageProject && hasHub();
   if (publish !== publishShown) {
     publishShown = publish;
     topBar.setAction(shareButton, publish ? publishAction : shareAction);
   }
-});
+}
+packagesState.subscribe(syncPublish);
+facilities.follow(syncPublish);
 
 // Packages: the project's pins and where each loads from. A project action
 // beside Share, in every host (Neovim and VS Code show the page without the
@@ -1533,6 +1543,7 @@ const panelRail = new PanelRail(container, {
   isGlobalParamsOpen: () => globalParamsPanel.isOpen,
   onToggleHub: () => hubPanel.toggle(),
   isHubOpen: () => hubPanel.isOpen(),
+  isHubAvailable: hasHub,
   onToggleAgent: () => toggleAgentPanel(),
   isAgentOpen: () => agentPanel?.isOpen() === true,
   isAgentAvailable: () => agentAvailable,
@@ -1693,6 +1704,8 @@ void chatClient.agents().then((answer) => {
   panelRail.sync();
 });
 
+facilities.follow(() => panelRail.sync());
+
 const navbar = new Navbar(container);
 
 // Undo/Redo — registered first so the group leads the bar, ahead of every
@@ -1812,7 +1825,7 @@ toolbarPins.onChange = (tools, packages) => {
 // the part-design tools whenever the scene kind is assembly (navbar.setMode
 // in the scene-rendered handler). Insert opens the part-catalog browser;
 // the rest are placeholders for now.
-const insertPartDialog = new InsertPartDialog(container);
+const insertPartDialog = new InsertPartDialog(container, { hasLibrary });
 // Parts-panel "Edit parameters…" — merges changed values into an inserted
 // instance's/occurrence's insert() statement.
 const editParamsDialog = new EditParamsDialog(container);
@@ -1878,7 +1891,7 @@ generatedMenu.onOpen = (definition) => {
   openGeneratedCreate(definition);
 };
 // With nothing generated to list, the dropdown sends the user to the Hub panel.
-generatedMenu.setEmptyAction(() => hubPanel.show());
+facilities.follow(() => generatedMenu.setEmptyAction(hasHub() ? () => hubPanel.show() : null));
 // A generated tile of the Insert dialog opens the definition's dialog.
 insertPartDialog.onGenerated = (definition) => openGeneratedCreate(definition);
 insertPartDialog.sceneBounds = () => viewer.getGeometryBounds();
@@ -3415,7 +3428,7 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
   // A workspace asks the user to choose parts and assemblies with the Insert
   // dialog's grid (WP 5.10), from a click: it is told what was chosen, and
   // may describe only that.
-  parts: new PartPickerDialog(container).workspaceParts(),
+  parts: new PartPickerDialog(container, { hasLibrary }).workspaceParts(),
   // A workspace opens the tab of a project file the user picked for it, from a
   // click (WP F2), as Quick Open does: the tab is activated and the scene
   // follows it, the editor's pane left as it is. A page without the editor
@@ -3783,7 +3796,7 @@ const featureCatalog = new FeatureCatalogDialogs(featureDialogs, navbar, (schema
   }, launcher), toolbarPins);
 // With no custom features the Custom dropdown stays on the bar (H11): it says
 // none are installed and opens the Hub panel.
-featureCatalog.menu.setEmptyAction(() => hubPanel.show());
+facilities.follow(() => featureCatalog.menu.setEmptyAction(hasHub() ? () => hubPanel.show() : null));
 
 // While a sketch is active, a green "Finish Sketch" button heads the create
 // group and the create-feature buttons leave the bar. It marks the sketch
@@ -3835,6 +3848,7 @@ const quickFind = new QuickFindPopover({
   index: toolIndex,
   pins: quickFindPins,
   hub: {
+    isAvailable: hasHub,
     state: new HubPanelState(hubClient),
     openPackage: (name) => {
       hubPanel.show();
@@ -3890,7 +3904,7 @@ const errorBanner = new ErrorBanner(container, (loc) => {
 // package is installed nowhere names the command that downloads it, and
 // Install from the hub downloads it, asks for consent and installs it
 // (never through the Hub panel).
-errorBanner.setInstallMissingHandler((pkg) => void missingPackageInstall.run(pkg));
+facilities.follow(() => errorBanner.setInstallMissingHandler(hasHub() ? (pkg) => void missingPackageInstall.run(pkg) : null));
 // The engine's kernel trapped: its memory may be damaged until it restarts.
 // The desktop shell restarts its own engine; elsewhere the engine ends
 // itself and its host starts a fresh one, or the banner says how.

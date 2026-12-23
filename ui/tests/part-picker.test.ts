@@ -326,3 +326,18 @@ describe('PartDescriptions', () => {
     await settle();
   });
 });
+
+describe('PartPickerDialog: without a library', () => {
+  it('has no way to show library parts, asked each time it opens', async () => {
+    let hasLibrary = false;
+    root.replaceChildren();
+    dialog = new PartPickerDialog(root, { hasLibrary: () => hasLibrary });
+    await open();
+    const option = () => ref('library-option').classList.contains('hidden');
+    expect(option()).toBe(true);
+    session!.cancel();
+    hasLibrary = true;
+    await open();
+    expect(option()).toBe(false);
+  });
+});

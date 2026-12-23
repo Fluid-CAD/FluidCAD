@@ -120,6 +120,8 @@ export interface PanelRailHandlers {
    */
   onToggleHub?: () => void;
   isHubOpen?: () => boolean;
+  /** Whether the engine has a hub to show; the button is hidden while it says no. */
+  isHubAvailable?: () => boolean;
   /**
    * Toggle the Agent panel (docs/agent-chat-plan.md §10.1). Its button sits
    * last, below the Hub's; absent, there is no button.
@@ -328,6 +330,7 @@ export class PanelRail {
     }
     if (this.hubBtn) {
       this.setState(this.hubBtn, this.handlers.isHubOpen?.() === true, 'FluidCAD Hub');
+      this.hubBtn.wrap.classList.toggle('hidden', this.handlers.isHubAvailable?.() === false);
     }
     if (this.agentBtn) {
       this.setState(this.agentBtn, this.handlers.isAgentOpen?.() === true, 'Agent');

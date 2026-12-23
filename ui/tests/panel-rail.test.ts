@@ -61,6 +61,17 @@ describe('panel rail', () => {
       .toEqual(['Feature tree', 'Code editor']);
   });
 
+  it('shows the Hub button while the engine has a hub', () => {
+    let hub = true;
+    const h = mount({ onToggleHub: () => {}, isHubAvailable: () => hub });
+    const shown = () => !h.button('FluidCAD Hub').parentElement!.classList.contains('hidden');
+    h.rail.sync();
+    expect(shown()).toBe(true);
+    hub = false;
+    h.rail.sync();
+    expect(shown()).toBe(false);
+  });
+
   it('puts the bug report at the foot of the bar, apart from the surfaces', () => {
     let open = false;
     const h = mount({ onToggleBugReport: () => { open = !open; }, isBugReportOpen: () => open });

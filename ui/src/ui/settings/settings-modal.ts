@@ -158,9 +158,8 @@ export class SettingsModal {
    * reloaded from the app; with its `section` unfolded when given.
    */
   show(tabId?: string, section?: string): void {
-    if (tabId && this.tabPanels.has(tabId)) {
-      this.activate(tabId);
-    }
+    const asked = this.tabsById.get(tabId ?? '') ?? this.tabsById.get(this.activeId)!;
+    this.activate(SettingsModal.isAvailable(asked) ? asked.id : this.tabs[0].id);
     this.syncAll();
     this.overlay.classList.remove('hidden');
     this.tabButtons.get(this.activeId)?.focus();
@@ -194,6 +193,10 @@ export class SettingsModal {
     this.refreshDirty();
   }
 
+  private static isAvailable(tab: SettingsTab): boolean {
+    return tab.isAvailable?.() !== false;
+  }
+
   private syncAll(): void {
     for (const tab of this.tabs) {
       tab.sync();
@@ -216,6 +219,7 @@ export class SettingsModal {
     for (const [id, button] of this.tabButtons) {
       const active = id === tabId;
       button.className = active ? TAB_BTN_ACTIVE : TAB_BTN_IDLE;
+      button.classList.toggle('hidden', !SettingsModal.isAvailable(this.tabsById.get(id)!));
       button.setAttribute('aria-selected', String(active));
       if (active) {
         // On a phone the tabs are one scrolling row: keep the chosen one in view.

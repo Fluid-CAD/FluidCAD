@@ -11,6 +11,8 @@ export type FileKindsRouterOptions = {
   sync?(): void;
   /** The packages' kinds that are not used, each with why (`PackageFileKinds.refused`). */
   refused?(): readonly RefusedFileKind[];
+  /** Whether the engine serves pages to frame; default true. Without them a document whose workspace is one opens as its text. */
+  pages?: boolean;
 };
 
 /**
@@ -29,7 +31,8 @@ export function createFileKindsRouter(options: FileKindsRouterOptions = {}): Rou
   router.get('/file-kinds', (_req, res) => {
     options.sync?.();
     const refused = options.refused?.() ?? [];
-    res.json({ kinds: FileKinds.info(), ...(refused.length > 0 ? { refused } : {}) });
+    const kinds = FileKinds.info().filter((kind) => options.pages !== false || !FileKinds.opensPage(kind));
+    res.json({ kinds, ...(refused.length > 0 ? { refused } : {}) });
   });
 
   return router;

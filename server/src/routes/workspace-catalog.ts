@@ -7,9 +7,10 @@ import { WorkspaceCatalog } from '../packages/workspace-catalog.ts';
  * The workspace catalog's backend: the workspaces and commands the project's
  * packages declare (`WorkspaceCatalog`: the pinned packages' manifests and the
  * project's own `package` block; no package code runs), and the icons
- * those declarations name.
+ * those declarations name. A workspace is a page the engine serves: with
+ * `pages` false none is listed, nor a command that opens one.
  */
-export function createWorkspaceCatalogRouter(projectPath: string): Router {
+export function createWorkspaceCatalogRouter(projectPath: string, options: { pages?: boolean } = {}): Router {
   const router = new Router();
   const project = projectPath || null;
 
@@ -17,7 +18,11 @@ export function createWorkspaceCatalogRouter(projectPath: string): Router {
   // number the page keeps as `FRAME_API_VERSION`.
   router.get('/workspaces/catalog', (_req, res) => {
     try {
-      res.json({ api: WORKSPACE_API_VERSION, ...WorkspaceCatalog.of(project) });
+      const catalog = WorkspaceCatalog.of(project);
+      res.json({
+        api: WORKSPACE_API_VERSION,
+        ...(options.pages === false ? { workspaces: [], commands: catalog.commands.filter(({ run }) => 'output' in run) } : catalog),
+      });
     } catch (err: any) {
       res.status(500).json({ error: err?.message ?? String(err) });
     }

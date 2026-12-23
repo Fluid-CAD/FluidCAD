@@ -300,6 +300,18 @@ describe("the project's Packages: the hub (H11)", () => {
     expect(onFindPackages).toHaveBeenCalledTimes(1);
     expect(dialog.isOpen()).toBe(false);
   });
+
+  it('offers neither where the engine has no hub', async () => {
+    const state = new PackagesState(new FakePackagesClient(PINS));
+    const dialog = new ProjectPackagesDialog(document.body, { state, onChanged: vi.fn(), onInstallMissing: vi.fn(), onFindPackages: vi.fn(), hasHub: () => false });
+    opened.push(dialog);
+    dialog.show();
+    await settle();
+    const overlay = document.body.querySelector<HTMLElement>('[data-role="project-packages"]')!;
+    expect(overlay.querySelector('[data-pin="@beta/gears"]')).not.toBeNull();
+    expect(overlay.querySelector('[data-ref="install-missing"]')).toBeNull();
+    expect(overlay.querySelector('[data-ref="find-packages"]')!.classList.contains('hidden')).toBe(true);
+  });
 });
 
 describe('the project\'s Packages without a library', () => {

@@ -79,6 +79,8 @@ export type PartPickerOptions<T extends PartPickerEntry> = {
   /** Whether generated definitions (`definePart`, `defineAssembly`) are listed; a click on one calls {@link onGenerated}. */
   generated: boolean;
   words: PartPickerWords;
+  /** Whether there is a user library to list parts of; absent, there is. Without one its toggle is not shown. */
+  hasLibrary?(): boolean;
   /** An instance of an entry, made when its tile is clicked: what the basket holds. */
   instance(entry: PartPickerEntry): T;
   /** An instance left the basket (unchosen, the basket emptied). */
@@ -203,7 +205,7 @@ export class PartPicker<T extends PartPickerEntry> {
               name="${name}" data-filter="assemblies" aria-label="Assemblies" />` : '';
     return `
           <div class="flex items-center gap-2 mb-2">${chips}
-            <label class="ml-auto flex items-center gap-2 cursor-pointer"
+            <label data-ref="library-option" class="ml-auto flex items-center gap-2 cursor-pointer"
               title="Also list the parts of packages in your library that this project doesn't use yet">
               <span class="text-xs text-base-content/70">Show library parts</span>
               <input type="checkbox" data-ref="show-library" class="toggle toggle-xs toggle-primary" />
@@ -243,6 +245,7 @@ export class PartPicker<T extends PartPickerEntry> {
     this.failures = [];
     this.skipped = [];
     this.options.onChange?.();
+    this.element.querySelector('[data-ref="library-option"]')!.classList.toggle('hidden', this.options.hasLibrary?.() === false);
     this.setStatus('Looking for part files…');
 
     const [allFiles] = await Promise.all([

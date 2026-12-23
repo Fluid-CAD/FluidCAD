@@ -9,6 +9,8 @@ import type { QuickFindTool, ToolIndex } from './tool-index';
 
 /** The hub, as the popover reaches it: a search of its own, and the Hub panel to hand a package or a query to. */
 export type QuickFindHub = {
+  /** Whether the engine has a hub, asked at each empty result; absent, it has. */
+  isAvailable?(): boolean;
   /** A `HubPanelState` of the popover's own, so its lookups never move the Hub panel's results. */
   state: {
     readonly snapshot: HubSearchSnapshot;
@@ -555,7 +557,7 @@ export class QuickFindPopover {
     notice.textContent = `No tool matches “${query}”.`;
     this.status.textContent = notice.textContent;
     const hub = this.deps.hub;
-    if (!hub) {
+    if (!hub || hub.isAvailable?.() === false) {
       return [notice];
     }
     const normalized = query.toLowerCase();

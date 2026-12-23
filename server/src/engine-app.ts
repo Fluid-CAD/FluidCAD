@@ -124,7 +124,13 @@ export interface EngineAppOptions {
   engineTypes?: Router;
   /** Without it, neither the hub's routes nor those that publish are there, and a pin's newer version is looked for in the library alone. */
   hub?: EngineHub;
-  /** Where the agent's API keys are kept, to forget one with its provider; left out where there is no agent. */
+  /**
+   * Whether the pages can load pages the engine serves, into a frame or to
+   * print; default true. Only a server can answer a frame. Without them
+   * there are no HTML views, no workspaces of packages and no printing.
+   */
+  pages?: boolean;
+  /** Where the agent's API keys are kept, to forget one with its provider; left out where there is no agent, which the pages are then told. */
   agentCredentials?: PreferencesRouterOptions['agentCredentials'];
   /** Watches the packages' own folders from outside the engine; left out where nothing else writes to them. */
   watchPackageData?: (onChange: PackageDataWatcherOptions['onChange']) => Pick<PackageDataWatcher, 'watch' | 'noteWrite' | 'close'>;
@@ -170,7 +176,7 @@ export interface EngineApp {
  * which hold one project's at a time.
  */
 export function createEngineApp(options: EngineAppOptions): EngineApp {
-  const { projectPath, startedAt } = options;
+  const { projectPath, startedAt, pages = true } = options;
   const sendToExtension = options.sendToExtension ?? (() => false);
   const { engineVersion } = serverPlatform;
   const projectConfig = readProjectConfig(projectPath);
@@ -389,6 +395,7 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
     unit: projectConfig.unit,
     readUnit: projectUnitNow,
     pid: options.pid ?? null,
+    has: { hub: options.hub !== undefined, agent: options.agentCredentials !== undefined, pages },
   }));
   api.use(createPropertiesRouter(fluidCadServer));
   api.use(createParamsRouter(fluidCadServer, sendToHost, broadcastToUI, editDispatcher, core.awaitLatestSceneApplied, projectPath, globalParamsDeps));
@@ -442,6 +449,7 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
   api.use(createFileKindsRouter({
     sync: packages.projectPackagesChanged,
     refused: () => PackageFileKinds.refused(),
+    pages,
   }));
   if (options.engineTypes) {
     api.use(options.engineTypes);
@@ -500,7 +508,7 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
   // The workspaces' off-screen builds: no model text, a store of their own, behind the user's renders.
   api.use(createModelBuildsRouter(fluidCadServer, projectPath));
   api.use(createFeatureCatalogRouter(featureCatalog, projectPath));
-  api.use(createWorkspaceCatalogRouter(projectPath));
+  api.use(createWorkspaceCatalogRouter(projectPath, { pages }));
   api.use(createGlobalParamsRouter(globalParamsDeps));
   api.use(createInstancePoseRouter(fluidCadServer, editDispatcher, projectPath));
   api.use(createSectionRouter(fluidCadServer, editDispatcher));
@@ -508,24 +516,26 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
   api.use(createAssemblyReplicateRouter(fluidCadServer, editDispatcher));
   api.use(createAssemblyConnectorRouter(fluidCadServer, editDispatcher));
   api.use(createAssemblyPreviewRouter(previews));
-  // HTML views (docs/workspace-panels-plan.md, 2.9): pages shown in the page's
-  // Page workspace beside the model, by an agent or from a project .html file,
-  // each served isolated under /api/html-view/<id>/. Held in memory: a
-  // restart forgets them.
-  api.use(createHtmlViewRouter({
-    projectPath,
-    views: new HtmlViews(),
-    broadcast: (msg) => broadcastToUI(msg),
-    pages: () => [...core.uiClients].filter(client => client.connection.isOpen).length,
-  }));
-  // Print views (docs/workspace-improvements-plan.md, 3.3.1): a document a
-  // workspace hands over to print, served alone so it prints alone, running
-  // only the print script the server puts in it. Held in memory, briefly.
-  api.use(createPrintViewRouter({ views: new PrintViews() }));
-  // The pages of package workspaces (docs/workspace-panels-plan.md, 2.11): a
-  // package's ui/ folder, served isolated under /api/package-ui/ as an HTML
-  // view is.
-  api.use(createPackageUiRouter(projectPath));
+  if (pages) {
+    // HTML views (docs/workspace-panels-plan.md, 2.9): pages shown in the page's
+    // Page workspace beside the model, by an agent or from a project .html file,
+    // each served isolated under /api/html-view/<id>/. Held in memory: a
+    // restart forgets them.
+    api.use(createHtmlViewRouter({
+      projectPath,
+      views: new HtmlViews(),
+      broadcast: (msg) => broadcastToUI(msg),
+      pages: () => [...core.uiClients].filter(client => client.connection.isOpen).length,
+    }));
+    // Print views (docs/workspace-improvements-plan.md, 3.3.1): a document a
+    // workspace hands over to print, served alone so it prints alone, running
+    // only the print script the server puts in it. Held in memory, briefly.
+    api.use(createPrintViewRouter({ views: new PrintViews() }));
+    // The pages of package workspaces (docs/workspace-panels-plan.md, 2.11): a
+    // package's ui/ folder, served isolated under /api/package-ui/ as an HTML
+    // view is.
+    api.use(createPackageUiRouter(projectPath));
+  }
   // The files packages keep of their own (docs/workspace-improvements-plan.md,
   // 3.1): `<project>/data/@scope/name/` and `~/.fluidcad/data/@scope/name/`.
   api.use(createPackageDataRouter({

@@ -27,6 +27,8 @@ export type PackagesTabDeps = {
    * where packages install from. Absent, neither shows.
    */
   hub?: {
+    /** Whether the engine has a hub, asked each time the tab shows; absent, it has. */
+    isAvailable?(): boolean;
     status(): Promise<HubStatus | null>;
     onFindPackages(): void;
   };
@@ -60,6 +62,7 @@ const NOTE_BOX = 'border border-base-content/10 rounded-md px-3 py-2.5 text-xs l
  *
  * Where the engine has no library (a browser) only the Hub row and the way to
  * the Hub panel are left: a package can go nowhere but into its project.
+ * Where it has no hub either, those go too, and the tab with them.
  *
  * The two settings are drafts saved by the dialog's Save, like every tab;
  * Remove and the copy act at once, like Advanced's reset.
@@ -79,6 +82,8 @@ export class PackagesTab implements SettingsTab {
   /** What is about the user library, shown where there is one. */
   private libraryEls: HTMLElement[] = [];
   private hubRow: HTMLDivElement | null = null;
+  /** What is about the hub, shown where there is one. */
+  private hubEls: HTMLElement[] = [];
   private draftPath = packageSettings.current.libraryPath;
   private draftTarget: PackageTarget = packageSettings.current.installTarget;
   /** A library-folder save waiting for the engine's verdict. */
@@ -89,6 +94,14 @@ export class PackagesTab implements SettingsTab {
 
   constructor(private readonly deps: PackagesTabDeps | null = null) {}
 
+  isAvailable(): boolean {
+    return this.hasHub || (this.deps?.state.hasLibrary ?? true);
+  }
+
+  private get hasHub(): boolean {
+    return this.deps?.hub !== undefined && this.deps.hub.isAvailable?.() !== false;
+  }
+
   mount(root: HTMLElement, ctx: SettingsContext): void {
     this.ctx = ctx;
     this.introEl = document.createElement('p');
@@ -96,7 +109,9 @@ export class PackagesTab implements SettingsTab {
     root.appendChild(this.introEl);
 
     if (this.deps?.hub) {
-      root.appendChild(this.buildHubRow());
+      const hub = this.buildHubRow();
+      this.hubEls.push(hub);
+      root.appendChild(hub);
     }
 
     // Library folder: the path, Browse… in the desktop app, the folder in
@@ -176,6 +191,7 @@ export class PackagesTab implements SettingsTab {
       find.className = 'btn btn-xs btn-ghost gap-1 font-normal text-primary';
       find.append(HubIcons.span(HubIcons.PACKAGES, '[&>svg]:size-3.5'), 'Find packages in the Hub panel');
       find.addEventListener('click', () => this.deps?.hub?.onFindPackages());
+      this.hubEls.push(find);
       header.appendChild(find);
     }
     root.appendChild(header);
@@ -195,6 +211,9 @@ export class PackagesTab implements SettingsTab {
   }
 
   sync(): void {
+    for (const el of this.hubEls) {
+      el.classList.toggle('hidden', !this.hasHub);
+    }
     void this.refreshHubRow();
     this.draftPath = packageSettings.current.libraryPath;
     this.draftTarget = packageSettings.current.installTarget;
@@ -257,7 +276,7 @@ export class PackagesTab implements SettingsTab {
   }
 
   private async refreshHubRow(): Promise<void> {
-    if (!this.hubRow || !this.deps?.hub) {
+    if (!this.hubRow || !this.hasHub) {
       return;
     }
     const status = await this.deps.hub.status();

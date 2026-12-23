@@ -19,6 +19,8 @@ export interface SettingsContext {
 export interface SettingsTab {
   readonly id: string;
   readonly label: string;
+  /** Whether there is anything to set, asked each time the dialog opens; a tab without it is always there. */
+  isAvailable?(): boolean;
   /** Build the controls into `root`, once. */
   mount(root: HTMLElement, ctx: SettingsContext): void;
   /** Drop the draft and re-read the stores into the controls — on open, on Cancel, after a reset. */

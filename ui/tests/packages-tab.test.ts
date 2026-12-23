@@ -300,4 +300,24 @@ describe('Settings → Packages without a library', () => {
     await h.state.refresh();
     expect(['library-path', 'install-target', 'library-list'].map(hidden)).toEqual([false, false, false]);
   });
+
+  it('leaves out the hub where the engine has none, and the whole tab where there is no library either', async () => {
+    for (const library of [true, false]) {
+      const state = new PackagesState(new FakePackagesClient(library ? undefined : FakePackagesClient.withoutLibrary()));
+      const status = vi.fn(async () => null);
+      const modal = new SettingsModal(document.body, {
+        savePreference: vi.fn(), resetPreferences: vi.fn(async () => null), applyPreferences: vi.fn(),
+        packages: { state, onLibraryChanged: vi.fn(), hub: { isAvailable: () => false, status, onFindPackages: vi.fn() } },
+      });
+      await state.refresh();
+      modal.show('packages');
+      const overlay = [...document.body.querySelectorAll<HTMLElement>('[aria-label="Settings"]')].at(-1)!;
+      const hidden = (selector: string) => overlay.querySelector(selector)!.classList.contains('hidden');
+      expect(hidden('[data-tab="packages"]')).toBe(!library);
+      expect(hidden('[data-panel="packages"]')).toBe(!library);
+      expect(hidden('[data-ref="hub"]')).toBe(true);
+      expect(hidden('[data-ref="find-packages"]')).toBe(true);
+      expect(status).not.toHaveBeenCalled();
+    }
+  });
 });

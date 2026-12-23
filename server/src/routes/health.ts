@@ -1,6 +1,16 @@
 import { Router } from '../http/router.ts';
 import type { LengthUnit } from '../project-config.ts';
 
+/** What some engines have and others do not; the page offers nothing of one that is missing. */
+export type EngineFacilities = {
+  /** The hub's routes, and those that publish. */
+  hub: boolean;
+  /** An agent runtime. */
+  agent: boolean;
+  /** Pages of the engine's own for the page to frame or print: HTML views, the workspaces of packages. */
+  pages: boolean;
+};
+
 /**
  * What `GET /api/health` reports. A host mounting the router (`fluidcad/server/api`)
  * names the project `projectPath`; one written against 0.1.0 or earlier names
@@ -29,6 +39,8 @@ export type HealthInfo = {
   readUnit?: () => LengthUnit | null;
   /** The engine's process, by which a client tells one run from the next; null where there is none. */
   pid?: number | null;
+  /** What this engine has beyond its project; left out by a host that says nothing of it. */
+  has?: EngineFacilities;
 } & ({ projectPath: string } | { /** @deprecated The name of `projectPath` through 0.1.0. */ workspacePath: string });
 
 export function createHealthRouter(info: HealthInfo): Router {
@@ -46,6 +58,7 @@ export function createHealthRouter(info: HealthInfo): Router {
       enginePin: info.enginePin ?? null,
       unit: (info.readUnit ? info.readUnit() : info.unit) ?? null,
       pid: info.pid ?? null,
+      ...(info.has ? { has: info.has } : {}),
     });
   });
 

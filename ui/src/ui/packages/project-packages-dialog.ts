@@ -11,6 +11,8 @@ export type ProjectPackagesDialogDeps = {
   onChanged(): void;
   /** Open the Hub panel (H11): the dialog's way to new packages. Absent, no button. */
   onFindPackages?(): void;
+  /** Whether the engine has a hub, for the two above and below; absent, it has. */
+  hasHub?(): boolean;
   /** Install a missing pin from the hub, through the consent dialog (H11, as the error banner does). Absent, only the command shows. */
   onInstallMissing?(pin: { name: string; version: string }): void;
 };
@@ -122,6 +124,7 @@ export class ProjectPackagesDialog {
   }
 
   show(): void {
+    this.overlay.querySelector('[data-ref="find-packages"]')?.classList.toggle('hidden', this.deps.hasHub?.() === false);
     this.setStatus('');
     this.render(this.deps.state.current);
     this.overlay.classList.remove('hidden');
@@ -354,7 +357,7 @@ export class ProjectPackagesDialog {
   }
 
   private actionFor(pin: PinnedPackage): HTMLButtonElement | null {
-    if (pin.availability === 'missing' && !this.deps.onInstallMissing) {
+    if (pin.availability === 'missing' && (!this.deps.onInstallMissing || this.deps.hasHub?.() === false)) {
       return null;
     }
     // The copy is all there is.

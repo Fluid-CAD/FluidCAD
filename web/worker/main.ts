@@ -29,6 +29,8 @@ class EngineWorker {
       host: new BrowserSceneHost(),
       connections,
       startedAt: new Date().toISOString(),
+      // Nothing answers a frame here but the site itself.
+      pages: false,
       exit: () => EngineWorker.tell({ type: 'restart' }),
     });
     root.use('/api', this.app.api);

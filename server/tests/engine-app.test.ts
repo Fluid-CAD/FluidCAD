@@ -4,7 +4,7 @@ import { installPlatform } from '../../lib/dist/platform/index.js';
 import { MemoryFiles } from '../../lib/dist/platform/memory-files.js';
 import { nodePlatform } from '../../lib/dist/platform/node.js';
 import type { Connection, ConnectionSource } from '../src/connections.ts';
-import { createEngineApp, type EngineApp } from '../src/engine-app.ts';
+import { createEngineApp, type EngineApp, type EngineAppOptions } from '../src/engine-app.ts';
 import { BrowserSceneHost } from '../src/host/browser-scene-host.ts';
 import { dispatch } from '../src/http/dispatch.ts';
 import { Router } from '../src/http/router.ts';
@@ -99,12 +99,12 @@ describe('the engine app with no server and no disk', () => {
     installServerPlatform(nodeServerPlatform);
   });
 
-  function open(project: string, contents: Record<string, string>, connections?: ConnectionSource) {
+  function open(project: string, contents: Record<string, string>, connections?: ConnectionSource, more: Partial<EngineAppOptions> = {}) {
     Object.entries(contents).forEach(([name, text]) => files.load(`${project}/${name}`, text));
     const pages = new MemoryPages();
     const host = new BrowserSceneHost();
     const app = createEngineApp({
-      projectPath: project, host, connections: connections ?? pages, startedAt: '2026-01-01T00:00:00.000Z',
+      projectPath: project, host, connections: connections ?? pages, startedAt: '2026-01-01T00:00:00.000Z', ...more,
     });
     opened.push({ app, host });
     const root = new Router().use('/api', app.api);
@@ -152,6 +152,20 @@ describe('the engine app with no server and no disk', () => {
     expect(late.told()).toEqual(['init-complete', 'scene-rendered']);
     expect((await ask('POST', '/api/files/close', { path: 'pin.part.js' })).status).toBe(200);
     expect(page.told()).toEqual(['scene-closed']);
+  });
+
+  it('says what it has beyond the project, and offers no page of its own where none can be framed', async () => {
+    const { ask } = open(PROJECT, PIN_PROJECT);
+    expect((await ask('GET', '/api/health')).body.has).toEqual({ hub: false, agent: false, pages: true });
+    expect((await ask('GET', '/api/html-view')).status).toBe(200);
+    const kindIds = async (from: typeof ask) => (await from('GET', '/api/file-kinds')).body.kinds.map((kind: any) => kind.id);
+    expect(await kindIds(ask)).toEqual(['part', 'assembly', 'params', 'feature', 'html']);
+
+    const framed = open('/projects/unframed', PIN_PROJECT, undefined, { pages: false, agentCredentials: { forget: () => {} } as any });
+    expect((await framed.ask('GET', '/api/health')).body.has).toEqual({ hub: false, agent: true, pages: false });
+    expect((await framed.ask('GET', '/api/html-view')).status).toBe(404);
+    // The document whose workspace is the app's own stays; an .html file is its text.
+    expect(await kindIds(framed.ask)).toEqual(['part', 'assembly', 'params', 'feature']);
   });
 
   it('tells the pages how much of the kernel has come, a percent at a time', () => {

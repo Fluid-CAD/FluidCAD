@@ -75,6 +75,8 @@
     "build:ui": "vite build --config ui/vite.config.ts",
     "build:viewer-ui": "vite build --config ui/vite.lib.config.ts && node scripts/viewer-ui-types.mjs",
     "build:editor-types": "tsx scripts/build-editor-types.ts",
+    "build:web": "npm run build:lib && npm run build:server && tsx web/build.ts",
+    "serve:web": "tsx web/serve.ts",
     "build:start-ui": "vite build --config ui/vite.start.config.ts",
     "build:web-start": "vite build --config ui/vite.web-start.config.ts",
     "serve:web-start": "vite preview --config ui/vite.web-start.config.ts",

@@ -1,0 +1,104 @@
+import { PortEngineTransport } from '../engine-transport/port-engine-transport';
+import type { PageToWorker, ProjectContents, ProjectFile, WorkerToPage } from './worker-messages';
+
+export interface EngineWorkerEvents {
+  onFiles(changed: Record<string, ProjectFile | null>): void;
+  /** The page asked the engine to be started again. */
+  onRestart(): void;
+  /** The worker ended without being told to. */
+  onGone(): void;
+}
+
+/** How long a worker told to end may take: one in the middle of a render does not hear it. */
+const END_PATIENCE_MS = 2_000;
+
+/** One worker with an engine in it, from its start to its end. */
+export class EngineWorker {
+  readonly transport: PortEngineTransport;
+  private readonly worker: Worker;
+  private over = false;
+  private ended: () => void = () => {};
+
+  /** Resolves once the engine answers: long before it can render. Rejects when there will be none. */
+  static async start(url: string, project: { name: string; files: ProjectContents }, events: EngineWorkerEvents): Promise<EngineWorker> {
+    let engine: EngineWorker;
+    await new Promise<void>((resolve, reject) => {
+      engine = new EngineWorker(url, project, events, resolve, reject);
+    });
+    return engine!;
+  }
+
+  private constructor(url: string, project: { name: string; files: ProjectContents }, events: EngineWorkerEvents, answering: () => void, failed: (error: Error) => void) {
+    let answered = false;
+    this.worker = new Worker(url, { type: 'module', name: 'FluidCAD engine' });
+    this.worker.addEventListener('message', ({ data }: MessageEvent<WorkerToPage>) => {
+      switch (data.type) {
+        case 'alive':
+          this.watch(data.lock, events.onGone);
+          break;
+        case 'answering':
+          answered = true;
+          answering();
+          break;
+        case 'failed':
+          this.terminate();
+          if (answered) {
+            events.onGone();
+          } else {
+            failed(new Error(data.error));
+          }
+          break;
+        case 'files':
+          events.onFiles(data.changed);
+          break;
+        case 'restart':
+          events.onRestart();
+          break;
+        case 'ended':
+          this.ended();
+          break;
+      }
+    });
+    // Also what a script that cannot be had says. Once the engine answers, an
+    // error is one of a render and no end of the worker.
+    this.worker.addEventListener('error', ({ message }) => failed(new Error(message || 'The engine could not be loaded.')));
+    const { port1, port2 } = new MessageChannel();
+    this.transport = new PortEngineTransport(port1);
+    this.send({ type: 'start', project, port: port2 }, [port2]);
+  }
+
+  /** Ends the worker, its kernel's threads first: a browser may leave them running otherwise. */
+  async end(): Promise<void> {
+    if (this.over) {
+      return;
+    }
+    this.over = true;
+    this.transport.close();
+    await new Promise<void>((resolve) => {
+      this.ended = resolve;
+      setTimeout(resolve, END_PATIENCE_MS);
+      this.send({ type: 'end' });
+    });
+    this.worker.terminate();
+  }
+
+  /** The lock is had only once the worker is gone: a browser reports the crash of one no other way. */
+  private watch(lock: string, onGone: () => void): void {
+    void navigator.locks.request(lock, () => {
+      if (!this.over) {
+        this.terminate();
+        onGone();
+      }
+    });
+  }
+
+  private terminate(): void {
+    this.over = true;
+    this.transport.close();
+    this.worker.terminate();
+  }
+
+  private send(message: PageToWorker, transfer: Transferable[] = []): void {
+    this.worker.postMessage(message, transfer);
+  }
+}

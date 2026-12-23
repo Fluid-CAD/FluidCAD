@@ -95,6 +95,9 @@
     "dev:ui": "vite --config ui/vite.config.ts",
     "typecheck": "tsc -b",
     "test": "vitest",
+    "test:web:chromium": "vitest run --config web/browser-tests/vitest.config.ts --mode chromium",
+    "test:web:firefox": "vitest run --config web/browser-tests/vitest.config.ts --mode firefox",
+    "test:web:webkit": "vitest run --config web/browser-tests/vitest.config.ts --mode webkit",
     "test:features": "vitest run lib/tests/features/",
     "bump": "npx bumpp patch package.json package-lock.json shell/package.json shell/package-lock.json mcp/package.json agent/package.json --no-tag --no-push",
     "release": "git tag -a \"v$npm_package_version\" -m \"chore: release v$npm_package_version\" && git push --follow-tags"

@@ -2,6 +2,7 @@
 // that run.mjs uses. A second WebKit beside the harness's, often a newer one,
 // and one that needs no container. Its window opens on a display of its own.
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
@@ -28,6 +29,36 @@ function residentBytes(ancestor) {
   return [...processes].filter(([pid, { name }]) => name.startsWith('WebKitWebProc') && isBelow(pid)).reduce((sum, [, { resident }]) => sum + resident, 0);
 }
 
+/**
+ * The processes started under `mark`, an environment entry every descendant
+ * inherits. The session's bus and the portal daemons it starts outlive
+ * dbus-run-session and lose their parent, so nothing else ties them to a run.
+ */
+const marked = (mark) => readdirSync('/proc').filter((pid) => {
+  try {
+    return /^\d+$/.test(pid) && readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(mark);
+  } catch {
+    return false;
+  }
+}).map(Number);
+
+function signalMarked(mark, signal) {
+  const pids = marked(mark);
+  for (const pid of pids) {
+    try {
+      process.kill(pid, signal);
+    } catch { /* gone already */ }
+  }
+  return pids.length;
+}
+
+/** Ends everything started under `mark`, politely for the first second. */
+async function endSession(mark) {
+  for (let tries = 0; tries < 30 && signalMarked(mark, tries < 10 ? 'SIGTERM' : 'SIGKILL') > 0; tries++) {
+    await wait(100);
+  }
+}
+
 /** Runs `task` as `runInBrowsers` does, in the installed WebKitGTK. */
 export async function runInWebKitGtk(task) {
   const name = 'webkitgtk';
@@ -35,13 +66,16 @@ export async function runInWebKitGtk(task) {
   while (!existsSync(`/tmp/.X11-unix/X${DISPLAY}`) && screen.exitCode === null) {
     await wait(50);
   }
-  const env = { ...process.env, DISPLAY: `:${DISPLAY}`, GDK_BACKEND: 'x11', XDG_SESSION_TYPE: 'x11', LIBGL_ALWAYS_SOFTWARE: '1', GIO_USE_VFS: 'local' };
+  const session = randomUUID();
+  const mark = `WEBKITGTK_SESSION=${session}`;
+  const env = { ...process.env, WEBKITGTK_SESSION: session, DISPLAY: `:${DISPLAY}`, GDK_BACKEND: 'x11', XDG_SESSION_TYPE: 'x11', LIBGL_ALWAYS_SOFTWARE: '1', GIO_USE_VFS: 'local' };
   delete env.WAYLAND_DISPLAY;
   delete env.DBUS_SESSION_BUS_ADDRESS;
   const shell = spawn('dbus-run-session', ['--', 'gjs', '-m', join(HERE, 'webkitgtk-shell.js')], { env, stdio: ['pipe', 'pipe', 'ignore'] });
   const stop = () => {
     shell.kill();
     screen.kill();
+    signalMarked(mark, 'SIGKILL');
   };
   process.once('exit', stop);
   for (const signal of ['SIGINT', 'SIGTERM']) {
@@ -97,6 +131,8 @@ export async function runInWebKitGtk(task) {
     return { name, ok: false, error: String(error?.message ?? error), log: [] };
   } finally {
     shell.stdin.end();
+    await endSession(mark);
+    process.off('exit', stop);
     stop();
   }
 }

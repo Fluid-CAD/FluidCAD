@@ -16,6 +16,7 @@ import { SurfaceClassifier } from '../../../lib/oc/surface-classifier.ts';
 import { CurveClassifier } from '../../../lib/oc/curve-classifier.ts';
 import type { SceneObject } from '../../../lib/common/scene-object.ts';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
 import { createSceneRouter } from '../../src/routes/scene.ts';
 import { createPropertiesRouter } from '../../src/routes/properties.ts';
 import { createResolveSelectionRouter } from '../../src/routes/resolve-selection.ts';
@@ -36,7 +37,7 @@ describe('surface and curve inspection routes', () => {
   useLoadedBodies();
 
   beforeAll(async () => {
-    fluidCadServer = new FluidCadServer();
+    fluidCadServer = new FluidCadServer(new LocalSceneHost());
     fluidCadServer.setSceneManager(getSceneManager() as any);
 
     const app = express();

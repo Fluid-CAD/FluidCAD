@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import open from 'open';
 import { createFileWatcher, findFluidFiles, isFluidScriptFile } from '../watcher.js';
 import { findFreePort } from '../lib/server-client.js';
-import { readProjectEditorState } from '../../server/dist/routes/project-state.js';
+import { readProjectEditorState } from '../../server/dist/project-editor-state.js';
 import { projectDirectory, projectOption, workspaceOption } from '../lib/options.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

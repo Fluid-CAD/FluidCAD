@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import express, { type RouteApp } from '../fixtures/express.ts';
 import http from 'http';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
 import { createInterfereRouter, InterfereRequests } from '../../src/routes/interfere.ts';
 
 let server: http.Server;
@@ -27,7 +28,7 @@ function cleanReport(overrides: Record<string, unknown> = {}) {
  * (lib/tests/validation/scene-interference.test.ts covers that).
  */
 function stubEngine(opts: { checker?: boolean } = {}): FluidCadServer {
-  const engine = new FluidCadServer();
+  const engine = new FluidCadServer(new LocalSceneHost());
   engine._setSceneForTesting('/ws/motor-mount.assembly.js', { unit: 'mm' });
   const manager: Record<string, unknown> = { getSceneUnit: () => 'mm' };
   if (opts.checker !== false) {
@@ -170,7 +171,7 @@ describe('POST /api/interfere', () => {
 
 describe('POST /api/interfere — engine availability', () => {
   it('no rendered scene is a 404', async () => {
-    const engine = new FluidCadServer();
+    const engine = new FluidCadServer(new LocalSceneHost());
     engine.setSceneManager({ getSceneUnit: () => 'mm', interfere: () => ({ kind: 'report', report: {} }) } as any);
     const app = express();
     app.use(express.json());

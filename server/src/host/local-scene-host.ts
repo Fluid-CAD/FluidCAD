@@ -4,6 +4,7 @@ import { realpathSync } from 'fs';
 import { dirname, resolve, isAbsolute } from 'path';
 import { ENGINE_NAMESPACE_SPECIFIERS } from '../../../lib/dist/browser/linking.js';
 import { ModuleExports } from '../../../lib/dist/common/module-exports.js';
+import { findLibIdentityMismatch } from '../lib-identity.ts';
 import { normalizePath } from '../normalize-path.ts';
 import type { LoadModuleOptions, RenderOverlay, SceneHost } from './scene-host.ts';
 import { isAssemblyDefinition, isPartDefinition } from './scene-host.ts';
@@ -220,8 +221,26 @@ export class LocalSceneHost implements SceneHost {
     PackageEvaluationScope.install();
   }
 
+  /**
+   * The kernel entry file this host itself hands to the project's
+   * `import 'fluidcad'` (see `EngineImportResolver`), or null when the
+   * project's own resolution stands.
+   */
   steeredEngineEntry(): string | null {
     return this.engineAnswersProject ? this.engineImports?.resolveFile('fluidcad') ?? null : null;
+  }
+
+  /** Deliberately fatal: the failure it catches is silent, and a half-working session is worse than a clear stop. */
+  checkEngine(): void {
+    const mismatch = findLibIdentityMismatch(this.rootPath, this.steeredEngineEntry());
+    if (mismatch) {
+      throw new Error(mismatch.message);
+    }
+  }
+
+  /** Stop the Vite dev server, which would keep a process alive. */
+  async close(): Promise<void> {
+    await this.server?.close();
   }
 
   /**

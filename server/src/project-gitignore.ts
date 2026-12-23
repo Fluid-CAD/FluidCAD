@@ -1,7 +1,7 @@
 import path from 'path';
 import ignoreFactory, { type Ignore } from 'ignore';
 import { platform } from '../../lib/dist/platform/index.js';
-import { INSTANCE_DIR_NAME } from './instance-file.ts';
+import { INSTANCE_DIR_NAME } from './instance-dir.ts';
 
 /** What {@link ProjectGitignore.ensure} did. */
 export type ProjectGitignoreChange = 'created' | 'added' | 'present';

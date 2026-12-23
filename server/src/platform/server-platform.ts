@@ -1,4 +1,5 @@
 import type * as esbuild from 'esbuild';
+import type { SceneHost } from '../host/scene-host.ts';
 
 /** Where the user's preferences are kept: one text, whose content is `preferences.ts`'s affair. */
 export interface PreferenceStore {
@@ -11,6 +12,9 @@ export interface PreferenceStore {
 
 /** What of esbuild the server uses, which `esbuild-wasm` has too. */
 export type ModuleBundler = Pick<typeof esbuild, 'build'>;
+
+/** A scene host over a project's files that a caller opened for itself, and closes. */
+export type ProjectHost = SceneHost & { close(): Promise<void> };
 
 /** The files the server lends the pages it serves, all of them text. */
 export type PageAsset = 'bridge.js' | 'workspace-client.js' | 'workspace-kit.css';
@@ -41,6 +45,13 @@ export interface ServerPlatform {
   pageAsset(name: PageAsset): string | null;
   /** Loads esbuild, at its first use rather than when the server starts; null where there is no bundler. */
   loadBundler: (() => Promise<ModuleBundler>) | null;
+  /**
+   * Makes a scene host for an engine beside the running one, or in a
+   * process that runs none (`InProcessEngine`). With `linkEngine` false it
+   * writes nothing to the project. Null where the running engine is the only
+   * one there can be.
+   */
+  createProjectHost: ((options: { linkEngine?: boolean }) => Promise<ProjectHost>) | null;
 }
 
 let installed: ServerPlatform | null = null;
@@ -73,5 +84,8 @@ export const serverPlatform: Readonly<ServerPlatform> = {
   pageAsset: (name) => current().pageAsset(name),
   get loadBundler() {
     return current().loadBundler;
+  },
+  get createProjectHost() {
+    return current().createProjectHost;
   },
 };

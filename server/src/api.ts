@@ -19,6 +19,9 @@
 
 import type { Server } from 'http';
 import type { WebSocketServer } from 'ws';
+import { FluidCadServer as HostedFluidCadServer } from './fluidcad-server/index.ts';
+import { LocalSceneHost } from './host/local-scene-host.ts';
+import type { SceneHost } from './host/scene-host.ts';
 import { expressFactory } from './http/express.ts';
 import * as health from './routes/health.ts';
 import type { HealthInfo } from './routes/health.ts';
@@ -33,7 +36,12 @@ import { createServerCore as createCore, type ServerCore, type ServerCoreOptions
 import { WebSocketConnections, type WebSocketConnectionsOptions } from './web-socket-connections.ts';
 
 // --- Engine -----------------------------------------------------------------
-export { FluidCadServer } from './fluidcad-server/index.ts';
+/** The engine over the scene host given, or over the project directory when none is. */
+export class FluidCadServer extends HostedFluidCadServer {
+  constructor(host: SceneHost = new LocalSceneHost()) {
+    super(host);
+  }
+}
 export type {
   SceneRenderedData,
   SceneSummary,
@@ -57,8 +65,8 @@ export type {
 // --- SceneHost extension point ---------------------------------------------
 // Third parties (e.g. a hub runtime) implement `SceneHost` to feed scene code
 // from somewhere other than the local filesystem.
-export type { SceneHost } from './host/scene-host.ts';
-export { LocalSceneHost } from './host/local-scene-host.ts';
+export type { SceneHost };
+export { LocalSceneHost };
 export { BLOCKED_NODE_MODULES, getBlockedNodeModule } from './host/blocked-imports.ts';
 
 // --- Server plumbing --------------------------------------------------------

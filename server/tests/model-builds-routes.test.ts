@@ -136,7 +136,7 @@ describe('the model build route', () => {
     fs.writeFileSync(path.join(project, 'parts', 'plate.part.js'), '// a model\n');
     fs.writeFileSync(path.join(outside, 'secret.part.js'), '// not this project\'s\n');
     fs.symlinkSync(path.join(outside, 'secret.part.js'), path.join(project, 'linked.part.js'));
-    engine = new FluidCadServer();
+    engine = new FluidCadServer(new LocalSceneHost());
     engine.scratchBuild = async (request) => {
       requests.push(request);
       return answer(request);

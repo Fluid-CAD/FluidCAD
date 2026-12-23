@@ -22,6 +22,7 @@ import replicate from '../../lib/core/replicate.js';
 import { testRect } from '../../lib/tests/helpers/profiles.js';
 import { face } from '../../lib/filters/index.js';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../src/host/local-scene-host.ts';
 import type { SceneSummary, SceneSummaryInstancePose } from '../src/fluidcad-server/index.ts';
 import { createSceneRouter } from '../src/routes/scene.ts';
 
@@ -104,7 +105,7 @@ describe('scene summary instances through the real route', () => {
   setupOC();
 
   beforeAll(async () => {
-    engine = new FluidCadServer();
+    engine = new FluidCadServer(new LocalSceneHost());
     engine.setSceneManager(getSceneManager() as any);
     const app = express();
     app.use('/api', createSceneRouter(engine));

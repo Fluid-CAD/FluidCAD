@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import express from '../fixtures/express.ts';
 import http from 'http';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
 import { createPropertiesRouter } from '../../src/routes/properties.ts';
 import { createMeasureRouter } from '../../src/routes/measure.ts';
 
@@ -163,11 +164,11 @@ describe('properties + measure routes — unit field', () => {
 
 describe('FluidCadServer.getSceneUnit()', () => {
   it('is mm before any scene exists', () => {
-    expect(new FluidCadServer().getSceneUnit()).toBe('mm');
+    expect(new FluidCadServer(new LocalSceneHost()).getSceneUnit()).toBe('mm');
   });
 
   it('reads the current scene\'s unit, and mm for an engine whose scenes have none', () => {
-    const fluidCadServer = new FluidCadServer();
+    const fluidCadServer = new FluidCadServer(new LocalSceneHost());
     fluidCadServer._setSceneForTesting('/ws/inch.part.js', { unit: 'in' });
     expect(fluidCadServer.getSceneUnit()).toBe('in');
     fluidCadServer._setSceneForTesting('/ws/old.part.js', {});

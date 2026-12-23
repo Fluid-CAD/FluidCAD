@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import express, { type RouteApp } from '../fixtures/express.ts';
 import http from 'http';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
 import { createValidateRouter, ValidateRequests } from '../../src/routes/validate.ts';
 
 let server: http.Server;
@@ -23,7 +24,7 @@ const INVERTED_FINDING = {
  * (lib/tests/validation/scene-validator.test.ts covers that).
  */
 function stubEngine(opts: { validator?: boolean } = {}): FluidCadServer {
-  const engine = new FluidCadServer();
+  const engine = new FluidCadServer(new LocalSceneHost());
   engine._setSceneForTesting('/ws/two-parts.part.js', { unit: 'mm' });
   const manager: Record<string, unknown> = { getSceneUnit: () => 'mm' };
   if (opts.validator !== false) {
@@ -150,7 +151,7 @@ describe('POST /api/validate', () => {
 
 describe('POST /api/validate — engine availability', () => {
   it('no rendered scene is a 404', async () => {
-    const engine = new FluidCadServer();
+    const engine = new FluidCadServer(new LocalSceneHost());
     engine.setSceneManager({ getSceneUnit: () => 'mm', validate: () => ({ kind: 'report', report: {} }) } as any);
     const app = express();
     app.use(express.json());

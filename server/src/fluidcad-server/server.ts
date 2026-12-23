@@ -3,14 +3,12 @@
 import { basename, join, relative } from 'path';
 import { platform } from '../../../lib/dist/platform/index.js';
 import { isAssemblyDefinition, isPartDefinition, type LoadModuleOptions, type SceneHost } from '../host/scene-host.ts';
-import { LocalSceneHost } from '../host/local-scene-host.ts';
 import { Bytes } from '../bytes.ts';
 import { normalizePath } from '../normalize-path.ts';
-import { findLibIdentityMismatch } from '../lib-identity.ts';
 import { detectKind, type FluidScriptKind } from '../file-kind.ts';
 import { BreakpointHit } from '../../../lib/dist/common/breakpoint-hit.js';
 import { DEFAULT_CONFIGURATION, type ConfigurationsSummary } from '../../../lib/dist/param-registry.js';
-import { readProjectConfiguration, rememberProjectConfiguration } from '../routes/project-state.ts';
+import { readProjectConfiguration, rememberProjectConfiguration } from '../project-editor-state.ts';
 import { listBreakpoints, type BreakpointSite } from '../code-editor/index.ts';
 import {
   createParamRegistry,
@@ -355,7 +353,7 @@ export class FluidCadServer {
    */
   readonly engineTurns = new EngineTurns();
 
-  constructor(host: SceneHost = new LocalSceneHost()) {
+  constructor(host: SceneHost) {
     this.host = host;
     this.renderInputs = new RenderInputs(host);
   }
@@ -456,12 +454,8 @@ export class FluidCadServer {
 
     // Only meaningful once a project `init.js` has actually imported the
     // kernel — the hub path installs its manager via `setSceneManager` and
-    // never comes through here. Deliberately fatal: the failure it catches
-    // is silent, and a half-working session is worse than a clear stop.
-    const mismatch = findLibIdentityMismatch(projectPath, this.host.steeredEngineEntry?.() ?? null);
-    if (mismatch) {
-      throw new Error(mismatch.message);
-    }
+    // never comes through here.
+    this.host.checkEngine?.();
   }
 
   /**

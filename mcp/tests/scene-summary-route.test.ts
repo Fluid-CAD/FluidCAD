@@ -30,6 +30,7 @@ import { CABINET_DEFAULTS, defineCabinet } from '../../lib/tests/fixtures/custom
 import { testRect } from '../../lib/tests/helpers/profiles.js';
 import { face } from '../../lib/filters/index.js';
 import { FluidCadServer } from '../../server/src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../../server/src/host/local-scene-host.ts';
 import type { SceneSummary } from '../../server/src/fluidcad-server/index.ts';
 import { createSceneRouter } from '../../server/src/routes/scene.ts';
 import { createValidateRouter } from '../../server/src/routes/validate.ts';
@@ -103,7 +104,7 @@ function renderJointRig() {
 }
 
 async function startEngine(fileName: string, scene: unknown): Promise<void> {
-  engine = new FluidCadServer();
+  engine = new FluidCadServer(new LocalSceneHost());
   engine.setSceneManager(getSceneManager() as any);
   engine._setSceneForTesting(fileName, scene);
 

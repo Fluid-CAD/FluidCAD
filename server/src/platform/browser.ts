@@ -42,5 +42,6 @@ export function browserServerPlatform(build: BrowserServerBuild): ServerPlatform
     grammarLocation: build.grammarLocation,
     pageAsset: (name) => build.pageAssets[name],
     loadBundler: build.loadBundler ?? null,
+    createProjectHost: null,
   };
 }

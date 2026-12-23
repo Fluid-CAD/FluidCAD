@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../src/host/local-scene-host.ts';
 
 // A project with no `init.js` has no engine, so every render path returns
 // null. That null used to reach the UI as *nothing at all* — no
@@ -13,7 +14,7 @@ describe('a project with no engine', () => {
   it('explains itself instead of failing silently', async () => {
     const project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-no-init-'));
     try {
-      const server = new FluidCadServer();
+      const server = new FluidCadServer(new LocalSceneHost());
       await server.init(project);
 
       const reason = server.describeMissingEngine();

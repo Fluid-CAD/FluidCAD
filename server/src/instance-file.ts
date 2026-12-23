@@ -9,9 +9,10 @@
 
 import fs from 'fs';
 import path from 'path';
+import { INSTANCE_DIR_NAME } from './instance-dir.ts';
 import type { LengthUnit } from './project-config.ts';
 
-export const INSTANCE_DIR_NAME = '.fluidcad';
+export { INSTANCE_DIR_NAME };
 export const INSTANCE_FILE_NAME = 'instance.json';
 
 export type InstanceFile = {

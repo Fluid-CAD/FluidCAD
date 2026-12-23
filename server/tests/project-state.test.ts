@@ -5,12 +5,12 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os';
 import { join } from 'path';
 import {
-  createProjectStateRouter,
   readProjectConfiguration,
   readProjectEditorState,
   rememberProjectConfiguration,
   writeProjectEditorState,
-} from '../src/routes/project-state.ts';
+} from '../src/project-editor-state.ts';
+import { createProjectStateRouter } from '../src/routes/project-state.ts';
 
 // `.fluidcad/editor-state.json` holds the tab strip and, per model file, the
 // configuration it was showing. Each writer keeps the other's fields.

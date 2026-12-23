@@ -94,4 +94,8 @@ export const nodeServerPlatform: ServerPlatform = {
   grammarLocation: path.join(PACKAGE_ROOT, 'server/vendor/tree-sitter-javascript.wasm'),
   pageAsset: (name) => EnginePackage.pageAsset(name),
   loadBundler: () => import('esbuild'),
+  createProjectHost: async ({ linkEngine }) => {
+    const { LocalSceneHost } = await import('../host/local-scene-host.ts');
+    return new LocalSceneHost(undefined, { linkEngine });
+  },
 };

@@ -23,6 +23,7 @@ import plane from '../../lib/core/plane.js';
 import insert from '../../lib/core/insert.js';
 import { testRect } from '../../lib/tests/helpers/profiles.js';
 import { FluidCadServer } from '../../server/src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../../server/src/host/local-scene-host.ts';
 import { createServerCore } from '../../server/src/server-core.ts';
 import { WebSocketConnections } from '../../server/src/web-socket-connections.ts';
 import { createScreenshotRouter } from '../../server/src/routes/screenshot.ts';
@@ -52,7 +53,7 @@ function shapeIdsOf(rows: any[]): string[] {
 }
 
 async function startEngine(fileName: string, scene: unknown): Promise<void> {
-  engine = new FluidCadServer();
+  engine = new FluidCadServer(new LocalSceneHost());
   engine.setSceneManager(getSceneManager() as any);
   engine._setSceneForTesting(fileName, scene);
 

@@ -4,6 +4,7 @@ import path from 'path';
 import express from 'express';
 import { FluidCadServer, sceneFactFields, scenePreviewFields, sceneStopFields, sceneUnitFields } from './fluidcad-server/index.ts';
 import { CompileErrors } from './fluidcad-server/compile-errors.ts';
+import { LocalSceneHost } from './host/local-scene-host.ts';
 import { AssemblyPreviews } from './assembly-preview/assembly-previews.ts';
 import { createAssemblyPreviewRouter } from './routes/assembly-preview.ts';
 import type { SceneRenderedData } from './fluidcad-server/index.ts';
@@ -165,7 +166,7 @@ const hosts = new HostRegistry(sendToExtension);
 // Express app
 // ---------------------------------------------------------------------------
 
-const fluidCadServer = new FluidCadServer();
+const fluidCadServer = new FluidCadServer(new LocalSceneHost());
 
 // Installed packages are read-only (K8): no host message edits one of their
 // files. A refused send throws, and the error handler below answers the

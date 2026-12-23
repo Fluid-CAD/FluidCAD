@@ -7,4 +7,4 @@
 import './default.ts';
 
 export { installServerPlatform, serverPlatform } from './server-platform.ts';
-export type { ModuleBundler, PageAsset, PreferenceStore, ServerPlatform } from './server-platform.ts';
+export type { ModuleBundler, PageAsset, PreferenceStore, ProjectHost, ServerPlatform } from './server-platform.ts';

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import express from '../fixtures/express.ts';
 import http from 'http';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
 import { createResolveSelectionRouter } from '../../src/routes/resolve-selection.ts';
 import { createMeasureRouter } from '../../src/routes/measure.ts';
 
@@ -25,7 +26,7 @@ const SIDE_FACES = [0, 1].map(index => ({
  * kernel (lib/tests/selection/resolve-selection.test.ts covers that).
  */
 function stubEngine(): FluidCadServer {
-  const engine = new FluidCadServer();
+  const engine = new FluidCadServer(new LocalSceneHost());
   engine._setSceneForTesting('/ws/two-parts.part.js', { unit: 'mm' });
   engine.setSceneManager({
     getSceneUnit: () => 'mm',
@@ -142,12 +143,12 @@ describe('POST /api/resolve-selection', () => {
   });
 
   it('is a 404 before any scene is rendered and a 501 on an engine without the resolver', async () => {
-    const noScene = new FluidCadServer();
+    const noScene = new FluidCadServer(new LocalSceneHost());
     noScene.setSceneManager({ resolveSelection: () => ({ ok: true }) } as any);
     const noSceneResult = noScene.resolveSelection({ expression: 'face()' });
     expect(noSceneResult).toMatchObject({ ok: false, code: 'no-scene' });
 
-    const legacy = new FluidCadServer();
+    const legacy = new FluidCadServer(new LocalSceneHost());
     legacy._setSceneForTesting('/ws/a.part.js', { unit: 'mm' });
     legacy.setSceneManager({ measure: () => null } as any);
     const legacyResult = legacy.resolveSelection({ expression: 'face()' });

@@ -5,6 +5,7 @@ import http from 'http';
 import os from 'os';
 import path from 'path';
 import { FluidCadServer, ScratchBuildRefusal, ScratchBuildStore } from '../../src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
 import type { ScratchBuildOutcome, ScratchBuildRequest } from '../../src/fluidcad-server/index.ts';
 import { createScratchBuildRouter } from '../../src/routes/scratch-build.ts';
 
@@ -62,7 +63,7 @@ describe('the scratch build routes', () => {
     fs.writeFileSync(path.join(outside, 'secret.part.js'), '// not this project\'s\n');
     fs.symlinkSync(path.join(outside, 'secret.part.js'), path.join(project, 'linked.part.js'));
 
-    engine = new FluidCadServer();
+    engine = new FluidCadServer(new LocalSceneHost());
     engine.scratchBuild = async (request) => {
       requests.push(request);
       return typeof answer === 'function' ? answer(request) : answer;

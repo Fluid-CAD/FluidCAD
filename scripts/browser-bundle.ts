@@ -22,6 +22,7 @@ export class BrowserBundle {
     'server/src/project-store/project-archive.ts',
     'server/src/project-store/project-store.ts',
     'server/src/project-store/stored-projects.ts',
+    'web/start/web-start-host.ts',
   ];
 
   /**

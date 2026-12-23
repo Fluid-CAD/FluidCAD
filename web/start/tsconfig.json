@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "composite": true,
+    "noEmit": true,
+    "lib": ["ESNext", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
+    "strict": true,
+    "strictNullChecks": false,
+    "noImplicitAny": false,
+    "noImplicitReturns": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true
+  },
+  "include": [
+    "**/*.ts",
+    "../../launcher/src/file-kind.ts", "../../launcher/src/projects/folder-kind.ts",
+    "../../ui/src/start/*.ts", "../../ui/src/helpers/sanitize-html.ts", "../../ui/src/vite-env.d.ts",
+    "../../server/tests/fixtures/fake-directory.ts", "../../server/tests/fixtures/memory-table.ts",
+    "../../ui/src/ui/brand.ts", "../../ui/src/ui/icons.ts", "../../ui/src/ui/menu-styles.ts", "../../ui/src/ui/popup-menu.ts"
+  ],
+  "exclude": ["dist"],
+  "references": [{ "path": "../../lib" }, { "path": "../../server" }]
+}

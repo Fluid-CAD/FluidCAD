@@ -3,6 +3,7 @@
   "references": [
     { "path": "lib" },
     { "path": "server" },
-    { "path": "ui" }
+    { "path": "ui" },
+    { "path": "web/start" }
   ]
 }

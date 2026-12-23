@@ -499,4 +499,41 @@ describe("a project in memory", () => {
     expect(files.list("/project/parts")).toEqual([]);
     expect(files.takeChanges()).toEqual([]);
   });
+
+  it("tells its store of each change as it is made, when the files are as it left them", () => {
+    const files = new MemoryFiles();
+    files.load("/project/a.txt", "a");
+    const told: unknown[] = [];
+    const stop = files.onChange(() => {
+      const [change, ...more] = files.takeChanges();
+      told.push([change.kind, more.length, files.exists("/project/a.txt"), files.exists("/project/b/c.txt")]);
+    });
+
+    files.makeDirectory("/project/b");
+    files.move("/project/a.txt", "/project/b/c.txt");
+    files.append("/project/b/c.txt", "c");
+    files.load("/project/d.txt", "d");
+    expect(told).toEqual([
+      ["make-directory", 0, true, false],
+      ["move", 0, false, true],
+      ["write", 0, false, true],
+    ]);
+
+    stop();
+    files.write("/project/a.txt", "a");
+    expect(told).toHaveLength(3);
+    expect(files.takeChanges()).toHaveLength(1);
+  });
+
+  it("lets go of what its store no longer holds, unrecorded", () => {
+    const files = new MemoryFiles();
+    files.load("/project/a/b.txt", "b");
+    files.load("/project/c.txt", "c");
+    files.unload("/project/a");
+    files.unload("/project/a/b.txt");
+    files.unload("/project/c.txt");
+
+    expect(files.list("/project")).toEqual([]);
+    expect(files.takeChanges()).toEqual([]);
+  });
 });

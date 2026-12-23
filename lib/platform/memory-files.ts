@@ -48,6 +48,7 @@ class FileError extends Error {
 export class MemoryFiles implements ProjectFiles {
   private readonly root: StoredDirectory = { kind: "directory", children: new Map(), mtimeMs: 0 };
   private changes: FileChange[] = [];
+  private changed: (() => void) | null = null;
   private clock = 0;
 
   /**
@@ -63,6 +64,28 @@ export class MemoryFiles implements ProjectFiles {
   /** Puts a directory in, as {@link load} does a file: only an empty one needs it. */
   loadDirectory(path: string): void {
     this.parentOf(`${path}/.keep`, "mkdir", { makeMissing: true });
+  }
+
+  /** Takes out whatever is at `path`, which its store no longer holds; nothing there is fine. As with {@link load}, no change is recorded. */
+  unload(path: string): void {
+    if (this.find(path) !== null) {
+      this.detach(path, "rm");
+    }
+  }
+
+  /**
+   * Calls `listener` each time a change was recorded, before the call that
+   * made it returns: one that takes the changes there and then finds the
+   * files as that one change left them. There is one at a time, the store
+   * behind these files. Returns what stops it.
+   */
+  onChange(listener: () => void): () => void {
+    this.changed = listener;
+    return () => {
+      if (this.changed === listener) {
+        this.changed = null;
+      }
+    };
   }
 
   /** The changes since the last call, in the order they were made. Their bytes are the files' own: not to be changed. */
@@ -346,6 +369,7 @@ export class MemoryFiles implements ProjectFiles {
 
   private record(change: FileChange): void {
     this.changes.push(change);
+    this.changed?.();
   }
 
   /** Now, but always later than the last: a file is known to have changed by its time alone. */

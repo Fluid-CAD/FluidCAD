@@ -2,7 +2,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { listRecentProjects } from '../projects/app-state.ts';
-import { holdsProject, inspectFolder, isValidFolderName } from '../projects/scaffold.ts';
+import { holdsProject } from '../projects/folder-kind.ts';
+import { inspectFolder, isValidFolderName } from '../projects/scaffold.ts';
 import type { FolderCheck, FolderEntry, FolderListing } from '../start/contract.ts';
 
 /**

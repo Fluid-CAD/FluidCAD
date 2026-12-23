@@ -2,8 +2,8 @@ import { fork } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { defaultEngine } from '../engine/resolver.ts';
-import { isFluidScriptFile } from '../file-kind.ts';
 import type { FolderState } from '../start/contract.ts';
+import { folderKind } from './folder-kind.ts';
 
 /**
  * New projects. A new project is `fluidcad init` run inside an empty folder —
@@ -22,24 +22,7 @@ import type { FolderState } from '../start/contract.ts';
  * Node for it.
  */
 
-/** OS litter that does not make a folder non-empty. */
-const IGNORED_ENTRIES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
-
 const INIT_TIMEOUT_MS = 30_000;
-
-/** Entries that count, or null when the folder can't be listed. */
-function folderContents(folder: string): string[] | null {
-  try {
-    return fs.readdirSync(folder).filter((name) => !IGNORED_ENTRIES.has(name));
-  } catch {
-    return null;
-  }
-}
-
-/** A folder's entries make a project when it has an `init.js` or a model file at its top. */
-export function holdsProject(entries: string[]): boolean {
-  return entries.some((name) => name === 'init.js' || isFluidScriptFile(name));
-}
 
 /** What `folder` is, for opening or creating a project there. */
 export function inspectFolder(folder: string): Exclude<FolderState, 'invalid-name'> {
@@ -52,14 +35,11 @@ export function inspectFolder(folder: string): Exclude<FolderState, 'invalid-nam
   if (!stat.isDirectory()) {
     return 'not-a-folder';
   }
-  const contents = folderContents(folder);
-  if (contents === null) {
+  try {
+    return folderKind(fs.readdirSync(folder));
+  } catch {
     return 'unreadable';
   }
-  if (holdsProject(contents)) {
-    return 'project';
-  }
-  return contents.length === 0 ? 'empty' : 'not-empty';
 }
 
 /**

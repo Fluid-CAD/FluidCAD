@@ -1,4 +1,4 @@
-import { afterEach } from 'vitest';
+import { onTestFinished } from 'vitest';
 import { installPlatform } from '../../../lib/dist/platform/index.js';
 import { MemoryFiles } from '../../../lib/dist/platform/memory-files.js';
 import { nodePlatform } from '../../../lib/dist/platform/node.js';
@@ -21,14 +21,6 @@ export interface StoredProject {
 }
 
 const ROOT = ProjectStore.rootOf('project');
-const opened: ProjectStore[] = [];
-
-afterEach(() => {
-  if (opened.length > 0) {
-    opened.splice(0).forEach((store) => store.stop());
-    installPlatform(nodePlatform);
-  }
-});
 
 /** The test's end closes it and puts Node's files back, unless it is to be kept open (`keepOpen`) for the file's other tests. */
 export async function openStored(disk: FakeDisk, { keepOpen = false, ...options }: Partial<ProjectStoreOptions> & { keepOpen?: boolean } = {}): Promise<StoredProject> {
@@ -52,7 +44,10 @@ export async function openStored(disk: FakeDisk, { keepOpen = false, ...options 
     ...options,
   });
   if (!keepOpen) {
-    opened.push(store);
+    onTestFinished(() => {
+      store.stop();
+      installPlatform(nodePlatform);
+    });
   }
   return Object.assign(project, { store });
 }

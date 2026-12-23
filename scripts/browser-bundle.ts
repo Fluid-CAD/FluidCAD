@@ -19,6 +19,7 @@ export class BrowserBundle {
     'server/src/module-runner/project-resolver.ts',
     'server/src/project-store/folder-watcher.ts',
     'server/src/project-store/picked-folders.ts',
+    'server/src/project-store/project-archive.ts',
     'server/src/project-store/project-store.ts',
     'server/src/project-store/stored-projects.ts',
   ];

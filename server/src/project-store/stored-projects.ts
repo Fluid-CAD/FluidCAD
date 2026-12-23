@@ -1,6 +1,8 @@
 import { DirectoryFiles } from './directory-files.ts';
+import { ProjectArchive } from './project-archive.ts';
 import { ProjectStore, type ProjectStoreOptions } from './project-store.ts';
 import { IndexedDbTable, type RecordTable } from './record-table.ts';
+import type { StoreState } from './store-state.ts';
 import { WriterLock } from './writer-lock.ts';
 
 /** A project kept in the browser's own storage. */
@@ -16,6 +18,8 @@ export interface StoredProjectRecord {
   changedAt: number | null;
   /** The time whose content the last downloaded copy holds, null without one. Work since is only in this browser. */
   downloadedAt: number | null;
+  /** It came from a project file, which the browser keeps until all of it is stored one by one. */
+  isUnpacking?: true;
 }
 
 /** Why this browser keeps no projects. */
@@ -49,10 +53,13 @@ const MAX_NAME = 200;
  *
  * What a tab that ends may leave: of making a project, its record without a
  * directory, which is an empty project; of deleting one, its record with
- * some of the files, to be deleted again.
+ * some of the files, to be deleted again; of importing one, either no
+ * project, or one that is completed when it is next opened.
  */
 export class StoredProjects {
   private static readonly DIRECTORY = 'projects';
+  /** Project files whose content is not all stored yet, by the id of the project. */
+  private static readonly UNPACKING = 'unpacking';
 
   /**
    * Opens this browser's storage. Throws {@link StorageUnavailableError} when
@@ -71,8 +78,12 @@ export class StoredProjects {
     return new StoredProjects(root, new IndexedDbTable('projects'));
   }
 
+  private readonly top: DirectoryFiles;
+
   /** @param root The top of the browser's storage for this origin. */
-  constructor(private readonly root: FileSystemDirectoryHandle, private readonly table: RecordTable<StoredProjectRecord>) {}
+  constructor(private readonly root: FileSystemDirectoryHandle, private readonly table: RecordTable<StoredProjectRecord>) {
+    this.top = new DirectoryFiles(root);
+  }
 
   /** Every project, the one last opened first. */
   async list(): Promise<StoredProjectRecord[]> {
@@ -85,6 +96,27 @@ export class StoredProjects {
     const record: StoredProjectRecord = { id: crypto.randomUUID(), name: StoredProjects.checkedName(name), createdAt: now, openedAt: now, changedAt: null, downloadedAt: null };
     await this.table.update(record.id, () => record);
     return record;
+  }
+
+  /**
+   * Makes a project of a project file. Throws `ProjectArchiveError` for one
+   * that is not to be trusted. Storing its files one by one can take a
+   * while: it begins when the project is opened, whose {@link ProjectStore.state}
+   * tells how far it is.
+   */
+  async import(name: string, archive: Blob | Uint8Array): Promise<StoredProjectRecord> {
+    const bytes = archive instanceof Uint8Array ? archive : new Uint8Array(await archive.arrayBuffer());
+    const checkedName = StoredProjects.checkedName(name);
+    await ProjectArchive.read(bytes);
+    // One tab at a time: a project file without a record is not another tab's, about to get one.
+    return navigator.locks.request('fluidcad-import', async () => {
+      await this.sweepUnpacking();
+      const now = Date.now();
+      const id = crypto.randomUUID();
+      await this.top.write(StoredProjects.archiveOf(id), bytes, null);
+      // The user has the file, so nothing of it is in this browser alone.
+      return this.table.update(id, () => ({ id, name: checkedName, createdAt: now, openedAt: now, changedAt: null, downloadedAt: now, isUnpacking: true }));
+    });
   }
 
   async rename(id: string, name: string): Promise<StoredProjectRecord> {
@@ -104,6 +136,7 @@ export class StoredProjects {
           throw error;
         }
       }
+      await this.removeArchive(id);
       await this.table.update(id, () => null);
     });
   }
@@ -117,24 +150,78 @@ export class StoredProjects {
   /**
    * Opens the project's files, `root` and `directory` filled in, and keeps
    * its times. The caller holds its {@link WriterLock} until the store is
-   * closed: what two tabs write is only told apart file by file.
+   * closed: what two tabs write is only told apart file by file. An imported
+   * project is all there at once, and stored from here on.
    */
   async openStore(id: string, options: Omit<ProjectStoreOptions, 'directory' | 'root'>): Promise<ProjectStore> {
-    await this.change(id, (record) => ({ ...record, openedAt: Date.now() }));
+    const { isUnpacking } = await this.change(id, (record) => ({ ...record, openedAt: Date.now() }));
+    let phase: 'filling' | 'unpacking' | 'open' = isUnpacking ? 'filling' : 'open';
     let wasSaved = true;
-    return ProjectStore.open({
+    let hasOwnWork = false;
+    const follow = ({ status }: StoreState): void => {
+      if (phase === 'unpacking' && status === 'saved') {
+        phase = 'open';
+        void this.finishUnpacking(id, hasOwnWork);
+      } else if (phase === 'open' && wasSaved && status !== 'saved') {
+        // Kept as storing begins: a tab that ends before it is over may have changed something.
+        void this.noteChanged(id);
+      }
+      wasSaved = status === 'saved';
+    };
+    const store = await ProjectStore.open({
       ...options,
       directory: await this.directoryOf(id),
       root: ProjectStore.rootOf(id),
       onState: (state) => {
-        // Kept as storing begins: a tab that ends before it is over may have changed something.
-        if (wasSaved && state.status !== 'saved') {
-          void this.noteChanged(id);
-        }
-        wasSaved = state.status === 'saved';
+        follow(state);
         options.onState?.(state);
       },
+      onFileEvent: (event, origin) => {
+        hasOwnWork ||= phase === 'unpacking' && origin === 'engine';
+        options.onFileEvent?.(event, origin);
+      },
     });
+    if (isUnpacking) {
+      const archive = await this.top.read(StoredProjects.archiveOf(id));
+      // Without it everything was stored, and only the record does not say so yet.
+      if (archive !== null) {
+        ProjectArchive.addMissing(store, await ProjectArchive.read(archive.bytes));
+      }
+      // The engine is told of these first: they are not the user's work.
+      await null;
+      phase = 'unpacking';
+      follow(store.state);
+    }
+    return store;
+  }
+
+  /** The project's files are all stored, and it is one like any other. */
+  private async finishUnpacking(id: string, hasOwnWork: boolean): Promise<void> {
+    try {
+      await this.removeArchive(id);
+      await this.change(id, ({ isUnpacking, ...record }) => ({ ...record, changedAt: hasOwnWork ? Date.now() : record.changedAt }));
+    } catch {
+      // Done when the project is next opened.
+    }
+  }
+
+  /** Removes the project files of imports that ended before they had a record. */
+  private async sweepUnpacking(): Promise<void> {
+    const { files } = await new DirectoryFiles(await this.directory(StoredProjects.UNPACKING)).list();
+    for (const name of files.keys()) {
+      const id = name.slice(0, -ProjectArchive.EXTENSION.length);
+      if (!(await this.table.get(id))?.isUnpacking) {
+        await this.removeArchive(id);
+      }
+    }
+  }
+
+  private async removeArchive(id: string): Promise<void> {
+    const path = StoredProjects.archiveOf(id);
+    const stamp = await this.top.stat(path);
+    if (stamp !== null) {
+      await this.top.remove(path, stamp);
+    }
   }
 
   /** A copy of the project was handed to the user, with what it held at `at`: the time before it was packed. */
@@ -172,6 +259,10 @@ export class StoredProjects {
 
   private directory(name: string): Promise<FileSystemDirectoryHandle> {
     return this.root.getDirectoryHandle(name, { create: true });
+  }
+
+  private static archiveOf(id: string): string {
+    return `${StoredProjects.UNPACKING}/${id}${ProjectArchive.EXTENSION}`;
   }
 
   private static checkedName(name: string): string {

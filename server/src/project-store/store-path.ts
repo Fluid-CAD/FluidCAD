@@ -33,6 +33,15 @@ export class StorePath {
     return path.slice(0, Math.max(0, path.lastIndexOf('/')));
   }
 
+  /** Every directory `path` is in, the innermost first. */
+  static parentsOf(path: string): string[] {
+    const parents: string[] = [];
+    for (let parent = StorePath.parentOf(path); parent !== ''; parent = StorePath.parentOf(parent)) {
+      parents.push(parent);
+    }
+    return parents;
+  }
+
   static nameOf(path: string): string {
     return path.slice(path.lastIndexOf('/') + 1);
   }

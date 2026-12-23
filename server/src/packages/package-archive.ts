@@ -2,6 +2,7 @@ import path from 'path';
 import JSZip from 'jszip';
 import { platform } from '../../../lib/dist/platform/index.js';
 import { WORKSPACE_API_VERSION, SDK_VERSION } from '../../../lib/dist/sdk/version.js';
+import { ArchiveEntry } from '../files/archive-entry.ts';
 import { BlockedImports } from '../host/blocked-imports.ts';
 import { PackageContributions } from './package-contributions.ts';
 import { PackageName } from './package-name.ts';
@@ -194,12 +195,14 @@ export class PackageArchive {
     const files: string[] = [];
     let bytes = 0;
     for (const entry of entries) {
-      const original = entry.unsafeOriginalName ?? entry.name;
-      PackageArchive.checkPath(original);
+      const original = ArchiveEntry.nameOf(entry);
+      if (!ArchiveEntry.isInside(original)) {
+        throw new PackageArchiveError('unsafe-path', `The archive entry ${JSON.stringify(original)} is not a path inside the package, so nothing was installed.`);
+      }
       if (entry.dir) {
         continue;
       }
-      if (PackageArchive.isLink(entry.unixPermissions)) {
+      if (ArchiveEntry.isLink(entry)) {
         throw new PackageArchiveError('unsafe-path', `The archive entry ${JSON.stringify(original)} is a link; a package holds files only.`);
       }
       const rel = original.replace(/^\.\//, '');
@@ -218,29 +221,6 @@ export class PackageArchive {
       files.push(rel);
     }
     return { files: files.sort(), bytes };
-  }
-
-  /** A relative POSIX path that stays inside the package. */
-  private static checkPath(original: string): void {
-    const segments = original.split('/');
-    const unsafe =
-      original.length === 0 ||
-      original.includes('\\') ||
-      original.includes('\u0000') ||
-      original.startsWith('/') ||
-      /^[A-Za-z]:/.test(original) ||
-      segments.includes('..');
-    if (unsafe) {
-      throw new PackageArchiveError('unsafe-path', `The archive entry ${JSON.stringify(original)} is not a path inside the package, so nothing was installed.`);
-    }
-  }
-
-  private static isLink(unixPermissions: number | string | null | undefined): boolean {
-    if (unixPermissions === null || unixPermissions === undefined) {
-      return false;
-    }
-    const mode = typeof unixPermissions === 'string' ? parseInt(unixPermissions, 8) : unixPermissions;
-    return (mode & 0o170000) === 0o120000;
   }
 
   /**

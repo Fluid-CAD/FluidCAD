@@ -59,8 +59,6 @@ interface Tree {
   directories: string[];
 }
 
-/** Enough for a project; past them the page's memory would not do. */
-const LIMITS: TreeLimits = { maxFiles: 50_000, maxBytes: 1024 * 1024 * 1024 };
 const RETRY_DELAYS_MS = [500, 2_000, 10_000, 30_000];
 /** Chromium's download check can hold one write for seconds. Few enough that a tab that ends leaves little half done. */
 const STEPS_AT_ONCE = 8;
@@ -90,13 +88,17 @@ const STEPS_AT_ONCE = 8;
  * browser is putting the new file in place.
  */
 export class ProjectStore {
+  /** Enough for a project; past them the page's memory would not do. */
+  static readonly LIMITS: Readonly<TreeLimits> = { maxFiles: 50_000, maxBytes: 1024 * 1024 * 1024 };
+
   readonly root: string;
+  /** The engine's files, the project at {@link root} among them. */
+  readonly files: MemoryFiles;
   readonly directory: FileSystemDirectoryHandle;
   /** What was in the folder and could not be read, by path, with the reason. The engine does not have these files. */
   readonly unreadable: ReadonlyMap<string, string>;
 
   private readonly disk: DirectoryFiles;
-  private readonly files: MemoryFiles;
   private readonly options: ProjectStoreOptions;
   private readonly ignore: ProjectIgnore;
   private readonly detach: () => void;
@@ -130,7 +132,7 @@ export class ProjectStore {
   /** Reads the project into `files`, in place of whatever is at `root`. */
   static async open(options: ProjectStoreOptions): Promise<ProjectStore> {
     const disk = new DirectoryFiles(options.directory);
-    const tree = await disk.readTree({ ...LIMITS, ...options.limits });
+    const tree = await disk.readTree({ ...ProjectStore.LIMITS, ...options.limits });
     const { files, root } = options;
     files.unload(root);
     files.loadDirectory(root);
@@ -624,10 +626,7 @@ export class ProjectStore {
       this.seen.set(path, theirs.stamp);
       return null;
     }
-    const parents: string[] = [];
-    for (let parent = StorePath.parentOf(path); parent !== ''; parent = StorePath.parentOf(parent)) {
-      parents.push(parent);
-    }
+    const parents = StorePath.parentsOf(path);
     if (parents.some((parent) => this.files.stat(`${this.root}/${parent}`)?.kind === 'file')) {
       return null; // A directory took that file's place, which the look at its path is yet to find.
     }

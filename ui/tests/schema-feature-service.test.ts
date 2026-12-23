@@ -144,7 +144,7 @@ const POCKET = meta('acme.pocket', 'Pocket', {
 const DRAFT = meta('draft', 'Draft', {
   angle: { type: 'angle', default: 5, label: 'Angle' },
   faces: { picker: 'face', multiple: true, label: 'Faces' },
-}, { group: 'modify', kind: 'modifier', call: ['angle', '...faces'] });
+}, { group: 'modify', kind: 'modifier', call: ['angle', '...faces'], ghostMode: 'always' });
 
 /** A part holding a plate, a sketch, a boss and a standoff row. */
 function scene(): SceneObjectRender[] {

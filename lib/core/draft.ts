@@ -106,6 +106,8 @@ const DRAFT_FEATURE: FeatureMeta = {
     },
   },
   call: ['angle', { neutral: 'neutral', pull: 'pull' }, '...faces'],
+  // The dialog previews from the start, with no Preview toggle.
+  ghost: 'always',
 };
 
 /**

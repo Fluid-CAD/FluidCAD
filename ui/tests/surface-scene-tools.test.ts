@@ -204,7 +204,7 @@ const DRAFT = DerivedLayout.snapshot({
     angle: { type: 'angle', default: 5, label: 'Angle' },
     faces: { picker: 'face', multiple: true, label: 'Faces' },
   },
-  call: ['angle', '...faces'], ghost: true, contexts: ['part'],
+  call: ['angle', '...faces'], ghost: true, ghostMode: 'always', contexts: ['part'],
 });
 
 describe('toolbar with only a surface in the scene', () => {

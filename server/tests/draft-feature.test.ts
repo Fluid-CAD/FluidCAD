@@ -105,6 +105,7 @@ describe('the catalog lists draft as a built-in', () => {
           kind: 'modifier',
           operations: [],
           ghost: true,
+          ghostMode: 'always',
           call: ['angle', { neutral: 'neutral', pull: 'pull' }, '...faces'],
           params: {
             angle: { type: 'angle', default: 5 },

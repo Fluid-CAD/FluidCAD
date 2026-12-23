@@ -128,6 +128,8 @@ describe("draft, written on the Feature base", () => {
       },
       call: ['angle', { neutral: 'neutral', pull: 'pull' }, '...faces'],
       ghost: true,
+      // Always drawn: the dialog has no Preview toggle.
+      ghostMode: 'always',
       contexts: ['part'],
       // Derived: draft declares no layout, no group, no tab.
       layout: ['angle', 'faces', 'neutral', 'pull'],

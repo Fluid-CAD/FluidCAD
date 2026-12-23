@@ -1,0 +1,199 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { installPlatform } from '../../lib/dist/platform/index.js';
+import { MemoryFiles } from '../../lib/dist/platform/memory-files.js';
+import { nodePlatform } from '../../lib/dist/platform/node.js';
+import type { Connection, ConnectionSource } from '../src/connections.ts';
+import { createEngineApp, type EngineApp } from '../src/engine-app.ts';
+import { BrowserSceneHost } from '../src/host/browser-scene-host.ts';
+import { dispatch } from '../src/http/dispatch.ts';
+import { Router } from '../src/http/router.ts';
+import { browserServerPlatform } from '../src/platform/browser.ts';
+import { installServerPlatform } from '../src/platform/index.ts';
+import { nodeServerPlatform } from '../src/platform/node.ts';
+
+// The engine as a browser's worker has it: the project in memory, its models
+// evaluated by the browser's host, every route answered by `dispatch`, the
+// pages' messages handed over in the same process. What the desktop adds to it
+// is covered over the running server (`running-server.test.ts`).
+
+const PROJECT = '/projects/pin';
+const MODEL = `${PROJECT}/pin.part.js`;
+
+const pin = (radius: number | string) => `import { part, cylinder } from 'fluidcad/core';
+import { HEIGHT } from './sizes.js';
+export const pin = part('Pin', () => {
+  cylinder(${radius}, HEIGHT);
+});
+`;
+
+/** A page in the same process: what it is sent, parsed, and what it says. */
+class MemoryPage implements Connection {
+  isOpen = true;
+  received: any[] = [];
+  private readonly listeners: ((text: string) => void)[] = [];
+  private readonly closed: (() => void)[] = [];
+
+  send(text: string): void {
+    this.received.push(JSON.parse(text));
+  }
+
+  close(): void {
+    this.isOpen = false;
+    this.closed.forEach((listener) => listener());
+  }
+
+  onMessage(listener: (text: string) => void): void {
+    this.listeners.push(listener);
+  }
+
+  onClose(listener: () => void): void {
+    this.closed.push(listener);
+  }
+
+  say(message: unknown): void {
+    this.listeners.forEach((listener) => listener(JSON.stringify(message)));
+  }
+
+  /** The types received since the last call, a render's with its state. */
+  told(): string[] {
+    return this.received.splice(0).map(({ type, state }) => (type === 'render-version' ? `${type} ${state}` : type));
+  }
+}
+
+class MemoryPages implements ConnectionSource {
+  private listener: (connection: Connection) => void = () => {};
+
+  onConnection(listener: (connection: Connection) => void): void {
+    this.listener = listener;
+  }
+
+  open(): MemoryPage {
+    const page = new MemoryPage();
+    this.listener(page);
+    return page;
+  }
+}
+
+describe('the engine app with no server and no disk', () => {
+  let files: MemoryFiles;
+  const opened: { app: EngineApp; host: BrowserSceneHost }[] = [];
+
+  beforeEach(() => {
+    files = new MemoryFiles();
+    installPlatform({ ...nodePlatform, files, env: () => undefined });
+    installServerPlatform(browserServerPlatform({
+      engineVersion: '1.2.3',
+      grammarLocation: nodeServerPlatform.grammarLocation,
+      pageAssets: { 'bridge.js': '', 'workspace-client.js': '', 'workspace-kit.css': '' },
+    }));
+  });
+
+  afterEach(async () => {
+    for (const { app, host } of opened.splice(0)) {
+      app.close();
+      await host.close();
+    }
+    installPlatform(nodePlatform);
+    installServerPlatform(nodeServerPlatform);
+  });
+
+  function open(project: string, contents: Record<string, string>) {
+    Object.entries(contents).forEach(([name, text]) => files.load(`${project}/${name}`, text));
+    const pages = new MemoryPages();
+    const host = new BrowserSceneHost();
+    const app = createEngineApp({
+      projectPath: project, host, connections: pages, startedAt: '2026-01-01T00:00:00.000Z',
+    });
+    opened.push({ app, host });
+    const root = new Router().use('/api', app.api);
+    const ask = async (method: string, url: string, body?: unknown) => {
+      const reply = await dispatch(root, {
+        method, url, headers: { 'content-type': 'application/json' }, body: body === undefined ? null : JSON.stringify(body),
+      });
+      return { status: reply.status, body: typeof reply.body === 'string' ? JSON.parse(reply.body) : reply.body };
+    };
+    return { app, pages, ask };
+  }
+
+  const PIN_PROJECT = {
+    'init.js': `import { init } from 'fluidcad'\n\nexport default await init()\n`,
+    'fluidcad.json': '{ "unit": "mm" }',
+    'sizes.js': 'export const HEIGHT = 10;\n',
+    'pin.part.js': pin(5),
+  };
+
+  it('opens, renders and edits a project, and tells the pages what it tells them on the desktop', async () => {
+    const { app, pages, ask } = open(PROJECT, PIN_PROJECT);
+    const page = pages.open();
+    await app.start();
+    expect(page.told()).toEqual(['init-complete']);
+    expect((await ask('GET', '/api/health')).body).toMatchObject({ ok: true, version: '1.2.3', projectPath: PROJECT, pid: null });
+
+    expect((await ask('POST', '/api/files/open', { path: 'pin.part.js' })).status).toBe(200);
+    const [scene] = page.received.filter((msg) => msg.type === 'scene-rendered');
+    expect(scene).toMatchObject({ absPath: MODEL, sceneKind: 'part', unit: 'mm' });
+    expect(scene.result.find((row: any) => row.type === 'cylinder').sourceLocation).toMatchObject({ filePath: MODEL, line: 4 });
+    expect(page.told()).toEqual(['render-version start', 'processing-file', 'scene-rendered', 'render-version end']);
+
+    const edited = await ask('POST', '/api/render', { filePath: MODEL, code: pin(6), changes: true });
+    expect(edited.body).toMatchObject({ state: 'rendered', version: 2, absPath: MODEL });
+    expect(page.told()).toEqual(['render-version start', 'scene-rendered', 'render-version end']);
+
+    const broken = await ask('POST', '/api/render', { filePath: MODEL, code: pin('nope') });
+    expect(broken.body).toMatchObject({ state: 'compile-error', compileError: { filePath: MODEL, sourceLocation: { line: 4 } } });
+    expect(page.told()).toEqual(['render-version start', 'scene-rendered', 'render-version error']);
+
+    expect((await ask('POST', '/api/files/write', { path: 'sizes.js', content: 'export const HEIGHT = 12;\n' })).status).toBe(200);
+    expect(files.readText(`${PROJECT}/sizes.js`)).toContain('12');
+
+    const late = pages.open();
+    expect(late.told()).toEqual(['init-complete', 'scene-rendered']);
+    expect((await ask('POST', '/api/files/close', { path: 'pin.part.js' })).status).toBe(200);
+    expect(page.told()).toEqual(['scene-closed']);
+  });
+
+  it('renders again when a file the model imports changes', async () => {
+    const { app, pages, ask } = open(PROJECT, PIN_PROJECT);
+    await app.start();
+    await ask('POST', '/api/files/open', { path: 'pin.part.js' });
+    const page = pages.open();
+    page.told();
+    files.write(`${PROJECT}/sizes.js`, 'export const HEIGHT = 30;\n');
+    app.noteProjectFileEvent({ type: 'file-changed', path: 'sizes.js', absPath: `${PROJECT}/sizes.js`, kind: 'module' });
+    await expect.poll(() => page.received.at(-1)).toMatchObject({ type: 'render-version', state: 'end' });
+    expect(page.told()).toEqual(['file-changed', 'render-version start', 'scene-rendered', 'render-version end']);
+  });
+
+  it("sends an edit to the page's own editor, the only host there is", async () => {
+    const { app, pages, ask } = open(PROJECT, PIN_PROJECT);
+    await app.start();
+    await ask('POST', '/api/files/open', { path: 'pin.part.js' });
+    const page = pages.open();
+    page.say({ type: 'editor-hello', capabilities: { undoRedo: false } });
+    page.told();
+    expect((await ask('POST', '/api/clear-breakpoints', {})).status).toBe(200);
+    expect(page.received).toEqual([{ type: 'host-message', message: expect.objectContaining({ type: 'clear-breakpoints' }) }]);
+  });
+
+  it('has no routes for what it was not given, and refuses to restart', async () => {
+    const { ask } = open(PROJECT, PIN_PROJECT);
+    for (const [method, url] of [['GET', '/api/engine/types'], ['GET', '/api/hub/search'], ['POST', '/api/publish']]) {
+      expect(await ask(method, url, method === 'POST' ? {} : undefined)).toEqual({ status: 404, body: { error: `Cannot ${method} ${url}` } });
+    }
+    expect((await ask('POST', '/api/engine/restart', {})).status).toBe(409);
+  });
+
+  it('keeps two in one process apart', async () => {
+    const first = open('/projects/one', { 'a.part.js': 'export {};' });
+    const second = open('/projects/two', { 'b.part.js': 'export {};' });
+    const [firstPage, secondPage] = [first.pages.open(), second.pages.open()];
+    for (let render = 0; render < 2; render++) {
+      await first.ask('POST', '/api/render', { filePath: '/projects/one/a.part.js', code: 'export {};' });
+    }
+    expect(firstPage.received.length).toBeGreaterThan(0);
+    expect(secondPage.received).toEqual([]);
+    expect((await second.ask('POST', '/api/render', { filePath: '/projects/two/b.part.js', code: 'export {};' })).body.version).toBe(1);
+    expect((await first.ask('GET', '/api/health')).body.projectPath).toBe('/projects/one');
+    expect((await second.ask('GET', '/api/health')).body.projectPath).toBe('/projects/two');
+  });
+});

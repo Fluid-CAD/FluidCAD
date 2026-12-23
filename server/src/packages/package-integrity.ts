@@ -1,5 +1,6 @@
-import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
+import { statOf } from '../files/stat-of.ts';
 import { TreeHash } from './tree-hash.ts';
 
 /**
@@ -37,11 +38,11 @@ export class PackageIntegrity {
     let bytes = 0;
     let newest = 0;
     const walk = (dir: string): void => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      for (const entry of platform.files.list(dir)) {
         const child = path.join(dir, entry.name);
-        const stat = fs.lstatSync(child);
+        const stat = statOf(child, { followLinks: false });
         newest = Math.max(newest, stat.mtimeMs);
-        if (entry.isDirectory()) {
+        if (entry.kind === 'directory') {
           walk(child);
         } else {
           files++;

@@ -6,4 +6,5 @@ import "./default.js";
 
 export { installPlatform, platform } from "./platform.js";
 export type { FontSource, Platform } from "./platform.js";
+export { FileTooLargeError } from "./project-files.js";
 export type { FileEntry, FileKind, FileStat, ProjectFiles, WriteOptions } from "./project-files.js";

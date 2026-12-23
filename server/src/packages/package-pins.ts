@@ -1,5 +1,5 @@
-import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import {
   PROJECT_CONFIG_FILENAME,
   isProjectConfigUnreadable,
@@ -64,7 +64,7 @@ export type PinnedPackage = {
 export class PackagePins {
   /** A directory holding `fluidcad.json` or `init.js`: what the CLI pins into when it runs there. */
   static isProject(dir: string): boolean {
-    return fs.existsSync(path.join(dir, PROJECT_CONFIG_FILENAME)) || fs.existsSync(path.join(dir, 'init.js'));
+    return platform.files.exists(path.join(dir, PROJECT_CONFIG_FILENAME)) || platform.files.exists(path.join(dir, 'init.js'));
   }
 
   /** The project's pins; empty when it pins nothing. A broken map is refused rather than read as empty. */

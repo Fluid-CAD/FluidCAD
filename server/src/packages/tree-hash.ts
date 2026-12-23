@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
-import fsSync, { promises as fs } from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { normalizePath } from '../normalize-path.ts';
 
 /** One file of a tree: its POSIX path relative to the tree's root, and its bytes. */
@@ -52,13 +52,13 @@ export class TreeHash {
   static async ofDirectory(dir: string): Promise<string> {
     const files: TreeFile[] = [];
     const walk = async (abs: string): Promise<void> => {
-      for (const entry of await fs.readdir(abs, { withFileTypes: true })) {
+      for (const entry of await platform.files.listLater(abs)) {
         const child = path.join(abs, entry.name);
         const rel = normalizePath(path.relative(dir, child));
-        if (entry.isDirectory()) {
+        if (entry.kind === 'directory') {
           await walk(child);
-        } else if (entry.isFile()) {
-          files.push({ path: rel, bytes: await fs.readFile(child) });
+        } else if (entry.kind === 'file') {
+          files.push({ path: rel, bytes: await platform.files.readBytesLater(child) });
         } else {
           throw new Error(`TreeHash: ${rel} is not a regular file`);
         }
@@ -75,13 +75,13 @@ export class TreeHash {
   static ofDirectorySync(dir: string): string {
     const files: TreeFile[] = [];
     const walk = (abs: string): void => {
-      for (const entry of fsSync.readdirSync(abs, { withFileTypes: true })) {
+      for (const entry of platform.files.list(abs)) {
         const child = path.join(abs, entry.name);
         const rel = normalizePath(path.relative(dir, child));
-        if (entry.isDirectory()) {
+        if (entry.kind === 'directory') {
           walk(child);
-        } else if (entry.isFile()) {
-          files.push({ path: rel, bytes: fsSync.readFileSync(child) });
+        } else if (entry.kind === 'file') {
+          files.push({ path: rel, bytes: platform.files.readBytes(child) });
         } else {
           throw new Error(`TreeHash: ${rel} is not a regular file`);
         }

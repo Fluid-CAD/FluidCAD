@@ -1,4 +1,4 @@
-import type { FileEntry, FileStat, ProjectFiles, WriteOptions } from "./project-files.js";
+import { FileTooLargeError, type FileEntry, type FileStat, type ProjectFiles, type WriteOptions } from "./project-files.js";
 
 /**
  * One change made to a {@link MemoryFiles}, for the store behind it to make
@@ -79,6 +79,10 @@ export class MemoryFiles implements ProjectFiles {
   stat(path: string): FileStat | null {
     const found = this.find(path);
     return found && { kind: found.kind, size: found.kind === "file" ? found.bytes.length : 0, mtimeMs: found.mtimeMs };
+  }
+
+  permits(path: string): boolean {
+    return this.exists(path);
   }
 
   readText(path: string): string {
@@ -204,7 +208,11 @@ export class MemoryFiles implements ProjectFiles {
     return this.readText(path);
   }
 
-  async readBytesLater(path: string): Promise<Uint8Array> {
+  async readBytesLater(path: string, options?: { maxBytes?: number }): Promise<Uint8Array> {
+    const { length } = this.fileAt(path).bytes;
+    if (length > (options?.maxBytes ?? Infinity)) {
+      throw new FileTooLargeError(path, length);
+    }
     return this.readBytes(path);
   }
 

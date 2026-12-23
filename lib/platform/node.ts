@@ -7,7 +7,7 @@ import getSystemFonts from "get-system-fonts";
 import { basename, dirname, join } from "path";
 import { openSync } from "fontkit";
 import type { Platform } from "./platform.js";
-import type { FileEntry, FileKind, FileStat, ProjectFiles, WriteOptions } from "./project-files.js";
+import { FileTooLargeError, type FileEntry, type FileKind, type FileStat, type ProjectFiles, type WriteOptions } from "./project-files.js";
 
 // get-system-fonts ships a CJS default export; nodenext types the default import
 // as the module namespace, so cast it to its callable signature (the runtime
@@ -24,6 +24,15 @@ export class NodeFiles implements ProjectFiles {
       ? fs.lstatSync(path, { throwIfNoEntry: false })
       : fs.statSync(path, { throwIfNoEntry: false });
     return stats ? { kind: NodeFiles.kindOf(stats), size: stats.size, mtimeMs: stats.mtimeMs } : null;
+  }
+
+  permits(path: string, access: "read" | "write"): boolean {
+    try {
+      fs.accessSync(path, access === "read" ? fs.constants.R_OK : fs.constants.W_OK);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   readText(path: string): string {
@@ -90,10 +99,26 @@ export class NodeFiles implements ProjectFiles {
     return fs.promises.readFile(path, "utf8");
   }
 
-  readBytesLater(path: string, options?: { followLinks?: boolean }): Promise<Uint8Array> {
+  async readBytesLater(path: string, options?: { followLinks?: boolean; maxBytes?: number }): Promise<Uint8Array> {
     // Windows has no O_NOFOLLOW.
     const flag = options?.followLinks === false ? fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) : "r";
-    return fs.promises.readFile(path, { flag });
+    if (options?.maxBytes === undefined) {
+      return fs.promises.readFile(path, { flag });
+    }
+    const handle = await fs.promises.open(path, flag);
+    try {
+      const stats = await handle.stat();
+      if (stats.isFile() && stats.size > options.maxBytes) {
+        throw new FileTooLargeError(path, stats.size);
+      }
+      if (!stats.isFile() && !stats.isDirectory()) {
+        throw Object.assign(new Error(`EINVAL: not a file, read '${path}'`), { code: "EINVAL" });
+      }
+      // A directory fails here, with the code any read of one does.
+      return await handle.readFile();
+    } finally {
+      await handle.close();
+    }
   }
 
   async listLater(directory: string): Promise<FileEntry[]> {

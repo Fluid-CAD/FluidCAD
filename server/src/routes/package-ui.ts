@@ -107,13 +107,13 @@ export class PackageUiRoutes {
         return;
       }
       const content = await PackageUi.read(found);
-      if (!Buffer.isBuffer(content)) {
+      if (!(content instanceof Uint8Array)) {
         PackageUiRoutes.refuse(res, content);
         return;
       }
       res.setHeader('Content-Type', found.type);
       if (found.document) {
-        res.send(HtmlDocuments.withBridge(content.toString('utf8'), HtmlDocuments.bridgeScript(), HtmlDocuments.workspaceClientScript()));
+        res.send(HtmlDocuments.withBridge(Buffer.from(content).toString('utf8'), HtmlDocuments.bridgeScript(), HtmlDocuments.workspaceClientScript()));
         return;
       }
       if (req.method === 'GET') {

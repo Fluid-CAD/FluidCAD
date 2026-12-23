@@ -21,6 +21,16 @@ export type WriteOptions =
   /** The file holds the old content or the new, never part of either, and keeps its permissions. */
   | { atomic?: boolean; exclusive?: never };
 
+/** The refusal of a file larger than its reader takes, by its `code` or by this class. */
+export class FileTooLargeError extends Error {
+  readonly code = "EFBIG";
+
+  /** @param size The bytes the file has. */
+  constructor(path: string, readonly size: number) {
+    super(`EFBIG: file too large, read '${path}'`);
+  }
+}
+
 /**
  * The files of a project, its packages and its caches, wherever they are
  * kept: a disk, or a browser's copy of the project in memory.
@@ -41,6 +51,13 @@ export interface ProjectFiles {
    * when nothing is (a dangling link included). Throws when it cannot be told.
    */
   stat(path: string, options?: { followLinks?: boolean }): FileStat | null;
+
+  /**
+   * Whether this process may read or write what is at `path`, links
+   * followed, as its permissions say: nothing is tried. False when nothing
+   * is there.
+   */
+  permits(path: string, access: "read" | "write"): boolean;
 
   /** The file as UTF-8 text, a byte order mark kept. */
   readText(path: string): string;
@@ -87,8 +104,14 @@ export interface ProjectFiles {
 
   readTextLater(path: string): Promise<string>;
 
-  /** With `followLinks` false, a link put at the path since it was checked is refused rather than read. */
-  readBytesLater(path: string, options?: { followLinks?: boolean }): Promise<Uint8Array>;
+  /**
+   * With `followLinks` false, a link put at the path since it was checked is
+   * refused rather than read. With `maxBytes`, a larger file is refused
+   * unread, with a {@link FileTooLargeError}, and so is anything that is not
+   * a file: what is measured is what is then read, whatever is put at the
+   * path meanwhile.
+   */
+  readBytesLater(path: string, options?: { followLinks?: boolean; maxBytes?: number }): Promise<Uint8Array>;
 
   listLater(directory: string): Promise<FileEntry[]>;
 }

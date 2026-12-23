@@ -1,6 +1,7 @@
-import fs from 'fs';
 import path from 'path';
+import { platform, type FileStat } from '../../../lib/dist/platform/index.js';
 import { normalizePath } from '../normalize-path.ts';
+import { statOf } from '../files/stat-of.ts';
 import { FluidcadHome } from '../fluidcad-home.ts';
 import { loadPreferencesSync } from '../preferences.ts';
 import { PackageName } from './package-name.ts';
@@ -228,7 +229,7 @@ export class PackageRoots {
     const root = PackageRoots.canonical(folder);
     return PackageRoots.walk({ target: 'library', root }, (directory) => {
       try {
-        return fs.statSync(path.join(directory, PackageLayout.MANIFEST)).isFile();
+        return platform.files.stat(path.join(directory, PackageLayout.MANIFEST))?.kind === 'file';
       } catch {
         return false;
       }
@@ -259,17 +260,17 @@ export class PackageRoots {
       return `The library folder must be an absolute path, not ${JSON.stringify(value)}.`;
     }
     const target = path.resolve(value);
-    let stat: fs.Stats | null = null;
+    let stat: FileStat | null = null;
     try {
-      stat = fs.statSync(target);
+      stat = platform.files.stat(target);
     } catch {
       stat = null;
     }
     if (stat) {
-      if (!stat.isDirectory()) {
+      if (stat.kind !== 'directory') {
         return `${target} is a file, not a folder.`;
       }
-      if (!PackageRoots.canAccess(target, fs.constants.R_OK)) {
+      if (!platform.files.permits(target, 'read')) {
         return `${target} can't be read.`;
       }
       return null;
@@ -277,11 +278,11 @@ export class PackageRoots {
     let parent = path.dirname(target);
     for (;;) {
       try {
-        const parentStat = fs.statSync(parent);
-        if (!parentStat.isDirectory()) {
+        const parentStat = statOf(parent);
+        if (parentStat.kind !== 'directory') {
           return `${target} can't be created: ${parent} is a file.`;
         }
-        if (!PackageRoots.canAccess(parent, fs.constants.W_OK)) {
+        if (!platform.files.permits(parent, 'write')) {
           return `${target} can't be created: ${parent} isn't writable.`;
         }
         return null;
@@ -331,7 +332,7 @@ export class PackageRoots {
       return false;
     }
     try {
-      return fs.statSync(path.join(target, PackageLayout.MANIFEST)).isFile();
+      return platform.files.stat(path.join(target, PackageLayout.MANIFEST))?.kind === 'file';
     } catch {
       return false;
     }
@@ -387,7 +388,7 @@ export class PackageRoots {
     }
     let real = dir;
     try {
-      real = normalizePath(fs.realpathSync(dir)).replace(/\/+$/, '');
+      real = normalizePath(platform.files.canonical(dir)).replace(/\/+$/, '');
     } catch {
       // Not there yet: nothing under it can be a package root, and an
       // uncached miss lets the root's creation be seen.
@@ -403,20 +404,11 @@ export class PackageRoots {
 
   private static subdirectories(dir: string): string[] {
     try {
-      return fs.readdirSync(dir, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+      return platform.files.list(dir)
+        .filter((entry) => entry.kind === 'directory' && !entry.name.startsWith('.'))
         .map((entry) => entry.name);
     } catch {
       return [];
-    }
-  }
-
-  private static canAccess(target: string, mode: number): boolean {
-    try {
-      fs.accessSync(target, mode);
-      return true;
-    } catch {
-      return false;
     }
   }
 }

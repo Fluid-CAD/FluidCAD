@@ -1,5 +1,5 @@
-import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { SDK_VERSION } from '../../../lib/dist/sdk/version.js';
 import { ENGINE_PACKAGE_ROOT } from '../host/engine-resolution.ts';
 import { normalizePath } from '../normalize-path.ts';
@@ -291,7 +291,7 @@ export class PackageResolver {
       return refusal;
     }
     const entry = `${location.directory}/${PackageResolver.ENTRY_FILE}`;
-    if (!fs.existsSync(entry)) {
+    if (!platform.files.exists(entry)) {
       return new PackageResolveError(name, 'missing-entry',
         `\`${name}\` at ${location.directory} has no ${PackageResolver.ENTRY_FILE}, so it cannot be imported.`, pin.version);
     }
@@ -348,7 +348,7 @@ export class PackageResolver {
   /** This engine's version, from its own `package.json`. */
   private static runningEngineVersion(): string {
     try {
-      const parsed = JSON.parse(fs.readFileSync(path.join(ENGINE_PACKAGE_ROOT, 'package.json'), 'utf8'));
+      const parsed = JSON.parse(platform.files.readText(path.join(ENGINE_PACKAGE_ROOT, 'package.json')));
       return typeof parsed?.version === 'string' ? parsed.version : '0.0.0';
     } catch {
       return '0.0.0';
@@ -371,7 +371,7 @@ export class PackageResolver {
     let dir = path.dirname(file);
     for (;;) {
       const candidate = path.join(dir, 'node_modules', ...name.split('/'));
-      if (fs.existsSync(candidate)) {
+      if (platform.files.exists(candidate)) {
         return normalizePath(candidate);
       }
       const parent = path.dirname(dir);
@@ -386,7 +386,7 @@ export class PackageResolver {
   private static canonicalDirectory(directory: string): string {
     const absolute = path.resolve(directory);
     try {
-      return normalizePath(fs.realpathSync(absolute)).replace(/\/+$/, '');
+      return normalizePath(platform.files.canonical(absolute)).replace(/\/+$/, '');
     } catch {
       return normalizePath(absolute).replace(/\/+$/, '');
     }

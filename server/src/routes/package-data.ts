@@ -55,7 +55,7 @@ export function createPackageDataRouter(deps: PackageDataRouterDeps): Router {
         throw PackageDataRoutes.badRequest("as must be 'text' or 'base64'.");
       }
       const { file, bytes } = PackageData.read(root, PackageDataRoutes.path(req.query.path));
-      return as === 'text' ? { ...file, text: bytes.toString('utf8') } : { ...file, base64: bytes.toString('base64') };
+      return as === 'text' ? { ...file, text: Buffer.from(bytes).toString('utf8') } : { ...file, base64: Buffer.from(bytes).toString('base64') };
     });
   });
 

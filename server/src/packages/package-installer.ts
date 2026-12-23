@@ -1,5 +1,6 @@
-import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
+import { statOf } from '../files/stat-of.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { PackageArchive } from './package-archive.ts';
 import { PackageLayout, type PackageManifest } from './package-manifest.ts';
@@ -143,7 +144,7 @@ export class PackageInstaller {
     const scratch = PackageScratch.create(root);
     try {
       const tree = scratch.file('tree');
-      fs.cpSync(source, tree, { recursive: true });
+      platform.files.copyTree(source, tree);
       const copied = await TreeHash.ofDirectory(tree);
       if (copied !== sourceHash) {
         throw new PackageInstallError('copy-changed', `The copy of ${name} ${version} came out different from the original, so nothing was copied.`);
@@ -183,7 +184,7 @@ export class PackageInstaller {
     // interrupted halfway leaves scratch for the sweep, never half a package.
     const scratch = PackageScratch.create(root);
     try {
-      fs.renameSync(location.directory, scratch.file('removed'));
+      platform.files.move(location.directory, scratch.file('removed'));
     } finally {
       scratch.dispose();
       PackageRoots.forget();
@@ -198,7 +199,7 @@ export class PackageInstaller {
     return PackageRoots.installedIn({ target, root }, project).map((location): InstalledPackage => {
       const bytes = PackageInstaller.sizeOf(location.directory);
       try {
-        const manifest = JSON.parse(fs.readFileSync(path.join(location.directory, PackageLayout.MANIFEST), 'utf8'));
+        const manifest = JSON.parse(platform.files.readText(path.join(location.directory, PackageLayout.MANIFEST)));
         return { ...location, manifest, bytes };
       } catch {
         return { ...location, manifest: null, problem: `Its ${PackageLayout.MANIFEST} can't be read.`, bytes };
@@ -255,14 +256,14 @@ export class PackageInstaller {
       if (normalizePath(path.resolve(treeRoot)) !== root) {
         staging = PackageScratch.create(root);
         staged = staging.file('tree');
-        fs.cpSync(tree, staged, { recursive: true });
+        platform.files.copyTree(tree, staged);
       }
-      fs.mkdirSync(path.dirname(directory), { recursive: true });
+      platform.files.makeDirectory(path.dirname(directory));
       if (existing !== null) {
         PackageInstaller.swap(staged, directory, root);
       } else {
         try {
-          fs.renameSync(staged, directory);
+          platform.files.move(staged, directory);
         } catch (err: any) {
           if (err?.code !== 'EEXIST' && err?.code !== 'ENOTEMPTY') {
             throw err;
@@ -287,7 +288,7 @@ export class PackageInstaller {
    * A folder there that isn't an installed package is the user's own.
    */
   private static async existing(location: PackageLocation, project: string | null): Promise<string | null> {
-    if (!fs.existsSync(location.directory)) {
+    if (!platform.files.exists(location.directory)) {
       return null;
     }
     if (!PackageRoots.isPackageRoot(location.directory, project)) {
@@ -308,11 +309,11 @@ export class PackageInstaller {
     const aside = PackageScratch.create(root);
     try {
       const old = aside.file('replaced');
-      fs.renameSync(directory, old);
+      platform.files.move(directory, old);
       try {
-        fs.renameSync(staged, directory);
+        platform.files.move(staged, directory);
       } catch (err) {
-        fs.renameSync(old, directory);
+        platform.files.move(old, directory);
         throw err;
       }
     } finally {
@@ -328,12 +329,12 @@ export class PackageInstaller {
 
   /** Every file read-only (K8); directories stay writable so the installer can still remove the package. */
   private static makeReadOnly(dir: string): void {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    for (const entry of platform.files.list(dir)) {
       const child = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
+      if (entry.kind === 'directory') {
         PackageInstaller.makeReadOnly(child);
-      } else if (entry.isFile()) {
-        fs.chmodSync(child, 0o444);
+      } else if (entry.kind === 'file') {
+        platform.files.makeReadOnly(child);
       }
     }
   }
@@ -350,7 +351,7 @@ export class PackageInstaller {
     let dir = path.dirname(directory);
     while (normalizePath(dir) !== root && normalizePath(dir).startsWith(`${root}/`)) {
       try {
-        fs.rmdirSync(dir);
+        platform.files.removeEmptyDirectory(dir);
       } catch {
         return;
       }
@@ -358,7 +359,7 @@ export class PackageInstaller {
     }
     if (options.root && normalizePath(dir) === root) {
       try {
-        fs.rmdirSync(dir);
+        platform.files.removeEmptyDirectory(dir);
       } catch {
         // Not empty: the user's own files, or another package.
       }
@@ -367,12 +368,12 @@ export class PackageInstaller {
 
   private static sizeOf(dir: string): number {
     let total = 0;
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    for (const entry of platform.files.list(dir)) {
       const child = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
+      if (entry.kind === 'directory') {
         total += PackageInstaller.sizeOf(child);
-      } else if (entry.isFile()) {
-        total += fs.statSync(child).size;
+      } else if (entry.kind === 'file') {
+        total += statOf(child).size;
       }
     }
     return total;

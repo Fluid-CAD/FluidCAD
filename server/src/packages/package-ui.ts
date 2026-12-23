@@ -1,5 +1,6 @@
-import fs from 'fs';
 import path from 'path';
+import { FileTooLargeError, platform, type FileStat } from '../../../lib/dist/platform/index.js';
+import { statOf } from '../files/stat-of.ts';
 import { HtmlDocuments } from '../html-view/html-document.ts';
 import { WorkspaceKit } from '../html-view/workspace-kit.ts';
 import { PackageContributions } from './package-contributions.ts';
@@ -87,27 +88,15 @@ export class PackageUi {
    * gone, is no file, or is larger than a `ui/` file may be. The size is
    * read from the open file, so what is measured is what is sent.
    */
-  static async read(found: PackageUiFile): Promise<Buffer | PackageUiRefusal> {
-    let handle: fs.promises.FileHandle;
+  static async read(found: PackageUiFile): Promise<Uint8Array | PackageUiRefusal> {
     try {
       // The path is a real one already; a link put in its place since is not followed.
-      handle = await fs.promises.open(found.file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
-    } catch {
-      return PackageUi.missing(found.packagePath);
-    }
-    try {
-      const stat = await handle.stat();
-      if (!stat.isFile()) {
-        return PackageUi.missing(found.packagePath);
+      return await platform.files.readBytesLater(found.file, { followLinks: false, maxBytes: PackageLayout.UI_FILE_BYTES });
+    } catch (err) {
+      if (err instanceof FileTooLargeError) {
+        return { status: 413, code: 'too-large', error: PackageLayout.describeUiFileTooLarge(found.packagePath, err.size) };
       }
-      if (stat.size > PackageLayout.UI_FILE_BYTES) {
-        return { status: 413, code: 'too-large', error: PackageLayout.describeUiFileTooLarge(found.packagePath, stat.size) };
-      }
-      return await handle.readFile();
-    } catch {
       return PackageUi.missing(found.packagePath);
-    } finally {
-      await handle.close();
     }
   }
 
@@ -136,9 +125,9 @@ export class PackageUi {
     let root: string;
     let real: string;
     try {
-      home = fs.realpathSync(pages.directory);
-      root = fs.realpathSync(path.join(pages.directory, PackageLayout.UI));
-      real = fs.realpathSync(path.join(pages.directory, PackageLayout.UI, ...segments));
+      home = platform.files.canonical(pages.directory);
+      root = platform.files.canonical(path.join(pages.directory, PackageLayout.UI));
+      real = platform.files.canonical(path.join(pages.directory, PackageLayout.UI, ...segments));
     } catch {
       return PackageUi.missing(packagePath);
     }
@@ -146,13 +135,13 @@ export class PackageUi {
     if (!root.startsWith(home + path.sep) || !real.startsWith(root + path.sep)) {
       return { status: 403, code: 'outside-ui', error: `${packagePath} leads outside the package's ${PackageLayout.UI}/ folder.` };
     }
-    let stat: fs.Stats;
+    let stat: FileStat;
     try {
-      stat = fs.statSync(real);
+      stat = statOf(real);
     } catch {
       return PackageUi.missing(packagePath);
     }
-    if (!stat.isFile()) {
+    if (stat.kind !== 'file') {
       return PackageUi.missing(packagePath);
     }
     if (stat.size > PackageLayout.UI_FILE_BYTES) {

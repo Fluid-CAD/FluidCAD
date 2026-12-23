@@ -1,11 +1,10 @@
-import { readFileSync, realpathSync, statSync } from 'fs';
 import { BlockedImports } from '../host/blocked-imports.ts';
-import { readFile, readdir } from 'fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'path';
 import JSZip from 'jszip';
 import { normalizePath } from '../normalize-path.ts';
 import { isScriptPath, readDeclaredUnit } from '../file-unit.ts';
 import { RenderAssets } from '../files/render-assets.ts';
+import { statOf } from '../files/stat-of.ts';
 import {
   readProjectConfig,
   type LengthUnit,
@@ -18,6 +17,7 @@ import type { FeatureScanResult } from '../feature-catalog/scan.ts';
 import type { CatalogConfiguration, GeneratedEntryFields, PartScanResult } from '../part-catalog/scan.ts';
 import type { ProviderScanResult } from './provider-scan.ts';
 import { FeatureDocs, GeneratedSchemas, listFeatureAssets, type DocGap, type FeatureMetaSnapshot } from '../../../lib/dist/index.js';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { WORKSPACE_API_SINCE, WORKSPACE_API_VERSION, WORKSPACE_DECLARATION_SINCE, SDK_REVISION_SINCE, SDK_SINCE, SDK_VERSION } from '../../../lib/dist/sdk/version.js';
 import { GeneratedAssets } from '../part-catalog/generated.ts';
 import { DocLinks } from './doc-links.ts';
@@ -483,7 +483,7 @@ export class PackageBuilder {
       }
       let disk: string | null = null;
       try {
-        disk = readFileSync(abs, 'utf8');
+        disk = platform.files.readText(abs);
       } catch {
         disk = null;
       }
@@ -817,12 +817,12 @@ export class PackageBuilder {
         let realDirectory: string;
         let realFile: string;
         try {
-          realDirectory = realpathSync(directory);
-          realFile = realpathSync(abs);
+          realDirectory = platform.files.canonical(directory);
+          realFile = platform.files.canonical(abs);
         } catch {
           throw new PackageBuildError(`${where}, which doesn't exist next to the module.`);
         }
-        if (!realFile.startsWith(realDirectory + sep) || !statSync(realFile).isFile()) {
+        if (!realFile.startsWith(realDirectory + sep) || statOf(realFile).kind !== 'file') {
           throw new PackageBuildError(`${where}, which leads outside the module's directory.`);
         }
         const rel = normalizePath(relative(this.project, abs));
@@ -930,7 +930,7 @@ export class PackageBuilder {
       }
     }
     try {
-      const rel = normalizePath(relative(this.project, realpathSync(named)));
+      const rel = normalizePath(relative(this.project, platform.files.canonical(named)));
       return !ModuleClosure.isOutsideProject(rel) && !isAbsolute(rel) ? rel : null;
     } catch {
       return null;
@@ -939,9 +939,9 @@ export class PackageBuilder {
 
   /** The README, LICENSE and CHANGELOG at the project root, when present. */
   private async extras(): Promise<string[]> {
-    const entries = await readdir(this.project, { withFileTypes: true });
+    const entries = await platform.files.listLater(this.project);
     return entries
-      .filter((e) => e.isFile() && PackageBuilder.EXTRAS.some((pattern) => pattern.test(e.name)))
+      .filter((e) => e.kind === 'file' && PackageBuilder.EXTRAS.some((pattern) => pattern.test(e.name)))
       .map((e) => e.name);
   }
 
@@ -954,7 +954,7 @@ export class PackageBuilder {
     const files = PackageLayout.docsIn(this.project);
     let realProject: string;
     try {
-      realProject = realpathSync(this.project);
+      realProject = platform.files.canonical(this.project);
     } catch {
       realProject = this.project;
     }
@@ -967,11 +967,11 @@ export class PackageBuilder {
         throw new PackageBuildError(PackageLayout.describeDocsFile(rel), 'docs-file');
       }
       // A linked page or image ships its target's bytes: it must be the project's own.
-      const real = realpathSync(join(this.project, rel));
+      const real = platform.files.canonical(join(this.project, rel));
       if (!real.startsWith(realProject + sep)) {
         throw new PackageBuildError(`${rel} links to a file outside the project: a package ships only its own files.`);
       }
-      const size = statSync(real).size;
+      const size = statOf(real).size;
       const cap = PackageLayout.isDocPage(rel) ? PackageLayout.DOCS_PAGE_BYTES : PackageLayout.DOCS_IMAGE_BYTES;
       if (size > cap) {
         throw new PackageBuildError(PackageLayout.describeDocsFileTooLarge(rel, size), 'docs-too-large');
@@ -1097,7 +1097,7 @@ export class PackageBuilder {
 
     let realProject: string;
     try {
-      realProject = realpathSync(this.project);
+      realProject = platform.files.canonical(this.project);
     } catch {
       realProject = this.project;
     }
@@ -1106,14 +1106,14 @@ export class PackageBuilder {
       const where = `The ${file.owner} names the ${file.role} ${file.path}`;
       let real: string;
       try {
-        real = realpathSync(join(this.project, file.path));
+        real = platform.files.canonical(join(this.project, file.path));
       } catch {
         throw new PackageBuildError(`${where}, which doesn't exist in the project.`);
       }
       if (!real.startsWith(realUi + sep)) {
         throw new PackageBuildError(`${where}, which leads outside ${PackageLayout.UI}/: a workspace's files live in ${PackageLayout.UI}/.`);
       }
-      if (!statSync(real).isFile()) {
+      if (statOf(real).kind !== 'file') {
         throw new PackageBuildError(`${where}, which is not a file.`);
       }
     }
@@ -1124,18 +1124,18 @@ export class PackageBuilder {
         throw new PackageBuildError(PackageLayout.describeUiFile(rel), 'ui-file');
       }
       // A linked file ships its target's bytes: it must be the project's own.
-      const real = realpathSync(join(this.project, rel));
+      const real = platform.files.canonical(join(this.project, rel));
       if (!real.startsWith(realProject + sep)) {
         throw new PackageBuildError(`${rel} links to a file outside the project: a package ships only its own files.`);
       }
-      const size = statSync(real).size;
+      const size = statOf(real).size;
       if (size > PackageLayout.UI_FILE_BYTES) {
         throw new PackageBuildError(PackageLayout.describeUiFileTooLarge(rel, size), 'ui-too-large');
       }
       // The installer scans every script of the archive for Node built-ins
       // and refuses the package on one: said here, before it is published.
       if (/\.(?:js|mjs)$/.test(rel)) {
-        const blocked = BlockedImports.firstIn(readFileSync(real, 'utf8'));
+        const blocked = BlockedImports.firstIn(platform.files.readText(real));
         if (blocked) {
           throw new PackageBuildError(
             `${rel} imports "${blocked}": a workspace's page runs in the browser, where Node's modules do not exist, and the package would be refused when it is installed.`,
@@ -1281,7 +1281,7 @@ export class PackageBuilder {
   ): Promise<Omit<PackPackageResult, 'warnings'>> {
     const files: Record<string, Buffer> = {};
     for (const rel of shipped) {
-      files[rel] = await readFile(join(this.project, rel));
+      files[rel] = Buffer.from(await platform.files.readBytesLater(join(this.project, rel)));
     }
     files[PackageLayout.ENTRY] = Buffer.from(this.entrySource(features, parts));
     files[PackageLayout.CONFIG] = Buffer.from(this.reducedConfig());
@@ -1414,7 +1414,7 @@ export class PackageBuilder {
   /** The project as the filesystem names it, so esbuild's realpath'd inputs stay relative to it. */
   private static canonical(projectPath: string): string {
     try {
-      return normalizePath(realpathSync(projectPath));
+      return normalizePath(platform.files.canonical(projectPath));
     } catch {
       return normalizePath(projectPath);
     }

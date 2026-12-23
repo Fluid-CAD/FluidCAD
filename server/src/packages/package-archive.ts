@@ -1,7 +1,7 @@
 import crypto from 'crypto';
-import fs from 'fs';
 import path from 'path';
 import JSZip from 'jszip';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { WORKSPACE_API_VERSION, SDK_VERSION } from '../../../lib/dist/sdk/version.js';
 import { BlockedImports } from '../host/blocked-imports.ts';
 import { PackageContributions } from './package-contributions.ts';
@@ -155,8 +155,8 @@ export class PackageArchive {
     let realDirectory: string;
     let realFile: string;
     try {
-      realDirectory = fs.realpathSync(directory);
-      realFile = fs.realpathSync(path.resolve(directory, icon));
+      realDirectory = platform.files.canonical(directory);
+      realFile = platform.files.canonical(path.resolve(directory, icon));
     } catch {
       return { status: 404, error: `${icon} isn't in the package.` };
     }
@@ -191,7 +191,7 @@ export class PackageArchive {
     if (entries.length > PackageArchive.MAX_ENTRIES) {
       throw new PackageArchiveError('too-large', `The archive holds ${entries.length} entries; a package may hold at most ${PackageArchive.MAX_ENTRIES}.`);
     }
-    fs.mkdirSync(tree, { recursive: true });
+    platform.files.makeDirectory(tree);
     const files: string[] = [];
     let bytes = 0;
     for (const entry of entries) {
@@ -214,8 +214,8 @@ export class PackageArchive {
       if (bytes > PackageArchive.MAX_UNPACKED_BYTES) {
         throw new PackageArchiveError('too-large', `The archive unpacks to more than ${PackageArchive.MAX_UNPACKED_BYTES / (1024 * 1024)} MB.`);
       }
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, data);
+      platform.files.makeDirectory(path.dirname(target));
+      platform.files.write(target, data);
       files.push(rel);
     }
     return { files: files.sort(), bytes };
@@ -261,7 +261,7 @@ export class PackageArchive {
     }
     let raw: any;
     try {
-      raw = JSON.parse(fs.readFileSync(path.join(tree, PackageLayout.MANIFEST), 'utf8'));
+      raw = JSON.parse(platform.files.readText(path.join(tree, PackageLayout.MANIFEST)));
     } catch {
       throw new PackageArchiveError('bad-manifest', `The package's ${PackageLayout.MANIFEST} isn't valid JSON.`);
     }
@@ -335,7 +335,7 @@ export class PackageArchive {
       if (!/\.(?:js|mjs|cjs)$/.test(file)) {
         continue;
       }
-      const blocked = BlockedImports.firstIn(fs.readFileSync(path.join(tree, ...file.split('/')), 'utf8'));
+      const blocked = BlockedImports.firstIn(platform.files.readText(path.join(tree, ...file.split('/'))));
       if (blocked) {
         throw new PackageArchiveError('blocked-import', `${file} imports "${blocked}", so the package wasn't installed. ${BlockedImports.refusal(blocked)}`);
       }

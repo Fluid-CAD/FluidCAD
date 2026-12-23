@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { MemoryFiles } from "../../platform/memory-files.js";
 import { NodeFiles } from "../../platform/node.js";
-import type { ProjectFiles } from "../../platform/project-files.js";
+import { FileTooLargeError, type ProjectFiles } from "../../platform/project-files.js";
 
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fluidcad-project-files-")));
 let made = 0;
@@ -99,6 +99,24 @@ describe.each([["on the disk", onDisk], ["in memory", inMemory]])("project files
     });
   });
 
+  describe("reading no more than asked", () => {
+    it("reads a file up to its limit, and refuses a larger one with its size", async () => {
+      files.write(`${root}/a.txt`, "12345");
+
+      expect(await files.readBytesLater(`${root}/a.txt`, { maxBytes: 5 })).toHaveLength(5);
+      expect(await files.readBytesLater(`${root}/a.txt`, { maxBytes: 5, followLinks: false })).toHaveLength(5);
+      const refusal = await files.readBytesLater(`${root}/a.txt`, { maxBytes: 4 }).catch((err: unknown) => err);
+      expect(refusal).toBeInstanceOf(FileTooLargeError);
+      expect(refusal).toMatchObject({ code: "EFBIG", size: 5 });
+    });
+
+    it("says why it cannot be read, as without a limit", async () => {
+      await expect(files.readBytesLater(`${root}/missing.txt`, { maxBytes: 4 })).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(files.readBytesLater(root, { maxBytes: 4 })).rejects.toMatchObject({ code: "EISDIR" });
+      await expect(files.readBytesLater(root)).rejects.toMatchObject({ code: "EISDIR" });
+    });
+  });
+
   describe("asking", () => {
     it("tells a file from a directory and from nothing", () => {
       files.write(`${root}/a.txt`, "größe");
@@ -115,6 +133,16 @@ describe.each([["on the disk", onDisk], ["in memory", inMemory]])("project files
       expect(files.exists(`${root}/missing`)).toBe(false);
       expect(files.exists(`${root}/a.txt/under-a-file`)).toBe(false);
       expect(files.exists("")).toBe(false);
+    });
+
+    it("permits its own files to be read and written, and nothing where there is none", () => {
+      files.write(`${root}/a.txt`, "");
+
+      for (const access of ["read", "write"] as const) {
+        expect(files.permits(`${root}/a.txt`, access)).toBe(true);
+        expect(files.permits(root, access)).toBe(true);
+        expect(files.permits(`${root}/missing`, access)).toBe(false);
+      }
     });
 
     it("dates a file by its last write, and answers the same time until the next", () => {
@@ -335,11 +363,29 @@ describe("project files on the disk, where links and permissions are", () => {
     expect(files.canonical(`${root}/linked/a.txt`)).toBe(`${root}/real/a.txt`);
     expect(files.sameFile(`${root}/a-link.txt`, `${root}/real/a.txt`)).toBe(true);
     await expect(files.readBytesLater(`${root}/a-link.txt`, { followLinks: false })).rejects.toThrow();
+    await expect(files.readBytesLater(`${root}/a-link.txt`, { followLinks: false, maxBytes: 9 })).rejects.toThrow();
     expect(await files.readBytesLater(`${root}/a-link.txt`)).toHaveLength(1);
 
     files.removeTree(`${root}/linked`);
     files.removeFile(`${root}/a-link.txt`);
     expect(files.readText(`${root}/real/a.txt`)).toBe("a");
+  });
+
+  // Root is permitted everything.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("permits what a file's permissions do", () => {
+    files.write(`${root}/locked.txt`, "");
+    fs.symlinkSync(`${root}/locked.txt`, `${root}/locked-link.txt`);
+    fs.chmodSync(`${root}/locked.txt`, 0o444);
+
+    expect(files.permits(`${root}/locked-link.txt`, "read")).toBe(true);
+    expect(files.permits(`${root}/locked-link.txt`, "write")).toBe(false);
+    fs.chmodSync(`${root}/locked.txt`, 0o200);
+    expect(files.permits(`${root}/locked.txt`, "read")).toBe(false);
+    expect(files.permits(`${root}/locked.txt`, "write")).toBe(true);
+  });
+
+  it.skipIf(process.platform !== "linux")("refuses a device, which has no size to hold it to", async () => {
+    await expect(files.readBytesLater("/dev/zero", { maxBytes: 9 })).rejects.toMatchObject({ code: "EINVAL" });
   });
 
   it.skipIf(process.platform === "win32")("keeps a file's permissions through an atomic write", () => {

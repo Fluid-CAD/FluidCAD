@@ -180,13 +180,15 @@ describe('checkLibraryPath', () => {
     expect(PackageRoots.checkLibraryPath(path.join(tmp, 'a-file', 'packages'))).toMatch(/is a file/);
   });
 
-  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('refuses a path under a folder it can’t write, but accepts a read-only existing share', () => {
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('refuses a path under a folder it can’t write and a folder it can’t read, but accepts a read-only existing share', () => {
     const locked = path.join(tmp, 'locked');
     fs.mkdirSync(locked);
     fs.chmodSync(locked, 0o555);
     try {
       expect(PackageRoots.checkLibraryPath(path.join(locked, 'packages'))).toMatch(/isn't writable/);
       expect(PackageRoots.checkLibraryPath(locked)).toBeNull();
+      fs.chmodSync(locked, 0o333);
+      expect(PackageRoots.checkLibraryPath(locked)).toMatch(/can't be read/);
     } finally {
       fs.chmodSync(locked, 0o755);
     }

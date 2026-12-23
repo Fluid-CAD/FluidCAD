@@ -1,6 +1,6 @@
-import { createHash } from 'crypto';
 import path from 'path';
 import { platform } from '../../../lib/dist/platform/index.js';
+import { Bytes } from '../bytes.ts';
 import { normalizePath } from '../normalize-path.ts';
 
 /** One file of a tree: its POSIX path relative to the tree's root, and its bytes. */
@@ -34,13 +34,9 @@ export class TreeHash {
       }
       seen.add(file.path);
     }
-    const sorted = list.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
-    const summary = createHash('sha256');
-    for (const file of sorted) {
-      const digest = createHash('sha256').update(file.bytes).digest('hex');
-      summary.update(`${digest}  ${file.path}\n`);
-    }
-    return TreeHash.PREFIX + summary.digest('base64');
+    const sorted = list.sort((a, b) => Bytes.compare(Bytes.ofText(a.path), Bytes.ofText(b.path)));
+    const summary = sorted.map((file) => `${Bytes.toHex(platform.sha256(file.bytes))}  ${file.path}\n`).join('');
+    return TreeHash.PREFIX + Bytes.toBase64(platform.sha256(summary));
   }
 
   /**

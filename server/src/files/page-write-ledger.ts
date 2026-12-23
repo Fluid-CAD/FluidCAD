@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { normalizePath } from '../normalize-path.ts';
 
 /**
@@ -52,6 +52,6 @@ export class PageWriteLedger {
   }
 
   private static digest(content: string): string {
-    return createHash('sha1').update(content).digest('hex');
+    return platform.sha1(content);
   }
 }

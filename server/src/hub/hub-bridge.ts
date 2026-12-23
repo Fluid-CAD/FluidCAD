@@ -1,4 +1,5 @@
 import { SDK_VERSION } from '../../../lib/dist/sdk/version.js';
+import { Bytes } from '../bytes.ts';
 import type { PackageInspection } from '../packages/package-archive.ts';
 import { PackageName } from '../packages/package-name.ts';
 import { PackagePinError, PackagePins } from '../packages/package-pins.ts';
@@ -594,7 +595,7 @@ export class HubBridge {
   private static readonly PASSED_HEADERS = ['content-security-policy', 'content-disposition'];
 
   /** The whole body, refused past {@link MAX_FILE_BYTES}. */
-  private static async readCapped(response: Response, origin: string): Promise<Buffer> {
+  private static async readCapped(response: Response, origin: string): Promise<Uint8Array> {
     const tooLarge = () => new HubBridgeError(502, 'too-large', `${origin} answered with a file over ${HubBridge.MAX_FILE_BYTES / (1024 * 1024)} MB.`);
     const length = Number(response.headers.get('content-length'));
     if (Number.isFinite(length) && length > HubBridge.MAX_FILE_BYTES) {
@@ -602,9 +603,9 @@ export class HubBridge {
       throw tooLarge();
     }
     if (!response.body) {
-      return Buffer.alloc(0);
+      return new Uint8Array(0);
     }
-    const chunks: Buffer[] = [];
+    const chunks: Uint8Array[] = [];
     let total = 0;
     const reader = response.body.getReader();
     for (;;) {
@@ -617,8 +618,8 @@ export class HubBridge {
         await reader.cancel();
         throw tooLarge();
       }
-      chunks.push(Buffer.from(value));
+      chunks.push(value);
     }
-    return Buffer.concat(chunks);
+    return Bytes.concat(chunks);
   }
 }

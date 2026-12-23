@@ -1,6 +1,7 @@
 import { readFile } from 'fs/promises';
 import { existsSync, realpathSync } from 'fs';
 import { join, relative } from 'path';
+import { Bytes } from '../bytes.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { PROJECT_CONFIG_FILENAME, readProjectConfig } from '../project-config.ts';
 import { ModuleClosure, ModuleClosurePackageError } from '../packages/module-closure.ts';
@@ -163,7 +164,7 @@ class EntryAssets {
     try {
       return EntryAssets.utf8.decode(bytes);
     } catch {
-      return { b64: Buffer.from(bytes).toString('base64') };
+      return { b64: Bytes.toBase64(bytes) };
     }
   }
 

@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { platform } from '../../lib/dist/platform/index.js';
+import { Bytes } from './bytes.ts';
 import {
   applySpliceEdits, BreakpointMarker, enclosingStatementOf, ensureSymbolImport, findActiveBreakpointStatement,
   getJavaScriptParser, isBreakpointStatement, type BreakpointSite, type SpliceEdit,
@@ -46,7 +47,7 @@ export class TimelineBreakpoint {
   }
 
   private static hash(code: string): string {
-    return createHash('sha256').update(code).digest('hex');
+    return Bytes.toHex(platform.sha256(code));
   }
 
   static async apply(code: string, spec: TimelineBreakpointSpec): Promise<ApplyFeatureEditResult> {

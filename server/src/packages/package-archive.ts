@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import path from 'path';
 import JSZip from 'jszip';
 import { platform } from '../../../lib/dist/platform/index.js';

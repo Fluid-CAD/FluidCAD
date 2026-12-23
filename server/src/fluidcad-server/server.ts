@@ -1,15 +1,16 @@
 // FluidCadServer: owns the scene host, live buffers, renders, rollbacks and parameter overrides.
 
-import { createHash } from 'crypto';
 import { basename, join, relative } from 'path';
 import { existsSync, readFileSync, realpathSync } from 'fs';
 import { readFile } from 'fs/promises';
 import { isAssemblyDefinition, isPartDefinition, type LoadModuleOptions, type SceneHost } from '../host/scene-host.ts';
 import { LocalSceneHost } from '../host/local-scene-host.ts';
+import { Bytes } from '../bytes.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { findLibIdentityMismatch } from '../lib-identity.ts';
 import { detectKind, type FluidScriptKind } from '../file-kind.ts';
 import { BreakpointHit } from '../../../lib/dist/common/breakpoint-hit.js';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { DEFAULT_CONFIGURATION, type ConfigurationsSummary } from '../../../lib/dist/param-registry.js';
 import { readProjectConfiguration, rememberProjectConfiguration } from '../routes/project-state.ts';
 import { listBreakpoints, type BreakpointSite } from '../code-editor/index.ts';
@@ -1840,7 +1841,7 @@ export class FluidCadServer {
       throw new Error('SceneManager not initialized');
     }
 
-    const binaryData = Buffer.from(data, 'base64');
+    const binaryData = Bytes.ofBase64(data);
     // Older lib installs return nothing here; the import route tolerates that.
     return await this.sceneManager.importFile(projectPath, fileName, binaryData);
   }
@@ -3441,19 +3442,14 @@ export class FluidCadServer {
    */
   private scratchKey(file: string, code: string, request: ScratchBuildRequest): string {
     const own = Object.entries(request.params ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return createHash('sha1')
-      .update(file)
-      .update('\0')
-      .update(code)
-      .update('\0')
-      .update(request.base === 'literals' ? 'literals' : this.overridesKey(file))
-      .update('\0')
-      .update(JSON.stringify(own))
-      .update('\0')
-      .update(JSON.stringify([request.configuration ?? null, request.exportName ?? null]))
-      .update('\0')
-      .update(ScratchBuildQueries.keyOf(request.queries))
-      .digest('hex');
+    return platform.sha1([
+      file,
+      code,
+      request.base === 'literals' ? 'literals' : this.overridesKey(file),
+      JSON.stringify(own),
+      JSON.stringify([request.configuration ?? null, request.exportName ?? null]),
+      ScratchBuildQueries.keyOf(request.queries),
+    ].join('\0'));
   }
 
   /**
@@ -4140,11 +4136,7 @@ export class FluidCadServer {
    */
   private computeParamsHash(sessionId: string, codeOrBundle: string): string {
     const normalized = codeOrBundle.replace(/\r\n/g, '\n');
-    return createHash('sha1')
-      .update(normalized)
-      .update('\0')
-      .update(this.overridesKey(sessionId))
-      .digest('hex');
+    return platform.sha1(`${normalized}\0${this.overridesKey(sessionId)}`);
   }
 
   /**

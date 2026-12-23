@@ -115,7 +115,7 @@ type Packed = {
   path: string;
   size: number;
   integrity: string;
-  files: Record<string, Buffer>;
+  files: Record<string, Uint8Array>;
   entries: number;
   warnings: PackWarning[];
 };
@@ -461,7 +461,7 @@ export class HubPublisher {
    * `manifest.json` included: what the hub's package viewer receives in one
    * message, counted as the hub counts it (`ArchiveValidator.checkSources`).
    */
-  static sourcesBytes(files: Record<string, Buffer>): number {
+  static sourcesBytes(files: Record<string, Uint8Array>): number {
     let total = 0;
     for (const [path, bytes] of Object.entries(files)) {
       const lower = path.toLowerCase();

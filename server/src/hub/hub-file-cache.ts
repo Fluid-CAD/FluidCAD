@@ -26,7 +26,7 @@ import { FluidcadHome } from '../fluidcad-home.ts';
 
 /** One cached answer: the bytes and what to serve them with. */
 export type HubCachedFile = {
-  body: Buffer;
+  body: Uint8Array;
   contentType: string;
   /** The hub's headers worth passing on (`content-security-policy`, `content-disposition`), lower-cased. */
   headers: Record<string, string>;
@@ -200,7 +200,7 @@ export class HubFileCache {
     return { kept, removed, bytes: total };
   }
 
-  private async writeAtomic(target: string, data: string | Buffer): Promise<void> {
+  private async writeAtomic(target: string, data: string | Uint8Array): Promise<void> {
     const temp = `${target}.${process.pid}.${crypto.randomBytes(6).toString('hex')}${HubFileCache.TEMP}`;
     try {
       await fsp.writeFile(temp, data);

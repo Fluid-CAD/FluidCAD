@@ -1,5 +1,7 @@
 // Whose turn it is on the engine: the user's renders and every task on the kernel lock, counted, so off-screen builds can wait for them.
 
+import { nextTurn } from '../next-turn.ts';
+
 /**
  * What the engine is doing, counted, so that work nobody is looking at — a
  * workspace's off-screen build (`docs/offscreen-models-plan.md`, D34) — can
@@ -49,11 +51,12 @@ export class EngineTurns {
    * Resolves once the event loop has gone round once, through its poll
    * phase: what reached the process's sockets while it was busy has been
    * read, and the handlers it ran have counted what they asked for. Two
-   * check-phase turns: the first ends the loop's current round, the second
-   * comes after the next round's poll.
+   * turns: the first may come in the same poll as what arrived, and ahead
+   * of it; the second comes in the next poll, after all of the first.
    */
-  static settle(): Promise<void> {
-    return new Promise(resolve => setImmediate(() => setImmediate(resolve)));
+  static async settle(): Promise<void> {
+    await nextTurn();
+    await nextTurn();
   }
 
   /** Whether nothing is asked of the engine: no render pending, nothing holding or waiting for the lock. */

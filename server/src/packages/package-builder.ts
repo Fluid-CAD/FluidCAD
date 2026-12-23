@@ -1,3 +1,4 @@
+import { Bytes } from '../bytes.ts';
 import { BlockedImports } from '../host/blocked-imports.ts';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'path';
 import JSZip from 'jszip';
@@ -68,9 +69,9 @@ export type PackPackageInputs = {
 
 export type PackPackageResult = {
   manifest: PackageManifest;
-  zip: Buffer;
+  zip: Uint8Array;
   /** Every file of the archive by its path, `manifest.json` included: the installed tree, byte for byte. */
-  files: Record<string, Buffer>;
+  files: Record<string, Uint8Array>;
   /** What the author should look at; never a refusal, and never in the archive ({@link PackWarning}). */
   warnings: PackWarning[];
 };
@@ -1245,13 +1246,13 @@ export class PackageBuilder {
   }
 
   /** Each relative link or image in a doc page that leads to no file of the archive, or out of the package. */
-  private docLinks(files: Record<string, Buffer>): PackWarning[] {
+  private docLinks(files: Record<string, Uint8Array>): PackWarning[] {
     const out: PackWarning[] = [];
     for (const page of Object.keys(files).sort()) {
       if (!PackageLayout.isDocPage(page)) {
         continue;
       }
-      for (const link of DocLinks.scan(files[page].toString('utf8'))) {
+      for (const link of DocLinks.scan(Bytes.toText(files[page]))) {
         const target = DocLinks.resolve(page, link.target);
         if (target === null || (target.kind === 'file' && files[target.path] !== undefined)) {
           continue;
@@ -1279,14 +1280,14 @@ export class PackageBuilder {
     parts: PackageManifestPart[],
     provided: ProviderExports = { providers: [], outputs: [] },
   ): Promise<Omit<PackPackageResult, 'warnings'>> {
-    const files: Record<string, Buffer> = {};
+    const files: Record<string, Uint8Array> = {};
     for (const rel of shipped) {
-      files[rel] = Buffer.from(await platform.files.readBytesLater(join(this.project, rel)));
+      files[rel] = await platform.files.readBytesLater(join(this.project, rel));
     }
-    files[PackageLayout.ENTRY] = Buffer.from(this.entrySource(features, parts));
-    files[PackageLayout.CONFIG] = Buffer.from(this.reducedConfig());
+    files[PackageLayout.ENTRY] = Bytes.ofText(this.entrySource(features, parts));
+    files[PackageLayout.CONFIG] = Bytes.ofText(this.reducedConfig());
     const manifest = await this.manifest(files, features, parts, provided);
-    files[PackageLayout.MANIFEST] = Buffer.from(JSON.stringify(manifest, null, 2) + '\n');
+    files[PackageLayout.MANIFEST] = Bytes.ofText(JSON.stringify(manifest, null, 2) + '\n');
 
     // Folder entries are added here, dated like the files: JSZip's own
     // (`createFolders`) would be dated by the clock.
@@ -1300,12 +1301,12 @@ export class PackageBuilder {
       }
       zip.file(rel, files[rel], { date, createFolders: false });
     }
-    const buffer = await zip.generateAsync({
-      type: 'nodebuffer',
+    const bytes = await zip.generateAsync({
+      type: 'uint8array',
       compression: 'DEFLATE',
       compressionOptions: { level: 6 },
     });
-    return { manifest, zip: buffer, files };
+    return { manifest, zip: bytes, files };
   }
 
   /** The folders above an archive path, outermost first: `a/b/c.js` → `a/`, `a/b/`. */
@@ -1341,7 +1342,7 @@ export class PackageBuilder {
   }
 
   private async manifest(
-    files: Record<string, Buffer>,
+    files: Record<string, Uint8Array>,
     features: PackageManifestFeature[],
     parts: PackageManifestPart[],
     provided: ProviderExports,
@@ -1391,13 +1392,13 @@ export class PackageBuilder {
   }
 
   /** Every shipped model script's `unit()` declaration, read statically. A page's script in `ui/` is no model and declares none. */
-  private static async fileUnits(files: Record<string, Buffer>): Promise<Record<string, LengthUnit>> {
+  private static async fileUnits(files: Record<string, Uint8Array>): Promise<Record<string, LengthUnit>> {
     const units: Record<string, LengthUnit> = {};
     for (const rel of Object.keys(files).sort()) {
       if (!isScriptPath(rel) || PackageLayout.isUiPath(rel)) {
         continue;
       }
-      const unit = await readDeclaredUnit(files[rel].toString('utf8'));
+      const unit = await readDeclaredUnit(Bytes.toText(files[rel]));
       if (unit) {
         units[rel] = unit;
       }

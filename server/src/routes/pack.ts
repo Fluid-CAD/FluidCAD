@@ -1,4 +1,5 @@
 import { Router } from '../http/router.ts';
+import { Bytes } from '../bytes.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import { PackageBuildError, packPackage, type PackWarning } from '../packages/package-builder.ts';
 import { PackageLayout, type PackageContents } from '../packages/package-manifest.ts';
@@ -58,7 +59,7 @@ export function createPackRouter(
           bytes: zip.length,
           contents: PackageLayout.contentsOf(manifest),
           warnings,
-          archive: zip.toString('base64'),
+          archive: Bytes.toBase64(zip),
         };
         res.json(body);
         return;

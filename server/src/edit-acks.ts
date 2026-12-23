@@ -16,13 +16,12 @@ export type EditAck = { error?: string; changed?: boolean };
 
 export class EditAckRegistry {
   private pending = new Map<string, { resolve: (ack: EditAck | null) => void; timer: NodeJS.Timeout }>();
-  private counter = 0;
 
   constructor(private timeoutMs: number) {}
 
   /** Allocate an edit id and the promise its round-trip will settle. */
   register(): { editId: string; result: Promise<EditAck | null> } {
-    const editId = `edit-${process.pid}-${++this.counter}`;
+    const editId = `edit-${crypto.randomUUID()}`;
     const result = new Promise<EditAck | null>((resolve) => {
       const timer = setTimeout(() => {
         this.pending.delete(editId);

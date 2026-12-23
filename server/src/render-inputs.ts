@@ -1,5 +1,5 @@
-import { createHash } from 'crypto';
 import { readFileSync, statSync } from 'fs';
+import { platform } from '../../lib/dist/platform/index.js';
 import { normalizePath } from './normalize-path.ts';
 import type { SceneHost } from './host/scene-host.ts';
 
@@ -123,7 +123,7 @@ export class RenderInputs {
   }
 
   static hashOf(content: string | Uint8Array): string {
-    return createHash('sha1').update(content).digest('hex');
+    return platform.sha1(content);
   }
 
   private contentHash(file: string): string {

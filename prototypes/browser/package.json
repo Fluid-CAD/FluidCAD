@@ -1,0 +1,12 @@
+{
+  "name": "fluidcad-browser-prototypes",
+  "private": true,
+  "type": "module",
+  "description": "Phase 0 prototypes of the browser version. Throwaway code: nothing in the product imports it.",
+  "scripts": {
+    "webkit": "node harness/webkit-server.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.58.0"
+  }
+}

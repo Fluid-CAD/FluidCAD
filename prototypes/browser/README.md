@@ -1,0 +1,26 @@
+# Browser version: Phase 0 prototypes
+
+Throwaway code that answers the questions the browser plan (`docs/browser-version-plan.md`, a local file) rests on. Nothing in the product imports it. Each directory holds one prototype and a `FINDINGS.md` with its answers.
+
+| Directory | Question |
+|---|---|
+| `isolation/` | Do Monaco, a sandboxed frame from a service worker and the threaded kernel share one isolated page? |
+| `kernel-bench/` | What does a single-threaded kernel cost against the threaded one? |
+| `runner/` | Does a function-body module runner keep the desktop's source locations in every engine? |
+| `storage/` | How do a real folder and browser storage behave as the project store? |
+| `server-in-worker/` | What breaks when `FluidCadServer` is bundled for a worker? |
+
+## Harness
+
+`npm install` here once, then:
+
+- `harness/serve.mjs`: `serve({ mounts, isolation, headers, handler })`, a static server with isolation headers (`coep`, `dip` or `none`).
+- `harness/browsers.mjs`: `runInBrowsers(task, { engines, serial })` runs a task in Chromium, Firefox and WebKit. `ENGINES=chromium,firefox` narrows it. Use `serial: true` for anything timed.
+- `npm run webkit` starts WebKit in a container, which `runInBrowsers` connects to. Needs podman.
+- `node harness/smoke.mjs` checks all of the above.
+
+Playwright's WebKit is not Safari: it shares the engine, not the storage policy, permissions or release schedule. Findings say which claims still need a real Safari.
+
+## Findings format
+
+Open with the verdict and what it decides. Then a table of question, answer, engine and version, and how it was observed. Mark each answer **measured**, **observed** or **inferred**, and list what could not be tested here.

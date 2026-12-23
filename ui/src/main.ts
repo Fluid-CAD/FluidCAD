@@ -116,6 +116,7 @@ import { ScreenshotShapeFraming } from './screenshot-shape-framing';
 import { LiveHighlight } from './scene/live-highlight';
 import { RenderedInstance, SerializedAssembly, SerializedAssemblyConnector, SerializedAssemblyInstance, SerializedAssemblyMate, SerializedAssemblyRelation } from './types';
 import { onThemeChange } from './scene/theme-colors';
+import { engineFetch, engineTransport, type EngineStream } from './engine-transport/engine-transport';
 import { fetchWorkspaceCatalog, listHtmlViews, packageUiUrl, workspaceAssetUrl, queryProvider, reportHtmlView, showHtmlFile } from './api';
 import { loadPreferences, savePreference, savePreferenceNow, resetPreferences, gotoSource, parseFeatureAt, addBreakpoint, pauseAfterStatement, removeFeature, setSketchClosed, applyInstancePose, renameInstance, setInstanceTransparency, getInstancePoseExpressions, getScopeVariables, setActivePartProvider, explainSelection, getEngineVersion, applyAssemblyConnectorCopy, restartEngine, getGlobalParams, setGlobalParam, EVERY_SOLID, type PauseAfterResult, type ShapeSelection, type UserPreferences } from './api';
 import { SceneIndex } from './helpers/scene-index';
@@ -1089,7 +1090,7 @@ async function updateInsertChain(
   row?: string,
 ): Promise<void> {
   try {
-    await fetch('api/update-insert-chain', {
+    await engineFetch('api/update-insert-chain', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sourceLocation, edit, ...(row ? { row } : {}) }),
@@ -1428,7 +1429,7 @@ const bugReportPanel = new BugReportPanel({
   slot: leftSlot,
   listFiles: async () => (await listProjectFiles()).files,
   readFile: async (file) => {
-    const res = await fetch(rawProjectFileUrl(file.absPath));
+    const res = await engineFetch(rawProjectFileUrl(file.absPath));
     if (!res.ok) {
       throw new Error(res.status === 413 ? 'it is too large' : `the engine answered ${res.status}`);
     }
@@ -4546,7 +4547,7 @@ measureController.onSelectionChanged = (selection) => {
 // Screenshot handling
 // ---------------------------------------------------------------------------
 
-async function handleScreenshotRequest(ws: WebSocket, requestId: string, options: any) {
+async function handleScreenshotRequest(ws: EngineStream, requestId: string, options: any) {
   try {
     const opts = { ...(options || {}) };
     const multi = !!opts.multi;
@@ -4589,7 +4590,7 @@ async function handleScreenshotRequest(ws: WebSocket, requestId: string, options
 const CAMERA_STATE_INTERVAL_MS = 200;
 let lastCameraStatePush = 0;
 let cameraStatePending = false;
-let activeWs: WebSocket | null = null;
+let activeWs: EngineStream | null = null;
 
 /** @returns true when a socket was open to take it. */
 function sendToServer(msg: unknown): boolean {
@@ -4746,7 +4747,7 @@ function refreshActivePartScope(): void {
  * before its frame paints. A hidden tab gets no animation frames, so a timer
  * sends the acknowledgement there instead.
  */
-function acknowledgeSceneApplied(ws: WebSocket, version: unknown): void {
+function acknowledgeSceneApplied(ws: EngineStream, version: unknown): void {
   if (typeof version !== 'number') {
     return;
   }
@@ -5004,12 +5005,7 @@ function applySceneRendered(msg: any): void {
 const sceneMeshes = new SceneMeshes(meshCache, fetchMeshes);
 
 function connectWebSocket() {
-  // Next to the page, like every other request: at `/` under `fluidcad serve`,
-  // under `/p/<project>/` behind `npx fluidcad`'s proxy. Protocol-relative
-  // too: plain ws:// is blocked from an https page.
-  const wsUrl = new URL('.', window.location.href);
-  wsUrl.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const ws = new WebSocket(wsUrl);
+  const ws = engineTransport().openStream();
 
   // One answer per connection: the hello announces it, every scene follows it.
   const cacheOn = MeshCache.enabled();

@@ -1,3 +1,5 @@
+import { engineFetch } from '../engine-transport/engine-transport';
+
 /**
  * The editor's HTTP surface. Kept out of `ui/src/api.ts` (already ~3.6k lines
  * of modeling calls) so the editor stays one feature in one folder
@@ -52,7 +54,7 @@ export class FileRequestError extends Error {
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await engineFetch(url, init);
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`;
     try {

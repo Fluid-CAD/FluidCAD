@@ -1,4 +1,5 @@
 import { desktop, type DesktopPrintResult } from '../desktop';
+import { engineFetch } from '../engine-transport/engine-transport';
 
 /**
  * What a print came to, as a workspace's frame is told it. The desktop's
@@ -24,7 +25,7 @@ export type NativePrint = (url: string, options: { pdf?: boolean }) => Promise<D
 /** What the print host needs of the page; each defaults to the page's own. */
 export type PrintHostDeps = {
   /** How the print view routes are called. */
-  fetch?: typeof fetch;
+  fetch?: typeof engineFetch;
   /** The desktop shell's native print; null in a browser, and in a shell older than the page. */
   nativePrint?: () => NativePrint | null;
   /** Where the hidden frame is put. */
@@ -67,12 +68,12 @@ export class PrintHost {
   /** The hidden frame's sandbox: its print script runs, and may print. Nothing else: no same origin, no navigation of the app. */
   static readonly SANDBOX = 'allow-modals allow-scripts';
 
-  private readonly fetch: typeof fetch;
+  private readonly fetch: typeof engineFetch;
   private readonly nativePrint: () => NativePrint | null;
   private readonly container: () => HTMLElement;
 
   constructor(deps: PrintHostDeps = {}) {
-    this.fetch = deps.fetch ?? ((input, init) => fetch(input, init));
+    this.fetch = deps.fetch ?? engineFetch;
     this.nativePrint = deps.nativePrint ?? PrintHost.desktopPrint;
     this.container = deps.container ?? (() => document.body);
   }

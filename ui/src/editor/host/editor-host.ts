@@ -3,6 +3,7 @@ import type { ProjectModels, ModelEntry } from '../models';
 import { ackEdit } from '../editor-api';
 import { FileKinds } from '../file-kinds';
 import { TRANSFORMS, postCodeEdit, targetPathOf } from './transforms';
+import { engineFetch } from '../../engine-transport/engine-transport';
 
 /**
  * The host contract's in-page implementation
@@ -327,7 +328,7 @@ export class EditorHost {
     // part) is `keepCurrent`: the server folds it in as a dependency of the
     // current model instead of switching the viewport to the edited file.
     const keepCurrent = entry.absPath !== this.deps.currentModelPath();
-    void fetch('api/render', {
+    void engineFetch('api/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ filePath: entry.absPath, code: entry.model.getValue(), keepCurrent }),

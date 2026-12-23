@@ -8,6 +8,7 @@ import type {
   SourceLocation,
 } from '../../types';
 import type { PartThumbnailRenderer } from '../insert-part/part-thumbnails';
+import { engineFetch } from '../../engine-transport/engine-transport';
 
 /** What `POST api/scratch-build` builds — mirrored from the engine's `ScratchBuildRequest`. */
 export type ScratchBuildRequest = {
@@ -96,7 +97,7 @@ export class ScratchBuilds {
    */
   static async build(request: ScratchBuildRequest, signal?: AbortSignal): Promise<ScratchBuildOutcome | { error: string }> {
     try {
-      const res = await fetch('api/scratch-build', {
+      const res = await engineFetch('api/scratch-build', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(request),
@@ -115,7 +116,7 @@ export class ScratchBuilds {
   /** The meshes of build `id`, or null once the engine no longer keeps them (build it again). */
   static async meshes(id: string, signal?: AbortSignal): Promise<ScratchBuildMeshes | null> {
     try {
-      const res = await fetch(`api/scratch-build/${encodeURIComponent(id)}/meshes`, { signal });
+      const res = await engineFetch(`api/scratch-build/${encodeURIComponent(id)}/meshes`, { signal });
       return res.ok ? (await res.json()) as ScratchBuildMeshes : null;
     } catch {
       return null;

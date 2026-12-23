@@ -7,8 +7,8 @@ import { OutgoingScene } from './scene-meshes/outgoing-scene.ts';
 
 /**
  * Shared plumbing between a server entry point and the pages connected to
- * it, over whatever {@link ConnectionSource} the entry has. The desktop
- * entry (`index.ts`) uses it directly; it's also exported via
+ * it, over whatever {@link ConnectionSource} the entry has. The engine's
+ * app (`engine-app.ts`) uses it directly; it's also exported via
  * `fluidcad/server/api` so downstream hosts (e.g. a hub runtime) can build
  * their own entry on top. The pieces here are mode-agnostic:
  *
@@ -111,7 +111,7 @@ export interface ServerCoreOptions {
   /**
    * Send `meshRef`s to pages that announce a mesh cache (`ui-hello`
    * `meshCache`). The host that sets it serves `POST /api/meshes` from
-   * `core.meshes` (index.ts mounts it); off, every page is sent whole
+   * `core.meshes` (engine-app.ts mounts it); off, every page is sent whole
    * scenes, as a host without that route must.
    */
   meshRefs?: boolean;

@@ -19,7 +19,7 @@ import { AssemblyPreviewRequest, type AssemblyPreviewBody } from './preview-requ
 /** What the previews read of the engine. */
 export type PreviewEngine = Pick<FluidCadServer, 'renderPreview' | 'previewTokenOf' | 'getCurrentFileName' | 'getCurrentCode'>;
 
-/** The render counter every render of the server shares (index.ts `renderVersion`). */
+/** The render counter every render of the server shares (`LiveRenders`). */
 export type RenderVersions = {
   /** Take the next version: the render that takes it is the latest. */
   next(): number;
@@ -38,7 +38,7 @@ export type AssemblyPreviewDeps = {
   versions: RenderVersions;
   /**
    * Render the file's own code as the session's scene — the render `/end`
-   * runs; index.ts's `runLiveRender`, which takes a version, broadcasts the
+   * runs; `LiveRenders.runLiveRender`, which takes a version, broadcasts the
    * scene (ending the preview) and answers its outcome.
    */
   renderSaved: (file: string, code: string) => Promise<RenderOutcome>;
@@ -229,7 +229,7 @@ export class AssemblyPreviews {
   }
 
   /**
-   * Every message for the pages passes here first (index.ts's broadcast):
+   * Every message for the pages passes here first (engine-app.ts's broadcast):
    * a scene that isn't the showing preview's — or the scene closing — ends
    * it showing, announced before that scene goes out.
    */

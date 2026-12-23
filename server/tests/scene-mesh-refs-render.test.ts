@@ -9,6 +9,7 @@ import { FluidCadServer, sceneStopFields, sceneUnitFields } from '../src/fluidca
 import type { SceneRenderedData } from '../src/fluidcad-server/render-types.ts';
 import { LocalSceneHost } from '../src/host/local-scene-host.ts';
 import { createServerCore, type ServerCore } from '../src/server-core.ts';
+import { WebSocketConnections } from '../src/web-socket-connections.ts';
 import { MeshesRoute } from '../src/routes/meshes.ts';
 
 // The mesh references end to end (S6b), over a real engine and the S4
@@ -106,7 +107,7 @@ describe('mesh references over real renders', () => {
     const app = express();
     app.use(express.json({ limit: '50mb' }));
     httpServer = http.createServer(app);
-    core = createServerCore(httpServer, { meshRefs: true });
+    core = createServerCore(new WebSocketConnections(httpServer), { meshRefs: true });
     app.use('/api', MeshesRoute.router(core.meshes));
     await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
     port = (httpServer.address() as import('node:net').AddressInfo).port;

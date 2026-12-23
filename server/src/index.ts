@@ -10,6 +10,7 @@ import type { SceneRenderedData } from './fluidcad-server/index.ts';
 import { Router } from './http/router.ts';
 import { toExpress } from './http/express.ts';
 import { createServerCore } from './server-core.ts';
+import { WebSocketConnections } from './web-socket-connections.ts';
 import { MeshesRoute } from './routes/meshes.ts';
 import { createHostGuard, createHostGuardVerifyClient } from './host-guard.ts';
 import { createParamsRouter } from './routes/params.ts';
@@ -201,7 +202,10 @@ app.use(express.json({ limit: '50mb' }));
 const httpServer = http.createServer(app);
 // Pages that keep a mesh cache are sent `meshRef`s for meshes they hold;
 // `POST /api/meshes` (mounted below) answers the ones they no longer do.
-const core = createServerCore(httpServer, { verifyClient: createHostGuardVerifyClient(HOST), meshRefs: true });
+const core = createServerCore(
+  new WebSocketConnections(httpServer, { verifyClient: createHostGuardVerifyClient(HOST) }),
+  { meshRefs: true },
+);
 
 /**
  * Every message for the pages goes out through here: the assembly preview
@@ -483,7 +487,7 @@ api.use(createHtmlViewRouter({
   projectPath: PROJECT_PATH,
   views: new HtmlViews(),
   broadcast: (msg) => broadcastToUI(msg),
-  pages: () => [...core.uiClients].filter(client => client.ws.readyState === client.ws.OPEN).length,
+  pages: () => [...core.uiClients].filter(client => client.connection.isOpen).length,
 }));
 // Print views (docs/workspace-improvements-plan.md, 3.3.1): a document a
 // workspace hands over to print, served alone so it prints alone, running

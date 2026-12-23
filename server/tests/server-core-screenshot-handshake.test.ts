@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import http from 'http';
 import { WebSocket } from 'ws';
 import { createServerCore } from '../src/server-core.ts';
+import { WebSocketConnections } from '../src/web-socket-connections.ts';
 import type { ServerCore } from '../src/server-core.ts';
 
 // "Rendered" is not "on screen": a page can spend seconds applying a scene.
@@ -51,7 +52,7 @@ describe('screenshot ⇄ scene-applied handshake', () => {
   beforeEach(async () => {
     pages = [];
     server = http.createServer();
-    core = createServerCore(server);
+    core = createServerCore(new WebSocketConnections(server));
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
     const addr = server.address();
     wsUrl = `ws://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;

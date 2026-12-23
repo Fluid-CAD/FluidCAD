@@ -45,22 +45,22 @@ export function attachEditorHostTransport(deps: EditorHostTransportDeps): void {
   // the server, then opens the viewport), so late joiners get a replay.
   // Nothing is sent when no host ever announced — the UI's default is "no
   // editor", and a server without one must not claim otherwise.
-  core.setConnectionHandler((_sessionId, ws) => {
+  core.setConnectionHandler((_sessionId, connection) => {
     const capabilities = hosts.effectiveCapabilities();
     if (capabilities) {
-      ws.send(JSON.stringify({ type: 'editor-capabilities', ...capabilities }));
+      connection.send(JSON.stringify({ type: 'editor-capabilities', ...capabilities }));
     }
-    deps.replay?.((msg) => ws.send(JSON.stringify(msg)));
+    deps.replay?.((msg) => connection.send(JSON.stringify(msg)));
   });
 
-  core.setMessageHandler((sessionId, msg, ws) => {
+  core.setMessageHandler((sessionId, msg, connection) => {
     switch (msg?.type) {
       case 'editor-hello': {
         hosts.attachUiHost(sessionId, (hostMsg) => {
-          if (ws.readyState !== ws.OPEN) {
+          if (!connection.isOpen) {
             return false;
           }
-          ws.send(JSON.stringify({ type: 'host-message', message: hostMsg }));
+          connection.send(JSON.stringify({ type: 'host-message', message: hostMsg }));
           return true;
         });
         hosts.announce('ui', { undoRedo: msg.capabilities?.undoRedo === true });

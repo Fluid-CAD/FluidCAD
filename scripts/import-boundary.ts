@@ -68,6 +68,7 @@ export class ImportBoundary {
     'server/src/packages/package-type-links.ts',
     'server/src/routes/agent.ts',
     'server/src/routes/engine-types.ts',
+    'server/src/web-socket-connections.ts',
   ]);
 
   /** The file a browser build puts its own in place of: common code may import it, and it the Node layer. */

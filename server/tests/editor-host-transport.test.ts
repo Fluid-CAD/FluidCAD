@@ -3,6 +3,7 @@ import express from './fixtures/express.ts';
 import http from 'http';
 import { WebSocket } from 'ws';
 import { createServerCore } from '../src/server-core.ts';
+import { WebSocketConnections } from '../src/web-socket-connections.ts';
 import { HostRegistry } from '../src/host-registry.ts';
 import { attachEditorHostTransport } from '../src/editor-host-transport.ts';
 import { FeatureEditDispatcher } from '../src/edit-dispatch.ts';
@@ -96,7 +97,7 @@ describe('in-page editor host transport', () => {
     });
 
     server = http.createServer(app);
-    const core = createServerCore(server);
+    const core = createServerCore(new WebSocketConnections(server));
     attachEditorHostTransport({ core, hosts, dispatcher, dirtyBufferState });
 
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));

@@ -75,6 +75,6 @@
   "server/src/routes/project-state.ts": ["fs", "server/src/instance-file.ts"],
   "server/src/routes/publish.ts": ["server/src/hub/hub-app-publish.ts"],
   "server/src/routes/resolve-selection.ts": ["fs/promises"],
-  "server/src/server-core.ts": ["Buffer", "crypto", "ws"],
+  "server/src/server-core.ts": ["Buffer", "crypto"],
   "server/src/timeline-breakpoint.ts": ["crypto"]
 }

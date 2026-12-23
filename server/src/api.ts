@@ -17,6 +17,8 @@
  * hub-specific concerns OUT of this file and out of the public repo.
  */
 
+import type { Server } from 'http';
+import type { WebSocketServer } from 'ws';
 import { expressFactory } from './http/express.ts';
 import * as health from './routes/health.ts';
 import * as hitTest from './routes/hit-test.ts';
@@ -26,6 +28,8 @@ import * as resolveSelection from './routes/resolve-selection.ts';
 import * as scene from './routes/scene.ts';
 import * as screenshot from './routes/screenshot.ts';
 import * as validate from './routes/validate.ts';
+import { createServerCore as createCore, type ServerCore, type ServerCoreOptions } from './server-core.ts';
+import { WebSocketConnections, type WebSocketConnectionsOptions } from './web-socket-connections.ts';
 
 // --- Engine -----------------------------------------------------------------
 export { FluidCadServer } from './fluidcad-server/index.ts';
@@ -57,8 +61,16 @@ export { LocalSceneHost } from './host/local-scene-host.ts';
 export { BLOCKED_NODE_MODULES, getBlockedNodeModule } from './host/blocked-imports.ts';
 
 // --- Server plumbing --------------------------------------------------------
-export { createServerCore } from './server-core.ts';
+/** The core over the WebSockets of the host's own HTTP server, with that `ws` server beside it. */
+export function createServerCore(
+  httpServer: Server,
+  options: ServerCoreOptions & WebSocketConnectionsOptions = {},
+): ServerCore & { wss: WebSocketServer } {
+  const connections = new WebSocketConnections(httpServer, options);
+  return { ...createCore(connections, options), wss: connections.wss };
+}
 export type { ServerCore, UIClient } from './server-core.ts';
+export type { Connection } from './connections.ts';
 
 // --- Read-only route factories ---------------------------------------------
 // The subset a viewer-style server may safely mount. Mutating routers

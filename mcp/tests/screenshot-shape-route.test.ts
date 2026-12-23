@@ -24,6 +24,7 @@ import insert from '../../lib/core/insert.js';
 import { testRect } from '../../lib/tests/helpers/profiles.js';
 import { FluidCadServer } from '../../server/src/fluidcad-server/index.ts';
 import { createServerCore } from '../../server/src/server-core.ts';
+import { WebSocketConnections } from '../../server/src/web-socket-connections.ts';
 import { createScreenshotRouter } from '../../server/src/routes/screenshot.ts';
 import { registryFilePath } from '../src/discovery.ts';
 import { screenshotShape } from '../src/tools/screenshot.ts';
@@ -58,7 +59,7 @@ async function startEngine(fileName: string, scene: unknown): Promise<void> {
   const app = express();
   app.use(express.json());
   httpServer = http.createServer(app);
-  const core = createServerCore(httpServer);
+  const core = createServerCore(new WebSocketConnections(httpServer));
   app.use('/api', createScreenshotRouter(
     core.requestScreenshot,
     (request) => engine.resolveSelection(request),

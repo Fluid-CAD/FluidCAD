@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import http from 'http';
 import { WebSocket } from 'ws';
 import { createServerCore } from '../src/server-core.ts';
+import { WebSocketConnections } from '../src/web-socket-connections.ts';
 import type { ServerCore } from '../src/server-core.ts';
 import { sceneStopFields } from '../src/fluidcad-server/scene-summary.ts';
 
@@ -37,7 +38,7 @@ describe('server core connect replay', () => {
   beforeEach(async () => {
     sockets = [];
     server = http.createServer();
-    core = createServerCore(server);
+    core = createServerCore(new WebSocketConnections(server));
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
     const addr = server.address();
     const port = typeof addr === 'object' && addr ? addr.port : 0;

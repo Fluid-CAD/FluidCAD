@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <!-- The product's own page policy (ui/index.html). -->
+  <meta http-equiv="Content-Security-Policy" content="frame-src 'self'">
+  <title>isolation prototype</title>
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <div id="editor" style="width:700px;height:300px"></div>
+  <div id="frames"></div>
+  <script type="module" src="./page.ts"></script>
+</body>
+</html>

@@ -1,9 +1,9 @@
 import { SDK_VERSION } from '../../../lib/dist/sdk/version.js';
+import { InstalledPackages } from '../packages/installed-packages.ts';
 import { PackageArchive, type PackageInspection } from '../packages/package-archive.ts';
 import { PackageInstaller } from '../packages/package-installer.ts';
 import { PackagePins, type PinnedPackage } from '../packages/package-pins.ts';
 import { PackageRoots, type PackageLocation } from '../packages/package-roots.ts';
-import { ProjectPackages } from '../packages/project-packages.ts';
 import { Semver } from '../packages/semver.ts';
 import { TreeHash } from '../packages/tree-hash.ts';
 import { HubClient, type HubLimits, type HubPackageDetail, type HubVersionDetail } from './hub-client.ts';
@@ -301,7 +301,7 @@ export class HubInstaller {
     if (!(err instanceof HubInstallError)) {
       throw err;
     }
-    const newest = ProjectPackages.newestInstalled(name, project);
+    const newest = InstalledPackages.newestInstalled(name, project);
     if (!newest) {
       throw err;
     }

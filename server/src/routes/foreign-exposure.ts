@@ -5,7 +5,7 @@ import {
   type ApplyFeatureEditSpec,
   type ForeignExposureRef,
 } from '../apply-feature-edit/index.ts';
-import { relativeSpecifier } from './part-catalog.ts';
+import { relativeSpecifier } from '../files/relative-specifier.ts';
 import { normalizePath } from '../normalize-path.ts';
 
 export type Pick = { shapeId: string; sub: { type: 'edge' | 'face'; index: number } };

@@ -1,5 +1,4 @@
 import { Router } from '../http/router.ts';
-import { relativeSpecifier } from '../files/relative-specifier.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import type { FeatureEditDispatcher } from '../edit-dispatch.ts';
 import { normalizePath } from '../normalize-path.ts';
@@ -236,5 +235,3 @@ export function createPartCatalogRouter(
 
   return router;
 }
-
-export { relativeSpecifier };

@@ -14,7 +14,7 @@ import { Semver } from './semver.ts';
 /**
  * Why a pin is refused. `document-suffix`: the package opens files of a
  * suffix another package the project pins already opens
- * (`ProjectPackages.checkDocuments`).
+ * (`InstalledPackages.checkDocuments`).
  */
 export type PackagePinErrorCode =
   | 'not-a-project' | 'unreadable-config' | 'broken-dependencies' | 'version-change' | 'integrity-mismatch' | 'document-suffix';

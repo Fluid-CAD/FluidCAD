@@ -1,7 +1,7 @@
 import { Router, type RouteRequest, type RouteResponse } from '../http/router.ts';
 import { loadPreferences } from '../preferences.ts';
 import { PackageArchiveError } from '../packages/package-archive.ts';
-import { PackageInstallError } from '../packages/package-installer.ts';
+import { PackageInstallError } from '../packages/package-install-error.ts';
 import { PackagePinError } from '../packages/package-pins.ts';
 import { PackageRoots, type PackageTarget } from '../packages/package-roots.ts';
 import { HubAppLogin } from '../hub/hub-app-login.ts';

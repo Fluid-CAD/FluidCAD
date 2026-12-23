@@ -74,6 +74,7 @@
     "build:server": "tsc -p server/tsconfig.json && node -e \"for (const name of ['bridge.js', 'workspace-client.js', 'workspace-client.d.ts', 'workspace-kit.css']) require('fs').cpSync('server/src/html-view/' + name, 'server/dist/html-view/' + name)\"",
     "build:ui": "vite build --config ui/vite.config.ts",
     "build:viewer-ui": "vite build --config ui/vite.lib.config.ts && node scripts/viewer-ui-types.mjs",
+    "build:editor-types": "tsx scripts/build-editor-types.ts",
     "build:start-ui": "vite build --config ui/vite.start.config.ts",
     "build:launcher": "tsc -p launcher/tsconfig.json",
     "build:mcp": "tsc -p mcp/tsconfig.json",

@@ -245,12 +245,32 @@ export function saveProjectEditorState(state: ProjectEditorState): Promise<Proje
 
 /** The running engine's `.d.ts` files, for the language service. */
 export function fetchEngineTypes(): Promise<EngineTypesPayload> {
-  return request('api/engine/types');
+  return typesFrom('api/engine/types', 'editor-types/engine.json');
 }
 
 /** The declarations of the OpenCascade binding the engine runs on — raw OpenCascade's types (about 2 MB). */
 export function fetchOcctTypes(): Promise<EngineTypesPayload> {
-  return request('api/engine/types/occt');
+  return typesFrom('api/engine/types/occt', 'editor-types/occt.json');
+}
+
+/**
+ * The engine's declarations from its own route, or, of an engine that has
+ * none because it has no files to read them from, from `file` beside the page
+ * (`scripts/build-editor-types.ts`).
+ */
+async function typesFrom(route: string, file: string): Promise<EngineTypesPayload> {
+  try {
+    return await request<EngineTypesPayload>(route);
+  } catch (err) {
+    if (err instanceof FileRequestError && err.status === 404) {
+      const res = await fetch(file).catch(() => null);
+      const payload = res?.ok ? await res.json().catch(() => null) as EngineTypesPayload | null : null;
+      if (payload) {
+        return payload;
+      }
+    }
+    throw err;
+  }
 }
 
 /** The pinned packages' `.js` (and `.d.ts`) files, under `file:///node_modules/@scope/name/…`. */

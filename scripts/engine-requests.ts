@@ -27,6 +27,8 @@ export class EngineRequests {
   static readonly ALLOWED: Connections = {
     // The seam itself, over HTTP.
     'ui/src/engine-transport/http-engine-transport.ts': ['WebSocket', 'fetch'],
+    // The declarations that lie beside the page, where the engine has no route for them.
+    'ui/src/editor/editor-api.ts': ['fetch'],
     // The start screen talks to the launcher, before there is an engine.
     'ui/src/start/http-host.ts': ['EventSource', 'fetch'],
     // The agent's events: the agent runs only where there is a server.

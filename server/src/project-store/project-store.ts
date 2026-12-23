@@ -235,7 +235,14 @@ export class ProjectStore {
       const listing = paths === null ? await this.disk.list() : null;
       const candidates = listing === null ? [...paths] : this.differences(listing.files);
       for (const path of candidates) {
-        const change = await this.adopt(path);
+        const change = await this.adopt(path).catch(async (error) => {
+          const failure = await this.failureOf(error);
+          if (failure.blocks !== null) {
+            throw error;
+          }
+          // Held by the program that is saving it, most likely. It says nothing about the others.
+          return 'again' as const;
+        });
         if (change === 'again') {
           again.push(path);
         } else if (change !== null) {

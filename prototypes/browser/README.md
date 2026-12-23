@@ -16,6 +16,8 @@ Nor is `page-transport/`: it puts the page's end of the message port (`ui/src/en
 
 `project-store/` is a check of the product too: it runs the store that keeps a project's files in the browser (`server/src/project-store`) in a worker, over the browser's own storage in Chromium and Firefox and over a real folder in Chromium, which it kills while it writes (`npm start` there; `node run.mjs storage` or `folder` for one of the two). No WebKit that runs on Linux has what the store needs.
 
+`start-screen/` runs the web app's start page, as `npm run build:web-start` at the top of the repository built it: it makes, opens, downloads, deletes and imports projects in Chromium's and Firefox's own storage, and in Chromium in folders it picks (`npm start` there; `SHOTS=<folder>` keeps pictures of the page).
+
 ## Harness
 
 `npm install` here once, then:

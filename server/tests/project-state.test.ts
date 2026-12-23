@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import express from 'express';
 import http from 'http';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
@@ -71,20 +71,17 @@ describe('POST /api/project/editor-state', () => {
   let server: http.Server;
   let baseUrl: string;
 
-  beforeAll(async () => {
+  beforeEach(async () => {
     const app = express();
     app.use(express.json());
-    // The router reads the project lazily through a getter-less closure: it
-    // captures the path at creation, so every request of this suite shares
-    // the one made in beforeEach via a redirecting closure.
-    app.use('/api', (req, res, next) => createProjectStateRouter(ws)(req, res, next));
+    app.use('/api', createProjectStateRouter(ws));
     server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
     const addr = server.address();
     baseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
   });
 
-  afterAll(async () => {
+  afterEach(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 

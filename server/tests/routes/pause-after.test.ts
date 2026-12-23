@@ -1,8 +1,12 @@
+import express from 'express';
+import http from 'http';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createApplyFeatureRouter } from '../../src/routes/apply-feature/index.ts';
 import { createTimelineRouter } from '../../src/routes/timeline.ts';
 import { applyFeatureEdit } from '../../src/apply-feature-edit/index.ts';
 import { FeatureEditDispatcher } from '../../src/edit-dispatch.ts';
 import type { FluidCadServer } from '../../src/fluidcad-server/index.ts';
+import { postToRouter } from '../fixtures/post-to-router.ts';
 
 // The edit-feature gesture's pause, acknowledged: `/pause-after` places the
 // breakpoint after the statement through the shared dispatcher and answers
@@ -27,14 +31,7 @@ function harness(opts: { dispatcher?: Partial<FeatureEditDispatcher> | null; ren
     dispatcher,
     ...(opts.renderVersion !== undefined ? { renderVersion: () => opts.renderVersion! } : {}),
   });
-  const handler = router.stack.find(layer => layer.route?.path === '/pause-after')!.route.stack[0].handle;
-  async function post(body: unknown) {
-    const res = { statusCode: 200, body: undefined as any,
-      status(code: number) { this.statusCode = code; return this; },
-      json(value: unknown) { this.body = value; return this; } };
-    await handler({ body } as any, res as any, vi.fn());
-    return res;
-  }
+  const post = (body: unknown) => postToRouter(router, '/pause-after', body);
   return { post, send };
 }
 
@@ -42,7 +39,7 @@ describe('pause-after route', () => {
   it('dispatches the pause as an acknowledged edit and reports the changed buffer', async () => {
     const h = harness({ renderVersion: 12 });
     const response = await h.post({ sourceLocation: { filePath: FILE, line: 4, column: 1 } });
-    expect(response.statusCode).toBe(200);
+    expect(response.status).toBe(200);
     expect(response.body).toEqual({ success: true, changed: true, renderVersion: 12 });
     const spec = h.send.mock.calls[0][0];
     expect(spec).toMatchObject({ filePath: FILE, pauseAfter: { referenceRow: 3 } });
@@ -76,19 +73,19 @@ describe('pause-after route', () => {
   it('relays a refusal', async () => {
     const h = harness({ dispatcher: { send: vi.fn(async () => ({ error: 'the editor did not answer' })) } });
     const response = await h.post({ sourceLocation: { filePath: FILE, line: 4, column: 1 } });
-    expect(response.statusCode).toBe(422);
+    expect(response.status).toBe(422);
     expect(response.body).toEqual({ success: false, reason: 'the editor did not answer' });
   });
 
   it('needs a dispatcher', async () => {
     const h = harness({ dispatcher: null });
-    expect((await h.post({ sourceLocation: { filePath: FILE, line: 4, column: 1 } })).statusCode).toBe(503);
+    expect((await h.post({ sourceLocation: { filePath: FILE, line: 4, column: 1 } })).status).toBe(503);
   });
 
   it.each([undefined, {}, { sourceLocation: { line: 4 } }, { sourceLocation: { filePath: FILE, line: 0 } },
     { sourceLocation: { filePath: FILE, line: 1.5 } }])('rejects %j', async (body) => {
     const h = harness();
-    expect((await h.post(body)).statusCode).toBe(400);
+    expect((await h.post(body)).status).toBe(400);
     expect(h.send).not.toHaveBeenCalled();
   });
 });
@@ -185,10 +182,6 @@ describe('dispatcher changed flag', () => {
 // The whole round trip with the real dispatcher and a stand-in host: the
 // host posts its buffer to /code/apply-feature like the in-page editor does,
 // and the pause's answer carries the verdict the transform reached there.
-import express from 'express';
-import http from 'http';
-import { createApplyFeatureRouter } from '../../src/routes/apply-feature/index.ts';
-
 describe('pause-after through the editor round trip', () => {
   let server: http.Server;
   let baseUrl: string;

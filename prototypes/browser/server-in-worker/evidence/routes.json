@@ -1,0 +1,1751 @@
+[
+ {
+  "method": "USE",
+  "path": "/agent",
+  "file": "server/src/routes/agent.ts",
+  "line": 62,
+  "beyond": [
+   "req.get"
+  ]
+ },
+ {
+  "method": "USE",
+  "path": "/agent",
+  "file": "server/src/routes/agent.ts",
+  "line": 63,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/apply-feature",
+  "file": "server/src/routes/apply-feature/dispatch.ts",
+  "line": 60,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/part/new",
+  "file": "server/src/routes/apply-feature/endpoints/code.ts",
+  "line": 15,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/apply-feature",
+  "file": "server/src/routes/apply-feature/endpoints/code.ts",
+  "line": 45,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/selection/explain",
+  "file": "server/src/routes/apply-feature/endpoints/selection.ts",
+  "line": 21,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/feature/parse",
+  "file": "server/src/routes/apply-feature/endpoints/selection.ts",
+  "line": 51,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/sketch-names",
+  "file": "server/src/routes/apply-feature/endpoints/selection.ts",
+  "line": 93,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "path",
+  "file": "server/src/routes/apply-feature/endpoints/selection.ts",
+  "line": 127,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/sketch/feature-sources",
+  "file": "server/src/routes/apply-feature/endpoints/selection.ts",
+  "line": 160,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/feature/sources",
+  "file": "server/src/routes/apply-feature/endpoints/selection.ts",
+  "line": 207,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/selection/connector-anchors",
+  "file": "server/src/routes/apply-feature/endpoints/selection.ts",
+  "line": 265,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/sketch/add-constraint",
+  "file": "server/src/routes/apply-feature/endpoints/sketch.ts",
+  "line": 49,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/sketch/split",
+  "file": "server/src/routes/apply-feature/endpoints/sketch.ts",
+  "line": 114,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/sketch/trim",
+  "file": "server/src/routes/apply-feature/endpoints/sketch.ts",
+  "line": 191,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/sketch/fillet",
+  "file": "server/src/routes/apply-feature/endpoints/sketch.ts",
+  "line": 276,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/sketch/delete",
+  "file": "server/src/routes/apply-feature/endpoints/sketch.ts",
+  "line": 341,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/sketch/set-distance-tangency",
+  "file": "server/src/routes/apply-feature/endpoints/sketch.ts",
+  "line": 397,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/sketch/set-dimension-label",
+  "file": "server/src/routes/apply-feature/endpoints/sketch.ts",
+  "line": 425,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/sketch/insert-solved",
+  "file": "server/src/routes/apply-feature/endpoints/sketch.ts",
+  "line": 460,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/assembly-connector",
+  "file": "server/src/routes/assembly-connector.ts",
+  "line": 50,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/assembly-connector-copy",
+  "file": "server/src/routes/assembly-connector.ts",
+  "line": 119,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/assembly-connector-expressions",
+  "file": "server/src/routes/assembly-connector.ts",
+  "line": 187,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/assembly-connector-names",
+  "file": "server/src/routes/assembly-connector.ts",
+  "line": 224,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/assembly-mate",
+  "file": "server/src/routes/assembly-mate.ts",
+  "line": 263,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/assembly-relation",
+  "file": "server/src/routes/assembly-mate.ts",
+  "line": 399,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/classify-contact",
+  "file": "server/src/routes/assembly-mate.ts",
+  "line": 454,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/part-connector-properties",
+  "file": "server/src/routes/assembly-mate.ts",
+  "line": 485,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/part-connector-props",
+  "file": "server/src/routes/assembly-mate.ts",
+  "line": 523,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/assembly-preview",
+  "file": "server/src/routes/assembly-preview.ts",
+  "line": 27,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/assembly-preview/end",
+  "file": "server/src/routes/assembly-preview.ts",
+  "line": 32,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/assembly-replicate",
+  "file": "server/src/routes/assembly-replicate.ts",
+  "line": 50,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/configurations",
+  "file": "server/src/routes/configurations.ts",
+  "line": 173,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/configurations/select",
+  "file": "server/src/routes/configurations.ts",
+  "line": 182,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/configurations/add",
+  "file": "server/src/routes/configurations.ts",
+  "line": 202,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/configurations/rename",
+  "file": "server/src/routes/configurations.ts",
+  "line": 242,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/configurations/remove",
+  "file": "server/src/routes/configurations.ts",
+  "line": 271,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/configurations/table",
+  "file": "server/src/routes/configurations.ts",
+  "line": 299,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/configurations/table",
+  "file": "server/src/routes/configurations.ts",
+  "line": 312,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/editor/dirty-files",
+  "file": "server/src/routes/editor.ts",
+  "line": 84,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "`/editor/${action}`",
+  "file": "server/src/routes/editor.ts",
+  "line": 92,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/editor/ack",
+  "file": "server/src/routes/editor.ts",
+  "line": 105,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/engine/types",
+  "file": "server/src/routes/engine-types.ts",
+  "line": 219,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/engine/types/occt",
+  "file": "server/src/routes/engine-types.ts",
+  "line": 231,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/engine/restart",
+  "file": "server/src/routes/engine.ts",
+  "line": 27,
+  "beyond": [
+   "res.on"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/outputs",
+  "file": "server/src/routes/export.ts",
+  "line": 323,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/export",
+  "file": "server/src/routes/export.ts",
+  "line": 331,
+  "beyond": [
+   "res.send",
+   "res.setHeader"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/features/catalog",
+  "file": "server/src/routes/feature-catalog.ts",
+  "line": 14,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/features/asset",
+  "file": "server/src/routes/feature-catalog.ts",
+  "line": 34,
+  "beyond": [
+   "res.send",
+   "res.setHeader"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/feature-ghost",
+  "file": "server/src/routes/feature-ghost/router.ts",
+  "line": 138,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/sketch-regions",
+  "file": "server/src/routes/feature-ghost/router.ts",
+  "line": 1471,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/sketch-offset-plan",
+  "file": "server/src/routes/feature-ghost/router.ts",
+  "line": 1500,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/file-kinds",
+  "file": "server/src/routes/file-kinds.ts",
+  "line": 29,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/files/tree",
+  "file": "server/src/routes/files.ts",
+  "line": 184,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/files/read",
+  "file": "server/src/routes/files.ts",
+  "line": 193,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/files/write",
+  "file": "server/src/routes/files.ts",
+  "line": 215,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/files/open",
+  "file": "server/src/routes/files.ts",
+  "line": 232,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/files/close",
+  "file": "server/src/routes/files.ts",
+  "line": 269,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/files/create",
+  "file": "server/src/routes/files.ts",
+  "line": 290,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/files/mkdir",
+  "file": "server/src/routes/files.ts",
+  "line": 337,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/files/rename",
+  "file": "server/src/routes/files.ts",
+  "line": 367,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/files/write-binary",
+  "file": "server/src/routes/files.ts",
+  "line": 440,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/files/raw",
+  "file": "server/src/routes/files.ts",
+  "line": 473,
+  "beyond": [
+   "res.send",
+   "res.setHeader"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/files/delete",
+  "file": "server/src/routes/files.ts",
+  "line": 499,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/flat-pattern",
+  "file": "server/src/routes/flat-pattern.ts",
+  "line": 110,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/project/flat-export",
+  "file": "server/src/routes/flat-pattern.ts",
+  "line": 138,
+  "beyond": []
+ },
+ {
+  "method": "PUT",
+  "path": "/project/flat-export",
+  "file": "server/src/routes/flat-pattern.ts",
+  "line": 149,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/global-params",
+  "file": "server/src/routes/global-params.ts",
+  "line": 51,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/global-params/set",
+  "file": "server/src/routes/global-params.ts",
+  "line": 59,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/health",
+  "file": "server/src/routes/health.ts",
+  "line": 36,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/hit-test",
+  "file": "server/src/routes/hit-test.ts",
+  "line": 7,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/host/open-external",
+  "file": "server/src/routes/host-actions.ts",
+  "line": 30,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/html-view",
+  "file": "server/src/routes/html-view.ts",
+  "line": 81,
+  "beyond": [
+   "req.baseUrl",
+   "req.headers"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/html-view",
+  "file": "server/src/routes/html-view.ts",
+  "line": 117,
+  "beyond": []
+ },
+ {
+  "method": "DELETE",
+  "path": "/html-view",
+  "file": "server/src/routes/html-view.ts",
+  "line": 121,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/html-view/:id/files/*path",
+  "file": "server/src/routes/html-view.ts",
+  "line": 130,
+  "beyond": [
+   "req.baseUrl",
+   "res.send",
+   "res.setHeader"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/html-view/:id/",
+  "file": "server/src/routes/html-view.ts",
+  "line": 162,
+  "beyond": [
+   "req.baseUrl",
+   "res.redirect",
+   "res.send",
+   "res.setHeader"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/html-view/:id",
+  "file": "server/src/routes/html-view.ts",
+  "line": 184,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/html-view/:id/report",
+  "file": "server/src/routes/html-view.ts",
+  "line": 193,
+  "beyond": []
+ },
+ {
+  "method": "USE",
+  "path": "/html-view",
+  "file": "server/src/routes/html-view.ts",
+  "line": 208,
+  "setsHeader": true,
+  "beyond": [
+   "req.baseUrl",
+   "req.method",
+   "req.originalUrl"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/hub/status",
+  "file": "server/src/routes/hub.ts",
+  "line": 128,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/hub/search",
+  "file": "server/src/routes/hub.ts",
+  "line": 137,
+  "beyond": [
+   "req.originalUrl",
+   "res.on",
+   "res.setHeader",
+   "res.writableEnded"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/hub/packages/:scope/:name",
+  "file": "server/src/routes/hub.ts",
+  "line": 149,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/hub/packages/:scope/:name/versions/:version",
+  "file": "server/src/routes/hub.ts",
+  "line": 159,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/hub/packages/:scope/:name/me",
+  "file": "server/src/routes/hub.ts",
+  "line": 169,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/hub/files/:scope/:name/:version/*path",
+  "file": "server/src/routes/hub.ts",
+  "line": 191,
+  "beyond": [
+   "res.send",
+   "res.setHeader"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/hub/media/:scope/:name/:id",
+  "file": "server/src/routes/hub.ts",
+  "line": 200,
+  "beyond": [
+   "res.send",
+   "res.setHeader"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/hub/inspect",
+  "file": "server/src/routes/hub.ts",
+  "line": 208,
+  "beyond": [
+   "res.on",
+   "res.setHeader",
+   "res.writableEnded"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/hub/install",
+  "file": "server/src/routes/hub.ts",
+  "line": 223,
+  "beyond": [
+   "req.is",
+   "res.on",
+   "res.setHeader",
+   "res.writableEnded"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/hub/login",
+  "file": "server/src/routes/hub.ts",
+  "line": 253,
+  "setsHeader": true,
+  "beyond": [
+   "req.is"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/hub/login",
+  "file": "server/src/routes/hub.ts",
+  "line": 268,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "DELETE",
+  "path": "/hub/login",
+  "file": "server/src/routes/hub.ts",
+  "line": 273,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/hub/logout",
+  "file": "server/src/routes/hub.ts",
+  "line": 278,
+  "setsHeader": true,
+  "beyond": [
+   "req.is"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/instance-pose",
+  "file": "server/src/routes/instance-pose.ts",
+  "line": 51,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/rename-instance",
+  "file": "server/src/routes/instance-pose.ts",
+  "line": 113,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/set-instance-transparency",
+  "file": "server/src/routes/instance-pose.ts",
+  "line": 164,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/update-insert-params",
+  "file": "server/src/routes/instance-pose.ts",
+  "line": 202,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/insert-param-expressions",
+  "file": "server/src/routes/instance-pose.ts",
+  "line": 231,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/instance-pose-expressions",
+  "file": "server/src/routes/instance-pose.ts",
+  "line": 259,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/interfere",
+  "file": "server/src/routes/interfere.ts",
+  "line": 113,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/lint-fluid-js",
+  "file": "server/src/routes/lint.ts",
+  "line": 27,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/measure",
+  "file": "server/src/routes/measure.ts",
+  "line": 32,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/meshes",
+  "file": "server/src/routes/meshes.ts",
+  "line": 37,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/model-builds",
+  "file": "server/src/routes/model-builds.ts",
+  "line": 343,
+  "beyond": [
+   "res.on",
+   "res.writableFinished"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/model-builds/:id/meshes",
+  "file": "server/src/routes/model-builds.ts",
+  "line": 391,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/model-builds/:id/answers",
+  "file": "server/src/routes/model-builds.ts",
+  "line": 402,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/pack",
+  "file": "server/src/routes/pack.ts",
+  "line": 48,
+  "beyond": [
+   "res.send",
+   "res.setHeader"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/package-data/list",
+  "file": "server/src/routes/package-data.ts",
+  "line": 39,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/package-data/read",
+  "file": "server/src/routes/package-data.ts",
+  "line": 50,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/package-data/write",
+  "file": "server/src/routes/package-data.ts",
+  "line": 62,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/package-data/delete",
+  "file": "server/src/routes/package-data.ts",
+  "line": 73,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "`/package-ui/${PROJECT}/*path`",
+  "file": "server/src/routes/package-ui.ts",
+  "line": 49,
+  "beyond": [
+   "req.baseUrl",
+   "req.method",
+   "res.send",
+   "res.setHeader"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/package-ui/:scope/:name/:version/*path",
+  "file": "server/src/routes/package-ui.ts",
+  "line": 54,
+  "beyond": [
+   "req.baseUrl",
+   "req.method",
+   "res.send",
+   "res.setHeader"
+  ]
+ },
+ {
+  "method": "USE",
+  "path": "/package-ui",
+  "file": "server/src/routes/package-ui.ts",
+  "line": 65,
+  "setsHeader": true,
+  "beyond": [
+   "req.baseUrl",
+   "req.method",
+   "req.originalUrl"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/packages/install",
+  "file": "server/src/routes/packages.ts",
+  "line": 85,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/packages/discard",
+  "file": "server/src/routes/packages.ts",
+  "line": 103,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/packages/inspected-icon",
+  "file": "server/src/routes/packages.ts",
+  "line": 113,
+  "beyond": [
+   "res.send",
+   "res.setHeader"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/packages",
+  "file": "server/src/routes/packages.ts",
+  "line": 128,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/packages/types",
+  "file": "server/src/routes/packages.ts",
+  "line": 155,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/packages/file/:scope/:name/:version/*path",
+  "file": "server/src/routes/packages.ts",
+  "line": 166,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/packages/copy",
+  "file": "server/src/routes/packages.ts",
+  "line": 220,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/packages/library-offer",
+  "file": "server/src/routes/packages.ts",
+  "line": 238,
+  "beyond": []
+ },
+ {
+  "method": "DELETE",
+  "path": "/packages/library-offer",
+  "file": "server/src/routes/packages.ts",
+  "line": 255,
+  "beyond": []
+ },
+ {
+  "method": "DELETE",
+  "path": "/packages/:scope/:name{/:version}",
+  "file": "server/src/routes/packages.ts",
+  "line": 260,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/recompute",
+  "file": "server/src/routes/params.ts",
+  "line": 249,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/set-param",
+  "file": "server/src/routes/params.ts",
+  "line": 298,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/params/value",
+  "file": "server/src/routes/params.ts",
+  "line": 332,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/reset-params",
+  "file": "server/src/routes/params.ts",
+  "line": 380,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/params/usage",
+  "file": "server/src/routes/params.ts",
+  "line": 416,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/params/add",
+  "file": "server/src/routes/params.ts",
+  "line": 448,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/params/update",
+  "file": "server/src/routes/params.ts",
+  "line": 499,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/params/remove",
+  "file": "server/src/routes/params.ts",
+  "line": 563,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/part-catalog/files",
+  "file": "server/src/routes/part-catalog.ts",
+  "line": 88,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/part-catalog/generated",
+  "file": "server/src/routes/part-catalog.ts",
+  "line": 108,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/part-catalog/scan",
+  "file": "server/src/routes/part-catalog.ts",
+  "line": 134,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/part-catalog/insert",
+  "file": "server/src/routes/part-catalog.ts",
+  "line": 158,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/part-catalog/asset",
+  "file": "server/src/routes/part-catalog.ts",
+  "line": 201,
+  "beyond": [
+   "res.send",
+   "res.setHeader"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/preferences",
+  "file": "server/src/routes/preferences.ts",
+  "line": 81,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/preferences",
+  "file": "server/src/routes/preferences.ts",
+  "line": 90,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/preferences/reset",
+  "file": "server/src/routes/preferences.ts",
+  "line": 257,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/print-view",
+  "file": "server/src/routes/print-view.ts",
+  "line": 38,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/print-view/:id",
+  "file": "server/src/routes/print-view.ts",
+  "line": 48,
+  "beyond": [
+   "res.send",
+   "res.setHeader"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/print-view/:id",
+  "file": "server/src/routes/print-view.ts",
+  "line": 61,
+  "beyond": []
+ },
+ {
+  "method": "USE",
+  "path": "/print-view",
+  "file": "server/src/routes/print-view.ts",
+  "line": 72,
+  "setsHeader": true,
+  "beyond": [
+   "req.method",
+   "req.originalUrl"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/project/ui-state",
+  "file": "server/src/routes/project-state.ts",
+  "line": 196,
+  "beyond": []
+ },
+ {
+  "method": "PATCH",
+  "path": "/project/ui-state",
+  "file": "server/src/routes/project-state.ts",
+  "line": 200,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "['/project/editor-state', '/workspace/editor-state']",
+  "file": "server/src/routes/project-state.ts",
+  "line": 221,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/project/editor-state",
+  "file": "server/src/routes/project-state.ts",
+  "line": 225,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/materials",
+  "file": "server/src/routes/properties.ts",
+  "line": 26,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/part-properties",
+  "file": "server/src/routes/properties.ts",
+  "line": 36,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/shape-properties",
+  "file": "server/src/routes/properties.ts",
+  "line": 50,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/face-properties",
+  "file": "server/src/routes/properties.ts",
+  "line": 60,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/shape-owners",
+  "file": "server/src/routes/properties.ts",
+  "line": 79,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/edge-properties",
+  "file": "server/src/routes/properties.ts",
+  "line": 95,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/properties/usage",
+  "file": "server/src/routes/property-edits.ts",
+  "line": 93,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/properties/add",
+  "file": "server/src/routes/property-edits.ts",
+  "line": 116,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/properties/update",
+  "file": "server/src/routes/property-edits.ts",
+  "line": 136,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/properties/remove",
+  "file": "server/src/routes/property-edits.ts",
+  "line": 182,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/publish/package",
+  "file": "server/src/routes/publish.ts",
+  "line": 113,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/publish/status",
+  "file": "server/src/routes/publish.ts",
+  "line": 121,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/publish",
+  "file": "server/src/routes/publish.ts",
+  "line": 134,
+  "setsHeader": true,
+  "beyond": [
+   "req.is"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/publish",
+  "file": "server/src/routes/publish.ts",
+  "line": 150,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/publish/confirm",
+  "file": "server/src/routes/publish.ts",
+  "line": 154,
+  "setsHeader": true,
+  "beyond": [
+   "req.is"
+  ]
+ },
+ {
+  "method": "DELETE",
+  "path": "/publish",
+  "file": "server/src/routes/publish.ts",
+  "line": 165,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/publish/withdraw",
+  "file": "server/src/routes/publish.ts",
+  "line": 169,
+  "setsHeader": true,
+  "beyond": [
+   "req.is"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/publish/version",
+  "file": "server/src/routes/publish.ts",
+  "line": 185,
+  "setsHeader": true,
+  "beyond": [
+   "req.is"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/query",
+  "file": "server/src/routes/query.ts",
+  "line": 60,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/query/*id",
+  "file": "server/src/routes/query.ts",
+  "line": 68,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/render",
+  "file": "server/src/routes/render.ts",
+  "line": 94,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/resolve-selection",
+  "file": "server/src/routes/resolve-selection.ts",
+  "line": 36,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/scene/summary",
+  "file": "server/src/routes/scene.ts",
+  "line": 30,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/scene/shapes",
+  "file": "server/src/routes/scene.ts",
+  "line": 58,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/scene/compile-error",
+  "file": "server/src/routes/scene.ts",
+  "line": 71,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/camera/state",
+  "file": "server/src/routes/scene.ts",
+  "line": 80,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/scratch-build",
+  "file": "server/src/routes/scratch-build.ts",
+  "line": 138,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/scratch-build/cost",
+  "file": "server/src/routes/scratch-build.ts",
+  "line": 166,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/scratch-build/:id/meshes",
+  "file": "server/src/routes/scratch-build.ts",
+  "line": 194,
+  "setsHeader": true,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/screenshot",
+  "file": "server/src/routes/screenshot.ts",
+  "line": 31,
+  "beyond": [
+   "res.send",
+   "res.setHeader"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/section-options",
+  "file": "server/src/routes/section.ts",
+  "line": 19,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/share-files",
+  "file": "server/src/routes/share.ts",
+  "line": 29,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/import-file",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 138,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/insert-point",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 200,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/remove-point",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 217,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/add-guide",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 234,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/remove-guide",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 249,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/insert-geometry",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 264,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/update-sketch-positions",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 293,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/update-dimension",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 338,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/update-dimension-expression",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 355,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/scope-variables",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 390,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/point-expression",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 442,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/dimension-expression",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 462,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/add-breakpoint",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 489,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/remove-breakpoint",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 503,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/toggle-breakpoint",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 517,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/clear-breakpoints",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 531,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/insert-point",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 545,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/remove-point",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 562,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/update-insert-chain",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 579,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/update-insert-chain",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 603,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/add-guide",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 620,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/remove-guide",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 634,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/remove-statement",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 648,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/set-feature-name",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 665,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/insert-load",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 696,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/goto-source",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 718,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/insert-geometry",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 739,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/update-sketch-positions",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 764,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/update-dimension",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 787,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/update-dimension-expression",
+  "file": "server/src/routes/sketch-edits.ts",
+  "line": 804,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/fonts",
+  "file": "server/src/routes/text.ts",
+  "line": 42,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/font-measure",
+  "file": "server/src/routes/text.ts",
+  "line": 53,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/text-preview",
+  "file": "server/src/routes/text.ts",
+  "line": 74,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/rollback",
+  "file": "server/src/routes/timeline.ts",
+  "line": 141,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/remove-feature",
+  "file": "server/src/routes/timeline.ts",
+  "line": 203,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/rename-feature",
+  "file": "server/src/routes/timeline.ts",
+  "line": 282,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/rename-part",
+  "file": "server/src/routes/timeline.ts",
+  "line": 305,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/set-sketch-closed",
+  "file": "server/src/routes/timeline.ts",
+  "line": 355,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/sketch-image",
+  "file": "server/src/routes/timeline.ts",
+  "line": 387,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/set-part-material",
+  "file": "server/src/routes/timeline.ts",
+  "line": 417,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/set-part-appearance",
+  "file": "server/src/routes/timeline.ts",
+  "line": 467,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/add-breakpoint",
+  "file": "server/src/routes/timeline.ts",
+  "line": 494,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/pause-after",
+  "file": "server/src/routes/timeline.ts",
+  "line": 522,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/timeline-breakpoint",
+  "file": "server/src/routes/timeline.ts",
+  "line": 566,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/clear-breakpoints",
+  "file": "server/src/routes/timeline.ts",
+  "line": 598,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/move-to-part",
+  "file": "server/src/routes/timeline.ts",
+  "line": 609,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/code/set-unit",
+  "file": "server/src/routes/unit.ts",
+  "line": 73,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/set-unit",
+  "file": "server/src/routes/unit.ts",
+  "line": 93,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/project/unit",
+  "file": "server/src/routes/unit.ts",
+  "line": 114,
+  "beyond": []
+ },
+ {
+  "method": "POST",
+  "path": "/validate",
+  "file": "server/src/routes/validate.ts",
+  "line": 69,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/workspaces/catalog",
+  "file": "server/src/routes/workspace-catalog.ts",
+  "line": 18,
+  "beyond": []
+ },
+ {
+  "method": "GET",
+  "path": "/workspaces/asset",
+  "file": "server/src/routes/workspace-catalog.ts",
+  "line": 31,
+  "beyond": [
+   "res.send",
+   "res.setHeader"
+  ]
+ }
+]

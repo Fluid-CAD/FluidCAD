@@ -79,7 +79,7 @@ export class LicencesPage {
 <dt>How to build it</dt><dd>${recipe.map((file) => link(`${repository}/blob/${commit}/${file}`, file)).join(', ')}</dd>
 </dl>
 <p>It is a part of its own, which the app loads from files beside it: ${LicencesPage.KERNEL_FILES} in <code>engine/kernel-…/</code> of this version. A build of yours with the same interface can take their place.</p>
-${texts.map(({ name, text }) => `<details><summary><b>${escape(name)}</b></summary><pre>${escape(text)}</pre></details>`).join('\n')}
+${texts.map(({ name, text }) => `<details><summary><b>${/exception/i.test(name) ? 'Open CASCADE exception 1.0' : 'GNU Lesser General Public License 2.1'}</b></summary><pre>${escape(text)}</pre></details>`).join('\n')}
 <p>Built into it:</p>
 ${LicencesPage.list(LicencesPage.inKernel(source.pinnedDeps))}
 </section>`;

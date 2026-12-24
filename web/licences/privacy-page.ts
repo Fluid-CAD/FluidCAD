@@ -20,13 +20,15 @@ export class PrivacyPage {
       up: '../',
       body: `<p>FluidCAD for the browser does its work on your own computer. Your projects are not sent to us, and there is no account.</p>
 <h2>Your projects</h2>
-<p>A project is a folder you picked on your disk, or is kept in your browser’s own storage for this site. Beside it, your browser keeps what you typed and did not save, small pictures of your projects for the start page, your settings, and a copy of the app that lets it work without a network. Deleting this site’s data in your browser deletes all of that, projects in the browser too, but not the folders on your disk.</p>
+<p>A project is a folder you picked on your disk, or is kept in your browser’s own storage for this site. Beside it, your browser keeps what you typed and did not save, small pictures of your projects for the start page, your settings, what packages keep for you, and a copy of the app that lets it work without a network. Deleting this site’s data in your browser deletes all of that, projects in the browser too, but not the folders on your disk.</p>
 <h2>No telemetry</h2>
 <p>The app counts nothing and reports nothing: no analytics, no crash reports, no advertising, no cookies.</p>
 <h2>The server of this site</h2>
 <p>It hands out the app’s files. As with any site, the server sees your IP address, the time, what was asked for and which browser asked, and keeps ordinary logs of these requests. The address of an open project has a number made up in your browser in it, and nothing of what the project is called or holds.</p>
 <h2>Packages</h2>
 <p>When you look for a package, read about one or install one, your browser asks the FluidCAD hub at ${hub} for it. The hub then sees your IP address and your browser, and what you searched for or which package you asked for. Nothing of your project goes along.</p>
+<h2>Pages of projects and packages</h2>
+<p>A project or a package can bring pages of its own. They are shown in a closed frame that reaches no network, unless a project says in its <code>fluidcad.json</code> that its HTML views may: those can then load pictures, styles and scripts from other sites, which see your IP address.</p>
 <h2>What you send yourself</h2>
 <ul>
 <li>“Share” puts the source of the model on screen into a link, and opens it in the viewer at ${viewer}. Whoever has the link has the source. The app shows you the files before it makes the link.</li>

@@ -59,7 +59,8 @@ p, ul, dl { margin: .6rem 0; }
 ul { padding-left: 1.25rem; }
 a { color: var(--link); }
 .up a { display: inline-flex; align-items: center; gap: .5rem; text-decoration: none; font-weight: 600; color: var(--head); }
-.box { background: var(--box); border: 1px solid var(--line); border-radius: 8px; padding: .25rem 1.1rem 1rem; }
+.box { background: var(--box); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.1rem; margin-top: 1.5rem; }
+.box h2 { margin-top: 0; }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; }
 dt { color: var(--quiet); }
 dd { margin: 0; }

@@ -19,6 +19,8 @@ import type { Pt, Rect } from './types';
 const CELL_PX = 48;
 const CELL_BIAS = 2048;
 const CELL_STRIDE = 4096;
+/** A segment over more cells than this is in none, and tested every time: seen from very near, one covers billions. */
+const MAX_CELLS = 4096;
 
 /** Owner of shared geometry — never excluded from a query. */
 export const NO_OWNER = -1;
@@ -70,6 +72,7 @@ function segmentHitsRect(seg: Segment, rect: Rect): boolean {
 export class GeometryIndex {
   private segments: Segment[] = [];
   private cells = new Map<number, number[]>();
+  private long: number[] = [];
 
   addPolyline(points: Pt[], owner: number = NO_OWNER): void {
     for (let i = 1; i < points.length; i++) {
@@ -84,6 +87,10 @@ export class GeometryIndex {
     const x1 = Math.floor(Math.max(a.x, b.x) / CELL_PX);
     const y0 = Math.floor(Math.min(a.y, b.y) / CELL_PX);
     const y1 = Math.floor(Math.max(a.y, b.y) / CELL_PX);
+    if (!((x1 - x0 + 1) * (y1 - y0 + 1) <= MAX_CELLS)) {
+      this.long.push(index);
+      return;
+    }
     // A long diagonal registers in cells its AABB covers but the segment
     // misses; the exact test in `crosses` filters those out.
     for (let ix = x0; ix <= x1; ix++) {
@@ -102,20 +109,21 @@ export class GeometryIndex {
   /** Does any sketch curve pass through `rect`? `ignoreOwner` skips one
    * curve — what a dimension label passes to discount its own leader. */
   crosses(rect: Rect, ignoreOwner: number = NO_OWNER): boolean {
+    const isCrossedBy = (index: number): boolean => {
+      const segment = this.segments[index];
+      return (segment.owner === NO_OWNER || segment.owner !== ignoreOwner) && segmentHitsRect(segment, rect);
+    };
+    if (this.long.some(isCrossedBy)) {
+      return true;
+    }
     const x0 = Math.floor((rect.cx - rect.hw) / CELL_PX);
     const x1 = Math.floor((rect.cx + rect.hw) / CELL_PX);
     const y0 = Math.floor((rect.cy - rect.hh) / CELL_PX);
     const y1 = Math.floor((rect.cy + rect.hh) / CELL_PX);
     for (let ix = x0; ix <= x1; ix++) {
       for (let iy = y0; iy <= y1; iy++) {
-        for (const index of this.cells.get(cellKey(ix, iy)) ?? []) {
-          const segment = this.segments[index];
-          if (segment.owner !== NO_OWNER && segment.owner === ignoreOwner) {
-            continue;
-          }
-          if (segmentHitsRect(segment, rect)) {
-            return true;
-          }
+        if (this.cells.get(cellKey(ix, iy))?.some(isCrossedBy)) {
+          return true;
         }
       }
     }

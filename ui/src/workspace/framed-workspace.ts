@@ -1412,16 +1412,24 @@ export class FramedWorkspace implements WorkspaceInstance {
         onHello: api => this.greet(life, api),
         onRequest: request => this.answer(life, request),
       },
+      onHanded: () => this.awaitHello(life),
       onLeft: () => this.left(),
     });
     this.life = life;
     // The title bar shows the picks of the document this frame is for.
     this.picksMenu.sync();
-    this.helloTimer = setTimeout(() => this.stalled(life), FRAME_HELLO_TIMEOUT_MS);
+    if (!life.frame.waits) {
+      this.awaitHello(life);
+    }
     this.stopTheme = this.themes.observe(theme => this.tell('theme', FramedWorkspace.themeOf(theme)));
     if (this.sends('selection')) {
       life.stopSelection = this.workspace.selection.subscribe(selection => this.tell('selection', FramedWorkspace.selectionOf(selection)));
     }
+  }
+
+  /** The frame has its page, which has so long to say hello. */
+  private awaitHello(life: FrameLife): void {
+    this.helloTimer = setTimeout(() => this.stalled(life), FRAME_HELLO_TIMEOUT_MS);
   }
 
   /** The frame out of the page, and everything that waited on it or watched for it stopped. */

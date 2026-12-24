@@ -1,11 +1,18 @@
 // Builds FluidCAD as a folder any static server can serve, the engine and all:
 //
 //   npm run build:web                       into web/dist
-//   npm run build:web -- --base=/v1/        for a host that serves it there
+//   npm run build:web -- --base=/app/       for a host that serves it there
 //
-// The files are the same whatever the path: only `_headers`, which names
-// the paths in full, is written for `--base`. The script builds `lib` and
-// `server` first: the engine and the editor's types are made of their output.
+//   web/dist/                the start page, `web/start`
+//   web/dist/v<version>/     the editor and its engine, `web/page` and `web/worker`
+//   web/dist/_headers        what both have to be served with
+//
+// A project stays with the version it was made with, so the versions released
+// before stay too: a `v<version>/` that is there already is left as it is, and
+// the start page is built to know of it. The files are the same whatever the
+// path: only `_headers`, which names the paths in full, is written for
+// `--base`. The script builds `lib` and `server` first: the engine and the
+// editor's types are made of their output.
 
 import fs from 'fs';
 import path from 'path';
@@ -15,6 +22,7 @@ import { build } from 'vite';
 import { EditorTypes } from '../scripts/build-editor-types.ts';
 import { EngineBuild } from './engine-build.ts';
 import { SiteHeaders } from './site-headers.ts';
+import { EngineVersions } from './start/engine-versions.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -23,15 +31,46 @@ export class WebBuild {
 
   static async run(base: string): Promise<void> {
     const site = WebBuild.OUTPUT;
-    fs.rmSync(site, { recursive: true, force: true });
-    const worker = await EngineBuild.write(site);
+    WebBuild.clear(site, EngineBuild.version);
+    await WebBuild.writeEditor(path.join(site, EngineVersions.folderOf(EngineBuild.version)));
+    const versions = WebBuild.versionsIn(site);
+    await build({
+      configFile: path.join(REPO_ROOT, 'ui/vite.web-start.config.ts'),
+      define: { FLUIDCAD_VERSIONS: JSON.stringify(versions) },
+      build: { outDir: site, emptyOutDir: false },
+    });
+    const headers = versions.map(EngineVersions.folderOf).map((folder) => [folder, fs.readFileSync(path.join(site, folder, SiteHeaders.VERSION_FILE), 'utf8')]);
+    fs.writeFileSync(path.join(site, SiteHeaders.FILE), SiteHeaders.file(base, Object.fromEntries(headers)));
+  }
+
+  private static async writeEditor(folder: string): Promise<void> {
+    const worker = await EngineBuild.write(folder);
     await build({
       configFile: path.join(REPO_ROOT, 'ui/vite.web.config.ts'),
       define: { 'import.meta.env.ENGINE_WORKER': JSON.stringify(worker), 'import.meta.env.HUB_ORIGIN': JSON.stringify(SiteHeaders.HUB) },
-      build: { outDir: site, emptyOutDir: false },
+      build: { outDir: folder, emptyOutDir: false },
     });
-    EditorTypes.write(site);
-    fs.writeFileSync(path.join(site, SiteHeaders.FILE), SiteHeaders.file(base));
+    EditorTypes.write(folder);
+    fs.writeFileSync(path.join(folder, SiteHeaders.VERSION_FILE), SiteHeaders.text(SiteHeaders.VERSION));
+  }
+
+  /** Removes what this build makes anew, and nothing of the versions released before `version`. */
+  static clear(site: string, version: string): void {
+    fs.mkdirSync(site, { recursive: true });
+    for (const name of fs.readdirSync(site)) {
+      const other = EngineVersions.versionOf(name);
+      if (other === null || other === version) {
+        fs.rmSync(path.join(site, name), { recursive: true, force: true });
+      }
+    }
+  }
+
+  /** The versions that are whole in the site: one whose build was cut short has no headers yet. */
+  static versionsIn(site: string): string[] {
+    return fs.readdirSync(site)
+      .filter((name) => fs.existsSync(path.join(site, name, SiteHeaders.VERSION_FILE)))
+      .map(EngineVersions.versionOf)
+      .filter((version) => version !== null);
   }
 
   /** The folder's files with their sizes, the largest first. */
@@ -49,6 +88,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   await WebBuild.run(values.base);
   const files = WebBuild.files();
   const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
-  console.log(`web/dist: ${files.length} files, ${megabytes(files.reduce((sum, { bytes }) => sum + bytes, 0))}`);
+  console.log(`web/dist: ${files.length} files, ${megabytes(files.reduce((sum, { bytes }) => sum + bytes, 0))}; versions ${WebBuild.versionsIn(WebBuild.OUTPUT).join(', ')}`);
   files.slice(0, 8).forEach((file) => console.log(`  ${megabytes(file.bytes).padStart(8)}  ${file.path}`));
 }

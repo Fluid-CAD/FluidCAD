@@ -6,21 +6,33 @@ export type HeaderRule = { path: string; why: string; headers: Record<string, st
 
 /**
  * The headers the site must be served with, for every server of it: the one
- * here (`serve.ts`) and, as a `_headers` file in the site, a static host's.
- * Rules add up, and no two that match one file name the same header, which
- * hosts do not agree about.
+ * here (`serve.ts`) and a static host, both of which read the site's
+ * `_headers`. Rules add up, and no two that match one file name the same
+ * header, which hosts do not agree about.
+ *
+ * The site is the start page at its root and each version of the editor in a
+ * folder of its own. What a version needs is written beside it when it is
+ * built, so the releases after it serve it as it was made to be.
  */
 export class SiteHeaders {
   /** What a static host reads, of the form Cloudflare Pages and Netlify share. */
   static readonly FILE = '_headers';
+  /** A version's own rules, in its folder. */
+  static readonly VERSION_FILE = 'headers.txt';
 
-  /** The one other site the page may ask, which the engine's worker may not: it runs the code of models and packages. */
+  /** The one other site the editor's page may ask, which the engine's worker may not: it runs the code of models and packages. */
   static readonly HUB = HubConfig.DEFAULT_URL;
 
-  /** The one script the page has in its markup: what an icon does when its picture is missing (`ICON_IMG_FALLBACK` in `ui/src/ui/object-icons.ts`). */
+  /** The one script the editor has in its markup: what an icon does when its picture is missing (`ICON_IMG_FALLBACK` in `ui/src/ui/object-icons.ts`). */
   static readonly ICON_FALLBACK = `this.onerror=null;this.src='icons/solid.png'`;
 
-  static readonly RULES: readonly HeaderRule[] = [
+  private static readonly FOR_GOOD = {
+    why: 'Named by their content: they never change.',
+    headers: { 'Cache-Control': 'public, max-age=31536000, immutable' },
+  };
+
+  /** Of the start page, and of everything at once. */
+  static readonly SITE: readonly HeaderRule[] = [
     {
       path: '/*',
       why: 'Memory shared between threads, which the kernel needs, is only for a page that lets nothing in from elsewhere.',
@@ -33,13 +45,21 @@ export class SiteHeaders {
     },
     ...['/', '/index.html'].map((path) => ({
       path,
+      why: 'The start page runs its own code only and asks no other site for anything.',
+      headers: { 'Content-Security-Policy': SiteHeaders.policy(SiteHeaders.PAGE) },
+    })),
+    { path: '/assets/*', ...SiteHeaders.FOR_GOOD },
+  ];
+
+  /** Of one version of the editor, by path in its folder. */
+  static readonly VERSION: readonly HeaderRule[] = [
+    ...['/', '/index.html'].map((path) => ({
+      path,
       why: 'The page runs its own code only, and asks no other site for anything but the hub for packages. Monaco and the page write styles in place.',
       headers: { 'Content-Security-Policy': SiteHeaders.policy({
         'script-src': `'self' 'unsafe-hashes' 'sha256-${createHash('sha256').update(SiteHeaders.ICON_FALLBACK).digest('base64')}'`,
         'connect-src': `'self' ${SiteHeaders.HUB}`,
-        'style-src': `'self' 'unsafe-inline'`,
-        'img-src': `'self' data: blob:`,
-        'font-src': `'self' data:`,
+        ...SiteHeaders.PAGE,
       }) },
     })),
     {
@@ -52,28 +72,62 @@ export class SiteHeaders {
       why: 'The editor\'s workers.',
       headers: { 'Content-Security-Policy': SiteHeaders.policy({}) },
     },
-    ...['/assets/*', '/engine/worker-*', '/engine/kernel-*', '/engine/fonts-*'].map((path) => ({
-      path,
-      why: 'Named by their content: they never change.',
-      headers: { 'Cache-Control': 'public, max-age=31536000, immutable' },
-    })),
+    ...['/assets/*', '/engine/worker-*', '/engine/kernel-*', '/engine/fonts-*'].map((path) => ({ path, ...SiteHeaders.FOR_GOOD })),
   ];
+
+  private static get PAGE(): Record<string, string> {
+    return { 'style-src': `'self' 'unsafe-inline'`, 'img-src': `'self' data: blob:`, 'font-src': `'self' data:` };
+  }
 
   private static policy(directives: Record<string, string>): string {
     const policy = { 'default-src': `'self'`, ...directives, 'object-src': `'none'`, 'base-uri': `'none'`, 'form-action': `'none'`, 'frame-ancestors': `'self'` };
     return Object.entries(policy).map(([name, sources]) => `${name} ${sources}`).join('; ');
   }
 
-  /** The headers of the site's file at `path`, which begins with a slash; `hub` for one that is not the usual. */
-  static of(path: string, hub = SiteHeaders.HUB): Record<string, string> {
-    const matching = SiteHeaders.RULES.filter((rule) => (rule.path.endsWith('*') ? path.startsWith(rule.path.slice(0, -1)) : path === rule.path));
-    const headers: Record<string, string> = Object.assign({}, ...matching.map((rule) => rule.headers));
-    return Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, value.replaceAll(SiteHeaders.HUB, hub)]));
+  /** `rules` as a static host reads them. */
+  static text(rules: readonly HeaderRule[]): string {
+    return rules.map(({ path, why, headers }) =>
+      [`# ${why}`, path, ...Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`), ''].join('\n')).join('\n');
   }
 
-  /** The `_headers` file of a site served at `base`: `/`, or `/v1/` say. */
-  static file(base = '/'): string {
-    return SiteHeaders.RULES.map(({ path, why, headers }) =>
-      [`# ${why}`, `${base.replace(/\/+$/, '')}${path}`, ...Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`), ''].join('\n')).join('\n');
+  /**
+   * The `_headers` file of a site served at `base`, `/` or `/app/` say.
+   *
+   * @param versions The {@link VERSION_FILE} of each version, by its folder.
+   */
+  static file(base: string, versions: Record<string, string>): string {
+    const root = base.replace(/\/+$/, '');
+    return [
+      SiteHeaders.under(root, SiteHeaders.text(SiteHeaders.SITE)),
+      ...Object.entries(versions).map(([folder, text]) => SiteHeaders.under(`${root}/${folder}`, text)),
+    ].join('\n');
+  }
+
+  private static under(folder: string, text: string): string {
+    return text.replace(/^\//gm, `${folder}/`);
+  }
+
+  /** The rules of a `_headers` file. */
+  static parse(text: string): Omit<HeaderRule, 'why'>[] {
+    const rules: Omit<HeaderRule, 'why'>[] = [];
+    for (const line of text.split('\n')) {
+      const header = /^\s+([^:]+): (.*)$/.exec(line);
+      if (header) {
+        rules.at(-1)!.headers[header[1]] = header[2];
+      } else if (line.startsWith('/')) {
+        rules.push({ path: line, headers: {} });
+      }
+    }
+    return rules;
+  }
+
+  /** What `rules` say of the file at `path`, which begins with a slash. */
+  static of(rules: readonly Omit<HeaderRule, 'why'>[], path: string): Record<string, string> {
+    const matching = rules.filter((rule) => SiteHeaders.matches(rule.path, path));
+    return Object.assign({}, ...matching.map(({ headers }) => headers));
+  }
+
+  static matches(pattern: string, path: string): boolean {
+    return pattern.endsWith('*') ? path.startsWith(pattern.slice(0, -1)) : path === pattern;
   }
 }

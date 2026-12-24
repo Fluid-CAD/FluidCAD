@@ -15,6 +15,9 @@ export class EngineBuild {
   /** The folder of the site they go in. */
   static readonly FOLDER = 'engine';
 
+  /** The version all of this is of. */
+  static readonly version = (JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as { version: string }).version;
+
   /** The kernel's files that a browser asks for, of its package. */
   private static readonly KERNEL_FILES = [
     'index.js', 'aliases.generated.js', 'opencascade.fluidcad.multi-threaded.js', 'opencascade.fluidcad.multi-threaded.wasm',
@@ -65,7 +68,6 @@ export class EngineBuild {
     const grammar = EngineBuild.writeHashed(folder, path.join(REPO_ROOT, 'server/vendor/tree-sitter-javascript.wasm'));
     // tree-sitter looks for its own by this name, beside the worker.
     fs.copyFileSync(EngineBuild.installed('web-tree-sitter/tree-sitter.wasm'), path.join(folder, 'tree-sitter.wasm'));
-    const { version } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as { version: string };
     const wasm = EngineBuild.KERNEL_FILES.at(-1)!;
     const { outputFiles } = await build({
       entryPoints: { worker: path.join(WEB, 'worker/main.ts') },
@@ -83,7 +85,7 @@ export class EngineBuild {
       logLevel: 'warning',
       define: {
         FLUIDCAD_SITE: JSON.stringify({
-          engineVersion: version,
+          engineVersion: EngineBuild.version,
           kernel: `./${kernel}/index.js`,
           kernelWasm: `./${kernel}/${wasm}`,
           kernelBytes: fs.statSync(path.join(folder, kernel, wasm)).size,

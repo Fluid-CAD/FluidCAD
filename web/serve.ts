@@ -1,9 +1,11 @@
-// Serves web/dist with the headers it needs (`site-headers.ts`), as a static
+// Serves web/dist with the headers its `_headers` file asks for, as a static
 // host does:
 //
-//   npm run serve:web                              http://localhost:3300/
-//   npm run serve:web -- --port=8080 --base=/v1/   http://localhost:8080/v1/
+//   npm run serve:web                      http://localhost:3300/
+//   npm run serve:web -- --port=8080       http://localhost:8080/
 //   npm run serve:web -- --hub=http://localhost:8787   with another hub
+//
+// A site built with `--base` is served there: `--base=/app/`.
 
 import fs from 'fs';
 import http from 'http';
@@ -37,21 +39,29 @@ export class SiteServer {
   }
 
   private static answer(site: string, base: string, hub: string, req: http.IncomingMessage, res: http.ServerResponse): void {
-    const { pathname } = new URL(req.url!, 'http://localhost');
+    const { pathname, search } = new URL(req.url!, 'http://localhost');
     if (!pathname.startsWith(base)) {
       res.writeHead(404).end();
       return;
     }
-    const asked = decodeURIComponent(pathname.slice(base.length - 1));
-    const file = path.join(site, asked === '/' ? 'index.html' : asked);
-    if (!file.startsWith(site + path.sep) || asked === `/${SiteHeaders.FILE}` || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
-      res.writeHead(404, SiteHeaders.of(asked, hub)).end();
+    const asked = path.join(site, decodeURIComponent(pathname.slice(base.length)));
+    const isFolder = fs.statSync(asked, { throwIfNoEntry: false })?.isDirectory() === true;
+    if (isFolder && !pathname.endsWith('/')) {
+      res.writeHead(301, { Location: `${pathname}/${search}` }).end();
+      return;
+    }
+    const file = isFolder ? path.join(asked, 'index.html') : asked;
+    // Named in the page and in its policy, both as they were built.
+    const toHub = (text: string) => text.replaceAll(SiteHeaders.HUB, hub);
+    const headers = SiteHeaders.of(SiteHeaders.parse(toHub(fs.readFileSync(path.join(site, SiteHeaders.FILE), 'utf8'))), pathname);
+    if (!file.startsWith(site + path.sep) || path.basename(file) === SiteHeaders.FILE || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+      res.writeHead(404, headers).end();
       return;
     }
     const built = fs.readFileSync(file);
-    const content = path.extname(file) === '.html' ? Buffer.from(built.toString().replace(`content="${SiteHeaders.HUB}"`, `content="${hub}"`)) : built;
+    const content = path.extname(file) === '.html' ? Buffer.from(toHub(built.toString())) : built;
     res.writeHead(200, {
-      'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'Content-Length': content.length, 'Cache-Control': 'no-cache', ...SiteHeaders.of(asked, hub),
+      'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'Content-Length': content.length, 'Cache-Control': 'no-cache', ...headers,
     });
     res.end(content);
   }

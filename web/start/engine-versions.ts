@@ -40,8 +40,18 @@ export class EngineVersions {
     return version === undefined ? { kind: 'too-new' } : { kind: 'move', version };
   }
 
+  /** The folder `version` is in, beside the start page. */
+  static folderOf(version: string): string {
+    return `v${version}`;
+  }
+
+  /** The version whose folder has this name, null for any other name. */
+  static versionOf(folder: string): string | null {
+    return folder.startsWith('v') && Semver.parse(folder.slice(1)) !== null ? folder.slice(1) : null;
+  }
+
   /** Where `version` has the project with this id open, relative to the start page. */
   static addressOf(version: string, projectId: string): string {
-    return `v${version}/?project=${encodeURIComponent(projectId)}`;
+    return `${EngineVersions.folderOf(version)}/?project=${encodeURIComponent(projectId)}`;
   }
 }

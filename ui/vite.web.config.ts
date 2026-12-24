@@ -1,11 +1,12 @@
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, type Rollup } from 'vite';
 import path from 'path';
 import tailwindcss from '@tailwindcss/vite';
 import { buildLogger } from './build-logger.ts';
+import { BROWSER_ALIAS, browserPlatform, indexPage } from './web-pages.ts';
 
 /**
- * The page that has no server behind it (`ui/web.html`), its engine in a
- * worker: the product page (`src/main.ts`) with `src/web/` in front. Built
+ * The editor with no server behind it (`ui/web.html`), its engine in a
+ * worker: the product page (`src/main.ts`) with `web/page` in front. Built
  * apart from `vite.config.ts`, so that the desktop's page holds none of it.
  *
  * `npm run build:web` runs this, once it has built the worker, whose place
@@ -13,28 +14,15 @@ import { buildLogger } from './build-logger.ts';
  */
 
 const UI_ROOT = path.resolve(import.meta.dirname);
+const EDITOR = path.join(UI_ROOT, 'src/main.ts');
 
-/**
- * The built page is served as `index.html`, and tells the browser of the
- * product page's code at once: that is only imported when the engine answers.
- */
-function webPage(): Plugin {
-  return {
-    name: 'fluidcad-web-page',
-    apply: 'build',
-    enforce: 'post',
-    generateBundle(_options, bundle) {
-      const page = bundle['web.html'];
-      const main = Object.values(bundle).find((file) => file.type === 'chunk' && file.facadeModuleId === path.join(UI_ROOT, 'src/main.ts'));
-      if (page?.type !== 'asset' || main?.type !== 'chunk') {
-        this.error('The page or its code is missing from the bundle.');
-        return;
-      }
-      const preloads = [main.fileName, ...main.imports].map((file) => `  <link rel="modulepreload" crossorigin href="./${file}">\n`);
-      this.emitFile({ type: 'asset', fileName: 'index.html', source: String(page.source).replace('</head>', `${preloads.join('')}</head>`) });
-      delete bundle['web.html'];
-    },
-  };
+/** Tells the browser of the product page's code at once: that is only imported when the engine answers. */
+function preloads(bundle: Rollup.OutputBundle): string {
+  const editor = Object.values(bundle).find((file) => file.type === 'chunk' && file.facadeModuleId === EDITOR);
+  if (editor?.type !== 'chunk') {
+    throw new Error('The editor is missing from the bundle.');
+  }
+  return [editor.fileName, ...editor.imports].map((file) => `  <link rel="modulepreload" crossorigin href="./${file}">\n`).join('');
 }
 
 export default defineConfig({
@@ -42,7 +30,8 @@ export default defineConfig({
   customLogger: buildLogger(),
   // Relative links: a version of the site lives at a path of its own.
   base: './',
-  plugins: [tailwindcss(), webPage()],
+  plugins: [tailwindcss(), browserPlatform(), indexPage('web.html', preloads)],
+  resolve: { alias: { ...BROWSER_ALIAS, 'fluidcad-editor': EDITOR } },
   build: {
     reportCompressedSize: false,
     // Just above today's largest chunk, as in `vite.config.ts`.

@@ -33,7 +33,9 @@ Chain methods:
 
 - `.size(height)` — cap height in mm (default 10).
 - `.font(name)` / `.weight(400 | "bold")` / `.bold()` / `.italic()` —
-  typeface selection; system fonts are resolved by family name, and a name
+  typeface selection; a family name is the font file of that family in the
+  project's `fonts/` folder, else a system font (one that is not there is
+  substituted, with a warning on the text), and a name
   ending in `.ttf`/`.otf`/`.ttc`/`.woff` is a font file relative to the
   project — in an installed package's file, to the package, which ships it
   (a missing one fails, naming the package). `.font(name, { from: 'project' })`

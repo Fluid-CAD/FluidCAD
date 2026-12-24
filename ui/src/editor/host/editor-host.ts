@@ -320,7 +320,24 @@ export class EditorHost {
     this.liveRenderTimer = window.setTimeout(() => this.renderNow(entry), LIVE_RENDER_DEBOUNCE_MS);
   }
 
-  private renderNow(entry: ModelEntry): void {
+  /**
+   * Shows the unsaved text of the current model and of every params file: to
+   * an engine that has just read the project from its files, which it never
+   * had to be told of by a keystroke.
+   */
+  async renderUnsaved(): Promise<void> {
+    window.clearTimeout(this.liveRenderTimer);
+    const current = this.deps.currentModelPath();
+    const paths = this.deps.models.dirtyPaths().filter((path) => path !== current && isParamsFile(path));
+    if (current !== null && this.deps.models.isDirty(current)) {
+      paths.push(current);
+    }
+    for (const path of paths) {
+      await this.renderNow(this.deps.models.get(path)!);
+    }
+  }
+
+  private renderNow(entry: ModelEntry): Promise<unknown> {
     window.clearTimeout(this.liveRenderTimer);
     // `POST /api/render` already is the `live-update` route — the in-page host
     // needs no new channel for it. An edit that landed in a file other than
@@ -328,7 +345,7 @@ export class EditorHost {
     // part) is `keepCurrent`: the server folds it in as a dependency of the
     // current model instead of switching the viewport to the edited file.
     const keepCurrent = entry.absPath !== this.deps.currentModelPath();
-    void engineFetch('api/render', {
+    return engineFetch('api/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ filePath: entry.absPath, code: entry.model.getValue(), keepCurrent }),

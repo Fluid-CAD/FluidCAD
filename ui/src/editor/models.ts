@@ -33,16 +33,22 @@ export type ModelEntry = {
   kind: FileKind;
   /** mtime of the last content this page wrote or read. */
   mtimeMs: number;
+  /** That content: what the file holds, unless another program changed it since. */
+  savedText: string;
 };
 
 type DirtyListener = (dirtyPaths: string[]) => void;
+type ContentListener = (entry: ModelEntry) => void;
 
 export class ProjectModels {
   private readonly entries = new Map<string, ModelEntry>();
   /** Model version id as of the last save — anything higher is unsaved. */
   private readonly savedVersions = new Map<string, number>();
   private readonly dirtyListeners = new Set<DirtyListener>();
+  private readonly contentListeners = new Set<ContentListener>();
   private lastDirtySignature = '';
+  /** Asked before a buffer is written, which it may prevent (`EditorDrafts`). */
+  beforeSave: ((entry: ModelEntry) => Promise<boolean>) | null = null;
   /** Absolute project root, known once {@link loadProject} has run. */
   private root: string | null = null;
 
@@ -101,10 +107,20 @@ export class ProjectModels {
     // HTML, which the TS worker never sees.
     const uri = monaco.Uri.file(absPath);
     const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(content, ModelLanguage.of(absPath), uri);
-    const entry: ModelEntry = { model, relPath, absPath, kind, mtimeMs };
+    const entry: ModelEntry = { model, relPath, absPath, kind, mtimeMs, savedText: content };
     this.entries.set(absPath, entry);
     this.savedVersions.set(absPath, model.getVersionId());
-    model.onDidChangeContent(() => this.notifyDirty());
+    model.onDidChangeContent(() => {
+      this.notifyDirty();
+      this.contentListeners.forEach((listener) => listener(entry));
+    });
+    return entry;
+  }
+
+  /** A buffer for a file that is not there: it is, once the buffer is saved. */
+  createUnsaved(relPath: string, content: string): ModelEntry {
+    const entry = this.create(`${this.root}/${relPath}`, relPath, /\.(part|assembly|fluid)\.js$/.test(relPath) ? 'model' : 'source', content, 0);
+    this.savedVersions.set(entry.absPath, -1);
     return entry;
   }
 
@@ -140,6 +156,11 @@ export class ProjectModels {
     return () => this.dirtyListeners.delete(listener);
   }
 
+  /** Every change of a buffer, whoever made it. */
+  onContentChange(listener: ContentListener): void {
+    this.contentListeners.add(listener);
+  }
+
   private notifyDirty(): void {
     const paths = this.dirtyPaths();
     const signature = paths.slice().sort().join('\n');
@@ -157,11 +178,16 @@ export class ProjectModels {
     if (!entry) {
       return;
     }
+    if (this.beforeSave && !await this.beforeSave(entry)) {
+      return;
+    }
     // Captured before the write: a keystroke landing mid-request must stay
     // dirty rather than being marked saved by a stale version id.
     const version = entry.model.getVersionId();
-    const written = await writeProjectFile(entry.relPath, entry.model.getValue());
+    const text = entry.model.getValue();
+    const written = await writeProjectFile(entry.relPath, text);
     entry.mtimeMs = written.mtimeMs;
+    entry.savedText = text;
     this.savedVersions.set(absPath, version);
     this.notifyDirty();
   }
@@ -173,6 +199,7 @@ export class ProjectModels {
       return;
     }
     entry.mtimeMs = mtimeMs;
+    entry.savedText = entry.model.getValue();
     this.savedVersions.set(absPath, entry.model.getVersionId());
     this.notifyDirty();
   }
@@ -207,6 +234,7 @@ export class ProjectModels {
     }
     if (entry.model.getValue() === content) {
       entry.mtimeMs = mtimeMs;
+      entry.savedText = content;
       this.savedVersions.set(absPath, entry.model.getVersionId());
       this.notifyDirty();
       return 'adopted';
@@ -216,6 +244,7 @@ export class ProjectModels {
     }
     applyTextAsSingleEdit(entry.model, content);
     entry.mtimeMs = mtimeMs;
+    entry.savedText = content;
     this.savedVersions.set(absPath, entry.model.getVersionId());
     this.notifyDirty();
     return 'adopted';
@@ -243,6 +272,7 @@ export class ProjectModels {
     next.relPath = newRelPath;
     next.kind = kind;
     next.mtimeMs = mtimeMs;
+    next.savedText = old.savedText;
     if (next.model.getValue() !== content) {
       applyTextAsSingleEdit(next.model, content);
     }

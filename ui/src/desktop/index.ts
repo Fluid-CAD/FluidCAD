@@ -11,6 +11,8 @@
  * picker outside the project, and the application menu.
  */
 
+import { keptProject } from '../project/kept-project';
+
 export type DesktopFileFilter = { name: string; extensions: string[] };
 
 type DesktopApi = {
@@ -111,14 +113,19 @@ export async function captureDesktopWindow(): Promise<Blob | null> {
 export type DeliveryResult = 'saved' | 'cancelled' | 'downloaded' | 'failed';
 
 /**
- * Hand a produced file to the user: a native Save dialog on the desktop, an
- * ordinary browser download everywhere else.
+ * Hand a produced file to the user: a native Save dialog on the desktop, and
+ * an ordinary browser download everywhere else. A page with no server behind
+ * it asks where the file goes when the browser can (`KeptProject.deliver`).
  */
 export async function deliverFile(
   blob: Blob,
   defaultName: string,
   filters: DesktopFileFilter[] = [],
 ): Promise<DeliveryResult> {
+  const kept = keptProject();
+  if (kept) {
+    return kept.deliver(blob, defaultName, filters);
+  }
   const api = desktop();
   if (!api) {
     const url = URL.createObjectURL(blob);

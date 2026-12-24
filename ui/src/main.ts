@@ -178,6 +178,7 @@ import { sceneUnit } from './units/scene-unit';
 import { describeMateFailure } from './ui/mate-failure-text';
 import { sceneDocument } from './units/scene-document';
 import type { LengthUnit } from './units/units';
+import { keptProject } from './project/kept-project';
 import { canCaptureDesktopWindow, captureDesktopWindow, deliverFile, desktop, installDesktopMenu } from './desktop';
 import { BugReportClipboard, BugReportPanel } from './ui/bug-report/bug-report-panel';
 import { BugReportEnvironment } from './ui/bug-report/bug-report';
@@ -233,6 +234,12 @@ function startEditorSurface(): void {
       send: sendToServer,
       setTabs: (tabs, activePath, currentModelPath, shownPath) => topBar.setTabs(tabs, activePath, currentModelPath, shownPath),
       setProjectName: (name) => topBar.setProjectName(name),
+      unsaved: kept ? {
+        keeper: kept.drafts,
+        onRestored: (paths) => void projectUi!.then((ui) => ui.tellRestored(paths)),
+        onClashes: (clashes) => void projectUi!.then((ui) => ui.showClashes(clashes)),
+        ask: async (clash) => (await projectUi!).settle(clash),
+      } : undefined,
       onEditRefused: (message) => showToast(message),
       // A document's tab opens its kind's workspace: one of the workspace host's, in
       // the model's place — an `.html` file's page, shown however the tab was
@@ -1335,6 +1342,18 @@ const topBar = new TopBar(container, {
   },
   onImport: () => fileImporter.openPicker(),
 });
+/** The start page's picture of the project, before it is cut to the model: as the desktop's launcher takes it. */
+const THUMBNAIL_SIZE = 1024;
+// A page with no server behind it keeps the project itself, and says how that
+// goes. Loaded only there: to every other page the project is the server's.
+const kept = keptProject();
+const projectUi = kept && import('./project/project-ui').then(({ ProjectUi }) => new ProjectUi({
+  container,
+  project: kept,
+  mount: (header) => topBar.mountProject(header),
+  settleClash: (clash, keep) => editorSurface?.settleClash(clash, keep),
+  toast: (message) => showToast(message),
+}));
 void getEngineInfo().then((engine) => {
   if (engine?.version) {
     topBar.setEngineVersion(engine.version);
@@ -5140,6 +5159,9 @@ function connectWebSocket() {
         meshCache.setOnScreen(SceneMeshes.keysOf(msg));
         meshCache.trim();
         SceneTimings.applied(msg, performance.now() - start, meshCache.stats());
+        if (kept && viewer.showsWholeModel) {
+          kept.shown(() => viewer.captureSceneThumbnail(THUMBNAIL_SIZE));
+        }
         break;
       }
       case 'scene-closed': {

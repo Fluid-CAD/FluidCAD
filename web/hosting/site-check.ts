@@ -70,7 +70,7 @@ export class SiteCheck {
    */
   private async newest(version: string): Promise<void> {
     const editor = `/${EngineVersions.folderOf(version)}/`;
-    const isThere = async (address: string) => {
+    const isThere = async (address: string): Promise<boolean> => {
       const answer = await this.ask(address).catch(() => null);
       return answer !== null && answer.body.equals(fs.readFileSync(path.join(this.folder, address, 'index.html')));
     };

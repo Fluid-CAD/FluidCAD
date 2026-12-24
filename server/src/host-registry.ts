@@ -21,15 +21,25 @@ export class HostRegistry {
   /** Only one page hosts at a time — the most recent `editor-hello` wins. */
   private uiHost: { sessionId: string; send: HostSend } | null = null;
   private capabilities = new Map<HostKind, HostCapabilities>();
+  /** What came before the page's editor did, for it. */
+  private waiting: { msg: any; until: number }[] = [];
 
   /**
+   * @param pageWaitMs where the page's editor is sure to come, how long a
+   * message waits for it: no longer than its sender waits for the outcome, or
+   * an edit that was said to have failed would be made after all.
    * @param ipcSend today's `sendToExtension`: returns false when this process
    * was not forked with an IPC channel, which is exactly "no IPC host".
    */
-  constructor(private readonly ipcSend: HostSend) {}
+  constructor(private readonly ipcSend: HostSend, private readonly pageWaitMs = 0) {}
 
   attachUiHost(sessionId: string, send: HostSend): void {
     this.uiHost = { sessionId, send };
+    for (const { msg, until } of this.waiting.splice(0)) {
+      if (Date.now() < until) {
+        send(msg);
+      }
+    }
   }
 
   /** @returns true when `sessionId` was in fact the attached in-page host. */
@@ -57,7 +67,7 @@ export class HostRegistry {
   }
 
   /**
-   * @returns true when a host received the message.
+   * @returns true when a host received the message, or will.
    *
    * An IPC *channel* is not an editor: `fluidcad serve` forks this process
    * with one purely for lifecycle, so `process.send` existing would otherwise
@@ -72,6 +82,10 @@ export class HostRegistry {
     }
     if (this.uiHost) {
       return this.uiHost.send(msg);
+    }
+    if (this.pageWaitMs > 0) {
+      this.waiting.push({ msg, until: Date.now() + this.pageWaitMs });
+      return true;
     }
     return this.ipcSend(msg);
   }

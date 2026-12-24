@@ -39,6 +39,7 @@ class EngineWorker {
       pages: false,
       // Nobody can sign in here yet. What was read before, the browser itself keeps.
       hub: { url: hub.origin, transport: new HubRequests({ fetch: (url, init) => page.fetch(url, init) }) },
+      waitsForPageEditor: true,
       exit: () => EngineWorker.tell({ type: 'restart' }),
     });
     root.use('/api', this.app.api);

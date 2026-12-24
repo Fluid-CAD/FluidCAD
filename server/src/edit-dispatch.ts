@@ -6,6 +6,9 @@ import { PackageEditGuard } from './packages/package-edit-guard.ts';
 import type { RowTarget } from './generated-rows.ts';
 import type { GlobalParamCatalog } from './global-params/catalog.ts';
 
+/** How long the editor has to say what became of an edit. */
+export const EDIT_ACK_TIMEOUT_MS = 5000;
+
 /** Why a dispatch's {@link FeatureEditDispatcher.dispatch} `beforeSend` step refused the edit. */
 export type DispatchRefusal = { status: number; reason: string; code?: string };
 
@@ -66,7 +69,7 @@ export class FeatureEditDispatcher {
     options: EditDispatcherOptions = {},
   ) {
     this.preflightEnabled = options.preflight !== false;
-    this.ackTimeoutMs = options.ackTimeoutMs ?? 5000;
+    this.ackTimeoutMs = options.ackTimeoutMs ?? EDIT_ACK_TIMEOUT_MS;
     this.callees = options.callees;
     this.packages = options.packages;
     this.globals = options.globals;

@@ -183,6 +183,28 @@ describe(`the page in ${BROWSER}`, () => {
     expect(web.troubles).toEqual([]);
   });
 
+  it('does what is clicked while the code editor still loads, once it has', async () => {
+    web = await WebPage.open(browser, site.editor, { name: 'plate', files: PLATE });
+    page = web.page;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let asked = false;
+    await page.route('**/monaco-setup-*.js', async (route) => {
+      asked = true;
+      await held;
+      await route.continue();
+    });
+    await page.reload();
+    await web.ready();
+    await expect.poll(() => asked, POLL).toBe(true);
+    await button('Finish sketch').click();
+    // The engine has its answer from the page long before the editor is there.
+    await page.waitForTimeout(500);
+    expect(await saved()).not.toContain('.close()');
+    release();
+    await expect.poll(() => saved(), POLL).toContain('.close()');
+  });
+
   /** The file the export dialog hands over for the model's one solid. */
   async function download(format: 'STEP' | 'STL'): Promise<string> {
     await button('Export a solid or surface').click();

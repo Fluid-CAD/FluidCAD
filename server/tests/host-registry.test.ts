@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { HostRegistry } from '../src/host-registry.ts';
 
 // IPC and in-page hosts share one router-facing send. What matters here is the
@@ -100,5 +100,37 @@ describe('host registry', () => {
     hosts.send({ type: 'undo' });
     expect(first).toEqual([]);
     expect(second).toHaveLength(1);
+  });
+
+  describe('where the page brings the editor', () => {
+    afterEach(() => { vi.useRealTimers(); });
+
+    const edit = (editId: string) => ({ type: 'apply-feature-edit', editId });
+
+    it('keeps an edit for the editor that is still loading, in order', () => {
+      const received: any[] = [];
+      const hosts = new HostRegistry(() => false, 5000);
+      expect(hosts.send(edit('first'))).toBe(true);
+      expect(hosts.send(edit('second'))).toBe(true);
+
+      hosts.attachUiHost('session-1', (msg) => { received.push(msg.editId); return true; });
+      hosts.send(edit('third'));
+      expect(received).toEqual(['first', 'second', 'third']);
+
+      hosts.attachUiHost('session-2', (msg) => { received.push(msg.editId); return true; });
+      expect(received).toHaveLength(3);
+    });
+
+    it('does not make an edit its user was told had failed', () => {
+      vi.useFakeTimers();
+      const received: any[] = [];
+      const hosts = new HostRegistry(() => false, 5000);
+      hosts.send(edit('late'));
+      vi.advanceTimersByTime(3000);
+      hosts.send(edit('in time'));
+      vi.advanceTimersByTime(2000);
+      hosts.attachUiHost('session-1', (msg) => { received.push(msg.editId); return true; });
+      expect(received).toEqual(['in time']);
+    });
   });
 });

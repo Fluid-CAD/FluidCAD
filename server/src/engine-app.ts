@@ -75,7 +75,7 @@ import { GlobalParamCatalog } from './global-params/catalog.ts';
 import type { ProjectFileEvent } from './files/project-watcher.ts';
 import { RenderInputChanges } from './files/render-input-changes.ts';
 import { ParamsDiskEdits } from './files/params-disk-edits.ts';
-import { FeatureEditDispatcher } from './edit-dispatch.ts';
+import { EDIT_ACK_TIMEOUT_MS, FeatureEditDispatcher } from './edit-dispatch.ts';
 import { SceneCallees } from './scene-callees.ts';
 import { HostRegistry, type HostSend } from './host-registry.ts';
 import { attachEditorHostTransport } from './editor-host-transport.ts';
@@ -126,6 +126,8 @@ export interface EngineAppOptions {
   pid?: number;
   /** Hands a message to the editor host in another process, and answers whether there is one; left out, the page's own editor is the only host. */
   sendToExtension?: HostSend;
+  /** The one page there is brings the editor, which loads behind the first scene: an edit asked for before that waits for it, where it is otherwise dropped. */
+  waitsForPageEditor?: boolean;
   /** Ends this engine with a code whoever runs it starts a new one on. Without it `/engine/restart` refuses. */
   exit?: (code: number) => void;
   /** The declarations the page's editor completes from (`/engine/types`); without them those routes are not there. */
@@ -201,7 +203,7 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
    * using `sendToExtension` directly — the page already gets those over the UI
    * socket, and duplicating them would be a second render, not a second reader.
    */
-  const hosts = new HostRegistry(sendToExtension);
+  const hosts = new HostRegistry(sendToExtension, options.waitsForPageEditor ? EDIT_ACK_TIMEOUT_MS : 0);
 
   const fluidCadServer = new FluidCadServer(options.host);
 

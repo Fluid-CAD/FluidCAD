@@ -1,4 +1,4 @@
-import type { TopAbs_ShapeEnum, TopoDS_Edge, TopoDS_Face, TopoDS_Shape } from "ocjs-fluidcad";
+import type { gp_Trsf, TopAbs_ShapeEnum, TopLoc_Location, TopoDS_Edge, TopoDS_Face, TopoDS_Shape } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
 import { Explorer } from "./explorer.js";
 import { Face } from "../common/face.js";
@@ -263,16 +263,17 @@ export class Mesh {
       location.delete();
       return;
     }
-    const transform = location.Transformation();
+    const placement = Mesh.placementOf(location);
     try {
       const offset = vertices.length / 3;
       const nodes = triangulation.NbNodes();
       for (let i = 1; i <= nodes; i++) {
         const node = triangulation.Node(i);
-        const placed = node.Transformed(transform);
-        vertices.push(placed.X(), placed.Y(), placed.Z());
+        if (placement) {
+          node.Transform(placement);
+        }
+        vertices.push(node.X(), node.Y(), node.Z());
         node.delete();
-        placed.delete();
       }
       const reversed = face.Orientation() !== oc.TopAbs_Orientation.TopAbs_FORWARD;
       const triangles = triangulation.NbTriangles();
@@ -289,7 +290,7 @@ export class Mesh {
         }
       }
     } finally {
-      transform.delete();
+      placement?.delete();
       triangulation.delete();
       location.delete();
     }
@@ -357,17 +358,19 @@ export class Mesh {
 
     const pc = new oc.Poly_Connect(triangulation);
     const nbNodes = triangulation.NbNodes();
-    let triangles: { delete(): void } | null = null;
+    // Each object the kernel answers with costs more than reading its three
+    // numbers, and here that is per node and triangle: Node() and Normal()
+    // answer copies, so those are placed themselves, not copied again.
+    const placement = Mesh.placementOf(aLocation);
     try {
 
     for (let i = 1; i <= nbNodes; i++) {
-      const t1 = aLocation.Transformation();
       const p = triangulation.Node(i);
-      const p1 = p.Transformed(t1);
-      vertices.push(p1.X(), p1.Y(), p1.Z());
+      if (placement) {
+        p.Transform(placement);
+      }
+      vertices.push(p.X(), p.Y(), p.Z());
       p.delete();
-      p1.delete();
-      t1.delete();
     }
 
     // OCCT 8.0: StdPrs_ToolTriangulatedShape (TKV3d) is gone; the surface-normals
@@ -388,23 +391,21 @@ export class Mesh {
     const reversed = orient !== oc.TopAbs_Orientation.TopAbs_FORWARD;
 
     for (let i = 1; i <= nbNodes; i++) {
-      const t1 = aLocation.Transformation();
-      const d1 = triangulation.Normal(i);
-      const d = d1.Transformed(t1);
+      const d = triangulation.Normal(i);
+      if (placement) {
+        d.Transform(placement);
+      }
       if (reversed) {
         normals.push(-d.X(), -d.Y(), -d.Z());
       } else {
         normals.push(d.X(), d.Y(), d.Z());
       }
-      d1.delete();
       d.delete();
-      t1.delete();
     }
 
-    triangles = triangulation.Triangles();
-    const all = triangles as ReturnType<typeof triangulation.Triangles>;
-    for (let nt = 1; nt <= triangulation.NbTriangles(); nt++) {
-      const t = all.Value(nt);
+    const nbTriangles = triangulation.NbTriangles();
+    for (let nt = 1; nt <= nbTriangles; nt++) {
+      const t = triangulation.Triangle(nt);
       let n1 = t.Value(1) - 1;
       let n2 = t.Value(2) - 1;
       let n3 = t.Value(3) - 1;
@@ -418,7 +419,7 @@ export class Mesh {
     return { vertices, normals, indices, count: nbNodes };
     } finally {
       pc.delete();
-      triangles?.delete();
+      placement?.delete();
       triangulation.delete();
       aLocation.delete();
     }
@@ -452,19 +453,20 @@ export class Mesh {
     }
 
     const nbNodes = poly.NbNodes();
-    const tx = loc.Transformation();
+    const placement = Mesh.placementOf(loc);
 
     const vertices: number[] = new Array(nbNodes * 3);
     for (let i = 1; i <= nbNodes; i++) {
       const nodeIdx = poly.Node(i);
       const p = tri.Node(nodeIdx);
-      const pT = p.Transformed(tx);
+      if (placement) {
+        p.Transform(placement);
+      }
       const base = (i - 1) * 3;
-      vertices[base] = pT.X();
-      vertices[base + 1] = pT.Y();
-      vertices[base + 2] = pT.Z();
+      vertices[base] = p.X();
+      vertices[base + 1] = p.Y();
+      vertices[base + 2] = p.Z();
       p.delete();
-      pT.delete();
     }
 
     const indices: number[] = new Array((nbNodes - 1) * 2);
@@ -473,7 +475,7 @@ export class Mesh {
       indices[i * 2 + 1] = i + 1;
     }
 
-    tx.delete();
+    placement?.delete();
     poly.delete();
     tri.delete();
     loc.delete();
@@ -586,18 +588,20 @@ export class Mesh {
 
     const nbNodes = poly.NbNodes();
     const nodes = poly.Nodes();
-    const tx = loc.Transformation();
+    const placement = Mesh.placementOf(loc);
 
     const vertices: number[] = new Array(nbNodes * 3);
     for (let i = 1; i <= nbNodes; i++) {
-      const p = nodes.Value(i);
-      const pT = p.Transformed(tx);
+      const stored = nodes.Value(i);
+      const p = placement ? stored.Transformed(placement) : stored;
       const base = (i - 1) * 3;
-      vertices[base] = pT.X();
-      vertices[base + 1] = pT.Y();
-      vertices[base + 2] = pT.Z();
+      vertices[base] = p.X();
+      vertices[base + 1] = p.Y();
+      vertices[base + 2] = p.Z();
       p.delete();
-      pT.delete();
+      if (placement) {
+        stored.delete();
+      }
     }
 
     const indices: number[] = new Array((nbNodes - 1) * 2);
@@ -606,12 +610,17 @@ export class Mesh {
       indices[i * 2 + 1] = i + 1;
     }
 
-    tx.delete();
+    placement?.delete();
     nodes.delete();
     poly.delete();
     loc.delete();
     ocEdge.delete();
 
     return { vertices, normals: [], indices };
+  }
+
+  /** What `location` does to a point, or null when it leaves every point where it is. */
+  private static placementOf(location: TopLoc_Location): gp_Trsf | null {
+    return location.IsIdentity() ? null : location.Transformation();
   }
 }

@@ -213,8 +213,9 @@ class EditorPage {
 
   /** What was not needed yet of this version comes now, and the start page after it: both open without a network from then on. */
   private async keepOffline(): Promise<void> {
-    await this.offline.keep(EditorPage.folder());
-    await FrameShells.load(document.body);
+    if (await this.offline.keep(EditorPage.folder())) {
+      await FrameShells.load(document.body);
+    }
     await this.offline.keep('');
   }
 

@@ -18,10 +18,10 @@ export class OfflineCopy {
     this.worker = OfflineCopy.register(root, container);
   }
 
-  /** Has `folder` in the browser, a version's or the start page's, which is the empty name; takes as long as it takes. */
-  async keep(folder: string): Promise<void> {
+  /** Has `folder` in the browser, a version's or the start page's, which is the empty name; takes as long as it takes. Answers whether it is. */
+  async keep(folder: string): Promise<boolean> {
     if (this.kept.has(folder)) {
-      return;
+      return true;
     }
     this.kept.add(folder);
     for (;;) {
@@ -29,7 +29,7 @@ export class OfflineCopy {
       if (state === 'failed') {
         await OfflineCopy.laterOrOnline();
       } else if (state !== 'part') {
-        return;
+        return state === 'whole';
       }
     }
   }

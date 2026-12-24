@@ -90,6 +90,8 @@ export class WebStartHost implements StartScreenHost {
   readonly links = [
     { label: 'Documentation', url: 'https://fluidcad.io/docs/introduction/' },
     { label: 'Privacy', url: 'privacy/' },
+    // The engine's kernel, whose licence asks that its source can be had.
+    { label: 'OpenCascade source', url: 'https://github.com/Fluid-CAD/opencascade.js' },
   ];
 
   /** Null where the browser keeps none; the page says so when there are no folders either. */

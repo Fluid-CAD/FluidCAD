@@ -41,7 +41,7 @@ describe(`the site in ${BROWSER}`, () => {
     web = await (await WebPage.open(browser, site.editor, { name: 'plate', files: PLATE })).ready();
     console.log(`${BROWSER} ${browser.version()}: first render after ${Date.now() - asked} ms`);
     const { page } = web;
-    expect((await json(web, 'GET', 'api/health')).has).toEqual({ hub: true, account: false, agent: false, pages: false });
+    expect((await json(web, 'GET', 'api/health')).has).toEqual({ hub: true, account: false, agent: false, pages: true });
     await page.getByRole('button', { name: 'Code editor' }).waitFor();
     expect(await page.getByRole('button', { name: 'FluidCAD Hub' }).isVisible()).toBe(true);
     expect(await page.getByRole('button', { name: 'Agent' }).isVisible()).toBe(false);

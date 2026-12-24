@@ -78,7 +78,7 @@ export class Packages {
     return Object.fromEntries(packed.map(({ name, version, integrity }) => [name, { version, integrity }]));
   }
 
-  private static async pack(files: Files): Promise<PackedPackage> {
+  static async pack(files: Files): Promise<PackedPackage> {
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-pack-'));
     try {
       for (const [file, content] of Object.entries(files)) {

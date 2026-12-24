@@ -2,6 +2,7 @@ import type { Connection } from '../../server/src/connections.ts';
 import { isFluidScriptFile } from '../../server/src/file-kind.ts';
 import type { ProjectFileEvent } from '../../server/src/files/project-watcher.ts';
 import type { RouteCall, RouteReply } from '../../server/src/http/dispatch.ts';
+import { PackageData } from '../../server/src/packages/package-data.ts';
 import type { UIRenderHeldMessage } from '../../server/src/ws-protocol.ts';
 
 export interface RenderHoldOptions {
@@ -52,9 +53,13 @@ export class RenderHold {
     return this.go(this.file);
   }
 
-  /** A file changed. That the model which hung was saved as it is changes nothing: an edit of it is rendered as it is typed. */
-  noteFile({ absPath }: ProjectFileEvent, isFromOutside: boolean): void {
-    if (!this.isOver && (isFromOutside || absPath !== this.file)) {
+  /**
+   * A file changed. That the model which hung was saved as it is changes
+   * nothing: an edit of it is rendered as it is typed. Nor is it an edit when
+   * a package's workspace keeps its data, which it may do by itself.
+   */
+  noteFile({ absPath, path }: ProjectFileEvent, isFromOutside: boolean): void {
+    if (!this.isOver && (isFromOutside || (absPath !== this.file && !path.startsWith(`${PackageData.DIR}/`)))) {
       void this.go(this.file);
     }
   }

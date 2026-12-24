@@ -70,8 +70,9 @@ describe('an engine in the place of one that was stopped', () => {
     expect(started).toEqual([`${ROOT}/plate.part.js`]);
   });
 
-  it('goes on when another file changes, or another program changes the model, but not as the model is saved', () => {
+  it('goes on when another file changes, or another program changes the model, but not as the model is saved or a workspace keeps its data', () => {
     hold.noteFile(event('plate.part.js'), false);
+    hold.noteFile(event('data/@acme/bench/one.json'), false);
     expect(started).toEqual([]);
     hold.noteFile(event('plate.part.js'), true);
     hold.noteFile(event('sizes.params.js'), false);

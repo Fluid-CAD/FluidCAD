@@ -68,17 +68,17 @@ export class StackFrames {
    * without the knob (Firefox) leave it undefined.
    */
   static capture(): string | null {
-    const limit = Error.stackTraceLimit;
-    return StackFrames.captureWithin(typeof limit === 'number' ? Math.max(limit, StackFrames.CAPTURE_LIMIT) : null);
+    return StackFrames.captureWithin(Error.stackTraceLimit < StackFrames.CAPTURE_LIMIT ? StackFrames.CAPTURE_LIMIT : null);
   }
 
   /**
    * The innermost frame that `test` accepts of the stack where this is
    * called, or null: the one it would find in {@link capture}'s, looked for
-   * in the nearest frames first.
+   * in the nearest frames first. Where the host's own limit is a deep one
+   * (Safari's is 100) that is left as it is, and so is the depth.
    */
   static find(test: (frame: StackFrame) => boolean): StackFrame | null {
-    if (typeof Error.stackTraceLimit === 'number') {
+    if (Error.stackTraceLimit < StackFrames.CAPTURE_LIMIT) {
       const near = StackFrames.captureWithin(StackFrames.NEAR_LIMIT);
       const found = near && StackFrames.findIn(near, test);
       if (found) {

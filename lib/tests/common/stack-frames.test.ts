@@ -108,6 +108,19 @@ describe("looking for one frame of the stack", () => {
     expect(Error.stackTraceLimit).toBe(before);
   });
 
+  it("does not touch the limit of a host that keeps deep stacks of its own, as Safari does", () => {
+    const own = Object.getOwnPropertyDescriptor(Error, "stackTraceLimit")!;
+    const set: unknown[] = [];
+    Object.defineProperty(Error, "stackTraceLimit", { configurable: true, get: () => 100, set: (value) => set.push(value) });
+    try {
+      StackFrames.find(() => false);
+      StackFrames.capture();
+    } finally {
+      Object.defineProperty(Error, "stackTraceLimit", own);
+    }
+    expect(set).toEqual([]);
+  });
+
   it("reads no frame below the one it finds", () => {
     const read: number[] = [];
     StackFrames.use(function* () {

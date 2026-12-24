@@ -68,8 +68,9 @@ export interface FontOptions {
    *   from the model using it reads it this way:
    *   `.font(name, { from: 'project' })`.
    *
-   * In your project's own files both read the project's file. A system
-   * family name (`"Arial"`) is the system's either way.
+   * In your project's own files both read the project's file. A family name
+   * (`"Arial"`) is looked for in the package's `fonts/` folder, then in the
+   * project's, then in the system; `'project'` leaves out the package's.
    */
   from?: 'package' | 'project';
 }
@@ -932,12 +933,15 @@ export interface IText extends IExtrudableGeometry {
   anchor(): LazyVertex;
 
   /**
-   * Sets the font. A name without a font extension (e.g. `"Arial"`) is resolved
-   * to a system font; a value ending in `.ttf`/`.otf`/`.ttc`/`.woff` (e.g.
+   * Sets the font. A name without a font extension (e.g. `"Arial"`) is a
+   * family: the one a font file in the project's `fonts/` folder has, else a
+   * system font (in the browser, one FluidCAD comes with). A family that is
+   * not there is replaced by the closest one, with a warning on the text. A
+   * value ending in `.ttf`/`.otf`/`.ttc`/`.woff` (e.g.
    * `"fonts/Brand.ttf"`) is loaded as a file relative to the project — or, in
    * an installed package's file, to the package, which ships it. When
    * omitted, a default system font is used.
-   * @param name - A system family name or a relative font file path.
+   * @param name - A family name or a relative font file path.
    * @param options - Optional `{ from: 'project' }`: read the font file from
    *   the project that uses the package, for a name the model passes in.
    */

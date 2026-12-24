@@ -178,6 +178,21 @@ describe('FluidCadServer.isRenderBehind', () => {
     expect(server.isRenderBehind(at('parts/plate.js'))).toBe(true);
   });
 
+  it('is behind once a file comes, changes or goes in a folder the engine looked through', async () => {
+    (manager as any).getRenderInputs = () => [at('fonts')];
+    fs.rmSync(at('fonts'), { recursive: true, force: true });
+    expect(await render()).toBe(true);
+    expect(server.isRenderBehind(at('fonts/brand.ttf'))).toBe(false);
+
+    for (const change of [() => write('fonts/brand.ttf', 'one'), () => write('fonts/brand.ttf', 'other'), () => write('fonts/more/brand.ttf', 'one'), () => fs.rmSync(at('fonts/brand.ttf'))]) {
+      change();
+      expect(server.isRenderBehind(at('fonts/brand.ttf'))).toBe(true);
+      expect(await render()).toBe(true);
+      expect(server.isRenderBehind(at('fonts/brand.ttf'))).toBe(false);
+    }
+    expect(server.isRenderBehind(at('fonts.md'))).toBe(false);
+  });
+
   it('is not behind for a write that leaves the content as it was', async () => {
     expect(await render()).toBe(true);
     write('standoff.feature.js', `export const STANDOFF = { height: 10 };\n`);

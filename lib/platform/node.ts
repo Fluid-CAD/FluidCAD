@@ -197,6 +197,7 @@ export class NodeFiles implements ProjectFiles {
 export const nodePlatform: Platform = {
   files: new NodeFiles(),
   fonts: {
+    origin: "system",
     list: () => listSystemFonts(),
     // Never fontkit's 2nd argument, a postscript name: for a single
     // (non-collection) font it is taken as a *variation instance* name and

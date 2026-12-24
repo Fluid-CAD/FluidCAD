@@ -233,7 +233,7 @@ export class BrowserEngineHost {
       const key = path.startsWith("/") ? path.slice(1) : path;
       bytes.set(key, typeof content === "string" ? encoder.encode(content) : content);
     }
-    setAssetProvider((relPath) => bytes.get(relPath) ?? null);
+    setAssetProvider((relPath) => bytes.get(relPath) ?? null, () => bytes.keys());
     FontRegistry.forgetLocalFiles();
     if (this.manager) {
       this.manager.projectUnit = resolveProjectUnit(options?.unit, bytes.get(PROJECT_CONFIG_FILENAME), this.bootUnit);

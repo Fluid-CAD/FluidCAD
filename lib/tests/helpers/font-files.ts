@@ -1,4 +1,5 @@
-import { statSync } from "fs";
+import { readFileSync, statSync } from "fs";
+import { join } from "path";
 import getSystemFonts from "get-system-fonts";
 import { openSync } from "fontkit";
 import type { Font, FontCollection } from "fontkit";
@@ -40,4 +41,19 @@ export async function twoFontFiles(): Promise<[FontFile, FontFile] | null> {
     }
   }
   return null;
+}
+
+/**
+ * One of the site's fonts (`web/fonts/liberation`, by file name) under
+ * another family name, as long as "Liberation" and in its place: a family no
+ * machine has, whose letters are known.
+ */
+export function renamedFont(file: string, name: string): Uint8Array {
+  if (name.length !== "Liberation".length) {
+    throw new Error(`"${name}" is not as long as "Liberation".`);
+  }
+  // One character a byte, so that both spellings of the name are found: ASCII, and UTF-16 with a zero before each letter.
+  const text = readFileSync(join(import.meta.dirname, "../../../web/fonts/liberation", file)).toString("latin1");
+  const wide = (word: string) => [...word].map((letter) => `\0${letter}`).join("");
+  return Buffer.from(text.replaceAll("Liberation", name).replaceAll(wide("Liberation"), wide(name)), "latin1");
 }

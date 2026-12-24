@@ -1,12 +1,17 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import express from '../fixtures/express.ts';
+import fs from 'fs';
 import http from 'http';
+import os from 'os';
+import path from 'path';
 import { createTextRouter } from '../../src/routes/text.ts';
 
 // The route works on the lib/dist module graph (the one the running server
 // shares with executed models), so this test initializes that graph — not
 // the lib-source one the rest of the suite uses.
 import { init } from '../../../lib/dist/index.js';
+import { getSceneManager } from '../../../lib/dist/scene-manager.js';
+import { renamedFont } from '../../../lib/tests/helpers/font-files.ts';
 
 let server: http.Server;
 let baseUrl: string;
@@ -56,6 +61,31 @@ describe('text routes', () => {
     expect(body.families.length).toBeGreaterThan(0);
     const sorted = [...body.families].sort((a, b) => a.localeCompare(b));
     expect(body.families).toEqual(sorted);
+  });
+
+  it('GET /api/fonts lists the project\'s fonts first, with their files, and an import measures by them', async () => {
+    const project = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'fluidcad-text-routes-'));
+    const manager = getSceneManager();
+    const before = manager.rootPath;
+    manager.rootPath = project;
+    try {
+      const machine = (await (await fetch(`${baseUrl}/api/fonts`)).json()).fonts;
+      expect(machine.length).toBeGreaterThan(0);
+      expect(new Set(machine.map(({ source }: { source: string }) => source))).toEqual(new Set(['system']));
+
+      fs.mkdirSync(path.join(project, 'fonts'));
+      fs.writeFileSync(path.join(project, 'fonts/brand.ttf'), renamedFont('LiberationMono-Regular.ttf', 'Homestead1'));
+      const { families, fonts } = await (await fetch(`${baseUrl}/api/fonts`)).json();
+      expect(fonts).toEqual([{ family: 'Homestead1 Mono', source: 'project', files: ['fonts/brand.ttf'] }, ...machine]);
+      expect(families).toContain('Homestead1 Mono');
+
+      const texts = [{ families: ['Homestead1 Mono'], bold: false, italic: false, lines: ['iW'] }];
+      const measured = await fetch(`${baseUrl}/api/font-measure`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texts }) });
+      expect((await measured.json()).measures[0]).toMatchObject({ family: 'Homestead1 Mono', substituted: false });
+    } finally {
+      manager.rootPath = before;
+      fs.rmSync(project, { recursive: true, force: true });
+    }
   });
 
   it('POST /api/text-preview rejects a missing text string', async () => {

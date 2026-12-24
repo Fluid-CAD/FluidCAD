@@ -55,9 +55,12 @@ export interface ImportFileResult {
 export type AssetProvider = (projectRelPath: string) => Uint8Array | null;
 
 let assetProvider: AssetProvider | null = null;
+let providedPaths: () => Iterable<string> = () => [];
 
-export function setAssetProvider(provider: AssetProvider | null): void {
+/** `paths` names every file the provider has, for a reader that lists a folder ({@link FileImport.listAssets}). */
+export function setAssetProvider(provider: AssetProvider | null, paths: () => Iterable<string> = () => []): void {
   assetProvider = provider;
+  providedPaths = paths;
 }
 
 /**
@@ -213,6 +216,45 @@ export class FileImport {
       return null;
     }
     return platform.files.readBytes(filePath);
+  }
+
+  /**
+   * The files under `folder`, a folder of `root` (the project for null), by
+   * path from the root and in the order of their names on every machine,
+   * each with its on-disk identity. The asset provider's when there is one:
+   * those never change, so they have none. A folder that is not there has no
+   * files.
+   */
+  static listAssets(folder: string, root: AssetRoot | null = null): { path: string; stamp: string }[] {
+    const key = FileImport.providerKey(folder, root);
+    if (assetProvider && key !== null) {
+      const above = key.length - folder.length;
+      return [...providedPaths()].filter((path) => path.startsWith(`${key}/`)).sort().map((path) => ({ path: path.slice(above), stamp: '' }));
+    }
+    const base = root ? root.dir : getSceneManager()?.rootPath;
+    return base ? FileImport.filesIn(base, folder).sort((a, b) => (a.path < b.path ? -1 : 1)) : [];
+  }
+
+  /** What tells an asset apart from every other root's: the provider's name for it, or its path on disk. */
+  static assetKey(relPath: string, root: AssetRoot | null = null): string {
+    const key = assetProvider ? FileImport.providerKey(relPath, root) : null;
+    return key !== null ? `provided:${key}` : join(root ? root.dir : getSceneManager()?.rootPath ?? '', relPath);
+  }
+
+  /** The files under `folder` of `base`. A link to a file is one; one to a folder is not followed, as it may lead back. */
+  private static filesIn(base: string, folder: string): { path: string; stamp: string }[] {
+    try {
+      return platform.files.list(join(base, folder)).flatMap(({ name, kind }) => {
+        const path = `${folder}/${name}`;
+        if (kind === 'directory') {
+          return FileImport.filesIn(base, path);
+        }
+        const stat = platform.files.stat(join(base, path));
+        return stat?.kind === 'file' ? [{ path, stamp: `${stat.mtimeMs}:${stat.size}` }] : [];
+      });
+    } catch {
+      return [];
+    }
   }
 
   /**

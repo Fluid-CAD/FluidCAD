@@ -11,7 +11,11 @@ const MISSING = 'missing';
  * again iff this still matches — see {@link RenderInputs.isCurrent}.
  */
 export type RenderFingerprint = {
-  /** Absolute path → content hash ({@link MISSING} for an unreadable path). */
+  /**
+   * Absolute path → content hash ({@link MISSING} for an unreadable path). A
+   * folder the render looked through (the project's `fonts/`) hashes to its
+   * files with their times, so one that appears in it is a change.
+   */
   files: ReadonlyMap<string, string>;
   /** The session's param overrides, canonically serialized. */
   params: string;
@@ -97,7 +101,7 @@ export class RenderInputs {
     return true;
   }
 
-  /** Hash of the file's bytes on disk, or null when it cannot be read. */
+  /** Hash of the file's bytes on disk, or of what a folder holds; null when it cannot be read. */
   diskHash(file: string): string | null {
     let stats: FileStat | null = null;
     try {
@@ -108,6 +112,9 @@ export class RenderInputs {
     if (!stats) {
       this.diskHashes.delete(file);
       return null;
+    }
+    if (stats.kind === 'directory') {
+      return RenderInputs.hashOf(RenderInputs.listing(file));
     }
     const known = this.diskHashes.get(file);
     if (known && known.mtimeMs === stats.mtimeMs && known.size === stats.size) {
@@ -126,6 +133,22 @@ export class RenderInputs {
 
   static hashOf(content: string | Uint8Array): string {
     return platform.sha1(content);
+  }
+
+  /** A line for each file under `folder`, with its size and time. */
+  private static listing(folder: string): string {
+    try {
+      return platform.files.list(folder).map(({ name, kind }) => {
+        const entry = `${folder}/${name}`;
+        if (kind === 'directory') {
+          return RenderInputs.listing(entry);
+        }
+        const stats = platform.files.stat(entry);
+        return `${entry} ${stats?.size} ${stats?.mtimeMs}\n`;
+      }).sort().join('');
+    } catch {
+      return '';
+    }
   }
 
   private contentHash(file: string): string {

@@ -39,7 +39,7 @@ function normalized(name: string): string {
 }
 
 /**
- * How the fonts installed here measure, for text an import is about to
+ * How the fonts installed here, and the project's own, measure, for text an import is about to
  * write as `text()` statements: the sketch is built on this machine, so
  * its fonts are the ones that count.
  *
@@ -55,7 +55,7 @@ function normalized(name: string): string {
 export class FontMeasures {
   /** One answer per request, in order. `FontRegistry.init()` must have completed. */
   static measure(requests: readonly FontMeasureRequest[]): FontMeasure[] {
-    const installed = new Set(FontRegistry.availableFamilies());
+    const installed = new Set([...FontRegistry.availableFamilies(), ...FontRegistry.choices().map(({ family }) => normalized(family))]);
     let budget = MAX_CHARACTERS;
     return requests.map((request) => {
       const found = FontMeasures.find(request, installed);

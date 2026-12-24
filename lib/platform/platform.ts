@@ -1,13 +1,34 @@
 import type { Font, FontCollection } from "fontkit";
 import type { ProjectFiles } from "./project-files.js";
 
+/** One face of a font family: which of its weights and styles it is. */
+export interface FontFaceInfo {
+  family: string;
+  /** The face's PostScript name, by which it is found again in its file. */
+  psName: string;
+  /** 100 to 900. */
+  weight: number;
+  italic: boolean;
+}
+
 /** The fonts a family name is looked for in: a machine's, or the ones a browser build ships. */
 export interface FontSource {
+  /** Whose fonts they are: installed on the machine, or bundled with the build. */
+  readonly origin: "system" | "bundled";
   /** The path of every font file. */
   list(): Promise<string[]>;
-  /** Opens a font file by a path {@link list} answered. Throws when it cannot be read. */
+  /** The faces in a listed file, for a source that knows them without opening it: one whose files are fetched when they are used. */
+  describe?(path: string): readonly FontFaceInfo[];
+  /** Opens a font file by a path {@link list} answered. Throws when it cannot be read, a {@link FontFetchError} when it may yet. */
   open(path: string): Font | FontCollection;
 }
+
+/**
+ * A font there is, whose file did not come this time. Nothing stands in for
+ * it: the same text would otherwise have other letters whenever the network
+ * fails.
+ */
+export class FontFetchError extends Error {}
 
 /**
  * What the engine asks of the machine it runs on. There is one per process

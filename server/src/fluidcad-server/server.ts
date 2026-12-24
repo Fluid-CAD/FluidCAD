@@ -1,6 +1,6 @@
 // FluidCadServer: owns the scene host, live buffers, renders, rollbacks and parameter overrides.
 
-import { basename, join, relative } from 'path';
+import { basename, dirname, join, relative } from 'path';
 import { platform } from '../../../lib/dist/platform/index.js';
 import { isAssemblyDefinition, isPartDefinition, type LoadModuleOptions, type SceneHost } from '../host/scene-host.ts';
 import { Bytes } from '../bytes.ts';
@@ -3756,8 +3756,8 @@ export class FluidCadServer {
    * behind what it was built from: the file is an input of that render other
    * than the current file itself — a module it imports, directly or through
    * another (a `*.feature.js`, a helper, the part file an assembly inserts),
-   * `fluidcad.json`, a file the engine read — and the inputs no longer match
-   * the render. The current file's own edits reach the server through its
+   * `fluidcad.json`, a file the engine read or one in a folder it looked
+   * through — and the inputs no longer match the render. The current file's own edits reach the server through its
    * editor host, so they never count here.
    *
    * A render that failed keeps the inputs of the last one that succeeded, so
@@ -3784,10 +3784,20 @@ export class FluidCadServer {
       return true;
     }
     const fingerprint = this.renderFingerprints.get(current) ?? null;
-    if (fingerprint && candidates.some(file => fingerprint.files.has(file))) {
+    if (fingerprint && candidates.some(file => FluidCadServer.isInput(fingerprint, file))) {
       return !this.isFingerprintCurrent(current, fingerprint);
     }
     return this.compileError !== null && /\.[cm]?[jt]s$/.test(candidates[0]);
+  }
+
+  /** Whether the fingerprint holds `file`, or a folder it is in. */
+  private static isInput(fingerprint: RenderFingerprint, file: string): boolean {
+    for (let at = file; at !== dirname(at); at = dirname(at)) {
+      if (fingerprint.files.has(at)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

@@ -14,6 +14,7 @@ import { readProjectEditorState } from '../../server/src/project-editor-state.ts
 import { EngineProject } from './engine-project.ts';
 import { Kernel } from './kernel.ts';
 import type { PageToWorker, WorkerToPage } from './messages.ts';
+import { PackageDataWrites } from './package-data-writes.ts';
 import { PageFetch } from './page-fetch.ts';
 import { StoredSettings } from './stored-settings.ts';
 import { UserPackageData } from './user-package-data.ts';
@@ -28,8 +29,10 @@ type Hub = (PageToWorker & { type: 'start' })['hub'];
  */
 class EngineWorker {
   private readonly app: ReturnType<typeof createEngineApp>;
+  private readonly writes: PackageDataWrites;
 
   constructor(private readonly project: EngineProject, private readonly userData: UserPackageData, port: MessagePort, hub: Hub) {
+    this.writes = new PackageDataWrites(project, userData);
     const root = new Router();
     const page = new PageFetch(hub.port);
     const connections = new MessagePortConnections({ answer: (call) => this.answer(root, call) });
@@ -60,12 +63,14 @@ class EngineWorker {
     }
   }
 
-  /** What another program changed, which the page saw. */
-  hear(message: Extract<PageToWorker, { type: 'adopted' | 'file-event' | 'tell' }>): void {
+  /** What the page says of the project: another program's changes, mostly. */
+  hear(message: Extract<PageToWorker, { type: 'adopted' | 'file-event' | 'tell' | 'stored' }>): void {
     if (message.type === 'adopted') {
       this.project.adopt(message);
     } else if (message.type === 'file-event') {
       this.noteProjectFile(message.event);
+    } else if (message.type === 'stored') {
+      this.project.noteStored(message);
     } else {
       this.project.tellAll(message.path);
     }
@@ -84,7 +89,7 @@ class EngineWorker {
 
   private async answer(root: Router, call: RouteCall): Promise<RouteReply> {
     try {
-      return await this.userData.keep(await dispatch(root, call));
+      return await this.writes.answer(call, () => dispatch(root, call));
     } finally {
       // The page hears of a change after the answer to the request that made it.
       setTimeout(() => this.project.settle(), 0);

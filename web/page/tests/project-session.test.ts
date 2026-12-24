@@ -189,6 +189,23 @@ describe('a project open in a tab', () => {
     expect(stored).toBeGreaterThan(0);
   });
 
+  it('says that a change is stored only once it is, or why it is not', async () => {
+    tab = await Tab.inBrowser({ 'a.js': 'a' });
+    const { mirror } = tab.session;
+    const stored = `projects/${tab.session.id}`;
+    tab.write('a.js', 'b');
+    expect(await mirror.whyNotStored('a.js')).toBeNull();
+    expect(tab.disk.outside.tree()[`${stored}/a.js`]).toBe('b');
+    tab.disk.fails = (operation, path) => (path.endsWith('full.js') ? new DOMException('', 'QuotaExceededError') : null);
+    tab.write('full.js', 'x');
+    tab.write('a.js', 'c');
+    expect(await mirror.whyNotStored('full.js')).toContain('no room left');
+    expect(await mirror.whyNotStored('a.js')).toBeNull();
+    tab.session.stop();
+    tab.write('a.js', 'd');
+    expect(await mirror.whyNotStored('a.js')).toContain('another tab');
+  });
+
   it('gives the project up whole, and touches neither its files nor its drafts afterwards', async () => {
     tab = await Tab.inBrowser({ 'a.js': 'a' });
     const { drafts } = tab.session;

@@ -73,7 +73,7 @@ export class ProjectSession implements KeptProject {
     this.project = parts.project;
     this.files = parts.files;
     this.name = parts.project.name;
-    this.mirror = new ProjectMirror(parts.files, ProjectStore.rootOf(this.project.id), (path) => this.store?.distrust(path));
+    this.mirror = new ProjectMirror(parts.files, ProjectStore.rootOf(this.project.id), (path) => this.store?.distrust(path), (path) => this.whyNotStored(path));
     this.reminder = new DownloadReminder(parts.preferences);
     this.pictures = new ThumbnailTaker(async (picture) => {
       await parts.thumbnails.keep(this.project.id, picture);
@@ -290,6 +290,14 @@ export class ProjectSession implements KeptProject {
     const absPath = `${this.mirror.root}/${path}`;
     return waiting === 0 && blocked === null && !unsaved.some((file) => file.path === path)
       && this.files.stat(absPath)?.kind === 'file' && this.files.readText(absPath) === text;
+  }
+
+  private async whyNotStored(path: string): Promise<string | null> {
+    if (this.isOver) {
+      return 'the project was opened in another tab.';
+    }
+    const file = (await this.store.flush()).unsaved.find((unsaved) => unsaved.path === path);
+    return file ? KeepingWords.whyNotStored(file.reason, file.message) : null;
   }
 
   private changed(): void {

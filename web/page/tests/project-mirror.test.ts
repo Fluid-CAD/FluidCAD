@@ -34,7 +34,7 @@ class Pair {
     this.toEngine = [];
     this.toPage = [];
     this.engine = new MemoryFiles();
-    this.project = new EngineProject(structuredClone(this.mirror.copyFor((message) => this.toEngine.push(message))), this.engine, (message) => this.toPage.push(structuredClone(message)));
+    this.project = new EngineProject(structuredClone(this.mirror.copyFor((message) => this.toEngine.push(message))), this.engine, (message) => { this.toPage.push(structuredClone(message) as Extract<WorkerToPage, { type: 'changes' }>); });
     this.project.onFileEvent(({ type, path }) => this.events.push(`${type} ${path}`));
   }
 

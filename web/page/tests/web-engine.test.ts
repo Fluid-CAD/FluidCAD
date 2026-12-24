@@ -93,6 +93,13 @@ describe('the engine of a page with no server', () => {
     expect(stopped).toBe(0);
   });
 
+  it('hears when what it did is stored', async () => {
+    await engine.start();
+    const [worker] = FakeWorker.all;
+    worker.say({ type: 'is-stored', id: 7, path: 'a.js' });
+    await vi.waitFor(() => expect(worker.heard.at(-1)).toMatchObject({ type: 'stored', id: 7, why: null }));
+  });
+
   it('is started again when the page asks the engine to', async () => {
     await engine.start();
     FakeWorker.all[0].say({ type: 'restart' });

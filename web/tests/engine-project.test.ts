@@ -12,17 +12,19 @@ describe('the engine\'s copy of a project', () => {
   let project: EngineProject;
   let told: { changes: FileChange[]; heard: number }[];
   let events: string[];
+  let asked: { id: number; path: string }[];
 
   beforeEach(() => {
     files = new MemoryFiles();
     installPlatform({ ...nodePlatform, files });
     told = [];
     events = [];
+    asked = [];
     project = new EngineProject({
       root: ROOT,
       files: { 'a.part.js': { content: 'a', mtimeMs: 1000 }, 'parts/b.part.js': { content: 'b' }, 'parts/c.js': { content: 'c' } },
       directories: ['parts', 'empty'],
-    }, files, ({ changes, heard }) => told.push({ changes, heard }));
+    }, files, (message) => (message.type === 'changes' ? told.push({ changes: message.changes, heard: message.heard }) : asked.push(message)));
     project.onFileEvent(({ type, path }) => events.push(`${type} ${path}`));
   });
 
@@ -84,6 +86,14 @@ describe('the engine\'s copy of a project', () => {
     expect(files.readText(`${ROOT}/a.part.js`)).toBe('mine');
     project.adopt({ type: 'adopted', heard: 1, adopted: { path: 'a.part.js', now: { content: 'theirs, chosen' } } });
     expect(files.readText(`${ROOT}/a.part.js`)).toBe('theirs, chosen');
+  });
+
+  it('hears whether a file is stored from the page, each question its own answer', async () => {
+    const answers = ['a.part.js', 'parts/c.js'].map((path) => project.whyNotStored(path));
+    expect(asked.map(({ path }) => path)).toEqual(['a.part.js', 'parts/c.js']);
+    project.noteStored({ type: 'stored', id: asked[1].id, why: 'it is read-only.' });
+    project.noteStored({ type: 'stored', id: asked[0].id, why: null });
+    expect(await Promise.all(answers)).toEqual([null, 'it is read-only.']);
   });
 
   it('tells a whole folder again when asked', () => {

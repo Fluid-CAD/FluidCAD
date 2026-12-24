@@ -22,6 +22,8 @@ export class ProjectMirror {
     readonly root: string,
     /** A change of the engine's to `path` crossed one another program made. */
     private readonly onCrossed: (path: string) => void = () => {},
+    /** Resolves once the file at `path` is stored as it is now, or with why it could not be, for the user. */
+    readonly whyNotStored: (path: string) => Promise<string | null> = async () => null,
   ) {}
 
   /** The project as it is now, for an engine that is reached by `toEngine` from here on. */

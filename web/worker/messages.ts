@@ -26,10 +26,10 @@ export interface Adopted {
 
 /**
  * The page has the project's files, and stores them; the engine works on a
- * copy. Each tells the other at once of what changes, and nothing waits for
- * an answer. So two changes of one file can cross on their way: a message
- * about files carries how many of the other side's were heard by then, by
- * which the receiver knows.
+ * copy. Each tells the other at once of what changes, and goes on. So two
+ * changes of one file can cross on their way: a message about files carries
+ * how many of the other side's were heard by then, by which the receiver
+ * knows.
  */
 export type PageToWorker =
   /** The first message, and sent once: the engine works on `project` from then on, answers at `port`, and asks for what is on the hub at the hub's. */
@@ -40,6 +40,8 @@ export type PageToWorker =
   | { type: 'file-event'; event: ProjectFileEvent }
   /** Asks for what is at `path`, all of it, as `changes`. */
   | { type: 'tell'; path: string }
+  /** To `is-stored`: why it is not, for the user, or null when it is. */
+  | { type: 'stored'; id: number; why: string | null }
   /** The worker is about to be ended. */
   | { type: 'end' };
 
@@ -52,6 +54,8 @@ export type WorkerToPage =
   | { type: 'failed'; error: string }
   /** The engine changed the project, in this order. Sent as it does, also in the middle of a render. */
   | { type: 'changes'; changes: FileChange[]; heard: number }
+  /** Asks for a `stored` once what the engine last did at `path` is stored, or cannot be. */
+  | { type: 'is-stored'; id: number; path: string }
   /** The page asked the engine to be started again. */
   | { type: 'restart' }
   /** Nothing is left running: the worker can be ended. */

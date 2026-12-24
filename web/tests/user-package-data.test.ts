@@ -13,6 +13,10 @@ function save(files: MemoryFiles, name: string, text: string): void {
 }
 
 const REPLY: RouteReply = { status: 200, headers: {}, body: null };
+const after = (work: () => void) => async () => {
+  work();
+  return REPLY;
+};
 
 /** Tabs of one browser: what one says, the others hear. */
 class Tabs {
@@ -48,11 +52,11 @@ describe('what packages keep for the user', () => {
 
   it('is there at once when the engine starts again, and stays in the database alone', async () => {
     const first = await open();
-    save(first.files, '@acme/nest/rates/oak.json', '9');
-    save(first.files, '@acme/nest/old.json', 'x');
-    expect(await first.data.keep(REPLY)).toBe(REPLY);
-    first.files.removeFile('/user/data/@acme/nest/old.json');
-    await first.data.keep(REPLY);
+    expect(await first.data.keep(after(() => {
+      save(first.files, '@acme/nest/rates/oak.json', '9');
+      save(first.files, '@acme/nest/old.json', 'x');
+    }))).toBe(REPLY);
+    await first.data.keep(after(() => first.files.removeFile('/user/data/@acme/nest/old.json')));
 
     const again = await open();
     expect(again.files.readText('/user/data/@acme/nest/rates/oak.json')).toBe('9');
@@ -62,29 +66,68 @@ describe('what packages keep for the user', () => {
 
   it('reaches the other tabs, and tells of the packages asked about', async () => {
     const [one, other] = [await open(), await open()];
-    save(one.files, '@acme/nest/a.json', '1');
-    save(one.files, '@acme/unwatched/a.json', '1');
-    await one.data.keep(REPLY);
+    await one.data.keep(after(() => {
+      save(one.files, '@acme/nest/a.json', '1');
+      save(one.files, '@acme/unwatched/a.json', '1');
+    }));
     await expect.poll(() => other.told).toEqual([{ package: '@acme/nest', scope: 'user', paths: ['a.json'] }]);
     expect(other.files.readText('/user/data/@acme/nest/a.json')).toBe('1');
     await expect.poll(() => one.told).toEqual(other.told);
     // It is not taken for a change of the other's own.
     table.update = async () => { throw new Error('written again'); };
-    expect(await other.data.keep(REPLY)).toBe(REPLY);
+    expect(await other.data.keep(after(() => {}))).toBe(REPLY);
   });
 
   it('is refused, and as it was, when the browser does not keep it', async () => {
     const { files, data } = await open();
-    save(files, '@acme/nest/a.json', '1');
-    await data.keep(REPLY);
+    await data.keep(after(() => save(files, '@acme/nest/a.json', '1')));
     table.update = async () => { throw new DOMException('full', 'QuotaExceededError'); };
-    save(files, '@acme/nest/a.json', '2');
-    save(files, '@acme/nest/b.json', '2');
-    const reply = await data.keep(REPLY);
+    const reply = await data.keep(after(() => {
+      save(files, '@acme/nest/a.json', '2');
+      save(files, '@acme/nest/b.json', '2');
+    }));
     expect(reply.status).toBe(507);
     expect(JSON.parse(reply.body as string).error).toBe('This browser has no room left for the file, so it was not kept.');
     expect(files.readText('/user/data/@acme/nest/a.json')).toBe('1');
     expect(files.exists('/user/data/@acme/nest/b.json')).toBe(false);
+  });
+
+  it('answers a request only for its own change, when the one before it is still being kept', async () => {
+    const { files, data } = await open();
+    const { update } = MemoryTable.prototype;
+    const going: ((error?: Error) => void)[] = [];
+    table.update = async (...change) => {
+      await new Promise<void>((resolve, reject) => going.push((error) => (error ? reject(error) : resolve())));
+      return update.apply(table, change as never) as never;
+    };
+    const answered: string[] = [];
+    const write = (name: string, text: string) => data.keep(after(() => save(files, `@acme/nest/${name}`, text))).then(({ status }) => answered.push(`${name} ${status}`));
+    const both = Promise.all([write('a.json', '1'), write('b.json', '1')]);
+    await expect.poll(() => going.length).toBe(1);
+    expect(answered).toEqual([]);
+    going[0](new DOMException('full', 'QuotaExceededError'));
+    await expect.poll(() => going.length).toBe(2);
+    expect(answered).toEqual(['a.json 507']);
+    going[1]();
+    await both;
+    expect(answered).toEqual(['a.json 507', 'b.json 200']);
+    expect((await table.all()).map(({ id }) => id)).toEqual(['@acme/nest/b.json']);
+    expect(files.list('/user/data/@acme/nest').map(({ name }) => name)).toEqual(['b.json']);
+  });
+
+  it('goes on after a request that failed altogether', async () => {
+    const { files, data } = await open();
+    await expect(data.keep(async () => { throw new Error('no'); })).rejects.toThrow('no');
+    expect(await data.keep(after(() => save(files, '@acme/nest/a.json', '1')))).toBe(REPLY);
+  });
+
+  it('has the last of two tabs\' changes to one file in both, when they were made at once', async () => {
+    const [one, other] = [await open(), await open()];
+    await Promise.all([one, other].map(({ files, data }, index) => data.keep(after(() => save(files, '@acme/nest/a.json', `${index}`)))));
+    const [{ bytes }] = await table.all();
+    for (const { files } of [one, other]) {
+      await expect.poll(() => files.readText('/user/data/@acme/nest/a.json')).toBe(new TextDecoder().decode(bytes));
+    }
   });
 
   it('is nothing where the browser keeps nothing', async () => {

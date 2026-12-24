@@ -6,7 +6,7 @@ import { toProjectRelative } from '../../server/src/files/project-paths.ts';
 import { Crossings } from './crossings.ts';
 import type { Adopted, PageToWorker, ProjectCopy, WorkerToPage } from './messages.ts';
 
-type Tell = (message: Extract<WorkerToPage, { type: 'changes' }>) => void;
+type Tell = (message: Extract<WorkerToPage, { type: 'changes' | 'is-stored' }>) => void;
 
 /**
  * The engine's copy of the project. The page has the one that is stored, so
@@ -21,6 +21,9 @@ export class EngineProject {
   private readonly detach: () => void;
   private listener: (event: ProjectFileEvent) => void = () => {};
   private hasChanged = false;
+  /** Who waits for the page to say that something is stored. */
+  private readonly asked = new Map<number, (why: string | null) => void>();
+  private lastAsked = 0;
   /** The time of each file as last told to {@link listener}: `MemoryFiles` never gives two changes the same. */
   private times: Map<string, number>;
 
@@ -82,6 +85,20 @@ export class EngineProject {
       this.send([{ kind: 'make-directory', path: absPath }]);
       this.files.list(absPath).forEach(({ name }) => this.tellAll(`${path}/${name}`));
     }
+  }
+
+  /** Resolves once the page has stored what the engine last did at `path`, a file, or with why it could not, for the user. */
+  whyNotStored(path: string): Promise<string | null> {
+    return new Promise((resolve) => {
+      const id = ++this.lastAsked;
+      this.asked.set(id, resolve);
+      this.tell({ type: 'is-stored', id, path });
+    });
+  }
+
+  noteStored({ id, why }: Extract<PageToWorker, { type: 'stored' }>): void {
+    this.asked.get(id)?.(why);
+    this.asked.delete(id);
   }
 
   close(): void {

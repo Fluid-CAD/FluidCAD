@@ -52,6 +52,9 @@ export class EngineWorker {
         case 'changes':
           project.follow(data);
           break;
+        case 'is-stored':
+          void project.whyNotStored(data.path).then((why) => this.send({ type: 'stored', id: data.id, why }));
+          break;
         case 'restart':
           events.onRestart();
           break;

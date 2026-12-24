@@ -401,6 +401,7 @@ picture.src = url;
 - A file holds at most 8 MB, and a folder at most 64 MB and 2,000 files. A write past a limit is refused (`failed`), and the message says which limit.
 - The page hears `files-changed` with `{ scope, paths }` when files of a folder change on disk by anything but its own writes: another window, a `git pull`, another project using the `user` folder.
 - `data/` is not packed: a package ships no data.
+- A write resolves once the file is kept, and is refused (`failed`) when it could not be, with the reason in the message. In the browser version that can take a moment longer.
 - In the browser version, the `user` folder is kept by the browser, for every project opened there. Another browser or profile has its own, and clearing the site's data deletes it.
 
 Use `state` for what nobody minds losing, such as a folded section or the last tab: it stays in the app on this computer, and goes with the app's storage. Use files for what the user would miss: saved work, settings they typed, anything to commit or share.

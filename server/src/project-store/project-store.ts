@@ -393,7 +393,11 @@ export class ProjectStore {
 
   private storeTree(to: string, { files, directories }: Tree, after: (inside: string) => string[] = () => []): void {
     directories.forEach((inside) => this.storeDirectory(to + inside, after(inside)));
-    StorePath.inWriteOrder(files.keys()).forEach((inside) => this.store(to + inside, files.get(inside), after(inside)));
+    for (const inside of StorePath.inWriteOrder(files.keys())) {
+      // Several are stored at once, and one may fail: what says that a package is installed waits for the rest of it.
+      const rest = StorePath.isPackageMark(inside) ? [...files.keys()].filter((file) => file !== inside && StorePath.isIn(StorePath.parentOf(inside), file)) : [];
+      this.store(to + inside, files.get(inside), [...after(inside), ...rest.map((file) => to + file)]);
+    }
   }
 
   private store(path: string, bytes: Uint8Array, after: string[] = []): void {

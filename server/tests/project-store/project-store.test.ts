@@ -461,6 +461,24 @@ describe('a tab that ends in the middle', () => {
     expect(closes.at(-1)).toBe('close manifest.json');
     expect(removals[0]).toBe('remove manifest.json');
   });
+
+  it('of putting a package in place marks it as installed only once every file of it is stored, one that fails or is large too', async () => {
+    const disk = new FakeDisk();
+    disk.fails = (operation, path) => (operation === 'close' && path.endsWith('large.js') ? refusal('QuotaExceededError') : null);
+    const { files, store, at } = await openStored(disk);
+    files.makeDirectory(at('packages/.tmp/0-x/tree'));
+    for (const file of ['large.js', 'manifest.json', 'small.js']) {
+      files.write(at(`packages/.tmp/0-x/tree/${file}`), file);
+    }
+    files.makeDirectory(at('packages/@acme/kit'));
+    files.move(at('packages/.tmp/0-x/tree'), at('packages/@acme/kit/1.0.0'));
+    await store.flush();
+    expect(disk.outside.tree()).toEqual({ 'packages/@acme/kit/1.0.0/small.js': 'small.js' });
+    disk.fails = () => null;
+    await store.retry();
+    expect(Object.keys(disk.outside.tree()).sort()).toEqual(['large.js', 'manifest.json', 'small.js'].map((file) => `packages/@acme/kit/1.0.0/${file}`));
+    expect(store.state.status).toBe('saved');
+  });
 });
 
 describe('what another program does', () => {

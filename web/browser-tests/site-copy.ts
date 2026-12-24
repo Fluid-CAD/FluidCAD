@@ -30,6 +30,8 @@ export class SiteCopy implements Site {
   private front: http.Server | null = null;
   private port = 0;
   private readonly sockets = new Set<Socket>();
+  /** How often the start page was made anew. */
+  private starts = 0;
 
   private constructor(private readonly folder: string, private readonly behind: { url: string; close(): Promise<void> }) {}
 
@@ -98,11 +100,22 @@ export class SiteCopy implements Site {
   /** Which versions the site has, for its start page and for who asks. */
   know(versions: string[]): void {
     this.rewrite(this.folder, (text) => text.replace(/\[(["`])\d+\.\d+\.\d+\1(,\1\d+\.\d+\.\d+\1)*\]/g, JSON.stringify(versions)), ['assets', '']);
+    this.renameStart();
     const folders = versions.map(EngineVersions.folderOf);
     const rules = fs.readFileSync(path.join(this.folder, EngineVersions.folderOf(EngineBuild.version), SiteHeaders.VERSION_FILE), 'utf8');
     fs.writeFileSync(path.join(this.folder, SiteHeaders.FILE), SiteHeaders.file('/', Object.fromEntries(folders.map((folder) => [folder, rules]))));
     const all = fs.readdirSync(this.folder).filter((name) => EngineVersions.versionOf(name) !== null);
     ServiceWorkerBuild.list(this.folder, [SERVICE_WORKER, SiteHeaders.FILE, ...all.map((folder) => `${folder}/`)]);
+  }
+
+  /** Its code has another name when it is other code, as from a build: a browser asks for the same one no second time. */
+  private renameStart(): void {
+    const page = path.join(this.folder, 'index.html');
+    const text = fs.readFileSync(page, 'utf8');
+    const [, name] = /assets\/(web-start-[^"]+)\.js/.exec(text)!;
+    const renamed = `${name.replace(/~\d+$/, '')}~${++this.starts}`;
+    fs.renameSync(path.join(this.folder, `assets/${name}.js`), path.join(this.folder, `assets/${renamed}.js`));
+    this.rewrite(this.folder, (code) => code.replaceAll(`${name}.js`, `${renamed}.js`), ['assets', '']);
   }
 
   private rewrite(folder: string, change: (text: string) => string, inside = ['', 'assets', 'engine']): void {

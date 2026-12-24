@@ -108,6 +108,11 @@ export class SiteCopy implements Site {
     ServiceWorkerBuild.list(this.folder, [SERVICE_WORKER, SiteHeaders.FILE, ...all.map((folder) => `${folder}/`)]);
   }
 
+  /** As a build with `--no-service-worker` leaves the site. */
+  async switchOff(): Promise<void> {
+    await ServiceWorkerBuild.write(this.folder, true);
+  }
+
   /** Its code has another name when it is other code, as from a build: a browser asks for the same one no second time. */
   private renameStart(): void {
     const page = path.join(this.folder, 'index.html');

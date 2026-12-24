@@ -135,4 +135,19 @@ describe(`the site without a network in ${BROWSER}`, () => {
     await page.getByRole('region', { name: /projects/i }).waitFor();
     await site.up();
   }, 120_000);
+
+  // The last one: the site stays without from here on.
+  it('is rid of its service worker, and of all it kept, at the first visit after the site has it off', async () => {
+    await newContext();
+    const page = await context.newPage();
+    await page.goto(site.url);
+    await expect.poll(() => whole(page), LONG).toEqual(['']);
+    await site.switchOff();
+    await page.goto(site.url);
+    const left = () => page.evaluate(async () => [(await navigator.serviceWorker.getRegistrations()).length, (await caches.keys()).length]);
+    await expect.poll(left, LONG).toEqual([0, 0]);
+    await page.reload();
+    await page.getByRole('region', { name: /projects/i }).waitFor();
+    expect(await page.evaluate(() => [navigator.serviceWorker.controller, crossOriginIsolated])).toEqual([null, true]);
+  }, 120_000);
 });

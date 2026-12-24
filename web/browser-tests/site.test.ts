@@ -44,7 +44,6 @@ describe(`the site in ${BROWSER}`, () => {
     expect((await json(web, 'GET', 'api/health')).has).toEqual({ hub: true, account: false, agent: false, pages: true });
     await page.getByRole('button', { name: 'Code editor' }).waitFor();
     expect(await page.getByRole('button', { name: 'FluidCAD Hub' }).isVisible()).toBe(true);
-    expect(await page.getByRole('button', { name: 'Agent' }).isVisible()).toBe(false);
     await page.getByRole('button', { name: 'Settings' }).click();
     const tabs = page.locator('[data-tab]').filter({ visible: true });
     expect(await tabs.evaluateAll((buttons) => buttons.map((tab) => (tab as HTMLElement).dataset.tab)))

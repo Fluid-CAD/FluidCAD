@@ -25,7 +25,7 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 /** Away for so long, the user comes back for another visit. */
 const VISIT_ENDS_MS = 30 * MINUTE;
-const SEND_EVERY_MS = 20_000;
+const SEND_EVERY_MS = 10_000;
 /** What one visit may report: far more than most do, and too little for a few to use up what the collector takes in a month. */
 const MOST_PER_VISIT = 300;
 
@@ -139,6 +139,8 @@ export class UsageReporter {
       this.waiting = [];
     }
     this.enter(before);
+    // Not every browser lets a page that closes say so (`web/service-worker/main.ts`): what was sent before is what is known then.
+    this.send();
     setInterval(() => this.send(), SEND_EVERY_MS);
   }
 

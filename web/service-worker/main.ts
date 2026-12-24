@@ -30,7 +30,14 @@ async function hear(message: ToServiceWorker): Promise<unknown> {
 }
 
 // Whatever an older one served, it served from the same copies: nothing waits for its pages to close.
-scope.addEventListener('install', () => void scope.skipWaiting());
+scope.addEventListener('install', (event) => {
+  void scope.skipWaiting();
+  // What is sent is never ours to answer. Told so beforehand, the browser does
+  // not put it to us: if it did, what a page sends as it closes would be
+  // dropped along with the page. Not every browser can be told.
+  const { addRoutes } = event as { addRoutes?: (rule: object) => Promise<void> };
+  event.waitUntil(addRoutes?.call(event, { condition: { requestMethod: 'POST' }, source: 'network' }).catch(() => {}) ?? Promise.resolve());
+});
 scope.addEventListener('activate', (event) => event.waitUntil(Promise.all([scope.clients.claim(), copies.dropOld()])));
 scope.addEventListener('fetch', (event) => {
   const answer = copies.answer(event.request);

@@ -117,7 +117,8 @@ describe('the reporter of what the app is used for', () => {
     again.toolUsed('part:extrude', 1, 0);
     await leave();
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(sent).toEqual([]);
+    // Said before it was switched off.
+    expect(sent.map(({ event }) => event)).toEqual(['visit started']);
   });
 
   it('tells the user once, asks nothing, and says nothing of it to who switched it off', async () => {

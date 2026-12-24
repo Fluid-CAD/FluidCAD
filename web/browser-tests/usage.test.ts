@@ -67,7 +67,11 @@ describe.skipIf(BROWSER === 'webkit')(`the reports on the use of the app in ${BR
     await page.locator('canvas').first().waitFor();
     expect(await note().count()).toBe(0);
     // The file ends in a sketch, and opens in it.
-    await tab.button('Finish sketch').click();
+    // Firefox may miss a click this soon after the project is there.
+    await expect.poll(async () => {
+      await tab.button('Finish sketch').click({ timeout: 1000 }).catch(() => {});
+      return tab.button('Revolve a sketch around an axis').isVisible();
+    }, { ...POLL, interval: 1000 }).toBe(true);
     await tab.button('Revolve a sketch around an axis').click();
     // No sooner than a hand would.
     await tab.button('Apply').waitFor();
@@ -91,6 +95,22 @@ describe.skipIf(BROWSER === 'webkit')(`the reports on the use of the app in ${BR
       expect(all).not.toMatch(secret instanceof RegExp ? secret : new RegExp(secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'));
     }
     expect(tab.web.troubles).toEqual([]);
+  });
+
+  // Which stands between the page and the network, and lets go of what a page asks for as it closes.
+  it('arrive from a page that is left while the service worker is there', async () => {
+    const worked = await browser.newContext({ ...WebPage.CONTEXT, serviceWorkers: 'allow' });
+    try {
+      const page = await worked.newPage();
+      await page.goto(site.url);
+      await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+      await page.locator('[data-usage-note]').waitFor();
+      bodies = [];
+      await page.goto(new URL('/privacy/', site.url).href);
+      await expect.poll(() => reports().map(({ event }) => event), POLL).toContain('page left');
+    } finally {
+      await worked.close();
+    }
   });
 
   it('end when the user switches them off', async () => {

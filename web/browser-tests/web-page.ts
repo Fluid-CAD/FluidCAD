@@ -22,14 +22,19 @@ export class WebPage implements Engine {
   static async open(browser: Browser, url: string, project?: { name: string; files: Files }, hub = NO_HUB): Promise<WebPage> {
     const context = await browser.newContext(WebPage.CONTEXT);
     if (project) {
-      await context.addInitScript(({ name, texts, binaries }) => {
-        const files: Record<string, { content: string | Uint8Array }> = {};
-        texts.forEach(([path, content]) => { files[path] = { content }; });
-        binaries.forEach(([path, base64]) => { files[path] = { content: Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0)) }; });
-        window.fluidcadProject = { name, files };
-      }, WebPage.sendable(project));
+      await WebPage.give(context, project);
     }
     return WebPage.visit(context, url, hub);
+  }
+
+  /** Has the editor open `project` in every tab of `context`. */
+  static async give(context: BrowserContext, project: { name: string; files: Files }): Promise<void> {
+    await context.addInitScript(({ name, texts, binaries }) => {
+      const files: Record<string, { content: string | Uint8Array }> = {};
+      texts.forEach(([path, content]) => { files[path] = { content }; });
+      binaries.forEach(([path, base64]) => { files[path] = { content: Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0)) }; });
+      window.fluidcadProject = { name, files };
+    }, WebPage.sendable(project));
   }
 
   /** `project` as a script can be given it: bytes only as text. */

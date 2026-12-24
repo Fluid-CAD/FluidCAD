@@ -153,4 +153,39 @@ PLACES.forEach(({ name, isHere, make }) => describe.skipIf(!isHere)(`what a work
     expect(await after.evaluate('window.mark ?? null')).toBe('typed');
     expect((await json(tab.web, 'GET', 'api/health')).ok).toBe(true);
   });
+
+  it('is told as not kept when the engine is ended before it is', async () => {
+    const frame = await bench();
+    await hinder('slow.json', { ms: 6_000 });
+    const pending = write(frame, 'project', 'jobs/slow.json', '{}');
+    await tab.page.waitForTimeout(500);
+    const from = await tab.web.told();
+    await tab.page.locator('[data-ref="project"]').click();
+    await tab.button('Restart engine').click();
+    expect(await pending).not.toBe('kept');
+    await tab.settled(from);
+  });
+
+  it('is told as not kept when the user stops an engine that hangs, and lets the next one wait', async () => {
+    const frame = await bench();
+    const model = await tab.read('plate.part.js');
+    expect((await tab.web.ask('POST', 'api/files/write', { path: 'plate.part.js', content: `${model}\nfor (let n = 1; n > 0;) { n = n % 7 + 1; }\n` })).status).toBe(200);
+    // Its answer comes after the render, and so never.
+    void tab.web.ask('POST', 'api/files/open', { path: 'plate.part.js' }).catch(() => {});
+    const notice = tab.page.locator('#fluidcad-engine-notice');
+    await tab.page.waitForTimeout(1_000);
+    const pending = write(frame, 'project', 'jobs/hung.json', '{}');
+    await notice.getByRole('button', { name: 'Stop' }).click({ timeout: 40_000 });
+    expect(await pending).not.toBe('kept');
+    await notice.getByText('The engine was stopped').waitFor();
+    const next = await bench();
+    await expect.poll(() => write(next, 'project', 'jobs/by-itself.json', '{}'), POLL).toBe('kept');
+    await tab.page.waitForTimeout(1_000);
+    expect(await notice.getByText('The engine was stopped').isVisible()).toBe(true);
+    const from = await tab.web.told();
+    // A model changed that is not the one it would render first: the engine goes on.
+    expect((await tab.web.ask('POST', 'api/files/write', { path: 'plate.part.js', content: model })).status).toBe(200);
+    await expect.poll(async () => (await tab.web.messages(from)).map(({ type }) => type), { timeout: 60_000 }).toContain('scene-rendered');
+    expect(await notice.isVisible()).toBe(false);
+  });
 }));

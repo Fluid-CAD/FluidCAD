@@ -103,7 +103,13 @@ export class WebPage implements Engine {
         this.troubles.push(`${response.status()} for ${response.url()}`);
       }
     });
-    this.page.on('pageerror', (error) => this.troubles.push(`not caught: ${error.stack ?? error.message}`));
+    this.page.on('pageerror', (error) => {
+      // Playwright's WebKit tells of a fetch another site refused as if nobody had caught it, with the address cut in two at its `//`.
+      const told = `${error.name}:${error.message}`;
+      if (!told.startsWith(`Fetch API cannot load ${this.hub.replace('//', '/')}/`)) {
+        this.troubles.push(`not caught: ${error.stack || told}`);
+      }
+    });
     this.page.on('console', (message) => {
       if (/Content.Security.Policy|Refused to/i.test(message.text())) {
         this.troubles.push(message.text());

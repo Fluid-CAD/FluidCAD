@@ -5,6 +5,7 @@ import { viewerSettings } from '../src/scene/viewer-settings';
 import { editorPrefs } from '../src/editor/editor-prefs';
 import { newProjectDefaults } from '../src/ui/settings/new-project-defaults';
 import { engineSettings } from '../src/ui/settings/engine-settings';
+import { setKeptProject, type KeptProject } from '../src/project/kept-project';
 import type { UserPreferences } from '../src/api';
 
 // The Settings dialog: a gear-opened modal with one vertical tab per area.
@@ -267,5 +268,31 @@ describe('SettingsModal', () => {
     expect(workers.value).toBe('3');
     expect(dotVisible(overlay, 'advanced')).toBe(false);
     expect(advanced.textContent).toContain('Every setting is back to its default.');
+  });
+});
+
+describe('the switch for the analytics', () => {
+  const usageSwitch = (overlay: HTMLElement) => panel(overlay, 'advanced').querySelector<HTMLInputElement>('input[type="checkbox"]');
+
+  afterEach(() => setKeptProject(null as unknown as KeptProject, null as never));
+
+  it('is not there where nothing is counted', () => {
+    expect(usageSwitch(mount().overlay)).toBeNull();
+  });
+
+  it('acts on Save, and is no setting of the engine', () => {
+    const usage = { shares: true, share: vi.fn((isShared: boolean) => { usage.shares = isShared; }) };
+    setKeptProject({} as KeptProject, { restartEngine: async () => {}, privacy: '', usage });
+    const { modal, overlay, savePreference } = mount();
+    modal.show();
+    const input = usageSwitch(overlay)!;
+    expect(input.checked).toBe(true);
+    input.click();
+    expect([dotVisible(overlay, 'advanced'), usage.shares]).toEqual([true, true]);
+    saveButton(overlay).click();
+    expect(usage.share).toHaveBeenCalledExactlyOnceWith(false);
+    expect(savePreference).not.toHaveBeenCalled();
+    modal.show();
+    expect(input.checked).toBe(false);
   });
 });

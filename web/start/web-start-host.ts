@@ -56,7 +56,12 @@ export interface WebStartParts {
   /** Hands the user a file. */
   save(file: Blob, name: string): void;
   persistence: Pick<StorageManager, 'persist' | 'persisted'>;
+  /** The page leaves for a project, which it had from there. */
+  opened(origin: ProjectOrigin): void;
 }
+
+/** How the user came by a project they open; `sample` is the id of one of ours. */
+export type ProjectOrigin = { from: 'recent' | 'new' | 'folder' | 'zip' } | { from: 'sample'; sample: string };
 
 /** A project, wherever it is kept, as far as opening it goes. */
 interface Openable {
@@ -306,12 +311,12 @@ export class WebStartHost implements StartScreenHost {
     };
   }
 
-  async open(id: string): Promise<void> {
+  async open(id: string, origin: ProjectOrigin = { from: 'recent' }): Promise<void> {
     const picked = await this.pickedRecord(id);
-    await (picked ? this.openPicked(picked) : this.openIn(await this.storedOpenable(id)));
+    await (picked ? this.openPicked(picked, origin) : this.openIn(await this.storedOpenable(id), origin));
   }
 
-  private async openPicked(record: PickedFolderRecord): Promise<void> {
+  private async openPicked(record: PickedFolderRecord, origin: ProjectOrigin): Promise<void> {
     const { id, name, handle } = record;
     await this.allow(record);
     if (!await this.worded(name, () => new ProjectFolder(handle).isThere())) {
@@ -321,7 +326,7 @@ export class WebStartHost implements StartScreenHost {
       this.changed();
       return;
     }
-    await this.openIn(WebStartHost.pickedOpenable(record));
+    await this.openIn(WebStartHost.pickedOpenable(record), origin);
   }
 
   /** The project with this id, wherever it is; a browser that has to ask the user for its folder does so now. */
@@ -372,7 +377,7 @@ export class WebStartHost implements StartScreenHost {
   }
 
   /** Goes to the editor of the version the project is pinned to, pinning one that has no pin as every launcher does. */
-  private async openIn(project: Openable): Promise<void> {
+  private async openIn(project: Openable, origin: ProjectOrigin): Promise<void> {
     const { name } = project;
     const version = await this.worded(name, async () => {
       const config = await readConfigFile((path) => project.read(path));
@@ -394,6 +399,7 @@ export class WebStartHost implements StartScreenHost {
     if (version !== null) {
       await this.parts.preferences.set('project-pins', { ...await this.seenPins(), [project.id]: version });
       this.show(name, { step: 'starting', version, source: 'builtin' });
+      this.parts.opened(origin);
       this.parts.go(EngineVersions.addressOf(version, project.id));
     }
   }
@@ -439,7 +445,7 @@ export class WebStartHost implements StartScreenHost {
     if (kind !== 'project') {
       throw Words.notAProjectFolder(handle.name, kind === 'empty');
     }
-    await this.rememberAndOpen(handle);
+    await this.rememberAndOpen(handle, { from: 'folder' });
   }
 
   /** New Project, where there is a folder picker. */
@@ -461,7 +467,7 @@ export class WebStartHost implements StartScreenHost {
       const contents = await this.scaffold();
       await this.worded(handle.name, () => this.alone(handle, () => folder.fill(contents)));
     }
-    await this.rememberAndOpen(handle);
+    await this.rememberAndOpen(handle, { from: kind === 'project' ? 'folder' : 'new' });
   }
 
   /** New Project in the browser's own storage. */
@@ -469,7 +475,7 @@ export class WebStartHost implements StartScreenHost {
     const contents = await this.scaffold();
     const { id } = await this.worded(name, () => this.stored.create(name, contents));
     this.changed();
-    await this.open(id);
+    await this.open(id, { from: 'new' });
   }
 
   /** Opens the copy the user has of the sample, and makes one when they have none, or deleted it. */
@@ -495,7 +501,7 @@ export class WebStartHost implements StartScreenHost {
       if (!signal.aborted) {
         // The page is as before should the project not open: it is among the others.
         this.tellState({ phase: 'home' });
-        await this.open(copy);
+        await this.open(copy, { from: 'sample', sample: id });
       }
     } catch (error) {
       if (!signal.aborted) {
@@ -534,7 +540,7 @@ export class WebStartHost implements StartScreenHost {
     this.changed();
     // The page is as before should the project not open: it is among the others.
     this.tellState({ phase: 'home' });
-    await this.open(id);
+    await this.open(id, { from: 'zip' });
   }
 
   private async unpackToFolder(name: string, file: File, signal: AbortSignal): Promise<void> {
@@ -553,7 +559,7 @@ export class WebStartHost implements StartScreenHost {
       onWritten: (written, total) => !signal.aborted && this.show(name, { step: 'unpacking', written, total }),
     })));
     this.tellState({ phase: 'home' });
-    await this.rememberAndOpen(handle);
+    await this.rememberAndOpen(handle, { from: 'zip' });
   }
 
   private async download(id: string): Promise<void> {
@@ -570,10 +576,10 @@ export class WebStartHost implements StartScreenHost {
     this.changed();
   }
 
-  private async rememberAndOpen(handle: FileSystemDirectoryHandle): Promise<void> {
+  private async rememberAndOpen(handle: FileSystemDirectoryHandle, origin: ProjectOrigin): Promise<void> {
     const record = await this.worded(handle.name, () => this.parts.folders.remember(handle));
     this.changed();
-    await this.openPicked(record);
+    await this.openPicked(record, origin);
   }
 
   /** Writes to a folder that may be known, and then be open in another tab. */

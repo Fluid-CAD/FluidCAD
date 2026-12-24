@@ -35,7 +35,7 @@ describe('the site served with another hub', () => {
   it('names it in the editor\'s page and in the policy of that page, in the usual one\'s place', async () => {
     const { text, policy } = await get('v0.3.0/');
     expect(text).toBe(`<meta name="fluidcad-hub" content="${OTHER}">`);
-    expect(policy).toContain(`; connect-src 'self' ${OTHER};`);
+    expect(policy).toContain(`; connect-src 'self' ${OTHER} ${SiteHeaders.USAGE};`);
     expect(policy).not.toContain(SiteHeaders.HUB);
   });
 

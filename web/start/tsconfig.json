@@ -17,6 +17,7 @@
   },
   "include": [
     "**/*.ts", "../service-worker/site-files.ts", "../samples/catalog.ts",
+    "../usage/usage-address.ts", "../usage/usage-collector.ts", "../usage/usage-note.ts", "../usage/usage-reporter.ts",
     "../../launcher/src/file-kind.ts", "../../launcher/src/projects/folder-kind.ts",
     "../../ui/src/start/*.ts", "../../ui/src/helpers/sanitize-html.ts", "../../ui/src/vite-env.d.ts",
     "../../server/tests/fixtures/fake-directory.ts", "../../server/tests/fixtures/memory-table.ts",

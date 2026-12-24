@@ -5,6 +5,9 @@ import { ProjectThumbnails } from '../../server/src/project-store/project-thumbn
 import { StorageUnavailableError, StoredProjects } from '../../server/src/project-store/stored-projects.ts';
 import { StartScreen } from '../../ui/src/start/start-screen';
 import { SampleAddresses } from '../samples/catalog.ts';
+import { UsageCollector } from '../usage/usage-collector.ts';
+import { UsageNote } from '../usage/usage-note.ts';
+import { UsageReporter } from '../usage/usage-reporter.ts';
 import { EarlyTheme } from './early-theme.ts';
 import { EngineVersions } from './engine-versions.ts';
 import { OfflineCopy } from './offline-copy.ts';
@@ -31,13 +34,16 @@ async function boot(): Promise<void> {
     }
     throw error;
   });
+  const preferences = new AppPreferences();
+  const versions = new EngineVersions(FLUIDCAD_VERSIONS);
+  const usage = UsageReporter.start('start', preferences, UsageCollector.ofPage(versions.latest));
   const host = new WebStartHost({
     stored,
     folders: showDirectoryPicker ? new PickedFolders() : null,
     thumbnails: new ProjectThumbnails(),
     drafts: new ProjectDrafts(),
-    preferences: new AppPreferences(),
-    versions: new EngineVersions(FLUIDCAD_VERSIONS),
+    preferences,
+    versions,
     sampleFiles: async (id) => {
       const reply = await fetch(SampleAddresses.filesOf(id));
       if (!reply.ok) {
@@ -49,11 +55,13 @@ async function boot(): Promise<void> {
     go: (address) => location.assign(new URL(address, location.href)),
     save: saveFile,
     persistence: navigator.storage,
+    opened: (origin) => usage?.note('project opened', origin),
   });
   const offline = new OfflineCopy(new URL('./', location.href).href);
   // Back from a project, the browser may show this page as it was left.
   window.addEventListener('pageshow', ({ persisted }) => persisted && host.returned());
   await new StartScreen(document.getElementById('fluidcad-start'), host).start();
+  void UsageNote.show(usage, new URL('privacy/', location.href).href);
   await offline.keep('');
   await offline.notePins(await host.pinnedVersions());
 }

@@ -92,7 +92,7 @@ describe(`around the project in ${BROWSER}`, () => {
     await openMenu(page);
     const [opened] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('button', { name: 'Privacy' }).click()]);
     await opened.waitForURL(`${site.url}privacy/`);
-    await opened.getByText('No telemetry').first().waitFor();
+    await opened.getByText('Anonymous analytics').first().waitFor();
     await opened.close();
   });
 
@@ -154,7 +154,7 @@ describe(`around the project in ${BROWSER}`, () => {
     web = await WebPage.open(browser, site.url);
     const { page } = web;
     const [opened] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: 'Privacy', exact: true }).click()]);
-    await opened.getByText('No telemetry').first().waitFor();
+    await opened.getByText('Anonymous analytics').first().waitFor();
     await opened.close();
     expect(await page.getByRole('link', { name: 'OpenCascade source' }).getAttribute('href')).toBe('https://github.com/Fluid-CAD/opencascade.js');
     const manifest = await page.evaluate(async () => {

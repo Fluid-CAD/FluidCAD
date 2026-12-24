@@ -86,6 +86,14 @@ export interface KeptPage {
   restartEngine(): Promise<void>;
   /** The address of the page that says what becomes of the user's data. */
   readonly privacy: string;
+  /** Null where the app counts nothing of its use. */
+  readonly usage: UsageSharing | null;
+}
+
+/** Whether the app may count what it is used for. */
+export interface UsageSharing {
+  readonly shares: boolean;
+  share(isShared: boolean): void;
 }
 
 let kept: KeptProject | null = null;

@@ -18,9 +18,11 @@ import { HeaderRules } from './header-rules.ts';
 import { SiteHeaders } from './site-headers.ts';
 
 export class SiteServer {
-  /** Serves `site` at `base` on this machine alone; port 0 takes any that is free, and `hub` puts another hub in the usual one's place. */
-  static async start({ site, base = '/', port = 0, hub = SiteHeaders.HUB }: { site: string; base?: string; port?: number; hub?: string }): Promise<{ url: string; close(): Promise<void> }> {
-    const server = http.createServer((req, res) => SiteServer.answer(site, base, hub, req, res));
+  /** Serves `site` at `base` on this machine alone; port 0 takes any that is free, `hub` puts another hub in the usual one's place, and `usage` another collector of what the app is used for. */
+  static async start({ site, base = '/', port = 0, hub = SiteHeaders.HUB, usage = SiteHeaders.USAGE }: { site: string; base?: string; port?: number; hub?: string; usage?: string }): Promise<{ url: string; close(): Promise<void> }> {
+    // Named in the pages and in their policies, both as they were built.
+    const put = (text: string) => text.replaceAll(SiteHeaders.HUB, hub).replaceAll(SiteHeaders.USAGE, usage);
+    const server = http.createServer((req, res) => SiteServer.answer(site, base, put, req, res));
     await new Promise<void>((resolve, reject) => {
       server.on('error', reject);
       server.listen(port, '127.0.0.1', resolve);
@@ -34,7 +36,7 @@ export class SiteServer {
     };
   }
 
-  private static answer(site: string, base: string, hub: string, req: http.IncomingMessage, res: http.ServerResponse): void {
+  private static answer(site: string, base: string, put: (text: string) => string, req: http.IncomingMessage, res: http.ServerResponse): void {
     const { pathname, search } = new URL(req.url!, 'http://localhost');
     if (!pathname.startsWith(base)) {
       res.writeHead(404).end();
@@ -47,15 +49,13 @@ export class SiteServer {
       return;
     }
     const file = isFolder ? path.join(asked, 'index.html') : asked;
-    // Named in the page and in its policy, both as they were built.
-    const toHub = (text: string) => text.replaceAll(SiteHeaders.HUB, hub);
-    const headers = HeaderRules.of(HeaderRules.parse(toHub(fs.readFileSync(path.join(site, SiteHeaders.FILE), 'utf8'))), pathname);
+    const headers = HeaderRules.of(HeaderRules.parse(put(fs.readFileSync(path.join(site, SiteHeaders.FILE), 'utf8'))), pathname);
     if (!file.startsWith(site + path.sep) || path.basename(file) === SiteHeaders.FILE || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
       res.writeHead(404, headers).end();
       return;
     }
     const built = fs.readFileSync(file);
-    const content = path.extname(file) === '.html' ? Buffer.from(toHub(built.toString())) : built;
+    const content = path.extname(file) === '.html' ? Buffer.from(put(built.toString())) : built;
     res.writeHead(200, {
       'Content-Type': contentTypeOf(file), 'Content-Length': content.length, 'Cache-Control': SiteHeaders.LOOKED_FOR_ANEW, ...headers,
     });

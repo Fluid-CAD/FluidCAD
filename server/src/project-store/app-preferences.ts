@@ -20,8 +20,30 @@ export interface AppPreferenceValues {
   'project-pins': Record<string, string>;
   /** The user's copy of each sample, the project's id by the sample's. */
   'sample-projects': Record<string, string>;
+  /** Whether the user was told that the app counts what it is used for. */
+  'usage-told': boolean;
+  /** Whether the user switched that off. */
+  'usage-off': boolean;
+  /** What is remembered of the last visit for it. */
+  'usage': UsageNotes;
   /** What the user said to a newer version, by the project's id: `declined` is the newest they kept their own over, `muted` that they want to hear of none. */
   'upgrade-choices': Record<string, { declined?: string; muted?: boolean }>;
+}
+
+/** One visit, as `web/usage` remembers it until the next. */
+export interface UsageNotes {
+  /** Its number, which no other visit has. */
+  visit: string;
+  startedAt: number;
+  lastAt: number;
+  /** How many there were, with this one. */
+  visits: number;
+  /** The name of the tool used last. */
+  lastTool: string | null;
+  /** Whether the model on screen had errors. */
+  broken: boolean;
+  /** How much was reported of it. */
+  reports: number;
 }
 
 /** One preference as it is kept. */

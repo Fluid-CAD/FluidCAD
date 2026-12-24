@@ -56,7 +56,8 @@ only then give it its own address: project > Custom domains > Set up a domain >
 ### Settings of the zone
 
 What Cloudflare adds to a site by itself breaks the promises of this one: no
-request to anybody else, no counting, files exactly as they were built.
+request to anybody but those the privacy page names, no counting but the app's
+own (`web/usage`), files exactly as they were built.
 `npm run check:web` finds the headers and changed files; look at the settings
 all the same.
 

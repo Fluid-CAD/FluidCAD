@@ -92,6 +92,11 @@ export class AssemblyRelationService {
     return this.armed;
   }
 
+  /** The type the open dialog makes, or null when it is closed. */
+  get openType(): AssemblyRelationType | null {
+    return this.armed ? this.panel.getType() : null;
+  }
+
   /** The armed dialog owns viewport clicks and joints-panel rows. */
   get isPicking(): boolean {
     return this.armed;

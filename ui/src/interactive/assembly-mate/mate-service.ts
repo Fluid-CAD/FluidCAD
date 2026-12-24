@@ -173,6 +173,11 @@ export class AssemblyMateService {
     return this.armed;
   }
 
+  /** The type the open dialog makes, or null when it is closed. */
+  get openType(): AssemblyMateType | null {
+    return this.armed ? this.panel.getType() : null;
+  }
+
   /** The armed dialog owns viewport clicks in assembly mode. */
   get isPicking(): boolean {
     return this.armed;

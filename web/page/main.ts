@@ -12,6 +12,10 @@ import { LoadingOverlay } from '../../ui/src/ui/loading-overlay';
 import { EarlyTheme } from '../start/early-theme.ts';
 import { EngineVersions } from '../start/engine-versions.ts';
 import { OfflineCopy } from '../start/offline-copy.ts';
+import { EngineWatch } from '../usage/engine-watch.ts';
+import { UsageCollector } from '../usage/usage-collector.ts';
+import { UsageNote } from '../usage/usage-note.ts';
+import { UsageReporter } from '../usage/usage-reporter.ts';
 import { EngineNotice } from './engine-notice.ts';
 import { FrameShells } from './frame-shells.ts';
 import { KeepingWords } from './keeping-words.ts';
@@ -180,9 +184,15 @@ class EditorPage {
       this.loading.fail(problem);
       return;
     }
+    const privacy = new URL('privacy/', EditorPage.startPage()).href;
+    const usage = UsageReporter.start('editor', new AppPreferences(), UsageCollector.ofPage(EngineVersions.versionOf(EditorPage.folder()) ?? 'unknown'));
+    const watch = usage && new EngineWatch(usage);
     const notice = new EngineNotice(this.container, {
       restart: () => this.engine.restart(),
-      stop: () => this.engine.stop(),
+      stop: () => {
+        usage?.note('engine trouble', { what: 'stopped by the user' });
+        return this.engine.stop();
+      },
       resume: () => this.engine.resume(),
     });
     this.engine = new WebEngine({
@@ -190,11 +200,15 @@ class EditorPage {
       project: project.mirror,
       hub: document.querySelector<HTMLMetaElement>('meta[name="fluidcad-hub"]').content,
       events: {
-        onStopped: () => notice.gone(),
+        onStopped: () => {
+          usage?.note('engine trouble', { what: 'crashed' });
+          notice.gone();
+        },
         onLoaded: () => void this.keepOffline(),
         onBusy: (seconds) => notice.busy(seconds),
         onHeld: (isHeld) => notice.held(isHeld),
       },
+      watched: (transport) => watch?.over(transport) ?? transport,
     });
     try {
       await this.engine.start();
@@ -204,10 +218,12 @@ class EditorPage {
     }
     setKeptProject(project, {
       restartEngine: () => this.engine.restart(),
-      privacy: new URL('privacy/', EditorPage.startPage()).href,
+      privacy,
+      usage,
     });
     await import('fluidcad-editor');
     this.loading.hide();
+    void UsageNote.show(usage, privacy);
   }
 
   /** What was not needed yet of this version comes now, and the start page after it: both open without a network from then on. */

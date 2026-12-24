@@ -1,4 +1,4 @@
-import { setEngineTransport } from '../../ui/src/engine-transport/engine-transport';
+import { setEngineTransport, type EngineTransport } from '../../ui/src/engine-transport/engine-transport';
 import { PortEngineTransport } from '../../ui/src/engine-transport/port-engine-transport';
 import { BusyWatch } from './busy-watch.ts';
 import { EngineWorker } from './engine-worker.ts';
@@ -27,17 +27,19 @@ export class WebEngine {
   private readonly project: ProjectMirror;
   private readonly hub: HubLines;
   private readonly events: WebEngineEvents;
+  private readonly watched: (transport: EngineTransport) => EngineTransport;
   private worker: EngineWorker | null = null;
   private watch: BusyWatch | null = null;
   private replacing: Promise<void> | null = null;
   private isOver = false;
 
-  /** `hub` is the origin of the hub. */
-  constructor(options: { url: string; project: ProjectMirror; hub: string; events: WebEngineEvents }) {
+  /** `hub` is the origin of the hub, and `watched` what the page is to reach each engine through. */
+  constructor(options: { url: string; project: ProjectMirror; hub: string; events: WebEngineEvents; watched?(transport: EngineTransport): EngineTransport }) {
     this.url = options.url;
     this.project = options.project;
     this.hub = new HubLines(options.hub);
     this.events = options.events;
+    this.watched = options.watched ?? ((transport) => transport);
   }
 
   /** Why no engine can run in this page, or null when one can. */
@@ -95,7 +97,7 @@ export class WebEngine {
     }
     this.worker = worker;
     this.watch = new BusyWatch(() => worker.ping(), (seconds) => this.events.onBusy(seconds));
-    setEngineTransport(worker.transport);
+    setEngineTransport(this.watched(worker.transport));
     this.events.onHeld(isHeld);
   }
 

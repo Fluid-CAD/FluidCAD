@@ -21,13 +21,16 @@ describe('the headers of the site', () => {
     }
   });
 
-  it('let only the engine\'s worker compile code, and only the editor\'s page reach another site, the hub', () => {
+  it('let only the engine\'s worker compile code, and only the pages reach another site: the one their use is reported to, and the editor the hub', () => {
     const policies = FILES.map((file) => [file, of(file)['Content-Security-Policy'] ?? null] as const);
     expect(policies.filter(([, policy]) => policy?.includes('unsafe-eval')).map(([file]) => file)).toEqual(FILES.filter((file) => file.includes('/engine/')));
-    // The page alone, for packages: the worker runs other people's code, and the start page needs none.
+    // Never the worker, which runs other people's code.
     const beyond = policies.filter(([file]) => !file.includes('/frames/')).map(([file, policy]) => [file, policy?.match(/https?:[^ ;]*|\*/g) ?? []] as const).filter(([, sources]) => sources.length > 0);
-    expect(beyond).toEqual(VERSIONS.flatMap((folder) => [`/${folder}/`, `/${folder}/index.html`]).map((file) => [file, [SiteHeaders.HUB]]));
-    expect(of('/v0.3.0/')['Content-Security-Policy']).toContain(`; connect-src 'self' ${SiteHeaders.HUB};`);
+    expect(beyond).toEqual([
+      ...['/', '/index.html'].map((file) => [file, [SiteHeaders.USAGE]]),
+      ...VERSIONS.flatMap((folder) => [`/${folder}/`, `/${folder}/index.html`]).map((file) => [file, [SiteHeaders.HUB, SiteHeaders.USAGE]]),
+    ]);
+    expect(of('/v0.3.0/')['Content-Security-Policy']).toContain(`; connect-src 'self' ${SiteHeaders.HUB} ${SiteHeaders.USAGE};`);
   });
 
   it('give the start page and every version of the editor a policy of its own', () => {

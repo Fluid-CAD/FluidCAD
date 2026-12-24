@@ -39,11 +39,12 @@ export interface ServedSite {
 }
 
 /** Served by `web/serve.ts`, or with `SITE_HOST=cloudflare` by what would serve it there (`web/hosting`). */
-export function startSite(folder: string, hub: string): Promise<ServedSite> {
-  return process.env.SITE_HOST === 'cloudflare' ? HostedSite.start(folder, hub) : SiteServer.start({ site: folder, hub });
+export function startSite(folder: string, hub: string, usage?: string): Promise<ServedSite> {
+  return process.env.SITE_HOST === 'cloudflare' ? HostedSite.start(folder, hub) : SiteServer.start({ site: folder, hub, usage });
 }
 
-export async function serveSite(hub = NO_HUB): Promise<Site> {
-  const { url, close } = await startSite(path.join(import.meta.dirname, '../dist'), hub);
+/** @param usage Another collector of what the app is used for; the real one hears nothing from this machine. */
+export async function serveSite(hub = NO_HUB, usage?: string): Promise<Site> {
+  const { url, close } = await startSite(path.join(import.meta.dirname, '../dist'), hub, usage);
   return { url, editor: `${url}${EngineVersions.folderOf(EngineBuild.version)}/`, hub, close };
 }

@@ -53,7 +53,7 @@ export class WebBuild {
     const versions = released === null ? here : [...new Set([...released, EngineBuild.version])];
     await build({
       configFile: path.join(REPO_ROOT, 'ui/vite.web-start.config.ts'),
-      define: { FLUIDCAD_VERSIONS: JSON.stringify(versions) },
+      define: { FLUIDCAD_VERSIONS: JSON.stringify(versions), 'import.meta.env.USAGE_COLLECTOR': JSON.stringify(SiteHeaders.USAGE) },
       build: { outDir: site, emptyOutDir: false },
     });
     PrivacyPage.write(site);
@@ -71,7 +71,11 @@ export class WebBuild {
     const worker = await EngineBuild.write(folder);
     await build({
       configFile: path.join(REPO_ROOT, 'ui/vite.web.config.ts'),
-      define: { 'import.meta.env.ENGINE_WORKER': JSON.stringify(worker), 'import.meta.env.HUB_ORIGIN': JSON.stringify(SiteHeaders.HUB) },
+      define: {
+        'import.meta.env.ENGINE_WORKER': JSON.stringify(worker),
+        'import.meta.env.HUB_ORIGIN': JSON.stringify(SiteHeaders.HUB),
+        'import.meta.env.USAGE_COLLECTOR': JSON.stringify(SiteHeaders.USAGE),
+      },
       build: { outDir: folder, emptyOutDir: false },
     });
     EditorTypes.write(folder);

@@ -1895,6 +1895,18 @@ const assemblyToolbar = new AssemblyToolbar(navbar, {
       ? { kind: 'occurrence', id: owner.split('/')[0] }
       : { kind: 'instance', id: inst.instanceId });
   },
+  isOpen: (tool) => {
+    switch (tool) {
+      case 'move':
+        return assemblyMoveTool.isActive;
+      case 'connector':
+        return assemblyConnectorService.isActive;
+      case 'replicate':
+        return assemblyReplicateService.isActive;
+      default:
+        return assemblyMateService.openType === tool || assemblyRelationService.openType === tool;
+    }
+  },
 });
 
 // The assembly bar's Custom dropdown — generated parts and assemblies

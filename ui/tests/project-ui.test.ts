@@ -39,7 +39,7 @@ describe('the project in the page', () => {
       settleClash: ({ path }, keep) => done.push(`${path} ${keep}`), toast: (message) => toasts.push(message),
       menu: {
         commands: Object.fromEntries(['save', 'save-all', 'quick-open', 'import', 'export', 'report-bug'].map((name) => [name, () => { done.push(name); }])),
-        page: { restartEngine: async () => { done.push('restart'); }, privacy: '/privacy/' },
+        page: { restartEngine: async () => { done.push('restart'); }, privacy: '/privacy/', usage: null },
         openExternal: (url) => { done.push(url); },
       },
     });

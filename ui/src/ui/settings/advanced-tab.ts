@@ -1,9 +1,11 @@
 import { logicalCpuCount } from '../../../../lib/oc/workers.js';
+import { keptPage } from '../../project/kept-project';
 import { engineSettings } from './engine-settings';
 import {
   FIELD_LABEL,
   field,
   numberField,
+  toggleRow,
   type PersistPreference,
   type SettingsContext,
   type SettingsTab,
@@ -21,6 +23,8 @@ export class AdvancedTab implements SettingsTab {
   readonly label = 'Advanced';
   private workers!: HTMLInputElement;
   private draftWorkers = engineSettings.current.maxWorkers;
+  /** Null where the app counts nothing: on the desktop, say. */
+  private usage: HTMLInputElement | null = null;
   private resetBtn!: HTMLButtonElement;
   private confirmRow!: HTMLDivElement;
   private status!: HTMLParagraphElement;
@@ -36,6 +40,12 @@ export class AdvancedTab implements SettingsTab {
       this.workers,
       'Parallel workers for booleans and meshing. Fewer workers use less memory after you reopen the project.',
     ));
+
+    if (keptPage()?.usage) {
+      const { row, input } = toggleRow('Share anonymous analytics, never your models', () => ctx.changed());
+      this.usage = input;
+      root.appendChild(row);
+    }
 
     const label = document.createElement('p');
     label.className = `${FIELD_LABEL} mb-2`;
@@ -76,15 +86,26 @@ export class AdvancedTab implements SettingsTab {
   sync(): void {
     this.draftWorkers = engineSettings.current.maxWorkers;
     this.workers.value = String(this.draftWorkers);
+    if (this.usage) {
+      this.usage.checked = keptPage()!.usage!.shares;
+    }
     this.askConfirm(false);
   }
 
   isDirty(): boolean {
-    return this.draftWorkers !== engineSettings.current.maxWorkers;
+    return this.draftWorkers !== engineSettings.current.maxWorkers || this.isUsageDirty;
+  }
+
+  private get isUsageDirty(): boolean {
+    return this.usage !== null && this.usage.checked !== keptPage()!.usage!.shares;
   }
 
   save(persist: PersistPreference): void {
-    if (!this.isDirty()) {
+    // Kept by the page and not by the engine, whose settings are of every place it runs in.
+    if (this.isUsageDirty) {
+      keptPage()!.usage!.share(this.usage!.checked);
+    }
+    if (this.draftWorkers === engineSettings.current.maxWorkers) {
       return;
     }
     engineSettings.update({ maxWorkers: this.draftWorkers });

@@ -13,6 +13,8 @@ export class WebPage implements Engine {
   static readonly LOOK_FOR_UPDATES = /^asked for \S+\/api\/v1\/packages\/@[^/]+\/[^/?]+\?engine=/;
   /** The addresses asked for, the page's own first. */
   readonly requests: string[] = [];
+  /** Where the use of the app is reported to, in the one test that has it reported. */
+  static collector: string | null = null;
 
   private readonly meshes = new SentMeshes();
 
@@ -113,7 +115,7 @@ export class WebPage implements Engine {
   private watch(): void {
     this.page.on('request', (request) => {
       this.requests.push(request.url());
-      if (!/^(data|blob):/.test(request.url()) && this.url !== 'about:blank' && !request.url().startsWith(this.url) && !(this.hub !== NO_HUB && request.url().startsWith(`${this.hub}/`))) {
+      if (!/^(data|blob):/.test(request.url()) && this.url !== 'about:blank' && !request.url().startsWith(this.url) && !(this.hub !== NO_HUB && request.url().startsWith(`${this.hub}/`)) && !(WebPage.collector !== null && request.url().startsWith(WebPage.collector))) {
         this.troubles.push(`asked for ${request.url()}`);
       }
     });

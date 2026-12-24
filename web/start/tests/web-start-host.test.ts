@@ -14,7 +14,7 @@ import { FakeDisk } from '../../../server/tests/fixtures/fake-directory.ts';
 import { MemoryTable } from '../../../server/tests/fixtures/memory-table.ts';
 import { START_SCREEN_PROTOCOL, type Question, type StartProject } from '../../../ui/src/start/host';
 import { EngineVersions } from '../engine-versions.ts';
-import { WebStartHost, type WebStartParts } from '../web-start-host.ts';
+import { WebStartHost, type ProjectOrigin, type WebStartParts } from '../web-start-host.ts';
 
 const LATEST = '0.3.0';
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -38,6 +38,8 @@ class FakeBrowser {
 class Tab {
   readonly host: WebStartHost;
   readonly went: string[] = [];
+  /** Where the projects it left for came from. */
+  readonly origins: ProjectOrigin[] = [];
   readonly saved: { file: Blob; name: string }[] = [];
   readonly questions: Question[] = [];
   readonly states: string[] = [];
@@ -71,6 +73,7 @@ class Tab {
           return browser.isPersisted;
         },
       },
+      opened: (origin) => this.origins.push(origin),
       ...parts,
     });
     this.host.onQuestion(async (question) => {
@@ -133,6 +136,7 @@ describe.skipIf(!globalThis.navigator?.locks)('the start screen of the web app',
       const project = await tab.create('Lamp');
       expect(project).toMatchObject({ name: 'Lamp', engine: LATEST, latest: true, open: false, stored: { downloadedAt: null, hasUndownloadedWork: false } });
       expect(tab.went).toEqual([`v${LATEST}/?project=${project.path}`]);
+      expect(tab.origins).toEqual([{ from: 'new' }]);
       expect(Object.keys(stored(project.path)).sort()).toEqual(['.gitignore', 'fluidcad.json', 'init.js', 'jsconfig.json', 'part1.part.js']);
       expect(tab.states.at(-1)).toBe('starting');
     });
@@ -149,6 +153,7 @@ describe.skipIf(!globalThis.navigator?.locks)('the start screen of the web app',
       expect(others).toEqual([]);
       expect(copy).toMatchObject({ name: 'Toggle clamp', engine: LATEST });
       expect(tab.went).toEqual([`v${LATEST}/?project=${copy.path}`]);
+      expect(tab.origins).toEqual([{ from: 'sample', sample: 'toggle-clamp' }]);
       const files = stored(copy.path);
       expect(Object.keys(files).sort()).toEqual(['.fluidcad/editor-state.json', '.gitignore', 'fluidcad.json', 'init.js', 'jsconfig.json', 'main.assembly.js']);
       expect(files['main.assembly.js']).toBe('// toggle-clamp');
@@ -314,6 +319,7 @@ describe.skipIf(!globalThis.navigator?.locks)('the start screen of the web app',
       expect(stored(await idOf('b'))).toEqual({});
       expect(stored(await idOf('c'))).toEqual({});
       expect(tab.went).toHaveLength(3);
+      expect(tab.origins).toEqual(Array(3).fill({ from: 'zip' }));
     });
 
     it('moves a pin to a version it has only when the user agrees, and opens nothing newer than itself', async () => {
@@ -419,6 +425,7 @@ describe.skipIf(!globalThis.navigator?.locks)('the start screen of the web app',
       expect(projects).toMatchObject([{ name: 'lamp', engine: LATEST, folder: 'ready' }]);
       expect(projects[0].stored).toBeUndefined();
       expect(tab.went).toEqual(Array(2).fill(`v${LATEST}/?project=${projects[0].path}`));
+      expect(tab.origins).toEqual(Array(2).fill({ from: 'folder' }));
       expect(browser.computer.outside.tree()).toEqual(before);
 
       tab.picks = null;

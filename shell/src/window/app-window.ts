@@ -16,11 +16,13 @@ import {
 import {
   creatingStatus,
   type OpeningProject,
+  type OpeningStatus,
   type PageWindowState,
   type StartCommand,
   type UpgradeProgressMessage,
 } from '../../../launcher/src/start/contract';
 import { readSavedTheme, themeBackground } from '../../../launcher/src/start/theme';
+import { ProjectImport } from '../project-file/project-import';
 import { START_URL, isStartPageUrl } from '../start/protocol';
 import type { UpgradeChoice } from '../upgrade-prompt';
 import { OpenCancelledError, ProjectSession } from './project-session';
@@ -69,6 +71,16 @@ const CASCADE_OFFSET = 24;
 
 type DocumentKind = 'start' | 'fallback' | 'project';
 
+/** What comes before a project can be opened as any other. */
+export type OpenOptions = {
+  /** Set a new project up first. */
+  create?: boolean;
+  /** With `create`: the package project to set up, by name. */
+  package?: string;
+  /** The project file to make the project's folder of first. */
+  unpack?: string;
+};
+
 export type AppWindowHooks = {
   /** Where the start page is served from; null means every window shows the fallback. */
   startPageRoot: string | null;
@@ -110,6 +122,8 @@ export class AppWindow implements ReopenTarget {
   private create = false;
   /** With `create`: the package project to set up, by name. */
   private packageName: string | null = null;
+  /** The project file the project comes from, until its folder has been made of it. */
+  private projectFile: string | null = null;
   /** A command for the start page that arrived before the page said hello; sent then. */
   private pendingStartCommand: StartCommand | null = null;
   private openAbort: AbortController | null = null;
@@ -292,24 +306,31 @@ export class AppWindow implements ReopenTarget {
   /**
    * Open `projectPath` in this window, from its start screen (home, or after
    * a failure). `create` sets a new project up first — the package project
-   * `package` names, when it does. Returns once the open has begun — its
+   * `package` names, when it does — and `unpack` makes the folder of a
+   * project file. Returns once the open has begun — its
    * progress, and its failure, show on the start page's overlay, and success
    * replaces the page with the project's.
    */
-  openProject(projectPath: string, options: { create?: boolean; package?: string } = {}): void {
+  openProject(projectPath: string, options: OpenOptions = {}): void {
     const create = options.create === true;
-    const packageName = create ? options.package ?? null : null;
-    const status = create ? creatingStatus(packageName ?? undefined) : { step: 'resolving' as const };
-    if (this.dispatch({ type: 'open', project: projectFor(projectPath), status })) {
+    if (this.dispatch({ type: 'open', project: projectFor(projectPath), status: AppWindow.firstStatus(options) })) {
       this.create = create;
-      this.packageName = packageName;
+      this.packageName = create ? options.package ?? null : null;
+      this.projectFile = options.unpack ?? null;
       void this.runOpen();
     }
   }
 
+  private static firstStatus({ create, package: packageName, unpack }: OpenOptions): OpeningStatus {
+    if (unpack) {
+      return { step: 'unpacking', written: 0, total: null };
+    }
+    return create ? creatingStatus(packageName) : { step: 'resolving' };
+  }
+
   /** Try again after a failure. */
   retryOpen(): void {
-    const status = this.create ? creatingStatus(this.packageName ?? undefined) : { step: 'resolving' as const };
+    const status = AppWindow.firstStatus({ create: this.create, package: this.packageName ?? undefined, unpack: this.projectFile ?? undefined });
     if (this.dispatch({ type: 'retry', status })) {
       void this.runOpen();
     }
@@ -337,6 +358,9 @@ export class AppWindow implements ReopenTarget {
     const session = new ProjectSession(state.project.path, this.browserWindow);
     this.session = session;
     try {
+      if (this.projectFile !== null) {
+        await this.unpackProject(this.projectFile, state.project.path, attempt, abort.signal);
+      }
       const url = await session.start(abort.signal, (status) => this.dispatch({ type: 'progress', attempt, status }), {
         create: this.create,
         package: this.packageName ?? undefined,
@@ -364,6 +388,18 @@ export class AppWindow implements ReopenTarget {
       if (this.openAbort === abort) {
         this.openAbort = null;
       }
+    }
+  }
+
+  /** Make the project's folder of its project file. From then on it is a project like any other, also for a retry. */
+  private async unpackProject(file: string, folder: string, attempt: number, signal: AbortSignal): Promise<void> {
+    const projectImport = await ProjectImport.open(file);
+    await projectImport.unpackTo(folder, {
+      signal,
+      onWritten: (written, total) => this.dispatch({ type: 'progress', attempt, status: { step: 'unpacking', written, total } }),
+    });
+    if (!signal.aborted) {
+      this.projectFile = null;
     }
   }
 

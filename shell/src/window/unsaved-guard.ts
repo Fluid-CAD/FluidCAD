@@ -15,13 +15,16 @@ import type { DirtyFile, DirtyProbe } from '../../../launcher/src/projects/dirty
  * menu command — the same path as File › Save All — and the shell polls until
  * the list comes back clean, or gives up and says which files stayed dirty.
  *
+ * Exporting the project file asks the same: it tears nothing down, and packs
+ * what is on the disk, which has no unsaved buffer in it.
+ *
  * The prompts and the decision are pure; native dialogs cannot be driven from
  * a test, so everything around them is injected ({@link GuardIO}).
  */
 
 export type { DirtyFile, DirtyProbe } from '../../../launcher/src/projects/dirty-files';
 
-export type TeardownAction = 'close-project' | 'close-window' | 'quit' | 'reopen';
+export type TeardownAction = 'close-project' | 'close-window' | 'quit' | 'reopen' | 'export';
 
 export type TeardownAnswer = 'save-all' | 'discard' | 'proceed' | 'cancel';
 
@@ -42,7 +45,23 @@ const PROCEED_LABEL: Record<TeardownAction, string> = {
   'close-window': 'Close Window',
   quit: 'Quit',
   reopen: 'Switch Engine',
+  export: 'Export',
 };
+
+/** What becomes of changes that are not saved, for one of the actions. */
+function fateOf(action: TeardownAction): { unknown: string; unsaved: string; discard: string } {
+  return action === 'export'
+    ? {
+        unknown: 'Unsaved changes in the editor would be missing from the project file',
+        unsaved: "The project file won't have your changes if you don't save them.",
+        discard: 'Export Without Them',
+      }
+    : {
+        unknown: 'Unsaved changes in the editor may be lost',
+        unsaved: "Your changes will be lost if you don't save them.",
+        discard: "Don't Save",
+      };
+}
 
 /** Save All waits this long for the page to report its buffers clean. */
 export const SAVE_TIMEOUT_MS = 5_000;
@@ -73,7 +92,7 @@ function unsavedCount(files: DirtyFile[], projectPath: string): string {
 export function firstPrompt(probe: DirtyProbe, context: GuardContext): TeardownPrompt | null {
   if (!probe.reachable) {
     return {
-      message: 'Unsaved changes in the editor may be lost',
+      message: fateOf(context.action).unknown,
       detail: 'The engine is not answering, so FluidCAD cannot tell whether any file has unsaved changes.',
       buttons: [PROCEED_LABEL[context.action], 'Cancel'],
       answers: ['proceed', 'cancel'],
@@ -86,8 +105,8 @@ export function firstPrompt(probe: DirtyProbe, context: GuardContext): TeardownP
   }
   return {
     message: unsavedCount(probe.files, context.projectPath),
-    detail: `${fileList(probe.files, context.projectPath)}\n\nYour changes will be lost if you don't save them.`,
-    buttons: ['Save All', "Don't Save", 'Cancel'],
+    detail: `${fileList(probe.files, context.projectPath)}\n\n${fateOf(context.action).unsaved}`,
+    buttons: ['Save All', fateOf(context.action).discard, 'Cancel'],
     answers: ['save-all', 'discard', 'cancel'],
     defaultId: 0,
     cancelId: 2,

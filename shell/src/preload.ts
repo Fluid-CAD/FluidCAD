@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { PrintHtmlOptions, PrintHtmlResult } from './window/print-requests';
 
 /**
@@ -121,6 +121,12 @@ const startApi = {
   openDialog: (): Promise<void> => ipcRenderer.invoke('shell:start-open-dialog'),
   /** The native New Project dialog; with `{ package }`, the New Package one, for the package of that name. */
   newProject: (options: { package?: string } = {}): Promise<void> => ipcRenderer.invoke('shell:start-new-project', options),
+  /** The native dialog for a project file, then the one for where its project goes. */
+  openProjectFileDialog: (): Promise<void> => ipcRenderer.invoke('shell:start-open-project-file-dialog'),
+  /** A project file dropped on the page. */
+  openProjectFile: (file: File): Promise<void> => ipcRenderer.invoke('shell:start-open-project-file', webUtils.getPathForFile(file)),
+  /** Pack a project into a project file, where the native dialog says. */
+  exportProjectFile: (projectPath: string): Promise<void> => ipcRenderer.invoke('shell:start-export-project-file', projectPath),
   /** Close an open project, from its card: its window goes back to the start screen, as File › Close Project does it. */
   close: (projectPath: string): Promise<void> => ipcRenderer.invoke('shell:start-close', projectPath),
   forget: (projectPath: string): Promise<void> => ipcRenderer.invoke('shell:start-forget', projectPath),

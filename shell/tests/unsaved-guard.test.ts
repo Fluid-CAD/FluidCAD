@@ -68,6 +68,17 @@ describe('the prompts', () => {
     expect(prompt.cancelId).toBe(1);
   });
 
+  it('says of an export what the file will lack, since nothing is lost', () => {
+    const exporting = { ...context, action: 'export' as const };
+    const prompt = firstPrompt(dirty('bracket.part.js'), exporting)!;
+    expect(prompt.detail).toContain("The project file won't have your changes if you don't save them.");
+    expect(prompt.buttons).toEqual(['Save All', 'Export Without Them', 'Cancel']);
+    expect(firstPrompt(unreachable, exporting)).toMatchObject({
+      message: 'Unsaved changes in the editor would be missing from the project file',
+      buttons: ['Export', 'Cancel'],
+    });
+  });
+
   it('says which files stayed dirty after Save All', () => {
     expect(afterSavePrompt(clean, context)).toBeNull();
     const stuck = afterSavePrompt(dirty('a.part.js'), context)!;

@@ -1,5 +1,5 @@
 import { ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
-import { StartApi, StartCallError, packageNameArgument, textArgument } from '../../../launcher/src/start/api';
+import { StartApi, StartCallError, packageNameArgument, pathArgument, textArgument } from '../../../launcher/src/start/api';
 import type { NewProjectChoice } from '../new-project';
 import { AppWindow } from '../window/app-window';
 
@@ -28,6 +28,12 @@ export type StartScreenIpcDeps = {
    * name, which the page has already asked for.
    */
   promptForNewProject(window: AppWindow, options: { package?: string }): Promise<NewProjectChoice | null>;
+  /** The native file dialog for a project file, as a sheet on `window`. */
+  promptForProjectFile(window: AppWindow): Promise<string | null>;
+  /** Ask where the project of `file` goes, and open it there. */
+  openProjectFile(window: AppWindow, file: string): Promise<void>;
+  /** Ask for a file, and pack the project into it. */
+  exportProjectFile(window: AppWindow, projectPath: string): Promise<void>;
 };
 
 function handle(channel: string, answer: (window: AppWindow, ...args: unknown[]) => unknown): void {
@@ -77,6 +83,17 @@ export function registerStartScreenIpc(deps: StartScreenIpcDeps): void {
       deps.openFromStartScreen(window, picked.path, picked.create ? { create: true, package: picked.package } : { create: false });
     }
   });
+
+  handle('shell:start-open-project-file-dialog', async (window) => {
+    const file = await deps.promptForProjectFile(window);
+    if (file) {
+      await deps.openProjectFile(window, file);
+    }
+  });
+
+  handle('shell:start-open-project-file', (window, file) => deps.openProjectFile(window, pathArgument(file, 'the path of a file')));
+
+  handle('shell:start-export-project-file', (window, projectPath) => deps.exportProjectFile(window, pathArgument(projectPath, 'a project path')));
 
   // The window holding the project closes it as File › Close Project would,
   // asking about unsaved buffers itself; the answer here is only that it was asked.

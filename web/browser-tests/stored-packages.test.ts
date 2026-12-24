@@ -108,7 +108,7 @@ const PLACES = [
   { name: 'a folder of the disk', isHere: BROWSER === 'chromium', make: () => new DiskFolder() },
 ];
 
-describe.each(PLACES.filter(({ isHere }) => isHere))('packages and fonts of a project in $name', ({ make }) => {
+PLACES.forEach(({ name, isHere, make }) => describe.skipIf(!isHere)(`packages and fonts of a project in ${name}`, () => {
   let place: Place;
   let hub: FakeHub;
   let site: Site;
@@ -345,4 +345,4 @@ describe.each(PLACES.filter(({ isHere }) => isHere))('packages and fonts of a pr
     const troubles = tabs.flatMap(({ web }) => web.troubles).filter((trouble) => !/^404 .*\/(icons\/@acme\/kit:\w+\.png|files\/standoff\.svg)$/.test(trouble));
     expect(troubles).toEqual([]);
   });
-});
+}));

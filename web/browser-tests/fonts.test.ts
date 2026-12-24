@@ -1,3 +1,5 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { renamedFont } from '../../lib/tests/helpers/font-files.ts';
@@ -30,25 +32,68 @@ const FILES = {
   'brand.part.js': lettered(`.font('${BRAND}')`),
 };
 
+/**
+ * In front of the site: which font files are asked of it, and one it fails
+ * to give. The browser's own tools do not tell, as Firefox's see no request
+ * a worker waits for.
+ */
+class FontGate {
+  readonly asked: string[] = [];
+  broken: string | null = null;
+
+  private constructor(private readonly server: http.Server, private readonly site: string) {}
+
+  static async before(site: string): Promise<FontGate> {
+    const server = http.createServer((req, res) => void gate.answer(req.url!, res));
+    const gate = new FontGate(server, site);
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    return gate;
+  }
+
+  get url(): string {
+    return new URL(new URL(this.site).pathname, `http://localhost:${(this.server.address() as AddressInfo).port}`).href;
+  }
+
+  async close(): Promise<void> {
+    this.server.close();
+    this.server.closeAllConnections();
+  }
+
+  private async answer(url: string, res: http.ServerResponse): Promise<void> {
+    const name = url.split('/').at(-1)!;
+    if (name.endsWith('.ttf')) {
+      this.asked.push(name);
+    }
+    if (name === this.broken) {
+      res.writeHead(503).end();
+      return;
+    }
+    const reply = await fetch(new URL(url, this.site));
+    res.writeHead(reply.status, Object.fromEntries(reply.headers));
+    res.end(Buffer.from(await reply.arrayBuffer()));
+  }
+}
+
 describe(`fonts in ${BROWSER}`, () => {
   let browser: Browser;
   let site: Awaited<ReturnType<typeof serveSite>>;
+  let gate: FontGate;
   let web: WebPage;
   let desktop: DesktopEngine;
 
   beforeAll(async () => {
     [site, browser, desktop] = await Promise.all([serveSite(), openBrowser(), DesktopEngine.start(FILES)]);
-    web = await WebPage.open(browser, site.url, { name: 'conformance', files: FILES }).then((page) => page.ready());
+    gate = await FontGate.before(site.url);
+    web = await WebPage.open(browser, gate.url, { name: 'conformance', files: FILES }).then((page) => page.ready());
   });
 
   afterAll(async () => {
     await browser?.close();
     await desktop?.stop();
+    await gate?.close();
     await site?.close();
   });
 
-  /** The font files the page asked for so far. */
-  const fetched = () => web.requests.filter((url) => url.endsWith('.ttf')).map((url) => url.split('/').at(-1));
   const both = <T>(ask: (engine: WebPage | DesktopEngine) => Promise<T>) => Promise.all([web, desktop].map(ask));
   /** What there is of the shown model, its solids measured. */
   const shown = async (engine: Engine & { root: string }) => {
@@ -67,20 +112,20 @@ describe(`fonts in ${BROWSER}`, () => {
 
   it('fetches a font when a text is first set in it, and once', async () => {
     await web.render('a-plain.part.js');
-    expect(fetched()).toEqual([]);
+    expect(gate.asked).toEqual([]);
     await web.render('default.part.js');
-    expect(fetched()).toEqual(['LiberationSans-Regular.ttf']);
+    expect(gate.asked).toEqual(['LiberationSans-Regular.ttf']);
     await web.render('a-plain.part.js');
     await web.render('default.part.js');
-    expect(fetched()).toEqual(['LiberationSans-Regular.ttf']);
+    expect(gate.asked).toEqual(['LiberationSans-Regular.ttf']);
   });
 
   it('puts no other font in place of one that did not come, and has it on the next render', async () => {
-    await web.page.route('**/LiberationSerif-Regular.ttf', (route) => route.fulfill({ status: 503 }));
+    gate.broken = 'LiberationSerif-Regular.ttf';
     const errors = async () => (await json(web, 'GET', 'api/scene/summary')).objects.filter((object: any) => object.hasError);
     await web.render('serif.part.js');
     expect(JSON.stringify(await errors())).toContain('LiberationSerif-Regular.ttf could not be loaded: the server answered 503');
-    await web.page.unroute('**/LiberationSerif-Regular.ttf');
+    gate.broken = null;
     await web.ask('POST', 'api/files/write', { path: 'serif.part.js', content: `${FILES['serif.part.js']}\n` });
     await web.render('serif.part.js');
     expect(await errors()).toEqual([]);

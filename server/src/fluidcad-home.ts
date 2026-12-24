@@ -29,6 +29,11 @@ export class FluidcadHome {
     return home === null ? null : path.join(home, FluidcadHome.DIR_NAME);
   }
 
+  /** The folder the packages' data of the user is in, {@link find} but where the host has one just for that; null where there is none. */
+  static forPackageData(): string | null {
+    return serverPlatform.userDataDirectory?.() ?? FluidcadHome.find();
+  }
+
   /** {@link find}, for what only runs where there is one: throws when there is none. */
   static dir(): string {
     const found = FluidcadHome.find();

@@ -45,7 +45,7 @@ export type PackageDataFile = {
  * - `bad-request` (400): no package name, no scope, or a body that is not what the route takes;
  * - `bad-path` (400): a path the rules refuse ({@link PackageData.checkPath});
  * - `no-project` (409): the project scope, on a server with no project;
- * - `no-user-folder` (409): the user scope, in a browser, which keeps nothing for the user;
+ * - `no-user-folder` (409): the user scope, on a host that keeps nothing for the user;
  * - `not-used` (403): a package the project does not use, or one that can't be used here;
  * - `outside` (403): a path, or the package's folder itself, that links lead outside;
  * - `not-found` (404), `not-a-file` (400), `not-a-folder` (400);
@@ -87,7 +87,7 @@ export class PackageDataError extends Error {
  * | scope | folder | for |
  * |---|---|---|
  * | `project` | `<project>/data/@scope/name/` | what belongs to this project (saved quotes, nesting jobs): visible, committed with the project |
- * | `user` | `~/.fluidcad/data/@scope/name/` (`FluidcadHome`) | what belongs to the person (a price list, shop rates): shared by every project on the machine |
+ * | `user` | `~/.fluidcad/data/@scope/name/` (`FluidcadHome`) | what belongs to the person (a price list, shop rates): shared by every project on the machine, or in a browser by every project of its profile |
  *
  * Only a package the project uses, whose workspaces declare the permission
  * `files`, has its folders lent ({@link assertUsed}). The open project's
@@ -217,7 +217,7 @@ export class PackageData {
    */
   static dataDir(scope: PackageDataScope, projectPath: string | null): string | null {
     if (scope === 'user') {
-      const home = FluidcadHome.find();
+      const home = FluidcadHome.forPackageData();
       return home === null ? null : normalizePath(path.join(home, PackageData.DIR));
     }
     return projectPath ? normalizePath(path.join(path.resolve(projectPath), PackageData.DIR)) : null;
@@ -238,7 +238,7 @@ export class PackageData {
     if (scope === 'project' && !projectPath) {
       throw new PackageDataError('This server has no project open, so a package has no project folder.', 'no-project', 409);
     }
-    const home = FluidcadHome.find();
+    const home = FluidcadHome.forPackageData();
     if (scope === 'user' && home === null) {
       throw new PackageDataError("There is no folder of yours here, so a package keeps its files in the project's.", 'no-user-folder', 409);
     }

@@ -32,6 +32,8 @@ const TABLES = {
   'fluidcad-drafts': ['drafts'],
   /** A picture of each project. */
   'fluidcad-thumbnails': ['thumbnails'],
+  /** What packages keep for the user: the desktop's `~/.fluidcad/data`, one record a file. */
+  'fluidcad-package-data': ['files'],
 } as const;
 
 type Database = keyof typeof TABLES;

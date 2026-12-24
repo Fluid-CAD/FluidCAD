@@ -36,6 +36,12 @@ export interface ServerPlatform {
    * (`FluidcadHome`).
    */
   homeDirectory(): string | null;
+  /**
+   * The folder that has the `data/` of the user's packages (`PackageData`),
+   * where a host keeps that apart from a home directory it does not have.
+   * Left out, it is the one of `FluidcadHome`.
+   */
+  userDataDirectory?(): string;
   preferences: PreferenceStore;
   /** The version of the engine that is running; `0.0.0` when its package does not say. */
   engineVersion: string;
@@ -77,6 +83,9 @@ function current(): ServerPlatform {
 export const serverPlatform: Readonly<ServerPlatform> = {
   env: (name) => current().env(name),
   homeDirectory: () => current().homeDirectory(),
+  get userDataDirectory() {
+    return current().userDataDirectory;
+  },
   get preferences() {
     return current().preferences;
   },

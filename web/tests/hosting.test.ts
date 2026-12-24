@@ -2,11 +2,12 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import zlib from 'zlib';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CloudflareHost, WranglerBucket, type Host } from '../hosting/host.ts';
 import { Publisher } from '../hosting/publisher.ts';
 import { Bucket, type ReleaseRecord } from '../hosting/release-record.ts';
 import { SiteStage, type Upload } from '../hosting/site-stage.ts';
+import { Wrangler } from '../hosting/wrangler.ts';
 import { SiteHeaders } from '../site-headers.ts';
 import { EngineVersions } from '../start/engine-versions.ts';
 
@@ -217,6 +218,37 @@ describe('the hosting', () => {
       expect(host.named.live).toEqual(['0.3.0']);
       expect(host.objects.has(Bucket.recordKey('0.4.0'))).toBe(true);
       expect(await Publisher.released(host)).toEqual(['0.3.0', '0.4.0']);
+    });
+  });
+
+  describe('the way into the bucket', () => {
+    const uploads = Array.from({ length: 60 }, (_, index) => ({ key: `files/${index}`, file: `/${index}` }));
+    const listed = (args: string[]) => (JSON.parse(fs.readFileSync(args.find((arg) => arg.startsWith('--filename='))!.slice('--filename='.length), 'utf8')) as Upload[]).map(({ key }) => key);
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('sends what a broken connection kept back once more, and each file at the end', async () => {
+      const there = new Set<string>();
+      let runs = 0;
+      vi.spyOn(Wrangler, 'run').mockImplementation(async (args) => {
+        runs++;
+        if (runs === 2 || runs === 3) {
+          return { code: 1, said: 'TypeError: fetch failed' };
+        }
+        listed(args).forEach((key) => there.add(key));
+        return { code: 0, said: '' };
+      });
+      await new WranglerBucket(['--remote']).put(uploads);
+      expect([...there]).toEqual(uploads.map(({ key }) => key));
+      expect(runs).toBe(5);
+    });
+
+    it('says what Wrangler said when it stays broken, and sends nothing after it', async () => {
+      const run = vi.spyOn(Wrangler, 'run').mockResolvedValue({ code: 1, said: 'TypeError: fetch failed' });
+      await expect(new WranglerBucket(['--remote']).put(uploads)).rejects.toThrow('fetch failed');
+      expect(run).toHaveBeenCalledTimes(4);
     });
   });
 

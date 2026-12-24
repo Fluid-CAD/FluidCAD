@@ -19,6 +19,10 @@ export class WranglerBucket {
   static readonly NAME = 'fluidcad-web-versions';
   /** Files on their way at once. With Wrangler's own twenty a connection may not come about in time, and it gives up then. */
   private static readonly AT_ONCE = 4;
+  /** Files given to Wrangler in one go. It gives all of them up at the first connection that breaks. */
+  private static readonly TOGETHER = 25;
+  /** How often such a lot is tried. Sending a file again does no harm: it is the same file under the same name. */
+  private static readonly TRIES = 4;
 
   constructor(private readonly place: string[], private readonly env: NodeJS.ProcessEnv = {}) {}
 
@@ -34,12 +38,22 @@ export class WranglerBucket {
     });
   }
 
-  put(uploads: Upload[]): Promise<void> {
+  async put(uploads: Upload[]): Promise<void> {
+    for (let sent = 0; sent < uploads.length; sent += WranglerBucket.TOGETHER) {
+      await this.putTogether(uploads.slice(sent, sent + WranglerBucket.TOGETHER));
+    }
+  }
+
+  private putTogether(uploads: Upload[]): Promise<void> {
     return inTemporaryFolder(async (folder) => {
       const list = path.join(folder, 'uploads.json');
       fs.writeFileSync(list, JSON.stringify(uploads));
       // Known to Wrangler and not in its help. It waits by itself where Cloudflare takes only so many requests at a time.
-      const { code, said } = await Wrangler.run(['r2', 'bulk', 'put', WranglerBucket.NAME, `--filename=${list}`, `--concurrency=${WranglerBucket.AT_ONCE}`, '--force', ...this.place], this.env);
+      const command = ['r2', 'bulk', 'put', WranglerBucket.NAME, `--filename=${list}`, `--concurrency=${WranglerBucket.AT_ONCE}`, '--force', ...this.place];
+      let { code, said } = await Wrangler.run(command, this.env);
+      for (let tries = 1; code !== 0 && tries < WranglerBucket.TRIES; tries++) {
+        ({ code, said } = await Wrangler.run(command, this.env));
+      }
       WranglerBucket.succeeded(code, said, `Could not put ${uploads.length} files into the bucket`);
     });
   }

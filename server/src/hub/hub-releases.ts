@@ -27,6 +27,8 @@ export type HubReleasesOptions = {
   engineVersion: string;
   /** Defaults to the lib's `SDK_VERSION`. */
   sdkVersion?: number;
+  /** The hub's address; left out, `env` names it. */
+  hub?: string;
   /** Where the hub URL is read; defaults to the environment. */
   env?: NodeJS.ProcessEnv;
   /** Used with a limit of {@link HubReleases.REQUEST_TIMEOUT_MS} a request. */
@@ -90,7 +92,7 @@ export class HubReleases {
   async releases(names: readonly string[]): Promise<Record<string, HubRelease>> {
     let config: HubConfig;
     try {
-      config = HubConfig.resolve({ env: this.options.env });
+      config = HubConfig.resolve({ hub: this.options.hub, env: this.options.env });
     } catch {
       return {};
     }

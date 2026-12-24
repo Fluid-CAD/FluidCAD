@@ -23,16 +23,18 @@ export type HubRouterOptions = {
   engineVersion: string;
   /** This engine's `SDK_VERSION`; defaults to the lib's. */
   sdkVersion?: number;
+  /** The hub's address; left out, `env` names it. */
+  hub?: string;
   /** Where the hub URL is read; defaults to the environment (tests pass their own). */
   env?: NodeJS.ProcessEnv;
   /** What carries every request to the hub, naming the app. */
   transport: HubSender;
-  /** The sign-ins of this machine, where {@link login} leaves its own. */
-  credentials: HubCredentialStore;
+  /** The sign-ins of this machine, where {@link login} leaves its own; left out with it where nobody can sign in. */
+  credentials?: HubCredentialStore;
   /** Where the hub's files and screenshots are kept; without one the hub is asked each time. */
   cache?: HubFileStore;
-  /** The sign-in the routes drive, for the hub `env` names. */
-  login: HubSignIn;
+  /** The sign-in the routes drive, for the hub `env` names; without one those routes are not there. */
+  login?: HubSignIn;
   /**
    * After `POST /api/hub/install` installed or pinned something: the page
    * didn't do it, so the engine tells it (the catalogs, the Packages dialog
@@ -113,12 +115,12 @@ export function createHubRouter(options: HubRouterOptions): Router {
     project,
     engineVersion: options.engineVersion,
     sdkVersion: options.sdkVersion,
+    hub: options.hub,
     env: options.env,
     transport: options.transport,
     credentials: options.credentials,
     cache: options.cache,
   });
-  const { login } = options;
 
   router.get('/hub/status', async (_req, res) => {
     try {
@@ -245,52 +247,58 @@ export function createHubRouter(options: HubRouterOptions): Router {
     }
   });
 
-  router.post('/hub/login', async (req, res) => {
-    // A JSON body: a page on another site can't start a sign-in without CORS letting it.
-    if (!req.is('application/json')) {
-      res.status(415).json({ error: 'Send a JSON body ({}).', code: 'bad-request' });
-      return;
-    }
-    try {
-      const started = await login.start();
-      res.setHeader('Cache-Control', 'no-store');
-      res.json(started);
-    } catch (err) {
-      HubRefusal.send(res, err, bridge);
-    }
-  });
-
-  router.get('/hub/login', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({ login: login.current() });
-  });
-
-  router.delete('/hub/login', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({ login: login.cancel() });
-  });
-
-  router.post('/hub/logout', async (req, res) => {
-    // A JSON body, as for signing in: another site can't sign this machine out without CORS letting it.
-    if (!req.is('application/json')) {
-      res.status(415).json({ error: 'Send a JSON body ({}).', code: 'bad-request' });
-      return;
-    }
-    try {
-      const config = bridge.config();
-      const logout = await HubLogout.run({ config, client: new HubClient(config, options.transport), credentials: options.credentials });
-      res.setHeader('Cache-Control', 'no-store');
-      res.json({ logout });
-    } catch (err) {
-      HubRefusal.send(res, err, bridge);
-    }
-  });
-
+  if (options.login && options.credentials) {
+    HubRoutes.addAccount(router, bridge, options.login, options.credentials, options.transport);
+  }
   return router;
 }
 
 /** What the routes share: the raw query, a wildcard's segments, files, the install target, aborts. */
 class HubRoutes {
+  /** Signing in and out. */
+  static addAccount(router: Router, bridge: HubBridge, login: HubSignIn, credentials: HubCredentialStore, transport: HubSender): void {
+    router.post('/hub/login', async (req, res) => {
+      // A JSON body: a page on another site can't start a sign-in without CORS letting it.
+      if (!req.is('application/json')) {
+        res.status(415).json({ error: 'Send a JSON body ({}).', code: 'bad-request' });
+        return;
+      }
+      try {
+        const started = await login.start();
+        res.setHeader('Cache-Control', 'no-store');
+        res.json(started);
+      } catch (err) {
+        HubRefusal.send(res, err, bridge);
+      }
+    });
+
+    router.get('/hub/login', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ login: login.current() });
+    });
+
+    router.delete('/hub/login', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ login: login.cancel() });
+    });
+
+    router.post('/hub/logout', async (req, res) => {
+      // A JSON body, as for signing in: another site can't sign this machine out without CORS letting it.
+      if (!req.is('application/json')) {
+        res.status(415).json({ error: 'Send a JSON body ({}).', code: 'bad-request' });
+        return;
+      }
+      try {
+        const config = bridge.config();
+        const logout = await HubLogout.run({ config, client: new HubClient(config, transport), credentials });
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ logout });
+      } catch (err) {
+        HubRefusal.send(res, err, bridge);
+      }
+    });
+  }
+
   /** The query string as sent: repeated keys stay repeated, whatever the router's query parser does. */
   static params(req: RouteRequest): URLSearchParams {
     const at = req.originalUrl.indexOf('?');

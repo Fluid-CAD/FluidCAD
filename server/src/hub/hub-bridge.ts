@@ -73,8 +73,8 @@ export type HubBridgeOptions = {
   sdkVersion?: number;
   /** What carries the requests, naming the FluidCAD that asks. */
   transport: HubSender;
-  /** The sign-ins, read at each request: one made meanwhile is seen. */
-  credentials: HubCredentialStore;
+  /** The sign-ins, read at each request: one made meanwhile is seen. Left out where nobody can sign in. */
+  credentials?: HubCredentialStore;
   /** Where files and screenshots are kept; without one the hub is asked each time. */
   cache?: HubFileStore;
 };
@@ -214,7 +214,7 @@ export class HubBridge {
   readonly sdkVersion: number;
   private readonly options: HubBridgeOptions;
   private readonly transport: HubSender;
-  private readonly credentials: HubCredentialStore;
+  private readonly credentials: Pick<HubCredentialStore, 'read'>;
   private readonly cache: HubFileStore | null;
   /** A file or screenshot being fetched, by its hub URL: a second ask waits for the first. */
   private readonly inflight = new Map<string, Promise<HubProxiedFile>>();
@@ -225,7 +225,7 @@ export class HubBridge {
     this.engineVersion = options.engineVersion;
     this.sdkVersion = options.sdkVersion ?? SDK_VERSION;
     this.transport = options.transport;
-    this.credentials = options.credentials;
+    this.credentials = options.credentials ?? { read: () => null };
     this.cache = options.cache ?? null;
   }
 

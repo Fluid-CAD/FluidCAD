@@ -3,8 +3,10 @@ import type { LengthUnit } from '../project-config.ts';
 
 /** What some engines have and others do not; the page offers nothing of one that is missing. */
 export type EngineFacilities = {
-  /** The hub's routes, and those that publish. */
+  /** The hub's routes. */
   hub: boolean;
+  /** Signing in to the hub, and what needs it: publishing, likes. */
+  account: boolean;
   /** An agent runtime. */
   agent: boolean;
   /** Pages of the engine's own for the page to frame or print: HTML views, the workspaces of packages. */

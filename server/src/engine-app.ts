@@ -94,12 +94,20 @@ import { platform } from '../../lib/dist/platform/index.js';
 
 /** The hub, as an engine that can reach it does. */
 export interface EngineHub {
+  /** The hub's address; left out, the one `HubConfig` finds. */
+  url?: string;
   /** What carries every request to the hub, naming the app. */
   transport: HubSender;
-  /** The sign-ins of this machine, where {@link login} leaves its own. */
-  credentials: HubCredentialStore;
   /** Where the hub's files and screenshots are kept; without one the hub is asked each time. */
   cache?: HubFileStore;
+  /** Left out where nobody can sign in: the hub is read as anyone may, and nothing is published. */
+  account?: EngineHubAccount;
+}
+
+/** What acts on the hub as someone. */
+export interface EngineHubAccount {
+  /** The sign-ins of this machine, where {@link login} leaves its own. */
+  credentials: HubCredentialStore;
   login: HubSignIn;
   /** Makes the publisher each request goes through, signed in as this machine is then. */
   publisher: HubPublisherFactory;
@@ -395,7 +403,7 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
     unit: projectConfig.unit,
     readUnit: projectUnitNow,
     pid: options.pid ?? null,
-    has: { hub: options.hub !== undefined, agent: options.agentCredentials !== undefined, pages },
+    has: { hub: options.hub !== undefined, account: options.hub?.account !== undefined, agent: options.agentCredentials !== undefined, pages },
   }));
   api.use(createPropertiesRouter(fluidCadServer));
   api.use(createParamsRouter(fluidCadServer, sendToHost, broadcastToUI, editDispatcher, core.awaitLatestSceneApplied, projectPath, globalParamsDeps));
@@ -466,12 +474,12 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
   }));
   api.use(createPackRouter(fluidCadServer, projectPath, engineVersion));
   const { hub } = options;
-  if (hub) {
-    api.use(createPublishRouter({ projectPath, engine: fluidCadServer, publisher: hub.publisher }));
+  if (hub?.account) {
+    api.use(createPublishRouter({ projectPath, engine: fluidCadServer, publisher: hub.account.publisher }));
   }
   api.use(createPackagesRouter({
     projectPath,
-    releases: hub && new HubReleases({ engineVersion, transport: hub.transport }),
+    releases: hub && new HubReleases({ hub: hub.url, engineVersion, transport: hub.transport }),
     // A package installed, copied or removed: the packages' kinds of document,
     // providers and outputs follow.
     onChanged: packages.projectPackagesChanged,
@@ -480,10 +488,11 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
     api.use(createHubRouter({
       projectPath,
       engineVersion,
+      hub: hub.url,
       transport: hub.transport,
-      credentials: hub.credentials,
+      credentials: hub.account?.credentials,
       cache: hub.cache,
-      login: hub.login,
+      login: hub.account?.login,
       // An agent installed or pinned a package (`POST /api/hub/install`). The
       // page didn't do it, so it is told what it tells itself after its own
       // install: the toolbar's catalog, the Packages dialog and the editors'

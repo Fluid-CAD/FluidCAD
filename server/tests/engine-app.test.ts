@@ -6,6 +6,7 @@ import { nodePlatform } from '../../lib/dist/platform/node.js';
 import type { Connection, ConnectionSource } from '../src/connections.ts';
 import { createEngineApp, type EngineApp, type EngineAppOptions } from '../src/engine-app.ts';
 import { BrowserSceneHost } from '../src/host/browser-scene-host.ts';
+import { HubRequests } from '../src/hub/hub-requests.ts';
 import { dispatch } from '../src/http/dispatch.ts';
 import { Router } from '../src/http/router.ts';
 import { MessagePortConnections } from '../src/message-port-connections.ts';
@@ -156,16 +157,37 @@ describe('the engine app with no server and no disk', () => {
 
   it('says what it has beyond the project, and offers no page of its own where none can be framed', async () => {
     const { ask } = open(PROJECT, PIN_PROJECT);
-    expect((await ask('GET', '/api/health')).body.has).toEqual({ hub: false, agent: false, pages: true });
+    expect((await ask('GET', '/api/health')).body.has).toEqual({ hub: false, account: false, agent: false, pages: true });
     expect((await ask('GET', '/api/html-view')).status).toBe(200);
     const kindIds = async (from: typeof ask) => (await from('GET', '/api/file-kinds')).body.kinds.map((kind: any) => kind.id);
     expect(await kindIds(ask)).toEqual(['part', 'assembly', 'params', 'feature', 'html']);
 
     const framed = open('/projects/unframed', PIN_PROJECT, undefined, { pages: false, agentCredentials: { forget: () => {} } as any });
-    expect((await framed.ask('GET', '/api/health')).body.has).toEqual({ hub: false, agent: true, pages: false });
+    expect((await framed.ask('GET', '/api/health')).body.has).toEqual({ hub: false, account: false, agent: true, pages: false });
     expect((await framed.ask('GET', '/api/html-view')).status).toBe(404);
     // The document whose workspace is the app's own stays; an .html file is its text.
     expect(await kindIds(framed.ask)).toEqual(['part', 'assembly', 'params', 'feature']);
+  });
+
+  it('reads the hub it is given over what carries the requests, with nobody to sign in', async () => {
+    const asked: string[] = [];
+    const transport = new HubRequests({
+      fetch: async (url, init) => {
+        asked.push(`${init.method} ${url}`);
+        return new Response(JSON.stringify({ name: 'FluidCAD Hub' }), { headers: { 'content-type': 'application/json' } });
+      },
+    });
+    const { ask } = open(PROJECT, PIN_PROJECT, undefined, { hub: { url: 'https://hub.example.com', transport } });
+    expect((await ask('GET', '/api/health')).body.has).toMatchObject({ hub: true, account: false });
+    expect((await ask('GET', '/api/hub/status')).body).toMatchObject({ hubUrl: 'https://hub.example.com', reachable: true, signedIn: null });
+    expect(asked).toEqual(['GET https://hub.example.com/api/v1']);
+    // What is asked as someone is refused before the hub hears of it, and there is no way to sign in or publish.
+    expect((await ask('GET', '/api/hub/packages/@acme/kit/me')).body.code).toBe('signed-out');
+    expect((await ask('PUT', '/api/hub/packages/@acme/kit/like')).body.code).toBe('signed-out');
+    for (const [method, url] of [['GET', '/api/hub/login'], ['POST', '/api/hub/login'], ['POST', '/api/hub/logout'], ['GET', '/api/publish']]) {
+      expect((await ask(method, url, method === 'POST' ? {} : undefined)).status, `${method} ${url}`).toBe(404);
+    }
+    expect(asked).toHaveLength(1);
   });
 
   it('tells the pages how much of the kernel has come, a percent at a time', () => {

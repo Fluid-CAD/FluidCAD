@@ -95,16 +95,18 @@ const engineApp = createEngineApp({
   engineTypes: createEngineTypesRouter(PACKAGE_VERSION),
   hub: {
     transport: hubTransport,
-    credentials: hubCredentials,
     cache: new HubFileCache(),
-    login: new HubAppLogin({ config: () => HubConfig.resolve(), version: PACKAGE_VERSION }),
-    publisher: (config, pack) => new HubPublisher({
-      config,
-      credential: hubCredentials.read(config.origin),
-      version: PACKAGE_VERSION,
-      transport: hubTransport,
-      pack,
-    }),
+    account: {
+      credentials: hubCredentials,
+      login: new HubAppLogin({ config: () => HubConfig.resolve(), version: PACKAGE_VERSION }),
+      publisher: (config, pack) => new HubPublisher({
+        config,
+        credential: hubCredentials.read(config.origin),
+        version: PACKAGE_VERSION,
+        transport: hubTransport,
+        pack,
+      }),
+    },
   },
   agentCredentials: new AgentCredentials(),
   watchPackageData: (onChange) => new PackageDataWatcher({ project: PROJECT_PATH || null, onChange }),

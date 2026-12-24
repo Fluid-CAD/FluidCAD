@@ -73,7 +73,7 @@ const isText = (value: unknown): value is string => typeof value === 'string';
 export class WebStartHost implements StartScreenHost {
   readonly lacks: ReadonlySet<HostLack> = new Set<HostLack>(['engine-choice', 'packages', 'closing']);
   readonly dialogs: ProjectDialogs;
-  readonly projectFiles: ProjectFileOpener = { accept: `${ProjectArchive.EXTENSION},.zip,application/zip`, open: (file) => this.openFile(file) };
+  readonly projectFiles: ProjectFileOpener = { accept: `${ProjectArchive.EXTENSION},application/zip`, open: (file) => this.openFile(file) };
   readonly storage: ProjectStorage = {
     download: (id) => this.download(id),
     rename: (id, name) => this.withStored(id, async (stored) => void await stored.rename(id, name)),
@@ -401,7 +401,7 @@ export class WebStartHost implements StartScreenHost {
   }
 
   private async openFile(file: File): Promise<void> {
-    const name = projectNameOf(file.name);
+    const name = ProjectArchive.projectNameOf(file.name);
     const { signal } = (this.opening = new AbortController());
     this.show(name, { step: 'unpacking', written: 0, total: null });
     try {
@@ -517,9 +517,4 @@ function checkProject(fileName: string, { files }: ProjectContents): void {
   if (!files.has(PROJECT_CONFIG_FILENAME) && !holdsProject([...files.keys()].filter((path) => !path.includes('/')))) {
     throw Words.notAProjectFile(fileName);
   }
-}
-
-/** "Lamp" for `Lamp.fluidproj`, and for the `Lamp (1).fluidproj` of a second download. */
-function projectNameOf(fileName: string): string {
-  return fileName.replace(/\.(fluidproj|zip)$/i, '').replace(/ ?\(\d+\)$/, '').trim().slice(0, 200) || 'Project';
 }

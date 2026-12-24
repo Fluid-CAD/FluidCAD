@@ -41,7 +41,7 @@ export type MenuActions = {
 };
 
 export type MenuEnablement = {
-  /** Save, New File, Import, Export, Export Project File, Undo/Redo, Find File, Toggle Editor, Restart Engine. */
+  /** Save, New File, Import, Export, Export as ZIP, Undo/Redo, Find File, Toggle Editor, Restart Engine. */
   projectCommands: boolean;
   /** Start Screen: a window with a project up, or on its way. */
   startScreen: boolean;
@@ -122,7 +122,7 @@ export function buildApplicationMenu(actions: MenuActions): void {
         { label: 'New Project…', accelerator: 'CmdOrCtrl+Shift+N', click: () => void actions.newProject() },
         { label: 'New Package…', click: () => actions.newPackage() },
         { label: 'Open Project…', accelerator: 'CmdOrCtrl+O', click: () => void actions.openProject(null) },
-        { label: 'Open Project File…', click: () => void actions.openProjectFile() },
+        { label: 'Open ZIP…', click: () => void actions.openProjectFile() },
         { label: 'Open Recent', submenu: recentProjectsSubmenu(actions) },
         { label: 'Start Screen', enabled: enabled.startScreen, click: () => AppWindow.focused()?.startScreenCommand() },
         { label: 'New Window', accelerator: 'CmdOrCtrl+Shift+O', click: () => actions.newWindow() },
@@ -132,7 +132,7 @@ export function buildApplicationMenu(actions: MenuActions): void {
         { type: 'separator' },
         { label: 'Import STEP…', enabled: project, click: () => toProject('import') },
         { label: 'Export…', accelerator: 'CmdOrCtrl+E', enabled: project, click: () => toProject('export') },
-        { label: 'Export Project File…', enabled: project, click: () => void actions.exportProjectFile() },
+        { label: 'Export as ZIP…', enabled: project, click: () => void actions.exportProjectFile() },
         { type: 'separator' },
         // Close the *project*, not a browser tab — the collision this fixes.
         {

@@ -39,7 +39,7 @@ export class Words {
     if (error instanceof ProjectArchiveError) {
       switch (error.code) {
         case 'not-a-zip':
-          return `“${name}” is not a project file. A project file ends in .fluidproj, or is a project's folder as a ZIP file.`;
+          return `“${name}” is not a ZIP file, or it is damaged.`;
         case 'unsafe-path':
           return `“${name}” was not opened: it has files that do not belong inside a project.`;
         case 'too-large':

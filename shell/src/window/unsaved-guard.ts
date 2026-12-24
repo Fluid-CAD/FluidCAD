@@ -52,8 +52,8 @@ const PROCEED_LABEL: Record<TeardownAction, string> = {
 function fateOf(action: TeardownAction): { unknown: string; unsaved: string; discard: string } {
   return action === 'export'
     ? {
-        unknown: 'Unsaved changes in the editor would be missing from the project file',
-        unsaved: "The project file won't have your changes if you don't save them.",
+        unknown: 'Unsaved changes in the editor would be missing from the ZIP file',
+        unsaved: "The ZIP file won't have your changes if you don't save them.",
         discard: 'Export Without Them',
       }
     : {

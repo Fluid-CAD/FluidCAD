@@ -157,10 +157,10 @@ describe.skipIf(!globalThis.navigator?.locks)('the start screen of the web app',
       const lock = await WriterLock.request(path);
       await tab.host.storage.download(path);
       lock.release();
-      expect(tab.saved[0].name).toBe('Lamp- big-small.fluidproj');
+      expect(tab.saved[0].name).toBe('Lamp- big-small.zip');
       expect((await tab.projects())[0].stored).toMatchObject({ downloadedAt: expect.any(String), hasUndownloadedWork: false });
 
-      await tab.host.projectFiles.open(new File([tab.saved[0].file], 'Lamp (1).fluidproj'));
+      await tab.host.projectFiles.open(new File([tab.saved[0].file], 'Lamp (1).zip'));
       const copy = (await tab.projects()).find(({ name }) => name === 'Lamp');
       expect(tab.went.at(-1)).toBe(`v${LATEST}/?project=${copy.path}`);
       const packed = await ProjectArchive.read((await new StoredProjects(browser.storage.handle(), browser.projects).pack(copy.path)).archive);
@@ -233,8 +233,9 @@ describe.skipIf(!globalThis.navigator?.locks)('the start screen of the web app',
     });
 
     it.each([
-      ['no archive', async () => new File(['solid'], 'part.stl'), 'is not a project file'],
+      ['no archive', async () => new File(['solid'], 'part.stl'), 'is not a ZIP file'],
       ['no project', () => fileOf('photos.zip', { 'a.png': 'x' }), 'no FluidCAD project'],
+      ['no project in its folder', () => fileOf('photos.zip', { 'Photos/a.jpg': 'x', 'Photos/notes.txt': 'x' }), 'no FluidCAD project'],
       ['no files', () => fileOf('nothing.zip', {}), 'has no files'],
       ['a file outside of it', async () => {
         const file = await fileOf('bad.zip', { 'init.js': '', 'xx/evil.js': '' });
@@ -245,10 +246,10 @@ describe.skipIf(!globalThis.navigator?.locks)('the start screen of the web app',
         return new File([packed], 'bad.zip');
       }, 'do not belong inside a project'],
       ['damage', async () => {
-        const zip = await fileOf('torn.fluidproj', { 'init.js': 'x'.repeat(1000) });
+        const zip = await fileOf('torn.zip', { 'init.js': 'x'.repeat(1000) });
         const packed = new Uint8Array(await zip.arrayBuffer());
         packed[60] ^= 0xff;
-        return new File([packed], 'torn.fluidproj');
+        return new File([packed], 'torn.zip');
       }, 'is damaged'],
     ])('refuses a file with %s, in words, and keeps nothing of it', async (_what, make, words) => {
       const file = await make();
@@ -259,7 +260,7 @@ describe.skipIf(!globalThis.navigator?.locks)('the start screen of the web app',
     });
 
     it('forgets a file whose opening was cancelled', async () => {
-      const file = await fileOf('Lamp.fluidproj', { 'init.js': '' });
+      const file = await fileOf('Lamp.zip', { 'init.js': '' });
       const opening = tab.host.projectFiles.open(file);
       await tab.host.cancelOpen();
       await opening;
@@ -416,7 +417,7 @@ describe.skipIf(!globalThis.navigator?.locks)('the start screen of the web app',
     });
 
     it('unpacks a project file into an empty one', async () => {
-      const file = await fileOf('Desk.fluidproj', { 'init.js': 'i', 'parts/a.part.js': 'a' });
+      const file = await fileOf('Desk.zip', { 'init.js': 'i', 'parts/a.part.js': 'a' });
       tab.picks = 'empty';
       await tab.host.projectFiles.open(file);
       expect(tab.questions[0].title).toBe('Where should “Desk” go?');

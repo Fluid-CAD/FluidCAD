@@ -39,7 +39,7 @@ class BrowserStorage implements StoredPlace {
     const zip = new JSZip();
     Object.entries(this.project).forEach(([file, content]) => zip.file(file, content));
     const tab = await ProjectTab.open(context, site);
-    await tab.openFile(`${name}.fluidproj`, await zip.generateAsync({ type: 'nodebuffer' }));
+    await tab.openFile(`${name}.zip`, await zip.generateAsync({ type: 'nodebuffer' }));
     return tab;
   }
 

@@ -18,7 +18,7 @@ export type StartTopBarOffer = { open: boolean; openFile: boolean; newPackage: b
  * surface and border, with the brand where the product's sits. Where a
  * project's bar names the project, this one says what to do; the three
  * project actions sit at the right — Open Project, New Package and New
- * Project, the last one leading — and Open Project File, where projects come
+ * Project, the last one leading — and Open ZIP, where projects come
  * as files.
  */
 export class StartTopBar {
@@ -47,7 +47,7 @@ export class StartTopBar {
     const open = this.button('Open Project', 'btn btn-sm btn-outline', () => this.handlers.openProject());
     const createPackage = this.button('New Package', 'btn btn-sm btn-outline', () => this.handlers.newPackage());
     const create = this.button('New Project', 'btn btn-sm btn-primary', () => this.handlers.newProject());
-    const openFile = this.button('Open Project File', 'btn btn-sm btn-outline', () => this.handlers.openFile());
+    const openFile = this.button('Open ZIP', 'btn btn-sm btn-outline', () => this.handlers.openFile());
     this.buttons = [
       ...(offer.open ? [open] : []),
       ...(offer.openFile ? [openFile] : []),

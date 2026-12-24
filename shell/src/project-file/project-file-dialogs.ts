@@ -1,13 +1,12 @@
 import { dialog, type BrowserWindow } from 'electron';
 import path from 'path';
-import { ProjectArchive } from '../../../server/src/project-store/project-archive';
 import { inLastDirectory, rememberDirectory } from '../dialog-directory';
 import { messageBox, report } from '../message-box';
 import { ProjectExport } from './project-export';
 import { ProjectImport } from './project-import';
 import { ProjectPlace } from './project-place';
 
-const EXTENSION = ProjectArchive.EXTENSION.slice(1);
+const ZIP_FILES: Electron.FileFilter[] = [{ name: 'ZIP file', extensions: ['zip'] }];
 
 export type ProjectFileChoice =
   /** Unpack the project file into this folder, which does not exist, then open it. */
@@ -20,10 +19,10 @@ export class ProjectFileDialogs {
   /** Which project file to open; null when the user picks none. */
   static async pickFile(parent: BrowserWindow | null): Promise<string | null> {
     const options = inLastDirectory<Electron.OpenDialogOptions>({
-      title: 'Open a FluidCAD project file',
-      buttonLabel: 'Open project file',
+      title: 'Open the ZIP file of a FluidCAD project',
+      buttonLabel: 'Open ZIP',
       properties: ['openFile'],
-      filters: [{ name: 'FluidCAD project file', extensions: [EXTENSION, 'zip'] }],
+      filters: ZIP_FILES,
     });
     const picked = await ProjectFileDialogs.open(parent, options);
     const file = picked.canceled ? null : picked.filePaths[0] ?? null;
@@ -40,7 +39,7 @@ export class ProjectFileDialogs {
     try {
       await ProjectImport.open(file);
     } catch (error) {
-      await report(parent, 'The project file could not be opened.', (error as Error).message);
+      await report(parent, 'The ZIP file could not be opened.', (error as Error).message);
       return null;
     }
     const folderName = ProjectPlace.folderNameOf(ProjectImport.nameOf(file));
@@ -84,10 +83,10 @@ export class ProjectFileDialogs {
   /** Where the project file of the project at `root` goes; null when the user cancels. */
   static async pickExport(parent: BrowserWindow | null, root: string): Promise<string | null> {
     const options = inLastDirectory<Electron.SaveDialogOptions>({
-      title: 'Export project file',
+      title: 'Export as ZIP',
       buttonLabel: 'Export',
       defaultPath: ProjectExport.fileNameOf(root),
-      filters: [{ name: 'FluidCAD project file', extensions: [EXTENSION] }],
+      filters: ZIP_FILES,
     });
     const picked = parent && !parent.isDestroyed() ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
     const file = picked.canceled || !picked.filePath ? null : picked.filePath;

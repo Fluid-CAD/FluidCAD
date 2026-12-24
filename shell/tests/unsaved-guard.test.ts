@@ -71,10 +71,10 @@ describe('the prompts', () => {
   it('says of an export what the file will lack, since nothing is lost', () => {
     const exporting = { ...context, action: 'export' as const };
     const prompt = firstPrompt(dirty('bracket.part.js'), exporting)!;
-    expect(prompt.detail).toContain("The project file won't have your changes if you don't save them.");
+    expect(prompt.detail).toContain("The ZIP file won't have your changes if you don't save them.");
     expect(prompt.buttons).toEqual(['Save All', 'Export Without Them', 'Cancel']);
     expect(firstPrompt(unreachable, exporting)).toMatchObject({
-      message: 'Unsaved changes in the editor would be missing from the project file',
+      message: 'Unsaved changes in the editor would be missing from the ZIP file',
       buttons: ['Export', 'Cancel'],
     });
   });

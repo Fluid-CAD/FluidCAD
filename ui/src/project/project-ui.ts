@@ -104,7 +104,7 @@ export class ProjectUi {
       return {
         tone: 'quiet',
         text: `“${this.project.name}” is only in this browser. Download it now and then to have a copy.`,
-        action: { label: 'Download', run: () => this.download() },
+        action: { label: 'Download as ZIP', run: () => this.download() },
         onDismiss: () => this.project.snooze(),
       };
     }

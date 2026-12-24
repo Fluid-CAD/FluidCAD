@@ -151,12 +151,12 @@ describe('StartScreen', () => {
     const { root, bridge } = await start();
     const button = (label: string) => [...root.querySelectorAll('button')].find((candidate) => candidate.textContent.trim() === label)!;
     const picker = vi.spyOn(HTMLInputElement.prototype, 'click');
-    button('Open Project File').click();
+    button('Open ZIP').click();
     expect(bridge.openProjectFileDialog).toHaveBeenCalled();
     expect(picker).not.toHaveBeenCalled();
     picker.mockRestore();
 
-    const file = new File(['x'], 'Lamp.fluidproj');
+    const file = new File(['x'], 'Lamp.zip');
     const drop = (isDirectory: boolean) =>
       root.dispatchEvent(
         Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
@@ -170,7 +170,7 @@ describe('StartScreen', () => {
     expect(bridge.openProjectFile).toHaveBeenCalledWith(file);
 
     root.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click();
-    [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((row) => row.textContent.trim() === 'Export project file…')!.click();
+    [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((row) => row.textContent.trim() === 'Export as ZIP…')!.click();
     await Promise.resolve();
     expect(bridge.exportProjectFile).toHaveBeenCalledWith('/home/you/cad/bracket');
   });

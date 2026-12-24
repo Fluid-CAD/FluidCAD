@@ -28,10 +28,10 @@ describe('exporting a project file', () => {
   it('goes to the browser version and back with every byte', async () => {
     const root = Folders.write(path.join(Folders.make(), 'Lamp'), PROJECT);
     const place = Folders.make();
-    const file = path.join(place, 'Lamp.fluidproj');
+    const file = path.join(place, 'Lamp.zip');
     const steps: [number, number][] = [];
     await ProjectExport.write(root, file, { onPacked: (done, total) => steps.push([done, total]) });
-    expect(fs.readdirSync(place)).toEqual(['Lamp.fluidproj']);
+    expect(fs.readdirSync(place)).toEqual(['Lamp.zip']);
     expect(steps.at(-1)).toEqual([7, 7]);
 
     // As the browser version opens it, and downloads it again.
@@ -39,7 +39,7 @@ describe('exporting a project file', () => {
     const memory = new MemoryFiles();
     directories.forEach((directory) => memory.loadDirectory(`/p/${directory}`));
     files.forEach((bytes, name) => memory.load(`/p/${name}`, bytes, 0));
-    const downloaded = path.join(place, 'Lamp (1).fluidproj');
+    const downloaded = path.join(place, 'Lamp (1).zip');
     fs.writeFileSync(downloaded, Buffer.from(await (await ProjectArchive.pack(memory, '/p')).arrayBuffer()));
 
     const back = path.join(place, ProjectImport.nameOf(downloaded));
@@ -59,12 +59,12 @@ describe('exporting a project file', () => {
       '.fluidcad/agent/sessions/1.json': 'x',
       '.fluidcad/agents.md': 'kept',
       '.fluidcad-exporting-00000000-0000-0000-0000-000000000000': 'x',
-      'Lamp.fluidproj': 'an older one',
-      'Other.fluidproj': 'kept',
+      'Lamp.zip': 'an older one',
+      'Other.zip': 'kept',
     });
-    const file = path.join(root, 'Lamp.fluidproj');
+    const file = path.join(root, 'Lamp.zip');
     await ProjectExport.write(root, file);
-    expect([...(await packed(file)).files.keys()].sort()).toEqual(['.fluidcad/agents.md', 'Other.fluidproj', 'a.part.js']);
+    expect([...(await packed(file)).files.keys()].sort()).toEqual(['.fluidcad/agents.md', 'Other.zip', 'a.part.js']);
   });
 
   it('packs what links lead to, once, and goes without those that lead nowhere', async () => {
@@ -74,7 +74,7 @@ describe('exporting a project file', () => {
     fs.symlinkSync(path.join(elsewhere, 'kit'), path.join(root, 'kit'));
     fs.symlinkSync(root, path.join(root, 'parts', 'round'));
     fs.symlinkSync(path.join(root, 'nowhere'), path.join(root, 'dangling'));
-    const file = path.join(Folders.make(), 'a.fluidproj');
+    const file = path.join(Folders.make(), 'a.zip');
     await ProjectExport.write(root, file);
     expect([...(await packed(file)).files.keys()].sort()).toEqual(['a.part.js', 'kit/k.js', 'parts/b.js', 'shared.js']);
   });
@@ -82,19 +82,19 @@ describe('exporting a project file', () => {
   it('packs no socket or pipe', async () => {
     const root = Folders.write(Folders.make(), { 'a.part.js': 'a' });
     execFileSync('mkfifo', [path.join(root, 'pipe')]);
-    const file = path.join(Folders.make(), 'a.fluidproj');
+    const file = path.join(Folders.make(), 'a.zip');
     await ProjectExport.write(root, file);
     expect([...(await packed(file)).files.keys()]).toEqual(['a.part.js']);
   });
 
   it('keeps the older file, and nothing else, when it fails or is stopped', async () => {
     const root = Folders.write(Folders.make(), { 'a.part.js': 'a', 'b.part.js': BINARY });
-    const place = Folders.write(Folders.make(), { 'Lamp.fluidproj': 'older' });
-    const file = path.join(place, 'Lamp.fluidproj');
+    const place = Folders.write(Folders.make(), { 'Lamp.zip': 'older' });
+    const file = path.join(place, 'Lamp.zip');
     const open = fs.createReadStream;
     vi.spyOn(fs, 'createReadStream').mockImplementation((name, options) => open(String(name).endsWith('b.part.js') ? path.join(root, 'gone.js') : name, options));
     await expect(ProjectExport.write(root, file)).rejects.toThrow(`${path.join(root, 'b.part.js')} could not be read. It is no longer there.`);
-    expect(Folders.read(place)).toEqual({ 'Lamp.fluidproj': Buffer.from('older') });
+    expect(Folders.read(place)).toEqual({ 'Lamp.zip': Buffer.from('older') });
     vi.restoreAllMocks();
 
     const abort = new AbortController();
@@ -102,11 +102,11 @@ describe('exporting a project file', () => {
       signal: abort.signal,
       onPacked: () => {
         abort.abort();
-        expect(fs.readdirSync(place)).toEqual(['Lamp.fluidproj']);
+        expect(fs.readdirSync(place)).toEqual(['Lamp.zip']);
       },
     });
     await expect(stopped).rejects.toThrow(/abort/i);
-    expect(Folders.read(place)).toEqual({ 'Lamp.fluidproj': Buffer.from('older') });
+    expect(Folders.read(place)).toEqual({ 'Lamp.zip': Buffer.from('older') });
 
     await ProjectExport.write(root, file);
     expect((await packed(file)).files.size).toBe(2);
@@ -114,20 +114,20 @@ describe('exporting a project file', () => {
 
   it('writes through a link, which stays one', async () => {
     const root = Folders.write(Folders.make(), { 'a.part.js': 'a' });
-    const place = Folders.write(Folders.make(), { 'real.fluidproj': 'older' });
-    fs.symlinkSync('real.fluidproj', path.join(place, 'link.fluidproj'));
-    await ProjectExport.write(root, path.join(place, 'link.fluidproj'));
-    expect(fs.lstatSync(path.join(place, 'link.fluidproj')).isSymbolicLink()).toBe(true);
-    expect((await packed(path.join(place, 'real.fluidproj'))).files.size).toBe(1);
+    const place = Folders.write(Folders.make(), { 'real.zip': 'older' });
+    fs.symlinkSync('real.zip', path.join(place, 'link.zip'));
+    await ProjectExport.write(root, path.join(place, 'link.zip'));
+    expect(fs.lstatSync(path.join(place, 'link.zip')).isSymbolicLink()).toBe(true);
+    expect((await packed(path.join(place, 'real.zip'))).files.size).toBe(1);
   });
 
   it('says which name no project file can have, and what is too large for one', async () => {
     const root = Folders.write(Folders.make(), { 'a.part.js': 'a', 'odd\\name.js': 'x' });
-    const file = path.join(Folders.make(), 'a.fluidproj');
-    await expect(ProjectExport.write(root, file)).rejects.toThrow('odd\\name.js has a name that cannot be in a project file. Rename it');
+    const file = path.join(Folders.make(), 'a.zip');
+    await expect(ProjectExport.write(root, file)).rejects.toThrow('odd\\name.js has a name that cannot be in the ZIP file of a project. Rename it');
     fs.rmSync(path.join(root, 'odd\\name.js'));
     fs.truncateSync(path.join(root, 'a.part.js'), 2 ** 31);
-    await expect(ProjectExport.write(root, file)).rejects.toThrow('is too large for a project file, which holds up to 2 GB in 65,534 files.');
+    await expect(ProjectExport.write(root, file)).rejects.toThrow('is too large for a ZIP file, which holds up to 2 GB in 65,534 files.');
     expect(fs.existsSync(file)).toBe(false);
   });
 });

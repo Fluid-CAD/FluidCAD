@@ -76,15 +76,15 @@ describe('packing a project', () => {
   });
 
   it('names the file after the project, and the project after the file', () => {
-    expect(ProjectArchive.fileNameOf('Lamp: v2/3')).toBe('Lamp- v2-3.fluidproj');
-    expect(['Lamp.fluidproj', 'Lamp (1).fluidproj', 'Lamp.ZIP', '.fluidproj'].map((name) => ProjectArchive.projectNameOf(name))).toEqual(['Lamp', 'Lamp', 'Lamp', 'Project']);
+    expect(ProjectArchive.fileNameOf('Lamp: v2/3')).toBe('Lamp- v2-3.zip');
+    expect(['Lamp.zip', 'Lamp (1).zip', 'Lamp.ZIP', '.zip'].map((name) => ProjectArchive.projectNameOf(name))).toEqual(['Lamp', 'Lamp', 'Lamp', 'Project']);
   });
 
   it.skipIf(spawnSync('unzip', ['-v']).status !== 0)('makes a ZIP that other tools open, with the local time of each file', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-project-file-'));
     try {
-      fs.writeFileSync(path.join(directory, 'p.fluidproj'), new Uint8Array(await (await ProjectArchive.pack(files, '/p')).arrayBuffer()));
-      expect(spawnSync('unzip', ['-q', 'p.fluidproj', '-d', 'out'], { cwd: directory }).status).toBe(0);
+      fs.writeFileSync(path.join(directory, 'p.zip'), new Uint8Array(await (await ProjectArchive.pack(files, '/p')).arrayBuffer()));
+      expect(spawnSync('unzip', ['-q', 'p.zip', '-d', 'out'], { cwd: directory }).status).toBe(0);
       expect(fs.readFileSync(path.join(directory, 'out/plate.part.js'), 'utf8')).toBe('\uFEFFplate\r\n');
       expect(fs.statSync(path.join(directory, 'out/plate.part.js')).mtimeMs).toBe(modified);
       expect(fs.statSync(path.join(directory, 'out/parts/lid.js')).mtime.getFullYear()).toBe(1980);

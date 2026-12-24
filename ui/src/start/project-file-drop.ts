@@ -35,7 +35,7 @@ export class ProjectFileDrop {
     this.element.dataset.drop = '';
     const words = document.createElement('p');
     words.className = 'text-sm text-base-content px-8 py-6 bg-base-100 border border-dashed border-primary rounded-lg';
-    words.textContent = 'Drop a project file to open it';
+    words.textContent = 'Drop a ZIP file to open it';
     this.element.appendChild(words);
 
     page.addEventListener('dragover', (event) => this.over(event));
@@ -75,10 +75,10 @@ export class ProjectFileDrop {
     this.show(false);
     const { items, files } = event.dataTransfer!;
     if ([...items].some((item) => item.webkitGetAsEntry?.()?.isDirectory)) {
-      const instead = this.opener.choose ? 'Open Project opens a folder.' : 'Drop a project file, or the folder as a ZIP file.';
+      const instead = this.opener.choose ? 'Open Project opens a folder.' : 'Drop a ZIP file of it.';
       this.handlers.refuse(new Refusal(`That is a folder. ${instead}`));
     } else if (files.length !== 1) {
-      this.handlers.refuse(new Refusal('Drop one project file at a time.'));
+      this.handlers.refuse(new Refusal('Drop one ZIP file at a time.'));
     } else {
       this.handlers.open(files[0]);
     }

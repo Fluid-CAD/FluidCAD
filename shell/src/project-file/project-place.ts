@@ -35,7 +35,7 @@ export class ProjectPlace {
     const isProject = inspectFolder(taken) === 'project';
     return {
       message: isProject ? `There is already a project “${name}” in this folder.` : `There is already a “${name}” in this folder.`,
-      detail: `${taken}\n\nIt stays as it is. The project file can go into a new folder “${path.basename(free)}” beside it.`,
+      detail: `${taken}\n\nIt stays as it is. The project can go into a new folder “${path.basename(free)}” beside it.`,
       buttons: [`Use “${path.basename(free)}”`, ...(isProject ? ['Open existing project'] : []), 'Cancel'],
       answers: ['other-name', ...(isProject ? ['open-existing' as const] : []), 'cancel'],
     };

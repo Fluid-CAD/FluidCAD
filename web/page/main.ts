@@ -169,7 +169,7 @@ class EditorPage {
     this.say({
       ...KeepingWords.takenOver(session.name, unsaved),
       actions: [
-        ...(unsaved.length > 0 ? [{ label: 'Download project', run: () => session.download() }] : []),
+        ...(unsaved.length > 0 ? [{ label: 'Download as ZIP', run: () => session.download() }] : []),
         { label: 'Open it here', run: () => EditorPage.takeBack(session.id) },
         this.toStart,
       ],

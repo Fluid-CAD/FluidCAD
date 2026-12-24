@@ -57,11 +57,11 @@ interface PackedData {
 }
 
 /**
- * The project file (`.fluidproj`): a plain ZIP of the project's folder, that
- * any tool opens. Reading one takes a folder zipped by any tool, too.
+ * The project file: a plain ZIP of the project's folder, that any tool
+ * opens. Reading one takes a folder zipped by any tool, too.
  */
 export class ProjectArchive {
-  static readonly EXTENSION = '.fluidproj';
+  static readonly EXTENSION = '.zip';
   /**
    * The most a project file can hold where memory is no matter. JSZip takes a
    * size or a place in the archive from 2 GB up for a negative one, and
@@ -72,7 +72,7 @@ export class ProjectArchive {
   /** Higher levels take much longer and save next to nothing on source files and small meshes. */
   private static readonly DEFLATE = { compression: 'DEFLATE', compressionOptions: { level: 1 } } as const;
   /** Compressed already. */
-  private static readonly COMPRESSED = /\.(png|jpe?g|gif|webp|avif|woff2?|zip|gz|3mf|fluidpkg|fluidproj|mp4|webm)$/i;
+  private static readonly COMPRESSED = /\.(png|jpe?g|gif|webp|avif|woff2?|zip|gz|3mf|fluidpkg|mp4|webm)$/i;
   /** What an operating system adds to an archive, or keeps in a folder, for itself. */
   private static readonly NOISE = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini)(\/|$)/i;
   /** What tells a project's folder from one that holds it. */
@@ -86,9 +86,9 @@ export class ProjectArchive {
     return `${name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-')}${ProjectArchive.EXTENSION}`;
   }
 
-  /** What the project of a project file is called: "Lamp" for `Lamp.fluidproj`, and for the `Lamp (1).fluidproj` of a second download. */
+  /** What the project of a project file is called: "Lamp" for `Lamp.zip`, and for the `Lamp (1).zip` of a second download. */
   static projectNameOf(fileName: string): string {
-    return fileName.replace(/\.(fluidproj|zip)$/i, '').replace(/ ?\(\d+\)$/, '').trim().slice(0, 200) || 'Project';
+    return fileName.replace(/\.zip$/i, '').replace(/ ?\(\d+\)$/, '').trim().slice(0, 200) || 'Project';
   }
 
   /** Whether a project file has what is at `path`: not what a store leaves out, `node_modules` and `.git`, nor what is no file of the project. */
@@ -189,7 +189,7 @@ export class ProjectArchive {
     try {
       return await library.loadAsync(bytes);
     } catch (error) {
-      throw new ProjectArchiveError('not-a-zip', `This is not a project file, or it is damaged: ${(error as Error).message.split(' : ')[0]}`);
+      throw new ProjectArchiveError('not-a-zip', `This is not a ZIP file, or it is damaged: ${(error as Error).message.split(' : ')[0]}`);
     }
   }
 

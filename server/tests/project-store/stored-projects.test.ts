@@ -244,13 +244,13 @@ describe.skipIf(!globalThis.navigator?.locks)('the projects in the browser\'s st
       disk.quota = Infinity;
       expect(await projects.list()).toEqual([]);
 
-      disk.outside.write('unpacking/gone.fluidproj', 'x');
+      disk.outside.write('unpacking/gone.zip', 'x');
       const first = await projects.import('Lamp', await projectFile());
       const second = await projects.import('Lamp', await projectFile());
-      expect(Object.keys(disk.outside.tree()).sort()).toEqual([first.id, second.id].map((id) => `unpacking/${id}.fluidproj`).sort());
+      expect(Object.keys(disk.outside.tree()).sort()).toEqual([first.id, second.id].map((id) => `unpacking/${id}.zip`).sort());
       await projects.delete(first.id);
-      expect(Object.keys(disk.outside.tree())).toContain(`unpacking/${second.id}.fluidproj`);
-      expect(disk.outside.exists(`unpacking/${first.id}.fluidproj`)).toBe(false);
+      expect(Object.keys(disk.outside.tree())).toContain(`unpacking/${second.id}.zip`);
+      expect(disk.outside.exists(`unpacking/${first.id}.zip`)).toBe(false);
     });
   });
 

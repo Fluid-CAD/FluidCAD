@@ -42,24 +42,13 @@ asar: true
 # `rank: Alternate` (macOS) and NSIS's OpenWithProgids registration put FluidCAD
 # in "Open With" instead: the user chooses it once, the OS remembers, and no
 # other tool loses its association. Opening a file opens the project that
-# holds it — see `osTargetOf` in `src/os-target.ts`.
-#
-# `.fluidproj`, a project packed in one file, is FluidCAD's own and nobody
-# else's, so there the app is the default (`rank: Owner`). Opening one asks
-# where its project goes. `mimeType` is Linux's: the deb, the rpm and the
-# AppImage declare the type with it, and the desktop entry lists it.
+# holds it — see `projectForPath` in `src/state.ts`.
 fileAssociations:
   - ext: js
     name: FluidCAD Model
     description: FluidCAD parametric model
     role: Editor
     rank: Alternate
-  - ext: fluidproj
-    name: FluidCAD Project
-    description: FluidCAD project file
-    mimeType: application/x-fluidcad-project
-    role: Editor
-    rank: Owner
 
 mac:
   category: public.app-category.graphics-design
@@ -132,11 +121,9 @@ linux:
     - target: rpm
       arch: [x64]
   synopsis: Parametric CAD you write in JavaScript
-  # Here and not as `MimeType` of the desktop entry, which electron-builder
-  # replaces once a file association has a `mimeType`.
-  mimeTypes:
-    - text/javascript
-    - application/javascript
+  desktop:
+    entry:
+      MimeType: text/javascript;application/javascript
 
 publish:
   provider: github

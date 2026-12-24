@@ -94,7 +94,7 @@ PLACES.forEach(({ name, isHere, make }) => describe.skipIf(!isHere)(`what a work
     // A folder is the user's already, and is not offered for download.
     skip(place instanceof DiskFolder);
     await tab.page.locator('[data-ref="project"]').click();
-    const [download] = await Promise.all([tab.page.waitForEvent('download'), tab.page.getByText('Download project').click()]);
+    const [download] = await Promise.all([tab.page.waitForEvent('download'), tab.page.getByText('Download as ZIP').click()]);
     const other = await ProjectTab.open(tab.page.context(), site);
     await other.openFile(download.suggestedFilename(), await readFile(await download.path()));
     expect(await other.read(`${DATA}jobs/one.json`)).toBe('{ "one": 1 }');

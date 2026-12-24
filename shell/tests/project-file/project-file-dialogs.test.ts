@@ -13,7 +13,7 @@ const presses = (label: string) =>
 
 async function lampFile(): Promise<string> {
   const folder = Folders.make();
-  const file = path.join(folder, 'Lamp.fluidproj');
+  const file = path.join(folder, 'Lamp.zip');
   await ProjectExport.write(Folders.write(Folders.make(), { 'a.part.js': 'a' }), file);
   return file;
 }
@@ -32,7 +32,7 @@ describe('the dialogs of a project file', () => {
     expect(dialog.showOpenDialog.mock.calls[1][0].defaultPath).toBe(place);
     dialog.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath: '' });
     expect(await ProjectFileDialogs.pickExport(null, '/cad/Vase')).toBeNull();
-    expect(dialog.showSaveDialog.mock.calls[0][0].defaultPath).toBe(path.join(place, 'Vase.fluidproj'));
+    expect(dialog.showSaveDialog.mock.calls[0][0].defaultPath).toBe(path.join(place, 'Vase.zip'));
   });
 
   it('never choose a folder that is there, unless to open it as it is', async () => {
@@ -49,10 +49,10 @@ describe('the dialogs of a project file', () => {
   });
 
   it('say what is wrong with a file before they ask for a folder', async () => {
-    const folder = Folders.write(Folders.make(), { 'letter.fluidproj': 'Dear all' });
+    const folder = Folders.write(Folders.make(), { 'letter.zip': 'Dear all' });
     dialog.showMessageBox.mockResolvedValueOnce({ response: 0 });
-    expect(await ProjectFileDialogs.choosePlace(null, path.join(folder, 'letter.fluidproj'))).toBeNull();
-    expect(dialog.showMessageBox.mock.calls[0][0].detail).toContain('is not a project file');
+    expect(await ProjectFileDialogs.choosePlace(null, path.join(folder, 'letter.zip'))).toBeNull();
+    expect(dialog.showMessageBox.mock.calls[0][0].detail).toContain('is not a ZIP file, or it is damaged');
     expect(dialog.showOpenDialog).not.toHaveBeenCalled();
   });
 });

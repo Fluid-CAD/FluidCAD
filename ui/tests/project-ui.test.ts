@@ -73,8 +73,8 @@ describe('the project in the page', () => {
   });
 
   it('says where the project is, what the user has of it, and lets them take it or leave', () => {
-    expect(panel()).toMatch(/Stored in this browser\..*Not downloaded yet.*Download project.*All projects/s);
-    press('Download project');
+    expect(panel()).toMatch(/Stored in this browser\..*Not downloaded yet.*Download as ZIP.*All projects/s);
+    press('Download as ZIP');
     panel();
     press('All projects');
     expect(done).toEqual(['download', 'leave']);

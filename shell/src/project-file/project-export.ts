@@ -120,7 +120,7 @@ export class ProjectExport {
     }
     // Neither could be opened again: a name with a backslash, and one that is no text.
     if (!ArchiveEntry.isInside(name) || name.includes('\uFFFD')) {
-      throw new ProjectFileError(`${place} has a name that cannot be in a project file. Rename it, and export the project again.`);
+      throw new ProjectFileError(`${place} has a name that cannot be in the ZIP file of a project. Rename it, and export the project again.`);
     }
     try {
       return { path: name, place, stat: await fs.promises.stat(place) };
@@ -153,7 +153,7 @@ export class ProjectExport {
   private refuseTooLarge(files: number, bytes: number): void {
     const { maxFiles, maxBytes } = ProjectArchive.FORMAT_LIMITS;
     if (files > maxFiles || bytes > maxBytes) {
-      throw new ProjectFileError(`“${path.basename(this.root)}” is too large for a project file, which holds up to ${ProjectImport.LIMITS}.`);
+      throw new ProjectFileError(`“${path.basename(this.root)}” is too large for a ZIP file, which holds up to ${ProjectImport.LIMITS}.`);
     }
   }
 }

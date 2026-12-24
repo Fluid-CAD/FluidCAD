@@ -7,11 +7,11 @@ import { EngineScratch } from '../../launcher/src/engine/scratch';
 import { thumbnailsDir } from '../../launcher/src/paths';
 import { pinnedVersions, projectForPath } from '../../launcher/src/projects/app-state';
 import { StartApi } from '../../launcher/src/start/api';
+import { projectFromArgv } from './argv-project';
 import { inLastDirectory, rememberDirectory } from './dialog-directory';
 import { buildApplicationMenu, refreshApplicationMenu, type MenuActions } from './menu';
 import { report } from './message-box';
 import { chooseNewProjectFolder } from './new-project';
-import { osTargetFromArgv, osTargetOf, type OsTarget } from './os-target';
 import { ProjectExport } from './project-file/project-export';
 import { ProjectFileDialogs } from './project-file/project-file-dialogs';
 import { handleAppScheme, registerAppScheme } from './start/app-protocol';
@@ -127,21 +127,13 @@ function requestOpen(request: OpenRequest, options: OpenOptions = {}): void {
   }
 }
 
-/** A path from outside the app: the command line, a second launch, Finder or Explorer. */
-function openFromOs(target: OsTarget): void {
-  if (target.kind === 'project') {
-    requestOpen({ source: 'os', path: target.path });
-    return;
+/** A path from outside the app: the command line, a second launch, Finder or Explorer. False when it names nothing. */
+function openFromOs(target: string): boolean {
+  const projectPath = projectForPath(target);
+  if (projectPath) {
+    requestOpen({ source: 'os', path: projectPath });
   }
-  void openProjectFileFromOs(target.path);
-}
-
-/** Where the project goes is asked over a start screen, which the project then takes. */
-async function openProjectFileFromOs(file: string): Promise<void> {
-  const window = startScreenWindow();
-  window.focus();
-  await window.whenShown();
-  await openProjectFile(file, window.browserWindow, (projectPath) => ({ source: 'start-screen', windowId: window.id, path: projectPath }));
+  return projectPath !== null;
 }
 
 /** Ask where the project of a project file goes, as a sheet on `parent`, and open it there as any project. */
@@ -153,7 +145,7 @@ async function openProjectFile(file: string, parent: BrowserWindow | null, reque
   }
 }
 
-/** File › Open Project File…, as a sheet on the focused window. */
+/** File › Open ZIP…, as a sheet on the focused window. */
 async function openProjectFileFromMenu(): Promise<void> {
   const parent = BrowserWindow.getFocusedWindow();
   const file = await ProjectFileDialogs.pickFile(parent);
@@ -219,15 +211,11 @@ async function newProjectFromMenu(): Promise<void> {
  * folder dialog then follows from the page, as the bar's button has it.
  */
 function newPackageFromMenu(): void {
-  const window = startScreenWindow();
+  const focused = AppWindow.focused();
+  const window =
+    (focused?.phase === 'home' ? focused : undefined) ?? AppWindow.all().find((candidate) => candidate.phase === 'home') ?? AppWindow.create();
   window.focus();
   window.sendStartCommand('new-package');
-}
-
-/** A window that shows the start screen: the focused one first, else a new one. */
-function startScreenWindow(): AppWindow {
-  const focused = AppWindow.focused();
-  return (focused?.phase === 'home' ? focused : undefined) ?? AppWindow.all().find((candidate) => candidate.phase === 'home') ?? AppWindow.create();
 }
 
 const menuActions: MenuActions = {
@@ -391,7 +379,7 @@ if (singleInstance) {
   /** A quit is being prepared (a question may be up); further requests wait for it. */
   let quitPending = false;
 
-  const fromArgv = (argv: string[], cwd: string) => osTargetFromArgv(argv, { appPath: app.getAppPath(), execPath: process.execPath, cwd });
+  const fromArgv = (argv: string[], cwd: string) => projectFromArgv(argv, { appPath: app.getAppPath(), execPath: process.execPath, cwd });
 
   app.on('second-instance', (_event, argv, cwd) => {
     const target = fromArgv(argv, cwd);
@@ -410,10 +398,9 @@ if (singleInstance) {
   // macOS: double-clicking a model file in Finder, or dropping one on the icon.
   app.on('open-file', (event, filePath) => {
     event.preventDefault();
-    const target = app.isReady() ? osTargetOf(filePath) : null;
-    if (target) {
-      openFromOs(target);
-    } else if (!app.isReady()) {
+    if (app.isReady()) {
+      openFromOs(filePath);
+    } else {
       pendingOpen = filePath;
     }
   });
@@ -441,11 +428,8 @@ if (singleInstance) {
     // A launch with a path (the command line, a Finder double-click) opens
     // just that project's window; any other launch starts on the start
     // screen. It never assumes the last project is the one wanted now.
-    // A project file asks over the start screen where its project goes.
-    const explicit = pendingOpen === null ? fromArgv(process.argv, process.cwd()) : osTargetOf(pendingOpen);
-    if (explicit) {
-      openFromOs(explicit);
-    } else {
+    const explicit = pendingOpen ?? fromArgv(process.argv, process.cwd());
+    if (!explicit || !openFromOs(explicit)) {
       AppWindow.create();
     }
 

@@ -127,7 +127,7 @@ export class ProjectImport {
   private static async read(file: string): Promise<OpenedArchive> {
     const { maxBytes } = ProjectArchive.FORMAT_LIMITS;
     if ((await fs.promises.stat(file)).size > maxBytes) {
-      throw new ProjectArchiveError('too-large', 'The project file is too large.');
+      throw new ProjectArchiveError('too-large', 'The ZIP file is too large.');
     }
     return ProjectArchive.open(await fs.promises.readFile(file), ProjectArchive.FORMAT_LIMITS);
   }
@@ -142,11 +142,11 @@ export class ProjectImport {
   private static wordsOf({ code, message }: ProjectArchiveError, fileName: string): string {
     switch (code) {
       case 'not-a-zip':
-        return `“${fileName}” is not a project file. A project file ends in .fluidproj, or is a project's folder as a ZIP file.`;
+        return `“${fileName}” is not a ZIP file, or it is damaged.`;
       case 'unsafe-path':
         return `“${fileName}” was not opened: it has files that do not belong inside a project.`;
       case 'too-large':
-        return `“${fileName}” is too large: a project file holds up to ${ProjectImport.LIMITS}.`;
+        return `“${fileName}” is too large: the ZIP file of a project holds up to ${ProjectImport.LIMITS}.`;
       case 'damaged':
         return `“${fileName}” is damaged. Download or copy it again.`;
       case 'empty':

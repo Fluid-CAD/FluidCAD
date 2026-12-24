@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import JSZip from 'jszip';
 import type { Browser, BrowserContext } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { EngineBuild } from '../engine-build.ts';
@@ -310,7 +311,7 @@ export const pair = part('Pair', () => {
       await tab.page.getByRole('menuitem', { name: item }).click();
     };
     const before = await tab.stored(project);
-    const [download] = await Promise.all([tab.page.waitForEvent('download'), menu('Download')]);
+    const [download] = await Promise.all([tab.page.waitForEvent('download'), menu('Download as ZIP')]);
     const file = await download.path();
     await expect.poll(() => tab.card('Desk lamp').textContent(), POLL).toContain('Downloaded');
     await menu(/Delete/);
@@ -330,7 +331,7 @@ export const pair = part('Pair', () => {
     await tab.write('newest.params.js', '// new');
     await tab.page.locator('[data-ref="project"]').click();
     await tab.page.getByText('Changes not downloaded').waitFor();
-    const [download] = await Promise.all([tab.page.waitForEvent('download'), tab.page.getByText('Download project').click()]);
+    const [download] = await Promise.all([tab.page.waitForEvent('download'), tab.page.getByText('Download as ZIP').click()]);
     expect(download.suggestedFilename()).toMatch(/^Desk lamp\./);
     await tab.page.locator('[data-ref="project"]').click();
     await tab.page.getByText(/^Downloaded/).waitFor();
@@ -351,6 +352,15 @@ export const pair = part('Pair', () => {
     await tab.page.waitForURL(site.url);
   });
 
+  it('is not what an ordinary ZIP file holds, which is refused in words and not kept', async () => {
+    const zip = new JSZip().file('Photos/1.jpg', Buffer.from([255, 216, 255])).file('Photos/notes.txt', 'Dear all');
+    const cards = await tab.page.locator('[data-project-path]').count();
+    const [chooser] = await Promise.all([tab.page.waitForEvent('filechooser'), tab.button('Open ZIP').first().click()]);
+    await chooser.setFiles({ name: 'holiday.zip', mimeType: 'application/zip', buffer: await zip.generateAsync({ type: 'nodebuffer' }) });
+    await tab.page.getByText('There is no FluidCAD project in “holiday.zip”: it has no model file at its top.').waitFor();
+    expect(await tab.page.locator('[data-project-path]').count()).toBe(cards);
+  });
+
   it('comes from the desktop app and goes back to it with every byte', async () => {
     const desk = mkdtempSync(path.join(tmpdir(), 'fluidcad-desktop-'));
     try {
@@ -365,7 +375,7 @@ export const pair = part('Pair', () => {
       await expect.poll(() => tab.size(), POLL).toBeDefined();
       await tab.saved();
       await tab.page.locator('[data-ref="project"]').click();
-      const [download] = await Promise.all([tab.page.waitForEvent('download'), tab.page.getByText('Download project').click()]);
+      const [download] = await Promise.all([tab.page.waitForEvent('download'), tab.page.getByText('Download as ZIP').click()]);
       const back = path.join(desk, download.suggestedFilename());
       await download.saveAs(back);
       await (await ProjectImport.open(back)).unpackTo(path.join(desk, 'Back'));

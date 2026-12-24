@@ -169,7 +169,7 @@ PLACES.forEach(({ name, isHere, make }) => describe.skipIf(!isHere)(`packages an
     skip(place instanceof DiskFolder);
     const before = await place.kept(tab);
     await tab.page.locator('[data-ref="project"]').click();
-    const [download] = await Promise.all([tab.page.waitForEvent('download'), tab.page.getByText('Download project').click()]);
+    const [download] = await Promise.all([tab.page.waitForEvent('download'), tab.page.getByText('Download as ZIP').click()]);
     const file = await readFile(await download.path());
     const project = tab;
     tab = await ProjectTab.open(context, site);

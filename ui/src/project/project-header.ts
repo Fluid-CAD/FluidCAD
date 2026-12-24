@@ -145,7 +145,7 @@ export class ProjectHeader {
     }
     parts.push(...this.issues.map((issue) => this.issueRow(issue)), this.rule());
     if (state!.place.kind !== 'folder') {
-      parts.push(this.row(ICON_DOWNLOAD, 'Download project', this.actions.onDownload));
+      parts.push(this.row(ICON_DOWNLOAD, 'Download as ZIP', this.actions.onDownload));
     }
     parts.push(this.row(ICON_HOME, 'All projects', this.actions.onLeave));
     this.panel.replaceChildren(...parts);

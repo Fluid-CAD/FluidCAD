@@ -59,7 +59,7 @@ export class ProjectTab {
 
   /** Opens a project file from the start page. */
   async openFile(name: string, buffer: Buffer): Promise<void> {
-    const [chooser] = await Promise.all([this.page.waitForEvent('filechooser'), this.button('Open Project File').first().click()]);
+    const [chooser] = await Promise.all([this.page.waitForEvent('filechooser'), this.button('Open ZIP').first().click()]);
     await chooser.setFiles({ name, mimeType: 'application/zip', buffer });
     await this.ready();
   }

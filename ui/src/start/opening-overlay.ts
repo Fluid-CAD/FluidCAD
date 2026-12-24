@@ -118,7 +118,7 @@ export class OpeningOverlay {
         };
       case 'unpacking':
         return {
-          line: 'Reading the project file…',
+          line: 'Reading the ZIP file…',
           detail: status.total === null ? '' : `${status.written} of ${status.total} files written`,
           fraction: status.total && status.written / status.total,
         };

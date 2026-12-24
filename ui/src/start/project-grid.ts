@@ -34,7 +34,7 @@ const COPY = {
   },
   kept: {
     heading: 'Projects',
-    empty: 'Create a new project, or open a project file. Your projects are stored in this browser.',
+    empty: 'Create a new project, or open one from a ZIP file. Your projects are stored in this browser.',
   },
 };
 

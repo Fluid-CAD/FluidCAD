@@ -178,14 +178,14 @@ function menuItems(project: StartProject, context: ProjectCardContext, handlers:
     });
   }
   if (context.exportsFiles) {
-    items.push({ icon: ICON_DOWNLOAD, label: 'Export project file…', onSelect: () => void handlers.exportFile(project) });
+    items.push({ icon: ICON_DOWNLOAD, label: 'Export as ZIP…', onSelect: () => void handlers.exportFile(project) });
   }
   if (project.open && !context.lacks?.has('closing')) {
     items.push({ icon: ICON_STOP, label: 'Close project', onSelect: () => void handlers.close(project) });
   }
   if (project.stored) {
     items.push(
-      { icon: ICON_DOWNLOAD, label: 'Download', onSelect: () => void handlers.download(project) },
+      { icon: ICON_DOWNLOAD, label: 'Download as ZIP', onSelect: () => void handlers.download(project) },
       { icon: ICON_PENCIL, label: 'Rename…', onSelect: () => void handlers.rename(project) },
       { icon: ICON_TRASH, label: 'Delete…', separated: true, className: 'text-error', onSelect: () => void handlers.delete(project) },
     );

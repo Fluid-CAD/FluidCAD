@@ -57,7 +57,7 @@ function fakeHost(overrides: Partial<StartScreenHost> = {}) {
     onChanged: vi.fn(),
     onCommand: vi.fn(),
     lacks: new Set(['engine-choice', 'packages', 'closing'] as const),
-    projectFiles: { accept: '.fluidproj', open: vi.fn(async () => undefined) },
+    projectFiles: { accept: '.zip', open: vi.fn(async () => undefined) },
     storage: { download: vi.fn(async () => undefined), rename: vi.fn(async () => undefined), delete: vi.fn(async () => undefined) },
     onQuestion: vi.fn((ask) => void (asking.ask = ask)),
     ...overrides,
@@ -104,15 +104,15 @@ afterEach(() => {
 describe('what the page offers', () => {
   it('is what the host has', async () => {
     const { root } = await start();
-    expect([...root.querySelectorAll('header button')].map((entry) => entry.textContent)).toEqual(['Open Project File', 'New Project']);
+    expect([...root.querySelectorAll('header button')].map((entry) => entry.textContent)).toEqual(['Open ZIP', 'New Project']);
     root.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click();
-    expect([...root.querySelectorAll('[role="menuitem"]')].map((row) => row.textContent.trim())).toEqual(['Download', 'Rename…', 'Delete…']);
+    expect([...root.querySelectorAll('[role="menuitem"]')].map((row) => row.textContent.trim())).toEqual(['Download as ZIP', 'Rename…', 'Delete…']);
   });
 
   it('has folders beside project files where the host can pick them, and only forgets those', async () => {
     const dialogs: ProjectDialogs = { kind: 'native', open: vi.fn(async () => undefined), create: vi.fn(async () => undefined) };
     const { root, button } = await start({ dialogs, list: async () => ({ projects: [project({ stored: undefined, folder: 'gone', open: true })] }) });
-    expect([...root.querySelectorAll('header button')].map((entry) => entry.textContent)).toEqual(['Open Project', 'Open Project File', 'New Project']);
+    expect([...root.querySelectorAll('header button')].map((entry) => entry.textContent)).toEqual(['Open Project', 'Open ZIP', 'New Project']);
     root.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click();
     expect([...root.querySelectorAll('[role="menuitem"]')].map((row) => row.textContent.trim())).toEqual(['Remove from recent']);
     expect(root.querySelector('[data-chip="gone"]')!.textContent).toBe('not found');
@@ -207,7 +207,7 @@ describe('a menu', () => {
 describe('a project file', () => {
   it('is dropped on the page, one at a time', async () => {
     const { root, host, alert } = await start();
-    const file = new File(['x'], 'Lamp.fluidproj');
+    const file = new File(['x'], 'Lamp.zip');
     const shown = () => !root.querySelector('[data-drop]')!.classList.contains('hidden');
     const over = drag('dragover', [file]);
     root.dispatchEvent(over);
@@ -217,7 +217,7 @@ describe('a project file', () => {
     expect(shown()).toBe(false);
 
     root.dispatchEvent(drag('drop', [file, file]));
-    expect(alert.textContent).toBe('Drop one project file at a time.');
+    expect(alert.textContent).toBe('Drop one ZIP file at a time.');
     root.dispatchEvent(drag('drop', [file], { isFolder: true }));
     expect(alert.textContent).toContain('That is a folder.');
     expect(host.projectFiles.open).not.toHaveBeenCalled();

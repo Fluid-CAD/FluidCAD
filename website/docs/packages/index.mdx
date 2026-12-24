@@ -260,6 +260,8 @@ The **Packages** button on the top bar opens **Packages in this project**: every
 
 The render doesn't change in either direction: the copy and the library hold the same files, checked against the hash in `fluidcad.json`. The `packages/` folder does not show in the editor's file list.
 
+FluidCAD in the browser has no library: a package installs into the project's `packages/` folder, and the project carries it. There the dialog has **Remove**, which takes a package out of the project, with its entry in `fluidcad.json`. The Hub panel searches and installs without signing in; liking and publishing packages need the desktop app or the command line.
+
 ## When a package is missing
 
 A project whose package is not installed on this machine (a project from a teammate, or after you removed the package) does not render. The error banner names the package and the command that downloads it, with **Install from the hub**. The top bar's **Packages** button carries a red dot until it is installed, and **Packages in this project** shows the same command and button for each missing package. **Install from the hub** downloads the version the project recorded and shows what it holds, its files and its size before **Install**.

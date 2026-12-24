@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": { "composite": false },
-  "include": ["*.ts", "../page/env.d.ts"]
+  "include": ["*.ts", "perf/*.ts", "../page/env.d.ts"]
 }

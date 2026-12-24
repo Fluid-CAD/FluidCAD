@@ -1,7 +1,8 @@
 /**
  * How the hub classes reach the hub, whoever carries the request:
- * `HubTransport` over Node's `fetch`, or what a browser build puts in its
- * place. The client, the bridge and the installer know this much and no more.
+ * `HubTransport` over Node's `fetch`, or `HubRequests` over whatever else
+ * there is (in a browser, the page). The client, the bridge and the
+ * installer know this much and no more.
  */
 
 /** Which FluidCAD is asking, as the user agent says it. */

@@ -143,10 +143,12 @@ const openingProject = object<OpeningProject>({ path: string, name: string });
 const openingSource = oneOf('project', 'cache', 'builtin', 'downloaded');
 
 const openingStatus: Guard<OpeningStatus> = (value, where) => {
-  const step = oneOf('creating', 'resolving', 'downloading', 'starting')(record(value, where).step, `${where}.step`);
+  const step = oneOf('creating', 'unpacking', 'resolving', 'downloading', 'starting')(record(value, where).step, `${where}.step`);
   switch (step) {
     case 'creating':
       return object<Extract<OpeningStatus, { step: 'creating' }>>({ step: oneOf('creating'), package: optional(string) })(value, where);
+    case 'unpacking':
+      return object<Extract<OpeningStatus, { step: 'unpacking' }>>({ step: oneOf('unpacking'), written: number, total: nullable(number) })(value, where);
     case 'resolving':
       return object<{ step: 'resolving' }>({ step: oneOf('resolving') })(value, where);
     case 'downloading':

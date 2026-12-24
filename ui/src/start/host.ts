@@ -46,9 +46,10 @@ import {
  * ({@link StartCommand}: the desktop's File › New Package… opens the name
  * dialog here, since no native dialog can ask for a name). 5: an engine
  * upgrade's progress ({@link UpgradeProgress}) names its project
- * `projectPath`, not `workspacePath`.
+ * `projectPath`, not `workspacePath`. 6: project files: the `unpacking` step
+ * from a launcher too, and the desktop app's calls to open and export them.
  */
-export const START_SCREEN_PROTOCOL = 5;
+export const START_SCREEN_PROTOCOL = 6;
 
 export type HelloReply = {
   ok: boolean;
@@ -297,6 +298,8 @@ export type ProjectFileOpener = {
   /** The kinds of file, as a file input's `accept` has them. */
   accept: string;
   open(file: File): Promise<void>;
+  /** Shows a dialog of the host's own to pick one, and opens it. Absent: the page has the browser's. */
+  choose?(): Promise<void>;
 };
 
 /** What can be done with a project the host keeps itself ({@link StartProject.stored}). */
@@ -346,13 +349,15 @@ export interface StartScreenHost {
   readonly lacks?: ReadonlySet<HostLack>;
   /** Present where projects come as files, from the user's downloads. */
   readonly projectFiles?: ProjectFileOpener;
+  /** Present where a project's folder can be packed into such a file: asks the user where it goes. */
+  exportProjectFile?(path: string): Promise<void>;
   /** Present where the host keeps projects itself. */
   readonly storage?: ProjectStorage;
   /** Called once, for a host that has no dialogs of its own: `ask` answers whether the user agreed. */
   onQuestion?(ask: (question: Question) => Promise<boolean>): void;
 }
 
-/** What only a host that is no launcher has. */
+/** What only a host that is no launcher has, or the bridge under other names. */
 type HostExtra = 'lacks' | 'projectFiles' | 'storage' | 'onQuestion';
 
 /**
@@ -360,7 +365,7 @@ type HostExtra = 'lacks' | 'projectFiles' | 'storage' | 'onQuestion';
  * the native dialogs as calls of their own and replies nobody has checked yet.
  */
 export type StartScreenBridge = {
-  [K in Exclude<keyof StartScreenHost, 'dialogs' | HostExtra> | 'openDialog' | 'newProject']: (...args: any[]) => any;
+  [K in Exclude<keyof StartScreenHost, 'dialogs' | HostExtra> | 'openDialog' | 'newProject' | 'openProjectFile' | 'openProjectFileDialog']: (...args: any[]) => any;
 };
 
 declare global {
@@ -388,6 +393,8 @@ export function guardedHost(bridge: StartScreenBridge): StartScreenHost {
     dismissNotification: (id) => bridge.dismissNotification(id),
     open: (path) => bridge.open(path),
     dialogs: { kind: 'native', open: () => bridge.openDialog(), create: (options) => bridge.newProject(options ?? {}) },
+    projectFiles: { accept: '', open: (file) => bridge.openProjectFile(file), choose: () => bridge.openProjectFileDialog() },
+    exportProjectFile: (path) => bridge.exportProjectFile(path),
     close: async (path) => checkActionResult(await bridge.close(path)),
     forget: (path) => bridge.forget(path),
     openLink: (url) => bridge.openLink(url),

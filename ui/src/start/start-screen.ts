@@ -94,7 +94,7 @@ export class StartScreen {
           this.act(async () => (dialogs.kind === 'native' ? dialogs.open() : this.folderPicker!.show('open'))),
         newProject: () => this.act(() => this.newProject(dialogs)),
         newPackage: () => this.act(() => this.newPackage(dialogs)),
-        openFile: () => this.act(async () => this.projectFile!.choose()),
+        openFile: () => this.act(() => this.projectFile!.choose()),
       },
       { open: dialogs.kind !== 'name', openFile: this.projectFile !== null, newPackage: hasPackages },
     );
@@ -122,6 +122,7 @@ export class StartScreen {
           await this.host.forget(project.path);
           await this.refreshProjects();
         }),
+        exportFile: (project) => this.act(() => this.host.exportProjectFile!(project.path)),
         download: (project) => this.change(project, (storage) => storage.download(project.path)),
         rename: (project) => this.change(project, async (storage) => {
           const name = await this.askDialog!.askName({ title: 'Rename project', label: 'Project name', value: project.name, action: 'Rename' });
@@ -253,6 +254,7 @@ export class StartScreen {
         rooted: this.projectsRoot !== null,
         kept: this.host.dialogs.kind === 'name',
         lacks: this.host.lacks,
+        exportsFiles: this.host.exportProjectFile !== undefined,
         unavailable,
       });
       if (this.host.storage) {

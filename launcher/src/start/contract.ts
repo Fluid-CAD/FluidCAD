@@ -25,9 +25,10 @@ import type { EngineSource } from '../engine/resolver.ts';
  * projects — a package name on a create request and on the `creating`
  * step, and the launcher's commands to the page (File › New Package…).
  * 5: an engine upgrade's progress names its project `projectPath`, not
- * `workspacePath`.
+ * `workspacePath`. 6: project files — the `unpacking` step, and the desktop
+ * app's calls to open and export them.
  */
-export const START_SCREEN_PROTOCOL = 5;
+export const START_SCREEN_PROTOCOL = 6;
 
 export type HelloReply = {
   ok: boolean;
@@ -43,6 +44,8 @@ export type OpeningProject = { path: string; name: string };
 export type OpeningStatus =
   /** `package` names the package project being set up; absent for a plain project. */
   | { step: 'creating'; package?: string }
+  /** The desktop app only: a project file is read, and then written to the project's folder: `total` files, null until that is known. */
+  | { step: 'unpacking'; written: number; total: number | null }
   | { step: 'resolving' }
   | { step: 'downloading'; version: string; receivedBytes: number; totalBytes: number | null }
   | { step: 'starting'; version: string; source: EngineSource };

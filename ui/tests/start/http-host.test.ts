@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ContractError } from '../../src/start/contract-guards';
-import type { WindowState } from '../../src/start/host';
+import type { StartScreenHost, WindowState } from '../../src/start/host';
 import { HttpStartHost, type HttpHostEnvironment } from '../../src/start/http-host';
 import type { ProjectTabs } from '../../src/start/project-tabs';
 
@@ -73,6 +73,12 @@ describe('HttpStartHost on the start screen', () => {
     expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual(['POST api/start/hello', 'GET api/start/projects']);
     expect(calls[0].body).toEqual({ protocol: 2 });
     expect(calls.every((call) => call.headers['x-fluidcad-launcher'] === '1')).toBe(true);
+  });
+
+  it('offers no project files, which it can neither unpack nor pack', () => {
+    const host: StartScreenHost = new HttpStartHost(fakeEnvironment().env);
+    expect(host.projectFiles).toBeUndefined();
+    expect(host.exportProjectFile).toBeUndefined();
   });
 
   it('checks every reply, and puts refusals and a vanished server into words', async () => {

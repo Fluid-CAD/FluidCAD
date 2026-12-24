@@ -16,10 +16,10 @@ export class ProjectFileDrop {
   readonly element: HTMLDivElement;
   private readonly input: HTMLInputElement;
 
-  constructor(page: HTMLElement, { accept }: ProjectFileOpener, private readonly handlers: ProjectFileDropHandlers) {
+  constructor(page: HTMLElement, private readonly opener: ProjectFileOpener, private readonly handlers: ProjectFileDropHandlers) {
     this.input = document.createElement('input');
     this.input.type = 'file';
-    this.input.accept = accept;
+    this.input.accept = opener.accept;
     this.input.addEventListener('change', () => {
       const file = this.input.files?.[0];
       // Emptied, so that the same file can be chosen again.
@@ -49,8 +49,12 @@ export class ProjectFileDrop {
   }
 
   /** Has to be called as the user clicks: a browser shows its file dialog only then. */
-  choose(): void {
-    this.input.click();
+  async choose(): Promise<void> {
+    if (this.opener.choose) {
+      await this.opener.choose();
+    } else {
+      this.input.click();
+    }
   }
 
   private over(event: DragEvent): void {
@@ -71,7 +75,8 @@ export class ProjectFileDrop {
     this.show(false);
     const { items, files } = event.dataTransfer!;
     if ([...items].some((item) => item.webkitGetAsEntry?.()?.isDirectory)) {
-      this.handlers.refuse(new Refusal('That is a folder. Drop a project file, or the folder as a ZIP file.'));
+      const instead = this.opener.choose ? 'Open Project opens a folder.' : 'Drop a project file, or the folder as a ZIP file.';
+      this.handlers.refuse(new Refusal(`That is a folder. ${instead}`));
     } else if (files.length !== 1) {
       this.handlers.refuse(new Refusal('Drop one project file at a time.'));
     } else {

@@ -98,7 +98,7 @@ afterEach(() => {
 describe('the start screen contract', () => {
   it('has one protocol number on both sides', () => {
     expect(SHELL_PROTOCOL).toBe(PAGE_PROTOCOL);
-    expect(PAGE_PROTOCOL).toBe(5);
+    expect(PAGE_PROTOCOL).toBe(6);
     const app = { version: '0.0.45', platform: 'linux', home: '/home/you', projectsRoot: null };
     expect(checkHello(helloReply(PAGE_PROTOCOL, app))).toEqual({
       ok: true,
@@ -169,6 +169,8 @@ describe('the start screen contract', () => {
     const walk: OpenEvent[] = [
       { type: 'open', project, status: creatingStatus('@acme/kit') },
       { type: 'progress', attempt: 1, status: creatingStatus() },
+      { type: 'progress', attempt: 1, status: { step: 'unpacking', written: 0, total: null } },
+      { type: 'progress', attempt: 1, status: { step: 'unpacking', written: 3, total: 7 } },
       { type: 'progress', attempt: 1, status: { step: 'resolving' } },
       { type: 'progress', attempt: 1, status: { step: 'downloading', version: '0.0.42', receivedBytes: 10, totalBytes: null } },
       { type: 'progress', attempt: 1, status: { step: 'downloading', version: '0.0.42', receivedBytes: 10, totalBytes: 40 } },
@@ -184,7 +186,7 @@ describe('the start screen contract', () => {
       expect(checkWindowState(sent)).toEqual(sent);
       phases.push(sent.phase);
     }
-    expect(phases).toEqual(['home', 'opening', 'opening', 'opening', 'opening', 'opening', 'opening', 'failed', 'home']);
+    expect(phases).toEqual(['home', 'opening', 'opening', 'opening', 'opening', 'opening', 'opening', 'opening', 'opening', 'failed', 'home']);
     expect(creatingStatus('@acme/kit')).toEqual({ step: 'creating', package: '@acme/kit' });
     expect(creatingStatus()).toEqual({ step: 'creating' });
   });

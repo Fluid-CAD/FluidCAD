@@ -8,6 +8,7 @@ import { PackageLayout, type PackageManifest } from './package-manifest.ts';
 import { PackageRoots, type PackageLocation, type PackageTarget } from './package-roots.ts';
 import { PackageScratch } from './package-scratch.ts';
 import { TreeHash } from './tree-hash.ts';
+import { UnfinishedPackage } from './unfinished-package.ts';
 
 export { PackageInstallError, type PackageInstallErrorCode };
 
@@ -229,6 +230,9 @@ export class PackageInstaller {
     const directory = PackageRoots.packageDir(root, name, version);
     const location: PackageLocation = { target, root, name, version, directory };
 
+    if (!PackageRoots.isPackageRoot(directory, project) && UnfinishedPackage.isAt(directory, tree)) {
+      platform.files.removeTree(directory);
+    }
     const existing = await PackageInstaller.existing(location, project);
     if (existing === integrity) {
       return { ...location, integrity, status: 'unchanged' };

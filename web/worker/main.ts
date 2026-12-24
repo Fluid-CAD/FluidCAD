@@ -7,6 +7,7 @@ import { dispatch, type RouteCall, type RouteReply } from '../../server/src/http
 import { Router } from '../../server/src/http/router.ts';
 import { HubRequests } from '../../server/src/hub/hub-requests.ts';
 import { MessagePortConnections } from '../../server/src/message-port-connections.ts';
+import { UnfinishedPackage } from '../../server/src/packages/unfinished-package.ts';
 import { installPreferences } from '../../server/src/platform/server-platform.ts';
 import { readProjectEditorState } from '../../server/src/project-editor-state.ts';
 import { EngineProject } from './engine-project.ts';
@@ -119,6 +120,7 @@ self.addEventListener('message', async ({ data }: MessageEvent<PageToWorker>) =>
       }
       const project = new EngineProject(data.project, browserFiles, EngineWorker.tell);
       installPreferences(await StoredSettings.open());
+      UnfinishedPackage.isExpected = true;
       engine = new EngineWorker(project, data.port, data.hub);
       early.forEach((message) => engine!.hear(message));
       EngineWorker.tell({ type: 'answering' });

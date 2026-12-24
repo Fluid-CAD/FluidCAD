@@ -11,6 +11,7 @@ import { PackagePinError, PackagePins } from '../../src/packages/package-pins.ts
 import { PackageRoots, type PackageTarget } from '../../src/packages/package-roots.ts';
 import { ProjectPackages } from '../../src/packages/project-packages.ts';
 import { TreeHash } from '../../src/packages/tree-hash.ts';
+import { UnfinishedPackage } from '../../src/packages/unfinished-package.ts';
 import { FeatureModules } from '../../src/feature-catalog/walk.ts';
 import { listCandidateFiles } from '../../src/part-catalog/walk.ts';
 import { ProjectFiles } from '../../src/files/project-files.ts';
@@ -296,6 +297,36 @@ describe('PackageInstaller.install', () => {
     const err = await expectRefusal(install({}, 'project'), PackageInstallError, 'not-a-package-folder');
     expect(err.message).toContain('isn\'t an installed package');
     expect(fs.readdirSync(own)).toEqual(['notes.txt']);
+  });
+
+  describe('over the part of the package that a browser left, whose tab ended', () => {
+    const files = ArchiveFixture.defaultFiles();
+    const own = () => path.join(project, 'packages', '@acme', 'kit', '0.1.0');
+    const left = (extra: Record<string, string> = {}) => Object.entries({ 'standoff.feature.js': files['standoff.feature.js'], 'index.js': '', ...extra })
+      .forEach(([file, text]) => write(path.join(own(), file), text));
+
+    afterEach(() => { UnfinishedPackage.isExpected = false; });
+
+    it('puts the whole one', async () => {
+      UnfinishedPackage.isExpected = true;
+      left();
+      const { status, integrity } = await install({}, 'project');
+      expect(status).toBe('installed');
+      expect(await TreeHash.ofDirectory(own())).toBe(integrity);
+      expect(scratchEntries(path.join(project, 'packages'))).toEqual([]);
+    });
+
+    it('refuses to once anything there is not the package\'s, and on a disk always', async () => {
+      left();
+      await expectRefusal(install({}, 'project'), PackageInstallError, 'not-a-package-folder');
+      UnfinishedPackage.isExpected = true;
+      for (const [file, text] of [['notes.txt', 'mine'], ['deep/notes.txt', ''], ['standoff.feature.js', '// mine']]) {
+        left({ [file]: text });
+        await expectRefusal(install({}, 'project'), PackageInstallError, 'not-a-package-folder');
+        expect(fs.readFileSync(path.join(own(), file), 'utf8')).toBe(text);
+        fs.rmSync(own(), { recursive: true });
+      }
+    });
   });
 
   it('refuses a token that is gone', async () => {

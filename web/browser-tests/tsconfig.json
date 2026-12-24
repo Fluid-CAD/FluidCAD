@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": { "composite": false },
-  "include": ["*.ts", "../../ui/src/vite-env.d.ts"]
+  "include": ["*.ts", "../page/env.d.ts"]
 }

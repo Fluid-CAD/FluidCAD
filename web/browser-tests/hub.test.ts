@@ -71,7 +71,7 @@ describe(`the hub in ${BROWSER}`, () => {
     }
   });
 
-  const open = async (files: Files): Promise<WebPage> => (await WebPage.open(browser, site.url, { name: 'conformance', files }, hub.origin)).ready();
+  const open = async (files: Files): Promise<WebPage> => (await WebPage.open(browser, site.editor, { name: 'conformance', files }, hub.origin)).ready();
 
   /** What a search finds: the kit at `version`, with a picture. */
   function list(version: string): void {

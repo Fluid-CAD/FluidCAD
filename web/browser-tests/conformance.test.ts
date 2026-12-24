@@ -1,6 +1,6 @@
 import type { Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { BROWSER, openBrowser, serveSite } from './browser.ts';
+import { BROWSER, openBrowser, serveSite, type Site } from './browser.ts';
 import { DesktopEngine } from './desktop-engine.ts';
 import { Comparison, json } from './engine.ts';
 import { ConformanceProject } from './models.ts';
@@ -13,13 +13,13 @@ const project = new ConformanceProject();
 
 describe(`the engine in ${BROWSER}`, () => {
   let browser: Browser;
-  let site: Awaited<ReturnType<typeof serveSite>>;
+  let site: Site;
   let web: WebPage;
   let desktop: DesktopEngine;
 
   beforeAll(async () => {
     [site, browser, desktop] = await Promise.all([serveSite(), openBrowser(), DesktopEngine.start(project.files)]);
-    web = await WebPage.open(browser, site.url, { name: 'conformance', files: project.files }).then((page) => page.ready());
+    web = await WebPage.open(browser, site.editor, { name: 'conformance', files: project.files }).then((page) => page.ready());
   });
 
   afterAll(async () => {

@@ -1,4 +1,4 @@
-import type { Browser, Page } from 'playwright';
+import type { Browser, BrowserContext, Page } from 'playwright';
 import { NO_HUB } from './browser.ts';
 import { SentMeshes, type Engine, type Files, type Reply } from './engine.ts';
 import { tapPort, type PortTap } from './port-tap.ts';
@@ -14,15 +14,13 @@ export class WebPage implements Engine {
 
   private readonly meshes = new SentMeshes();
 
+  /** @param url Nothing but what is below it is this page's to ask for; `about:blank` for a page that is yet to go somewhere.
+   * @param hub The one the site was told of, which is no trouble to ask. */
   private constructor(readonly page: Page, private readonly url: string, private readonly hub: string) {}
 
-  /** `hub` is the one the site was told of, which is no trouble to ask. */
+  /** The page at `url` in a browser of its own, over `project` where one is given. */
   static async open(browser: Browser, url: string, project?: { name: string; files: Files }, hub = NO_HUB): Promise<WebPage> {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
-    const web = new WebPage(await context.newPage(), url, hub);
-    web.watch();
-    web.page.setDefaultTimeout(15_000);
-    await context.addInitScript(tapPort);
+    const context = await browser.newContext(WebPage.CONTEXT);
     if (project) {
       await context.addInitScript(({ name, texts, binaries }) => {
         const files: Record<string, { content: string | Uint8Array }> = {};
@@ -31,8 +29,7 @@ export class WebPage implements Engine {
         window.fluidcadProject = { name, files };
       }, WebPage.sendable(project));
     }
-    await web.page.goto(url);
-    return web;
+    return WebPage.visit(context, url, hub);
   }
 
   /** `project` as a script can be given it: bytes only as text. */
@@ -44,6 +41,20 @@ export class WebPage implements Engine {
       binaries: all.filter((file): file is [string, Uint8Array] => typeof file[1] !== 'string')
         .map(([path, bytes]): [string, string] => [path, Buffer.from(bytes).toString('base64')]),
     };
+  }
+
+  static readonly CONTEXT = { viewport: { width: 1440, height: 900 }, acceptDownloads: true };
+
+  /** One more tab of `context`. */
+  static async visit(context: BrowserContext, url: string, hub = NO_HUB): Promise<WebPage> {
+    const web = new WebPage(await context.newPage(), url.startsWith('http') ? new URL('/', url).href : url, hub);
+    web.watch();
+    web.page.setDefaultTimeout(15_000);
+    await web.page.addInitScript(tapPort);
+    // The browser's own dialog for a file's place cannot be answered from here: `editing.test.ts` puts another in its place.
+    await web.page.addInitScript(() => { delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker; });
+    await web.page.goto(url);
+    return web;
   }
 
   /** Resolves once the engine can render, and has rendered what it opens with. */
@@ -94,7 +105,7 @@ export class WebPage implements Engine {
   private watch(): void {
     this.page.on('request', (request) => {
       this.requests.push(request.url());
-      if (!/^(data|blob):/.test(request.url()) && !request.url().startsWith(this.url) && !request.url().startsWith(`${this.hub}/`)) {
+      if (!/^(data|blob):/.test(request.url()) && this.url !== 'about:blank' && !request.url().startsWith(this.url) && !request.url().startsWith(`${this.hub}/`)) {
         this.troubles.push(`asked for ${request.url()}`);
       }
     });

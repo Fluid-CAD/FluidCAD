@@ -83,7 +83,7 @@ describe(`fonts in ${BROWSER}`, () => {
 
   beforeAll(async () => {
     [site, browser, desktop] = await Promise.all([serveSite(), openBrowser(), DesktopEngine.start(FILES)]);
-    gate = await FontGate.before(site.url);
+    gate = await FontGate.before(site.editor);
     web = await WebPage.open(browser, gate.url, { name: 'conformance', files: FILES }).then((page) => page.ready());
   });
 
@@ -177,7 +177,7 @@ describe(`fonts in ${BROWSER}`, () => {
   });
 
   it('has a font file chosen in the Text dialog put in the project, and the text set in it', async () => {
-    const other = await WebPage.open(browser, site.url, { name: 'plate', files: PLATE }).then((page) => page.ready());
+    const other = await WebPage.open(browser, site.editor, { name: 'plate', files: PLATE }).then((page) => page.ready());
     const { page } = other;
     await page.getByRole('button', { name: 'Text', exact: true }).click();
     const row = page.locator('[data-role="font"]').filter({ visible: true });

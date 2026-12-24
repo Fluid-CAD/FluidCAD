@@ -95,7 +95,7 @@ describe(`packages of a project in ${BROWSER}`, () => {
   beforeAll(async () => {
     const files = projectWith(await Promise.all([Packages.kit(), Packages.generated(), Packages.summary()]));
     [site, browser, desktop] = await Promise.all([serveSite(), openBrowser(), DesktopEngine.start(files)]);
-    web = await WebPage.open(browser, site.url, { name: 'conformance', files }).then((page) => page.ready());
+    web = await WebPage.open(browser, site.editor, { name: 'conformance', files }).then((page) => page.ready());
   });
 
   afterAll(async () => {

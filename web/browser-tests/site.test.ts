@@ -1,6 +1,6 @@
 import type { Browser } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { BROWSER, openBrowser, serveSite } from './browser.ts';
+import { BROWSER, openBrowser, serveSite, type Site } from './browser.ts';
 import { json } from './engine.ts';
 import { PLATE } from './plate.ts';
 import { WebPage } from './web-page.ts';
@@ -12,7 +12,7 @@ const POLL = { timeout: 15_000 };
 
 describe(`the site in ${BROWSER}`, () => {
   let browser: Browser;
-  let site: Awaited<ReturnType<typeof serveSite>>;
+  let site: Site;
   let web: WebPage | null = null;
 
   beforeAll(async () => {
@@ -29,9 +29,16 @@ describe(`the site in ${BROWSER}`, () => {
     await site?.close();
   });
 
-  it('opens a sample, and offers only what its engine has', async () => {
+  it('goes from the editor to the start page when no project is asked for', async () => {
+    web = await WebPage.open(browser, site.editor);
+    await web.page.waitForURL(site.url);
+    await web.page.getByRole('region', { name: /projects/i }).waitFor();
+    expect(web.troubles).toEqual([]);
+  });
+
+  it('offers only what its engine has', async () => {
     const asked = Date.now();
-    web = await (await WebPage.open(browser, site.url)).ready();
+    web = await (await WebPage.open(browser, site.editor, { name: 'plate', files: PLATE })).ready();
     console.log(`${BROWSER} ${browser.version()}: first render after ${Date.now() - asked} ms`);
     const { page } = web;
     expect((await json(web, 'GET', 'api/health')).has).toEqual({ hub: true, account: false, agent: false, pages: false });
@@ -46,7 +53,7 @@ describe(`the site in ${BROWSER}`, () => {
   });
 
   it('notices an engine that is gone, and starts another over the same files', async () => {
-    web = await (await WebPage.open(browser, site.url, { name: 'plate', files: PLATE })).ready();
+    web = await (await WebPage.open(browser, site.editor, { name: 'plate', files: PLATE })).ready();
     const { page } = web;
     expect((await web.ask('POST', 'api/files/write', { path: 'sizes.params.js', content: PLATE['sizes.params.js'].replace('60', '90') })).status).toBe(200);
     const [engine] = page.workers().filter((worker) => worker.url().includes('/engine/'));
@@ -62,14 +69,14 @@ describe(`the site in ${BROWSER}`, () => {
   });
 
   it('says what is missing where the page may not share memory', async () => {
-    web = await WebPage.open(browser, 'about:blank');
+    web = await WebPage.open(browser, 'about:blank', { name: 'plate', files: PLATE });
     const { page } = web;
-    await page.route(site.url, async (route) => {
+    await page.route(site.editor, async (route) => {
       const answer = await route.fetch();
       const { 'cross-origin-embedder-policy': _, ...headers } = answer.headers();
       await route.fulfill({ response: answer, headers });
     });
-    await page.goto(site.url);
+    await page.goto(site.editor);
     await page.getByText('this page may not share memory between threads').waitFor();
     expect(page.workers()).toEqual([]);
   });

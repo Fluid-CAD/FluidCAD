@@ -1,6 +1,6 @@
 import type { Browser, Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { BROWSER, openBrowser, serveSite } from './browser.ts';
+import { BROWSER, openBrowser, serveSite, type Site } from './browser.ts';
 import { DesktopEngine } from './desktop-engine.ts';
 import { json } from './engine.ts';
 import { PLATE } from './plate.ts';
@@ -16,13 +16,13 @@ const solids = (shapes: { type: string; shapeId: string }[]) => shapes.filter(({
 
 describe(`the page in ${BROWSER}`, () => {
   let browser: Browser;
-  let site: Awaited<ReturnType<typeof serveSite>>;
+  let site: Site;
   let web: WebPage;
   let page: Page;
 
   beforeAll(async () => {
     [site, browser] = await Promise.all([serveSite(), openBrowser()]);
-    web = await WebPage.open(browser, site.url, { name: 'plate', files: PLATE }).then((opened) => opened.ready());
+    web = await WebPage.open(browser, site.editor, { name: 'plate', files: PLATE }).then((opened) => opened.ready());
     page = web.page;
   });
 

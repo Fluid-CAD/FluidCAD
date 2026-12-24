@@ -1035,13 +1035,6 @@ export type UIHostMessage = {
 
 
 /**
- * The global-parameters catalog, pushed whenever it changes — a `*.params.js`
- * file edited (in the page or outside it), created, removed, or a value set
- * through `POST /api/global-params/set`. Carries the same
- * {@link GlobalParamsSnapshot} `GET /api/global-params` answers, so a page
- * can treat both the same way.
- */
-/**
  * The engine has the place of one the user stopped, and renders nothing until
  * the model is edited or the user asks (`web/worker/render-hold.ts`; only an
  * engine in a worker of the page is ever stopped). What is on screen stays:
@@ -1050,6 +1043,13 @@ export type UIHostMessage = {
  */
 export type UIRenderHeldMessage = { type: 'render-held'; absPath: string | null };
 
+/**
+ * The global-parameters catalog, pushed whenever it changes — a `*.params.js`
+ * file edited (in the page or outside it), created, removed, or a value set
+ * through `POST /api/global-params/set`. Carries the same
+ * {@link GlobalParamsSnapshot} `GET /api/global-params` answers, so a page
+ * can treat both the same way.
+ */
 export type UIGlobalParamsMessage = { type: 'global-params' } & GlobalParamsSnapshot;
 
 export type ServerToUIMessage =

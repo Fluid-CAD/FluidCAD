@@ -26,6 +26,8 @@ export interface ProjectSessionParts {
   drafts: ProjectDrafts;
   thumbnails: ProjectThumbnails;
   preferences: AppPreferences;
+  /** Has the browser give up what of the app it could download again. */
+  makeRoom(): Promise<void>;
   /** Leaves for the start page. */
   goToStart(): void;
 }
@@ -65,6 +67,7 @@ export class ProjectSession implements KeptProject {
   private tell: ((message: string) => void) | null = null;
   private readonly untold: string[] = [];
   private unsavedText: Parameters<DraftKeeper['beforeLeaving']>[0] | null = null;
+  private hasMadeRoom = false;
   private opening: Promise<void> | null = null;
   /** Another tab has the project: nothing of it is this one's to change, the drafts neither. */
   private isOver = false;
@@ -179,12 +182,16 @@ export class ProjectSession implements KeptProject {
   }
 
   async leave(): Promise<void> {
+    await this.beforeLeaving();
+    this.parts.goToStart();
+  }
+
+  private async beforeLeaving(): Promise<void> {
     await this.pictures.take();
     await Promise.race([
       Promise.all([this.unsavedText?.flush(), this.store.flush()]),
       new Promise((resolve) => setTimeout(resolve, LEAVE_PATIENCE_MS)),
     ]);
-    this.parts.goToStart();
   }
 
   deliver(file: Blob, name: string, filters: DesktopFileFilter[]): Promise<DeliveryResult> {
@@ -225,6 +232,7 @@ export class ProjectSession implements KeptProject {
   private noteState(state: StoreState): void {
     this.stored = state;
     this.settleOwn(state);
+    void this.makeRoomFor(state);
     if (state.waiting === 0) {
       this.storedListeners.forEach((listener) => listener());
     }
@@ -241,6 +249,16 @@ export class ProjectSession implements KeptProject {
         queueMicrotask(() => void this.store.resolveConflict(path, 'ours').finally(() => this.settling.delete(path)));
       }
     }
+  }
+
+  /** The browser is full: what it holds of the app goes before anything of the user's stays unsaved. */
+  private async makeRoomFor({ unsaved }: StoreState): Promise<void> {
+    if (this.hasMadeRoom || !unsaved.some(({ reason }) => reason === 'quota')) {
+      return;
+    }
+    this.hasMadeRoom = true;
+    await this.parts.makeRoom();
+    await this.store?.retry();
   }
 
   private async refreshCopy(): Promise<void> {

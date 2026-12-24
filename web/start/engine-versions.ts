@@ -15,6 +15,12 @@ export type VersionRoute =
  * by the engine they were made with.
  */
 export class EngineVersions {
+  /**
+   * At the root of the site, `{ "versions": ["0.3.0"] }`: what there is, for
+   * the editors, older ones than the start page beside them too.
+   */
+  static readonly FILE = 'versions.json';
+
   /** Oldest first. */
   private readonly published: string[];
 
@@ -23,9 +29,31 @@ export class EngineVersions {
     this.published = [...published].sort((a, b) => Semver.compare(Semver.parse(a), Semver.parse(b)));
   }
 
+  /** The versions of the site whose start page is at `root`; null when it does not answer. */
+  static async at(root: string): Promise<EngineVersions | null> {
+    try {
+      const { versions } = await (await fetch(new URL(EngineVersions.FILE, root), { cache: 'no-cache' })).json();
+      const known = (versions as unknown[]).filter((version): version is string => Semver.parse(version) !== null);
+      return known.length > 0 ? new EngineVersions(known) : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** What new projects are made with. */
   get latest(): string {
     return this.published.at(-1);
+  }
+
+  /** Newest first. */
+  get all(): string[] {
+    return [...this.published].reverse();
+  }
+
+  /** The version a project on `pin` could move up to, null for one that has it, or has a newer. */
+  upgradeFor(pin: string | null): string | null {
+    const current = pin === null ? null : Semver.parse(pin);
+    return current !== null && Semver.parse(this.latest).compareTo(current) > 0 ? this.latest : null;
   }
 
   route(pin: string | null): VersionRoute {

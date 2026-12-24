@@ -63,6 +63,7 @@ interface Openable {
 const THEMES = ['fluidcad-dark', 'fluidcad-light'];
 const NOT_PERSISTENT_NOTICE = 'browser-storage-not-persistent';
 const isText = (value: unknown): value is string => typeof value === 'string';
+const isPins = (value: unknown): value is Record<string, string> => typeof value === 'object' && value !== null && Object.values(value).every(isText);
 
 /**
  * The web app's side of the start screen, with no server behind it: projects
@@ -202,6 +203,21 @@ export class WebStartHost implements StartScreenHost {
       ...picked.map((record) => this.pickedProject(record, open.has(record.id))),
     ]);
     return { projects: projects.map((project) => ({ ...project, thumbnail: this.pictureOf(thumbnails.get(project.path)) })) };
+  }
+
+  /** The versions the projects here are on, of which a copy is to stay. A folder the browser asks about first is as it was last seen. */
+  async pinnedVersions(): Promise<string[]> {
+    const { preferences } = this.parts;
+    const seen = await preferences.get('project-pins', isPins) ?? {};
+    const pins: Record<string, string> = {};
+    for (const { path, engine, folder } of (await this.list()).projects) {
+      const pin = folder === 'locked' ? seen[path] : engine;
+      if (pin) {
+        pins[path] = pin;
+      }
+    }
+    await preferences.set('project-pins', pins);
+    return [...new Set(Object.values(pins))];
   }
 
   private pictureOf(record: ThumbnailRecord | undefined): string | null {

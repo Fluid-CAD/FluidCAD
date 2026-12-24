@@ -10,6 +10,7 @@ import { setKeptProject, type KeptProject } from '../../ui/src/project/kept-proj
 import { PageMessage } from '../../ui/src/project/page-message';
 import { LoadingOverlay } from '../../ui/src/ui/loading-overlay';
 import { EarlyTheme } from '../start/early-theme.ts';
+import { OfflineCopy } from '../start/offline-copy.ts';
 import { EngineNotice } from './engine-notice.ts';
 import { KeepingWords } from './keeping-words.ts';
 import { KnownProjects, type KnownProject } from './known-project.ts';
@@ -32,6 +33,7 @@ class EditorPage {
   private readonly loading = new LoadingOverlay(this.container);
   private readonly message = new PageMessage(this.container);
   private readonly toStart = { label: 'All projects', run: () => EditorPage.goToStart() };
+  private readonly offline = new OfflineCopy(EditorPage.startPage());
   private session: ProjectSession | null = null;
   private engine: WebEngine | null = null;
 
@@ -112,6 +114,7 @@ class EditorPage {
       drafts: new ProjectDrafts(),
       thumbnails: new ProjectThumbnails(),
       preferences: new AppPreferences(),
+      makeRoom: () => this.offline.makeRoom(),
       goToStart: EditorPage.goToStart,
     });
     this.session = session;
@@ -148,7 +151,7 @@ class EditorPage {
       hub: document.querySelector<HTMLMetaElement>('meta[name="fluidcad-hub"]').content,
       events: {
         onStopped: () => notice.gone(),
-        onLoaded: () => {},
+        onLoaded: () => void this.keepOffline(),
         onBusy: (seconds) => notice.busy(seconds),
         onHeld: (isHeld) => notice.held(isHeld),
       },
@@ -162,6 +165,12 @@ class EditorPage {
     setKeptProject(project);
     await import('fluidcad-editor');
     this.loading.hide();
+  }
+
+  /** What was not needed yet of this version comes now, and the start page after it: both open without a network from then on. */
+  private async keepOffline(): Promise<void> {
+    await this.offline.keep(EditorPage.folder());
+    await this.offline.keep('');
   }
 
   /** Another tab has the project now. This one shows no more of it, and changes nothing. */
@@ -198,6 +207,11 @@ class EditorPage {
   /** Above the folder of this version. */
   private static startPage(): string {
     return new URL('../', document.baseURI).href;
+  }
+
+  /** The name of this version's folder in the site. */
+  private static folder(): string {
+    return new URL('./', document.baseURI).pathname.split('/').at(-2);
   }
 
   private static goToStart(): void {

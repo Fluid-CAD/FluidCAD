@@ -24,6 +24,8 @@ class Tab {
   readonly toEngine: PageToWorker[] = [];
   readonly told: string[] = [];
   wentToStart = false;
+  /** How often the browser was to give something else up. */
+  madeRoom = 0;
   project: KnownProject;
   session: ProjectSession;
 
@@ -53,6 +55,10 @@ class Tab {
       drafts: new ProjectDrafts(this.drafts),
       thumbnails: new ProjectThumbnails(new MemoryTable<ThumbnailRecord>()),
       preferences: new AppPreferences(new MemoryTable<PreferenceRecord>()),
+      makeRoom: async () => {
+        this.madeRoom += 1;
+        this.disk.quota = Infinity;
+      },
       goToStart: () => { this.wentToStart = true; },
     });
     this.session.onTell((message) => this.told.push(message));
@@ -204,6 +210,18 @@ describe('a project open in a tab', () => {
     tab.session.stop();
     tab.write('a.js', 'd');
     expect(await mirror.whyNotStored('a.js')).toContain('another tab');
+  });
+
+  it('has room made in a full browser, once, and stores what had none', async () => {
+    tab = await Tab.inBrowser({ 'a.js': 'a' });
+    tab.disk.quota = 0;
+    tab.write('b.js', 'b');
+    await expect.poll(() => tab.madeRoom, POLL).toBe(1);
+    await expect.poll(() => tab.session.state.status, POLL).toBe('saved');
+    tab.disk.quota = 0;
+    tab.write('c.js', 'c');
+    await expect.poll(() => tab.session.state.unsaved.map(({ path }) => path), POLL).toEqual(['c.js']);
+    expect(tab.madeRoom).toBe(1);
   });
 
   it('gives the project up whole, and touches neither its files nor its drafts afterwards', async () => {

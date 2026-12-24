@@ -16,6 +16,8 @@ export interface AppPreferenceValues {
   'persistence-asked-at': number;
   /** When the user last put off downloading a project, in milliseconds since the epoch. */
   'download-reminded-at': number;
+  /** The version each project was last seen pinned to, by its id. */
+  'project-pins': Record<string, string>;
 }
 
 /** One preference as it is kept. */

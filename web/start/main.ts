@@ -6,6 +6,7 @@ import { StorageUnavailableError, StoredProjects } from '../../server/src/projec
 import { StartScreen } from '../../ui/src/start/start-screen';
 import { EarlyTheme } from './early-theme.ts';
 import { EngineVersions } from './engine-versions.ts';
+import { OfflineCopy } from './offline-copy.ts';
 import { saveFile } from './save-file.ts';
 import { WebStartHost } from './web-start-host.ts';
 
@@ -41,9 +42,12 @@ async function boot(): Promise<void> {
     save: saveFile,
     persistence: navigator.storage,
   });
+  const offline = new OfflineCopy(new URL('./', location.href).href);
   // Back from a project, the browser may show this page as it was left.
   window.addEventListener('pageshow', ({ persisted }) => persisted && host.returned());
   await new StartScreen(document.getElementById('fluidcad-start'), host).start();
+  await offline.keep('');
+  await offline.notePins(await host.pinnedVersions());
 }
 
 void boot();

@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import { HubConfig } from '../server/src/hub/hub-config.ts';
 import { FrameBuild } from './frame-build.ts';
+import { SERVICE_WORKER } from './service-worker/site-files.ts';
 
 /** The headers of one path of the site, `*` at its end standing for anything. */
 export type HeaderRule = { path: string; why: string; headers: Record<string, string> };
@@ -50,6 +51,11 @@ export class SiteHeaders {
       why: 'The start page runs its own code only and asks no other site for anything.',
       headers: { 'Content-Security-Policy': SiteHeaders.policy(SiteHeaders.PAGE) },
     })),
+    {
+      path: `/${SERVICE_WORKER}`,
+      why: 'The service worker asks this site alone, and is looked for anew at every visit: a bad one is replaced by the next.',
+      headers: { 'Content-Security-Policy': `default-src 'none'; connect-src 'self'`, 'Cache-Control': 'no-cache' },
+    },
     { path: '/assets/*', ...SiteHeaders.FOR_GOOD },
   ];
 

@@ -16,7 +16,7 @@
     "esModuleInterop": true
   },
   "include": [
-    "**/*.ts",
+    "**/*.ts", "../service-worker/site-files.ts",
     "../../launcher/src/file-kind.ts", "../../launcher/src/projects/folder-kind.ts",
     "../../ui/src/start/*.ts", "../../ui/src/helpers/sanitize-html.ts", "../../ui/src/vite-env.d.ts",
     "../../server/tests/fixtures/fake-directory.ts", "../../server/tests/fixtures/memory-table.ts",

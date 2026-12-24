@@ -2,9 +2,12 @@
 //
 //   npm run build:web                       into web/dist
 //   npm run build:web -- --base=/app/       for a host that serves it there
+//   npm run build:web -- --no-service-worker   takes the service worker away from who has it
 //
 //   web/dist/                the start page, `web/start`
 //   web/dist/v<version>/     the editor and its engine, `web/page` and `web/worker`
+//   web/dist/versions.json   which versions there are, for the editors to know
+//   web/dist/service-worker.js   what has the site work without a network, `web/service-worker`
 //   web/dist/_headers        what both have to be served with
 //
 // A project stays with the version it was made with, so the versions released
@@ -23,6 +26,8 @@ import { EditorTypes } from '../scripts/build-editor-types.ts';
 import { EngineBuild } from './engine-build.ts';
 import { FrameBuild } from './frame-build.ts';
 import { SiteHeaders } from './site-headers.ts';
+import { ServiceWorkerBuild } from './service-worker-build.ts';
+import { SERVICE_WORKER } from './service-worker/site-files.ts';
 import { EngineVersions } from './start/engine-versions.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -30,7 +35,7 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 export class WebBuild {
   static readonly OUTPUT = path.join(import.meta.dirname, 'dist');
 
-  static async run(base: string): Promise<void> {
+  static async run({ base, hasServiceWorker }: { base: string; hasServiceWorker: boolean }): Promise<void> {
     const site = WebBuild.OUTPUT;
     WebBuild.clear(site, EngineBuild.version);
     await WebBuild.writeEditor(path.join(site, EngineVersions.folderOf(EngineBuild.version)));
@@ -40,7 +45,11 @@ export class WebBuild {
       define: { FLUIDCAD_VERSIONS: JSON.stringify(versions) },
       build: { outDir: site, emptyOutDir: false },
     });
-    const headers = versions.map(EngineVersions.folderOf).map((folder) => [folder, fs.readFileSync(path.join(site, folder, SiteHeaders.VERSION_FILE), 'utf8')]);
+    fs.writeFileSync(path.join(site, EngineVersions.FILE), JSON.stringify({ versions }));
+    const folders = versions.map(EngineVersions.folderOf);
+    await ServiceWorkerBuild.write(site, !hasServiceWorker);
+    ServiceWorkerBuild.list(site, [SERVICE_WORKER, ...folders.map((folder) => `${folder}/`)]);
+    const headers = folders.map((folder) => [folder, fs.readFileSync(path.join(site, folder, SiteHeaders.VERSION_FILE), 'utf8')]);
     fs.writeFileSync(path.join(site, SiteHeaders.FILE), SiteHeaders.file(base, Object.fromEntries(headers)));
   }
 
@@ -53,6 +62,7 @@ export class WebBuild {
     });
     EditorTypes.write(folder);
     await FrameBuild.write(folder);
+    ServiceWorkerBuild.list(folder, []);
     fs.writeFileSync(path.join(folder, SiteHeaders.VERSION_FILE), SiteHeaders.text(SiteHeaders.VERSION));
   }
 
@@ -86,8 +96,11 @@ export class WebBuild {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { values } = parseArgs({ options: { base: { type: 'string', default: '/' } } });
-  await WebBuild.run(values.base);
+  const { values } = parseArgs({
+    options: { base: { type: 'string', default: '/' }, 'service-worker': { type: 'boolean', default: true } },
+    allowNegative: true,
+  });
+  await WebBuild.run({ base: values.base, hasServiceWorker: values['service-worker'] });
   const files = WebBuild.files();
   const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
   console.log(`web/dist: ${files.length} files, ${megabytes(files.reduce((sum, { bytes }) => sum + bytes, 0))}; versions ${WebBuild.versionsIn(WebBuild.OUTPUT).join(', ')}`);

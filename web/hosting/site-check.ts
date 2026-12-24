@@ -28,10 +28,10 @@ interface Answer {
 export class SiteCheck {
   /** One of the frames, whose policy is all that holds what runs in them. */
   private static readonly FRAME = 'frames/page.html';
-  /** The first would take the user's projects with it, and the site has no use for the second. */
-  private static readonly NEVER = ['clear-site-data', 'set-cookie'];
-  /** What a zone at Cloudflare adds until it is told not to: see README.md. */
-  private static readonly OF_ZONE = ['nel', 'report-to', 'speculation-rules'];
+  /** It would take the user's projects with it. */
+  private static readonly NEVER = ['clear-site-data'];
+  /** What a zone at Cloudflare may add until it is told not to: see README.md. */
+  private static readonly OF_ZONE = ['nel', 'report-to', 'speculation-rules', 'set-cookie'];
 
   private readonly problems: string[] = [];
   private readonly site: HeaderRule[] = SiteHeaders.SITE.map(({ path: pattern, headers }) => ({ path: pattern, headers }));
@@ -148,7 +148,7 @@ export class SiteCheck {
     const asBrowsers = await this.ask(address, { 'Accept-Encoding': 'gzip, deflate, br, zstd' });
     this.expect(asBrowsers.headers['content-encoding'] !== undefined, address, 'is not compressed for a browser');
     // In this order, as Cloudflare's runtime on this machine takes the first one named.
-    const packed = await this.ask(address, { 'Accept-Encoding': 'br, gzip' }, 'HEAD');
+    const packed = await this.ask(address, { 'Accept-Encoding': 'br, gzip' });
     this.expect(packed.status === 200 && packed.headers['content-encoding'] === 'br' && /accept-encoding/i.test(packed.headers.vary ?? ''), address, `is not given in Brotli to who takes it (${packed.status}, ${packed.headers['content-encoding']}, Vary: ${packed.headers.vary})`);
     const plain = await this.ask(address, { 'Accept-Encoding': 'identity' });
     this.expect(plain.status === 200 && plain.headers['content-encoding'] === undefined, address, `is given in ${plain.headers['content-encoding']} to who asked for it as it is`);
@@ -157,6 +157,8 @@ export class SiteCheck {
     this.isolated(address, again);
     const part = await this.ask(address, { Range: 'bytes=0-99', 'Accept-Encoding': 'identity' });
     this.expect(part.status === 206 && part.bytes === 100 || part.status === 200 && part.body.equals(plain.body), address, `is answered with ${part.status} and ${part.bytes} bytes for a part of it`);
+    const head = await this.ask(address, {}, 'HEAD');
+    this.expect(head.status === 200 && head.bytes === 0, address, `is answered with ${head.status} to a HEAD`);
     const post = await this.ask(address, {}, 'POST');
     this.expect(post.status === 405, address, `is answered with ${post.status} to a POST`);
     this.isolated(address, post);

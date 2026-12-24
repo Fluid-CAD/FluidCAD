@@ -10,6 +10,7 @@
 //   --no-service-worker   the site without its service worker, which then leaves every browser that has it
 //   --versions=0.3.0      the start page names these and no others, for going back to an earlier release
 //   --no-build            `web/dist` as it is
+//   --untagged            releases a version from a commit that is not its tag's
 //
 // README.md says when to use which.
 
@@ -32,7 +33,7 @@ class PublishCommand {
     const { values } = parseArgs({
       options: {
         upload: { type: 'boolean', default: false }, local: { type: 'boolean', default: false }, 'start-page': { type: 'boolean', default: false },
-        'service-worker': { type: 'boolean', default: true }, versions: { type: 'string' }, build: { type: 'boolean', default: true },
+        'service-worker': { type: 'boolean', default: true }, versions: { type: 'string' }, build: { type: 'boolean', default: true }, untagged: { type: 'boolean', default: false },
       },
       allowNegative: true,
     });
@@ -40,8 +41,9 @@ class PublishCommand {
       throw new Error('--upload or --local, not both.');
     }
     const version = values['start-page'] ? null : EngineBuild.version;
-    if (values.upload && version !== null) {
-      PublishCommand.mustBeReleased(version);
+    const refusal = version === null ? null : PublishCommand.refusal(version, values.untagged);
+    if (values.upload && refusal !== null) {
+      throw new Error(refusal);
     }
     const local = values.local ? new LocalHost(path.join(SiteStage.OUTPUT, 'local')) : null;
     const host: Host | null = values.upload ? new CloudflareHost() : local;
@@ -52,7 +54,7 @@ class PublishCommand {
         PublishCommand.build(named, values['service-worker']);
       }
       PublishCommand.mustName(stage, named);
-      await (host === null ? PublishCommand.tell(stage, version) : PublishCommand.release(host, stage, version));
+      await (host === null ? PublishCommand.tell(stage, version, refusal) : PublishCommand.release(host, stage, version));
     } finally {
       await local?.close();
     }
@@ -74,7 +76,7 @@ class PublishCommand {
   }
 
   /** The dry run. */
-  private static async tell(stage: SiteStage, version: string | null): Promise<void> {
+  private static async tell(stage: SiteStage, version: string | null, refusal: string | null): Promise<void> {
     await stage.writePages();
     const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
     console.log('\nNothing was uploaded. With --upload this would:');
@@ -88,6 +90,9 @@ class PublishCommand {
     console.log('  check every file and header at the address that gives');
     console.log(`  wrangler ${CloudflareHost.deployCommand(path.relative(import.meta.dirname, stage.pages), 'live').join(' ')}`);
     console.log(`The start page names ${stage.versions.join(', ')}, and with --upload every version released before.`);
+    if (refusal !== null) {
+      console.log(`From here it would refuse: ${refusal}`);
+    }
   }
 
   private static build(released: string[], hasServiceWorker: boolean): void {
@@ -105,15 +110,15 @@ class PublishCommand {
     }
   }
 
-  /** What is uploaded as a version stays for good, so it has to be the version, as everybody has it. */
-  private static mustBeReleased(version: string): void {
+  /** Why this is no commit to release `version` from, null when it is one. What is uploaded as a version stays for good, so it has to be the version as everybody has it. */
+  private static refusal(version: string, isUntagged: boolean): string | null {
     const git = (...args: string[]) => execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
-    if (!git('tag', '--points-at', 'HEAD').includes(`v${version}`)) {
-      throw new Error(`This is not the commit of the tag v${version}. A version is released once and for good: check the tag out first.`);
-    }
     if (git('status', '--porcelain', '--untracked-files=no').length > 0) {
-      throw new Error('There are changes that are not committed. A version is released as its tag has it.');
+      return 'There are changes that are not committed.';
     }
+    return isUntagged || git('tag', '--points-at', 'HEAD').includes(`v${version}`)
+      ? null
+      : `This is not the commit of the tag v${version}. A version is released once and for good: check the tag out first. --untagged releases it from here all the same.`;
   }
 }
 

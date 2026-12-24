@@ -7,7 +7,8 @@ const VIEWER_URL = 'https://viewer.fluidcad.io';
 /**
  * What becomes of the user's data. Everything it says is so in the code: the
  * site's policy (`site-headers.ts`) lets no page ask another site for
- * anything, but the editor the hub.
+ * anything, but the editor the hub. What it says of the server is so with the
+ * settings `web/hosting/README.md` asks for.
  */
 export class PrivacyPage {
   static readonly NAME = 'privacy';
@@ -15,6 +16,7 @@ export class PrivacyPage {
   static write(site: string): void {
     const hub = SitePage.link(HubConfig.DEFAULT_URL, new URL(HubConfig.DEFAULT_URL).host);
     const viewer = SitePage.link(VIEWER_URL, new URL(VIEWER_URL).host);
+    const cloudflare = SitePage.link('https://www.cloudflare.com/privacypolicy/', 'privacy policy');
     SitePage.write(site, PrivacyPage.NAME, {
       title: 'Privacy',
       up: '../',
@@ -22,9 +24,9 @@ export class PrivacyPage {
 <h2>Your projects</h2>
 <p>A project is a folder you picked on your disk, or is kept in your browser’s own storage for this site. Beside it, your browser keeps what you typed and did not save, small pictures of your projects for the start page, your settings, what packages keep for you, and a copy of the app that lets it work without a network. Deleting this site’s data in your browser deletes all of that, projects in the browser too, but not the folders on your disk.</p>
 <h2>No telemetry</h2>
-<p>The app counts nothing and reports nothing: no analytics, no crash reports, no advertising, no cookies.</p>
+<p>The app counts nothing and reports nothing: no analytics, no crash reports, no advertising, and it sets no cookies.</p>
 <h2>The server of this site</h2>
-<p>It hands out the app’s files. As with any site, the server sees your IP address, the time, what was asked for and which browser asked, and keeps ordinary logs of these requests. The address of an open project has a number made up in your browser in it, and nothing of what the project is called or holds.</p>
+<p>It hands out the app’s files, and is run for us by Cloudflare. As with any site, the server sees your IP address, the time, what was asked for and which browser asked. Cloudflare keeps what it needs of that to run and protect its network, as its ${cloudflare} says. It shows us sums, such as how many requests there were, and single requests it took for an attack. We keep no logs of our own. To tell people from programs, Cloudflare may set a cookie of its own, <code>__cf_bm</code>, which ends half an hour after your last request. The address of an open project has a number made up in your browser in it, and nothing of what the project is called or holds.</p>
 <h2>Packages</h2>
 <p>When you look for a package, read about one or install one, your browser asks the FluidCAD hub at ${hub} for it. The hub then sees your IP address and your browser, and what you searched for or which package you asked for. Nothing of your project goes along.</p>
 <h2>Pages of projects and packages</h2>

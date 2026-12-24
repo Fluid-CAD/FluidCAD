@@ -37,15 +37,22 @@ export class KeptCopy {
     return await (await this.open()).match(this.urlOf(path), { ignoreVary: true }) ?? null;
   }
 
-  /** Gets what is missing, until `isLate`. Resolves with whether the copy is whole then; rejects when a file cannot be had, or stored. */
-  async complete({ files }: SiteFiles, fetch: Fetch, isLate: () => boolean): Promise<boolean> {
+  /**
+   * Gets what is missing, until `isLate`. Resolves with whether the copy is whole then; rejects when a file cannot be had, or stored.
+   *
+   * @param coming Has each file that is on its way, by its address and for as long as it is: what has it once it is here, or null when it did not come.
+   */
+  async complete({ files }: SiteFiles, fetch: Fetch, isLate: () => boolean, coming: Map<string, () => Promise<Response | null>>): Promise<boolean> {
     const cache = await this.open();
     const has = new Set((await cache.keys()).map(({ url }) => url));
     const missing = Object.keys(files).filter((path) => !has.has(this.urlOf(path)));
     const next = async (): Promise<void> => {
       while (missing.length > 0 && !isLate()) {
         const path = missing.shift()!;
-        await this.store(cache, path, files[path], fetch);
+        const url = this.urlOf(path);
+        const stored = this.store(cache, path, files[path], fetch);
+        coming.set(url, () => stored.then(() => this.match(path), (): null => null));
+        await stored.finally(() => coming.delete(url));
       }
     };
     await Promise.all(Array.from({ length: AT_ONCE }, next));

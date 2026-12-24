@@ -86,6 +86,36 @@ describe('the copies of the site a service worker has', () => {
     expect(asked).toEqual(['v0.3.0/files.json', 'v0.3.0/theme.js']);
   });
 
+  it.each([true, false])('give a page what is just on its way into one once it is there (it comes: %s), and do not ask the site for it twice', async (isComing) => {
+    version('v0.3.0');
+    const asked: string[] = [];
+    let arrive = (_came: boolean) => {};
+    const arrived = new Promise<boolean>((resolve) => { arrive = resolve; });
+    copies = new SiteCopies({
+      root: ROOT, storage: caches.storage, openPages: async () => open,
+      fetch: async (request) => {
+        const isPage = typeof request !== 'string';
+        const path = (isPage ? request.url : request).slice(ROOT.length);
+        asked.push(path);
+        if (!isPage && path.endsWith('.js') && !await arrived) {
+          throw new TypeError('Failed to fetch');
+        }
+        return new Response(served[path], { headers: ISOLATED });
+      },
+    });
+    const keeping = copies.keep('v0.3.0');
+    await vi.waitFor(() => expect(asked).toContain('v0.3.0/theme.js'));
+    asked.length = 0;
+    const code = ask('v0.3.0/assets/main-one.js');
+    // What is not named by its content may be another build's.
+    expect(await ask('v0.3.0/theme.js')).toMatchObject({ text: 'theme' });
+    expect(asked).toEqual(['v0.3.0/theme.js']);
+    arrive(isComing);
+    expect(await code).toMatchObject({ status: 200, text: 'code' });
+    expect(await keeping).toBe(isComing ? 'whole' : 'failed');
+    expect(asked).toEqual(isComing ? ['v0.3.0/theme.js'] : ['v0.3.0/theme.js', 'v0.3.0/assets/main-one.js']);
+  });
+
   it('take nothing for a file that is not the one of the build: cut short, a login page, or without the headers', async () => {
     version('v0.3.0');
     served['v0.3.0/theme.js'] = 'the';

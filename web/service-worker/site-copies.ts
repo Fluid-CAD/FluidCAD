@@ -35,6 +35,8 @@ export class SiteCopies {
   /** The whole copies of each folder, the newest first; read once. */
   private readonly whole = new Map<string, Promise<KeptCopy[]>>();
   private keeping: Promise<unknown> = Promise.resolve();
+  /** The files that are on their way into a copy (`KeptCopy.complete`). */
+  private readonly coming = new Map<string, () => Promise<Response | null>>();
 
   constructor(private readonly options: SiteCopiesOptions) {
     this.uses = new CopyUses(options.storage);
@@ -95,7 +97,7 @@ export class SiteCopies {
     if (place.path === '') {
       void this.uses.opened(place.folder);
     }
-    return await this.match(place) ?? await this.fromSite(request, place);
+    return await this.match(place) ?? await this.arriving(request, place) ?? await this.fromSite(request, place);
   }
 
   /** From the site first, for a release to be seen, and from the copy where the site does not answer, or takes its time. */
@@ -119,6 +121,17 @@ export class SiteCopies {
       }
       throw error;
     }
+  }
+
+  /**
+   * A file that is on its way into a copy just now, once it is there. A page
+   * that asked for it beside that would have it from the same entry of the
+   * browser's cache, and in Chromium one of the two is cut off where that
+   * entry gets too large, as the kernel is for a window that keeps nothing.
+   * Only what is named by its content: that is the same file in any build.
+   */
+  private async arriving({ url }: Request, { path }: Place): Promise<Response | null> {
+    return KeptCopy.isNamedByContent(path) ? await this.coming.get(url)?.() ?? null : null;
   }
 
   private async match({ folder, path }: Place): Promise<Response | null> {
@@ -176,7 +189,7 @@ export class SiteCopies {
     const get: Fetch = (url, init) => this.options.fetch(url, init);
     for (;;) {
       try {
-        return await copy.complete(files, get, () => Date.now() > until) ? 'whole' : 'part';
+        return await copy.complete(files, get, () => Date.now() > until, this.coming) ? 'whole' : 'part';
       } catch (error) {
         if ((error as Error).name !== 'QuotaExceededError') {
           return 'failed';

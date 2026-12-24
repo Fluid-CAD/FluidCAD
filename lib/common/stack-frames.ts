@@ -36,12 +36,12 @@ export class StackFrames {
   static readonly CAPTURE_LIMIT = 50;
 
   /**
-   * The depth that nearly every statement's script frame is within: called
-   * from the script itself, it is right below the engine's own few. Every
-   * statement of a render captures a stack, and a deep one takes V8 several
-   * times as long to write out.
+   * The depth that nearly every statement's script frame is within: seven for
+   * a call in the script itself, and a few for the helpers it is made
+   * through. Every statement of a render captures a stack, and a deep one
+   * takes V8 several times as long to write out; a miss costs both.
    */
-  private static readonly NEAR_LIMIT = 8;
+  private static readonly NEAR_LIMIT = 10;
 
   private static readonly VIRTUAL_PREFIX = 'virtual:live-render:';
 

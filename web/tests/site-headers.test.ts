@@ -55,10 +55,14 @@ describe('the headers of the site', () => {
   });
 
   it('keep for good only what is named by its content', () => {
-    expect(FILES.filter((file) => of(file)['Cache-Control'])).toEqual([
+    expect(FILES.filter((file) => of(file)['Cache-Control']?.includes('immutable'))).toEqual([
       '/assets/web-start-abc.js',
       ...VERSIONS.flatMap((folder) => [`/${folder}/assets/main-abc.js`, `/${folder}/engine/worker-ABC.js`, `/${folder}/engine/kernel-abc/index.js`, `/${folder}/engine/fonts-abc/LiberationSans-Regular.ttf`]),
     ]);
+  });
+
+  it('let the browser itself keep the documents of frames, which no service worker is asked for', () => {
+    ['page', 'network', 'print'].forEach((shell) => expect(of(`/v0.3.0/frames/${shell}.html`)['Cache-Control']).toMatch(/max-age=\d{7}/));
   });
 
   it('are never named twice for one file: hosts join such a pair, or take either', () => {

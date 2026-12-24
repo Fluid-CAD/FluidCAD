@@ -83,9 +83,14 @@ export class FrameBuild {
     return `<!doctype html><meta charset="utf-8"><script>${script}</script>`;
   }
 
-  /** Only the app's own page may have one in a frame: whoever does says what it shows. */
+  /**
+   * Only the app's own page may have one in a frame: whoever does says what it
+   * shows. The browser's own cache is all that has one without a network
+   * (`web/page/frame-shells.ts`), and has it for as long as this says; a
+   * version's never changes.
+   */
   private static headers(policy: string): Record<string, string> {
-    return { 'Content-Security-Policy': `${policy.replaceAll('blob: blob:', 'blob:')}; frame-ancestors 'self'`, 'Referrer-Policy': 'no-referrer', 'X-DNS-Prefetch-Control': 'off' };
+    return { 'Content-Security-Policy': `${policy.replaceAll('blob: blob:', 'blob:')}; frame-ancestors 'self'`, 'Referrer-Policy': 'no-referrer', 'X-DNS-Prefetch-Control': 'off', 'Cache-Control': 'public, max-age=2592000' };
   }
 
   private static hash(script: string): string {

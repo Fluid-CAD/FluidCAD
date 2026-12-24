@@ -13,6 +13,7 @@ import { EarlyTheme } from '../start/early-theme.ts';
 import { EngineVersions } from '../start/engine-versions.ts';
 import { OfflineCopy } from '../start/offline-copy.ts';
 import { EngineNotice } from './engine-notice.ts';
+import { FrameShells } from './frame-shells.ts';
 import { KeepingWords } from './keeping-words.ts';
 import { KnownProjects, type KnownProject } from './known-project.ts';
 import type { ProjectMirror } from './project-mirror.ts';
@@ -213,6 +214,7 @@ class EditorPage {
   /** What was not needed yet of this version comes now, and the start page after it: both open without a network from then on. */
   private async keepOffline(): Promise<void> {
     await this.offline.keep(EditorPage.folder());
+    await FrameShells.load(document.body);
     await this.offline.keep('');
   }
 

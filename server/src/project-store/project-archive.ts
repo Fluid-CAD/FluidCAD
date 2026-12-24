@@ -1,11 +1,9 @@
 import type JSZip from 'jszip';
 import type { JSZipObject } from 'jszip';
-import type { MemoryFiles } from '../../../lib/dist/platform/memory-files.js';
 import { ArchiveEntry } from '../files/archive-entry.ts';
-import { PROJECT_CONFIG_FILENAME } from '../project-config.ts';
-import { DirectoryFiles, type TreeLimits } from './directory-files.ts';
-import { ProjectStore } from './project-store.ts';
+import { ProjectNames } from '../project-names.ts';
 import { StorePath } from './store-path.ts';
+import { PAGE_LIMITS, type TreeLimits } from './tree-limits.ts';
 
 export type ProjectArchiveErrorCode = 'not-a-zip' | 'unsafe-path' | 'too-large' | 'damaged' | 'empty' | 'in-the-way';
 
@@ -25,11 +23,29 @@ export interface ProjectContents {
   directories: Set<string>;
 }
 
-/** An entry of an archive to be made; no `bytes` for a folder. */
-interface ArchivedEntry {
-  name: string;
-  bytes: Uint8Array | null;
-  options: JSZip.JSZipFileOptions;
+/** A project file that was opened and found to hold a project's files and folders only, none of them unpacked yet. */
+export interface OpenedArchive {
+  /** What each file unpacks to, in bytes. */
+  sizes: Map<string, number>;
+  /** Every one, those that hold files included. */
+  directories: Set<string>;
+  /** The bytes of the file at `path`. Throws when they are not what the archive says. */
+  unpack(path: string): Promise<Uint8Array>;
+}
+
+/** The files to pack, in memory: the engine's `MemoryFiles`. */
+export interface PackedFiles {
+  list(directory: string): { name: string; kind: string }[];
+  stat(path: string): { mtimeMs: number } | null;
+  readBytes(path: string): Uint8Array;
+}
+
+/** A file or folder to pack, by its path relative to the project. */
+export interface PackedEntry {
+  path: string;
+  mtimeMs: number;
+  /** Null for a folder. A stream is read when its turn comes. */
+  content: Uint8Array | NodeJS.ReadableStream | null;
 }
 
 /** What JSZip knows of an entry it has not unpacked, which it declares nowhere: the sizes and the checksum the archive claims. */
@@ -46,15 +62,21 @@ interface PackedData {
  */
 export class ProjectArchive {
   static readonly EXTENSION = '.fluidproj';
+  /**
+   * The most a project file can hold where memory is no matter. JSZip takes a
+   * size or a place in the archive from 2 GB up for a negative one, and
+   * 65,535 entries for a mark that their number is elsewhere.
+   */
+  static readonly FORMAT_LIMITS: Readonly<TreeLimits> = { maxFiles: 65_534, maxBytes: 2 ** 31 - 1 };
 
-  /** Higher ones take much longer and save next to nothing on source files and small meshes. */
-  private static readonly LEVEL = 1;
+  /** Higher levels take much longer and save next to nothing on source files and small meshes. */
+  private static readonly DEFLATE = { compression: 'DEFLATE', compressionOptions: { level: 1 } } as const;
   /** Compressed already. */
   private static readonly COMPRESSED = /\.(png|jpe?g|gif|webp|avif|woff2?|zip|gz|3mf|fluidpkg|fluidproj|mp4|webm)$/i;
   /** What an operating system adds to an archive, or keeps in a folder, for itself. */
   private static readonly NOISE = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini)(\/|$)/i;
   /** What tells a project's folder from one that holds it. */
-  private static readonly MARKS = [PROJECT_CONFIG_FILENAME, 'init.js'];
+  private static readonly MARKS = [ProjectNames.CONFIG, 'init.js'];
   private static readonly STORED = '\x00\x00';
   /** The years a ZIP has room for. */
   private static readonly YEARS = { first: 1980, last: 2107 };
@@ -64,77 +86,62 @@ export class ProjectArchive {
     return `${name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-')}${ProjectArchive.EXTENSION}`;
   }
 
-  /**
-   * Packs the project at `root` as the engine has it now. What a store leaves
-   * out, `node_modules` and `.git`, is not in it.
-   */
-  static async pack(files: MemoryFiles, root: string): Promise<Blob> {
+  /** What the project of a project file is called: "Lamp" for `Lamp.fluidproj`, and for the `Lamp (1).fluidproj` of a second download. */
+  static projectNameOf(fileName: string): string {
+    return fileName.replace(/\.(fluidproj|zip)$/i, '').replace(/ ?\(\d+\)$/, '').trim().slice(0, 200) || 'Project';
+  }
+
+  /** Whether a project file has what is at `path`: not what a store leaves out, `node_modules` and `.git`, nor what is no file of the project. */
+  static isPacked(path: string): boolean {
+    return !StorePath.isSkipped(path) && !StorePath.isLeftover(path) && !ProjectArchive.NOISE.test(path);
+  }
+
+  /** Packs the project at `root` as the engine has it now. */
+  static async pack(files: PackedFiles, root: string): Promise<Blob> {
     // All taken before the first wait, so it is the project of one moment.
-    const entries: ArchivedEntry[] = [];
+    const entries: PackedEntry[] = [];
     ProjectArchive.collect(entries, files, root, '');
-    const zip = new (await ProjectArchive.zipLibrary())();
-    entries.forEach(({ name, bytes, options }) => zip.file(name, bytes, options));
-    return zip.generateAsync({ type: 'blob', mimeType: 'application/zip', compression: 'DEFLATE', compressionOptions: { level: ProjectArchive.LEVEL } });
+    const zip = await ProjectArchive.zipOf(entries);
+    return zip.generateAsync({ type: 'blob', mimeType: 'application/zip' });
+  }
+
+  /** The project file of these entries as it is made, for one that need not fit in memory. Only under Node. */
+  static async packStream(entries: Iterable<PackedEntry>): Promise<NodeJS.ReadableStream> {
+    return (await ProjectArchive.zipOf(entries)).generateNodeStream();
   }
 
   /**
    * Unpacks a project file in memory. It may come from anywhere, so all of it
-   * is checked before the caller gets any: that every entry is a file or a
-   * folder inside the project, what it unpacks to, and that it is intact.
+   * is checked before the caller gets any: what {@link open} checks, and that
+   * it is intact.
    */
-  static async read(archive: Blob | Uint8Array, limits: TreeLimits = ProjectStore.LIMITS): Promise<ProjectContents> {
+  static async read(archive: Blob | Uint8Array, limits: TreeLimits = PAGE_LIMITS): Promise<ProjectContents> {
+    const { sizes, directories, unpack } = await ProjectArchive.open(archive, limits);
+    const files = new Map<string, Uint8Array>();
+    for (const path of sizes.keys()) {
+      files.set(path, await unpack(path));
+    }
+    return { files, directories };
+  }
+
+  /** Checks that every entry of a project file is a file or a folder inside the project, and what they say they unpack to. */
+  static async open(archive: Blob | Uint8Array, limits: TreeLimits): Promise<OpenedArchive> {
     const packedBytes = archive instanceof Uint8Array ? archive.length : archive.size;
     if (packedBytes > limits.maxBytes) {
       throw ProjectArchive.tooLarge();
     }
-    const zip = await ProjectArchive.open(archive instanceof Uint8Array ? archive : new Uint8Array(await archive.arrayBuffer()));
+    const zip = await ProjectArchive.load(archive instanceof Uint8Array ? archive : new Uint8Array(await archive.arrayBuffer()));
     const { entries, directories } = ProjectArchive.withoutWrapper(ProjectArchive.entriesOf(zip));
     ProjectArchive.addParents(entries, directories);
-    const claimed = [...entries.values()].reduce((sum, entry) => sum + ProjectArchive.claimOf(entry), 0);
-    if (entries.size > limits.maxFiles || claimed > limits.maxBytes) {
+    const sizes = new Map([...entries].map(([path, entry]): [string, number] => [path, ProjectArchive.claimOf(entry)]));
+    const claimed = [...sizes.values()].reduce((sum, size) => sum + size, 0);
+    if (sizes.size > limits.maxFiles || claimed > limits.maxBytes) {
       throw ProjectArchive.tooLarge();
     }
     if (entries.size === 0) {
       throw new ProjectArchiveError('empty', 'There are no files in this project file.');
     }
-    const files = new Map<string, Uint8Array>();
-    for (const [path, entry] of entries) {
-      files.set(path, await ProjectArchive.unpacked(path, ProjectArchive.dataOf(entry)));
-    }
-    return { files, directories };
-  }
-
-  /**
-   * Puts the contents in the project of an open store, which stores them in
-   * its own time. Refused as `in-the-way` when the project has other files
-   * under these names. A tab that ends before all is stored leaves some of
-   * the files, and unpacking once more adds the rest.
-   */
-  static unpackInto(store: ProjectStore, contents: ProjectContents): void {
-    const inTheWay = ProjectArchive.inTheWay(store, contents);
-    if (inTheWay.length > 0) {
-      throw new ProjectArchiveError('in-the-way', `This folder has other files of these names: ${inTheWay.slice(0, 3).join(', ')}${inTheWay.length > 3 ? ', …' : ''}.`, inTheWay);
-    }
-    ProjectArchive.addMissing(store, contents);
-  }
-
-  /** Puts in the project what it lacks of the contents, or has as an empty file: what a tab that ended while it stored them leaves. */
-  static addMissing({ files, root }: ProjectStore, contents: ProjectContents): void {
-    const kindAt = (path: string) => files.stat(`${root}/${path}`)?.kind;
-    const isBelowFile = (path: string) => StorePath.parentsOf(path).some((parent) => kindAt(parent) === 'file');
-    for (const path of StorePath.outermostFirst(contents.directories)) {
-      if (kindAt(path) === undefined && !isBelowFile(path)) {
-        files.makeDirectory(`${root}/${path}`);
-      }
-    }
-    for (const path of StorePath.inWriteOrder(contents.files.keys())) {
-      const bytes = contents.files.get(path);
-      const existing = files.stat(`${root}/${path}`);
-      const isMissing = existing === null ? !isBelowFile(path) : existing.kind === 'file' && existing.size === 0 && bytes.length > 0;
-      if (isMissing) {
-        files.write(`${root}/${path}`, bytes);
-      }
-    }
+    return { sizes, directories, unpack: (path) => ProjectArchive.unpacked(path, ProjectArchive.dataOf(entries.get(path)!)) };
   }
 
   /** Loaded when the first project file is made or opened: half of what the start page would weigh, and most visits need none of it. */
@@ -142,19 +149,30 @@ export class ProjectArchive {
     return (await import('jszip')).default;
   }
 
-  private static collect(entries: ArchivedEntry[], files: MemoryFiles, root: string, directory: string): void {
+  private static async zipOf(entries: Iterable<PackedEntry>): Promise<JSZip> {
+    const zip = new (await ProjectArchive.zipLibrary())();
+    for (const { path, mtimeMs, content } of entries) {
+      const date = ProjectArchive.dateOf(mtimeMs);
+      if (content === null) {
+        zip.file(`${path}/`, null, { dir: true, date });
+      } else {
+        const isSmall = ProjectArchive.COMPRESSED.test(path);
+        zip.file(path, content, { createFolders: false, date, ...(isSmall ? { compression: 'STORE' } : ProjectArchive.DEFLATE) });
+      }
+    }
+    return zip;
+  }
+
+  private static collect(entries: PackedEntry[], files: PackedFiles, root: string, directory: string): void {
     for (const { name, kind } of files.list(directory === '' ? root : `${root}/${directory}`).sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const path = directory === '' ? name : `${directory}/${name}`;
-      if (StorePath.isSkipped(path) || StorePath.isLeftover(path) || ProjectArchive.NOISE.test(path)) {
+      if (!ProjectArchive.isPacked(path)) {
         continue;
       }
-      const date = ProjectArchive.dateOf(files.stat(`${root}/${path}`).mtimeMs);
+      const { mtimeMs } = files.stat(`${root}/${path}`)!;
+      entries.push({ path, mtimeMs, content: kind === 'directory' ? null : files.readBytes(`${root}/${path}`) });
       if (kind === 'directory') {
-        entries.push({ name: `${path}/`, bytes: null, options: { dir: true, date } });
         ProjectArchive.collect(entries, files, root, path);
-      } else {
-        const compression = ProjectArchive.COMPRESSED.test(path) ? 'STORE' : 'DEFLATE';
-        entries.push({ name: path, bytes: files.readBytes(`${root}/${path}`), options: { createFolders: false, date, compression } });
       }
     }
   }
@@ -166,7 +184,7 @@ export class ProjectArchive {
     return new Date(Math.min(Math.max(local.getTime(), Date.UTC(first, 0, 1)), Date.UTC(last, 11, 31)));
   }
 
-  private static async open(bytes: Uint8Array): Promise<JSZip> {
+  private static async load(bytes: Uint8Array): Promise<JSZip> {
     const library = await ProjectArchive.zipLibrary();
     try {
       return await library.loadAsync(bytes);
@@ -243,7 +261,7 @@ export class ProjectArchive {
     }
     const { compression, compressedContent, uncompressedSize, crc32 } = data;
     const bytes = compression.magic === ProjectArchive.STORED ? compressedContent.slice() : await ProjectArchive.inflated(compressedContent, uncompressedSize);
-    if (bytes?.length !== uncompressedSize || ProjectArchive.checksumOf(bytes) !== crc32 >>> 0) {
+    if (bytes === null || bytes.length !== uncompressedSize || ProjectArchive.checksumOf(bytes) !== crc32 >>> 0) {
       throw new ProjectArchiveError('damaged', `This project file is damaged: ${path} cannot be unpacked.`);
     }
     return bytes;
@@ -289,34 +307,6 @@ export class ProjectArchive {
       crc = (crc >>> 8) ^ ProjectArchive.CRC_TABLE[(crc ^ byte) & 0xff];
     }
     return (crc ^ 0xffffffff) >>> 0;
-  }
-
-  /** The project's files that are not the ones the contents have at their place, or would be one with them on a disk that ignores case. */
-  private static inTheWay({ files, root, unreadable }: ProjectStore, contents: ProjectContents): string[] {
-    const names = new Map<string, string>();
-    [...contents.files.keys(), ...contents.directories].forEach((path) => names.set(StorePath.folded(path), path));
-    const found = [...unreadable.keys()].filter((path) => names.has(StorePath.folded(path)));
-    const visit = (directory: string): void => {
-      for (const { name, kind } of files.list(directory === '' ? root : `${root}/${directory}`)) {
-        const path = directory === '' ? name : `${directory}/${name}`;
-        const ours = names.get(StorePath.folded(path));
-        if (kind === 'directory') {
-          if (ours !== undefined && contents.files.has(ours)) {
-            found.push(path);
-          } else if (ours !== undefined) {
-            visit(path);
-          }
-          continue;
-        }
-        const bytes = files.readBytes(`${root}/${path}`);
-        const isOurs = ours === path && contents.files.has(ours) && (bytes.length === 0 || DirectoryFiles.sameBytes(bytes, contents.files.get(ours)));
-        if (ours !== undefined && !isOurs) {
-          found.push(path);
-        }
-      }
-    };
-    visit('');
-    return found.sort();
   }
 
   private static tooLarge(): ProjectArchiveError {

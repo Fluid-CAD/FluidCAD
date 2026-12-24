@@ -1,7 +1,4 @@
-import { PackageLayout } from '../packages/package-manifest.ts';
-import { PackageRoots } from '../packages/package-roots.ts';
-import { PackageScratch } from '../packages/package-scratch.ts';
-import { PROJECT_CONFIG_FILENAME } from '../project-config.ts';
+import { ProjectNames } from '../project-names.ts';
 
 /**
  * How a project's store names a file: relative to the project, `/` between
@@ -15,7 +12,7 @@ export class StorePath {
   private static readonly SKIPPED_NAMES = new Set(['node_modules', '.git']);
 
   /** Where archives are extracted and removed packages step aside: of no use to a later start, which sweeps it. */
-  private static readonly SCRATCH = `${PackageRoots.PROJECT_DIR}/${PackageScratch.DIR_NAME}`;
+  private static readonly SCRATCH = `${ProjectNames.PACKAGES}/${ProjectNames.PACKAGE_SCRATCH}`;
 
   /** `Part.js.crswap`, or `Part.js.1.crswap` when the first was taken: what Chromium writes a file to before it replaces it. */
   private static readonly SWAP = /^(.+?)(?:\.\d+)?\.crswap$/;
@@ -96,13 +93,13 @@ export class StorePath {
    * `fluidcad.json` after everything.
    */
   static inWriteOrder(paths: Iterable<string>): string[] {
-    const rank = (path: string) => (path === PROJECT_CONFIG_FILENAME ? 2 : StorePath.isPackageMark(path) ? 1 : 0);
+    const rank = (path: string) => (path === ProjectNames.CONFIG ? 2 : StorePath.isPackageMark(path) ? 1 : 0);
     return [...paths].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
   }
 
   /** Whether a directory with this file in it may be an installed package (`PackageRoots`). */
   static isPackageMark(path: string): boolean {
-    return StorePath.nameOf(path) === PackageLayout.MANIFEST;
+    return StorePath.nameOf(path) === ProjectNames.PACKAGE_MANIFEST;
   }
 
   /** Directories, each after the ones it is in. */

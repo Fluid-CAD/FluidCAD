@@ -2,6 +2,7 @@ import { MemoryFiles } from '../../../lib/dist/platform/memory-files.js';
 import { DirectoryFiles } from './directory-files.ts';
 import { ProjectArchive, type ProjectContents } from './project-archive.ts';
 import { ProjectStore, type ProjectStoreOptions } from './project-store.ts';
+import { ProjectUnpacking } from './project-unpacking.ts';
 import { IndexedDbTable, type RecordTable } from './record-table.ts';
 import { StorePath } from './store-path.ts';
 import type { StoreState } from './store-state.ts';
@@ -254,7 +255,7 @@ export class StoredProjects {
       const archive = await this.top.read(StoredProjects.archiveOf(id));
       // Without it everything was stored, and only the record does not say so yet.
       if (archive !== null) {
-        ProjectArchive.addMissing(store, await ProjectArchive.read(archive.bytes));
+        ProjectUnpacking.addMissing(store, await ProjectArchive.read(archive.bytes));
       }
       // The engine is told of these first: they are not the user's work.
       await null;

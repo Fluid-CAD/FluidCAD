@@ -328,6 +328,13 @@ export class AppWindow implements ReopenTarget {
     return create ? creatingStatus(packageName) : { step: 'resolving' };
   }
 
+  /** Resolves once the window is on the screen: a dialog on one that is not may come up behind it, or not at all. */
+  async whenShown(): Promise<void> {
+    if (!this.browserWindow.isVisible()) {
+      await new Promise<void>((resolve) => this.browserWindow.once('show', () => resolve()));
+    }
+  }
+
   /** Try again after a failure. */
   retryOpen(): void {
     const status = AppWindow.firstStatus({ create: this.create, package: this.packageName ?? undefined, unpack: this.projectFile ?? undefined });

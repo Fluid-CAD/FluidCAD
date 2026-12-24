@@ -133,10 +133,15 @@ function openFromOs(target: OsTarget): void {
     requestOpen({ source: 'os', path: target.path });
     return;
   }
-  // Where it goes is asked over a start screen, which the project then takes.
+  void openProjectFileFromOs(target.path);
+}
+
+/** Where the project goes is asked over a start screen, which the project then takes. */
+async function openProjectFileFromOs(file: string): Promise<void> {
   const window = startScreenWindow();
   window.focus();
-  void openProjectFile(target.path, window.browserWindow, (projectPath) => ({ source: 'start-screen', windowId: window.id, path: projectPath }));
+  await window.whenShown();
+  await openProjectFile(file, window.browserWindow, (projectPath) => ({ source: 'start-screen', windowId: window.id, path: projectPath }));
 }
 
 /** Ask where the project of a project file goes, as a sheet on `parent`, and open it there as any project. */

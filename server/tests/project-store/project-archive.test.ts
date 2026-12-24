@@ -2,12 +2,10 @@ import { spawnSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { Readable } from 'stream';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { MemoryFiles } from '../../../lib/dist/platform/memory-files.js';
 import { ProjectArchive } from '../../src/project-store/project-archive.ts';
-import { ProjectUnpacking } from '../../src/project-store/project-unpacking.ts';
 import { FakeDisk } from '../fixtures/fake-directory.ts';
 import { openStored } from '../fixtures/stored-project.ts';
 
@@ -52,32 +50,6 @@ describe('packing a project', () => {
     expect(text(read.get('plate.part.js'))).toBe('\uFEFFplate\r\n');
     expect([...read.get('parts/photo.png')]).toEqual([0, 255, 128]);
     expect([...directories].sort()).toEqual(['empty', 'empty/inner', 'packages', 'parts']);
-  });
-
-  it('packs streams as it comes to them, one after another', async () => {
-    const turns: string[] = [];
-    const streamOf = (name: string) => Readable.from((async function* () {
-      turns.push(`${name} begins`);
-      yield Buffer.from(name);
-      yield Buffer.alloc(100_000, name);
-      turns.push(`${name} ends`);
-    })(), { objectMode: false });
-    const archive = await ProjectArchive.packStream([
-      { path: 'parts', mtimeMs: modified, content: null },
-      { path: 'parts/a.js', mtimeMs: modified, content: streamOf('a') },
-      { path: 'b.png', mtimeMs: modified, content: streamOf('b') },
-    ]);
-    const chunks: Buffer[] = [];
-    for await (const chunk of new Readable().wrap(archive)) {
-      chunks.push(chunk as Buffer);
-    }
-    expect(turns).toEqual(['a begins', 'a ends', 'b begins', 'b ends']);
-    expect(await read(Buffer.concat(chunks))).toEqual({ files: { 'parts/a.js': 'a'.repeat(100_001), 'b.png': 'b'.repeat(100_001) }, directories: ['parts'] });
-  });
-
-  it('names the file after the project, and the project after the file', () => {
-    expect(ProjectArchive.fileNameOf('Lamp: v2/3')).toBe('Lamp- v2-3.zip');
-    expect(['Lamp.zip', 'Lamp (1).zip', 'Lamp.ZIP', '.zip'].map((name) => ProjectArchive.projectNameOf(name))).toEqual(['Lamp', 'Lamp', 'Lamp', 'Project']);
   });
 
   it.skipIf(spawnSync('unzip', ['-v']).status !== 0)('makes a ZIP that other tools open, with the local time of each file', async () => {
@@ -144,7 +116,7 @@ describe('unpacking into a folder', () => {
     const disk = new FakeDisk();
     disk.outside.write('README.md', 'mine');
     const { store } = await openStored(disk);
-    ProjectUnpacking.into(store, await ProjectArchive.read(await zipOf({ 'fluidcad.json': '{}', 'parts/a.js': '\uFEFFa\r\n', 'parts/none.js': '' }, (zip) => zip.folder('empty'))));
+    ProjectArchive.unpackInto(store, await ProjectArchive.read(await zipOf({ 'fluidcad.json': '{}', 'parts/a.js': '\uFEFFa\r\n', 'parts/none.js': '' }, (zip) => zip.folder('empty'))));
     expect((await store.flush()).status).toBe('saved');
     expect(disk.outside.tree()).toEqual({ 'README.md': 'mine', empty: null, 'fluidcad.json': '{}', 'parts/a.js': '\uFEFFa\r\n', 'parts/none.js': '' });
   });
@@ -155,7 +127,7 @@ describe('unpacking into a folder', () => {
       const disk = new FakeDisk();
       disk.outside.write(taken, 'mine');
       const { store } = await openStored(disk);
-      expect(() => ProjectUnpacking.into(store, contents)).toThrow(expect.objectContaining({ code: 'in-the-way' }));
+      expect(() => ProjectArchive.unpackInto(store, contents)).toThrow(expect.objectContaining({ code: 'in-the-way' }));
       await store.flush();
       expect(disk.outside.tree()).toEqual({ [taken]: 'mine' });
     }
@@ -168,11 +140,11 @@ describe('unpacking into a folder', () => {
       const disk = new FakeDisk();
       const { store } = await openStored(disk);
       disk.killAt = disk.operations + operation;
-      ProjectUnpacking.into(store, contents);
+      ProjectArchive.unpackInto(store, contents);
       isWhole = await Promise.race([store.flush().then(() => true), new Promise<boolean>((resolve) => setTimeout(resolve, 20, false))]);
       disk.kill();
       const again = await openStored(disk);
-      ProjectUnpacking.into(again.store, contents);
+      ProjectArchive.unpackInto(again.store, contents);
       expect((await again.store.flush()).status).toBe('saved');
       expect(Object.fromEntries(Object.entries(disk.outside.tree()).filter(([name]) => !name.endsWith('.crswap')))).toEqual(files);
     }

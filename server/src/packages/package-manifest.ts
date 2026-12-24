@@ -3,7 +3,6 @@ import { platform, type FileEntry } from '../../../lib/dist/platform/index.js';
 import type { FeatureMetaSnapshot, GeneratedSchema } from '../../../lib/dist/index.js';
 import type { CatalogParamDef } from '../part-catalog/scan.ts';
 import type { LengthUnit } from '../project-config.ts';
-import { ProjectNames } from '../project-names.ts';
 import {
   PackageContributions,
   type PackageCommand,
@@ -351,7 +350,7 @@ export type PackageContents = {
 export class PackageLayout {
   static readonly MANIFEST_VERSION = 1 as const;
   /** Generated: identity, compatibility, contents and snapshots. */
-  static readonly MANIFEST = ProjectNames.PACKAGE_MANIFEST;
+  static readonly MANIFEST = 'manifest.json';
   /** Generated: the package entry, named re-exports of everything the package exports. */
   static readonly ENTRY = 'index.js';
   /** Generated: `{ unit, materials }` only, what the engine reads while rendering. */

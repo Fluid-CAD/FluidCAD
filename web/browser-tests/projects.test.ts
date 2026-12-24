@@ -1,12 +1,6 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import JSZip from 'jszip';
 import type { Browser, BrowserContext } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { EngineBuild } from '../engine-build.ts';
-import { ProjectExport } from '../../shell/src/project-file/project-export.ts';
-import { ProjectImport } from '../../shell/src/project-file/project-import.ts';
 import { BROWSER, openBrowser, serveSite, type Site } from './browser.ts';
 import { DesktopEngine } from './desktop-engine.ts';
 import { json } from './engine.ts';
@@ -24,26 +18,6 @@ import { WebPage } from './web-page.ts';
 const DISC = (height: number) => 'import { circle, extrude, part, sketch } from "fluidcad/core"; '
   + `export const part1 = part("Part 1", () => { sketch("xy", () => { circle([0, 0], 40); }); extrude(${height}); });`;
 const PART = 'part1.part.js';
-
-/** The project file the desktop app makes of a folder `name` in `desk` with these files. */
-async function exportFromDesktop(desk: string, name: string, files: Record<string, string | Uint8Array>): Promise<string> {
-  const root = path.join(desk, name);
-  for (const [file, content] of Object.entries(files)) {
-    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    writeFileSync(path.join(root, file), content);
-  }
-  const file = path.join(desk, ProjectExport.fileNameOf(root));
-  await ProjectExport.write(root, file);
-  return file;
-}
-
-const filesIn = (folder: string): Record<string, string> => Object.fromEntries(readdirSync(folder, { recursive: true, withFileTypes: true })
-  .filter((entry) => entry.isFile())
-  .map((entry) => path.join(entry.parentPath, entry.name))
-  .map((file) => [path.relative(folder, file), readFileSync(file, 'base64')]));
-
-/** Without the picture and the rest the editor keeps in the project. */
-const withoutOwn = (files: Record<string, string>) => Object.fromEntries(Object.entries(files).filter(([file]) => !file.startsWith('.fluidcad')));
 
 describe.skipIf(BROWSER === 'webkit')(`a project in the storage of ${BROWSER}`, () => {
   let browser: Browser;
@@ -359,30 +333,6 @@ export const pair = part('Pair', () => {
     await chooser.setFiles({ name: 'holiday.zip', mimeType: 'application/zip', buffer: await zip.generateAsync({ type: 'nodebuffer' }) });
     await tab.page.getByText('There is no FluidCAD project in “holiday.zip”: it has no model file at its top.').waitFor();
     expect(await tab.page.locator('[data-project-path]').count()).toBe(cards);
-  });
-
-  it('comes from the desktop app and goes back to it with every byte', async () => {
-    const desk = mkdtempSync(path.join(tmpdir(), 'fluidcad-desktop-'));
-    try {
-      const file = await exportFromDesktop(desk, 'Desk plate', {
-        ...PLATE,
-        // Another engine's would be asked about first.
-        'fluidcad.json': `{\n    "engine": "${EngineBuild.version}"\n}\n`,
-        'fonts/Own.ttf': Buffer.from([0, 255, 13, 10, 26, 128]),
-        'packages/@acme/kit/1.0.0/manifest.json': '{ "name": "@acme/kit", "version": "1.0.0" }\r\n',
-      });
-      await tab.openFile(path.basename(file), readFileSync(file));
-      await expect.poll(() => tab.size(), POLL).toBeDefined();
-      await tab.saved();
-      await tab.page.locator('[data-ref="project"]').click();
-      const [download] = await Promise.all([tab.page.waitForEvent('download'), tab.page.getByText('Download as ZIP').click()]);
-      const back = path.join(desk, download.suggestedFilename());
-      await download.saveAs(back);
-      await (await ProjectImport.open(back)).unpackTo(path.join(desk, 'Back'));
-      expect(withoutOwn(filesIn(path.join(desk, 'Back')))).toEqual(filesIn(path.join(desk, 'Desk plate')));
-    } finally {
-      rmSync(desk, { recursive: true, force: true });
-    }
   });
 
   it('asked nobody but its own site, and broke none of its rules', () => {

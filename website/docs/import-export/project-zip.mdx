@@ -5,30 +5,9 @@ title: "Projects as ZIP"
 
 # Projects as ZIP
 
-A whole project fits in one ZIP file: its parts and assemblies, packages, fonts, imports and `fluidcad.json`. The browser version and the desktop app both write and open such files, so a project can go from one to the other and back, or to another computer. It is an ordinary ZIP file, which any archive tool opens, and a project's folder that you zipped yourself opens in FluidCAD too.
+In the browser version, a project that is stored in the browser can be downloaded as one ZIP file. Do that now and then to have a copy: what the browser stores is gone when its site data is cleared.
 
-`npx fluidcad` works on folders only.
+- **Download as ZIP** is in the menu of the project's name at the top left, and in the **⋯** menu of its card on the start screen. The ZIP holds the project's folder: its parts and assemblies, packages, fonts, imports and `fluidcad.json`.
+- **Open ZIP** on the start screen opens it again, in the same browser or another one. You can also drop the file on the start screen. Where projects are folders on your computer, FluidCAD first asks for an empty folder to put the project in.
 
-## In the browser version
-
-- **Download as ZIP** is in the menu of the project's name at the top left, and in the **⋯** menu of its card on the start screen.
-- **Open ZIP** on the start screen opens one. You can also drop the file on the start screen.
-
-## In the desktop app
-
-### Open a ZIP
-
-Choose **Open ZIP** on the start screen or **File ▸ Open ZIP…**, or drop the file on the start screen. Then choose where to put the project. FluidCAD makes a new folder there, named after the file, and opens it like any other project, on the engine it [pins](/docs/project-configuration). From then on you work in that folder, and the ZIP file stays as it was.
-
-Nothing you have is overwritten. When the folder you chose already has something of that name, FluidCAD offers another name, or to open the project that is there.
-
-### Export as ZIP
-
-Choose **File ▸ Export as ZIP…** while the project is open, or **Export as ZIP…** from the **⋯** menu of its card on the start screen, and choose where to save it.
-
-The file holds what is saved on disk. With unsaved changes in the editor, FluidCAD asks first: save them all, or export without them. These are left out:
-
-- `node_modules` and `.git`,
-- your chats with the [agent](/docs/agent) in this project.
-
-A ZIP file of a project holds up to 2 GB in 65,534 files. The browser version opens up to 1 GB in 50,000 files.
+The desktop app works on folders. To go on there, unzip the file and open the folder with **Open Project**, like any other project. The other way round, zip a project's folder and open the ZIP in the browser version.

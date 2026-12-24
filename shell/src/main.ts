@@ -7,20 +7,16 @@ import { EngineScratch } from '../../launcher/src/engine/scratch';
 import { thumbnailsDir } from '../../launcher/src/paths';
 import { pinnedVersions, projectForPath } from '../../launcher/src/projects/app-state';
 import { StartApi } from '../../launcher/src/start/api';
-import { projectFromArgv } from './argv-project';
 import { inLastDirectory, rememberDirectory } from './dialog-directory';
 import { buildApplicationMenu, refreshApplicationMenu, type MenuActions } from './menu';
-import { report } from './message-box';
 import { chooseNewProjectFolder } from './new-project';
-import { ProjectExport } from './project-file/project-export';
-import { ProjectFileDialogs } from './project-file/project-file-dialogs';
 import { handleAppScheme, registerAppScheme } from './start/app-protocol';
 import { registerStartScreenIpc } from './start/ipc';
 import { startPageRoot } from './start/page-source';
 import { thumbnailUrl } from './start/protocol';
 import { initAutoUpdate } from './updater';
 import { UpgradePrompt, type UpgradeChoice } from './upgrade-prompt';
-import { AppWindow, type OpenOptions } from './window/app-window';
+import { AppWindow } from './window/app-window';
 import { PrintWindow } from './window/print-window';
 import { routeOpen, type OpenRequest } from './window/registry';
 
@@ -55,6 +51,32 @@ registerAppScheme();
 const singleInstance = app.requestSingleInstanceLock();
 if (!singleInstance) {
   app.quit();
+}
+
+/**
+ * A path passed on the command line: `fluidcad-desktop <project|file>`.
+ *
+ * Scans rather than slices by index. A dev run is `electron <app-dir> <project>`
+ * and a packaged run is `fluidcad <project>`, and the `second-instance` event
+ * hands over the *other* process's argv, which need not match either shape —
+ * an index-based slice picked the app directory itself as the project.
+ */
+function pathFromArgv(argv: string[]): string | null {
+  const appPath = app.getAppPath();
+  for (const arg of argv.slice(1)) {
+    if (arg.startsWith('-')) {
+      continue;
+    }
+    const resolved = path.resolve(arg);
+    if (resolved === appPath || resolved === process.execPath) {
+      continue;
+    }
+    const project = projectForPath(resolved);
+    if (project) {
+      return project;
+    }
+  }
+  return null;
 }
 
 async function promptForProject(parent: BrowserWindow | null): Promise<string | null> {
@@ -108,7 +130,7 @@ function installSmokeHooks(): void {
  * the window that already holds the project, open it in the start screen that
  * asked (or an idle one), or open a new window for it.
  */
-function requestOpen(request: OpenRequest, options: OpenOptions = {}): void {
+function requestOpen(request: OpenRequest, options: { create?: boolean; package?: string } = {}): void {
   const route = routeOpen(AppWindow.snapshots(), request);
   switch (route.action) {
     case 'focus':
@@ -134,58 +156,6 @@ function openFromOs(target: string): boolean {
     requestOpen({ source: 'os', path: projectPath });
   }
   return projectPath !== null;
-}
-
-/** Ask where the project of a project file goes, as a sheet on `parent`, and open it there as any project. */
-async function openProjectFile(file: string, parent: BrowserWindow | null, requestFor: (projectPath: string) => OpenRequest): Promise<void> {
-  const choice = await ProjectFileDialogs.choosePlace(parent, file);
-  if (choice) {
-    const { path: projectPath, ...options } = choice;
-    requestOpen(requestFor(projectPath), options);
-  }
-}
-
-/** File › Open ZIP…, as a sheet on the focused window. */
-async function openProjectFileFromMenu(): Promise<void> {
-  const parent = BrowserWindow.getFocusedWindow();
-  const file = await ProjectFileDialogs.pickFile(parent);
-  if (file) {
-    await openProjectFile(file, parent, (projectPath) => ({ source: 'menu', path: projectPath }));
-  }
-}
-
-/** Aborted as the app quits, so that no half of a project file is left behind. */
-const quitting = new AbortController();
-
-/**
- * Pack the project at `projectPath` into a file the user picks: what is on
- * the disk, after the window that has it open asked about unsaved buffers.
- */
-async function exportProjectFile(projectPath: string, asking: AppWindow): Promise<void> {
-  const showing = AppWindow.showing(projectPath);
-  if (showing && !(await showing.confirmTeardown('export'))) {
-    return;
-  }
-  const parent = asking.browserWindow;
-  const file = await ProjectFileDialogs.pickExport(parent, projectPath);
-  if (!file) {
-    return;
-  }
-  const showProgress = (fraction: number) => !parent.isDestroyed() && parent.setProgressBar(fraction);
-  try {
-    await ProjectExport.write(projectPath, file, {
-      signal: quitting.signal,
-      onPacked: (packed, total) => showProgress(packed / total),
-    });
-    // As every exported file: the user lands where it went.
-    shell.showItemInFolder(file);
-  } catch (error) {
-    if (!quitting.signal.aborted) {
-      await report(parent, 'The project could not be exported.', (error as Error).message);
-    }
-  } finally {
-    showProgress(-1);
-  }
 }
 
 /** File › Open Project… (null asks, as a sheet on the focused window) and Open Recent. */
@@ -222,13 +192,6 @@ const menuActions: MenuActions = {
   openProject: openFromMenu,
   newProject: newProjectFromMenu,
   newPackage: newPackageFromMenu,
-  openProjectFile: openProjectFileFromMenu,
-  exportProjectFile: async () => {
-    const focused = AppWindow.focused();
-    if (focused?.projectPath) {
-      await exportProjectFile(focused.projectPath, focused);
-    }
-  },
   newWindow: () => void AppWindow.create(),
 };
 
@@ -360,10 +323,6 @@ function registerIpcHandlers(): void {
     },
     promptForProject: (window) => promptForProject(window.browserWindow),
     promptForNewProject: (window, options) => chooseNewProjectFolder(window.browserWindow, options),
-    promptForProjectFile: (window) => ProjectFileDialogs.pickFile(window.browserWindow),
-    openProjectFile: (window, file) =>
-      openProjectFile(file, window.browserWindow, (projectPath) => ({ source: 'start-screen', windowId: window.id, path: projectPath })),
-    exportProjectFile: (window, projectPath) => exportProjectFile(projectPath, window),
   });
 }
 
@@ -379,10 +338,8 @@ if (singleInstance) {
   /** A quit is being prepared (a question may be up); further requests wait for it. */
   let quitPending = false;
 
-  const fromArgv = (argv: string[], cwd: string) => projectFromArgv(argv, { appPath: app.getAppPath(), execPath: process.execPath, cwd });
-
-  app.on('second-instance', (_event, argv, cwd) => {
-    const target = fromArgv(argv, cwd);
+  app.on('second-instance', (_event, argv) => {
+    const target = pathFromArgv(argv);
     if (target) {
       openFromOs(target);
       return;
@@ -428,7 +385,7 @@ if (singleInstance) {
     // A launch with a path (the command line, a Finder double-click) opens
     // just that project's window; any other launch starts on the start
     // screen. It never assumes the last project is the one wanted now.
-    const explicit = pendingOpen ?? fromArgv(process.argv, process.cwd());
+    const explicit = pendingOpen ?? pathFromArgv(process.argv);
     if (!explicit || !openFromOs(explicit)) {
       AppWindow.create();
     }
@@ -458,7 +415,6 @@ if (singleInstance) {
 
   app.on('before-quit', (event) => {
     if (quitApproved) {
-      quitting.abort();
       AppWindow.shutdownAll();
       return;
     }

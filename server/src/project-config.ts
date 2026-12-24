@@ -1,7 +1,6 @@
 import path from 'path';
 import { platform } from '../../lib/dist/platform/index.js';
 import { PackageFields, type PackageDependencies, type PackageInfo, type PackagePin } from './packages/package-fields.ts';
-import { ProjectNames } from './project-names.ts';
 
 /**
  * The project descriptor at a project root:
@@ -157,7 +156,7 @@ const EMPTY: ProjectConfig = {
   engine: null, source: null, filePath: null, unit: null, materials: null, package: null, dependencies: null,
 };
 
-export const PROJECT_CONFIG_FILENAME = ProjectNames.CONFIG;
+export const PROJECT_CONFIG_FILENAME = 'fluidcad.json';
 
 function readJson(filePath: string): { value: unknown } | { error: string } | null {
   let raw: string;

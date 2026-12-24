@@ -10,7 +10,6 @@ export type ProjectGridView = {
   /** The host keeps the projects itself, and these are all of them. */
   kept?: boolean;
   lacks?: ReadonlySet<HostLack>;
-  exportsFiles?: boolean;
   /** Why there can be no projects, in place of the empty state. */
   unavailable?: StartProjectList['unavailable'];
 };
@@ -193,7 +192,7 @@ export class ProjectGrid {
     const first = this.page * this.pageSize;
     const shown = matching.slice(first, first + this.pageSize);
 
-    const context: ProjectCardContext = { home: this.view.home, menuHost: this.menuHost, rooted: this.view.rooted, lacks: this.view.lacks, exportsFiles: this.view.exportsFiles };
+    const context: ProjectCardContext = { home: this.view.home, menuHost: this.menuHost, rooted: this.view.rooted, lacks: this.view.lacks };
     this.grid.replaceChildren(...shown.map((project) => projectCard(project, context, this.handlers)));
     // Nothing to filter before the first project; the box stays while a filter hides them all.
     this.filter.classList.toggle('hidden', this.projects.length === 0);

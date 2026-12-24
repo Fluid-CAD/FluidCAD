@@ -51,11 +51,6 @@ export function isValidFolderName(name: string): boolean {
   if (name.trim() !== name || name === '' || name === '.' || name === '..' || name.length > 255) {
     return false;
   }
-  return isWindowsName(name);
-}
-
-/** Whether Windows lets a file or a folder be called `name`. */
-export function isWindowsName(name: string): boolean {
   if (/[<>:"/\\|?*\u0000-\u001f]/.test(name) || /[. ]$/.test(name)) {
     return false;
   }

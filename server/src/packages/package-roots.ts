@@ -5,7 +5,6 @@ import { statOf } from '../files/stat-of.ts';
 import { FluidcadHome } from '../fluidcad-home.ts';
 import { serverPlatform } from '../platform/index.ts';
 import { loadPreferencesSync } from '../preferences.ts';
-import { ProjectNames } from '../project-names.ts';
 import { PackageInstallError } from './package-install-error.ts';
 import { PackageName } from './package-name.ts';
 import { PackageLayout } from './package-manifest.ts';
@@ -52,7 +51,7 @@ export type PackageLocation = PackageRootDir & {
  */
 export class PackageRoots {
   /** The project copy's folder, next to the project's `fluidcad.json`. */
-  static readonly PROJECT_DIR = ProjectNames.PACKAGES;
+  static readonly PROJECT_DIR = 'packages';
 
   /** The refusal of anything that needs the user library where there is none. */
   static readonly NO_LIBRARY = "There is no package library here: packages are kept in the project's packages folder.";

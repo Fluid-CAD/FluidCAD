@@ -1,5 +1,4 @@
 import { StorePath } from './store-path.ts';
-import type { TreeLimits } from './tree-limits.ts';
 
 /** What tells one state of a file from the next, without reading it. */
 export interface FileStamp {
@@ -39,6 +38,11 @@ export class ProjectTooLargeError extends Error {
     super(`This folder holds ${files} files of ${Math.round(bytes / (1024 * 1024))} MB, too much for a project opened in a browser.`);
     this.name = 'ProjectTooLargeError';
   }
+}
+
+export interface TreeLimits {
+  maxFiles: number;
+  maxBytes: number;
 }
 
 /** More at once is no faster: every browser hands these to one process. */

@@ -44,9 +44,6 @@ function fakeBridge(overrides: Partial<StartScreenBridge> = {}) {
     onUpgradeProgress: vi.fn(),
     onChanged: vi.fn((handler) => (pushed.changed = handler)),
     onCommand: vi.fn((handler) => (pushed.command = handler)),
-    openProjectFileDialog: vi.fn(async () => undefined),
-    openProjectFile: vi.fn(async () => undefined),
-    exportProjectFile: vi.fn(async () => undefined),
     ...overrides,
   };
   return { bridge, pushed };
@@ -145,34 +142,6 @@ describe('StartScreen', () => {
     button('New Project').click();
     await vi.waitFor(() => expect(bridge.newProject).toHaveBeenCalled());
     expect(root.querySelector('#fluidcad-folder-picker-title')).toBeNull();
-  });
-
-  it("uses the desktop app's own dialogs for project files, and hands it the ones dropped on the page", async () => {
-    const { root, bridge } = await start();
-    const button = (label: string) => [...root.querySelectorAll('button')].find((candidate) => candidate.textContent.trim() === label)!;
-    const picker = vi.spyOn(HTMLInputElement.prototype, 'click');
-    button('Open ZIP').click();
-    expect(bridge.openProjectFileDialog).toHaveBeenCalled();
-    expect(picker).not.toHaveBeenCalled();
-    picker.mockRestore();
-
-    const file = new File(['x'], 'Lamp.zip');
-    const drop = (isDirectory: boolean) =>
-      root.dispatchEvent(
-        Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
-          relatedTarget: null,
-          dataTransfer: { types: ['Files'], files: [file], items: [{ webkitGetAsEntry: () => ({ isDirectory }) }] },
-        }),
-      );
-    drop(true);
-    expect(root.querySelector('[role="alert"]')!.textContent).toBe('That is a folder. Open Project opens a folder.');
-    drop(false);
-    expect(bridge.openProjectFile).toHaveBeenCalledWith(file);
-
-    root.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click();
-    [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((row) => row.textContent.trim() === 'Export as ZIP…')!.click();
-    await Promise.resolve();
-    expect(bridge.exportProjectFile).toHaveBeenCalledWith('/home/you/cad/bracket');
   });
 
   it('asks a package its name in its own dialog, then hands it to the native New Package dialog', async () => {

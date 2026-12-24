@@ -301,7 +301,7 @@ describe('a projects folder', () => {
     }
     fs.mkdirSync(path.join(projectsDir, 'notes'));
     expect(server.projectsRoot).toBe(projectsDir);
-    const hello = await (await post('/api/start/hello', { protocol: 6 })).json();
+    const hello = await (await post('/api/start/hello', { protocol: 5 })).json();
     expect(hello).toMatchObject({ ok: true, projectsRoot: projectsDir });
     const { projects } = await (await api('/api/start/projects')).json();
     expect(projects).toMatchObject([

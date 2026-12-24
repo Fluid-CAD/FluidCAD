@@ -173,10 +173,6 @@
           status.textContent = `Opening ${state.project.name}…`;
           detail.textContent = state.project.path;
           progress(null);
-        } else if (step.step === 'unpacking') {
-          status.textContent = 'Reading the ZIP file…';
-          progress(step.total ? step.written / step.total : null);
-          detail.textContent = step.total ? `${step.written} of ${step.total} files written` : '';
         } else if (step.step === 'downloading') {
           status.textContent = `Downloading engine ${step.version}…`;
           if (step.totalBytes) {

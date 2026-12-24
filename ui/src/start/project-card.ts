@@ -21,8 +21,6 @@ export type ProjectCardHandlers = {
   /** Close an open project: its engine stops, and its window goes back to the start screen or its tab closes. */
   close(project: StartProject): Promise<void>;
   forget(project: StartProject): Promise<void>;
-  /** Pack the project's folder into a project file. */
-  exportFile(project: StartProject): Promise<void>;
   /** For a project the host keeps itself. */
   download(project: StartProject): Promise<void>;
   rename(project: StartProject): Promise<void>;
@@ -37,8 +35,6 @@ export type ProjectCardContext = {
   rooted: boolean;
   /** What the menu leaves out. */
   lacks?: ReadonlySet<HostLack>;
-  /** Projects can be packed into project files. */
-  exportsFiles?: boolean;
 };
 
 const CARD =
@@ -176,9 +172,6 @@ function menuItems(project: StartProject, context: ProjectCardContext, handlers:
       title: own ? "This project runs the engine from its own node_modules; its lockfile decides." : undefined,
       onSelect: () => handlers.changeEngine(project),
     });
-  }
-  if (context.exportsFiles) {
-    items.push({ icon: ICON_DOWNLOAD, label: 'Export as ZIP…', onSelect: () => void handlers.exportFile(project) });
   }
   if (project.open && !context.lacks?.has('closing')) {
     items.push({ icon: ICON_STOP, label: 'Close project', onSelect: () => void handlers.close(project) });

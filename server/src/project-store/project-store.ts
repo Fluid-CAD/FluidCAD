@@ -3,10 +3,9 @@ import { classifyFile } from '../files/file-tree.ts';
 import { createProjectIgnore, type ProjectIgnore } from '../files/project-ignore.ts';
 import { toProjectRelative } from '../files/project-paths.ts';
 import type { ProjectFileEvent, ProjectFileEventType } from '../files/project-watcher.ts';
-import { DirectoryFiles, type FileStamp, type StoredFile } from './directory-files.ts';
+import { DirectoryFiles, type FileStamp, type StoredFile, type TreeLimits } from './directory-files.ts';
 import { StorePath } from './store-path.ts';
 import { StoreFailure, type StoreState, type UnsavedFile } from './store-state.ts';
-import { PAGE_LIMITS, type TreeLimits } from './tree-limits.ts';
 
 /** Who changed a file: the engine's own routes and tools, or another program. */
 export type ChangeOrigin = 'engine' | 'outside';
@@ -98,7 +97,8 @@ const STEPS_AT_ONCE = 8;
  * browser is putting the new file in place.
  */
 export class ProjectStore {
-  static readonly LIMITS = PAGE_LIMITS;
+  /** Enough for a project; past them the page's memory would not do. */
+  static readonly LIMITS: Readonly<TreeLimits> = { maxFiles: 50_000, maxBytes: 1024 * 1024 * 1024 };
 
   readonly root: string;
   /** The engine's files, the project at {@link root} among them. */

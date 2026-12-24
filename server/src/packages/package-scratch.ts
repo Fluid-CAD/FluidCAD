@@ -1,6 +1,5 @@
 import path from 'path';
 import { platform, type FileEntry } from '../../../lib/dist/platform/index.js';
-import { ProjectNames } from '../project-names.ts';
 import { ScratchOwner } from './scratch-owner.ts';
 
 /**
@@ -14,7 +13,7 @@ import { ScratchOwner } from './scratch-owner.ts';
  * gone) from one still in use, and {@link sweep} removes only the former.
  */
 export class PackageScratch {
-  static readonly DIR_NAME = ProjectNames.PACKAGE_SCRATCH;
+  static readonly DIR_NAME = '.tmp';
 
   private constructor(readonly dir: string) {}
 

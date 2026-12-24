@@ -401,7 +401,7 @@ export class WebStartHost implements StartScreenHost {
   }
 
   private async openFile(file: File): Promise<void> {
-    const name = ProjectArchive.projectNameOf(file.name);
+    const name = projectNameOf(file.name);
     const { signal } = (this.opening = new AbortController());
     this.show(name, { step: 'unpacking', written: 0, total: null });
     try {
@@ -517,4 +517,9 @@ function checkProject(fileName: string, { files }: ProjectContents): void {
   if (!files.has(PROJECT_CONFIG_FILENAME) && !holdsProject([...files.keys()].filter((path) => !path.includes('/')))) {
     throw Words.notAProjectFile(fileName);
   }
+}
+
+/** "Lamp" for `Lamp.zip`, and for the `Lamp (1).zip` of a second download. */
+function projectNameOf(fileName: string): string {
+  return fileName.replace(/\.zip$/i, '').replace(/ ?\(\d+\)$/, '').trim().slice(0, 200) || 'Project';
 }

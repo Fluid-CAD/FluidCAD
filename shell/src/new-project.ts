@@ -2,7 +2,6 @@ import { BrowserWindow, dialog } from 'electron';
 import path from 'path';
 import { inspectFolder } from '../../launcher/src/projects/scaffold';
 import { inLastDirectory, rememberDirectory } from './dialog-directory';
-import { messageBox, report } from './message-box';
 
 /**
  * "New project" from the start screen or the File menu: the user picks an
@@ -77,4 +76,17 @@ export async function chooseNewProjectFolder(
       await report(parent, 'This folder could not be read.', folder);
       return null;
   }
+}
+
+function messageBox(
+  parent: BrowserWindow | null,
+  options: Electron.MessageBoxOptions,
+): Promise<Electron.MessageBoxReturnValue> {
+  return parent && !parent.isDestroyed()
+    ? dialog.showMessageBox(parent, options)
+    : dialog.showMessageBox(options);
+}
+
+function report(parent: BrowserWindow | null, message: string, detail: string): Promise<unknown> {
+  return messageBox(parent, { type: 'error', message, detail });
 }

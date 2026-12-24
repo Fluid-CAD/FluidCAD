@@ -43,7 +43,8 @@ export class WebPage implements Engine {
     };
   }
 
-  static readonly CONTEXT = { viewport: { width: 1440, height: 900 }, acceptDownloads: true };
+  /** Without the site's service worker, which would download all of the site behind every test: `offline.test.ts` has it. */
+  static readonly CONTEXT = { viewport: { width: 1440, height: 900 }, acceptDownloads: true, serviceWorkers: 'block' as const };
 
   /** One more tab of `context`. */
   static async visit(context: BrowserContext, url: string, hub = NO_HUB): Promise<WebPage> {

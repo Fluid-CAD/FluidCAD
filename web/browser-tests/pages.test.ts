@@ -49,7 +49,10 @@ describe(`pages in ${BROWSER}`, () => {
     await new Promise<void>((resolve) => away.listen(0, '127.0.0.1', resolve));
     awayUrl = `http://127.0.0.1:${(away.address() as AddressInfo).port}`;
     [site, browser, files] = await Promise.all([serveSite(), openBrowser(), pagesProject()]);
-    web = await (await WebPage.open(browser, site.editor, { name: 'conformance', files })).ready();
+    // Playwright keeps service workers out by a function of its own in every frame, which is what a page here would get at.
+    const context = await browser.newContext({ ...WebPage.CONTEXT, serviceWorkers: 'allow' });
+    await WebPage.give(context, { name: 'conformance', files });
+    web = await (await WebPage.visit(context, site.editor)).ready();
     // No test may open the dialog that a print waits for, nor the viewer that a link is for.
     await web.page.context().addInitScript(withoutDialogs);
     await web.page.reload();

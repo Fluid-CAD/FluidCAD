@@ -71,7 +71,7 @@ export class SiteCheck {
   private async newest(version: string): Promise<void> {
     const editor = `/${EngineVersions.folderOf(version)}/`;
     const isThere = async (address: string): Promise<boolean> => {
-      const answer = await this.ask(address).catch(() => null);
+      const answer = await this.ask(address).catch((): null => null);
       return answer !== null && answer.body.equals(fs.readFileSync(path.join(this.folder, address, 'index.html')));
     };
     for (let running = 0, until = Date.now() + 180_000; running < SiteCheck.STEADY && Date.now() < until;) {

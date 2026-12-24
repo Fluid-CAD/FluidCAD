@@ -77,7 +77,7 @@
     "build:editor-types": "tsx scripts/build-editor-types.ts",
     "build:web": "npm run build:lib && npm run build:server && tsx web/build.ts",
     "serve:web": "tsx web/serve.ts",
-    "publish:web": "tsx web/hosting/publish.ts",
+    "publish:web": "npm run build:lib && tsx web/hosting/publish.ts",
     "check:web": "tsx web/hosting/check.ts",
     "serve:hosting": "tsx web/hosting/serve.ts",
     "build:start-ui": "vite build --config ui/vite.start.config.ts",

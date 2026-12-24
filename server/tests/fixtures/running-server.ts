@@ -148,6 +148,8 @@ export class Gate {
 export interface RunningServerOptions {
   /** The project's files, by relative path; `init.js` is written unless it is given, and left out when null. */
   files?: Record<string, string | null>;
+  /** Files of the user's home, by relative path. */
+  home?: Record<string, Uint8Array>;
   env?: Record<string, string>;
 }
 
@@ -182,6 +184,10 @@ export class RunningServer {
         fs.mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
         fs.writeFileSync(path.join(project, file), content);
       }
+    }
+    for (const [file, content] of Object.entries(options.home ?? {})) {
+      fs.mkdirSync(path.dirname(path.join(home, file)), { recursive: true });
+      fs.writeFileSync(path.join(home, file), content);
     }
     const port = await RunningServer.freePort();
     const child = fork(ENTRY, [], {

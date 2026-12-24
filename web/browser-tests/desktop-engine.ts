@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { RunningServer, type Page } from '../../server/tests/fixtures/running-server.ts';
 import { SentMeshes, type Engine, type Files, type Reply } from './engine.ts';
 
@@ -8,8 +10,15 @@ export class DesktopEngine implements Engine {
   private constructor(private readonly server: RunningServer, private readonly page: Page) {}
 
   static async start(files: Files): Promise<DesktopEngine> {
-    const server = await RunningServer.start({ files });
+    const server = await RunningServer.start({ files, home: DesktopEngine.siteFonts() });
     return new DesktopEngine(server, await server.connect());
+  }
+
+  /** The site's fonts where a Linux machine has its user's: the two are compared in the same letters, whatever else is installed. */
+  private static siteFonts(): Record<string, Uint8Array> {
+    const folder = path.join(import.meta.dirname, '../fonts/liberation');
+    return Object.fromEntries(fs.readdirSync(folder).filter((name) => name.endsWith('.ttf'))
+      .map((name) => [`.local/share/fonts/${name}`, fs.readFileSync(path.join(folder, name))]));
   }
 
   get root(): string {

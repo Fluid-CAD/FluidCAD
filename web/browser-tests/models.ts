@@ -32,7 +32,7 @@ export class ConformanceProject {
       this.add(folder, `docs/${section}/`, (name) => (/^[^./]+\.js$/.test(name) && name !== 'wardrobe-unit.js' ? name.replace('.js', '.part.js') : name));
     }
     const examples = Object.keys(this.files).filter((name) => /^docs\/.*\.(part|assembly)\.js$/.test(name)).sort();
-    const picked = examples.filter((name) => process.env.ALL_EXAMPLES || ConformanceProject.isPicked(name));
+    const picked = examples.filter((name) => process.env.ALL_EXAMPLES || this.isPicked(name));
     this.models.push(...picked);
     // The page's editor reads every file there is: only what is picked, and the parts the assemblies import.
     examples.filter((name) => !picked.includes(name) && !name.startsWith('docs/assembly/')).forEach((name) => delete this.files[name]);
@@ -44,10 +44,10 @@ export class ConformanceProject {
   /** Examples that take as long as ten others, and show nothing these do not. */
   private static readonly SLOW = /asm-gear|gear-pair|ice-cube-tray/;
 
-  /** The finished models of the tutorials, the assemblies and the custom features; `ALL_EXAMPLES=1` takes every one. */
-  private static isPicked(name: string): boolean {
+  /** The finished models of the tutorials, the assemblies, the custom features and the texts; `ALL_EXAMPLES=1` takes every one. */
+  private isPicked(name: string): boolean {
     return !ConformanceProject.UNFIT.test(name) && !ConformanceProject.SLOW.test(name)
-      && /tutorials\/.*-final\.part\.js$|\/assembly\/.*\.assembly\.js$|\/custom-features\//.test(name);
+      && (/tutorials\/.*-final\.part\.js$|\/assembly\/.*\.assembly\.js$|\/custom-features\//.test(name) || /\btext\(/.test(this.files[name]));
   }
 
   private add(folder: string, under: string, rename = (name: string) => name): void {

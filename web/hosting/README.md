@@ -168,7 +168,7 @@ curl -sI $site/$v/frames/page.html
 curl -sI --path-as-is $site/$v/frames/%70age.html
 curl -sI --path-as-is $site/$v//frames/page.html
 
-# The kernel: application/wasm, br, immutable, some 9 MB and not 35.
+# The kernel: application/wasm, br, immutable, some 5 MB, of 24
 kernel=$(curl -s $site/$v/files.json | grep -o 'engine/kernel-[^"]*\.wasm')
 curl -s -o /dev/null -D - -H 'Accept-Encoding: br' -w '%{size_download} bytes\n' $site/$v/$kernel
 

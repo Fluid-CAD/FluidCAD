@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectDialogs, Question, StartProject, StartScreenHost } from '../../src/start/host';
 import { Refusal } from '../../src/start/problem';
 import { StartScreen } from '../../src/start/start-screen';
@@ -89,7 +89,13 @@ function drag(type: string, files: File[], { isFolder = false } = {}): Event {
   });
 }
 
+// A screen listens to the window as long as its page lives: those of earlier tests would redraw, and close the menu of this one.
+beforeEach(() => void vi.spyOn(window, 'addEventListener'));
+
 afterEach(() => {
+  const listening = vi.mocked(window.addEventListener);
+  listening.mock.calls.forEach(([type, listener]) => window.removeEventListener(type, listener));
+  listening.mockRestore();
   closePopupMenu();
   document.body.innerHTML = '';
   document.documentElement.removeAttribute('data-theme');

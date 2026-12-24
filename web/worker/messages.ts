@@ -32,8 +32,15 @@ export interface Adopted {
  * knows.
  */
 export type PageToWorker =
-  /** The first message, and sent once: the engine works on `project` from then on, answers at `port`, and asks for what is on the hub at the hub's. */
-  | { type: 'start'; project: ProjectCopy; port: MessagePort; hub: { origin: string; port: MessagePort } }
+  /**
+   * The first message, and sent once: the engine works on `project` from then on, answers at `port`, and asks for what is
+   * on the hub at the hub's. With `isHeld` it renders nothing until it is told to, or the project changes (`render-hold.ts`).
+   */
+  | { type: 'start'; project: ProjectCopy; port: MessagePort; hub: { origin: string; port: MessagePort }; isHeld: boolean }
+  /** An engine that is held may render now. */
+  | { type: 'resume' }
+  /** Answered by `pong`, once whatever the engine is in the middle of is over. */
+  | { type: 'ping' }
   /** Another program changed the project where it is kept. */
   | { type: 'adopted'; adopted: Adopted; heard: number }
   /** The same as the desktop's watcher tells it, after the `adopted` it is about. */
@@ -50,6 +57,12 @@ export type WorkerToPage =
   | { type: 'alive'; lock: string }
   /** The engine answers at its port. It says there itself when it can render, or why it can't. */
   | { type: 'answering' }
+  /** `isBusy`: something is being rendered, or waits for that. */
+  | { type: 'pong'; isBusy: boolean }
+  /** An engine that was held renders from now on. */
+  | { type: 'resumed' }
+  /** The engine has its kernel, and can render. */
+  | { type: 'loaded' }
   /** There will be no engine to say anything. */
   | { type: 'failed'; error: string }
   /** The engine changed the project, in this order. Sent as it does, also in the middle of a render. */

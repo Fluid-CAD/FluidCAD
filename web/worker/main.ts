@@ -2,8 +2,8 @@ import { browserFiles } from '../../lib/dist/platform/browser.js';
 import { createEngineApp } from '../../server/src/engine-app.ts';
 import { isFluidScriptFile } from '../../server/src/file-kind.ts';
 import { listProjectFiles } from '../../server/src/files/file-tree.ts';
-import { BrowserSceneHost } from '../../server/src/host/browser-scene-host.ts';
 import type { ProjectFileEvent } from '../../server/src/files/project-watcher.ts';
+import { BrowserSceneHost } from '../../server/src/host/browser-scene-host.ts';
 import { dispatch, type RouteCall, type RouteReply } from '../../server/src/http/dispatch.ts';
 import { Router } from '../../server/src/http/router.ts';
 import { HubRequests } from '../../server/src/hub/hub-requests.ts';
@@ -16,10 +16,14 @@ import { Kernel } from './kernel.ts';
 import type { PageToWorker, WorkerToPage } from './messages.ts';
 import { PackageDataWrites } from './package-data-writes.ts';
 import { PageFetch } from './page-fetch.ts';
+import { RenderHold } from './render-hold.ts';
 import { StoredSettings } from './stored-settings.ts';
 import { UserPackageData } from './user-package-data.ts';
 
-type Hub = (PageToWorker & { type: 'start' })['hub'];
+type Start = PageToWorker & { type: 'start' };
+
+/** What the page says between the first message and the last. */
+type Said = Exclude<PageToWorker, { type: 'start' | 'end' }>;
 
 /**
  * The engine over one project in a worker of the page: what `server/src/index.ts`
@@ -30,8 +34,9 @@ type Hub = (PageToWorker & { type: 'start' })['hub'];
 class EngineWorker {
   private readonly app: ReturnType<typeof createEngineApp>;
   private readonly writes: PackageDataWrites;
+  private readonly hold: RenderHold | null;
 
-  constructor(private readonly project: EngineProject, private readonly userData: UserPackageData, port: MessagePort, hub: Hub) {
+  constructor(private readonly project: EngineProject, private readonly userData: UserPackageData, { port, hub, isHeld }: Pick<Start, 'port' | 'hub' | 'isHeld'>) {
     this.writes = new PackageDataWrites(project, userData);
     const root = new Router();
     const page = new PageFetch(hub.port);
@@ -50,35 +55,46 @@ class EngineWorker {
       exit: () => EngineWorker.tell({ type: 'restart' }),
     });
     root.use('/api', this.app.api);
+    this.hold = isHeld ? new RenderHold({
+      root: project.root,
+      opening: this.openingFile(),
+      start: (file) => this.render(file),
+      onReleased: () => EngineWorker.tell({ type: 'resumed' }),
+    }) : null;
+    connections.onConnection((connection) => this.hold?.greet(connection));
     Kernel.onProgress = (loaded, total) => this.app.noteKernelDownload(loaded, total);
-    project.onFileEvent((event) => this.noteProjectFile(event));
+    project.onFileEvent((event) => this.noteFile(event, false));
     connections.accept(port);
   }
 
   async start(): Promise<void> {
-    await this.app.start();
-    const opening = this.openingFile();
-    if (opening) {
-      await this.app.handleExtensionMessage({ type: 'process-file', filePath: opening });
+    if (this.hold === null) {
+      await this.render(this.openingFile());
     }
   }
 
   /** What the page says of the project: another program's changes, mostly. */
-  hear(message: Extract<PageToWorker, { type: 'adopted' | 'file-event' | 'tell' | 'stored' }>): void {
-    if (message.type === 'adopted') {
-      this.project.adopt(message);
-    } else if (message.type === 'file-event') {
-      this.noteProjectFile(message.event);
-    } else if (message.type === 'stored') {
-      this.project.noteStored(message);
-    } else {
-      this.project.tellAll(message.path);
+  hear(message: Said): void {
+    switch (message.type) {
+      case 'adopted':
+        this.project.adopt(message);
+        break;
+      case 'file-event':
+        this.noteFile(message.event, true);
+        break;
+      case 'stored':
+        this.project.noteStored(message);
+        break;
+      case 'tell':
+        this.project.tellAll(message.path);
+        break;
+      case 'resume':
+        void this.hold?.release();
+        break;
+      case 'ping':
+        EngineWorker.tell({ type: 'pong', isBusy: !this.app.fluidCadServer.engineTurns.free });
+        break;
     }
-  }
-
-  private noteProjectFile(event: ProjectFileEvent): void {
-    this.app.noteProjectFileEvent(event);
-    this.userData.noteProjectFile(event);
   }
 
   async close(): Promise<void> {
@@ -87,9 +103,24 @@ class EngineWorker {
     await Kernel.close();
   }
 
+  /** Loads the engine, which takes the project's `init.js`, and renders `file`, if there is one. */
+  private async render(file: string | null): Promise<void> {
+    await this.app.start();
+    EngineWorker.tell({ type: 'loaded' });
+    if (file !== null) {
+      await this.app.handleExtensionMessage({ type: 'process-file', filePath: file });
+    }
+  }
+
+  private noteFile(event: ProjectFileEvent, isFromOutside: boolean): void {
+    this.app.noteProjectFileEvent(event);
+    this.userData.noteProjectFile(event);
+    this.hold?.noteFile(event, isFromOutside);
+  }
+
   private async answer(root: Router, call: RouteCall): Promise<RouteReply> {
     try {
-      return await this.writes.answer(call, () => dispatch(root, call));
+      return await this.hold?.before(call) ?? await this.writes.answer(call, () => dispatch(root, call));
     } finally {
       // The page hears of a change after the answer to the request that made it.
       setTimeout(() => this.project.settle(), 0);
@@ -120,7 +151,7 @@ function sayAlive(): void {
 
 let engine: EngineWorker | null = null;
 /** What the page said while the engine was being made. */
-const early: Parameters<EngineWorker['hear']>[0][] = [];
+const early: Said[] = [];
 
 self.addEventListener('message', async ({ data }: MessageEvent<PageToWorker>) => {
   try {
@@ -134,7 +165,7 @@ self.addEventListener('message', async ({ data }: MessageEvent<PageToWorker>) =>
       const project = new EngineProject(data.project, browserFiles, EngineWorker.tell);
       installPreferences(await StoredSettings.open());
       UnfinishedPackage.isExpected = true;
-      engine = new EngineWorker(project, await UserPackageData.open(browserFiles), data.port, data.hub);
+      engine = new EngineWorker(project, await UserPackageData.open(browserFiles), data);
       early.forEach((message) => engine!.hear(message));
       EngineWorker.tell({ type: 'answering' });
       await engine.start();

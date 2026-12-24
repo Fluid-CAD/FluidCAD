@@ -101,6 +101,11 @@ export interface EditorSurfaceDeps {
     /** The user saves over such a file: asks which text stays. Resolves once {@link EditorSurface.settleClash} was called, or the question dismissed. */
     ask(clash: Clash): Promise<void>;
   };
+  /**
+   * The engine renders nothing until the user edits or asks, and unsaved text
+   * coming back is neither. True only where the page can stop its engine.
+   */
+  isRenderHeld?(): boolean;
 }
 
 /**
@@ -224,7 +229,9 @@ export class EditorSurface {
       await this.openFile(absPath, { activate: this.activePath === null, reveal: false });
     }
     if (restored.length > 0) {
-      void this.host.renderUnsaved();
+      if (!this.deps.isRenderHeld?.()) {
+        void this.host.renderUnsaved();
+      }
       unsaved.onRestored(restored.map(({ relPath }) => relPath));
     }
   }
@@ -709,10 +716,11 @@ export class EditorSurface {
     this.renderTabs();
   }
 
-  /** The file the scene was last rendered from — the editor follows it. */
+  /** The file the scene was last rendered from — the editor follows it. Or the one that is to be, by an engine that renders nothing yet. */
   setSceneFile(absPath: string): void {
-    const isFromFiles = this.isEngineNew;
-    this.isEngineNew = false;
+    const isHeld = this.deps.isRenderHeld?.() === true;
+    const isFromFiles = this.isEngineNew && !isHeld;
+    this.isEngineNew = isHeld;
     if (this.currentModelPath !== absPath) {
       this.currentModelPath = absPath;
       void this.openFile(absPath, { activate: this.activePath === null }).then(() => this.renderTabs());

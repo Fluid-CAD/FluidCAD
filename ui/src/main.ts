@@ -199,6 +199,8 @@ const editorSurfaceEnabled =
 let editorSurface: EditorSurface | null = null;
 /** The file the scene last rendered from, held for a late-arriving surface. */
 let editorSceneFile: string | null = null;
+/** The engine said that it renders nothing for now (`render-held`). */
+let isRenderHeld = false;
 let editorSurfaceStarted = false;
 /**
  * Actions that arrived before the surface finished loading — a menu command
@@ -240,6 +242,7 @@ function startEditorSurface(): void {
         onClashes: (clashes) => void projectUi!.then((ui) => ui.showClashes(clashes)),
         ask: async (clash) => (await projectUi!).settle(clash),
       } : undefined,
+      isRenderHeld: () => isRenderHeld,
       onEditRefused: (message) => showToast(message),
       // A document's tab opens its kind's workspace: one of the workspace host's, in
       // the model's place — an `.html` file's page, shown however the tab was
@@ -5094,7 +5097,17 @@ function connectWebSocket() {
 
   const handleMessage = (msg: any): void => {
     switch (msg.type) {
+      case 'render-held':
+        isRenderHeld = true;
+        loadingOverlay.hide();
+        if (msg.absPath) {
+          editorSceneFile = msg.absPath;
+          editorSurface?.setSceneFile(msg.absPath);
+        }
+        startEditorSurface();
+        break;
       case 'init-complete':
+        isRenderHeld = false;
         // The engine is up; nothing is rendering yet. A model that is about to
         // open announces itself with `processing-file` (replayed on connect
         // while it is in flight), so a project with nothing to open — an

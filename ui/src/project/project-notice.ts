@@ -24,7 +24,7 @@ export class ProjectNotice {
     this.element.id = 'fluidcad-project-notice';
     this.element.setAttribute('role', 'status');
     this.element.className = 'absolute bottom-16 left-1/2 sm:left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 '
-      + '[[data-engine-stopped]>&]:invisible z-[1140] pointer-events-auto hidden w-max max-w-[min(640px,calc(100vw-32px))]';
+      + '[[data-engine-notice]>&]:invisible z-[1140] pointer-events-auto hidden w-max max-w-[min(640px,calc(100vw-32px))]';
     this.element.innerHTML = `
       <div data-ref="box" class="panel-bg border rounded-lg shadow-md flex flex-wrap sm:flex-nowrap items-center justify-end gap-x-3 gap-y-2 px-4 py-2.5 text-sm">
         <span class="flex items-start gap-3 min-w-0 grow">

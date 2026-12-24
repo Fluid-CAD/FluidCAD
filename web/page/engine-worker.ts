@@ -8,6 +8,22 @@ export interface EngineWorkerEvents {
   onRestart(): void;
   /** The worker ended without being told to. */
   onGone(): void;
+  /** All of it is there, the kernel too. */
+  onLoaded(): void;
+  /** It answered {@link EngineWorker.ping}. */
+  onPong(isBusy: boolean): void;
+  /** Started to hold its renders, it does no more. */
+  onResumed(): void;
+}
+
+export interface EngineStart {
+  /** The worker's script. */
+  url: string;
+  project: ProjectMirror;
+  hub: HubLine;
+  /** Render nothing until the user edits or asks ({@link EngineWorker.resume}). */
+  isHeld: boolean;
+  events: EngineWorkerEvents;
 }
 
 /** How long a worker told to end may take: one in the middle of a render does not hear it. */
@@ -17,20 +33,22 @@ const END_PATIENCE_MS = 2_000;
 export class EngineWorker {
   readonly transport: PortEngineTransport;
   private readonly worker: Worker;
+  private readonly hub: HubLine;
   private over = false;
   private ended: () => void = () => {};
 
   /** Resolves once the engine answers: long before it can render. Rejects when there will be none. */
-  static async start(url: string, project: ProjectMirror, hub: HubLine, events: EngineWorkerEvents): Promise<EngineWorker> {
+  static async start(start: EngineStart): Promise<EngineWorker> {
     let engine: EngineWorker;
     await new Promise<void>((resolve, reject) => {
-      engine = new EngineWorker(url, project, hub, events, resolve, reject);
+      engine = new EngineWorker(start, resolve, reject);
     });
     return engine!;
   }
 
-  private constructor(url: string, project: ProjectMirror, private readonly hub: HubLine, events: EngineWorkerEvents, answering: () => void, failed: (error: Error) => void) {
+  private constructor({ url, project, hub, isHeld, events }: EngineStart, answering: () => void, failed: (error: Error) => void) {
     let answered = false;
+    this.hub = hub;
     this.worker = new Worker(url, { type: 'module', name: 'FluidCAD engine' });
     this.worker.addEventListener('message', ({ data }: MessageEvent<WorkerToPage>) => {
       switch (data.type) {
@@ -58,6 +76,15 @@ export class EngineWorker {
         case 'restart':
           events.onRestart();
           break;
+        case 'loaded':
+          events.onLoaded();
+          break;
+        case 'pong':
+          events.onPong(data.isBusy);
+          break;
+        case 'resumed':
+          events.onResumed();
+          break;
         case 'ended':
           this.ended();
           break;
@@ -69,7 +96,16 @@ export class EngineWorker {
     const { port1, port2 } = new MessageChannel();
     this.transport = new PortEngineTransport(port1);
     const copy = project.copyFor((message) => this.send(message));
-    this.send({ type: 'start', project: copy, port: port2, hub: { origin: hub.origin, port: hub.port } }, [port2, hub.port]);
+    this.send({ type: 'start', project: copy, port: port2, hub: { origin: hub.origin, port: hub.port }, isHeld }, [port2, hub.port]);
+  }
+
+  ping(): void {
+    this.send({ type: 'ping' });
+  }
+
+  /** The user asks for the model, whatever became of the last engine that rendered it. */
+  resume(): void {
+    this.send({ type: 'resume' });
   }
 
   /** Ends the worker, its kernel's threads first: a browser may leave them running otherwise. */

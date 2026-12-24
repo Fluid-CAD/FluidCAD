@@ -24,7 +24,44 @@ const PAGE_LOCK_PREFIX = 'fluidcad-page-';
 /** The statuses whose `Response` may have no body, not even an empty one. */
 const BODILESS = new Set([204, 205, 304]);
 
-type Pending = { settle(answer: () => Response | never): void };
+type RequestMessage = Extract<PageMessage, { type: 'request' }>;
+
+/** A request nobody answered yet, whichever engine it was sent to last. */
+export class UnansweredRequest {
+  /** Tells the engine it was sent to that nobody waits for it any more. */
+  private giveUp: () => void = () => {};
+  private readonly abort: () => void;
+
+  constructor(
+    readonly message: Omit<RequestMessage, 'type' | 'id'>,
+    private readonly signal: AbortSignal | null | undefined,
+    private readonly resolve: (response: Response) => void,
+    private readonly reject: (reason: unknown) => void,
+  ) {
+    this.abort = () => {
+      this.giveUp();
+      this.reject(this.signal!.reason);
+    };
+    signal?.addEventListener('abort', this.abort, { once: true });
+  }
+
+  get isAborted(): boolean {
+    return this.signal?.aborted === true;
+  }
+
+  sentTo(giveUp: () => void): void {
+    this.giveUp = giveUp;
+  }
+
+  settle(answer: () => Response | never): void {
+    this.signal?.removeEventListener('abort', this.abort);
+    try {
+      this.resolve(answer());
+    } catch (err) {
+      this.reject(err);
+    }
+  }
+}
 
 /**
  * The engine in a worker of this page, over the page's end of the one
@@ -43,12 +80,13 @@ type Pending = { settle(answer: () => Response | never): void };
  * {@link close} it when the worker is ended or dies, which a port does not
  * say either: what was asked then fails, and the stream closes. The page
  * asks for a new one a second later, of the transport that took its place
- * (`setEngineTransport`).
+ * (`setEngineTransport`). What the next engine can answer as well goes to it
+ * instead of failing: {@link handOver}, then {@link takeOver}.
  */
 export class PortEngineTransport implements EngineTransport {
   readonly servesUrls = false;
   /** The requests not answered yet, by id. */
-  private readonly pending = new Map<number, Pending>();
+  private readonly pending = new Map<number, UnansweredRequest>();
   private lastId = 0;
   private stream: PortStream | null = null;
   private closed = false;
@@ -74,33 +112,25 @@ export class PortEngineTransport implements EngineTransport {
       if (this.closed) {
         throw PortEngineTransport.gone();
       }
-      const id = ++this.lastId;
-      const abort = () => {
-        this.pending.delete(id);
-        this.send({ type: 'abort', id });
-        reject(signal!.reason);
-      };
-      this.send({
-        type: 'request',
-        id,
+      this.ask(new UnansweredRequest({
         method: (init.method ?? 'GET').toUpperCase(),
         url: PortEngineTransport.pathOf(url),
         headers: Object.fromEntries(new Headers(init.headers)),
         body: PortEngineTransport.bodyOf(init.body),
-      });
-      signal?.addEventListener('abort', abort, { once: true });
-      this.pending.set(id, {
-        settle: (answer) => {
-          this.pending.delete(id);
-          signal?.removeEventListener('abort', abort);
-          try {
-            resolve(answer());
-          } catch (err) {
-            reject(err);
-          }
-        },
-      });
+      }, signal, resolve, reject));
     });
+  }
+
+  /** Takes out the requests `isWanted` picks, for {@link takeOver} of the engine that comes next. One with bytes stays: this engine has them. */
+  handOver(isWanted: (request: { method: string; url: string }) => boolean): UnansweredRequest[] {
+    const wanted = [...this.pending].filter(([, { message }]) => !(message.body instanceof Uint8Array) && isWanted(message));
+    wanted.forEach(([id]) => this.pending.delete(id));
+    return wanted.map(([, request]) => request);
+  }
+
+  /** Asks this engine what one before it was asked and never answered. */
+  takeOver(requests: UnansweredRequest[]): void {
+    requests.filter((request) => !request.isAborted).forEach((request) => this.ask(request));
   }
 
   openStream(): EngineStream {
@@ -124,19 +154,34 @@ export class PortEngineTransport implements EngineTransport {
     this.closed = true;
     this.port.close();
     this.releaseLock();
-    for (const { settle } of [...this.pending.values()]) {
-      settle(() => {
-        throw PortEngineTransport.gone();
-      });
-    }
+    const unanswered = [...this.pending.values()];
+    this.pending.clear();
+    PortEngineTransport.fail(unanswered);
     this.stream?.end();
+  }
+
+  /** Ends requests no engine will answer. */
+  static fail(requests: UnansweredRequest[]): void {
+    requests.forEach((request) => request.settle(() => {
+      throw PortEngineTransport.gone();
+    }));
+  }
+
+  private ask(request: UnansweredRequest): void {
+    const id = ++this.lastId;
+    this.pending.set(id, request);
+    request.sentTo(() => {
+      this.pending.delete(id);
+      this.send({ type: 'abort', id });
+    });
+    this.send({ type: 'request', id, ...request.message });
   }
 
   private receive(message: EngineMessage): void {
     switch (message?.type) {
       case 'reply':
         // None is waited for when the page gave the request up as its reply came.
-        this.pending.get(message.id)?.settle(() => PortEngineTransport.responseOf(message));
+        this.answered(message);
         break;
       case 'opened':
         this.stream?.open();
@@ -148,6 +193,12 @@ export class PortEngineTransport implements EngineTransport {
         this.stream?.end();
         break;
     }
+  }
+
+  private answered(reply: EngineMessage & { type: 'reply' }): void {
+    const request = this.pending.get(reply.id);
+    this.pending.delete(reply.id);
+    request?.settle(() => PortEngineTransport.responseOf(reply));
   }
 
   private send(message: PageMessage): void {

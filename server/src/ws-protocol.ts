@@ -1041,6 +1041,15 @@ export type UIHostMessage = {
  * {@link GlobalParamsSnapshot} `GET /api/global-params` answers, so a page
  * can treat both the same way.
  */
+/**
+ * The engine has the place of one the user stopped, and renders nothing until
+ * the model is edited or the user asks (`web/worker/render-hold.ts`; only an
+ * engine in a worker of the page is ever stopped). What is on screen stays:
+ * no scene comes with it. `absPath` is the model it would render, for the
+ * editor to have a file to edit; null in a project without one.
+ */
+export type UIRenderHeldMessage = { type: 'render-held'; absPath: string | null };
+
 export type UIGlobalParamsMessage = { type: 'global-params' } & GlobalParamsSnapshot;
 
 export type ServerToUIMessage =
@@ -1062,6 +1071,7 @@ export type ServerToUIMessage =
   | UIHtmlViewClosedMessage
   | UIFeaturesChangedMessage
   | UIEngineSuspectMessage
+  | UIRenderHeldMessage
   | UIHostMessage
   | UIAssemblyPreviewEndedMessage;
 

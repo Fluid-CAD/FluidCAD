@@ -10,7 +10,7 @@ import { setKeptProject, type KeptProject } from '../../ui/src/project/kept-proj
 import { PageMessage } from '../../ui/src/project/page-message';
 import { LoadingOverlay } from '../../ui/src/ui/loading-overlay';
 import { EarlyTheme } from '../start/early-theme.ts';
-import { EngineStoppedBanner } from './engine-stopped-banner.ts';
+import { EngineNotice } from './engine-notice.ts';
 import { KeepingWords } from './keeping-words.ts';
 import { KnownProjects, type KnownProject } from './known-project.ts';
 import type { ProjectMirror } from './project-mirror.ts';
@@ -137,12 +137,21 @@ class EditorPage {
       this.loading.fail(problem);
       return;
     }
-    const stopped = new EngineStoppedBanner(this.container, () => this.engine.restart());
+    const notice = new EngineNotice(this.container, {
+      restart: () => this.engine.restart(),
+      stop: () => this.engine.stop(),
+      resume: () => this.engine.resume(),
+    });
     this.engine = new WebEngine({
       url: new URL(import.meta.env.ENGINE_WORKER, document.baseURI).href,
       project: project.mirror,
       hub: document.querySelector<HTMLMetaElement>('meta[name="fluidcad-hub"]').content,
-      onStopped: () => stopped.show('The engine stopped unexpectedly. Your project is as you left it.'),
+      events: {
+        onStopped: () => notice.gone(),
+        onLoaded: () => {},
+        onBusy: (seconds) => notice.busy(seconds),
+        onHeld: (isHeld) => notice.held(isHeld),
+      },
     });
     try {
       await this.engine.start();

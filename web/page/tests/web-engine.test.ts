@@ -14,6 +14,8 @@ class FakeWorker extends EventTarget {
     worker.say({ type: 'answering' });
   };
   readonly heard: PageToWorker[] = [];
+  /** Its way to the page. */
+  port: MessagePort;
   /** Its way to the hub. */
   hub: { origin: string; port: MessagePort };
   terminated = false;
@@ -26,9 +28,10 @@ class FakeWorker extends EventTarget {
   postMessage(message: PageToWorker): void {
     this.heard.push(structuredClone({ ...message, port: undefined, hub: undefined }) as PageToWorker);
     if (message.type === 'start') {
+      this.port = message.port;
       this.hub = message.hub;
       queueMicrotask(() => FakeWorker.answers(this));
-    } else {
+    } else if (message.type === 'end') {
       queueMicrotask(() => this.say({ type: 'ended' }));
     }
   }
@@ -53,17 +56,21 @@ const locks = new Map<string, () => void>();
 describe('the engine of a page with no server', () => {
   let stopped: number;
   let engine: WebEngine;
+  let busy: (number | null)[];
+  let held: boolean[];
 
   beforeEach(() => {
     FakeWorker.all = [];
     locks.clear();
     stopped = 0;
+    busy = [];
+    held = [];
     vi.stubGlobal('Worker', FakeWorker);
     vi.stubGlobal('navigator', { locks: { request: async (name: string, had: () => void) => void locks.set(name, had) } });
     const files = new MemoryFiles();
     files.load('/projects/demo/a.js', 'a');
     files.load('/projects/demo/b.js', 'b');
-    engine = new WebEngine({ url: 'engine.js', project: new ProjectMirror(files, '/projects/demo'), hub: 'https://hub.example.com', onStopped: () => { stopped += 1; } });
+    engine = new WebEngine({ url: 'engine.js', project: new ProjectMirror(files, '/projects/demo'), hub: 'https://hub.example.com', events: { onStopped: () => { stopped += 1; }, onLoaded: () => {}, onBusy: (seconds) => busy.push(seconds), onHeld: (isHeld) => held.push(isHeld) } });
   });
 
   afterEach(() => {
@@ -138,6 +145,41 @@ describe('the engine of a page with no server', () => {
     await engine.end();
     locks.get('lock-0')!();
     expect(stopped).toBe(0);
+  });
+
+  it('that is stopped is followed by one that is held, and what was only asked is asked of that one', async () => {
+    await engine.start();
+    const asked = engineTransport().fetch('api/files/tree');
+    const saved = engineTransport().fetch('api/files/write', { method: 'POST', body: '{"path":"a.js","content":"mine"}' });
+    const rendered = expect(engineTransport().fetch('api/render', { method: 'POST', body: '{}' })).rejects.toThrow('The engine is gone');
+    await engine.stop();
+    await rendered;
+    const [first, second] = FakeWorker.all;
+    expect([first, second].map(({ heard: [start] }) => (start as PageToWorker & { type: 'start' }).isHeld)).toEqual([false, true]);
+    expect(held).toEqual([false, true]);
+    const got: any[] = [];
+    second.port.addEventListener('message', ({ data }) => {
+      if (data.type === 'request') {
+        got.push([data.method, data.url]);
+        second.port.postMessage({ type: 'reply', id: data.id, status: 200, headers: {}, body: data.method });
+      }
+    });
+    second.port.start();
+    expect(await (await asked).text()).toBe('GET');
+    expect(await (await saved).text()).toBe('POST');
+    expect(got).toEqual([['GET', '/api/files/tree'], ['POST', '/api/files/write']]);
+    engine.resume();
+    expect(second.heard.at(-1)).toMatchObject({ type: 'resume' });
+    second.say({ type: 'resumed' });
+    expect(held.at(-1)).toBe(false);
+  });
+
+  it('ends for good, one that was just being started too', async () => {
+    await engine.start();
+    const another = engine.restart();
+    await engine.end();
+    await another;
+    expect(FakeWorker.all.map(({ terminated }) => terminated)).toEqual([true, true]);
   });
 
   it('that a worker cannot run says why', async () => {

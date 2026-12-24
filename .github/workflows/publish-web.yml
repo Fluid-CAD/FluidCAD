@@ -1,0 +1,69 @@
+name: Publish Web
+
+# Releases the browser version to https://web.fluidcad.io (web/hosting/README.md).
+# Only ever by hand, and without "upload" it changes nothing: it builds the
+# site and says what a release would do. Run it on the tag of the version
+# (Use workflow from > Tags): a version is released once and stays for good.
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Release it. Without this nothing is uploaded.
+        type: boolean
+        default: false
+      start-page:
+        description: The start page alone, no version. For going back, and with "without the service worker".
+        type: boolean
+        default: false
+      versions:
+        description: The versions the start page names, as 0.3.0,0.4.0. Empty for all that were released.
+        type: string
+        default: ''
+      no-service-worker:
+        description: Without the service worker, which then leaves every browser that has it.
+        type: boolean
+        default: false
+
+concurrency:
+  group: publish-web
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'Fluid-CAD/FluidCAD'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/hosting/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix web/hosting
+
+      - name: Publish
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ inputs.upload && secrets.CLOUDFLARE_WEB_API_TOKEN || '' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ inputs.upload && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
+          UPLOAD: ${{ inputs.upload }}
+          START_PAGE: ${{ inputs.start-page }}
+          VERSIONS: ${{ inputs.versions }}
+          NO_SERVICE_WORKER: ${{ inputs.no-service-worker }}
+        run: |
+          args=()
+          if [ "$UPLOAD" = true ]; then args+=(--upload); fi
+          if [ "$START_PAGE" = true ]; then args+=(--start-page); fi
+          if [ -n "$VERSIONS" ]; then args+=("--versions=$VERSIONS"); fi
+          if [ "$NO_SERVICE_WORKER" = true ]; then args+=(--no-service-worker); fi
+          npm run publish:web -- "${args[@]}"

@@ -3,6 +3,7 @@ import { createEngineApp } from '../../server/src/engine-app.ts';
 import { isFluidScriptFile } from '../../server/src/file-kind.ts';
 import { listProjectFiles } from '../../server/src/files/file-tree.ts';
 import { BrowserSceneHost } from '../../server/src/host/browser-scene-host.ts';
+import type { ProjectFileEvent } from '../../server/src/files/project-watcher.ts';
 import { dispatch, type RouteCall, type RouteReply } from '../../server/src/http/dispatch.ts';
 import { Router } from '../../server/src/http/router.ts';
 import { HubRequests } from '../../server/src/hub/hub-requests.ts';
@@ -15,6 +16,7 @@ import { Kernel } from './kernel.ts';
 import type { PageToWorker, WorkerToPage } from './messages.ts';
 import { PageFetch } from './page-fetch.ts';
 import { StoredSettings } from './stored-settings.ts';
+import { UserPackageData } from './user-package-data.ts';
 
 type Hub = (PageToWorker & { type: 'start' })['hub'];
 
@@ -27,7 +29,7 @@ type Hub = (PageToWorker & { type: 'start' })['hub'];
 class EngineWorker {
   private readonly app: ReturnType<typeof createEngineApp>;
 
-  constructor(private readonly project: EngineProject, port: MessagePort, hub: Hub) {
+  constructor(private readonly project: EngineProject, private readonly userData: UserPackageData, port: MessagePort, hub: Hub) {
     const root = new Router();
     const page = new PageFetch(hub.port);
     const connections = new MessagePortConnections({ answer: (call) => this.answer(root, call) });
@@ -36,8 +38,9 @@ class EngineWorker {
       host: new BrowserSceneHost(),
       connections,
       startedAt: new Date().toISOString(),
-      // Nothing answers a frame here but the site itself.
-      pages: false,
+      // Nothing answers a frame here but the site itself: the page hands each its files.
+      handsPages: true,
+      watchPackageData: (onChange) => userData.watch(onChange),
       // Nobody can sign in here yet. What was read before, the browser itself keeps.
       hub: { url: hub.origin, transport: new HubRequests({ fetch: (url, init) => page.fetch(url, init) }) },
       waitsForPageEditor: true,
@@ -45,7 +48,7 @@ class EngineWorker {
     });
     root.use('/api', this.app.api);
     Kernel.onProgress = (loaded, total) => this.app.noteKernelDownload(loaded, total);
-    project.onFileEvent((event) => this.app.noteProjectFileEvent(event));
+    project.onFileEvent((event) => this.noteProjectFile(event));
     connections.accept(port);
   }
 
@@ -62,10 +65,15 @@ class EngineWorker {
     if (message.type === 'adopted') {
       this.project.adopt(message);
     } else if (message.type === 'file-event') {
-      this.app.noteProjectFileEvent(message.event);
+      this.noteProjectFile(message.event);
     } else {
       this.project.tellAll(message.path);
     }
+  }
+
+  private noteProjectFile(event: ProjectFileEvent): void {
+    this.app.noteProjectFileEvent(event);
+    this.userData.noteProjectFile(event);
   }
 
   async close(): Promise<void> {
@@ -76,7 +84,7 @@ class EngineWorker {
 
   private async answer(root: Router, call: RouteCall): Promise<RouteReply> {
     try {
-      return await dispatch(root, call);
+      return await this.userData.keep(await dispatch(root, call));
     } finally {
       // The page hears of a change after the answer to the request that made it.
       setTimeout(() => this.project.settle(), 0);
@@ -121,7 +129,7 @@ self.addEventListener('message', async ({ data }: MessageEvent<PageToWorker>) =>
       const project = new EngineProject(data.project, browserFiles, EngineWorker.tell);
       installPreferences(await StoredSettings.open());
       UnfinishedPackage.isExpected = true;
-      engine = new EngineWorker(project, data.port, data.hub);
+      engine = new EngineWorker(project, await UserPackageData.open(browserFiles), data.port, data.hub);
       early.forEach((message) => engine!.hear(message));
       EngineWorker.tell({ type: 'answering' });
       await engine.start();

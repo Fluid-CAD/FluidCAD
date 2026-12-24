@@ -3,7 +3,7 @@
 //   npx tsx scripts/import-boundary.ts            lists what breaks the rules
 //   npx tsx scripts/import-boundary.ts --shrink   drops what no longer does from the allow list
 //
-// `lib`, `server/src` and `web/worker` are common code but for the Node layer listed here,
+// `lib`, `server/src`, `web/worker` and `web/frames` are common code but for the Node layer listed here,
 // and the files a browser build replaces, which may use anything. Common code
 // may not:
 //
@@ -31,7 +31,7 @@ export type Violations = Record<string, string[]>;
 export class ImportBoundary {
   static readonly ALLOW_LIST = path.join(REPO_ROOT, 'scripts/import-boundary.allow.json');
 
-  private static readonly SOURCES = ['lib', 'server/src', 'web/worker'];
+  private static readonly SOURCES = ['lib', 'server/src', 'web/worker', 'web/frames'];
   private static readonly SKIPPED = ['node_modules', 'dist', 'tests'];
 
   /** The files that are the desktop's alone: a browser build goes without them, or has its own in their place. */

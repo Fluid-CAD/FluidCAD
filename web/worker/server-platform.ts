@@ -8,6 +8,7 @@ import { installServerPlatform } from '../../server/src/platform/server-platform
 import { BundledFonts } from './bundled-fonts.ts';
 import { Restart } from './restart.ts';
 import { Site } from './site.ts';
+import { USER_HOME } from './user-home.ts';
 
 installPlatform({ ...browserPlatform, fonts: new BundledFonts(Site.fonts) });
 
@@ -15,8 +16,8 @@ installServerPlatform({
   ...browserServerPlatform({
     engineVersion: Site.engineVersion,
     grammarLocation: Site.grammar,
-    // For pages the engine serves, and it serves none here (`pages: false`).
-    pageAssets: { 'bridge.js': '', 'workspace-client.js': '', 'workspace-kit.css': '' },
+    pageAssets: Site.pageAssets,
   }),
+  userDataDirectory: () => USER_HOME,
   env: (name) => (name === EngineHealth.RESTART_EXIT_CODE_ENV ? String(Restart.EXIT_CODE) : undefined),
 });

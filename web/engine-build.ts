@@ -6,6 +6,7 @@ import { build, type Plugin } from 'esbuild';
 import { openSync } from 'fontkit';
 import { FontFaces } from '../lib/dist/io/font-faces.js';
 import type { FontFaceInfo } from '../lib/dist/platform/index.js';
+import type { PageAsset } from '../server/src/platform/server-platform.ts';
 
 const WEB = import.meta.dirname;
 const REPO_ROOT = path.resolve(WEB, '..');
@@ -91,6 +92,7 @@ export class EngineBuild {
           kernelBytes: fs.statSync(path.join(folder, kernel, wasm)).size,
           grammar: `./${grammar}`,
           fonts: EngineBuild.writeFonts(folder),
+          pageAssets: EngineBuild.pageAssets(),
         }),
       },
       plugins: [EngineBuild.browser],
@@ -98,6 +100,12 @@ export class EngineBuild {
     const [worker] = outputFiles;
     fs.writeFileSync(worker.path, worker.contents);
     return `${EngineBuild.FOLDER}/${path.basename(worker.path)}`;
+  }
+
+  /** What the engine puts in the pages it gives out, by file name. */
+  private static pageAssets(): Record<PageAsset, string> {
+    const read = (name: PageAsset) => fs.readFileSync(path.join(REPO_ROOT, 'server/src/html-view', name), 'utf8');
+    return { 'bridge.js': read('bridge.js'), 'workspace-client.js': read('workspace-client.js'), 'workspace-kit.css': read('workspace-kit.css') };
   }
 
   /** The kernel's files under their own names, by which they ask for each other, in a folder named by what is in them. */

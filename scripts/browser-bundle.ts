@@ -25,6 +25,7 @@ export class BrowserBundle {
     'server/src/project-store/project-store.ts',
     'server/src/project-store/project-thumbnails.ts',
     'server/src/project-store/stored-projects.ts',
+    'web/frames/page-shell.ts',
     'web/page/project-session.ts',
     'web/start/web-start-host.ts',
     'web/worker/main.ts',

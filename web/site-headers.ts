@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { HubConfig } from '../server/src/hub/hub-config.ts';
+import { FrameBuild } from './frame-build.ts';
 
 /** The headers of one path of the site, `*` at its end standing for anything. */
 export type HeaderRule = { path: string; why: string; headers: Record<string, string> };
@@ -39,7 +40,8 @@ export class SiteHeaders {
       headers: {
         'Cross-Origin-Opener-Policy': 'same-origin',
         'Cross-Origin-Embedder-Policy': 'require-corp',
-        'Cross-Origin-Resource-Policy': 'same-origin',
+        // Firefox takes a frame of an origin of its own (`FrameBuild`) for another site's. Everything here is public.
+        'Cross-Origin-Resource-Policy': 'cross-origin',
         'X-Content-Type-Options': 'nosniff',
       },
     },
@@ -73,6 +75,7 @@ export class SiteHeaders {
       headers: { 'Content-Security-Policy': SiteHeaders.policy({}) },
     },
     ...['/assets/*', '/engine/worker-*', '/engine/kernel-*', '/engine/fonts-*'].map((path) => ({ path, ...SiteHeaders.FOR_GOOD })),
+    ...FrameBuild.RULES,
   ];
 
   private static get PAGE(): Record<string, string> {

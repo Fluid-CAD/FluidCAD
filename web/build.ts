@@ -21,6 +21,7 @@ import { parseArgs } from 'util';
 import { build } from 'vite';
 import { EditorTypes } from '../scripts/build-editor-types.ts';
 import { EngineBuild } from './engine-build.ts';
+import { FrameBuild } from './frame-build.ts';
 import { SiteHeaders } from './site-headers.ts';
 import { EngineVersions } from './start/engine-versions.ts';
 
@@ -51,6 +52,7 @@ export class WebBuild {
       build: { outDir: folder, emptyOutDir: false },
     });
     EditorTypes.write(folder);
+    await FrameBuild.write(folder);
     fs.writeFileSync(path.join(folder, SiteHeaders.VERSION_FILE), SiteHeaders.text(SiteHeaders.VERSION));
   }
 

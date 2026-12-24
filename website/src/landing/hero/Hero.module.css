@@ -92,6 +92,9 @@
 .header {
   grid-column: content-start / content-end;
   grid-row: table-start / sheet-start;
+  /* Above the table, which is positioned too. The entrance animations lift
+     their own elements, but nothing does where motion is reduced. */
+  position: relative;
   /* The headline measures itself against this column, and the column is cut
      to the headline: both lines are 10.08em wide by construction, so at the
      clamp ceiling they fill it with a little air either side. */

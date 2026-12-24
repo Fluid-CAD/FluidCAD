@@ -33,7 +33,7 @@ export class SiteCheck {
   /** It would take the user's projects with it. */
   private static readonly NEVER = ['clear-site-data'];
   /** What a zone at Cloudflare may add until it is told not to: see README.md. */
-  private static readonly OF_ZONE = ['nel', 'report-to', 'speculation-rules', 'set-cookie'];
+  private static readonly OF_ZONE = ['report-to', 'speculation-rules', 'set-cookie'];
 
   private readonly problems: string[] = [];
   private readonly site: HeaderRule[] = SiteHeaders.SITE.map(({ path: pattern, headers }) => ({ path: pattern, headers }));

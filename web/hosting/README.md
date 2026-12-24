@@ -71,7 +71,7 @@ viewer and the hub as well. Decide them with those in mind:
 
 | Setting | Wanted | Why |
 | --- | --- | --- |
-| [Network Error Logging](https://developers.cloudflare.com/network-error-logging/) | off | has browsers report to Cloudflare |
+| [Network Error Logging](https://developers.cloudflare.com/network-error-logging/) | off | has browsers report to Cloudflare. Pages does so whatever this says, which the `NEL` of `web/site-headers.ts` stops |
 | [Speed Brain](https://developers.cloudflare.com/speed/optimization/content/speed-brain/) | off | adds a header, and loads pages nobody opened |
 | [Bot Fight Mode](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/) | off | puts a script into pages and sets the cookie `__cf_bm`; no rule can except one site |
 | [AI Labyrinth](https://developers.cloudflare.com/bots/additional-configurations/ai-labyrinth/) | off | puts links into pages |
@@ -155,7 +155,7 @@ instead: browsers go on with the one they have. And never send
 ```sh
 site=https://web.fluidcad.io; v=v0.4.0
 
-# Start page: 200, no-cache, same-origin, require-corp. No nel, report-to, speculation-rules, set-cookie.
+# Start page: 200, no-cache, same-origin, require-corp. A nel of max_age 0. No report-to, speculation-rules, set-cookie.
 curl -sI $site/
 
 # Names the version.

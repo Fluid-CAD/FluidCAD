@@ -49,6 +49,8 @@ export class SiteHeaders {
         // Firefox takes a frame of an origin of its own (`FrameBuild`) for another site's. Everything here is public.
         'Cross-Origin-Resource-Policy': 'cross-origin',
         'X-Content-Type-Options': 'nosniff',
+        // Cloudflare Pages adds one of its own that has browsers report to it, unless there is one: this has them forget it.
+        'NEL': '{"max_age":0}',
       },
     },
     ...['/', '/index.html'].map((path) => ({

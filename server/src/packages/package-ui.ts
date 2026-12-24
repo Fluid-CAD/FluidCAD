@@ -2,6 +2,7 @@ import path from 'path';
 import { FileTooLargeError, platform, type FileStat } from '../../../lib/dist/platform/index.js';
 import { statOf } from '../files/stat-of.ts';
 import { HtmlDocuments } from '../html-view/html-document.ts';
+import { PageFiles, type PageFileList } from './page-files.ts';
 import { WorkspaceKit } from '../html-view/workspace-kit.ts';
 import { PackageContributions } from './package-contributions.ts';
 import { PackageLayout } from './package-manifest.ts';
@@ -81,6 +82,27 @@ export class PackageUi {
       return { status: 404, code: 'not-offered', error: 'This project is not a package that declares a workspace.' };
     }
     return PackageUi.locate(pages, segments);
+  }
+
+  /**
+   * The files under `ui/` that {@link resolve} serves a page of the package,
+   * the kit's among them; of the open project's own package with `name` and
+   * `version` null.
+   */
+  static list(project: string | null, name: string | null, version: string | null, resolver?: PackageResolver): PageFileList | PackageUiRefusal {
+    const pages = WorkspaceCatalog.pages(project, name, version, resolver);
+    if (!pages) {
+      return { status: 404, code: 'not-offered', error: 'No such package adds a workspace to this project.' };
+    }
+    if (pages.problem !== undefined) {
+      return { status: 404, code: 'unusable', error: pages.problem };
+    }
+    const folder = path.join(pages.directory, PackageLayout.UI);
+    const prefix = `${PackageLayout.UI}/`;
+    const shipped = pages.files?.filter((file) => PackageLayout.isUiFile(file) && HtmlDocuments.fileType(file) !== null).map((file) => file.slice(prefix.length));
+    const { files, left } = shipped ? PageFiles.within(folder, shipped) : PageFiles.under(folder);
+    const own = (file: string) => !PackageContributions.isReservedUiPath(prefix + file);
+    return { files: [...WorkspaceKit.FILES.map((file) => `${WorkspaceKit.DIR}/${file}`), ...files.filter(own)], left };
   }
 
   /**

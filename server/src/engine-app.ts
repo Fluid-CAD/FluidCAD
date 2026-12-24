@@ -135,11 +135,13 @@ export interface EngineAppOptions {
   /** Without it, neither the hub's routes nor those that publish are there, and a pin's newer version is looked for in the library alone. */
   hub?: EngineHub;
   /**
-   * Whether the pages can load pages the engine serves, into a frame or to
-   * print; default true. Only a server can answer a frame. Without them
-   * there are no HTML views, no workspaces of packages and no printing.
+   * Whether the pages can show pages the engine has, in a frame or to
+   * print; default true. Without them there are no HTML views, no
+   * workspaces of packages and no printing.
    */
   pages?: boolean;
+  /** Nothing answers a frame where the pages are, so they are told which files a package's page may load, to hand them to its frame (`PageFiles`). */
+  handsPages?: boolean;
   /** Where the agent's API keys are kept, to forget one with its provider; left out where there is no agent, which the pages are then told. */
   agentCredentials?: PreferencesRouterOptions['agentCredentials'];
   /** Watches the packages' own folders from outside the engine; left out where nothing else writes to them. */
@@ -545,7 +547,7 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
     // The pages of package workspaces (docs/workspace-panels-plan.md, 2.11): a
     // package's ui/ folder, served isolated under /api/package-ui/ as an HTML
     // view is.
-    api.use(createPackageUiRouter(projectPath));
+    api.use(createPackageUiRouter(projectPath, { listsFiles: options.handsPages }));
   }
   // The files packages keep of their own (docs/workspace-improvements-plan.md,
   // 3.1): `<project>/data/@scope/name/` and `~/.fluidcad/data/@scope/name/`.

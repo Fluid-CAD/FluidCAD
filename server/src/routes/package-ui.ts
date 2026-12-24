@@ -1,6 +1,7 @@
 import { Bytes } from '../bytes.ts';
 import { Router, type RouteRequest, type RouteResponse } from '../http/router.ts';
 import { HtmlDocuments } from '../html-view/html-document.ts';
+import type { PageFileList } from '../packages/page-files.ts';
 import { PackageUi, type PackageUiFile, type PackageUiRefusal } from '../packages/package-ui.ts';
 import { PackageName } from '../packages/package-name.ts';
 import { Semver } from '../packages/semver.ts';
@@ -43,7 +44,7 @@ const PROJECT = 'project';
  * no other CORS header is sent, so a request that needs a preflight is not
  * allowed. Pages and refusals go out without it.
  */
-export function createPackageUiRouter(projectPath: string): Router {
+export function createPackageUiRouter(projectPath: string, options: { listsFiles?: boolean } = {}): Router {
   const router = new Router();
   const project = projectPath || null;
 
@@ -59,6 +60,14 @@ export function createPackageUiRouter(projectPath: string): Router {
     PackageUiRoutes.isolate(req, res, PackageName.isValid(name) && Semver.isValid(version) ? `${name}/${version}/` : null);
     await PackageUiRoutes.send(req, res, PackageUi.resolve(project, name, version, PackageUiRoutes.segments(req)));
   });
+
+  // Where no server answers a frame, its host asks what to hand over (`PageFiles`): the prefix alone, without its slash.
+  if (options.listsFiles) {
+    router.get(`/package-ui/${PROJECT}`, (req, res) => PackageUiRoutes.sendList(req, res, PackageUi.list(project, null, null)));
+    router.get('/package-ui/:scope/:name/:version', (req, res) => {
+      PackageUiRoutes.sendList(req, res, PackageUi.list(project, `${req.params.scope}/${req.params.name}`, req.params.version));
+    });
+  }
 
   // Anything else under /api/package-ui: refused here, with the isolation
   // headers, rather than falling through to the app's index.html — a frame
@@ -124,6 +133,16 @@ export class PackageUiRoutes {
     } catch (err) {
       res.status(500).json({ error: (err as Error)?.message ?? String(err), code: 'internal' });
     }
+  }
+
+  /** Answer with the names of a package's files, or with the refusal. */
+  static sendList(req: RouteRequest, res: RouteResponse, found: PageFileList | PackageUiRefusal): void {
+    PackageUiRoutes.isolate(req, res, null);
+    if ('status' in found) {
+      PackageUiRoutes.refuse(res, found);
+      return;
+    }
+    res.json(found);
   }
 
   static refuse(res: RouteResponse, refusal: PackageUiRefusal): void {

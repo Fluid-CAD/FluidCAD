@@ -31,10 +31,14 @@ export class ProjectHeader {
   private readonly button: HTMLButtonElement;
   private readonly status: HTMLSpanElement;
   private readonly panel: HTMLDivElement;
+  private readonly words: HTMLDivElement;
+  private readonly rows: HTMLDivElement;
   private state: KeepingState | null = null;
   private issues: OpenIssue[] = [];
   private savingSince: number | null = null;
   private savingTimer = 0;
+  /** A click is a press and its release on one element, which has to be there, and in its place, for both. */
+  private isPressed = false;
 
   constructor(name: string, private readonly menu: Pick<ProjectMenu, 'rows'>) {
     this.element = document.createElement('div');
@@ -46,12 +50,17 @@ export class ProjectHeader {
         <span data-ref="status" role="status" class="flex items-center gap-1 text-xs whitespace-nowrap [&_svg]:size-3.5"></span>
         <span class="max-sm:hidden opacity-50 [&>svg]:size-3">${ICON_CHEVRON_DOWN}</span>
       </button>
-      <div data-ref="panel" class="${PANEL} hidden"></div>
+      <div data-ref="panel" class="${PANEL} hidden">
+        <div data-ref="words"></div>
+        <div data-ref="rows"></div>
+      </div>
     `;
     const ref = <T extends HTMLElement>(id: string) => this.element.querySelector<T>(`[data-ref="${id}"]`)!;
     this.button = ref('project');
     this.status = ref('status');
     this.panel = ref('panel');
+    this.words = ref('words');
+    this.rows = ref('rows');
     ref('name').textContent = name;
     this.button.addEventListener('click', () => this.toggle(!this.isOpen()));
     document.addEventListener('pointerdown', ({ target }) => {
@@ -59,6 +68,11 @@ export class ProjectHeader {
         this.toggle(false);
       }
     });
+    this.panel.addEventListener('pointerdown', () => { this.isPressed = true; });
+    for (const end of ['pointerup', 'pointercancel']) {
+      // The click comes right after.
+      window.addEventListener(end, () => this.isPressed && window.setTimeout(() => this.released()));
+    }
     window.addEventListener('resize', () => this.isOpen() && this.keepInWindow());
     this.element.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && this.isOpen()) {
@@ -73,8 +87,15 @@ export class ProjectHeader {
     this.state = state;
     this.issues = issues;
     this.showStatus();
+    if (this.isOpen() && !this.isPressed) {
+      this.fillWords();
+    }
+  }
+
+  private released(): void {
+    this.isPressed = false;
     if (this.isOpen()) {
-      this.fill();
+      this.fillWords();
     }
   }
 
@@ -86,7 +107,8 @@ export class ProjectHeader {
     this.panel.classList.toggle('hidden', !open);
     this.button.setAttribute('aria-expanded', String(open));
     if (open) {
-      this.fill();
+      this.fillWords();
+      this.fillRows();
       this.keepInWindow();
     }
   }
@@ -131,7 +153,7 @@ export class ProjectHeader {
     this.button.title = text;
   }
 
-  private fill(): void {
+  private fillWords(): void {
     const { state } = this;
     const parts: HTMLElement[] = [this.paragraph(ProjectHeader.summary(state!), 'text-base-content/80')];
     if (state!.copy) {
@@ -141,10 +163,11 @@ export class ProjectHeader {
       parts.push(line);
     }
     parts.push(...this.issues.map((issue) => this.issueRow(issue)));
-    for (const group of this.menu.rows(state!)) {
-      parts.push(this.rule(), ...group.map((row) => this.row(row)));
-    }
-    this.panel.replaceChildren(...parts);
+    this.words.replaceChildren(...parts);
+  }
+
+  private fillRows(): void {
+    this.rows.replaceChildren(...this.menu.rows(this.state!).flatMap((group) => [this.rule(), ...group.map((row) => this.row(row))]));
   }
 
   private static summary({ place, status, unsaved, waiting }: KeepingState): string {

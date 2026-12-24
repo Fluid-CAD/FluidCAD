@@ -89,6 +89,22 @@ describe('the project in the page', () => {
     expect(text).not.toContain('Download');
   });
 
+  it('keeps what is pressed where it is until the press is over, whatever is stored meanwhile', () => {
+    show(FAILED);
+    panel();
+    const find = (label: string) => [...document.querySelectorAll<HTMLElement>('[data-ref="panel"] button')].find((button) => button.textContent!.trim() === label)!;
+    const [row, action] = [find('Download project'), find('Try again')];
+    action.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    show({ ...SAVED, status: 'saving', waiting: 1 });
+    expect(find('Try again')).toBe(action);
+    action.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    vi.advanceTimersByTime(1);
+    expect(find('Try again')).toBeUndefined();
+    expect(document.querySelector('[data-ref="panel"]')!.textContent).toContain('Saving a change in this browser…');
+    // Pressed by a key, or not yet.
+    expect(find('Download project')).toBe(row);
+  });
+
   it('has what the desktop has in its menu, with the keys of what a browser lets a page have', () => {
     expect(panel()).toMatch(/SaveCtrl\+S.*Save allCtrl\+Alt\+S.*New or open file…Ctrl\+P.*Import STEP….*Export…Ctrl\+E.*Restart engine.*Documentation.*Report a bug.*Licences.*Privacy/s);
     const rows = [...document.querySelectorAll<HTMLElement>('[data-ref="panel"] button')];

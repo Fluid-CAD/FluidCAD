@@ -26,6 +26,13 @@ export interface ProjectStoreOptions {
    * that made them is over, with the time the engine's files give.
    */
   onFileEvent?: (event: ProjectFileEvent, origin: ChangeOrigin) => void;
+  /**
+   * What is at `path` in {@link files}, a file, a folder or nothing, is now
+   * what another program made of it on disk. Told of every path, also of those
+   * {@link onFileEvent} leaves out, and before the event of the same change:
+   * for whoever has a copy of these files.
+   */
+  onAdopted?: (path: string) => void;
   /** A folder that was removed or renamed is still there: it holds files the browser does not show, which nothing may delete unseen. */
   onFolderKept?: (path: string) => void;
   limits?: Partial<TreeLimits>;
@@ -59,6 +66,8 @@ interface Tree {
   directories: string[];
 }
 
+/** Of no file. */
+const UNKNOWN_STAMP: FileStamp = { size: -1, mtimeMs: -1 };
 const RETRY_DELAYS_MS = [500, 2_000, 10_000, 30_000];
 /** Chromium's download check can hold one write for seconds. Few enough that a tab that ends leaves little half done. */
 const STEPS_AT_ONCE = 8;
@@ -264,6 +273,17 @@ export class ProjectStore {
       events.forEach((event) => this.options.onFileEvent?.(event, 'outside'));
     }
     return again;
+  }
+
+  /**
+   * The engine's next change to the file at `path` was made without knowing
+   * what {@link ProjectStoreOptions.onAdopted} last told of it. It becomes a
+   * `conflict`, where it would replace what another program wrote.
+   */
+  distrust(path: string): void {
+    if (this.seen.has(path)) {
+      this.seen.set(path, UNKNOWN_STAMP);
+    }
   }
 
   /** Whether there is, or just was, a directory of the project at `path`. */
@@ -531,6 +551,7 @@ export class ProjectStore {
     if (!this.files.exists(`${this.root}/${path}`)) {
       this.files.loadDirectory(`${this.root}/${path}`);
       this.wantedDirectories.add(path);
+      this.options.onAdopted?.(path);
     }
     this.options.onFolderKept?.(path);
   }
@@ -621,6 +642,7 @@ export class ProjectStore {
       this.wanted.delete(path);
       if (isFile) {
         this.files.unload(absPath);
+        this.options.onAdopted?.(path);
       }
       return isFile ? 'file-removed' : null;
     }
@@ -634,6 +656,7 @@ export class ProjectStore {
     }
     parents.forEach((parent) => this.wantedDirectories.add(parent));
     this.files.load(absPath, theirs.bytes, theirs.stamp.mtimeMs);
+    this.options.onAdopted?.(path);
     this.seen.set(path, theirs.stamp);
     this.wanted.add(path);
     return isFile ? 'file-changed' : 'file-added';
@@ -654,9 +677,11 @@ export class ProjectStore {
       if (isThere && !this.files.exists(absPath)) {
         this.files.loadDirectory(absPath);
         this.wantedDirectories.add(path);
+        this.options.onAdopted?.(path);
       } else if (!isThere && this.files.exists(absPath) && this.files.list(absPath).length === 0) {
         this.files.unload(absPath);
         this.wantedDirectories.delete(path);
+        this.options.onAdopted?.(path);
       }
     }
   }

@@ -95,6 +95,45 @@ export class MemoryFiles implements ProjectFiles {
     return taken;
   }
 
+  /**
+   * Makes a change that was made to another of these, the file's time
+   * included, so the two stay alike. It is recorded as any change is. What
+   * is there already is no error, and what is gone already neither, but the
+   * file or directory a `move` starts from has to be there.
+   */
+  replay(change: FileChange): void {
+    switch (change.kind) {
+      case "write": {
+        const { path, bytes, mtimeMs } = change;
+        this.makeDirectory(path.slice(0, path.lastIndexOf("/")));
+        const { directory, name } = this.parentOf(path, "open");
+        this.put(directory, name, path, MemoryFiles.copied(bytes), mtimeMs);
+        break;
+      }
+      case "make-directory":
+        this.makeDirectory(change.path);
+        break;
+      case "move":
+        this.makeDirectory(change.to.slice(0, change.to.lastIndexOf("/")));
+        this.move(change.from, change.to);
+        break;
+      case "remove":
+        this.replayRemoval(change.path, change.recursive);
+        break;
+    }
+  }
+
+  /** A directory that was empty there but is not here stays: it holds what the other never had. */
+  private replayRemoval(path: string, recursive: boolean): void {
+    if (recursive) {
+      this.removeTree(path);
+    } else if (this.stat(path)?.kind === "file") {
+      this.removeFile(path);
+    } else if (this.exists(path) && this.list(path).length === 0) {
+      this.removeEmptyDirectory(path);
+    }
+  }
+
   exists(path: string): boolean {
     return this.find(path) !== null;
   }
@@ -322,8 +361,8 @@ export class MemoryFiles implements ProjectFiles {
     return { directory, name };
   }
 
-  private put(directory: StoredDirectory, name: string, path: string, bytes: Uint8Array): void {
-    const mtimeMs = this.tick();
+  private put(directory: StoredDirectory, name: string, path: string, bytes: Uint8Array, mtimeMs: number = this.tick()): void {
+    this.clock = Math.max(this.clock, mtimeMs);
     if (!directory.children.has(name)) {
       directory.mtimeMs = mtimeMs;
     }

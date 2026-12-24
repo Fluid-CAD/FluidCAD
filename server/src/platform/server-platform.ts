@@ -61,6 +61,11 @@ export function installServerPlatform(next: ServerPlatform): void {
   installed = next;
 }
 
+/** Another place for the user's preferences, the rest of the platform as it is: for a host that has to read them first. */
+export function installPreferences(preferences: PreferenceStore): void {
+  installed = { ...current(), preferences };
+}
+
 function current(): ServerPlatform {
   if (!installed) {
     throw new Error('No server platform installed. Call installServerPlatform() before using the server.');

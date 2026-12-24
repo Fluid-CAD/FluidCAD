@@ -536,4 +536,34 @@ describe("a project in memory", () => {
     expect(files.list("/project")).toEqual([]);
     expect(files.takeChanges()).toEqual([]);
   });
+
+  it("makes the changes of another its own, times included, whatever of them is there already", () => {
+    const [from, to] = [new MemoryFiles(), new MemoryFiles()];
+    for (const files of [from, to]) {
+      files.load("/project/a.js", "a", 1000);
+      files.load("/project/parts/b.js", "b", 1000);
+      files.takeChanges();
+    }
+    from.write("/project/a.js", "more");
+    from.makeDirectory("/project/empty");
+    from.move("/project/parts", "/project/pieces");
+    from.write("/project/pieces/c.js", "c");
+    from.removeFile("/project/pieces/b.js");
+    const changes = from.takeChanges();
+    changes.forEach((change) => to.replay(change));
+    expect(to.list("/project")).toEqual(from.list("/project"));
+    expect(to.readText("/project/pieces/c.js")).toBe("c");
+    expect(to.stat("/project/a.js")!.mtimeMs).toBe(from.stat("/project/a.js")!.mtimeMs);
+    expect(to.takeChanges()).toEqual(changes);
+
+    to.replay({ kind: "make-directory", path: "/project/empty" });
+    to.replay({ kind: "remove", path: "/project/never.js", recursive: false });
+    to.replay({ kind: "write", path: "/project/not/there/yet.js", bytes: new Uint8Array([1]), mtimeMs: 5 });
+    expect(to.readBytes("/project/not/there/yet.js")).toEqual(new Uint8Array([1]));
+    to.replay({ kind: "remove", path: "/project/not/there", recursive: false });
+    expect(to.exists("/project/not/there/yet.js")).toBe(true);
+    to.write("/project/a.js", "later");
+    expect(to.stat("/project/a.js")!.mtimeMs).toBeGreaterThan(from.stat("/project/a.js")!.mtimeMs);
+    expect(() => to.replay({ kind: "move", from: "/project/gone", to: "/project/here" })).toThrow();
+  });
 });

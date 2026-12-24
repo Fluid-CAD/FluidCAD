@@ -26,6 +26,12 @@ const TABLES = {
   'fluidcad-projects': ['projects', 'folders'],
   /** What the user set, whatever the project. */
   'fluidcad-preferences': ['preferences'],
+  /** The editor's settings, as the desktop has them in `~/.fluidcad/preferences.json`. */
+  'fluidcad-settings': ['settings'],
+  /** Text typed and not saved. */
+  'fluidcad-drafts': ['drafts'],
+  /** A picture of each project. */
+  'fluidcad-thumbnails': ['thumbnails'],
 } as const;
 
 type Database = keyof typeof TABLES;

@@ -640,4 +640,35 @@ describe('what another program does', () => {
     expect((await store.retry()).status).toBe('saved');
     await atRest(disk);
   });
+
+  it('is told of path by path, to whoever has a copy of the files', async () => {
+    const disk = diskOf({ 'a.js': 'a', 'b.js': 'b', 'parts/c.js': 'c' });
+    const adopted: string[] = [];
+    const project = await openStored(disk, { onAdopted: (path) => adopted.push(`${path} ${project.events.outside.length}`) });
+    const { files, store, at } = project;
+    disk.outside.write('a.js', 'their a');
+    disk.outside.remove('b.js');
+    disk.outside.write('.gitignore', 'more');
+    disk.outside.makeDirectory('empty');
+    files.write(at('own.js'), 'own');
+    await store.flush();
+    await store.adoptOutsideChanges();
+    expect(adopted.map((told) => told.split(' ')[0]).sort()).toEqual(['.gitignore', 'a.js', 'b.js', 'empty']);
+  });
+
+  it('that a change of the engine\'s crossed is not replaced by it', async () => {
+    const disk = diskOf({ 'a.js': 'a' });
+    const { files, store, at } = await openStored(disk);
+    disk.outside.write('a.js', 'theirs');
+    await store.adoptOutsideChanges();
+    // The engine's copy of the file had not heard of it yet.
+    store.distrust('a.js');
+    files.write(at('a.js'), 'ours, of the old one');
+    const { unsaved } = await store.flush();
+    expect(unsaved.map(({ path, reason, conflict }) => [path, reason, text(conflict?.theirs)])).toEqual([['a.js', 'conflict', 'theirs']]);
+    expect(disk.outside.tree()['a.js']).toBe('theirs');
+    await store.resolveConflict('a.js', 'ours');
+    expect(disk.outside.tree()['a.js']).toBe('ours, of the old one');
+    expect(store.state.status).toBe('saved');
+  });
 });

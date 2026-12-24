@@ -14,6 +14,8 @@ export interface AppPreferenceValues {
   'dismissed-notices': string[];
   /** When the browser was last asked to keep the app's data for good, in milliseconds since the epoch. */
   'persistence-asked-at': number;
+  /** When the user last put off downloading a project, in milliseconds since the epoch. */
+  'download-reminded-at': number;
 }
 
 /** One preference as it is kept. */

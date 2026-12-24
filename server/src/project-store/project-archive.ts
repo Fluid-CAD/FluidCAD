@@ -59,6 +59,11 @@ export class ProjectArchive {
   /** The years a ZIP has room for. */
   private static readonly YEARS = { first: 1980, last: 2107 };
 
+  /** What the project file of the project called `name` is called. */
+  static fileNameOf(name: string): string {
+    return `${name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-')}${ProjectArchive.EXTENSION}`;
+  }
+
   /**
    * Packs the project at `root` as the engine has it now. What a store leaves
    * out, `node_modules` and `.git`, is not in it.

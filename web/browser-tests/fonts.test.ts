@@ -1,7 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Browser } from 'playwright';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { renamedFont } from '../../lib/tests/helpers/font-files.ts';
 import { BROWSER, openBrowser, serveSite } from './browser.ts';
 import { DesktopEngine } from './desktop-engine.ts';
@@ -92,6 +92,13 @@ describe(`fonts in ${BROWSER}`, () => {
     await desktop?.stop();
     await gate?.close();
     await site?.close();
+  });
+
+  afterEach(async ({ task }) => {
+    if (task.result?.state === 'fail') {
+      const pages = browser.contexts().flatMap((context) => context.pages());
+      await Promise.all(pages.map((page, index) => page.screenshot({ path: `${import.meta.dirname}/out/${BROWSER}-${task.name.replace(/\W+/g, '-')}-${index}.png` }).catch(() => {})));
+    }
   });
 
   const both = <T>(ask: (engine: WebPage | DesktopEngine) => Promise<T>) => Promise.all([web, desktop].map(ask));

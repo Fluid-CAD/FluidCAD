@@ -3,11 +3,14 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { build, type Plugin } from 'esbuild';
+import { openSync } from 'fontkit';
+import { FontFaces } from '../lib/dist/io/font-faces.js';
+import type { FontFaceInfo } from '../lib/dist/platform/index.js';
 
 const WEB = import.meta.dirname;
 const REPO_ROOT = path.resolve(WEB, '..');
 
-/** The engine as a browser runs it: the worker, bundled, and beside it the kernel and the grammar it loads by URL. */
+/** The engine as a browser runs it: the worker, bundled, and beside it the kernel, the grammar and the fonts it loads by URL. */
 export class EngineBuild {
   /** The folder of the site they go in. */
   static readonly FOLDER = 'engine';
@@ -16,6 +19,9 @@ export class EngineBuild {
   private static readonly KERNEL_FILES = [
     'index.js', 'aliases.generated.js', 'opencascade.fluidcad.multi-threaded.js', 'opencascade.fluidcad.multi-threaded.wasm',
   ];
+
+  /** The fonts every project has, each folder with the licence that lets them be shipped. */
+  private static readonly FONTS = path.join(WEB, 'fonts/liberation');
 
   /**
    * The files a browser build puts its own in place of (`REPLACED` in
@@ -82,6 +88,7 @@ export class EngineBuild {
           kernelWasm: `./${kernel}/${wasm}`,
           kernelBytes: fs.statSync(path.join(folder, kernel, wasm)).size,
           grammar: `./${grammar}`,
+          fonts: EngineBuild.writeFonts(folder),
         }),
       },
       plugins: [EngineBuild.browser],
@@ -99,6 +106,17 @@ export class EngineBuild {
     fs.mkdirSync(path.join(folder, kernel), { recursive: true });
     EngineBuild.KERNEL_FILES.forEach((name, i) => fs.writeFileSync(path.join(folder, kernel, name), contents[i]));
     return kernel;
+  }
+
+  /** The fonts and their licence, in a folder named by what is in them; answers what is in each file, by its path beside the worker. */
+  private static writeFonts(folder: string): Record<string, FontFaceInfo[]> {
+    const names = fs.readdirSync(EngineBuild.FONTS).sort();
+    const contents = names.map((name) => fs.readFileSync(path.join(EngineBuild.FONTS, name)));
+    const fonts = `fonts-${EngineBuild.hash(...contents)}`;
+    fs.mkdirSync(path.join(folder, fonts));
+    names.forEach((name, i) => fs.writeFileSync(path.join(folder, fonts, name), contents[i]));
+    return Object.fromEntries(names.filter((name) => name.endsWith('.ttf')).map((name) =>
+      [`./${fonts}/${name}`, FontFaces.in(openSync(path.join(EngineBuild.FONTS, name))).map((face) => FontFaces.describe(face)!)]));
   }
 
   private static writeHashed(folder: string, source: string): string {

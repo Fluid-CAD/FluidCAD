@@ -47,7 +47,7 @@ export class SiteHeaders {
       why: 'The editor\'s workers.',
       headers: { 'Content-Security-Policy': SiteHeaders.policy({}) },
     },
-    ...['/assets/*', '/engine/worker-*', '/engine/kernel-*'].map((path) => ({
+    ...['/assets/*', '/engine/worker-*', '/engine/kernel-*', '/engine/fonts-*'].map((path) => ({
       path,
       why: 'Named by their content: they never change.',
       headers: { 'Cache-Control': 'public, max-age=31536000, immutable' },

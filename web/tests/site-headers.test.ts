@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SiteHeaders } from '../site-headers.ts';
 
-const FILES = ['/', '/index.html', '/assets/main-abc.js', '/engine/worker-ABC.js', '/engine/kernel-abc/index.js', '/engine/tree-sitter.wasm', '/icons/box.png'];
+const FILES = ['/', '/index.html', '/assets/main-abc.js', '/engine/worker-ABC.js', '/engine/kernel-abc/index.js', '/engine/fonts-abc/LiberationSans-Regular.ttf', '/engine/tree-sitter.wasm', '/icons/box.png'];
 
 describe('the headers of the site', () => {
   it('isolate every file, without which the kernel has no threads', () => {
@@ -17,7 +17,7 @@ describe('the headers of the site', () => {
   });
 
   it('keep for good only what is named by its content', () => {
-    expect(FILES.filter((file) => SiteHeaders.of(file)['Cache-Control'])).toEqual(['/assets/main-abc.js', '/engine/worker-ABC.js', '/engine/kernel-abc/index.js']);
+    expect(FILES.filter((file) => SiteHeaders.of(file)['Cache-Control'])).toEqual(['/assets/main-abc.js', '/engine/worker-ABC.js', '/engine/kernel-abc/index.js', '/engine/fonts-abc/LiberationSans-Regular.ttf']);
   });
 
   it('are never named twice for one file: hosts join such a pair, or take either', () => {

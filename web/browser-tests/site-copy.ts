@@ -99,7 +99,7 @@ export class SiteCopy implements Site {
 
   /** Which versions the site has, for its start page and for who asks. */
   know(versions: string[]): void {
-    this.rewrite(this.folder, (text) => text.replace(/\[(["`])\d+\.\d+\.\d+\1(,\1\d+\.\d+\.\d+\1)*\]/g, JSON.stringify(versions)), ['assets', '']);
+    this.rewrite(this.folder, (text) => text.replace(/\[(["`])\d+\.\d+\.\d+(-[\w.]+)?\1(,\1\d+\.\d+\.\d+(-[\w.]+)?\1)*\]/g, JSON.stringify(versions)), ['assets', '']);
     this.renameStart();
     const folders = versions.map(EngineVersions.folderOf);
     const rules = fs.readFileSync(path.join(this.folder, EngineVersions.folderOf(EngineBuild.version), SiteHeaders.VERSION_FILE), 'utf8');

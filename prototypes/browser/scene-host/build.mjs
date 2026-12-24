@@ -28,9 +28,10 @@ export async function buildWeb() {
       // As a browser build does (lib/platform/default.ts, server/src/platform/default.ts).
       name: 'browser-platform',
       setup({ onResolve }) {
-        onResolve({ filter: /\/default\.(js|ts)$/ }, ({ path: specifier, resolveDir }) => ({
+        onResolve({ filter: /\/(default|scratch-owner)\.(js|ts)$/ }, ({ path: specifier, resolveDir }) => ({
           [join(FLUIDCAD, 'lib/dist/platform/default.js')]: { path: join(FLUIDCAD, 'lib/dist/platform/browser.js') },
           [join(FLUIDCAD, 'server/src/platform/default.ts')]: { path: join(HERE, 'web/server-platform.ts') },
+          [join(FLUIDCAD, 'server/src/packages/scratch-owner.ts')]: { path: join(FLUIDCAD, 'web/worker/scratch-owner.ts') },
         })[join(resolveDir, specifier)]);
       },
     }],

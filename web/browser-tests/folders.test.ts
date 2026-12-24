@@ -17,8 +17,8 @@ const MODEL = 'plate.part.js';
 const AS_LEFT = { 'read me.txt': '\uFEFFfrom elsewhere\r\n', 'parts/old.part.js': '// no newline at the end' };
 
 describe.skipIf(BROWSER !== 'chromium')('a project in a folder of the disk', () => {
-  const picked = new PickedFolder();
-  const folder = picked.make('Bench');
+  let picked: PickedFolder;
+  let folder: string;
   let site: Site;
   let tab: ProjectTab;
 
@@ -27,6 +27,8 @@ describe.skipIf(BROWSER !== 'chromium')('a project in a folder of the disk', () 
   const git = (...args: string[]) => execFileSync('git', ['-C', folder, '-c', 'user.name=Test', '-c', 'user.email=test@localhost', '-c', 'core.autocrlf=false', ...args], { encoding: 'utf8' });
 
   beforeAll(async () => {
+    picked = new PickedFolder();
+    folder = picked.make('Bench');
     for (const [file, content] of Object.entries({
       ...PLATE, ...AS_LEFT, '.gitignore': '.fluidcad/\n',
       // One without a pin is given it as it is opened, as on the desktop.

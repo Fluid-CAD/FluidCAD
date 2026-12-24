@@ -9,8 +9,9 @@ export class DesktopEngine implements Engine {
 
   private constructor(private readonly server: RunningServer, private readonly page: Page) {}
 
-  static async start(files: Files): Promise<DesktopEngine> {
-    const server = await RunningServer.start({ files, home: DesktopEngine.siteFonts() });
+  /** Over `files`, with the hub at `hub`: with none it asks one that is not there. */
+  static async start(files: Files, hub?: string): Promise<DesktopEngine> {
+    const server = await RunningServer.start({ files, home: DesktopEngine.siteFonts(), env: hub ? { FLUIDCAD_HUB_URL: hub } : {} });
     return new DesktopEngine(server, await server.connect());
   }
 

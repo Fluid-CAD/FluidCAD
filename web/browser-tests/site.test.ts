@@ -34,14 +34,14 @@ describe(`the site in ${BROWSER}`, () => {
     web = await (await WebPage.open(browser, site.url)).ready();
     console.log(`${BROWSER} ${browser.version()}: first render after ${Date.now() - asked} ms`);
     const { page } = web;
-    expect((await json(web, 'GET', 'api/health')).has).toEqual({ hub: false, agent: false, pages: false });
+    expect((await json(web, 'GET', 'api/health')).has).toEqual({ hub: true, account: false, agent: false, pages: false });
     await page.getByRole('button', { name: 'Code editor' }).waitFor();
-    expect(await page.getByRole('button', { name: 'FluidCAD Hub' }).isVisible()).toBe(false);
+    expect(await page.getByRole('button', { name: 'FluidCAD Hub' }).isVisible()).toBe(true);
     expect(await page.getByRole('button', { name: 'Agent' }).isVisible()).toBe(false);
     await page.getByRole('button', { name: 'Settings' }).click();
     const tabs = page.locator('[data-tab]').filter({ visible: true });
     expect(await tabs.evaluateAll((buttons) => buttons.map((tab) => (tab as HTMLElement).dataset.tab)))
-      .toEqual(['appearance', 'editor', 'sketch', 'timeline', 'units', 'materials', 'advanced']);
+      .toEqual(['appearance', 'editor', 'sketch', 'timeline', 'units', 'materials', 'packages', 'advanced']);
     expect(web.troubles).toEqual([]);
   });
 

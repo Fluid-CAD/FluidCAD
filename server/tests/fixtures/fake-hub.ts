@@ -66,6 +66,10 @@ import { TreeHash } from '../../src/packages/tree-hash.ts';
  *   sign-in older than the scope; a package with nothing published is 404.
  *   {@link FakeHub.nextLike} makes the next write refuse (`rate-limited`).
  *
+ * Pages of the origins in {@link FakeHub.readers} may read what anyone may
+ * (the browser version of FluidCAD): the headers of `letRead` are all it
+ * sends for that. With none, which is the default, no other site's page can.
+ *
  * Tell it what to do next with {@link FakeHub.mode}: `approve` (default),
  * `deny`, `expire` (approves, then refuses the exchange as expired), `fail`
  * (approves, then the exchange answers 500), or `tamper-state` (approves
@@ -223,6 +227,8 @@ export class FakeHub {
   readonly likers = new Map<string, Set<string>>();
   /** A refusal the next like or unlike answers instead; used once. */
   nextLike: { status: number; code: string; message: string; details?: unknown } | null = null;
+  /** The origins whose pages may read the hub's public routes. */
+  readonly readers = new Set<string>();
   /** The `request` of every `/cli/done` visit. */
   readonly doneVisits: string[] = [];
   readonly authorizations = new Map<string, Authorization>();
@@ -358,6 +364,7 @@ export class FakeHub {
     this.media.clear();
     this.likers.clear();
     this.nextLike = null;
+    this.readers.clear();
     this.searchAnswer = FakeHub.emptySearch();
     this.nextSearch = null;
     this.nextUpload = null;
@@ -382,6 +389,7 @@ export class FakeHub {
     const body = bytes.toString('utf8');
     this.requests.push({ method: req.method ?? 'GET', path: url.pathname, query: url.search, headers: req.headers, body, bytes });
 
+    this.letRead(req, res);
     const queued = this.failures.get(url.pathname);
     if (queued && queued.length > 0) {
       const status = queued.shift()!;
@@ -449,6 +457,19 @@ export class FakeHub {
     }
   }
 
+  /** The whole of what a hub sends for its public routes to be read by another site's page: no route answers `OPTIONS`, and none a page that sends cookies. */
+  private letRead(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const { origin } = req.headers;
+    if (req.method !== 'GET' || !req.url?.startsWith('/api/v1')) {
+      return;
+    }
+    res.setHeader('vary', 'Origin');
+    if (origin && this.readers.has(origin)) {
+      res.setHeader('access-control-allow-origin', origin);
+      res.setHeader('access-control-expose-headers', 'x-fluidcad-integrity');
+    }
+  }
+
   private static readonly FILE_ROUTE = /^\/api\/v1\/packages\/(@[^/]+|%40[^/]+)\/([^/]+)\/versions\/([^/]+)\/files\/(.+)$/;
   private static readonly MEDIA_ROUTE = /^\/api\/v1\/packages\/(@[^/]+|%40[^/]+)\/([^/]+)\/media\/([^/]+)$/;
   private static readonly MEDIA_LIST_ROUTE = /^\/api\/v1\/packages\/(@[^/]+|%40[^/]+)\/([^/]+)\/media$/;
@@ -500,6 +521,7 @@ export class FakeHub {
       'content-length': String(bytes.length),
       'cache-control': row.status === 'published' ? FakeHub.IMMUTABLE : FakeHub.PRIVATE,
       'content-security-policy': type === 'image/svg+xml' ? "default-src 'none'; style-src 'unsafe-inline'; sandbox" : "default-src 'none'; sandbox",
+      'cross-origin-resource-policy': 'same-origin',
       'content-disposition': 'inline',
       'x-content-type-options': 'nosniff',
     });

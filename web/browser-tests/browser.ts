@@ -11,7 +11,10 @@ export function openBrowser(): Promise<Browser> {
   return process.env.BROWSER_SERVER ? type.connect(process.env.BROWSER_SERVER) : type.launch();
 }
 
-/** The built site, served as it must be, under a path as a released version is. */
-export function serveSite(): ReturnType<typeof SiteServer.start> {
-  return SiteServer.start({ site: path.join(import.meta.dirname, '../dist'), base: '/v1/' });
+/** Where nothing answers: no test asks the real hub. */
+export const NO_HUB = 'http://127.0.0.1:9';
+
+/** The built site, served as it must be, under a path as a released version is; `hub` is the origin of the hub it asks. */
+export function serveSite(hub = NO_HUB): ReturnType<typeof SiteServer.start> {
+  return SiteServer.start({ site: path.join(import.meta.dirname, '../dist'), base: '/v1/', hub });
 }

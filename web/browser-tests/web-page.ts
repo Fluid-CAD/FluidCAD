@@ -1,4 +1,5 @@
 import type { Browser, Page } from 'playwright';
+import { NO_HUB } from './browser.ts';
 import { SentMeshes, type Engine, type Files, type Reply } from './engine.ts';
 import { tapPort, type PortTap } from './port-tap.ts';
 
@@ -13,11 +14,12 @@ export class WebPage implements Engine {
 
   private readonly meshes = new SentMeshes();
 
-  private constructor(readonly page: Page, private readonly url: string) {}
+  private constructor(readonly page: Page, private readonly url: string, private readonly hub: string) {}
 
-  static async open(browser: Browser, url: string, project?: { name: string; files: Files }): Promise<WebPage> {
+  /** `hub` is the one the site was told of, which is no trouble to ask. */
+  static async open(browser: Browser, url: string, project?: { name: string; files: Files }, hub = NO_HUB): Promise<WebPage> {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
-    const web = new WebPage(await context.newPage(), url);
+    const web = new WebPage(await context.newPage(), url, hub);
     web.watch();
     web.page.setDefaultTimeout(15_000);
     await context.addInitScript(tapPort);
@@ -92,7 +94,7 @@ export class WebPage implements Engine {
   private watch(): void {
     this.page.on('request', (request) => {
       this.requests.push(request.url());
-      if (!/^(data|blob):/.test(request.url()) && !request.url().startsWith(this.url)) {
+      if (!/^(data|blob):/.test(request.url()) && !request.url().startsWith(this.url) && !request.url().startsWith(`${this.hub}/`)) {
         this.troubles.push(`asked for ${request.url()}`);
       }
     });

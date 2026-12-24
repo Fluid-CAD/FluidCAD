@@ -2,7 +2,7 @@ import { defineConfig, type Rollup } from 'vite';
 import path from 'path';
 import tailwindcss from '@tailwindcss/vite';
 import { buildLogger } from './build-logger.ts';
-import { BROWSER_ALIAS, browserPlatform, indexPage } from './web-pages.ts';
+import { appLinks, BROWSER_ALIAS, browserPlatform, indexPage } from './web-pages.ts';
 
 /**
  * The editor with no server behind it (`ui/web.html`), its engine in a
@@ -30,7 +30,7 @@ export default defineConfig({
   customLogger: buildLogger(),
   // Relative links: a version of the site lives at a path of its own.
   base: './',
-  plugins: [tailwindcss(), browserPlatform(), indexPage('web.html', preloads)],
+  plugins: [tailwindcss(), browserPlatform(), indexPage('web.html', (bundle) => appLinks('../') + preloads(bundle))],
   resolve: { alias: { ...BROWSER_ALIAS, 'fluidcad-editor': EDITOR } },
   build: {
     reportCompressedSize: false,

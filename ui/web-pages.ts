@@ -36,6 +36,20 @@ export function browserPlatform(): Plugin {
 const THEME_SCRIPT = 'theme.js';
 
 /**
+ * What a page says of the app it is of (`web/app`), for a browser to install
+ * it: one app, whichever version its projects are open in.
+ *
+ * @param root The start page, from the page.
+ */
+export function appLinks(root: string): string {
+  return [
+    `<link rel="manifest" href="${root}manifest.webmanifest">`,
+    `<link rel="apple-touch-icon" href="${root}app-icons/apple-touch-icon.png">`,
+    '<meta name="theme-color" content="#1e1e1e">',
+  ].map((line) => `  ${line}\n`).join('');
+}
+
+/**
  * Makes `page` the `index.html` of its folder, with the script in its head
  * that puts the user's theme on before anything is painted
  * (`web/start/theme.js`). It is a file, as the page's policy allows no script

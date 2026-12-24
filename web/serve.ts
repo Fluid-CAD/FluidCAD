@@ -18,7 +18,7 @@ import { SiteHeaders } from './site-headers.ts';
 const TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.ico': 'image/x-icon', '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ttf': 'font/ttf',
-  '.wasm': 'application/wasm', '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2',
 };
 
 export class SiteServer {

@@ -6,6 +6,7 @@
 //
 //   web/dist/                the start page, `web/start`
 //   web/dist/v<version>/     the editor and its engine, `web/page` and `web/worker`
+//   web/dist/manifest.webmanifest   what it is installed as, `web/app`
 //   web/dist/versions.json   which versions there are, for the editors to know
 //   web/dist/service-worker.js   what has the site work without a network, `web/service-worker`
 //   web/dist/_headers        what both have to be served with
@@ -38,6 +39,9 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 export class WebBuild {
   static readonly OUTPUT = path.join(import.meta.dirname, 'dist');
 
+  /** What a browser needs to install the site as an app. */
+  private static readonly APP = path.join(import.meta.dirname, 'app');
+
   static async run({ base, hasServiceWorker }: { base: string; hasServiceWorker: boolean }): Promise<void> {
     const site = WebBuild.OUTPUT;
     WebBuild.clear(site, EngineBuild.version);
@@ -54,6 +58,7 @@ export class WebBuild {
       .filter(({ folder }) => fs.existsSync(path.join(site, folder, LicencesPage.NAME)));
     LicencesPage.writeForSite(site, licensed, packages.all);
     PrivacyPage.write(site);
+    fs.cpSync(WebBuild.APP, site, { recursive: true });
     fs.writeFileSync(path.join(site, EngineVersions.FILE), JSON.stringify({ versions }));
     const folders = versions.map(EngineVersions.folderOf);
     await ServiceWorkerBuild.write(site, !hasServiceWorker);

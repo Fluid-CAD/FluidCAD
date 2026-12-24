@@ -2,7 +2,7 @@ import { defineConfig, mergeConfig } from 'vite';
 import fs from 'fs';
 import path from 'path';
 import startConfig from './vite.start.config.ts';
-import { BROWSER_ALIAS, browserPlatform, indexPage } from './web-pages.ts';
+import { appLinks, BROWSER_ALIAS, browserPlatform, indexPage } from './web-pages.ts';
 
 /**
  * The web app's start page (`ui/web-start.html` → `web/start/dist/`): the
@@ -36,7 +36,7 @@ export default mergeConfig(startConfig, defineConfig({
   base: './',
   // A path without a page is a 404, as on the site.
   appType: 'mpa',
-  plugins: [browserPlatform(), indexPage(PAGE)],
+  plugins: [browserPlatform(), indexPage(PAGE, () => appLinks('./'))],
   resolve: { alias: BROWSER_ALIAS },
   define: { FLUIDCAD_VERSIONS: JSON.stringify([version]) },
   build: {

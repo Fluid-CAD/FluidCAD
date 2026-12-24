@@ -51,7 +51,7 @@ export class WebPage implements Engine {
     web.watch();
     web.page.setDefaultTimeout(15_000);
     await web.page.addInitScript(tapPort);
-    // The browser's own dialog for a file's place cannot be answered from here: `editing.test.ts` puts another in its place.
+    // The browser's own dialog for a file's place cannot be answered from here: `projects.test.ts` puts another in its place.
     await web.page.addInitScript(() => { delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker; });
     await web.page.goto(url);
     return web;

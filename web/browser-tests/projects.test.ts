@@ -262,7 +262,13 @@ export const pair = part('Pair', () => {
       await tab.page.locator('[data-ref="export-btn"]').filter({ visible: true }).click();
     };
     await exportStep();
-    const written = () => tab.page.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle('part1.step')).getFile()).text()).catch(() => '');
+    const written = () => tab.page.evaluate(async () => {
+      try {
+        return await (await (await (await navigator.storage.getDirectory()).getFileHandle('part1.step')).getFile()).text();
+      } catch {
+        return '';
+      }
+    });
     await expect.poll(written, POLL).toContain('END-ISO-10303-21');
     expect(await tab.page.evaluate(() => (window as any).asked)).toMatchObject({ suggestedName: 'part1.step', types: [{ accept: { 'application/octet-stream': ['.step', '.stp'] } }] });
   });

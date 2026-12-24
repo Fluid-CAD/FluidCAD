@@ -41,6 +41,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setEngineTransport(http);
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -49,6 +50,30 @@ const A = 'api/features/asset?id=a&path=a.svg';
 const B = 'api/features/asset?id=b&path=b.svg';
 
 describe('the engine\'s pictures', () => {
+  it('that no list names are read for the image that shows them, once', async () => {
+    vi.stubGlobal('FileReader', class {
+      result = '';
+      onload = () => {};
+      async readAsDataURL(blob: Blob) {
+        this.result = `data:${blob.type};base64,${btoa(await blob.text())}`;
+        this.onload();
+      }
+    });
+    files.set(A, svg('<svg/>'));
+    const images = new EngineImages();
+    const [first, second, missing, own] = Array.from({ length: 4 }, () => ({ src: '' }) as HTMLImageElement);
+    images.show(first, A);
+    images.show(second, A);
+    images.show(missing, B);
+    images.show(own, 'icons/solid.png');
+    await vi.waitFor(() => expect([first.src, second.src, missing.src]).toEqual([...Array(2).fill(`data:image/svg+xml;base64,${btoa('<svg/>')}`), 'data:,']));
+    expect(own.src).toBe('icons/solid.png');
+    expect(asked).toEqual([A, B]);
+    setEngineTransport(http);
+    images.show(first, A);
+    expect(first.src).toBe(A);
+  });
+
   it('are shown by their URL where a server answers it, and nothing is read ahead', async () => {
     setEngineTransport(http);
     const images = new EngineImages();

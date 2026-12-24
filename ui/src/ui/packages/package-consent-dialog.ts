@@ -1,4 +1,5 @@
 import type { PackageInspection, PackageInstallOutcome, PackageResult, PackagesClient, PackageTarget } from '../../api';
+import { engineImages } from '../../engine-transport/engine-images';
 import { ICON_ALERT_TRIANGLE, ICON_CLOSE } from '../icons';
 import { DEFAULT_ICON_SRC } from '../object-icons';
 import { PackageText } from './packages-state';
@@ -319,11 +320,11 @@ export class PackageConsentDialog {
     const icon = document.createElement('img');
     icon.className = 'w-4 h-4 object-contain shrink-0';
     icon.alt = '';
-    icon.src = feature.meta?.icon ? this.client.inspectedIconUrl(this.inspection!.token, feature.id) : DEFAULT_ICON_SRC;
     // A missing or broken icon falls back to the generic one, once.
     icon.addEventListener('error', () => {
       icon.src = DEFAULT_ICON_SRC;
     }, { once: true });
+    engineImages.show(icon, feature.meta?.icon ? this.client.inspectedIconUrl(this.inspection!.token, feature.id) : DEFAULT_ICON_SRC);
     const label = document.createElement('span');
     label.className = 'truncate';
     label.textContent = feature.meta?.label ?? feature.exportName;

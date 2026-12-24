@@ -8,6 +8,9 @@ type Picture = { objectUrl: string; bytes: Uint8Array };
 /** How every URL of the engine starts, but for the page's own files: icons it is served with, `data:` pictures. */
 const ENGINE_URL = /^\/?api\//;
 
+/** How many of the pictures shown one by one are kept to be shown again. */
+const SHOWN_KEPT = 64;
+
 /**
  * The pictures the engine has for an `<img>`: a custom feature's icon and
  * its options' images, a package's workspace icons.
@@ -17,7 +20,9 @@ const ENGINE_URL = /^\/?api\//;
  * {@link srcOf} for what to put there. Behind a server that is the URL. With
  * none, nothing answers a URL, so what lists the pictures (the feature
  * catalog, the workspace catalog) {@link load}s them first, over the
- * transport, and the source is an object URL of what was loaded.
+ * transport, and the source is an object URL of what was loaded. Where no
+ * list names a picture beforehand (what the hub has), {@link show} loads it
+ * for the one `<img>`.
  */
 export class EngineImages {
   private readonly pictures = new Map<string, Picture>();
@@ -25,6 +30,8 @@ export class EngineImages {
   private readonly lists = new Map<string, Set<string>>();
   /** Each list's newest load: an older one waits for it and leaves the pictures to it. */
   private readonly loads = new Map<string, Promise<void>>();
+  /** The pictures shown one by one, as `data:` URLs: the oldest first, and nothing to let go of but the text. */
+  private readonly shown = new Map<string, Promise<string>>();
 
   /**
    * The `src` that shows the picture at `url`; a URL that is no route of the
@@ -39,6 +46,40 @@ export class EngineImages {
     const picture = this.pictures.get(EngineImages.keyOf(url));
     // The URL goes along as the fragment, which has no part in what an object URL shows: see `urlOf`.
     return picture ? `${picture.objectUrl}#${url}` : 'data:,';
+  }
+
+  /** Shows the picture at `url` in `img`, whose `error` tells of one that cannot be had, as it does of any. */
+  show(img: HTMLImageElement, url: string): void {
+    if (engineTransport().servesUrls || !ENGINE_URL.test(url)) {
+      img.src = url;
+      return;
+    }
+    let picture = this.shown.get(url);
+    if (!picture) {
+      picture = EngineImages.dataUrlOf(url);
+      this.shown.set(url, picture);
+      if (this.shown.size > SHOWN_KEPT) {
+        this.shown.delete(this.shown.keys().next().value!);
+      }
+    }
+    picture.then((src) => { img.src = src; }, () => {
+      this.shown.delete(url);
+      img.src = 'data:,';
+    });
+  }
+
+  private static async dataUrlOf(url: string): Promise<string> {
+    const res = await engineFetch(url);
+    const blob = await res.blob();
+    if (!res.ok || !blob.type.startsWith('image/')) {
+      throw new Error(`There is no picture at ${url}.`);
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
   }
 
   /** The URL a source made by {@link srcOf} stands for. */

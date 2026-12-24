@@ -12,6 +12,6 @@
     "skipLibCheck": true,
     "esModuleInterop": true
   },
-  "include": ["*.ts", "start/engine-versions.ts", "worker/**/*.ts", "frames/**/*.ts", "service-worker/**/*.ts", "privacy/*.ts", "hosting/*.ts", "tests/**/*.ts", "../scripts/build-editor-types.ts", "../server/tests/fixtures/memory-table.ts"],
+  "include": ["*.ts", "start/engine-versions.ts", "worker/**/*.ts", "frames/**/*.ts", "service-worker/**/*.ts", "privacy/*.ts", "hosting/*.ts", "samples/*.ts", "tests/**/*.ts", "../scripts/build-editor-types.ts", "../server/tests/fixtures/memory-table.ts"],
   "references": [{ "path": "../lib" }, { "path": "../server" }]
 }

@@ -83,7 +83,7 @@ describe(`the site without a network in ${BROWSER}`, () => {
     await tab.web.ready();
     await tab.showCode();
     await tab.page.goto(site.url);
-    await tab.page.getByRole('region', { name: /projects/i }).waitFor();
+    await tab.page.getByRole('region', { name: 'Samples' }).waitFor();
     expect(await isIsolated(tab.page)).toBe(true);
     // A tab of its own, with nothing of the first one's in memory.
     await tab.page.close();
@@ -124,6 +124,23 @@ describe(`the site without a network in ${BROWSER}`, () => {
     await site.up();
   }, 180_000);
 
+  // Playwright's WebKit keeps no projects.
+  it.skipIf(BROWSER === 'webkit')('opens a sample nobody opened before', async () => {
+    context = await browser.newContext({ ...WebPage.CONTEXT, serviceWorkers: 'allow' });
+    const tab = await ProjectTab.open(context, site);
+    const open = async (title: string) => {
+      await tab.page.getByRole('region', { name: 'Samples' }).getByRole('button', { name: title }).click();
+      await tab.ready();
+    };
+    await open('Lantern');
+    await expect.poll(() => whole(tab.page), LONG).toEqual(['', CURRENT]);
+    await site.down();
+    await tab.page.goto(site.url);
+    await open('Toggle clamp');
+    expect(await tab.page.title()).toBe('Toggle clamp - FluidCAD');
+    await site.up();
+  }, 180_000);
+
   it('says so where nothing of it is there yet', async () => {
     await newContext();
     const page = await context.newPage();
@@ -133,7 +150,7 @@ describe(`the site without a network in ${BROWSER}`, () => {
     await page.goto(`${site.editor}?project=some`);
     await page.getByRole('heading', { name: /cannot be reached/ }).waitFor();
     await page.getByRole('link', { name: 'All projects' }).click();
-    await page.getByRole('region', { name: /projects/i }).waitFor();
+    await page.getByRole('region', { name: 'Samples' }).waitFor();
     await site.up();
   }, 120_000);
 
@@ -148,7 +165,7 @@ describe(`the site without a network in ${BROWSER}`, () => {
     const left = () => page.evaluate(async () => [(await navigator.serviceWorker.getRegistrations()).length, (await caches.keys()).length]);
     await expect.poll(left, LONG).toEqual([0, 0]);
     await page.reload();
-    await page.getByRole('region', { name: /projects/i }).waitFor();
+    await page.getByRole('region', { name: 'Samples' }).waitFor();
     expect(await page.evaluate(() => [navigator.serviceWorker.controller, crossOriginIsolated])).toEqual([null, true]);
   }, 120_000);
 });

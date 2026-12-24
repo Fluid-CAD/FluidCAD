@@ -127,6 +127,47 @@ describe('what the page offers', () => {
   });
 });
 
+describe('the samples', () => {
+  const all = [{ id: 'lantern', title: 'Lantern', description: 'A roof.', picture: 'samples/lantern.png' }];
+  const samples = () => ({ all, open: vi.fn(async (_id: string) => undefined) });
+  const section = (root: HTMLElement) => root.querySelector<HTMLElement>('[aria-label="Samples"]');
+  const hidden = (element: Element | null) => element!.closest('.hidden') !== null;
+
+  it('take the place of the empty list before the first project', async () => {
+    const offered = samples();
+    const { root } = await start({ samples: offered, list: async () => ({ projects: [] }) });
+    expect(hidden(section(root))).toBe(false);
+    expect(hidden(root.querySelector('[data-empty]'))).toBe(true);
+    expect(section(root)!.querySelector('img')!.getAttribute('src')).toBe('samples/lantern.png');
+    const card = section(root)!.querySelector<HTMLElement>('[role="button"]')!;
+    card.click();
+    card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(offered.open.mock.calls).toEqual([['lantern'], ['lantern']]);
+  });
+
+  it('wait, as the projects do, until it is known which there are', () => {
+    const root = document.createElement('div');
+    new StartScreen(root, fakeHost({ samples: samples() }).host);
+    expect(hidden(section(root))).toBe(true);
+    expect(hidden(root.querySelector('[data-project-grid]'))).toBe(true);
+  });
+
+  it('are below the projects there are', async () => {
+    const { root } = await start({ samples: samples() });
+    const grid = root.querySelector('[data-project-grid]')!;
+    expect(hidden(grid)).toBe(false);
+    expect(hidden(section(root))).toBe(false);
+    expect(grid.compareDocumentPosition(section(root)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('are not offered where there can be no projects, nor by a host that has none', async () => {
+    const { root } = await start({ samples: samples(), list: async () => ({ projects: [], unavailable: { title: 'No room', text: '' } }) });
+    expect(hidden(section(root))).toBe(true);
+    expect(hidden(root.querySelector('[data-empty]'))).toBe(false);
+    expect(section((await start({ list: async () => ({ projects: [] }) })).root)).toBeNull();
+  });
+});
+
 describe('a project the host keeps', () => {
   it('says where it is and when it was downloaded, and warns of work that was not', async () => {
     const { root } = await start();

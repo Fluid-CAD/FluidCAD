@@ -310,6 +310,17 @@ export type ProjectStorage = {
   delete(path: string): Promise<void>;
 };
 
+/** A model the host has for the user to look at and change. */
+export type ProjectSample = { id: string; title: string; description: string; /** Its picture's address. */ picture: string };
+
+/** The host's samples. */
+export interface ProjectSamples {
+  /** In the order they are shown. */
+  readonly all: readonly ProjectSample[];
+  /** Opens the user's own copy of the sample, made the first time. */
+  open(id: string): Promise<void>;
+}
+
 export interface StartScreenHost {
   /** The first call. A protocol mismatch makes the shell replace this page with its fallback. */
   hello(protocol: number): Promise<HelloReply>;
@@ -350,6 +361,8 @@ export interface StartScreenHost {
   readonly projectFiles?: ProjectFileOpener;
   /** Present where the host keeps projects itself. */
   readonly storage?: ProjectStorage;
+  /** Present where the host has models to start from. */
+  readonly samples?: ProjectSamples;
   /** At the foot of the page: what a launcher has in the menu of its app. */
   readonly links?: readonly { label: string; url: string }[];
   /** Called once, for a host that has no dialogs of its own: `ask` answers whether the user agreed. */
@@ -357,7 +370,7 @@ export interface StartScreenHost {
 }
 
 /** What only a host that is no launcher has. */
-type HostExtra = 'lacks' | 'projectFiles' | 'storage' | 'links' | 'onQuestion';
+type HostExtra = 'lacks' | 'projectFiles' | 'storage' | 'samples' | 'links' | 'onQuestion';
 
 /**
  * The desktop app's bridge as its preload exposes it: the host's calls, with

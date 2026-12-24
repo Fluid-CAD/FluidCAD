@@ -98,6 +98,7 @@
     "dev:ui": "vite --config ui/vite.config.ts",
     "typecheck": "tsc -b",
     "test": "vitest",
+    "pictures:samples": "tsx web/browser-tests/sample-pictures.ts",
     "test:web:chromium": "vitest run --config web/browser-tests/vitest.config.ts --mode chromium",
     "test:web:firefox": "vitest run --config web/browser-tests/vitest.config.ts --mode firefox",
     "test:web:webkit": "vitest run --config web/browser-tests/vitest.config.ts --mode webkit",

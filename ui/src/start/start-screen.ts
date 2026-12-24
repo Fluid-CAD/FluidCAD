@@ -11,6 +11,7 @@ import { PackageNameDialog } from './package-name-dialog';
 import { PROTOCOL_MISMATCH, problemText, Refusal } from './problem';
 import { ProjectFileDrop } from './project-file-drop';
 import { ProjectGrid } from './project-grid';
+import { SamplesPanel } from './samples-panel';
 import { StartTopBar } from './start-top-bar';
 import { StoredCopy } from './stored-copy';
 
@@ -31,8 +32,8 @@ const THEME_NAME = /^[\w-]+$/;
  * folder dialog follows; the browser's folder picker asks both at once.
  *
  * A host that is no launcher (the web app) may keep the projects itself, take
- * them as files, and lack what only a launcher can do; it says so, and the
- * page offers what there is.
+ * them as files, have samples to start from, and lack what only a launcher can
+ * do; it says so, and the page offers what there is.
  *
  * Everything it shows comes from the host and every action goes back to it;
  * the page keeps no state of its own beyond what is on screen. It re-reads the
@@ -44,6 +45,8 @@ export class StartScreen {
   private readonly problem: HTMLDivElement;
   private readonly notices: Notices;
   private readonly grid: ProjectGrid;
+  /** For a host that has some. */
+  private readonly samples: SamplesPanel | null;
   private readonly learn: LearnPanel;
   private readonly overlay: OpeningOverlay;
   private readonly engineDialog: EngineDialog;
@@ -138,11 +141,14 @@ export class StartScreen {
       },
       root,
     );
+    this.samples = host.samples ? new SamplesPanel(host.samples.all, ({ id }) => void this.act(() => host.samples!.open(id))) : null;
+    // Which of the two there is to see is known once the projects are.
+    this.grid.element.classList.toggle('hidden', this.samples !== null);
     this.learn = new LearnPanel((url) => void this.run(() => this.host.openLink(url)));
 
     const column = document.createElement('div');
     column.className = 'max-w-[1100px] mx-auto px-6 pt-6 pb-10';
-    column.append(this.problem, this.notices.element, this.grid.element, this.learn.element, ...(host.links ? [StartScreen.footer(host.links)] : []));
+    column.append(this.problem, this.notices.element, this.grid.element, ...(this.samples ? [this.samples.element] : []), this.learn.element, ...(host.links ? [StartScreen.footer(host.links)] : []));
     this.content = document.createElement('main');
     this.content.className = 'flex-1 min-h-0 overflow-y-auto';
     this.content.appendChild(column);
@@ -270,6 +276,10 @@ export class StartScreen {
         lacks: this.host.lacks,
         unavailable,
       });
+      // Before the first project the samples say more than an empty list does.
+      const onlySamples = this.samples !== null && projects.length === 0 && !unavailable;
+      this.grid.element.classList.toggle('hidden', onlySamples);
+      this.samples?.render({ shown: !unavailable, below: !onlySamples });
       if (this.host.storage) {
         this.topBar.setAvailable(!unavailable);
       }

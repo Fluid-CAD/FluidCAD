@@ -4,6 +4,7 @@ import { ProjectDrafts } from '../../server/src/project-store/project-drafts.ts'
 import { ProjectThumbnails } from '../../server/src/project-store/project-thumbnails.ts';
 import { StorageUnavailableError, StoredProjects } from '../../server/src/project-store/stored-projects.ts';
 import { StartScreen } from '../../ui/src/start/start-screen';
+import { SampleAddresses } from '../samples/catalog.ts';
 import { EarlyTheme } from './early-theme.ts';
 import { EngineVersions } from './engine-versions.ts';
 import { OfflineCopy } from './offline-copy.ts';
@@ -37,6 +38,13 @@ async function boot(): Promise<void> {
     drafts: new ProjectDrafts(),
     preferences: new AppPreferences(),
     versions: new EngineVersions(FLUIDCAD_VERSIONS),
+    sampleFiles: async (id) => {
+      const reply = await fetch(SampleAddresses.filesOf(id));
+      if (!reply.ok) {
+        throw new Error(`The site answered ${reply.status}.`);
+      }
+      return reply.json();
+    },
     pickFolder: () => showDirectoryPicker.call(window, { id: 'fluidcad-projects', mode: 'readwrite', startIn: 'documents' }),
     go: (address) => location.assign(new URL(address, location.href)),
     save: saveFile,

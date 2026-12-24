@@ -18,6 +18,7 @@ import {
   type OpeningStatus,
   type ProjectDialogs,
   type ProjectFileOpener,
+  type ProjectSamples,
   type ProjectStorage,
   type Question,
   type StartFeed,
@@ -27,9 +28,10 @@ import {
   type WindowState,
 } from '../../ui/src/start/host';
 import { Refusal } from '../../ui/src/start/problem';
+import { SAMPLES, SampleAddresses } from '../samples/catalog.ts';
 import { EngineVersions } from './engine-versions.ts';
 import { Persistence } from './persistence.ts';
-import { readConfigFile, scaffold, type ProjectConfigFile } from './project-config-file.ts';
+import { readConfigFile, sampleProject, scaffold, type ProjectConfigFile } from './project-config-file.ts';
 import { ProjectFolder } from './project-folder.ts';
 import { START_CHANNEL } from './start-channel.ts';
 import { UpgradeOffers } from './upgrade-offers.ts';
@@ -45,6 +47,8 @@ export interface WebStartParts {
   drafts: ProjectDrafts;
   preferences: AppPreferences;
   versions: EngineVersions;
+  /** The texts of a sample's files by path, from the site. */
+  sampleFiles(id: string): Promise<Record<string, string>>;
   /** Rejects with an `AbortError` when the user picks none. */
   pickFolder(): Promise<FileSystemDirectoryHandle>;
   /** Leaves the page for this address, relative to it. */
@@ -66,7 +70,7 @@ interface Openable {
 const THEMES = ['fluidcad-dark', 'fluidcad-light'];
 const NOT_PERSISTENT_NOTICE = 'browser-storage-not-persistent';
 const isText = (value: unknown): value is string => typeof value === 'string';
-const isPins = (value: unknown): value is Record<string, string> => typeof value === 'object' && value !== null && Object.values(value).every(isText);
+const isIds = (value: unknown): value is Record<string, string> => typeof value === 'object' && value !== null && Object.values(value).every(isText);
 
 /**
  * The web app's side of the start screen, with no server behind it: projects
@@ -86,6 +90,9 @@ export class WebStartHost implements StartScreenHost {
       await this.dropWhatWasKeptOf(id);
     }),
   };
+
+  /** Their copies are kept in the browser, so there are none where it keeps nothing. */
+  readonly samples?: ProjectSamples;
 
   readonly links = [
     { label: 'Documentation', url: 'https://fluidcad.io/docs/introduction/' },
@@ -111,6 +118,10 @@ export class WebStartHost implements StartScreenHost {
   constructor(private readonly parts: WebStartParts) {
     this.stored = parts.stored instanceof StoredProjects ? parts.stored : null;
     this.lacks = new Set<HostLack>(['engine-comparison', 'packages', 'closing', ...(parts.versions.all.length > 1 ? [] : ['engine-choice' as const])]);
+    this.samples = this.stored ? {
+      all: SAMPLES.map(({ id, title, description }) => ({ id, title, description, picture: SampleAddresses.pictureOf(id) })),
+      open: (id) => this.openSample(id),
+    } : undefined;
     this.persistence = new Persistence(parts.persistence, parts.preferences);
     this.dialogs = parts.folders
       ? { kind: 'native', open: () => this.pickAndOpen(), create: () => this.createInFolder() }
@@ -238,7 +249,7 @@ export class WebStartHost implements StartScreenHost {
   }
 
   private async seenPins(): Promise<Record<string, string>> {
-    return await this.parts.preferences.get('project-pins', isPins) ?? {};
+    return await this.parts.preferences.get('project-pins', isIds) ?? {};
   }
 
   private pictureOf(record: ThumbnailRecord | undefined): string | null {
@@ -459,6 +470,39 @@ export class WebStartHost implements StartScreenHost {
     const { id } = await this.worded(name, () => this.stored.create(name, contents));
     this.changed();
     await this.open(id);
+  }
+
+  /** Opens the copy the user has of the sample, and makes one when they have none, or deleted it. */
+  private async openSample(id: string): Promise<void> {
+    const { title, main } = SAMPLES.find((sample) => sample.id === id);
+    const { preferences, versions } = this.parts;
+    const { signal } = (this.opening = new AbortController());
+    this.show(title, { step: 'creating' });
+    try {
+      const copies = await preferences.get('sample-projects', isIds) ?? {};
+      let copy = (await this.stored.list()).find((record) => record.id === copies[id])?.id;
+      if (copy === undefined) {
+        const models = await this.parts.sampleFiles(id).catch((error) => {
+          throw Words.sampleNotLoaded(title, error);
+        });
+        if (signal.aborted) {
+          return;
+        }
+        copy = (await this.worded(title, () => this.stored.create(title, sampleProject(models, main, versions.latest)))).id;
+        await preferences.set('sample-projects', { ...copies, [id]: copy });
+        this.changed();
+      }
+      if (!signal.aborted) {
+        // The page is as before should the project not open: it is among the others.
+        this.tellState({ phase: 'home' });
+        await this.open(copy);
+      }
+    } catch (error) {
+      if (!signal.aborted) {
+        this.tellState({ phase: 'home' });
+        throw error;
+      }
+    }
   }
 
   private async scaffold(): Promise<ProjectContents> {

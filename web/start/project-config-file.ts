@@ -3,6 +3,9 @@ import { PROJECT_CONFIG_FILENAME, readProjectConfig, writeEnginePin } from '../.
 import { ProjectScaffold, type ScaffoldOptions } from '../../server/src/project-scaffold.ts';
 import type { ProjectContents } from '../../server/src/project-store/project-archive.ts';
 
+/** Which files the editor has open (`server/src/project-editor-state.ts`). */
+const EDITOR_STATE = '.fluidcad/editor-state.json';
+
 /** What the start page needs to know of a project before it is opened. */
 export interface ProjectConfigFile {
   /** The engine version it is pinned to, null without a pin. */
@@ -59,6 +62,17 @@ function isRecord(bytes: Uint8Array): boolean {
   } catch {
     return false;
   }
+}
+
+/** The files of a project that is a copy of a sample: the sample's own, with those every project has, open on `main`. */
+export function sampleProject(models: Record<string, string>, main: string, engineVersion: string): ProjectContents {
+  // Its sizes are millimetres, whatever the user makes their own projects in.
+  const { files, directories } = scaffold({ unit: null, engineVersion });
+  files.delete(ProjectScaffold.PART_FILE);
+  const texts = { ...models, [EDITOR_STATE]: JSON.stringify({ openTabs: [main], activeTab: main }) };
+  Object.entries(texts).forEach(([path, text]) => files.set(path, new TextEncoder().encode(text)));
+  directories.add(EDITOR_STATE.split('/')[0]);
+  return { files, directories };
 }
 
 /** The files of a new project, the ones `fluidcad init` writes. */

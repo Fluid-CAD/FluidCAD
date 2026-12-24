@@ -7,6 +7,7 @@
 //
 //   web/dist/                the start page, `web/start`
 //   web/dist/v<version>/     the editor and its engine, `web/page` and `web/worker`
+//   web/dist/samples/        the models the start page offers, `web/samples`
 //   web/dist/manifest.webmanifest   what it is installed as, `web/app`
 //   web/dist/versions.json   which versions there are, for the editors to know
 //   web/dist/service-worker.js   what has the site work without a network, `web/service-worker`
@@ -31,6 +32,7 @@ import { FrameBuild } from './frame-build.ts';
 import { PrivacyPage } from './privacy/privacy-page.ts';
 import { SiteHeaders } from './site-headers.ts';
 import { ServiceWorkerBuild } from './service-worker-build.ts';
+import { SampleFiles } from './samples/sample-files.ts';
 import { SERVICE_WORKER } from './service-worker/site-files.ts';
 import { EngineVersions } from './start/engine-versions.ts';
 
@@ -55,6 +57,7 @@ export class WebBuild {
       build: { outDir: site, emptyOutDir: false },
     });
     PrivacyPage.write(site);
+    SampleFiles.write(site);
     fs.cpSync(WebBuild.APP, site, { recursive: true });
     fs.writeFileSync(path.join(site, EngineVersions.FILE), JSON.stringify({ versions }));
     const folders = here.map(EngineVersions.folderOf);

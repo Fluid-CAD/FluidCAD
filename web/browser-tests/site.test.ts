@@ -32,7 +32,7 @@ describe(`the site in ${BROWSER}`, () => {
   it('goes from the editor to the start page when no project is asked for', async () => {
     web = await WebPage.open(browser, site.editor);
     await web.page.waitForURL(site.url);
-    await web.page.getByRole('region', { name: /projects/i }).waitFor();
+    await web.page.getByRole('region', { name: 'Samples' }).waitFor();
     expect(web.troubles).toEqual([]);
   });
 

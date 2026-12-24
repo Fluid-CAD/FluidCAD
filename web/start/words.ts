@@ -87,6 +87,10 @@ export class Words {
     return new Refusal(`“${name}” was made with FluidCAD ${pin}, and the newest version here is ${latest}. Open it with the desktop app, or here once this site is updated.`);
   }
 
+  static sampleNotLoaded(title: string, cause: unknown): Refusal {
+    return new Refusal(`“${title}” could not be loaded. Check your internet connection, then try again.`, { cause });
+  }
+
   static notMoved(name: string): Refusal {
     return new Refusal(`“${name}” stays with its version: its fluidcad.json could not be saved.`);
   }

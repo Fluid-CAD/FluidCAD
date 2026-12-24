@@ -55,6 +55,7 @@ class Tab {
       drafts: new ProjectDrafts(browser.drafts),
       preferences: new AppPreferences(browser.preferences),
       versions: new EngineVersions([LATEST]),
+      sampleFiles: async (id) => ({ 'main.assembly.js': `// ${id}` }),
       pickFolder: async () => {
         if (this.picks === null) {
           throw new DOMException('dismissed', 'AbortError');
@@ -139,6 +140,42 @@ describe.skipIf(!globalThis.navigator?.locks)('the start screen of the web app',
     it('makes it in the unit the user prefers', async () => {
       await new AppPreferences(browser.preferences).set('new-project-unit', 'in');
       expect(JSON.parse(stored((await tab.create('Lamp')).path)['fluidcad.json'])).toEqual({ engine: LATEST, unit: 'in' });
+    });
+
+    it('makes a copy of a sample to open on its model, and opens that one from then on', async () => {
+      await new AppPreferences(browser.preferences).set('new-project-unit', 'in');
+      await tab.host.samples.open('toggle-clamp');
+      const [copy, ...others] = await tab.projects();
+      expect(others).toEqual([]);
+      expect(copy).toMatchObject({ name: 'Toggle clamp', engine: LATEST });
+      expect(tab.went).toEqual([`v${LATEST}/?project=${copy.path}`]);
+      const files = stored(copy.path);
+      expect(Object.keys(files).sort()).toEqual(['.fluidcad/editor-state.json', '.gitignore', 'fluidcad.json', 'init.js', 'jsconfig.json', 'main.assembly.js']);
+      expect(files['main.assembly.js']).toBe('// toggle-clamp');
+      expect(JSON.parse(files['.fluidcad/editor-state.json'])).toEqual({ openTabs: ['main.assembly.js'], activeTab: 'main.assembly.js' });
+      // A model in millimetres stays one.
+      expect(JSON.parse(files['fluidcad.json'])).toEqual({ engine: LATEST });
+
+      await tab.host.storage.rename(copy.path, 'My clamp');
+      await new Tab(browser, { sampleFiles: () => Promise.reject(new Error('offline')) }).host.samples.open('toggle-clamp');
+      expect(await tab.projects()).toMatchObject([{ name: 'My clamp' }]);
+
+      await tab.host.storage.delete(copy.path);
+      await tab.host.samples.open('toggle-clamp');
+      expect(await tab.projects()).toMatchObject([{ name: 'Toggle clamp' }]);
+    });
+
+    it('says when a sample cannot be had, and makes nothing of one whose opening was cancelled', async () => {
+      const offline = new Tab(browser, { sampleFiles: () => Promise.reject(new TypeError('Failed to fetch')) });
+      await expect(offline.host.samples.open('lantern')).rejects.toThrow('“Lantern” could not be loaded. Check your internet connection, then try again.');
+      expect(offline.states.at(-1)).toBe('home');
+      const slow: Tab = new Tab(browser, { sampleFiles: async () => {
+        await slow.host.cancelOpen();
+        return {};
+      } });
+      await slow.host.samples.open('lantern');
+      expect(slow.went).toEqual([]);
+      expect(await tab.projects()).toEqual([]);
     });
 
     it('tells the other tabs, and which projects they have open', async () => {

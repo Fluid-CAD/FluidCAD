@@ -139,7 +139,10 @@ export class SiteCheck {
       const answer = await this.ask(address);
       const isRefused = answer.status >= 300 && answer.status < 500;
       this.expect(isRefused || answer.status === 200 && answer.headers['content-security-policy'] === policy, address, `is answered with ${answer.status} and the policy "${answer.headers['content-security-policy']}"`);
-      this.isolated(address, answer);
+      // What Cloudflare takes for no address at all it turns away itself, before our code.
+      if (answer.status !== 400) {
+        this.isolated(address, answer);
+      }
     });
   }
 

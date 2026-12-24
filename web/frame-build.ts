@@ -4,7 +4,7 @@ import path from 'path';
 import { build } from 'esbuild';
 import { HtmlDocuments } from '../server/src/html-view/html-document.ts';
 import { PrintDocuments } from '../server/src/html-view/print-views.ts';
-import type { HeaderRule } from './site-headers.ts';
+import type { SiteHeaderRule } from './site-headers.ts';
 
 /**
  * The documents that sandboxed frames start as, `frames/` of the site: the
@@ -40,7 +40,7 @@ export class FrameBuild {
   ].join(' ');
 
   /** What they are served with. The site's rule for every file adds `nosniff` and the isolation the app's page needs of its frames. */
-  static readonly RULES: readonly HeaderRule[] = [
+  static readonly RULES: readonly SiteHeaderRule[] = [
     {
       path: `/${FrameBuild.FOLDER}/${FrameBuild.PAGE}`,
       why: 'A page of a package or of a project: an origin of its own, no connections, and no files but those it was handed.',

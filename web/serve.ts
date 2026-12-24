@@ -13,13 +13,9 @@ import type { AddressInfo } from 'net';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { parseArgs } from 'util';
+import { contentTypeOf } from './content-types.ts';
+import { HeaderRules } from './header-rules.ts';
 import { SiteHeaders } from './site-headers.ts';
-
-const TYPES: Record<string, string> = {
-  '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.ico': 'image/x-icon', '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ttf': 'font/ttf',
-  '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2',
-};
 
 export class SiteServer {
   /** Serves `site` at `base` on this machine alone; port 0 takes any that is free, and `hub` puts another hub in the usual one's place. */
@@ -53,7 +49,7 @@ export class SiteServer {
     const file = isFolder ? path.join(asked, 'index.html') : asked;
     // Named in the page and in its policy, both as they were built.
     const toHub = (text: string) => text.replaceAll(SiteHeaders.HUB, hub);
-    const headers = SiteHeaders.of(SiteHeaders.parse(toHub(fs.readFileSync(path.join(site, SiteHeaders.FILE), 'utf8'))), pathname);
+    const headers = HeaderRules.of(HeaderRules.parse(toHub(fs.readFileSync(path.join(site, SiteHeaders.FILE), 'utf8'))), pathname);
     if (!file.startsWith(site + path.sep) || path.basename(file) === SiteHeaders.FILE || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
       res.writeHead(404, headers).end();
       return;
@@ -61,7 +57,7 @@ export class SiteServer {
     const built = fs.readFileSync(file);
     const content = path.extname(file) === '.html' ? Buffer.from(toHub(built.toString())) : built;
     res.writeHead(200, {
-      'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'Content-Length': content.length, 'Cache-Control': 'no-cache', ...headers,
+      'Content-Type': contentTypeOf(file), 'Content-Length': content.length, 'Cache-Control': SiteHeaders.LOOKED_FOR_ANEW, ...headers,
     });
     res.end(content);
   }

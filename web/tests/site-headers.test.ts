@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HtmlDocuments } from '../../server/src/html-view/html-document.ts';
+import { HeaderRules } from '../header-rules.ts';
 import { SiteHeaders } from '../site-headers.ts';
 
 const VERSIONS = ['v0.2.0', 'v0.3.0'];
@@ -11,8 +12,8 @@ const FILES = [
 
 describe('the headers of the site', () => {
   const text = SiteHeaders.file('/', Object.fromEntries(VERSIONS.map((folder) => [folder, SiteHeaders.text(SiteHeaders.VERSION)])));
-  const rules = SiteHeaders.parse(text);
-  const of = (path: string) => SiteHeaders.of(rules, path);
+  const rules = HeaderRules.parse(text);
+  const of = (path: string) => HeaderRules.of(rules, path);
 
   it('isolate every file, without which the kernel has no threads', () => {
     for (const file of FILES) {
@@ -67,7 +68,7 @@ describe('the headers of the site', () => {
 
   it('are never named twice for one file: hosts join such a pair, or take either', () => {
     for (const file of FILES) {
-      const names = rules.filter(({ path }) => SiteHeaders.matches(path, file)).flatMap(({ headers }) => Object.keys(headers));
+      const names = rules.filter(({ path }) => HeaderRules.matches(path, file)).flatMap(({ headers }) => Object.keys(headers));
       expect(new Set(names).size).toBe(names.length);
     }
   });
@@ -77,7 +78,7 @@ describe('the headers of the site', () => {
   });
 
   it('are written for a static host under the path it serves the site at', () => {
-    const at = SiteHeaders.parse(SiteHeaders.file('/app/', { 'v0.3.0': SiteHeaders.text(SiteHeaders.VERSION) }));
+    const at = HeaderRules.parse(SiteHeaders.file('/app/', { 'v0.3.0': SiteHeaders.text(SiteHeaders.VERSION) }));
     expect(at.map(({ path }) => path)).toEqual([
       ...SiteHeaders.SITE.map(({ path }) => `/app${path}`),
       ...SiteHeaders.VERSION.map(({ path }) => `/app/v0.3.0${path}`),

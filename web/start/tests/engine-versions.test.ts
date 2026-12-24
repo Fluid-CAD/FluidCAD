@@ -36,6 +36,12 @@ describe('the version a project opens with', () => {
     vi.unstubAllGlobals();
   });
 
+  it('is named to a command in a list, which has nothing else in it', () => {
+    expect(EngineVersions.named('0.3.0, 0.10.0-beta.1')).toEqual(['0.3.0', '0.10.0-beta.1']);
+    expect(EngineVersions.named('')).toEqual([]);
+    expect(() => EngineVersions.named('0.3.0,v0.4.0')).toThrow('"v0.4.0" is no version.');
+  });
+
   it('has an address of its own', () => {
     expect(EngineVersions.addressOf('0.3.0', 'a-b')).toBe('v0.3.0/?project=a-b');
   });

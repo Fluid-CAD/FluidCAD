@@ -1,10 +1,12 @@
 import { createHash } from 'crypto';
 import { HubConfig } from '../server/src/hub/hub-config.ts';
 import { FrameBuild } from './frame-build.ts';
-import { SERVICE_WORKER } from './service-worker/site-files.ts';
+import type { HeaderRule } from './header-rules.ts';
+import { SERVICE_WORKER, SITE_FILES } from './service-worker/site-files.ts';
+import { EngineVersions } from './start/engine-versions.ts';
 
-/** The headers of one path of the site, `*` at its end standing for anything. */
-export type HeaderRule = { path: string; why: string; headers: Record<string, string> };
+/** A rule of the site's, with the reason for it, which goes into the file. */
+export type SiteHeaderRule = HeaderRule & { why: string };
 
 /**
  * The headers the site must be served with, for every server of it: the one
@@ -28,13 +30,16 @@ export class SiteHeaders {
   /** The one script the editor has in its markup: what an icon does when its picture is missing (`ICON_IMG_FALLBACK` in `ui/src/ui/object-icons.ts`). */
   static readonly ICON_FALLBACK = `this.onerror=null;this.src='icons/solid.png'`;
 
+  /** A browser may keep it, and asks each time whether it is still so. What no rule names is served with this too. */
+  static readonly LOOKED_FOR_ANEW = 'no-cache';
+
   private static readonly FOR_GOOD = {
     why: 'Named by their content: they never change.',
     headers: { 'Cache-Control': 'public, max-age=31536000, immutable' },
   };
 
   /** Of the start page, and of everything at once. */
-  static readonly SITE: readonly HeaderRule[] = [
+  static readonly SITE: readonly SiteHeaderRule[] = [
     {
       path: '/*',
       why: 'Memory shared between threads, which the kernel needs, is only for a page that lets nothing in from elsewhere.',
@@ -49,18 +54,23 @@ export class SiteHeaders {
     ...['/', '/index.html'].map((path) => ({
       path,
       why: 'The start page runs its own code only and asks no other site for anything.',
-      headers: { 'Content-Security-Policy': SiteHeaders.policy(SiteHeaders.PAGE) },
+      headers: { 'Content-Security-Policy': SiteHeaders.policy(SiteHeaders.PAGE), 'Cache-Control': SiteHeaders.LOOKED_FOR_ANEW },
+    })),
+    ...[EngineVersions.FILE, SITE_FILES].map((file) => ({
+      path: `/${file}`,
+      why: 'What a release changes is looked for anew each time.',
+      headers: { 'Cache-Control': SiteHeaders.LOOKED_FOR_ANEW },
     })),
     {
       path: `/${SERVICE_WORKER}`,
       why: 'The service worker asks this site alone, and is looked for anew at every visit: a bad one is replaced by the next.',
-      headers: { 'Content-Security-Policy': `default-src 'none'; connect-src 'self'`, 'Cache-Control': 'no-cache' },
+      headers: { 'Content-Security-Policy': `default-src 'none'; connect-src 'self'`, 'Cache-Control': SiteHeaders.LOOKED_FOR_ANEW },
     },
     { path: '/assets/*', ...SiteHeaders.FOR_GOOD },
   ];
 
   /** Of one version of the editor, by path in its folder. */
-  static readonly VERSION: readonly HeaderRule[] = [
+  static readonly VERSION: readonly SiteHeaderRule[] = [
     ...['/', '/index.html'].map((path) => ({
       path,
       why: 'The page runs its own code only, and asks no other site for anything but the hub for packages. Monaco and the page write styles in place.',
@@ -94,7 +104,7 @@ export class SiteHeaders {
   }
 
   /** `rules` as a static host reads them. */
-  static text(rules: readonly HeaderRule[]): string {
+  static text(rules: readonly SiteHeaderRule[]): string {
     return rules.map(({ path, why, headers }) =>
       [`# ${why}`, path, ...Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`), ''].join('\n')).join('\n');
   }
@@ -114,29 +124,5 @@ export class SiteHeaders {
 
   private static under(folder: string, text: string): string {
     return text.replace(/^\//gm, `${folder}/`);
-  }
-
-  /** The rules of a `_headers` file. */
-  static parse(text: string): Omit<HeaderRule, 'why'>[] {
-    const rules: Omit<HeaderRule, 'why'>[] = [];
-    for (const line of text.split('\n')) {
-      const header = /^\s+([^:]+): (.*)$/.exec(line);
-      if (header) {
-        rules.at(-1)!.headers[header[1]] = header[2];
-      } else if (line.startsWith('/')) {
-        rules.push({ path: line, headers: {} });
-      }
-    }
-    return rules;
-  }
-
-  /** What `rules` say of the file at `path`, which begins with a slash. */
-  static of(rules: readonly Omit<HeaderRule, 'why'>[], path: string): Record<string, string> {
-    const matching = rules.filter((rule) => SiteHeaders.matches(rule.path, path));
-    return Object.assign({}, ...matching.map(({ headers }) => headers));
-  }
-
-  static matches(pattern: string, path: string): boolean {
-    return pattern.endsWith('*') ? path.startsWith(pattern.slice(0, -1)) : path === pattern;
   }
 }

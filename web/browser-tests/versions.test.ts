@@ -21,7 +21,7 @@ describe.skipIf(BROWSER === 'webkit')(`the versions of the site in ${BROWSER}`, 
 
   beforeAll(async () => {
     [site, browser] = await Promise.all([SiteCopy.start(), openBrowser()]);
-    site.release(NEXT, [CURRENT, NEXT]);
+    await site.release(NEXT, [CURRENT, NEXT]);
   });
 
   afterAll(async () => {

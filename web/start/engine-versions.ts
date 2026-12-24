@@ -68,6 +68,16 @@ export class EngineVersions {
     return version === undefined ? { kind: 'too-new' } : { kind: 'move', version };
   }
 
+  /** The versions in a list like `0.3.0,0.4.0`, as a command is given it. Throws at what is none. */
+  static named(list: string): string[] {
+    const versions = list.split(',').map((version) => version.trim()).filter((version) => version !== '');
+    const wrong = versions.find((version) => Semver.parse(version) === null);
+    if (wrong !== undefined) {
+      throw new Error(`"${wrong}" is no version.`);
+    }
+    return versions;
+  }
+
   /** The folder `version` is in, beside the start page. */
   static folderOf(version: string): string {
     return `v${version}`;

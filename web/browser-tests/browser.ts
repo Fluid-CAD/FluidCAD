@@ -3,6 +3,7 @@ import { chromium, firefox, webkit, type Browser } from 'playwright';
 import { EngineBuild } from '../engine-build.ts';
 import { SiteServer } from '../serve.ts';
 import { EngineVersions } from '../start/engine-versions.ts';
+import { HostedSite } from './hosted-site.ts';
 
 export type BrowserName = 'chromium' | 'firefox' | 'webkit';
 export const BROWSER = process.env.BROWSER as BrowserName;
@@ -27,7 +28,22 @@ export interface Site {
   close(): Promise<void>;
 }
 
+/** A folder with a built site, served. What `add` and `refresh` do, a server that reads the folder does without being told. */
+export interface ServedSite {
+  url: string;
+  /** Has a version served that is new in the folder. */
+  add?(version: string): Promise<void>;
+  /** Has the start page served as it is in the folder now. */
+  refresh?(): void;
+  close(): Promise<void>;
+}
+
+/** Served by `web/serve.ts`, or with `SITE_HOST=cloudflare` by what would serve it there (`web/hosting`). */
+export function startSite(folder: string, hub: string): Promise<ServedSite> {
+  return process.env.SITE_HOST === 'cloudflare' ? HostedSite.start(folder, hub) : SiteServer.start({ site: folder, hub });
+}
+
 export async function serveSite(hub = NO_HUB): Promise<Site> {
-  const { url, close } = await SiteServer.start({ site: path.join(import.meta.dirname, '../dist'), hub });
+  const { url, close } = await startSite(path.join(import.meta.dirname, '../dist'), hub);
   return { url, editor: `${url}${EngineVersions.folderOf(EngineBuild.version)}/`, hub, close };
 }

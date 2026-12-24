@@ -3,6 +3,7 @@
 //   npm run build:web                       into web/dist
 //   npm run build:web -- --base=/app/       for a host that serves it there
 //   npm run build:web -- --no-service-worker   takes the service worker away from who has it
+//   npm run build:web -- --released=0.3.0,0.4.0   of these versions and this one, not of those that are here
 //
 //   web/dist/                the start page, `web/start`
 //   web/dist/v<version>/     the editor and its engine, `web/page` and `web/worker`
@@ -13,10 +14,11 @@
 //
 // A project stays with the version it was made with, so the versions released
 // before stay too: a `v<version>/` that is there already is left as it is, and
-// the start page is built to know of it. The files are the same whatever the
-// path: only `_headers`, which names the paths in full, is written for
-// `--base`. The script builds `lib` and `server` first: the engine and the
-// editor's types are made of their output.
+// the start page is built to know of it. Where the host has them, `--released`
+// names them instead (`web/hosting/publish.ts` does). The files are the same
+// whatever the path: only `_headers`, which names the paths in full, is
+// written for `--base`. The script builds `lib` and `server` first: the engine
+// and the editor's types are made of their output.
 
 import fs from 'fs';
 import path from 'path';
@@ -42,11 +44,13 @@ export class WebBuild {
   /** What a browser needs to install the site as an app. */
   private static readonly APP = path.join(import.meta.dirname, 'app');
 
-  static async run({ base, hasServiceWorker }: { base: string; hasServiceWorker: boolean }): Promise<void> {
+  /** @param released The versions the site has beside this one where it is served; null for those that are here. */
+  static async run({ base, hasServiceWorker, released }: { base: string; hasServiceWorker: boolean; released: string[] | null }): Promise<void> {
     const site = WebBuild.OUTPUT;
     WebBuild.clear(site, EngineBuild.version);
     await WebBuild.writeEditor(path.join(site, EngineVersions.folderOf(EngineBuild.version)));
-    const versions = WebBuild.versionsIn(site);
+    const here = WebBuild.versionsIn(site);
+    const versions = released === null ? here : [...new Set([...released, EngineBuild.version])];
     const packages = new ThirdPartyPackages();
     await build({
       ...WebBuild.noting(packages),
@@ -55,12 +59,12 @@ export class WebBuild {
       build: { outDir: site, emptyOutDir: false },
     });
     const licensed = versions.map((version) => ({ version, folder: EngineVersions.folderOf(version) }))
-      .filter(({ folder }) => fs.existsSync(path.join(site, folder, LicencesPage.NAME)));
+      .filter(({ version, folder }) => !here.includes(version) || fs.existsSync(path.join(site, folder, LicencesPage.NAME)));
     LicencesPage.writeForSite(site, licensed, packages.all);
     PrivacyPage.write(site);
     fs.cpSync(WebBuild.APP, site, { recursive: true });
     fs.writeFileSync(path.join(site, EngineVersions.FILE), JSON.stringify({ versions }));
-    const folders = versions.map(EngineVersions.folderOf);
+    const folders = here.map(EngineVersions.folderOf);
     await ServiceWorkerBuild.write(site, !hasServiceWorker);
     ServiceWorkerBuild.list(site, [SERVICE_WORKER, ...folders.map((folder) => `${folder}/`)]);
     const headers = folders.map((folder) => [folder, fs.readFileSync(path.join(site, folder, SiteHeaders.VERSION_FILE), 'utf8')]);
@@ -132,12 +136,14 @@ export class WebBuild {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { values } = parseArgs({
-    options: { base: { type: 'string', default: '/' }, 'service-worker': { type: 'boolean', default: true } },
+    options: { base: { type: 'string', default: '/' }, 'service-worker': { type: 'boolean', default: true }, released: { type: 'string' } },
     allowNegative: true,
   });
-  await WebBuild.run({ base: values.base, hasServiceWorker: values['service-worker'] });
+  const released = values.released === undefined ? null : EngineVersions.named(values.released);
+  await WebBuild.run({ base: values.base, hasServiceWorker: values['service-worker'], released });
+  const { versions } = JSON.parse(fs.readFileSync(path.join(WebBuild.OUTPUT, EngineVersions.FILE), 'utf8')) as { versions: string[] };
   const files = WebBuild.files();
   const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
-  console.log(`web/dist: ${files.length} files, ${megabytes(files.reduce((sum, { bytes }) => sum + bytes, 0))}; versions ${WebBuild.versionsIn(WebBuild.OUTPUT).join(', ')}`);
+  console.log(`web/dist: ${files.length} files, ${megabytes(files.reduce((sum, { bytes }) => sum + bytes, 0))}; versions ${versions.join(', ')}`);
   files.slice(0, 8).forEach((file) => console.log(`  ${megabytes(file.bytes).padStart(8)}  ${file.path}`));
 }

@@ -1,0 +1,11 @@
+# The Cloudflare Pages project of the browser version, https://web.fluidcad.io.
+# See README.md. The start page and the site's code (site-worker.ts) are
+# deployed from out/pages, which `npm run publish:web` writes; the versions
+# are in the bucket.
+name = "fluidcad-web"
+compatibility_date = "2026-08-01"
+pages_build_output_dir = "out/pages"
+
+[[r2_buckets]]
+binding = "VERSIONS"
+bucket_name = "fluidcad-web-versions"

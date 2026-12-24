@@ -4,12 +4,11 @@ import type { AddressInfo, Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { EngineBuild } from '../engine-build.ts';
-import { SiteServer } from '../serve.ts';
 import { ServiceWorkerBuild } from '../service-worker-build.ts';
 import { SERVICE_WORKER } from '../service-worker/site-files.ts';
 import { SiteHeaders } from '../site-headers.ts';
 import { EngineVersions } from '../start/engine-versions.ts';
-import { NO_HUB, type Site } from './browser.ts';
+import { NO_HUB, startSite, type ServedSite, type Site } from './browser.ts';
 
 const BUILT = path.join(import.meta.dirname, '../dist');
 
@@ -33,12 +32,12 @@ export class SiteCopy implements Site {
   /** How often the start page was made anew. */
   private starts = 0;
 
-  private constructor(private readonly folder: string, private readonly behind: { url: string; close(): Promise<void> }) {}
+  private constructor(private readonly folder: string, private readonly behind: ServedSite) {}
 
   static async start(): Promise<SiteCopy> {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-site-'));
     fs.cpSync(BUILT, folder, { recursive: true });
-    const site = new SiteCopy(folder, await SiteServer.start({ site: folder, hub: NO_HUB }));
+    const site = new SiteCopy(folder, await startSite(folder, NO_HUB));
     await site.up();
     return site;
   }
@@ -86,13 +85,14 @@ export class SiteCopy implements Site {
    * The version just built once more, as `version`: the name is all that
    * differs. The start page knows of `versions` from then on.
    */
-  release(version: string, versions: string[]): void {
+  async release(version: string, versions: string[]): Promise<void> {
     const from = path.join(this.folder, EngineVersions.folderOf(EngineBuild.version));
     const to = path.join(this.folder, EngineVersions.folderOf(version));
     if (!fs.existsSync(to)) {
       fs.cpSync(from, to, { recursive: true });
       this.rewrite(to, (text) => text.replaceAll(`"${EngineBuild.version}"`, `"${version}"`).replaceAll(`\`${EngineBuild.version}\``, `\`${version}\``));
       ServiceWorkerBuild.list(to, [SiteHeaders.VERSION_FILE]);
+      await this.behind.add?.(version);
     }
     this.know(versions);
   }
@@ -106,11 +106,13 @@ export class SiteCopy implements Site {
     fs.writeFileSync(path.join(this.folder, SiteHeaders.FILE), SiteHeaders.file('/', Object.fromEntries(folders.map((folder) => [folder, rules]))));
     const all = fs.readdirSync(this.folder).filter((name) => EngineVersions.versionOf(name) !== null);
     ServiceWorkerBuild.list(this.folder, [SERVICE_WORKER, SiteHeaders.FILE, ...all.map((folder) => `${folder}/`)]);
+    this.behind.refresh?.();
   }
 
   /** As a build with `--no-service-worker` leaves the site. */
   async switchOff(): Promise<void> {
     await ServiceWorkerBuild.write(this.folder, true);
+    this.behind.refresh?.();
   }
 
   /** Its code has another name when it is other code, as from a build: a browser asks for the same one no second time. */
@@ -136,15 +138,23 @@ export class SiteCopy implements Site {
     }
   }
 
+  /** Hands the request on as it is, and the answer back as it came, compressed or not. */
   private async pass(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
-    const answer = await fetch(new URL(req.url!, this.behind.url), { redirect: 'manual' });
-    const body = Buffer.from(await answer.arrayBuffer());
+    const behind = new URL(this.behind.url);
+    const answer = await new Promise<http.IncomingMessage>((resolve, reject) => {
+      http.request({ hostname: '127.0.0.1', port: behind.port, path: req.url, method: req.method, headers: { ...req.headers, host: behind.host } }, resolve).on('error', reject).end();
+    });
+    const chunks: Buffer[] = [];
+    for await (const chunk of answer) {
+      chunks.push(chunk as Buffer);
+    }
+    const body = Buffer.concat(chunks);
     const { pathname } = new URL(req.url!, this.url);
-    const headers = Object.fromEntries(answer.headers);
+    const { 'transfer-encoding': _, connection: __, ...headers } = answer.headers;
     if (headers.location) {
       headers.location = headers.location.replace(this.behind.url, this.url);
     }
-    res.writeHead(answer.status, { ...headers, 'content-length': body.length });
+    res.writeHead(answer.statusCode!, answer.statusCode === 304 ? headers : { ...headers, 'content-length': body.length });
     if (this.breaks(pathname)) {
       res.write(body.subarray(0, body.length / 2), () => res.destroy());
       return;

@@ -6,6 +6,7 @@ import { dispatch } from '../../src/http/dispatch.ts';
 import { createFilesRouter } from '../../src/routes/files.ts';
 import { ProjectFiles } from '../../src/files/project-files.ts';
 import { readProjectConfig, writeProjectUnit } from '../../src/project-config.ts';
+import { ProjectScaffold } from '../../src/project-scaffold.ts';
 import { ProjectUiStateStore } from '../../src/routes/project-state.ts';
 
 // A browser build has no disk: the routes and the project's own files must
@@ -49,6 +50,11 @@ describe('a project in memory', () => {
     expect(files.readText(`${PROJECT}/new/a.js`)).toBe('a');
     expect((await call('POST', '/files/create', { path: 'new/a.js', content: 'b' })).status).toBe(409);
     expect((await call('POST', '/files/create', { path: 'new/a.js', content: 'b', ifExists: 'unique' })).body.path).toBe('new/a-2.js');
+    // The project's own `init.js` starts with the engine, one in a folder is any file.
+    for (const [name, text] of [['init.js', ProjectScaffold.INIT_JS], ['new/init.js', '']]) {
+      expect((await call('POST', '/files/create', { path: name })).status).toBe(200);
+      expect(files.readText(`${PROJECT}/${name}`)).toBe(text);
+    }
 
     const renamed = await call('POST', '/files/rename', { path: 'parts/size.js', newPath: 'sizes.js', updateImports: true });
     expect(renamed.status).toBe(200);

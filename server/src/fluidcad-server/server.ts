@@ -61,6 +61,7 @@ import { MeasureEntityResolver, type MeasureEntity } from '../measure-entities.t
 import type { CompileError, PackageProblem } from '../ws-protocol.ts';
 import { PROJECT_CONFIG_FILENAME, readProjectConfig, writeProjectMaterials, type LengthUnit, type ProjectMaterial, type ProjectMaterials } from '../project-config.ts';
 import { MaterialCatalog } from '../material-catalog.ts';
+import { serverPlatform } from '../platform/index.ts';
 import { loadPreferencesSync } from '../preferences.ts';
 import { PartPropertiesAggregator, type PartProperties } from './part-properties.ts';
 import { RenderInputs, type RenderFingerprint } from '../render-inputs.ts';
@@ -443,7 +444,10 @@ export class FluidCadServer {
       // see `describeMissingEngine`.
       this.initDiagnostic =
         'This project has no init.js, so there is no engine to build the model with. '
-        + `Run \`npx fluidcad init\` in ${projectPath}, then reload.`;
+        + (serverPlatform.hasCommandLine
+          ? `Run \`npx fluidcad init\` in ${projectPath}, then reload.`
+          // The editor creates an `init.js` with what belongs in it (`routes/files.ts`).
+          : 'In the project menu, choose “New or open file…” and create init.js, then choose “Restart engine”.');
       return;
     }
 

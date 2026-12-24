@@ -67,6 +67,26 @@ describe(`around the project in ${BROWSER}`, () => {
     expect(web!.troubles).toEqual([]);
   });
 
+  it('says how to give a project its engine, which works', async () => {
+    const { 'init.js': _, ...files } = PLATE;
+    web = await (await WebPage.open(browser, site.editor, { name: 'plate', files })).ready();
+    const { page } = web;
+    const reason = page.getByText('This project has no init.js').filter({ visible: true }).first();
+    await reason.waitFor();
+    expect(await reason.textContent()).not.toContain('npx');
+    await openMenu(page);
+    await page.getByRole('button', { name: 'New or open file…' }).click();
+    await page.getByPlaceholder('Open or create a file…').fill('init.js');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await web!.ask('GET', 'api/files/read?path=init.js')).status, POLL).toBe(200);
+
+    const from = await web.told();
+    await openMenu(page);
+    await page.getByRole('button', { name: 'Restart engine' }).click();
+    await expect.poll(async () => (await web!.messages(from)).some(({ type, compileError, result }) => type === 'scene-rendered' && !compileError && result.length > 0), { timeout: 30_000 }).toBe(true);
+    await reason.waitFor({ state: 'hidden' });
+  });
+
   it('opens the privacy notice from the menu', async () => {
     const page = await openPlate();
     await openMenu(page);
@@ -136,6 +156,7 @@ describe(`around the project in ${BROWSER}`, () => {
     const [opened] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: 'Privacy', exact: true }).click()]);
     await opened.getByText('No telemetry').first().waitFor();
     await opened.close();
+    expect(await page.getByRole('link', { name: 'OpenCascade source' }).getAttribute('href')).toBe('https://github.com/Fluid-CAD/opencascade.js');
     const manifest = await page.evaluate(async () => {
       const { href } = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')!;
       const answer = await fetch(href);

@@ -36,6 +36,8 @@ export interface ServerPlatform {
    * (`FluidcadHome`).
    */
   homeDirectory(): string | null;
+  /** Whether the user can run the CLI on the project; if not, what is said to them names what the page has instead. */
+  hasCommandLine: boolean;
   /**
    * The folder that has the `data/` of the user's packages (`PackageData`),
    * where a host keeps that apart from a home directory it does not have.
@@ -83,6 +85,9 @@ function current(): ServerPlatform {
 export const serverPlatform: Readonly<ServerPlatform> = {
   env: (name) => current().env(name),
   homeDirectory: () => current().homeDirectory(),
+  get hasCommandLine() {
+    return current().hasCommandLine;
+  },
   get userDataDirectory() {
     return current().userDataDirectory;
   },

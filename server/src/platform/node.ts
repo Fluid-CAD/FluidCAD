@@ -81,6 +81,7 @@ class EnginePackage {
 export const nodeServerPlatform: ServerPlatform = {
   env: (name) => process.env[name],
   homeDirectory: () => os.homedir(),
+  hasCommandLine: true,
   preferences: new PreferencesFile(),
   get engineVersion() {
     return EnginePackage.version();

@@ -4,6 +4,8 @@ import os from 'os';
 import path from 'path';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
 import { LocalSceneHost } from '../src/host/local-scene-host.ts';
+import { installServerPlatform } from '../src/platform/index.ts';
+import { nodeServerPlatform } from '../src/platform/node.ts';
 
 // A project with no `init.js` has no engine, so every render path returns
 // null. That null used to reach the UI as *nothing at all* — no
@@ -30,6 +32,21 @@ describe('a project with no engine', () => {
       fs.writeFileSync(file, '// nothing to build\n');
       expect(await server.processFile(file)).toBeNull();
     } finally {
+      fs.rmSync(project, { recursive: true, force: true });
+    }
+  });
+
+  it('names no command where there is none to run', async () => {
+    installServerPlatform({ ...nodeServerPlatform, hasCommandLine: false });
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-no-init-'));
+    try {
+      const server = new FluidCadServer(new LocalSceneHost());
+      await server.init(project);
+      const reason = server.describeMissingEngine();
+      expect(reason).toContain('create init.js');
+      expect(reason).not.toMatch(/npx|fluidcad init/);
+    } finally {
+      installServerPlatform(nodeServerPlatform);
       fs.rmSync(project, { recursive: true, force: true });
     }
   });

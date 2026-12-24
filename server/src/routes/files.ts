@@ -10,6 +10,7 @@ import { resolveProjectFile, ProjectPathError, type ProjectFile } from '../files
 import { statOf } from '../files/stat-of.ts';
 import { applyImportUpdates, planImportUpdates } from '../files/import-rewriter.ts';
 import { PackageRoots } from '../packages/package-roots.ts';
+import { ProjectScaffold } from '../project-scaffold.ts';
 
 /**
  * File I/O for the in-page editor. With Monaco in the page there is no editor
@@ -295,8 +296,9 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
         const file = n === 1 ? requested : resolveWritableFile(projectPath, numberedSibling(requested.absPath, n));
         // A file created with no content still starts useful: a part file gets
         // an empty part() and an assembly file its assembly() wrapper, so what
-        // the tools emit lands inside the body.
-        const initial = content || newFileContent(file.relPath);
+        // the tools emit lands inside the body. The project's `init.js` gets
+        // the engine.
+        const initial = content || (file.relPath === ProjectScaffold.INIT_FILE ? ProjectScaffold.INIT_JS : newFileContent(file.relPath));
         try {
           // Made only if nothing is there, so no file is ever replaced, even one made meanwhile.
           platform.files.write(file.absPath, initial, { exclusive: true });

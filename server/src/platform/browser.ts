@@ -37,6 +37,7 @@ export function browserServerPlatform(build: BrowserServerBuild): ServerPlatform
   return {
     env: () => undefined,
     homeDirectory: () => null,
+    hasCommandLine: false,
     preferences: build.preferences ?? new MemoryPreferences(),
     engineVersion: build.engineVersion,
     grammarLocation: build.grammarLocation,

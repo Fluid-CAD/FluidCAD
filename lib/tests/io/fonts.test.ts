@@ -241,6 +241,24 @@ describe("the fonts of a text", () => {
       expect(FontRegistry.choices().filter(({ source }) => source === "project")).toEqual([]);
     });
 
+    it("are not fonts that draw their letters and yet cannot be laid out, so no text fails on one", () => {
+      // As fontkit does of Adwaita Mono, whose tables of substitutions it cannot read.
+      const fonts = Object.getPrototypeOf(create(Buffer.from(MONO))) as Font;
+      const layout = fonts.layout;
+      const broken = vi.spyOn(fonts, "layout").mockImplementation(function (this: Font, ...asked) {
+        if (this.familyName === BRAND) {
+          throw new Error("Not a fixed size");
+        }
+        return layout.apply(this, asked);
+      });
+      place("fonts/broken.ttf", MONO);
+      const made = lettered(BRAND);
+      expect(made.getError()).toBeFalsy();
+      expect(made.getWarnings()).toHaveLength(1);
+      expect(FontRegistry.choices().filter(({ source }) => source === "project")).toEqual([]);
+      broken.mockRestore();
+    });
+
     it("come after an installed package's own, for a call the package makes", () => {
       const own = join(scratch, "package");
       place("fonts/brand.ttf", SANS, own);

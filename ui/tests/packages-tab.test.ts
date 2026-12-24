@@ -284,6 +284,26 @@ describe('Settings → Packages: the hub (H11)', () => {
   });
 });
 
+describe('Settings → Packages and the hub’s address', () => {
+  it('asks the hub once the tab is shown, and not for a dialog that is closed or on another tab', async () => {
+    const status = vi.fn(async () => null);
+    const modal = new SettingsModal(document.body, {
+      savePreference: vi.fn(), resetPreferences: vi.fn(async () => null), applyPreferences: vi.fn(),
+      packages: { state: new PackagesState(new FakePackagesClient()), onLibraryChanged: vi.fn(), hub: { status, onFindPackages: vi.fn() } },
+    });
+    modal.show('units');
+    modal.hide();
+    modal.show('units');
+    expect(status).not.toHaveBeenCalled();
+    [...document.body.querySelectorAll<HTMLElement>('[aria-label="Settings"]')].at(-1)!.querySelector<HTMLElement>('[data-tab="packages"]')!.click();
+    expect(status).toHaveBeenCalledTimes(1);
+    modal.hide();
+    expect(status).toHaveBeenCalledTimes(1);
+    modal.show();
+    expect(status).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('Settings → Packages without a library', () => {
   it('leaves out the folder, where packages go and the list, and says where a package installs', async () => {
     const h = mount(new FakePackagesClient(FakePackagesClient.withoutLibrary()));

@@ -15,7 +15,7 @@ export class WebPage implements Engine {
   private readonly meshes = new SentMeshes();
 
   /** @param url Nothing but what is below it is this page's to ask for; `about:blank` for a page that is yet to go somewhere.
-   * @param hub The one the site was told of, which is no trouble to ask. */
+   * @param hub The one the site was told of, which is no trouble to ask. Where there is none, to ask is trouble. */
   private constructor(readonly page: Page, private readonly url: string, private readonly hub: string) {}
 
   /** The page at `url` in a browser of its own, over `project` where one is given. */
@@ -111,7 +111,7 @@ export class WebPage implements Engine {
   private watch(): void {
     this.page.on('request', (request) => {
       this.requests.push(request.url());
-      if (!/^(data|blob):/.test(request.url()) && this.url !== 'about:blank' && !request.url().startsWith(this.url) && !request.url().startsWith(`${this.hub}/`)) {
+      if (!/^(data|blob):/.test(request.url()) && this.url !== 'about:blank' && !request.url().startsWith(this.url) && !(this.hub !== NO_HUB && request.url().startsWith(`${this.hub}/`))) {
         this.troubles.push(`asked for ${request.url()}`);
       }
     });

@@ -116,7 +116,10 @@ export class SettingsModal {
       dot.className = `${TAB_DOT} hidden`;
       dot.title = 'Unsaved changes';
       button.appendChild(dot);
-      button.addEventListener('click', () => this.activate(tab.id));
+      button.addEventListener('click', () => {
+        this.activate(tab.id);
+        tab.shown?.();
+      });
       nav.appendChild(button);
       this.tabButtons.set(tab.id, button);
       this.tabDots.set(tab.id, dot);
@@ -163,6 +166,7 @@ export class SettingsModal {
     this.syncAll();
     this.overlay.classList.remove('hidden');
     this.tabButtons.get(this.activeId)?.focus();
+    this.tabsById.get(this.activeId)?.shown?.();
     if (section) {
       this.tabsById.get(this.activeId)?.reveal?.(section);
     }

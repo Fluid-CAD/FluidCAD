@@ -25,6 +25,8 @@ export interface SettingsTab {
   mount(root: HTMLElement, ctx: SettingsContext): void;
   /** Drop the draft and re-read the stores into the controls — on open, on Cancel, after a reset. */
   sync(): void;
+  /** The user has the tab in front of them now: the dialog opened on it, or went to it. What asks another machine for something waits for this. */
+  shown?(): void;
   /** Whether the draft differs from what is applied. */
   isDirty(): boolean;
   /** Apply the draft to the app and persist what changed. */

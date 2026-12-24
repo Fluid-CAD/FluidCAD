@@ -217,11 +217,15 @@ export class PackagesTab implements SettingsTab {
     this.sync();
   }
 
+  /** The hub hears from nobody who did not come here. */
+  shown(): void {
+    void this.refreshHubRow();
+  }
+
   sync(): void {
     for (const el of this.hubEls) {
       el.classList.toggle('hidden', !this.hasHub);
     }
-    void this.refreshHubRow();
     this.draftPath = packageSettings.current.libraryPath;
     this.draftTarget = packageSettings.current.installTarget;
     this.pathInput.value = this.draftPath;

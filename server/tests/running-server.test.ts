@@ -47,7 +47,7 @@ describe('the running server: starting and ending', () => {
       { type: 'ready', port: server.port, url },
       { type: 'init-complete', success: true },
     ]);
-    expect(server.output.split('\n')[0]).toMatch(new RegExp(`^FluidCAD engine \\d+\\.\\d+\\.\\d+ listening on ${url}$`));
+    expect(server.output.split('\n')[0]).toMatch(new RegExp(`^FluidCAD engine \\d+\\.\\d+\\.\\d+(-[\\w.]+)? listening on ${url}$`));
     const { startedAt, version, ...health } = await server.get('/health');
     expect(health).toEqual({ ok: true, projectPath: server.project, workspacePath: server.project, enginePin: null, unit: 'in', pid: server.pid, has: { hub: true, account: true, agent: true, pages: true } });
     const instance = server.file('.fluidcad/instance.json');

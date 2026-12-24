@@ -186,11 +186,7 @@ export class TextEditService {
     });
     this.panel.setPathMode(this.hasEffectivePath());
     this.panel.show();
-    void TextPanel.loadFontFamilies().then((families) => {
-      if (this.armed) {
-        this.panel.setFonts(families);
-      }
-    });
+    void this.panel.loadFonts();
     void this.refreshScopeVariables();
     this.schedulePreview();
     this.hooks.onActiveChange?.();

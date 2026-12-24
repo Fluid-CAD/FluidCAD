@@ -604,7 +604,6 @@ export type TextPreviewRequest = {
   options: TextPreviewOptions;
 };
 
-/** Sorted system font family names, or [] when the lookup fails. */
 /**
  * One file of a share tree: its text, or a binary file (a project font) as
  * `{ b64: <standard base64> }` — the form the viewer link's `#files=` map
@@ -653,9 +652,17 @@ export async function getEngineVersion(): Promise<string | null> {
   return (await getEngineInfo())?.version ?? null;
 }
 
-export async function getFontFamilies(): Promise<string[]> {
-  const data = await getJson<{ families: string[] }>('api/fonts');
-  return data?.families ?? [];
+/** A font family a text can be set in, and where its letters come from: a file of the project, FluidCAD's own, or the machine. */
+export type FontChoice = {
+  family: string;
+  source: 'project' | 'bundled' | 'system';
+  /** The files of a `project` family, project-relative. */
+  files?: string[];
+};
+
+/** Every font family there is, the project's first, or null when the lookup fails. */
+export async function getFonts(): Promise<FontChoice[] | null> {
+  return (await getJson<{ fonts: FontChoice[] }>('api/fonts'))?.fonts ?? null;
 }
 
 /**

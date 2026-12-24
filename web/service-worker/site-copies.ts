@@ -110,7 +110,8 @@ export class SiteCopies {
 
   private async fromSite(request: Request, { folder, path }: Place): Promise<Response> {
     try {
-      return await this.options.fetch(request);
+      // WebKit does not pass on what a page asked for a worker's script with; its address does as well.
+      return await this.options.fetch(request.destination === 'worker' ? request.url : request);
     } catch (error) {
       // In the place of a file with a policy of its own, as a sandboxed frame's, nothing else is ever given.
       if (request.mode === 'navigate' && /(^|\/)$/.test(path)) {

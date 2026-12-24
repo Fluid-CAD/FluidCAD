@@ -61,7 +61,7 @@ export class Packages {
   static byHand(name: string, files: Record<string, string>): PackedPackage {
     const manifest = {
       manifestVersion: 1, name, version: '1.0.0', description: '', engine: '0.3.0', minEngine: '0.0.46', sdkVersion: 1,
-      unit: 'mm', fileUnits: {}, contents: [], features: [], parts: [], files: Object.keys(files).sort(),
+      unit: 'mm', fileUnits: {}, contents: [] as string[], features: [] as object[], parts: [] as object[], files: Object.keys(files).sort(),
     };
     const all = Object.fromEntries(Object.entries({ ...files, 'manifest.json': JSON.stringify(manifest, null, 2) })
       .map(([file, text]) => [file, new Uint8Array(Buffer.from(text))]));

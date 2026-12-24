@@ -1,7 +1,5 @@
-import type { Files } from './engine.ts';
-
 /** A small part for the tests that edit: a plate as wide as a global parameter says, and a sketch on it nothing is made of yet. */
-export const PLATE: Files = {
+export const PLATE = {
   'init.js': `import { init } from 'fluidcad'\n\nexport default await init()\n`,
   'fluidcad.json': '{ "unit": "mm" }',
   'sizes.params.js': `import { param } from 'fluidcad/core';\n\nexport const width = param('Width', 60);\n`,

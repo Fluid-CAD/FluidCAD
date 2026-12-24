@@ -124,7 +124,7 @@ export class WebPage implements Engine {
       // Playwright's WebKit tells of a fetch another site refused as if nobody had caught it, with the address cut in two at its `//`.
       const told = `${error.name}:${error.message}`;
       // With no service workers allowed, Playwright asks for them in a frame that may not have any.
-      const isPlaywright = /'serviceWorker' property.*sandboxed/.test(told);
+      const isPlaywright = /service ?worker.*sandboxed/i.test(told);
       if (!isPlaywright && !told.startsWith(`Fetch API cannot load ${this.hub.replace('//', '/')}/`)) {
         this.troubles.push(`not caught: ${error.stack || told}`);
       }

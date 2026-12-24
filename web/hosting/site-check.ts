@@ -68,14 +68,14 @@ export class SiteCheck {
    * times running, three minutes at most, and goes on in any case: what is
    * wrong then is told by file.
    */
-  private async newest(version: string): Promise<void> {
-    const editor = `/${EngineVersions.folderOf(version)}/`;
+  private async newest(version: string | undefined): Promise<void> {
+    const pages = ['/', ...version === undefined ? [] : [`/${EngineVersions.folderOf(version)}/`]];
     const isThere = async (address: string): Promise<boolean> => {
       const answer = await this.ask(address).catch((): null => null);
       return answer !== null && answer.body.equals(fs.readFileSync(path.join(this.folder, address, 'index.html')));
     };
     for (let running = 0, until = Date.now() + 180_000; running < SiteCheck.STEADY && Date.now() < until;) {
-      const there = await isThere('/') && await isThere(editor);
+      const there = (await Promise.all(pages.map(isThere))).every(Boolean);
       running = there ? running + 1 : 0;
       if (!there) {
         await new Promise((resolve) => setTimeout(resolve, 2_000));

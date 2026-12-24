@@ -41,10 +41,10 @@ With more than one account in `whoami`, also `export CLOUDFLARE_ACCOUNT_ID=<the 
 - The bucket stays private: no custom domain, no `r2.dev` address, no lifecycle
   rule that deletes. It is put near where you are when you create it, and
   [that cannot be changed later](https://developers.cloudflare.com/r2/reference/data-location/).
-- In the project, under Settings > Runtime > "Fail open / closed", choose
-  **closed**. Over the free amount of requests, versions then give an error;
-  with "open" their addresses would be answered without our code, so without
-  our headers.
+- If the project shows Settings > Runtime > "Fail open / closed", choose
+  **closed**: over the free amount of requests, versions then give an error.
+  The dashboard did not show it in December 2026. With "open" the versions are
+  not there either, because Pages itself has none of their files.
 - Do not connect the project to Git, and do not switch on Web Analytics for it.
 
 Then make the first release (below), check it at its `pages.dev` address, and

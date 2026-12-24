@@ -87,6 +87,12 @@ export class WebStartHost implements StartScreenHost {
     }),
   };
 
+  readonly links = [
+    { label: 'Documentation', url: 'https://fluidcad.io/docs/introduction/' },
+    { label: 'Licences', url: 'licences/' },
+    { label: 'Privacy', url: 'privacy/' },
+  ];
+
   /** Null where the browser keeps none; the page says so when there are no folders either. */
   private readonly stored: StoredProjects | null;
   /** Other tabs with this page, and those with a project open. */

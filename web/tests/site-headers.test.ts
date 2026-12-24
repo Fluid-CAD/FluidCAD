@@ -5,7 +5,7 @@ import { SiteHeaders } from '../site-headers.ts';
 const VERSIONS = ['v0.2.0', 'v0.3.0'];
 const EDITOR = ['/', '/index.html', '/theme.js', '/assets/main-abc.js', '/engine/worker-ABC.js', '/engine/kernel-abc/index.js', '/engine/fonts-abc/LiberationSans-Regular.ttf', '/engine/tree-sitter.wasm', '/icons/box.png', '/frames/page.html', '/frames/network.html', '/frames/print.html'];
 const FILES = [
-  '/', '/index.html', '/theme.js', '/logo.svg', '/assets/web-start-abc.js',
+  '/', '/index.html', '/manifest.webmanifest', '/theme.js', '/logo.svg', '/assets/web-start-abc.js',
   ...VERSIONS.flatMap((folder) => EDITOR.map((path) => `/${folder}${path}`)),
 ];
 

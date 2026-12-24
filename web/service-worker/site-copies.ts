@@ -87,7 +87,7 @@ export class SiteCopies {
     const [, folder = '', path] = /^(?:(v\d[^/]*)\/)?(.*)$/.exec(url.slice(root.length))!;
     return path === SITE_FILES || (folder === '' && path === SERVICE_WORKER)
       ? null
-      : { folder, path: path === 'index.html' ? '' : path };
+      : { folder, path: path.replace(/(^|\/)index\.html$/, '$1') };
   }
 
   /** From the copy first: a version never changes. */

@@ -61,8 +61,8 @@ export class EngineBuild {
     },
   };
 
-  /** Writes the engine into the site at `site`; answers the worker's path in it. Needs `lib/dist`. */
-  static async write(site: string): Promise<string> {
+  /** Writes the engine into the site at `site`; answers the worker's path in it, and the files that are in the worker. Needs `lib/dist`. */
+  static async write(site: string): Promise<{ worker: string; bundled: string[] }> {
     const folder = path.join(site, EngineBuild.FOLDER);
     fs.mkdirSync(folder, { recursive: true });
     const kernel = EngineBuild.writeKernel(folder);
@@ -70,7 +70,8 @@ export class EngineBuild {
     // tree-sitter looks for its own by this name, beside the worker.
     fs.copyFileSync(EngineBuild.installed('web-tree-sitter/tree-sitter.wasm'), path.join(folder, 'tree-sitter.wasm'));
     const wasm = EngineBuild.KERNEL_FILES.at(-1)!;
-    const { outputFiles } = await build({
+    const { outputFiles, metafile } = await build({
+      metafile: true,
       entryPoints: { worker: path.join(WEB, 'worker/main.ts') },
       absWorkingDir: REPO_ROOT,
       bundle: true,
@@ -99,7 +100,9 @@ export class EngineBuild {
     });
     const [worker] = outputFiles;
     fs.writeFileSync(worker.path, worker.contents);
-    return `${EngineBuild.FOLDER}/${path.basename(worker.path)}`;
+    const bundled = Object.values(metafile.outputs).flatMap(({ inputs }) =>
+      Object.entries(inputs).filter(([, { bytesInOutput }]) => bytesInOutput > 0).map(([file]) => path.join(REPO_ROOT, file)));
+    return { worker: `${EngineBuild.FOLDER}/${path.basename(worker.path)}`, bundled };
   }
 
   /** What the engine puts in the pages it gives out, by file name. */

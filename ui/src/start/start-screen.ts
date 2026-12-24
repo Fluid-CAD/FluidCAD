@@ -142,7 +142,7 @@ export class StartScreen {
 
     const column = document.createElement('div');
     column.className = 'max-w-[1100px] mx-auto px-6 pt-6 pb-10';
-    column.append(this.problem, this.notices.element, this.grid.element, this.learn.element);
+    column.append(this.problem, this.notices.element, this.grid.element, this.learn.element, ...(host.links ? [StartScreen.footer(host.links)] : []));
     this.content = document.createElement('main');
     this.content.className = 'flex-1 min-h-0 overflow-y-auto';
     this.content.appendChild(column);
@@ -164,6 +164,21 @@ export class StartScreen {
       ...(this.askDialog ? [this.askDialog.element] : []),
       ...(this.projectFile ? [this.projectFile.element] : []),
     );
+  }
+
+  private static footer(links: NonNullable<StartScreenHost['links']>): HTMLElement {
+    const footer = document.createElement('footer');
+    footer.className = 'mt-10 pt-4 border-t border-base-content/10 flex flex-wrap gap-x-5 gap-y-1 text-xs text-base-content/60';
+    footer.append(...links.map(({ label, url }) => {
+      const link = document.createElement('a');
+      link.className = 'link link-hover hover:text-base-content/90';
+      link.textContent = label;
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      return link;
+    }));
+    return footer;
   }
 
   /** New Project: a native dialog or the page's picker asks where, and a host that keeps the projects needs a name alone. */

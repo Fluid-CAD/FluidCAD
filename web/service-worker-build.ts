@@ -33,7 +33,7 @@ export class ServiceWorkerBuild {
     for (const file of paths.sort()) {
       const content = fs.readFileSync(path.join(folder, file));
       hash.update(`${file}\0${content.length}\0`).update(content);
-      files[file === 'index.html' ? '' : file] = file.endsWith('.html') ? null : content.length;
+      files[file.replace(/(^|\/)index\.html$/, '$1')] = file.endsWith('.html') ? null : content.length;
     }
     fs.writeFileSync(path.join(folder, SITE_FILES), JSON.stringify({ build: hash.digest('hex').slice(0, 16), files } satisfies SiteFiles));
   }

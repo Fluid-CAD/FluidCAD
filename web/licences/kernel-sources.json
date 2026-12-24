@@ -1,0 +1,7 @@
+{
+  "2.1.0": {
+    "repository": "https://github.com/marwndev/opencascade.js",
+    "commit": "902945459dccdc3beb1cda37fb31925d465241fe",
+    "recipe": ["build-fluidcad.sh", "build-configs/fluidcad_multi.yml", "build-configs/fluidcad"]
+  }
+}

@@ -21,10 +21,13 @@ import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { parseArgs } from 'util';
-import { build } from 'vite';
+import { build, type Plugin } from 'vite';
 import { EditorTypes } from '../scripts/build-editor-types.ts';
 import { EngineBuild } from './engine-build.ts';
 import { FrameBuild } from './frame-build.ts';
+import { LicencesPage } from './licences/licences-page.ts';
+import { PrivacyPage } from './licences/privacy-page.ts';
+import { ThirdPartyPackages } from './licences/third-party.ts';
 import { SiteHeaders } from './site-headers.ts';
 import { ServiceWorkerBuild } from './service-worker-build.ts';
 import { SERVICE_WORKER } from './service-worker/site-files.ts';
@@ -40,11 +43,17 @@ export class WebBuild {
     WebBuild.clear(site, EngineBuild.version);
     await WebBuild.writeEditor(path.join(site, EngineVersions.folderOf(EngineBuild.version)));
     const versions = WebBuild.versionsIn(site);
+    const packages = new ThirdPartyPackages();
     await build({
+      ...WebBuild.noting(packages),
       configFile: path.join(REPO_ROOT, 'ui/vite.web-start.config.ts'),
       define: { FLUIDCAD_VERSIONS: JSON.stringify(versions) },
       build: { outDir: site, emptyOutDir: false },
     });
+    const licensed = versions.map((version) => ({ version, folder: EngineVersions.folderOf(version) }))
+      .filter(({ folder }) => fs.existsSync(path.join(site, folder, LicencesPage.NAME)));
+    LicencesPage.writeForSite(site, licensed, packages.all);
+    PrivacyPage.write(site);
     fs.writeFileSync(path.join(site, EngineVersions.FILE), JSON.stringify({ versions }));
     const folders = versions.map(EngineVersions.folderOf);
     await ServiceWorkerBuild.write(site, !hasServiceWorker);
@@ -54,16 +63,37 @@ export class WebBuild {
   }
 
   private static async writeEditor(folder: string): Promise<void> {
-    const worker = await EngineBuild.write(folder);
+    const { worker, bundled } = await EngineBuild.write(folder);
+    const packages = new ThirdPartyPackages();
+    bundled.forEach((file) => packages.add(file));
     await build({
+      ...WebBuild.noting(packages),
       configFile: path.join(REPO_ROOT, 'ui/vite.web.config.ts'),
       define: { 'import.meta.env.ENGINE_WORKER': JSON.stringify(worker), 'import.meta.env.HUB_ORIGIN': JSON.stringify(SiteHeaders.HUB) },
       build: { outDir: folder, emptyOutDir: false },
     });
     EditorTypes.write(folder);
     await FrameBuild.write(folder);
+    LicencesPage.writeForVersion(folder, EngineBuild.version, packages.all);
     ServiceWorkerBuild.list(folder, []);
     fs.writeFileSync(path.join(folder, SiteHeaders.VERSION_FILE), SiteHeaders.text(SiteHeaders.VERSION));
+  }
+
+  /** For a build of Vite's: has `packages` know every file that is in its bundles, those of the workers too. */
+  private static noting(packages: ThirdPartyPackages): { plugins: Plugin[]; worker: { plugins(): Plugin[] } } {
+    const plugin = (): Plugin => ({
+      name: 'fluidcad-third-party',
+      generateBundle(_options, bundle) {
+        for (const chunk of Object.values(bundle)) {
+          if (chunk.type === 'chunk') {
+            Object.entries(chunk.modules).filter(([, { renderedLength }]) => renderedLength > 0).forEach(([id]) => packages.add(id));
+          }
+        }
+        // A style sheet goes to a file of its own, and leaves nothing in the code.
+        [...this.getModuleIds()].filter((id) => /\.css(\?|$)/.test(id)).forEach((id) => packages.addStyle(id.split('?')[0]));
+      },
+    });
+    return { plugins: [plugin()], worker: { plugins: () => [plugin()] } };
   }
 
   /** Removes what this build makes anew, and nothing of the versions released before `version`. */

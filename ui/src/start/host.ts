@@ -350,12 +350,14 @@ export interface StartScreenHost {
   readonly projectFiles?: ProjectFileOpener;
   /** Present where the host keeps projects itself. */
   readonly storage?: ProjectStorage;
+  /** At the foot of the page: what a launcher has in the menu of its app. */
+  readonly links?: readonly { label: string; url: string }[];
   /** Called once, for a host that has no dialogs of its own: `ask` answers whether the user agreed. */
   onQuestion?(ask: (question: Question) => Promise<boolean>): void;
 }
 
 /** What only a host that is no launcher has. */
-type HostExtra = 'lacks' | 'projectFiles' | 'storage' | 'onQuestion';
+type HostExtra = 'lacks' | 'projectFiles' | 'storage' | 'links' | 'onQuestion';
 
 /**
  * The desktop app's bridge as its preload exposes it: the host's calls, with

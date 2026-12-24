@@ -7,7 +7,7 @@
 export interface SiteFiles {
   /** Made from the contents: another build has another one, of the same version too. */
   build: string;
-  /** The size of each file in bytes, by its path from the folder; of the folder's page, which is at the empty path, null: a server may write into it. */
+  /** The size of each file in bytes, by its path from the folder; of a page null, as a server may write into it. The page of a folder is at the folder's own path, the empty one for the first. */
   files: Record<string, number | null>;
 }
 

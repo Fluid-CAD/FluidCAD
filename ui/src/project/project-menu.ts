@@ -1,6 +1,6 @@
 import type { DesktopMenuHandlers } from '../desktop';
 import {
-  ICON_BOOK, ICON_BUG, ICON_DOWNLOAD, ICON_FILE_CODE, ICON_FILE_EXPORT, ICON_FILE_IMPORT, ICON_HOME, ICON_LICENSE, ICON_PRIVACY, ICON_REFRESH, ICON_SAVE,
+  ICON_BOOK, ICON_BUG, ICON_DOWNLOAD, ICON_FILE_CODE, ICON_FILE_EXPORT, ICON_FILE_IMPORT, ICON_HOME, ICON_PRIVACY, ICON_REFRESH, ICON_SAVE,
 } from '../ui/icons';
 import type { KeepingState, KeptPage } from './kept-project';
 
@@ -61,7 +61,6 @@ export class ProjectMenu {
       [
         { icon: ICON_BOOK, label: 'Documentation', run: () => openExternal(DOCUMENTATION) },
         { icon: ICON_BUG, label: 'Report a bug', run: () => commands['report-bug']?.() },
-        { icon: ICON_LICENSE, label: 'Licences', run: () => openExternal(page.licences) },
         { icon: ICON_PRIVACY, label: 'Privacy', run: () => openExternal(page.privacy) },
       ],
       [{ icon: ICON_HOME, label: 'All projects', run: leave }],

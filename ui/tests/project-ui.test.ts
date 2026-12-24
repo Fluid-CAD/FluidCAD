@@ -39,7 +39,7 @@ describe('the project in the page', () => {
       settleClash: ({ path }, keep) => done.push(`${path} ${keep}`), toast: (message) => toasts.push(message),
       menu: {
         commands: Object.fromEntries(['save', 'save-all', 'quick-open', 'import', 'export', 'report-bug'].map((name) => [name, () => { done.push(name); }])),
-        page: { restartEngine: async () => { done.push('restart'); }, licences: '/licences/', privacy: '/privacy/' },
+        page: { restartEngine: async () => { done.push('restart'); }, privacy: '/privacy/' },
         openExternal: (url) => { done.push(url); },
       },
     });
@@ -106,10 +106,10 @@ describe('the project in the page', () => {
   });
 
   it('has what the desktop has in its menu, with the keys of what a browser lets a page have', () => {
-    expect(panel()).toMatch(/SaveCtrl\+S.*Save allCtrl\+Alt\+S.*New or open file…Ctrl\+P.*Import STEP….*Export…Ctrl\+E.*Restart engine.*Documentation.*Report a bug.*Licences.*Privacy/s);
+    expect(panel()).toMatch(/SaveCtrl\+S.*Save allCtrl\+Alt\+S.*New or open file…Ctrl\+P.*Import STEP….*Export…Ctrl\+E.*Restart engine.*Documentation.*Report a bug.*Privacy/s);
     const rows = [...document.querySelectorAll<HTMLElement>('[data-ref="panel"] button')];
-    ['Import STEP…', 'Restart engine', 'Licences', 'Privacy'].forEach((label) => rows.find((row) => row.textContent!.trim() === label)!.click());
-    expect(done).toEqual(['import', 'restart', '/licences/', '/privacy/']);
+    ['Import STEP…', 'Restart engine', 'Privacy'].forEach((label) => rows.find((row) => row.textContent!.trim() === label)!.click());
+    expect(done).toEqual(['import', 'restart', '/privacy/']);
   });
 
   it('answers its keys, but those the page had already', () => {

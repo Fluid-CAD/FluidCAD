@@ -50,7 +50,7 @@ export class SiteAnswers {
         return SiteAnswers.fileAt(release, `${path ?? ''}/`) === null ? without(404) : without(301, { Location: `${pathname}/${search}` });
       }
       const headers = { ...ofSite, ...HeaderRules.of(release.rules, path) };
-      if (file.policy === 'header' && headers['Content-Security-Policy'] === undefined) {
+      if (file.hasPolicy && headers['Content-Security-Policy'] === undefined) {
         return without(500);
       }
       return await SiteAnswers.give(request, file, headers, bucket) ?? without(503);

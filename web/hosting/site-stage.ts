@@ -8,7 +8,7 @@ import { contentTypeOf } from '../content-types.ts';
 import { HeaderRules } from '../header-rules.ts';
 import { SiteHeaders } from '../site-headers.ts';
 import { EngineVersions } from '../start/engine-versions.ts';
-import { Bucket, type ReleasedFile, type ReleaseRecord } from './release-record.ts';
+import { Bucket, type ReleaseRecord } from './release-record.ts';
 
 /** A file to put into the bucket. */
 export type Upload = { key: string; file: string };
@@ -76,7 +76,11 @@ export class SiteStage {
       const content = fs.readFileSync(file);
       const hash = SiteStage.hash(content);
       add(hash, file);
-      files[name] = { type: contentTypeOf(name), bytes: content.length, hash, policy: SiteStage.policyOf(name, content, HeaderRules.of(rules, SiteStage.addressOf(name))) };
+      const hasPolicy = HeaderRules.of(rules, SiteStage.addressOf(name))['Content-Security-Policy'] !== undefined;
+      if (!hasPolicy && path.extname(name) === '.html') {
+        throw new Error(`${name} has no content security policy in ${SiteHeaders.VERSION_FILE}.`);
+      }
+      files[name] = { type: contentTypeOf(name), bytes: content.length, hash, hasPolicy };
       const packed = await this.pack(name, content, hash);
       if (packed !== null) {
         files[name].brotli = { bytes: packed.bytes, hash: packed.hash };
@@ -161,19 +165,6 @@ export class SiteStage {
     }
     const packed = fs.readFileSync(file);
     return packed.length < content.length * 0.95 ? { bytes: packed.length, hash: SiteStage.hash(packed), file } : null;
-  }
-
-  private static policyOf(name: string, content: Buffer, headers: Record<string, string>): ReleasedFile['policy'] {
-    if (headers['Content-Security-Policy'] !== undefined) {
-      return 'header';
-    }
-    if (path.extname(name) !== '.html') {
-      return 'none';
-    }
-    if (!content.includes('<meta http-equiv="Content-Security-Policy"')) {
-      throw new Error(`${name} has no content security policy, neither in ${SiteHeaders.VERSION_FILE} nor in itself.`);
-    }
-    return 'page';
   }
 
   private static check(name: string, file: string, limit: number): void {

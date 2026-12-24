@@ -204,7 +204,6 @@ class EditorPage {
     }
     setKeptProject(project, {
       restartEngine: () => this.engine.restart(),
-      licences: new URL('licences/', document.baseURI).href,
       privacy: new URL('privacy/', EditorPage.startPage()).href,
     });
     await import('fluidcad-editor');

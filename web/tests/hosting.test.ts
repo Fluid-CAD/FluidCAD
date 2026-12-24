@@ -61,7 +61,6 @@ describe('the hosting', () => {
     const prefix = EngineVersions.folderOf(version);
     ['index.html', 'engine/worker-A.js', 'frames/page.html'].forEach((file) => put(`${prefix}/${file}`));
     put(`${prefix}/engine/kernel-a/kernel.wasm`, Buffer.alloc(5000, 'kernel'));
-    put(`${prefix}/licences/index.html`, '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'">');
     put(`${prefix}/${SiteHeaders.VERSION_FILE}`, SiteHeaders.text(SiteHeaders.VERSION));
   };
 
@@ -77,8 +76,8 @@ describe('the hosting', () => {
     it('a version as its files, each once, and a record of them', async () => {
       put('v0.3.0/engine/again.wasm', Buffer.alloc(5000, 'kernel'));
       const { record, uploads } = await stage.release('0.3.0');
-      expect(Object.keys(record.files)).toEqual(['engine/again.wasm', 'engine/kernel-a/kernel.wasm', 'engine/worker-A.js', 'frames/page.html', 'headers.txt', 'index.html', 'licences/index.html']);
-      expect(Object.fromEntries(Object.entries(record.files).map(([name, { policy }]) => [name, policy]))).toMatchObject({ 'index.html': 'header', 'frames/page.html': 'header', 'engine/worker-A.js': 'header', 'licences/index.html': 'page', 'headers.txt': 'none' });
+      expect(Object.keys(record.files)).toEqual(['engine/again.wasm', 'engine/kernel-a/kernel.wasm', 'engine/worker-A.js', 'frames/page.html', 'headers.txt', 'index.html']);
+      expect(Object.fromEntries(Object.entries(record.files).map(([name, { hasPolicy }]) => [name, hasPolicy]))).toMatchObject({ 'index.html': true, 'frames/page.html': true, 'engine/worker-A.js': true, 'headers.txt': false });
       const kernel = record.files['engine/kernel-a/kernel.wasm'];
       expect(kernel).toMatchObject({ type: 'application/wasm', bytes: 5000 });
       expect(record.files['engine/again.wasm'].hash).toBe(kernel.hash);

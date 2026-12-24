@@ -89,7 +89,6 @@ export class WebStartHost implements StartScreenHost {
 
   readonly links = [
     { label: 'Documentation', url: 'https://fluidcad.io/docs/introduction/' },
-    { label: 'Licences', url: 'licences/' },
     { label: 'Privacy', url: 'privacy/' },
   ];
 

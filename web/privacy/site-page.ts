@@ -45,33 +45,20 @@ ${body}
 `;
   }
 
-  /** In the page itself: a host takes only so many rules for headers, and these pages are in every version. */
+  /** In the page itself: a host takes only so many rules for headers. */
   private static readonly POLICY = `default-src 'self'; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'`;
 
   private static readonly STYLE = `
-:root { color-scheme: dark; --back: #1e1e1e; --box: #262626; --line: #ffffff1f; --text: #c9ccd1; --head: #f0f1f3; --quiet: #9ba0a8; --link: #6cb2ff; }
-[data-theme="fluidcad-light"] { color-scheme: light; --back: #ffffff; --box: #f5f6f8; --line: #0000001f; --text: #3b404a; --head: #15181d; --quiet: #646a75; --link: #1d5fd1; }
+:root { color-scheme: dark; --back: #1e1e1e; --text: #c9ccd1; --head: #f0f1f3; --link: #6cb2ff; }
+[data-theme="fluidcad-light"] { color-scheme: light; --back: #ffffff; --text: #3b404a; --head: #15181d; --link: #1d5fd1; }
 body { margin: 0; background: var(--back); color: var(--text); font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
 main { max-width: 46rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; overflow-wrap: anywhere; }
 h1 { font-size: 1.6rem; line-height: 1.25; margin: 1.5rem 0 1rem; color: var(--head); }
 h2 { font-size: 1.1rem; margin: 2.25rem 0 .5rem; color: var(--head); }
-p, ul, dl { margin: .6rem 0; }
+p, ul { margin: .6rem 0; }
 ul { padding-left: 1.25rem; }
 a { color: var(--link); }
 .up a { display: inline-flex; align-items: center; gap: .5rem; text-decoration: none; font-weight: 600; color: var(--head); }
-.box { background: var(--box); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.1rem; margin-top: 1.5rem; }
-.box h2 { margin-top: 0; }
-dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; }
-dt { color: var(--quiet); }
-dd { margin: 0; }
-details { border-top: 1px solid var(--line); }
-details:last-of-type { border-bottom: 1px solid var(--line); }
-summary { cursor: pointer; padding: .5rem 0; }
-summary b { color: var(--head); font-weight: 600; }
-summary span { color: var(--quiet); }
-pre { white-space: pre-wrap; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--box); border-radius: 6px; padding: .75rem; margin: .5rem 0 1rem; }
 code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.quiet { color: var(--quiet); font-size: .9rem; }
-@media (max-width: 32rem) { dl { grid-template-columns: 1fr; gap: 0; } dd { margin-bottom: .5rem; } }
 `;
 }

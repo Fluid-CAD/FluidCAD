@@ -84,8 +84,7 @@ export interface DraftKeeper {
 export interface KeptPage {
   /** Ends the engine, however it is, and starts another over the project as it is. */
   restartEngine(): Promise<void>;
-  /** The addresses of the pages with the licences of what is in the app, and with what becomes of the user's data. */
-  readonly licences: string;
+  /** The address of the page that says what becomes of the user's data. */
   readonly privacy: string;
 }
 

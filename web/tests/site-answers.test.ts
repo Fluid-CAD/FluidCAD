@@ -11,11 +11,11 @@ const ISOLATION = SITE[0].headers;
 const RECORD: ReleaseRecord = {
   headers: VERSION,
   files: {
-    'index.html': { type: 'text/html; charset=utf-8', bytes: 4, hash: 'page', policy: 'header' },
-    'licences/index.html': { type: 'text/html; charset=utf-8', bytes: 8, hash: 'licences', policy: 'page' },
-    'frames/page.html': { type: 'text/html; charset=utf-8', bytes: 5, hash: 'frame', policy: 'header' },
-    'engine/kernel-abc/kernel.wasm': { type: 'application/wasm', bytes: 6, hash: 'kernel', brotli: { bytes: 2, hash: 'packed' }, policy: 'header' },
-    'icons/box.png': { type: 'image/png', bytes: 3, hash: 'box', policy: 'none' },
+    'index.html': { type: 'text/html; charset=utf-8', bytes: 4, hash: 'page', hasPolicy: true },
+    'about/index.html': { type: 'text/html; charset=utf-8', bytes: 5, hash: 'about', hasPolicy: false },
+    'frames/page.html': { type: 'text/html; charset=utf-8', bytes: 5, hash: 'frame', hasPolicy: true },
+    'engine/kernel-abc/kernel.wasm': { type: 'application/wasm', bytes: 6, hash: 'kernel', brotli: { bytes: 2, hash: 'packed' }, hasPolicy: true },
+    'icons/box.png': { type: 'image/png', bytes: 3, hash: 'box', hasPolicy: false },
   },
 };
 
@@ -34,7 +34,7 @@ class MemoryBucket implements VersionsBucket {
 
 const bucketOf = (record: ReleaseRecord) => new MemoryBucket({
   [Bucket.recordKey('0.3.0')]: JSON.stringify(record),
-  ...Object.fromEntries(['page', 'licences', 'frame', 'kernel', 'packed', 'box'].map((hash) => [Bucket.fileKey(hash), hash])),
+  ...Object.fromEntries(['page', 'about', 'frame', 'kernel', 'packed', 'box'].map((hash) => [Bucket.fileKey(hash), hash])),
 });
 
 describe('what the host answers', () => {
@@ -47,7 +47,7 @@ describe('what the host answers', () => {
 
   it('is the file with the headers of its version and those of the site', async () => {
     const { ask } = setUp();
-    for (const [path, body] of [['/', 'page'], ['/index.html', 'page'], ['/?project=a', 'page'], ['/frames/page.html', 'frame'], ['/icons/box.png', 'box'], ['/licences/', 'licences']]) {
+    for (const [path, body] of [['/', 'page'], ['/index.html', 'page'], ['/?project=a', 'page'], ['/frames/page.html', 'frame'], ['/icons/box.png', 'box'], ['/about/', 'about']]) {
       const answer = await ask(`/v0.3.0${path}`);
       expect([path, answer.status, await answer.text()]).toEqual([path, 200, body]);
       expect(Object.fromEntries(answer.headers)).toMatchObject(lower({ ...ISOLATION, ...HeaderRules.of(HeaderRules.parse(VERSION), path.split('?')[0]) }));
@@ -82,7 +82,7 @@ describe('what the host answers', () => {
 
   it('is the address with a slash for a folder without one, with what was asked', async () => {
     const { ask } = setUp();
-    for (const [path, location] of [['/v0.3.0', '/v0.3.0/'], ['/v0.3.0?project=a', '/v0.3.0/?project=a'], ['/v0.3.0/licences', '/v0.3.0/licences/']]) {
+    for (const [path, location] of [['/v0.3.0', '/v0.3.0/'], ['/v0.3.0?project=a', '/v0.3.0/?project=a'], ['/v0.3.0/about', '/v0.3.0/about/']]) {
       const answer = await ask(path);
       expect([answer.status, answer.headers.get('location')]).toEqual([301, location]);
     }

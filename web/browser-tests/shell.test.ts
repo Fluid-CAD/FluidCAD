@@ -67,18 +67,13 @@ describe(`around the project in ${BROWSER}`, () => {
     expect(web!.troubles).toEqual([]);
   });
 
-  it('opens the licences of this version and the privacy notice from the menu', async () => {
+  it('opens the privacy notice from the menu', async () => {
     const page = await openPlate();
-    for (const [label, address, words] of [
-      ['Licences', `${site.editor}licences/`, 'GNU Lesser General Public License, version 2.1'],
-      ['Privacy', `${site.url}privacy/`, 'No telemetry'],
-    ]) {
-      await openMenu(page);
-      const [opened] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('button', { name: label }).click()]);
-      await opened.waitForURL(address);
-      await opened.getByText(words).first().waitFor();
-      await opened.close();
-    }
+    await openMenu(page);
+    const [opened] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('button', { name: 'Privacy' }).click()]);
+    await opened.waitForURL(`${site.url}privacy/`);
+    await opened.getByText('No telemetry').first().waitFor();
+    await opened.close();
   });
 
   it('keeps every setting for the next engine and the next visit', async () => {
@@ -135,14 +130,12 @@ describe(`around the project in ${BROWSER}`, () => {
     expect(web!.troubles).toEqual([]);
   });
 
-  it('leads to both from the start page, and is an app a browser can install', async () => {
+  it('leads to it from the start page, and is an app a browser can install', async () => {
     web = await WebPage.open(browser, site.url);
     const { page } = web;
-    for (const [label, words] of [['Licences', 'The start page'], ['Privacy', 'No telemetry']]) {
-      const [opened] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: label, exact: true }).click()]);
-      await opened.getByText(words).first().waitFor();
-      await opened.close();
-    }
+    const [opened] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: 'Privacy', exact: true }).click()]);
+    await opened.getByText('No telemetry').first().waitFor();
+    await opened.close();
     const manifest = await page.evaluate(async () => {
       const { href } = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')!;
       const answer = await fetch(href);

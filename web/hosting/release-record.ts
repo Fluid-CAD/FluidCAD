@@ -8,8 +8,8 @@ export interface ReleasedFile {
   hash: string;
   /** The same file compressed with Brotli, where that is worth it: a file of its own in the bucket. */
   brotli?: { bytes: number; hash: string };
-  /** Where the file's content security policy is: in a header, and then the file is never given out without one, or in the page itself. */
-  policy: 'header' | 'page' | 'none';
+  /** Whether the version's headers have a content security policy for the file, which is then never given out without one. */
+  hasPolicy: boolean;
 }
 
 /** All that is to know of a released version. It is stored last, once every file is there: without it the version does not exist. */

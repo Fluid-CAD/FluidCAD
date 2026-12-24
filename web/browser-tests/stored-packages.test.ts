@@ -1,21 +1,17 @@
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import JSZip from 'jszip';
-import type { Browser, BrowserContext } from 'playwright';
+import type { BrowserContext } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { renamedFont } from '../../lib/tests/helpers/font-files.ts';
 import { FakeHub } from '../../server/tests/fixtures/fake-hub.ts';
 import { SearchFixture } from '../../server/tests/fixtures/search-fixture.ts';
 import { TreeHash } from '../../server/src/packages/tree-hash.ts';
 import { EngineBuild } from '../engine-build.ts';
-import { BROWSER, openBrowser, serveSite, type Site } from './browser.ts';
+import { BROWSER, serveSite, type Site } from './browser.ts';
 import { json } from './engine.ts';
 import { Packages, type PackedPackage } from './packages.ts';
-import { PickedFolder } from './picked-folder.ts';
 import { PLATE } from './plate.ts';
 import { POLL, ProjectTab } from './project-tab.ts';
-import { WebPage } from './web-page.ts';
+import { DiskFolder, PLACES, type StoredPlace } from './stored-places.ts';
 
 // Packages and fonts in a project that is kept, by the browser or in a
 // folder of the disk, past reloads, a download, and an engine or a tab that
@@ -41,75 +37,8 @@ export const tray = part('Tray', () => {
 `,
 };
 
-/** Where a project is kept, and how its user comes to it. */
-interface Place {
-  /** A tab with the project open, and what is kept of it in that place: files by path, folders with a slash at the end. */
-  open(site: Site): Promise<ProjectTab>;
-  kept(tab: ProjectTab): Promise<Record<string, Buffer>>;
-  close(): Promise<void>;
-}
-
-class BrowserStorage implements Place {
-  private browser: Browser | null = null;
-
-  async open(site: Site): Promise<ProjectTab> {
-    this.browser = await openBrowser();
-    const context = await this.browser.newContext(WebPage.CONTEXT);
-    await context.addInitScript(() => { delete (window as { showDirectoryPicker?: unknown }).showDirectoryPicker; });
-    const tab = await ProjectTab.open(context, site);
-    const zip = new JSZip();
-    Object.entries(PROJECT).forEach(([file, text]) => zip.file(file, text));
-    await tab.openFile('Bench.fluidproj', await zip.generateAsync({ type: 'nodebuffer' }));
-    return tab;
-  }
-
-  async kept(tab: ProjectTab): Promise<Record<string, Buffer>> {
-    return (await tab.storedBytes())!;
-  }
-
-  async close(): Promise<void> {
-    await this.browser?.close();
-  }
-}
-
-class DiskFolder implements Place {
-  private readonly picked = new PickedFolder();
-  private readonly folder = this.picked.make('Bench');
-
-  async open(site: Site): Promise<ProjectTab> {
-    Object.entries(PROJECT).forEach(([file, text]) => writeFileSync(path.join(this.folder, file), text));
-    mkdirSync(path.join(this.folder, '.git'));
-    const tab = await ProjectTab.open(await this.picked.start(new URL(site.url).origin, [this.folder]), site);
-    await PickedFolder.pickNext(tab.page, this.folder);
-    await tab.button('Open Project').click();
-    await tab.ready();
-    return tab;
-  }
-
-  async kept(): Promise<Record<string, Buffer>> {
-    const files: Record<string, Buffer> = {};
-    for (const entry of readdirSync(this.folder, { recursive: true, encoding: 'utf8' })) {
-      const file = path.join(this.folder, entry);
-      if (!/^\.(git|fluidcad)(\/|$)/.test(entry)) {
-        const isFolder = statSync(file).isDirectory();
-        files[isFolder ? `${entry}/` : entry] = isFolder ? Buffer.alloc(0) : readFileSync(file);
-      }
-    }
-    return files;
-  }
-
-  async close(): Promise<void> {
-    await this.picked.stop();
-  }
-}
-
-const PLACES = [
-  { name: `the storage of ${BROWSER}`, isHere: BROWSER !== 'webkit', make: () => new BrowserStorage() },
-  { name: 'a folder of the disk', isHere: BROWSER === 'chromium', make: () => new DiskFolder() },
-];
-
 PLACES.forEach(({ name, isHere, make }) => describe.skipIf(!isHere)(`packages and fonts of a project in ${name}`, () => {
-  let place: Place;
+  let place: StoredPlace;
   let hub: FakeHub;
   let site: Site;
   let kit: PackedPackage;
@@ -119,7 +48,7 @@ PLACES.forEach(({ name, isHere, make }) => describe.skipIf(!isHere)(`packages an
   const tabs: ProjectTab[] = [];
 
   beforeAll(async () => {
-    place = make();
+    place = make(PROJECT);
     [hub, kit] = await Promise.all([FakeHub.start(), Packages.kit()]);
     await hub.addArchive(kit.zip);
     hub.searchAnswer = SearchFixture.answer([SearchFixture.row({ origin: hub.origin, fullName: KIT, version: kit.version })]);
@@ -184,22 +113,9 @@ PLACES.forEach(({ name, isHere, make }) => describe.skipIf(!isHere)(`packages an
     await dialog.locator('[data-ref="done"]').click();
   }
 
-  async function restartEngine(): Promise<void> {
-    const [engine] = tab.page.workers().filter((worker) => worker.url().includes('/engine/'));
-    await engine.evaluate(() => self.close()).catch(() => {});
-    const from = await tab.web.told();
-    await tab.button('Restart engine').click();
-    await settled(from);
-  }
-
-  /** The code editor, which comes after the model, opens its own file once more. Only then is another one the test's to open. */
-  async function settled(from = 0): Promise<void> {
-    await expect.poll(async () => (await tab.web.messages(from)).map(({ type }) => type), { timeout: 30_000 }).toEqual(expect.arrayContaining(['scene-rendered', 'editor-capabilities']));
-  }
-
   async function reload(): Promise<void> {
     await tab.reload();
-    await settled();
+    await tab.settled();
   }
 
   /** The tab ends at once, and the project is opened in another. */
@@ -207,7 +123,7 @@ PLACES.forEach(({ name, isHere, make }) => describe.skipIf(!isHere)(`packages an
     await tab.page.close();
     tab = await ProjectTab.open(context, site, address);
     tabs.push(tab);
-    await settled();
+    await tab.settled();
   }
 
   it('keeps a package as the hub sent it, with its pin, and has it after a reload', async () => {
@@ -283,7 +199,7 @@ PLACES.forEach(({ name, isHere, make }) => describe.skipIf(!isHere)(`packages an
   });
 
   it('has nothing of an installation whose engine died before the package was in place', async () => {
-    for (const end of [restartEngine, comeBack]) {
+    for (const end of [() => tab.restartEngine(), comeBack]) {
       const { token } = await json(tab.web, 'POST', 'api/hub/inspect', { name: KIT, version: null, target: 'project' });
       expect(token).toBeTruthy();
       await end();
@@ -302,7 +218,7 @@ PLACES.forEach(({ name, isHere, make }) => describe.skipIf(!isHere)(`packages an
   it('says that a package is no dependency of the project when its engine died before the pin was written', async () => {
     await installFromHub();
     await tab.write('fluidcad.json', PROJECT['fluidcad.json']);
-    await restartEngine();
+    await tab.restartEngine();
     await tab.saved();
     expect(await kept()).toEqual({ ...none, hash: kit.integrity });
     expect(await tray()).toContain('is not a dependency of this project');

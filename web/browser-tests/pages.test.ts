@@ -1,11 +1,12 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { Browser, Frame, Page } from 'playwright';
+import type { Browser, Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { attackPage } from './attack-page.ts';
 import { BROWSER, openBrowser, serveSite } from './browser.ts';
 import { DesktopEngine } from './desktop-engine.ts';
 import { json, type Files } from './engine.ts';
+import { client, framed } from './page-frame.ts';
 import { LOADED, loaded, pagesProject } from './pages-project.ts';
 import { WebPage } from './web-page.ts';
 
@@ -18,20 +19,6 @@ const POLL = { timeout: 20_000 };
 const CUT_LIST = `<!doctype html><title>Cut list</title><style>@page { size: 100mm 60mm; margin: 5mm; } h1 { font: 12px sans-serif; }</style>
 <h1 onclick="0">Only this</h1><script>document.body.textContent = 'A script ran';</script><img src="x" onerror="document.body.textContent = 'A handler ran'">`;
 
-/** The page in the frame of the app that shows one, once it has loaded. */
-async function framed({ page }: Pick<WebPage, 'page'>, title: string): Promise<Frame> {
-  let found: Frame | null = null;
-  await expect.poll(async () => {
-    for (const frame of page.frames().slice(1)) {
-      if (await frame.evaluate((wanted) => document.title === wanted && document.readyState === 'complete', title).catch(() => false)) {
-        found = frame;
-      }
-    }
-    return found !== null;
-  }, POLL).toBe(true);
-  return found!;
-}
-
 /** Counts prints in `prints`, and keeps in `opened` where a window was to go. */
 function withoutDialogs(): void {
   const own = window as any;
@@ -41,9 +28,6 @@ function withoutDialogs(): void {
     own.open = (url: string): null => { own.opened = url; return null; };
   }
 }
-
-/** What a page's client is asked, in its frame. */
-const client = (frame: Frame, run: string) => frame.evaluate(`(async (workspace) => { ${run} })(window.fluidcad.workspace)`) as Promise<any>;
 
 describe(`pages in ${BROWSER}`, () => {
   let browser: Browser;
@@ -65,7 +49,7 @@ describe(`pages in ${BROWSER}`, () => {
     await new Promise<void>((resolve) => away.listen(0, '127.0.0.1', resolve));
     awayUrl = `http://127.0.0.1:${(away.address() as AddressInfo).port}`;
     [site, browser, files] = await Promise.all([serveSite(), openBrowser(), pagesProject()]);
-    web = await (await WebPage.open(browser, site.url, { name: 'conformance', files })).ready();
+    web = await (await WebPage.open(browser, site.editor, { name: 'conformance', files })).ready();
     // No test may open the dialog that a print waits for, nor the viewer that a link is for.
     await web.page.context().addInitScript(withoutDialogs);
     await web.page.reload();
@@ -178,20 +162,17 @@ describe(`pages in ${BROWSER}`, () => {
     expect((await json(web, 'GET', 'api/files/read?path=data/@acme/bench/jobs/one.json')).content).toBe('{ "one": 1 }');
 
     // Another page of the same browser, on another project of the same package.
-    const second = await web.page.context().newPage();
-    await second.goto(site.url);
-    const tap = async (method: string, url: string, body: string | null = null) => (await second.evaluate(([how, where, what]) => (globalThis as any).portTap.ask(how, where, what), [method, url, body] as const)).body;
-    await second.waitForFunction(() => (globalThis as any).portTap?.messages.some((text: string) => text.startsWith('{"type":"scene-rendered"')), null, { timeout: 60_000 });
+    const second = await (await WebPage.visit(web.page.context(), site.editor)).ready();
     const query = 'package=%40acme%2Fbench&scope=user';
-    expect(JSON.parse(await tap('GET', `api/package-data/list?${query}`)).entries.map(({ path }: any) => path)).toEqual(['rates']);
-    expect(await tap('GET', `api/package-data/read?${query}&path=rates%2Fwood.json`)).toContain('oak');
+    expect((await json(second, 'GET', `api/package-data/list?${query}`)).entries.map(({ path }: any) => path)).toEqual(['rates']);
+    expect((await json(second, 'GET', `api/package-data/read?${query}&path=rates%2Fwood.json`)).text).toContain('oak');
 
     // What it writes there, the first hears of.
     await client(frame, "window.changes = []; workspace.on('files-changed', (change) => changes.push(change));");
-    await tap('POST', 'api/package-data/write', JSON.stringify({ package: '@acme/bench', scope: 'user', path: 'rates/wood.json', text: '{ "oak": 10 }' }));
+    await json(second, 'POST', 'api/package-data/write', { package: '@acme/bench', scope: 'user', path: 'rates/wood.json', text: '{ "oak": 10 }' });
     await expect.poll(() => frame.evaluate('changes'), POLL).toEqual([{ scope: 'user', paths: ['rates/wood.json'] }]);
     expect((await client(frame, "return workspace.files.read('user', 'rates/wood.json')")).text).toBe('{ "oak": 10 }');
-    await second.close();
+    await second.page.close();
   });
 
   it('gives it nothing of another package', async () => {
@@ -244,12 +225,12 @@ describe(`pages in ${BROWSER}`, () => {
   it.skipIf(BROWSER === 'firefox')('gives up a document that leaves instead of printing', async () => {
     const frame = await framed(web, 'Mine');
     await frame.locator('h1').click();
-    const html = `<!doctype html><title>Leaves</title><meta http-equiv="refresh" content="0; url=${site.url}frames/page.html">`;
+    const html = `<!doctype html><title>Leaves</title><meta http-equiv="refresh" content="0; url=${site.editor}frames/page.html">`;
     expect(await client(frame, `return workspace.print({ html: ${JSON.stringify(html)} }).catch(({ message }) => message)`)).toContain('tried to leave');
   });
 
   it('holds a page that tries everything to get out, as the desktop does', async () => {
-    const id = await show(web, { html: attackPage(awayUrl, site.url), title: 'Attack' });
+    const id = await show(web, { html: attackPage(awayUrl, site.editor), title: 'Attack' });
     const attack = await framed(web, 'Attack');
     await expect.poll(() => attack.evaluate('window.done'), POLL).toBe(true);
     const results = await attack.evaluate('results') as Record<string, string>;
@@ -271,19 +252,19 @@ describe(`pages in ${BROWSER}`, () => {
   });
 
   it('lets nothing out by a form, a beacon, a frame of its own or the address of the page', async () => {
-    const id = await show(web, { html: attackPage(awayUrl, site.url), title: 'Attack' });
+    const id = await show(web, { html: attackPage(awayUrl, site.editor), title: 'Attack' });
     const attack = await framed(web, 'Attack');
     await expect.poll(() => attack.evaluate('window.done'), POLL).toBe(true);
     await attack.evaluate('setTimeout(leave, 50)');
     await new Promise((resolve) => setTimeout(resolve, 2000));
     expect(heardAway).toEqual([]);
-    expect(web.page.url()).toBe(site.url);
+    expect(web.page.url()).toBe(site.editor);
     expect(web.page.context().pages()).toHaveLength(1);
     await web.ask('DELETE', `api/html-view/${id}`);
   });
 
   it('takes down a page that leaves, and nobody hears of it', async () => {
-    for (const to of [`${awayUrl}/left`, site.url, `${site.url}frames/page.html`]) {
+    for (const to of [`${awayUrl}/left`, site.editor, `${site.editor}frames/page.html`]) {
       const id = await show(web, { html: `<!doctype html><title>Leaves</title><script>window.go = () => { location.href = ${JSON.stringify(to)}; };</script>`, title: 'Leaves' });
       const frame = await framed(web, 'Leaves');
       await frame.evaluate('setTimeout(go, 100)');
@@ -317,7 +298,7 @@ describe(`pages in ${BROWSER}`, () => {
       }
       popup?.close();
       return heard;
-    }, `${site.url}frames/page.html`);
+    }, `${site.editor}frames/page.html`);
     expect(got).toEqual([]);
     await page.close();
   });

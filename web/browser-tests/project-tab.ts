@@ -81,6 +81,25 @@ export class ProjectTab {
     await this.web.ready();
   }
 
+  /** The code editor, which comes after the model, opens its own file once more. Only then is another one the test's to open. */
+  async settled(from = 0): Promise<void> {
+    await expect.poll(async () => (await this.web.messages(from)).map(({ type }) => type), { timeout: 30_000 }).toEqual(expect.arrayContaining(['scene-rendered', 'editor-capabilities']));
+  }
+
+  /** Ends the engine as a crash does. */
+  async killEngine(): Promise<void> {
+    const [engine] = this.page.workers().filter((worker) => worker.url().includes('/engine/'));
+    await engine.evaluate(() => self.close()).catch(() => {});
+    await this.button('Restart engine').waitFor();
+  }
+
+  async restartEngine(): Promise<void> {
+    await this.killEngine();
+    const from = await this.web.told();
+    await this.button('Restart engine').click();
+    await this.settled(from);
+  }
+
   /** Resolves once all is stored. A short while of storing is not shown: what still says so after one is true. */
   async saved(): Promise<void> {
     await this.page.waitForTimeout(700);

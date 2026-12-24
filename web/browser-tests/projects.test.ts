@@ -380,6 +380,14 @@ describe(`the two pages in ${BROWSER}`, () => {
     await tab.web.ready();
     await tab.button(/light|theme/i).first().click();
     await expect.poll(() => tab.page.evaluate(() => document.documentElement.dataset.theme), POLL).toBe('fluidcad-light');
+    await expect.poll(() => tab.page.evaluate(() => new Promise((resolve, reject) => {
+      const request = indexedDB.open('fluidcad-preferences');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const got = request.result.transaction('preferences').objectStore('preferences').get('theme');
+        got.onsuccess = () => { request.result.close(); resolve(got.result?.value); };
+      };
+    })), POLL).toBe('fluidcad-light');
     const shades = async () => [...new Set(await tab.page.evaluate(() => (window as any).themes as string[]))].filter((shade) => shade !== 'none' && shade !== 'rgba(0, 0, 0, 0)');
     for (const url of [site.editor, site.url]) {
       await tab.page.goto(url);

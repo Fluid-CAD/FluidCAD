@@ -48,10 +48,12 @@ export class StoredSettings implements PreferenceStore {
 
   async write(text: string): Promise<void> {
     this.text = text;
-    await this.table.update(StoredSettings.ID, () => ({ id: StoredSettings.ID, text })).catch(() => {});
+    // What the start page has too comes first, as it is what counts when the
+    // page is left in the middle: the two never have different themes.
     const { theme, defaultProjectUnit } = JSON.parse(text);
     await this.app.set('theme', theme);
     await this.app.set('new-project-unit', defaultProjectUnit);
+    await this.table.update(StoredSettings.ID, () => ({ id: StoredSettings.ID, text })).catch(() => {});
   }
 
   private async refresh(): Promise<void> {

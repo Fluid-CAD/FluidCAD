@@ -31,6 +31,15 @@ describe('the editor\'s settings in a browser', () => {
     expect(JSON.parse(await other.readLater())).toEqual({ theme: 'fluidcad-light', showGrid: false });
   });
 
+  it.each(['settings', 'preferences'] as const)('never have another theme than the start page, though the page is left as the %s are written', async (cut) => {
+    const shared = browser();
+    const never = Object.assign(Object.create(shared[cut]), { update: () => new Promise<never>(() => {}) });
+    void (await open({ ...shared, [cut]: never })).write('{"theme":"fluidcad-light"}');
+    await new Promise((resolve) => setTimeout(resolve));
+    const theme = await open(shared).then((settings) => JSON.parse(settings.read()).theme).catch((): null => null);
+    expect(theme).toBe(await new AppPreferences(shared.preferences).get('theme', isText));
+  });
+
   it('last as long as the engine where the browser keeps nothing', async () => {
     const refuse = async () => { throw new DOMException('no storage', 'InvalidStateError'); };
     const nothing = { all: refuse, get: refuse, update: refuse };

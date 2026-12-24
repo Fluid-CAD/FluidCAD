@@ -293,9 +293,7 @@ export const pair = part('Pair', () => {
     expect(await tab.stored(project)).toBeNull();
 
     const { readFile } = await import('node:fs/promises');
-    const [chooser] = await Promise.all([tab.page.waitForEvent('filechooser'), tab.button('Open Project File').first().click()]);
-    await chooser.setFiles({ name: download.suggestedFilename(), mimeType: 'application/zip', buffer: await readFile(file) });
-    await tab.ready();
+    await tab.openFile(download.suggestedFilename(), await readFile(file));
     expect(tab.id).not.toBe(project);
     expect(await tab.page.title()).toBe('Desk lamp - FluidCAD');
     await tab.saved();

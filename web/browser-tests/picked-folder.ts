@@ -40,7 +40,7 @@ export class PickedFolder {
       ...WebPage.CONTEXT,
       channel: 'chromium',
       // Chromium asks its maker about files a page writes to the disk. Nothing leaves the machine.
-      args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
+      args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'],
     });
     await this.context.addInitScript(answerPicker);
     return this.context;

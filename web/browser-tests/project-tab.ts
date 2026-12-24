@@ -57,6 +57,13 @@ export class ProjectTab {
     await this.ready();
   }
 
+  /** Opens a project file from the start page. */
+  async openFile(name: string, buffer: Buffer): Promise<void> {
+    const [chooser] = await Promise.all([this.page.waitForEvent('filechooser'), this.button('Open Project File').first().click()]);
+    await chooser.setFiles({ name, mimeType: 'application/zip', buffer });
+    await this.ready();
+  }
+
   async ready(): Promise<void> {
     await this.page.waitForURL(/\?project=/);
     await this.web.ready();
@@ -74,7 +81,9 @@ export class ProjectTab {
     await this.web.ready();
   }
 
+  /** Resolves once all is stored. A short while of storing is not shown: what still says so after one is true. */
   async saved(): Promise<void> {
+    await this.page.waitForTimeout(700);
     await expect.poll(() => this.status.textContent(), POLL).toContain('Saved');
   }
 
@@ -126,27 +135,38 @@ export class ProjectTab {
     return boundingBox && ['x', 'y', 'z'].map((axis) => Math.round(1e3 * (boundingBox.max[axis] - boundingBox.min[axis])) / 1e3);
   }
 
-  /** What the browser's storage holds of a project, null when it has none of it: files by path, and a folder as a path that ends with a slash. Without what is only the editor's, or half written. */
+  /** What the browser's storage holds of a project as text, null when it has none of it. */
   async stored(id = this.id): Promise<Record<string, string> | null> {
-    const files = await this.readStored(id);
-    if (files !== null) {
-      return files;
+    const files = await this.storedBytes(id);
+    return files && Object.fromEntries(Object.entries(files).map(([path, bytes]) => [path, bytes.toString('utf8')]));
+  }
+
+  /** The same byte for byte: files by path, and a folder as a path that ends with a slash. Without what is only the editor's, or half written. */
+  async storedBytes(id = this.id): Promise<Record<string, Buffer> | null> {
+    let files = await this.readStored(id);
+    if (files === null) {
+      // Or a file was replaced while it was read.
+      await this.page.waitForTimeout(200);
+      files = await this.readStored(id);
     }
-    // Or a file was replaced while it was read.
-    await this.page.waitForTimeout(200);
-    return this.readStored(id);
+    return files && Object.fromEntries(Object.entries(files).map(([path, base64]) => [path, Buffer.from(base64, 'base64')]));
   }
 
   private readStored(id: string): Promise<Record<string, string> | null> {
     return this.page.evaluate(async (project) => {
       const found: Record<string, string> = {};
+      const base64 = async (file: File) => {
+        let bytes = '';
+        new Uint8Array(await file.arrayBuffer()).forEach((byte) => { bytes += String.fromCharCode(byte); });
+        return btoa(bytes);
+      };
       const walk = async (directory: FileSystemDirectoryHandle, prefix: string) => {
         for await (const [name, handle] of (directory as any).entries()) {
           if (handle.kind === 'directory') {
             found[`${prefix}${name}/`] = '';
             await walk(handle, `${prefix}${name}/`);
           } else if (!name.endsWith('.crswap') && prefix !== '.fluidcad/') {
-            found[prefix + name] = await (await handle.getFile()).text();
+            found[prefix + name] = await base64(await handle.getFile());
           }
         }
       };

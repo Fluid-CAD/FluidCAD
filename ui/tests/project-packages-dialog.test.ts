@@ -318,11 +318,34 @@ describe('the project\'s Packages without a library', () => {
   it('names no library, and offers no way into one', async () => {
     const [, kit, missing] = PINS.pins!;
     const h = await mount(FakePackagesClient.withoutLibrary({ pins: [kit, missing] }));
-    expect(h.pin('@acme/kit').querySelector('[data-action]')).toBeNull();
+    expect([...h.pin('@acme/kit').querySelectorAll<HTMLElement>('[data-action]')].map((el) => el.dataset.action)).toEqual(['remove']);
+    expect(h.pin('@beta/gears').querySelector('[data-ref="install-command"]')).toBeNull();
     expect(h.pin('@acme/kit').querySelector('[data-ref="where"]')!.textContent).toBe("Copied into this project's packages/ folder");
     const shown = h.overlay.cloneNode(true) as HTMLElement;
     shown.querySelectorAll('.hidden').forEach((el) => el.remove());
     expect(shown.textContent!.replace(/\s+/g, ' ')).toContain("A package loads from the project's packages/ folder.");
     expect(shown.textContent).not.toMatch(/library/);
+  });
+
+  it('removes a package from the project once it was asked for twice', async () => {
+    const [, kit] = PINS.pins!;
+    const h = await mount(FakePackagesClient.withoutLibrary({ pins: [kit] }));
+    const press = (action: string) => h.pin('@acme/kit').querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!.click();
+    const said = () => h.overlay.querySelector('[data-ref="status"]')!.textContent;
+    press('remove');
+    expect(h.client.drop).not.toHaveBeenCalled();
+    expect(said()).toBe('Models in this project that use @acme/kit stop rendering without it.');
+    press('confirm-remove');
+    await settle();
+    expect(h.client.drop).toHaveBeenCalledWith('@acme/kit');
+    expect(h.onChanged).toHaveBeenCalledTimes(1);
+    expect(said()).toBe('Removed @acme/kit 0.1.0 from this project.');
+  });
+
+  it('points an update at the Hub panel, which can make it', async () => {
+    const [, kit] = PINS.pins!;
+    const h = await mount(FakePackagesClient.withoutLibrary({ pins: [kit], updates: { '@acme/kit': '0.2.0' }, updatesFrom: { '@acme/kit': 'hub' } }));
+    expect(h.pin('@acme/kit').querySelector<HTMLElement>('[data-ref="update"]')!.title)
+      .toBe('@acme/kit 0.2.0 is on the hub. Its page in the Hub panel moves this project to it.');
   });
 });

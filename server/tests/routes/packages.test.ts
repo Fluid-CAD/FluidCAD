@@ -277,6 +277,11 @@ describe('GET, copy and DELETE', () => {
     const fromProject = await call(`${base}/packages/@acme/kit?target=project`, { method: 'DELETE' });
     expect(fromProject.body.strandedPin).toMatchObject({ name: '@acme/kit', availability: 'missing' });
 
+    // Taken out of the project altogether, the pin goes too.
+    const dropped = await call(`${base}/packages/@acme/kit?target=project&unpin=1`, { method: 'DELETE' });
+    expect(dropped.body).toEqual({ removed: [], unpinned: true });
+    expect((await call(`${base}/packages`)).body.pins).toEqual([]);
+
     const absent = await call(`${base}/packages/@acme/kit/0.1.0`, { method: 'DELETE' });
     expect(absent.status).toBe(400);
     expect(absent.body.code).toBe('not-installed');

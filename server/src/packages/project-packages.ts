@@ -166,6 +166,23 @@ export class ProjectPackages extends InstalledPackages {
     return { removed, strandedPin };
   }
 
+  /**
+   * Take `name` out of `project` altogether: every version of it in the
+   * project's `packages/` folder, then its pin. For a host with no library,
+   * where the project's copy is all there is of a package; elsewhere a
+   * removed copy leaves the pin, which another copy may still answer.
+   */
+  static drop(name: string, project: string): { removed: string[]; unpinned: boolean } {
+    const unpinned = PackagePins.of(project)[name] !== undefined;
+    const copies = PackageInstaller.list('project', project).filter((copy) => copy.name === name);
+    if (copies.length === 0 && !unpinned) {
+      throw new PackageInstallError('not-installed', `${name} isn't in ${PackageInstaller.describe('project')}.`);
+    }
+    copies.forEach(({ version }) => PackageInstaller.remove(name, version, 'project', project));
+    PackagePins.unpin(project, name);
+    return { removed: copies.map(({ version }) => version), unpinned };
+  }
+
   static overview(project?: string | null): PackagesOverview {
     const library = PackageRoots.libraryPath();
     const overview: PackagesOverview = {

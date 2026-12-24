@@ -11663,6 +11663,8 @@ export interface PackagesClient {
   discard(token: string): Promise<void>;
   copy(name: string, version: string, to: PackageTarget): Promise<PackageResult<{}>>;
   remove(name: string, version: string, target: PackageTarget): Promise<PackageResult<{ strandedPin: PinnedPackage | null }>>;
+  /** Takes a package out of the project altogether: its copy and its pin. */
+  drop(name: string): Promise<PackageResult<{}>>;
   copyLibraryOffer(): Promise<PackageResult<{ copies: PackageFolderCopy[] }>>;
   dismissLibraryOffer(): Promise<void>;
   /** Save preferences and hear the answer: a refused library folder comes back with its reason. */
@@ -11694,6 +11696,11 @@ export class HttpPackagesClient implements PackagesClient {
   async remove(name: string, version: string, target: PackageTarget): Promise<PackageResult<{ strandedPin: PinnedPackage | null }>> {
     const answer = await HttpPackagesClient.send(`api/packages/${name}/${encodeURIComponent(version)}?target=${target}`, { method: 'DELETE' });
     return answer.ok === false ? answer : { ok: true, strandedPin: (answer.body as { strandedPin?: PinnedPackage | null }).strandedPin ?? null };
+  }
+
+  async drop(name: string): Promise<PackageResult<{}>> {
+    const answer = await HttpPackagesClient.send(`api/packages/${name}?target=project&unpin=1`, { method: 'DELETE' });
+    return answer.ok === false ? answer : { ok: true };
   }
 
   async copyLibraryOffer(): Promise<PackageResult<{ copies: PackageFolderCopy[] }>> {

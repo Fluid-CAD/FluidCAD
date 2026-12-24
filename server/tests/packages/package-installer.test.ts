@@ -455,6 +455,17 @@ describe('pins', () => {
     expect(PackagePins.missing(project).map((p) => p.name)).toEqual(['@acme/kit']);
   });
 
+  it('drops a package from the project: every version of its copy, and its pin', async () => {
+    for (const version of ['0.1.0', '0.2.0']) {
+      const inspection = await inspect({ version });
+      await ProjectPackages.installInspected({ token: inspection.token, target: 'project', project, upgrade: true });
+    }
+    expect(ProjectPackages.drop('@acme/kit', project)).toEqual({ removed: ['0.1.0', '0.2.0'], unpinned: true });
+    expect(fs.existsSync(path.join(project, 'packages'))).toBe(false);
+    expect(PackagePins.of(project)).toEqual({});
+    await expectRefusal((async () => ProjectPackages.drop('@acme/kit', project))(), PackageInstallError, 'not-installed');
+  });
+
   it('pins a library package by name: the newest version, or the one asked for, copied in on request', async () => {
     await install({ version: '0.1.0' });
     await install({ version: '0.2.0' });

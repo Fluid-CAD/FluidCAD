@@ -272,7 +272,10 @@ export function createPackagesRouter(options: PackagesRouterOptions): Router {
       return;
     }
     try {
-      res.json(ProjectPackages.remove(name, version, target, project));
+      // `unpin`: the whole package out of the project, its pin too.
+      res.json(target === 'project' && version === null && req.query.unpin === '1'
+        ? ProjectPackages.drop(name, project)
+        : ProjectPackages.remove(name, version, target, project));
       options.onChanged?.();
     } catch (err) {
       PackageRefusal.send(res, err);

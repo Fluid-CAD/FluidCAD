@@ -4,6 +4,7 @@ import {
   PROJECT_CONFIG_FILENAME,
   isProjectConfigUnreadable,
   readProjectConfig,
+  removeDependency,
   writeDependency,
   type PackageDependencies,
 } from '../project-config.ts';
@@ -117,6 +118,11 @@ export class PackagePins {
     }
     writeDependency(project, name, { version, integrity });
     return 'pinned';
+  }
+
+  /** Take the pin of `name` out; the project's models can't use the package from then on. */
+  static unpin(project: string, name: string): void {
+    removeDependency(project, name);
   }
 
   /** Whether `version` is above `than` by semver precedence (false when either isn't a version). */

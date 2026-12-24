@@ -47,7 +47,7 @@ export class ConformanceProject {
   /** The finished models of the tutorials, the assemblies, the custom features and the texts; `ALL_EXAMPLES=1` takes every one. */
   private isPicked(name: string): boolean {
     return !ConformanceProject.UNFIT.test(name) && !ConformanceProject.SLOW.test(name)
-      && (/tutorials\/.*-final\.part\.js$|\/assembly\/.*\.assembly\.js$|\/custom-features\//.test(name) || /\btext\(/.test(this.files[name]));
+      && (/tutorials\/.*-final\.part\.js$|\/assembly\/.*\.assembly\.js$|\/custom-features\//.test(name) || /\btext\(/.test(String(this.files[name])));
   }
 
   private add(folder: string, under: string, rename = (name: string) => name): void {

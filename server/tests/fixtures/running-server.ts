@@ -147,7 +147,7 @@ export class Gate {
 
 export interface RunningServerOptions {
   /** The project's files, by relative path; `init.js` is written unless it is given, and left out when null. */
-  files?: Record<string, string | null>;
+  files?: Record<string, string | Uint8Array | null>;
   /** Files of the user's home, by relative path. */
   home?: Record<string, Uint8Array>;
   env?: Record<string, string>;

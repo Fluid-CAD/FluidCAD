@@ -22,12 +22,26 @@ export class WebPage implements Engine {
     web.page.setDefaultTimeout(15_000);
     await context.addInitScript(tapPort);
     if (project) {
-      await context.addInitScript(({ name, files }) => {
-        window.fluidcadProject = { name, files: Object.fromEntries(Object.entries(files).map(([path, content]) => [path, { content }])) };
-      }, project);
+      await context.addInitScript(({ name, texts, binaries }) => {
+        const files: Record<string, { content: string | Uint8Array }> = {};
+        texts.forEach(([path, content]) => { files[path] = { content }; });
+        binaries.forEach(([path, base64]) => { files[path] = { content: Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0)) }; });
+        window.fluidcadProject = { name, files };
+      }, WebPage.sendable(project));
     }
     await web.page.goto(url);
     return web;
+  }
+
+  /** `project` as a script can be given it: bytes only as text. */
+  private static sendable({ name, files }: { name: string; files: Files }) {
+    const all = Object.entries(files);
+    return {
+      name,
+      texts: all.filter((file): file is [string, string] => typeof file[1] === 'string'),
+      binaries: all.filter((file): file is [string, Uint8Array] => typeof file[1] !== 'string')
+        .map(([path, bytes]): [string, string] => [path, Buffer.from(bytes).toString('base64')]),
+    };
   }
 
   /** Resolves once the engine can render, and has rendered what it opens with. */

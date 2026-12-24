@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 
-export type Files = Record<string, string>;
+/** A project's files, by path from its root: text, or bytes. */
+export type Files = Record<string, string | Uint8Array>;
 
 export interface Reply {
   status: number;
@@ -91,7 +92,7 @@ export class Comparison {
       }
       return MeshMeasure.isMesh(value) ? MeshMeasure.of(value) : value;
     });
-    return JSON.parse(text.replaceAll(root, '').replace(Comparison.ID, (id) => {
+    return JSON.parse(text.replaceAll(root, '').replaceAll(encodeURIComponent(root), '').replace(Comparison.ID, (id) => {
       ids.set(id, ids.get(id) ?? `id-${ids.size}`);
       return ids.get(id)!;
     }));

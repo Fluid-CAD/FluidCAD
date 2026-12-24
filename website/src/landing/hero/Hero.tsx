@@ -2,7 +2,8 @@ import {useState} from 'react';
 import Link from '@docusaurus/Link';
 import Heading from '@theme/Heading';
 import BrowserOnly from '@docusaurus/BrowserOnly';
-import {IconDownload} from '@tabler/icons-react';
+import {IconDownload, IconWorld} from '@tabler/icons-react';
+import {ONLINE_VERSION_URL} from '@site/src/lib/online-version';
 import {HERO_MODELS} from './models';
 import HeroViewport from './HeroViewport';
 import styles from './Hero.module.css';
@@ -43,6 +44,10 @@ export default function Hero() {
         <div className={styles.actions}>
           <Link className={styles.primary} to="/docs/getting-started">
             Get started
+          </Link>
+          <Link className={styles.secondary} href={ONLINE_VERSION_URL}>
+            <IconWorld size={18} stroke={1.75} aria-hidden />
+            Try it online
           </Link>
           <a className={styles.secondary} href="#get">
             <IconDownload size={18} stroke={1.75} aria-hidden />

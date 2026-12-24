@@ -1,4 +1,4 @@
-import { ICON_ALERT_TRIANGLE } from '../ui/icons';
+import { ICON_ALERT_TRIANGLE } from '../../ui/src/ui/icons';
 
 /** Says that the engine is gone, and starts another when asked. Where the engine-suspect banner shows. */
 export class EngineStoppedBanner {
@@ -6,11 +6,11 @@ export class EngineStoppedBanner {
   private readonly message: HTMLSpanElement;
   private readonly button: HTMLButtonElement;
 
-  constructor(container: HTMLElement, private readonly restart: () => Promise<void>) {
+  constructor(private readonly container: HTMLElement, private readonly restart: () => Promise<void>) {
     this.element = document.createElement('div');
     this.element.id = 'fluidcad-engine-stopped-banner';
     this.element.setAttribute('role', 'alert');
-    this.element.className = 'absolute bottom-16 left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 '
+    this.element.className = 'absolute bottom-16 left-1/2 sm:left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 '
       + 'z-[1150] pointer-events-auto hidden w-max max-w-[min(640px,calc(100vw-32px))]';
     this.element.innerHTML = `
       <div class="panel-bg border border-warning/50 rounded-lg shadow-md flex items-start gap-3 px-4 py-2.5 text-sm">
@@ -29,7 +29,12 @@ export class EngineStoppedBanner {
     this.message.textContent = message;
     this.button.disabled = false;
     this.button.textContent = 'Restart engine';
-    this.element.classList.remove('hidden');
+    this.toggle(true);
+  }
+
+  private toggle(isStopped: boolean): void {
+    this.element.classList.toggle('hidden', !isStopped);
+    this.container.toggleAttribute('data-engine-stopped', isStopped);
   }
 
   private async run(): Promise<void> {
@@ -37,7 +42,7 @@ export class EngineStoppedBanner {
     this.button.textContent = 'Restarting…';
     try {
       await this.restart();
-      this.element.classList.add('hidden');
+      this.toggle(false);
     } catch (error) {
       this.show(`The engine did not start again: ${(error as Error).message}`);
     }

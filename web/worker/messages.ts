@@ -1,15 +1,45 @@
+import type { FileChange } from '../../lib/dist/platform/memory-files.js';
+import type { ProjectFileEvent } from '../../server/src/files/project-watcher.ts';
+
 // What the page and the engine's worker say beside the engine's own port.
-// Mirrored in ui/src/web/worker-messages.ts: the UI imports no engine code.
 
 /** One file: text, or bytes, and the time it last changed where that is known. */
 export type ProjectFile = { content: string | Uint8Array; mtimeMs?: number };
 
 /** A project's files, by path from its root. */
-export type ProjectContents = Record<string, ProjectFile>;
+export type ProjectFiles = Record<string, ProjectFile>;
 
+/** A whole project, as an engine begins with it. */
+export interface ProjectCopy {
+  /** Its path in the engine's files. */
+  root: string;
+  files: ProjectFiles;
+  /** Its folders, of which only the empty ones are needed. */
+  directories: string[];
+}
+
+/** What another program made of one path: a file, a folder, or null for nothing. */
+export interface Adopted {
+  path: string;
+  now: ProjectFile | 'directory' | null;
+}
+
+/**
+ * The page has the project's files, and stores them; the engine works on a
+ * copy. Each tells the other at once of what changes, and nothing waits for
+ * an answer. So two changes of one file can cross on their way: a message
+ * about files carries how many of the other side's were heard by then, by
+ * which the receiver knows.
+ */
 export type PageToWorker =
   /** The first message, and sent once: the engine works on `project` from then on, answers at `port`, and asks for what is on the hub at the hub's. */
-  | { type: 'start'; project: { name: string; files: ProjectContents }; port: MessagePort; hub: { origin: string; port: MessagePort } }
+  | { type: 'start'; project: ProjectCopy; port: MessagePort; hub: { origin: string; port: MessagePort } }
+  /** Another program changed the project where it is kept. */
+  | { type: 'adopted'; adopted: Adopted; heard: number }
+  /** The same as the desktop's watcher tells it, after the `adopted` it is about. */
+  | { type: 'file-event'; event: ProjectFileEvent }
+  /** Asks for what is at `path`, all of it, as `changes`. */
+  | { type: 'tell'; path: string }
   /** The worker is about to be ended. */
   | { type: 'end' };
 
@@ -20,8 +50,8 @@ export type WorkerToPage =
   | { type: 'answering' }
   /** There will be no engine to say anything. */
   | { type: 'failed'; error: string }
-  /** Files changed since the last of these, null for one that is gone. */
-  | { type: 'files'; changed: Record<string, ProjectFile | null> }
+  /** The engine changed the project, in this order. Sent as it does, also in the middle of a render. */
+  | { type: 'changes'; changes: FileChange[]; heard: number }
   /** The page asked the engine to be started again. */
   | { type: 'restart' }
   /** Nothing is left running: the worker can be ended. */

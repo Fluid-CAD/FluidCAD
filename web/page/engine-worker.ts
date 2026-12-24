@@ -1,9 +1,9 @@
-import { PortEngineTransport } from '../engine-transport/port-engine-transport';
-import type { HubLine } from './hub-lines';
-import type { PageToWorker, ProjectContents, ProjectFile, WorkerToPage } from './worker-messages';
+import { PortEngineTransport } from '../../ui/src/engine-transport/port-engine-transport';
+import type { PageToWorker, WorkerToPage } from '../worker/messages.ts';
+import type { HubLine } from './hub-lines.ts';
+import type { ProjectMirror } from './project-mirror.ts';
 
 export interface EngineWorkerEvents {
-  onFiles(changed: Record<string, ProjectFile | null>): void;
   /** The page asked the engine to be started again. */
   onRestart(): void;
   /** The worker ended without being told to. */
@@ -17,12 +17,11 @@ const END_PATIENCE_MS = 2_000;
 export class EngineWorker {
   readonly transport: PortEngineTransport;
   private readonly worker: Worker;
-  private readonly hub: HubLine;
   private over = false;
   private ended: () => void = () => {};
 
   /** Resolves once the engine answers: long before it can render. Rejects when there will be none. */
-  static async start(url: string, project: { name: string; files: ProjectContents }, hub: HubLine, events: EngineWorkerEvents): Promise<EngineWorker> {
+  static async start(url: string, project: ProjectMirror, hub: HubLine, events: EngineWorkerEvents): Promise<EngineWorker> {
     let engine: EngineWorker;
     await new Promise<void>((resolve, reject) => {
       engine = new EngineWorker(url, project, hub, events, resolve, reject);
@@ -30,9 +29,8 @@ export class EngineWorker {
     return engine!;
   }
 
-  private constructor(url: string, project: { name: string; files: ProjectContents }, hub: HubLine, events: EngineWorkerEvents, answering: () => void, failed: (error: Error) => void) {
+  private constructor(url: string, project: ProjectMirror, private readonly hub: HubLine, events: EngineWorkerEvents, answering: () => void, failed: (error: Error) => void) {
     let answered = false;
-    this.hub = hub;
     this.worker = new Worker(url, { type: 'module', name: 'FluidCAD engine' });
     this.worker.addEventListener('message', ({ data }: MessageEvent<WorkerToPage>) => {
       switch (data.type) {
@@ -51,8 +49,8 @@ export class EngineWorker {
             failed(new Error(data.error));
           }
           break;
-        case 'files':
-          events.onFiles(data.changed);
+        case 'changes':
+          project.follow(data);
           break;
         case 'restart':
           events.onRestart();
@@ -67,7 +65,8 @@ export class EngineWorker {
     this.worker.addEventListener('error', ({ message }) => failed(new Error(message || 'The engine could not be loaded.')));
     const { port1, port2 } = new MessageChannel();
     this.transport = new PortEngineTransport(port1);
-    this.send({ type: 'start', project, port: port2, hub: { origin: hub.origin, port: hub.port } }, [port2, hub.port]);
+    const copy = project.copyFor((message) => this.send(message));
+    this.send({ type: 'start', project: copy, port: port2, hub: { origin: hub.origin, port: hub.port } }, [port2, hub.port]);
   }
 
   /** Ends the worker, its kernel's threads first: a browser may leave them running otherwise. */

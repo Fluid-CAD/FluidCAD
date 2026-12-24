@@ -1,11 +1,13 @@
 import JSZip from 'jszip';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installPlatform } from '../../../lib/dist/platform/index.js';
 import { MemoryFiles } from '../../../lib/dist/platform/memory-files.js';
 import { nodePlatform } from '../../../lib/dist/platform/node.js';
 import { AppPreferences, type PreferenceRecord } from '../../../server/src/project-store/app-preferences.ts';
 import { PickedFolders, type PickedFolderRecord } from '../../../server/src/project-store/picked-folders.ts';
 import { ProjectArchive } from '../../../server/src/project-store/project-archive.ts';
+import { ProjectDrafts, type DraftRecord } from '../../../server/src/project-store/project-drafts.ts';
+import { ProjectThumbnails, type ThumbnailRecord } from '../../../server/src/project-store/project-thumbnails.ts';
 import { StorageUnavailableError, StoredProjects, type StoredProjectRecord } from '../../../server/src/project-store/stored-projects.ts';
 import { WriterLock } from '../../../server/src/project-store/writer-lock.ts';
 import { FakeDisk } from '../../../server/tests/fixtures/fake-directory.ts';
@@ -24,6 +26,8 @@ class FakeBrowser {
   readonly projects = new MemoryTable<StoredProjectRecord>();
   readonly folders = new MemoryTable<PickedFolderRecord>();
   readonly preferences = new MemoryTable<PreferenceRecord>();
+  readonly thumbnails = new MemoryTable<ThumbnailRecord>();
+  readonly drafts = new MemoryTable<DraftRecord>();
   isPersisted = false;
   asked = 0;
 
@@ -47,6 +51,8 @@ class Tab {
     this.host = new WebStartHost({
       stored: new StoredProjects(browser.storage.handle(), browser.projects),
       folders: browser.hasPicker ? new PickedFolders(browser.folders) : null,
+      thumbnails: new ProjectThumbnails(browser.thumbnails),
+      drafts: new ProjectDrafts(browser.drafts),
       preferences: new AppPreferences(browser.preferences),
       versions: new EngineVersions([LATEST]),
       pickFolder: async () => {
@@ -180,6 +186,29 @@ describe.skipIf(!globalThis.navigator?.locks)('the start screen of the web app',
       await expect.poll(() => tab.host.storage.delete(path).then(() => 'deleted', () => 'open')).toBe('deleted');
       expect(await tab.projects()).toEqual([]);
       expect(stored(path)).toEqual({});
+    });
+
+    it('shows the picture the editor took of a project, a new one as a new one, and drops all of a project with it', async () => {
+      const urls: string[] = [];
+      vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+        createObjectURL: () => `blob:${urls.push('made')}`,
+        revokeObjectURL: (url: string) => urls.push(`dropped ${url}`),
+      }));
+      try {
+        const { path } = await tab.create('Lamp');
+        expect((await tab.projects())[0].thumbnail).toBeNull();
+        await browser.thumbnails.update(path, () => ({ id: path, picture: new Blob(['1']), takenAt: 1 }));
+        await new ProjectDrafts(browser.drafts).keep(path, { path: 'a.js', text: 'typed', base: '' });
+        expect((await tab.projects())[0].thumbnail).toBe('blob:1');
+        expect((await tab.projects())[0].thumbnail).toBe('blob:1');
+        await browser.thumbnails.update(path, () => ({ id: path, picture: new Blob(['2']), takenAt: 2 }));
+        expect((await tab.projects())[0].thumbnail).not.toBe('blob:1');
+        expect(urls).toContain('dropped blob:1');
+        await tab.host.storage.delete(path);
+        expect([await browser.thumbnails.all(), await browser.drafts.all()]).toEqual([[], []]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     it('says that a project was deleted in another tab', async () => {

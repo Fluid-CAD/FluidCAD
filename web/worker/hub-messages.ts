@@ -1,7 +1,6 @@
 // What the engine's worker and the page say of the hub, at a port of its own:
 // the worker's policy lets it reach nothing but this site, so the page asks
 // the hub for it, and checks what it is asked for (`HubLines`).
-// Mirrored in ui/src/web/hub-messages.ts: the UI imports no engine code.
 
 /** From the engine's worker. */
 export type WorkerToHubLine =

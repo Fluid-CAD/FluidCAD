@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HubLines, type HubLine } from '../../src/web/hub-lines';
-import type { HubLineToWorker, WorkerToHubLine } from '../../src/web/hub-messages';
+import { HubLines, type HubLine } from '../hub-lines.ts';
+import type { HubLineToWorker, WorkerToHubLine } from '../../worker/hub-messages.ts';
 
 const HUB = 'https://hub.example.com';
 const API = `${HUB}/api/v1`;

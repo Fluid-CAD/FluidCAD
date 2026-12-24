@@ -7,11 +7,13 @@ import { dispatch, type RouteCall, type RouteReply } from '../../server/src/http
 import { Router } from '../../server/src/http/router.ts';
 import { HubRequests } from '../../server/src/hub/hub-requests.ts';
 import { MessagePortConnections } from '../../server/src/message-port-connections.ts';
+import { installPreferences } from '../../server/src/platform/server-platform.ts';
 import { readProjectEditorState } from '../../server/src/project-editor-state.ts';
-import { MemoryProject, type EngineProject } from './engine-project.ts';
+import { EngineProject } from './engine-project.ts';
 import { Kernel } from './kernel.ts';
 import type { PageToWorker, WorkerToPage } from './messages.ts';
 import { PageFetch } from './page-fetch.ts';
+import { StoredSettings } from './stored-settings.ts';
 
 type Hub = (PageToWorker & { type: 'start' })['hub'];
 
@@ -22,11 +24,9 @@ type Hub = (PageToWorker & { type: 'start' })['hub'];
  * another over which it asks the page for what is on the hub.
  */
 class EngineWorker {
-  private readonly project: EngineProject;
   private readonly app: ReturnType<typeof createEngineApp>;
 
-  constructor(project: EngineProject, port: MessagePort, hub: Hub) {
-    this.project = project;
+  constructor(private readonly project: EngineProject, port: MessagePort, hub: Hub) {
     const root = new Router();
     const page = new PageFetch(hub.port);
     const connections = new MessagePortConnections({ answer: (call) => this.answer(root, call) });
@@ -55,9 +55,20 @@ class EngineWorker {
     }
   }
 
+  /** What another program changed, which the page saw. */
+  hear(message: Extract<PageToWorker, { type: 'adopted' | 'file-event' | 'tell' }>): void {
+    if (message.type === 'adopted') {
+      this.project.adopt(message);
+    } else if (message.type === 'file-event') {
+      this.app.noteProjectFileEvent(message.event);
+    } else {
+      this.project.tellAll(message.path);
+    }
+  }
+
   async close(): Promise<void> {
     this.app.close();
-    await this.project.close();
+    this.project.close();
     await Kernel.close();
   }
 
@@ -93,6 +104,8 @@ function sayAlive(): void {
 }
 
 let engine: EngineWorker | null = null;
+/** What the page said while the engine was being made. */
+const early: Parameters<EngineWorker['hear']>[0][] = [];
 
 self.addEventListener('message', async ({ data }: MessageEvent<PageToWorker>) => {
   try {
@@ -103,14 +116,19 @@ self.addEventListener('message', async ({ data }: MessageEvent<PageToWorker>) =>
         EngineWorker.tell({ type: 'failed', error: problem });
         return;
       }
-      const { name, files } = data.project;
-      const project = new MemoryProject(name, files, browserFiles, (changed) => EngineWorker.tell({ type: 'files', changed }));
+      const project = new EngineProject(data.project, browserFiles, EngineWorker.tell);
+      installPreferences(await StoredSettings.open());
       engine = new EngineWorker(project, data.port, data.hub);
+      early.forEach((message) => engine!.hear(message));
       EngineWorker.tell({ type: 'answering' });
       await engine.start();
     } else if (data.type === 'end') {
       await engine?.close();
       EngineWorker.tell({ type: 'ended' });
+    } else if (engine === null) {
+      early.push(data);
+    } else {
+      engine.hear(data);
     }
   } catch (error) {
     EngineWorker.tell({ type: 'failed', error: error instanceof Error ? error.message : String(error) });

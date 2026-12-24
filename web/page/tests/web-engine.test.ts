@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { engineTransport, setEngineTransport } from '../../src/engine-transport/engine-transport';
-import { HttpEngineTransport } from '../../src/engine-transport/http-engine-transport';
-import { WebEngine } from '../../src/web/web-engine';
-import type { PageToWorker, ProjectContents, WorkerToPage } from '../../src/web/worker-messages';
+import { MemoryFiles } from '../../../lib/dist/platform/memory-files.js';
+import { engineTransport, setEngineTransport } from '../../../ui/src/engine-transport/engine-transport';
+import { HttpEngineTransport } from '../../../ui/src/engine-transport/http-engine-transport';
+import type { PageToWorker, WorkerToPage } from '../../worker/messages.ts';
+import { ProjectMirror } from '../project-mirror.ts';
+import { WebEngine } from '../web-engine.ts';
 
 /** The browser's workers, and the locks by which one is known to be alive. */
 class FakeWorker extends EventTarget {
@@ -12,6 +14,8 @@ class FakeWorker extends EventTarget {
     worker.say({ type: 'answering' });
   };
   readonly heard: PageToWorker[] = [];
+  /** Its way to the hub. */
+  hub: { origin: string; port: MessagePort };
   terminated = false;
 
   constructor(readonly url: string) {
@@ -22,6 +26,7 @@ class FakeWorker extends EventTarget {
   postMessage(message: PageToWorker): void {
     this.heard.push(structuredClone({ ...message, port: undefined, hub: undefined }) as PageToWorker);
     if (message.type === 'start') {
+      this.hub = message.hub;
       queueMicrotask(() => FakeWorker.answers(this));
     } else {
       queueMicrotask(() => this.say({ type: 'ended' }));
@@ -39,12 +44,11 @@ class FakeWorker extends EventTarget {
   /** The files it was started with, as text. */
   get files(): Record<string, string> {
     const { project } = this.heard[0] as PageToWorker & { type: 'start' };
-    return Object.fromEntries(Object.entries(project.files).map(([path, { content }]) => [path, String(content)]));
+    return Object.fromEntries(Object.entries(project.files).map(([path, { content }]) => [path, new TextDecoder().decode(content as Uint8Array)]));
   }
 }
 
 const locks = new Map<string, () => void>();
-const FILES: ProjectContents = { 'a.js': { content: 'a' }, 'b.js': { content: 'b' } };
 
 describe('the engine of a page with no server', () => {
   let stopped: number;
@@ -56,7 +60,10 @@ describe('the engine of a page with no server', () => {
     stopped = 0;
     vi.stubGlobal('Worker', FakeWorker);
     vi.stubGlobal('navigator', { locks: { request: async (name: string, had: () => void) => void locks.set(name, had) } });
-    engine = new WebEngine({ url: 'engine.js', name: 'demo', files: FILES, hub: 'https://hub.example.com', onStopped: () => { stopped += 1; } });
+    const files = new MemoryFiles();
+    files.load('/projects/demo/a.js', 'a');
+    files.load('/projects/demo/b.js', 'b');
+    engine = new WebEngine({ url: 'engine.js', project: new ProjectMirror(files, '/projects/demo'), hub: 'https://hub.example.com', onStopped: () => { stopped += 1; } });
   });
 
   afterEach(() => {
@@ -73,12 +80,15 @@ describe('the engine of a page with no server', () => {
   it('is started again over the files as the last one left them', async () => {
     await engine.start();
     const before = engineTransport();
-    FakeWorker.all[0].say({ type: 'files', changed: { 'a.js': { content: 'changed' }, 'b.js': null, 'c.js': { content: 'c' } } });
+    FakeWorker.all[0].say({ type: 'changes', heard: 0, changes: [
+      { kind: 'write', path: '/projects/demo/a.js', bytes: new TextEncoder().encode('changed'), mtimeMs: 2 },
+      { kind: 'move', from: '/projects/demo/b.js', to: '/projects/demo/c.js' },
+    ] });
     await engine.restart();
     const [first, second] = FakeWorker.all;
     expect(first.heard.map(({ type }) => type)).toEqual(['start', 'end']);
     expect(first.terminated).toBe(true);
-    expect(second.files).toEqual({ 'a.js': 'changed', 'c.js': 'c' });
+    expect(second.files).toEqual({ 'a.js': 'changed', 'c.js': 'b' });
     expect(engineTransport()).not.toBe(before);
     expect(stopped).toBe(0);
   });
@@ -88,6 +98,24 @@ describe('the engine of a page with no server', () => {
     FakeWorker.all[0].say({ type: 'restart' });
     await vi.waitFor(() => expect(FakeWorker.all).toHaveLength(2));
     expect(FakeWorker.all[0].terminated).toBe(true);
+  });
+
+  it('asks the hub by a way of its own, which ends with it', async () => {
+    const fetched = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetched);
+    const ask = ({ hub }: FakeWorker) => hub.port.postMessage({ type: 'get', id: 1, url: `${hub.origin}/api/v1`, accept: '*/*' });
+    await engine.start();
+    await engine.restart();
+    const [first, second] = FakeWorker.all;
+    ask(first);
+    ask(second);
+    await vi.waitFor(() => expect(fetched).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetched).toHaveBeenCalledTimes(1);
+    locks.get('lock-1')!();
+    ask(second);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetched).toHaveBeenCalledTimes(1);
   });
 
   it('is known to be gone by its lock, and what was asked of it fails', async () => {

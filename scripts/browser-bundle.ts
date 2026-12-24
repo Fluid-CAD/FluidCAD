@@ -21,8 +21,11 @@ export class BrowserBundle {
     'server/src/project-store/folder-watcher.ts',
     'server/src/project-store/picked-folders.ts',
     'server/src/project-store/project-archive.ts',
+    'server/src/project-store/project-drafts.ts',
     'server/src/project-store/project-store.ts',
+    'server/src/project-store/project-thumbnails.ts',
     'server/src/project-store/stored-projects.ts',
+    'web/page/project-session.ts',
     'web/start/web-start-host.ts',
     'web/worker/main.ts',
   ];

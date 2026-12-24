@@ -1,7 +1,7 @@
-import { setEngineTransport } from '../engine-transport/engine-transport';
-import { EngineWorker } from './engine-worker';
-import { HubLines } from './hub-lines';
-import type { ProjectContents } from './worker-messages';
+import { setEngineTransport } from '../../ui/src/engine-transport/engine-transport';
+import { EngineWorker } from './engine-worker.ts';
+import { HubLines } from './hub-lines.ts';
+import type { ProjectMirror } from './project-mirror.ts';
 
 /**
  * The engine of a page no server is behind: it runs in a worker, and when
@@ -11,18 +11,15 @@ import type { ProjectContents } from './worker-messages';
  */
 export class WebEngine {
   private readonly url: string;
-  private readonly name: string;
-  /** The project's files as the engine last told of them, for the next one. */
-  private readonly files: ProjectContents;
+  private readonly project: ProjectMirror;
   private readonly hub: HubLines;
   private readonly onStopped: () => void;
   private worker: EngineWorker | null = null;
 
   /** `hub` is the origin of the hub. `onStopped` hears of an engine that ended without being told to. */
-  constructor(options: { url: string; name: string; files: ProjectContents; hub: string; onStopped: () => void }) {
+  constructor(options: { url: string; project: ProjectMirror; hub: string; onStopped: () => void }) {
     this.url = options.url;
-    this.name = options.name;
-    this.files = { ...options.files };
+    this.project = options.project;
     this.hub = new HubLines(options.hub);
     this.onStopped = options.onStopped;
   }
@@ -39,23 +36,14 @@ export class WebEngine {
 
   /** Resolves once the engine answers, and rejects when it cannot be started. */
   async start(): Promise<void> {
-    this.worker = await EngineWorker.start(this.url, { name: this.name, files: this.files }, this.hub.open(), {
-      onFiles: (changed) => {
-        for (const [path, file] of Object.entries(changed)) {
-          if (file === null) {
-            delete this.files[path];
-          } else {
-            this.files[path] = file;
-          }
-        }
-      },
+    this.worker = await EngineWorker.start(this.url, this.project, this.hub.open(), {
       onRestart: () => void this.restart().catch(() => this.onStopped()),
       onGone: () => this.onStopped(),
     });
     setEngineTransport(this.worker.transport);
   }
 
-  /** Ends the engine, whatever it is doing, and starts another over the same files. */
+  /** Ends the engine, whatever it is doing, and starts another over the project as it is. */
   async restart(): Promise<void> {
     await this.end();
     await this.start();

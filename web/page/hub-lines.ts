@@ -1,4 +1,4 @@
-import type { HubLineToWorker, WorkerToHubLine } from './hub-messages';
+import type { HubLineToWorker, WorkerToHubLine } from '../worker/hub-messages.ts';
 
 /** One worker's way to the hub. */
 export type HubLine = { origin: string; port: MessagePort; close(): void };

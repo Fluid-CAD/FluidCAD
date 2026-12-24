@@ -5,6 +5,7 @@
     { "path": "server" },
     { "path": "ui" },
     { "path": "web/start" },
+    { "path": "web/page" },
     { "path": "web" }
   ]
 }

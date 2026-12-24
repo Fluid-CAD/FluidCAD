@@ -13,6 +13,7 @@ const EVERY_TEST = [
   "launcher/tests/**/*.test.ts",
   "bin/tests/**/*.test.ts",
   "web/start/tests/**/*.test.ts",
+  "web/page/tests/**/*.test.ts",
   "web/tests/**/*.test.ts",
 ];
 

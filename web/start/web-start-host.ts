@@ -3,6 +3,8 @@ import { PROJECT_CONFIG_FILENAME, parseProjectUnit } from '../../server/src/proj
 import type { AppPreferences } from '../../server/src/project-store/app-preferences.ts';
 import { PickedFolders, type PickedFolderRecord } from '../../server/src/project-store/picked-folders.ts';
 import { ProjectArchive, type ProjectContents } from '../../server/src/project-store/project-archive.ts';
+import type { ProjectDrafts } from '../../server/src/project-store/project-drafts.ts';
+import type { ProjectThumbnails, ThumbnailRecord } from '../../server/src/project-store/project-thumbnails.ts';
 import { StorageUnavailableError, StoredProjects, type StoredProjectRecord } from '../../server/src/project-store/stored-projects.ts';
 import { WriterLock } from '../../server/src/project-store/writer-lock.ts';
 import {
@@ -24,8 +26,10 @@ import {
 } from '../../ui/src/start/host';
 import { Refusal } from '../../ui/src/start/problem';
 import { EngineVersions } from './engine-versions.ts';
+import { Persistence } from './persistence.ts';
 import { readConfigFile, scaffold, type ProjectConfigFile } from './project-config-file.ts';
 import { ProjectFolder } from './project-folder.ts';
+import { START_CHANNEL } from './start-channel.ts';
 import { Words } from './words.ts';
 
 /** What the host needs of the browser and its page. */
@@ -34,6 +38,8 @@ export interface WebStartParts {
   stored: StoredProjects | StorageUnavailableError;
   /** The folders the user picked, null where a browser has no folder picker. */
   folders: PickedFolders | null;
+  thumbnails: ProjectThumbnails;
+  drafts: ProjectDrafts;
   preferences: AppPreferences;
   versions: EngineVersions;
   /** Rejects with an `AbortError` when the user picks none. */
@@ -56,10 +62,7 @@ interface Openable {
 
 const THEMES = ['fluidcad-dark', 'fluidcad-light'];
 const NOT_PERSISTENT_NOTICE = 'browser-storage-not-persistent';
-/** Some browsers ask the user, who is not to be asked at every visit. */
-const PERSISTENCE_ASK_MS = 7 * 24 * 60 * 60 * 1000;
 const isText = (value: unknown): value is string => typeof value === 'string';
-const isTime = (value: unknown): value is number => typeof value === 'number';
 
 /**
  * The web app's side of the start screen, with no server behind it: projects
@@ -74,22 +77,29 @@ export class WebStartHost implements StartScreenHost {
   readonly storage: ProjectStorage = {
     download: (id) => this.download(id),
     rename: (id, name) => this.withStored(id, async (stored) => void await stored.rename(id, name)),
-    delete: (id) => this.withStored(id, (stored) => stored.delete(id)),
+    delete: (id) => this.withStored(id, async (stored) => {
+      await stored.delete(id);
+      await this.dropWhatWasKeptOf(id);
+    }),
   };
 
   /** Null where the browser keeps none; the page says so when there are no folders either. */
   private readonly stored: StoredProjects | null;
-  private readonly channel = new BroadcastChannel('fluidcad-start');
+  /** Other tabs with this page, and those with a project open. */
+  private readonly channel = new BroadcastChannel(START_CHANNEL);
+  private readonly persistence: Persistence;
+  /** The addresses the pictures were given in this page, by project, with when each was taken. */
+  private readonly pictures = new Map<string, { url: string; takenAt: number }>();
   /** Told by `onQuestion`, which the page calls first of all. */
   private ask: (question: Question) => Promise<boolean> = async () => false;
   private tellState: (state: WindowState) => void = () => {};
   private tellChanged: () => void = () => {};
   /** Ends the opening under way. */
   private opening = new AbortController();
-  private isPersistenceSeenTo = false;
 
   constructor(private readonly parts: WebStartParts) {
     this.stored = parts.stored instanceof StoredProjects ? parts.stored : null;
+    this.persistence = new Persistence(parts.persistence, parts.preferences);
     this.dialogs = parts.folders
       ? { kind: 'native', open: () => this.pickAndOpen(), create: () => this.createInFolder() }
       : { kind: 'name', create: (name) => this.createStored(name) };
@@ -181,15 +191,33 @@ export class WebStartHost implements StartScreenHost {
     if (stored instanceof StorageUnavailableError && folders === null) {
       return { projects: [], unavailable: Words.unavailable(stored.reason) };
     }
-    const [inBrowser, picked, open] = await Promise.all([this.stored?.list() ?? [], folders?.list() ?? [], WriterLock.taken()]);
+    const [inBrowser, picked, open, thumbnails] = await Promise.all([
+      this.stored?.list() ?? [], folders?.list() ?? [], WriterLock.taken(), this.parts.thumbnails.all(),
+    ]);
     if (inBrowser.length > 0) {
-      void this.seeToPersistence();
+      void this.persistence.seeTo();
     }
     const projects = await Promise.all([
       ...inBrowser.map((record) => this.storedProject(record, open.has(record.id))),
       ...picked.map((record) => this.pickedProject(record, open.has(record.id))),
     ]);
-    return { projects };
+    return { projects: projects.map((project) => ({ ...project, thumbnail: this.pictureOf(thumbnails.get(project.path)) })) };
+  }
+
+  private pictureOf(record: ThumbnailRecord | undefined): string | null {
+    if (record === undefined) {
+      return null;
+    }
+    const known = this.pictures.get(record.id);
+    if (known?.takenAt === record.takenAt) {
+      return known.url;
+    }
+    if (known) {
+      URL.revokeObjectURL(known.url);
+    }
+    const url = URL.createObjectURL(record.picture);
+    this.pictures.set(record.id, { url, takenAt: record.takenAt });
+    return url;
   }
 
   private async storedProject(record: StoredProjectRecord, isOpen: boolean): Promise<StartProject> {
@@ -313,8 +341,14 @@ export class WebStartHost implements StartScreenHost {
     }
   }
 
-  forget(id: string): Promise<void> {
-    return this.parts.folders?.forget(id) ?? Promise.resolve();
+  async forget(id: string): Promise<void> {
+    await this.parts.folders?.forget(id);
+    await this.dropWhatWasKeptOf(id);
+  }
+
+  /** What this browser had of a project beside its files. */
+  private async dropWhatWasKeptOf(id: string): Promise<void> {
+    await Promise.all([this.parts.thumbnails.drop(id), this.parts.drafts.dropAll(id)]);
   }
 
   /** Open Project, where there is a folder picker. */
@@ -414,7 +448,7 @@ export class WebStartHost implements StartScreenHost {
   private async download(id: string): Promise<void> {
     await this.withStored(id, async (stored, name) => {
       const { archive, at } = await stored.pack(id);
-      this.parts.save(archive, `${name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-')}${ProjectArchive.EXTENSION}`);
+      this.parts.save(archive, ProjectArchive.fileNameOf(name));
       await stored.noteDownloaded(id, at);
     });
   }
@@ -467,28 +501,9 @@ export class WebStartHost implements StartScreenHost {
     this.channel.postMessage(null);
   }
 
-  /** Asks the browser, now and then, not to clear the projects away by itself. It may ask the user, so nothing waits for it. */
-  private async seeToPersistence(): Promise<void> {
-    if (this.isPersistenceSeenTo) {
-      return;
-    }
-    this.isPersistenceSeenTo = true;
-    const { persistence, preferences } = this.parts;
-    const askedAt = await preferences.get('persistence-asked-at', isTime);
-    if (await persistence.persisted() || (askedAt !== null && Date.now() - askedAt < PERSISTENCE_ASK_MS)) {
-      return;
-    }
-    await persistence.persist();
-    await preferences.set('persistence-asked-at', Date.now());
-  }
-
   /** Whether there are projects the browser was asked to keep, and did not say it would. */
   private async mayLoseProjects(): Promise<boolean> {
-    const { persistence, preferences } = this.parts;
-    return this.stored !== null
-      && await preferences.get('persistence-asked-at', isTime) !== null
-      && !await persistence.persisted()
-      && (await this.stored.list()).length > 0;
+    return this.stored !== null && await this.persistence.isRefused() && (await this.stored.list()).length > 0;
   }
 }
 

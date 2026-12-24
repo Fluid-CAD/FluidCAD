@@ -312,6 +312,16 @@ export const pair = part('Pair', () => {
     await tab.page.keyboard.press('Escape');
   });
 
+  it('is downloaded by a press during which it was stored', async () => {
+    await tab.page.locator('[data-ref="project"]').click();
+    await tab.page.getByText('Download project').hover();
+    await tab.page.mouse.down();
+    await tab.write('newest.params.js', '// newer');
+    await tab.saved();
+    const [download] = await Promise.all([tab.page.waitForEvent('download', { timeout: 5_000 }), tab.page.mouse.up()]);
+    expect(download.suggestedFilename()).toMatch(/^Desk lamp\./);
+  });
+
   it('is deleted while its address is still about, which then says so', async () => {
     const address = tab.page.url();
     await tab.toStart();

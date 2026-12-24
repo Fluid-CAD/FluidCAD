@@ -23,12 +23,19 @@ export interface LiveRendersDeps {
   projectUnitNow: () => LengthUnit;
   /** A params file's text changed: the catalog, and the pages, follow. */
   noteParamsFileChange: (absPath: string) => Promise<void>;
+  /** The engine's start while it goes on, null before and after. */
+  starting: () => Promise<void> | null;
 }
 
 /**
  * The renders of the model on screen, whoever asks for them, and what the
  * pages and the editor host are told of each. They share one counter: a
  * render that a later one has overtaken by the time it is done says nothing.
+ *
+ * One asked for while the engine starts waits for it. Pages and editor hosts
+ * are answered from the first moment, and without an engine a render would
+ * say that the project has none. It is announced only then too: a page takes
+ * its "Loading" away once the engine has started.
  */
 export interface LiveRenders {
   runLiveRender(fileName: string, code: string, options?: Partial<LiveRenderOptions>): Promise<RenderOutcome>;
@@ -47,7 +54,7 @@ export interface LiveRenders {
 }
 
 export function createLiveRenders(deps: LiveRendersDeps): LiveRenders {
-  const { fluidCadServer, engineHealth, globalParamCatalog, sendToExtension, broadcastToUI, projectUnitNow, noteParamsFileChange } = deps;
+  const { fluidCadServer, engineHealth, globalParamCatalog, sendToExtension, broadcastToUI, projectUnitNow, noteParamsFileChange, starting } = deps;
   let currentFile: string | null = null;
   let renderVersion = 0;
   const lastSceneByFile = new Map<string, {
@@ -225,15 +232,23 @@ export function createLiveRenders(deps: LiveRendersDeps): LiveRenders {
       return { state: 'no-model', version: renderVersion, absPath: normalizePath(fileName), durationMs: Date.now() - startedAt };
     }
     const myVersion = ++renderVersion;
-    broadcastToUI({ type: 'render-version', version: myVersion, state: 'start' });
     // A host-applied cross-file edit (the mate dialog writing a connector()
     // into a PART file while the assembly is viewed) marks its live-update
     // keepCurrent: the updated file folds in as a dependency and the CURRENT
     // file re-renders, instead of the viewport switching to the edited file.
     const dependency = (keepCurrent || paramsFile) && currentFile !== null && fileName !== currentFile;
-    if (!dependency && fileName !== currentFile) {
-      broadcastToUI({ type: 'processing-file' });
+    const switches = !dependency && fileName !== currentFile;
+    if (switches) {
       currentFile = fileName;
+    }
+    const start = starting();
+    if (start) {
+      await start;
+    }
+    broadcastToUI({ type: 'render-version', version: myVersion, state: 'start' });
+    // Another model may have been opened, or this one closed, while it waited.
+    if (switches && currentFile === fileName) {
+      broadcastToUI({ type: 'processing-file' });
     }
     try {
       const options = changes ? { changes: true } : undefined;
@@ -307,9 +322,15 @@ export function createLiveRenders(deps: LiveRendersDeps): LiveRenders {
       return;
     }
     const myVersion = ++renderVersion;
+    currentFile = filePath;
+    const start = starting();
+    if (start) {
+      await start;
+      // Another model was opened meanwhile, or this one closed again.
+      if (currentFile !== filePath) { return; }
+    }
     broadcastToUI({ type: 'render-version', version: myVersion, state: 'start' });
     broadcastToUI({ type: 'processing-file' });
-    currentFile = filePath;
     try {
       const data = await fluidCadServer.processFile(filePath);
       if (data) {

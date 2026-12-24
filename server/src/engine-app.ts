@@ -162,6 +162,8 @@ export interface EngineApp {
   handleExtensionMessage(msg: any): Promise<void>;
   /** A file of the project was changed by something other than the engine's routes, or by one of them: whoever watches the project tells it. */
   noteProjectFileEvent(event: ProjectFileEvent): void;
+  /** The model on screen, or the one that will be once the engine has started; null when none was asked for. */
+  currentFile(): string | null;
   /** Watch the folders of the packages in use now. */
   syncPackageData(): void;
   /** Tells the pages how much of the kernel has come, in bytes, where it is downloaded before {@link start} is over. */
@@ -169,7 +171,7 @@ export interface EngineApp {
   /**
    * Loads the engine the project names, and tells the pages and the editor
    * host once it can render, or why it can't. Never rejects. The routes answer
-   * without it.
+   * without it, but for a render, which waits until it is over.
    */
   start(): Promise<void>;
   /** Stops what would go on by itself: the watches and the renders they wait to start. */
@@ -318,8 +320,12 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
     return broadcastGlobalParams();
   }
 
+  /** {@link EngineApp.start} while it goes on. */
+  let starting: Promise<void> | null = null;
+
   const renders = createLiveRenders({
     fluidCadServer, engineHealth, globalParamCatalog, sendToExtension, broadcastToUI, projectUnitNow, noteParamsFileChange,
+    starting: () => starting,
   });
 
   // The assembly dialogs' live preview (G4): the file on screen rendered with
@@ -614,7 +620,7 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
   function start(): Promise<void> {
     // The stored worker count reaches the kernel first: loading it (from the
     // project's init.js) fixes how many workers it starts with.
-    return loadPreferences().then((prefs) => {
+    starting = loadPreferences().then((prefs) => {
       setMaxWorkers(prefs.maxWorkers);
       return fluidCadServer.init(projectPath);
     }).then(() => {
@@ -634,7 +640,10 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
       const error = err.stack || err.message || String(err);
       sendToExtension({ type: 'init-complete', success: false, error });
       broadcastToUI({ type: 'init-complete', success: false, error });
+    }).finally(() => {
+      starting = null;
     });
+    return starting;
   }
 
   function close(): void {
@@ -652,6 +661,7 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
     projectConfig,
     handleExtensionMessage,
     noteProjectFileEvent,
+    currentFile: renders.currentFile,
     syncPackageData: packages.syncPackageData,
     noteKernelDownload,
     start,

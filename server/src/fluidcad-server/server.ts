@@ -1414,7 +1414,10 @@ export class FluidCadServer {
       // Unreadable: the render reports that itself.
       return;
     }
-    this.seedBuffer(fileName, code);
+    // An editor's text that came while the file was read is the newer one.
+    if (this.host.getBuffer(fileName) === null) {
+      this.seedBuffer(fileName, code);
+    }
   }
 
   private seedBuffer(fileName: string, code: string): void {

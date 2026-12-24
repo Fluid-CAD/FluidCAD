@@ -103,11 +103,11 @@ class EngineWorker {
     await Kernel.close();
   }
 
-  /** Loads the engine, which takes the project's `init.js`, and renders `file`, if there is one. */
+  /** Loads the engine, which takes the project's `init.js`, and renders `file`, if there is one and the page has not asked for a model by then. */
   private async render(file: string | null): Promise<void> {
     await this.app.start();
     EngineWorker.tell({ type: 'loaded' });
-    if (file !== null) {
+    if (file !== null && this.app.currentFile() === null) {
       await this.app.handleExtensionMessage({ type: 'process-file', filePath: file });
     }
   }

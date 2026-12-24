@@ -155,6 +155,64 @@ describe('the engine app with no server and no disk', () => {
     expect(page.told()).toEqual(['scene-closed']);
   });
 
+  describe('asked for a model while it starts', () => {
+    const errors = (page: MemoryPage) => page.received.filter(({ compileError }) => compileError).map(({ compileError }) => compileError.message);
+
+    it('renders it once it can, and says nothing of an engine that is not there', async () => {
+      const { app, pages, ask } = open(PROJECT, PIN_PROJECT);
+      const page = pages.open();
+      const started = app.start();
+      const opened = ask('POST', '/api/files/open', { path: 'pin.part.js' });
+      await Promise.all([started, opened]);
+      expect((await opened).status).toBe(200);
+      expect(app.currentFile()).toBe(MODEL);
+      expect(errors(page)).toEqual([]);
+      // After `init-complete`, at which a page takes its "Loading" away.
+      expect(page.told()).toEqual(['init-complete', 'render-version start', 'processing-file', 'scene-rendered', 'render-version end']);
+    });
+
+    it('renders the text it is given then', async () => {
+      const { app, pages, ask } = open(PROJECT, PIN_PROJECT);
+      const page = pages.open();
+      void app.start();
+      const [, edited] = await Promise.all([
+        ask('POST', '/api/files/open', { path: 'pin.part.js' }),
+        ask('POST', '/api/render', { filePath: MODEL, code: pin(7) }),
+      ]);
+      expect(edited.body).toMatchObject({ state: 'rendered', absPath: MODEL });
+      expect(errors(page)).toEqual([]);
+      expect(page.received.filter(({ type }) => type === 'scene-rendered')).toHaveLength(1);
+      // Nor does the file's text, read meanwhile, take the place of the newer one.
+      expect(app.fluidCadServer.getLiveBuffer(MODEL)).toBe(pin(7));
+    });
+
+    it('shows the one asked for last, and none that was closed again', async () => {
+      const { app, pages, ask } = open(PROJECT, { ...PIN_PROJECT, 'cap.part.js': pin(3).replace('Pin', 'Cap') });
+      const page = pages.open();
+      const started = app.start();
+      const both = [ask('POST', '/api/files/open', { path: 'pin.part.js' }), ask('POST', '/api/files/open', { path: 'cap.part.js' })];
+      await Promise.all([started, ...both]);
+      expect(page.received.filter(({ type }) => type === 'scene-rendered').map(({ absPath }) => absPath)).toEqual([`${PROJECT}/cap.part.js`]);
+
+      const closing = open('/projects/closing', PIN_PROJECT);
+      const other = closing.pages.open();
+      const ready = closing.app.start();
+      const opened = closing.ask('POST', '/api/files/open', { path: 'pin.part.js' });
+      await expect.poll(() => closing.app.currentFile()).not.toBeNull();
+      await closing.ask('POST', '/api/files/close', { path: 'pin.part.js' });
+      await Promise.all([ready, opened]);
+      expect(other.told()).toEqual(['scene-closed', 'init-complete']);
+    });
+
+    it('still says why where there is no engine to come', async () => {
+      const { app, pages, ask } = open(PROJECT, { 'fluidcad.json': '{}', 'pin.part.js': pin(5) });
+      const page = pages.open();
+      void app.start();
+      await ask('POST', '/api/files/open', { path: 'pin.part.js' });
+      expect(errors(page)).toEqual([expect.stringContaining('This project has no init.js')]);
+    });
+  });
+
   it('says what it has beyond the project, and offers no page of its own where none can be framed', async () => {
     const { ask } = open(PROJECT, PIN_PROJECT);
     expect((await ask('GET', '/api/health')).body.has).toEqual({ hub: false, account: false, agent: false, pages: true });

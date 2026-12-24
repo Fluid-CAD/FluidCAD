@@ -58,6 +58,24 @@ describe.skipIf(BROWSER === 'webkit')(`the samples in ${BROWSER}`, () => {
     expect(await tab.page.title()).toBe(`${title} - FluidCAD`);
   });
 
+  // The page's editor is there first then, and asks for the model before there is an engine to build it.
+  it('open without an error where the engine takes its time', async () => {
+    const { page } = tab;
+    let isEngineThere = false;
+    await page.route(/\/kernel-[^/]+\/.*\.wasm$/, async (route) => {
+      await page.locator('.monaco-editor').first().waitFor({ state: 'attached' });
+      await page.waitForTimeout(1500);
+      isEngineThere = true;
+      await route.continue();
+    });
+    await sample('Lantern').click();
+    await tab.ready();
+    const scenes = (await tab.web.messages()).filter(({ type }) => type === 'scene-rendered');
+    expect(scenes.map(({ compileError }) => compileError?.message)).toEqual([undefined]);
+    expect(isEngineThere).toBe(true);
+    expect(await page.getByText('Solid 1', { exact: true }).isVisible()).toBe(true);
+  });
+
   it('are below the projects once there are some', async () => {
     const card = await tab.card(SAMPLES[0].title).boundingBox();
     expect((await samples().boundingBox())!.y).toBeGreaterThan(card!.y + card!.height);

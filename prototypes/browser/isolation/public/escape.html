@@ -1,5 +1,0 @@
-<!doctype html><title>an ordinary page of the app's origin</title><script>
-let readable;
-try { readable = typeof parent.document; } catch (error) { readable = error.name; }
-parent.postMessage({ type: 'escaped', origin: self.origin, parentReadable: readable }, '*');
-</script>

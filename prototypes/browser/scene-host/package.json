@@ -1,9 +1,0 @@
-{
-  "name": "fluidcad-browser-scene-host-check",
-  "private": true,
-  "type": "module",
-  "description": "Checks the product's module runner and BrowserSceneHost in real browsers against the desktop's host. Uses the repository's node_modules and its built lib and server.",
-  "scripts": {
-    "start": "node --experimental-transform-types --no-warnings run.mjs"
-  }
-}

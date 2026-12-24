@@ -4,7 +4,9 @@ import { platform } from '../../../lib/dist/platform/index.js';
 import { detectKind } from '../file-kind.ts';
 import type { FileKindSubject } from '../file-kinds.ts';
 import { normalizePath } from '../normalize-path.ts';
+import { ImportGraph } from '../packages/import-graph.ts';
 import { ModuleClosure } from '../packages/module-closure.ts';
+import { serverPlatform } from '../platform/index.ts';
 import { statOf } from './stat-of.ts';
 
 /**
@@ -68,6 +70,14 @@ export class DocumentSubjects {
 
   /** The first import of the code document `rel` that resolves to a model file, project-relative. */
   private static async firstModelImport(project: string, document: string, rel: string): Promise<string | null> {
+    const isModel = (imported: string) => !ModuleClosure.isOutsideProject(imported) && detectKind(imported) !== null;
+    if (serverPlatform.loadBundler === null) {
+      try {
+        return ImportGraph.importsOf(document).map((file) => normalizePath(path.relative(project, file))).find(isModel) ?? null;
+      } catch {
+        return null;
+      }
+    }
     const own: Plugin = {
       name: 'document-imports',
       setup(b) {
@@ -98,7 +108,7 @@ export class DocumentSubjects {
     } catch {
       return null;
     }
-    return closure.importsOf(rel).find((imported) => !ModuleClosure.isOutsideProject(imported) && detectKind(imported) !== null) ?? null;
+    return closure.importsOf(rel).find(isModel) ?? null;
   }
 
   /** The `"model"` of the data document `rel`, resolved against its folder, project-relative. */

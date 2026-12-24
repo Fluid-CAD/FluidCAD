@@ -102,6 +102,13 @@ describe('the server in a browser', () => {
     expect(() => FluidcadHome.file('agent-credentials.json')).toThrow('no home directory');
   });
 
+  it("keeps the packages' data of the user where its host says there is a folder for it", () => {
+    expect(PackageData.dataDir('user', PROJECT)).toBeNull();
+    installServerPlatform({ ...browserServerPlatform({ engineVersion: '1.2.3', grammarLocation: '', pageAssets: {} }), userDataDirectory: () => '/user' });
+    expect(PackageData.dataDir('user', PROJECT)).toBe('/user/data');
+    expect(FluidcadHome.find()).toBeNull();
+  });
+
   it('has no package library: packages are found in the project and go there', () => {
     expect(PackageRoots.libraryPath()).toBeNull();
     expect(PackageRoots.rootsFor(PROJECT)).toEqual([{ target: 'project', root: `${PROJECT}/packages` }]);
@@ -133,8 +140,9 @@ describe('the server in a browser', () => {
     expect(() => PackageData.root('user', PROJECT, '@acme/kit')).toThrow(expect.objectContaining({ code: 'no-user-folder', status: 409 }));
   });
 
-  it('refuses to follow imports without a bundler, and follows them with one', async () => {
-    await expect(ModuleClosure.of(PROJECT, { entries: ['./model.part.js'] })).rejects.toThrow('this build has no bundler');
+  it('follows imports itself without a bundler, and by one where there is one', async () => {
+    await expect(ModuleClosure.of(PROJECT, { entries: ['./model.part.js'] })).rejects.toThrow('Could not resolve "./model.part.js"');
+    await expect(ModuleClosure.of(PROJECT, { entries: ['./model.part.js'], plugins: [] })).rejects.toThrow('this build has no bundler');
     const asked: unknown[] = [];
     const bundler = { build: async (options: unknown) => { asked.push(options); return { errors: [], metafile: { inputs: { 'model.part.js': { imports: [] } } } }; } };
     installServerPlatform({ ...serverPlatform, loadBundler: async () => bundler as any });

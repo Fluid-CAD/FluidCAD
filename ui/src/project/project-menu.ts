@@ -55,7 +55,7 @@ export class ProjectMenu {
         this.command(ICON_FILE_IMPORT, 'Import STEP…', 'import'),
         this.command(ICON_FILE_EXPORT, 'Export…', 'export'),
         // A folder is on the user's disk already.
-        ...(place.kind === 'folder' ? [] : [{ icon: ICON_DOWNLOAD, label: 'Download project', run: download }]),
+        ...(place.kind === 'folder' ? [] : [{ icon: ICON_DOWNLOAD, label: 'Download as ZIP', run: download }]),
       ],
       [{ icon: ICON_REFRESH, label: 'Restart engine', run: () => void page.restartEngine() }],
       [

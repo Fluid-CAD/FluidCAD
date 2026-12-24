@@ -314,7 +314,7 @@ export const pair = part('Pair', () => {
 
   it('is downloaded by a press during which it was stored', async () => {
     await tab.page.locator('[data-ref="project"]').click();
-    await tab.page.getByText('Download project').hover();
+    await tab.page.getByText('Download as ZIP').hover();
     await tab.page.mouse.down();
     await tab.write('newest.params.js', '// newer');
     await tab.saved();

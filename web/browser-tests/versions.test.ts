@@ -44,10 +44,10 @@ describe.skipIf(BROWSER === 'webkit')(`the versions of the site in ${BROWSER}`, 
     await context.close();
   });
 
-  /** Opens a project file with its pin at `version`, from the start page. */
+  /** Opens the ZIP of a project with its pin at `version`, from the start page. */
   const openPinned = async (version: string) => {
     await page.goto(site.url);
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open Project File' }).first().click()]);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open ZIP' }).first().click()]);
     await chooser.setFiles({ name: 'Lamp.zip', mimeType: 'application/zip', buffer: await projectFile(version) });
   };
   const card = () => page.locator('[data-project-path]');

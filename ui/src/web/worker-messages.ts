@@ -8,8 +8,8 @@ export type ProjectFile = { content: string | Uint8Array; mtimeMs?: number };
 export type ProjectContents = Record<string, ProjectFile>;
 
 export type PageToWorker =
-  /** The first message, and sent once: the engine works on `project` from then on, and answers at `port`. */
-  | { type: 'start'; project: { name: string; files: ProjectContents }; port: MessagePort }
+  /** The first message, and sent once: the engine works on `project` from then on, answers at `port`, and asks for what is on the hub at the hub's. */
+  | { type: 'start'; project: { name: string; files: ProjectContents }; port: MessagePort; hub: { origin: string; port: MessagePort } }
   /** The worker is about to be ended. */
   | { type: 'end' };
 

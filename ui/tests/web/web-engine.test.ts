@@ -20,7 +20,7 @@ class FakeWorker extends EventTarget {
   }
 
   postMessage(message: PageToWorker): void {
-    this.heard.push(structuredClone({ ...message, port: undefined }) as PageToWorker);
+    this.heard.push(structuredClone({ ...message, port: undefined, hub: undefined }) as PageToWorker);
     if (message.type === 'start') {
       queueMicrotask(() => FakeWorker.answers(this));
     } else {
@@ -56,7 +56,7 @@ describe('the engine of a page with no server', () => {
     stopped = 0;
     vi.stubGlobal('Worker', FakeWorker);
     vi.stubGlobal('navigator', { locks: { request: async (name: string, had: () => void) => void locks.set(name, had) } });
-    engine = new WebEngine({ url: 'engine.js', name: 'demo', files: FILES, onStopped: () => { stopped += 1; } });
+    engine = new WebEngine({ url: 'engine.js', name: 'demo', files: FILES, hub: 'https://hub.example.com', onStopped: () => { stopped += 1; } });
   });
 
   afterEach(() => {

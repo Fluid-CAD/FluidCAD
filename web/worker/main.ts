@@ -5,24 +5,30 @@ import { listProjectFiles } from '../../server/src/files/file-tree.ts';
 import { BrowserSceneHost } from '../../server/src/host/browser-scene-host.ts';
 import { dispatch, type RouteCall, type RouteReply } from '../../server/src/http/dispatch.ts';
 import { Router } from '../../server/src/http/router.ts';
+import { HubRequests } from '../../server/src/hub/hub-requests.ts';
 import { MessagePortConnections } from '../../server/src/message-port-connections.ts';
 import { readProjectEditorState } from '../../server/src/project-editor-state.ts';
 import { MemoryProject, type EngineProject } from './engine-project.ts';
 import { Kernel } from './kernel.ts';
 import type { PageToWorker, WorkerToPage } from './messages.ts';
+import { PageFetch } from './page-fetch.ts';
+
+type Hub = (PageToWorker & { type: 'start' })['hub'];
 
 /**
  * The engine over one project in a worker of the page: what `server/src/index.ts`
  * is on the desktop. The page starts it with the project and a port, over
- * which it then answers as the desktop's server does over HTTP.
+ * which it then answers as the desktop's server does over HTTP, and with
+ * another over which it asks the page for what is on the hub.
  */
 class EngineWorker {
   private readonly project: EngineProject;
   private readonly app: ReturnType<typeof createEngineApp>;
 
-  constructor(project: EngineProject, port: MessagePort) {
+  constructor(project: EngineProject, port: MessagePort, hub: Hub) {
     this.project = project;
     const root = new Router();
+    const page = new PageFetch(hub.port);
     const connections = new MessagePortConnections({ answer: (call) => this.answer(root, call) });
     this.app = createEngineApp({
       projectPath: project.root,
@@ -31,6 +37,8 @@ class EngineWorker {
       startedAt: new Date().toISOString(),
       // Nothing answers a frame here but the site itself.
       pages: false,
+      // Nobody can sign in here yet. What was read before, the browser itself keeps.
+      hub: { url: hub.origin, transport: new HubRequests({ fetch: (url, init) => page.fetch(url, init) }) },
       exit: () => EngineWorker.tell({ type: 'restart' }),
     });
     root.use('/api', this.app.api);
@@ -97,7 +105,7 @@ self.addEventListener('message', async ({ data }: MessageEvent<PageToWorker>) =>
       }
       const { name, files } = data.project;
       const project = new MemoryProject(name, files, browserFiles, (changed) => EngineWorker.tell({ type: 'files', changed }));
-      engine = new EngineWorker(project, data.port);
+      engine = new EngineWorker(project, data.port, data.hub);
       EngineWorker.tell({ type: 'answering' });
       await engine.start();
     } else if (data.type === 'end') {

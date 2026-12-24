@@ -1,5 +1,6 @@
 import { setEngineTransport } from '../engine-transport/engine-transport';
 import { EngineWorker } from './engine-worker';
+import { HubLines } from './hub-lines';
 import type { ProjectContents } from './worker-messages';
 
 /**
@@ -13,14 +14,16 @@ export class WebEngine {
   private readonly name: string;
   /** The project's files as the engine last told of them, for the next one. */
   private readonly files: ProjectContents;
+  private readonly hub: HubLines;
   private readonly onStopped: () => void;
   private worker: EngineWorker | null = null;
 
-  /** `onStopped` hears of an engine that ended without being told to. */
-  constructor(options: { url: string; name: string; files: ProjectContents; onStopped: () => void }) {
+  /** `hub` is the origin of the hub. `onStopped` hears of an engine that ended without being told to. */
+  constructor(options: { url: string; name: string; files: ProjectContents; hub: string; onStopped: () => void }) {
     this.url = options.url;
     this.name = options.name;
     this.files = { ...options.files };
+    this.hub = new HubLines(options.hub);
     this.onStopped = options.onStopped;
   }
 
@@ -36,7 +39,7 @@ export class WebEngine {
 
   /** Resolves once the engine answers, and rejects when it cannot be started. */
   async start(): Promise<void> {
-    this.worker = await EngineWorker.start(this.url, { name: this.name, files: this.files }, {
+    this.worker = await EngineWorker.start(this.url, { name: this.name, files: this.files }, this.hub.open(), {
       onFiles: (changed) => {
         for (const [path, file] of Object.entries(changed)) {
           if (file === null) {

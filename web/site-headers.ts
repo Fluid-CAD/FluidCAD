@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { HubConfig } from '../server/src/hub/hub-config.ts';
 
 /** The headers of one path of the site, `*` at its end standing for anything. */
 export type HeaderRule = { path: string; why: string; headers: Record<string, string> };
@@ -12,6 +13,9 @@ export type HeaderRule = { path: string; why: string; headers: Record<string, st
 export class SiteHeaders {
   /** What a static host reads, of the form Cloudflare Pages and Netlify share. */
   static readonly FILE = '_headers';
+
+  /** The one other site the page may ask, which the engine's worker may not: it runs the code of models and packages. */
+  static readonly HUB = HubConfig.DEFAULT_URL;
 
   /** The one script the page has in its markup: what an icon does when its picture is missing (`ICON_IMG_FALLBACK` in `ui/src/ui/object-icons.ts`). */
   static readonly ICON_FALLBACK = `this.onerror=null;this.src='icons/solid.png'`;
@@ -29,9 +33,10 @@ export class SiteHeaders {
     },
     ...['/', '/index.html'].map((path) => ({
       path,
-      why: 'The page runs its own code only and asks no other site for anything. Monaco and the page write styles in place.',
+      why: 'The page runs its own code only, and asks no other site for anything but the hub for packages. Monaco and the page write styles in place.',
       headers: { 'Content-Security-Policy': SiteHeaders.policy({
         'script-src': `'self' 'unsafe-hashes' 'sha256-${createHash('sha256').update(SiteHeaders.ICON_FALLBACK).digest('base64')}'`,
+        'connect-src': `'self' ${SiteHeaders.HUB}`,
         'style-src': `'self' 'unsafe-inline'`,
         'img-src': `'self' data: blob:`,
         'font-src': `'self' data:`,
@@ -59,10 +64,11 @@ export class SiteHeaders {
     return Object.entries(policy).map(([name, sources]) => `${name} ${sources}`).join('; ');
   }
 
-  /** The headers of the site's file at `path`, which begins with a slash. */
-  static of(path: string): Record<string, string> {
+  /** The headers of the site's file at `path`, which begins with a slash; `hub` for one that is not the usual. */
+  static of(path: string, hub = SiteHeaders.HUB): Record<string, string> {
     const matching = SiteHeaders.RULES.filter((rule) => (rule.path.endsWith('*') ? path.startsWith(rule.path.slice(0, -1)) : path === rule.path));
-    return Object.assign({}, ...matching.map(({ headers }) => headers));
+    const headers: Record<string, string> = Object.assign({}, ...matching.map((rule) => rule.headers));
+    return Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, value.replaceAll(SiteHeaders.HUB, hub)]));
   }
 
   /** The `_headers` file of a site served at `base`: `/`, or `/v1/` say. */

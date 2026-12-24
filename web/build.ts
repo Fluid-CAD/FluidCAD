@@ -27,7 +27,7 @@ export class WebBuild {
     const worker = await EngineBuild.write(site);
     await build({
       configFile: path.join(REPO_ROOT, 'ui/vite.web.config.ts'),
-      define: { 'import.meta.env.ENGINE_WORKER': JSON.stringify(worker) },
+      define: { 'import.meta.env.ENGINE_WORKER': JSON.stringify(worker), 'import.meta.env.HUB_ORIGIN': JSON.stringify(SiteHeaders.HUB) },
       build: { outDir: site, emptyOutDir: false },
     });
     EditorTypes.write(site);

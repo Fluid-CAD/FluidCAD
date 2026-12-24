@@ -22,6 +22,7 @@ async function boot(): Promise<void> {
     url: new URL(import.meta.env.ENGINE_WORKER, document.baseURI).href,
     name,
     files,
+    hub: document.querySelector<HTMLMetaElement>('meta[name="fluidcad-hub"]')!.content,
     onStopped: () => stopped.show('The engine stopped unexpectedly. Your files are as they were last saved.'),
   });
   try {

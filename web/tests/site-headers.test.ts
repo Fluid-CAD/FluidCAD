@@ -10,10 +10,20 @@ describe('the headers of the site', () => {
     }
   });
 
-  it('let only the engine\'s worker compile code, and nothing reach another site', () => {
+  it('let only the engine\'s worker compile code, and only the page reach another site, the hub', () => {
     const policies = FILES.map((file) => [file, SiteHeaders.of(file)['Content-Security-Policy'] ?? null] as const);
     expect(policies.filter(([, policy]) => policy?.includes('unsafe-eval')).map(([file]) => file)).toEqual(FILES.filter((file) => file.startsWith('/engine/')));
-    expect(policies.filter(([, policy]) => policy !== null && /https?:|\*/.test(policy))).toEqual([]);
+    // The page alone, for packages: the worker runs other people's code.
+    const beyond = policies.map(([file, policy]) => [file, policy?.match(/https?:[^ ;]*|\*/g) ?? []] as const).filter(([, sources]) => sources.length > 0);
+    expect(beyond).toEqual([['/', [SiteHeaders.HUB]], ['/index.html', [SiteHeaders.HUB]]]);
+    expect(SiteHeaders.of('/')['Content-Security-Policy']).toContain(`; connect-src 'self' ${SiteHeaders.HUB};`);
+  });
+
+  it('name another hub in place of the usual one when the site is told of one', () => {
+    const policy = SiteHeaders.of('/', 'http://localhost:8787')['Content-Security-Policy'];
+    expect(policy).toContain(`connect-src 'self' http://localhost:8787;`);
+    expect(policy).not.toContain(SiteHeaders.HUB);
+    expect(SiteHeaders.of('/engine/worker-ABC.js', 'http://localhost:8787')).toEqual(SiteHeaders.of('/engine/worker-ABC.js'));
   });
 
   it('keep for good only what is named by its content', () => {

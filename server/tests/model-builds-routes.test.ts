@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
-import express from 'express';
+import express, { type RouteApp } from './fixtures/express.ts';
 import fs from 'fs';
 import http from 'http';
 import net from 'net';
@@ -10,7 +10,7 @@ import type { ScratchBuildOutcome, ScratchBuildRequest } from '../src/fluidcad-s
 import { createModelBuildsRouter, ModelBuildQueue, ModelBuildQueueFull, type ModelBuildRequest } from '../src/routes/model-builds.ts';
 import { ModelBuildAnswers, ModelBuildPaths } from '../src/routes/model-build-answers.ts';
 import { createScratchBuildRouter } from '../src/routes/scratch-build.ts';
-import { LocalSceneHost } from '../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from './fixtures/project-host.ts';
 import type { LoadModuleOptions, RenderOverlay, SceneHost } from '../src/host/scene-host.ts';
 import { PackageProject } from './packages/package-project.ts';
 import { createManager, getSceneManager } from '../../lib/dist/scene-manager.js';
@@ -47,7 +47,7 @@ async function quietly<T>(fn: () => Promise<T>): Promise<T> {
 async function serve(
   engine: FluidCadServer,
   project: string,
-  extra: (app: express.Express) => void = () => {},
+  extra: (app: RouteApp) => void = () => {},
 ): Promise<{ base: string; port: number; server: http.Server; close: () => Promise<void> }> {
   const app = express();
   app.use(express.json({ limit: '50mb' }));
@@ -136,7 +136,7 @@ describe('the model build route', () => {
     fs.writeFileSync(path.join(project, 'parts', 'plate.part.js'), '// a model\n');
     fs.writeFileSync(path.join(outside, 'secret.part.js'), '// not this project\'s\n');
     fs.symlinkSync(path.join(outside, 'secret.part.js'), path.join(project, 'linked.part.js'));
-    engine = new FluidCadServer();
+    engine = new FluidCadServer(projectHost());
     engine.scratchBuild = async (request) => {
       requests.push(request);
       return answer(request);
@@ -870,7 +870,7 @@ const SIZED_PEG = [
 describe('model builds over a project and an installed package', () => {
   let project: PackageProject;
   let spacer: string;
-  let host: LocalSceneHost;
+  let host: ProjectSceneHost;
   let server: FluidCadServer;
   let served: Awaited<ReturnType<typeof serve>>;
   const post = (body: unknown) => quietly(() => call(served.base, '/api/model-builds', body));
@@ -885,7 +885,7 @@ describe('model builds over a project and an installed package', () => {
     project.write('peg.part.js', SIZED_PEG);
     const { dir } = await project.install('@acme/kit', '0.2.0');
     spacer = `${dir}/parts/spacer.part.js`;
-    host = new LocalSceneHost();
+    host = projectHost();
     server = new FluidCadServer(host);
     await quietly(() => server.init(project.root));
     const opened = await quietly(() => server.updateLiveCode(project.at('parts.part.js'), PARTS));
@@ -895,7 +895,7 @@ describe('model builds over a project and an installed package', () => {
 
   afterAll(async () => {
     await served?.close();
-    await host?.server?.close();
+    await host?.close();
     project?.dispose();
   });
 

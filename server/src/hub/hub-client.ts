@@ -1,7 +1,7 @@
 import type { components, paths } from './hub-api.generated.ts';
 import { HubConfig } from './hub-config.ts';
 import { HubRequestError } from './hub-request-error.ts';
-import { HubTransport, type HubTransportRequest } from './hub-transport.ts';
+import type { HubSender, HubTransportRequest } from './hub-sender.ts';
 
 /**
  * The hub's `/api/v1`, typed from `hub-api.generated.ts` (HD17; regenerate
@@ -93,10 +93,10 @@ export class HubClient {
   static readonly UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 
   readonly config: HubConfig;
-  readonly transport: HubTransport;
+  readonly transport: HubSender;
   private readonly token: string | null;
 
-  constructor(config: HubConfig, transport: HubTransport, token: string | null = null) {
+  constructor(config: HubConfig, transport: HubSender, token: string | null = null) {
     this.config = config;
     this.transport = transport;
     this.token = token;

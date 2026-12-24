@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from './fixtures/project-host.ts';
 import type { SceneRenderedData } from '../src/fluidcad-server/render-types.ts';
 
 // A generator's code changed in a plain project module — a helper its
@@ -112,7 +112,7 @@ function gearsSource(radius: number, trailer = ''): string {
 }
 
 let root: string;
-let host: LocalSceneHost;
+let host: ProjectSceneHost;
 let server: FluidCadServer;
 
 const at = (rel: string) => path.join(root, rel).replace(/\\/g, '/');
@@ -167,13 +167,13 @@ beforeEach(async () => {
   write('features/disc.feature.js', DISC_FEATURE);
   write('parts/disc.part.js', DISC_PART);
   write('gears.assembly.js', gearsSource(10));
-  host = new LocalSceneHost();
+  host = projectHost();
   server = new FluidCadServer(host);
   await server.init(root);
 });
 
 afterEach(async () => {
-  await host?.server.close();
+  await host?.close();
   fs.rmSync(root, { recursive: true, force: true });
 });
 

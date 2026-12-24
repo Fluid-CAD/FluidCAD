@@ -1,6 +1,6 @@
 // POST /apply-feature, the sheet metal rules create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import { renderSheetMetalRulesStatement } from '../../../apply-feature-edit/index.ts';
 import { validateSheetMetalRules } from '../validate/sheet-metal-rules.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
@@ -8,7 +8,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // The rules name no geometry, so there is nothing to synthesize: the
 // statement is its values. It is written at the top of the active part —
 // the tools that follow the rules come after it.
-export async function handleSheetMetalRules(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleSheetMetalRules(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const rules = validateSheetMetalRules(req.body);
   if ('error' in rules) {

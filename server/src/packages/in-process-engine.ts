@@ -1,5 +1,5 @@
-import { LocalSceneHost } from '../host/local-scene-host.ts';
 import { FluidCadServer } from '../fluidcad-server/index.ts';
+import { serverPlatform, type ProjectHost } from '../platform/index.ts';
 
 export type InProcessEngineOptions = {
   /** False: leave the project's `node_modules` alone (see {@link InProcessEngine.boot}). Default true. */
@@ -23,7 +23,7 @@ export type InProcessEngineOptions = {
  */
 export class InProcessEngine {
   private constructor(
-    readonly host: LocalSceneHost,
+    readonly host: ProjectHost,
     readonly server: FluidCadServer,
   ) {}
 
@@ -41,9 +41,15 @@ export class InProcessEngine {
    * `linkEngine: false` writes nothing to the project: the courtesy
    * `node_modules/fluidcad` link a project without an install of its own
    * gets is not planted, and the engine answers its imports itself.
+   *
+   * Rejects where the running engine is the only one there can be, as in a
+   * browser: a caller there hands in that engine instead.
    */
   static async boot(projectPath: string, options: InProcessEngineOptions = {}): Promise<InProcessEngine> {
-    const host = new LocalSceneHost(undefined, { linkEngine: options.linkEngine });
+    if (serverPlatform.createProjectHost === null) {
+      throw new Error("FluidCAD can't start a second engine here: open the project and use the one that is running.");
+    }
+    const host = await serverPlatform.createProjectHost({ linkEngine: options.linkEngine });
     const engine = new InProcessEngine(host, new FluidCadServer(host));
     try {
       await engine.server.init(projectPath);
@@ -68,10 +74,10 @@ export class InProcessEngine {
     }
   }
 
-  /** Stop the Vite dev server `LocalSceneHost.init()` started, so a one-shot process can exit. */
+  /** Stop the host (Vite's dev server), so a one-shot process can exit. */
   async close(): Promise<void> {
     try {
-      await this.host.server?.close();
+      await this.host.close();
     } catch {
       /* best-effort teardown */
     }

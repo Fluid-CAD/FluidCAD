@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import { FluidCadServer, ScratchBuildQueries, ScratchBuildRefusal, ScratchBuildStore } from '../src/fluidcad-server/index.ts';
 import type { ScratchBuildMeshes, ScratchBuildOutcome, ScratchBuildRequest } from '../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from './fixtures/project-host.ts';
 import type { LoadModuleOptions, RenderOverlay, SceneHost } from '../src/host/scene-host.ts';
 import { createManager, getSceneManager } from '../../lib/dist/scene-manager.js';
 import { getParamRegistry } from '../../lib/dist/index.js';
@@ -111,7 +111,7 @@ describe('an off-screen build over a project', () => {
   let root: string;
   let parts: string;
   let tray: string;
-  let host: LocalSceneHost;
+  let host: ProjectSceneHost;
   let server: FluidCadServer;
   let unregister: () => void;
 
@@ -145,7 +145,7 @@ describe('an off-screen build over a project', () => {
     tray = `${root}/tray.part.js`;
     fs.writeFileSync(parts, PARTS);
     fs.writeFileSync(tray, TRAY);
-    host = new LocalSceneHost();
+    host = projectHost();
     server = new FluidCadServer(host);
     await quietly(() => server.init(root));
     // A package's provider that fails: kept on the slot every copy of the kernel reads, so the project's engine asks it.
@@ -161,7 +161,7 @@ describe('an off-screen build over a project', () => {
 
   afterAll(async () => {
     unregister?.();
-    await host?.server?.close();
+    await host?.close();
     fs.rmSync(root, { recursive: true, force: true });
   });
 

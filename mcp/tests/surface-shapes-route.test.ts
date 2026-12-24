@@ -7,7 +7,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import http from 'http';
-import express from 'express';
+import express from '../../server/tests/fixtures/express.ts';
 import { setupOC, render } from '../../lib/tests/setup.js';
 import { useLoadedBodies, loadShapes } from '../../lib/tests/helpers/loaded-bodies.js';
 import { TestSheets } from '../../lib/tests/helpers/sheets.js';
@@ -17,6 +17,7 @@ import sketch from '../../lib/core/sketch.js';
 import extrude from '../../lib/core/extrude.js';
 import { testRect } from '../../lib/tests/helpers/profiles.js';
 import { FluidCadServer } from '../../server/src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../../server/src/host/local-scene-host.ts';
 import { createSceneRouter } from '../../server/src/routes/scene.ts';
 import { createPropertiesRouter } from '../../server/src/routes/properties.ts';
 import { registryFilePath } from '../src/discovery.ts';
@@ -29,7 +30,7 @@ let homeSpy: ReturnType<typeof vi.spyOn>;
 let httpServer: http.Server | null = null;
 
 async function startEngine(scene: unknown): Promise<void> {
-  const engine = new FluidCadServer();
+  const engine = new FluidCadServer(new LocalSceneHost());
   engine.setSceneManager(getSceneManager() as any);
   engine._setSceneForTesting('/ws/surfaces.fluid.js', scene);
 

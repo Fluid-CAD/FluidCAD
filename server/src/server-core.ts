@@ -1,21 +1,22 @@
-import crypto from 'crypto';
-import { WebSocket, WebSocketServer } from 'ws';
+import { Bytes } from './bytes.ts';
+import type { Connection, ConnectionSource } from './connections.ts';
 import type { CameraStateMessage, ServerToUIMessage } from './ws-protocol.ts';
 import { MeshLedger } from './scene-meshes/mesh-ledger.ts';
 import { MeshStore } from './scene-meshes/mesh-store.ts';
 import { OutgoingScene } from './scene-meshes/outgoing-scene.ts';
 
 /**
- * Shared HTTP+WS plumbing for server entry points to compose. The desktop
- * entry (`index.ts`) uses it directly; it's also exported via
+ * Shared plumbing between a server entry point and the pages connected to
+ * it, over whatever {@link ConnectionSource} the entry has. The engine's
+ * app (`engine-app.ts`) uses it directly; it's also exported via
  * `fluidcad/server/api` so downstream hosts (e.g. a hub runtime) can build
  * their own entry on top. The pieces here are mode-agnostic:
  *
- * - **WS client registry** with per-connection sessionId tracking. Hub mode
+ * - **Page registry** with per-connection sessionId tracking. Hub mode
  *   dispatches param mutations to a specific sessionId; desktop ignores
  *   sessionId and broadcasts to every client.
  * - **Screenshot request/response coordinator** — the screenshot endpoint
- *   round-trips through a WS client to get a PNG. Same flow either side.
+ *   round-trips through a page to get a PNG. Same flow either side.
  * - **Camera state mirror** — the most recent camera-state message,
  *   exposed via getter for `/api/camera/state`.
  * - **Mesh references** (S6b, opt-in by `meshRefs`) — a page that keeps a
@@ -27,7 +28,7 @@ import { OutgoingScene } from './scene-meshes/outgoing-scene.ts';
  */
 
 export interface UIClient {
-  ws: WebSocket;
+  connection: Connection;
   sessionId: string;
   /** The page announced (`ui-hello`) that it acknowledges every scene it applies. */
   acksScenes: boolean;
@@ -49,7 +50,6 @@ const SCREENSHOT_TIMEOUT_MS = 10_000;
 const SCENE_APPLY_TIMEOUT_MS = 60_000;
 
 export interface ServerCore {
-  wss: WebSocketServer;
   uiClients: Set<UIClient>;
   /**
    * Broadcast to every connected UI client. Answers the message's size in
@@ -71,7 +71,7 @@ export interface ServerCore {
    * on screen, then asks that one page — so a capture never shows the scene
    * before the render it followed, and its timeout measures the capture only.
    */
-  requestScreenshot(options: Record<string, unknown>): Promise<Buffer>;
+  requestScreenshot(options: Record<string, unknown>): Promise<Uint8Array>;
   /**
    * Whether some connected page has the latest broadcast scene on screen.
    * False with no page connected, and while every page is still applying it.
@@ -92,14 +92,14 @@ export interface ServerCore {
    * is forwarded here (with the sender's sessionId for routing).
    */
   setMessageHandler(
-    handler: (sessionId: string, msg: any, ws: WebSocket) => void | Promise<void>,
+    handler: (sessionId: string, msg: any, connection: Connection) => void | Promise<void>,
   ): void;
   /**
    * Hook for the entry point to seed a newly connected client. Called after
    * the core has registered the client and assigned its sessionId; useful for
    * sending initial scene-rendered, init-complete replay, etc.
    */
-  setConnectionHandler(handler: (sessionId: string, ws: WebSocket) => void | Promise<void>): void;
+  setConnectionHandler(handler: (sessionId: string, connection: Connection) => void | Promise<void>): void;
   /**
    * Hook called after a UI client disconnects. The hub entry uses this to
    * drop per-session engine state.
@@ -108,19 +108,16 @@ export interface ServerCore {
 }
 
 export interface ServerCoreOptions {
-  /** Gate on WebSocket upgrades — the host guard, so a rebound page cannot open the scene stream either. */
-  verifyClient?: (info: { req: import('http').IncomingMessage }) => boolean;
   /**
    * Send `meshRef`s to pages that announce a mesh cache (`ui-hello`
    * `meshCache`). The host that sets it serves `POST /api/meshes` from
-   * `core.meshes` (index.ts mounts it); off, every page is sent whole
+   * `core.meshes` (engine-app.ts mounts it); off, every page is sent whole
    * scenes, as a host without that route must.
    */
   meshRefs?: boolean;
 }
 
-export function createServerCore(httpServer: import('http').Server, options: ServerCoreOptions = {}): ServerCore {
-  const wss = new WebSocketServer({ server: httpServer, verifyClient: options.verifyClient });
+export function createServerCore(connections: ConnectionSource, options: ServerCoreOptions = {}): ServerCore {
   const uiClients = new Set<UIClient>();
 
   /** The newest scene, replayed whole to a page that connects. */
@@ -140,12 +137,12 @@ export function createServerCore(httpServer: import('http').Server, options: Ser
    */
   let renderInFlight = false;
   let lastCameraState: CameraStateMessage | null = null;
-  let messageHandler: ((sessionId: string, msg: any, ws: WebSocket) => void | Promise<void>) | null = null;
-  let connectionHandler: ((sessionId: string, ws: WebSocket) => void | Promise<void>) | null = null;
+  let messageHandler: ((sessionId: string, msg: any, connection: Connection) => void | Promise<void>) | null = null;
+  let connectionHandler: ((sessionId: string, connection: Connection) => void | Promise<void>) | null = null;
   let disconnectHandler: ((sessionId: string) => void) | null = null;
 
   const pendingScreenshots = new Map<string, {
-    resolve: (data: Buffer) => void;
+    resolve: (data: Uint8Array) => void;
     reject: (err: Error) => void;
   }>();
 
@@ -171,11 +168,11 @@ export function createServerCore(httpServer: import('http').Server, options: Ser
       initCompleteMessage = data;
     }
     for (const client of uiClients) {
-      if (client.ws.readyState === WebSocket.OPEN) {
-        client.ws.send(data);
+      if (client.connection.isOpen) {
+        client.connection.send(data);
       }
     }
-    return Buffer.byteLength(data);
+    return Bytes.sizeOfText(data);
   }
 
   /**
@@ -190,31 +187,31 @@ export function createServerCore(httpServer: import('http').Server, options: Ser
     let largest = 0;
     let sent = false;
     for (const client of uiClients) {
-      if (client.ws.readyState !== WebSocket.OPEN) {
+      if (!client.connection.isOpen) {
         continue;
       }
       const data = client.meshRefs && client.meshLedger ? scene.forPage(client.meshLedger) : scene.full();
-      client.ws.send(data);
+      client.connection.send(data);
       sent = true;
-      largest = Math.max(largest, Buffer.byteLength(data));
+      largest = Math.max(largest, Bytes.sizeOfText(data));
       if (client.meshLedger) {
         scene.noteSent(client.meshLedger);
       }
     }
-    return sent ? largest : Buffer.byteLength(scene.full());
+    return sent ? largest : Bytes.sizeOfText(scene.full());
   }
 
   function sendToSession(sessionId: string, msg: ServerToUIMessage) {
     const data = JSON.stringify(msg);
     for (const client of uiClients) {
-      if (client.sessionId === sessionId && client.ws.readyState === WebSocket.OPEN) {
-        client.ws.send(data);
+      if (client.sessionId === sessionId && client.connection.isOpen) {
+        client.connection.send(data);
       }
     }
   }
 
   function openClients(): UIClient[] {
-    return [...uiClients].filter(client => client.ws.readyState === WebSocket.OPEN);
+    return [...uiClients].filter(client => client.connection.isOpen);
   }
 
   /** A page that acknowledges scenes and has the latest one on screen. */
@@ -297,13 +294,13 @@ export function createServerCore(httpServer: import('http').Server, options: Ser
     });
   }
 
-  async function requestScreenshot(options: Record<string, unknown>): Promise<Buffer> {
+  async function requestScreenshot(options: Record<string, unknown>): Promise<Uint8Array> {
     const target = await awaitClientShowingLatestScene();
     return captureFrom(target, options);
   }
 
   /** Ask one page (or, with none to single out, every page) for a capture. */
-  function captureFrom(target: UIClient | null, options: Record<string, unknown>): Promise<Buffer> {
+  function captureFrom(target: UIClient | null, options: Record<string, unknown>): Promise<Uint8Array> {
     return new Promise((resolve, reject) => {
       const requestId = crypto.randomUUID();
       const timeout = setTimeout(() => {
@@ -324,7 +321,7 @@ export function createServerCore(httpServer: import('http').Server, options: Ser
       });
       const request: ServerToUIMessage = { type: 'take-screenshot', requestId, options };
       if (target) {
-        target.ws.send(JSON.stringify(request));
+        target.connection.send(JSON.stringify(request));
       } else {
         broadcastToUI(request);
       }
@@ -363,7 +360,7 @@ export function createServerCore(httpServer: import('http').Server, options: Ser
       const pending = pendingScreenshots.get(msg.requestId);
       if (!pending) { return true; }
       if (msg.success && msg.data) {
-        pending.resolve(Buffer.from(msg.data, 'base64'));
+        pending.resolve(Bytes.ofBase64(msg.data));
       } else {
         pending.reject(new Error(msg.error || 'Screenshot failed.'));
       }
@@ -388,39 +385,39 @@ export function createServerCore(httpServer: import('http').Server, options: Ser
     return false;
   }
 
-  wss.on('connection', (ws) => {
+  connections.onConnection((connection) => {
     const sessionId = crypto.randomUUID();
     const client: UIClient = {
-      ws, sessionId, acksScenes: false, appliedVersion: 0,
+      connection, sessionId, acksScenes: false, appliedVersion: 0,
       meshLedger: options.meshRefs === true ? new MeshLedger() : null,
       meshRefs: false,
     };
     uiClients.add(client);
 
     if (initCompleteMessage) {
-      ws.send(initCompleteMessage);
+      connection.send(initCompleteMessage);
     }
     // Whole: the page has not said yet what it keeps.
     if (lastScene) {
-      ws.send(lastScene.full());
+      connection.send(lastScene.full());
       if (client.meshLedger) {
         lastScene.noteSent(client.meshLedger);
       }
     }
     if (renderInFlight) {
-      ws.send(JSON.stringify({ type: 'processing-file' } satisfies ServerToUIMessage));
+      connection.send(JSON.stringify({ type: 'processing-file' } satisfies ServerToUIMessage));
     }
 
     if (connectionHandler) {
-      Promise.resolve(connectionHandler(sessionId, ws)).catch((err) => {
+      Promise.resolve(connectionHandler(sessionId, connection)).catch((err) => {
         console.error('connectionHandler error:', err);
       });
     }
 
-    ws.on('message', (raw) => {
+    connection.onMessage((text) => {
       let msg: any;
       try {
-        msg = JSON.parse(String(raw));
+        msg = JSON.parse(text);
       } catch {
         return;
       }
@@ -428,13 +425,13 @@ export function createServerCore(httpServer: import('http').Server, options: Ser
         return;
       }
       if (messageHandler) {
-        Promise.resolve(messageHandler(sessionId, msg, ws)).catch((err) => {
+        Promise.resolve(messageHandler(sessionId, msg, connection)).catch((err) => {
           console.error('messageHandler error:', err);
         });
       }
     });
 
-    ws.on('close', () => {
+    connection.onClose(() => {
       uiClients.delete(client);
       client.meshLedger = null;
       wakeSceneApplyWaiters();
@@ -449,7 +446,6 @@ export function createServerCore(httpServer: import('http').Server, options: Ser
   });
 
   return {
-    wss,
     uiClients,
     broadcastToUI,
     meshes: meshStore,

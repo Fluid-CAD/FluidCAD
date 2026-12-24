@@ -1,6 +1,6 @@
 // POST /apply-feature, selector features: fillet, chamfer, shell and sketch-on-face from 3D picks.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   extractNumericParams,
   makeProducerNamer,
@@ -16,7 +16,7 @@ import { validateChains, validatePicks } from '../picks.ts';
 import { validateChamferOptions, validateShellJoinType } from '../validate/options.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
 
-export async function handleSelectorFeature(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleSelectorFeature(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, foreignPicks, dispatchCrossFileCreates, foreignBody, feature, value, preview, selectorOverride, newVariables, activePartLoc } = ctx;
   const picks = validatePicks(req.body?.entities);
   if (!picks) {

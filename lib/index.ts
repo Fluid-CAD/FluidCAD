@@ -7,8 +7,9 @@ import { SceneObject, SourceLocation } from "./common/scene-object.js";
 import { SelectSceneObject } from "./features/select.js";
 import { Sketch } from "./features/2d/sketch.js";
 import { Extrudable } from "./helpers/types.js";
-import { StackFrames } from "./common/stack-frames.js";
+import { StackFrames, type StackFrame } from "./common/stack-frames.js";
 import { projectPathFromEnv } from "./common/project-env.js";
+import { platform } from "./platform/index.js";
 import { getActiveUnit, getUnitRegistry } from "./units/registry.js";
 // After the kernel's own modules: the feature base extends SceneObject.
 import { FeatureMetas, type FeatureMeta } from "./sdk/meta.js";
@@ -31,11 +32,7 @@ export function isParamsFile(p: string): boolean {
 }
 
 export function captureSourceLocation(): SourceLocation | null {
-  const stack = StackFrames.capture();
-  if (!stack) {
-    return null;
-  }
-  return extractSourceLocation(stack);
+  return locationOf(StackFrames.find(isScriptFrame));
 }
 
 /**
@@ -44,7 +41,8 @@ export function captureSourceLocation(): SourceLocation | null {
  * <message>`), which is left out — a message that names a script location
  * (`bolt.instance(4) was skipped by the copy at flange.part.js:21`) reads
  * like a frame to the parser, but it is not where anything was thrown.
- * Stacks without the header (Firefox, Safari) parse as they are.
+ * Stacks without the header (Firefox, Safari) parse as they are: the message
+ * may still be found in one, as a part of a function's name or a path.
  */
 export function extractErrorSourceLocation(error: unknown): SourceLocation | null {
   const stack = (error as { stack?: unknown } | null)?.stack;
@@ -53,17 +51,25 @@ export function extractErrorSourceLocation(error: unknown): SourceLocation | nul
   }
   const message = (error as { message?: unknown }).message;
   const header = typeof message === 'string' && message !== '' ? stack.indexOf(message) : -1;
-  return extractSourceLocation(header >= 0 ? stack.slice(header + (message as string).length) : stack);
+  if (header < 0) {
+    return extractSourceLocation(stack);
+  }
+  const rest = stack.slice(header + (message as string).length);
+  const hasHeader = /^\s+at /m.test(stack) || rest === '' || rest.startsWith('\n');
+  return extractSourceLocation(hasHeader ? rest : stack);
 }
 
 /** The first frame of `stack` in a fluid script, its path read as `StackFrames.filePath` reads it. */
 export function extractSourceLocation(stack: string): SourceLocation | null {
-  for (const frame of StackFrames.parse(stack)) {
-    if (isFluidScriptFile(frame.filePath)) {
-      return { filePath: frame.filePath, line: frame.line, column: frame.column };
-    }
-  }
-  return null;
+  return locationOf(StackFrames.findIn(stack, isScriptFrame));
+}
+
+function isScriptFrame(frame: StackFrame): boolean {
+  return isFluidScriptFile(frame.filePath);
+}
+
+function locationOf(frame: StackFrame | null): SourceLocation | null {
+  return frame && { filePath: frame.filePath, line: frame.line, column: frame.column };
 }
 
 export type SceneParserContext = {
@@ -312,8 +318,7 @@ export async function init(options?: FluidCADOptions) {
   if (existing) {
     return existing;
   }
-  // No `process` in the browser (BrowserEngineHost); project paths are
-  // meaningless there anyway — assets come from the AssetProvider.
-  const resolvedPath = (typeof process !== 'undefined' && projectPathFromEnv(process.env)) || '';
-  return createManager(resolvedPath, options);
+  // '' in the browser (BrowserEngineHost): project paths are meaningless
+  // there anyway, since assets come from the AssetProvider.
+  return createManager(projectPathFromEnv(platform.env), options);
 }

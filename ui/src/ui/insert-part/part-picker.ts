@@ -12,6 +12,7 @@ import { PartThumbnailRenderer } from './part-thumbnails';
 import { sceneUnit } from '../../units/scene-unit';
 import { MM_PER_UNIT, type LengthUnit } from '../../units/units';
 import { GeneratedDefinition } from '../../interactive/generated/generated-definition';
+import { engineImages } from '../../engine-transport/engine-images';
 import type { PickKind } from '../../workspace/workspace-picks';
 
 type CatalogFilter = 'all' | 'parts' | 'assemblies';
@@ -78,6 +79,8 @@ export type PartPickerOptions<T extends PartPickerEntry> = {
   /** Whether generated definitions (`definePart`, `defineAssembly`) are listed; a click on one calls {@link onGenerated}. */
   generated: boolean;
   words: PartPickerWords;
+  /** Whether there is a user library to list parts of; absent, there is. Without one its toggle is not shown. */
+  hasLibrary?(): boolean;
   /** An instance of an entry, made when its tile is clicked: what the basket holds. */
   instance(entry: PartPickerEntry): T;
   /** An instance left the basket (unchosen, the basket emptied). */
@@ -202,7 +205,7 @@ export class PartPicker<T extends PartPickerEntry> {
               name="${name}" data-filter="assemblies" aria-label="Assemblies" />` : '';
     return `
           <div class="flex items-center gap-2 mb-2">${chips}
-            <label class="ml-auto flex items-center gap-2 cursor-pointer"
+            <label data-ref="library-option" class="ml-auto flex items-center gap-2 cursor-pointer"
               title="Also list the parts of packages in your library that this project doesn't use yet">
               <span class="text-xs text-base-content/70">Show library parts</span>
               <input type="checkbox" data-ref="show-library" class="toggle toggle-xs toggle-primary" />
@@ -242,6 +245,7 @@ export class PartPicker<T extends PartPickerEntry> {
     this.failures = [];
     this.skipped = [];
     this.options.onChange?.();
+    this.element.querySelector('[data-ref="library-option"]')!.classList.toggle('hidden', this.options.hasLibrary?.() === false);
     this.setStatus('Looking for part files…');
 
     const [allFiles] = await Promise.all([
@@ -717,7 +721,7 @@ export class PartPicker<T extends PartPickerEntry> {
     tile.title = `${definition.tip} — opens its dialog with a live preview`;
     const img = document.createElement('img');
     img.className = 'w-24 h-24 object-contain p-4 pointer-events-none';
-    img.src = definition.iconSrc;
+    img.src = engineImages.srcOf(definition.iconSrc);
     img.alt = definition.label;
     const name = document.createElement('span');
     name.className = 'text-xs text-base-content/90 truncate w-full text-center';

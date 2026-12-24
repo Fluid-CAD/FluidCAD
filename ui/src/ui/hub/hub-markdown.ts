@@ -1,3 +1,5 @@
+import { engineImages } from '../../engine-transport/engine-images';
+
 /**
  * A package's README as a safe Markdown subset (hub-plan H11, decision 8):
  * headings, paragraphs, lists, block quotes, code blocks and inline code,
@@ -276,7 +278,7 @@ export class HubMarkdown {
     img.decoding = 'async';
     img.referrerPolicy = 'no-referrer';
     img.addEventListener('error', () => img.replaceWith(HubMarkdown.altText(alt)), { once: true });
-    img.src = url;
+    engineImages.show(img, url);
     return img;
   }
 

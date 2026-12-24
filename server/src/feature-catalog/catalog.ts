@@ -1,7 +1,8 @@
-import { realpathSync } from 'fs';
-import { dirname, resolve, sep } from 'path';
+import { dirname, resolve } from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { normalizePath } from '../normalize-path.ts';
 import { PROJECT_CONFIG_FILENAME } from '../project-config.ts';
+import { isWithin } from '../files/is-within.ts';
 import { ModuleSpecifiers } from '../files/module-specifiers.ts';
 import { PackageOffers, type PackageOffer, type PackageRef } from '../packages/package-offers.ts';
 import { PackageAdoption, type PackageAdoptionOutcome } from '../packages/package-adoption.ts';
@@ -231,12 +232,12 @@ export class FeatureCatalog implements FeatureCalleeSource {
     let realDirectory: string;
     let realFile: string;
     try {
-      realDirectory = realpathSync(directory);
-      realFile = realpathSync(resolve(directory, path));
+      realDirectory = platform.files.canonical(directory);
+      realFile = platform.files.canonical(resolve(directory, path));
     } catch {
       return { status: 404, error: `feature '${id}': '${path}' does not exist next to its module` };
     }
-    if (!realFile.startsWith(realDirectory + sep)) {
+    if (!isWithin(realDirectory, realFile)) {
       return { status: 403, error: `feature '${id}': '${path}' leads outside its module's directory` };
     }
     return { file: realFile };

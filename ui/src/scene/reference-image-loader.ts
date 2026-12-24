@@ -1,3 +1,5 @@
+import { engineFetch } from '../engine-transport/engine-transport';
+
 /**
  * A decoded picture ready for a texture: the pixel source plus its size, and
  * a `close()` that frees the bitmap once a texture no longer needs it.
@@ -35,7 +37,7 @@ export class ReferenceImageLoader {
   }
 
   private static async fetchBlob(url: string, signal?: AbortSignal): Promise<Blob> {
-    const res = await fetch(url, { signal });
+    const res = await engineFetch(url, { signal });
     if (!res.ok) {
       let message = `${res.status} ${res.statusText}`;
       try {

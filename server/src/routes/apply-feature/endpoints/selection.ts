@@ -1,6 +1,6 @@
 // Read-only selection and statement endpoints: attribution, sketch names, feature sources, connector anchors and statement parsing.
 
-import type { Response, Router } from 'express';
+import type { RouteResponse, Router } from '../../../http/router.ts';
 import type { SelectionBoundary } from '../../../fluidcad-server/index.ts';
 import {
   parseFeatureStatement,
@@ -340,7 +340,7 @@ export const MATE_PICKS_NEED_NEWER_ENGINE =
   "this project's FluidCAD engine predates mate connectors picked on the model — update the engine, or add the connector to the part with the Connector tool";
 
 /** Answer a connector-anchors request with a kernel suggestion (`args` null for frames only). */
-function sendAnchors(res: Response, result: any): void {
+function sendAnchors(res: RouteResponse, result: any): void {
   if (result.ok === false) {
     res.json({ success: false, reason: result.reason });
     return;

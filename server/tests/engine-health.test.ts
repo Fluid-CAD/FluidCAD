@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import express from 'express';
+import express, { type RouteApp } from './fixtures/express.ts';
 import http from 'http';
 import { setupOC, render } from '../../lib/tests/setup.js';
 import { getSceneManager } from '../../lib/scene-manager.js';
@@ -139,9 +139,9 @@ describe('the engine after its kernel trapped', () => {
   });
 
   it('offers the restart when the engine\'s host restarts it on an exit code', async () => {
-    expect(EngineHealth.restartFromEnv({ [EngineHealth.RESTART_EXIT_CODE_ENV]: '75' })).toEqual({ kind: 'exit', exitCode: 75 });
-    expect(EngineHealth.restartFromEnv({})).toEqual({ kind: 'none' });
-    expect(EngineHealth.restartFromEnv({ [EngineHealth.RESTART_EXIT_CODE_ENV]: 'soon' })).toEqual({ kind: 'none' });
+    expect(EngineHealth.restartFromEnv((name) => (name === EngineHealth.RESTART_EXIT_CODE_ENV ? '75' : undefined))).toEqual({ kind: 'exit', exitCode: 75 });
+    expect(EngineHealth.restartFromEnv(() => undefined)).toEqual({ kind: 'none' });
+    expect(EngineHealth.restartFromEnv(() => 'soon')).toEqual({ kind: 'none' });
 
     const { sent } = healthWatching({ kind: 'exit', exitCode: 75 });
     renderTrap();
@@ -167,7 +167,7 @@ describe('the engine after its kernel trapped', () => {
 });
 
 describe('POST /api/engine/restart', () => {
-  function listen(app: express.Express): Promise<{ server: http.Server; baseUrl: string }> {
+  function listen(app: RouteApp): Promise<{ server: http.Server; baseUrl: string }> {
     const created = http.createServer(app);
     return new Promise((resolve) => {
       created.listen(0, '127.0.0.1', () => {

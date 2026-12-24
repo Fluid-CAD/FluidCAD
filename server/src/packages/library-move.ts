@@ -28,9 +28,12 @@ export class LibraryMove {
   /**
    * A preferences save moved the library from `before` to `after` (or
    * didn't): a move remembers `before`; coming back to the remembered folder
-   * forgets it.
+   * forgets it. Where there is no library nothing moves.
    */
-  static note(before: string, after: string): void {
+  static note(before: string | null, after: string | null): void {
+    if (before === null || after === null) {
+      return;
+    }
     const from = normalizePath(before);
     const to = normalizePath(after);
     if (from !== to) {
@@ -44,10 +47,11 @@ export class LibraryMove {
   /** The offer to show, or null: no move, or nothing in the old folder the library lacks. */
   static offer(): LibraryOffer | null {
     const from = LibraryMove.previous;
-    if (!from || from === PackageRoots.libraryPath()) {
+    const library = PackageRoots.libraryPath();
+    if (!from || library === null || from === library) {
       return null;
     }
-    const present = new Set(PackageRoots.installedIn({ target: 'library', root: PackageRoots.libraryPath() })
+    const present = new Set(PackageRoots.installedIn({ target: 'library', root: library })
       .map((location) => `${location.name}@${location.version}`));
     const packages = PackageRoots.installedAt(from)
       .filter((location) => !present.has(`${location.name}@${location.version}`))

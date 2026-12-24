@@ -1,12 +1,12 @@
-import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { normalizePath } from '../normalize-path.ts';
 
 /**
  * Path containment for the file routes. The server binds to localhost but is
  * reachable by anything on the machine, so `PROJECT_PATH` is a real security
  * boundary, not a convenience: every path that arrives over HTTP is resolved
- * and asserted to be inside it before any `fs` call happens.
+ * and asserted to be inside it before any file is touched.
  *
  * Symlinks are resolved before the check. A link inside the project pointing
  * at `/etc` would otherwise pass a purely lexical containment test.
@@ -27,7 +27,7 @@ export type ProjectFile = {
 };
 
 /**
- * `fs.realpathSync` fails on a path that doesn't exist yet, but a create or a
+ * `platform.files.canonical` fails on a path that doesn't exist yet, but a create or a
  * write targets exactly that. Resolve the deepest ancestor that does exist and
  * re-attach the missing tail, so a not-yet-created file is still checked
  * against the *real* location of its parent directory. The package data
@@ -38,7 +38,7 @@ export function realpathOfDeepestExisting(target: string): string {
   const tail: string[] = [];
   for (;;) {
     try {
-      return path.resolve(fs.realpathSync(current), ...tail);
+      return path.resolve(platform.files.canonical(current), ...tail);
     } catch {
       const parent = path.dirname(current);
       if (parent === current) {

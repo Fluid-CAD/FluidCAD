@@ -140,7 +140,7 @@ export class TextTool extends SketchTool {
     this.canvas.addEventListener('mouseup', this.boundMouseUp);
     this.canvas.addEventListener('mousemove', this.boundMouseMove);
     this.panel.show();
-    void TextPanel.loadFontFamilies().then((families) => this.panel.setFonts(families));
+    void this.panel.loadFonts();
     this.syncStatementPreview();
     this.schedulePreview();
   }

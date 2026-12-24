@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import { createScreenshotRouter } from '../../src/routes/screenshot.ts';
 import type { ScreenshotSelectionResolver } from '../../src/routes/screenshot-overlays.ts';

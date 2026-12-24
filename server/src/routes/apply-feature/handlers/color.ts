@@ -1,6 +1,6 @@
 // POST /apply-feature, the color create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   extractNumericParams,
   makeProducerNamer,
@@ -20,7 +20,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
  * way the route composes `color('<value>', …)` itself: the kernel's
  * synthesis only answers the selector arguments.
  */
-export async function handleColor(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleColor(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables } = ctx;
   const request = validateColor(req.body);
   if ('error' in request) {

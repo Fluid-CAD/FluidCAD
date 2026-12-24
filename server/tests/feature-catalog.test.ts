@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import express from 'express';
+import express from './fixtures/express.ts';
 import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import path from 'path';
-import { LocalSceneHost } from '../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from './fixtures/project-host.ts';
 import { getJavaScriptParser } from '../src/code-editor/index.ts';
 import { FeatureCatalog, type FeatureCatalogEntry } from '../src/feature-catalog/catalog.ts';
 import { FeatureScanner, type FeatureScanSceneManager } from '../src/feature-catalog/scan.ts';
@@ -59,7 +59,7 @@ function sceneManager(): FeatureScanSceneManager & { currentScene?: unknown; cur
 
 let root: string;
 let project: string;
-let host: LocalSceneHost;
+let host: ProjectSceneHost;
 let scans: string[];
 let engineUp: boolean;
 let catalog: FeatureCatalog;
@@ -115,7 +115,7 @@ beforeAll(async () => {
   ].join('\n'));
   fs.writeFileSync(path.join(root, 'secret.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
 
-  host = new LocalSceneHost();
+  host = projectHost();
   await host.init(project);
   scans = [];
   engineUp = true;
@@ -134,7 +134,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await host?.server.close();
+  await host?.close();
   fs.rmSync(root, { recursive: true, force: true });
 });
 

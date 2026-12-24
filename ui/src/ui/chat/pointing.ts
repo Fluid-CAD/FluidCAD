@@ -17,6 +17,7 @@
 
 import type { ShowPart, ShowTarget } from './chat-types';
 import { referenceColor } from './reference-colors';
+import { engineFetch } from '../../engine-transport/engine-transport';
 
 /** One face or edge to draw: a match of this render. */
 export type PointRef = { shapeId: string; kind: 'face' | 'edge'; index: number; instanceId?: string };
@@ -48,7 +49,7 @@ export type ChatPointHost = {
 /** `POST api/resolve-selection` with the item's selector or pick (a relative URL: the page is served at `/` and `/p/<id>/`). */
 export const httpTargetResolver: TargetResolver = async (target) => {
   try {
-    const res = await fetch('api/resolve-selection', {
+    const res = await engineFetch('api/resolve-selection', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify('pick' in target ? { picks: [target.pick] } : { expression: target.expression, ...(target.scope ? { scope: target.scope } : {}) }),

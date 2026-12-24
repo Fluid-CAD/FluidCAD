@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import type { CameraStateMessage } from '../ws-protocol.ts';
 
@@ -25,7 +25,7 @@ export function createSceneRouter(
   getCameraState: CameraStateGetter = () => null,
   getGlobalParams?: GlobalParamsGetter,
 ): Router {
-  const router = Router();
+  const router = new Router();
 
   router.get('/scene/summary', async (_req, res) => {
     try {

@@ -1,4 +1,4 @@
-import { statSync } from 'fs';
+import { statOf } from '../files/stat-of.ts';
 import type { PartScanResult } from './scan.ts';
 
 /** A scan's answer, with the project files it was read from (itself included). */
@@ -30,7 +30,7 @@ export class ScanCache<T extends DependencyScan> {
     for (const [dep, mtimeMs] of entry.deps) {
       let stat;
       try {
-        stat = statSync(dep);
+        stat = statOf(dep);
       } catch {
         this.entries.delete(absPath);
         return null;
@@ -50,7 +50,7 @@ export class ScanCache<T extends DependencyScan> {
     const deps = new Map<string, number>();
     for (const dep of result.deps) {
       try {
-        deps.set(dep, statSync(dep).mtimeMs);
+        deps.set(dep, statOf(dep).mtimeMs);
       } catch {
         return;
       }

@@ -1,6 +1,6 @@
 // POST /apply-feature, the unbend and rebend create branches.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderCreatedRebend,
   renderCreatedUnbend,
@@ -42,7 +42,7 @@ export const UnbendPicks = {
 // stays in place. With picks the statement lands in their file, at the end
 // of the scope they pin; with none, at the end of the active part of the
 // file on show.
-export async function handleUnbend(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleUnbend(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateUnbend(req.body);
   if ('error' in request) {
@@ -107,7 +107,7 @@ export async function handleUnbend(ctx: ApplyFeatureRequestContext, req: Request
 // names by call site, bound to its variable (`const ub = unbend()` when the
 // unbend has none), so the pair stays written out. It lands after the
 // unbend, at the end of the scope that statement pins.
-export async function handleRebend(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleRebend(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateRebend(req.body);
   if ('error' in request) {

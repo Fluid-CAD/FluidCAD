@@ -1,5 +1,5 @@
-import { Router, type Request, type Response } from 'express';
-import { HubBridge } from '../hub/hub-bridge.ts';
+import { Router, type RouteRequest, type RouteResponse } from '../http/router.ts';
+import { HubConfig } from '../hub/hub-config.ts';
 import {
   PublishRefusal,
   PublishSession,
@@ -7,25 +7,22 @@ import {
   type HubAppPublishRefusal,
   type HubAppPublishRequest,
   type HubAppPublishState,
+  type HubPublisherFactory,
 } from '../hub/hub-app-publish.ts';
-import type { HubClientKind } from '../hub/hub-transport.ts';
 import type { HubPublishStatus } from '../hub/hub-publisher.ts';
 import type { HubVersionStatus } from '../hub/hub-client.ts';
-import type { HubTransport } from '../hub/hub-transport.ts';
 import { PackageAuthoring, type PackageVersionChange } from '../packages/package-authoring.ts';
 import type { PackEngine, PackPackageInputs, PackPackageResult } from '../packages/package-builder.ts';
 
 export type PublishRouterOptions = {
   /** The open project, whose package is published. */
   projectPath: string;
-  /** This engine's FluidCAD version. */
-  engineVersion: string;
   /** The project's running engine: it evaluates the exports, as `POST /api/pack` packs. */
   engine?: PackEngine;
-  /** Where the hub URL and the token are read; defaults to `process.env` (tests pass their own). */
+  /** Makes the publisher each request goes through, signed in as this machine is then. */
+  publisher: HubPublisherFactory;
+  /** Where the hub URL is read; defaults to the environment (tests pass their own). */
   env?: NodeJS.ProcessEnv;
-  /** Tests: a transport that doesn't wait between retries. */
-  transport?: HubTransport;
   /** Tests: packs instead of the engine. */
   pack?: (inputs: PackPackageInputs) => Promise<PackPackageResult>;
   /** Tests: how long a session waits to be confirmed (defaults to ten minutes). */
@@ -90,22 +87,14 @@ export type PublishRefusalResponse = { error: string; code: string; details?: un
  * site can't publish, withdraw or bump without CORS letting it.
  */
 export function createPublishRouter(options: PublishRouterOptions): Router {
-  const router = Router();
-  const bridge = new HubBridge({
-    project: options.projectPath || null,
-    engineVersion: options.engineVersion,
-    env: options.env,
-    client: PublishRoutes.CLIENT,
-    transport: options.transport,
-  });
+  const router = new Router();
+  const config = () => HubConfig.resolve({ env: options.env });
   const session = new PublishSession({
     projectPath: options.projectPath,
-    config: () => bridge.config(),
-    version: options.engineVersion,
-    env: options.env,
+    config,
+    publisher: options.publisher,
     engine: options.engine,
     pack: options.pack,
-    transport: options.transport,
     confirmTimeoutMs: options.confirmTimeoutMs,
   });
   options.onSession?.(session);
@@ -114,7 +103,7 @@ export function createPublishRouter(options: PublishRouterOptions): Router {
     try {
       PublishRoutes.answer(res, PublishSession.packageIn(options.projectPath) satisfies PublishPackageResponse);
     } catch (err) {
-      PublishRoutes.refuse(res, err, bridge);
+      PublishRoutes.refuse(res, err, config);
     }
   });
 
@@ -127,7 +116,7 @@ export function createPublishRouter(options: PublishRouterOptions): Router {
       }
       PublishRoutes.answer(res, (await session.status(info.name)) satisfies PublishStatusResponse);
     } catch (err) {
-      PublishRoutes.refuse(res, err, bridge);
+      PublishRoutes.refuse(res, err, config);
     }
   });
 
@@ -143,7 +132,7 @@ export function createPublishRouter(options: PublishRouterOptions): Router {
     try {
       PublishRoutes.answer(res, { publish: await session.start(request) } satisfies PublishSessionResponse);
     } catch (err) {
-      PublishRoutes.refuse(res, err, bridge);
+      PublishRoutes.refuse(res, err, config);
     }
   });
 
@@ -158,7 +147,7 @@ export function createPublishRouter(options: PublishRouterOptions): Router {
     try {
       PublishRoutes.answer(res, { publish: session.confirm() } satisfies PublishSessionResponse);
     } catch (err) {
-      PublishRoutes.refuse(res, err, bridge);
+      PublishRoutes.refuse(res, err, config);
     }
   });
 
@@ -178,7 +167,7 @@ export function createPublishRouter(options: PublishRouterOptions): Router {
       }
       PublishRoutes.answer(res, { withdrawn: await session.withdraw(info.name) } satisfies PublishWithdrawResponse);
     } catch (err) {
-      PublishRoutes.refuse(res, err, bridge);
+      PublishRoutes.refuse(res, err, config);
     }
   });
 
@@ -194,7 +183,7 @@ export function createPublishRouter(options: PublishRouterOptions): Router {
     try {
       PublishRoutes.answer(res, PackageAuthoring.bumpVersion(options.projectPath, spec.trim()) satisfies PublishVersionResponse);
     } catch (err) {
-      PublishRoutes.refuse(res, err, bridge);
+      PublishRoutes.refuse(res, err, config);
     }
   });
 
@@ -203,11 +192,8 @@ export function createPublishRouter(options: PublishRouterOptions): Router {
 
 /** What the routes share: the JSON-body guard, the body's shape, the answers and the refusals. */
 class PublishRoutes {
-  /** The publishing FluidCAD, in the user agent. */
-  static readonly CLIENT: HubClientKind = 'app';
-
   /** A JSON body on every POST: a page on another site can't publish without CORS letting it. */
-  static jsonBody(req: Request, res: Response): boolean {
+  static jsonBody(req: RouteRequest, res: RouteResponse): boolean {
     if (req.is('application/json')) {
       return true;
     }
@@ -233,13 +219,13 @@ class PublishRoutes {
     return { notes: (notes as string | null | undefined) ?? null, dryRun: dryRun === true };
   }
 
-  static answer(res: Response, body: unknown): void {
+  static answer(res: RouteResponse, body: unknown): void {
     res.setHeader('Cache-Control', 'no-store');
     res.json(body);
   }
 
   /** The status and withdraw routes outside a package project: the pack's own codes, so the dialog reads one rule. */
-  static notAPackage(res: Response, problem: string | null): void {
+  static notAPackage(res: RouteResponse, problem: string | null): void {
     const body: PublishRefusalResponse = problem
       ? { error: `${problem} Fix it, then try again.`, code: 'bad-config' }
       : { error: PackageAuthoring.NOT_A_PACKAGE, code: 'not-a-package' };
@@ -248,13 +234,13 @@ class PublishRoutes {
   }
 
   /** `{ error, code, details? }` with the status the refusal calls for ({@link PublishRefusal}). */
-  static refuse(res: Response, err: unknown, bridge: HubBridge): void {
+  static refuse(res: RouteResponse, err: unknown, resolveConfig: () => HubConfig): void {
     if (res.headersSent || res.destroyed) {
       return;
     }
-    let config = null;
+    let config: HubConfig | null = null;
     try {
-      config = bridge.config();
+      config = resolveConfig();
     } catch {
       // A bad hub URL: the refusal says so without it.
     }

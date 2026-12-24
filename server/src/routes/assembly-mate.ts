@@ -1,6 +1,6 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { basename } from 'path';
-import { readFile } from 'fs/promises';
+import { platform } from '../../../lib/dist/platform/index.js';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import type { FeatureEditDispatcher } from '../edit-dispatch.ts';
 import {
@@ -166,7 +166,7 @@ export function createAssemblyMateRouter(
   dispatcher: FeatureEditDispatcher,
   callees: FeatureCalleeSource = FeatureCallees.BUILT_IN_SOURCE,
 ): Router {
-  const router = Router();
+  const router = new Router();
   const synthesisOptionsForFile = makeSynthesisOptionsForFile(fluidCadServer, callees);
 
   /**
@@ -497,7 +497,7 @@ export function createAssemblyMateRouter(
     }
     if (code === null) {
       try {
-        code = await readFile(filePath, 'utf8');
+        code = await platform.files.readTextLater(filePath);
       } catch {
         res.status(404).json({ error: `could not read ${basename(filePath)}` });
         return;

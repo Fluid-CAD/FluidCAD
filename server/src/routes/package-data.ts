@@ -1,4 +1,5 @@
-import { Router, type Response } from 'express';
+import { Bytes } from '../bytes.ts';
+import { Router, type RouteResponse } from '../http/router.ts';
 import { PackageData, PackageDataError } from '../packages/package-data.ts';
 import { PackageName } from '../packages/package-name.ts';
 
@@ -33,7 +34,7 @@ export interface PackageDataRouterDeps {
  * sentence is written to be shown to the person as it is.
  */
 export function createPackageDataRouter(deps: PackageDataRouterDeps): Router {
-  const router = Router();
+  const router = new Router();
   const project = deps.projectPath || null;
 
   router.get('/package-data/list', (req, res) => {
@@ -55,7 +56,7 @@ export function createPackageDataRouter(deps: PackageDataRouterDeps): Router {
         throw PackageDataRoutes.badRequest("as must be 'text' or 'base64'.");
       }
       const { file, bytes } = PackageData.read(root, PackageDataRoutes.path(req.query.path));
-      return as === 'text' ? { ...file, text: bytes.toString('utf8') } : { ...file, base64: bytes.toString('base64') };
+      return as === 'text' ? { ...file, text: Bytes.toText(bytes) } : { ...file, base64: Bytes.toBase64(bytes) };
     });
   });
 
@@ -93,7 +94,7 @@ export class PackageDataRoutes {
   private static readonly BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
   /** Answer with what `run` returns, or with its refusal. */
-  static answer(res: Response, run: () => unknown): void {
+  static answer(res: RouteResponse, run: () => unknown): void {
     try {
       res.json(run());
     } catch (err) {
@@ -129,7 +130,7 @@ export class PackageDataRoutes {
   }
 
   /** The bytes a write carries: `text` as UTF-8, or `base64`; exactly one of them. */
-  static content(body: Record<string, unknown>): Buffer {
+  static content(body: Record<string, unknown>): Uint8Array {
     const hasText = body.text !== undefined;
     const hasBase64 = body.base64 !== undefined;
     if (hasText === hasBase64) {
@@ -139,12 +140,12 @@ export class PackageDataRoutes {
       if (typeof body.text !== 'string') {
         throw PackageDataRoutes.badRequest('text must be a string.');
       }
-      return Buffer.from(body.text, 'utf8');
+      return Bytes.ofText(body.text);
     }
     if (typeof body.base64 !== 'string' || body.base64.length % 4 !== 0 || !PackageDataRoutes.BASE64.test(body.base64)) {
       throw PackageDataRoutes.badRequest('base64 must be a base64 string.');
     }
-    return Buffer.from(body.base64, 'base64');
+    return Bytes.ofBase64(body.base64);
   }
 
   static badRequest(message: string): PackageDataError {

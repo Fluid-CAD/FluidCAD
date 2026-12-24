@@ -33,6 +33,9 @@ export type EngineDialogHandlers = {
  * the backdrop and Cancel all wait — so a comparison is never abandoned
  * half-way with a download still going.
  *
+ * A host that cannot compare has the versions it lists and no others, and the
+ * dialog says so.
+ *
  * Built like the Settings dialog: a fixed overlay, a header with a close
  * button, a scrolling body and a footer of actions.
  */
@@ -46,12 +49,14 @@ export class EngineDialog {
   private readonly closeBtn: HTMLButtonElement;
   private readonly compareBtn: HTMLButtonElement;
   private readonly applyBtn: HTMLButtonElement;
+  private readonly canCompare: boolean;
   private state: DialogState | null = null;
 
   constructor(
-    private readonly host: Pick<StartScreenHost, 'engineOptions' | 'previewUpgrade' | 'applyPin'>,
+    private readonly host: Pick<StartScreenHost, 'engineOptions' | 'previewUpgrade' | 'applyPin' | 'lacks'>,
     private readonly handlers: EngineDialogHandlers,
   ) {
+    this.canCompare = !host.lacks?.has('engine-comparison');
     this.element = document.createElement('div');
     this.element.className = 'fixed inset-0 z-[300] bg-black/50 flex items-center justify-center p-4 hidden';
     this.element.setAttribute('role', 'dialog');
@@ -68,6 +73,7 @@ export class EngineDialog {
         <div class="flex-1 min-h-0 overflow-y-auto px-5 py-4 grid gap-3 content-start">
           <p data-ref="lede" class="text-sm text-base-content/70"></p>
           <div data-ref="versions" role="radiogroup" aria-label="Engine versions" class="grid gap-1"></div>
+          <p data-ref="uncompared" class="text-xs text-base-content/60 hidden">Models may come out different with another version, and this page cannot compare the two. The desktop app can, before you switch.</p>
           <div data-ref="result" class="hidden"></div>
         </div>
         <div class="flex items-center justify-end gap-2 px-5 py-3 border-t border-base-content/10 shrink-0">
@@ -85,6 +91,8 @@ export class EngineDialog {
     this.closeBtn = ref('close');
     this.compareBtn = ref('compare');
     this.applyBtn = ref('apply');
+    this.compareBtn.classList.toggle('hidden', !this.canCompare);
+    ref('uncompared').classList.toggle('hidden', this.canCompare);
 
     this.otherInput = document.createElement('input');
     this.otherInput.type = 'text';
@@ -217,12 +225,12 @@ export class EngineDialog {
     for (const choice of options.choices) {
       const notes: string[] = [];
       if (choice.builtin) {
-        notes.push('latest · ships with the app');
+        notes.push(this.canCompare ? 'latest · ships with the app' : 'latest');
       }
       if (choice.version === options.current) {
         notes.push('current');
       }
-      if (!choice.builtin && choice.version !== options.current) {
+      if (this.canCompare && !choice.builtin && choice.version !== options.current) {
         notes.push('installed');
       }
       const label = document.createElement('span');
@@ -230,14 +238,20 @@ export class EngineDialog {
       label.textContent = choice.version;
       rows.push(this.row(choice.version, label, notes.join(' · ')));
     }
-    const otherLabel = document.createElement('span');
-    otherLabel.className = 'inline-flex items-center gap-2';
-    const otherText = document.createElement('span');
-    otherText.className = 'font-semibold min-w-16';
-    otherText.textContent = 'Other';
-    otherLabel.append(otherText, this.otherInput);
-    rows.push(this.row(OTHER, otherLabel, 'downloaded when switched'));
+    if (this.canCompare) {
+      rows.push(this.otherRow());
+    }
     this.versions.replaceChildren(...rows);
+  }
+
+  private otherRow(): HTMLLabelElement {
+    const label = document.createElement('span');
+    label.className = 'inline-flex items-center gap-2';
+    const text = document.createElement('span');
+    text.className = 'font-semibold min-w-16';
+    text.textContent = 'Other';
+    label.append(text, this.otherInput);
+    return this.row(OTHER, label, 'downloaded when switched');
   }
 
   private row(value: string, label: HTMLElement, note: string): HTMLLabelElement {

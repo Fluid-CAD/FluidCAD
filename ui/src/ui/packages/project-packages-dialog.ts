@@ -11,6 +11,8 @@ export type ProjectPackagesDialogDeps = {
   onChanged(): void;
   /** Open the Hub panel (H11): the dialog's way to new packages. Absent, no button. */
   onFindPackages?(): void;
+  /** Whether the engine has a hub, for the two above and below; absent, it has. */
+  hasHub?(): boolean;
   /** Install a missing pin from the hub, through the consent dialog (H11, as the error banner does). Absent, only the command shows. */
   onInstallMissing?(pin: { name: string; version: string }): void;
 };
@@ -31,6 +33,9 @@ const CHIP = 'badge badge-xs shrink-0 whitespace-nowrap';
  *   library (or finds it there with the same contents), then removes the
  *   copy. A library holding other contents under that version refuses it,
  *   and the copy stays.
+ * - **Remove** on a project copy where there is no library (a browser): the
+ *   copy is all there is of the package, so its pin goes along. It asks
+ *   once more first, in its own row.
  * - A pin installed nowhere says so in its own row, in the error tone,
  *   under it the command that downloads it,
  *   `fluidcad install @acme/kit@0.1.0`, and as its action Install from
@@ -60,6 +65,8 @@ export class ProjectPackagesDialog {
   private readonly unsubscribe: () => void;
   /** The pin an action is running on, so its buttons wait. */
   private busy: string | null = null;
+  /** The pin whose Remove asks for confirmation. */
+  private confirming: string | null = null;
 
   constructor(container: HTMLElement, private readonly deps: ProjectPackagesDialogDeps) {
     this.overlay = document.createElement('div');
@@ -79,8 +86,8 @@ export class ProjectPackagesDialog {
           </button>
         </div>
         <p class="text-xs text-base-content/55 leading-snug mb-3 shrink-0">
-          The project records the exact version of each package it uses. A package loads from your library,
-          or from a copy in the project's <span class="font-mono">packages/</span> folder when there is one.
+          The project records the exact version of each package it uses. A package loads from <span data-ref="library-source">your library,
+          or from a copy in</span> the project's <span class="font-mono">packages/</span> folder<span data-ref="copy-source"> when there is one</span>.
         </p>
         <div data-ref="list" class="overflow-y-auto min-h-0 border border-base-content/10 rounded-md"></div>
         <div data-ref="library-workspaces" class="hidden flex flex-col min-h-0 mt-3"></div>
@@ -122,7 +129,9 @@ export class ProjectPackagesDialog {
   }
 
   show(): void {
+    this.overlay.querySelector('[data-ref="find-packages"]')?.classList.toggle('hidden', this.deps.hasHub?.() === false);
     this.setStatus('');
+    this.confirming = null;
     this.render(this.deps.state.current);
     this.overlay.classList.remove('hidden');
     void this.deps.state.refresh();
@@ -151,6 +160,9 @@ export class ProjectPackagesDialog {
   // ---------------------------------------------------------------------------
 
   private render(overview: PackagesOverview | null): void {
+    for (const words of this.overlay.querySelectorAll('[data-ref="library-source"], [data-ref="copy-source"]')) {
+      words.classList.toggle('hidden', !this.deps.state.hasLibrary);
+    }
     this.list.replaceChildren();
     this.renderLibraryWorkspaces(overview);
     if (!overview) {
@@ -272,7 +284,9 @@ export class ProjectPackagesDialog {
       const where = update.from === 'hub'
         ? `${PackageText.label(pin.name, update.version)} is on the hub.`
         : `Your library holds ${PackageText.label(pin.name, update.version)}.`;
-      chip.title = `${where} Moving this project to it, with a preview of what changes, comes in a later version.`;
+      chip.title = this.deps.state.hasLibrary
+        ? `${where} Moving this project to it, with a preview of what changes, comes in a later version.`
+        : `${where} Its page in the Hub panel moves this project to it.`;
       title.appendChild(chip);
     }
     if (marks?.deprecated) {
@@ -292,12 +306,10 @@ export class ProjectPackagesDialog {
       where.textContent = ProjectPackagesDialog.whereText(pin);
       status.append(HubIcons.span(HubIcons.WARNING, '[&>svg]:size-3'), where);
       text.append(title, status);
-      const command = document.createElement('code');
-      command.dataset.ref = 'install-command';
-      command.className = 'block mt-0.5 font-mono text-[11px] leading-snug text-base-content/60 select-all break-all';
-      command.textContent = ProjectPackagesDialog.installCommand(pin);
-      command.title = 'Run this in a terminal to download it from the hub';
-      text.appendChild(command);
+      // Where nothing keeps a library, nothing runs `fluidcad` either.
+      if (this.deps.state.hasLibrary) {
+        text.appendChild(ProjectPackagesDialog.command(pin));
+      }
     } else {
       where.className = 'text-[11px] text-base-content/50 truncate';
       where.textContent = ProjectPackagesDialog.whereText(pin);
@@ -320,6 +332,16 @@ export class ProjectPackagesDialog {
       row.appendChild(action);
     }
     return row;
+  }
+
+  /** The command that downloads a missing pin, on a line of its own, to copy. */
+  private static command(pin: PinnedPackage): HTMLElement {
+    const command = document.createElement('code');
+    command.dataset.ref = 'install-command';
+    command.className = 'block mt-0.5 font-mono text-[11px] leading-snug text-base-content/60 select-all break-all';
+    command.textContent = ProjectPackagesDialog.installCommand(pin);
+    command.title = 'Run this in a terminal to download it from the hub';
+    return command;
   }
 
   /** "Deprecated: <message>", set as text: what the hub's owner said about the pin. */
@@ -351,7 +373,7 @@ export class ProjectPackagesDialog {
   }
 
   private actionFor(pin: PinnedPackage): HTMLButtonElement | null {
-    if (pin.availability === 'missing' && !this.deps.onInstallMissing) {
+    if (pin.availability === 'missing' && (!this.deps.onInstallMissing || this.deps.hasHub?.() === false)) {
       return null;
     }
     const button = document.createElement('button');
@@ -372,6 +394,8 @@ export class ProjectPackagesDialog {
       button.textContent = 'Copy into project';
       button.title = "Copy the package into this project's packages/ folder, so the project carries it.";
       button.addEventListener('click', () => void this.copyIntoProject(pin));
+    } else if (!this.deps.state.hasLibrary) {
+      this.offerRemove(pin, button);
     } else {
       button.dataset.action = 'use-from-library';
       button.textContent = 'Use from library';
@@ -379,6 +403,26 @@ export class ProjectPackagesDialog {
       button.addEventListener('click', () => void this.useFromLibrary(pin));
     }
     return button;
+  }
+
+  /** Remove, and once it was pressed the word for doing it: models that use the package stop rendering. */
+  private offerRemove(pin: PinnedPackage, button: HTMLButtonElement): void {
+    const sure = this.confirming === pin.name;
+    button.dataset.action = sure ? 'confirm-remove' : 'remove';
+    button.classList.toggle('text-error', sure);
+    button.textContent = sure ? 'Remove from project' : 'Remove';
+    button.title = 'Take the package out of this project. Models that use it need it installed again.';
+    button.addEventListener('click', () => {
+      if (sure) {
+        this.confirming = null;
+        void this.remove(pin);
+        return;
+      }
+      this.confirming = pin.name;
+      this.setStatus(`Models in this project that use ${pin.name} stop rendering without it.`);
+      this.render(this.deps.state.current);
+      this.list.querySelector<HTMLElement>('[data-action="confirm-remove"]')?.focus();
+    });
   }
 
   private static empty(text: string): HTMLDivElement {
@@ -417,6 +461,15 @@ export class ProjectPackagesDialog {
         return { ok: false, message: removed.error };
       }
       return { ok: true, message: `${PackageText.label(pin.name, pin.version)} loads from your library now; the project's copy is gone.` };
+    });
+  }
+
+  private async remove(pin: PinnedPackage): Promise<void> {
+    await this.run(pin, async () => {
+      const removed = await this.deps.state.client.drop(pin.name);
+      return removed.ok === false
+        ? { ok: false, message: removed.error }
+        : { ok: true, message: `Removed ${PackageText.label(pin.name, pin.version)} from this project.` };
     });
   }
 

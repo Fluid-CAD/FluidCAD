@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { sceneFactFields, scenePreviewFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import { FeatureEditDispatcher } from '../edit-dispatch.ts';
@@ -123,7 +123,7 @@ export function createTimelineRouter(
     renderVersion?: () => number;
   } = {},
 ): Router {
-  const router = Router();
+  const router = new Router();
   const projectScripts = new ProjectScripts(fluidCadServer, options.projectPath ?? '');
   const connectorReads = new ProjectConnectorReads(projectScripts);
   // The connectors a mate dialog wrote into parts' own files go with the

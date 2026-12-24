@@ -1,8 +1,19 @@
-import { ICON_CLOSE, ICON_CUBE, ICON_DOTS_VERTICAL, ICON_REFRESH, ICON_STOP } from '../ui/icons';
-import { closePopupMenu, showPopupMenu } from '../ui/popup-menu';
+import {
+  ICON_ALERT_TRIANGLE,
+  ICON_CLOSE,
+  ICON_CUBE,
+  ICON_DOTS_VERTICAL,
+  ICON_DOWNLOAD,
+  ICON_PENCIL,
+  ICON_REFRESH,
+  ICON_STOP,
+  ICON_TRASH,
+} from '../ui/icons';
+import { closePopupMenu, showPopupMenu, type PopupMenuItem } from '../ui/popup-menu';
 import { engineChip } from './engine-chip';
 import { openedAgo, shortenPath } from './format';
-import type { StartProject } from './host';
+import type { HostLack, StartProject } from './host';
+import { StoredCopy } from './stored-copy';
 
 export type ProjectCardHandlers = {
   open(project: StartProject): Promise<void>;
@@ -10,6 +21,10 @@ export type ProjectCardHandlers = {
   /** Close an open project: its engine stops, and its window goes back to the start screen or its tab closes. */
   close(project: StartProject): Promise<void>;
   forget(project: StartProject): Promise<void>;
+  /** For a project the host keeps itself. */
+  download(project: StartProject): Promise<void>;
+  rename(project: StartProject): Promise<void>;
+  delete(project: StartProject): Promise<void>;
 };
 
 export type ProjectCardContext = {
@@ -18,6 +33,8 @@ export type ProjectCardContext = {
   menuHost: HTMLElement;
   /** The card lists a project in the launcher's projects folder, not a recent: it cannot be removed from the list. */
   rooted: boolean;
+  /** What the menu leaves out. */
+  lacks?: ReadonlySet<HostLack>;
 };
 
 const CARD =
@@ -71,6 +88,48 @@ function preview(project: StartProject): HTMLElement {
   return box;
 }
 
+/** Whether `project.path` says something to the user: a browser keeps where a project is to itself. */
+function hasPath(project: StartProject): boolean {
+  return project.stored === undefined && project.folder === undefined;
+}
+
+function where(project: StartProject, context: ProjectCardContext): HTMLElement {
+  const line = document.createElement('div');
+  if (!hasPath(project)) {
+    line.className = 'text-[11px] text-base-content/55 truncate';
+    line.textContent = project.stored ? 'Stored in this browser' : 'Folder on this computer';
+    return line;
+  }
+  // Right-to-left with an isolated left-to-right run: a long path loses its
+  // start, not the folder name at its end.
+  line.className = 'font-mono text-[11px] text-base-content/55 truncate [direction:rtl] text-left';
+  const bdi = document.createElement('bdi');
+  bdi.className = '[direction:ltr] [unicode-bidi:isolate]';
+  bdi.textContent = shortenPath(project.path, context.home);
+  line.appendChild(bdi);
+  return line;
+}
+
+/** When the project was last downloaded, or that it holds work no downloaded file has. */
+function copyLine(stored: NonNullable<StartProject['stored']>): HTMLElement {
+  const { text, title, isAtRisk } = StoredCopy.line(stored);
+  const line = document.createElement('div');
+  line.className = `flex items-center gap-1 text-[11px] min-w-0 ${isAtRisk ? 'text-warning' : 'text-base-content/55'}`;
+  line.dataset.copy = isAtRisk ? 'at-risk' : 'safe';
+  line.title = title;
+  if (isAtRisk) {
+    const icon = document.createElement('span');
+    icon.className = 'shrink-0 [&>svg]:size-3';
+    icon.innerHTML = ICON_ALERT_TRIANGLE;
+    line.appendChild(icon);
+  }
+  const words = document.createElement('span');
+  words.className = 'truncate';
+  words.textContent = text;
+  line.appendChild(words);
+  return line;
+}
+
 function meta(project: StartProject, context: ProjectCardContext, onUpgrade: () => void): HTMLElement {
   const body = document.createElement('div');
   body.className = 'px-3 pt-2.5 pb-3 grid gap-0.5 min-w-0';
@@ -91,30 +150,49 @@ function meta(project: StartProject, context: ProjectCardContext, onUpgrade: () 
     name.appendChild(badge);
   }
 
-  // Right-to-left with an isolated left-to-right run: a long path loses its
-  // start, not the folder name at its end.
-  const where = document.createElement('div');
-  where.className = 'font-mono text-[11px] text-base-content/55 truncate [direction:rtl] text-left';
-  const bdi = document.createElement('bdi');
-  bdi.className = '[direction:ltr] [unicode-bidi:isolate]';
-  bdi.textContent = shortenPath(project.path, context.home);
-  where.appendChild(bdi);
-
   const footer = document.createElement('div');
   footer.className = 'flex items-center justify-between gap-2 mt-2 min-w-0';
   const when = document.createElement('span');
   when.className = 'text-[11px] leading-[18px] text-base-content/45 truncate';
   when.textContent = openedAgo(project.lastOpenedAt);
-  footer.append(when, engineChip(project, onUpgrade));
+  footer.append(when, engineChip(project, onUpgrade, !context.lacks?.has('engine-comparison')));
 
-  body.append(name, where, footer);
+  body.append(name, where(project, context), ...(project.stored ? [copyLine(project.stored)] : []), footer);
   return body;
+}
+
+function menuItems(project: StartProject, context: ProjectCardContext, handlers: ProjectCardHandlers): PopupMenuItem[] {
+  const items: PopupMenuItem[] = [];
+  if (!context.lacks?.has('engine-choice')) {
+    const own = project.engineSource === 'own';
+    items.push({
+      icon: ICON_REFRESH,
+      label: 'Change engine version…',
+      disabled: own,
+      title: own ? "This project runs the engine from its own node_modules; its lockfile decides." : undefined,
+      onSelect: () => handlers.changeEngine(project),
+    });
+  }
+  if (project.open && !context.lacks?.has('closing')) {
+    items.push({ icon: ICON_STOP, label: 'Close project', onSelect: () => void handlers.close(project) });
+  }
+  if (project.stored) {
+    items.push(
+      { icon: ICON_DOWNLOAD, label: 'Download as ZIP', onSelect: () => void handlers.download(project) },
+      { icon: ICON_PENCIL, label: 'Rename…', onSelect: () => void handlers.rename(project) },
+      { icon: ICON_TRASH, label: 'Delete…', separated: true, className: 'text-error', onSelect: () => void handlers.delete(project) },
+    );
+  } else if (!context.rooted) {
+    items.push({ icon: ICON_CLOSE, label: 'Remove from recent', onSelect: () => void handlers.forget(project) });
+  }
+  return items;
 }
 
 function moreButton(project: StartProject, context: ProjectCardContext, handlers: ProjectCardHandlers): HTMLElement {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = MORE_BUTTON;
+  // A finger does not hover, and a project in the browser has its download behind this button.
+  button.className = hasPath(project) ? MORE_BUTTON : `${MORE_BUTTON} pointer-coarse:opacity-100`;
   button.title = 'More';
   button.setAttribute('aria-label', `More actions for ${project.name}`);
   button.setAttribute('aria-haspopup', 'menu');
@@ -134,22 +212,11 @@ function moreButton(project: StartProject, context: ProjectCardContext, handlers
       closePopupMenu();
       return;
     }
-    const own = project.engineSource === 'own';
     const rect = button.getBoundingClientRect();
     const menu = showPopupMenu(
       context.menuHost,
       { clientX: rect.right, clientY: rect.bottom + 4 },
-      [
-        {
-          icon: ICON_REFRESH,
-          label: 'Change engine version…',
-          disabled: own,
-          title: own ? "This project runs the engine from its own node_modules; its lockfile decides." : undefined,
-          onSelect: () => handlers.changeEngine(project),
-        },
-        ...(project.open ? [{ icon: ICON_STOP, label: 'Close project', onSelect: () => void handlers.close(project) }] : []),
-        ...(context.rooted ? [] : [{ icon: ICON_CLOSE, label: 'Remove from recent', onSelect: () => void handlers.forget(project) }]),
-      ],
+      menuItems(project, context, handlers),
       { align: 'end', focusFirst: true },
     );
     button.dataset.open = '';
@@ -172,7 +239,7 @@ export function projectCard(project: StartProject, context: ProjectCardContext, 
   card.className = CARD;
   card.tabIndex = 0;
   card.setAttribute('role', 'button');
-  card.title = project.path;
+  card.title = hasPath(project) ? project.path : project.name;
   card.dataset.projectPath = project.path;
 
   const open = async () => {

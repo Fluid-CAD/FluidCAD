@@ -1,11 +1,11 @@
-import { readFile } from 'fs/promises';
+import { platform } from '../../../lib/dist/platform/index.js';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import {
   resolvePartBindingIdent,
   type ApplyFeatureEditSpec,
   type ForeignExposureRef,
 } from '../apply-feature-edit/index.ts';
-import { relativeSpecifier } from './part-catalog.ts';
+import { relativeSpecifier } from '../files/relative-specifier.ts';
 import { normalizePath } from '../normalize-path.ts';
 
 export type Pick = { shapeId: string; sub: { type: 'edge' | 'face'; index: number } };
@@ -264,7 +264,7 @@ export class ForeignPickResolver {
     }
     let donorCode: string;
     try {
-      donorCode = await readFile(donor.filePath, 'utf8');
+      donorCode = await platform.files.readTextLater(donor.filePath);
     } catch {
       return { error: `could not read the donor part's file (${donor.filePath})` };
     }

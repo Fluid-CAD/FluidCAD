@@ -1,6 +1,7 @@
-import fs from 'fs';
 import path from 'path';
+import { platform, type FileEntry, type FileStat } from '../../../lib/dist/platform/index.js';
 import { createProjectIgnore } from './project-ignore.ts';
+import { statOf } from './stat-of.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { isParamsFile } from '../file-kind.ts';
 import { FileKinds } from '../file-kinds.ts';
@@ -102,9 +103,9 @@ export function listProjectFiles(projectPath: string): ListProjectFilesResult {
   const queue: string[] = [''];
   while (queue.length > 0 && !truncated) {
     const dirRel = queue.shift()!;
-    let entries: fs.Dirent[];
+    let entries: FileEntry[];
     try {
-      entries = fs.readdirSync(path.join(projectPath, dirRel), { withFileTypes: true });
+      entries = platform.files.list(path.join(projectPath, dirRel));
     } catch {
       continue; // Unreadable directory — skip it rather than failing the listing.
     }
@@ -113,30 +114,30 @@ export function listProjectFiles(projectPath: string): ListProjectFilesResult {
       const relPath = dirRel === '' ? entry.name : `${dirRel}/${entry.name}`;
       // Symlinked directories are skipped outright: following them risks
       // cycles and escaping the project, and no real project needs it.
-      if (entry.isSymbolicLink()) {
+      if (entry.kind === 'link') {
         continue;
       }
-      if (projectIgnore.isIgnored(relPath, entry.isDirectory())) {
-        if (entry.isDirectory() && PackageRoots.isManaged(path.join(projectPath, relPath), projectPath)) {
+      if (projectIgnore.isIgnored(relPath, entry.kind === 'directory')) {
+        if (entry.kind === 'directory' && PackageRoots.isManaged(path.join(projectPath, relPath), projectPath)) {
           heldPackage.add(dirRel);
         }
         continue;
       }
-      if (entry.isDirectory()) {
+      if (entry.kind === 'directory') {
         folders.push(relPath);
         queue.push(relPath);
         continue;
       }
-      if (!entry.isFile()) {
+      if (entry.kind !== 'file') {
         continue;
       }
       if (files.length >= MAX_ENTRIES) {
         truncated = true;
         break;
       }
-      let stat: fs.Stats;
+      let stat: FileStat;
       try {
-        stat = fs.statSync(path.join(projectPath, relPath));
+        stat = statOf(path.join(projectPath, relPath));
       } catch {
         continue;
       }

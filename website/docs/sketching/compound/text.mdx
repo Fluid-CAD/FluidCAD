@@ -50,13 +50,17 @@ coincident(t.anchor(), bore.center());   // the label rides the bore
 
 ## Fonts and weight
 
-By default `text()` uses a system font. Pass a **system font name** to `.font()`, or a **project-relative font file** ending in `.ttf` / `.otf` (`.font("fonts/Brand.ttf")`). `.weight()` takes `"regular"`, `"bold"` or a number 100–900; `.italic()` slants it:
+By default `text()` uses a system font. Pass a **font name** to `.font()`, or a **project-relative font file** ending in `.ttf` / `.otf` (`.font("fonts/Brand.ttf")`). `.weight()` takes `"regular"`, `"bold"` or a number 100–900; `.italic()` slants it:
 
 ![Bold serif text from a named system font](/img/docs/sketching/compound-text-fonts.png)
 
 <ExplainedCode code={compoundTextFonts} fileName="label.part.js" />
 
-If the named font is not installed, the closest match is substituted (`"Arial"` → a system sans-serif), and ultimately a default font.
+A font name is looked for in the project first: a font file in the project's `fonts/` folder is known by the family it holds, so `.font("Brand")` finds `fonts/Brand-Regular.ttf` and, with `.weight("bold")`, `fonts/Brand-Bold.ttf`. The model then has the same letters on every machine it is opened on. The Text dialog lists these families under **In this project**. After them come the fonts installed on the computer.
+
+If there is no font of that name, the closest match is substituted (`"Arial"` → a system sans-serif), and ultimately a default font. The text carries a warning that names the font it was set in.
+
+In the browser version FluidCAD cannot see the fonts of your computer. It comes with Liberation Sans, Liberation Serif and Liberation Mono, whose letters are as wide as those of Arial, Times New Roman and Courier New. For any other font, click **Add font file…** under **Font** in the Text dialog, which copies the file into the project's `fonts/` folder. In Chrome and Edge, **Installed…** lists the fonts of your computer and copies the one you choose. Whoever you give the project gets the font too, so check that its licence allows that.
 
 In a [package](/docs/packages)'s files, a font file is the package's own: the package carries it, and one it lacks is an error naming the package. A font file name that comes from the project using the package, such as a part's `Font` parameter, is read there with `.font(name, { from: 'project' })`. A font file that is missing never falls back to another font.
 

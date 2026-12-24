@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { ENGINE_NAMESPACE_SPECIFIERS } from '../../../lib/dist/browser/linking.js';
 import { listEngineSymbols, type EngineSymbol } from '../lint-fluid-js.ts';
 
@@ -214,7 +214,7 @@ export function readOcctTypes(): EngineTypesPayload | null {
 }
 
 export function createEngineTypesRouter(version: string): Router {
-  const router = Router();
+  const router = new Router();
 
   router.get('/engine/types', (_req, res) => {
     try {

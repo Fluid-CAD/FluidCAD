@@ -1,6 +1,6 @@
 // POST /apply-feature, the rotate create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderRepeatAxisExpr,
   renderRotateStatement,
@@ -17,7 +17,7 @@ import { validateRotate } from '../validate/rotate.ts';
 import { AxisInputs } from '../axis-inputs.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
 
-export async function handleRotate(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleRotate(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables } = ctx;
   const request = validateRotate(req.body);
   if ('error' in request) {

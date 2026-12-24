@@ -284,10 +284,12 @@ describe("AssetRoots", () => {
       );
     });
 
-    it("leaves a system family name to the system, whatever file wrote the call", () => {
+    it("leaves a family name to the system when neither the package nor the project has a font of it", () => {
       installPackageSource();
       const text = PackageCaller.text("A", "Helvetica");
-      expect((text as unknown as { _fontRoot: AssetRoot | null })._fontRoot).toBeNull();
+      const root = (text as unknown as { _fontRoot: AssetRoot | null })._fontRoot;
+      expect(root).toEqual(packageRoot());
+      expect(FontRegistry.resolve({ font: "Helvetica", root })).toBe(FontRegistry.resolve({ font: "Helvetica" }));
     });
 
     it("refuses a from value it does not know", () => {

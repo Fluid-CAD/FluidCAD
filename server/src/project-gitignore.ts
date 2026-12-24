@@ -1,7 +1,7 @@
-import fs from 'fs';
 import path from 'path';
 import ignoreFactory, { type Ignore } from 'ignore';
-import { INSTANCE_DIR_NAME } from './instance-file.ts';
+import { platform } from '../../lib/dist/platform/index.js';
+import { INSTANCE_DIR_NAME } from './instance-dir.ts';
 
 /** What {@link ProjectGitignore.ensure} did. */
 export type ProjectGitignoreChange = 'created' | 'added' | 'present';
@@ -33,19 +33,19 @@ export class ProjectGitignore {
     const file = path.join(projectDir, ProjectGitignore.FILENAME);
     let text: string;
     try {
-      text = fs.readFileSync(file, 'utf8');
+      text = platform.files.readText(file);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
         throw err;
       }
-      fs.writeFileSync(file, `${ProjectGitignore.ENTRY}\n`);
+      platform.files.write(file, `${ProjectGitignore.ENTRY}\n`);
       return 'created';
     }
     if (ProjectGitignore.covers(text)) {
       return 'present';
     }
     const separator = text === '' || text.endsWith('\n') ? '' : '\n';
-    fs.appendFileSync(file, `${separator}${ProjectGitignore.ENTRY}\n`);
+    platform.files.append(file, `${separator}${ProjectGitignore.ENTRY}\n`);
     return 'added';
   }
 

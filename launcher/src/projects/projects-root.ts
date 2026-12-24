@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import { holdsProject, isValidFolderName } from './scaffold.ts';
+import { holdsProject } from './folder-kind.ts';
+import { isValidFolderName } from './scaffold.ts';
 
 /**
  * A folder every project lives in: `npx fluidcad --projects <dir>`.

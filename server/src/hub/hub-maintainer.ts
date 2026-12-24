@@ -13,7 +13,7 @@ import {
   type HubVersionStatus,
 } from './hub-client.ts';
 import { HubConfig } from './hub-config.ts';
-import type { ResolvedHubCredential } from './hub-credentials.ts';
+import type { ResolvedHubCredential } from './hub-credential-store.ts';
 import { HubMaintainError } from './hub-maintain-error.ts';
 import { HubRequestError } from './hub-request-error.ts';
 import { HubTransport } from './hub-transport.ts';

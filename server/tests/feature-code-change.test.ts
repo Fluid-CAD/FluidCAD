@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from './fixtures/project-host.ts';
 import type { SceneRenderedData } from '../src/fluidcad-server/render-types.ts';
 
 // A feature module saved with new code — its statements' values untouched —
@@ -95,7 +95,7 @@ const tube = (height: number) => Math.PI * (3 ** 2 - 1.5 ** 2) * height;
 const ring = (wall: number) => Math.PI * (4 ** 2 - (4 - wall) ** 2) * 3;
 
 let root: string;
-let host: LocalSceneHost;
+let host: ProjectSceneHost;
 let server: FluidCadServer;
 
 const at = (rel: string) => path.join(root, rel).replace(/\\/g, '/');
@@ -176,13 +176,13 @@ beforeEach(async () => {
   write('collar-size.js', `export const WALL = 1;\n`);
   write('notes.js', `export const unrelated = 1;\n`);
   write('model.part.js', modelSource());
-  host = new LocalSceneHost();
+  host = projectHost();
   server = new FluidCadServer(host);
   await server.init(root);
 });
 
 afterEach(async () => {
-  await host?.server.close();
+  await host?.close();
   fs.rmSync(root, { recursive: true, force: true });
 });
 

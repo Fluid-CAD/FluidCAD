@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express, { type RouteApp } from '../fixtures/express.ts';
 import http from 'http';
 import { createApplyFeatureRouter } from '../../src/routes/apply-feature/index.ts';
 import { createResolveSelectionRouter } from '../../src/routes/resolve-selection.ts';
@@ -71,7 +71,7 @@ const fakeServer = {
 
 let server: http.Server | null = null;
 
-async function serve(mount: (app: express.Express) => void): Promise<string> {
+async function serve(mount: (app: RouteApp) => void): Promise<string> {
   const app = express();
   app.use(express.json());
   mount(app);

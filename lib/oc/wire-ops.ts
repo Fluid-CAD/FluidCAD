@@ -99,18 +99,19 @@ export class WireOps {
     const N = 64;
     let signedArea = 0;
 
-    for (let i = 0; i < N; i++) {
-      const ua = u0 + (u1 - u0) * i / N;
-      const ub = u0 + (u1 - u0) * (i + 1) / N;
-      const a = adaptor.Value(ua);
-      const b = adaptor.Value(ub);
-
-      signedArea += (a.Y() * b.Z() - a.Z() * b.Y()) * normal.x
-                  + (a.Z() * b.X() - a.X() * b.Z()) * normal.y
-                  + (a.X() * b.Y() - a.Y() * b.X()) * normal.z;
-
-      a.delete();
-      b.delete();
+    const sample = (i: number) => {
+      const point = adaptor.Value(u0 + (u1 - u0) * i / N);
+      const at = { x: point.X(), y: point.Y(), z: point.Z() };
+      point.delete();
+      return at;
+    };
+    let a = sample(0);
+    for (let i = 1; i <= N; i++) {
+      const b = sample(i);
+      signedArea += (a.y * b.z - a.z * b.y) * normal.x
+                  + (a.z * b.x - a.x * b.z) * normal.y
+                  + (a.x * b.y - a.y * b.x) * normal.z;
+      a = b;
     }
     adaptor.delete();
 

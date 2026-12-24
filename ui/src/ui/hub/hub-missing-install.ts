@@ -1,4 +1,5 @@
 import type { HubClient, PackageInstallOutcome, PackageTarget } from '../../api';
+import { HubText } from './hub-text';
 import type { PackageConsentDialog } from '../packages/package-consent-dialog';
 
 /** A pin the project needs and nothing holds, as the banner and the Packages dialog name it. */
@@ -10,6 +11,8 @@ export type HubMissingInstallDeps = {
   /** Settings → Packages' "New packages go to". */
   installSetting(): PackageTarget;
   projectOpen(): boolean;
+  /** Whether there is a user library to install into; one is assumed when absent. */
+  hasLibrary?(): boolean;
   /** The download is running (the banner's button waits). */
   onBusy?(busy: boolean): void;
   /** Something refused before the consent dialog: the sentence to show. */
@@ -43,7 +46,8 @@ export class HubMissingInstall {
     this.deps.onBusy?.(true);
     const projectOpen = this.deps.projectOpen();
     const setting = this.deps.installSetting();
-    const target: PackageTarget = setting === 'project' && projectOpen ? 'project' : 'library';
+    const hasLibrary = this.deps.hasLibrary?.() ?? true;
+    const target: PackageTarget = !hasLibrary || (setting === 'project' && projectOpen) ? 'project' : 'library';
     let inspected;
     try {
       inspected = await this.deps.hub.inspect({ name: pin.name, version: pin.version, target });
@@ -52,13 +56,14 @@ export class HubMissingInstall {
       this.deps.onBusy?.(false);
     }
     if (inspected.ok === false) {
-      this.deps.onError(HubMissingInstall.refusal(inspected.code, inspected.error, pin));
+      this.deps.onError(HubMissingInstall.refusal(inspected.code, inspected.error, pin, hasLibrary));
       return null;
     }
     const inspection = inspected.inspection;
     const outcome = await this.deps.consent.open({
       inspection,
       projectOpen,
+      hasLibrary,
       pin: projectOpen,
       note: inspection.notes.length > 0 ? inspection.notes.join(' ') : undefined,
       reinspect: async (again) => {
@@ -73,10 +78,12 @@ export class HubMissingInstall {
   }
 
   /** The panel's words for a download that never reached the dialog. */
-  static refusal(code: string | undefined, error: string, pin: MissingPin): string {
+  static refusal(code: string | undefined, error: string, pin: MissingPin, hasLibrary = true): string {
     const label = pin.version ? `${pin.name} ${pin.version}` : pin.name;
     if (code === 'hub-unreachable') {
-      return `Couldn't reach the hub to download ${label}. Check the connection and try again.`;
+      return hasLibrary
+        ? `Couldn't reach the hub to download ${label}. Check the connection and try again.`
+        : `Couldn't reach the hub to download ${label}: ${HubText.SILENT}.`;
     }
     if (code === 'not-found' || code === 'nothing-published') {
       return `${label} isn't on the hub, so it can't be downloaded. ${error}`;

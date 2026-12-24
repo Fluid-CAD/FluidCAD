@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { FeatureCatalog } from '../feature-catalog/catalog.ts';
 import { ImageAssets } from '../files/image-assets.ts';
 
@@ -9,7 +9,7 @@ import { ImageAssets } from '../files/image-assets.ts';
  * images: its icon and its options' images.
  */
 export function createFeatureCatalogRouter(catalog: FeatureCatalog, projectPath: string): Router {
-  const router = Router();
+  const router = new Router();
 
   router.get('/features/catalog', async (_req, res) => {
     try {

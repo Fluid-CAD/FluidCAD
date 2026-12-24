@@ -1,3 +1,4 @@
+import { Bytes } from '../bytes.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import type { LayerOverrides, LayerTable, LayerTableOptionSnapshot, OutputFile, OutputOptionSnapshot, OutputSnapshot } from '../../../lib/dist/index.js';
 import { FlatFaceRequests } from '../../../lib/dist/features/sheet-metal/flat-face-request.js';
@@ -99,7 +100,7 @@ export class OutputRequests {
         return { error: `${name} must be an object of the output's ${name === 'args' ? 'arguments' : 'options'} by name.` };
       }
     }
-    if (body.input !== undefined && Buffer.byteLength(JSON.stringify(body.input), 'utf8') > OutputRequests.MAX_INPUT_BYTES) {
+    if (body.input !== undefined && Bytes.sizeOfText(JSON.stringify(body.input)) > OutputRequests.MAX_INPUT_BYTES) {
       return { error: `input must be at most ${OutputRequests.MAX_INPUT_BYTES} bytes as JSON (1 MiB).` };
     }
     if (body.saveAsPath !== undefined && typeof body.saveAsPath !== 'string') {

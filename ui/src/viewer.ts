@@ -605,6 +605,11 @@ export class Viewer {
     return !this.lastRenderIsRollback && isSceneEmpty(this.sceneObjects);
   }
 
+  /** The scene is the model as it is made: no blank document, none rolled back, and none cut open for the sketch that is edited. */
+  get showsWholeModel(): boolean {
+    return !this.lastRenderIsRollback && !this.isSketchMode && !isSceneEmpty(this.sceneObjects);
+  }
+
   setSelectionHandler(fn: (shapeId: string | null, sub: SubSelection, instanceId: string | null, modifiers: SelectionModifiers) => void): void {
     this.selectionHandler = fn;
   }

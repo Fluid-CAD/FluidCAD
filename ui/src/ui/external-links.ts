@@ -1,3 +1,5 @@
+import { engineFetch } from '../engine-transport/engine-transport';
+
 /**
  * Opening a web page in the user's browser from the page, in every host
  * (hub-plan H11: the Hub panel's "Open on the hub" and part Previews).
@@ -34,7 +36,7 @@ export class ExternalLinks {
     }
     let delivered = false;
     try {
-      const res = await fetch('api/host/open-external', {
+      const res = await engineFetch('api/host/open-external', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url }),

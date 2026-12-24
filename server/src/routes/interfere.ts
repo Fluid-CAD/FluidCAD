@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import type { InterferenceRequest } from '../../../lib/dist/index.js';
 import { PoseRequests } from './measure.ts';
@@ -108,7 +108,7 @@ export class InterfereRequests {
  * checker a 501.
  */
 export function createInterfereRouter(fluidCadServer: FluidCadServer): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/interfere', (req, res) => {
     const bodyError = InterfereRequests.bodyError(req.body);

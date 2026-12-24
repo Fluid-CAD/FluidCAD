@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* The browser version's own pages use this file too. */
+@source "../../web/page";
+@source "../../web/start";
 
 @import "./ui/timeline-breakpoint-bar.css";
 

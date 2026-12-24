@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import express from 'express';
+import express, { type RouteApp } from '../fixtures/express.ts';
 import http from 'http';
 import { createFeatureGhostRouter } from '../../src/routes/feature-ghost/index.ts';
 import type { FeatureCatalogEntry } from '../../src/feature-catalog/catalog.ts';
@@ -112,7 +112,7 @@ async function post(body: unknown): Promise<{ status: number; body: any }> {
   return { status: res.status, body: await res.json() };
 }
 
-function listen(app: express.Express): Promise<{ server: http.Server; baseUrl: string }> {
+function listen(app: RouteApp): Promise<{ server: http.Server; baseUrl: string }> {
   const created = http.createServer(app);
   return new Promise((resolve) => {
     created.listen(0, '127.0.0.1', () => {

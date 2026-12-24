@@ -116,6 +116,12 @@ export class OpeningOverlay {
           detail: project.path,
           fraction: null,
         };
+      case 'unpacking':
+        return {
+          line: 'Reading the ZIP file…',
+          detail: status.total === null ? '' : `${status.written} of ${status.total} files written`,
+          fraction: status.total && status.written / status.total,
+        };
       case 'resolving':
         return { line: 'Finding the engine for this project…', detail: project.path, fraction: null };
       case 'downloading': {

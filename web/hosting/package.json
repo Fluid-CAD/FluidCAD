@@ -1,0 +1,9 @@
+{
+  "name": "fluidcad-hosting",
+  "private": true,
+  "type": "module",
+  "description": "What puts the built site (web/dist) on Cloudflare, and what runs it here as it does.",
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

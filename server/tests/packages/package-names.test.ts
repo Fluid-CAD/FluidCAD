@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from '../fixtures/project-host.ts';
 import { FeatureCatalog, type FeatureCatalogEntry } from '../../src/feature-catalog/catalog.ts';
 import { FeatureScanner } from '../../src/feature-catalog/scan.ts';
 import { packPackage } from '../../src/packages/package-builder.ts';
@@ -89,7 +89,7 @@ let scratch: string;
 let acmeArchive: Buffer;
 let beaArchive: Buffer;
 let beaNext: Buffer;
-let host: LocalSceneHost | null = null;
+let host: ProjectSceneHost | null = null;
 
 /** The package project copied to `dir` and named `name`, packed. */
 async function pack(dir: string, name: string, edit: (ws: string) => void = () => {}): Promise<Buffer> {
@@ -114,7 +114,7 @@ async function install(archive: Buffer, pin = true): Promise<string> {
 }
 
 async function serve(): Promise<FluidCadServer> {
-  host = new LocalSceneHost();
+  host = projectHost();
   const server = new FluidCadServer(host);
   await server.init(project.root);
   return server;
@@ -160,7 +160,7 @@ afterAll(() => {
 });
 
 afterEach(async () => {
-  await host?.server.close();
+  await host?.close();
   host = null;
   project?.dispose();
 });

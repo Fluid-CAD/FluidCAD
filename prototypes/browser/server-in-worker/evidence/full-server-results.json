@@ -1,0 +1,962 @@
+[
+ {
+  "name": "chromium",
+  "version": "145.0.7632.6",
+  "ok": true,
+  "value": {
+   "started": {
+    "type": "started",
+    "ms": 133
+   },
+   "init": {
+    "type": "init-complete",
+    "success": true
+   },
+   "results": [
+    {
+     "route": "POST /api/render",
+     "status": 200,
+     "bytes": 92
+    },
+    {
+     "route": "GET /api/configurations",
+     "status": 200,
+     "bytes": 70
+    },
+    {
+     "route": "GET /api/configurations/table",
+     "status": 200,
+     "bytes": 13
+    },
+    {
+     "route": "GET /api/editor/dirty-files",
+     "status": 200,
+     "bytes": 2
+    },
+    {
+     "route": "GET /api/engine/types",
+     "status": 200,
+     "bytes": 4927
+    },
+    {
+     "route": "GET /api/engine/types/occt",
+     "status": 404,
+     "bytes": 86,
+     "answer": "{\"error\":\"The OpenCascade binding's declarations are not installed with this engine.\"}"
+    },
+    {
+     "route": "GET /api/outputs",
+     "status": 200,
+     "bytes": 2201
+    },
+    {
+     "route": "GET /api/features/catalog",
+     "status": 200,
+     "bytes": 1297
+    },
+    {
+     "route": "GET /api/features/asset",
+     "status": 400,
+     "bytes": 49,
+     "answer": "{\"error\":\"id and path must be non-empty strings\"}"
+    },
+    {
+     "route": "GET /api/file-kinds",
+     "status": 200,
+     "bytes": 623
+    },
+    {
+     "route": "GET /api/files/tree",
+     "status": 200,
+     "bytes": 519
+    },
+    {
+     "route": "GET /api/files/read",
+     "status": 403,
+     "bytes": 36,
+     "answer": "{\"error\":\"A file path is required.\"}"
+    },
+    {
+     "route": "GET /api/files/raw",
+     "status": 403,
+     "bytes": 36,
+     "answer": "{\"error\":\"A file path is required.\"}"
+    },
+    {
+     "route": "GET /api/flat-pattern",
+     "status": 200,
+     "bytes": 12
+    },
+    {
+     "route": "GET /api/project/flat-export",
+     "status": 200,
+     "bytes": 1019
+    },
+    {
+     "route": "GET /api/global-params",
+     "status": 200,
+     "bytes": 31
+    },
+    {
+     "route": "GET /api/health",
+     "status": 200,
+     "bytes": 169
+    },
+    {
+     "route": "GET /api/html-view",
+     "status": 200,
+     "bytes": 2
+    },
+    {
+     "route": "GET /api/hub/status",
+     "status": 200,
+     "bytes": 95
+    },
+    {
+     "route": "GET /api/hub/login",
+     "status": 200,
+     "bytes": 14
+    },
+    {
+     "route": "GET /api/package-data/list",
+     "status": 400,
+     "bytes": 179,
+     "answer": "{\"error\":\"package must be a package name: packages are named @handle/name, each part in lowercase letters, digits and single dashes, starting with a letter.\",\"code\":\"bad-request\"}"
+    },
+    {
+     "route": "GET /api/package-data/read",
+     "status": 400,
+     "bytes": 179,
+     "answer": "{\"error\":\"package must be a package name: packages are named @handle/name, each part in lowercase letters, digits and single dashes, starting with a letter.\",\"code\":\"bad-request\"}"
+    },
+    {
+     "route": "GET /api/packages/inspected-icon",
+     "status": 400,
+     "bytes": 33,
+     "answer": "{\"error\":\"Expected ?token=&id=.\"}"
+    },
+    {
+     "route": "GET /api/packages",
+     "status": 200,
+     "bytes": 268
+    },
+    {
+     "route": "GET /api/packages/types",
+     "status": 200,
+     "bytes": 31
+    },
+    {
+     "route": "GET /api/params/usage",
+     "status": 400,
+     "bytes": 29,
+     "answer": "{\"error\":\"label is required\"}"
+    },
+    {
+     "route": "GET /api/part-catalog/files",
+     "status": 200,
+     "bytes": 124
+    },
+    {
+     "route": "GET /api/part-catalog/generated",
+     "status": 200,
+     "bytes": 14
+    },
+    {
+     "route": "GET /api/part-catalog/asset",
+     "status": 400,
+     "bytes": 75,
+     "answer": "{\"error\":\"file, export, base (definition or class) and path must be given\"}"
+    },
+    {
+     "route": "GET /api/preferences",
+     "status": 200,
+     "bytes": 741
+    },
+    {
+     "route": "GET /api/project/ui-state",
+     "status": 200,
+     "bytes": 25
+    },
+    {
+     "route": "GET /api/materials",
+     "status": 200,
+     "bytes": 1830
+    },
+    {
+     "route": "GET /api/part-properties",
+     "status": 400,
+     "bytes": 26,
+     "answer": "{\"error\":\"Missing partId\"}"
+    },
+    {
+     "route": "GET /api/shape-properties",
+     "status": 404,
+     "bytes": 27,
+     "answer": "{\"error\":\"Shape not found\"}"
+    },
+    {
+     "route": "GET /api/face-properties",
+     "status": 400,
+     "bytes": 50,
+     "answer": "{\"error\":\"Missing or invalid shapeId / faceIndex\"}"
+    },
+    {
+     "route": "GET /api/shape-owners",
+     "status": 400,
+     "bytes": 53,
+     "answer": "{\"error\":\"Missing or invalid shapeId / kind / index\"}"
+    },
+    {
+     "route": "GET /api/edge-properties",
+     "status": 400,
+     "bytes": 50,
+     "answer": "{\"error\":\"Missing or invalid shapeId / edgeIndex\"}"
+    },
+    {
+     "route": "GET /api/properties/usage",
+     "status": 400,
+     "bytes": 28,
+     "answer": "{\"error\":\"name is required\"}"
+    },
+    {
+     "route": "GET /api/publish/package",
+     "status": 200,
+     "bytes": 31
+    },
+    {
+     "route": "GET /api/publish/status",
+     "status": 400,
+     "bytes": 100,
+     "answer": "{\"error\":\"This project isn't a package — run `fluidcad package init` first.\",\"code\":\"not-a-package\"}"
+    },
+    {
+     "route": "GET /api/publish",
+     "status": 200,
+     "bytes": 16
+    },
+    {
+     "route": "GET /api/query",
+     "status": 200,
+     "bytes": 45
+    },
+    {
+     "route": "GET /api/scene/summary",
+     "status": 200,
+     "bytes": 5967
+    },
+    {
+     "route": "GET /api/scene/shapes",
+     "status": 200,
+     "bytes": 256
+    },
+    {
+     "route": "GET /api/scene/compile-error",
+     "status": 200,
+     "bytes": 21
+    },
+    {
+     "route": "GET /api/camera/state",
+     "status": 404,
+     "bytes": 106,
+     "answer": "{\"error\":\"No camera state available yet — the UI has not connected, or no view change has been observed.\"}"
+    },
+    {
+     "route": "GET /api/share-files",
+     "status": 400,
+     "bytes": 53,
+     "answer": "{\"error\":\"esbuild.build is not in the browser build\"}"
+    },
+    {
+     "route": "GET /api/fonts",
+     "status": 200,
+     "bytes": 15
+    },
+    {
+     "route": "GET /api/workspaces/catalog",
+     "status": 200,
+     "bytes": 39
+    },
+    {
+     "route": "GET /api/workspaces/asset",
+     "status": 400,
+     "bytes": 56,
+     "answer": "{\"error\":\"workspace and path must be non-empty strings\"}"
+    },
+    {
+     "route": "POST /api/lint-fluid-js",
+     "status": 200,
+     "bytes": 47
+    },
+    {
+     "route": "POST /api/files/write",
+     "status": 200,
+     "bytes": 119
+    },
+    {
+     "route": "POST /api/export",
+     "status": 200,
+     "bytes": 3781
+    }
+   ],
+   "files": [
+    "/projects/demo/fluidcad.json",
+    "/projects/demo/init.js",
+    "/projects/demo/sizes.js",
+    "/projects/demo/bracket.part.js",
+    "/projects/demo/.fluidcad/instance.json",
+    "/home/.fluidcad/instances.json"
+   ],
+   "fsCalls": {
+    "readFileSync": 100,
+    "realpathSync": 46,
+    "readdirSync": 21,
+    "existsSync": 12,
+    "mkdirSync": 3,
+    "writeFileSync": 3,
+    "renameSync": 2,
+    "createHash": 6,
+    "statSync": 7
+   }
+  }
+ },
+ {
+  "name": "firefox",
+  "version": "146.0.1",
+  "ok": true,
+  "value": {
+   "started": {
+    "type": "started",
+    "ms": 79
+   },
+   "init": {
+    "type": "init-complete",
+    "success": true
+   },
+   "results": [
+    {
+     "route": "POST /api/render",
+     "status": 200,
+     "bytes": 91
+    },
+    {
+     "route": "GET /api/configurations",
+     "status": 200,
+     "bytes": 70
+    },
+    {
+     "route": "GET /api/configurations/table",
+     "status": 200,
+     "bytes": 13
+    },
+    {
+     "route": "GET /api/editor/dirty-files",
+     "status": 200,
+     "bytes": 2
+    },
+    {
+     "route": "GET /api/engine/types",
+     "status": 200,
+     "bytes": 4927
+    },
+    {
+     "route": "GET /api/engine/types/occt",
+     "status": 404,
+     "bytes": 86,
+     "answer": "{\"error\":\"The OpenCascade binding's declarations are not installed with this engine.\"}"
+    },
+    {
+     "route": "GET /api/outputs",
+     "status": 200,
+     "bytes": 2201
+    },
+    {
+     "route": "GET /api/features/catalog",
+     "status": 200,
+     "bytes": 1297
+    },
+    {
+     "route": "GET /api/features/asset",
+     "status": 400,
+     "bytes": 49,
+     "answer": "{\"error\":\"id and path must be non-empty strings\"}"
+    },
+    {
+     "route": "GET /api/file-kinds",
+     "status": 200,
+     "bytes": 623
+    },
+    {
+     "route": "GET /api/files/tree",
+     "status": 200,
+     "bytes": 519
+    },
+    {
+     "route": "GET /api/files/read",
+     "status": 403,
+     "bytes": 36,
+     "answer": "{\"error\":\"A file path is required.\"}"
+    },
+    {
+     "route": "GET /api/files/raw",
+     "status": 403,
+     "bytes": 36,
+     "answer": "{\"error\":\"A file path is required.\"}"
+    },
+    {
+     "route": "GET /api/flat-pattern",
+     "status": 200,
+     "bytes": 12
+    },
+    {
+     "route": "GET /api/project/flat-export",
+     "status": 200,
+     "bytes": 1019
+    },
+    {
+     "route": "GET /api/global-params",
+     "status": 200,
+     "bytes": 31
+    },
+    {
+     "route": "GET /api/health",
+     "status": 200,
+     "bytes": 169
+    },
+    {
+     "route": "GET /api/html-view",
+     "status": 200,
+     "bytes": 2
+    },
+    {
+     "route": "GET /api/hub/status",
+     "status": 200,
+     "bytes": 95
+    },
+    {
+     "route": "GET /api/hub/login",
+     "status": 200,
+     "bytes": 14
+    },
+    {
+     "route": "GET /api/package-data/list",
+     "status": 400,
+     "bytes": 179,
+     "answer": "{\"error\":\"package must be a package name: packages are named @handle/name, each part in lowercase letters, digits and single dashes, starting with a letter.\",\"code\":\"bad-request\"}"
+    },
+    {
+     "route": "GET /api/package-data/read",
+     "status": 400,
+     "bytes": 179,
+     "answer": "{\"error\":\"package must be a package name: packages are named @handle/name, each part in lowercase letters, digits and single dashes, starting with a letter.\",\"code\":\"bad-request\"}"
+    },
+    {
+     "route": "GET /api/packages/inspected-icon",
+     "status": 400,
+     "bytes": 33,
+     "answer": "{\"error\":\"Expected ?token=&id=.\"}"
+    },
+    {
+     "route": "GET /api/packages",
+     "status": 200,
+     "bytes": 268
+    },
+    {
+     "route": "GET /api/packages/types",
+     "status": 200,
+     "bytes": 31
+    },
+    {
+     "route": "GET /api/params/usage",
+     "status": 400,
+     "bytes": 29,
+     "answer": "{\"error\":\"label is required\"}"
+    },
+    {
+     "route": "GET /api/part-catalog/files",
+     "status": 200,
+     "bytes": 124
+    },
+    {
+     "route": "GET /api/part-catalog/generated",
+     "status": 200,
+     "bytes": 14
+    },
+    {
+     "route": "GET /api/part-catalog/asset",
+     "status": 400,
+     "bytes": 75,
+     "answer": "{\"error\":\"file, export, base (definition or class) and path must be given\"}"
+    },
+    {
+     "route": "GET /api/preferences",
+     "status": 200,
+     "bytes": 741
+    },
+    {
+     "route": "GET /api/project/ui-state",
+     "status": 200,
+     "bytes": 25
+    },
+    {
+     "route": "GET /api/materials",
+     "status": 200,
+     "bytes": 1830
+    },
+    {
+     "route": "GET /api/part-properties",
+     "status": 400,
+     "bytes": 26,
+     "answer": "{\"error\":\"Missing partId\"}"
+    },
+    {
+     "route": "GET /api/shape-properties",
+     "status": 404,
+     "bytes": 27,
+     "answer": "{\"error\":\"Shape not found\"}"
+    },
+    {
+     "route": "GET /api/face-properties",
+     "status": 400,
+     "bytes": 50,
+     "answer": "{\"error\":\"Missing or invalid shapeId / faceIndex\"}"
+    },
+    {
+     "route": "GET /api/shape-owners",
+     "status": 400,
+     "bytes": 53,
+     "answer": "{\"error\":\"Missing or invalid shapeId / kind / index\"}"
+    },
+    {
+     "route": "GET /api/edge-properties",
+     "status": 400,
+     "bytes": 50,
+     "answer": "{\"error\":\"Missing or invalid shapeId / edgeIndex\"}"
+    },
+    {
+     "route": "GET /api/properties/usage",
+     "status": 400,
+     "bytes": 28,
+     "answer": "{\"error\":\"name is required\"}"
+    },
+    {
+     "route": "GET /api/publish/package",
+     "status": 200,
+     "bytes": 31
+    },
+    {
+     "route": "GET /api/publish/status",
+     "status": 400,
+     "bytes": 100,
+     "answer": "{\"error\":\"This project isn't a package — run `fluidcad package init` first.\",\"code\":\"not-a-package\"}"
+    },
+    {
+     "route": "GET /api/publish",
+     "status": 200,
+     "bytes": 16
+    },
+    {
+     "route": "GET /api/query",
+     "status": 200,
+     "bytes": 45
+    },
+    {
+     "route": "GET /api/scene/summary",
+     "status": 200,
+     "bytes": 5967
+    },
+    {
+     "route": "GET /api/scene/shapes",
+     "status": 200,
+     "bytes": 256
+    },
+    {
+     "route": "GET /api/scene/compile-error",
+     "status": 200,
+     "bytes": 21
+    },
+    {
+     "route": "GET /api/camera/state",
+     "status": 404,
+     "bytes": 106,
+     "answer": "{\"error\":\"No camera state available yet — the UI has not connected, or no view change has been observed.\"}"
+    },
+    {
+     "route": "GET /api/share-files",
+     "status": 400,
+     "bytes": 53,
+     "answer": "{\"error\":\"esbuild.build is not in the browser build\"}"
+    },
+    {
+     "route": "GET /api/fonts",
+     "status": 200,
+     "bytes": 15
+    },
+    {
+     "route": "GET /api/workspaces/catalog",
+     "status": 200,
+     "bytes": 39
+    },
+    {
+     "route": "GET /api/workspaces/asset",
+     "status": 400,
+     "bytes": 56,
+     "answer": "{\"error\":\"workspace and path must be non-empty strings\"}"
+    },
+    {
+     "route": "POST /api/lint-fluid-js",
+     "status": 200,
+     "bytes": 47
+    },
+    {
+     "route": "POST /api/files/write",
+     "status": 200,
+     "bytes": 119
+    },
+    {
+     "route": "POST /api/export",
+     "status": 200,
+     "bytes": 3781
+    }
+   ],
+   "files": [
+    "/projects/demo/fluidcad.json",
+    "/projects/demo/init.js",
+    "/projects/demo/sizes.js",
+    "/projects/demo/bracket.part.js",
+    "/projects/demo/.fluidcad/instance.json",
+    "/home/.fluidcad/instances.json"
+   ],
+   "fsCalls": {
+    "readFileSync": 100,
+    "realpathSync": 46,
+    "readdirSync": 21,
+    "existsSync": 12,
+    "mkdirSync": 3,
+    "writeFileSync": 3,
+    "renameSync": 2,
+    "createHash": 6,
+    "statSync": 7
+   }
+  }
+ },
+ {
+  "name": "webkit",
+  "version": "26.0",
+  "ok": true,
+  "value": {
+   "started": {
+    "type": "started",
+    "ms": 191
+   },
+   "init": {
+    "type": "init-complete",
+    "success": true
+   },
+   "results": [
+    {
+     "route": "POST /api/render",
+     "status": 200,
+     "bytes": 92
+    },
+    {
+     "route": "GET /api/configurations",
+     "status": 200,
+     "bytes": 70
+    },
+    {
+     "route": "GET /api/configurations/table",
+     "status": 200,
+     "bytes": 13
+    },
+    {
+     "route": "GET /api/editor/dirty-files",
+     "status": 200,
+     "bytes": 2
+    },
+    {
+     "route": "GET /api/engine/types",
+     "status": 200,
+     "bytes": 4927
+    },
+    {
+     "route": "GET /api/engine/types/occt",
+     "status": 404,
+     "bytes": 86,
+     "answer": "{\"error\":\"The OpenCascade binding's declarations are not installed with this engine.\"}"
+    },
+    {
+     "route": "GET /api/outputs",
+     "status": 200,
+     "bytes": 2201
+    },
+    {
+     "route": "GET /api/features/catalog",
+     "status": 200,
+     "bytes": 1297
+    },
+    {
+     "route": "GET /api/features/asset",
+     "status": 400,
+     "bytes": 49,
+     "answer": "{\"error\":\"id and path must be non-empty strings\"}"
+    },
+    {
+     "route": "GET /api/file-kinds",
+     "status": 200,
+     "bytes": 623
+    },
+    {
+     "route": "GET /api/files/tree",
+     "status": 200,
+     "bytes": 519
+    },
+    {
+     "route": "GET /api/files/read",
+     "status": 403,
+     "bytes": 36,
+     "answer": "{\"error\":\"A file path is required.\"}"
+    },
+    {
+     "route": "GET /api/files/raw",
+     "status": 403,
+     "bytes": 36,
+     "answer": "{\"error\":\"A file path is required.\"}"
+    },
+    {
+     "route": "GET /api/flat-pattern",
+     "status": 200,
+     "bytes": 12
+    },
+    {
+     "route": "GET /api/project/flat-export",
+     "status": 200,
+     "bytes": 1019
+    },
+    {
+     "route": "GET /api/global-params",
+     "status": 200,
+     "bytes": 31
+    },
+    {
+     "route": "GET /api/health",
+     "status": 200,
+     "bytes": 169
+    },
+    {
+     "route": "GET /api/html-view",
+     "status": 200,
+     "bytes": 2
+    },
+    {
+     "route": "GET /api/hub/status",
+     "status": 200,
+     "bytes": 95
+    },
+    {
+     "route": "GET /api/hub/login",
+     "status": 200,
+     "bytes": 14
+    },
+    {
+     "route": "GET /api/package-data/list",
+     "status": 400,
+     "bytes": 179,
+     "answer": "{\"error\":\"package must be a package name: packages are named @handle/name, each part in lowercase letters, digits and single dashes, starting with a letter.\",\"code\":\"bad-request\"}"
+    },
+    {
+     "route": "GET /api/package-data/read",
+     "status": 400,
+     "bytes": 179,
+     "answer": "{\"error\":\"package must be a package name: packages are named @handle/name, each part in lowercase letters, digits and single dashes, starting with a letter.\",\"code\":\"bad-request\"}"
+    },
+    {
+     "route": "GET /api/packages/inspected-icon",
+     "status": 400,
+     "bytes": 33,
+     "answer": "{\"error\":\"Expected ?token=&id=.\"}"
+    },
+    {
+     "route": "GET /api/packages",
+     "status": 200,
+     "bytes": 268
+    },
+    {
+     "route": "GET /api/packages/types",
+     "status": 200,
+     "bytes": 31
+    },
+    {
+     "route": "GET /api/params/usage",
+     "status": 400,
+     "bytes": 29,
+     "answer": "{\"error\":\"label is required\"}"
+    },
+    {
+     "route": "GET /api/part-catalog/files",
+     "status": 200,
+     "bytes": 124
+    },
+    {
+     "route": "GET /api/part-catalog/generated",
+     "status": 200,
+     "bytes": 14
+    },
+    {
+     "route": "GET /api/part-catalog/asset",
+     "status": 400,
+     "bytes": 75,
+     "answer": "{\"error\":\"file, export, base (definition or class) and path must be given\"}"
+    },
+    {
+     "route": "GET /api/preferences",
+     "status": 200,
+     "bytes": 741
+    },
+    {
+     "route": "GET /api/project/ui-state",
+     "status": 200,
+     "bytes": 25
+    },
+    {
+     "route": "GET /api/materials",
+     "status": 200,
+     "bytes": 1830
+    },
+    {
+     "route": "GET /api/part-properties",
+     "status": 400,
+     "bytes": 26,
+     "answer": "{\"error\":\"Missing partId\"}"
+    },
+    {
+     "route": "GET /api/shape-properties",
+     "status": 404,
+     "bytes": 27,
+     "answer": "{\"error\":\"Shape not found\"}"
+    },
+    {
+     "route": "GET /api/face-properties",
+     "status": 400,
+     "bytes": 50,
+     "answer": "{\"error\":\"Missing or invalid shapeId / faceIndex\"}"
+    },
+    {
+     "route": "GET /api/shape-owners",
+     "status": 400,
+     "bytes": 53,
+     "answer": "{\"error\":\"Missing or invalid shapeId / kind / index\"}"
+    },
+    {
+     "route": "GET /api/edge-properties",
+     "status": 400,
+     "bytes": 50,
+     "answer": "{\"error\":\"Missing or invalid shapeId / edgeIndex\"}"
+    },
+    {
+     "route": "GET /api/properties/usage",
+     "status": 400,
+     "bytes": 28,
+     "answer": "{\"error\":\"name is required\"}"
+    },
+    {
+     "route": "GET /api/publish/package",
+     "status": 200,
+     "bytes": 31
+    },
+    {
+     "route": "GET /api/publish/status",
+     "status": 400,
+     "bytes": 100,
+     "answer": "{\"error\":\"This project isn't a package — run `fluidcad package init` first.\",\"code\":\"not-a-package\"}"
+    },
+    {
+     "route": "GET /api/publish",
+     "status": 200,
+     "bytes": 16
+    },
+    {
+     "route": "GET /api/query",
+     "status": 200,
+     "bytes": 45
+    },
+    {
+     "route": "GET /api/scene/summary",
+     "status": 200,
+     "bytes": 5967
+    },
+    {
+     "route": "GET /api/scene/shapes",
+     "status": 200,
+     "bytes": 256
+    },
+    {
+     "route": "GET /api/scene/compile-error",
+     "status": 200,
+     "bytes": 21
+    },
+    {
+     "route": "GET /api/camera/state",
+     "status": 404,
+     "bytes": 106,
+     "answer": "{\"error\":\"No camera state available yet — the UI has not connected, or no view change has been observed.\"}"
+    },
+    {
+     "route": "GET /api/share-files",
+     "status": 400,
+     "bytes": 53,
+     "answer": "{\"error\":\"esbuild.build is not in the browser build\"}"
+    },
+    {
+     "route": "GET /api/fonts",
+     "status": 200,
+     "bytes": 15
+    },
+    {
+     "route": "GET /api/workspaces/catalog",
+     "status": 200,
+     "bytes": 39
+    },
+    {
+     "route": "GET /api/workspaces/asset",
+     "status": 400,
+     "bytes": 56,
+     "answer": "{\"error\":\"workspace and path must be non-empty strings\"}"
+    },
+    {
+     "route": "POST /api/lint-fluid-js",
+     "status": 200,
+     "bytes": 47
+    },
+    {
+     "route": "POST /api/files/write",
+     "status": 200,
+     "bytes": 119
+    },
+    {
+     "route": "POST /api/export",
+     "status": 200,
+     "bytes": 3781
+    }
+   ],
+   "files": [
+    "/projects/demo/fluidcad.json",
+    "/projects/demo/init.js",
+    "/projects/demo/sizes.js",
+    "/projects/demo/bracket.part.js",
+    "/projects/demo/.fluidcad/instance.json",
+    "/home/.fluidcad/instances.json"
+   ],
+   "fsCalls": {
+    "readFileSync": 100,
+    "realpathSync": 46,
+    "readdirSync": 21,
+    "existsSync": 12,
+    "mkdirSync": 3,
+    "writeFileSync": 3,
+    "renameSync": 2,
+    "createHash": 6,
+    "statSync": 7
+   }
+  }
+ }
+]

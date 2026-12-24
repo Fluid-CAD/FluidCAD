@@ -1,9 +1,10 @@
-import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import {
   PROJECT_CONFIG_FILENAME,
   isProjectConfigUnreadable,
   readProjectConfig,
+  removeDependency,
   writeDependency,
   type PackageDependencies,
 } from '../project-config.ts';
@@ -14,7 +15,7 @@ import { Semver } from './semver.ts';
 /**
  * Why a pin is refused. `document-suffix`: the package opens files of a
  * suffix another package the project pins already opens
- * (`ProjectPackages.checkDocuments`).
+ * (`InstalledPackages.checkDocuments`).
  */
 export type PackagePinErrorCode =
   | 'not-a-project' | 'unreadable-config' | 'broken-dependencies' | 'version-change' | 'integrity-mismatch' | 'document-suffix';
@@ -64,7 +65,7 @@ export type PinnedPackage = {
 export class PackagePins {
   /** A directory holding `fluidcad.json` or `init.js`: what the CLI pins into when it runs there. */
   static isProject(dir: string): boolean {
-    return fs.existsSync(path.join(dir, PROJECT_CONFIG_FILENAME)) || fs.existsSync(path.join(dir, 'init.js'));
+    return platform.files.exists(path.join(dir, PROJECT_CONFIG_FILENAME)) || platform.files.exists(path.join(dir, 'init.js'));
   }
 
   /** The project's pins; empty when it pins nothing. A broken map is refused rather than read as empty. */
@@ -117,6 +118,11 @@ export class PackagePins {
     }
     writeDependency(project, name, { version, integrity });
     return 'pinned';
+  }
+
+  /** Take the pin of `name` out; the project's models can't use the package from then on. */
+  static unpin(project: string, name: string): void {
+    removeDependency(project, name);
   }
 
   /** Whether `version` is above `than` by semver precedence (false when either isn't a version). */

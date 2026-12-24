@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import { setupOC, render } from '../../../lib/tests/setup.ts';
 import sketch from '../../../lib/core/sketch.ts';
@@ -7,6 +7,7 @@ import extrude from '../../../lib/core/extrude.ts';
 import part from '../../../lib/core/part.ts';
 import { circle } from '../../../lib/core/2d/index.ts';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
 import { createSceneRouter } from '../../src/routes/scene.ts';
 
 const FIXTURE_FILE = '/tmp/fluidcad-scene-test.fluid.js';
@@ -19,7 +20,7 @@ describe('scene routes', () => {
   setupOC();
 
   beforeAll(async () => {
-    fluidCadServer = new FluidCadServer();
+    fluidCadServer = new FluidCadServer(new LocalSceneHost());
 
     const app = express();
     app.use('/api', createSceneRouter(fluidCadServer));
@@ -166,7 +167,7 @@ describe('scene routes', () => {
   });
 
   it('GET /api/scene/summary returns 404 before any file has been processed', async () => {
-    const fresh = new FluidCadServer();
+    const fresh = new FluidCadServer(new LocalSceneHost());
     const freshApp = express();
     freshApp.use('/api', createSceneRouter(fresh));
     const freshServer = http.createServer(freshApp);

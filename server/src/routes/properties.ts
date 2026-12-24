@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import { MaterialCatalog } from '../material-catalog.ts';
 import type { ProjectMaterials } from '../project-config.ts';
@@ -16,7 +16,7 @@ export function createPropertiesRouter(
     loadGlobalMaterials?: () => Promise<ProjectMaterials>;
   } = {},
 ): Router {
-  const router = Router();
+  const router = new Router();
   const loadGlobalMaterials = options.loadGlobalMaterials ?? MaterialCatalog.loadGlobal;
 
   // The merged materials list: built-ins (`fluidcad-…` ids, `source:

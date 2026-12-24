@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "composite": true,
+    "noEmit": true,
+    "lib": ["ESNext", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
+    "strict": true,
+    "strictNullChecks": false,
+    "noImplicitAny": false,
+    "noImplicitReturns": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true
+  },
+  "include": [
+    "**/*.ts",
+    "../service-worker/site-files.ts", "../start/early-theme.ts", "../start/engine-versions.ts", "../start/offline-copy.ts", "../start/persistence.ts", "../start/project-config-file.ts", "../start/project-folder.ts", "../start/save-file.ts", "../start/start-channel.ts", "../start/upgrade-offers.ts", "../start/words.ts",
+    "../worker/crossings.ts", "../worker/engine-project.ts", "../worker/hub-messages.ts", "../worker/messages.ts",
+    "../../launcher/src/previews/thumbnail-bounds.ts", "../../launcher/src/file-kind.ts", "../../launcher/src/projects/folder-kind.ts",
+    "../../server/tests/fixtures/fake-directory.ts", "../../server/tests/fixtures/memory-table.ts",
+    "../../ui/src/desktop/index.ts", "../../ui/src/engine-transport/*.ts",
+    "../../ui/src/project/kept-project.ts", "../../ui/src/project/page-message.ts",
+    "../../ui/src/start/contract-guards.ts", "../../ui/src/start/host.ts", "../../ui/src/start/problem.ts",
+    "../../ui/src/ui/brand.ts", "../../ui/src/ui/icons.ts", "../../ui/src/ui/loading-overlay.ts", "../../ui/src/vite-env.d.ts"
+  ],
+  "references": [{ "path": "../../lib" }, { "path": "../../server" }]
+}

@@ -43,6 +43,7 @@ import type { FlatExportTable, FlatFaceRequest, FlatLayerOverrides, FlatPatternV
 import type { CatalogParamValue, ConfigurationEditResult, ConfigurationSourceTable, ConfigurationTableCommit, EdgeProperties, EditorHistoryResult, ExportRequestBody, ExportResult, FaceProperties, Material, MeasureEntityRef, MeasureResult, MoveToPartResult, PartProperties, PauseAfterOptions, PauseAfterResult, RemoveFeaturePreview, RemoveFeatureResult, SetUnitResult, ShapeProperties, SourceLocation, SourceLocationParam, UserPreferences } from './api';
 import type { EngineClient, EngineEditorClient } from './engine-client';
 import type { LengthUnit } from './units/units';
+import { engineFetch } from './engine-transport/engine-transport';
 
 class HttpEngineEditorClient implements EngineEditorClient {
   moveTimelineBreakpoint(filePath: string, before: { line: number; column: number } | null): Promise<SetUnitResult> {
@@ -132,7 +133,7 @@ export class HttpEngineClient implements EngineClient {
   }
 
   setParam(label: string, value: unknown, body?: string): void {
-    fetch('api/set-param', {
+    engineFetch('api/set-param', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body === undefined ? { label, value } : { label, value, body }),
@@ -140,14 +141,14 @@ export class HttpEngineClient implements EngineClient {
   }
 
   resetParams(params?: { label: string; body?: string }[]): void {
-    fetch('api/reset-params', params === undefined
+    engineFetch('api/reset-params', params === undefined
       ? { method: 'POST' }
       : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ params }) })
       .catch(err => console.error('Reset params failed:', err));
   }
 
   selectConfiguration(name: string): void {
-    fetch('api/configurations/select', {
+    engineFetch('api/configurations/select', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name }),

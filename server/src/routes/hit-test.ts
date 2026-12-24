@@ -1,8 +1,8 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 
 export function createHitTestRouter(fluidCadServer: FluidCadServer): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/hit-test', (req, res) => {
     const { shapeId, rayOrigin, rayDir, edgeThreshold } = req.body;

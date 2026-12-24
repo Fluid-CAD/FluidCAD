@@ -4,7 +4,7 @@
 // and bend counts; any other solid carries nothing.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import express from 'express';
+import express from './fixtures/express.ts';
 import http from 'http';
 import { setupOC, render } from '../../lib/tests/setup.js';
 import { getSceneManager } from '../../lib/scene-manager.js';
@@ -14,6 +14,7 @@ import sheetMetal from '../../lib/core/sheet-metal/sheet-metal.js';
 import { testRect } from '../../lib/tests/helpers/profiles.js';
 import { SheetFixtures } from '../../lib/tests/helpers/sheet-metal-fixtures.js';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../src/host/local-scene-host.ts';
 import type { SceneSummary } from '../src/fluidcad-server/index.ts';
 import { createSceneRouter } from '../src/routes/scene.ts';
 
@@ -35,7 +36,7 @@ describe('scene summary sheet metal through the real route', () => {
   setupOC();
 
   beforeAll(async () => {
-    engine = new FluidCadServer();
+    engine = new FluidCadServer(new LocalSceneHost());
     engine.setSceneManager(getSceneManager() as any);
     const app = express();
     app.use('/api', createSceneRouter(engine));

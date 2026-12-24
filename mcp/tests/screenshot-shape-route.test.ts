@@ -12,7 +12,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import http from 'http';
-import express from 'express';
+import express from '../../server/tests/fixtures/express.ts';
 import { WebSocket } from 'ws';
 import { setupOC, render } from '../../lib/tests/setup.js';
 import { getSceneManager } from '../../lib/scene-manager.js';
@@ -23,7 +23,9 @@ import plane from '../../lib/core/plane.js';
 import insert from '../../lib/core/insert.js';
 import { testRect } from '../../lib/tests/helpers/profiles.js';
 import { FluidCadServer } from '../../server/src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../../server/src/host/local-scene-host.ts';
 import { createServerCore } from '../../server/src/server-core.ts';
+import { WebSocketConnections } from '../../server/src/web-socket-connections.ts';
 import { createScreenshotRouter } from '../../server/src/routes/screenshot.ts';
 import { registryFilePath } from '../src/discovery.ts';
 import { screenshotShape } from '../src/tools/screenshot.ts';
@@ -51,14 +53,14 @@ function shapeIdsOf(rows: any[]): string[] {
 }
 
 async function startEngine(fileName: string, scene: unknown): Promise<void> {
-  engine = new FluidCadServer();
+  engine = new FluidCadServer(new LocalSceneHost());
   engine.setSceneManager(getSceneManager() as any);
   engine._setSceneForTesting(fileName, scene);
 
   const app = express();
   app.use(express.json());
   httpServer = http.createServer(app);
-  const core = createServerCore(httpServer);
+  const core = createServerCore(new WebSocketConnections(httpServer));
   app.use('/api', createScreenshotRouter(
     core.requestScreenshot,
     (request) => engine.resolveSelection(request),

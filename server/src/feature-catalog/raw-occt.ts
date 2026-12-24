@@ -1,5 +1,6 @@
-import { promises as fs } from 'fs';
 import { dirname, resolve } from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
+import { isWithin } from '../files/is-within.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { getJavaScriptParser, type TSNode } from '../code-editor/index.ts';
 
@@ -148,7 +149,7 @@ export class RawOcctUse {
     read: (absPath: string) => Promise<string | null>,
   ): Promise<string | null> {
     const base = normalizePath(resolve(dirname(file), specifier));
-    if (root && !base.startsWith(root + '/')) {
+    if (root && !isWithin(root, base)) {
       return null;
     }
     for (const suffix of RawOcctUse.CANDIDATE_SUFFIXES) {
@@ -165,7 +166,7 @@ export class RawOcctUse {
 
   private static async readSource(absPath: string): Promise<string | null> {
     try {
-      return await fs.readFile(absPath, 'utf8');
+      return await platform.files.readTextLater(absPath);
     } catch {
       return null;
     }

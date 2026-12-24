@@ -191,7 +191,7 @@ describe('Text panel — the weight dropdown, the flags, the alignment and the f
     expect(panel.values()).toMatchObject({ font: { expr: 'family' } });
     // The outline still lays out in that family — the build says whether it exists.
     expect(panel.previewOptions()?.options.font).toBe('Comic Sans');
-    panel.setFonts(['Arial', 'Comic Sans']);
+    panel.setFonts([{ family: 'Arial', source: 'system' }, { family: 'Comic Sans', source: 'system' }]);
     expect(font.on()).toBe(true);
     expect(font.input().value).toBe('family');
     expect(font.resolved()).toEqual({ text: 'Comic Sans', warning: undefined });

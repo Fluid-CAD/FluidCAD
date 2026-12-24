@@ -83,6 +83,12 @@ type AuxSink = {
   inits: number[];
 };
 
+/** Which points a coincident puts together, and which it puts on an entity, by the points' ix. */
+type Junctions = {
+  linked: Map<number, Set<number>>;
+  onEntity: Map<number, Set<number>>;
+};
+
 export class SketchSystem {
   private entityList: EntityRecord[] = [];
   private entityById = new Map<number, EntityRecord>();
@@ -682,36 +688,14 @@ export class SketchSystem {
    *   advances it), stamped on the slots it allocates.
    */
   private compileCtx(sink: AuxSink, current: { id: number }): CompileCtx {
-    // Junction index for tangency-at-endpoint detection: coincident
-    // records keyed by the point's ix param. INTERNAL coincidents (macro
-    // shape corner junctions) count too — a macro's internal tangent rows
-    // must compile in junction form at those corners, exactly like user
-    // tangents at user coincidents (P1 finding: the distance form is
-    // rank-deficient at a coincident endpoint).
-    const linked = new Map<number, Set<number>>();
-    const onEntity = new Map<number, Set<number>>();
-    for (const record of this.constraintList) {
-      const spec = record.spec;
-      if (spec.kind !== 'coincident') {
-        continue;
-      }
-      const aIsPoint = this.entity(spec.a.entity).kind === 'point' || spec.a.point !== undefined;
-      const bIsPoint = this.entity(spec.b.entity).kind === 'point' || spec.b.point !== undefined;
-      if (aIsPoint && bIsPoint) {
-        const a = this.resolvePoint(spec.a, 'coincident');
-        const b = this.resolvePoint(spec.b, 'coincident');
-        addLink(linked, a.ix, b.ix);
-        addLink(linked, b.ix, a.ix);
-      } else if (aIsPoint || bIsPoint) {
-        const p = this.resolvePoint(aIsPoint ? spec.a : spec.b, 'coincident');
-        addLink(onEntity, p.ix, (aIsPoint ? spec.b : spec.a).entity);
-      }
-    }
+    // Read off every coincident of the sketch, so only once a constraint asks:
+    // a statement is validated as it is made, and most kinds never do.
+    let junctions: Junctions | null = null;
     const entityCount = this.guessList.length;
     return {
       guess: this.values,
-      arePointsLinked: (a, b) => linked.get(a.ix)?.has(b.ix) === true,
-      isPointOnEntity: (p, entityId) => onEntity.get(p.ix)?.has(entityId) === true,
+      arePointsLinked: (a, b) => (junctions ??= this.junctions()).linked.get(a.ix)?.has(b.ix) === true,
+      isPointOnEntity: (p, entityId) => (junctions ??= this.junctions()).onEntity.get(p.ix)?.has(entityId) === true,
       kindOf: (id) => this.entity(id).kind,
       point: (ref, what) => this.resolvePoint(ref, what),
       line: (ref, what) => this.resolveLine(ref, what),
@@ -735,6 +719,37 @@ export class SketchSystem {
         return indices;
       },
     };
+  }
+
+  /**
+   * Junction index for tangency-at-endpoint detection: coincident
+   * records keyed by the point's ix param. INTERNAL coincidents (macro
+   * shape corner junctions) count too — a macro's internal tangent rows
+   * must compile in junction form at those corners, exactly like user
+   * tangents at user coincidents (P1 finding: the distance form is
+   * rank-deficient at a coincident endpoint).
+   */
+  private junctions(): Junctions {
+    const linked = new Map<number, Set<number>>();
+    const onEntity = new Map<number, Set<number>>();
+    for (const record of this.constraintList) {
+      const spec = record.spec;
+      if (spec.kind !== 'coincident') {
+        continue;
+      }
+      const aIsPoint = this.entity(spec.a.entity).kind === 'point' || spec.a.point !== undefined;
+      const bIsPoint = this.entity(spec.b.entity).kind === 'point' || spec.b.point !== undefined;
+      if (aIsPoint && bIsPoint) {
+        const a = this.resolvePoint(spec.a, 'coincident');
+        const b = this.resolvePoint(spec.b, 'coincident');
+        addLink(linked, a.ix, b.ix);
+        addLink(linked, b.ix, a.ix);
+      } else if (aIsPoint || bIsPoint) {
+        const p = this.resolvePoint(aIsPoint ? spec.a : spec.b, 'coincident');
+        addLink(onEntity, p.ix, (aIsPoint ? spec.b : spec.a).entity);
+      }
+    }
+    return { linked, onEntity };
   }
 
   private resolvePoint(ref: SolverRef, what: string): ResolvedPoint {

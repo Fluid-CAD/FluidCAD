@@ -283,3 +283,77 @@ describe('Settings → Packages: the hub (H11)', () => {
     expect(h.onFindPackages).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Settings → Packages and the hub’s address', () => {
+  it('asks the hub once the tab is shown, and not for a dialog that is closed or on another tab', async () => {
+    const status = vi.fn(async () => null);
+    const modal = new SettingsModal(document.body, {
+      savePreference: vi.fn(), resetPreferences: vi.fn(async () => null), applyPreferences: vi.fn(),
+      packages: { state: new PackagesState(new FakePackagesClient()), onLibraryChanged: vi.fn(), hub: { status, onFindPackages: vi.fn() } },
+    });
+    modal.show('units');
+    modal.hide();
+    modal.show('units');
+    expect(status).not.toHaveBeenCalled();
+    [...document.body.querySelectorAll<HTMLElement>('[aria-label="Settings"]')].at(-1)!.querySelector<HTMLElement>('[data-tab="packages"]')!.click();
+    expect(status).toHaveBeenCalledTimes(1);
+    modal.hide();
+    expect(status).toHaveBeenCalledTimes(1);
+    modal.show();
+    expect(status).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Settings → Packages without a library', () => {
+  it('leaves out the folder, where packages go and the list, and says where a package installs', async () => {
+    const h = mount(new FakePackagesClient(FakePackagesClient.withoutLibrary()));
+    await settle();
+    const hidden = (name: string) => h.ref(name).closest('.hidden') !== h.tab.closest('.hidden');
+    expect(['library-path', 'install-target', 'library-list', 'offer'].map(hidden)).toEqual([true, true, true, true]);
+    const shown = h.tab.cloneNode(true) as HTMLElement;
+    shown.querySelectorAll('.hidden').forEach((el) => el.remove());
+    expect(shown.textContent).not.toMatch(/my library|your library/i);
+    expect(shown.textContent).toContain('A package installs into the project that uses it');
+    expect(h.dot()).toBe(false);
+
+    h.client.overviewValue = FakePackagesClient.overview();
+    await h.state.refresh();
+    expect(['library-path', 'install-target', 'library-list'].map(hidden)).toEqual([false, false, false]);
+  });
+
+  it('says nothing of accounts or a terminal where nobody can sign in', async () => {
+    const state = new PackagesState(new FakePackagesClient(FakePackagesClient.withoutLibrary()));
+    const status = async () => ({ hubUrl: 'https://hub.example.com', reachable: true, signedIn: null, engine: '1.0.0', sdk: 1 });
+    const modal = new SettingsModal(document.body, {
+      savePreference: vi.fn(), resetPreferences: vi.fn(async () => null), applyPreferences: vi.fn(),
+      packages: { state, onLibraryChanged: vi.fn(), hub: { hasAccount: () => false, status, onFindPackages: vi.fn() } },
+    });
+    await state.refresh();
+    modal.show('packages');
+    await settle();
+    const hub = [...document.body.querySelectorAll<HTMLElement>('[aria-label="Settings"]')].at(-1)!.querySelector('[data-ref="hub"]')!;
+    expect(hub.textContent).toContain('https://hub.example.com');
+    expect(hub.textContent).toContain('Packages are found and installed from here.');
+    expect(hub.textContent).not.toMatch(/sign|terminal|FLUIDCAD/i);
+  });
+
+  it('leaves out the hub where the engine has none, and the whole tab where there is no library either', async () => {
+    for (const library of [true, false]) {
+      const state = new PackagesState(new FakePackagesClient(library ? undefined : FakePackagesClient.withoutLibrary()));
+      const status = vi.fn(async () => null);
+      const modal = new SettingsModal(document.body, {
+        savePreference: vi.fn(), resetPreferences: vi.fn(async () => null), applyPreferences: vi.fn(),
+        packages: { state, onLibraryChanged: vi.fn(), hub: { isAvailable: () => false, status, onFindPackages: vi.fn() } },
+      });
+      await state.refresh();
+      modal.show('packages');
+      const overlay = [...document.body.querySelectorAll<HTMLElement>('[aria-label="Settings"]')].at(-1)!;
+      const hidden = (selector: string) => overlay.querySelector(selector)!.classList.contains('hidden');
+      expect(hidden('[data-tab="packages"]')).toBe(!library);
+      expect(hidden('[data-panel="packages"]')).toBe(!library);
+      expect(hidden('[data-ref="hub"]')).toBe(true);
+      expect(hidden('[data-ref="find-packages"]')).toBe(true);
+      expect(status).not.toHaveBeenCalled();
+    }
+  });
+});

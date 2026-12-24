@@ -25,7 +25,7 @@ export function createConfigurationScreenshot(
   fluidCadServer: Pick<FluidCadServer, 'getCurrentFileName' | 'getConfigurations' | 'getActiveConfiguration' | 'getParamOverrides' | 'selectConfiguration' | 'restoreParamOverrides' | 'recomputeCurrentFile'>,
   broadcastRender: (data: SceneRenderedData) => void,
   awaitApplied: () => Promise<unknown> = async () => {},
-): (name: string, capture: () => Promise<Buffer>) => Promise<Buffer> {
+): (name: string, capture: () => Promise<Uint8Array>) => Promise<Uint8Array> {
   return async (name, capture) => {
     const file = fluidCadServer.getCurrentFileName();
     if (!file) {

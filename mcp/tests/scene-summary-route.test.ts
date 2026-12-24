@@ -11,7 +11,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import http from 'http';
-import express from 'express';
+import express from '../../server/tests/fixtures/express.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { setupOC, render } from '../../lib/tests/setup.js';
@@ -30,6 +30,7 @@ import { CABINET_DEFAULTS, defineCabinet } from '../../lib/tests/fixtures/custom
 import { testRect } from '../../lib/tests/helpers/profiles.js';
 import { face } from '../../lib/filters/index.js';
 import { FluidCadServer } from '../../server/src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../../server/src/host/local-scene-host.ts';
 import type { SceneSummary } from '../../server/src/fluidcad-server/index.ts';
 import { createSceneRouter } from '../../server/src/routes/scene.ts';
 import { createValidateRouter } from '../../server/src/routes/validate.ts';
@@ -103,7 +104,7 @@ function renderJointRig() {
 }
 
 async function startEngine(fileName: string, scene: unknown): Promise<void> {
-  engine = new FluidCadServer();
+  engine = new FluidCadServer(new LocalSceneHost());
   engine.setSceneManager(getSceneManager() as any);
   engine._setSceneForTesting(fileName, scene);
 

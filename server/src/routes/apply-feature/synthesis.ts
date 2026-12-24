@@ -1,6 +1,6 @@
 // Selector synthesis helpers: pick synthesizers, producer merging and variable allocation.
 
-import type { Response } from 'express';
+import type { RouteResponse } from '../../http/router.ts';
 import type { FluidCadServer } from '../../fluidcad-server/index.ts';
 import {
   extractNumericParams,
@@ -11,8 +11,7 @@ import {
   type ApplyFeatureEditSpec,
   type FeatureCalleeSource,
 } from '../../apply-feature-edit/index.ts';
-import { createHash } from 'crypto';
-import { readFile } from 'fs/promises';
+import { platform } from '../../../../lib/dist/platform/index.js';
 import { normalizePath } from '../../normalize-path.ts';
 import type { SketchLoc } from './locations.ts';
 import type { Pick, PickChain } from './picks.ts';
@@ -99,7 +98,7 @@ export type FoldedSynthesis = {
  * answers what it folded, or null after refusing with a response.
  */
 export function makeSelectorSynthesizer(deps: {
-  res: Response;
+  res: RouteResponse;
   fluidCadServer: FluidCadServer;
   code: string | null;
   /** The statement's file when the arm knows it before any synthesis; null lets the first answer it. */
@@ -191,7 +190,7 @@ export function makeSelectorSynthesizer(deps: {
  * refusing with a response.
  */
 export function makePickSynthesizer(deps: {
-  res: Response;
+  res: RouteResponse;
   fluidCadServer: FluidCadServer;
   code: string | null;
   filePath: string;
@@ -301,7 +300,7 @@ export function makeSynthesisOptionsForFile(
       code = fluidCadServer.getCurrentCode();
     } else {
       try {
-        code = await readFile(filePath, 'utf8');
+        code = await platform.files.readTextLater(filePath);
       } catch {
         code = null;
       }
@@ -319,10 +318,7 @@ export function makeSynthesisOptionsForFile(
       namer: await makeProducerNamer(code, fileCallees),
       bindable: await makeProducerBindable(code, fileCallees),
       params,
-      key: createHash('sha1')
-        .update(filePath ?? '').update('\0').update(code).update('\0').update(JSON.stringify(params))
-        .update('\0').update(fileCallees.key())
-        .digest('hex'),
+      key: platform.sha1([filePath ?? '', code, JSON.stringify(params), fileCallees.key()].join('\0')),
     };
   };
 }

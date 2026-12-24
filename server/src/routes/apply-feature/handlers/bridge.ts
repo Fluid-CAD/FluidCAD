@@ -1,6 +1,6 @@
 // POST /apply-feature, the bridge create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   BridgeEnds,
   renderBridgeStatement,
@@ -19,7 +19,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // synthesis: a solid's corner as an edge's end, a sketch's vertex as its
 // sketch point, exported from the sketch by the transform), then the
 // continuity at each end and the two magnitudes.
-export async function handleBridge(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleBridge(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateBridge(req.body);
   if ('error' in request) {

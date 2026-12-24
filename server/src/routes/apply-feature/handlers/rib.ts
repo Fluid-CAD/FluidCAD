@@ -1,13 +1,13 @@
 // POST /apply-feature, the rib create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import { renderRibStatement, type RibEditOptions } from '../../../apply-feature-edit/index.ts';
 import { normalizePath } from '../../../normalize-path.ts';
 import { allocateProducerVars, makeProducerMerger } from '../synthesis.ts';
 import { validateRib } from '../validate/rib.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
 
-export async function handleRib(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleRib(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateRib(req.body);
   if ('error' in request) {

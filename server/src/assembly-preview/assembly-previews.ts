@@ -1,6 +1,6 @@
 // AssemblyPreviews: the server side of an assembly dialog's live preview (generators G4, P4, P7).
 
-import { readFile } from 'fs/promises';
+import { platform } from '../../../lib/dist/platform/index.js';
 import type { FeatureEditDispatcher, DispatchRefusal } from '../edit-dispatch.ts';
 import { detectKind } from '../file-kind.ts';
 import type { FluidCadServer } from '../fluidcad-server/server.ts';
@@ -19,7 +19,7 @@ import { AssemblyPreviewRequest, type AssemblyPreviewBody } from './preview-requ
 /** What the previews read of the engine. */
 export type PreviewEngine = Pick<FluidCadServer, 'renderPreview' | 'previewTokenOf' | 'getCurrentFileName' | 'getCurrentCode'>;
 
-/** The render counter every render of the server shares (index.ts `renderVersion`). */
+/** The render counter every render of the server shares (`LiveRenders`). */
 export type RenderVersions = {
   /** Take the next version: the render that takes it is the latest. */
   next(): number;
@@ -38,7 +38,7 @@ export type AssemblyPreviewDeps = {
   versions: RenderVersions;
   /**
    * Render the file's own code as the session's scene — the render `/end`
-   * runs; index.ts's `runLiveRender`, which takes a version, broadcasts the
+   * runs; `LiveRenders.runLiveRender`, which takes a version, broadcasts the
    * scene (ending the preview) and answers its outcome.
    */
   renderSaved: (file: string, code: string) => Promise<RenderOutcome>;
@@ -220,7 +220,7 @@ export class AssemblyPreviews {
     if (!file || this.deps.engine.previewTokenOf(file) !== token) {
       return { status: 200, body: { state: 'inactive', token } };
     }
-    const code = this.deps.engine.getCurrentCode() ?? await readFile(file, 'utf8').catch((): null => null);
+    const code = this.deps.engine.getCurrentCode() ?? await platform.files.readTextLater(file).catch((): null => null);
     if (code === null) {
       return { status: 404, body: { error: `${file} can't be read.` } };
     }
@@ -229,7 +229,7 @@ export class AssemblyPreviews {
   }
 
   /**
-   * Every message for the pages passes here first (index.ts's broadcast):
+   * Every message for the pages passes here first (engine-app.ts's broadcast):
    * a scene that isn't the showing preview's — or the scene closing — ends
    * it showing, announced before that scene goes out.
    */

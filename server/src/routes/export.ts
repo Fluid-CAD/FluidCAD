@@ -1,6 +1,7 @@
-import fs from 'fs';
 import path from 'path';
-import { Router } from 'express';
+import { platform } from '../../../lib/dist/platform/index.js';
+import { Bytes } from '../bytes.ts';
+import { Router, type RouteResponse } from '../http/router.ts';
 import { ShapeExportSelection, type FluidCadServer, type ScratchRender } from '../fluidcad-server/index.ts';
 import type { AssemblyExportPose, DrawingExportOptions, ExportOptions, SolidExportOptions } from '../../../lib/dist/index.js';
 import { STANDARD_PLANES, isStandardPlane, standardPlaneView } from '../../../lib/dist/math/plane.js';
@@ -256,12 +257,12 @@ function parseAssemblyPoses(assembly: unknown): AssemblyExportPose[] | undefined
  * plain data (`OutputSnapshot`); empty for an engine that predates outputs.
  */
 export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: string): Router {
-  const router = Router();
+  const router = new Router();
   // Resolve the project root once so symlink checks below match the path
   // we actually allow writes into.
   const projectRoot = (() => {
     try {
-      return fs.realpathSync(projectPath);
+      return platform.files.canonical(projectPath);
     } catch {
       return path.resolve(projectPath);
     }
@@ -273,9 +274,9 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
    * `X-FluidCAD-Export-Warnings`, or as `warnings` beside `savedTo`.
    */
   function deliver(
-    res: import('express').Response,
+    res: RouteResponse,
     file: {
-      bytes: Buffer;
+      bytes: Uint8Array;
       fileName: string;
       mimeType: string;
       warnings: string[];
@@ -292,7 +293,7 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
       const parent = path.dirname(candidate);
       let parentReal: string;
       try {
-        parentReal = fs.realpathSync(parent);
+        parentReal = platform.files.canonical(parent);
       } catch {
         res.status(400).json({ error: `Parent directory does not exist: ${parent}` });
         return;
@@ -303,7 +304,7 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
         res.status(400).json({ error: `saveAsPath escapes project root: ${saveAsPath}` });
         return;
       }
-      fs.writeFileSync(canonical, bytes);
+      platform.files.write(canonical, bytes);
       res.json({ savedTo: canonical, bytesWritten: bytes.length, ...(file.extra ?? {}), ...(warnings.length > 0 ? { warnings } : {}) });
       return;
     }
@@ -317,7 +318,7 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
       // Header values are Latin-1: the list travels URI-encoded.
       res.setHeader(EXPORT_WARNINGS_HEADER, encodeURIComponent(JSON.stringify(warnings)));
     }
-    res.send(bytes);
+    res.send(Bytes.giveAway(bytes));
   }
 
   router.get('/outputs', (_req, res) => {
@@ -354,7 +355,7 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
           headers[FLAT_PART_HEADER] = encodeURIComponent(info.part);
         }
         deliver(res, {
-          bytes: typeof file.data === 'string' ? Buffer.from(file.data, 'utf-8') : Buffer.from(file.data),
+          bytes: typeof file.data === 'string' ? Bytes.ofText(file.data) : new Uint8Array(file.data),
           fileName: file.fileName,
           mimeType: file.mime,
           warnings: delivery.warnings.filter((warning) => typeof warning === 'string' && warning.length > 0),
@@ -518,8 +519,8 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
       const fileName = drawing && !hasAssembly ? `export-${standardPlaneView(drawing.plane)}.${drawing.format}` : result.fileName;
       const warnings = (result.warnings ?? []).filter((warning) => typeof warning === 'string' && warning.length > 0);
       const bytes = typeof result.data === 'string'
-        ? Buffer.from(result.data, 'utf-8')
-        : Buffer.from(result.data);
+        ? Bytes.ofText(result.data)
+        : result.data;
 
       deliver(res, { bytes, fileName, mimeType, warnings, saveAsPath });
     } catch (err: any) {

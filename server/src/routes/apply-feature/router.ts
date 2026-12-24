@@ -1,6 +1,6 @@
 // The apply-feature router: builds the shared services and mounts every endpoint group.
 
-import { Router, type Response } from 'express';
+import { Router, type RouteResponse } from '../../http/router.ts';
 import type { FluidCadServer } from '../../fluidcad-server/index.ts';
 import { FeatureEditDispatcher, type EditDispatcherOptions } from '../../edit-dispatch.ts';
 import { applyFeatureEdit, FeatureCallees, type ApplyFeatureEditSpec } from '../../apply-feature-edit/index.ts';
@@ -31,7 +31,7 @@ export function createApplyFeatureRouter(
   sendToExtension: (msg: any) => boolean | void,
   options: ApplyFeatureRouterOptions = {},
 ): Router {
-  const router = Router();
+  const router = new Router();
   const dispatcher = options.dispatcher
     ?? new FeatureEditDispatcher(fluidCadServer, sendToExtension, options);
 
@@ -48,7 +48,7 @@ export function createApplyFeatureRouter(
    * statement: each donor-file `expose()` rides its own dispatch. Answers the
    * request itself on failure and reports whether the caller may go on.
    */
-  const dispatchCrossFileCreates = async (res: Response, creates: ApplyFeatureEditSpec[]): Promise<boolean> => {
+  const dispatchCrossFileCreates = async (res: RouteResponse, creates: ApplyFeatureEditSpec[]): Promise<boolean> => {
     for (const create of creates) {
       const sent = await dispatcher.send(create);
       if (sent.error) {

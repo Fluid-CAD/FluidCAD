@@ -7,6 +7,7 @@ import { findActiveObject, findActiveSketch, findEnclosingPartRow, findMatchingR
 import type { EngineClient } from '../engine-client';
 import { ICON_CIRCLE_CHECK, ICON_REFRESH, ICON_CHEVRON_RIGHT, ICON_DOTS_VERTICAL, ICON_CHECK, ICON_ALERT_DOT, ICON_ALERT_TRIANGLE, ICON_PAUSE, ICON_PENCIL, ICON_ADJUSTMENTS, ICON_TRASH, ICON_EYE, ICON_EYE_OFF, ICON_COPY, ICON_SCALE, ICON_PALETTE, ICON_PACKAGE } from './icons';
 import { ObjectIcons, ICON_IMG_FALLBACK, CONSTRAINT_KIND_ICONS } from './object-icons';
+import { engineImages } from '../engine-transport/engine-images';
 import { ShapesPanel } from './shapes-panel';
 import { AccordionSection } from './accordion-section';
 import { CLICK_THROUGH, RAIL_PANEL_CLASS } from './rail-styles';
@@ -1809,7 +1810,7 @@ export class TimelinePanel {
       <div class="${itemClass}" ${rowTarget} data-display-index="${displayIndex}" data-container="${obj.isContainer ?? false}" data-current="${isCurrent}" data-active-part="${isActivePart}"${isSheetMetalPart ? ' data-sheet-metal="true"' : ''} data-picked="${isPicked}"${isDraggable ? ' draggable="true" data-movable="true"' : ''}${isDropTarget ? ' data-drop-part="true"' : ''}>
         ${chevron}
         ${errorDot}${warningMark}
-        <img src="${iconSrc}" ${ICON_IMG_FALLBACK} class="${imgClass}" alt="" />
+        <img src="${engineImages.srcOf(iconSrc)}" ${ICON_IMG_FALLBACK} class="${imgClass}" alt="" />
         <span class="${nameClass}">${this.escapeHtml(name)}</span>
         ${packageBadge}${activeDot}
         ${eyeBtn}${menuBtn}

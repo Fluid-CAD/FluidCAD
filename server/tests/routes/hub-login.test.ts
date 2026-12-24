@@ -1,14 +1,15 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import fs from 'fs';
 import http from 'http';
 import net from 'net';
 import os from 'os';
 import path from 'path';
 import { createHubRouter } from '../../src/routes/hub.ts';
-import type { HubAppLogin, HubAppLoginState } from '../../src/hub/hub-app-login.ts';
+import type { HubAppLogin } from '../../src/hub/hub-app-login.ts';
+import type { HubAppLoginState } from '../../src/hub/hub-sign-in.ts';
 import { HubCredentials } from '../../src/hub/hub-credentials.ts';
-import { HubTransport } from '../../src/hub/hub-transport.ts';
+import { HubParts } from '../fixtures/hub-parts.ts';
 import { FakeHub } from '../fixtures/fake-hub.ts';
 
 /**
@@ -32,16 +33,14 @@ let servers: http.Server[];
 let logins: HubAppLogin[];
 
 async function serve(options: { hubUrl?: string; loginTimeoutMs?: number; env?: NodeJS.ProcessEnv } = {}): Promise<string> {
+  const parts = HubParts.forRoutes(ENGINE, { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin, ...options.env }, options);
+  logins.push(parts.login);
   const app = express();
   app.use(express.json());
   app.use('/api', createHubRouter({
     projectPath: '',
-    engineVersion: ENGINE,
+    ...parts,
     sdkVersion: 1,
-    env: { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin, ...options.env },
-    transport: new HubTransport({ version: ENGINE, client: 'app', retryDelayMs: 1 }),
-    loginTimeoutMs: options.loginTimeoutMs,
-    onLogin: (login) => logins.push(login),
   }));
   const server = http.createServer(app);
   servers.push(server);

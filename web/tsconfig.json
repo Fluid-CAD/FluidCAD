@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "allowImportingTsExtensions": true,
+    "composite": true,
+    "noEmit": true,
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "strictNullChecks": false,
+    "skipLibCheck": true,
+    "esModuleInterop": true
+  },
+  "include": ["*.ts", "start/engine-versions.ts", "worker/**/*.ts", "frames/**/*.ts", "service-worker/**/*.ts", "privacy/*.ts", "hosting/*.ts", "tests/**/*.ts", "../scripts/build-editor-types.ts", "../server/tests/fixtures/memory-table.ts"],
+  "references": [{ "path": "../lib" }, { "path": "../server" }]
+}

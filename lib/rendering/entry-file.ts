@@ -1,18 +1,16 @@
-// Which file a script frame names, against a render's entry document. Imports
-// `fs` directly like lib/project-unit.ts: the browser bundle stubs the module
-// (with no realpathSync), and the comparison falls back to the spelling.
+// Which file a script frame names, against a render's entry document.
 
-import * as fs from "fs";
+import { platform } from "../platform/index.js";
 
 /**
  * A render's entry file, matched against the file a `part()` call (or any
  * captured statement) recorded. Two spellings name one file when they are
  * equal once normalized — no `virtual:live-render:` prefix (a live editor
- * buffer), forward slashes, an uppercase drive letter — or, in Node, when
- * they resolve to the same real path: a project opened through a
- * symlinked directory hands the host the link's spelling of the entry,
- * while Vite names the modules it loads by their real path (macOS's
- * `/var` → `/private/var` is one such link). A path that does not exist
+ * buffer), forward slashes, an uppercase drive letter — or when they
+ * resolve to the same real path: a project opened through a symlinked
+ * directory hands the host the link's spelling of the entry, while Vite
+ * names the modules it loads by their real path (macOS's `/var` →
+ * `/private/var` is one such link). A path that does not exist
  * (an unsaved buffer) keeps its spelling. Real paths are resolved once per
  * file per instance — one instance serves one render pass.
  */
@@ -49,13 +47,10 @@ export class EntryFile {
     return normalized;
   }
 
-  /** The file's real path, normalized; the path itself without Node or when it does not resolve. */
+  /** The file's real path, normalized; the path itself when it does not resolve. */
   private static real(path: string): string {
-    if (typeof process === "undefined" || typeof fs.realpathSync !== "function") {
-      return path;
-    }
     try {
-      return EntryFile.normalize(fs.realpathSync(path));
+      return EntryFile.normalize(platform.files.canonical(path));
     } catch {
       return path;
     }

@@ -1,8 +1,11 @@
-import fs from 'fs';
 import path from 'path';
+import { platform, type FileStat } from '../../../lib/dist/platform/index.js';
 import { normalizePath } from '../normalize-path.ts';
+import { statOf } from '../files/stat-of.ts';
 import { FluidcadHome } from '../fluidcad-home.ts';
+import { serverPlatform } from '../platform/index.ts';
 import { loadPreferencesSync } from '../preferences.ts';
+import { PackageInstallError } from './package-install-error.ts';
 import { PackageName } from './package-name.ts';
 import { PackageLayout } from './package-manifest.ts';
 import { PackageScratch } from './package-scratch.ts';
@@ -50,6 +53,9 @@ export class PackageRoots {
   /** The project copy's folder, next to the project's `fluidcad.json`. */
   static readonly PROJECT_DIR = 'packages';
 
+  /** The refusal of anything that needs the user library where there is none. */
+  static readonly NO_LIBRARY = "There is no package library here: packages are kept in the project's packages folder.";
+
   private static readonly verdicts = new Set<string>();
   private static readonly realPaths = new Map<string, string>();
   private static libraryPreference: string | null | undefined;
@@ -58,17 +64,25 @@ export class PackageRoots {
     return (PACKAGE_TARGETS as readonly unknown[]).includes(value);
   }
 
-  /** The user library, resolved as the class comment says. */
-  static libraryPath(): string {
-    const override = process.env.FLUIDCAD_PACKAGES;
+  /**
+   * The user library, resolved as the class comment says; null where nothing
+   * is kept for the user (`FluidcadHome.find`), as in a browser, whose
+   * packages are all the project's.
+   */
+  static libraryPath(): string | null {
+    const override = serverPlatform.env('FLUIDCAD_PACKAGES');
     if (override) {
       return PackageRoots.canonical(override);
+    }
+    const home = FluidcadHome.find();
+    if (home === null) {
+      return null;
     }
     const preferred = PackageRoots.preferredLibrary();
     if (preferred) {
       return PackageRoots.canonical(preferred);
     }
-    return PackageRoots.canonical(FluidcadHome.file('packages'));
+    return PackageRoots.canonical(path.join(home, 'packages'));
   }
 
   /** `<project>/packages`. */
@@ -76,10 +90,25 @@ export class PackageRoots {
     return PackageRoots.canonical(path.join(project, PackageRoots.PROJECT_DIR));
   }
 
-  /** The root a target installs into; the project copy needs a project. */
+  /**
+   * Where a package goes when `preferred` is the setting: the project copy
+   * needs an open project, and the library a place to be.
+   */
+  static targetFor(preferred: PackageTarget, project?: string | null): PackageTarget {
+    if (!project) {
+      return 'library';
+    }
+    return preferred === 'project' || PackageRoots.libraryPath() === null ? 'project' : 'library';
+  }
+
+  /** The root a target installs into; the project copy needs a project, and the library a place to be. */
   static rootFor(target: PackageTarget, project?: string | null): string {
     if (target === 'library') {
-      return PackageRoots.libraryPath();
+      const library = PackageRoots.libraryPath();
+      if (library === null) {
+        throw new PackageInstallError('no-library', PackageRoots.NO_LIBRARY);
+      }
+      return library;
     }
     if (!project) {
       throw new Error('A project copy needs an open project.');
@@ -87,13 +116,16 @@ export class PackageRoots {
     return PackageRoots.projectCopyPath(project);
   }
 
-  /** The roots a project resolves packages from, in order: its own copy first, then the library. */
+  /** The roots a project resolves packages from, in order: its own copy first, then the library where there is one. */
   static rootsFor(project?: string | null): PackageRootDir[] {
     const roots: PackageRootDir[] = [];
     if (project) {
       roots.push({ target: 'project', root: PackageRoots.projectCopyPath(project) });
     }
-    roots.push({ target: 'library', root: PackageRoots.libraryPath() });
+    const library = PackageRoots.libraryPath();
+    if (library !== null) {
+      roots.push({ target: 'library', root: library });
+    }
     return roots;
   }
 
@@ -228,7 +260,7 @@ export class PackageRoots {
     const root = PackageRoots.canonical(folder);
     return PackageRoots.walk({ target: 'library', root }, (directory) => {
       try {
-        return fs.statSync(path.join(directory, PackageLayout.MANIFEST)).isFile();
+        return platform.files.stat(path.join(directory, PackageLayout.MANIFEST))?.kind === 'file';
       } catch {
         return false;
       }
@@ -241,7 +273,7 @@ export class PackageRoots {
    * `packageLibraryPath` preference, or the default.
    */
   static librarySource(): 'env' | 'preference' | 'default' {
-    if (process.env.FLUIDCAD_PACKAGES) {
+    if (serverPlatform.env('FLUIDCAD_PACKAGES')) {
       return 'env';
     }
     return PackageRoots.preferredLibrary() ? 'preference' : 'default';
@@ -255,21 +287,24 @@ export class PackageRoots {
    * created here.
    */
   static checkLibraryPath(value: string): string | null {
+    if (PackageRoots.libraryPath() === null) {
+      return PackageRoots.NO_LIBRARY;
+    }
     if (!path.isAbsolute(value)) {
       return `The library folder must be an absolute path, not ${JSON.stringify(value)}.`;
     }
     const target = path.resolve(value);
-    let stat: fs.Stats | null = null;
+    let stat: FileStat | null = null;
     try {
-      stat = fs.statSync(target);
+      stat = platform.files.stat(target);
     } catch {
       stat = null;
     }
     if (stat) {
-      if (!stat.isDirectory()) {
+      if (stat.kind !== 'directory') {
         return `${target} is a file, not a folder.`;
       }
-      if (!PackageRoots.canAccess(target, fs.constants.R_OK)) {
+      if (!platform.files.permits(target, 'read')) {
         return `${target} can't be read.`;
       }
       return null;
@@ -277,11 +312,11 @@ export class PackageRoots {
     let parent = path.dirname(target);
     for (;;) {
       try {
-        const parentStat = fs.statSync(parent);
-        if (!parentStat.isDirectory()) {
+        const parentStat = statOf(parent);
+        if (parentStat.kind !== 'directory') {
           return `${target} can't be created: ${parent} is a file.`;
         }
-        if (!PackageRoots.canAccess(parent, fs.constants.W_OK)) {
+        if (!platform.files.permits(parent, 'write')) {
           return `${target} can't be created: ${parent} isn't writable.`;
         }
         return null;
@@ -331,7 +366,7 @@ export class PackageRoots {
       return false;
     }
     try {
-      return fs.statSync(path.join(target, PackageLayout.MANIFEST)).isFile();
+      return platform.files.stat(path.join(target, PackageLayout.MANIFEST))?.kind === 'file';
     } catch {
       return false;
     }
@@ -387,7 +422,7 @@ export class PackageRoots {
     }
     let real = dir;
     try {
-      real = normalizePath(fs.realpathSync(dir)).replace(/\/+$/, '');
+      real = normalizePath(platform.files.canonical(dir)).replace(/\/+$/, '');
     } catch {
       // Not there yet: nothing under it can be a package root, and an
       // uncached miss lets the root's creation be seen.
@@ -403,20 +438,11 @@ export class PackageRoots {
 
   private static subdirectories(dir: string): string[] {
     try {
-      return fs.readdirSync(dir, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+      return platform.files.list(dir)
+        .filter((entry) => entry.kind === 'directory' && !entry.name.startsWith('.'))
         .map((entry) => entry.name);
     } catch {
       return [];
-    }
-  }
-
-  private static canAccess(target: string, mode: number): boolean {
-    try {
-      fs.accessSync(target, mode);
-      return true;
-    } catch {
-      return false;
     }
   }
 }

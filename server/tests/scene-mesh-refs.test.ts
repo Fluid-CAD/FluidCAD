@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from './fixtures/express.ts';
 import http from 'http';
 import { WebSocket } from 'ws';
 import { createServerCore } from '../src/server-core.ts';
+import { WebSocketConnections } from '../src/web-socket-connections.ts';
 import type { ServerCore, ServerCoreOptions } from '../src/server-core.ts';
 import { MeshesRoute } from '../src/routes/meshes.ts';
 import { MeshLedger } from '../src/scene-meshes/mesh-ledger.ts';
@@ -58,7 +59,7 @@ async function start(options: ServerCoreOptions = { meshRefs: true }): Promise<v
   // As index.ts reads bodies.
   app.use(express.json({ limit: '50mb' }));
   httpServer = http.createServer(app);
-  core = createServerCore(httpServer, options);
+  core = createServerCore(new WebSocketConnections(httpServer), options);
   app.use('/api', MeshesRoute.router(core.meshes));
   await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
   const addr = httpServer.address();

@@ -1,6 +1,6 @@
 // POST /apply-feature, the wrap create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   extractNumericParams,
   makeProducerNamer,
@@ -16,7 +16,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // Wrap composes a sketch with a picked target face (synthesized into a
 // face selector). The sketch is always bound to a variable — wrap() takes
 // it as an explicit argument, never consuming the active sketch.
-export async function handleWrap(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleWrap(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables } = ctx;
   const request = validateWrap(req.body);
   if ('error' in request) {

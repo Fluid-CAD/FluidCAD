@@ -1,6 +1,6 @@
 // POST /apply-feature, the mirror create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderMirrorStatement,
   renderRepeatPlaneExpr,
@@ -14,7 +14,7 @@ import { validateMirror } from '../validate/mirror.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
 
 // The 3D mirror; the in-sketch form rides the sketchEntities branch below.
-export async function handleMirror(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleMirror(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables } = ctx;
   const request = validateMirror(req.body);
   if ('error' in request) {

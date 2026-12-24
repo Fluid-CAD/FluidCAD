@@ -1,6 +1,6 @@
-import fs from 'fs';
 import path from 'path';
 import ignoreFactory, { type Ignore } from 'ignore';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { PackageRoots } from '../packages/package-roots.ts';
 
 /**
@@ -41,7 +41,7 @@ export function createProjectIgnore(projectPath: string): ProjectIgnore {
     if (!matchers.has(dirRel)) {
       let matcher: Ignore | null = null;
       try {
-        const raw = fs.readFileSync(path.join(projectPath, dirRel, '.gitignore'), 'utf8');
+        const raw = platform.files.readText(path.join(projectPath, dirRel, '.gitignore'));
         matcher = ignore().add(raw);
       } catch {
         matcher = null; // No .gitignore here — the common case.

@@ -15,6 +15,8 @@ import type {
   UIConfigurations,
   Vec3Data,
 } from './types';
+import { engineImages } from './engine-transport/engine-images';
+import { engineFetch } from './engine-transport/engine-transport';
 
 export type { SourceLocation };
 
@@ -433,7 +435,7 @@ export type TimelineSketchChildren = 'all' | 'editable';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 function postFireAndForget(url: string, body?: unknown): void {
-  fetch(url, {
+  engineFetch(url, {
     method: 'POST',
     headers: body !== undefined ? JSON_HEADERS : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -442,7 +444,7 @@ function postFireAndForget(url: string, body?: unknown): void {
 
 async function postJson<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T | null> {
   try {
-    const res = await fetch(url, {
+    const res = await engineFetch(url, {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(body),
@@ -474,7 +476,7 @@ async function getJson<T>(
       }
       fullUrl += '?' + qs.toString();
     }
-    const res = await fetch(fullUrl, { signal });
+    const res = await engineFetch(fullUrl, { signal });
     if (!res.ok) {
       return null;
     }
@@ -602,7 +604,6 @@ export type TextPreviewRequest = {
   options: TextPreviewOptions;
 };
 
-/** Sorted system font family names, or [] when the lookup fails. */
 /**
  * One file of a share tree: its text, or a binary file (a project font) as
  * `{ b64: <standard base64> }` — the form the viewer link's `#files=` map
@@ -623,7 +624,7 @@ export interface ShareFiles {
  * import, a file outside the project) — the share dialog shows it.
  */
 export async function getShareFiles(): Promise<ShareFiles> {
-  const res = await fetch('api/share-files');
+  const res = await engineFetch('api/share-files');
   const body = (await res.json().catch(() => null)) as (ShareFiles & { error?: string }) | null;
   if (!res.ok || !body) {
     throw new Error(body?.error ?? `Share failed (${res.status})`);
@@ -640,15 +641,28 @@ export function fetchMeshes(keys: string[]): Promise<MeshLookup | null> {
   return postJson<MeshLookup>('api/meshes', { keys });
 }
 
-/** The version of the engine serving this page, or null when the server doesn't answer. */
-export async function getEngineVersion(): Promise<string | null> {
-  const data = await getJson<{ version?: string }>('api/health');
-  return typeof data?.version === 'string' ? data.version : null;
+/** The version of the engine serving this page and what it has (`EngineFacilities.update`), or null when the server doesn't answer. */
+export async function getEngineInfo(): Promise<{ version: string | null; has?: unknown } | null> {
+  const data = await getJson<{ version?: string; has?: unknown }>('api/health');
+  return data && { version: typeof data.version === 'string' ? data.version : null, has: data.has };
 }
 
-export async function getFontFamilies(): Promise<string[]> {
-  const data = await getJson<{ families: string[] }>('api/fonts');
-  return data?.families ?? [];
+/** The version of the engine serving this page, or null when the server doesn't answer. */
+export async function getEngineVersion(): Promise<string | null> {
+  return (await getEngineInfo())?.version ?? null;
+}
+
+/** A font family a text can be set in, and where its letters come from: a file of the project, FluidCAD's own, or the machine. */
+export type FontChoice = {
+  family: string;
+  source: 'project' | 'bundled' | 'system';
+  /** The files of a `project` family, project-relative. */
+  files?: string[];
+};
+
+/** Every font family there is, the project's first, or null when the lookup fails. */
+export async function getFonts(): Promise<FontChoice[] | null> {
+  return (await getJson<{ fonts: FontChoice[] }>('api/fonts'))?.fonts ?? null;
 }
 
 /**
@@ -2256,7 +2270,7 @@ async function postFeatureGhost(
   signal: AbortSignal,
 ): Promise<{ body: any } | { paused: string } | { notice: string | null }> {
   try {
-    const res = await fetch('api/feature-ghost', {
+    const res = await engineFetch('api/feature-ghost', {
       method: 'POST',
       headers: JSON_HEADERS,
       signal,
@@ -2317,7 +2331,7 @@ export async function fetchSketchRegions(
   signal: AbortSignal,
 ): Promise<SketchRegionEntry[] | null> {
   try {
-    const res = await fetch('api/sketch-regions', {
+    const res = await engineFetch('api/sketch-regions', {
       method: 'POST',
       headers: JSON_HEADERS,
       signal,
@@ -2365,7 +2379,7 @@ export async function fetchSketchOffsetPlan(
   signal: AbortSignal,
 ): Promise<SketchOffsetPlanResult> {
   try {
-    const res = await fetch('api/sketch-offset-plan', {
+    const res = await engineFetch('api/sketch-offset-plan', {
       method: 'POST',
       headers: JSON_HEADERS,
       signal,
@@ -2420,7 +2434,7 @@ export async function updateSketchPositions(
   filePath?: string,
 ): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch('api/update-sketch-positions', {
+    const res = await engineFetch('api/update-sketch-positions', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ edits, filePath }),
@@ -2877,7 +2891,7 @@ export async function fetchConnectorAnchors(
    */
   forMate = false,
 ): Promise<ConnectorAnchorsResult> {
-  const res = await fetch('api/selection/connector-anchors', {
+  const res = await engineFetch('api/selection/connector-anchors', {
     method: 'POST',
     headers: JSON_HEADERS,
     signal,
@@ -3153,7 +3167,7 @@ export async function fetchSketchFeatureSources(
   expectedStatement?: string,
 ): Promise<{ ok: true; shapeIds: string[] } | { ok: false; reason: string }> {
   try {
-    const res = await fetch('api/sketch/feature-sources', {
+    const res = await engineFetch('api/sketch/feature-sources', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ edit, expectedStatement }),
@@ -3281,7 +3295,7 @@ export async function applySketchConstraint(options: {
   newVariables?: { name: string; initializer: string }[];
 }): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch('api/sketch/add-constraint', {
+    const res = await engineFetch('api/sketch/add-constraint', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(options),
@@ -3307,7 +3321,7 @@ export async function setDistanceTangency(options: {
   tangency: 'min' | 'max';
 }): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch('api/sketch/set-distance-tangency', {
+    const res = await engineFetch('api/sketch/set-distance-tangency', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(options),
@@ -3336,7 +3350,7 @@ export async function setDimensionLabel(options: {
   position: [number, number] | null;
 }): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch('api/sketch/set-dimension-label', {
+    const res = await engineFetch('api/sketch/set-dimension-label', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(options),
@@ -3446,7 +3460,7 @@ export async function insertSolvedGeometry(options: {
   sketchLine?: number;
 }> {
   try {
-    const res = await fetch('api/sketch/insert-solved', {
+    const res = await engineFetch('api/sketch/insert-solved', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(options),
@@ -3623,7 +3637,7 @@ async function postSketchCut<Result extends { success: boolean; reason?: string 
   options: object,
 ): Promise<Result> {
   try {
-    const res = await fetch(path, {
+    const res = await engineFetch(path, {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(options),
@@ -5913,7 +5927,7 @@ export type FeatureSourcesResult =
 /** Current sources of the statement at `before`, for edit-dialog seeding. */
 export async function fetchFeatureSources(before: SelectionBoundaryRef): Promise<FeatureSourcesResult> {
   try {
-    const res = await fetch('api/feature/sources', {
+    const res = await engineFetch('api/feature/sources', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ before }),
@@ -6808,7 +6822,7 @@ export type ParseFeatureResult =
  */
 export async function parseFeatureAt(target: { filePath: string; line: number }): Promise<ParseFeatureResult> {
   try {
-    const res = await fetch('api/feature/parse', {
+    const res = await engineFetch('api/feature/parse', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ filePath: target.filePath, line: target.line }),
@@ -8512,7 +8526,7 @@ export async function fetchSketchNames(
   callee: NameLookupCallee = 'sketch',
 ): Promise<(string | null)[]> {
   try {
-    const res = await fetch('api/sketch-names', {
+    const res = await engineFetch('api/sketch-names', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ lines, callee }),
@@ -8550,7 +8564,7 @@ async function postApplyFeature(
   const activePart = payload.activePart === undefined ? activePartProvider?.() ?? null : null;
   const requestBody = activePart ? { ...payload, activePart } : payload;
   try {
-    const res = await fetch('api/apply-feature', {
+    const res = await engineFetch('api/apply-feature', {
       method: 'POST',
       headers: JSON_HEADERS,
       signal,
@@ -8625,7 +8639,7 @@ async function selectionQuery<T>(
   before?: SelectionBoundaryRef,
 ): Promise<T | { error: string }> {
   try {
-    const res = await fetch(endpoint, {
+    const res = await engineFetch(endpoint, {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ entity, before }),
@@ -8788,7 +8802,7 @@ export type RemoveFeatureResult = { success: boolean; reason?: string };
  */
 export async function previewRemoveFeature(sourceLocation: SourceLocationParam): Promise<RemoveFeaturePreview> {
   try {
-    const res = await fetch('api/remove-feature', {
+    const res = await engineFetch('api/remove-feature', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ sourceLocation, dryRun: true }),
@@ -8810,7 +8824,7 @@ export async function previewRemoveFeature(sourceLocation: SourceLocationParam):
 /** Remove the feature at `sourceLocation` together with everything that references it and the connectors it orphans. */
 export async function removeFeatureCascade(sourceLocation: SourceLocationParam): Promise<RemoveFeatureResult> {
   try {
-    const res = await fetch('api/remove-feature', {
+    const res = await engineFetch('api/remove-feature', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ sourceLocation, cascade: true }),
@@ -8932,7 +8946,7 @@ export type EditorHistoryResult = { success: boolean; reason?: string };
 
 async function postEditorHistory(action: 'undo' | 'redo', filePath: string): Promise<EditorHistoryResult> {
   try {
-    const res = await fetch(`api/editor/${action}`, {
+    const res = await engineFetch(`api/editor/${action}`, {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ filePath }),
@@ -8964,7 +8978,7 @@ export type SetUnitResult = { success: boolean; reason?: string };
 
 async function postAcked(url: string, body: unknown): Promise<SetUnitResult> {
   try {
-    const res = await fetch(url, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
+    const res = await engineFetch(url, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
     const answer = await res.json().catch(() => null);
     if (!res.ok || answer?.success !== true) {
       return { success: false, reason: answer?.reason ?? answer?.error ?? `HTTP ${res.status}` };
@@ -9028,7 +9042,7 @@ export async function moveToPart(
   opts: { dryRun?: boolean } = {},
 ): Promise<MoveToPartResult> {
   try {
-    const res = await fetch('api/move-to-part', {
+    const res = await engineFetch('api/move-to-part', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ filePath, lines, part, ...(opts.dryRun ? { dryRun: true } : {}) }),
@@ -9058,7 +9072,7 @@ export async function importFile(fileName: string, data: string): Promise<Import
   // A failed import carries the engine's message in the error body; only a
   // request that never reached the server is a network error.
   try {
-    const res = await fetch('api/import-file', {
+    const res = await engineFetch('api/import-file', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(part ? { fileName, data, part } : { fileName, data }),
@@ -9074,7 +9088,7 @@ export async function importFile(fileName: string, data: string): Promise<Import
 }
 
 export async function exportShapes(body: ExportRequestBody): Promise<ExportResult> {
-  const res = await fetch('api/export', {
+  const res = await engineFetch('api/export', {
     method: 'POST',
     headers: JSON_HEADERS,
     body: JSON.stringify(body),
@@ -9188,7 +9202,7 @@ export async function getFlatPatterns(signal?: AbortSignal, fixed: readonly Flat
   const query = fixed.length > 0 ? `?fixed=${encodeURIComponent(JSON.stringify(fixed))}` : '';
   let res: Response;
   try {
-    res = await fetch(`api/flat-pattern${query}`, { signal });
+    res = await engineFetch(`api/flat-pattern${query}`, { signal });
   } catch {
     return null;
   }
@@ -9214,7 +9228,7 @@ export async function queryProvider<T = unknown>(id: string, args?: unknown, sig
   const query = args === undefined ? '' : `?args=${encodeURIComponent(JSON.stringify(args))}`;
   let res: Response;
   try {
-    res = await fetch(`api/query/${encodeURIComponent(id)}${query}`, { signal });
+    res = await engineFetch(`api/query/${encodeURIComponent(id)}${query}`, { signal });
   } catch {
     return null;
   }
@@ -9228,7 +9242,7 @@ export async function queryProvider<T = unknown>(id: string, args?: unknown, sig
 /** The layer table the flat pattern export uses; null when the server cannot say. */
 export async function getFlatExportLayers(): Promise<FlatExportTable | null> {
   try {
-    const res = await fetch('api/project/flat-export');
+    const res = await engineFetch('api/project/flat-export');
     return res.ok ? await res.json() : null;
   } catch {
     return null;
@@ -9237,7 +9251,7 @@ export async function getFlatExportLayers(): Promise<FlatExportTable | null> {
 
 /** Save the layer table's changes in the project (null: back to the defaults). Throws with the server's reason. */
 export async function saveFlatExportLayers(layers: FlatLayerOverrides | null): Promise<FlatExportTable> {
-  const res = await fetch('api/project/flat-export', { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ layers }) });
+  const res = await engineFetch('api/project/flat-export', { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ layers }) });
   const body = await res.json().catch(() => null);
   if (!res.ok) {
     throw new Error(body?.error || 'The layer table could not be saved');
@@ -9330,7 +9344,7 @@ const OUTPUT_INFO_HEADER = 'X-FluidCAD-Output-Info';
  */
 export async function listOutputs(): Promise<OutputSnapshot[] | null> {
   try {
-    const res = await fetch('api/outputs');
+    const res = await engineFetch('api/outputs');
     if (!res.ok) {
       return null;
     }
@@ -9343,7 +9357,7 @@ export async function listOutputs(): Promise<OutputSnapshot[] | null> {
 
 /** One file of an output, written from the scene on screen; throws with the server's reason. */
 export async function exportOutput(body: OutputExportRequestBody): Promise<OutputExportResult> {
-  const res = await fetch('api/export', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
+  const res = await engineFetch('api/export', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
   if (!res.ok) {
     const err = await res.json().catch(() => null);
     throw new Error(err?.error || 'Export failed');
@@ -9377,7 +9391,7 @@ export function parseOutputInfo(header: string | null): Record<string, unknown> 
  */
 export async function createNewPart(): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch('api/part/new', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({}) });
+    const res = await engineFetch('api/part/new', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({}) });
     const parsed = await res.json().catch(() => null);
     if (!res.ok) {
       return { success: false, reason: parsed?.reason ?? parsed?.error ?? `Request failed (${res.status})` };
@@ -9466,7 +9480,7 @@ export type ParamEditResponse = { success: boolean; reason?: string };
 /** Shared POST for the declaration edits: failure bodies surface their reason. */
 async function postParamEdit(url: string, body: unknown): Promise<ParamEditResponse> {
   try {
-    const res = await fetch(url, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
+    const res = await engineFetch(url, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
     const parsed = await res.json().catch(() => null);
     if (!res.ok) {
       return { success: false, reason: parsed?.reason ?? parsed?.error ?? `Request failed (${res.status})` };
@@ -9881,7 +9895,15 @@ export type GeneratedCatalogEntry = {
  */
 export async function getGeneratedCatalog(signal?: AbortSignal): Promise<GeneratedCatalogEntry[] | null> {
   const data = await getJson<{ entries: GeneratedCatalogEntry[] }>('api/part-catalog/generated', undefined, signal);
-  return data?.entries ?? null;
+  if (!data?.entries) {
+    return null;
+  }
+  await engineImages.load('generated', data.entries.flatMap(generatedImageUrls));
+  return data.entries;
+}
+
+function generatedImageUrls({ assetUrls }: Pick<CatalogGeneratedFields, 'assetUrls'>): string[] {
+  return assetUrls ? [...Object.values(assetUrls.definition), ...Object.values(assetUrls.class)] : [];
 }
 
 /**
@@ -9941,11 +9963,15 @@ export async function getPartCatalogFiles(
 }
 
 /** Evaluate one candidate file server-side and list its exported parts. */
-export function scanPartCatalogFile(
+export async function scanPartCatalogFile(
   absPath: string,
   signal?: AbortSignal,
 ): Promise<CatalogScanResult | null> {
-  return postJson('api/part-catalog/scan', { file: absPath }, signal);
+  const result = await postJson<CatalogScanResult>('api/part-catalog/scan', { file: absPath }, signal);
+  if (result) {
+    await engineImages.load(`generated:${absPath}`, [...result.parts ?? [], ...result.assemblies ?? []].flatMap(generatedImageUrls));
+  }
+  return result;
 }
 
 /** One entry of the Insert dialog's basket. */
@@ -9975,7 +10001,7 @@ export async function insertCatalogParts(
   newVariables?: NewVariable[],
 ): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch('api/part-catalog/insert', {
+    const res = await engineFetch('api/part-catalog/insert', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ inserts, newVariables }),
@@ -10005,7 +10031,7 @@ export async function renameInstance(
   row?: string,
 ): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch('api/rename-instance', {
+    const res = await engineFetch('api/rename-instance', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ filePath: sourceLocation.filePath, sourceLine: sourceLocation.line, name, defaultName, ...(row ? { row } : {}) }),
@@ -10060,7 +10086,7 @@ export async function updateInsertParams(
   row?: string,
 ): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch('api/update-insert-params', {
+    const res = await engineFetch('api/update-insert-params', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({
@@ -10154,7 +10180,7 @@ export type AssemblyPreviewAnswer =
 export async function postAssemblyPreview(body: AssemblyPreviewBody, signal?: AbortSignal): Promise<AssemblyPreviewAnswer> {
   let res: Response;
   try {
-    res = await fetch('api/assembly-preview', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body), signal });
+    res = await engineFetch('api/assembly-preview', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body), signal });
   } catch (err) {
     if (signal?.aborted) {
       throw err;
@@ -10192,7 +10218,7 @@ export type PreviewWriterRequest = {
 /** Post a preview's writer request (its Apply); a refusal carries the server's sentence. */
 export async function postPreviewWriter(writer: PreviewWriterRequest): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch(`api/${writer.route}`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(writer.body) });
+    const res = await engineFetch(`api/${writer.route}`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(writer.body) });
     const answer = await res.json().catch(() => null);
     if (!res.ok || answer?.success === false) {
       return { success: false, reason: answer?.reason ?? answer?.error ?? `Request failed (${res.status})` };
@@ -10335,7 +10361,7 @@ export async function applyAssemblyMate(
     | { edit: AssemblyMatePayload & { sourceLine: number } },
 ): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch('api/assembly-mate', {
+    const res = await engineFetch('api/assembly-mate', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ filePath, ...spec }),
@@ -10383,7 +10409,7 @@ export async function applyAssemblyRelation(
     | { edit: AssemblyRelationPayload & { sourceLine: number } },
 ): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch('api/assembly-relation', {
+    const res = await engineFetch('api/assembly-relation', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ filePath, ...spec }),
@@ -10424,7 +10450,7 @@ export async function classifyContactPick(
   pick: { shapeId: string; sub: { type: 'face' | 'edge'; index: number } },
 ): Promise<ContactPickResult | { error: string }> {
   try {
-    const res = await fetch('api/classify-contact', {
+    const res = await engineFetch('api/classify-contact', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ pick }),
@@ -10455,7 +10481,7 @@ export async function fetchConnectorProperties(
   sourceLocation: { filePath: string; line: number },
 ): Promise<ConnectorProperties | { error: string }> {
   try {
-    const res = await fetch('api/part-connector-properties', {
+    const res = await engineFetch('api/part-connector-properties', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ filePath: sourceLocation.filePath, sourceLine: sourceLocation.line }),
@@ -10479,7 +10505,7 @@ export async function applyConnectorProperties(
   props: ConnectorProperties,
 ): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch('api/part-connector-props', {
+    const res = await engineFetch('api/part-connector-props', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({
@@ -10529,7 +10555,7 @@ export async function applyInstancePose(
   },
 ): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch('api/instance-pose', {
+    const res = await engineFetch('api/instance-pose', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({
@@ -10618,7 +10644,7 @@ export async function applyAssemblyReplicate(
     | { removeRow: { sourceLine: number; row: number } },
 ): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch('api/assembly-replicate', {
+    const res = await engineFetch('api/assembly-replicate', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ filePath, ...spec }),
@@ -10655,7 +10681,7 @@ export async function applyAssemblyConnector(
   },
 ): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch('api/assembly-connector', {
+    const res = await engineFetch('api/assembly-connector', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({
@@ -10726,7 +10752,7 @@ export async function applyAssemblyConnectorCopy(
   opts: { newVariables?: NewVariable[]; preview?: boolean; signal?: AbortSignal } = {},
 ): Promise<ApplyFeatureResponse> {
   try {
-    const res = await fetch('api/assembly-connector-copy', {
+    const res = await engineFetch('api/assembly-connector-copy', {
       method: 'POST',
       headers: JSON_HEADERS,
       signal: opts.signal,
@@ -10853,7 +10879,7 @@ export async function setSectionOptions(
   flip: boolean,
 ): Promise<{ success: boolean; reason?: string }> {
   try {
-    const res = await fetch('api/section-options', {
+    const res = await engineFetch('api/section-options', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ filePath: sourceLocation.filePath, sourceLine: sourceLocation.line, offset, flip }),
@@ -11205,7 +11231,7 @@ export type FeatureCatalogEntry = {
  */
 export async function restartEngine(): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const res = await fetch('api/engine/restart', { method: 'POST' });
+    const res = await engineFetch('api/engine/restart', { method: 'POST' });
     if (res.ok) {
       return { ok: true };
     }
@@ -11222,7 +11248,27 @@ export async function restartEngine(): Promise<{ ok: true } | { ok: false; error
  */
 export async function getFeatureCatalog(signal?: AbortSignal): Promise<FeatureCatalogEntry[] | null> {
   const data = await getJson<{ features: FeatureCatalogEntry[] }>('api/features/catalog', undefined, signal);
-  return data?.features ?? null;
+  if (!data?.features) {
+    return null;
+  }
+  await engineImages.load('features', data.features.flatMap(featureImageUrls));
+  return data.features;
+}
+
+/** Every image a feature of the project declares: its icon, its options', its layout's and its asides'. */
+function featureImageUrls({ id, builtIn, meta }: FeatureCatalogEntry): string[] {
+  if (id === null || builtIn || !meta) {
+    return [];
+  }
+  const paths = meta.icon ? [meta.icon] : [];
+  // Only an option and an image of a layout or an aside have an `image`, wherever they stand.
+  JSON.stringify([meta.params, meta.layout, meta.aside], (key, value) => {
+    if (key === 'image' && typeof value === 'string') {
+      paths.push(value);
+    }
+    return value;
+  });
+  return paths.map((path) => featureAssetUrl(id, path));
 }
 
 /**
@@ -11318,7 +11364,17 @@ export async function fetchWorkspaceCatalog(signal?: AbortSignal): Promise<Works
   if (!data || !Array.isArray(data.workspaces) || !Array.isArray(data.commands)) {
     return null;
   }
+  await engineImages.load('workspaces', workspaceImageUrls(data.workspaces, data.commands));
   return { workspaces: data.workspaces, commands: data.commands, ...(typeof data.api === 'number' ? { api: data.api } : {}) };
+}
+
+/** Every icon the packages' workspaces and commands declare, a workspace's buttons' among them. */
+function workspaceImageUrls(workspaces: WorkspaceCatalogEntry[], commands: CommandCatalogEntry[]): string[] {
+  const icons = [
+    ...workspaces.flatMap((entry) => [entry, ...entry.commands ?? []].map(({ icon }) => ({ entry, icon }))),
+    ...commands.map((entry) => ({ entry, icon: entry.icon })),
+  ];
+  return icons.flatMap(({ entry, icon }) => (icon === undefined ? [] : [workspaceAssetUrl(entry.id, icon, entry.package?.version)]));
 }
 
 /**
@@ -11543,7 +11599,7 @@ export type PackageProblem = { code: string; name: string; version: string | nul
 
 /** `GET /api/packages`. */
 export type PackagesOverview = {
-  library: { path: string; source: 'env' | 'preference' | 'default'; packages: InstalledPackage[] };
+  library: { path: string | null; source: 'env' | 'preference' | 'default'; packages: InstalledPackage[] };
   project: { path: string; packages: InstalledPackage[] } | null;
   pins: PinnedPackage[] | null;
   pinsProblem?: string;
@@ -11607,6 +11663,8 @@ export interface PackagesClient {
   discard(token: string): Promise<void>;
   copy(name: string, version: string, to: PackageTarget): Promise<PackageResult<{}>>;
   remove(name: string, version: string, target: PackageTarget): Promise<PackageResult<{ strandedPin: PinnedPackage | null }>>;
+  /** Takes a package out of the project altogether: its copy and its pin. */
+  drop(name: string): Promise<PackageResult<{}>>;
   copyLibraryOffer(): Promise<PackageResult<{ copies: PackageFolderCopy[] }>>;
   dismissLibraryOffer(): Promise<void>;
   /** Save preferences and hear the answer: a refused library folder comes back with its reason. */
@@ -11640,6 +11698,11 @@ export class HttpPackagesClient implements PackagesClient {
     return answer.ok === false ? answer : { ok: true, strandedPin: (answer.body as { strandedPin?: PinnedPackage | null }).strandedPin ?? null };
   }
 
+  async drop(name: string): Promise<PackageResult<{}>> {
+    const answer = await HttpPackagesClient.send(`api/packages/${name}?target=project&unpin=1`, { method: 'DELETE' });
+    return answer.ok === false ? answer : { ok: true };
+  }
+
   async copyLibraryOffer(): Promise<PackageResult<{ copies: PackageFolderCopy[] }>> {
     const answer = await HttpPackagesClient.send('api/packages/library-offer', { method: 'POST' });
     return answer.ok === false ? answer : { ok: true, copies: (answer.body as { copies: PackageFolderCopy[] }).copies };
@@ -11665,7 +11728,7 @@ export class HttpPackagesClient implements PackagesClient {
   /** One request: the parsed body on success, the server's sentence (or a network one) otherwise. */
   private static async send(url: string, init: RequestInit): Promise<{ ok: true; body: unknown } | PackageRefusal> {
     try {
-      const res = await fetch(url, init);
+      const res = await engineFetch(url, init);
       const body = await res.json().catch(() => null) as { error?: string; code?: string } | null;
       if (!res.ok) {
         return { ok: false, status: res.status, error: body?.error ?? `The engine answered ${res.status}.`, ...(body?.code ? { code: body.code } : {}) };
@@ -11988,7 +12051,7 @@ export type ProjectUiState = { hubInstallTarget: PackageTarget | null };
 export class ProjectUiStateClient {
   async load(): Promise<ProjectUiState | null> {
     try {
-      const res = await fetch('api/project/ui-state');
+      const res = await engineFetch('api/project/ui-state');
       return res.ok ? ((await res.json()) as ProjectUiState) : null;
     } catch {
       return null;
@@ -11997,7 +12060,7 @@ export class ProjectUiStateClient {
 
   async save(patch: Partial<ProjectUiState>): Promise<boolean> {
     try {
-      const res = await fetch('api/project/ui-state', { method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify(patch) });
+      const res = await engineFetch('api/project/ui-state', { method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify(patch) });
       return res.ok;
     } catch {
       return false;
@@ -12029,7 +12092,7 @@ export class HttpHubClient implements HubClient {
 
   async text(url: string): Promise<HubResult<{ text: string }>> {
     try {
-      const res = await fetch(url);
+      const res = await engineFetch(url);
       if (!res.ok) {
         const body = await res.json().catch(() => null) as { error?: string; code?: string } | null;
         return { ok: false, status: res.status, error: body?.error ?? `The engine answered ${res.status}.`, ...(body?.code ? { code: body.code } : {}) };
@@ -12109,7 +12172,7 @@ export class HttpHubClient implements HubClient {
 
   private static async send(url: string, init: RequestInit): Promise<{ ok: true; body: unknown } | PackageRefusal> {
     try {
-      const res = await fetch(url, init);
+      const res = await engineFetch(url, init);
       const body = await res.json().catch(() => null) as { error?: string; code?: string } | null;
       if (!res.ok) {
         return { ok: false, status: res.status, error: body?.error ?? `The engine answered ${res.status}.`, ...(body?.code ? { code: body.code } : {}) };
@@ -12374,7 +12437,7 @@ export class HttpPublishClient implements PublishClient {
   /** One request: the parsed body on success, the engine's refusal (sentence, code, details) or a network one otherwise. */
   private static async send(url: string, init: RequestInit): Promise<{ ok: true; body: unknown } | PublishRefusal> {
     try {
-      const res = await fetch(url, init);
+      const res = await engineFetch(url, init);
       const body = await res.json().catch(() => null) as { error?: string; code?: string; details?: unknown } | null;
       if (!res.ok) {
         const refusal: PublishRefusal = { ok: false, status: res.status, error: body?.error ?? `The engine answered ${res.status}.`, code: body?.code ?? 'internal' };
@@ -12398,7 +12461,7 @@ export class HttpPublishClient implements PublishClient {
 
 /** The HTML views the server holds, the newest first (`GET /api/html-view`). Throws when it cannot be read. */
 export async function listHtmlViews(): Promise<HtmlViewEntry[]> {
-  const res = await fetch('api/html-view');
+  const res = await engineFetch('api/html-view');
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
@@ -12415,7 +12478,7 @@ export async function listHtmlViews(): Promise<HtmlViewEntry[]> {
  * project).
  */
 export async function showHtmlFile(request: HtmlViewFileRequest): Promise<HtmlViewEntry> {
-  const res = await fetch('api/html-view', {
+  const res = await engineFetch('api/html-view', {
     method: 'POST',
     headers: JSON_HEADERS,
     body: JSON.stringify(request),
@@ -12433,7 +12496,7 @@ export async function showHtmlFile(request: HtmlViewFileRequest): Promise<HtmlVi
  * `show_html` with it. A refusal (the view gone) is no error here.
  */
 export async function reportHtmlView(id: string, report: HtmlViewReport): Promise<void> {
-  await fetch(`api/html-view/${encodeURIComponent(id)}/report`, {
+  await engineFetch(`api/html-view/${encodeURIComponent(id)}/report`, {
     method: 'POST',
     headers: JSON_HEADERS,
     body: JSON.stringify(report),

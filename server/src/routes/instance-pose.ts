@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { basename } from 'path';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import { FeatureEditDispatcher } from '../edit-dispatch.ts';
@@ -42,7 +42,7 @@ export function createInstancePoseRouter(
   dispatcher: FeatureEditDispatcher,
   projectPath = '',
 ): Router {
-  const router = Router();
+  const router = new Router();
   // A rename reaches every file that reads the instance, not just the one
   // on screen: the refactor finds them across the project and sends their
   // edits ahead of the declaring file's.

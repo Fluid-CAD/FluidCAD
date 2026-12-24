@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import fs from 'fs';
 import http from 'http';
 import net from 'net';
@@ -7,8 +7,8 @@ import os from 'os';
 import path from 'path';
 import { createHubRouter } from '../../src/routes/hub.ts';
 import { HubCredentials } from '../../src/hub/hub-credentials.ts';
-import { HubTransport } from '../../src/hub/hub-transport.ts';
 import { ArchiveFixture } from '../packages/archive-fixture.ts';
+import { HubParts } from '../fixtures/hub-parts.ts';
 import { FakeHub } from '../fixtures/fake-hub.ts';
 
 /**
@@ -35,10 +35,8 @@ async function serve(options: { env?: Record<string, string>; hubUrl?: string } 
   app.use(express.json());
   app.use('/api', createHubRouter({
     projectPath: '',
-    engineVersion: ENGINE,
+    ...HubParts.forRoutes(ENGINE, { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin, ...options.env }),
     sdkVersion: 1,
-    env: { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin, ...options.env },
-    transport: new HubTransport({ version: ENGINE, client: 'app', retryDelayMs: 1 }),
   }));
   const server = http.createServer(app);
   servers.push(server);

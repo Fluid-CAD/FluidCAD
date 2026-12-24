@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import { collectEntryFiles, entryPath, type EntryFiles } from '../files/entry-files.ts';
 
@@ -24,7 +24,7 @@ export function createShareRouter(
   projectPath: string,
   fluidcadVersion: string,
 ): Router {
-  const router = Router();
+  const router = new Router();
 
   router.get('/share-files', async (_req, res) => {
     const currentFile = fluidCadServer.getCurrentFileName();

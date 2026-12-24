@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { FluidcadHome } from '../fluidcad-home.ts';
+import type { HubCredentialEntry, HubCredentialStore, ResolvedHubCredential } from './hub-credential-store.ts';
 
 /**
  * The hub sign-ins of this machine (HD9): `$FLUIDCAD_HOME/credentials.json`,
@@ -20,19 +21,6 @@ import { FluidcadHome } from '../fluidcad-home.ts';
  * hub and is ignored.
  */
 
-export type HubCredentialEntry = {
-  token: string;
-  /** The hub's id for the token; null when unknown. */
-  tokenId: string | null;
-  handle: string | null;
-  email: string | null;
-};
-
-export type HubCredentialSource = 'env' | 'file';
-
-/** The token a request to one hub would carry, and where it came from. */
-export type ResolvedHubCredential = HubCredentialEntry & { source: HubCredentialSource };
-
 type CredentialsFile = { hubs: Record<string, HubCredentialEntry> };
 
 export class HubCredentials {
@@ -43,6 +31,16 @@ export class HubCredentials {
   /** `$FLUIDCAD_HOME/credentials.json`. */
   static path(): string {
     return FluidcadHome.file(HubCredentials.FILE_NAME);
+  }
+
+  /** The file and `env`, as the hub classes are given them. Both are read at each ask. */
+  static store(env: NodeJS.ProcessEnv = process.env): HubCredentialStore {
+    return {
+      read: (origin) => HubCredentials.read(origin, env),
+      stored: (origin) => HubCredentials.stored(origin),
+      clear: (origin) => HubCredentials.clear(origin),
+      hasEnvToken: () => Boolean(env[HubCredentials.ENV_TOKEN]),
+    };
   }
 
   /**

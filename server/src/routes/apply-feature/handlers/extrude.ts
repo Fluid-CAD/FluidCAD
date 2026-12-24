@@ -1,6 +1,6 @@
 // POST /apply-feature, the extrude create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderCreatedExtrude,
   type ApplyFeatureEditSpec,
@@ -25,7 +25,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // distance(s) as the call's first argument: a picked face synthesizes a
 // face selector, while 'first-face'/'last-face' render as that literal —
 // no pick involved, the kernel resolves the face at build time.
-export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleExtrude(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateExtrude(req.body);
   if ('error' in request) {

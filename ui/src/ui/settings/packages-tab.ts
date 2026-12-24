@@ -27,6 +27,10 @@ export type PackagesTabDeps = {
    * where packages install from. Absent, neither shows.
    */
   hub?: {
+    /** Whether the engine has a hub, asked each time the tab shows; absent, it has. */
+    isAvailable?(): boolean;
+    /** Whether anyone can sign in to it here; absent, they can. */
+    hasAccount?(): boolean;
     status(): Promise<HubStatus | null>;
     onFindPackages(): void;
   };
@@ -58,6 +62,10 @@ const NOTE_BOX = 'border border-base-content/10 rounded-md px-3 py-2.5 text-xs l
  *   it will ask for it again). Packages install only from the hub (HD31):
  *   "Find packages in the Hub panel" opens it.
  *
+ * Where the engine has no library (a browser) only the Hub row and the way to
+ * the Hub panel are left: a package can go nowhere but into its project.
+ * Where it has no hub either, those go too, and the tab with them.
+ *
  * The two settings are drafts saved by the dialog's Save, like every tab;
  * Remove and the copy act at once, like Advanced's reset.
  */
@@ -72,7 +80,12 @@ export class PackagesTab implements SettingsTab {
   private listEl!: HTMLDivElement;
   private listStatus!: HTMLParagraphElement;
   private offerEl!: HTMLDivElement;
+  private introEl!: HTMLParagraphElement;
+  /** What is about the user library, shown where there is one. */
+  private libraryEls: HTMLElement[] = [];
   private hubRow: HTMLDivElement | null = null;
+  /** What is about the hub, shown where there is one. */
+  private hubEls: HTMLElement[] = [];
   private draftPath = packageSettings.current.libraryPath;
   private draftTarget: PackageTarget = packageSettings.current.installTarget;
   /** A library-folder save waiting for the engine's verdict. */
@@ -83,16 +96,29 @@ export class PackagesTab implements SettingsTab {
 
   constructor(private readonly deps: PackagesTabDeps | null = null) {}
 
+  isAvailable(): boolean {
+    return this.hasHub || (this.deps?.state.hasLibrary ?? true);
+  }
+
+  private get hasHub(): boolean {
+    return this.deps?.hub !== undefined && this.deps.hub.isAvailable?.() !== false;
+  }
+
+  /** Without one, there is no environment and no terminal to speak of either: it is a browser. */
+  private get hasAccount(): boolean {
+    return this.deps?.hub?.hasAccount?.() ?? true;
+  }
+
   mount(root: HTMLElement, ctx: SettingsContext): void {
     this.ctx = ctx;
-    const intro = document.createElement('p');
-    intro.className = `${FIELD_HINT} mb-3 leading-snug`;
-    intro.textContent = 'Packages bring custom features, parts and workspaces. A package installs once into your library and every '
-      + 'project can use it; a project records only the version it uses.';
-    root.appendChild(intro);
+    this.introEl = document.createElement('p');
+    this.introEl.className = `${FIELD_HINT} mb-3 leading-snug`;
+    root.appendChild(this.introEl);
 
     if (this.deps?.hub) {
-      root.appendChild(this.buildHubRow());
+      const hub = this.buildHubRow();
+      this.hubEls.push(hub);
+      root.appendChild(hub);
     }
 
     // Library folder: the path, Browse… in the desktop app, the folder in
@@ -172,6 +198,7 @@ export class PackagesTab implements SettingsTab {
       find.className = 'btn btn-xs btn-ghost gap-1 font-normal text-primary';
       find.append(HubIcons.span(HubIcons.PACKAGES, '[&>svg]:size-3.5'), 'Find packages in the Hub panel');
       find.addEventListener('click', () => this.deps?.hub?.onFindPackages());
+      this.hubEls.push(find);
       header.appendChild(find);
     }
     root.appendChild(header);
@@ -184,12 +211,21 @@ export class PackagesTab implements SettingsTab {
     this.listStatus.className = 'text-xs mt-2 min-h-4';
     root.appendChild(this.listStatus);
 
+    this.libraryEls = [pathField, targetField, heading, this.listEl, this.listStatus];
+
     this.unsubscribe = this.deps?.state.subscribe((overview) => this.renderOverview(overview)) ?? null;
     this.sync();
   }
 
-  sync(): void {
+  /** The hub hears from nobody who did not come here. */
+  shown(): void {
     void this.refreshHubRow();
+  }
+
+  sync(): void {
+    for (const el of this.hubEls) {
+      el.classList.toggle('hidden', !this.hasHub);
+    }
     this.draftPath = packageSettings.current.libraryPath;
     this.draftTarget = packageSettings.current.installTarget;
     this.pathInput.value = this.draftPath;
@@ -251,7 +287,7 @@ export class PackagesTab implements SettingsTab {
   }
 
   private async refreshHubRow(): Promise<void> {
-    if (!this.hubRow || !this.deps?.hub) {
+    if (!this.hubRow || !this.hasHub) {
       return;
     }
     const status = await this.deps.hub.status();
@@ -276,7 +312,7 @@ export class PackagesTab implements SettingsTab {
       handle.className = 'font-mono';
       handle.textContent = status.signedIn.handle ? `@${status.signedIn.handle}` : 'an unknown handle';
       who.appendChild(handle);
-    } else if (status) {
+    } else if (status && this.hasAccount) {
       who.textContent = 'Not signed in';
     }
     this.hubRow.replaceChildren(url, who);
@@ -291,10 +327,14 @@ export class PackagesTab implements SettingsTab {
       };
       if (status?.signedIn) {
         hint.append('From your credentials for this hub. Sign out from your handle in the Hub panel, or with ', mono('fluidcad logout'), ' in a terminal.');
+      } else if (!this.hasAccount) {
+        hint.append('Packages are found and installed from here.');
       } else {
         hint.append('Sign in from the Hub panel, or with ', mono('fluidcad login'), ' in a terminal. Searching and installing work without it.');
       }
-      hint.append(' The address comes from ', mono('FLUIDCAD_HUB_URL'), ' when it is set.');
+      if (this.hasAccount) {
+        hint.append(' The address comes from ', mono('FLUIDCAD_HUB_URL'), ' when it is set.');
+      }
       if (status && !status.reachable) {
         hint.append(' The hub doesn\'t answer right now.');
       }
@@ -366,6 +406,14 @@ export class PackagesTab implements SettingsTab {
   // ---------------------------------------------------------------------------
 
   private renderOverview(overview: PackagesOverview | null): void {
+    const hasLibrary = this.deps?.state.hasLibrary ?? true;
+    this.introEl.textContent = 'Packages bring custom features, parts and workspaces. '
+      + (hasLibrary
+        ? 'A package installs once into your library and every project can use it; a project records only the version it uses.'
+        : 'A package installs into the project that uses it, in its packages/ folder.');
+    for (const el of this.libraryEls) {
+      el.classList.toggle('hidden', !hasLibrary);
+    }
     this.renderPathHint(overview);
     this.renderOffer(overview);
     this.listEl.replaceChildren();

@@ -12,7 +12,7 @@ import { Semver } from '../packages/semver.ts';
 import { TreeHash } from '../packages/tree-hash.ts';
 import { HubClient, type HubLimits, type HubMe, type HubMeta, type HubPackageStatus, type HubUploadResult, type HubVersionStatus } from './hub-client.ts';
 import { HubConfig } from './hub-config.ts';
-import type { ResolvedHubCredential } from './hub-credentials.ts';
+import type { ResolvedHubCredential } from './hub-credential-store.ts';
 import { HubPublishError } from './hub-publish-error.ts';
 import { HubRequestError } from './hub-request-error.ts';
 import { HubTransport } from './hub-transport.ts';
@@ -115,7 +115,7 @@ type Packed = {
   path: string;
   size: number;
   integrity: string;
-  files: Record<string, Buffer>;
+  files: Record<string, Uint8Array>;
   entries: number;
   warnings: PackWarning[];
 };
@@ -461,7 +461,7 @@ export class HubPublisher {
    * `manifest.json` included: what the hub's package viewer receives in one
    * message, counted as the hub counts it (`ArchiveValidator.checkSources`).
    */
-  static sourcesBytes(files: Record<string, Buffer>): number {
+  static sourcesBytes(files: Record<string, Uint8Array>): number {
     let total = 0;
     for (const [path, bytes] of Object.entries(files)) {
       const lower = path.toLowerCase();

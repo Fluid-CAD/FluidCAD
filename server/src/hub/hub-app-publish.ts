@@ -1,14 +1,11 @@
-import crypto from 'crypto';
 import { readProjectConfig } from '../project-config.ts';
 import { PackageAuthoringError } from '../packages/package-authoring.ts';
 import { PackageBuildError, packPackage, type PackEngine, type PackPackageInputs, type PackPackageResult } from '../packages/package-builder.ts';
 import type { HubUploadResult, HubVersionStatus } from './hub-client.ts';
 import { HubConfig, HubConfigError } from './hub-config.ts';
-import { HubCredentials } from './hub-credentials.ts';
 import { HubPublishError, HubPublishMessages } from './hub-publish-error.ts';
-import { HubPublisher, type HubPublishProgress, type HubPublishStatus, type HubPublishSummary } from './hub-publisher.ts';
+import type { HubPublisher, HubPublishProgress, HubPublishStatus, HubPublishSummary } from './hub-publisher.ts';
 import { HubRequestError } from './hub-request-error.ts';
-import { HubTransport } from './hub-transport.ts';
 
 /**
  * Publishing from the app (ui-packages-plan N3, U9/U10): the Publish
@@ -39,9 +36,9 @@ import { HubTransport } from './hub-transport.ts';
  * (`unsaved-changes`). One session at a time per engine: a second
  * {@link start} while one runs is refused (409 `publish-running`).
  *
- * The hub and the credentials are resolved at each call (`config()`,
- * `HubCredentials.read`), so a sign-in from the Hub panel is seen without
- * a restart. The transport names the app (`client: 'app'`).
+ * The hub is resolved and the publisher made at each call (`config()`,
+ * `publisher()`), the credentials read with it, so a sign-in from the Hub
+ * panel is seen without a restart.
  */
 
 export type HubAppPublishStatus = 'checking' | 'packing' | 'awaiting-confirm' | 'uploading' | 'verifying' | 'done' | 'declined' | 'failed';
@@ -129,21 +126,27 @@ export type HubAppPublishPackage = {
   problem: string | null;
 };
 
+/**
+ * Makes `fluidcad publish`'s publisher for one hub, signed in as this
+ * machine is at that moment. `pack` packs in place of the publisher's own
+ * packing. It is passed in because a publisher streams the archive off the
+ * disk, which a browser has none of.
+ */
+export type HubPublisherFactory = (
+  config: HubConfig,
+  pack?: (inputs: PackPackageInputs) => Promise<PackPackageResult>,
+) => Pick<HubPublisher, 'publish' | 'status' | 'withdraw'>;
+
 export type HubAppPublishOptions = {
   /** The open project: whose package is published. */
   projectPath: string;
-  /** Which hub, resolved at each call (the bridge's own `config()`); a bad URL throws `HubConfigError`. */
+  /** Which hub, resolved at each call; a bad URL throws `HubConfigError`. */
   config: () => HubConfig;
-  /** This FluidCAD's version: the manifest's `engine`, the user agent, the hub's `minCliVersion` check. */
-  version: string;
-  /** Where the token is read (`HubCredentials.read`); defaults to `process.env`. */
-  env?: NodeJS.ProcessEnv;
+  publisher: HubPublisherFactory;
   /** The project's running engine, which evaluates the exports (and refuses an unsaved buffer); omitted, one boots in process. */
   engine?: PackEngine;
   /** Tests: packs instead of {@link packPackage}. */
   pack?: (inputs: PackPackageInputs) => Promise<PackPackageResult>;
-  /** Tests: a transport that doesn't wait between retries. */
-  transport?: HubTransport;
   /** How long a session waits to be confirmed; defaults to {@link PublishSession.CONFIRM_TIMEOUT_MS}. */
   confirmTimeoutMs?: number;
 };
@@ -308,12 +311,12 @@ export class PublishSession {
 
   /** Where the package stands on the hub (`fluidcad publish --status`), for the dialog's status line. */
   async status(name: string): Promise<HubPublishStatus> {
-    return this.publisher(this.options.config()).status(name);
+    return this.options.publisher(this.options.config()).status(name);
   }
 
   /** Withdraw the package's draft or version in review (`fluidcad publish --withdraw`); the page asked, so no confirm. */
   async withdraw(name: string): Promise<HubVersionStatus> {
-    const withdrawn = await this.publisher(this.options.config()).withdraw(name);
+    const withdrawn = await this.options.publisher(this.options.config()).withdraw(name);
     if (!withdrawn) {
       // Without a `confirm` the publisher never declines; typed so.
       throw new PublishSessionError(409, 'nothing-open', `${name} has nothing open to withdraw.`);
@@ -325,7 +328,7 @@ export class PublishSession {
 
   private async execute(run: Run, config: HubConfig): Promise<void> {
     try {
-      const publisher = this.publisher(config, async (inputs) => {
+      const publisher = this.options.publisher(config, async (inputs) => {
         const result = await this.pack(inputs);
         if (run.cancelled) {
           throw new PublishCancelled();
@@ -429,17 +432,6 @@ export class PublishSession {
       return `${Math.round(ms / 1000)} seconds`;
     }
     return minutes === 1 ? '1 minute' : `${minutes} minutes`;
-  }
-
-  /** `fluidcad publish`'s publisher, as the app makes it: the credentials read now, the app's transport, this engine's pack. */
-  private publisher(config: HubConfig, pack?: (inputs: PackPackageInputs) => Promise<PackPackageResult>): HubPublisher {
-    return new HubPublisher({
-      config,
-      credential: HubCredentials.read(config.origin, this.options.env),
-      version: this.options.version,
-      transport: this.options.transport ?? new HubTransport({ version: this.options.version, client: 'app' }),
-      pack,
-    });
   }
 
   /** Packing with the project's running engine, as `POST /api/pack` packs. */

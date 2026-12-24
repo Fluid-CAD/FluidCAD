@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
 import type { SceneRenderedData } from '../src/fluidcad-server/render-types.ts';
-import { LocalSceneHost } from '../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from './fixtures/project-host.ts';
 
 // The assembly scene leak (plans/assembly-scene-leak.md), over a real
 // project: every render of an assembly — the editor's live updates, the
@@ -122,7 +122,7 @@ async function quietly<T>(fn: () => Promise<T>): Promise<T> {
 
 describe('assembly renders free the scene they replace', () => {
   let root: string;
-  let host: LocalSceneHost;
+  let host: ProjectSceneHost;
   let server: FluidCadServer;
   let file: string;
   /** Every scene the engine started since the project opened. */
@@ -135,7 +135,7 @@ describe('assembly renders free the scene they replace', () => {
     fs.writeFileSync(path.join(root, 'parts/post.part.js'), POST);
     file = `${root}/shop.assembly.js`;
     fs.writeFileSync(file, shop({ width: 40, teeth: 24, height: 20 }));
-    host = new LocalSceneHost();
+    host = projectHost();
     server = new FluidCadServer(host);
     await quietly(() => server.init(root));
     const manager = (server as any).sceneManager;
@@ -146,7 +146,7 @@ describe('assembly renders free the scene they replace', () => {
 
   afterEach(async () => {
     stopWatching();
-    await host.server?.close();
+    await host.close();
     fs.rmSync(root, { recursive: true, force: true });
   });
 

@@ -1,3 +1,4 @@
+import { engineImages } from '../../engine-transport/engine-images';
 import iconPackages from '@tabler/icons/outline/packages.svg?raw';
 import iconSearch from '@tabler/icons/outline/search.svg?raw';
 import iconHeart from '@tabler/icons/outline/heart.svg?raw';
@@ -73,7 +74,6 @@ export class HubIcons {
 export class HubImage {
   static create(src: string, className: string, fallback?: () => HTMLElement): HTMLImageElement {
     const img = document.createElement('img');
-    img.src = src;
     img.alt = '';
     img.loading = 'lazy';
     img.className = className;
@@ -84,6 +84,7 @@ export class HubImage {
         img.remove();
       }
     }, { once: true });
+    engineImages.show(img, src);
     return img;
   }
 }

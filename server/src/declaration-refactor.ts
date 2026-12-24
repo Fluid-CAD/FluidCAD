@@ -4,7 +4,7 @@
 // the edit does to each, and sending those edits through the editor host
 // before the declaring file's own.
 
-import type { Response } from 'express';
+import type { RouteResponse } from './http/router.ts';
 import type { FeatureEditDispatcher } from './edit-dispatch.ts';
 import type { ApplyFeatureEditSpec } from './apply-feature-edit/index.ts';
 import { ProjectScripts, type ScriptServer } from './project-scripts.ts';
@@ -131,7 +131,7 @@ export class DeclarationRefactor {
    * declaring file is left as it was, so the model keeps building; the
    * files already edited say so in the reason.
    */
-  async dispatchConsumers(res: Response, specs: ApplyFeatureEditSpec[]): Promise<boolean> {
+  async dispatchConsumers(res: RouteResponse, specs: ApplyFeatureEditSpec[]): Promise<boolean> {
     for (let i = 0; i < specs.length; i++) {
       const outcome = await this.dispatcher.send(specs[i]);
       if (outcome.error) {

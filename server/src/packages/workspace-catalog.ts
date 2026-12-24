@@ -1,5 +1,5 @@
-import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { WORKSPACE_API_VERSION } from '../../../lib/dist/sdk/version.js';
 import { readProjectConfig } from '../project-config.ts';
 import {
@@ -184,8 +184,8 @@ export class WorkspaceCatalog {
     let realDirectory: string;
     let realFile: string;
     try {
-      realDirectory = fs.realpathSync(directory);
-      realFile = fs.realpathSync(path.join(contributor.directory, packagePath));
+      realDirectory = platform.files.canonical(directory);
+      realFile = platform.files.canonical(path.join(contributor.directory, packagePath));
     } catch {
       return { status: 404, error: `'${packagePath}' does not exist in ${contributor.name}` };
     }

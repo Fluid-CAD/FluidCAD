@@ -1,19 +1,20 @@
-import { Router, type Request, type Response } from 'express';
+import { Router, type RouteRequest, type RouteResponse } from '../http/router.ts';
 import { loadPreferences } from '../preferences.ts';
 import { PackageArchiveError } from '../packages/package-archive.ts';
-import { PackageInstallError } from '../packages/package-installer.ts';
+import { PackageInstallError } from '../packages/package-install-error.ts';
 import { PackagePinError } from '../packages/package-pins.ts';
 import { PackageRoots, type PackageTarget } from '../packages/package-roots.ts';
-import { HubAppLogin } from '../hub/hub-app-login.ts';
 import { HubBridge, HubBridgeError, type HubBridgeInstall, type HubProxiedFile } from '../hub/hub-bridge.ts';
 import { HubClient } from '../hub/hub-client.ts';
 import { HubConfigError } from '../hub/hub-config.ts';
-import type { HubFileCache } from '../hub/hub-file-cache.ts';
+import type { HubCredentialStore } from '../hub/hub-credential-store.ts';
+import type { HubFileStore } from '../hub/hub-file-store.ts';
 import { HubInstallError } from '../hub/hub-install-error.ts';
 import { HubLogout } from '../hub/hub-logout.ts';
 import { HubRequestError } from '../hub/hub-request-error.ts';
 import { HubSearchQuery } from '../hub/hub-search-query.ts';
-import { HubTransport } from '../hub/hub-transport.ts';
+import type { HubSender } from '../hub/hub-sender.ts';
+import type { HubSignIn } from '../hub/hub-sign-in.ts';
 
 export type HubRouterOptions = {
   /** The open project; empty when the server runs without one (no project marks, no project target). */
@@ -22,16 +23,18 @@ export type HubRouterOptions = {
   engineVersion: string;
   /** This engine's `SDK_VERSION`; defaults to the lib's. */
   sdkVersion?: number;
-  /** Where the hub URL and the token are read; defaults to `process.env` (tests pass their own). */
+  /** The hub's address; left out, `env` names it. */
+  hub?: string;
+  /** Where the hub URL is read; defaults to the environment (tests pass their own). */
   env?: NodeJS.ProcessEnv;
-  /** Tests: a transport that doesn't wait between retries. */
-  transport?: HubTransport;
-  /** Defaults to `$FLUIDCAD_HOME/cache/hub`. */
-  cache?: HubFileCache;
-  /** Tests: how long a sign-in waits for the browser (defaults to the hub request's five minutes). */
-  loginTimeoutMs?: number;
-  /** Tests: the sign-in the routes drive, to stop one left waiting. */
-  onLogin?: (login: HubAppLogin) => void;
+  /** What carries every request to the hub, naming the app. */
+  transport: HubSender;
+  /** The sign-ins of this machine, where {@link login} leaves its own; left out with it where nobody can sign in. */
+  credentials?: HubCredentialStore;
+  /** Where the hub's files and screenshots are kept; without one the hub is asked each time. */
+  cache?: HubFileStore;
+  /** The sign-in the routes drive, for the hub `env` names; without one those routes are not there. */
+  login?: HubSignIn;
   /**
    * After `POST /api/hub/install` installed or pinned something: the page
    * didn't do it, so the engine tells it (the catalogs, the Packages dialog
@@ -106,24 +109,18 @@ export type HubRouterOptions = {
  * refusals keep their status and code (a 400 keeps its sentence).
  */
 export function createHubRouter(options: HubRouterOptions): Router {
-  const router = Router();
+  const router = new Router();
   const project = options.projectPath || null;
   const bridge = new HubBridge({
     project,
     engineVersion: options.engineVersion,
     sdkVersion: options.sdkVersion,
+    hub: options.hub,
     env: options.env,
-    client: 'app',
     transport: options.transport,
+    credentials: options.credentials,
     cache: options.cache,
   });
-  const login = new HubAppLogin({
-    config: () => bridge.config(),
-    version: options.engineVersion,
-    transport: options.transport,
-    timeoutMs: options.loginTimeoutMs,
-  });
-  options.onLogin?.(login);
 
   router.get('/hub/status', async (_req, res) => {
     try {
@@ -250,60 +247,65 @@ export function createHubRouter(options: HubRouterOptions): Router {
     }
   });
 
-  router.post('/hub/login', async (req, res) => {
-    // A JSON body: a page on another site can't start a sign-in without CORS letting it.
-    if (!req.is('application/json')) {
-      res.status(415).json({ error: 'Send a JSON body ({}).', code: 'bad-request' });
-      return;
-    }
-    try {
-      const started = await login.start();
-      res.setHeader('Cache-Control', 'no-store');
-      res.json(started);
-    } catch (err) {
-      HubRefusal.send(res, err, bridge);
-    }
-  });
-
-  router.get('/hub/login', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({ login: login.current() });
-  });
-
-  router.delete('/hub/login', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({ login: login.cancel() });
-  });
-
-  router.post('/hub/logout', async (req, res) => {
-    // A JSON body, as for signing in: another site can't sign this machine out without CORS letting it.
-    if (!req.is('application/json')) {
-      res.status(415).json({ error: 'Send a JSON body ({}).', code: 'bad-request' });
-      return;
-    }
-    try {
-      const config = bridge.config();
-      const transport = options.transport ?? new HubTransport({ version: options.engineVersion, client: 'app' });
-      const logout = await HubLogout.run({ config, client: new HubClient(config, transport), env: options.env });
-      res.setHeader('Cache-Control', 'no-store');
-      res.json({ logout });
-    } catch (err) {
-      HubRefusal.send(res, err, bridge);
-    }
-  });
-
+  if (options.login && options.credentials) {
+    HubRoutes.addAccount(router, bridge, options.login, options.credentials, options.transport);
+  }
   return router;
 }
 
 /** What the routes share: the raw query, a wildcard's segments, files, the install target, aborts. */
 class HubRoutes {
-  /** The query string as sent: repeated keys stay repeated, whatever Express's query parser does. */
-  static params(req: Request): URLSearchParams {
+  /** Signing in and out. */
+  static addAccount(router: Router, bridge: HubBridge, login: HubSignIn, credentials: HubCredentialStore, transport: HubSender): void {
+    router.post('/hub/login', async (req, res) => {
+      // A JSON body: a page on another site can't start a sign-in without CORS letting it.
+      if (!req.is('application/json')) {
+        res.status(415).json({ error: 'Send a JSON body ({}).', code: 'bad-request' });
+        return;
+      }
+      try {
+        const started = await login.start();
+        res.setHeader('Cache-Control', 'no-store');
+        res.json(started);
+      } catch (err) {
+        HubRefusal.send(res, err, bridge);
+      }
+    });
+
+    router.get('/hub/login', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ login: login.current() });
+    });
+
+    router.delete('/hub/login', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ login: login.cancel() });
+    });
+
+    router.post('/hub/logout', async (req, res) => {
+      // A JSON body, as for signing in: another site can't sign this machine out without CORS letting it.
+      if (!req.is('application/json')) {
+        res.status(415).json({ error: 'Send a JSON body ({}).', code: 'bad-request' });
+        return;
+      }
+      try {
+        const config = bridge.config();
+        const logout = await HubLogout.run({ config, client: new HubClient(config, transport), credentials });
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ logout });
+      } catch (err) {
+        HubRefusal.send(res, err, bridge);
+      }
+    });
+  }
+
+  /** The query string as sent: repeated keys stay repeated, whatever the router's query parser does. */
+  static params(req: RouteRequest): URLSearchParams {
     const at = req.originalUrl.indexOf('?');
     return new URLSearchParams(at === -1 ? '' : req.originalUrl.slice(at + 1));
   }
 
-  /** `*path`: Express 5 hands the segments as an array. */
+  /** `*path`: the segments come as an array. */
   static rest(value: unknown): string {
     return Array.isArray(value) ? value.join('/') : String(value ?? '');
   }
@@ -315,7 +317,7 @@ class HubRoutes {
    * (`FLUIDCAD_HUB_URL`) must not leave the browser holding another hub's
    * bytes under the same path.
    */
-  static sendFile(res: Response, file: HubProxiedFile): void {
+  static sendFile(res: RouteResponse, file: HubProxiedFile): void {
     res.setHeader('Content-Type', file.contentType);
     res.setHeader('Content-Security-Policy', file.headers['content-security-policy'] ?? "default-src 'none'; style-src 'unsafe-inline'; sandbox");
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -325,14 +327,13 @@ class HubRoutes {
     res.send(file.body);
   }
 
-  /** The "New packages go to" setting; the project only when one is open. */
+  /** The "New packages go to" setting, as far as it can be followed here. */
   static async preferredTarget(project: string | null): Promise<PackageTarget> {
-    const preferred = (await loadPreferences()).packageInstallTarget;
-    return preferred === 'project' && project ? 'project' : 'library';
+    return PackageRoots.targetFor((await loadPreferences()).packageInstallTarget, project);
   }
 
   /** Aborted when the page goes away before the answer (a stale search, a closed window): the hub request stops too. */
-  static abortOnClose(res: Response): AbortController {
+  static abortOnClose(res: RouteResponse): AbortController {
     const controller = new AbortController();
     res.on('close', () => {
       if (!res.writableEnded) {
@@ -371,7 +372,7 @@ class HubRefusal {
     'unexpected-response': 502,
   };
 
-  static send(res: Response, err: unknown, bridge: HubBridge): void {
+  static send(res: RouteResponse, err: unknown, bridge: HubBridge): void {
     if (res.headersSent || res.destroyed) {
       return;
     }

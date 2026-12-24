@@ -162,8 +162,9 @@ describe("text with a project font file", () => {
     });
 
     // Before any build: the scene compare may reuse the text's build, and
-    // the render still has to know it read the file.
-    expect(getSceneManager().getRenderInputs()).toEqual([join(root, "fonts", "brand.ttf")]);
+    // the render still has to know it read the file. For a family's name it
+    // looked in the project's fonts first, so a file added there is a change.
+    expect(getSceneManager().getRenderInputs()).toEqual([join(root, "fonts", "brand.ttf"), join(root, "fonts")]);
   });
 
   it("rebuilds the text and opens the new font once the file changes on disk", () => {

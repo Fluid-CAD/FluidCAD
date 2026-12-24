@@ -1,5 +1,5 @@
-import fs from 'fs';
 import path from 'path';
+import { platform } from '../../lib/dist/platform/index.js';
 import { PackageFields, type PackageDependencies, type PackageInfo, type PackagePin } from './packages/package-fields.ts';
 
 /**
@@ -27,7 +27,7 @@ import { PackageFields, type PackageDependencies, type PackageInfo, type Package
  * }
  * ```
  *
- * Deliberately dependency-free (node builtins, and the import-free modules
+ * Deliberately light (the platform's files, and the import-free modules
  * under `packages/` that validate the package keys): this module is imported
  * by the server (TS) and, as compiled JS out of `server/dist`, by the plain-JS
  * CLI in `bin/`.
@@ -40,7 +40,7 @@ export type EnginePinSource = 'fluidcad.json' | 'package.json';
 
 /**
  * The length units a document can be authored in. Kept as a local union
- * rather than imported from `fluidcad` so this module stays dependency-free
+ * rather than imported from `fluidcad` so this module stays light
  * (see above) and so the CLI can validate `--unit` against a project whose
  * engine predates units; the lib's `LengthUnit` is the identical union.
  */
@@ -50,7 +50,7 @@ export const LENGTH_UNITS: readonly LengthUnit[] = ['mm', 'cm', 'm', 'in', 'ft']
 
 /**
  * The density units a project material may declare — the lib's
- * `DensityUnit` verbatim, local for the same dependency-free reason as
+ * `DensityUnit` verbatim, local for the same reason as
  * `LengthUnit`.
  */
 export type DensityUnit = 'g/cm³' | 'kg/m³' | 'g/mm³' | 'lbs/in³';
@@ -161,7 +161,7 @@ export const PROJECT_CONFIG_FILENAME = 'fluidcad.json';
 function readJson(filePath: string): { value: unknown } | { error: string } | null {
   let raw: string;
   try {
-    raw = fs.readFileSync(filePath, 'utf8');
+    raw = platform.files.readText(filePath);
   } catch {
     return null; // Absent (or unreadable) — indistinguishable, and both mean "no pin".
   }
@@ -475,7 +475,7 @@ function mergeIntoProjectConfig(projectPath: string, patch: Record<string, unkno
   const configPath = path.join(projectPath, PROJECT_CONFIG_FILENAME);
   const next = { ...(readConfigRecord(projectPath) ?? {}), ...patch };
   // JSON.stringify drops the undefined values, which is the removal.
-  fs.writeFileSync(configPath, JSON.stringify(next, null, 2) + '\n');
+  platform.files.write(configPath, JSON.stringify(next, null, 2) + '\n');
   return configPath;
 }
 

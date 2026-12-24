@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { HubBridge } from '../../src/hub/hub-bridge.ts';
 import { HubFileCache } from '../../src/hub/hub-file-cache.ts';
 
 /**
@@ -45,11 +46,11 @@ describe('HubFileCache', () => {
   });
 
   it("keeps only what the hub calls immutable and public", () => {
-    expect(HubFileCache.isImmutable('public, max-age=31536000, immutable')).toBe(true);
-    expect(HubFileCache.isImmutable('private, no-store')).toBe(false);
-    expect(HubFileCache.isImmutable('private, max-age=60, immutable')).toBe(false);
-    expect(HubFileCache.isImmutable('public, max-age=60')).toBe(false);
-    expect(HubFileCache.isImmutable(null)).toBe(false);
+    expect(HubBridge.isImmutable('public, max-age=31536000, immutable')).toBe(true);
+    expect(HubBridge.isImmutable('private, no-store')).toBe(false);
+    expect(HubBridge.isImmutable('private, max-age=60, immutable')).toBe(false);
+    expect(HubBridge.isImmutable('public, max-age=60')).toBe(false);
+    expect(HubBridge.isImmutable(null)).toBe(false);
   });
 
   it('reads back what it wrote, by URL, with the type and headers', async () => {

@@ -46,7 +46,8 @@ export class PartPickerDialog {
   /** Counts the pickers built, so each one's filter chips are a radio group of their own. */
   private built = 0;
 
-  constructor(container: HTMLElement) {
+  /** `hasLibrary`: whether there is a user library whose parts can be shown too. */
+  constructor(container: HTMLElement, private readonly options: { hasLibrary?(): boolean } = {}) {
     this.overlay = document.createElement('div');
     this.overlay.className = 'fixed inset-0 z-[300] bg-black/50 flex items-center justify-center hidden';
     this.overlay.dataset.ref = 'part-picker';
@@ -181,6 +182,7 @@ export class PartPickerDialog {
       multiple: request.multiple,
       quantities: request.quantities,
       generated: false,
+      hasLibrary: this.options.hasLibrary,
       words: {
         noFiles: 'No part or assembly files in this project.',
         nothingFound: 'Nothing to choose from.',

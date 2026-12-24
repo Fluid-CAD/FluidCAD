@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import express from 'express';
+import express from './fixtures/express.ts';
 import http from 'http';
 import fs from 'fs';
 import os from 'os';

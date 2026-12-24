@@ -1,3 +1,5 @@
+import { engineFetch } from '../../engine-transport/engine-transport';
+
 /**
  * The host contract's source transforms, as a table.
  *
@@ -195,7 +197,7 @@ export async function postCodeEdit(
   body: Record<string, unknown>,
 ): Promise<CodeEditResult | null> {
   try {
-    const res = await fetch(`api/code/${endpoint}`, {
+    const res = await engineFetch(`api/code/${endpoint}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

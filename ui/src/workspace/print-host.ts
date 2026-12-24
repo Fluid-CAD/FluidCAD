@@ -1,4 +1,6 @@
 import { desktop, type DesktopPrintResult } from '../desktop';
+import { engineFetch } from '../engine-transport/engine-transport';
+import { putFrame } from '../engine-transport/handed-page';
 
 /**
  * What a print came to, as a workspace's frame is told it. The desktop's
@@ -24,7 +26,7 @@ export type NativePrint = (url: string, options: { pdf?: boolean }) => Promise<D
 /** What the print host needs of the page; each defaults to the page's own. */
 export type PrintHostDeps = {
   /** How the print view routes are called. */
-  fetch?: typeof fetch;
+  fetch?: typeof engineFetch;
   /** The desktop shell's native print; null in a browser, and in a shell older than the page. */
   nativePrint?: () => NativePrint | null;
   /** Where the hidden frame is put. */
@@ -50,10 +52,10 @@ export type PrintHostDeps = {
  * `print()` returns at once in Chromium and Firefox, so the print is over at
  * `afterprint`, which comes whether the user printed or cancelled. The print
  * must start within {@link START_MS}, and its dialog may stay open for
- * {@link DIALOG_MS}; then the frame comes down. A second `load` of the frame
- * is the document gone elsewhere (a meta refresh) and takes the frame down at
- * once, as `SandboxedFrame` does. An abort (the workspace closed) takes it
- * down too.
+ * {@link DIALOG_MS}; then the frame comes down. A `load` of the frame after
+ * the document's is the document gone elsewhere (a meta refresh) and takes
+ * the frame down at once, as `SandboxedFrame` does. An abort (the workspace
+ * closed) takes it down too.
  */
 export class PrintHost {
   /** The print view routes, from the page's address. */
@@ -67,12 +69,12 @@ export class PrintHost {
   /** The hidden frame's sandbox: its print script runs, and may print. Nothing else: no same origin, no navigation of the app. */
   static readonly SANDBOX = 'allow-modals allow-scripts';
 
-  private readonly fetch: typeof fetch;
+  private readonly fetch: typeof engineFetch;
   private readonly nativePrint: () => NativePrint | null;
   private readonly container: () => HTMLElement;
 
   constructor(deps: PrintHostDeps = {}) {
-    this.fetch = deps.fetch ?? ((input, init) => fetch(input, init));
+    this.fetch = deps.fetch ?? engineFetch;
     this.nativePrint = deps.nativePrint ?? PrintHost.desktopPrint;
     this.container = deps.container ?? (() => document.body);
   }
@@ -146,7 +148,6 @@ export class PrintHost {
       frame.title = 'Print';
       // Laid out, so it prints, but not seen and not in the way.
       frame.className = 'fixed left-0 top-0 w-px h-px opacity-0 border-0 pointer-events-none';
-      frame.setAttribute('src', `${PrintHost.ROUTE}/${id}`);
 
       let loads = 0;
       let timer = setTimeout(() => finish(new Error(`The print did not start in ${PrintHost.START_MS / 1000} seconds.`)), PrintHost.START_MS);
@@ -154,6 +155,7 @@ export class PrintHost {
         clearTimeout(timer);
         window.removeEventListener('message', heard);
         signal.removeEventListener('abort', aborted);
+        given.stop();
         frame.remove();
         if (outcome instanceof Error) {
           reject(outcome);
@@ -180,13 +182,13 @@ export class PrintHost {
       const aborted = () => finish(PrintHost.aborted());
       frame.addEventListener('load', () => {
         loads += 1;
-        if (loads > 1) {
+        if (loads > given.loads) {
           finish(new Error('The document to print tried to leave its frame.'));
         }
       });
       window.addEventListener('message', heard);
       signal.addEventListener('abort', aborted);
-      this.container().appendChild(frame);
+      const given = putFrame(this.container(), frame, `${PrintHost.ROUTE}/${id}`, { shell: 'print' });
     });
   }
 

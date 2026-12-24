@@ -1,6 +1,5 @@
-import fs from 'fs';
-import os from 'os';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import type { FluidScriptKind } from '../file-kind.ts';
 import type {
   ScratchBuildAnswer,
@@ -13,6 +12,7 @@ import type {
 } from '../fluidcad-server/index.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { PackageRoots } from '../packages/package-roots.ts';
+import { serverPlatform } from '../platform/index.ts';
 import type { LengthUnit } from '../project-config.ts';
 
 /**
@@ -164,7 +164,7 @@ export class ModelBuildPaths {
     for (const spelling of ModelBuildPaths.spellings(projectPath)) {
       named = named.replace(new RegExp(`${ModelBuildPaths.escape(spelling)}(/|(?=[\\s'"\`:)]|$))`, 'g'), (_whole, slash: string) => (slash === '/' ? '' : '.'));
     }
-    const home = normalizePath(os.homedir()).replace(/\/+$/, '');
+    const home = normalizePath(serverPlatform.homeDirectory() ?? '').replace(/\/+$/, '');
     if (home.length > 1) {
       named = named.replace(new RegExp(`${ModelBuildPaths.escape(home)}/`, 'g'), '~/');
     }
@@ -179,7 +179,7 @@ export class ModelBuildPaths {
     const given = normalizePath(path.resolve(root)).replace(/\/+$/, '');
     let real = given;
     try {
-      real = normalizePath(fs.realpathSync(given)).replace(/\/+$/, '');
+      real = normalizePath(platform.files.canonical(given)).replace(/\/+$/, '');
     } catch {
       // Not there: only the spelling given can appear.
     }

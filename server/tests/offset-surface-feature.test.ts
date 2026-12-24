@@ -12,7 +12,7 @@
 // over a project.
 
 import { describe, it, expect, beforeEach, beforeAll, afterAll, vi } from 'vitest';
-import express from 'express';
+import express from './fixtures/express.ts';
 import fs from 'fs';
 import http from 'http';
 import os from 'os';
@@ -43,7 +43,7 @@ import { displayTypeOf } from '../src/apply-feature-edit/parse/parsed-statement.
 import { findEditableCallAt, getJavaScriptParser, splitLines, type TSNode } from '../src/code-editor/index.ts';
 import { FeatureNames } from '../src/feature-names.ts';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from './fixtures/project-host.ts';
 import { createRenderRouter, type RenderOutcome } from '../src/routes/render.ts';
 import { locatedIn, post, ProfileFeatureRoutes, reach, round, runFluid } from './fixtures/profile-feature-routes.ts';
 
@@ -859,14 +859,14 @@ async function quietly<T>(fn: () => Promise<T>): Promise<T> {
 
 describe('an old model through the render route', () => {
   let root: string;
-  let host: LocalSceneHost;
+  let host: ProjectSceneHost;
   let base: string;
   let server: http.Server;
 
   beforeAll(async () => {
     root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'fluidcad-offset-outline-')).replace(/\\/g, '/');
     fs.writeFileSync(path.join(root, 'init.js'), `import { init } from 'fluidcad'\n\nexport default await init()\n`);
-    host = new LocalSceneHost();
+    host = projectHost();
     const fluidCad = new FluidCadServer(host);
     await quietly(() => fluidCad.init(root));
     // The route as the app mounts it, its outcome read as the app reads a render's.
@@ -888,7 +888,7 @@ describe('an old model through the render route', () => {
 
   afterAll(async () => {
     await new Promise<void>(resolve => server.close(() => resolve()));
-    await host?.server?.close();
+    await host?.close();
     fs.rmSync(root, { recursive: true, force: true });
   });
 

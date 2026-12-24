@@ -1,4 +1,4 @@
-import type { gp_Cone, gp_Cylinder, gp_Pln, TopoDS_Edge, TopoDS_Face, TopoDS_Wire } from "ocjs-fluidcad";
+import type { gp_Cone, gp_Cylinder, gp_Pln, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Wire } from "ocjs-fluidcad";
 import { getOC } from "./init.js";
 import { Convert } from "./convert.js";
 import { Plane } from "../math/plane.js";
@@ -122,8 +122,17 @@ export class FaceOps {
   static outwardNormalRaw(face: TopoDS_Face, uv?: { u: number; v: number }): Vector3d | null {
     const oc = getOC();
     const rawFace = oc.TopoDS.Face(face);
-    const at = uv ?? FaceOps.uvCentreRaw(rawFace);
-    const surface = oc.BRep_Tool.Surface(rawFace);
+    try {
+      return FaceOps.outwardNormalOf(rawFace, uv ?? FaceOps.uvCentreRaw(rawFace));
+    } finally {
+      rawFace.delete();
+    }
+  }
+
+  /** {@link outwardNormalRaw} of a face that is known as one: asked per edge of a body, a cast counts. */
+  private static outwardNormalOf(face: TopoDS_Face, at: { u: number; v: number }): Vector3d | null {
+    const oc = getOC();
+    const surface = oc.BRep_Tool.Surface(face);
     const props = new oc.GeomLProp_SLProps(surface, at.u, at.v, 1, 1e-6);
     try {
       if (!props.IsNormalDefined()) {
@@ -132,14 +141,13 @@ export class FaceOps {
       const normal = props.Normal();
       try {
         const vector = Convert.toVector3dFromGpDir(normal);
-        return rawFace.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? vector.negate() : vector;
+        return face.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? vector.negate() : vector;
       } finally {
         normal.delete();
       }
     } finally {
       props.delete();
       surface.delete();
-      rawFace.delete();
     }
   }
 
@@ -400,7 +408,7 @@ export class FaceOps {
    * no pcurve on this face or the normal is undefined there (a degenerate
    * apex).
    */
-  static outwardNormalOnEdge(face: Face | TopoDS_Face, edge: Edge | TopoDS_Edge, fraction = 0.5): Vector3d | null {
+  static outwardNormalOnEdge(face: Face | TopoDS_Shape, edge: Edge | TopoDS_Edge, fraction = 0.5): Vector3d | null {
     const oc = getOC();
     const rawFace = oc.TopoDS.Face(face instanceof Face ? face.getShape() : face);
     const rawEdge = oc.TopoDS.Edge(edge instanceof Edge ? edge.getShape() : edge);
@@ -415,7 +423,7 @@ export class FaceOps {
     }
     const uv = pcurve.Value(rep.First + (rep.Last - rep.First) * fraction);
     try {
-      return FaceOps.outwardNormalRaw(rawFace, { u: uv.X(), v: uv.Y() });
+      return FaceOps.outwardNormalOf(rawFace, { u: uv.X(), v: uv.Y() });
     } finally {
       uv.delete();
       pcurve.delete();

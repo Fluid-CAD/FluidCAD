@@ -32,6 +32,11 @@ const ENGINE_NAMESPACES: Record<string, Record<string, unknown>> = {
 
 export const ENGINE_NAMESPACE_SPECIFIERS = Object.keys(ENGINE_NAMESPACES);
 
+/** The engine's module for an import specifier as this very bundle runs it, or null for one it has none of. */
+export function engineNamespace(specifier: string): Readonly<Record<string, unknown>> | null {
+  return Object.hasOwn(ENGINE_NAMESPACES, specifier) ? ENGINE_NAMESPACES[specifier] : null;
+}
+
 /**
  * Expose the live namespaces on globalThis for the shim modules produced by
  * `engineShimModuleSource`. Import maps don't work in workers and a blob

@@ -1,6 +1,6 @@
 // POST /apply-feature, the repeat create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderRepeatAxisExpr,
   renderRepeatPlaneExpr,
@@ -27,7 +27,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // synthesizes `axis(<selector>)` — one selector part per direction),
 // the mirror plane the plane-base inputs (a picked face synthesizes
 // `plane(<selector>)`).
-export async function handleRepeat(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleRepeat(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables } = ctx;
   const request = validateRepeat(req.body);
   if ('error' in request) {

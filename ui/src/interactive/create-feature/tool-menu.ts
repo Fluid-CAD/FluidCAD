@@ -3,6 +3,7 @@ import { iconUrl } from '../../ui/icon-url';
 import type { Navbar } from '../../ui/navbar';
 import type { NavbarMode } from '../../ui/navbar/navbar';
 import { ICON_IMG_FALLBACK } from '../../ui/object-icons';
+import { engineImages } from '../../engine-transport/engine-images';
 import { showPopupMenu } from '../../ui/popup-menu';
 import { isShownOnBar } from '../../ui/quick-find/tool-index';
 import type { ToolbarPins } from '../../ui/toolbar-pins';
@@ -154,7 +155,7 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
     this.button = document.createElement('button');
     this.button.setAttribute('aria-label', spec.tip);
     this.button.disabled = this.disabled;
-    this.button.innerHTML = `<img src="${spec.iconSrc}" ${ICON_IMG_FALLBACK} class="${TOOLBAR_BTN_ICON}" alt="" />`;
+    this.button.innerHTML = `<img src="${engineImages.srcOf(spec.iconSrc)}" ${ICON_IMG_FALLBACK} class="${TOOLBAR_BTN_ICON}" alt="" />`;
     this.label = document.createElement('span');
     this.label.textContent = spec.label;
     this.button.appendChild(this.label);

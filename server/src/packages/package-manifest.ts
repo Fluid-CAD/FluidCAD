@@ -1,5 +1,5 @@
-import fs from 'fs';
 import path from 'path';
+import { platform, type FileEntry } from '../../../lib/dist/platform/index.js';
 import type { FeatureMetaSnapshot, GeneratedSchema } from '../../../lib/dist/index.js';
 import type { CatalogParamDef } from '../part-catalog/scan.ts';
 import type { LengthUnit } from '../project-config.ts';
@@ -472,7 +472,7 @@ export class PackageLayout {
   static foldersIn(projectPath: string): PackageFolder[] {
     return PackageLayout.FOLDERS.filter((folder) => {
       try {
-        return fs.statSync(path.join(projectPath, folder)).isDirectory();
+        return platform.files.stat(path.join(projectPath, folder))?.kind === 'directory';
       } catch {
         return false;
       }
@@ -698,7 +698,7 @@ export class PackageLayout {
   static reservedUiEntry(projectPath: string): string | null {
     let names: string[];
     try {
-      names = fs.readdirSync(path.join(projectPath, PackageLayout.UI));
+      names = platform.files.list(path.join(projectPath, PackageLayout.UI)).map((entry) => entry.name);
     } catch {
       return null;
     }
@@ -802,9 +802,9 @@ export class PackageLayout {
 
   /** Files under `dir`, as `prefix/…`. A linked file counts; a linked directory is not entered (no cycles). */
   private static walk(dir: string, prefix: string, out: string[]): void {
-    let entries: fs.Dirent[];
+    let entries: FileEntry[];
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = platform.files.list(dir);
     } catch {
       return;
     }
@@ -814,13 +814,13 @@ export class PackageLayout {
       }
       const abs = path.join(dir, entry.name);
       const rel = `${prefix}/${entry.name}`;
-      if (entry.isDirectory()) {
+      if (entry.kind === 'directory') {
         PackageLayout.walk(abs, rel, out);
-      } else if (entry.isFile()) {
+      } else if (entry.kind === 'file') {
         out.push(rel);
-      } else if (entry.isSymbolicLink()) {
+      } else if (entry.kind === 'link') {
         try {
-          if (fs.statSync(abs).isFile()) {
+          if (platform.files.stat(abs)?.kind === 'file') {
             out.push(rel);
           }
         } catch {

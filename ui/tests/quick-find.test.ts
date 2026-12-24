@@ -74,7 +74,7 @@ function partBench(index: ToolIndex) {
   };
 }
 
-function mount(opts: { hub?: FakeHubClient | null; pins?: QuickFindPins; index?: ToolIndex } = {}) {
+function mount(opts: { hub?: FakeHubClient | null; hasHub?: boolean; pins?: QuickFindPins; index?: ToolIndex } = {}) {
   const index = opts.index ?? new ToolIndex();
   const tools = partBench(index);
   const pins = opts.pins ?? new QuickFindPins(index);
@@ -83,7 +83,7 @@ function mount(opts: { hub?: FakeHubClient | null; pins?: QuickFindPins; index?:
   const openPackage = vi.fn();
   const searchHub = vi.fn();
   const hubClient = opts.hub === undefined ? new FakeHubClient() : opts.hub;
-  const hub = hubClient ? { state: new HubPanelState(hubClient), openPackage, searchHub } : null;
+  const hub = hubClient ? { isAvailable: () => opts.hasHub !== false, state: new HubPanelState(hubClient), openPackage, searchHub } : null;
   const popover = new QuickFindPopover({ index, pins, hub });
   mounted.push(popover);
   const el = () => document.querySelector<HTMLElement>('[data-role="quick-find"]');
@@ -561,6 +561,14 @@ describe('QuickFindPopover', () => {
     bare.type('zzq');
     expect(bare.el()!.querySelector('[data-ref="no-match"]')).not.toBeNull();
     expect(bare.el()!.querySelector('[data-ref="hub"]')).toBeNull();
+    bare.popover.close();
+
+    const without = mount({ hasHub: false });
+    without.popover.openAt({ x: 100, y: 100 });
+    without.type('zzq');
+    await vi.advanceTimersByTimeAsync(HubPanelState.DEBOUNCE_MS + 10);
+    expect(without.hubClient!.search).not.toHaveBeenCalled();
+    expect(without.el()!.querySelector('[data-ref="hub"]')).toBeNull();
   });
 
   it('says when the hub does not answer, and when it has nothing either', async () => {

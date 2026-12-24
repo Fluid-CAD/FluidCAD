@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import { FluidCadServer, ModelBuildTimes, ScratchBuildRefusal, ScratchBuildReport, ScratchBuildStore } from '../src/fluidcad-server/index.ts';
 import type { ScratchBuildMeshes, ScratchBuildOutcome, ScratchBuildReuse } from '../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from './fixtures/project-host.ts';
 import type { RenderOverlay, SceneHost } from '../src/host/scene-host.ts';
 import { createManager, getSceneManager } from '../../lib/dist/scene-manager.js';
 import { getParamRegistry } from '../../lib/dist/index.js';
@@ -71,7 +71,7 @@ type Built = Exclude<ScratchBuildOutcome, { state: 'compile-error' }>;
 describe('a scratch build over a project', () => {
   let root: string;
   let file: string;
-  let host: LocalSceneHost;
+  let host: ProjectSceneHost;
   let server: FluidCadServer;
   /** Module evaluations: every render and every scratch build evaluates the file once. */
   let evaluations = 0;
@@ -105,7 +105,7 @@ describe('a scratch build over a project', () => {
     fs.writeFileSync(path.join(root, 'helper.js'), `export const EXTRA = 12;\n`);
     file = `${root}/block.part.js`;
     fs.writeFileSync(file, block());
-    host = new LocalSceneHost();
+    host = projectHost();
     server = new FluidCadServer(host);
     await quietly(() => server.init(root));
     const load = host.loadModule.bind(host);
@@ -118,7 +118,7 @@ describe('a scratch build over a project', () => {
   });
 
   afterAll(async () => {
-    await host?.server?.close();
+    await host?.close();
     fs.rmSync(root, { recursive: true, force: true });
   });
 

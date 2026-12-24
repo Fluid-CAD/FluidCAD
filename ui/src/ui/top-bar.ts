@@ -81,6 +81,11 @@ export class TopBar {
     this.projectName.classList.toggle('hidden', name === '');
   }
 
+  /** Put a host's own element in the place of the project's name. */
+  mountProject(element: HTMLElement): void {
+    this.projectName.replaceWith(element);
+  }
+
   /** Add a host's own bar button, ahead of the shared ones and styled like them. */
   addAction(action: TopBarAction): HTMLButtonElement {
     return this.actions.addAction(action);

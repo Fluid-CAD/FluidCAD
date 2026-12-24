@@ -1,4 +1,4 @@
-import type { ErrorRequestHandler, Response } from 'express';
+import type { RouteErrorHandler, RouteResponse } from '../http/router.ts';
 import { PackageRoots, type PackageLocation } from './package-roots.ts';
 import { GeneratedReadOnlyError, GeneratedRows, type RowLocation, type RowTarget } from '../generated-rows.ts';
 
@@ -100,7 +100,7 @@ export class PackageEditGuard {
   }
 
   /** Answer 403 `{ success: false, reason }` when one of `files` is a package file; true when it did. */
-  refuse(res: Response, ...files: (string | null | undefined)[]): boolean {
+  refuse(res: RouteResponse, ...files: (string | null | undefined)[]): boolean {
     const refusal = this.refusal(...files);
     if (!refusal) {
       return false;
@@ -119,7 +119,7 @@ export class PackageEditGuard {
    * when `target` is an engine-owned row; true when it did. A route that
    * acts before its edit (or sends a host message) asks first.
    */
-  refuseRow(res: Response, target: RowTarget): boolean {
+  refuseRow(res: RouteResponse, target: RowTarget): boolean {
     const refusal = this.rowRefusal(target);
     if (!refusal) {
       return false;
@@ -138,7 +138,7 @@ export class PackageEditGuard {
   }
 
   /** Answer 403 when {@link specRefusal} refuses `spec`; true when it did. */
-  refuseSpec(res: Response, spec: { filePath?: string; row?: unknown } & Record<string, any>): boolean {
+  refuseSpec(res: RouteResponse, spec: { filePath?: string; row?: unknown } & Record<string, any>): boolean {
     const refusal = this.specRefusal(spec);
     if (!refusal) {
       return false;
@@ -216,8 +216,8 @@ export class PackageEditGuard {
     };
   }
 
-  /** Express error middleware answering a thrown {@link PackageReadOnlyError} or {@link GeneratedReadOnlyError} with 403 `{ success: false, reason, code }`. */
-  static errorHandler(): ErrorRequestHandler {
+  /** Error handler of the routes, answering a thrown {@link PackageReadOnlyError} or {@link GeneratedReadOnlyError} with 403 `{ success: false, reason, code }`. */
+  static errorHandler(): RouteErrorHandler {
     return (err, _req, res, next) => {
       if ((err instanceof PackageReadOnlyError || err instanceof GeneratedReadOnlyError) && !res.headersSent) {
         PackageEditGuard.answer(res, err);
@@ -227,7 +227,7 @@ export class PackageEditGuard {
     };
   }
 
-  private static answer(res: Response, refusal: PackageReadOnlyError | GeneratedReadOnlyError): void {
+  private static answer(res: RouteResponse, refusal: PackageReadOnlyError | GeneratedReadOnlyError): void {
     const { status, reason, code } = PackageEditGuard.answerOf(refusal);
     res.status(status).json({ success: false, reason, code });
   }

@@ -29,6 +29,7 @@ export class FakePackagesClient implements PackagesClient {
   }));
   discard = vi.fn(async (_token: string) => {});
   copy = vi.fn(async (_name: string, _version: string, _to: 'library' | 'project') => ({ ok: true as const }));
+  drop = vi.fn(async (_name: string) => ({ ok: true as const }));
   remove = vi.fn(async (_name: string, _version: string, _target: 'library' | 'project') => ({ ok: true as const, strandedPin: null }));
   copyLibraryOffer = vi.fn(async () => ({ ok: true as const, copies: [{ name: '@acme/kit', version: '0.1.0', status: 'installed' as const }] }));
   dismissLibraryOffer = vi.fn(async () => {});
@@ -70,6 +71,11 @@ export class FakePackagesClient implements PackagesClient {
       target: 'library', name, version, directory: `/lib/${name}/${version}`,
       manifest: FakePackagesClient.manifest({ name, version }), bytes: 48_600, ...extra,
     };
+  }
+
+  /** The overview of an engine that keeps no user library: a browser's. */
+  static withoutLibrary(extra: Partial<PackagesOverview> = {}): PackagesOverview {
+    return FakePackagesClient.overview({ library: { path: null, source: 'default', packages: [] }, ...extra });
   }
 
   static overview(extra: Partial<PackagesOverview> = {}): PackagesOverview {

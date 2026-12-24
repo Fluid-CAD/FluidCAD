@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { sceneFactFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
 import type { FluidCadServer, SceneRenderedData } from '../fluidcad-server/index.ts';
 import { setDocumentUnit } from '../code-editor/index.ts';
@@ -66,7 +66,7 @@ export function broadcastProjectRecompute(
  */
 export function createUnitRouter(deps: UnitRouterDeps): Router {
   const { projectPath, fluidCadServer, sendToExtension, broadcastToUI } = deps;
-  const router = Router();
+  const router = new Router();
 
   // `unit: null` on both routes is the chip's "Same as project": the
   // declaration is removed instead of written.

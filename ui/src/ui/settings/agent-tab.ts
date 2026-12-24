@@ -16,6 +16,8 @@ import {
 } from './settings-tab';
 
 export type AgentTabDeps = {
+  /** Whether the engine can have an agent runtime at all; absent, it can. Without one there is no tab. */
+  isAvailable?(): boolean;
   /** What detection found (`fresh`: detect again); null when the engine has no agent runtime. */
   agents(fresh: boolean): Promise<AgentInstall[] | null>;
   /**
@@ -88,6 +90,10 @@ export class AgentTab implements SettingsTab {
   private detecting = false;
 
   constructor(private readonly deps: AgentTabDeps | null) {}
+
+  isAvailable(): boolean {
+    return this.deps?.isAvailable?.() !== false;
+  }
 
   mount(root: HTMLElement, ctx: SettingsContext): void {
     this.ctx = ctx;

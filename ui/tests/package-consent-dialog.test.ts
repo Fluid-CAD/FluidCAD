@@ -307,3 +307,13 @@ describe('PackageConsentDialog: a package with providers or outputs (WP 5.7a)', 
   });
 });
 
+describe('PackageConsentDialog without a library', () => {
+  it('offers the project alone, and installs there whatever the engine\'s default is', async () => {
+    const h = mountDialog();
+    void h.dialog.open({ inspection: FakePackagesClient.inspection({ defaultTarget: 'library' }), reinspect: reinspect(), projectOpen: true, hasLibrary: false });
+    const targets = [...h.overlay.querySelectorAll<HTMLInputElement>('input[name="package-target"]')];
+    expect(targets.map(({ value, checked }) => [value, checked])).toEqual([['project', true]]);
+    h.ref<HTMLButtonElement>('install').click();
+    await vi.waitFor(() => expect(h.client.install).toHaveBeenCalledWith(expect.objectContaining({ target: 'project' })));
+  });
+});

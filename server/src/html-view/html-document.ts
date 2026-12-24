@@ -1,5 +1,5 @@
-import fs from 'fs';
 import path from 'path';
+import { serverPlatform, type PageAsset } from '../platform/index.ts';
 
 /** What a document or a file of an HTML view is served with. */
 export type HtmlDocumentOptions = {
@@ -92,11 +92,11 @@ const FILE_TYPES: Readonly<Record<string, string>> = Object.freeze({
 const DOCUMENT_EXTENSIONS: readonly string[] = ['.html', '.htm'];
 
 /**
- * The scripts the server puts first in a document, by file name: the files
- * beside this module that {@link HtmlDocuments.script} reads. A name that is
- * not listed here is never read from disk.
+ * The scripts the server puts first in a document, by file name: what the
+ * engine ships that {@link HtmlDocuments.script} reads. A name that is not
+ * listed here is never asked for.
  */
-const SCRIPTS = ['bridge.js', 'workspace-client.js'] as const;
+const SCRIPTS = ['bridge.js', 'workspace-client.js'] as const satisfies readonly PageAsset[];
 
 /** The name of a script the server puts in a document. */
 export type HtmlDocumentScript = (typeof SCRIPTS)[number];
@@ -269,28 +269,21 @@ export class HtmlDocuments {
   }
 
   /**
-   * A script of {@link SCRIPTS} from beside this module:
-   * `server/src/html-view/` when the server runs from source,
-   * `server/dist/html-view/` in a build, where `build:server` copies it. A
-   * build that lacks the copy reads the source beside it; with neither,
-   * documents go out without the script, which costs what it reports and
-   * nothing of the isolation.
+   * A script of {@link SCRIPTS} as the engine ships it
+   * (`ServerPlatform.pageAsset`). In a build without it, documents go out
+   * without the script, which costs what it reports and nothing of the
+   * isolation.
    */
   private static readScript(name: HtmlDocumentScript): string {
     if (!SCRIPTS.includes(name)) {
       return '';
     }
-    const here = import.meta.dirname;
-    const candidates = [path.join(here, name), path.resolve(here, '../../src/html-view', name)];
-    for (const candidate of candidates) {
-      try {
-        return fs.readFileSync(candidate, 'utf8');
-      } catch {
-        // The next place.
-      }
+    const source = serverPlatform.pageAsset(name);
+    if (source === null) {
+      console.warn(`FluidCAD: the HTML view script ${name} is missing; pages will load without it.`);
+      return '';
     }
-    console.warn(`FluidCAD: the HTML view script ${name} is missing; pages will load without it.`);
-    return '';
+    return source;
   }
 
   private static codePoint(value: number): string {

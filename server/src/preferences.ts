@@ -1,8 +1,5 @@
-import fs from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import os from 'node:os';
 import { defaultMaxWorkers, logicalCpuCount } from '../../lib/dist/oc/workers.js';
+import { serverPlatform } from './platform/index.ts';
 import { parseProjectMaterials, type ProjectMaterials } from './project-config.ts';
 
 export type MeasureLengthUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
@@ -517,26 +514,9 @@ export function defaultPreferences(): Preferences {
   };
 }
 
-function getConfigDir(): string {
-  const platform = process.platform;
-  if (platform === 'win32') {
-    return path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'fluidcad');
-  }
-  if (platform === 'darwin') {
-    return path.join(os.homedir(), 'Library', 'Application Support', 'fluidcad');
-  }
-  // Linux / other
-  const xdg = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
-  return path.join(xdg, 'fluidcad');
-}
-
-function getPreferencesPath(): string {
-  return path.join(getConfigDir(), 'preferences.json');
-}
-
 export async function loadPreferences(): Promise<Preferences> {
   try {
-    return parsePreferences(await fs.readFile(getPreferencesPath(), 'utf-8'));
+    return parsePreferences(await serverPlatform.preferences.readLater());
   } catch {
     return defaultPreferences();
   }
@@ -549,7 +529,7 @@ export async function loadPreferences(): Promise<Preferences> {
  */
 export function loadPreferencesSync(): Preferences {
   try {
-    return parsePreferences(readFileSync(getPreferencesPath(), 'utf-8'));
+    return parsePreferences(serverPlatform.preferences.read());
   } catch {
     return defaultPreferences();
   }
@@ -599,9 +579,7 @@ export function updateAgentPreferences(patch: Partial<AgentPreferences>): Promis
 }
 
 export async function savePreferences(prefs: Preferences): Promise<void> {
-  const dir = getConfigDir();
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(getPreferencesPath(), JSON.stringify(prefs, null, 2), 'utf-8');
+  await serverPlatform.preferences.write(JSON.stringify(prefs, null, 2));
 }
 
 /** Put every preference back to its default and persist that. */

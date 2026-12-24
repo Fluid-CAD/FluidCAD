@@ -1,4 +1,4 @@
-import type { StartProject } from './host';
+import type { HostLack, StartProject, StartProjectList } from './host';
 import { projectCard, type ProjectCardContext, type ProjectCardHandlers } from './project-card';
 import { sectionHeading } from './section-heading';
 
@@ -7,6 +7,11 @@ export type ProjectGridView = {
   home: string;
   /** The launcher keeps every project in one folder, and this is that folder's listing. */
   rooted: boolean;
+  /** The host keeps the projects itself, and these are all of them. */
+  kept?: boolean;
+  lacks?: ReadonlySet<HostLack>;
+  /** Why there can be no projects, in place of the empty state. */
+  unavailable?: StartProjectList['unavailable'];
 };
 
 export type ProjectGridOptions = {
@@ -26,7 +31,13 @@ const COPY = {
     heading: 'Projects',
     empty: 'Create a new project: it is set up in your projects folder and opens here.',
   },
+  kept: {
+    heading: 'Projects',
+    empty: 'Create a new project, or open one from a ZIP file. Your projects are stored in this browser.',
+  },
 };
+
+const NO_PROJECTS = 'No projects yet';
 
 const PAGE_BUTTON = 'btn btn-sm btn-ghost';
 
@@ -57,6 +68,7 @@ export class ProjectGrid {
   private readonly filter: HTMLInputElement;
   private readonly grid: HTMLDivElement;
   private readonly empty: HTMLDivElement;
+  private readonly emptyTitle: HTMLElement;
   private readonly emptyHint: Text;
   private readonly noMatch: HTMLDivElement;
   private readonly pager: HTMLDivElement;
@@ -110,11 +122,11 @@ export class ProjectGrid {
     this.empty.className =
       'hidden text-center text-sm text-base-content/60 px-5 py-16 border border-dashed border-base-content/15 rounded-lg';
     this.empty.dataset.empty = '';
-    const title = document.createElement('strong');
-    title.className = 'block text-[15px] text-base-content mb-1';
-    title.textContent = 'No projects yet';
+    this.emptyTitle = document.createElement('strong');
+    this.emptyTitle.className = 'block text-[15px] text-base-content mb-1';
+    this.emptyTitle.textContent = NO_PROJECTS;
     this.emptyHint = document.createTextNode(COPY.recents.empty);
-    this.empty.append(title, this.emptyHint);
+    this.empty.append(this.emptyTitle, this.emptyHint);
 
     this.noMatch = document.createElement('div');
     this.noMatch.className = 'hidden text-sm text-base-content/60 px-1 py-6';
@@ -155,13 +167,19 @@ export class ProjectGrid {
   }
 
   render(projects: StartProject[], view: ProjectGridView): void {
-    const copy = view.rooted ? COPY.rooted : COPY.recents;
+    const copy = view.rooted ? COPY.rooted : view.kept ? COPY.kept : COPY.recents;
     this.heading.textContent = copy.heading;
     this.element.setAttribute('aria-label', copy.heading);
-    this.emptyHint.textContent = copy.empty;
+    this.emptyTitle.textContent = view.unavailable?.title ?? NO_PROJECTS;
+    this.emptyHint.textContent = view.unavailable?.text ?? copy.empty;
     this.projects = byMostRecent(projects);
     this.view = view;
     this.apply();
+  }
+
+  /** Puts the keyboard back on a project's card, after what was asked of it redrew the list. */
+  focus(project: StartProject): void {
+    [...this.grid.children].find((card): card is HTMLElement => (card as HTMLElement).dataset.projectPath === project.path)?.focus();
   }
 
   /** Draw the page of projects the filter lets through, from the last list rendered. */
@@ -174,7 +192,7 @@ export class ProjectGrid {
     const first = this.page * this.pageSize;
     const shown = matching.slice(first, first + this.pageSize);
 
-    const context: ProjectCardContext = { home: this.view.home, menuHost: this.menuHost, rooted: this.view.rooted };
+    const context: ProjectCardContext = { home: this.view.home, menuHost: this.menuHost, rooted: this.view.rooted, lacks: this.view.lacks };
     this.grid.replaceChildren(...shown.map((project) => projectCard(project, context, this.handlers)));
     // Nothing to filter before the first project; the box stays while a filter hides them all.
     this.filter.classList.toggle('hidden', this.projects.length === 0);

@@ -1,6 +1,6 @@
 // POST /apply-feature, the section create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderRepeatPlaneExpr,
   renderSectionStatement,
@@ -18,7 +18,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // carries its offset and flip; nothing else. A standard-plane section
 // appends at the end of the file; a plane feature or a picked face lands
 // after its producer.
-export async function handleSection(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleSection(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables } = ctx;
   const request = validateSection(req.body);
   if ('error' in request) {

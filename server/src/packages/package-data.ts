@@ -1,10 +1,10 @@
-import fs from 'fs';
 import path from 'path';
+import { platform, type FileEntry, type FileStat } from '../../../lib/dist/platform/index.js';
 import { FluidcadHome } from '../fluidcad-home.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { readProjectConfig } from '../project-config.ts';
-import { writeFileAtomically } from '../files/atomic-write.ts';
 import { realpathOfDeepestExisting } from '../files/project-paths.ts';
+import { statOf } from '../files/stat-of.ts';
 import { HtmlDocuments } from '../html-view/html-document.ts';
 import { PackageContributions } from './package-contributions.ts';
 import { PackageLayout } from './package-manifest.ts';
@@ -45,6 +45,7 @@ export type PackageDataFile = {
  * - `bad-request` (400): no package name, no scope, or a body that is not what the route takes;
  * - `bad-path` (400): a path the rules refuse ({@link PackageData.checkPath});
  * - `no-project` (409): the project scope, on a server with no project;
+ * - `no-user-folder` (409): the user scope, on a host that keeps nothing for the user;
  * - `not-used` (403): a package the project does not use, or one that can't be used here;
  * - `outside` (403): a path, or the package's folder itself, that links lead outside;
  * - `not-found` (404), `not-a-file` (400), `not-a-folder` (400);
@@ -55,6 +56,7 @@ export type PackageDataErrorCode =
   | 'bad-request'
   | 'bad-path'
   | 'no-project'
+  | 'no-user-folder'
   | 'not-used'
   | 'no-permission'
   | 'outside'
@@ -85,7 +87,7 @@ export class PackageDataError extends Error {
  * | scope | folder | for |
  * |---|---|---|
  * | `project` | `<project>/data/@scope/name/` | what belongs to this project (saved quotes, nesting jobs): visible, committed with the project |
- * | `user` | `~/.fluidcad/data/@scope/name/` (`FluidcadHome`) | what belongs to the person (a price list, shop rates): shared by every project on the machine |
+ * | `user` | `~/.fluidcad/data/@scope/name/` (`FluidcadHome`) | what belongs to the person (a price list, shop rates): shared by every project on the machine, or in a browser by every project of its profile |
  *
  * Only a package the project uses, whose workspaces declare the permission
  * `files`, has its folders lent ({@link assertUsed}). The open project's
@@ -210,11 +212,13 @@ export class PackageData {
 
   /**
    * The `data/` folder of `scope`: `<project>/data`, or `data` in the
-   * FluidCAD folder; null for the project scope with no project.
+   * FluidCAD folder; null for the project scope with no project, and for the
+   * user scope where nothing is kept for the user.
    */
   static dataDir(scope: PackageDataScope, projectPath: string | null): string | null {
     if (scope === 'user') {
-      return normalizePath(FluidcadHome.file(PackageData.DIR));
+      const home = FluidcadHome.forPackageData();
+      return home === null ? null : normalizePath(path.join(home, PackageData.DIR));
     }
     return projectPath ? normalizePath(path.join(path.resolve(projectPath), PackageData.DIR)) : null;
   }
@@ -223,7 +227,8 @@ export class PackageData {
    * The folder of package `packageName` in `scope`, absolute:
    * `<project>/data/@acme/nest`, or `~/.fluidcad/data/@acme/nest`. It need
    * not exist. Refused with no project for the project scope
-   * (`no-project`), and when links lead the folder outside the project, or
+   * (`no-project`), with no FluidCAD folder for the user's (`no-user-folder`),
+   * and when links lead the folder outside the project, or
    * outside the FluidCAD folder (`outside`).
    */
   static root(scope: PackageDataScope, projectPath: string | null, packageName: string): string {
@@ -233,7 +238,11 @@ export class PackageData {
     if (scope === 'project' && !projectPath) {
       throw new PackageDataError('This server has no project open, so a package has no project folder.', 'no-project', 409);
     }
-    const base = scope === 'user' ? FluidcadHome.dir() : path.resolve(projectPath!);
+    const home = FluidcadHome.forPackageData();
+    if (scope === 'user' && home === null) {
+      throw new PackageDataError("There is no folder of yours here, so a package keeps its files in the project's.", 'no-user-folder', 409);
+    }
+    const base = scope === 'user' ? home! : path.resolve(projectPath!);
     const root = path.join(base, PackageData.DIR, ...packageName.split('/'));
     if (!PackageData.isStrictlyInside(realpathOfDeepestExisting(root), realpathOfDeepestExisting(base))) {
       const where = scope === 'user' ? 'your FluidCAD folder' : 'the project';
@@ -269,17 +278,17 @@ export class PackageData {
    */
   static list(root: string, dir = ''): PackageDataEntry[] {
     const folder = PackageData.resolve(root, dir, { folder: true });
-    let stat: fs.Stats;
+    let stat: FileStat;
     try {
-      stat = fs.statSync(folder);
+      stat = statOf(folder);
     } catch {
       return [];
     }
-    if (!stat.isDirectory()) {
+    if (stat.kind !== 'directory') {
       throw new PackageDataError(`\`${dir}\` is a file, not a folder.`, 'not-a-folder', 400);
     }
     const out: PackageDataEntry[] = [];
-    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+    for (const entry of platform.files.list(folder)) {
       if (entry.name.startsWith('.')) {
         continue;
       }
@@ -292,21 +301,21 @@ export class PackageData {
   }
 
   /** The bytes of the file `relPath`, and what it is. */
-  static read(root: string, relPath: string): { file: PackageDataFile; bytes: Buffer } {
+  static read(root: string, relPath: string): { file: PackageDataFile; bytes: Uint8Array } {
     const real = PackageData.resolve(root, relPath);
-    let stat: fs.Stats;
+    let stat: FileStat;
     try {
-      stat = fs.statSync(real);
+      stat = statOf(real);
     } catch {
       throw PackageData.notFound(relPath);
     }
-    if (!stat.isFile()) {
+    if (stat.kind !== 'file') {
       throw new PackageDataError(`\`${relPath}\` is a folder, not a file.`, 'not-a-file', 400);
     }
     if (stat.size > PackageData.FILE_BYTES) {
       throw PackageData.tooLarge(relPath, stat.size);
     }
-    const bytes = fs.readFileSync(real);
+    const bytes = platform.files.readBytes(real);
     return { file: PackageData.fileOf(relPath, bytes.length, stat.mtimeMs), bytes };
   }
 
@@ -320,13 +329,13 @@ export class PackageData {
     if (bytes.length > PackageData.FILE_BYTES) {
       throw PackageData.tooLarge(relPath, bytes.length);
     }
-    let previous: fs.Stats | null;
+    let previous: FileStat | null;
     try {
-      previous = fs.statSync(real);
+      previous = platform.files.stat(real);
     } catch {
       previous = null;
     }
-    if (previous !== null && !previous.isFile()) {
+    if (previous !== null && previous.kind !== 'file') {
       throw new PackageDataError(`\`${relPath}\` is a folder.`, 'conflict', 409);
     }
     const usage = PackageData.usage(realpathOfDeepestExisting(root));
@@ -343,7 +352,7 @@ export class PackageData {
         'full', 413);
     }
     try {
-      fs.mkdirSync(path.dirname(real), { recursive: true });
+      platform.files.makeDirectory(path.dirname(real));
     } catch (err) {
       const code = (err as NodeJS.ErrnoException)?.code;
       if (code === 'EEXIST' || code === 'ENOTDIR') {
@@ -351,24 +360,24 @@ export class PackageData {
       }
       throw err;
     }
-    writeFileAtomically(real, bytes);
-    const stat = fs.statSync(real);
+    platform.files.write(real, bytes, { atomic: true });
+    const stat = statOf(real);
     return PackageData.fileOf(relPath, stat.size, stat.mtimeMs);
   }
 
   /** Remove the file `relPath`, and the folders that leaves empty inside the package's folder. */
   static remove(root: string, relPath: string): void {
     const real = PackageData.resolve(root, relPath);
-    let stat: fs.Stats;
+    let stat: FileStat;
     try {
-      stat = fs.lstatSync(real);
+      stat = statOf(real, { followLinks: false });
     } catch {
       throw PackageData.notFound(relPath);
     }
-    if (!stat.isFile()) {
+    if (stat.kind !== 'file') {
       throw new PackageDataError(`\`${relPath}\` is a folder, not a file.`, 'not-a-file', 400);
     }
-    fs.unlinkSync(real);
+    platform.files.removeFile(real);
     PackageData.prune(path.dirname(real), realpathOfDeepestExisting(root));
   }
 
@@ -380,9 +389,9 @@ export class PackageData {
   static usage(dir: string): { files: number; bytes: number } {
     const out = { files: 0, bytes: 0 };
     const walk = (folder: string): void => {
-      let entries: fs.Dirent[];
+      let entries: FileEntry[];
       try {
-        entries = fs.readdirSync(folder, { withFileTypes: true });
+        entries = platform.files.list(folder);
       } catch {
         return;
       }
@@ -394,12 +403,12 @@ export class PackageData {
           continue;
         }
         const child = path.join(folder, entry.name);
-        if (entry.isDirectory()) {
+        if (entry.kind === 'directory') {
           walk(child);
-        } else if (entry.isFile()) {
+        } else if (entry.kind === 'file') {
           out.files++;
           try {
-            out.bytes += fs.lstatSync(child).size;
+            out.bytes += statOf(child, { followLinks: false }).size;
           } catch {
             // Gone since the listing: nothing to count.
           }
@@ -494,11 +503,11 @@ export class PackageData {
   /** A listing's entry for `rel`, or null when it is not one: a name the rules refuse, a link out, or gone since. */
   private static entryOf(root: string, rel: string): PackageDataEntry | null {
     try {
-      const stat = fs.statSync(PackageData.resolve(root, rel, { folder: true }));
-      if (stat.isDirectory()) {
+      const stat = statOf(PackageData.resolve(root, rel, { folder: true }));
+      if (stat.kind === 'directory') {
         return { path: rel, size: 0, mtimeMs: stat.mtimeMs, dir: true };
       }
-      if (stat.isFile() && PackageData.isDataPath(rel)) {
+      if (stat.kind === 'file' && PackageData.isDataPath(rel)) {
         return { path: rel, size: stat.size, mtimeMs: stat.mtimeMs, dir: false };
       }
     } catch {
@@ -516,7 +525,7 @@ export class PackageData {
     let current = folder;
     while (PackageData.isStrictlyInside(current, root)) {
       try {
-        fs.rmdirSync(current);
+        platform.files.removeEmptyDirectory(current);
       } catch {
         // Not empty, or gone: the folders above hold something too.
         return;

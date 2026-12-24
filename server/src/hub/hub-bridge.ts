@@ -1,4 +1,5 @@
 import { SDK_VERSION } from '../../../lib/dist/sdk/version.js';
+import { Bytes } from '../bytes.ts';
 import type { PackageInspection } from '../packages/package-archive.ts';
 import { PackageName } from '../packages/package-name.ts';
 import { PackagePinError, PackagePins } from '../packages/package-pins.ts';
@@ -6,8 +7,8 @@ import { PackageRoots, type PackageTarget } from '../packages/package-roots.ts';
 import { Semver } from '../packages/semver.ts';
 import { HubClient, type HubLikeState, type HubPackageDetail, type HubPackageSocialState, type HubSearchResponse, type HubSearchResult, type HubVersionDetail } from './hub-client.ts';
 import { HubConfig } from './hub-config.ts';
-import { HubCredentials } from './hub-credentials.ts';
-import { HubFileCache, type HubCachedFile } from './hub-file-cache.ts';
+import type { HubCredentialStore } from './hub-credential-store.ts';
+import type { HubCachedFile, HubFileStore } from './hub-file-store.ts';
 import { HubInstaller } from './hub-installer.ts';
 import { HubPackageInstall, type HubPackageInstallOutcome } from './hub-package-install.ts';
 import { HubLocalState, type HubLocalMarks } from './hub-local-state.ts';
@@ -15,7 +16,7 @@ import { HubMetaPaths } from './hub-meta-paths.ts';
 import { HubProxyPaths } from './hub-proxy-paths.ts';
 import { HubRequestError } from './hub-request-error.ts';
 import type { HubSearchQuery } from './hub-search-query.ts';
-import { HubTransport, type HubClientKind } from './hub-transport.ts';
+import type { HubSender } from './hub-sender.ts';
 
 /**
  * The hub as the engine's UI and `fluidcad search` see it (hub-plan H10,
@@ -36,8 +37,8 @@ import { HubTransport, type HubClientKind } from './hub-transport.ts';
  *   every image on the file proxy, `HubMetaPaths`), notes and README path,
  *   for the Hub panel's parameter tables and Readme tab (H11).
  * - {@link file}, {@link media}: a version's file and a package's
- *   screenshot through the disk cache (`HubFileCache`), which keeps what
- *   the hub calls immutable.
+ *   screenshot through the cache it is given (`HubFileCache`, on disk),
+ *   which keeps what the hub calls immutable.
  * - {@link inspect}: the download, verified and inspected
  *   (`HubInstaller.resolve` then `fetch`), answered as the `PackageInspection`
  *   the consent dialog shows and whose token `POST /api/packages/install`
@@ -62,7 +63,7 @@ import { HubTransport, type HubClientKind } from './hub-transport.ts';
 export type HubBridgeOptions = {
   /** `--hub <url>`; else `FLUIDCAD_HUB_URL`, else the default (`HubConfig`). */
   hub?: string | null;
-  /** Where the hub URL and the token are read; defaults to `process.env`. */
+  /** Where the hub URL is read; defaults to the environment. */
   env?: NodeJS.ProcessEnv;
   /** The open project: the pins and its `packages/` copy for the local marks; null outside one. */
   project: string | null;
@@ -70,12 +71,12 @@ export type HubBridgeOptions = {
   engineVersion: string;
   /** Defaults to the lib's `SDK_VERSION`, sent as `sdk`. */
   sdkVersion?: number;
-  /** Which FluidCAD is asking, for the user agent. */
-  client: HubClientKind;
-  /** Defaults to a transport for `client`. */
-  transport?: HubTransport;
-  /** Defaults to `$FLUIDCAD_HOME/cache/hub`. */
-  cache?: HubFileCache;
+  /** What carries the requests, naming the FluidCAD that asks. */
+  transport: HubSender;
+  /** The sign-ins, read at each request: one made meanwhile is seen. Left out where nobody can sign in. */
+  credentials?: HubCredentialStore;
+  /** Where files and screenshots are kept; without one the hub is asked each time. */
+  cache?: HubFileStore;
 };
 
 /** `GET /api/hub/status`. */
@@ -211,9 +212,10 @@ export class HubBridge {
   readonly project: string | null;
   readonly engineVersion: string;
   readonly sdkVersion: number;
-  readonly cache: HubFileCache;
   private readonly options: HubBridgeOptions;
-  private readonly transport: HubTransport;
+  private readonly transport: HubSender;
+  private readonly credentials: Pick<HubCredentialStore, 'read'>;
+  private readonly cache: HubFileStore | null;
   /** A file or screenshot being fetched, by its hub URL: a second ask waits for the first. */
   private readonly inflight = new Map<string, Promise<HubProxiedFile>>();
 
@@ -222,8 +224,9 @@ export class HubBridge {
     this.project = options.project || null;
     this.engineVersion = options.engineVersion;
     this.sdkVersion = options.sdkVersion ?? SDK_VERSION;
-    this.transport = options.transport ?? new HubTransport({ version: options.engineVersion, client: options.client });
-    this.cache = options.cache ?? new HubFileCache();
+    this.transport = options.transport;
+    this.credentials = options.credentials ?? { read: () => null };
+    this.cache = options.cache ?? null;
   }
 
   /** Which hub (`--hub`, `FLUIDCAD_HUB_URL`, the default), resolved at each ask; a bad URL throws `HubConfigError`. */
@@ -233,8 +236,7 @@ export class HubBridge {
 
   async status(): Promise<HubStatus> {
     const config = this.config();
-    const quick = new HubTransport({ version: this.engineVersion, client: this.options.client, timeoutMs: HubBridge.STATUS_TIMEOUT_MS });
-    const client = new HubClient(config, this.options.transport ?? quick);
+    const client = new HubClient(config, this.transport.within(HubBridge.STATUS_TIMEOUT_MS));
     let reachable = true;
     try {
       await client.meta();
@@ -470,7 +472,7 @@ export class HubBridge {
 
   /** Signed in as: the stored handle with no request; a token without one asks `GET /me` (a refused token is signed out). */
   private async signedIn(config: HubConfig, client: HubClient, reachable: boolean): Promise<{ handle: string | null } | null> {
-    const credential = HubCredentials.read(config.origin, this.options.env);
+    const credential = this.credentials.read(config.origin);
     if (!credential) {
       return null;
     }
@@ -503,7 +505,7 @@ export class HubBridge {
    */
   private async social<T>(request: (client: HubClient) => Promise<T>): Promise<T> {
     const config = this.config();
-    const credential = HubCredentials.read(config.origin, this.options.env);
+    const credential = this.credentials.read(config.origin);
     if (!credential) {
       throw new HubBridgeError(401, HubBridge.SIGNED_OUT, `Not signed in to ${config.origin}. Sign in to like packages.`, { reason: 'no-credentials' });
     }
@@ -529,7 +531,7 @@ export class HubBridge {
   private installer(config: HubConfig): HubInstaller {
     return new HubInstaller({
       config,
-      token: HubCredentials.read(config.origin, this.options.env)?.token ?? null,
+      token: this.credentials.read(config.origin)?.token ?? null,
       engineVersion: this.engineVersion,
       sdkVersion: this.sdkVersion,
       transport: this.transport,
@@ -538,7 +540,7 @@ export class HubBridge {
 
   /** A client for `config`, sending the signed-in token. */
   private client(config: HubConfig): HubClient {
-    return new HubClient(config, this.transport, HubCredentials.read(config.origin, this.options.env)?.token ?? null);
+    return new HubClient(config, this.transport, this.credentials.read(config.origin)?.token ?? null);
   }
 
   /** A read with the token; when the hub refuses the token, the same read again without it. */
@@ -555,11 +557,11 @@ export class HubBridge {
   }
 
   /**
-   * `url` from the disk cache, else from the hub (kept when the hub calls
+   * `url` from the cache, else from the hub (kept when the hub calls
    * it immutable). The hub unreachable and nothing cached: the hub's error.
    */
   private async proxied(url: string, config: HubConfig, request: (client: HubClient) => Promise<Response>): Promise<HubProxiedFile> {
-    const cached = await this.cache.read(url);
+    const cached = await this.cache?.read(url);
     if (cached) {
       return { ...cached, cache: 'hit' };
     }
@@ -583,18 +585,24 @@ export class HubBridge {
       }
     }
     const file: HubCachedFile = { body, contentType: response.headers.get('content-type') ?? 'application/octet-stream', headers };
-    if (!HubFileCache.isImmutable(response.headers.get('cache-control'))) {
+    if (!this.cache || !HubBridge.isImmutable(response.headers.get('cache-control'))) {
       return { ...file, cache: 'none' };
     }
     await this.cache.write(url, file);
     return { ...file, cache: 'miss' };
   }
 
+  /** True when the hub's `Cache-Control` says the answer never changes and isn't private. */
+  static isImmutable(cacheControl: string | null | undefined): boolean {
+    const directives = (cacheControl ?? '').toLowerCase().split(',').map((part) => part.trim());
+    return directives.includes('immutable') && !directives.includes('private') && !directives.includes('no-store');
+  }
+
   /** The hub's headers a proxied file keeps. */
   private static readonly PASSED_HEADERS = ['content-security-policy', 'content-disposition'];
 
   /** The whole body, refused past {@link MAX_FILE_BYTES}. */
-  private static async readCapped(response: Response, origin: string): Promise<Buffer> {
+  private static async readCapped(response: Response, origin: string): Promise<Uint8Array> {
     const tooLarge = () => new HubBridgeError(502, 'too-large', `${origin} answered with a file over ${HubBridge.MAX_FILE_BYTES / (1024 * 1024)} MB.`);
     const length = Number(response.headers.get('content-length'));
     if (Number.isFinite(length) && length > HubBridge.MAX_FILE_BYTES) {
@@ -602,9 +610,9 @@ export class HubBridge {
       throw tooLarge();
     }
     if (!response.body) {
-      return Buffer.alloc(0);
+      return new Uint8Array(0);
     }
-    const chunks: Buffer[] = [];
+    const chunks: Uint8Array[] = [];
     let total = 0;
     const reader = response.body.getReader();
     for (;;) {
@@ -617,8 +625,8 @@ export class HubBridge {
         await reader.cancel();
         throw tooLarge();
       }
-      chunks.push(Buffer.from(value));
+      chunks.push(value);
     }
-    return Buffer.concat(chunks);
+    return Bytes.concat(chunks);
   }
 }

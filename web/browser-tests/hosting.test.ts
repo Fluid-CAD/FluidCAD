@@ -13,7 +13,7 @@ import { SERVICE_WORKER } from '../service-worker/site-files.ts';
 import { EngineVersions } from '../start/engine-versions.ts';
 
 const CURRENT = EngineBuild.version;
-const NEXT = '99.0.0';
+const NEXT = '98.0.0';
 
 // No browser here: every file of the real build, asked for by address, with
 // `SITE_HOST=cloudflare` as the other files are run on the copy of the host.

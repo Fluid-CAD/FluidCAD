@@ -196,7 +196,7 @@ describe('a project\'s pins decide what @acme/kit loads', () => {
     await pinKit('0.1.0', { edit: (dir) => PackagePinsTest.editManifest(dir, { minEngine: '99.0.0' }) });
     await boot();
     await expect(quietly(() => render())).rejects.toThrow(
-      /^`@acme\/kit` 0\.1\.0 needs FluidCAD 99\.0\.0 or newer; this engine is \d+\.\d+\.\d+\./,
+      /^`@acme\/kit` 0\.1\.0 needs FluidCAD 99\.0\.0 or newer; this engine is \d+\.\d+\.\d+(-[\w.]+)?\./,
     );
   });
 

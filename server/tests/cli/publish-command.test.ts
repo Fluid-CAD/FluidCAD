@@ -204,7 +204,7 @@ describe('fluidcad publish', () => {
     hub.minCliVersion = '99.0.0';
     const old = await cli(['publish', '-y']);
     expect(old.status).toBe(1);
-    expect(old.stderr).toMatch(/^This FluidCAD is \d+\.\d+\.\d+, and http:\/\/127\.0\.0\.1:\d+ takes uploads from 99\.0\.0 or newer: update FluidCAD, then publish again\.\n$/);
+    expect(old.stderr).toMatch(/^This FluidCAD is \d+\.\d+\.\d+(-[\w.]+)?, and http:\/\/127\.0\.0\.1:\d+ takes uploads from 99\.0\.0 or newer: update FluidCAD, then publish again\.\n$/);
     expect(old.stdout).not.toContain('Packing');
 
     hub.minCliVersion = null;

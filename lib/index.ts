@@ -7,7 +7,7 @@ import { SceneObject, SourceLocation } from "./common/scene-object.js";
 import { SelectSceneObject } from "./features/select.js";
 import { Sketch } from "./features/2d/sketch.js";
 import { Extrudable } from "./helpers/types.js";
-import { StackFrames } from "./common/stack-frames.js";
+import { StackFrames, type StackFrame } from "./common/stack-frames.js";
 import { projectPathFromEnv } from "./common/project-env.js";
 import { platform } from "./platform/index.js";
 import { getActiveUnit, getUnitRegistry } from "./units/registry.js";
@@ -32,11 +32,7 @@ export function isParamsFile(p: string): boolean {
 }
 
 export function captureSourceLocation(): SourceLocation | null {
-  const stack = StackFrames.capture();
-  if (!stack) {
-    return null;
-  }
-  return extractSourceLocation(stack);
+  return locationOf(StackFrames.find(isScriptFrame));
 }
 
 /**
@@ -65,12 +61,15 @@ export function extractErrorSourceLocation(error: unknown): SourceLocation | nul
 
 /** The first frame of `stack` in a fluid script, its path read as `StackFrames.filePath` reads it. */
 export function extractSourceLocation(stack: string): SourceLocation | null {
-  for (const frame of StackFrames.parse(stack)) {
-    if (isFluidScriptFile(frame.filePath)) {
-      return { filePath: frame.filePath, line: frame.line, column: frame.column };
-    }
-  }
-  return null;
+  return locationOf(StackFrames.findIn(stack, isScriptFrame));
+}
+
+function isScriptFrame(frame: StackFrame): boolean {
+  return isFluidScriptFile(frame.filePath);
+}
+
+function locationOf(frame: StackFrame | null): SourceLocation | null {
+  return frame && { filePath: frame.filePath, line: frame.line, column: frame.column };
 }
 
 export type SceneParserContext = {

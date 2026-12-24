@@ -10,9 +10,10 @@ export type StackFrame = {
 /**
  * Reads the frames of a stack that name a file and a line, innermost first,
  * each file the path of the module it was loaded from. A frame of the engine
- * may be left out.
+ * may be left out. Best read one by one, as they are asked for: most callers
+ * want the first few of a deep stack.
  */
-export type StackFrameReader = (stack: string) => StackFrame[];
+export type StackFrameReader = (stack: string) => Iterable<StackFrame>;
 
 /**
  * Reading the frames of a JavaScript stack: what attributes a statement to
@@ -33,6 +34,14 @@ export class StackFrames {
    * its line.
    */
   static readonly CAPTURE_LIMIT = 50;
+
+  /**
+   * The depth that nearly every statement's script frame is within: called
+   * from the script itself, it is right below the engine's own few. Every
+   * statement of a render captures a stack, and a deep one takes V8 several
+   * times as long to write out.
+   */
+  private static readonly NEAR_LIMIT = 8;
 
   private static readonly VIRTUAL_PREFIX = 'virtual:live-render:';
 
@@ -56,23 +65,38 @@ export class StackFrames {
    * The stack where this is called, {@link CAPTURE_LIMIT} frames deep, or
    * null on an engine that gives none. The limit is raised for this one
    * capture only: every other error keeps the limit the host chose. Engines
-   * without the knob (Firefox, Safari) leave it undefined.
+   * without the knob (Firefox) leave it undefined.
    */
   static capture(): string | null {
     const limit = Error.stackTraceLimit;
-    const raise = typeof limit === 'number' && limit < StackFrames.CAPTURE_LIMIT;
-    let stack: string | undefined;
-    if (raise) {
-      Error.stackTraceLimit = StackFrames.CAPTURE_LIMIT;
-    }
-    try {
-      stack = new Error().stack;
-    } finally {
-      if (raise) {
-        Error.stackTraceLimit = limit;
+    return StackFrames.captureWithin(typeof limit === 'number' ? Math.max(limit, StackFrames.CAPTURE_LIMIT) : null);
+  }
+
+  /**
+   * The innermost frame that `test` accepts of the stack where this is
+   * called, or null: the one it would find in {@link capture}'s, looked for
+   * in the nearest frames first.
+   */
+  static find(test: (frame: StackFrame) => boolean): StackFrame | null {
+    if (typeof Error.stackTraceLimit === 'number') {
+      const near = StackFrames.captureWithin(StackFrames.NEAR_LIMIT);
+      const found = near && StackFrames.findIn(near, test);
+      if (found) {
+        return found;
       }
     }
-    return stack ? stack : null;
+    const stack = StackFrames.capture();
+    return stack ? StackFrames.findIn(stack, test) : null;
+  }
+
+  /** The innermost frame of `stack` that `test` accepts, or null; no frame below it is read. */
+  static findIn(stack: string, test: (frame: StackFrame) => boolean): StackFrame | null {
+    for (const frame of StackFrames.read(stack)) {
+      if (test(frame)) {
+        return frame;
+      }
+    }
+    return null;
   }
 
   /**
@@ -81,27 +105,49 @@ export class StackFrames {
    * {@link parseText}'s.
    */
   static parse(stack: string): StackFrame[] {
-    return StackFrames.reader ? StackFrames.reader(stack) : StackFrames.parseText(stack);
+    return [...StackFrames.read(stack)];
   }
 
   /** The frames as the stack's own text names them, each file read by {@link filePath}. */
   static parseText(stack: string): StackFrame[] {
-    const frames: StackFrame[] = [];
+    return [...StackFrames.readText(stack)];
+  }
+
+  /** {@link parseText}, a frame at a time. */
+  static *readText(stack: string): Generator<StackFrame> {
     for (const text of stack.split('\n')) {
       const atSign = /^\s*at /.test(text) ? null : StackFrames.AT_SIGN_FRAME.exec(text);
       if (atSign) {
         const [, file, line, column] = atSign;
-        frames.push({ filePath: StackFrames.filePath(file), line: Number(line), column: Number(column ?? 0) });
+        yield { filePath: StackFrames.filePath(file), line: Number(line), column: Number(column ?? 0) };
         continue;
       }
       for (const frame of parseStackTrace(text)) {
         if (!frame.file || frame.lineNumber == null) {
           continue;
         }
-        frames.push({ filePath: StackFrames.filePath(frame.file), line: frame.lineNumber, column: frame.column ?? 0 });
+        yield { filePath: StackFrames.filePath(frame.file), line: frame.lineNumber, column: frame.column ?? 0 };
       }
     }
-    return frames;
+  }
+
+  private static read(stack: string): Iterable<StackFrame> {
+    return StackFrames.reader ? StackFrames.reader(stack) : StackFrames.readText(stack);
+  }
+
+  /** The stack where this is called, `limit` frames deep where the engine lets one say so. */
+  private static captureWithin(limit: number | null): string | null {
+    const before = Error.stackTraceLimit;
+    if (limit !== null) {
+      Error.stackTraceLimit = limit;
+    }
+    try {
+      return new Error().stack || null;
+    } finally {
+      if (limit !== null) {
+        Error.stackTraceLimit = before;
+      }
+    }
   }
 
   /**

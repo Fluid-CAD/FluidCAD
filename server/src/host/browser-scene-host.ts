@@ -72,7 +72,7 @@ export class BrowserSceneHost implements SceneHost {
     this.projectPath = normalizePath(projectPath).replace(/\/+$/, '');
     this.packages.setProject(projectPath);
     this.replaced ??= {
-      frames: StackFrames.use((stack) => this.runner.framesOf(stack)),
+      frames: StackFrames.use((stack) => this.runner.readFrames(stack)),
       namespace: FeatureNamespaces.use(() => this.evaluatingPackage()?.name ?? null),
       stamp: FeatureNamespaces.useStamp(() => this.evaluatingPackage()?.stamp ?? null),
     };

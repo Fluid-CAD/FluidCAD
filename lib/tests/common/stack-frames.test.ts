@@ -78,3 +78,45 @@ describe("a scene host's stack reader", () => {
     expect(AssetRoots.callerFile()).toBe("/project/parts/plate.part.js");
   });
 });
+
+// Every statement of a render looks for its script in a stack of its own, so
+// no more of the stack is written out and read than it takes to find it.
+describe("looking for one frame of the stack", () => {
+  const isScript = ({ filePath }: { filePath: string }) => filePath === "/project/plate.part.js";
+
+  afterEach(() => {
+    StackFrames.use(null);
+  });
+
+  it("finds the innermost one, near or far, as the whole stack has it", () => {
+    const helper = new Function("find", "depth", "const deeper = (n) => n === 0 ? find() : deeper(n - 1);\nreturn deeper(depth);\n//# sourceURL=/project/helper.js");
+    const script = new Function("helper", "find", "depth", "return helper(find, depth);\n//# sourceURL=/project/plate.part.js");
+    for (const depth of [0, 3, 6, 20, 40]) {
+      let whole: string | null = null;
+      const found = script(helper, () => {
+        whole = StackFrames.capture();
+        return StackFrames.find(isScript);
+      }, depth);
+      expect(found, `${depth} calls below`).toMatchObject({ filePath: "/project/plate.part.js" });
+      expect(found, `${depth} calls below`).toEqual(StackFrames.parse(whole!).find(isScript));
+    }
+  });
+
+  it("answers null when the stack has none, and leaves the host's limit alone", () => {
+    const before = Error.stackTraceLimit;
+    expect(StackFrames.find(() => false)).toBeNull();
+    expect(Error.stackTraceLimit).toBe(before);
+  });
+
+  it("reads no frame below the one it finds", () => {
+    const read: number[] = [];
+    StackFrames.use(function* () {
+      for (let line = 1; line <= 9; line++) {
+        read.push(line);
+        yield { filePath: line < 3 ? "/project/helper.js" : "/project/plate.part.js", line, column: 1 };
+      }
+    });
+    expect(StackFrames.find(isScript)).toEqual({ filePath: "/project/plate.part.js", line: 3, column: 1 });
+    expect(read).toEqual([1, 2, 3]);
+  });
+});

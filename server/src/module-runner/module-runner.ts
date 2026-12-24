@@ -194,13 +194,20 @@ export class ModuleRunner {
     };
   }
 
-  /** The frames of a stack at their places in the files as written: what the engine's `StackFrames` reads stacks with. */
+  /** The frames of a stack at their places in the files as written. */
   framesOf(stack: string): StackFrame[] {
-    const frames = StackFrames.parseText(stack);
-    if (isPlacedStack(stack)) {
-      return frames;
+    return [...this.readFrames(stack)];
+  }
+
+  /** {@link framesOf}, a frame at a time: what the engine's `StackFrames` reads stacks with. */
+  *readFrames(stack: string): Generator<StackFrame> {
+    const isPlaced = isPlacedStack(stack);
+    for (const frame of StackFrames.readText(stack)) {
+      const written = isPlaced ? frame : this.original({ ...frame, filePath: this.loader.pathOf(frame.filePath) });
+      if (written !== null) {
+        yield written;
+      }
     }
-    return frames.map((frame) => this.original({ ...frame, filePath: this.loader.pathOf(frame.filePath) })).filter((frame) => frame !== null);
   }
 
   /**

@@ -200,7 +200,7 @@ describe(`pages in ${BROWSER}`, () => {
   });
 
   it('said of all that only what is missing', () => {
-    expect(web.troubles.filter((trouble) => !/none\.png|logo\.svg|sizes\.js|x\.png|localhost:1\b/.test(trouble))).toEqual([]);
+    expect(web.troubles.filter((trouble) => !/none\.png|logo\.svg|sizes\.js|x\.png|localhost:1\b/.test(trouble) && !WebPage.LOOK_FOR_UPDATES.test(trouble))).toEqual([]);
   });
 
   it('prints a document alone, on its own size of paper, with none of its scripts run', async () => {

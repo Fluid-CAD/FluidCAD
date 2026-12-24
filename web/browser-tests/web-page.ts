@@ -9,6 +9,8 @@ const PATIENCE = { timeout: 60_000 };
 export class WebPage implements Engine {
   /** What should not have happened: requests to elsewhere, refusals of the page's policy, errors nobody caught. */
   readonly troubles: string[] = [];
+  /** Of a package the project has pinned the hub is asked for newer versions, and the privacy page says so. */
+  static readonly LOOK_FOR_UPDATES = /^asked for \S+\/api\/v1\/packages\/@[^/]+\/[^/?]+\?engine=/;
   /** The addresses asked for, the page's own first. */
   readonly requests: string[] = [];
 

@@ -229,7 +229,7 @@ describe(`packages of a project in ${BROWSER}`, () => {
 
   it('asked nobody but its own site, and broke none of its rules', () => {
     // A project's own feature has no icon in the site either, which the page finds out by asking.
-    expect(web.troubles.filter((trouble) => !/^404 .*\/icons\/@acme\/kit:\w+\.png$/.test(trouble))).toEqual([]);
+    expect(web.troubles.filter((trouble) => !/^404 .*\/icons\/@acme\/kit:\w+\.png$/.test(trouble) && !WebPage.LOOK_FOR_UPDATES.test(trouble))).toEqual([]);
   });
 });
 

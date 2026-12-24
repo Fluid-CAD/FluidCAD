@@ -28,6 +28,8 @@ interface Answer {
 export class SiteCheck {
   /** One of the frames, whose policy is all that holds what runs in them. */
   private static readonly FRAME = 'frames/page.html';
+  /** How many times running the site has to be there before it is looked at. */
+  private static readonly STEADY = 10;
   /** It would take the user's projects with it. */
   private static readonly NEVER = ['clear-site-data'];
   /** What a zone at Cloudflare may add until it is told not to: see README.md. */
@@ -46,7 +48,7 @@ export class SiteCheck {
 
   /** @returns What is wrong, a line each. */
   async run(versions: string[]): Promise<string[]> {
-    await this.newest();
+    await this.newest(versions[0]);
     await this.start();
     for (const version of versions) {
       await this.version(version);
@@ -60,14 +62,24 @@ export class SiteCheck {
     return [...this.sent.values()].reduce((sum, bytes) => sum + bytes, 0);
   }
 
-  /** A deployment is not everywhere at once. Gives it a minute, and goes on in any case: what is wrong then is told by file. */
-  private async newest(): Promise<void> {
-    const page = fs.readFileSync(path.join(this.folder, 'index.html'));
-    for (const until = Date.now() + 60_000; Date.now() < until;) {
-      if (await this.ask('/').then(({ body }) => body.equals(page), () => false)) {
-        return;
+  /**
+   * A deployment is not everywhere at once, and what answers for the versions
+   * comes later than the start page. Waits until both have been there several
+   * times running, three minutes at most, and goes on in any case: what is
+   * wrong then is told by file.
+   */
+  private async newest(version: string): Promise<void> {
+    const editor = `/${EngineVersions.folderOf(version)}/`;
+    const isThere = async (address: string) => {
+      const answer = await this.ask(address).catch(() => null);
+      return answer !== null && answer.body.equals(fs.readFileSync(path.join(this.folder, address, 'index.html')));
+    };
+    for (let running = 0, until = Date.now() + 180_000; running < SiteCheck.STEADY && Date.now() < until;) {
+      const there = await isThere('/') && await isThere(editor);
+      running = there ? running + 1 : 0;
+      if (!there) {
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
       }
-      await new Promise((resolve) => setTimeout(resolve, 2_000));
     }
   }
 

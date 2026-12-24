@@ -61,6 +61,11 @@ import iconPackage from '@tabler/icons/outline/package.svg?raw';
 import iconPin from '@tabler/icons/outline/pin.svg?raw';
 import iconSearch from '@tabler/icons/outline/search.svg?raw';
 import iconBug from '@tabler/icons/outline/bug.svg?raw';
+import iconBook from '@tabler/icons/outline/book.svg?raw';
+import iconDeviceFloppy from '@tabler/icons/outline/device-floppy.svg?raw';
+import iconFileExport from '@tabler/icons/outline/file-export.svg?raw';
+import iconLicense from '@tabler/icons/outline/license.svg?raw';
+import iconShieldLock from '@tabler/icons/outline/shield-lock.svg?raw';
 import iconCamera from '@tabler/icons/outline/camera.svg?raw';
 import iconPinnedOff from '@tabler/icons/outline/pinned-off.svg?raw';
 import iconPuzzle from '@tabler/icons/outline/puzzle.svg?raw';
@@ -102,6 +107,12 @@ export const ICON_SETTINGS = iconSettings;
 /** The rail's Agent button (docs/agent-chat-plan.md §10.1). */
 export const ICON_AGENT = iconSparkles;
 export const ICON_BUG = iconBug;
+/** The menu of a page that keeps its project itself. */
+export const ICON_BOOK = iconBook;
+export const ICON_SAVE = iconDeviceFloppy;
+export const ICON_FILE_EXPORT = iconFileExport;
+export const ICON_LICENSE = iconLicense;
+export const ICON_PRIVACY = iconShieldLock;
 export const ICON_CAMERA = iconCamera;
 export const ICON_VIDEO = iconVideo;
 export const ICON_RULER = iconRulerMeasure;

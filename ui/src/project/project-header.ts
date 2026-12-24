@@ -1,7 +1,8 @@
 import { StoredCopy } from '../start/stored-copy';
-import { ICON_ALERT_TRIANGLE, ICON_CHECK, ICON_CHEVRON_DOWN, ICON_DOWNLOAD, ICON_HOME } from '../ui/icons';
+import { ICON_ALERT_TRIANGLE, ICON_CHECK, ICON_CHEVRON_DOWN } from '../ui/icons';
 import { MENU_ROW_CLASS } from '../ui/menu-styles';
 import type { KeepingState } from './kept-project';
+import type { ProjectMenu, ProjectMenuRow } from './project-menu';
 
 /** Something that waits for the user, with what they can do about it. */
 export interface OpenIssue {
@@ -9,11 +10,6 @@ export interface OpenIssue {
   path: string | null;
   text: string;
   action: { label: string; run(): void } | null;
-}
-
-export interface ProjectHeaderActions {
-  onDownload(): void;
-  onLeave(): void;
 }
 
 const PANEL =
@@ -27,7 +23,8 @@ const SAVING_SHOWS_MS = 600;
 
 /**
  * The project in the top bar of a page that keeps it itself: its name, and
- * whether it is stored. Both open what there is to say and do about that.
+ * whether it is stored. Both open what there is to say and do about that, and
+ * the {@link ProjectMenu}.
  */
 export class ProjectHeader {
   readonly element: HTMLDivElement;
@@ -39,7 +36,7 @@ export class ProjectHeader {
   private savingSince: number | null = null;
   private savingTimer = 0;
 
-  constructor(name: string, private readonly actions: ProjectHeaderActions) {
+  constructor(name: string, private readonly menu: Pick<ProjectMenu, 'rows'>) {
     this.element = document.createElement('div');
     this.element.className = 'relative shrink-0 mr-1';
     this.element.innerHTML = `
@@ -143,11 +140,10 @@ export class ProjectHeader {
       line.title = title;
       parts.push(line);
     }
-    parts.push(...this.issues.map((issue) => this.issueRow(issue)), this.rule());
-    if (state!.place.kind !== 'folder') {
-      parts.push(this.row(ICON_DOWNLOAD, 'Download as ZIP', this.actions.onDownload));
+    parts.push(...this.issues.map((issue) => this.issueRow(issue)));
+    for (const group of this.menu.rows(state!)) {
+      parts.push(this.rule(), ...group.map((row) => this.row(row)));
     }
-    parts.push(this.row(ICON_HOME, 'All projects', this.actions.onLeave));
     this.panel.replaceChildren(...parts);
   }
 
@@ -199,11 +195,12 @@ export class ProjectHeader {
     return rule;
   }
 
-  private row(icon: string, label: string, run: () => void): HTMLButtonElement {
+  private row({ icon, label, keys, run }: ProjectMenuRow): HTMLButtonElement {
     const row = document.createElement('button');
     row.type = 'button';
     row.className = MENU_ROW_CLASS;
-    row.innerHTML = `<span class="${ROW_ICON}">${icon}</span><span>${label}</span>`;
+    row.innerHTML = `<span class="${ROW_ICON}">${icon}</span><span class="grow">${label}</span>`
+      + (keys ? `<kbd class="font-sans text-xs text-base-content/50 pointer-coarse:hidden">${keys}</kbd>` : '');
     row.addEventListener('click', () => {
       this.toggle(false);
       run();

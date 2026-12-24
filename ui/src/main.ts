@@ -159,6 +159,7 @@ import { applyPackagePreferences, packageSettings } from './ui/settings/package-
 import { agentSettings, applyAgentPreferences, rememberEffort, rememberModel } from './ui/settings/agent-settings';
 import { HttpChatClient } from './ui/chat/chat-client';
 import type { ChatPanel } from './ui/chat/chat-panel';
+import { DesktopAgentPanel } from './ui/desktop-agent-panel';
 import { viewportCaptureSize } from './ui/chat/markup';
 import { isChatComposer } from './editable-target';
 import { HttpHubClient, HttpPackagesClient, HttpPublishClient, ProjectUiStateClient, recompute, fetchMeshes } from './api';
@@ -178,8 +179,8 @@ import { sceneUnit } from './units/scene-unit';
 import { describeMateFailure } from './ui/mate-failure-text';
 import { sceneDocument } from './units/scene-document';
 import type { LengthUnit } from './units/units';
-import { keptProject } from './project/kept-project';
-import { canCaptureDesktopWindow, captureDesktopWindow, deliverFile, desktop, installDesktopMenu } from './desktop';
+import { keptPage, keptProject } from './project/kept-project';
+import { canCaptureDesktopWindow, captureDesktopWindow, deliverFile, desktop, installDesktopMenu, type DesktopMenuHandlers } from './desktop';
 import { BugReportClipboard, BugReportPanel } from './ui/bug-report/bug-report-panel';
 import { BugReportEnvironment } from './ui/bug-report/bug-report';
 import { ConfigurationExport } from './ui/export-configurations';
@@ -1356,6 +1357,7 @@ const projectUi = kept && import('./project/project-ui').then(({ ProjectUi }) =>
   mount: (header) => topBar.mountProject(header),
   settleClash: (clash, keep) => editorSurface?.settleClash(clash, keep),
   toast: (message) => showToast(message),
+  menu: { commands: menuCommands, page: keptPage()!, openExternal: (url) => void ExternalLinks.open(url) },
 }));
 void getEngineInfo().then((engine) => {
   if (engine?.version) {
@@ -1571,8 +1573,9 @@ const panelRail = new PanelRail(container, {
   isHubOpen: () => hubPanel.isOpen(),
   isHubAvailable: hasHub,
   onToggleAgent: () => toggleAgentPanel(),
-  isAgentOpen: () => agentPanel?.isOpen() === true,
-  isAgentAvailable: () => agentAvailable,
+  isAgentOpen: () => (facilities.current.agent ? agentPanel : desktopAgentPanel)?.isOpen() === true,
+  // An engine that has none says so, and the button is where the user learns why.
+  isAgentAvailable: () => agentAvailable || !facilities.current.agent,
   onToggleBugReport: () => bugReportPanel.toggle(),
   isBugReportOpen: () => bugReportPanel.isOpen(),
 });
@@ -1581,8 +1584,15 @@ const panelRail = new PanelRail(container, {
 // Claude Code, in the left slot with the editor and the Hub. Its code (and
 // streaming-markdown) is fetched on the first open; the rail button shows
 // once the engine answers for an agent runtime, whether or not a CLI is
-// installed — the panel explains what is missing.
+// installed — the panel explains what is missing. On a page whose engine says
+// that it has no agent, the button opens a panel that says where there is one.
+let desktopAgentPanel: DesktopAgentPanel | null = null;
 function toggleAgentPanel(): void {
+  if (!facilities.current.agent) {
+    desktopAgentPanel ??= new DesktopAgentPanel(container, leftSlot, (url) => void ExternalLinks.open(url), () => panelRail.sync());
+    desktopAgentPanel.toggle();
+    return;
+  }
   if (agentPanel) {
     agentPanel.toggle();
     panelRail.sync();
@@ -1804,12 +1814,14 @@ globalShortcuts.enable();
  * The desktop shell's application menu. It sends intents, never actions — each
  * one lands on exactly the code the equivalent in-page affordance uses, so
  * there is one implementation and the browser build is unaffected (nothing
- * below is installed when `window.fluidcadDesktop` is absent).
+ * below is installed when `window.fluidcadDesktop` is absent, but for a page
+ * that keeps its project itself, which has the same commands in its project's
+ * menu).
  *
  * These also settle the keybindings a browser tab was stealing: Ctrl/Cmd+S no
  * longer offers to save the HTML, and Ctrl+N no longer opens a window.
  */
-installDesktopMenu({
+const menuCommands: DesktopMenuHandlers = {
   save: () => void editorSurface?.saveActive(),
   'save-all': () => void editorSurface?.saveAll(),
   'new-file': () => withEditorSurface((surface) => surface.showQuickOpen(topBar.tabAddAnchor)),
@@ -1820,7 +1832,8 @@ installDesktopMenu({
   'report-bug': () => bugReportPanel.show(),
   import: () => fileImporter.openPicker(),
   export: () => exportDialog.show(sceneExportTarget()),
-});
+};
+installDesktopMenu(menuCommands);
 
 /** An export of `shapeIds` in the scene on screen — see {@link ExportDialog.shapesTarget}. */
 function shapesExportTarget(shapeIds: ShapeSelection): ExportTarget {

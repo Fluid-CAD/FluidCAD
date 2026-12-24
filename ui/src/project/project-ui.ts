@@ -2,6 +2,7 @@ import type { Clash } from '../editor/drafts';
 import { ConflictDialog } from './conflict-dialog';
 import type { KeepingState, KeptProject, UnsavedFile } from './kept-project';
 import { ProjectHeader, type OpenIssue } from './project-header';
+import { ProjectMenu, type ProjectMenuOptions } from './project-menu';
 import { ProjectNotice, type Notice } from './project-notice';
 
 export interface ProjectUiOptions {
@@ -12,6 +13,8 @@ export interface ProjectUiOptions {
   /** Tells the editor which text stays of a file that changed under an unsaved one. */
   settleClash(clash: Clash, keep: 'mine' | 'theirs'): void;
   toast(message: string): void;
+  /** What of its own the page puts in the project's menu. */
+  menu: Omit<ProjectMenuOptions, 'download' | 'leave'>;
 }
 
 /** What a file could not be stored for often passes within seconds, by the next try. */
@@ -32,10 +35,9 @@ export class ProjectUi {
 
   constructor(private readonly options: ProjectUiOptions) {
     this.project = options.project;
-    this.header = new ProjectHeader(this.project.name, {
-      onDownload: () => void this.download(),
-      onLeave: () => void this.project.leave(),
-    });
+    const menu = new ProjectMenu({ ...options.menu, download: () => void this.download(), leave: () => void this.project.leave() });
+    menu.listen();
+    this.header = new ProjectHeader(this.project.name, menu);
     options.mount(this.header.element);
     this.notice = new ProjectNotice(options.container);
     this.dialog = new ConflictDialog(options.container);

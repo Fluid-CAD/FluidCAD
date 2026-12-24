@@ -80,14 +80,30 @@ export interface DraftKeeper {
   beforeLeaving(keeper: { isBehind(): boolean; flush(): Promise<void> }): void;
 }
 
+/** What the page around a {@link KeptProject} has that the desktop's own menu offers there. */
+export interface KeptPage {
+  /** Ends the engine, however it is, and starts another over the project as it is. */
+  restartEngine(): Promise<void>;
+  /** The addresses of the pages with the licences of what is in the app, and with what becomes of the user's data. */
+  readonly licences: string;
+  readonly privacy: string;
+}
+
 let kept: KeptProject | null = null;
+let page: KeptPage | null = null;
 
 /** Called once, before the page is loaded. */
-export function setKeptProject(project: KeptProject): void {
+export function setKeptProject(project: KeptProject, around: KeptPage): void {
   kept = project;
+  page = around;
 }
 
 /** Null on the desktop, and wherever else a server has the project. */
 export function keptProject(): KeptProject | null {
   return kept;
+}
+
+/** Null where {@link keptProject} is. */
+export function keptPage(): KeptPage | null {
+  return page;
 }

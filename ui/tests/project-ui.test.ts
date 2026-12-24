@@ -37,6 +37,11 @@ describe('the project in the page', () => {
     ui = new ProjectUi({
       container: document.body, project, mount: (header) => document.body.appendChild(header),
       settleClash: ({ path }, keep) => done.push(`${path} ${keep}`), toast: (message) => toasts.push(message),
+      menu: {
+        commands: Object.fromEntries(['save', 'save-all', 'quick-open', 'import', 'export', 'report-bug'].map((name) => [name, () => { done.push(name); }])),
+        page: { restartEngine: async () => { done.push('restart'); }, licences: '/licences/', privacy: '/privacy/' },
+        openExternal: (url) => { done.push(url); },
+      },
     });
   });
 
@@ -82,6 +87,33 @@ describe('the project in the page', () => {
     const text = panel();
     expect(text).toContain('Saved in the folder “Bench”.');
     expect(text).not.toContain('Download');
+  });
+
+  it('has what the desktop has in its menu, with the keys of what a browser lets a page have', () => {
+    expect(panel()).toMatch(/SaveCtrl\+S.*Save allCtrl\+Alt\+S.*New or open file…Ctrl\+P.*Import STEP….*Export…Ctrl\+E.*Restart engine.*Documentation.*Report a bug.*Licences.*Privacy/s);
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-ref="panel"] button')];
+    ['Import STEP…', 'Restart engine', 'Licences', 'Privacy'].forEach((label) => rows.find((row) => row.textContent!.trim() === label)!.click());
+    expect(done).toEqual(['import', 'restart', '/licences/', '/privacy/']);
+  });
+
+  it('answers its keys, but those the page had already', () => {
+    const press = (init: KeyboardEventInit, on: EventTarget = document.body) => {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, ...init });
+      on.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(press({ key: 's' })).toBe(true);
+    expect(press({ key: 'ß', code: 'KeyS', altKey: true })).toBe(true);
+    expect(press({ key: 'P', code: 'KeyP', shiftKey: true })).toBe(false);
+    expect(press({ key: 'n' })).toBe(false);
+    expect(press({ key: 's', ctrlKey: false })).toBe(false);
+    // The listeners of earlier tests, over windows of their own, are there too.
+    expect(done).toEqual(['save', 'save-all']);
+    const editor = document.createElement('div');
+    document.body.appendChild(editor);
+    editor.addEventListener('keydown', (event) => event.preventDefault());
+    press({ key: 's' }, editor);
+    expect(done).toEqual(['save', 'save-all']);
   });
 
   it('says at once in the header what is not saved, with a notice when it does not pass, and tries again', () => {

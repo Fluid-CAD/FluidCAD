@@ -150,7 +150,7 @@ export async function deliverFile(
   return 'saved';
 }
 
-/** Every command the application menu can send. */
+/** Every command the application menu can send; a page that keeps its project has them in a menu of its own (`ProjectMenu`). */
 export type DesktopMenuHandlers = {
   save?: () => void;
   'save-all'?: () => void;

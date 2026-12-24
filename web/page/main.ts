@@ -201,7 +201,11 @@ class EditorPage {
       this.loading.fail(`FluidCAD failed to start: ${(error as Error).message}`);
       return;
     }
-    setKeptProject(project);
+    setKeptProject(project, {
+      restartEngine: () => this.engine.restart(),
+      licences: new URL('licences/', document.baseURI).href,
+      privacy: new URL('privacy/', EditorPage.startPage()).href,
+    });
     await import('fluidcad-editor');
     this.loading.hide();
   }

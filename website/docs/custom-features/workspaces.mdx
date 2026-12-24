@@ -248,6 +248,8 @@ The page runs in a sandboxed frame with an opaque origin and no network:
 
 A script error or a blocked load is shown as the workspace's error badge.
 
+In the browser version the same page runs under the same limits, and its files are handed to it when it opens. Write their addresses where FluidCAD can see them: in the markup, in a stylesheet, in an `import`, or set on an element by a script (`img.src`, `setAttribute`, `innerHTML`). An own file named in a style a script sets, in a `FontFace`, or in the `scopes` of an import map is not found, and the error badge names it.
+
 ### The stylesheet
 
 `_fluidcad/workspace-kit.css` (`../_fluidcad/workspace-kit.css` from a subfolder of `ui/`) gives text, buttons (`<button class="primary">` for the main one), fields, selects and tables the look of the app. It loads no font and every rule is wrapped in `:where()`, so the page's own rules always win.
@@ -399,6 +401,7 @@ picture.src = url;
 - A file holds at most 8 MB, and a folder at most 64 MB and 2,000 files. A write past a limit is refused (`failed`), and the message says which limit.
 - The page hears `files-changed` with `{ scope, paths }` when files of a folder change on disk by anything but its own writes: another window, a `git pull`, another project using the `user` folder.
 - `data/` is not packed: a package ships no data.
+- In the browser version, the `user` folder is kept by the browser, for every project opened there. Another browser or profile has its own, and clearing the site's data deletes it.
 
 Use `state` for what nobody minds losing, such as a folded section or the last tab: it stays in the app on this computer, and goes with the app's storage. Use files for what the user would miss: saved work, settings they typed, anything to commit or share.
 

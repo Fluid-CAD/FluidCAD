@@ -13,9 +13,9 @@ const DISC = (height: string) => 'import { circle, extrude, part, sketch } from 
   + `export const disc = part("Disc", () => { sketch("xy", () => { circle([0, 0], 40); }); extrude(${height}); });`;
 const ENDLESS = DISC('(() => { let n = 1; while (n > 0) { n = n % 7 + 1; } return n; })()');
 const ENDLESS_RECURSION = DISC('(function again(n) { return again(n + 1) + 1; })(0)');
-/** Each ball is made one with those before it, which takes minutes for all of them. */
+/** Every ball is a statement of its own: many times what the engine gets through before the page says that it is busy. */
 const LONG = 'import { part, sphere } from "fluidcad/core"; '
-  + 'export const long = part("Long", () => { for (let n = 0; n < 400; n++) { sphere(20 + n % 7).translate(n * 3, (n * 7) % 90, (n * 13) % 50); } });';
+  + 'export const long = part("Long", () => { for (let n = 0; n < 4000; n++) { sphere(20 + n % 7).translate(n * 3, (n * 7) % 90, (n * 13) % 50); } });';
 const BUSY = { timeout: 30_000 };
 
 describe(`an engine that is busy for long, in ${BROWSER}`, () => {

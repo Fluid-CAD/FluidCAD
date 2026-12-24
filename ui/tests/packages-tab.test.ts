@@ -301,6 +301,22 @@ describe('Settings → Packages without a library', () => {
     expect(['library-path', 'install-target', 'library-list'].map(hidden)).toEqual([false, false, false]);
   });
 
+  it('says nothing of accounts or a terminal where nobody can sign in', async () => {
+    const state = new PackagesState(new FakePackagesClient(FakePackagesClient.withoutLibrary()));
+    const status = async () => ({ hubUrl: 'https://hub.example.com', reachable: true, signedIn: null, engine: '1.0.0', sdk: 1 });
+    const modal = new SettingsModal(document.body, {
+      savePreference: vi.fn(), resetPreferences: vi.fn(async () => null), applyPreferences: vi.fn(),
+      packages: { state, onLibraryChanged: vi.fn(), hub: { hasAccount: () => false, status, onFindPackages: vi.fn() } },
+    });
+    await state.refresh();
+    modal.show('packages');
+    await settle();
+    const hub = [...document.body.querySelectorAll<HTMLElement>('[aria-label="Settings"]')].at(-1)!.querySelector('[data-ref="hub"]')!;
+    expect(hub.textContent).toContain('https://hub.example.com');
+    expect(hub.textContent).toContain('Packages are found and installed from here.');
+    expect(hub.textContent).not.toMatch(/sign|terminal|FLUIDCAD/i);
+  });
+
   it('leaves out the hub where the engine has none, and the whole tab where there is no library either', async () => {
     for (const library of [true, false]) {
       const state = new PackagesState(new FakePackagesClient(library ? undefined : FakePackagesClient.withoutLibrary()));

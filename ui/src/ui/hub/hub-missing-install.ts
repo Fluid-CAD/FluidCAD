@@ -1,4 +1,5 @@
 import type { HubClient, PackageInstallOutcome, PackageTarget } from '../../api';
+import { HubText } from './hub-text';
 import type { PackageConsentDialog } from '../packages/package-consent-dialog';
 
 /** A pin the project needs and nothing holds, as the banner and the Packages dialog name it. */
@@ -55,7 +56,7 @@ export class HubMissingInstall {
       this.deps.onBusy?.(false);
     }
     if (inspected.ok === false) {
-      this.deps.onError(HubMissingInstall.refusal(inspected.code, inspected.error, pin));
+      this.deps.onError(HubMissingInstall.refusal(inspected.code, inspected.error, pin, hasLibrary));
       return null;
     }
     const inspection = inspected.inspection;
@@ -77,10 +78,12 @@ export class HubMissingInstall {
   }
 
   /** The panel's words for a download that never reached the dialog. */
-  static refusal(code: string | undefined, error: string, pin: MissingPin): string {
+  static refusal(code: string | undefined, error: string, pin: MissingPin, hasLibrary = true): string {
     const label = pin.version ? `${pin.name} ${pin.version}` : pin.name;
     if (code === 'hub-unreachable') {
-      return `Couldn't reach the hub to download ${label}. Check the connection and try again.`;
+      return hasLibrary
+        ? `Couldn't reach the hub to download ${label}. Check the connection and try again.`
+        : `Couldn't reach the hub to download ${label}: ${HubText.SILENT}.`;
     }
     if (code === 'not-found' || code === 'nothing-published') {
       return `${label} isn't on the hub, so it can't be downloaded. ${error}`;

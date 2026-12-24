@@ -29,6 +29,8 @@ export type PackagesTabDeps = {
   hub?: {
     /** Whether the engine has a hub, asked each time the tab shows; absent, it has. */
     isAvailable?(): boolean;
+    /** Whether anyone can sign in to it here; absent, they can. */
+    hasAccount?(): boolean;
     status(): Promise<HubStatus | null>;
     onFindPackages(): void;
   };
@@ -100,6 +102,11 @@ export class PackagesTab implements SettingsTab {
 
   private get hasHub(): boolean {
     return this.deps?.hub !== undefined && this.deps.hub.isAvailable?.() !== false;
+  }
+
+  /** Without one, there is no environment and no terminal to speak of either: it is a browser. */
+  private get hasAccount(): boolean {
+    return this.deps?.hub?.hasAccount?.() ?? true;
   }
 
   mount(root: HTMLElement, ctx: SettingsContext): void {
@@ -301,7 +308,7 @@ export class PackagesTab implements SettingsTab {
       handle.className = 'font-mono';
       handle.textContent = status.signedIn.handle ? `@${status.signedIn.handle}` : 'an unknown handle';
       who.appendChild(handle);
-    } else if (status) {
+    } else if (status && this.hasAccount) {
       who.textContent = 'Not signed in';
     }
     this.hubRow.replaceChildren(url, who);
@@ -316,10 +323,14 @@ export class PackagesTab implements SettingsTab {
       };
       if (status?.signedIn) {
         hint.append('From your credentials for this hub. Sign out from your handle in the Hub panel, or with ', mono('fluidcad logout'), ' in a terminal.');
+      } else if (!this.hasAccount) {
+        hint.append('Packages are found and installed from here.');
       } else {
         hint.append('Sign in from the Hub panel, or with ', mono('fluidcad login'), ' in a terminal. Searching and installing work without it.');
       }
-      hint.append(' The address comes from ', mono('FLUIDCAD_HUB_URL'), ' when it is set.');
+      if (this.hasAccount) {
+        hint.append(' The address comes from ', mono('FLUIDCAD_HUB_URL'), ' when it is set.');
+      }
       if (status && !status.reachable) {
         hint.append(' The hub doesn\'t answer right now.');
       }

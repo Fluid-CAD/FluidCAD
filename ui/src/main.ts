@@ -1170,6 +1170,7 @@ const hubClient = new HttpHubClient();
 /** What this page's engine has: what it lacks is not offered. */
 const facilities = new EngineFacilities();
 const hasHub = () => facilities.current.hub;
+const hasHubAccount = () => hasHub() && facilities.current.account;
 function packagesChanged(options: { fromHubPanel?: boolean } = {}): void {
   void packagesState.refresh();
   void featureCatalog.refresh();
@@ -1265,6 +1266,7 @@ const settingsModal = new SettingsModal(container, {
     onLibraryChanged: () => packagesChanged(),
     hub: {
       isAvailable: hasHub,
+      hasAccount: hasHubAccount,
       status: async () => {
         const answer = await hubClient.status();
         return answer.ok ? answer.status : null;
@@ -1378,7 +1380,7 @@ const publishAction: TopBarAction = {
 const shareButton = topBar.addAction(shareAction);
 let publishShown = false;
 function syncPublish(): void {
-  const publish = packagesState.isPackageProject && hasHub();
+  const publish = packagesState.isPackageProject && hasHubAccount();
   if (publish !== publishShown) {
     publishShown = publish;
     topBar.setAction(shareButton, publish ? publishAction : shareAction);
@@ -1426,12 +1428,14 @@ const hubPanel = new HubPanel({
   installSetting: () => packageSettings.current.installTarget,
   projectOpen,
   hasLibrary,
+  hasAccount: hasHubAccount,
   targetMemory: HubTargetMemories.project(new ProjectUiStateClient()),
   openExternal: (url) => void ExternalLinks.open(url),
   onPackagesChanged: () => packagesChanged({ fromHubPanel: true }),
   slot: leftSlot,
   onOpenChange: () => panelRail.sync(),
 });
+facilities.follow(() => hubPanel.syncAccount());
 
 // The bug report panel, from the bug button at the foot of the rail (and the
 // desktop's Help → Report an Issue): a title, a description, a screenshot of

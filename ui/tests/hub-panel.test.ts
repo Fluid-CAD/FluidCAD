@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HubPanel } from '../src/ui/hub/hub-panel';
+import { HubPanel, type HubPanelDeps } from '../src/ui/hub/hub-panel';
 import { LeftSlot } from '../src/ui/left-slot';
 import { HubMissingInstall } from '../src/ui/hub/hub-missing-install';
 import { ExternalLinks } from '../src/ui/external-links';
@@ -51,7 +51,7 @@ class ManualTimers {
   }
 }
 
-function mount(hub = new FakeHubClient()) {
+function mount(hub = new FakeHubClient(), more: Partial<HubPanelDeps> = {}) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   hub.packages.set('@acme/feature-tests', FakeHubClient.pkg());
@@ -74,6 +74,7 @@ function mount(hub = new FakeHubClient()) {
     slot,
     onOpenChange: (open) => events.push(open ? 'hub open' : 'hub closed'),
     timers,
+    ...more,
   });
   panels.push(panel);
   const width = () => document.documentElement.style.getPropertyValue('--fluidcad-editor-width');
@@ -171,7 +172,34 @@ describe('the Hub panel', () => {
     h.panel.show();
     await settle();
     expect(h.panel.el.querySelector('[data-ref="offline-dot"]')!.classList.contains('hidden')).toBe(false);
-    expect(h.panel.el.querySelector('[data-state="offline"]')).not.toBeNull();
+    expect(words(h.panel.el.querySelector('[data-state="offline"]')!)).toContain('Check the connection and try again. The packages in your library and in this project keep working.');
+  });
+
+  it('says what a page can tell of a hub that gave it nothing, where there is no library', async () => {
+    const hub = new FakeHubClient();
+    hub.searchRefusal = { status: 503, error: "Couldn't reach the hub.", code: 'hub-unreachable' };
+    const h = mount(hub, { hasLibrary: () => false });
+    h.panel.show();
+    await settle();
+    expect(words(h.panel.el.querySelector('[data-state="offline"]')!))
+      .toContain('It doesn’t answer, or doesn’t let this page read its packages. The packages in this project keep working.');
+  });
+
+  it('offers neither a sign-in nor a like where nobody can sign in, and counts the likes', async () => {
+    let hasAccount = true;
+    const h = mount(undefined, { hasAccount: () => hasAccount });
+    expect(h.account()).not.toBeNull();
+    hasAccount = false;
+    h.panel.syncAccount();
+    h.panel.show();
+    await h.panel.openPackage('@acme/feature-tests');
+    expect(h.account()).toBeNull();
+    expect(h.$('[data-ref="like"]')).toBeNull();
+    expect(h.$('[data-ref="byline"]')!.textContent).toMatch(/\d+ likes?$/);
+    expect(h.hub.socialState).not.toHaveBeenCalled();
+    hasAccount = true;
+    h.panel.syncAccount();
+    expect(h.account().nextElementSibling).toBe(h.$('[data-ref="close"]'));
   });
 });
 

@@ -1,4 +1,5 @@
 import type { HubCatalogFeature, HubCatalogModel, HubClient, HubMedia, HubPackage, HubResult, HubVersion, HubVersionSummary, PackagesClient } from '../../api';
+import { engineImages } from '../../engine-transport/engine-images';
 import { FeatureParamTable } from './feature-param-table';
 import { HubIcons, HubImage } from './hub-icons';
 import { HubInstallControl, type HubInstalled, type HubInstallTarget } from './hub-install-control';
@@ -24,6 +25,8 @@ export type HubPackageViewDeps = {
   onInstalled(installed: HubInstalled): void;
   /** The name's `@scope` (the publisher's handle) was clicked: list that publisher's packages. */
   onPublisher?(handle: string): void;
+  /** Whether anyone can sign in here; assumed when absent. Without, the likes are only counted. */
+  hasAccount?(): boolean;
   /** Like pressed while signed out (or the sign-in predates likes): start the panel's sign-in. */
   signIn(): void;
   /** The sign-in predates likes: sign out (revoking its token), then sign in. */
@@ -172,7 +175,9 @@ export class HubPackageView {
       this.loadError = null;
       this.pkg = answer.pkg;
       // Whether you like it is read beside the detail, never before it.
-      this.like.show(name, answer.pkg.counts.likes);
+      if (this.hasAccount()) {
+        this.like.show(name, answer.pkg.counts.likes);
+      }
     }
     const scroll = this.body.scrollTop;
     this.render();
@@ -214,6 +219,10 @@ export class HubPackageView {
     this.install.destroy();
     this.like.destroy();
     this.el.remove();
+  }
+
+  private hasAccount(): boolean {
+    return this.deps.hasAccount?.() ?? true;
   }
 
   // ---------------------------------------------------------------------------
@@ -268,10 +277,15 @@ export class HubPackageView {
     byline.dataset.ref = 'byline';
     byline.className = 'text-hub-xs text-base-content/50';
     const published = latest?.publishedAt ? `published ${HubText.ago(latest.publishedAt, this.now())}` : null;
-    byline.textContent = [published, HubText.plural(pkg.counts.installs, 'install')].filter(Boolean).join(' · ');
+    const likes = this.hasAccount() ? null : HubText.plural(pkg.counts.likes, 'like');
+    byline.textContent = [published, HubText.plural(pkg.counts.installs, 'install'), likes].filter(Boolean).join(' · ');
     titleBlock.append(title, byline);
-    top.append(titleBlock, this.like.el);
-    head.append(top, this.like.notice);
+    top.append(titleBlock);
+    head.append(top);
+    if (this.hasAccount()) {
+      top.append(this.like.el);
+      head.append(this.like.notice);
+    }
 
     if (pkg.description) {
       const description = document.createElement('p');
@@ -393,7 +407,7 @@ export class HubPackageView {
     const figure = document.createElement('figure');
     figure.className = 'relative flex-1 min-w-0 rounded-md overflow-hidden bg-base-200 border border-base-content/[0.06] aspect-[4/3] max-h-40';
     const img = document.createElement('img');
-    img.src = current.url;
+    engineImages.show(img, current.url);
     img.alt = current.caption;
     img.className = 'size-full object-contain';
     figure.appendChild(img);
@@ -416,10 +430,10 @@ export class HubPackageView {
         thumb.className = 'block rounded overflow-hidden bg-base-200 border border-base-content/[0.06] aspect-[4/3] hover:border-primary/50';
         thumb.title = shot.caption || 'Show this screenshot';
         const small = document.createElement('img');
-        small.src = shot.url;
         small.alt = '';
         small.loading = 'lazy';
         small.className = 'size-full object-contain';
+        engineImages.show(small, shot.url);
         thumb.appendChild(small);
         thumb.addEventListener('click', () => {
           this.shown = shot.id;
@@ -929,7 +943,7 @@ export class HubPackageView {
     const text = document.createElement('p');
     text.className = 'text-hub-sm text-base-content/60 leading-snug';
     text.textContent = error.code === 'hub-unreachable'
-      ? 'Check the connection and try again. The packages in your library and in this project keep working.'
+      ? HubText.unreachable(this.deps.target.hasLibrary())
       : error.code === 'not-found' ? 'It may have been removed, or it isn’t published yet.' : error.error;
     const retry = document.createElement('button');
     retry.type = 'button';

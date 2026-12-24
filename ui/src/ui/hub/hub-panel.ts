@@ -20,6 +20,8 @@ export type HubPanelDeps = {
   projectOpen(): boolean;
   /** Whether there is a user library to install into; one is assumed when absent. */
   hasLibrary?(): boolean;
+  /** Whether anyone can sign in to the hub here; assumed when absent. {@link HubPanel.syncAccount} hears of a change. */
+  hasAccount?(): boolean;
   /** Where each project keeps its last install target (H12); absent, the choice lasts while the page is open. */
   targetMemory?: HubTargetMemory;
   /** Open a web page in the user's browser, through the host. */
@@ -64,6 +66,7 @@ export class HubPanel {
   readonly el: HTMLElement;
   readonly state: HubPanelState;
   private readonly offlineDot: HTMLSpanElement;
+  private readonly closeButton: HTMLButtonElement;
   private readonly account: HubAccount;
   private readonly search: HubSearchView;
   private readonly detail: HubPackageView;
@@ -119,6 +122,7 @@ export class HubPanel {
     close.setAttribute('aria-label', 'Close the Hub panel');
     close.appendChild(HubIcons.span(HubIcons.CLOSE, '[&>svg]:size-4'));
     close.addEventListener('click', () => this.close());
+    this.closeButton = close;
     header.append(title, this.offlineDot, spacer, this.account.el, close);
 
     this.search = new HubSearchView({
@@ -135,6 +139,7 @@ export class HubPanel {
       engine: () => this.engine(),
       hubUrl: () => this.status?.hubUrl ?? null,
       projectOpen: () => deps.projectOpen(),
+      hasAccount: () => this.hasAccount(),
       openExternal: (url) => deps.openExternal(url),
       onBack: () => this.showSearch(),
       onPublisher: (handle) => this.showPublisher(handle),
@@ -179,7 +184,9 @@ export class HubPanel {
       this.deps.onOpenChange?.(true);
     }
     void this.refreshStatus();
-    void this.account.resume();
+    if (this.hasAccount()) {
+      void this.account.resume();
+    }
     if (!this.state.started) {
       this.state.search();
     } else if (this.searchStale && this.view === 'search') {
@@ -289,6 +296,19 @@ export class HubPanel {
     this.detail.installTargetChanged();
   }
 
+  /** Whether anyone can sign in here became known: without that nothing offers it. */
+  syncAccount(): void {
+    if (this.hasAccount()) {
+      this.closeButton.before(this.account.el);
+    } else {
+      this.account.el.remove();
+    }
+  }
+
+  private hasAccount(): boolean {
+    return this.deps.hasAccount?.() ?? true;
+  }
+
   /** The library or the project changed elsewhere (an install from the banner, a removal): the marks are read again. */
   packagesChanged(): void {
     if (this.view === 'search') {
@@ -376,7 +396,7 @@ export class HubPanel {
   }
 
   private engine(): HubEngine {
-    return { engine: this.status?.engine ?? null, sdk: this.status?.sdk ?? null };
+    return { engine: this.status?.engine ?? null, sdk: this.status?.sdk ?? null, hasLibrary: this.deps.hasLibrary?.() ?? true };
   }
 
   /** The window changed size: cover the scene below 640 px, or stop covering it. */

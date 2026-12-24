@@ -155,7 +155,7 @@ function meta(project: StartProject, context: ProjectCardContext, onUpgrade: () 
   const when = document.createElement('span');
   when.className = 'text-[11px] leading-[18px] text-base-content/45 truncate';
   when.textContent = openedAgo(project.lastOpenedAt);
-  footer.append(when, engineChip(project, onUpgrade));
+  footer.append(when, engineChip(project, onUpgrade, !context.lacks?.has('engine-comparison')));
 
   body.append(name, where(project, context), ...(project.stored ? [copyLine(project.stored)] : []), footer);
   return body;

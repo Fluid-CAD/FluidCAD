@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EngineDialog } from '../../src/start/engine-dialog';
-import type { EngineOptions, StartProject, UpgradeDiff, UpgradePreview } from '../../src/start/host';
+import type { EngineOptions, HostLack, StartProject, UpgradeDiff, UpgradePreview } from '../../src/start/host';
 
 const lagging: StartProject = {
   path: '/home/you/cad/lantern',
@@ -44,8 +44,9 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function mount(current: string | null = '0.0.42') {
+function mount(current: string | null = '0.0.42', lacks?: ReadonlySet<HostLack>) {
   const host = {
+    lacks,
     engineOptions: vi.fn(async () => options(current)),
     previewUpgrade: vi.fn(async (): Promise<UpgradePreview> => ({ diff })),
     applyPin: vi.fn(async () => ({ ok: true })),
@@ -157,5 +158,17 @@ describe('EngineDialog', () => {
     expect(dialog.isOpen()).toBe(true);
     expect(applied).not.toHaveBeenCalled();
     expect(q('result').textContent).toBe('The pin could not be written.');
+  });
+
+  it('has only what there is where nothing can be compared or fetched, and says so', async () => {
+    const { dialog, host, q, radio } = mount('0.0.44', new Set<HostLack>(['engine-comparison']));
+    await dialog.open(lagging);
+    expect(q('compare').classList.contains('hidden')).toBe(true);
+    expect(q('uncompared').classList.contains('hidden')).toBe(false);
+    expect(q('versions').textContent!.replace(/\s+/g, ' ')).not.toMatch(/Other|installed|ships with the app/);
+    expect(radio('other')).toBeUndefined();
+    q('apply').click();
+    await flush();
+    expect(host.applyPin).toHaveBeenCalledWith('/home/you/cad/lantern', '0.0.45');
   });
 });

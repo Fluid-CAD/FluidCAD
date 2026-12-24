@@ -298,6 +298,31 @@ describe.skipIf(!globalThis.navigator?.locks)('the start screen of the web app',
       expect(tab.went).toHaveLength(1);
     });
 
+    it('offers a newer version, and moves a project there and back only when told to', async () => {
+      const { path } = await tab.create('Lamp');
+      expect([...tab.host.lacks]).toEqual(['engine-comparison', 'packages', 'closing', 'engine-choice']);
+      expect((await tab.projects())[0].upgradeTo).toBeNull();
+
+      const later = new Tab(browser, { versions: new EngineVersions([LATEST, '0.4.0']) });
+      expect([...later.host.lacks]).toEqual(['engine-comparison', 'packages', 'closing']);
+      expect((await later.projects())[0]).toMatchObject({ engine: LATEST, latest: false, upgradeTo: '0.4.0' });
+      await later.host.open(path);
+      expect(later.went).toEqual([`v${LATEST}/?project=${path}`]);
+      expect(await later.host.engineOptions(path)).toEqual({
+        current: LATEST,
+        currentSource: 'pin',
+        latest: '0.4.0',
+        choices: [{ version: '0.4.0', builtin: true, installed: true }, { version: LATEST, builtin: false, installed: true }],
+      });
+      expect(await later.host.applyPin(path, '0.4.0')).toEqual({ ok: true });
+      expect((await later.projects())[0]).toMatchObject({ engine: '0.4.0', latest: true, upgradeTo: null });
+      expect(await later.host.pinnedVersions()).toEqual(['0.4.0']);
+
+      const lock = await WriterLock.request(path);
+      await expect(later.host.applyPin(path, LATEST)).rejects.toMatchObject({ name: 'Refusal', message: '“Lamp” is open in another tab. Close it there first.' });
+      lock.release();
+    });
+
     it('asks the browser to keep the projects once there are any, at most once a week, and says when it did not agree', async () => {
       await tab.host.list();
       expect(browser.asked).toBe(0);

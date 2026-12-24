@@ -276,8 +276,10 @@ export type ProjectDialogs =
 
 /** What a launcher has and another host may not; the page does not offer what is lacking. */
 export type HostLack =
-  /** Other engine versions to compare with and move to. */
+  /** Other engine versions to move to. */
   | 'engine-choice'
+  /** Building a project with two versions to compare them, and versions it would have to fetch first. */
+  | 'engine-comparison'
   | 'packages'
   /** Closing a project that is open elsewhere. */
   | 'closing';

@@ -41,7 +41,7 @@ export function engineChipState(project: StartProject): EngineChipState {
 }
 
 /** The chip for `project`; `onUpgrade` runs when the update chip is pressed. */
-export function engineChip(project: StartProject, onUpgrade: () => void): HTMLElement {
+export function engineChip(project: StartProject, onUpgrade: () => void, canCompare = true): HTMLElement {
   const state = engineChipState(project);
   const chip = document.createElement(state === 'update' ? 'button' : 'span');
   chip.dataset.chip = state;
@@ -74,7 +74,7 @@ export function engineChip(project: StartProject, onUpgrade: () => void): HTMLEl
     case 'update':
       chip.className = `${BASE} badge-warning cursor-pointer hover:bg-warning/10`;
       chip.textContent = `${project.engine} · update`;
-      chip.title = `Engine ${project.upgradeTo} is available. Click to compare and switch.`;
+      chip.title = `Engine ${project.upgradeTo} is available. Click to ${canCompare ? 'compare and switch' : 'switch'}.`;
       (chip as HTMLButtonElement).type = 'button';
       chip.addEventListener('click', (event) => {
         event.stopPropagation();

@@ -10,9 +10,12 @@ import { StorePath } from '../../server/src/project-store/store-path.ts';
 import type { StoreState } from '../../server/src/project-store/store-state.ts';
 import type { DeliveryResult, DesktopFileFilter } from '../../ui/src/desktop';
 import type { Draft, DraftKeeper, KeepingState, KeptProject } from '../../ui/src/project/kept-project';
+import { PROJECT_CONFIG_FILENAME } from '../../server/src/project-config.ts';
 import { Persistence } from '../start/persistence.ts';
+import { readConfigFile } from '../start/project-config-file.ts';
 import { saveFile } from '../start/save-file.ts';
 import { START_CHANNEL } from '../start/start-channel.ts';
+import { Words } from '../start/words.ts';
 import { DownloadReminder } from './download-reminder.ts';
 import { FileDelivery } from './file-delivery.ts';
 import { KeepingWords } from './keeping-words.ts';
@@ -193,6 +196,36 @@ export class ProjectSession implements KeptProject {
       new Promise((resolve) => setTimeout(resolve, LEAVE_PATIENCE_MS)),
     ]);
   }
+
+  /** The version of the app the project is pinned to, null without a pin. */
+  async pin(): Promise<string | null> {
+    return (await readConfigFile(this.readFile)).engine;
+  }
+
+  /** Has the project pinned to `version`, for the caller to leave for that then. Rejects, with everything as it was, when that cannot be stored. */
+  async moveTo(version: string): Promise<void> {
+    const before = await this.readFile(PROJECT_CONFIG_FILENAME);
+    const moved = (await readConfigFile(this.readFile)).pinnedTo(version);
+    if (moved === null) {
+      throw Words.brokenConfig(this.name);
+    }
+    const path = `${this.mirror.root}/${PROJECT_CONFIG_FILENAME}`;
+    this.files.write(path, moved);
+    await this.beforeLeaving();
+    if (!this.isStored(PROJECT_CONFIG_FILENAME, new TextDecoder().decode(moved))) {
+      if (before === null) {
+        this.files.removeFile(path);
+      } else {
+        this.files.write(path, before);
+      }
+      throw Words.notMoved(this.name);
+    }
+  }
+
+  private readonly readFile = async (path: string): Promise<Uint8Array | null> => {
+    const absPath = `${this.mirror.root}/${path}`;
+    return this.files.stat(absPath)?.kind === 'file' ? this.files.readBytes(absPath) : null;
+  };
 
   deliver(file: Blob, name: string, filters: DesktopFileFilter[]): Promise<DeliveryResult> {
     return FileDelivery.deliver(file, name, filters);

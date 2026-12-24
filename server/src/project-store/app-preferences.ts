@@ -18,6 +18,8 @@ export interface AppPreferenceValues {
   'download-reminded-at': number;
   /** The version each project was last seen pinned to, by its id. */
   'project-pins': Record<string, string>;
+  /** What the user said to a newer version, by the project's id: `declined` is the newest they kept their own over, `muted` that they want to hear of none. */
+  'upgrade-choices': Record<string, { declined?: string; muted?: boolean }>;
 }
 
 /** One preference as it is kept. */

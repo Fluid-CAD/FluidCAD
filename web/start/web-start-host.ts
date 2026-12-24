@@ -10,8 +10,10 @@ import { WriterLock } from '../../server/src/project-store/writer-lock.ts';
 import {
   START_SCREEN_PROTOCOL,
   type ActionResult,
+  type ApplyPinResult,
   type Appearance,
   type HelloReply,
+  type EngineOptions,
   type HostLack,
   type OpeningStatus,
   type ProjectDialogs,
@@ -30,6 +32,7 @@ import { Persistence } from './persistence.ts';
 import { readConfigFile, scaffold, type ProjectConfigFile } from './project-config-file.ts';
 import { ProjectFolder } from './project-folder.ts';
 import { START_CHANNEL } from './start-channel.ts';
+import { UpgradeOffers } from './upgrade-offers.ts';
 import { Words } from './words.ts';
 
 /** What the host needs of the browser and its page. */
@@ -72,7 +75,7 @@ const isPins = (value: unknown): value is Record<string, string> => typeof value
  * listed in any case. A project's {@link StartProject.path} is its id.
  */
 export class WebStartHost implements StartScreenHost {
-  readonly lacks: ReadonlySet<HostLack> = new Set<HostLack>(['engine-choice', 'packages', 'closing']);
+  readonly lacks: ReadonlySet<HostLack>;
   readonly dialogs: ProjectDialogs;
   readonly projectFiles: ProjectFileOpener = { accept: `${ProjectArchive.EXTENSION},application/zip`, open: (file) => this.openFile(file) };
   readonly storage: ProjectStorage = {
@@ -100,6 +103,7 @@ export class WebStartHost implements StartScreenHost {
 
   constructor(private readonly parts: WebStartParts) {
     this.stored = parts.stored instanceof StoredProjects ? parts.stored : null;
+    this.lacks = new Set<HostLack>(['engine-comparison', 'packages', 'closing', ...(parts.versions.all.length > 1 ? [] : ['engine-choice' as const])]);
     this.persistence = new Persistence(parts.persistence, parts.preferences);
     this.dialogs = parts.folders
       ? { kind: 'native', open: () => this.pickAndOpen(), create: () => this.createInFolder() }
@@ -171,20 +175,27 @@ export class WebStartHost implements StartScreenHost {
     return { ok: false, error: 'Close the tab the project is open in.' };
   }
 
-  engineOptions(): Promise<never> {
-    return this.lacking();
+  async engineOptions(id: string): Promise<EngineOptions> {
+    const { versions } = this.parts;
+    const project = await this.openable(id);
+    const { engine } = await this.worded(project.name, () => readConfigFile((path) => project.read(path)));
+    return {
+      current: engine,
+      currentSource: engine === null ? null : 'pin',
+      latest: versions.latest,
+      choices: versions.all.map((version) => ({ version, builtin: version === versions.latest, installed: true })),
+    };
   }
 
-  previewUpgrade(): Promise<never> {
-    return this.lacking();
+  async previewUpgrade(): Promise<never> {
+    throw new Refusal('Engine versions are compared in the desktop app.');
   }
 
-  applyPin(): Promise<never> {
-    return this.lacking();
-  }
-
-  private async lacking(): Promise<never> {
-    throw new Refusal('Engine versions are compared and changed in the desktop app.');
+  async applyPin(id: string, version: string): Promise<ApplyPinResult> {
+    const project = await this.openable(id);
+    await this.worded(project.name, async () => this.moveTo(project, await readConfigFile((path) => project.read(path)), version));
+    this.changed();
+    return { ok: true };
   }
 
   async list(): Promise<StartProjectList> {
@@ -207,8 +218,7 @@ export class WebStartHost implements StartScreenHost {
 
   /** The versions the projects here are on, of which a copy is to stay. A folder the browser asks about first is as it was last seen. */
   async pinnedVersions(): Promise<string[]> {
-    const { preferences } = this.parts;
-    const seen = await preferences.get('project-pins', isPins) ?? {};
+    const seen = await this.seenPins();
     const pins: Record<string, string> = {};
     for (const { path, engine, folder } of (await this.list()).projects) {
       const pin = folder === 'locked' ? seen[path] : engine;
@@ -216,8 +226,12 @@ export class WebStartHost implements StartScreenHost {
         pins[path] = pin;
       }
     }
-    await preferences.set('project-pins', pins);
+    await this.parts.preferences.set('project-pins', pins);
     return [...new Set(Object.values(pins))];
+  }
+
+  private async seenPins(): Promise<Record<string, string>> {
+    return await this.parts.preferences.get('project-pins', isPins) ?? {};
   }
 
   private pictureOf(record: ThumbnailRecord | undefined): string | null {
@@ -266,7 +280,7 @@ export class WebStartHost implements StartScreenHost {
       engine,
       engineSource: engine === null ? null : 'pin',
       latest: engine === this.parts.versions.latest,
-      upgradeTo: null,
+      upgradeTo: this.parts.versions.upgradeFor(engine),
       lastOpenedAt: new Date(openedAt).toISOString(),
       open: isOpen,
       thumbnail: null,
@@ -275,48 +289,73 @@ export class WebStartHost implements StartScreenHost {
   }
 
   async open(id: string): Promise<void> {
-    const picked = (await this.parts.folders?.list() ?? []).find((record) => record.id === id);
-    if (picked) {
-      await this.openPicked(picked);
-      return;
-    }
-    const record = (await this.stored?.list() ?? []).find((candidate) => candidate.id === id);
-    if (!record) {
-      this.changed();
-      throw new Refusal('That project is no longer in this browser. It was deleted in another tab.');
-    }
-    await this.openIn(record.name, {
-      ...record,
-      read: (path) => this.stored.readFile(id, path),
-      files: () => this.stored.listTop(id),
-      write: (path, bytes) => this.stored.writeFile(id, path, bytes),
-    });
+    const picked = await this.pickedRecord(id);
+    await (picked ? this.openPicked(picked) : this.openIn(await this.storedOpenable(id)));
   }
 
-  private async openPicked({ id, name, handle }: PickedFolderRecord): Promise<void> {
-    const folder = new ProjectFolder(handle);
-    const isAllowed = await this.worded(name, async () => (await PickedFolders.askPermission(handle)) === 'granted');
-    if (!isAllowed) {
-      throw new Refusal(`“${name}” stays closed until you allow this page to use its folder. Open it again to be asked once more.`);
-    }
-    if (!await this.worded(name, () => folder.isThere())) {
+  private async openPicked(record: PickedFolderRecord): Promise<void> {
+    const { id, name, handle } = record;
+    await this.allow(record);
+    if (!await this.worded(name, () => new ProjectFolder(handle).isThere())) {
       if (await this.ask(Words.folderGone(name))) {
         await this.forget(id);
       }
       this.changed();
       return;
     }
-    await this.openIn(name, {
+    await this.openIn(WebStartHost.pickedOpenable(record));
+  }
+
+  /** The project with this id, wherever it is; a browser that has to ask the user for its folder does so now. */
+  private async openable(id: string): Promise<Openable> {
+    const picked = await this.pickedRecord(id);
+    if (!picked) {
+      return this.storedOpenable(id);
+    }
+    await this.allow(picked);
+    return WebStartHost.pickedOpenable(picked);
+  }
+
+  private async pickedRecord(id: string): Promise<PickedFolderRecord | undefined> {
+    return (await this.parts.folders?.list() ?? []).find((record) => record.id === id);
+  }
+
+  private async allow({ name, handle }: PickedFolderRecord): Promise<void> {
+    const isAllowed = await this.worded(name, async () => (await PickedFolders.askPermission(handle)) === 'granted');
+    if (!isAllowed) {
+      throw new Refusal(`“${name}” stays closed until you allow this page to use its folder. Open it again to be asked once more.`);
+    }
+  }
+
+  private static pickedOpenable({ id, name, handle }: PickedFolderRecord): Openable {
+    const folder = new ProjectFolder(handle);
+    return {
       id,
       name,
       read: (path) => folder.read(path),
       files: () => folder.files(),
       write: (path, bytes) => WriterLock.whileFree(id, () => folder.write(path, bytes)),
-    });
+    };
+  }
+
+  private async storedOpenable(id: string): Promise<Openable> {
+    const record = (await this.stored?.list() ?? []).find((candidate) => candidate.id === id);
+    if (!record) {
+      this.changed();
+      throw new Refusal('That project is no longer in this browser. It was deleted in another tab.');
+    }
+    return {
+      id,
+      name: record.name,
+      read: (path) => this.stored.readFile(id, path),
+      files: () => this.stored.listTop(id),
+      write: (path, bytes) => this.stored.writeFile(id, path, bytes),
+    };
   }
 
   /** Goes to the editor of the version the project is pinned to, pinning one that has no pin as every launcher does. */
-  private async openIn(name: string, project: Openable): Promise<void> {
+  private async openIn(project: Openable): Promise<void> {
+    const { name } = project;
     const version = await this.worded(name, async () => {
       const config = await readConfigFile((path) => project.read(path));
       const { versions } = this.parts;
@@ -328,20 +367,25 @@ export class WebStartHost implements StartScreenHost {
         if (!await this.ask(Words.moveEngine(name, config.engine, route.version))) {
           return null;
         }
-        const moved = config.pinnedTo(route.version);
-        if (moved === null) {
-          throw Words.brokenConfig(name);
-        }
-        await project.write(PROJECT_CONFIG_FILENAME, moved);
+        await this.moveTo(project, config, route.version);
       } else if (config.engine === null) {
         await this.pin(project, config, route.version);
       }
       return route.version;
     });
     if (version !== null) {
+      await this.parts.preferences.set('project-pins', { ...await this.seenPins(), [project.id]: version });
       this.show(name, { step: 'starting', version, source: 'builtin' });
       this.parts.go(EngineVersions.addressOf(version, project.id));
     }
+  }
+
+  private async moveTo(project: Openable, config: ProjectConfigFile, version: string): Promise<void> {
+    const moved = config.pinnedTo(version);
+    if (moved === null) {
+      throw Words.brokenConfig(project.name);
+    }
+    await project.write(PROJECT_CONFIG_FILENAME, moved);
   }
 
   /** A folder with no model at its top may be anything, and gets no file of ours. */
@@ -364,7 +408,7 @@ export class WebStartHost implements StartScreenHost {
 
   /** What this browser had of a project beside its files. */
   private async dropWhatWasKeptOf(id: string): Promise<void> {
-    await Promise.all([this.parts.thumbnails.drop(id), this.parts.drafts.dropAll(id)]);
+    await Promise.all([this.parts.thumbnails.drop(id), this.parts.drafts.dropAll(id), new UpgradeOffers(this.parts.preferences).forget(id)]);
   }
 
   /** Open Project, where there is a folder picker. */

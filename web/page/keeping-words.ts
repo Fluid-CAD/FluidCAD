@@ -56,6 +56,21 @@ export class KeepingWords {
     return { title: `“${name}” is open in another tab`, text: 'A project is open in one tab at a time, so that nothing is overwritten. Opening it here closes it there, once that tab has saved what it has.' };
   }
 
+  static moveEngine(name: string, pin: string, version: string): Message & { action: string } {
+    return Words.moveEngine(name, pin, version);
+  }
+
+  static tooNew(name: string, pin: string, latest: string): Message {
+    return { title: `“${name}” needs a newer FluidCAD`, text: Words.tooNew(name, pin, latest).message };
+  }
+
+  static versionsUnknown(name: string, pin: string, own: string): Message {
+    return {
+      title: `“${name}” is pinned to FluidCAD ${pin}`,
+      text: `This page is FluidCAD ${own}, and could not find out whether ${pin} is here too. You may be offline. Nothing in the project was changed.`,
+    };
+  }
+
   static takenOver(name: string, unsaved: string[]): Message {
     return {
       title: `“${name}” is open in another tab now`,

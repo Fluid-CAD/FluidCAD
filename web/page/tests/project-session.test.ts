@@ -26,6 +26,8 @@ class Tab {
   wentToStart = false;
   /** How often the browser was to give something else up. */
   madeRoom = 0;
+  /** The browser's quota once it did. */
+  roomToMake = Infinity;
   project: KnownProject;
   session: ProjectSession;
 
@@ -57,7 +59,7 @@ class Tab {
       preferences: new AppPreferences(new MemoryTable<PreferenceRecord>()),
       makeRoom: async () => {
         this.madeRoom += 1;
-        this.disk.quota = Infinity;
+        this.disk.quota = this.roomToMake;
       },
       goToStart: () => { this.wentToStart = true; },
     });
@@ -248,6 +250,21 @@ describe('a project open in a tab', () => {
     await expect.poll(() => tab.session.state.status, POLL).toBe('failed');
     tab.session.stop();
     expect(tab.session.unsavedPaths).toEqual(['full.js']);
+  });
+
+  it('moves the pin of the project, stored, and leaves it as it was when it cannot be', async () => {
+    tab = await Tab.inBrowser({ 'a.js': 'a', 'fluidcad.json': '{ "engine": "0.3.0", "unit": "in" }' });
+    expect(await tab.session.pin()).toBe('0.3.0');
+    await tab.session.moveTo('0.4.0');
+    const stored = () => Object.entries(tab.disk.outside.tree()).find(([path]) => path.endsWith('fluidcad.json'))![1];
+    expect(JSON.parse(stored())).toEqual({ engine: '0.4.0', unit: 'in' });
+    tab.roomToMake = tab.disk.quota = 0;
+    await expect(tab.session.moveTo('0.5.0')).rejects.toThrow('stays with its version');
+    expect(await tab.session.pin()).toBe('0.4.0');
+    expect(JSON.parse(stored())).toMatchObject({ engine: '0.4.0' });
+    tab.disk.quota = Infinity;
+    tab.write('fluidcad.json', '{ oops');
+    await expect(tab.session.moveTo('0.5.0')).rejects.toThrow('not valid JSON');
   });
 
   it('leaves for the start page once all is stored', async () => {

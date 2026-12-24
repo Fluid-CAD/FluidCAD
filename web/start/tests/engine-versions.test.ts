@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EngineVersions } from '../engine-versions.ts';
 
 describe('the version a project opens with', () => {
@@ -15,6 +15,25 @@ describe('the version a project opens with', () => {
     expect(versions.route('0.4.0')).toEqual({ kind: 'move', version: '0.4.1' });
     expect(versions.route('0.10.1')).toEqual({ kind: 'too-new' });
     expect(versions.route('newest')).toEqual({ kind: 'move', version: '0.10.0' });
+  });
+
+  it('has a newer one to move to unless it is the newest, or not a version at all', () => {
+    expect(versions.upgradeFor('0.4.1')).toBe('0.10.0');
+    expect(versions.upgradeFor('0.0.41')).toBe('0.10.0');
+    expect(['0.10.0', '0.11.0', 'newest', null].map((pin) => versions.upgradeFor(pin))).toEqual([null, null, null, null]);
+    expect(versions.all).toEqual(['0.10.0', '0.4.1', '0.3.0']);
+  });
+
+  it('is among those the site says it has, if that can be read', async () => {
+    const at = (answer: () => Response) => {
+      vi.stubGlobal('fetch', async () => answer());
+      return EngineVersions.at('https://app.example.com/');
+    };
+    expect((await at(() => Response.json({ versions: ['0.4.1', 'x', 3, '0.3.0'], more: 1 })))!.all).toEqual(['0.4.1', '0.3.0']);
+    expect(await at(() => Response.json({ versions: [] }))).toBeNull();
+    expect(await at(() => new Response('<html>'))).toBeNull();
+    expect(await at(() => { throw new TypeError('Failed to fetch'); })).toBeNull();
+    vi.unstubAllGlobals();
   });
 
   it('has an address of its own', () => {

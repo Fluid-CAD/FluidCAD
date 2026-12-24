@@ -10,12 +10,14 @@ import { setKeptProject, type KeptProject } from '../../ui/src/project/kept-proj
 import { PageMessage } from '../../ui/src/project/page-message';
 import { LoadingOverlay } from '../../ui/src/ui/loading-overlay';
 import { EarlyTheme } from '../start/early-theme.ts';
+import { EngineVersions } from '../start/engine-versions.ts';
 import { OfflineCopy } from '../start/offline-copy.ts';
 import { EngineNotice } from './engine-notice.ts';
 import { KeepingWords } from './keeping-words.ts';
 import { KnownProjects, type KnownProject } from './known-project.ts';
 import type { ProjectMirror } from './project-mirror.ts';
 import { ProjectSession } from './project-session.ts';
+import { ProjectVersion } from './project-version.ts';
 import { UnkeptProject } from './unkept-project.ts';
 import { WebEngine } from './web-engine.ts';
 
@@ -108,12 +110,13 @@ class EditorPage {
 
   private async openProject(project: KnownProject): Promise<void> {
     this.loading.show(`Opening ${project.name}…`);
+    const preferences = new AppPreferences();
     const session = new ProjectSession({
       project,
       files: browserFiles,
       drafts: new ProjectDrafts(),
       thumbnails: new ProjectThumbnails(),
-      preferences: new AppPreferences(),
+      preferences,
       makeRoom: () => this.offline.makeRoom(),
       goToStart: EditorPage.goToStart,
     });
@@ -128,8 +131,44 @@ class EditorPage {
       });
       return;
     }
-    if (isMine) {
+    if (!isMine) {
+      return;
+    }
+    const version = new ProjectVersion({ session, own: EngineVersions.versionOf(EditorPage.folder()), root: EditorPage.startPage(), preferences });
+    if (await this.isOfThisVersion(session.name, version)) {
       await this.run(session);
+      version.watch(this.container, (address) => location.assign(address));
+    }
+  }
+
+  /** Whether the project is to be open here. If not, the page leaves for where it is, or says why that is nowhere. */
+  private async isOfThisVersion(name: string, version: ProjectVersion): Promise<boolean> {
+    const answer = await version.answer();
+    switch (answer.kind) {
+      case 'here':
+        return true;
+      case 'elsewhere':
+        location.replace(answer.address);
+        return false;
+      case 'move': {
+        const { action, ...question } = KeepingWords.moveEngine(name, answer.pin, answer.version);
+        const ask = (detail?: string) => this.say({
+          ...question,
+          detail,
+          actions: [{ label: action, run: () => version.moveTo(answer.version).then((address) => location.replace(address), (error: Error) => ask(error.message)) }, this.toStart],
+        });
+        ask();
+        return false;
+      }
+      case 'too-new':
+        this.say({ ...KeepingWords.tooNew(name, answer.pin, answer.latest), actions: [this.toStart] });
+        return false;
+      case 'unknown':
+        this.say({
+          ...KeepingWords.versionsUnknown(name, answer.pin, EngineVersions.versionOf(EditorPage.folder())),
+          actions: [{ label: 'Try again', run: () => location.reload() }, this.toStart],
+        });
+        return false;
     }
   }
 

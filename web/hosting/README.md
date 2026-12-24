@@ -1,7 +1,8 @@
 # Hosting the browser version
 
-How https://web.fluidcad.io is served, and how to release to it. Nothing here
-runs by itself: every upload needs `--upload` and your own Cloudflare login.
+How https://web.fluidcad.io is served, and how to release to it. Publishing a
+GitHub release does it by itself; from your machine every upload needs
+`--upload` and your own Cloudflare login.
 
 ## What is where
 
@@ -89,6 +90,17 @@ match this hostname, and no Access policy in front of it.
 The hub has to let this site read it first (`BROWSER_APP_ORIGINS`), or the
 package dialog says it cannot reach the hub.
 
+**Publishing a GitHub release**, a pre-release too, releases its version here
+(`.github/workflows/publish-web.yml`) and then checks the site. A draft does
+nothing. If it fails, Re-run jobs. It needs two secrets of the repository:
+`CLOUDFLARE_WEB_API_TOKEN`, an API token of this account with *Cloudflare
+Pages: Edit* and *Workers R2 Storage: Edit*, and `CLOUDFLARE_ACCOUNT_ID`.
+
+The same workflow by hand, on the tag (Actions > Publish Web > Run workflow),
+is a dry run unless "upload" is ticked.
+
+From your machine:
+
 1. Check out the tag, with nothing changed: `git switch --detach v0.4.0`, then
    `npm ci`, and `npm ci` in `web/hosting`.
 2. `npm run publish:web`. It builds the site, uploads nothing and needs no
@@ -106,11 +118,6 @@ nobody sees anything new. Cut off anywhere, the site is as it was: run it again.
 **A released version is for good.** The script refuses to put another build of
 it in its place, and refuses to release from a commit that is not the
 version's tag. `--untagged` lifts the second, never the first.
-
-From GitHub: Actions > Publish Web > Run workflow, on the tag. It needs two
-secrets that do not exist yet: `CLOUDFLARE_WEB_API_TOKEN`, an API token of this
-account with *Cloudflare Pages: Edit* and *Workers R2 Storage: Edit*, and
-`CLOUDFLARE_ACCOUNT_ID`. It never runs by itself.
 
 ## Going back
 

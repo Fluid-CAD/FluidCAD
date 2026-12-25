@@ -357,3 +357,166 @@ describe('the workspaces\' buttons', () => {
     expect(tip.classList.contains('tooltip-open')).toBe(false);
   });
 });
+
+// The comfortable density's labels: a finger
+// has no tooltip to read an icon by, so each docked button says its name
+// under its icon. Written into the markup always and shown by the
+// `comfortable:` variant alone, so under the compact density the button is
+// the icon it always was.
+describe('the rail buttons\' labels', () => {
+  const label = (button: HTMLElement) => button.querySelector<HTMLElement>('[data-ref="rail-label"]')!;
+
+  it('names every docked button in a word, shown under the comfortable density only', () => {
+    const h = mount({
+      onToggleGlobalParams: () => {}, isGlobalParamsOpen: () => false,
+      onToggleHub: () => {}, isHubOpen: () => false,
+      onToggleAgent: () => {}, isAgentOpen: () => false,
+      onToggleBugReport: () => {}, isBugReportOpen: () => false,
+    });
+    const names = Object.fromEntries(h.buttons().map(b => [b.getAttribute('aria-label'), label(b).textContent]));
+    expect(names).toEqual({
+      'Feature tree': 'Tree',
+      'Code editor': 'Code',
+      'Global Parameters': 'Params',
+      'FluidCAD Hub': 'Hub',
+      'Agent': 'Agent',
+      'Report a bug': 'Bug',
+    });
+    for (const button of h.buttons()) {
+      const classes = label(button).className.split(' ');
+      // Hidden unless the density is comfortable: the only class that shows it is the variant's.
+      expect(classes).toContain('hidden');
+      expect(classes).toContain('comfortable:block');
+      expect(classes.filter(name => /^(block|inline|flex)/.test(name))).toEqual([]);
+      // And what makes room for it on the button is the variant's too.
+      const sized = button.className.split(' ').filter(name => /flex-col|gap-|size-\[18px\]/.test(name));
+      expect(sized.length).toBeGreaterThan(0);
+      expect(sized.filter(name => !name.startsWith('comfortable:'))).toEqual([]);
+    }
+  });
+
+  it('keeps the whole name as the accessible name and the tooltip', () => {
+    const h = mount();
+    const tree = h.button('Feature tree');
+    expect(tree.parentElement!.dataset.tip).toBe('Feature tree');
+    expect(label(tree).textContent).toBe('Tree');
+  });
+
+  it('follows the tree button\'s name: the assembly\'s column is "Parts"', () => {
+    let name = 'Feature tree';
+    const h = mount({ treeLabel: () => name });
+    name = 'Parts';
+    h.rail.sync();
+    expect(label(h.button('Parts')).textContent).toBe('Parts');
+  });
+
+  it('shows none on the floating circles, whatever the density', () => {
+    stubFloatQuery(true);
+    const h = mount();
+    for (const button of h.buttons()) {
+      expect(label(button).className).toBe('hidden');
+      expect(button.className).not.toContain('comfortable:flex-col');
+    }
+  });
+
+  it('labels a workspace\'s button with its short name, or its own name cut to fit', () => {
+    const h = mount();
+    const base = { isOpen: () => false, blocked: () => null, toggle: () => {} };
+    h.rail.addWorkspace({ ...base, id: 'a', label: 'Drawing (from acme-drawings)', shortLabel: 'Drawing', icon: '<svg></svg>' });
+    h.rail.addWorkspace({ ...base, id: 'b', label: 'Bill of materials', icon: '<svg></svg>' });
+    const a = h.container.querySelector<HTMLElement>('[data-workspace="a"]')!;
+    const b = h.container.querySelector<HTMLElement>('[data-workspace="b"]')!;
+    expect(label(a).textContent).toBe('Drawing');
+    expect(label(b).textContent).toBe('Bill of materials');
+    expect(label(b).className.split(' ')).toEqual(expect.arrayContaining(['hidden', 'comfortable:block', 'truncate']));
+    expect(a.getAttribute('aria-label')).toBe('Drawing (from acme-drawings)');
+  });
+});
+
+describe('the History column\'s clearance', () => {
+  it('is published while the column shows, for the bars that would run under it', () => {
+    const h = mount();
+    const clear = () => document.documentElement.style.getPropertyValue('--fluidcad-tree-clear');
+    expect(clear()).toBe('0px');
+    h.button('Feature tree').click();
+    expect(clear()).toBe('244px');
+    h.button('Feature tree').click();
+    expect(clear()).toBe('0px');
+    document.documentElement.style.removeProperty('--fluidcad-tree-clear');
+  });
+
+  it('is as wide as the column the host says is showing: wider with build timings on', () => {
+    let width: number | undefined;
+    const h = mount({ treeWidth: () => width });
+    const clear = () => document.documentElement.style.getPropertyValue('--fluidcad-tree-clear');
+    h.button('Feature tree').click();
+    expect(clear()).toBe('244px');
+    width = 270;
+    h.rail.sync();
+    expect(clear()).toBe('294px');
+    document.documentElement.style.removeProperty('--fluidcad-tree-clear');
+  });
+});
+
+// Which surfaces are open is kept apart for each layout class, so a tablet
+// turned on its side finds each way up as it was left.
+describe('the rail across layout classes', () => {
+  function surfaces() {
+    const open = { tree: true, editor: false, hub: false, agent: false };
+    // The left slot holds one surface at a time: opening one closes the others.
+    const slot = (name: 'editor' | 'hub' | 'agent') => () => {
+      const next = !open[name];
+      open.editor = open.hub = open.agent = false;
+      open[name] = next;
+    };
+    const h = mount({
+      onToggleTree: () => { open.tree = !open.tree; },
+      isTreeVisible: () => open.tree,
+      onToggleEditor: slot('editor'), isEditorOpen: () => open.editor,
+      onToggleHub: slot('hub'), isHubOpen: () => open.hub,
+      onToggleAgent: slot('agent'), isAgentOpen: () => open.agent,
+    });
+    return { ...h, open };
+  }
+
+  it('moves nothing the first time the window enters a class', () => {
+    const h = surfaces();
+    h.open.editor = true;
+    h.rail.followLayout('medium', 'wide');
+    expect(h.open).toEqual({ tree: true, editor: true, hub: false, agent: false });
+  });
+
+  it('gives each class back what it had open when it was left', () => {
+    const h = surfaces();
+    // On its side: the tree and the code pane.
+    h.open.editor = true;
+    h.rail.followLayout('medium', 'wide');
+    // Upright, the user closes the pane and the tree and opens the Hub.
+    h.open.editor = false;
+    h.open.tree = false;
+    h.open.hub = true;
+    h.rail.followLayout('wide', 'medium');
+    expect(h.open).toEqual({ tree: true, editor: true, hub: false, agent: false });
+    h.rail.followLayout('medium', 'wide');
+    expect(h.open).toEqual({ tree: false, editor: false, hub: true, agent: false });
+    // And again: neither way up has shuffled the other.
+    h.rail.followLayout('wide', 'medium');
+    expect(h.open).toEqual({ tree: true, editor: true, hub: false, agent: false });
+  });
+
+  it('repaints the latches for what it restored', () => {
+    const h = surfaces();
+    h.rail.followLayout('medium', 'wide');
+    h.open.tree = false;
+    h.rail.followLayout('wide', 'medium');
+    expect(h.button('Feature tree').getAttribute('aria-pressed')).toBe('true');
+    h.rail.followLayout('medium', 'wide');
+    expect(h.button('Feature tree').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('leaves a surface this host does not have out of it', () => {
+    const h = mount();
+    expect(() => h.rail.followLayout('medium', 'wide')).not.toThrow();
+    expect(() => h.rail.followLayout('wide', 'medium')).not.toThrow();
+  });
+});

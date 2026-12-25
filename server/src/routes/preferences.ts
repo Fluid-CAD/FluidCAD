@@ -6,9 +6,11 @@ import {
   MAX_WORKERS_RANGE,
   MEASURE_LENGTH_UNITS,
   PACKAGE_INSTALL_TARGETS,
+  PEN_MODES,
   PICK_RADIUS_PX_RANGE,
   SNAP_RADIUS_PX_RANGE,
   TIMELINE_SKETCH_CHILDREN,
+  UI_DENSITIES,
   loadPreferences,
   mergeAgentPreferences,
   parseAgentProviders,
@@ -116,6 +118,12 @@ export function createPreferencesRouter(onSaved: (prefs: Preferences) => void, o
         providersBefore = customProviderIds(current);
         if (body.theme && typeof body.theme === 'string') {
           current.theme = body.theme;
+        }
+        if (UI_DENSITIES.includes(body.uiDensity)) {
+          current.uiDensity = body.uiDensity;
+        }
+        if (PEN_MODES.includes(body.penMode)) {
+          current.penMode = body.penMode;
         }
         if (typeof body.showGrid === 'boolean') {
           current.showGrid = body.showGrid;

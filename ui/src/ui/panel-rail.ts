@@ -2,6 +2,10 @@ import { ICON_AGENT, ICON_BUG, ICON_CODE, ICON_LIST_TREE, ICON_SLIDERS } from '.
 import { HubIcons } from './hub/hub-icons';
 import { iconImage } from './object-icons';
 import { ScrollEdgeFade } from './scroll-edge-fade';
+import { PanelLayoutMemory, onLayoutClassChange, type LayoutClass } from './layout-class';
+import { TREE_CLEAR_VARIABLE, treeClearWidth } from './rail-styles';
+import { noteEditorAsked } from '../editor/editor-touch';
+import { holdTooltipOnLongPress } from './touch-tooltips';
 
 /**
  * The gutter the rail owns down the left edge, published so everything to its
@@ -55,9 +59,25 @@ const FLOAT_WORKSPACES =
 /** A button that a press does nothing on now, saying why in its tooltip. */
 const BLOCKED = 'opacity-40';
 
-const BAR_BTN = 'btn btn-ghost btn-square btn-sm text-base-content/60 [&>svg]:size-5';
+/**
+ * What a docked button adds under the comfortable density (ui/density.ts):
+ * its name, in small print under a slightly smaller icon. A finger gets no
+ * tooltip to read an icon by, and the button is 44 px there, which holds
+ * both. Inert under the compact density, where the button is the icon alone
+ * as it always was (the label is in the markup and `hidden`).
+ */
+const BAR_BTN_LABELLED = 'comfortable:flex-col comfortable:gap-0.5 comfortable:[&>svg]:size-[18px] comfortable:[&>img]:size-[18px]';
+const BAR_BTN = `btn btn-ghost btn-square btn-sm text-base-content/60 [&>svg]:size-5 ${BAR_BTN_LABELLED}`;
 /** A toggle whose surface is on screen — same latch the toolbar's armed tools use. */
-const BAR_BTN_ACTIVE = 'btn btn-soft btn-primary btn-square btn-sm [&>svg]:size-5';
+const BAR_BTN_ACTIVE = `btn btn-soft btn-primary btn-square btn-sm [&>svg]:size-5 ${BAR_BTN_LABELLED}`;
+/**
+ * The name under a docked button's icon, shown under the comfortable density
+ * only. No wider than the button: a workspace's name can be anything, and is
+ * cut short there (its tooltip and its accessible name say it whole).
+ */
+const BAR_LABEL = 'hidden comfortable:block max-w-10 truncate text-[9px] leading-none font-normal pointer-events-none';
+/** The floating circles carry no label: there is no bar to read down, and a circle has no room. */
+const FLOAT_LABEL = 'hidden';
 /**
  * With no bar to sit on, each floating button carries its own surface — the
  * same circle, translucent fill and hairline as the scene-settings column on
@@ -71,7 +91,12 @@ interface RailButton {
   /** The tooltip host — daisyUI renders its `data-tip`. */
   wrap: HTMLSpanElement;
   button: HTMLButtonElement;
+  /** The name under the icon ({@link BAR_LABEL}). */
+  label: HTMLSpanElement;
 }
+
+/** The surfaces the rail opens, as {@link PanelRail.followLayout} keeps them apart for each layout. */
+type RailPanel = 'tree' | 'editor' | 'globalParams' | 'hub' | 'agent' | 'bugReport';
 
 /** A workspace's button, as the page asks for one ({@link PanelRail.addWorkspace}). */
 export type RailWorkspaceButton = {
@@ -79,6 +104,8 @@ export type RailWorkspaceButton = {
   id: string;
   /** The tooltip and the button's name: the workspace, and the package that adds it. */
   label: string;
+  /** A word or two for under the icon, where the comfortable density shows one. Defaults to {@link label}, cut to fit. */
+  shortLabel?: string;
   /** SVG markup: an app's own workspace. */
   icon?: string;
   /** An image URL, drawn as an `<img>`: a package's workspace, whose picture is never markup in the page. */
@@ -99,6 +126,12 @@ export interface PanelRailHandlers {
   isTreeVisible: () => boolean;
   /** Its tooltip; the assembly rail names the column "Parts". */
   treeLabel?: () => string;
+  /**
+   * How wide that column is on screen, px, where it is not the rails' usual
+   * width (the History column showing build timings). The host calls
+   * {@link PanelRail.sync} when it changes.
+   */
+  treeWidth?: () => number | undefined;
   /**
    * Toggle the code-editor pane. Absent on a viewport-only host, which is
    * what removes the button.
@@ -174,6 +207,12 @@ export interface PanelRailHandlers {
  * app's buttons stay where they are: the section scrolls, in both modes.
  * Their tooltips are drawn outside it, since a scrolling column would cut
  * them off.
+ *
+ * Under the comfortable density (ui/density.ts) each docked button also
+ * says its name under its icon ({@link BAR_LABEL}): a finger has no hover
+ * to find the tooltip with. And which surfaces are open is kept apart for
+ * each layout class ({@link followLayout}), so a tablet turned on its side
+ * finds each way up as it was left.
  */
 export class PanelRail {
   private readonly el: HTMLDivElement;
@@ -190,6 +229,8 @@ export class PanelRail {
   private readonly workspaceFade: ScrollEdgeFade;
   /** The tooltip a workspace's button shows, laid over the rail beside it. */
   private readonly workspaceTip: HTMLSpanElement;
+  /** Which surfaces were open in each layout class the window has been in. */
+  private readonly layoutMemory = new PanelLayoutMemory<RailPanel>();
 
   constructor(container: HTMLElement, private readonly handlers: PanelRailHandlers) {
     this.el = document.createElement('div');
@@ -207,7 +248,12 @@ export class PanelRail {
     // Tree (timeline) first, editor beneath it, project parameters, the Hub, the Agent last.
     this.treeBtn = this.addButton(ICON_LIST_TREE, handlers.onToggleTree);
     this.editorBtn = handlers.onToggleEditor
-      ? this.addButton(ICON_CODE, handlers.onToggleEditor)
+      ? this.addButton(ICON_CODE, () => {
+        // A press here is the user asking for the pane, which the editor
+        // has to know when it has not loaded yet (editor/editor-touch.ts).
+        noteEditorAsked();
+        handlers.onToggleEditor?.();
+      })
       : null;
     this.globalParamsBtn = handlers.onToggleGlobalParams
       ? this.addButton(ICON_SLIDERS, handlers.onToggleGlobalParams)
@@ -238,6 +284,58 @@ export class PanelRail {
     this.floatQuery = window.matchMedia?.(FLOAT_QUERY) ?? null;
     this.floatQuery?.addEventListener('change', () => this.applyMode());
     this.applyMode();
+    onLayoutClassChange((next, previous) => this.followLayout(next, previous));
+  }
+
+  /**
+   * The window went from one layout class to another (a tablet turned on its
+   * side, a window dragged across the edge): `previous` is remembered as it
+   * was left, and `next` gets back the surfaces it had open when it was last
+   * left. A class not visited before keeps what is open now, so the first
+   * turn moves nothing.
+   *
+   * The closes go first: the left slot holds one surface at a time, and an
+   * open that had to push another out would be undone by that one's own
+   * close a moment later.
+   */
+  followLayout(next: LayoutClass, previous: LayoutClass): void {
+    const panels = this.panels();
+    const open = {} as Record<RailPanel, boolean>;
+    for (const [name, panel] of panels) {
+      open[name] = panel.isOpen();
+    }
+    this.layoutMemory.remember(previous, open);
+    const kept = this.layoutMemory.recall(next);
+    if (kept) {
+      for (const wanted of [false, true]) {
+        for (const [name, panel] of panels) {
+          if (kept[name] === wanted && panel.isOpen() !== wanted) {
+            panel.toggle();
+          }
+        }
+      }
+    }
+    this.sync();
+  }
+
+  /** The surfaces this host has, each with how to ask whether it is open and how to toggle it. */
+  private panels(): [RailPanel, { isOpen(): boolean; toggle(): void }][] {
+    const h = this.handlers;
+    const all: [RailPanel, (() => void) | undefined, (() => boolean) | undefined][] = [
+      ['tree', h.onToggleTree, h.isTreeVisible],
+      ['editor', h.onToggleEditor, h.isEditorOpen],
+      ['globalParams', h.onToggleGlobalParams, h.isGlobalParamsOpen],
+      ['hub', h.onToggleHub, h.isHubOpen],
+      ['agent', h.onToggleAgent, h.isAgentOpen],
+      ['bugReport', h.onToggleBugReport, h.isBugReportOpen],
+    ];
+    const present: [RailPanel, { isOpen(): boolean; toggle(): void }][] = [];
+    for (const [name, toggle, isOpen] of all) {
+      if (toggle && isOpen) {
+        present.push([name, { isOpen: () => isOpen() === true, toggle }]);
+      }
+    }
+    return present;
   }
 
   /** Whether the window is narrow enough that the bar floats. */
@@ -270,10 +368,14 @@ export class PanelRail {
     } else {
       button.innerHTML = workspace.icon ?? '';
     }
+    const label = document.createElement('span');
+    label.dataset.ref = 'rail-label';
+    label.textContent = workspace.shortLabel ?? workspace.label;
+    button.appendChild(label);
     const wrap = document.createElement('span');
     wrap.className = 'pointer-events-auto shrink-0';
     wrap.appendChild(button);
-    const entry: WorkspaceButton = { wrap, button, workspace };
+    const entry: WorkspaceButton = { wrap, button, label, workspace };
     button.addEventListener('click', () => {
       // Refused (aria-disabled, so the tooltip still says why): nothing to toggle.
       if (workspace.blocked() === null) {
@@ -314,30 +416,37 @@ export class PanelRail {
         this.editorBtn,
         this.handlers.isEditorOpen?.() === true,
         this.handlers.editorLabel ?? 'Code editor',
+        'Code',
       );
     }
-    this.setState(
-      this.treeBtn,
-      this.handlers.isTreeVisible(),
-      this.handlers.treeLabel?.() ?? 'Feature tree',
+    const treeVisible = this.handlers.isTreeVisible();
+    const treeLabel = this.handlers.treeLabel?.() ?? 'Feature tree';
+    // The assembly's column is named in one word already; the part's is "the tree".
+    this.setState(this.treeBtn, treeVisible, treeLabel, treeLabel.includes(' ') ? 'Tree' : treeLabel);
+    // What the column covers of the scene's left while it shows, for the
+    // bars that would otherwise run under it (rail-styles.ts).
+    document.documentElement.style.setProperty(
+      TREE_CLEAR_VARIABLE,
+      treeVisible ? treeClearWidth(this.handlers.treeWidth?.()) : '0px',
     );
     if (this.globalParamsBtn) {
       this.setState(
         this.globalParamsBtn,
         this.handlers.isGlobalParamsOpen?.() === true,
         'Global Parameters',
+        'Params',
       );
     }
     if (this.hubBtn) {
-      this.setState(this.hubBtn, this.handlers.isHubOpen?.() === true, 'FluidCAD Hub');
+      this.setState(this.hubBtn, this.handlers.isHubOpen?.() === true, 'FluidCAD Hub', 'Hub');
       this.hubBtn.wrap.classList.toggle('hidden', this.handlers.isHubAvailable?.() === false);
     }
     if (this.agentBtn) {
-      this.setState(this.agentBtn, this.handlers.isAgentOpen?.() === true, 'Agent');
+      this.setState(this.agentBtn, this.handlers.isAgentOpen?.() === true, 'Agent', 'Agent');
       this.agentBtn.wrap.classList.toggle('hidden', this.handlers.isAgentAvailable?.() === false);
     }
     if (this.bugReportBtn) {
-      this.setState(this.bugReportBtn, this.handlers.isBugReportOpen?.() === true, 'Report a bug');
+      this.setState(this.bugReportBtn, this.handlers.isBugReportOpen?.() === true, 'Report a bug', 'Bug');
     }
     for (const entry of this.workspaceButtons) {
       this.setWorkspaceState(entry);
@@ -356,6 +465,7 @@ export class PanelRail {
     entry.button.className = `${this.floating
       ? (active ? FLOAT_BTN_ACTIVE : FLOAT_BTN)
       : (active ? BAR_BTN_ACTIVE : BAR_BTN)}${blocked !== null ? ` ${BLOCKED}` : ''}`;
+    entry.label.className = this.floating ? FLOAT_LABEL : BAR_LABEL;
     entry.button.setAttribute('aria-label', PanelRail.tipOf(entry.workspace));
     entry.button.setAttribute('aria-pressed', String(active));
     // aria-disabled, not disabled: a disabled button gets no pointer, and so no tooltip saying why.
@@ -398,6 +508,9 @@ export class PanelRail {
   private addButton(icon: string, onToggle: () => void): RailButton {
     const button = document.createElement('button');
     button.innerHTML = icon;
+    const label = document.createElement('span');
+    label.dataset.ref = 'rail-label';
+    button.appendChild(label);
     button.addEventListener('click', () => {
       onToggle();
       // Whatever the handler did synchronously shows immediately; a toggle it
@@ -412,13 +525,18 @@ export class PanelRail {
     wrap.className = 'tooltip tooltip-right pointer-events-auto';
     wrap.appendChild(button);
     this.el.appendChild(wrap);
-    return { wrap, button };
+    // A finger's or a pen's long press reads the tooltip, as a hover does.
+    holdTooltipOnLongPress(wrap);
+    return { wrap, button, label };
   }
 
-  private setState(entry: RailButton, active: boolean, label: string): void {
+  /** `label` is the button's whole name (its tooltip, its accessible name); `short` the word under its icon. */
+  private setState(entry: RailButton, active: boolean, label: string, short: string): void {
     entry.button.className = this.floating
       ? (active ? FLOAT_BTN_ACTIVE : FLOAT_BTN)
       : (active ? BAR_BTN_ACTIVE : BAR_BTN);
+    entry.label.className = this.floating ? FLOAT_LABEL : BAR_LABEL;
+    entry.label.textContent = short;
     entry.button.setAttribute('aria-label', label);
     entry.button.setAttribute('aria-pressed', String(active));
     entry.wrap.dataset.tip = label;

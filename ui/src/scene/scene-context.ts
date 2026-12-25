@@ -22,7 +22,12 @@ import {
 } from 'three';
 import CameraControls from 'camera-controls';
 import { ViewportGizmo } from 'three-viewport-gizmo';
-import { CameraControlsAdapter } from './camera-controls-adapter';
+import { CameraControlsAdapter, connectBehindGate, truckSpeedFor } from './camera-controls-adapter';
+import { renderPixelRatio } from './render-pixel-ratio';
+import { guardViewSphere } from './view-sphere-guard';
+import { pointerKindOf } from '../input/pointer-kind';
+import { CameraGate, type CameraPress } from '../input/camera-gate';
+import { guardCanvasTouch } from '../input/canvas-touch-guard';
 import { CameraTransition } from './camera-transition';
 import { computeTightFraming, sphereCoverScale, sphereFitWorldPerPixel, type FitLens, type FitOptions, type FitViewport } from './camera-fit';
 import { themeColors, onThemeChange } from './theme-colors';
@@ -100,6 +105,17 @@ export class SceneContext {
 
   private _cc!: CameraControls;
   private _adapter!: CameraControlsAdapter;
+  /**
+   * What decides which presses on the canvas the camera hears of, and when:
+   * a tap never, a finger's or a pen's drag once it has left its slop, two
+   * fingers at once. One for the life of the canvas; the controls behind it
+   * are rebuilt on every camera switch.
+   */
+  private cameraGate: CameraGate;
+  /** The handler of a press of the controls now in use — what the gate calls. */
+  private cameraPress: ((press: PointerEvent) => void) | null = null;
+  /** Takes back what {@link guardCanvasTouch} put on the canvas. */
+  private releaseCanvasTouch: () => void;
   /** The up-changing camera flight (sketch enter/exit); see {@link flyTo}. */
   private transition!: CameraTransition;
 
@@ -136,11 +152,18 @@ export class SceneContext {
     // three r163+ leaves the buffer off unless asked.
     this.renderer = new WebGLRenderer({ antialias: true, alpha: true, stencil: true });
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(window.devicePixelRatio);
+    // The screen's own ratio, held back on a dense tablet (render-pixel-ratio.ts).
+    this.renderer.setPixelRatio(renderPixelRatio());
     LineResolutionRegistry.setResolution(width, height);
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.localClippingEnabled = true;
+    // What styles.css keeps every finger's and pen's gesture on the canvas
+    // by, wherever a host mounts it.
+    this.renderer.domElement.classList.add('fluidcad-scene-canvas');
+    // And what no stylesheet reaches in a page that is not the app's: no
+    // Scribble, no selection and no callout from a press held on the model.
+    this.releaseCanvasTouch = guardCanvasTouch(this.renderer.domElement);
     container.appendChild(this.renderer.domElement);
 
     // Scene
@@ -173,10 +196,24 @@ export class SceneContext {
     this.scene.add(this.dirLight);
     this.scene.add(new AmbientLight(0xddeeff, 2.5));
 
+    // The gate first: its listener on the canvas stands where the controls'
+    // own would, ahead of any other that is added later.
+    this.cameraGate = new CameraGate({
+      element: this.renderer.domElement,
+      toCamera: (press: CameraPress) => this.cameraPress?.(press as PointerEvent),
+      // The library's own way out of a drag: it forgets its pointers and
+      // leaves the view where the drag had brought it, easing to rest.
+      endCameraDrag: () => this._cc.cancel(),
+    });
+
     // Camera-controls (starts with ortho)
     this._cc = this.createCameraControls(this.orthoCamera);
     this.configureTouchForMode('orthographic');
     this._cc.updateCameraUp();
+    // On the canvas, not on the controls: those are rebuilt on every camera
+    // switch. Capture phase, so the speed is set before anything that claims
+    // the press can stop it from getting here.
+    this.renderer.domElement.addEventListener('pointerdown', this.panSpeedListener, true);
 
     // Adapter for gizmo compatibility
     this._adapter = new CameraControlsAdapter(this._cc);
@@ -205,6 +242,9 @@ export class SceneContext {
       this.requestRender();
       this.notifyUserCameraInput();
     });
+    // A press on the sphere that the browser cancels, or that lands beside
+    // its axes, must still hand the camera back.
+    guardViewSphere(this.gizmo);
 
     // ResizeObserver for container size changes
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -645,6 +685,10 @@ export class SceneContext {
     this.running = false;
     cancelAnimationFrame(this.animFrameId);
     this.resizeObserver.disconnect();
+    this.renderer.domElement.removeEventListener('pointerdown', this.panSpeedListener, true);
+    this.cameraGate.dispose();
+    this.releaseCanvasTouch();
+    this.cameraPress = null;
     this.transition.dispose();
     this._cc.dispose();
     this.scene.clear();
@@ -662,9 +706,14 @@ export class SceneContext {
    * that must restart the sleeping animation loop: user input (controlstart /
    * control — the latter is the only one wheel dollies dispatch) and
    * programmatic transitions (transitionstart).
+   *
+   * The controls do not listen for presses themselves: their handler is
+   * taken as they connect and given to the camera gate, which passes them
+   * the presses that are the camera's (see {@link connectBehindGate}).
    */
   private createCameraControls(camera: OrthographicCamera | PerspectiveCamera): CameraControls {
-    const cc = new CameraControls(camera, this.renderer.domElement);
+    const cc = new CameraControls(camera);
+    this.cameraPress = connectBehindGate(cc, this.renderer.domElement);
     cc.dollyToCursor = true;
     cc.smoothTime = 0.1;
     cc.draggingSmoothTime = 0.05;
@@ -677,6 +726,18 @@ export class SceneContext {
     cc.addEventListener('update', this.cameraChangeListener);
     return cc;
   }
+
+  /**
+   * A press on the canvas: pan at the speed its pointer gets (fingers and a
+   * pen track the model 1:1, a mouse keeps its pan — see {@link truckSpeedFor}). The
+   * library reads `truckSpeed` afresh for each move of a drag and scales
+   * only that move's own delta by it, so setting it here, before the first
+   * move, is all it takes — and a press of another kind landing mid-gesture
+   * changes the pace of the moves after it without a jump.
+   */
+  private panSpeedListener = (e: PointerEvent): void => {
+    this._cc.truckSpeed = truckSpeedFor(pointerKindOf(e), this.activeCamera === 'orthographic');
+  };
 
   private wakeListener = (): void => this.wake();
   private userInputListener = (): void => this.notifyUserCameraInput();
@@ -749,7 +810,8 @@ export class SceneContext {
     const aspect = width / height;
 
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(window.devicePixelRatio);
+    // Read again: a window dragged to another screen has another ratio.
+    this.renderer.setPixelRatio(renderPixelRatio());
     LineResolutionRegistry.setResolution(width, height);
 
     // Update ortho camera

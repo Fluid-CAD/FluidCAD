@@ -192,7 +192,10 @@ function moreButton(project: StartProject, context: ProjectCardContext, handlers
   const button = document.createElement('button');
   button.type = 'button';
   // A finger does not hover, and a project in the browser has its download behind this button.
-  button.className = hasPath(project) ? MORE_BUTTON : `${MORE_BUTTON} pointer-coarse:opacity-100`;
+  // (`comfortable:` is the same under the comfortable density, ui/density.ts: a
+  // control that names its own opacity for a coarse pointer is left out of the
+  // stylesheet's rule that shows the hover-revealed ones, and has to say both.)
+  button.className = hasPath(project) ? MORE_BUTTON : `${MORE_BUTTON} pointer-coarse:opacity-100 comfortable:opacity-100`;
   button.title = 'More';
   button.setAttribute('aria-label', `More actions for ${project.name}`);
   button.setAttribute('aria-haspopup', 'menu');

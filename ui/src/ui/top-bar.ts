@@ -2,6 +2,9 @@ import { FileTabs, type FileTab, type FileTabsHandlers } from '../editor/tabs';
 import { createBrand } from './brand';
 import { TopBarActions, type TopBarAction, type TopBarActionHandlers } from './top-bar-actions';
 import type { SceneObjectRender, SerializedAssembly } from '../types';
+// Every icon button of the chrome gets its `title` as its accessible name;
+// importing the module starts the watch, on the app's own pages.
+import './icon-button-names';
 
 export interface TopBarHandlers extends TopBarActionHandlers {
   /** Tab interactions. Absent on a viewport-only host — see {@link TopBar.setFileName}. */
@@ -33,8 +36,13 @@ export class TopBar {
       // z sits one above the navbar's z-[120] — both are stacking contexts and
       // the navbar is later in the DOM, so the Export dropdown, which hangs
       // below this bar, would otherwise paint underneath it.
+      // `touch-pan-y`: a finger moving sideways on the bar is not a pan of the
+      // page. Nothing here scrolls that way natively, so the browser carried
+      // the swipe to the page's edge and took it for "back", out of the
+      // project. Now it is the tab strip's to answer, and nothing anywhere
+      // else on the bar.
       'absolute top-0 left-0 right-0 h-12 z-[121] flex items-center gap-2 px-3 ' +
-      'panel-bg border-b border-base-content/10 select-none';
+      'panel-bg border-b border-base-content/10 select-none touch-pan-y';
 
     // Logo + wordmark
     const brand = createBrand();

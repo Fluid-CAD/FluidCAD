@@ -38,7 +38,11 @@ export class SettingsPanel {
     // Sits directly under the viewport gizmo (80px wide, 10px in from the
     // top-right of the scene): top clears its bottom edge, and right-[34px]
     // puts the 32px buttons' centre on the gizmo's centre (10 + 40 - 16).
-    this.wrapper.className = 'absolute right-[calc(var(--fluidcad-scene-right,0px)+34px)] top-[calc(var(--fluidcad-chrome-top,104px)+92px)] z-[100] flex flex-col items-end select-none';
+    // The column's buttons are 32 px wide, and 44 under the comfortable
+    // density (ui/density.ts): 6 px further right there, so the column keeps
+    // the axis it is centred on, 50 px in from the scene's edge.
+    this.wrapper.className = 'absolute right-[calc(var(--fluidcad-scene-right,0px)+34px)] comfortable:right-[calc(var(--fluidcad-scene-right,0px)+28px)] '
+      + 'top-[calc(var(--fluidcad-chrome-top,104px)+92px)] z-[100] flex flex-col items-end select-none';
     container.appendChild(this.wrapper);
     const wrapper = this.wrapper;
 

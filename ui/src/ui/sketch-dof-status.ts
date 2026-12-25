@@ -31,7 +31,11 @@ export class SketchDofStatus {
 
     this.pill = document.createElement('div');
     this.pill.id = 'fluidcad-sketch-dof';
-    this.pill.className = 'absolute bottom-6 left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 z-[100] panel-bg border border-base-content/10 rounded-full px-4 py-2 text-xs text-base-content/70 select-none flex items-center gap-2 cursor-default hidden';
+    // `tight:` (styles.css: the comfortable density, or a window under the
+    // desktop layout's width): one row up, as the readout pill goes
+    // (ui/drag-readout.ts). The status chips in the corner are 44 px tall
+    // and wider there, and ran under this pill from 1180 px down.
+    this.pill.className = 'absolute bottom-6 tight:bottom-[68px] left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 z-[100] panel-bg border border-base-content/10 rounded-full px-4 py-2 text-xs text-base-content/70 select-none flex items-center gap-2 cursor-default hidden';
 
     this.icon = document.createElement('span');
     this.icon.className = 'shrink-0 [&>svg]:size-3.5';

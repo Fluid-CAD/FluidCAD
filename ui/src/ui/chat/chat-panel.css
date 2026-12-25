@@ -2630,7 +2630,7 @@
 .chat-sessions-menu {
   width: 320px;
   max-width: calc(100vw - 16px);
-  max-height: 60vh;
+  max-height: 60dvh;
   display: flex;
   flex-direction: column;
 }
@@ -2753,4 +2753,32 @@
   gap: 0.25rem;
   width: 100%;
   padding: 0.25rem 0.375rem;
+}
+
+/* The comfortable density (ui/density.ts, `data-density` on `<html>`): the
+   panel's own small controls, which are sized here and not by the tokens
+   styles.css raises. 32 px, from 24, with the same glyphs; and a session's
+   actions shown without a hover, as `(hover: none)` above shows them, since
+   the density also knows the touch screen of a device whose main pointer is
+   a mouse. Nothing here applies under the compact density. */
+[data-density='comfortable'] [data-role='chat-panel'] .chat-composer-attach {
+  width: 32px;
+  height: 32px;
+}
+
+[data-density='comfortable'] [data-role='chat-panel'] .chat-chip {
+  height: 32px;
+}
+
+[data-density='comfortable'] [data-role='chat-panel'] :is(.chat-queue-head, .chat-queue-row) {
+  min-height: 32px;
+}
+
+[data-density='comfortable'] .chat-sessions-menu .chat-session-actions {
+  opacity: 1;
+}
+
+[data-density='comfortable'] .chat-sessions-menu .chat-session-action {
+  width: 2rem;
+  height: 2rem;
 }

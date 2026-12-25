@@ -8,6 +8,8 @@ import { TabReorder } from './tab-reorder';
 import { buildRenameField, editableNameOf, renamedBasename } from './tab-rename';
 import { ASSEMBLY_ACCENT, splitModelName, type ModelName } from './model-name';
 import { closePopupMenu, showPopupMenu, type PopupMenuItem } from '../ui/popup-menu';
+import { onLongPress } from '../ui/long-press';
+import { notePointerKindInUse, pointerKindOf, type PointerKind } from '../input/pointer-kind';
 
 /**
  * The top bar's file tabs — the whole file-navigation surface, in place of a
@@ -27,7 +29,11 @@ import { closePopupMenu, showPopupMenu, type PopupMenuItem } from '../ui/popup-m
  * Tabs can be dragged into a new order ({@link TabReorder}). Their
  * right-click menu renames the file in place, closes the tab or the tabs
  * around it, and removes the file from disk — in every case the strip only
- * asks; the owner does it (and, for a removal, confirms it first).
+ * asks; the owner does it (and, for a removal, confirms it first). A finger
+ * or a pen, which have no right button, hold the tab instead: one held press
+ * lifts the tab and opens its menu beside it, and from there either the
+ * pointer lifts and a row is picked, or it moves and the tab is carried to a
+ * new place ({@link FileTabs.answerHold}).
  *
  * No monaco import here, deliberately: the top bar is loaded on every page,
  * including the viewport-only hosts that never fetch the editor chunk.
@@ -90,6 +96,8 @@ export class FileTabs {
   private readonly scroller: ToolbarScroller;
   private readonly reorder: TabReorder;
   private readonly addButton: HTMLButtonElement;
+  /** The menu a held press opened beside its tab: the one a drag of that tab closes. */
+  private heldMenu: HTMLElement | null = null;
   /** `?editor=0`: a plain file name, no tab or `+` affordances at all. */
   private readonly labelOnly: HTMLSpanElement;
   private tabs: FileTab[] = [];
@@ -150,6 +158,14 @@ export class FileTabs {
     }
     this.reorder = new TabReorder(this.scroller.track, {
       onReorder: (absPaths) => this.handlers.onReorder?.(absPaths),
+      // The held tab is on its way somewhere: its menu was for a pointer
+      // that stayed.
+      onCarry: () => {
+        if (this.heldMenu?.isConnected) {
+          closePopupMenu();
+        }
+        this.heldMenu = null;
+      },
     });
 
     container.appendChild(this.bar);
@@ -312,8 +328,22 @@ export class FileTabs {
           return;
         }
         event.preventDefault();
+        // A finger's `contextmenu` is the browser's own answer to a held
+        // press, sent before the hold timed below was over (Chromium on
+        // Android): the same answer, so the same menu in the same place. So
+        // is a pen's while its press is still waiting on the tab. A pen's
+        // barrel button and a mouse's right button open it where they are.
+        const kind = pointerKindOf(event);
+        if (kind === 'touch' || this.reorder.holds(el)) {
+          this.reorder.lift(el);
+          this.openHeldMenu(el, menuItems, kind);
+          return;
+        }
         showPopupMenu(this.menuHost(), event, menuItems);
       });
+    }
+    if (menuItems.length > 0 || this.handlers.onReorder) {
+      onLongPress(el, (press) => this.answerHold(el, menuItems, press.pointerType, press.target));
     }
 
     const basename = FileTabs.basenameOf(tab);
@@ -345,7 +375,49 @@ export class FileTabs {
     return el;
   }
 
-  /** The right-click menu's rows for `tab`; empty when the host offers none of its actions. */
+  /**
+   * A finger or a pen has held a tab for the long press time: the tab lifts
+   * and its menu opens, in the one moment. Safari on an iPad sends no
+   * `contextmenu` for such a press, so it is timed here (`ui/long-press.ts`,
+   * which also drops the `contextmenu` another browser sends after it, and
+   * the click of the lift).
+   *
+   * Returns false, having done nothing, for a press that is not held on the
+   * tab any more: one the strip took for a pan or that slid off as a tap
+   * (the reorder gave it up, {@link TabReorder.lift}), and one on the close
+   * button or in the rename field. That press goes on as if it had not been
+   * timed. A tab with no menu to show just lifts.
+   */
+  private answerHold(el: HTMLElement, items: PopupMenuItem[], kind: PointerKind, target: EventTarget | null): boolean {
+    if (target instanceof Element && target.closest('button, input')) {
+      return false;
+    }
+    if (this.scroller.panning) {
+      return false;
+    }
+    if (this.handlers.onReorder && !this.reorder.lift(el)) {
+      return false;
+    }
+    if (items.length > 0) {
+      this.openHeldMenu(el, items, kind);
+    }
+    return true;
+  }
+
+  /**
+   * The menu of a tab that is held, hung under the tab's own left edge and
+   * not at the pointer: the finger is on the tab, so the rows start clear of
+   * it, and the tab it lifted stays in sight above them.
+   */
+  private openHeldMenu(el: HTMLElement, items: PopupMenuItem[], kind: PointerKind): void {
+    // The menu sizes its rows by the pointer in use, and this one's last
+    // event is as old as the hold: say whose menu it is.
+    notePointerKindInUse(kind);
+    const rect = el.getBoundingClientRect();
+    this.heldMenu = showPopupMenu(this.menuHost(), { clientX: rect.left, clientY: rect.bottom + 4 }, items);
+  }
+
+  /** The right-click menu's rows for `tab`, which a held press opens too; empty when the host offers none of its actions. */
   private menuItemsFor(tab: FileTab): PopupMenuItem[] {
     const items: PopupMenuItem[] = [];
     if (this.handlers.onRename) {
@@ -420,11 +492,38 @@ export class FileTabs {
 
   private buildCloseButton(tab: FileTab, isActive: boolean): HTMLButtonElement {
     const close = document.createElement('button');
-    close.className =
-      'shrink-0 ml-1 rounded p-0.5 opacity-0 group-hover:opacity-100 focus:opacity-100 ' +
-      'hover:bg-base-content/15 [&>svg]:size-3 ' +
-      (isActive ? 'opacity-70' : '');
+    close.type = 'button';
+    // A 24px square around the 12px glyph, the least a finger or a pen tip
+    // can be asked to hit. The negative margins hand back what the padding
+    // adds over the 16px button this was, so the glyph sits where it sat and
+    // no tab is wider or taller for it. The square is the button's own box,
+    // not a pseudo-element spread around a smaller one: Chromium aims a tap
+    // at the nearest clickable box, and a tap on such a fringe goes to the
+    // tab underneath and opens it.
+    // Under the comfortable density (ui/density.ts) the same, 44px square,
+    // the glyph where it was: the padding grows and the margins hand it
+    // back. On the right the square ends flush with the tab's own edge (the
+    // tab's padding is 8px, so `-mr-2`, and 14px of padding puts the glyph
+    // 20px in, as before). A square that reached further put itself over the
+    // next tab's edge, and for the last tab past the end of the strip, which
+    // then took itself for scrolled and laid its "more" arrow over the very
+    // button. On the left it takes the 8px gap to the tab's name and the
+    // last 4px of the name's box, no more: every px there is one where a tap
+    // closes the tab instead of opening it.
+    const target = 'shrink-0 -my-1 -mr-1 rounded p-1.5 hover:bg-base-content/15 [&>svg]:size-3 '
+      + 'comfortable:py-4 comfortable:pr-3.5 comfortable:pl-[18px] comfortable:-my-3.5 comfortable:-mr-2 comfortable:-ml-3 ';
+    // The active tab always shows its button — said outright, not left to
+    // which of two opacity utilities the stylesheet happens to list last.
+    // Another tab shows it under the pointer; where the pointer cannot hover
+    // or is a finger, styles.css shows every `group-hover:opacity-100`
+    // control outright, or the only way to close a tab there would be to
+    // open it first.
+    const visibility = isActive
+      ? 'opacity-70 group-hover:opacity-100 focus:opacity-100'
+      : 'opacity-0 group-hover:opacity-100 focus:opacity-100';
+    close.className = target + visibility;
     close.title = 'Close tab';
+    close.setAttribute('aria-label', `Close ${FileTabs.basenameOf(tab)}`);
     close.innerHTML = ICON_CLOSE;
     close.addEventListener('click', (event) => {
       event.stopPropagation();

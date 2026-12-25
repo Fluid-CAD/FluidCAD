@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
-import { SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint } from '../sketch-tool';
+import {
+  SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint, ToolClick, ToolModifier, ToolPointer,
+} from '../sketch-tool';
 import { SceneContext } from '../../scene/scene-context';
 import { PlaneData, SceneObjectRender } from '../../types';
 import { SnapController } from '../../snapping/snap-controller';
@@ -70,12 +72,7 @@ export class CenterArcTool extends SketchTool {
    * instead, it could never pass a half turn — the shorter way round won. */
   private sweepRad = 0;
 
-  private boundMouseDown: (e: MouseEvent) => void;
-  private boundMouseUp: (e: MouseEvent) => void;
-  private boundMouseMove: (e: MouseEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
-  private downX = 0;
-  private downY = 0;
 
   constructor(
     ctx: SceneContext,
@@ -87,9 +84,6 @@ export class CenterArcTool extends SketchTool {
   ) {
     super(ctx, plane, snapController, insertGeometry, container, fetchVariables);
     this.expressionInput = new ExpressionInput(container);
-    this.boundMouseDown = this.handleMouseDown.bind(this);
-    this.boundMouseUp = this.handleMouseUp.bind(this);
-    this.boundMouseMove = this.handleMouseMove.bind(this);
     this.boundKeyDown = this.handleKeyDown.bind(this);
   }
 
@@ -99,16 +93,10 @@ export class CenterArcTool extends SketchTool {
 
   protected onActivate(): void {
     this.addPreviewToScene();
-    this.canvas.addEventListener('mousedown', this.boundMouseDown);
-    this.canvas.addEventListener('mouseup', this.boundMouseUp);
-    this.canvas.addEventListener('mousemove', this.boundMouseMove);
     window.addEventListener('keydown', this.boundKeyDown);
   }
 
   protected onDeactivate(): void {
-    this.canvas.removeEventListener('mousedown', this.boundMouseDown);
-    this.canvas.removeEventListener('mouseup', this.boundMouseUp);
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
     window.removeEventListener('keydown', this.boundKeyDown);
     this.resetState();
     this.expressionInput.hide();
@@ -169,18 +157,7 @@ export class CenterArcTool extends SketchTool {
     this.beginSweep();
   }
 
-  private handleMouseDown(e: MouseEvent): void {
-    this.downX = e.clientX;
-    this.downY = e.clientY;
-  }
-
-  private handleMouseUp(e: MouseEvent): void {
-    const dx = e.clientX - this.downX;
-    const dy = e.clientY - this.downY;
-    if (dx * dx + dy * dy > 64) {
-      return;
-    }
-
+  protected override onPointerClick(e: ToolClick): void {
     const raw = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (!raw) {
       return;
@@ -207,19 +184,18 @@ export class CenterArcTool extends SketchTool {
     }
 
     if (this.state === State.START_PLACED) {
-      if (this.expressionInput.isVisible) {
-        // The ∠ pill claims the commit click; remember its modifier so the
-        // pill's commit path can still honor Ctrl's snap suppression.
-        this.suppressEndRefOnCommit = e.ctrlKey || e.metaKey;
-        this.expressionInput.commitCurrentValue();
-        this.suppressEndRefOnCommit = false;
-      } else {
+      // The ∠ pill claims the commit click; remember its modifier so the
+      // pill's commit path can still honor Ctrl's snap suppression.
+      this.suppressEndRefOnCommit = e.ctrlKey || e.metaKey;
+      const readout = this.commitReadoutOnClick(this.expressionInput);
+      this.suppressEndRefOnCommit = false;
+      if (readout === 'none') {
         this.commitFromMouse(e.ctrlKey || e.metaKey);
       }
     }
   }
 
-  private handleMouseMove(e: MouseEvent): void {
+  protected override onPointerHover(e: ToolPointer): void {
     this.lastClientX = e.clientX;
     this.lastClientY = e.clientY;
 
@@ -245,6 +221,24 @@ export class CenterArcTool extends SketchTool {
     if (this.state === State.START_PLACED) {
       this.updateDimensionInput();
     }
+  }
+
+  /** A finger that presses and slides sets the centre at the press and the arc's start at the lift; the sweep follows. */
+  protected override dragStartsShape(): boolean {
+    return this.state === State.IDLE;
+  }
+
+  protected override cancelShape(): void {
+    this.resetState();
+    this.rebuildPreview();
+  }
+
+  protected override sizeReadout(): ExpressionInput {
+    return this.expressionInput;
+  }
+
+  protected override latchableModifiers(): readonly ToolModifier[] {
+    return ['ctrl'];
   }
 
   private handleKeyDown(e: KeyboardEvent): void {

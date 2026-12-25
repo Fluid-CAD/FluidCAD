@@ -202,7 +202,7 @@ export class SchemaFeaturePanel extends FeaturePanel {
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.dataset.role = 'preview-retry';
-      retry.className = 'btn btn-ghost btn-xs ml-1 px-1 min-h-0 h-auto text-primary';
+      retry.className = 'btn btn-ghost btn-xs ml-1 px-1 min-h-0 h-auto comfortable:min-h-8 text-primary';
       retry.textContent = 'Try again';
       retry.addEventListener('click', () => this.onPreviewRetry?.());
       this.pausedRow.append(retry);

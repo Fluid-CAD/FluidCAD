@@ -67,12 +67,40 @@ function iconFor(id: ConstraintButtonId): string {
   return CONSTRAINT_KIND_ICONS[id === 'dimension' ? 'distance' : id];
 }
 
-const BTN_ENABLED = 'btn btn-ghost btn-sm px-1.5 shrink-0';
-const BTN_DISABLED = 'btn btn-ghost btn-sm px-1.5 shrink-0 btn-disabled';
-const BTN_ARMED = 'btn btn-soft btn-primary btn-sm px-1.5 shrink-0';
+// `comfortable:min-w-11`: under the comfortable density (ui/density.ts) the
+// buttons are 44 px tall like every `btn-sm`, and as wide, where the icon and
+// its padding alone made them 34.
+const BTN_ENABLED = 'btn btn-ghost btn-sm px-1.5 comfortable:min-w-11 shrink-0';
+const BTN_DISABLED = 'btn btn-ghost btn-sm px-1.5 comfortable:min-w-11 shrink-0 btn-disabled';
+const BTN_ARMED = 'btn btn-soft btn-primary btn-sm px-1.5 comfortable:min-w-11 shrink-0';
 /** The artwork carries its own colour, so disabling desaturates instead. */
 const ICON_ENABLED = 'w-5 h-5 object-contain shrink-0';
 const ICON_DISABLED = 'w-5 h-5 object-contain shrink-0 opacity-30 grayscale';
+
+/**
+ * How tall the bar is while it shows, published on its container as a length
+ * and removed while it is hidden. Where the window is tight the bar wraps to
+ * a second row and reaches down past where a docked dialog starts: the
+ * dialog starts under it by this (`.fluidcad-dialog-dock` in styles.css).
+ */
+export const CONSTRAINT_BAR_HEIGHT_VARIABLE = '--fluidcad-constraint-bar-height';
+
+/** Keep {@link CONSTRAINT_BAR_HEIGHT_VARIABLE} on `container` at the bar's height, as it shows, hides and wraps. */
+function publishHeight(container: HTMLElement, bar: HTMLElement): void {
+  // No observer (an old browser, a test's DOM): nothing is published, and a
+  // dialog starts where it always did.
+  if (typeof ResizeObserver === 'undefined') {
+    return;
+  }
+  new ResizeObserver(() => {
+    const height = Math.round(bar.getBoundingClientRect().height);
+    if (height > 0) {
+      container.style.setProperty(CONSTRAINT_BAR_HEIGHT_VARIABLE, `${height}px`);
+    } else {
+      container.style.removeProperty(CONSTRAINT_BAR_HEIGHT_VARIABLE);
+    }
+  }).observe(bar);
+}
 
 export class SolvedConstraintToolbar {
   /** Fired when an enabled constraint button is clicked. */
@@ -101,9 +129,23 @@ export class SolvedConstraintToolbar {
     this.root = document.createElement('div');
     // Same overlay slot as the legacy conversion bar (the two never show
     // together — this one owns solved sketches). z below the navbar's 120.
+    //
+    // `tight:` (styles.css: the comfortable density, or a window narrower
+    // than the desktop layout): the bar no longer fits where it is centred.
+    // Fifteen buttons at 44 px are 700 px, and on an upright tablet they ran
+    // under the History column on one side and over the view sphere on the
+    // other. There it lives in the band between the two instead, from the
+    // History column's edge (`--fluidcad-tree-clear`, 0px while the column
+    // is hidden) to the view sphere and the pen mode button beside it
+    // (`--fluidcad-pen-toggle-clear`), centred in that band and as wide as
+    // its buttons, and wraps to a second row where one does not fit: every
+    // constraint stays in sight, which a bar that scrolled would not give.
     this.root.className = 'absolute top-[106px] left-[calc(50%+var(--fluidcad-editor-width,0px)/2)] -translate-x-1/2 z-[110] '
       + 'panel-bg border border-base-content/10 rounded-md shadow-sm '
-      + 'px-1.5 py-1 flex items-center gap-0.5 hidden';
+      + 'px-1.5 py-1 flex items-center gap-0.5 hidden '
+      + 'tight:left-[calc(var(--fluidcad-scene-left,0px)+var(--fluidcad-tree-clear,0px)+12px)] '
+      + 'tight:right-[calc(var(--fluidcad-scene-right,0px)+var(--fluidcad-pen-toggle-clear,0px)+100px)] '
+      + 'tight:translate-x-0 tight:w-fit tight:mx-auto tight:flex-wrap tight:justify-center';
 
     for (const { id, label } of BUTTONS) {
       if (id === 'dimension') {
@@ -141,6 +183,7 @@ export class SolvedConstraintToolbar {
 
     this.render();
     container.appendChild(this.root);
+    publishHeight(container, this.root);
 
     // Quick Find lists the constraints while the bar is up, greyed with the
     // button's own reason when the picks don't allow one.

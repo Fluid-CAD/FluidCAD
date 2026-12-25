@@ -77,8 +77,11 @@ export class Navbar {
   constructor(container: HTMLElement) {
     this.el = document.createElement('div');
     this.el.className =
+      // `touch-pan-y`: a finger moving sideways on the bar is the tools'
+      // scroller's (ToolbarScroller), never a pan of the page, which the
+      // browser would carry to its edge and take for "back".
       'absolute top-12 left-0 right-0 h-14 z-[120] flex items-center px-2 ' +
-      'panel-bg border-b border-base-content/10 select-none';
+      'panel-bg border-b border-base-content/10 select-none touch-pan-y';
     container.appendChild(this.el);
     // Toolbar buttons never take keyboard focus from a click. A clicked
     // button would otherwise hold focus indefinitely, and when the window is

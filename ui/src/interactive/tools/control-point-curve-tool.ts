@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint } from '../sketch-tool';
+import { SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint, ToolClick, ToolPointer } from '../sketch-tool';
 import { SceneContext } from '../../scene/scene-context';
 import { PlaneData, SceneObjectRender, SourceLocation } from '../../types';
 import { SnapController } from '../../snapping/snap-controller';
@@ -21,7 +21,10 @@ import { insertPoint } from '../../api';
  * the first click writes the statement with its first point (through the
  * legacy insert rail — the statement is an anchor-point statement, not a
  * solved emission entity), every later click appends a point to it
- * (`insertPoint`), and Escape leaves the tool. A snapped point gets a
+ * (`insertPoint`), and Escape leaves the tool. A finger places one point per
+ * stroke, where it lifts: every point is written to the source the moment it
+ * is placed, so a press that turned out to be the start of a pinch must not
+ * have placed one already. A snapped point gets a
  * `coincident(curve.point(i), <ref>)` through the solved rail. Subclasses
  * name the statement (`kind`) and draw the preview curve through the
  * points placed so far plus the cursor.
@@ -43,11 +46,6 @@ export abstract class ControlPointCurveTool extends SketchTool {
    * pointIndex right when clicks outpace renders. */
   private insertedSinceSync = 0;
 
-  private boundMouseDown: (e: MouseEvent) => void;
-  private boundMouseUp: (e: MouseEvent) => void;
-  private boundMouseMove: (e: MouseEvent) => void;
-  private downX = 0;
-  private downY = 0;
 
   constructor(
     ctx: SceneContext,
@@ -58,9 +56,6 @@ export abstract class ControlPointCurveTool extends SketchTool {
     fetchVariables: FetchVariablesFn,
   ) {
     super(ctx, plane, snapController, insertGeometry, container, fetchVariables);
-    this.boundMouseDown = this.handleMouseDown.bind(this);
-    this.boundMouseUp = this.handleMouseUp.bind(this);
-    this.boundMouseMove = this.handleMouseMove.bind(this);
   }
 
   /**
@@ -71,15 +66,9 @@ export abstract class ControlPointCurveTool extends SketchTool {
 
   protected onActivate(): void {
     this.addPreviewToScene();
-    this.canvas.addEventListener('mousedown', this.boundMouseDown);
-    this.canvas.addEventListener('mouseup', this.boundMouseUp);
-    this.canvas.addEventListener('mousemove', this.boundMouseMove);
   }
 
   protected onDeactivate(): void {
-    this.canvas.removeEventListener('mousedown', this.boundMouseDown);
-    this.canvas.removeEventListener('mouseup', this.boundMouseUp);
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
     this.activeSourceLocation = null;
     this.existingPoints = [];
     this.mousePoint = null;
@@ -93,6 +82,13 @@ export abstract class ControlPointCurveTool extends SketchTool {
 
   override handleEscape(): boolean {
     return false;
+  }
+
+  /** Escape is how a curve is finished: its points are in the source already. */
+  protected override escapeChip(): { label: string; hint: string } {
+    return this.activeSourceLocation || this.pendingFirstClick
+      ? { label: 'Done', hint: 'Finish the curve and put the tool away (Escape)' }
+      : super.escapeChip();
   }
 
   onSceneUpdate(sceneObjects: SceneObjectRender[], sketchId: string): void {
@@ -135,18 +131,7 @@ export abstract class ControlPointCurveTool extends SketchTool {
     this.rebuildPreview();
   }
 
-  private handleMouseDown(e: MouseEvent): void {
-    this.downX = e.clientX;
-    this.downY = e.clientY;
-  }
-
-  private handleMouseUp(e: MouseEvent): void {
-    const dx = e.clientX - this.downX;
-    const dy = e.clientY - this.downY;
-    if (dx * dx + dy * dy > 64) {
-      return;
-    }
-
+  protected override onPointerClick(e: ToolClick): void {
     if (this.pendingFirstClick) {
       return;
     }
@@ -228,7 +213,7 @@ export abstract class ControlPointCurveTool extends SketchTool {
     this.rebuildPreview();
   }
 
-  private handleMouseMove(e: MouseEvent): void {
+  protected override onPointerHover(e: ToolPointer): void {
     const raw = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (!raw) {
       this.mousePoint = null;

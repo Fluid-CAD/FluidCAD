@@ -196,6 +196,8 @@ export class FlangeSpanOverlay {
       unit: sceneUnit.current,
       clientX,
       clientY,
+      // A dimension tapped to be typed: it takes the focus under a finger too.
+      intent: 'edit',
       variables: [],
       initial: dimension.value,
       onValue: value => this.commit(which, value),

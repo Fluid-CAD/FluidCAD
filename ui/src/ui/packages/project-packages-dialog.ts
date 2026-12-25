@@ -78,7 +78,7 @@ export class ProjectPackagesDialog {
     this.overlay.setAttribute('aria-label', 'Packages in this project');
     this.overlay.dataset.role = 'project-packages';
     this.overlay.innerHTML = `
-      <div data-ref="box" class="w-[520px] max-w-[92vw] max-h-[82vh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col">
+      <div data-ref="box" class="w-[520px] max-w-[92vw] max-h-[82dvh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col">
         <div class="flex items-center justify-between mb-2 shrink-0">
           <h3 class="text-sm font-medium text-base-content/90">Packages in this project</h3>
           <button data-ref="close" class="btn btn-ghost btn-square btn-xs text-base-content/60" title="Close" aria-label="Close">
@@ -232,7 +232,7 @@ export class ProjectPackagesDialog {
     hint.className = 'text-xs text-base-content/55 leading-snug mb-2 shrink-0';
     hint.textContent = "This project doesn't pin these packages; from your library, each adds its workspaces to every project.";
     const list = document.createElement('div');
-    list.className = 'overflow-y-auto min-h-0 max-h-[30vh] border border-base-content/10 rounded-md';
+    list.className = 'overflow-y-auto min-h-0 max-h-[30dvh] border border-base-content/10 rounded-md';
     for (const entry of packages) {
       const row = document.createElement('div');
       row.className = ROW;

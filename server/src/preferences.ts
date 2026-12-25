@@ -19,6 +19,14 @@ export const MAX_WORKERS_RANGE: [number, number] = [1, logicalCpuCount()];
 
 export interface Preferences {
   theme: string;
+  /** How large the UI's controls are: its own choice by the pointers it sees (`auto`), or one said outright. */
+  uiDensity: UiDensity;
+  /**
+   * Pen mode in the 3D view (the pen acts on the model, fingers only move
+   * the view): on from the first pen contact of a session (`auto`), or as
+   * the user last switched it.
+   */
+  penMode: PenModePreference;
   showGrid: boolean;
   /** Part-view connector gizmos visible. */
   showConnectors: boolean;
@@ -465,11 +473,19 @@ export function parseToolbarTools(value: unknown): string[] | null {
 
 export type PackageInstallTarget = (typeof PACKAGE_INSTALL_TARGETS)[number];
 
+export const UI_DENSITIES = ['auto', 'compact', 'comfortable'] as const;
+export type UiDensity = (typeof UI_DENSITIES)[number];
+
+export const PEN_MODES = ['auto', 'on', 'off'] as const;
+export type PenModePreference = (typeof PEN_MODES)[number];
+
 export const TIMELINE_SKETCH_CHILDREN = ['all', 'editable'] as const;
 export type TimelineSketchChildren = (typeof TIMELINE_SKETCH_CHILDREN)[number];
 
 const DEFAULTS: Preferences = {
   theme: 'fluidcad-dark',
+  uiDensity: 'auto',
+  penMode: 'auto',
   showGrid: true,
   showConnectors: true,
   cameraMode: 'orthographic',

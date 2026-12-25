@@ -1,6 +1,7 @@
 import { StoredCopy } from '../start/stored-copy';
 import { ICON_ALERT_TRIANGLE, ICON_CHECK, ICON_CHEVRON_DOWN } from '../ui/icons';
 import { MENU_ROW_CLASS } from '../ui/menu-styles';
+import { openerOf, sizeMenuRows } from '../ui/touch-menu';
 import type { KeepingState } from './kept-project';
 import type { ProjectMenu, ProjectMenuRow } from './project-menu';
 
@@ -13,7 +14,7 @@ export interface OpenIssue {
 }
 
 const PANEL =
-  'absolute left-0 top-full mt-1 z-[200] w-[300px] max-w-[calc(100vw-1rem)] max-h-[70vh] overflow-y-auto p-1 '
+  'absolute left-0 top-full mt-1 z-[200] w-[300px] max-w-[calc(100vw-1rem)] max-h-[70dvh] overflow-y-auto p-1 '
   + 'bg-base-100 border border-base-content/10 rounded-md shadow-[0_4px_12px_rgba(0,0,0,0.4)]';
 const ROW_ICON = 'shrink-0 opacity-70 [&>svg]:size-4';
 /** Between the panel and the window's edge. */
@@ -62,7 +63,7 @@ export class ProjectHeader {
     this.words = ref('words');
     this.rows = ref('rows');
     ref('name').textContent = name;
-    this.button.addEventListener('click', () => this.toggle(!this.isOpen()));
+    this.button.addEventListener('click', (event) => this.toggle(!this.isOpen(), event));
     document.addEventListener('pointerdown', ({ target }) => {
       if (this.isOpen() && !this.element.contains(target as Node)) {
         this.toggle(false);
@@ -103,10 +104,15 @@ export class ProjectHeader {
     return !this.panel.classList.contains('hidden');
   }
 
-  private toggle(open: boolean): void {
+  /** `by` is the click that opens the panel, when one does. */
+  private toggle(open: boolean, by?: Event): void {
     this.panel.classList.toggle('hidden', !open);
     this.button.setAttribute('aria-expanded', String(open));
     if (open) {
+      // Rows a finger can hit when a finger or a pen tapped the name. The
+      // panel is kept and shown again: stamped afresh at each opening, by
+      // whoever opens it this time, and before it is measured.
+      sizeMenuRows(this.panel, openerOf(by).kind);
       this.fillWords();
       this.fillRows();
       this.keepInWindow();

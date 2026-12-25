@@ -93,7 +93,7 @@ export class OpeningOverlay {
     title.prepend(icon);
 
     const text = document.createElement('p');
-    text.className = 'text-sm text-error whitespace-pre-wrap break-words select-text max-h-[40vh] overflow-auto';
+    text.className = 'text-sm text-error whitespace-pre-wrap break-words select-text max-h-[40dvh] overflow-auto';
     text.dataset.message = '';
     text.textContent = message;
 

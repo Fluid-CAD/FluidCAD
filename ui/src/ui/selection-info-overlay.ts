@@ -3,6 +3,7 @@ import type { EngineClient } from '../engine-client';
 import { formatArea, formatLength } from '../units/units';
 import { sceneUnit } from '../units/scene-unit';
 import { bottomRightRow, BOTTOM_RIGHT_ORDER } from './bottom-right-row';
+import { lastPointerKind, tapTogglesSelection, type PointerKind } from '../input/pointer-kind';
 
 const SURFACE_LABELS: Record<FaceProperties['surfaceType'], string> = {
   plane: 'Plane',
@@ -34,6 +35,17 @@ function curveLabel(props: EdgeProperties): string {
   const label = CURVE_LABELS[props.curveType] ?? 'Curve';
   const closable = props.curveType === 'ellipse' || props.curveType === 'spline' || props.curveType === 'other';
   return closable && props.closed ? `${label} (closed)` : label;
+}
+
+/**
+ * How to add the second entity of a measurement, in the words of the pointer
+ * that made the first pick: a mouse holds Ctrl, a finger or a pen just taps
+ * (their taps add to the selection).
+ */
+export function measureHint(kind: PointerKind): string {
+  return tapTogglesSelection(kind)
+    ? 'Tap another face/edge to measure'
+    : 'Ctrl+click another face/edge to measure';
 }
 
 export class SelectionInfoOverlay {
@@ -172,7 +184,9 @@ export class SelectionInfoOverlay {
       .map(r => `<div class="flex justify-between items-baseline py-0.5"><span class="text-base-content/50 text-[11px]">${r.label}</span><span class="text-base-content/90 text-xs font-medium">${r.value}</span></div>`)
       .join('');
 
-    const hint = '<div class="text-[10px] text-base-content/40 mt-1.5 pt-1.5 border-t border-base-content/10">Ctrl+click another face/edge to measure</div>';
+    // The panel is drawn for a pick just made, so the pointer in use is the
+    // one that made it — and the one the hint has to be true for.
+    const hint = `<div data-ref="measure-hint" class="text-[10px] text-base-content/40 mt-1.5 pt-1.5 border-t border-base-content/10">${measureHint(lastPointerKind())}</div>`;
     this.el.innerHTML = `<div class="badge badge-primary badge-outline badge-sm mb-2">${badge}</div>${rowsHtml}${hint}`;
     this.el.classList.remove('hidden');
   }

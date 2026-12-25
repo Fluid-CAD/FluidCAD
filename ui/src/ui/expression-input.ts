@@ -3,11 +3,21 @@ import {
   suggestionItemHtml, suggestsExistingName, trailingIdentifier, ParamDeclareMode, Suggestion,
   VariableInfo,
 } from './expression-core';
+import { isEditableTarget } from '../editable-target';
+import { onPointerKindChange, pointerKindOf } from '../input/pointer-kind';
+import {
+  createEntryButton, FloatingEntryPlacement, keyboardless, sendEscape, setEntryAttributes,
+  sizeEntryField, sizeEntryToggle, sizeSuggestionRows, watchVisibleBounds,
+} from './value-entry-touch';
 
 export type { VariableInfo };
 
-const OFFSET_X = 16;
-const OFFSET_Y = -36;
+/**
+ * Why a value input opens, which decides one thing only: whether it takes the
+ * focus where there is no keyboard to type on (see
+ * {@link ExpressionInputOptions.intent}).
+ */
+export type ValueEntryIntent = 'readout' | 'edit';
 
 export type CommitResult = {
   expression: string;
@@ -29,6 +39,20 @@ export type ExpressionInputOptions = {
    * stay clear of it.
    */
   centered?: boolean;
+  /**
+   * `'readout'`: the input shows a value that follows what is being drawn or
+   * dragged, and typing over it is an option. `'edit'`: the user asked to
+   * type this value (a double-click on a dimension, an "edit value" action).
+   *
+   * Read only while the pointer in use is a finger or a pen. Focus there
+   * raises the on-screen keyboard, so a readout does not take it — it is
+   * tapped to be edited — and an edit does. Omitted counts as `'readout'`:
+   * most inputs are opened by a pointer on its way somewhere else, and an
+   * edit left unmarked costs one tap where a readout left unmarked would put
+   * a keyboard over the drawing. With a mouse the field takes the focus
+   * however it was opened, as it always has.
+   */
+  intent?: ValueEntryIntent;
   variables: VariableInfo[];
   onCommit: (result: CommitResult) => void;
   /** Fired once when the input hides, whatever closed it (commit, Escape
@@ -54,6 +78,15 @@ export class ExpressionInput {
   private dropdown: HTMLDivElement;
   private errorEl: HTMLDivElement;
   private paramBtn: HTMLButtonElement;
+  /** Enter and Escape as buttons, shown while a finger or a pen is the pointer in use. */
+  private confirmBtn: HTMLButtonElement;
+  private cancelBtn: HTMLButtonElement;
+  private placement: FloatingEntryPlacement;
+  /** What the input listens to only while it is open (see {@link listenWhileOpen}). */
+  private stopListening: (() => void)[] = [];
+  /** A finger or a pen pressed the field while it had neither focus nor typed
+   * text: the click that follows selects the value, for typing to replace it. */
+  private selectOnTap = false;
   /** Whether the value would declare a variable — the P toggle shows then,
    * unless the dropdown matches the bare name. Its on/off state is the
    * session's ({@link ParamDeclareMode}), not the input's. */
@@ -85,9 +118,9 @@ export class ExpressionInput {
     this.el.innerHTML = `
       <div class="expression-wrapper flex items-center gap-1.5 panel-bg border border-base-content/10 rounded-md px-2 py-1 shadow-lg">
         <span class="text-xs text-base-content/50 select-none expression-label"></span>
-        <input type="text" class="bg-transparent border-none outline-none text-sm text-base-content w-24 font-mono expression-input" />
+        <input type="text" class="border-none outline-none text-base-content font-mono expression-input" />
         <button type="button" tabindex="-1" title="Declare as parameter — param()"
-          class="hidden shrink-0 w-5 h-5 rounded text-xs font-mono font-semibold border cursor-pointer select-none expression-param-btn"></button>
+          class="hidden shrink-0 w-5 h-5 comfortable:size-8 rounded text-xs font-mono font-semibold border cursor-pointer select-none expression-param-btn"></button>
       </div>
       <div class="mt-1 panel-bg border border-base-content/10 rounded-md shadow-lg max-h-[150px] overflow-y-auto hidden expression-dropdown"></div>
       <div class="mt-1 bg-red-500/90 text-white text-xs rounded-md px-2 py-1 shadow-lg hidden expression-error"></div>
@@ -102,6 +135,13 @@ export class ExpressionInput {
     this.paramBtn = this.el.querySelector('.expression-param-btn')!;
     this.paramBtn.textContent = 'P';
     this.renderParamButton();
+
+    setEntryAttributes(this.input);
+    this.cancelBtn = createEntryButton('cancel', 'Cancel (Escape)', () => sendEscape(this.input));
+    this.confirmBtn = createEntryButton('confirm', 'Confirm (Enter)', () => this.confirm());
+    this.wrapperEl.append(this.cancelBtn, this.confirmBtn);
+    this.placement = new FloatingEntryPlacement(this.el, this.wrapperEl);
+    this.syncPointerKind();
 
     // mousedown would blur the input; toggle without stealing focus. The flip
     // is remembered for every expression input that opens after this one,
@@ -135,10 +175,7 @@ export class ExpressionInput {
       }
       if (e.key === 'Enter') {
         e.preventDefault();
-        if (this.selectedIndex >= 0 && this.selectedIndex < this.filteredVars.length) {
-          this.applyVariableName(this.filteredVars[this.selectedIndex].name);
-        }
-        this.commit();
+        this.confirm();
         return;
       }
       if (e.key === ' ' && this.onSpaceOverride) {
@@ -169,9 +206,25 @@ export class ExpressionInput {
       this.filterAndRender();
     });
 
+    // A readout tapped to be edited opens like one shown to a keyboard: with
+    // its value selected, so the first key replaces it. The selection waits
+    // for the click, which is after the browser has put the caret where the
+    // tap landed. Only the tap that brings the focus does this — the next one
+    // places the caret, as in any field.
+    this.input.addEventListener('pointerdown', (e) => {
+      this.selectOnTap = pointerKindOf(e) !== 'mouse' && !this.userIsTyping
+        && document.activeElement !== this.input;
+    });
+
     this.input.addEventListener('mousedown', (e) => e.stopPropagation());
     this.input.addEventListener('mouseup', (e) => e.stopPropagation());
-    this.input.addEventListener('click', (e) => e.stopPropagation());
+    this.input.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.selectOnTap) {
+        this.selectOnTap = false;
+        this.input.select();
+      }
+    });
     this.dropdown.addEventListener('mousedown', (e) => e.stopPropagation());
   }
 
@@ -197,10 +250,19 @@ export class ExpressionInput {
     this.seedValue = opts.value;
     this.seededExpression = null;
     this.el.classList.remove('hidden');
-    this.updatePosition(opts.clientX, opts.clientY);
+    this.listenWhileOpen();
+    // Sized for the pointer in use before it is measured and placed.
+    this.syncPointerKind();
+    this.placement.place(opts.clientX, opts.clientY, { centered: this.centered, fresh: true });
     this.input.value = opts.value;
-    this.input.focus();
-    this.input.select();
+    if (!keyboardless() || opts.intent === 'edit') {
+      this.input.focus();
+      this.input.select();
+    } else if (document.activeElement === this.input) {
+      // A re-target of a field the user is already in: it keeps the focus it
+      // was given by a tap, and the keyboard with it.
+      this.input.select();
+    }
     this.clearInlineError();
     this.updateParamAvailability();
     this.filterAndRender();
@@ -212,6 +274,11 @@ export class ExpressionInput {
     }
     this.visible = false;
     this.userIsTyping = false;
+    this.selectOnTap = false;
+    for (const stop of this.stopListening.splice(0)) {
+      stop();
+    }
+    this.placement.reset();
     this.el.classList.add('hidden');
     this.dropdown.classList.add('hidden');
     this.clearInlineError();
@@ -237,6 +304,22 @@ export class ExpressionInput {
     return el instanceof Node && this.el.contains(el);
   }
 
+  /**
+   * Whether the press `e`, made outside the input, must leave it open: it
+   * holds a typed value, and the press is a finger's or a pen's.
+   *
+   * Without a keyboard a typed value is answered by the input's own two
+   * buttons, never by a tap somewhere else. A tap that discarded it would
+   * lose what was typed to a palm or a missed button; one that committed it
+   * would write a half-typed number into the model. So an owner that
+   * dismisses the input on an outside press asks this first, and leaves it
+   * be when the answer is true. Always false for a mouse, whose click away
+   * dismisses as it always has.
+   */
+  keepsTypedValueOn(e: Event | null | undefined): boolean {
+    return this.visible && this.userIsTyping && pointerKindOf(e) !== 'mouse';
+  }
+
   /** The geometry's live value while drawing or dragging — fills the field and
    * seeds the initializer a new variable would be declared with. */
   updateValue(value: number): void {
@@ -251,7 +334,7 @@ export class ExpressionInput {
       return;
     }
     this.input.value = str;
-    this.input.select();
+    this.selectValue();
     this.updateParamAvailability();
   }
 
@@ -268,7 +351,7 @@ export class ExpressionInput {
     }
     this.seededExpression = expression;
     this.input.value = expression;
-    this.input.select();
+    this.selectValue();
     this.updateParamAvailability();
   }
 
@@ -292,18 +375,106 @@ export class ExpressionInput {
     return this.seededExpression !== null && raw === this.seededExpression.trim();
   }
 
+  /**
+   * Follow the point (`clientX`, `clientY`). For a mouse: 16 px right of it
+   * and 36 px above, or centred on it. For a finger or a pen: clear of the
+   * contact point and of the hand, inside what the on-screen keyboard leaves
+   * visible, and not at all while the field is being typed into
+   * ({@link FloatingEntryPlacement}).
+   */
   updatePosition(clientX: number, clientY: number): void {
     if (!this.visible) {
       return;
     }
-    const container = this.el.parentElement!;
-    const rect = container.getBoundingClientRect();
-    // Centering goes by the field's own box — the dropdown and the error
-    // line hang below it and must not pull it off the point.
-    const dx = this.centered ? -this.wrapperEl.offsetWidth / 2 : OFFSET_X;
-    const dy = this.centered ? -this.wrapperEl.offsetHeight / 2 : OFFSET_Y;
-    this.el.style.left = `${clientX - rect.left + dx}px`;
-    this.el.style.top = `${clientY - rect.top + dy}px`;
+    this.placement.place(clientX, clientY, {
+      centered: this.centered,
+      editing: this.userIsTyping || document.activeElement === this.input,
+    });
+  }
+
+  /**
+   * Select the value, for the next key to replace it. Not in a field a finger
+   * or a pen has not tapped yet: a selection made from script can take the
+   * focus with it (WebKit's has), and the focus is what raises the keyboard.
+   */
+  private selectValue(): void {
+    if (!keyboardless() || document.activeElement === this.input) {
+      this.input.select();
+    }
+  }
+
+  /**
+   * The buttons, the field's size and the rows' height for the pointer in
+   * use. A mouse sees the input it has always seen.
+   */
+  private syncPointerKind(): void {
+    const touch = keyboardless();
+    this.cancelBtn.classList.toggle('hidden', !touch);
+    this.confirmBtn.classList.toggle('hidden', !touch);
+    sizeEntryField(this.input, touch, 'w-24', 'w-32');
+    sizeEntryToggle(this.paramBtn, touch);
+    sizeSuggestionRows(this.dropdown, touch);
+  }
+
+  /**
+   * What the input follows while it is open, and only then — inputs are
+   * created per tool and never destroyed, so nothing may outlive a hide():
+   * the kind of pointer in use (both ways, as the touch chips do), the area
+   * the on-screen keyboard leaves visible, and the keys of a keyboard the
+   * field has not been given the focus for.
+   */
+  private listenWhileOpen(): void {
+    if (this.stopListening.length > 0) {
+      return;
+    }
+    this.stopListening.push(onPointerKindChange(() => {
+      this.syncPointerKind();
+      this.placement.kindChanged();
+    }));
+    this.stopListening.push(watchVisibleBounds(() => this.placement.keepInView()));
+    // At the body, bubbling: where the field itself would have heard the key
+    // — after the capture-phase listeners that get a key before any field
+    // does (the assembly Move tool's axis letters), before the shortcuts that
+    // wait for it at the document and the window.
+    const onKeyDown = (e: KeyboardEvent) => this.handleUnfocusedKey(e);
+    document.body.addEventListener('keydown', onKeyDown);
+    this.stopListening.push(() => document.body.removeEventListener('keydown', onKeyDown));
+  }
+
+  /**
+   * A key pressed while the input is a readout a finger or a pen left
+   * unfocused: a tablet with its keyboard attached, drawn on by hand. The
+   * field would have had the focus had a mouse opened it, so the key does
+   * what it does there: a character or a deletion goes into the field (which
+   * takes the focus inside this keydown, so the key's own default lands in
+   * it, over the selected value), Enter commits, and Escape closes the input
+   * on its way to the owner's own Escape.
+   */
+  private handleUnfocusedKey(e: KeyboardEvent): void {
+    if (!this.visible || !this.el.isConnected || !keyboardless() || e.ctrlKey || e.metaKey || e.altKey) {
+      return;
+    }
+    // The field itself, or any other one, has the key already.
+    if (document.activeElement === this.input || e.target === this.input || isEditableTarget(e.target)) {
+      return;
+    }
+    if (e.key === 'Escape') {
+      this.userIsTyping = false;
+      this.hide();
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.confirm();
+      return;
+    }
+    // Space stays the owner's (it cycles the polyline mode) until the field is in use.
+    if ((e.key.length === 1 && e.key !== ' ') || e.key === 'Backspace' || e.key === 'Delete') {
+      e.stopPropagation();
+      this.input.focus();
+      this.input.select();
+    }
   }
 
   commitCurrentValue(): boolean {
@@ -312,6 +483,15 @@ export class ExpressionInput {
       return false;
     }
     return this.runCommit(val);
+  }
+
+  /** What Enter does, and the confirm button with it: take the highlighted
+   * suggestion, if any, and commit. */
+  private confirm(): void {
+    if (this.selectedIndex >= 0 && this.selectedIndex < this.filteredVars.length) {
+      this.applyVariableName(this.filteredVars[this.selectedIndex].name);
+    }
+    this.commit();
   }
 
   private commit(): void {
@@ -391,6 +571,8 @@ export class ExpressionInput {
     this.errorEl.classList.remove('hidden');
     this.wrapperEl.classList.add('border-red-500/70');
     this.wrapperEl.classList.remove('border-base-content/10');
+    // The line hangs below the field: not under the keyboard's edge.
+    this.placement.keepInView();
   }
 
   private clearInlineError(): void {
@@ -459,16 +641,29 @@ export class ExpressionInput {
     this.dropdown.innerHTML = this.filteredVars
       .map((v, i) => suggestionItemHtml(v, i, i === this.selectedIndex, newAsParam))
       .join('');
+    sizeSuggestionRows(this.dropdown, keyboardless());
 
     this.dropdown.querySelectorAll('[data-idx]').forEach((item) => {
       item.addEventListener('mousedown', (e) => {
         e.preventDefault();
         e.stopPropagation();
         const idx = parseInt((item as HTMLElement).dataset.idx!, 10);
+        if (pointerKindOf(e) !== 'mouse') {
+          // A tap is the Tab a finger has no key for: the name goes into the
+          // field, which stays open for the rest of the expression (`w` then
+          // ` / 2`); the confirm button commits. The row may be tapped after
+          // the field lost the focus to a tap elsewhere — it takes it back.
+          this.selectedIndex = idx;
+          this.fillSelected();
+          this.input.focus();
+          return;
+        }
         this.applyVariableName(this.filteredVars[idx].name);
         this.commit();
       });
     });
+    // The list hangs below the field: not under the keyboard's edge.
+    this.placement.keepInView();
 
     if (this.selectedIndex >= 0) {
       const activeEl = this.dropdown.children[this.selectedIndex] as HTMLElement;

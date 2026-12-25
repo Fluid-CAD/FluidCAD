@@ -108,3 +108,20 @@ describe('timeline profile popover lifetime', () => {
     expect(all).toHaveLength(1);
   });
 });
+
+// The column is wider while it shows build timings, and whoever publishes
+// how much of the scene it covers (the panel rail) is told when that changes.
+describe('the History column\'s width', () => {
+  it('is 270 px with build timings and 220 without, and says when it changes', () => {
+    const h = mount();
+    const changed = vi.fn();
+    h.timeline.onWidthChange = changed;
+    expect(h.timeline.panelWidth).toBe(270);
+    h.timeline.setShowBuildTimings(false);
+    expect(h.timeline.panelWidth).toBe(220);
+    expect(changed).toHaveBeenCalledTimes(1);
+    // Said again, nothing changed.
+    h.timeline.setShowBuildTimings(false);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+});

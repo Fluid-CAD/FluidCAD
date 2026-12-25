@@ -33,6 +33,7 @@ import {
   renderParamGroup,
   updateParamValuesInPlace,
 } from './param-row';
+import { HEADER_BTN_COMFORTABLE, HEADER_BTN_END_COMFORTABLE, HIT_AREA_FROM_16, HIT_AREA_FROM_20 } from './density-styles';
 
 // This section is the one whose rows are controls rather than names, so it
 // is the one that takes a sheet body (`sheet: true` below): a field has to
@@ -88,7 +89,7 @@ const PANEL_TITLES: Record<'part' | 'assembly', string> = {
  * rows' rhythm.
  */
 const CONFIGURATION_MENU_BUTTON_CLASS =
-  'btn btn-ghost btn-xs btn-square size-5 min-h-0 shrink-0 text-base-content/50 hover:text-base-content/80 [&>svg]:size-3.5';
+  `btn btn-ghost btn-xs btn-square size-5 min-h-0 ${HIT_AREA_FROM_20} shrink-0 text-base-content/50 hover:text-base-content/80 [&>svg]:size-3.5`;
 
 /** The band's one control while the file has no table: what starts one. */
 const CONFIGURATION_ADD_BUTTON_CLASS =
@@ -108,7 +109,7 @@ const DEFAULT_HINT = '<span class="shrink-0 text-xs text-base-content/40 italic"
  * label stays the row's one mark of a set value.
  */
 const INHERIT_BUTTON_CLASS =
-  'btn btn-ghost btn-xs btn-square h-4 min-h-0 w-4 opacity-0 group-hover:opacity-100 focus:opacity-100 '
+  `btn btn-ghost btn-xs btn-square h-4 min-h-0 w-4 ${HIT_AREA_FROM_16} opacity-0 group-hover:opacity-100 focus:opacity-100 `
   + 'text-xs leading-none text-base-content/40 hover:text-base-content/70';
 
 /**
@@ -118,13 +119,13 @@ const INHERIT_BUTTON_CLASS =
  * section out from under the dialog the button just opened.
  */
 const HEADER_BUTTONS = `
-  <span class="ml-auto flex items-center relative">
-    <button class="btn btn-ghost btn-xs btn-circle text-base-content/40 hover:text-base-content/70" title="Add parameter or property" data-add-param>
+  <span class="ml-auto flex items-center relative ${HEADER_BTN_END_COMFORTABLE}">
+    <button class="btn btn-ghost btn-xs btn-circle ${HEADER_BTN_COMFORTABLE} text-base-content/40 hover:text-base-content/70" title="Add parameter or property" data-add-param>
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-3.5 h-3.5">
         <path d="M10 4.25a.75.75 0 01.75.75v4.25H15a.75.75 0 010 1.5h-4.25V15a.75.75 0 01-1.5 0v-4.25H5a.75.75 0 010-1.5h4.25V5a.75.75 0 01.75-.75z" />
       </svg>
     </button>
-    <button class="btn btn-ghost btn-xs btn-circle text-base-content/40 hover:text-base-content/70" title="Reset all to defaults" data-reset-params>
+    <button class="btn btn-ghost btn-xs btn-circle ${HEADER_BTN_COMFORTABLE} text-base-content/40 hover:text-base-content/70" title="Reset all to defaults" data-reset-params>
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-3.5 h-3.5">
         <path fill-rule="evenodd" d="M15.312 11.424a5.5 5.5 0 01-9.201 2.466l-.312-.311h2.433a.75.75 0 000-1.5H4.598a.75.75 0 00-.75.75v3.634a.75.75 0 001.5 0v-2.09l.312.31a7 7 0 0011.712-3.138.75.75 0 00-1.449-.39zm-10.624-2.85a5.5 5.5 0 019.201-2.465l.312.31H11.77a.75.75 0 000 1.5h3.634a.75.75 0 00.75-.75V3.535a.75.75 0 00-1.5 0v2.09l-.312-.31A7 7 0 002.63 8.453a.75.75 0 001.449.39z" clip-rule="evenodd" />
       </svg>
@@ -1058,7 +1059,7 @@ export class ParamsPanel extends AccordionSection {
       const name = escapeHtml(p.name);
       const label = escapeHtml(p.label ?? p.name);
       const editButton = !this.propertyEditor ? '' : `
-        <button class="btn btn-ghost btn-xs btn-square h-4 min-h-0 w-4 opacity-0 group-hover:opacity-100 focus:opacity-100 text-base-content/40 hover:text-base-content/70"
+        <button class="btn btn-ghost btn-xs btn-square h-4 min-h-0 w-4 ${HIT_AREA_FROM_16} opacity-0 group-hover:opacity-100 focus:opacity-100 text-base-content/40 hover:text-base-content/70"
           data-property-edit="${name}" title="Edit property">
           <span class="[&>svg]:size-3">${ICON_PENCIL}</span>
         </button>`;

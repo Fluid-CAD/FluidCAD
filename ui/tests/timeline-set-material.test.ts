@@ -100,10 +100,13 @@ describe('timeline — Set material…', () => {
     const h = mount();
     const onSetMaterial = vi.fn();
     h.timeline.onSetMaterial = onSetMaterial;
-    expect(h.row('a1').querySelector('[data-row-menu]')).toBeNull();
-    expect(h.row('top').querySelector('[data-row-menu]')).toBeNull();
     const dots = h.row('A').querySelector<HTMLButtonElement>('[data-row-menu]')!;
     expect(dots).not.toBeNull();
+    // Every row with a menu has dots (timeline-row-menu.test.ts); only a
+    // part's lead to Set material….
+    h.row('a1').querySelector<HTMLButtonElement>('[data-row-menu]')!.click();
+    expect(h.container.querySelector('[data-action="rename"]')).not.toBeNull();
+    expect(h.container.querySelector('[data-action="set-material"]')).toBeNull();
     dots.click();
     const item = h.container.querySelector<HTMLButtonElement>('[data-action="set-material"]')!;
     expect(item).not.toBeNull();

@@ -98,6 +98,8 @@ describe.runIf(onLinux)('preferences — the Settings dialog keys', () => {
     expect(prefs.timelineSketchChildren).toBe('all');
     expect(prefs.timelineShowConstraints).toBe(true);
     expect(prefs.timelineShowRegions).toBe(false);
+    expect(prefs.uiDensity).toBe('auto');
+    expect(prefs.penMode).toBe('auto');
   });
 
   it('merges one key per POST, clamps the numbers and refuses a font family that is not a plain name', async () => {
@@ -127,6 +129,16 @@ describe.runIf(onLinux)('preferences — the Settings dialog keys', () => {
       expect(prefs.timelineSketchChildren).toBe('editable');
       expect(prefs.timelineShowConstraints).toBe(false);
       expect(prefs.timelineShowRegions).toBe(true);
+      prefs = await post(`${base}/preferences`, { uiDensity: 'comfortable' });
+      expect(prefs.uiDensity).toBe('comfortable');
+      prefs = await post(`${base}/preferences`, { uiDensity: 'huge' });
+      expect(prefs.uiDensity).toBe('comfortable');
+      prefs = await post(`${base}/preferences`, { penMode: 'off' });
+      expect(prefs.penMode).toBe('off');
+      prefs = await post(`${base}/preferences`, { penMode: true });
+      expect(prefs.penMode).toBe('off');
+      prefs = await post(`${base}/preferences`, { penMode: 'on' });
+      expect(prefs.penMode).toBe('on');
       // Every earlier key survived the later merges.
       expect(prefs.editorFontSize).toBe(40);
       expect(prefs.snapRadiusPx).toBe(2);

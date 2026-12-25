@@ -14,6 +14,16 @@ import { ProjectGrid } from './project-grid';
 import { SamplesPanel } from './samples-panel';
 import { StartTopBar } from './start-top-bar';
 import { StoredCopy } from './stored-copy';
+// For what it does as it loads: it marks the page with its density before
+// the screen below builds anything (the menus bring it in too; said here so
+// that no reshuffle of theirs takes it away).
+import '../ui/density';
+// And for what these two do as they load, which the workspace gets through
+// its top bar and its left slot and this page has neither of: the modals
+// here (the folder picker, the engine and package dialogs) are lifted clear
+// of the on-screen keyboard, and the icon buttons get their names.
+import '../ui/keyboard-inset';
+import '../ui/icon-button-names';
 
 /** Only a theme name reaches `data-theme`; anything else is ignored. */
 const THEME_NAME = /^[\w-]+$/;

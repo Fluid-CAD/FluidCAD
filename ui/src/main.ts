@@ -10,6 +10,8 @@ import { iconUrl } from './ui/icon-url';
 import { PartsPanel } from './ui/parts-panel';
 import { JointsPanel } from './ui/joints-panel';
 import { ConnectorsPanel } from './ui/connectors-panel';
+import { parseDensityPreference, setDensityPreference } from './ui/density';
+import { onInputModeChange, parsePenModePreference, penModePreference, setPenModePreference, type PenModePreference } from './input/input-mode';
 import { DragReadout } from './ui/drag-readout';
 import { ANIMATE_WORKSPACE, AnimateBar } from './ui/animate-bar';
 import { ParamsPanel } from './ui/params-panel';
@@ -272,6 +274,10 @@ function startEditorSurface(): void {
       slot: leftSlot,
       occupant: editorOccupant,
       initialOpen: editorPaneOpenOnArrival || editorPreferences.open,
+      // Under touch only a press opens the pane (editor-touch.ts), and the
+      // press may have come while the editor was loading, by any of its
+      // routes: the rail's button, Ctrl+B, the desktop menu.
+      initialOpenAsked: editorPaneOpenOnArrival,
       // Whether the pane opens at startup is a Settings choice, not the last
       // state the pane was left in — so nothing is saved here.
       onOpenChange: () => {
@@ -373,6 +379,26 @@ viewerSettings.subscribe((s) => {
 const editorPreferences = { open: false };
 
 /**
+ * The pen mode switch as the server last had it or was last sent it: the
+ * switch is saved when the user flips it, and only then. Null until the
+ * saved preferences have arrived: the page stands on the switch the last
+ * page kept until then, which is not news to save, and what arrives has the
+ * last word.
+ */
+let savedPenMode: PenModePreference | null = null;
+// The switch is the viewport's button (ui/viewport-chrome.ts), which knows
+// nothing of preferences; this is where a flip of it is saved. The mode
+// coming on by itself at the first pen contact leaves the choice at Auto,
+// and saves nothing.
+onInputModeChange(() => {
+  const choice = penModePreference();
+  if (savedPenMode !== null && choice !== savedPenMode) {
+    savedPenMode = choice;
+    savePreference('penMode', choice);
+  }
+});
+
+/**
  * Apply a full preference set to the page: at startup, and again after the
  * Settings dialog resets everything — the same routine, so a reset leaves
  * the page exactly as a fresh start would.
@@ -383,6 +409,22 @@ function applyLoadedPreferences(prefs: UserPreferences): void {
   // and trigger a needless full scene re-mesh.
   if (document.documentElement.getAttribute('data-theme') !== prefs.theme) {
     document.documentElement.setAttribute('data-theme', prefs.theme);
+  }
+  // The page began on the density it could tell by itself (the one the
+  // server wrote beside the theme, or the device's); the saved choice has
+  // the last word. A server from before the setting sends none, and the
+  // page keeps what it has.
+  if (prefs.uiDensity !== undefined) {
+    setDensityPreference(parseDensityPreference(prefs.uiDensity));
+  }
+  // Pen mode likewise: the page began on the switch the last page of this
+  // origin kept, and the saved one has the last word (as above, a server
+  // from before the setting sends none).
+  if (prefs.penMode !== undefined) {
+    savedPenMode = parsePenModePreference(prefs.penMode);
+    setPenModePreference(savedPenMode);
+  } else {
+    savedPenMode = penModePreference();
   }
   applyPreferences(prefs);
   applyEditorPreferences(prefs);
@@ -1565,6 +1607,8 @@ const panelRail = new PanelRail(container, {
     ? currentRail.parts.isPanelVisible
     : timelinePanel.isPanelVisible,
   treeLabel: () => currentRail?.kind === 'assembly' ? 'Parts' : 'Feature tree',
+  // The History column is wider while it shows build timings.
+  treeWidth: () => currentRail?.kind === 'part' ? currentRail.timeline.panelWidth : undefined,
   onToggleEditor: editorSurfaceEnabled ? () => toggleEditorPane() : undefined,
   isEditorOpen: editorSurfaceEnabled ? () => editorSurface?.isOpen() === true : undefined,
   onToggleGlobalParams: () => globalParamsPanel.toggle(),
@@ -2146,6 +2190,8 @@ function wireTimelinePanel(panel: TimelinePanel): void {
   // An armed create dialog takes sketch (or plane) rows clicked in the
   // timeline as its input instead of the default rollback-preview.
   panel.onFeatureIntercept = (obj) => featureDialogs.routeTimelinePick(obj);
+  // The rail publishes how much of the scene the column covers.
+  panel.onWidthChange = () => panelRail.sync();
   // Part rows don't navigate: a click makes that part the active part — new
   // statements land inside its callback body instead of at top level — and
   // a click on the active part steps out to the file's top level, the part
@@ -4339,6 +4385,20 @@ viewer.setHoverMoveHandler((shapeId, sub, clientX, clientY, instanceId) => {
 // dropdown/timeline/wire clicks only.
 const createDialogPicking = () => featureDialogs.isPicking || projectionService.isPicking;
 
+/**
+ * Whether a pick menu is showing. Every route the handler below hands the
+ * request to closes its menu first and opens it only for a pick it has a
+ * menu for — at once, its rows to follow from the server — so asked right
+ * after a route this says whether that route opened one. The menus are the
+ * viewport's `SelectionContextMenu`s, which know which of them are open.
+ */
+const pickMenuOpen = (): boolean => SelectionContextMenu.anyOpen();
+
+// Returns whether a menu was opened. A finger or a pen asks by holding
+// still, and a press held on something no menu is offered for — a vertex,
+// anything at all while the mate dialog picks — has to stay an ordinary
+// press: answered as if a menu had opened, it would be spent with nothing
+// shown, and its lift would select nothing.
 viewer.setContextMenuHandler((shapeId, sub, clientX, clientY, instanceId) => {
   if (currentRail?.kind === 'assembly') {
     // The multi-select menu over an instance's face/edge; members inherit
@@ -4348,26 +4408,31 @@ viewer.setContextMenuHandler((shapeId, sub, clientX, clientY, instanceId) => {
       && !assemblyConnectorCopyService.isPicking && !assemblyRelationService.isPicking
       && !assemblyMoveTool.isActive) {
       measureController.handleContextMenu(shapeId, sub, clientX, clientY, instanceId);
+      return pickMenuOpen();
     }
-    return;
+    return false;
   }
   if (modifyService.isActive) {
     modifyService.handleContextMenu(shapeId, sub, clientX, clientY);
-    return;
+    return pickMenuOpen();
   }
   // The sweep dialog's live path picking takes the same tangent-chain menu.
   if (featureDialogs.routeContextMenu(shapeId, sub, clientX, clientY)) {
-    return;
+    return pickMenuOpen();
   }
   if (projectionService.isPicking) {
     // The armed Project tool filters its picks through the same menu as the
     // modify tools — right-click an edge for its tangent chain or bucket.
     projectionService.handleContextMenu(shapeId, sub, clientX, clientY);
-  } else if (!createDialogPicking() && !shapePropertiesModal.isOpen) {
+    return pickMenuOpen();
+  }
+  if (!createDialogPicking() && !shapePropertiesModal.isOpen) {
     // Neutral mode: the multi-select menu accumulates a measure selection,
     // which seeds the modify tools when one arms.
     measureController.handleContextMenu(shapeId, sub, clientX, clientY);
+    return pickMenuOpen();
   }
+  return false;
 });
 
 viewer.setDoubleClickHandler((shapeId, sub) => {

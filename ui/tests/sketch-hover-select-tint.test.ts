@@ -41,7 +41,15 @@ function harness() {
   } as any;
   const handler = new SketchHoverSelectHandler(ctx, PLANE as any, () => false);
   const h = handler as any;
-  return { handler, h, material };
+  handler.activate();
+  /** A mouse's click where it stands: it takes whatever its hover has lit. */
+  const click = (keys: { ctrlKey?: boolean } = {}): void => {
+    const canvas: HTMLCanvasElement = ctx.renderer.domElement;
+    const init = { bubbles: true, pointerType: 'mouse', pointerId: 1, clientX: 0, clientY: 0, button: 0, ...keys };
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { ...init, buttons: 1 }));
+    canvas.dispatchEvent(new PointerEvent('pointerup', init));
+  };
+  return { handler, h, material, click };
 }
 
 function fakeBadge(entityId: number) {
@@ -81,7 +89,7 @@ describe('sketch hover/select tint bookkeeping', () => {
   });
 
   it('a plain click on a constraint badge clears the geometry selection first', () => {
-    const { handler, h, material } = harness();
+    const { handler, h, material, click } = harness();
     const order: string[] = [];
     handler.onSelectionChange = () => order.push('selection');
     handler.onConstraintPick = (pick) => order.push(`constraint:${pick.objId}`);
@@ -91,7 +99,7 @@ describe('sketch hover/select tint bookkeeping', () => {
     expect(material.color.getHex()).toBe(HIGHLIGHT);
 
     h.hoveredBadge = fakeBadge(7);
-    h.handleMouseUp({ clientX: 0, clientY: 0, ctrlKey: false, metaKey: false });
+    click();
 
     expect(order).toEqual(['selection', 'constraint:c9']);
     expect(handler.selectedIds.size).toBe(0);
@@ -99,7 +107,7 @@ describe('sketch hover/select tint bookkeeping', () => {
   });
 
   it('a Ctrl-click on a constraint badge keeps the geometry selection', () => {
-    const { handler, h } = harness();
+    const { handler, h, click } = harness();
     const order: string[] = [];
     handler.onSelectionChange = () => order.push('selection');
     handler.onConstraintPick = () => order.push('constraint');
@@ -107,7 +115,7 @@ describe('sketch hover/select tint bookkeeping', () => {
     h.applySelectionHighlight('e1');
 
     h.hoveredBadge = fakeBadge(7);
-    h.handleMouseUp({ clientX: 0, clientY: 0, ctrlKey: true, metaKey: false });
+    click({ ctrlKey: true });
 
     expect(order).toEqual(['constraint']);
     expect(handler.selectedIds.has('e1')).toBe(true);

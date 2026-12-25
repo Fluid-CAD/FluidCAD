@@ -8,10 +8,12 @@ import { viewerSettings } from '../../scene/viewer-settings';
 import { sceneUnit } from '../../units/scene-unit';
 import { worldFromMm } from '../../units/scene-scale';
 import { isEditableTarget } from '../../editable-target';
+import { isReplayedPress, isSecondaryTouch } from '../../input/drag-session';
 import { previewScene } from '../generated/preview-scene';
 import { pickInstanceId } from '../pick-candidates';
 import { hitIsClipped } from '../pick-visibility';
 import { VertexPicking, type VertexEntity, type VertexInstanceFilter } from '../vertex-picking';
+import { TouchChips } from '../touch-chips';
 import { MoveGuides, type MoveGuideState } from './move-guides';
 import {
   axisLetter,
@@ -33,6 +35,21 @@ import {
 const CLICK_TOLERANCE_PX = 8;
 
 const AXIS_KEYS: Record<string, MoveAxis> = { x: 0, y: 1, z: 2 };
+
+/** The axis chips, in key order — each the on-screen twin of its letter key. */
+const AXIS_CHIPS: readonly { id: string; axis: MoveAxis }[] = [
+  { id: 'x', axis: 0 },
+  { id: 'y', axis: 1 },
+  { id: 'z', axis: 2 },
+];
+
+/**
+ * Where the chip row sits: centered on the scene, one row above the readout
+ * pill that carries the tool's prompt (`bottom-6`, `max-lg:bottom-[68px]`,
+ * see ui/drag-readout.ts) and over it in the stack. `tight:` (styles.css)
+ * raises it as `max-lg:` does, with the pill.
+ */
+const CHIPS_CLASS = 'left-1/2 -translate-x-1/2 bottom-[72px] max-lg:bottom-[116px] tight:bottom-[116px] z-[111]';
 
 /** How long a landed write holds its claim waiting for its render, ms. */
 const SETTLE_TIMEOUT_MS = 4000;
@@ -233,6 +250,12 @@ export class AssemblyMoveTool {
   private cursorSet = false;
   /** Set while a landed write waits for its render ({@link awaitRender}). */
   private settleTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * The on-screen twins of the keys a move takes — X, Y, Z and Escape — for
+   * a finger or a pen; built at the first {@link enter}. See
+   * {@link TouchChips} for when they show.
+   */
+  private chips: TouchChips | null = null;
 
   constructor(private readonly bindings: AssemblyMoveBindings) {
     // Every viewport click is the tool's while it is open: no face pick,
@@ -285,6 +308,7 @@ export class AssemblyMoveTool {
     controller.setPointerDragSuspended(true);
     this.channel ??= this.bindings.vertexChannel ?? new VertexPicking(this.ctx);
     this.guides ??= this.bindings.guides ?? new MoveGuides(this.ctx);
+    this.chips ??= this.buildChips();
     this.channel.setActive(true);
     this.addPointerListeners();
     this.refreshPick();
@@ -313,6 +337,7 @@ export class AssemblyMoveTool {
     this.channel?.setActive(false);
     this.guides?.hide();
     this.setCursor(null);
+    this.syncChips();
     this.controller()?.setPointerDragSuspended(false);
     this.bindings.readout()?.hide();
     this.bindings.onActiveChange?.(false);
@@ -624,6 +649,7 @@ export class AssemblyMoveTool {
     this.channel?.setHover(null);
     this.guides?.hide();
     this.setCursor(null);
+    this.syncChips();
     this.prompt(movable.size === 0
       ? 'Nothing can move: Move places parts and sub-assemblies that are not grounded and have no joints holding them.'
       : 'Click a vertex of the part to move.');
@@ -878,6 +904,7 @@ export class AssemblyMoveTool {
   }
 
   private showMoving(moving: Moving): void {
+    this.syncChips();
     this.guides?.show({
       current: moving.current,
       axis: moving.axis,
@@ -898,6 +925,7 @@ export class AssemblyMoveTool {
     }
     const moving = this.phase.moving;
     moving.axis = moving.axis === axis ? null : axis;
+    this.syncChips();
     if (this.lastPointer) {
       this.updateMove(this.lastPointer.x, this.lastPointer.y);
     } else {
@@ -965,6 +993,7 @@ export class AssemblyMoveTool {
     }
     this.phase = { kind: 'commit' };
     this.press = null;
+    this.syncChips();
     this.channel?.setHover(null);
     this.guides?.hide();
     const controller = this.controller();
@@ -1096,6 +1125,13 @@ export class AssemblyMoveTool {
     if (e.button !== 0) {
       return;
     }
+    // Sent again to hand a finger on to the camera, a finger's while fingers
+    // only navigate (pen mode), the second finger of a pinch: the camera's,
+    // whatever it lands on. It picks nothing up, and its lift is no click —
+    // it drops nothing either.
+    if (isReplayedPress(e) || isSecondaryTouch(e)) {
+      return;
+    }
     this.lastPointer = { x: e.clientX, y: e.clientY };
     if (this.phase.kind === 'pick') {
       const source = this.sourceAt(e.clientX, e.clientY);
@@ -1200,11 +1236,7 @@ export class AssemblyMoveTool {
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      if (this.phase.kind === 'move') {
-        this.cancelMove();
-      } else if (this.phase.kind === 'pick') {
-        this.exit();
-      }
+      this.escape();
       return;
     }
     if (this.phase.kind !== 'move' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) {
@@ -1217,6 +1249,63 @@ export class AssemblyMoveTool {
       this.toggleAxis(axis);
     }
   };
+
+  /** Escape, and the Cancel chip that stands in for it: put the part back; with none held, leave the tool. */
+  private escape(): void {
+    if (this.phase.kind === 'move') {
+      this.cancelMove();
+    } else if (this.phase.kind === 'pick') {
+      this.exit();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // On-screen keys
+  // ---------------------------------------------------------------------------
+
+  /**
+   * The chip row, in the scene's own container (the canvas's parent); none
+   * where the canvas stands alone. Each chip runs the code its key runs:
+   * {@link toggleAxis}, {@link escape}.
+   */
+  private buildChips(): TouchChips | null {
+    const container = this.ctx.renderer.domElement.parentElement;
+    if (!container) {
+      return null;
+    }
+    return new TouchChips(container, [
+      ...AXIS_CHIPS.map(({ id, axis }) => ({
+        id,
+        label: axisLetter(axis),
+        ariaLabel: `Lock the move to the ${axisLetter(axis)} axis (${axisLetter(axis)} key)`,
+        toggle: true,
+        onPress: () => this.toggleAxis(axis),
+      })),
+      {
+        id: 'cancel',
+        label: 'Cancel',
+        ariaLabel: 'Put the part back (Escape)',
+        onPress: () => this.escape(),
+      },
+    ], { label: 'Move', className: CHIPS_CLASS });
+  }
+
+  /**
+   * The chips are up while something is picked up — the only time X, Y and
+   * Z do anything — with the locked axis' chip lit. At pick-up the toolbar's
+   * Move button is the visible way out, as Escape is the keyed one.
+   */
+  private syncChips(): void {
+    const chips = this.chips;
+    if (!chips) {
+      return;
+    }
+    const moving = this.phase.kind === 'move' ? this.phase.moving : null;
+    for (const { id, axis } of AXIS_CHIPS) {
+      chips.setPressed(id, moving?.axis === axis);
+    }
+    chips.setNeeded(moving !== null);
+  }
 
   /** Coalesce pointer moves into one update per frame. */
   private scheduleFrame(): void {

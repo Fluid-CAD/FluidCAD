@@ -16,8 +16,13 @@ export const TOOLBAR_BTN_DISABLED = 'disabled:opacity-40';
  * scrolls — see `ToolbarScroller`.
  *
  * A disabled button fades whole ({@link TOOLBAR_BTN_DISABLED}).
+ *
+ * Under the comfortable density (ui/density.ts) a button is at least 44 px
+ * wide: its height already is (icon and caption, 50 px), and a short caption
+ * left it 42 wide. The bar scrolls, so the few px each takes cost nothing
+ * but a little of what shows at once.
  */
-const TOOLBAR_BTN_SHAPE = `btn btn-sm h-auto flex-col gap-0.5 px-1.5 py-1 shrink-0 ${TOOLBAR_BTN_DISABLED}`;
+const TOOLBAR_BTN_SHAPE = `btn btn-sm h-auto flex-col gap-0.5 px-1.5 py-1 comfortable:min-w-11 shrink-0 ${TOOLBAR_BTN_DISABLED}`;
 
 /** An idle toolbar button. */
 export const TOOLBAR_BTN_BASE = `${TOOLBAR_BTN_SHAPE} btn-ghost text-base-content/60`;

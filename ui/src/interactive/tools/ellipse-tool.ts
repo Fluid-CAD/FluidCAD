@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
-import { SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint } from '../sketch-tool';
+import {
+  SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint, ToolClick, ToolModifier, ToolPointer,
+} from '../sketch-tool';
 import { SceneContext } from '../../scene/scene-context';
 import { PlaneData, SceneObjectRender } from '../../types';
 import { SnapController } from '../../snapping/snap-controller';
@@ -65,12 +67,7 @@ export class EllipseTool extends SketchTool {
   /** The committed RX as a magnitude for the preview while RY is set. */
   private lockedRx: number | null = null;
 
-  private boundMouseDown: (e: MouseEvent) => void;
-  private boundMouseUp: (e: MouseEvent) => void;
-  private boundMouseMove: (e: MouseEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
-  private downX = 0;
-  private downY = 0;
 
   constructor(
     ctx: SceneContext,
@@ -82,9 +79,6 @@ export class EllipseTool extends SketchTool {
   ) {
     super(ctx, plane, snapController, insertGeometry, container, fetchVariables);
     this.expressionInput = new ExpressionInput(container);
-    this.boundMouseDown = this.handleMouseDown.bind(this);
-    this.boundMouseUp = this.handleMouseUp.bind(this);
-    this.boundMouseMove = this.handleMouseMove.bind(this);
     this.boundKeyDown = this.handleKeyDown.bind(this);
   }
 
@@ -94,16 +88,10 @@ export class EllipseTool extends SketchTool {
 
   protected onActivate(): void {
     this.addPreviewToScene();
-    this.canvas.addEventListener('mousedown', this.boundMouseDown);
-    this.canvas.addEventListener('mouseup', this.boundMouseUp);
-    this.canvas.addEventListener('mousemove', this.boundMouseMove);
     window.addEventListener('keydown', this.boundKeyDown);
   }
 
   protected onDeactivate(): void {
-    this.canvas.removeEventListener('mousedown', this.boundMouseDown);
-    this.canvas.removeEventListener('mouseup', this.boundMouseUp);
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
     window.removeEventListener('keydown', this.boundKeyDown);
     this.resetState();
     this.removePreviewFromScene();
@@ -149,18 +137,7 @@ export class EllipseTool extends SketchTool {
     this.expressionInput.hide();
   }
 
-  private handleMouseDown(e: MouseEvent): void {
-    this.downX = e.clientX;
-    this.downY = e.clientY;
-  }
-
-  private handleMouseUp(e: MouseEvent): void {
-    const dx = e.clientX - this.downX;
-    const dy = e.clientY - this.downY;
-    if (dx * dx + dy * dy > 64) {
-      return;
-    }
-
+  protected override onPointerClick(e: ToolClick): void {
     const raw = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (!raw) {
       return;
@@ -177,14 +154,43 @@ export class EllipseTool extends SketchTool {
       return;
     }
 
-    if (this.expressionInput.isVisible) {
-      this.expressionInput.commitCurrentValue();
-    } else {
-      this.commitFromGeometry(roundPoint(result.point2d));
+    const point = roundPoint(result.point2d);
+    // A finger that pressed on the centre and lifted on a corner of the
+    // ellipse's box has drawn both radii: the whole ellipse is the stroke's,
+    // where a click sets RX and leaves RY to the next one. A stroke along
+    // one axis has no ellipse in it yet, and sets what a click would.
+    if (e.dragged && this.expressionPhase === 'rx') {
+      const { rx, ry } = this.computeRadii(point);
+      if (rx > 0 && ry > 0) {
+        this.commitFromGeometry(point);
+        return;
+      }
+    }
+
+    if (this.commitReadoutOnClick(this.expressionInput) === 'none') {
+      this.commitFromGeometry(point);
     }
   }
 
-  private handleMouseMove(e: MouseEvent): void {
+  /** A finger that presses and slides draws the ellipse from its centre out to the lift. */
+  protected override dragStartsShape(): boolean {
+    return this.centerPoint === null;
+  }
+
+  protected override cancelShape(): void {
+    this.resetState();
+    this.rebuildPreview();
+  }
+
+  protected override sizeReadout(): ExpressionInput {
+    return this.expressionInput;
+  }
+
+  protected override latchableModifiers(): readonly ToolModifier[] {
+    return ['ctrl'];
+  }
+
+  protected override onPointerHover(e: ToolPointer): void {
     this.lastClientX = e.clientX;
     this.lastClientY = e.clientY;
 
@@ -246,7 +252,7 @@ export class EllipseTool extends SketchTool {
     const at: [number, number] = this.expressionPhase === 'rx'
       ? [center[0] + xSign * rx, center[1]]
       : [center[0], center[1] + ySign * ry];
-    return sketchToClient(this.ctx, this.plane, at);
+    return this.readoutAnchor(sketchToClient(this.ctx, this.plane, at));
   }
 
   /** A typed literal must be a positive radius; expressions are checked

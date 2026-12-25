@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
-import { SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint } from '../sketch-tool';
+import {
+  SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint, ToolClick, ToolModifier, ToolPointer,
+} from '../sketch-tool';
 import { SceneContext } from '../../scene/scene-context';
 import { PlaneData, SceneObjectRender } from '../../types';
 import { SnapController } from '../../snapping/snap-controller';
@@ -64,12 +66,7 @@ export class PolygonTool extends SketchTool {
   private lockedDiameter: number | null = null;
   private currentSides = DEFAULT_SIDES;
 
-  private boundMouseDown: (e: MouseEvent) => void;
-  private boundMouseUp: (e: MouseEvent) => void;
-  private boundMouseMove: (e: MouseEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
-  private downX = 0;
-  private downY = 0;
 
   constructor(
     ctx: SceneContext,
@@ -82,9 +79,6 @@ export class PolygonTool extends SketchTool {
   ) {
     super(ctx, plane, snapController, insertGeometry, container, fetchVariables);
     this.expressionInput = new ExpressionInput(container);
-    this.boundMouseDown = this.handleMouseDown.bind(this);
-    this.boundMouseUp = this.handleMouseUp.bind(this);
-    this.boundMouseMove = this.handleMouseMove.bind(this);
     this.boundKeyDown = this.handleKeyDown.bind(this);
   }
 
@@ -94,16 +88,10 @@ export class PolygonTool extends SketchTool {
 
   protected onActivate(): void {
     this.addPreviewToScene();
-    this.canvas.addEventListener('mousedown', this.boundMouseDown);
-    this.canvas.addEventListener('mouseup', this.boundMouseUp);
-    this.canvas.addEventListener('mousemove', this.boundMouseMove);
     window.addEventListener('keydown', this.boundKeyDown);
   }
 
   protected onDeactivate(): void {
-    this.canvas.removeEventListener('mousedown', this.boundMouseDown);
-    this.canvas.removeEventListener('mouseup', this.boundMouseUp);
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
     window.removeEventListener('keydown', this.boundKeyDown);
     this.resetState();
     this.removePreviewFromScene();
@@ -158,18 +146,7 @@ export class PolygonTool extends SketchTool {
     return Math.max(MIN_SIDES, Math.min(MAX_SIDES, Math.round(dist / sketchUnitsPerSide)));
   }
 
-  private handleMouseDown(e: MouseEvent): void {
-    this.downX = e.clientX;
-    this.downY = e.clientY;
-  }
-
-  private handleMouseUp(e: MouseEvent): void {
-    const dx = e.clientX - this.downX;
-    const dy = e.clientY - this.downY;
-    if (dx * dx + dy * dy > 64) {
-      return;
-    }
-
+  protected override onPointerClick(e: ToolClick): void {
     const raw = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (!raw) {
       return;
@@ -187,8 +164,7 @@ export class PolygonTool extends SketchTool {
       return;
     }
 
-    if (this.expressionInput.isVisible) {
-      this.expressionInput.commitCurrentValue();
+    if (this.commitReadoutOnClick(this.expressionInput) !== 'none') {
       return;
     }
 
@@ -203,7 +179,7 @@ export class PolygonTool extends SketchTool {
     }
   }
 
-  private handleMouseMove(e: MouseEvent): void {
+  protected override onPointerHover(e: ToolPointer): void {
     this.lastClientX = e.clientX;
     this.lastClientY = e.clientY;
 
@@ -226,6 +202,24 @@ export class PolygonTool extends SketchTool {
 
     this.rebuildPreview();
     this.updateDimensionInput();
+  }
+
+  /** A finger that presses and slides sets the polygon's centre at the press and its size at the lift. */
+  protected override dragStartsShape(): boolean {
+    return this.centerPoint === null;
+  }
+
+  protected override cancelShape(): void {
+    this.resetState();
+    this.rebuildPreview();
+  }
+
+  protected override sizeReadout(): ExpressionInput {
+    return this.expressionInput;
+  }
+
+  protected override latchableModifiers(): readonly ToolModifier[] {
+    return ['ctrl'];
   }
 
   private handleKeyDown(e: KeyboardEvent): void {

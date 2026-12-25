@@ -731,8 +731,10 @@ export class AssemblyMateService {
    * Arm/disarm the viewer channel + controller reveal for the current
    * state. Create mode reveals every connector (the user is scanning for
    * two); edit mode reveals on hover — only the mate's own picked
-   * connectors stay pinned in view. With no dialog open connectors never
-   * show, hover included.
+   * connectors stay pinned in view — and, for a pointer that cannot hover
+   * (a finger), reveals every connector as create mode does: the connectors
+   * are what a tap picks, and a finger has no other way to see them. With
+   * no dialog open connectors never show, hover included.
    */
   private syncViewport(): void {
     const tangent = this.armed && this.panel.getType() === 'tangent';
@@ -742,7 +744,7 @@ export class AssemblyMateService {
     this.viewer.pickConnectors = this.armed && !tangent;
     this.hooks.anchors?.setEnabled(this.armed && !tangent);
     const controller = this.viewer.getAssemblyController();
-    controller?.setMatePicking(this.armed, this.editTarget === null && !tangent);
+    controller?.setMatePicking(this.armed, this.editTarget === null && !tangent, !tangent);
     if (!this.armed) {
       controller?.setProvisionalMate(null);
       this.showPendingFrames([]);

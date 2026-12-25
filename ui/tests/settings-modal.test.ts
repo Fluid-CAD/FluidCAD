@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SettingsModal } from '../src/ui/settings/settings-modal';
+import { densityPreference, setDensityPreference } from '../src/ui/density';
 import { viewerSettings } from '../src/scene/viewer-settings';
 import { editorPrefs } from '../src/editor/editor-prefs';
 import { newProjectDefaults } from '../src/ui/settings/new-project-defaults';
@@ -18,6 +19,13 @@ const initialWorkers = engineSettings.current.maxWorkers;
 afterEach(() => {
   document.body.innerHTML = '';
   document.documentElement.removeAttribute('data-theme');
+  // The density is the page's, and the page is every test file's: back to
+  // Auto, then unmarked, so nothing here sizes another file's menus.
+  setDensityPreference('auto');
+  document.documentElement.removeAttribute('data-density');
+  document.documentElement.removeAttribute('data-fluidcad-app');
+  localStorage.removeItem('fluidcad-density');
+  sessionStorage.removeItem('fluidcad-density-touch');
   viewerSettings.update({ snapRadiusPx: 15, pickRadiusPx: 12, timelineSketchChildren: 'all', timelineShowConstraints: true, timelineShowRegions: false });
   editorPrefs.update({ fontFamily: '', fontSize: 13, wordWrap: false, openAtStartup: false });
   newProjectDefaults.update({ unit: 'mm' });
@@ -127,6 +135,55 @@ describe('SettingsModal', () => {
     expect(dotVisible(overlay, 'sketch')).toBe(false);
     expect(dotVisible(overlay, 'appearance')).toBe(false);
     expect(saveButton(overlay).disabled).toBe(true);
+  });
+
+  it('Appearance sets the control size: Automatic by default, applied and saved on Save, dropped on Cancel', () => {
+    // One of the app's own pages: the density marks no other (ui/density.ts).
+    document.documentElement.setAttribute('data-fluidcad-app', '');
+    const { modal, overlay, savePreference } = mount();
+    modal.show('appearance');
+    const select = panel(overlay, 'appearance').querySelector<HTMLSelectElement>('select[data-ref="ui-density"]')!;
+    expect([...select.options].map(option => [option.value, option.textContent])).toEqual([
+      ['auto', 'Automatic'], ['compact', 'Compact'], ['comfortable', 'Comfortable'],
+    ]);
+    expect(select.value).toBe('auto');
+    // Labelled, and its hint says what the larger size is for: the app's page no longer pinch-zooms.
+    expect(panel(overlay, 'appearance').querySelector<HTMLLabelElement>(`label[for="${select.id}"]`)!.textContent).toBe('Control size');
+    expect(panel(overlay, 'appearance').textContent).toContain('Comfortable makes buttons, fields, rows and menus larger');
+    expect(document.documentElement.getAttribute('data-density')).toBe('compact');
+
+    select.value = 'comfortable';
+    select.dispatchEvent(new Event('change'));
+    expect(dotVisible(overlay, 'appearance')).toBe(true);
+    expect(saveButton(overlay).disabled).toBe(false);
+    // A draft until Save.
+    expect(document.documentElement.getAttribute('data-density')).toBe('compact');
+    expect(savePreference).not.toHaveBeenCalled();
+
+    saveButton(overlay).click();
+    expect(document.documentElement.getAttribute('data-density')).toBe('comfortable');
+    expect(densityPreference()).toBe('comfortable');
+    expect(savePreference).toHaveBeenCalledWith('uiDensity', 'comfortable');
+    // The theme was not touched, so it is not saved again.
+    expect(savePreference).not.toHaveBeenCalledWith('theme', expect.anything());
+    expect(dotVisible(overlay, 'appearance')).toBe(false);
+
+    // Compact said outright, then cancelled: the page keeps what was saved.
+    select.value = 'compact';
+    select.dispatchEvent(new Event('change'));
+    expect(modal.hasUnsavedChanges()).toBe(true);
+    overlay.querySelector<HTMLButtonElement>('[data-ref="cancel"]')!.click();
+    expect(document.documentElement.getAttribute('data-density')).toBe('comfortable');
+    modal.show('appearance');
+    expect(select.value).toBe('comfortable');
+    expect(savePreference).toHaveBeenCalledTimes(1);
+
+    // Back to Automatic: a mouse alone is compact again.
+    select.value = 'auto';
+    select.dispatchEvent(new Event('change'));
+    saveButton(overlay).click();
+    expect(savePreference).toHaveBeenLastCalledWith('uiDensity', 'auto');
+    expect(document.documentElement.getAttribute('data-density')).toBe('compact');
   });
 
   it('Cancel drops the drafts and re-reads the stores', () => {

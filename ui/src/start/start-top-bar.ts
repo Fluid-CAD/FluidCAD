@@ -34,7 +34,10 @@ export class StartTopBar {
   ) {
     this.element = document.createElement('header');
     this.element.className =
-      'relative z-10 h-12 shrink-0 flex items-center gap-2 px-3 panel-bg border-b border-base-content/10 select-none';
+      // `touch-pan-y`, as the workspace's top bar: a finger moving sideways on
+      // the bar is not a pan of the page, which the browser would carry to
+      // its edge and take for "back".
+      'relative z-10 h-12 shrink-0 flex items-center gap-2 px-3 panel-bg border-b border-base-content/10 select-none touch-pan-y';
 
     const divider = document.createElement('div');
     divider.className = 'w-px h-5 bg-base-content/15 mx-1 shrink-0';

@@ -53,7 +53,7 @@ export class PartPickerDialog {
     this.overlay.dataset.ref = 'part-picker';
     this.overlay.innerHTML = `
       <div data-ref="box" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="part-picker-title"
-        class="w-[680px] max-w-[92vw] h-[78vh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col outline-none">
+        class="w-[680px] max-w-[92vw] h-[78dvh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col outline-none">
         <div class="flex items-center justify-between mb-1">
           <h3 id="part-picker-title" data-ref="title" class="text-sm font-medium text-base-content/90"></h3>
           <button data-ref="close-btn" type="button" class="btn btn-ghost btn-square btn-xs text-base-content/60" aria-label="Cancel">

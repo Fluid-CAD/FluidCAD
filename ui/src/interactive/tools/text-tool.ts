@@ -1,5 +1,8 @@
 import { Group, Vector3 } from 'three';
-import { SketchTool, FetchVariablesFn, InsertGeometryFn, PickedPoint } from '../sketch-tool';
+import {
+  SketchTool, FetchVariablesFn, InsertGeometryFn, PickedPoint, ToolClick, ToolPointer, ToolPointerMode,
+} from '../sketch-tool';
+import { scaledPickRadiusPx } from '../../input/pointer-kind';
 import { SceneContext } from '../../scene/scene-context';
 import { PlaneData, SceneObjectRender } from '../../types';
 import { SnapController } from '../../snapping/snap-controller';
@@ -18,6 +21,8 @@ import { PickChips } from '../create-feature/pick-chips';
 import type { PickSlotChip } from '../pick-slot';
 
 const PREVIEW_DEBOUNCE_MS = 200;
+/** How near a curve the Path slot's click has to land, CSS px for a mouse; a finger and a pen get more. */
+const PATH_PICK_PX = 12;
 
 /**
  * The Text tool: opens the options dialog (string, font, size, weight,
@@ -39,6 +44,9 @@ export class TextTool extends SketchTool {
   readonly id = 'text' as const;
   readonly label = 'Text';
   readonly icon = ICON_TEXT;
+  /** One click drops the anchor and the rest is the dialog's: a finger's
+   * drag has nothing to draw here, and stays the camera's. */
+  protected override readonly pointerMode: ToolPointerMode = 'click';
 
   private panel: TextPanel;
   private onRequestExit: () => void;
@@ -69,11 +77,6 @@ export class TextTool extends SketchTool {
    * force a rebuild of the server-fetched glyph outline mesh. */
   private snapDotGroup: Group;
 
-  private boundMouseDown: (e: MouseEvent) => void;
-  private boundMouseUp: (e: MouseEvent) => void;
-  private boundMouseMove: (e: MouseEvent) => void;
-  private downX = 0;
-  private downY = 0;
 
   /** Compact numeric literal for emitted statements (no float noise); an expression's text is written bare. */
   private static fmt(value: ValueExpr): string {
@@ -128,17 +131,11 @@ export class TextTool extends SketchTool {
     this.snapDotGroup = new Group();
     this.snapDotGroup.userData.isMetaShape = true;
     this.snapDotGroup.renderOrder = 3;
-    this.boundMouseDown = this.handleMouseDown.bind(this);
-    this.boundMouseUp = this.handleMouseUp.bind(this);
-    this.boundMouseMove = this.handleMouseMove.bind(this);
   }
 
   protected onActivate(): void {
     this.addPreviewToScene();
     this.ctx.scene.add(this.snapDotGroup);
-    this.canvas.addEventListener('mousedown', this.boundMouseDown);
-    this.canvas.addEventListener('mouseup', this.boundMouseUp);
-    this.canvas.addEventListener('mousemove', this.boundMouseMove);
     this.panel.show();
     void this.panel.loadFonts();
     this.syncStatementPreview();
@@ -146,9 +143,6 @@ export class TextTool extends SketchTool {
   }
 
   protected onDeactivate(): void {
-    this.canvas.removeEventListener('mousedown', this.boundMouseDown);
-    this.canvas.removeEventListener('mouseup', this.boundMouseUp);
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
     this.pathHighlight.clear();
     this.setPickCursor(false);
     this.clearSnapDot();
@@ -182,12 +176,7 @@ export class TextTool extends SketchTool {
     this.schedulePreview();
   }
 
-  private handleMouseDown(e: MouseEvent): void {
-    this.downX = e.clientX;
-    this.downY = e.clientY;
-  }
-
-  private handleMouseMove(e: MouseEvent): void {
+  protected override onPointerHover(e: ToolPointer): void {
     const raw = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (!raw) {
       this.mousePoint = null;
@@ -199,7 +188,7 @@ export class TextTool extends SketchTool {
     // An armed Path slot: the hand cursor marks a pickable curve under the
     // mouse — the click affordance the snap dot is not.
     if (this.pathArmed) {
-      const hit = hitTestPathTargets(this.pathIndex, raw, pixelToSketchThreshold(this.ctx, 12));
+      const hit = hitTestPathTargets(this.pathIndex, raw, pixelToSketchThreshold(this.ctx, scaledPickRadiusPx(PATH_PICK_PX, e.kind)));
       this.setPickCursor(hit !== null);
       return;
     }
@@ -239,12 +228,7 @@ export class TextTool extends SketchTool {
     this.requestRender();
   }
 
-  private handleMouseUp(e: MouseEvent): void {
-    const dx = e.clientX - this.downX;
-    const dy = e.clientY - this.downY;
-    if (dx * dx + dy * dy > 64) {
-      return;
-    }
+  protected override onPointerClick(e: ToolClick): void {
     const raw = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (!raw) {
       return;
@@ -252,7 +236,7 @@ export class TextTool extends SketchTool {
     // An armed Path slot owns the click: a hit picks the whole geometry, a
     // miss keeps the slot armed (and moves no anchor).
     if (this.pathArmed) {
-      const hit = hitTestPathTargets(this.pathIndex, raw, pixelToSketchThreshold(this.ctx, 12));
+      const hit = hitTestPathTargets(this.pathIndex, raw, pixelToSketchThreshold(this.ctx, scaledPickRadiusPx(PATH_PICK_PX, e.kind)));
       if (hit) {
         this.setPath(hit);
       }

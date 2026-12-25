@@ -67,6 +67,11 @@ export type GizmoHandleSet = {
   handles: GizmoHandleRecord[];
   hitMeshes: Mesh[];
   /**
+   * How much fatter than the mouse's the hit meshes are now — see
+   * {@link GizmoHandleFactory.setHitScale}. 1 as built.
+   */
+  hitScale: number;
+  /**
    * The mesh whose onBeforeRender drives the screen-constant scaling: a
    * fully transparent, never-culled sliver at the root, so the hook fires
    * every frame no matter which handles the host has hidden.
@@ -145,8 +150,48 @@ export class GizmoHandleFactory {
       root,
       handles,
       hitMeshes: handles.map((h) => h.hitMesh),
+      hitScale: 1,
       scaleHost,
     };
+  }
+
+  /**
+   * Fatten (or restore) every handle's invisible hit mesh for the pointer
+   * about to pick: `scale` is the pointer kind's factor on a grab radius
+   * stated for the mouse, 1 for the mouse itself — whose bands are the ones
+   * built here and never change. Only the band grows, never the handle: an
+   * arrow's hit cylinder gets wider and no longer, a ring's tube thicker
+   * around the same circle, a plane square and the center ball larger about
+   * their own centers.
+   *
+   * Applied at pick time, not at build: one triad is picked by a mouse, a
+   * pen and a finger in the same session. A no-op while the scale stands.
+   */
+  static setHitScale(set: GizmoHandleSet, scale: number): void {
+    if (set.hitScale === scale) {
+      return;
+    }
+    set.hitScale = scale;
+    for (const handle of set.handles) {
+      const hit = handle.hitMesh;
+      const id = handle.id;
+      if (id === 'tx' || id === 'ty' || id === 'tz') {
+        // The cylinder runs along its local Y, centered on it.
+        hit.scale.set(scale, 1, scale);
+      } else if (id === 'rx' || id === 'ry' || id === 'rz') {
+        // A torus scaled as a whole would grow its circle with its tube.
+        hit.geometry.dispose();
+        hit.geometry = new TorusGeometry(RING_RADIUS, HIT_RING_TUBE * scale, 8, 24);
+      } else if (id === 'center') {
+        hit.scale.setScalar(scale);
+      } else {
+        // A plane square, flat in its local XY.
+        hit.scale.set(scale, scale, 1);
+      }
+      // The pick that asked for this runs before the next render would
+      // refresh the matrices.
+      hit.updateMatrixWorld(true);
+    }
   }
 
   private static visualMaterial(color: number, opacity: number): MeshBasicMaterial {

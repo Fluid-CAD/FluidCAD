@@ -156,3 +156,12 @@
   .timeline-breakpoint-resume { width: 22px; height: 22px; top: -11px; }
   .timeline-breakpoint-resume svg { width: 14px; height: 14px; }
 }
+/* The same under the comfortable density (ui/density.ts), which also knows
+   the touch screen of a device whose main pointer is a mouse; 24px there,
+   the least any control of that density is given to be pressed on. */
+[data-density="comfortable"] {
+  & :has(> .timeline-breakpoint) { padding-bottom: 12px; }
+  & .timeline-breakpoint { --breakpoint-reach: 24px; }
+  & .timeline-breakpoint-resume { width: 24px; height: 24px; top: -12px; }
+  & .timeline-breakpoint-resume svg { width: 14px; height: 14px; }
+}

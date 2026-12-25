@@ -1,10 +1,15 @@
 import { ICON_PAUSE } from './icons';
 import { continueBreakpoint } from '../api';
 
-/** Bottom-center resting spot, shared with the sketch DOF pill and the animate bar. */
-const BOTTOM_RESTING = 'bottom-6';
+/**
+ * Bottom-center resting spot, shared with the sketch DOF pill and the animate bar.
+ * `tight:` (styles.css: the comfortable density, or a window under the
+ * desktop layout's width) is one row up, as that pill goes there
+ * (ui/sketch-dof-status.ts): the status chips in the corner reach the centre.
+ */
+const BOTTOM_RESTING = ['bottom-6', 'tight:bottom-[68px]'];
 /** One pill-height up, so the sketch DOF chip keeps the resting spot. */
-const BOTTOM_RAISED = 'bottom-[68px]';
+const BOTTOM_RAISED = ['bottom-[68px]', 'tight:bottom-[112px]'];
 
 export class BreakpointIndicator {
   private element: HTMLDivElement;
@@ -23,7 +28,7 @@ export class BreakpointIndicator {
     this.element.id = 'fluidcad-breakpoint-indicator';
     // z-[998]: one step under the feature dialogs, so the mobile bottom sheet
     // (which shares the indicator's screen-bottom spot) covers it while open.
-    this.element.className = `absolute ${BOTTOM_RESTING} left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 z-[998] pointer-events-auto hidden`;
+    this.element.className = `absolute ${BOTTOM_RESTING.join(' ')} left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 z-[998] pointer-events-auto hidden`;
     this.element.innerHTML = `
       <div class="flex items-center gap-3 panel-bg border border-warning/40 rounded-lg px-5 py-2.5 text-sm leading-none select-none">
         <span class="text-warning [&>svg]:size-5">${ICON_PAUSE}</span>
@@ -66,7 +71,11 @@ export class BreakpointIndicator {
    * both on top of each other.
    */
   setRaised(raised: boolean): void {
-    this.element.classList.toggle(BOTTOM_RESTING, !raised);
-    this.element.classList.toggle(BOTTOM_RAISED, raised);
+    for (const name of BOTTOM_RESTING) {
+      this.element.classList.toggle(name, !raised);
+    }
+    for (const name of BOTTOM_RAISED) {
+      this.element.classList.toggle(name, raised);
+    }
   }
 }

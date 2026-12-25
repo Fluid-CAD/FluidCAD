@@ -1,12 +1,35 @@
 import { roundToUnitDecimals } from '../units/units';
 import { sceneUnit } from '../units/scene-unit';
-const OFFSET_X = 16;
-const OFFSET_Y = -36;
+import { onPointerKindChange, pointerKindOf } from '../input/pointer-kind';
+import {
+  createEntryButton, FloatingEntryPlacement, keyboardless, sendEscape, setEntryAttributes,
+  sizeEntryField, watchVisibleBounds,
+} from './value-entry-touch';
+
+export type DimensionInputOptions = {
+  /**
+   * Read only while the pointer in use is a finger or a pen: whether the
+   * field takes the focus, and the on-screen keyboard with it, as it opens.
+   * `'edit'`, the default, does — this input asks a question that only
+   * typing answers (the real distance between two points picked on an
+   * image). `'readout'` leaves it to be tapped, for a value that follows the
+   * pointer. With a mouse the field takes the focus either way, as it always
+   * has.
+   */
+  intent?: 'readout' | 'edit';
+};
 
 export class DimensionInput {
   private el: HTMLDivElement;
+  private wrapperEl: HTMLDivElement;
   private input: HTMLInputElement;
   private label: HTMLSpanElement;
+  /** Enter and Escape as buttons, shown while a finger or a pen is the pointer in use. */
+  private confirmBtn: HTMLButtonElement;
+  private cancelBtn: HTMLButtonElement;
+  private placement: FloatingEntryPlacement;
+  /** What the input listens to only while it is open. */
+  private stopListening: (() => void)[] = [];
   private onCommit: ((value: number) => void) | null = null;
   private visible = false;
   private userIsTyping = false;
@@ -15,24 +38,29 @@ export class DimensionInput {
     this.el = document.createElement('div');
     this.el.className = 'absolute z-[1000] pointer-events-auto hidden';
     this.el.innerHTML = `
-      <div class="flex items-center gap-1.5 panel-bg border border-base-content/10 rounded-md px-2 py-1 shadow-lg">
+      <div class="dimension-wrapper flex items-center gap-1.5 panel-bg border border-base-content/10 rounded-md px-2 py-1 shadow-lg">
         <span class="text-xs text-base-content/50 select-none dimension-label"></span>
-        <input type="text" class="bg-transparent border-none outline-none text-sm text-base-content w-16 font-mono dimension-input" />
+        <input type="text" class="border-none outline-none text-base-content font-mono dimension-input" />
       </div>
     `;
     container.appendChild(this.el);
 
+    this.wrapperEl = this.el.querySelector('.dimension-wrapper')!;
     this.input = this.el.querySelector('.dimension-input')!;
     this.label = this.el.querySelector('.dimension-label')!;
+
+    setEntryAttributes(this.input);
+    this.cancelBtn = createEntryButton('cancel', 'Cancel (Escape)', () => this.cancel());
+    this.confirmBtn = createEntryButton('confirm', 'Confirm (Enter)', () => this.commitCurrentValue());
+    this.wrapperEl.append(this.cancelBtn, this.confirmBtn);
+    this.placement = new FloatingEntryPlacement(this.el, this.wrapperEl);
+    this.syncPointerKind();
 
     this.input.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'Enter') {
         e.preventDefault();
-        const val = parseFloat(this.input.value);
-        if (!isNaN(val) && val > 0) {
-          this.onCommit?.(val);
-        }
+        this.commitCurrentValue();
       }
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -51,16 +79,24 @@ export class DimensionInput {
     this.input.addEventListener('click', (e) => e.stopPropagation());
   }
 
-  show(label: string, value: number, clientX: number, clientY: number, onCommit: (value: number) => void): void {
+  show(
+    label: string, value: number, clientX: number, clientY: number, onCommit: (value: number) => void,
+    options: DimensionInputOptions = {},
+  ): void {
     this.label.textContent = label;
     this.onCommit = onCommit;
     this.visible = true;
     this.userIsTyping = false;
     this.el.classList.remove('hidden');
-    this.updatePosition(clientX, clientY);
+    this.listenWhileOpen();
+    // Sized for the pointer in use before it is measured and placed.
+    this.syncPointerKind();
+    this.placement.place(clientX, clientY, { fresh: true });
     this.input.value = String(roundToUnitDecimals(value, sceneUnit.current));
-    this.input.focus();
-    this.input.select();
+    if (!keyboardless() || options.intent !== 'readout') {
+      this.input.focus();
+      this.input.select();
+    }
   }
 
   hide(): void {
@@ -69,6 +105,10 @@ export class DimensionInput {
     }
     this.visible = false;
     this.userIsTyping = false;
+    for (const stop of this.stopListening.splice(0)) {
+      stop();
+    }
+    this.placement.reset();
     this.el.classList.add('hidden');
     this.onCommit = null;
     this.input.blur();
@@ -78,24 +118,84 @@ export class DimensionInput {
     return this.visible;
   }
 
+  containsElement(el: EventTarget | null): boolean {
+    return el instanceof Node && this.el.contains(el);
+  }
+
+  /**
+   * Whether the press `e`, made outside the input, must leave it open: it
+   * holds a typed value and the press is a finger's or a pen's, whose typed
+   * values are answered by the input's own two buttons and by nothing else
+   * (see `ExpressionInput.keepsTypedValueOn`). Always false for a mouse.
+   */
+  keepsTypedValueOn(e: Event | null | undefined): boolean {
+    return this.visible && this.userIsTyping && pointerKindOf(e) !== 'mouse';
+  }
+
   updateValue(value: number): void {
     if (!this.visible || this.userIsTyping) {
       return;
     }
     this.input.value = String(roundToUnitDecimals(value, sceneUnit.current));
-    this.input.select();
+    // Not in a field a finger or a pen has not tapped yet: a selection made
+    // from script can take the focus with it (WebKit's has), and the focus
+    // raises the keyboard.
+    if (!keyboardless() || document.activeElement === this.input) {
+      this.input.select();
+    }
   }
 
+  /**
+   * Follow the point (`clientX`, `clientY`). For a mouse: 16 px right of it
+   * and 36 px above. For a finger or a pen: clear of the contact point and of
+   * the hand, in view, and not at all while the field is being typed into
+   * ({@link FloatingEntryPlacement}).
+   */
   updatePosition(clientX: number, clientY: number): void {
     if (!this.visible) {
       return;
     }
-    const container = this.el.parentElement!;
-    const rect = container.getBoundingClientRect();
-    this.el.style.left = `${clientX - rect.left + OFFSET_X}px`;
-    this.el.style.top = `${clientY - rect.top + OFFSET_Y}px`;
+    this.placement.place(clientX, clientY, {
+      editing: this.userIsTyping || document.activeElement === this.input,
+    });
   }
 
+  /**
+   * The cancel button. Escape in this field only hands the keys back (the
+   * field stops the key there), and a keyboard's next Escape, pressed with no
+   * field holding it, is what reaches the owner and closes the input. A
+   * button has one press for the two: it does the first, then sends the
+   * second.
+   */
+  private cancel(): void {
+    this.userIsTyping = false;
+    this.input.blur();
+    sendEscape(document.body);
+  }
+
+  /** The buttons and the field's size for the pointer in use. A mouse sees
+   * the input it has always seen. */
+  private syncPointerKind(): void {
+    const touch = keyboardless();
+    this.cancelBtn.classList.toggle('hidden', !touch);
+    this.confirmBtn.classList.toggle('hidden', !touch);
+    sizeEntryField(this.input, touch, 'w-16', 'w-24');
+  }
+
+  /** Follow, while open and only then, the kind of pointer in use (both
+   * ways) and the area the on-screen keyboard leaves visible. */
+  private listenWhileOpen(): void {
+    if (this.stopListening.length > 0) {
+      return;
+    }
+    this.stopListening.push(onPointerKindChange(() => {
+      this.syncPointerKind();
+      this.placement.kindChanged();
+    }));
+    this.stopListening.push(watchVisibleBounds(() => this.placement.keepInView()));
+  }
+
+  /** What Enter does, and the confirm button with it. */
   commitCurrentValue(): boolean {
     const val = parseFloat(this.input.value);
     if (!isNaN(val) && val > 0 && this.onCommit) {

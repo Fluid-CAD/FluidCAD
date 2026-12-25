@@ -314,7 +314,7 @@ export class ParamEditorDialog {
       </label>
     `;
     return `
-      <div class="w-[420px] max-h-[85vh] overflow-y-auto bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)]">
+      <div class="w-[420px] max-h-[85dvh] overflow-y-auto bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)]">
         <div class="flex items-center justify-between mb-4">
           <h3 data-ref="title" class="text-sm font-medium text-base-content/90">Parameter</h3>
           <button data-ref="close" class="btn btn-ghost btn-square btn-xs text-base-content/60">

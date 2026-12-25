@@ -28,7 +28,8 @@ export type DrawingViewOptions = {
 
 /**
  * A flat drawing in an element, to look at: pan by dragging, zoom with the
- * wheel about the pointer, fit. The flat pane's drawing (`FlatViewPane`),
+ * wheel about the pointer or with two fingers about the point between them,
+ * fit. The flat pane's drawing (`FlatViewPane`),
  * with nothing of sheet metal in it: what it draws is the pane's. It puts an
  * `<svg>` in its host, which is to be positioned and to clip what overflows,
  * under whatever else the host holds.
@@ -58,6 +59,14 @@ export class DrawingView {
   /** The view box was moved by hand: a new content keeps it rather than fitting again. */
   private moved = false;
   private drag: { x: number; y: number; box: DrawingBox; pointer: number } | null = null;
+  /** The fingers on the drawing, by pointer id, where each was last heard from (client px). */
+  private fingers = new Map<number, { x: number; y: number }>();
+  /**
+   * Two fingers on the drawing: the pair, and what it started from — the box,
+   * the point between the fingers and how far apart they were (client px).
+   * Every move is measured from there, as a drag's is from its press.
+   */
+  private pinch: { a: number; b: number; box: DrawingBox; midX: number; midY: number; spread: number } | null = null;
 
   constructor(private readonly host: HTMLElement, options: DrawingViewOptions = {}) {
     this.padding = options.padding ?? DrawingView.PADDING;
@@ -198,6 +207,18 @@ export class DrawingView {
 
   private bind(): void {
     this.svg.addEventListener('pointermove', (event) => {
+      const finger = this.fingers.get(event.pointerId);
+      if (finger) {
+        finger.x = event.clientX;
+        finger.y = event.clientY;
+      }
+      if (this.pinch) {
+        // The pair's moves pinch; nothing else pans or hovers meanwhile.
+        if (event.pointerId === this.pinch.a || event.pointerId === this.pinch.b) {
+          this.applyPinch();
+        }
+        return;
+      }
       if (this.drag) {
         const scale = DrawingView.unitsPerPixel(this.drag.box, this.host.getBoundingClientRect());
         this.box = {
@@ -212,7 +233,7 @@ export class DrawingView {
       this.onHover?.(DrawingView.regionOf(event.target));
     });
     this.svg.addEventListener('pointerleave', () => {
-      if (!this.drag) {
+      if (!this.drag && !this.pinch) {
         this.onHover?.(null);
       }
     });
@@ -220,11 +241,50 @@ export class DrawingView {
       if (event.button !== 0 || !this.box) {
         return;
       }
+      if (event.pointerType === 'touch') {
+        if (event.isPrimary) {
+          // The first finger to land: no other can still be down, whatever
+          // a release that never arrived left on the books.
+          this.fingers.clear();
+          this.pinch = null;
+        }
+        this.fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (this.pinch) {
+          // A third finger joins nothing.
+          return;
+        }
+        const first = this.drag?.pointer;
+        if (first !== undefined && first !== event.pointerId && this.fingers.has(first)) {
+          // A second finger beside the one that pans: the two pinch, from
+          // where the drawing is now.
+          this.drag = null;
+          this.svg.setPointerCapture?.(event.pointerId);
+          this.beginPinch(first, event.pointerId);
+          return;
+        }
+      }
       this.drag = { x: event.clientX, y: event.clientY, box: { ...this.box }, pointer: event.pointerId };
       this.svg.setPointerCapture?.(event.pointerId);
       this.host.classList.add('cursor-grabbing');
     });
     const release = (event: PointerEvent) => {
+      this.fingers.delete(event.pointerId);
+      const pinch = this.pinch;
+      if (pinch && (event.pointerId === pinch.a || event.pointerId === pinch.b)) {
+        // One of the pair lifted, or the browser took it away: the pinch is
+        // over where it stands. The finger that stays goes on panning, from
+        // where it is — measured from its press it would jump.
+        this.svg.releasePointerCapture?.(event.pointerId);
+        this.pinch = null;
+        const other = event.pointerId === pinch.a ? pinch.b : pinch.a;
+        const stays = this.fingers.get(other);
+        if (stays && this.box) {
+          this.drag = { x: stays.x, y: stays.y, box: { ...this.box }, pointer: other };
+        } else {
+          this.host.classList.remove('cursor-grabbing');
+        }
+        return;
+      }
       if (this.drag?.pointer === event.pointerId) {
         this.svg.releasePointerCapture?.(event.pointerId);
         this.drag = null;
@@ -255,5 +315,57 @@ export class DrawingView {
       this.moved = true;
       this.applyBox();
     }, { passive: false });
+  }
+
+  /** The pair of fingers `a` and `b` starts to pinch, from the box as it is and from where they are. */
+  private beginPinch(a: number, b: number): void {
+    const p = this.fingers.get(a)!;
+    const q = this.fingers.get(b)!;
+    this.pinch = {
+      a,
+      b,
+      box: { ...this.box! },
+      midX: (p.x + q.x) / 2,
+      midY: (p.y + q.y) / 2,
+      spread: Math.hypot(q.x - p.x, q.y - p.y),
+    };
+  }
+
+  /**
+   * Two fingers moved: the drawing is scaled by how far apart they are now
+   * against how far apart they were, and the point of the drawing that was
+   * between them stays between them. So spreading zooms in about the
+   * midpoint, and moving both the same way pans by that much.
+   */
+  private applyPinch(): void {
+    const pinch = this.pinch!;
+    const p = this.fingers.get(pinch.a);
+    const q = this.fingers.get(pinch.b);
+    if (!p || !q) {
+      return;
+    }
+    const rect = this.host.getBoundingClientRect();
+    const spread = Math.hypot(q.x - p.x, q.y - p.y);
+    // Two fingers that landed on one point have no spread to compare with:
+    // they pan, and zoom nothing.
+    const factor = pinch.spread >= 1 ? pinch.spread / Math.max(spread, 1) : 1;
+    const scale = DrawingView.unitsPerPixel(pinch.box, rect);
+    // As the wheel has it: the box is centred in the area along its looser side.
+    const offsetX = (rect.width * scale - pinch.box.width) / 2;
+    const offsetY = (rect.height * scale - pinch.box.height) / 2;
+    // The point of the drawing that was between the fingers as they began...
+    const px = pinch.box.x - offsetX + (pinch.midX - rect.left) * scale;
+    const py = pinch.box.y - offsetY + (pinch.midY - rect.top) * scale;
+    // ...is put between them where they are now, at the new scale.
+    const midX = (p.x + q.x) / 2;
+    const midY = (p.y + q.y) / 2;
+    this.box = {
+      x: px + offsetX * factor - (midX - rect.left) * scale * factor,
+      y: py + offsetY * factor - (midY - rect.top) * scale * factor,
+      width: pinch.box.width * factor,
+      height: pinch.box.height * factor,
+    };
+    this.moved = true;
+    this.applyBox();
   }
 }

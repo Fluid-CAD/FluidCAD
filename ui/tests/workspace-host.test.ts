@@ -545,6 +545,64 @@ describe('WorkspaceHost', () => {
     expect(JSON.parse(localStorage.getItem('fluidcad.workspace:steps:/ws')!).ratio).toBeCloseTo(0.78, 9);
   });
 
+  // The splitter lacked `touch-action:
+  // none`, so a finger's drag on it became a pan of the page and was cancelled.
+  it('the splitter keeps a finger\'s drag from the browser, and reaches further where the pointer is coarse', () => {
+    mountHost();
+    const splitter = container.querySelector<HTMLDivElement>('[data-ref="workspace-splitter"]')!;
+    expect(splitter.classList.contains('touch-none')).toBe(true);
+    // The wider strip is unseen, and only for a coarse pointer: a mouse has the 6 px it always had.
+    const reach = Array.from(splitter.classList).filter((name) => name.includes('before:'));
+    expect(reach.length).toBeGreaterThan(0);
+    // Under the comfortable density too (ui/density.ts), which also knows the
+    // touch screen of a device whose main pointer is a mouse: the same strip,
+    // class for class. Under a mouse at the compact density, neither applies.
+    const coarse = reach.filter((name) => name.startsWith('pointer-coarse:before:'));
+    const comfortable = reach.filter((name) => name.startsWith('comfortable:before:'));
+    expect(coarse.length).toBeGreaterThan(0);
+    expect(coarse.length + comfortable.length).toBe(reach.length);
+    expect(comfortable.map((name) => name.replace('comfortable:', 'pointer-coarse:'))).toEqual(coarse);
+  });
+
+  it('the splitter\'s drag ends when the browser cancels the pointer or the capture goes: the share it reached is kept, and later moves change nothing', async () => {
+    const { host } = mountHost();
+    host.register(STEPS, recorder().module).setOpen(true);
+    await settle();
+    const splitter = container.querySelector<HTMLDivElement>('[data-ref="workspace-splitter"]')!;
+    const touch = (type: string, clientX: number, pointerId = 1) => {
+      splitter.dispatchEvent(new PointerEvent(type, { button: 0, clientX, pointerId, pointerType: 'touch', bubbles: true, cancelable: true }));
+    };
+    const remembered = () => JSON.parse(localStorage.getItem('fluidcad.workspace:steps:/ws')!).ratio;
+    const sceneRight = () => cssVar('--fluidcad-scene-right');
+
+    for (const [ending, modelWidth] of [['pointercancel', 824], ['lostpointercapture', 700]] as const) {
+      const ratio = modelWidth / 1552;
+      touch('pointerdown', 900);
+      touch('pointermove', 48 + modelWidth);
+      const reached = sceneRight();
+      expect(reached, ending).toBe(`${Math.round(1552 * (1 - ratio)) + 6}px`);
+      touch(ending, 48 + modelWidth);
+      expect(remembered(), ending).toBeCloseTo(ratio, 9);
+      // The finger is still down and moving as far as it knows; the drag is over.
+      touch('pointermove', 1300);
+      touch('pointerup', 1300);
+      expect(sceneRight(), ending).toBe(reached);
+      expect(remembered(), ending).toBeCloseTo(ratio, 9);
+    }
+
+    // Only the pointer that took the splitter moves it: a palm beside it is another pointer.
+    touch('pointerdown', 900, 1);
+    touch('pointermove', 48 + 824, 1);
+    const held = sceneRight();
+    touch('pointermove', 1300, 2);
+    touch('pointerup', 1300, 2);
+    expect(sceneRight()).toBe(held);
+    touch('pointermove', 48 + 700, 1);
+    expect(sceneRight()).not.toBe(held);
+    touch('pointerup', 48 + 700, 1);
+    expect(remembered()).toBeCloseTo(700 / 1552, 9);
+  });
+
   it('a workspace takes the viewport\'s clicks: the hint shows, the clicks are its own, and the pick ends when it says so', () => {
     const { host, onPickingChange } = mountHost();
     const steps = recorder();

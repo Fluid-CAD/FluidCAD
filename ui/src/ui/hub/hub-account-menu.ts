@@ -1,4 +1,5 @@
 import { MENU_CLASS, MENU_ROW_CLASS } from '../menu-styles';
+import { openerOf, sizeMenuRows } from '../touch-menu';
 import { HubIcons } from './hub-icons';
 
 export type HubAccountMenuItem = {
@@ -88,6 +89,8 @@ export class HubAccountMenu {
     menu.dataset.ref = 'account-menu';
     menu.setAttribute('role', 'menu');
     menu.className = `${MENU_CLASS} right-0 top-[calc(100%+6px)]`;
+    // Rows a finger can hit when a finger or a pen tapped the button.
+    sizeMenuRows(menu, openerOf(null).kind);
     this.rows = this.items().map((item) => this.row(item));
     menu.append(...this.rows);
     menu.addEventListener('focusin', (event) => {

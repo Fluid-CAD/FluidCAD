@@ -179,7 +179,7 @@ export class FolderPicker {
     this.element.setAttribute('aria-modal', 'true');
     this.element.setAttribute('aria-labelledby', 'fluidcad-folder-picker-title');
     this.element.innerHTML = `
-      <div class="w-[620px] max-w-full max-h-[85vh] flex flex-col bg-base-100 border border-base-content/10 rounded-lg shadow-[0_4px_24px_rgba(0,0,0,0.5)] overflow-hidden">
+      <div class="w-[620px] max-w-full max-h-[85dvh] flex flex-col bg-base-100 border border-base-content/10 rounded-lg shadow-[0_4px_24px_rgba(0,0,0,0.5)] overflow-hidden">
         <div class="flex items-center justify-between px-5 py-3 border-b border-base-content/10 shrink-0">
           <h3 id="fluidcad-folder-picker-title" data-ref="title" class="text-sm font-medium text-base-content/90"></h3>
           <button data-ref="close" type="button" class="btn btn-ghost btn-square btn-xs text-base-content/60" title="Close" aria-label="Close">
@@ -199,7 +199,7 @@ export class FolderPicker {
           </div>
           <div data-ref="roots" class="hidden flex flex-wrap gap-1"></div>
           <input data-ref="filter" type="search" spellcheck="false" placeholder="Filter folders" aria-label="Filter folders by name" class="input input-sm w-full" />
-          <div data-ref="list" role="listbox" aria-label="Folders" class="flex-1 min-h-[200px] max-h-[40vh] overflow-y-auto border border-base-content/10 rounded-md p-1"></div>
+          <div data-ref="list" role="listbox" aria-label="Folders" class="flex-1 min-h-[200px] max-h-[40dvh] overflow-y-auto border border-base-content/10 rounded-md p-1"></div>
           <div data-ref="kind-row" role="radiogroup" aria-label="What to create" class="hidden join">
             <button data-ref="kind-project" type="button" role="radio" class="${KIND_SELECTED}">Project</button>
             <button data-ref="kind-package" type="button" role="radio" class="${KIND_IDLE}">Package</button>

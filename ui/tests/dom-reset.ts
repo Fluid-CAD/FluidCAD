@@ -15,4 +15,10 @@ afterAll(() => {
   if (typeof document !== 'undefined') {
     document.body.innerHTML = '';
   }
+  // The window is shared too, and it remembers which pointer was last in use
+  // (src/input/pointer-kind.ts): a file that pressed with a finger would
+  // leave every click of the files after it a tap. Each file ends on a mouse.
+  if (typeof window !== 'undefined' && typeof PointerEvent !== 'undefined') {
+    window.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse' }));
+  }
 });

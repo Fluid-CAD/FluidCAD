@@ -26,6 +26,8 @@
 // same container and selected by ui/main.ts based on `sceneKind`.
 
 import type { RenderedInstance, SerializedAssemblyOccurrence } from '../types';
+import { onLongPress } from './long-press';
+import { MOUSE_OPENER, openerAt, openerOf, settleTouchMenu, type MenuOpener } from './touch-menu';
 import {
   ICON_ADJUSTMENTS,
   ICON_CHEVRON_RIGHT,
@@ -42,7 +44,7 @@ import {
 } from './icons';
 import { AccordionSection } from './accordion-section';
 import { railSplit, type RailSection } from './assembly-rail-split';
-import { RAIL_PANEL_CLASS } from './rail-styles';
+import { PANEL_ROW_COMFORTABLE, RAIL_PANEL_CLASS } from './rail-styles';
 
 /** The ⧉ marker on a replica row/header — its statement is the replicate() call. */
 const REPLICA_BADGE = '<span class="text-[10px] text-base-content/40 shrink-0" data-replica-badge title="Replica — its statement is the replicate() call; edit or trim it by row">⧉</span>';
@@ -392,7 +394,7 @@ export class PartsPanel {
       : 'opacity-0 group-hover:opacity-100 text-base-content/40';
     const nameCell = this.nameCellHtml({ kind: 'occurrence', id: occurrenceId }, occ.name, occ.assemblyName, occ.configuration);
     let html = `
-      <div class="group flex items-center gap-1.5 px-2 py-1.5 cursor-pointer hover:bg-base-content/[0.06] text-sm text-base-content/80" data-occurrence-id="${occurrenceId}">
+      <div class="group flex items-center gap-1.5 px-2 py-1.5 ${PANEL_ROW_COMFORTABLE} cursor-pointer hover:bg-base-content/[0.06] text-sm text-base-content/80" data-occurrence-id="${occurrenceId}">
         <span data-ref="chevron" class="flex items-center justify-center w-4 h-4 opacity-50 transition-transform${collapsed ? '' : ' rotate-90'}">${ICON_CHEVRON_RIGHT}</span>
         <span class="relative shrink-0 inline-flex items-center justify-center w-4 h-4 text-base-content/60 [&>svg]:size-4">${ICON_CUBE}${groundOverlay}</span>
         ${nameCell}
@@ -422,7 +424,7 @@ export class PartsPanel {
     const nameCell = this.nameCellHtml({ kind: 'instance', id: inst.instanceId }, inst.name, inst.partName, inst.configuration);
     const padding = indented ? 'pl-8 pr-3' : 'px-3';
     return `
-      <div class="group flex items-center gap-2 ${padding} py-1.5 cursor-pointer hover:bg-base-content/[0.06] text-sm text-base-content/80${selectedClass}" data-instance-id="${inst.instanceId}">
+      <div class="group flex items-center gap-2 ${padding} py-1.5 ${PANEL_ROW_COMFORTABLE} cursor-pointer hover:bg-base-content/[0.06] text-sm text-base-content/80${selectedClass}" data-instance-id="${inst.instanceId}">
         ${groundSlot}
         ${nameCell}
         ${inst.replica ? REPLICA_BADGE : ''}
@@ -483,7 +485,22 @@ export class PartsPanel {
         this.showDropdown(row.dataset.instanceId!, {
           top: e.clientY - panelRect.top,
           left: e.clientX - panelRect.left,
-        });
+        }, undefined, openerAt(e));
+      });
+      // A finger's or a pen's right click: held still on the row, it opens
+      // the same menu whether or not the browser sends a `contextmenu` for
+      // it (an iPad sends none). The ⋮ button stays the visible way in.
+      onLongPress(row, (press) => {
+        if ((press.target as Element | null)?.closest('[data-rename-input]')) {
+          return false;
+        }
+        const panelRect = this.panel.getBoundingClientRect();
+        this.showDropdown(row.dataset.instanceId!, {
+          top: press.clientY - panelRect.top,
+          left: press.clientX - panelRect.left,
+        }, undefined, openerAt(press));
+        // A read-only panel opens nothing: the row's tap stays a tap.
+        return this.activeDropdown !== null;
       });
     });
 
@@ -507,7 +524,7 @@ export class PartsPanel {
         this.showDropdown(btn.dataset.dots!, {
           top: rect.bottom - panelRect.top + 2,
           left: rect.left - panelRect.left - 140,
-        }, btn);
+        }, btn, openerOf(e));
       });
     });
   }
@@ -536,7 +553,19 @@ export class PartsPanel {
         this.showOccurrenceDropdown(row.dataset.occurrenceId!, {
           top: e.clientY - panelRect.top,
           left: e.clientX - panelRect.left,
-        });
+        }, undefined, openerAt(e));
+      });
+      // The long press of a finger or a pen, as on an instance row.
+      onLongPress(row, (press) => {
+        if ((press.target as Element | null)?.closest('[data-rename-input]')) {
+          return false;
+        }
+        const panelRect = this.panel.getBoundingClientRect();
+        this.showOccurrenceDropdown(row.dataset.occurrenceId!, {
+          top: press.clientY - panelRect.top,
+          left: press.clientX - panelRect.left,
+        }, undefined, openerAt(press));
+        return this.activeDropdown !== null;
       });
     });
 
@@ -564,7 +593,7 @@ export class PartsPanel {
         this.showOccurrenceDropdown(btn.dataset.groupDots!, {
           top: rect.bottom - panelRect.top + 2,
           left: rect.left - panelRect.left - 140,
-        }, btn);
+        }, btn, openerOf(e));
       });
     });
   }
@@ -609,8 +638,10 @@ export class PartsPanel {
 
   /**
    * The row menu, opened either under the ⋮ button (`anchor` given) or at the
-   * pointer on a row right-click. `position` is relative to the panel, which
-   * hosts the menu so it survives a row re-render.
+   * pointer on a row right-click or long press. `position` is relative to the
+   * panel, which hosts the menu so it survives a row re-render. `opener` says
+   * who asked: a finger's or a pen's menu has taller rows and, opened at the
+   * pointer, goes clear of it.
    *
    * Occurrence-owned instances only offer Show in source: their statements
    * live in the SUB-ASSEMBLY's file, where a ground/rename/delete would edit
@@ -620,6 +651,7 @@ export class PartsPanel {
     instanceId: string,
     position: { top: number; left: number },
     anchor?: HTMLElement,
+    opener: MenuOpener = MOUSE_OPENER,
   ): void {
     this.closeDropdown();
     if (this.readOnly) {
@@ -652,6 +684,7 @@ export class PartsPanel {
         ${PartsPanel.menuItem('delete', ICON_TRASH, 'Delete', 'text-error')}`}
       </ul>
     `;
+    settleTouchMenu(dropdown, opener);
 
     dropdown.querySelector('[data-action="show-in-source"]')!.addEventListener('click', () => {
       this.closeDropdown();
@@ -783,6 +816,7 @@ export class PartsPanel {
     occurrenceId: string,
     position: { top: number; left: number },
     anchor?: HTMLElement,
+    opener: MenuOpener = MOUSE_OPENER,
   ): void {
     this.closeDropdown();
     const occ = this.occurrences.find(o => o.occurrenceId === occurrenceId);
@@ -806,6 +840,7 @@ export class PartsPanel {
         ${PartsPanel.menuItem('delete', ICON_TRASH, 'Delete', 'text-error')}`}
       </ul>
     `;
+    settleTouchMenu(dropdown, opener);
     dropdown.querySelector('[data-action="show-in-source"]')!.addEventListener('click', () => {
       this.closeDropdown();
       handlers.onShowInSource(occurrenceId);

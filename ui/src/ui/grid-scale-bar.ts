@@ -6,6 +6,7 @@ import type { PreferenceSaver } from '../grid/grid-pitch';
 import { sceneUnit } from '../units/scene-unit';
 import { viewerSettings } from '../scene/viewer-settings';
 import { bottomRightRow, BOTTOM_RIGHT_ORDER } from './bottom-right-row';
+import { HIT_AREA_FROM_24 } from './density-styles';
 
 /** How long the field flashes red after a value it cannot use. */
 const INVALID_FLASH_MS = 600;
@@ -41,9 +42,11 @@ export class GridScaleBar {
   constructor(container: HTMLElement, private save: PreferenceSaver = () => {}) {
     this.el = document.createElement('div');
     // Same chip styling as the document-unit chip, which it sits beside in
-    // the shared bottom-right row.
+    // the shared bottom-right row. Like it, 44 px tall under the comfortable
+    // density (ui/density.ts); the value, its field and the lock inside grow
+    // to be hit there too, each by its own `comfortable:` classes.
     this.el.className =
-      'panel-bg border border-base-content/10 rounded-lg h-8 pl-2.5 pr-1.5 ' +
+      'panel-bg border border-base-content/10 rounded-lg h-8 comfortable:h-11 pl-2.5 pr-1.5 ' +
       'text-xs text-base-content/70 flex items-center gap-1.5 select-none ' +
       `hidden ${BOTTOM_RIGHT_ORDER.gridScale}`;
     this.el.title = 'Grid spacing (minor cell)';
@@ -59,6 +62,9 @@ export class GridScaleBar {
     this.valueBtn.type = 'button';
     this.valueBtn.className =
       'font-medium tabular-nums whitespace-nowrap rounded px-0.5 -mx-0.5 cursor-text ' +
+      // The number alone is 11 x 16 px: 44 x 44 here, the chip's whole
+      // height and its two hairlines of border with it.
+      'comfortable:self-stretch comfortable:-my-px comfortable:min-w-11 ' +
       'hover:bg-base-content/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60';
     this.valueBtn.title = 'Click to set the grid spacing';
     this.valueBtn.dataset.ref = 'grid-scale-value';
@@ -69,7 +75,7 @@ export class GridScaleBar {
     this.inputEl.inputMode = 'decimal';
     this.inputEl.spellcheck = false;
     this.inputEl.className =
-      'font-medium tabular-nums w-14 h-6 px-1 rounded bg-base-100 text-base-content ' +
+      'font-medium tabular-nums w-14 h-6 comfortable:h-9 px-1 rounded bg-base-100 text-base-content ' +
       'border border-base-content/20 outline-none focus:border-primary/60 hidden';
     this.inputEl.dataset.ref = 'grid-scale-input';
     this.inputEl.setAttribute('aria-label', 'Grid spacing');
@@ -94,7 +100,7 @@ export class GridScaleBar {
     this.lockBtn = document.createElement('button');
     this.lockBtn.type = 'button';
     this.lockBtn.className =
-      'flex items-center justify-center w-6 h-6 rounded opacity-70 hover:opacity-100 hover:bg-base-content/[0.08] ' +
+      `flex items-center justify-center w-6 h-6 ${HIT_AREA_FROM_24} rounded opacity-70 hover:opacity-100 hover:bg-base-content/[0.08] ` +
       'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60';
     this.lockBtn.dataset.ref = 'grid-scale-lock';
     this.lockBtn.addEventListener('click', () => {

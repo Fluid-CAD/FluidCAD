@@ -20,7 +20,7 @@ export interface ExpressionModeOptions {
   onToggle: (on: boolean) => void;
 }
 
-const TOGGLE = 'btn btn-ghost btn-xs h-5 min-h-0 px-1 font-mono text-[11px] text-base-content/50 aria-pressed:text-primary aria-pressed:bg-primary/10';
+const TOGGLE = 'btn btn-ghost btn-xs h-5 min-h-0 comfortable:h-8 comfortable:min-w-8 px-1 font-mono text-[11px] text-base-content/50 aria-pressed:text-primary aria-pressed:bg-primary/10';
 const INPUT = 'input input-sm input-bordered w-full text-xs font-mono';
 
 /**

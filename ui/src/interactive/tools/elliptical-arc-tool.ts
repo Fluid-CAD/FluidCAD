@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
-import { SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint } from '../sketch-tool';
+import {
+  SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint, ToolClick, ToolModifier, ToolPointer,
+} from '../sketch-tool';
 import { SceneContext } from '../../scene/scene-context';
 import { PlaneData, SceneObjectRender } from '../../types';
 import { SnapController } from '../../snapping/snap-controller';
@@ -113,12 +115,7 @@ export class EllipticalArcTool extends SketchTool {
    * carried across cursor samples so it can pass a half turn. */
   private sweepRad = 0;
 
-  private boundMouseDown: (e: MouseEvent) => void;
-  private boundMouseUp: (e: MouseEvent) => void;
-  private boundMouseMove: (e: MouseEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
-  private downX = 0;
-  private downY = 0;
 
   constructor(
     ctx: SceneContext,
@@ -130,9 +127,6 @@ export class EllipticalArcTool extends SketchTool {
   ) {
     super(ctx, plane, snapController, insertGeometry, container, fetchVariables);
     this.expressionInput = new ExpressionInput(container);
-    this.boundMouseDown = this.handleMouseDown.bind(this);
-    this.boundMouseUp = this.handleMouseUp.bind(this);
-    this.boundMouseMove = this.handleMouseMove.bind(this);
     this.boundKeyDown = this.handleKeyDown.bind(this);
   }
 
@@ -142,16 +136,10 @@ export class EllipticalArcTool extends SketchTool {
 
   protected onActivate(): void {
     this.addPreviewToScene();
-    this.canvas.addEventListener('mousedown', this.boundMouseDown);
-    this.canvas.addEventListener('mouseup', this.boundMouseUp);
-    this.canvas.addEventListener('mousemove', this.boundMouseMove);
     window.addEventListener('keydown', this.boundKeyDown);
   }
 
   protected onDeactivate(): void {
-    this.canvas.removeEventListener('mousedown', this.boundMouseDown);
-    this.canvas.removeEventListener('mouseup', this.boundMouseUp);
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
     window.removeEventListener('keydown', this.boundKeyDown);
     this.resetState();
     this.removePreviewFromScene();
@@ -218,18 +206,7 @@ export class EllipticalArcTool extends SketchTool {
 
   // ----------------------------------------------------------------- input
 
-  private handleMouseDown(e: MouseEvent): void {
-    this.downX = e.clientX;
-    this.downY = e.clientY;
-  }
-
-  private handleMouseUp(e: MouseEvent): void {
-    const dx = e.clientX - this.downX;
-    const dy = e.clientY - this.downY;
-    if (dx * dx + dy * dy > 64) {
-      return;
-    }
-
+  protected override onPointerClick(e: ToolClick): void {
     const raw = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (!raw) {
       return;
@@ -247,10 +224,20 @@ export class EllipticalArcTool extends SketchTool {
     }
 
     if (this.stage === Stage.Radii) {
-      if (this.expressionInput.isVisible) {
-        this.expressionInput.commitCurrentValue();
-      } else {
-        this.commitRadiiFromCursor(roundPoint(this.snapController.snap(raw).point2d));
+      const point = roundPoint(this.snapController.snap(raw).point2d);
+      // A finger that pressed on the centre and lifted on a corner of the
+      // ellipse's box has drawn both radii, where a click sets RX and leaves
+      // RY to the next one. A stroke along one axis has no ellipse in it
+      // yet, and sets what a click would.
+      if (e.dragged && this.radiusPhase === 'rx') {
+        const { rx, ry } = this.cursorRadii(point);
+        if (rx > 0 && ry > 0) {
+          this.commitRadiiFromCursor(point);
+          return;
+        }
+      }
+      if (this.commitReadoutOnClick(this.expressionInput) === 'none') {
+        this.commitRadiiFromCursor(point);
       }
       return;
     }
@@ -266,7 +253,7 @@ export class EllipticalArcTool extends SketchTool {
     this.commitArc(suppressSnap);
   }
 
-  private handleMouseMove(e: MouseEvent): void {
+  protected override onPointerHover(e: ToolPointer): void {
     this.lastClientX = e.clientX;
     this.lastClientY = e.clientY;
 
@@ -292,6 +279,24 @@ export class EllipticalArcTool extends SketchTool {
     if (this.stage === Stage.Radii) {
       this.updateRadiusPill();
     }
+  }
+
+  /** A finger that presses and slides sets the centre at the press and both radii at the lift; the arc's ends follow. */
+  protected override dragStartsShape(): boolean {
+    return this.stage === Stage.Center;
+  }
+
+  protected override cancelShape(): void {
+    this.resetState();
+    this.rebuildPreview();
+  }
+
+  protected override sizeReadout(): ExpressionInput {
+    return this.expressionInput;
+  }
+
+  protected override latchableModifiers(): readonly ToolModifier[] {
+    return ['ctrl'];
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
@@ -354,7 +359,7 @@ export class EllipticalArcTool extends SketchTool {
     const at: [number, number] = this.radiusPhase === 'rx'
       ? [center[0] + xSign * rx, center[1]]
       : [center[0], center[1] + ySign * ry];
-    return sketchToClient(this.ctx, this.plane, at);
+    return this.readoutAnchor(sketchToClient(this.ctx, this.plane, at));
   }
 
   /** A typed literal must be a positive radius; expressions are checked

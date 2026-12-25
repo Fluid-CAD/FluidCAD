@@ -10,6 +10,10 @@
 // A press that never travels the drag threshold is left alone: the hover
 // handler still reads it as the click that selects the constraint, and a
 // double-click still opens the value input.
+//
+// The press belongs to the pointer that made it (claimed-press.ts): only its
+// lift writes the placement. A pointer the browser cancels, a capture lost,
+// a second finger landing — each puts the label back, as Escape does.
 
 import { SceneContext } from '../../scene/scene-context';
 import { PlaneData } from '../../types';
@@ -26,7 +30,8 @@ import type { Vec2 } from '../../sketch-solver-client/resolve';
 import type { SketchMesh } from '../../meshes/containers/sketch-mesh';
 import type { BadgeHitTarget } from '../../meshes/containers/solved-constraint-meshes';
 import { themeColors } from '../../scene/theme-colors';
-import { DRAG_THRESHOLD_PX } from './types';
+import { ClaimedPress } from './claimed-press';
+import { MOUSE_DRAG_THRESHOLD_PX } from './types';
 
 /** A press on a dimension label, and — once it travels — the drag it became. */
 type LabelGrab = {
@@ -40,8 +45,6 @@ type LabelGrab = {
   /** The label's drawn box, px. */
   halfWidthPx: number;
   halfHeightPx: number;
-  clientX: number;
-  clientY: number;
 };
 
 export class DimensionLabelDragHandler {
@@ -53,13 +56,14 @@ export class DimensionLabelDragHandler {
 
   private pending: LabelGrab | null = null;
   private drag: LabelGrab | null = null;
+  /** The press in hand, from the pointerdown that grabbed a label until its
+   * pointer is gone or the gesture is called off. */
+  private press: ClaimedPress | null = null;
   /** Bumped on every scene update: a write-back answered after a fresh
    * render must not touch the model that render brought. */
   private generation = 0;
 
   private boundCanvasPointerDown: (e: PointerEvent) => void;
-  private boundPointerMove: (e: PointerEvent) => void;
-  private boundPointerUp: (e: PointerEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
 
   constructor(
@@ -76,8 +80,6 @@ export class DimensionLabelDragHandler {
     this.canvas = ctx.renderer.domElement;
     this.placer = new DimensionLabelPlacer(ctx);
     this.boundCanvasPointerDown = this.handleCanvasPointerDown.bind(this);
-    this.boundPointerMove = this.handlePointerMove.bind(this);
-    this.boundPointerUp = this.handlePointerUp.bind(this);
     this.boundKeyDown = this.handleKeyDown.bind(this);
   }
 
@@ -87,16 +89,15 @@ export class DimensionLabelDragHandler {
   }
 
   activate(): void {
+    // Capture phase, so the press is claimed before camera-controls can
+    // begin a drag of its own with it. Its moves, its release and its cancel
+    // are heard by the press's own session, for its pointer alone.
     this.canvas.addEventListener('pointerdown', this.boundCanvasPointerDown, { capture: true });
-    window.addEventListener('pointermove', this.boundPointerMove);
-    window.addEventListener('pointerup', this.boundPointerUp, { capture: true });
     window.addEventListener('keydown', this.boundKeyDown);
   }
 
   deactivate(): void {
     this.canvas.removeEventListener('pointerdown', this.boundCanvasPointerDown, { capture: true });
-    window.removeEventListener('pointermove', this.boundPointerMove);
-    window.removeEventListener('pointerup', this.boundPointerUp, { capture: true });
     window.removeEventListener('keydown', this.boundKeyDown);
     this.cancel();
   }
@@ -126,6 +127,12 @@ export class DimensionLabelDragHandler {
   }
 
   private handleCanvasPointerDown(e: PointerEvent): void {
+    // Not a press to grab with: one handed on to the camera, a pointer
+    // beside a press already in hand (settled there), or the second finger
+    // of a pinch.
+    if (ClaimedPress.isSpokenFor(e, this.canvas)) {
+      return;
+    }
     if (e.button !== 0 || this.drag || !this.model) {
       return;
     }
@@ -135,10 +142,20 @@ export class DimensionLabelDragHandler {
       return;
     }
     this.pending = grab;
-    // The press is ours until it proves to be a click: the camera must not
-    // start orbiting under a label that is about to move.
-    this.ctx.cameraControls.enabled = false;
-    e.stopPropagation();
+    // The press is ours until it proves to be a click, and the claim keeps
+    // it from the camera: nothing orbits under a label that is about to
+    // move. No preventDefault: the hover handler reads the click from the
+    // pointer's own release now, but cancelling the press would also cancel
+    // what a press does by default — it takes the focus off a field that is
+    // being typed in — and a mouse's double click is still read from the
+    // browser's `dblclick`.
+    this.press = ClaimedPress.claim(e, this.canvas, {
+      mouseDragPx: MOUSE_DRAG_THRESHOLD_PX,
+      onDragStart: () => this.beginDrag(),
+      onMove: (move) => this.moveDrag(move),
+      onRelease: (up) => this.releasePress(up),
+      onTakenAway: () => this.cancel(),
+    });
   }
 
   /**
@@ -171,8 +188,6 @@ export class DimensionLabelDragHandler {
       grabOffset: [center[0] - cursor[0], center[1] - cursor[1]],
       halfWidthPx: target.halfWidthPx,
       halfHeightPx: target.halfHeightPx,
-      clientX,
-      clientY,
     };
   }
 
@@ -192,16 +207,13 @@ export class DimensionLabelDragHandler {
     );
   }
 
-  private handlePointerMove(e: PointerEvent): void {
-    if (this.pending && !this.drag) {
-      const dx = e.clientX - this.pending.clientX;
-      const dy = e.clientY - this.pending.clientY;
-      if (dx * dx + dy * dy < DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX) {
-        return;
-      }
-      this.drag = this.pending;
-      this.pending = null;
-    }
+  /** The press left its slop: the label is in hand from here on. */
+  private beginDrag(): void {
+    this.drag = this.pending;
+    this.pending = null;
+  }
+
+  private moveDrag(e: PointerEvent): void {
     const drag = this.drag;
     if (!drag) {
       return;
@@ -214,21 +226,16 @@ export class DimensionLabelDragHandler {
     this.preview(drag, this.placer.coordsFor(this.plane, drag.frame, center, drag));
   }
 
-  private handlePointerUp(e: PointerEvent): void {
-    if (e.button !== 0) {
-      return;
-    }
+  /** The pointer lifted: a drop to write, or a click after all. */
+  private releasePress(e: PointerEvent): void {
     if (this.drag) {
       this.commit(this.drag);
       e.stopPropagation();
       e.preventDefault();
       return;
     }
-    if (this.pending) {
-      // A click after all — the hover handler's mouseup picks the constraint.
-      this.pending = null;
-      this.ctx.cameraControls.enabled = true;
-    }
+    // A click — the hover handler picks the constraint from the same release.
+    this.release();
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
@@ -306,7 +313,12 @@ export class DimensionLabelDragHandler {
     });
   }
 
-  /** Abandon the gesture in progress, putting a dragged label back. */
+  /**
+   * Abandon the gesture in progress, putting a dragged label back: Escape,
+   * the handler put away, or the pointer taken from the drag (cancelled by
+   * the browser, its capture lost, a second finger making the gesture the
+   * camera's). Nothing is written.
+   */
   private cancel(): void {
     const drag = this.drag;
     this.release();
@@ -317,13 +329,16 @@ export class DimensionLabelDragHandler {
 
   /** End the gesture's hold on the canvas, whatever it had become. */
   private release(): void {
+    // The pointer may still be down (Escape, a render landing mid-drag):
+    // its capture and its listeners go with the gesture.
+    this.press?.release();
+    this.press = null;
     if (!this.pending && !this.drag) {
       return;
     }
     const wasDragging = this.drag !== null;
     this.pending = null;
     this.drag = null;
-    this.ctx.cameraControls.enabled = true;
     if (wasDragging) {
       this.canvas.style.cursor = 'default';
     }

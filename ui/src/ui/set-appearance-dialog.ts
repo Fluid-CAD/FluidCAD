@@ -31,7 +31,7 @@ export class SetAppearanceDialog {
     this.overlay.setAttribute('aria-modal', 'true');
     this.overlay.setAttribute('aria-label', 'Set appearance');
     this.overlay.innerHTML = `
-      <div data-role="box" class="w-[400px] max-w-[92vw] max-h-[85vh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col">
+      <div data-role="box" class="w-[400px] max-w-[92vw] max-h-[85dvh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col">
         <div class="flex items-center justify-between mb-0.5">
           <h3 class="text-sm font-medium text-base-content/90">Set appearance</h3>
           <button data-ref="close" type="button" class="btn btn-ghost btn-square btn-xs text-base-content/60" aria-label="Close">
@@ -39,7 +39,7 @@ export class SetAppearanceDialog {
           </button>
         </div>
         <div data-ref="subtitle" class="text-[11px] text-base-content/50 mb-3 truncate"></div>
-        <div data-ref="list" role="listbox" aria-label="Appearances" class="overflow-y-auto max-h-[56vh] border border-base-content/10 rounded-md"></div>
+        <div data-ref="list" role="listbox" aria-label="Appearances" class="overflow-y-auto max-h-[56dvh] border border-base-content/10 rounded-md"></div>
         <div class="text-[11px] text-base-content/40 pt-2">Faces painted with color() keep their colour over the appearance.</div>
         <div class="flex items-center gap-2 pt-3">
           <span class="flex-1"></span>

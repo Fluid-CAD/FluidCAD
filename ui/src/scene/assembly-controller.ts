@@ -29,9 +29,10 @@ import {
   mateReadoutValue,
 } from '../../../lib/assembly-solver/index.js';
 import { PartMateGeometryReader } from './part-mate-geometry';
+import { DragSession, exceedsGrabSlop, isReplayedPress, isSecondaryTouch, replayPress, type DragEnd } from '../input/drag-session';
+import { onPointerHoverChange, pointerCanHover } from '../input/pointer-hover';
+import { pointerKindOf } from '../input/pointer-kind';
 import type { BodyFreedom, BodyState, ConnectorState, ContactState, MateReadout, MateRecord, RelationRecord, SolverInput, SolverOutput, TreeEdge } from '../../../lib/assembly-solver/index.js';
-
-const DRAG_THRESHOLD_PX = 4;
 
 /**
  * Gizmo opacity while the mate dialog's connector picker is armed: every
@@ -117,6 +118,49 @@ type ReadoutEdge = {
   followerConn: ConnectorState;
 };
 
+/**
+ * A pointer's claim on a part: from the press that landed on it to the
+ * release that drops it (or the cancel that puts it back).
+ */
+type PointerDragState = {
+  instanceId: string;
+  /**
+   * The press that claimed the gesture, and the one pointer it belongs to:
+   * the session hears that pointer's moves, release and cancel and nobody
+   * else's (a second finger or a resting palm is another pointer on the
+   * same canvas), holds its capture, and knows whether the press has
+   * become a drag.
+   */
+  session: DragSession;
+  /**
+   * Where every instance stood when the press became a drag — the solver
+   * moves the dragged part's followers with it — for a gesture that is
+   * cancelled, not dropped, to put back. Null until then.
+   */
+  startPoses: Map<string, { position: Vector3; quaternion: Quaternion }> | null;
+  plane: Plane;
+  /** Vector from grab-point world position to body origin, captured at
+   *  drag-start. Free-body translation uses this to convert cursor world
+   *  → body origin target each frame. */
+  grabOffset: Vector3;
+  /** Grab point in the body's *local* frame (at drag-start). Combined
+   *  with the body's live pose this gives the grab point's current world
+   *  position, which is what mate-aware drag handlers need to compute
+   *  the rotation that makes the grab point track the cursor. */
+  grabLocal: Vector3;
+  /** Last solved cursor position, in client coords. Pointer events
+   *  often arrive faster than the cursor visibly moves (high-rate
+   *  mice + browser smoothing); skipping a solve when (clientX,
+   *  clientY) is identical to the previous one drops a meaningful
+   *  fraction of redundant work without introducing latency, since
+   *  the result would be identical. */
+  lastSolvedClientX: number;
+  lastSolvedClientY: number;
+  /** The slider/revolute joint being manipulated, resolved at drag-start;
+   *  null when the dragged body isn't on one (no live value shown). */
+  readoutEdge: ReadoutEdge | null;
+};
+
 export class AssemblyController {
   private container = new Group();
   private instances = new Map<string, InstanceState>();
@@ -186,6 +230,16 @@ export class AssemblyController {
    * Meaningful only while {@link matePicking}.
    */
   private matePickingRevealAll = true;
+  /**
+   * The hover reveal's stand-in for a pointer that cannot hover (a finger, a
+   * pen that has not been seen above the glass): while such a pointer is in
+   * use, every connector shows, as in create mode — there is no other way
+   * to see what a tap could pick. Asked for by the dialogs whose connectors
+   * ARE pick targets (the mate dialog's edit mode); where the reveal is only
+   * a hint it stays a hover's. Meaningful only while {@link matePicking}
+   * without {@link matePickingRevealAll}.
+   */
+  private matePickingRevealAllWithoutHover = false;
   /**
    * Connector hovered while {@link matePicking} — its gizmo renders enlarged
    * (see {@link applyConnectorHighlight}). Tracked as an id so it survives
@@ -271,36 +325,7 @@ export class AssemblyController {
   /** One holder per provisional connector, posed as its instance — see {@link syncProvisionalConnectors}. */
   private provisionalConnectorGroup = new Group();
 
-  private dragState: {
-    instanceId: string;
-    plane: Plane;
-    /** Vector from grab-point world position to body origin, captured at
-     *  drag-start. Free-body translation uses this to convert cursor world
-     *  → body origin target each frame. */
-    grabOffset: Vector3;
-    /** Grab point in the body's *local* frame (at drag-start). Combined
-     *  with the body's live pose this gives the grab point's current world
-     *  position, which is what mate-aware drag handlers need to compute
-     *  the rotation that makes the grab point track the cursor. */
-    grabLocal: Vector3;
-    moved: boolean;
-    downX: number;
-    downY: number;
-    /** Pointer that claimed the gesture — lets {@link cancelPointerGesture}
-     *  release the capture taken at pointerdown. */
-    pointerId: number;
-    /** Last solved cursor position, in client coords. Pointer events
-     *  often arrive faster than the cursor visibly moves (high-rate
-     *  mice + browser smoothing); skipping a solve when (clientX,
-     *  clientY) is identical to the previous one drops a meaningful
-     *  fraction of redundant work without introducing latency, since
-     *  the result would be identical. */
-    lastSolvedClientX: number;
-    lastSolvedClientY: number;
-    /** The slider/revolute joint being manipulated, resolved at drag-start;
-     *  null when the dragged body isn't on one (no live value shown). */
-    readoutEdge: ReadoutEdge | null;
-  } | null = null;
+  private dragState: PointerDragState | null = null;
 
   /**
    * The assembly's own connectors (`connector('name', [x, y, z])` at
@@ -338,6 +363,14 @@ export class AssemblyController {
    */
   private lastPoseInputsKey: string | null = null;
 
+  /**
+   * What the constructor signed the controller up for outside itself: the
+   * mesh cache, the theme, the view settings, the pointer in use. Each is a
+   * module that outlives a viewer and holds its listeners strongly, so
+   * {@link dispose} has to take every one of them back.
+   */
+  private readonly unsubscribers: (() => void)[] = [];
+
   constructor(
     private renderer: WebGLRenderer,
     private camera: Camera,
@@ -350,7 +383,7 @@ export class AssemblyController {
     // template the same geometry (P6) — and stay alive while a part file is
     // on screen (the container detached): the cache frees nothing they use.
     // The viewer keeps one controller per session.
-    meshCache.watch(this.container);
+    this.unsubscribers.push(meshCache.watch(this.container));
     this.worldGroup.name = 'assemblyWorldConnectors';
     this.container.add(this.worldGroup);
     this.provisionalGroup.name = 'assemblyProvisionalReplicas';
@@ -363,13 +396,42 @@ export class AssemblyController {
     // viewer's theme-change rebuild deliberately skips assembly mode, so
     // the controller re-meshes its own instance groups. Subscribed for the
     // controller's whole life — the viewer keeps one instance per session.
-    onThemeChange(() => this.rebuildInstanceMeshes());
+    this.unsubscribers.push(onThemeChange(() => this.rebuildInstanceMeshes()));
     // The "Connectors" view toggle covers the assembly's own connectors
     // too; the viewer's subscriber only walks the compiled part mesh.
-    viewerSettings.subscribe(() => {
+    this.unsubscribers.push(viewerSettings.subscribe(() => {
       this.applyWorldConnectorVisibility();
       this.requestRender();
-    });
+    }));
+    // The hover reveal follows the pointer in use: a dialog armed under a
+    // mouse and then worked with a finger shows every connector from the
+    // first touch, and goes back to revealing on hover when the mouse moves.
+    this.unsubscribers.push(onPointerHoverChange(() => {
+      if (!this.matePicking || this.matePickingRevealAll || !this.matePickingRevealAllWithoutHover) {
+        return;
+      }
+      for (const state of this.instances.values()) {
+        this.applyConnectorVisibility(state);
+      }
+      this.requestRender();
+    }));
+  }
+
+  /**
+   * The viewer is going away: let go of everything that would keep the
+   * controller, and through it the renderer, the camera and every instance
+   * group, reachable from the page. The theme, the view settings, the
+   * pointer trackers and the mesh cache are modules that live as long as the
+   * page does; a viewer embedded in someone else's page is created and
+   * disposed many times over in that life. A gesture still held is given up
+   * first, since its session listens on the window. Not for reuse afterwards.
+   */
+  dispose(): void {
+    this.cancelPointerGesture();
+    this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown, true);
+    for (const unsubscribe of this.unsubscribers.splice(0)) {
+      unsubscribe();
+    }
   }
 
   /**
@@ -655,18 +717,22 @@ export class AssemblyController {
    * Walk an instance group's connectors and set visibility from the union
    * of the reveal sources, all but the last gated on an armed mate dialog:
    * reveal-all (create mode shows every gizmo), hover (edit mode reveals
-   * the instance under the cursor), slot pinning (the connectors filling
-   * the dialog's slots), and — dialog or not — pinning by a joints-panel
-   * mate selection. With no dialog open plain hover reveals nothing.
+   * the instance under the cursor) — or, for a pointer that cannot hover,
+   * every instance in its place ({@link matePickingRevealAllWithoutHover})
+   * — slot pinning (the connectors filling the dialog's slots), and —
+   * dialog or not — pinning by a joints-panel mate selection. With no
+   * dialog open plain hover reveals nothing.
    * Single source of truth so hover transitions don't accidentally hide
    * pinned connectors and pin clearing doesn't hide hovered ones.
    */
   private applyConnectorVisibility(state: InstanceState): void {
     const isHovered = this.hoveredInstanceId === state.data.instanceId;
+    const revealAll = this.matePickingRevealAll
+      || (this.matePickingRevealAllWithoutHover && !pointerCanHover());
     state.group.traverse((child) => {
       if (!child.userData?.isConnector) return;
       child.visible = (this.matePicking && (
-        this.matePickingRevealAll
+        revealAll
         || isHovered
         || this.isPickedSlot(state.data.instanceId, child)
       ))
@@ -1191,19 +1257,36 @@ export class AssemblyController {
   private attachPointerHandlers(): void {
     const dom = this.renderer.domElement;
     // Capture-phase so we run before camera-controls can begin its drag,
-    // letting us stopImmediatePropagation() when we claim the event.
+    // letting us stopImmediatePropagation() when we claim the event. The
+    // rest of a claimed gesture — its moves, its release, its cancel — is
+    // heard by the press's own DragSession, for its pointer alone.
     dom.addEventListener('pointerdown', this.handlePointerDown, true);
-    dom.addEventListener('pointermove', this.handlePointerMove, true);
-    dom.addEventListener('pointerup', this.handlePointerUp, true);
-    dom.addEventListener('pointercancel', this.handlePointerUp, true);
   }
 
   private handlePointerDown = (e: PointerEvent) => {
+    // A press sent again to hand a finger on to the camera (see
+    // handleSecondPointer): nobody's to claim, and no new gesture.
+    if (isReplayedPress(e)) return;
     // Fresh gesture: any leftover suppress-click flag from a missed mouseup
     // must not leak into this one. (Belt-and-suspenders; consumeRecentDrag
     // normally clears it.)
     this.postDragSuppress = null;
+    const held = this.dragState;
+    if (held) {
+      if (held.session.pointerId !== e.pointerId) {
+        this.handleSecondPointer(held, e);
+        return;
+      }
+      // The same pointer pressing again: its release never arrived. The
+      // stale claim goes, and this press is judged afresh.
+      this.abortPointerDrag(false);
+    }
     if (e.button !== 0) return;
+    // A finger landing while another is already down is the second finger of
+    // a pinch or a two-finger pan, whatever it lands on: the camera's, never
+    // a grab. (Without this a pinch whose second finger came down on a part
+    // dragged the part instead.)
+    if (isSecondaryTouch(e)) return;
     // Dormant while the container is out of the scene (a part file is being
     // viewed — the viewer detaches the container but keeps this controller
     // and its instance groups alive for pose round-tripping). Without this,
@@ -1247,32 +1330,88 @@ export class AssemblyController {
 
     this.dragState = {
       instanceId: hit.instanceId,
+      // The press is a drag once it leaves the grab slop of its pointer
+      // (4 px under a mouse, as ever; the whole tap slop under a finger or a
+      // pen, which do not hold still through a tap). Captured at the press:
+      // the claim needs the release wherever it happens.
+      session: DragSession.begin(e, {
+        element: this.renderer.domElement,
+        capture: 'press',
+        isDrag: exceedsGrabSlop,
+        onDragStart: () => this.beginPointerDrag(),
+        onMove: (move) => this.movePointerDrag(move),
+        onEnd: (end, last) => this.endPointerDrag(end, last),
+      }),
+      startPoses: null,
       plane,
       grabOffset,
       grabLocal,
-      moved: false,
-      downX: e.clientX,
-      downY: e.clientY,
-      pointerId: e.pointerId,
       lastSolvedClientX: Number.NaN,
       lastSolvedClientY: Number.NaN,
       readoutEdge: this.findReadoutEdge(hit.instanceId),
     };
-    (this.renderer.domElement as HTMLElement).setPointerCapture(e.pointerId);
     // Block camera-controls and any other pointerdown listeners on the canvas.
-    // We deliberately do NOT call preventDefault — that would suppress the
-    // compatibility mouse-event chain (mousedown/mouseup/click) for the whole
-    // gesture, which the viewer's hover and click-detection paths rely on.
+    // We deliberately do NOT call preventDefault. The viewer no longer reads
+    // the compatibility mouse events that follow a press (it reads the
+    // pointer events themselves, input/viewer-gestures.ts), but cancelling
+    // the press also cancels what a press does by default: it takes the
+    // focus off a field that is being typed in, which a click on a part has
+    // always done.
     e.stopImmediatePropagation();
   };
 
-  private handlePointerMove = (e: PointerEvent) => {
-    if (!this.dragState) return;
-    const dx = e.clientX - this.dragState.downX;
-    const dy = e.clientY - this.dragState.downY;
-    if (!this.dragState.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) {
+  /**
+   * Another pointer pressed the canvas while one holds a part (the press
+   * still pending, or the drag in flight).
+   *
+   * A second FINGER beside a finger is a camera gesture: two fingers pinch
+   * and pan. The part goes back where it was and both fingers go to the
+   * camera — the first by a replayed press, since the claim stopped the
+   * camera from ever learning it was down, and the second by being let
+   * through. Sent from here, the replay reaches the camera before the second
+   * press does, so it counts the fingers in the order they landed.
+   *
+   * Any other pair keeps the drag with its pointer and gives the newcomer
+   * nothing: the palm under a pen that is dragging a part must neither take
+   * the part nor turn the view under it.
+   */
+  private handleSecondPointer(held: PointerDragState, e: PointerEvent): void {
+    if (held.session.kind !== 'touch' || pointerKindOf(e) !== 'touch') {
+      e.stopImmediatePropagation();
       return;
     }
+    const first = {
+      pointerId: held.session.pointerId,
+      pointerType: 'touch',
+      // Where the finger is now, not where it pressed: the camera measures
+      // the pinch from here.
+      clientX: Number.isNaN(held.lastSolvedClientX) ? held.session.downX : held.lastSolvedClientX,
+      clientY: Number.isNaN(held.lastSolvedClientY) ? held.session.downY : held.lastSolvedClientY,
+    };
+    this.abortPointerDrag(true);
+    replayPress(this.renderer.domElement, first);
+  }
+
+  /** The press left its slop: the gesture is a drag from here on. */
+  private beginPointerDrag(): void {
+    const drag = this.dragState;
+    if (!drag) return;
+    drag.startPoses = new Map();
+    for (const [id, state] of this.instances) {
+      drag.startPoses.set(id, {
+        position: state.group.position.clone(),
+        quaternion: state.group.quaternion.clone(),
+      });
+    }
+    // The gesture is now a drag, not a click: only here does the claim
+    // clear the viewer's selection — a click that never moves is a face
+    // /edge pick (it may be ctrl-adding to a measurement) and must keep
+    // what was selected before it.
+    this.dragClaimHandler?.();
+  }
+
+  private movePointerDrag(e: PointerEvent): void {
+    if (!this.dragState) return;
     // Skip the solve when the cursor hasn't moved since the last sample.
     // High-rate mice + browser smoothing produce a non-trivial number of
     // pointermove events at the same (clientX, clientY); the result of
@@ -1286,14 +1425,6 @@ export class AssemblyController {
     }
     this.dragState.lastSolvedClientX = e.clientX;
     this.dragState.lastSolvedClientY = e.clientY;
-    if (!this.dragState.moved) {
-      // The gesture is now a drag, not a click: only here does the claim
-      // clear the viewer's selection — a click that never moves is a face
-      // /edge pick (it may be ctrl-adding to a measurement) and must keep
-      // what was selected before it.
-      this.dragClaimHandler?.();
-    }
-    this.dragState.moved = true;
 
     const state = this.instances.get(this.dragState.instanceId);
     if (!state) return;
@@ -1355,25 +1486,34 @@ export class AssemblyController {
     }
     this.requestRender();
     e.stopImmediatePropagation();
-  };
+  }
 
-  private handlePointerUp = (e: PointerEvent) => {
-    if (!this.dragState) return;
-    try {
-      (this.renderer.domElement as HTMLElement).releasePointerCapture(e.pointerId);
-    } catch {
-      // ignore — capture may not have been set
-    }
+  /**
+   * The gesture's pointer is gone. Lifted (`up`), the part is dropped where
+   * it is. Taken away — `cancel`: a palm the browser rejected, a system
+   * gesture; `lostcapture`: the capture went elsewhere — nothing was
+   * dropped, and the part goes back where the drag found it.
+   */
+  private endPointerDrag(end: DragEnd, e: PointerEvent): void {
     const released = this.dragState;
+    if (!released) return;
+    if (end !== 'up') {
+      this.abortPointerDrag(true);
+      // No click follows a cancelled pointer: nothing to suppress.
+      this.postDragSuppress = null;
+      e.stopImmediatePropagation();
+      return;
+    }
     this.dragState = null;
+    const moved = released.session.dragged;
     // The gesture started with a drag claim; suppress the corresponding
     // click regardless of whether the cursor moved enough to cross the
     // drag threshold. Storing the instance id (rather than a bare bool)
     // lets the viewer also suppress hover on this specific part until the
     // cursor leaves it — and `moved` lets it tell a plain click (instance
     // selection) apart from a finished drag.
-    this.postDragSuppress = { instanceId: released.instanceId, moved: released.moved };
-    if (released.moved && this.dragReleaseHandler) {
+    this.postDragSuppress = { instanceId: released.instanceId, moved };
+    if (moved && this.dragReleaseHandler) {
       const state = this.instances.get(released.instanceId);
       if (state) {
         const p = state.group.position;
@@ -1382,7 +1522,30 @@ export class AssemblyController {
     }
     this.dragValueHandler?.(null);
     e.stopImmediatePropagation();
-  };
+  }
+
+  /**
+   * End the pointer gesture without a drop: the claim, its capture and its
+   * listeners go, and no release handler fires. With `revert`, every
+   * instance goes back where it stood when the press became a drag and the
+   * solve runs again from there, so the joints panel reads the restored
+   * state — the same put-back {@link cancelExternalDrag} gives the gizmo.
+   */
+  private abortPointerDrag(revert: boolean): void {
+    const drag = this.dragState;
+    if (!drag) return;
+    drag.session.release();
+    this.dragState = null;
+    if (revert && drag.startPoses) {
+      for (const [id, pose] of drag.startPoses) {
+        const group = this.instances.get(id)?.group;
+        group?.position.copy(pose.position);
+        group?.quaternion.copy(pose.quaternion);
+      }
+      this.runSolverRefresh();
+    }
+    this.dragValueHandler?.(null);
+  }
 
   /**
    * Abort any pointer gesture and drop the not-yet-consumed drop flag.
@@ -1391,18 +1554,12 @@ export class AssemblyController {
    * {@link isDragGestureActive} stuck true (which would kill hover), and a
    * stale {@link postDragSuppress} must not swallow the first click in the
    * part view. No release handler fires — the gesture is cancelled, not
-   * dropped.
+   * dropped — and the parts stay where the drag left them: what takes the
+   * gesture away here (a scene switch, a dialog arming, a tool) is not the
+   * user calling the move off.
    */
   cancelPointerGesture(): void {
-    if (this.dragState) {
-      try {
-        (this.renderer.domElement as HTMLElement).releasePointerCapture(this.dragState.pointerId);
-      } catch {
-        // ignore — capture may not have been set
-      }
-      this.dragState = null;
-      this.dragValueHandler?.(null);
-    }
+    this.abortPointerDrag(false);
     this.postDragSuppress = null;
   }
 
@@ -1504,7 +1661,7 @@ export class AssemblyController {
    * instance).
    */
   isDragging(): boolean {
-    return this.dragState?.moved === true || this.externalDrag !== null;
+    return this.dragState?.session.dragged === true || this.externalDrag !== null;
   }
 
   /**
@@ -1546,17 +1703,28 @@ export class AssemblyController {
    * Arm or disarm connector picking. Arming makes {@link handlePointerDown}
    * bail so clicks bubble to the viewer's pick path, and reveals gizmos per
    * `revealAll`: every connector for a create dialog, hover-reveal (plus the
-   * pinned slot connectors) for an edit. Disarming hides every connector
+   * pinned slot connectors) for an edit. `revealAllWithoutHover` is for the
+   * hover-reveal dialogs whose connectors are pick targets: while the
+   * pointer in use cannot hover — a finger, a pen never seen above the
+   * glass — they show every connector instead, since nothing else could
+   * show a tap what it may pick. Disarming hides every connector
    * again — hover reveals nothing while no mate dialog is open — and drops
    * any hover highlight. Any in-flight drag gesture is cancelled — the
    * dialog opened mid-gesture must not leave a claim active.
    */
-  setMatePicking(armed: boolean, revealAll = true): void {
-    if (this.matePicking === armed && (!armed || this.matePickingRevealAll === revealAll)) {
+  setMatePicking(armed: boolean, revealAll = true, revealAllWithoutHover = false): void {
+    if (
+      this.matePicking === armed
+      && (!armed || (
+        this.matePickingRevealAll === revealAll
+        && this.matePickingRevealAllWithoutHover === revealAllWithoutHover
+      ))
+    ) {
       return;
     }
     this.matePicking = armed;
     this.matePickingRevealAll = revealAll;
+    this.matePickingRevealAllWithoutHover = revealAllWithoutHover;
     if (armed) {
       this.cancelPointerGesture();
     } else {

@@ -1,5 +1,8 @@
 import { Vector3 } from 'three';
-import { SketchTool, InsertGeometryFn, FetchVariablesFn, NewVariable, PickedPoint } from '../../sketch-tool';
+import {
+  SketchTool, InsertGeometryFn, FetchVariablesFn, NewVariable, PickedPoint, ToolClick, ToolModifier, ToolPointer,
+} from '../../sketch-tool';
+import { onPointerHoverChange, pointerCanHover } from '../../../input/pointer-hover';
 import { SceneContext } from '../../../scene/scene-context';
 import { PlaneData, SceneObjectRender } from '../../../types';
 import { SceneIndex } from '../../../helpers/scene-index';
@@ -89,13 +92,10 @@ export class PolylineTool extends SketchTool {
    * the then-STALE solvedPrev would drag the chain start back a segment. */
   private solvedEmitsPending = 0;
 
-  private boundMouseDown: (e: MouseEvent) => void;
-  private boundMouseUp: (e: MouseEvent) => void;
-  private boundMouseMove: (e: MouseEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
   private boundKeyUp: (e: KeyboardEvent) => void;
-  private downX = 0;
-  private downY = 0;
+  /** Stops following whether the pointer in use hovers (the mode badge docks when it does not). */
+  private stopFollowingHover: (() => void) | null = null;
 
   constructor(
     ctx: SceneContext,
@@ -107,7 +107,8 @@ export class PolylineTool extends SketchTool {
   ) {
     super(ctx, plane, snapController, insertGeometry, container, fetchVariables);
     this.expressionInput = new ExpressionInput(container);
-    this.modeIndicator = new ModeIndicator(container);
+    // A finger has no Space: for it the badge is the button that cycles.
+    this.modeIndicator = new ModeIndicator(container, () => this.cycleMode(1));
 
     this.modes = [
       new LineMode(),
@@ -117,9 +118,6 @@ export class PolylineTool extends SketchTool {
       new TLineMode(),
     ];
 
-    this.boundMouseDown = this.handleMouseDown.bind(this);
-    this.boundMouseUp = this.handleMouseUp.bind(this);
-    this.boundMouseMove = this.handleMouseMove.bind(this);
     this.boundKeyDown = this.handleKeyDown.bind(this);
     this.boundKeyUp = this.handleKeyUp.bind(this);
 
@@ -143,20 +141,18 @@ export class PolylineTool extends SketchTool {
 
   protected onActivate(): void {
     this.addPreviewToScene();
-    this.canvas.addEventListener('mousedown', this.boundMouseDown);
-    this.canvas.addEventListener('mouseup', this.boundMouseUp);
-    this.canvas.addEventListener('mousemove', this.boundMouseMove);
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
+    this.modeIndicator.setDocked(!pointerCanHover());
+    this.stopFollowingHover = onPointerHoverChange((canHover) => this.modeIndicator.setDocked(!canHover));
     this.modeIndicator.show(this.currentMode.id);
   }
 
   protected onDeactivate(): void {
-    this.canvas.removeEventListener('mousedown', this.boundMouseDown);
-    this.canvas.removeEventListener('mouseup', this.boundMouseUp);
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
     window.removeEventListener('keydown', this.boundKeyDown);
     window.removeEventListener('keyup', this.boundKeyUp);
+    this.stopFollowingHover?.();
+    this.stopFollowingHover = null;
     this.expressionInput.hide();
     this.modeIndicator.dispose();
     this.phase = PolylinePhase.IDLE;
@@ -194,20 +190,58 @@ export class PolylineTool extends SketchTool {
       return true;            // mode backed out one sub-step (e.g. arc through-point)
     }
     if (this.phase === PolylinePhase.DRAWING) {
-      if (ctx) {
-        this.currentMode.exit(ctx);
-      }
-      this.expressionInput.hide();
-      this.phase = PolylinePhase.IDLE;
-      this.startPoint = null;
-      this.tangent = null;
-      this.pendingStart = null;
-      this.solvedPrev = null;
-      this.solvedStartRef = null;
-      this.rebuildPreview();
+      this.endChain();
       return true;            // chain ended; tool stays armed for a new chain
     }
     return false;             // idle -> let the toolbar disarm the tool
+  }
+
+  /** End the chain where it stands; the tool stays armed for a new one. */
+  private endChain(): void {
+    const ctx = this.buildModeContext();
+    if (ctx) {
+      this.currentMode.exit(ctx);
+    }
+    this.expressionInput.hide();
+    this.phase = PolylinePhase.IDLE;
+    this.startPoint = null;
+    this.tangent = null;
+    this.pendingStart = null;
+    this.solvedPrev = null;
+    this.solvedStartRef = null;
+    this.rebuildPreview();
+  }
+
+  /** A finger that presses and slides opens the chain at the press and draws its first segment to the lift. */
+  protected override dragStartsShape(): boolean {
+    return this.phase === PolylinePhase.IDLE;
+  }
+
+  /** A chain opened by a stroke that was taken away: nothing of it is in the source yet. */
+  protected override cancelShape(): void {
+    if (this.phase === PolylinePhase.DRAWING) {
+      this.endChain();
+    }
+  }
+
+  protected override sizeReadout(): ExpressionInput {
+    return this.expressionInput;
+  }
+
+  protected override latchableModifiers(): readonly ToolModifier[] {
+    return ['ctrl'];
+  }
+
+  protected override onModifierLatch(): void {
+    this.ctrlHeld = this.ctrlOn();
+    this.refreshAfterModifierChange();
+  }
+
+  /** While a chain is open Escape ends it (after backing out of an open step); its segments are in the source. */
+  protected override escapeChip(): { label: string; hint: string } {
+    return this.phase === PolylinePhase.DRAWING
+      ? { label: 'Done', hint: 'End the chain here (Escape)' }
+      : super.escapeChip();
   }
 
   private buildModeContext(): ModeContext | null {
@@ -254,7 +288,10 @@ export class PolylineTool extends SketchTool {
       hideExpressionInput: () => this.expressionInput.hide(),
       isExpressionVisible: () => this.expressionInput.isVisible,
       isExpressionTyping: () => this.expressionInput.isTyping,
-      commitExpressionValue: () => this.expressionInput.commitCurrentValue(),
+      // The click of a mode whose readout is showing: see commitReadoutOnClick.
+      commitExpressionValue: () => {
+        this.commitReadoutOnClick(this.expressionInput);
+      },
       onSegmentCommitted: (result) => this.handleModeCommit(result),
     };
   }
@@ -275,19 +312,11 @@ export class PolylineTool extends SketchTool {
     this.rebuildPreview();
   }
 
-  private handleMouseDown(e: MouseEvent): void {
-    this.downX = e.clientX;
-    this.downY = e.clientY;
+  protected override onPointerPress(e: ToolPointer): void {
     this.syncModifiers(e);
   }
 
-  private handleMouseUp(e: MouseEvent): void {
-    const dx = e.clientX - this.downX;
-    const dy = e.clientY - this.downY;
-    if (dx * dx + dy * dy > 64) {
-      return;
-    }
-
+  protected override onPointerClick(e: ToolClick): void {
     const raw = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (!raw) {
       return;
@@ -375,7 +404,7 @@ export class PolylineTool extends SketchTool {
     this.rebuildPreview();
   }
 
-  private handleMouseMove(e: MouseEvent): void {
+  protected override onPointerHover(e: ToolPointer): void {
     this.lastClientX = e.clientX;
     this.lastClientY = e.clientY;
     this.syncModifiers(e);
@@ -434,8 +463,8 @@ export class PolylineTool extends SketchTool {
     }
   }
 
-  private syncModifiers(e: MouseEvent | KeyboardEvent): void {
-    this.ctrlHeld = e.ctrlKey || e.metaKey;
+  private syncModifiers(e: { ctrlKey: boolean; metaKey: boolean }): void {
+    this.ctrlHeld = this.ctrlOn(e);
   }
 
   // A Ctrl/Meta transition changes the ortho classification mid-gesture, so the

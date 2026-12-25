@@ -156,8 +156,13 @@ async function sendIndexHtml(res: express.Response): Promise<void> {
   res.setHeader('Cache-Control', 'no-cache');
   try {
     const html = await fs.promises.readFile(path.join(UI_DIST, 'index.html'), 'utf8');
-    const theme = (await loadPreferences()).theme.replace(/[^\w-]/g, '') || 'fluidcad-dark';
-    res.type('html').send(html.replace('data-theme="fluidcad-dark"', `data-theme="${theme}"`));
+    const prefs = await loadPreferences();
+    const theme = prefs.theme.replace(/[^\w-]/g, '') || 'fluidcad-dark';
+    // A control size the user said outright rides beside the theme, for the
+    // same reason. Auto is not written: only the page knows its pointers, and
+    // it settles that itself before it builds anything (ui/src/ui/density.ts).
+    const density = prefs.uiDensity === 'compact' || prefs.uiDensity === 'comfortable' ? ` data-density="${prefs.uiDensity}"` : '';
+    res.type('html').send(html.replace('data-theme="fluidcad-dark"', `data-theme="${theme}"${density}`));
   } catch {
     res.sendFile(path.join(UI_DIST, 'index.html'));
   }

@@ -80,7 +80,7 @@ export class SettingsModal {
     // A fixed height: the tallest tab does not decide it, so switching tabs
     // never moves the footer or resizes the box.
     this.overlay.innerHTML = `
-      <div data-ref="box" class="w-[600px] max-w-[calc(100vw-2rem)] h-[480px] max-h-[85vh] flex flex-col bg-base-100 border border-base-content/10 rounded-lg shadow-[0_4px_24px_rgba(0,0,0,0.5)] overflow-hidden">
+      <div data-ref="box" class="w-[600px] max-w-[calc(100vw-2rem)] h-[480px] max-h-[85dvh] flex flex-col bg-base-100 border border-base-content/10 rounded-lg shadow-[0_4px_24px_rgba(0,0,0,0.5)] overflow-hidden">
         <div class="flex items-center justify-between px-5 py-3 border-b border-base-content/10 shrink-0">
           <h3 class="text-sm font-medium text-base-content/90">Settings</h3>
           <button data-ref="close" class="btn btn-ghost btn-square btn-xs text-base-content/60" title="Close" aria-label="Close settings">

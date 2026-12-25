@@ -104,7 +104,7 @@ const CELL_ACTIVE = `${CELL_SHAPE} btn-soft btn-primary`;
 const CELL_LABEL = 'block max-w-full truncate text-[11px] leading-tight';
 /** A cell's pin, at its corner, showing while the cell is hovered or the pin has focus. */
 const CELL_PIN =
-  'btn btn-ghost btn-xs btn-square size-5 min-h-0 absolute top-0.5 right-0.5 text-base-content/45 '
+  'btn btn-ghost btn-xs btn-square size-5 min-h-0 comfortable:size-8 absolute top-0.5 right-0.5 text-base-content/45 '
   + 'hover:text-base-content [&>svg]:size-3.5 opacity-0 group-hover/cell:opacity-100 focus-visible:opacity-100';
 /** A cell pinned to the toolbar wears a toolbar button's look, in its tooltip wrapper. */
 const PINNED_WRAP = 'tooltip tooltip-bottom shrink-0';

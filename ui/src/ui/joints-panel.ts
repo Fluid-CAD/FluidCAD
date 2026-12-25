@@ -17,7 +17,10 @@ import { sceneUnit } from '../units/scene-unit';
 import { ICON_IMG_FALLBACK } from './object-icons';
 import { ICON_PLAY } from './icons';
 import { AccordionSection } from './accordion-section';
+import { onLongPress } from './long-press';
+import { MOUSE_OPENER, openerAt, openerOf, settleTouchMenu, type MenuOpener } from './touch-menu';
 import { iconUrl } from './icon-url';
+import { PANEL_ROW_COMFORTABLE } from './rail-styles';
 
 const DOTS_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
 
@@ -258,7 +261,7 @@ export class JointsPanel {
         : '';
       const pickClass = picking ? ' hover:bg-primary/10' : ' hover:bg-base-content/[0.06]';
       html += `
-        <div class="group flex items-start gap-2 px-3 py-1.5 cursor-pointer${pickClass} text-base-content/80${selectedClass}" data-mate-id="${mate.mateId}">
+        <div class="group flex items-start gap-2 px-3 py-1.5 ${PANEL_ROW_COMFORTABLE} cursor-pointer${pickClass} text-base-content/80${selectedClass}" data-mate-id="${mate.mateId}">
           <div class="flex-1 min-w-0 flex flex-col leading-tight">
             <span class="flex items-center gap-2 text-sm min-w-0">
               <span class="shrink-0 inline-block w-2 h-2 rounded-full ${dotColor}"></span>
@@ -303,7 +306,19 @@ export class JointsPanel {
         this.showDropdown(row.dataset.mateId!, {
           top: e.clientY - hostRect.top,
           left: e.clientX - hostRect.left,
-        });
+        }, undefined, openerAt(e));
+      });
+      // A finger's or a pen's right click: held still on the row, it opens
+      // the same menu whether or not the browser sends a `contextmenu` for
+      // it (an iPad sends none). The row's button stays the visible way in.
+      onLongPress(row, (press) => {
+        const hostRect = this.host().getBoundingClientRect();
+        this.showDropdown(row.dataset.mateId!, {
+          top: press.clientY - hostRect.top,
+          left: press.clientX - hostRect.left,
+        }, undefined, openerAt(press));
+        // A read-only row with nothing to animate opens nothing: its tap stays a tap.
+        return this.activeDropdown !== null;
       });
     });
 
@@ -315,7 +330,7 @@ export class JointsPanel {
         this.showDropdown(btn.dataset.dots!, {
           top: rect.bottom - hostRect.top + 2,
           left: rect.left - hostRect.left - 140,
-        }, btn);
+        }, btn, openerOf(e));
       });
     });
     this.body.querySelectorAll<HTMLElement>('[data-animate]').forEach((btn) => {
@@ -339,7 +354,16 @@ export class JointsPanel {
         this.showRelationDropdown(row.dataset.relationId!, {
           top: e.clientY - hostRect.top,
           left: e.clientX - hostRect.left,
-        });
+        }, undefined, openerAt(e));
+      });
+      // The long press of a finger or a pen, as on a joint's row.
+      onLongPress(row, (press) => {
+        const hostRect = this.host().getBoundingClientRect();
+        this.showRelationDropdown(row.dataset.relationId!, {
+          top: press.clientY - hostRect.top,
+          left: press.clientX - hostRect.left,
+        }, undefined, openerAt(press));
+        return this.activeDropdown !== null;
       });
     });
     this.body.querySelectorAll<HTMLElement>('[data-relation-dots]').forEach((btn) => {
@@ -350,7 +374,7 @@ export class JointsPanel {
         this.showRelationDropdown(btn.dataset.relationDots!, {
           top: rect.bottom - hostRect.top + 2,
           left: rect.left - hostRect.left - 140,
-        }, btn);
+        }, btn, openerOf(e));
       });
     });
   }
@@ -380,7 +404,7 @@ export class JointsPanel {
       ? ''
       : `<button class="opacity-0 group-hover:opacity-100 btn btn-ghost btn-square btn-xs text-base-content/40 hover:text-base-content/70 shrink-0" data-relation-dots="${relation.relationId}">${DOTS_SVG}</button>`;
     return `
-      <div class="group flex items-start gap-2 px-3 py-1.5 text-base-content/80${stateClass}${selectedClass}" data-relation-id="${relation.relationId}">
+      <div class="group flex items-start gap-2 px-3 py-1.5 ${PANEL_ROW_COMFORTABLE} text-base-content/80${stateClass}${selectedClass}" data-relation-id="${relation.relationId}">
         <div class="flex-1 min-w-0 flex flex-col leading-tight">
           <span class="flex items-center gap-2 text-sm">
             <span class="shrink-0 inline-block w-2 h-2 rounded-full ${dotColor}"></span>
@@ -414,6 +438,7 @@ export class JointsPanel {
     relationId: string,
     position: { top: number; left: number },
     anchor?: HTMLElement,
+    opener: MenuOpener = MOUSE_OPENER,
   ): void {
     this.closeDropdown();
     if (this.readOnly) {
@@ -435,6 +460,7 @@ export class JointsPanel {
     `;
     this.host().appendChild(dropdown);
     this.activeDropdown = dropdown;
+    settleTouchMenu(dropdown, opener);
     dropdown.querySelector('[data-action="show-in-source"]')!.addEventListener('click', () => {
       this.closeDropdown();
       this.relationActions.onShowRelationInSource?.(relationId);
@@ -482,6 +508,9 @@ export class JointsPanel {
     mateId: string,
     position: { top: number; left: number },
     anchor?: HTMLElement,
+    // Who asked: a finger's or a pen's menu has taller rows and, opened at
+    // the pointer, goes clear of it.
+    opener: MenuOpener = MOUSE_OPENER,
   ): void {
     this.closeDropdown();
     // Owned mates' statements live in the sub-assembly's file, and a
@@ -513,6 +542,7 @@ export class JointsPanel {
 
     this.host().appendChild(dropdown);
     this.activeDropdown = dropdown;
+    settleTouchMenu(dropdown, opener);
 
     dropdown.querySelector('[data-action="show-in-source"]')?.addEventListener('click', () => {
       this.closeDropdown();

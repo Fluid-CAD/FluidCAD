@@ -9,6 +9,7 @@ import { findEnclosingPartRow, findMatchingRow } from '../helpers/scene-utils';
 import { LENGTH_UNITS, convertLength, formatArea, formatLength, formatVolume, isLengthUnit } from '../units/units';
 import type { LengthUnit } from '../units/units';
 import { sceneUnit } from '../units/scene-unit';
+import { LINK_COMFORTABLE } from './density-styles';
 
 export type ShapePropertiesMode = 'part' | 'shape';
 
@@ -163,7 +164,7 @@ export class ShapePropertiesModal {
         <div class="mb-2.5" data-ref="material-select-block">
           <label class="label text-[11px] uppercase tracking-wide">Material</label>
           <select class="select select-sm select-bordered w-full" data-ref="material"></select>
-          <button type="button" class="btn btn-link btn-xs px-0 h-auto min-h-0 mt-1 text-[11px] text-base-content/50 hidden" data-action="manage-materials">Manage materials…</button>
+          <button type="button" class="btn btn-link btn-xs px-0 h-auto min-h-0 ${LINK_COMFORTABLE} mt-1 text-[11px] text-base-content/50 hidden" data-action="manage-materials">Manage materials…</button>
         </div>
         <div class="flex justify-between items-baseline py-0.5 hidden" data-ref="material-row">
           <span class="text-base-content/50 text-[11px]">Material</span>

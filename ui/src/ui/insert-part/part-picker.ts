@@ -613,12 +613,23 @@ export class PartPicker<T extends PartPickerEntry> {
       + 'text-[9px] leading-none px-1.5 py-1 shadow pointer-events-none';
     tile.appendChild(badge);
 
-    // Hover-only − removes the last chosen instance of this tile: with counts only.
+    // − removes the last chosen instance of this tile: with counts only. It
+    // shows while the tile has an instance chosen (`hidden` until then, see
+    // updateTileBadge), and the tile's hover lays it out as a flex box, which
+    // is what centres its sign. A finger does not hover, and this button is
+    // all it has to take an instance back with: where the pointer is coarse
+    // the button is that flex box whenever it shows (`not-[.hidden]`, so a
+    // tile with nothing chosen still shows none), and an unseen margin around
+    // its 16 px takes the tap, which a near miss would otherwise hand to the
+    // tile as one more instance.
     let minus: HTMLButtonElement | null = null;
     if (this.options.quantities) {
       minus = document.createElement('button');
-      minus.className = 'absolute top-1 left-1 z-10 hidden group-hover:flex items-center justify-center '
-        + 'w-4 h-4 rounded-full bg-base-300 text-base-content/70 text-[10px] leading-none hover:bg-error hover:text-error-content';
+      minus.className = 'absolute top-1 left-1 z-10 hidden group-hover:flex pointer-coarse:not-[.hidden]:flex items-center justify-center '
+        + 'w-4 h-4 rounded-full bg-base-300 text-base-content/70 text-[10px] leading-none hover:bg-error hover:text-error-content '
+        + 'pointer-coarse:after:absolute pointer-coarse:after:-inset-2 '
+        // The same under the comfortable density (ui/density.ts), whatever the main pointer is.
+        + 'comfortable:not-[.hidden]:flex comfortable:after:absolute comfortable:after:-inset-2';
       minus.textContent = '−';
       minus.title = 'Remove one queued instance';
       minus.addEventListener('click', (e) => {

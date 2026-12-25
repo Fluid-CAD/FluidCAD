@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
-import { SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint } from '../sketch-tool';
+import {
+  SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint, ToolClick, ToolModifier, ToolPointer,
+} from '../sketch-tool';
 import { SceneContext } from '../../scene/scene-context';
 import { PlaneData, SceneObjectRender } from '../../types';
 import { SnapController } from '../../snapping/snap-controller';
@@ -58,12 +60,7 @@ export class RoundedRectTool extends SketchTool {
   private widthTyped = false;
   private heightTyped = false;
 
-  private boundMouseDown: (e: MouseEvent) => void;
-  private boundMouseUp: (e: MouseEvent) => void;
-  private boundMouseMove: (e: MouseEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
-  private downX = 0;
-  private downY = 0;
 
   constructor(
     ctx: SceneContext,
@@ -77,9 +74,6 @@ export class RoundedRectTool extends SketchTool {
     super(ctx, plane, snapController, insertGeometry, container, fetchVariables);
     this.expressionInput = new ExpressionInput(container);
     this.centered = centered;
-    this.boundMouseDown = this.handleMouseDown.bind(this);
-    this.boundMouseUp = this.handleMouseUp.bind(this);
-    this.boundMouseMove = this.handleMouseMove.bind(this);
     this.boundKeyDown = this.handleKeyDown.bind(this);
   }
 
@@ -89,16 +83,10 @@ export class RoundedRectTool extends SketchTool {
 
   protected onActivate(): void {
     this.addPreviewToScene();
-    this.canvas.addEventListener('mousedown', this.boundMouseDown);
-    this.canvas.addEventListener('mouseup', this.boundMouseUp);
-    this.canvas.addEventListener('mousemove', this.boundMouseMove);
     window.addEventListener('keydown', this.boundKeyDown);
   }
 
   protected onDeactivate(): void {
-    this.canvas.removeEventListener('mousedown', this.boundMouseDown);
-    this.canvas.removeEventListener('mouseup', this.boundMouseUp);
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
     window.removeEventListener('keydown', this.boundKeyDown);
     this.resetState();
     this.removePreviewFromScene();
@@ -147,18 +135,7 @@ export class RoundedRectTool extends SketchTool {
     this.expressionInput.hide();
   }
 
-  private handleMouseDown(e: MouseEvent): void {
-    this.downX = e.clientX;
-    this.downY = e.clientY;
-  }
-
-  private handleMouseUp(e: MouseEvent): void {
-    const dx = e.clientX - this.downX;
-    const dy = e.clientY - this.downY;
-    if (dx * dx + dy * dy > 64) {
-      return;
-    }
-
+  protected override onPointerClick(e: ToolClick): void {
     const raw = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (!raw) {
       return;
@@ -177,9 +154,24 @@ export class RoundedRectTool extends SketchTool {
       return;
     }
 
-    if (this.expressionInput.isVisible) {
-      this.expressionInput.commitCurrentValue();
-    } else if (this.expressionPhase === 'width' || this.expressionPhase === 'height') {
+    // A finger that pressed on one corner and lifted on the other has drawn
+    // both sizes: the stroke goes straight on to the corner radius, where a
+    // click sets the width and leaves the height to the next one. A stroke
+    // along one axis has no rectangle in it yet, and sets what a click would.
+    if (e.dragged && this.expressionPhase === 'width') {
+      const { width, height } = this.computeDimensions(point);
+      if (width !== 0 && height !== 0) {
+        this.widthTyped = false;
+        this.heightTyped = false;
+        this.commitDimensionsFromGeometry(point);
+        return;
+      }
+    }
+
+    if (this.commitReadoutOnClick(this.expressionInput) !== 'none') {
+      return;
+    }
+    if (this.expressionPhase === 'width' || this.expressionPhase === 'height') {
       this.commitDimensionsFromGeometry(point);
     } else if (this.expressionPhase === 'radius') {
       const radius = this.computeRadiusFromMouse(point);
@@ -194,7 +186,7 @@ export class RoundedRectTool extends SketchTool {
     }
   }
 
-  private handleMouseMove(e: MouseEvent): void {
+  protected override onPointerHover(e: ToolPointer): void {
     this.lastClientX = e.clientX;
     this.lastClientY = e.clientY;
 
@@ -211,6 +203,24 @@ export class RoundedRectTool extends SketchTool {
     this.lastSnapType = result.snapType;
     this.rebuildPreview();
     this.updateDimensionInput();
+  }
+
+  /** A finger that presses and slides draws the rectangle from the press to the lift; the corner radius follows. */
+  protected override dragStartsShape(): boolean {
+    return this.startPoint === null;
+  }
+
+  protected override cancelShape(): void {
+    this.resetState();
+    this.rebuildPreview();
+  }
+
+  protected override sizeReadout(): ExpressionInput {
+    return this.expressionInput;
+  }
+
+  protected override latchableModifiers(): readonly ToolModifier[] {
+    return ['ctrl'];
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
@@ -336,13 +346,13 @@ export class RoundedRectTool extends SketchTool {
         return fallback;
       }
       const { c1, c2 } = corners;
-      return sketchToClient(this.ctx, this.plane, [(c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2]);
+      return this.readoutAnchor(sketchToClient(this.ctx, this.plane, [(c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2]));
     }
     const { c1, c2 } = this.computePreviewCorners(this.mousePoint);
     const mid: [number, number] = this.expressionPhase === 'width'
       ? [(c1[0] + c2[0]) / 2, c1[1]]
       : [c2[0], (c1[1] + c2[1]) / 2];
-    return sketchToClient(this.ctx, this.plane, mid);
+    return this.readoutAnchor(sketchToClient(this.ctx, this.plane, mid));
   }
 
   private updateDimensionInput(): void {

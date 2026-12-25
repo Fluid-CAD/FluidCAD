@@ -2,6 +2,7 @@ import type { EngineClient } from '../engine-client';
 import type { Material } from '../api';
 import type { SceneObjectRender } from '../types';
 import { ICON_CHECK, ICON_CLOSE } from './icons';
+import { LINK_COMFORTABLE } from './density-styles';
 
 export interface SetMaterialDialogHandlers {
   /** Opens Settings → Materials; without it the dialog offers no Manage materials… link. */
@@ -47,7 +48,7 @@ export class SetMaterialDialog {
     this.overlay.setAttribute('aria-modal', 'true');
     this.overlay.setAttribute('aria-label', 'Set material');
     this.overlay.innerHTML = `
-      <div data-role="box" class="w-[440px] max-w-[92vw] max-h-[85vh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col">
+      <div data-role="box" class="w-[440px] max-w-[92vw] max-h-[85dvh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col">
         <div class="flex items-center justify-between mb-0.5">
           <h3 data-ref="title" class="text-sm font-medium text-base-content/90">Set material</h3>
           <button data-ref="close" type="button" class="btn btn-ghost btn-square btn-xs text-base-content/60" aria-label="Close">
@@ -56,9 +57,9 @@ export class SetMaterialDialog {
         </div>
         <div data-ref="subtitle" class="text-[11px] text-base-content/50 mb-3 truncate"></div>
         <input data-ref="filter" type="search" class="input input-sm input-bordered w-full mb-2" placeholder="Filter by name or id" spellcheck="false" />
-        <div data-ref="list" role="listbox" aria-label="Materials" class="overflow-y-auto min-h-[120px] max-h-[48vh] border border-base-content/10 rounded-md"></div>
+        <div data-ref="list" role="listbox" aria-label="Materials" class="overflow-y-auto min-h-[120px] max-h-[48dvh] border border-base-content/10 rounded-md"></div>
         <div class="flex items-center gap-2 pt-3">
-          <button data-ref="manage" type="button" class="btn btn-link btn-xs px-0 h-auto min-h-0 text-[11px] text-base-content/50 hidden">Manage materials…</button>
+          <button data-ref="manage" type="button" class="btn btn-link btn-xs px-0 h-auto min-h-0 ${LINK_COMFORTABLE} text-[11px] text-base-content/50 hidden">Manage materials…</button>
           <span class="flex-1"></span>
           <button data-ref="cancel" type="button" class="btn btn-ghost btn-sm">Cancel</button>
           <button data-ref="apply" type="button" class="btn btn-primary btn-sm" disabled>Apply</button>
@@ -225,7 +226,7 @@ export class SetMaterialDialog {
       note.textContent = 'Could not load the materials list.';
       const retry = document.createElement('button');
       retry.type = 'button';
-      retry.className = 'btn btn-link btn-xs px-1 h-auto min-h-0 text-[11px]';
+      retry.className = `btn btn-link btn-xs px-1 h-auto min-h-0 ${LINK_COMFORTABLE} text-[11px]`;
       retry.dataset.ref = 'retry';
       retry.textContent = 'Retry';
       retry.addEventListener('click', () => {

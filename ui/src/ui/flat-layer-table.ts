@@ -1,6 +1,7 @@
 import type { FlatLayerOverrides, FlatLayerRow, FlatLineKind, FlatLineType } from '../api';
 import { Aci } from '../../../lib/io/drawing/aci';
 import { FlatLayers } from '../../../lib/io/drawing/flat-layers';
+import { PILL_COMFORTABLE } from './density-styles';
 
 /** The line types as the table's select names them. */
 const LINE_TYPE_LABELS: Record<FlatLineType, string> = { continuous: 'Continuous', dashed: 'Dashed', chain: 'Chain' };
@@ -44,7 +45,7 @@ export class FlatLayerTable {
         <label class="text-xs text-base-content/60">Layers</label>
         <span class="flex-1"></span>
         <span data-ref="saved" class="text-[11px] text-base-content/45 mr-2"></span>
-        <button data-ref="reset" type="button" class="btn btn-ghost btn-xs h-5 min-h-0 text-base-content/60">Reset</button>
+        <button data-ref="reset" type="button" class="btn btn-ghost btn-xs h-5 min-h-0 ${PILL_COMFORTABLE} text-base-content/60">Reset</button>
       </div>
       <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_7rem_auto] gap-x-2 gap-y-1 items-center text-[11px] text-base-content/45">
         <span>Line</span><span>Layer</span><span>Color</span><span>Type</span><span>Export</span>
@@ -126,7 +127,7 @@ export class FlatLayerTable {
 
     const color = document.createElement('button');
     color.type = 'button';
-    color.className = 'btn btn-xs h-6 min-h-0 px-1.5 gap-1 btn-ghost border border-base-content/15 font-mono';
+    color.className = 'btn btn-xs h-6 min-h-0 comfortable:h-9 px-1.5 gap-1 btn-ghost border border-base-content/15 font-mono';
     color.dataset.kind = row.kind;
     color.dataset.cell = 'color';
     color.title = `${FlatLayers.LABELS[row.kind]}: color ${row.color}${Aci.NAMES[row.color] ? ` (${Aci.NAMES[row.color]})` : ''}`;

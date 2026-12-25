@@ -20,7 +20,7 @@ import { DrawingImportTool, DXF_IMPORT, SVG_IMPORT } from './tools/drawing-impor
 import { ReferenceImageController } from '../scene/reference-image-controller';
 import { SolvedDragHandler } from './drag-move-handler/solved-drag-handler';
 import { DimensionLabelDragHandler } from './drag-move-handler/dimension-label-drag-handler';
-import { SketchHoverSelectHandler } from './sketch-hover-select-handler';
+import { SketchHoverSelectHandler, sketchClickPolicy } from './sketch-hover-select-handler';
 import { SnapManager } from '../snapping/snap-manager';
 import { SnapController } from '../snapping/snap-controller';
 import {
@@ -57,6 +57,22 @@ import {
 } from '../sketch-solver-client';
 import { SolvedDimensionEditor } from './solved-dimension-editor';
 import { SolvedConstraintToolbarService } from './solved-constraint-toolbar';
+import { TouchChips } from './touch-chips';
+import type { SolvedConstraintView } from '../sketch-solver-client/model';
+
+/**
+ * Where the sketch's own chips sit: centered on the scene, one row above the
+ * readout pill (the Move tool's chips use the same spot in an assembly). An
+ * armed drawing tool's chips go one row higher (sketch-tool.ts).
+ *
+ * `tight:` (styles.css: the comfortable density, or a window under the
+ * desktop layout's width) raises the row as `max-lg:` does, and for the same
+ * reason: the status chips in the corner are larger there and reach the
+ * centre, so the pill below these chips goes up a row (ui/sketch-dof-status.ts)
+ * and everything stacked on it follows.
+ */
+const SKETCH_CHIPS_CLASS = 'left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 '
+  + 'bottom-[72px] max-lg:bottom-[116px] tight:bottom-[116px] z-[111]';
 
 export class SketchToolbarService {
   /**
@@ -146,6 +162,14 @@ export class SketchToolbarService {
   private shortcuts: ShortcutManager;
   private opMessageToast: HTMLDivElement | null = null;
   private opMessageTimer: number | null = null;
+  /**
+   * The on-screen twins of the sketch's own keys and gestures, for a finger
+   * or a pen: N (look straight at the sketch) and the double click that
+   * opens a dimension's value. See {@link TouchChips} for when they show.
+   */
+  private sketchChips: TouchChips;
+  /** The dimension last picked by its label, and where: what "Edit value" opens. */
+  private pickedDimension: { objId?: string; sourceLocation?: SourceLocation; clientX: number; clientY: number } | null = null;
   // Snap options, owned here; the sketch dialog's toggles write them via the
   // setters below (session-only state, deliberately not persisted).
   private snapToVertices = true;
@@ -277,6 +301,11 @@ export class SketchToolbarService {
     const clickRail: SketchClickOpRail = {
       picks: opRail.picks,
       model: opRail.model,
+      // What a finger's press-slide-lift cut is made with: the canvas the
+      // tool claims the press on, and the pick the hover handler has under
+      // that finger.
+      canvas: () => this.viewer.sceneContext.renderer.domElement,
+      hoverPick: () => this.activeHoverSelectHandler?.hoverPick() ?? null,
       sketch: () => this.activeSketchInfo
         ? {
           filePath: this.activeSketchInfo.sourceLocation.filePath,
@@ -334,6 +363,21 @@ export class SketchToolbarService {
       () => this.activeSketchInfo?.sourceLocation.line ?? null,
     );
 
+    this.sketchChips = new TouchChips(container, [
+      {
+        id: 'edit-value',
+        label: 'Edit value',
+        ariaLabel: 'Type a new value for the picked dimension (double-click on it)',
+        onPress: () => this.editPickedDimension(),
+      },
+      {
+        id: 'normal',
+        label: 'Normal view',
+        ariaLabel: 'Look straight at the sketch (N)',
+        onPress: () => this.lookAlongSketchNormal(),
+      },
+    ], { label: 'Sketch', className: SKETCH_CHIPS_CLASS });
+    this.sketchChips.setChipShown('edit-value', false);
   }
 
   /**
@@ -665,6 +709,8 @@ export class SketchToolbarService {
       );
 
       this.dofStatus.update(computeSketchDofState(buildSolvedSketchModel(lastRoot, sceneObjects)));
+      // A render may have removed the picked dimension.
+      this.syncSketchChips();
     } else {
       if (this.activeDrawingTool) {
         this.deactivateDrawingTool();
@@ -693,6 +739,7 @@ export class SketchToolbarService {
       this.solvedDimensionEditor.hide();
       this.dofStatus.update({ result: 'hidden' });
       this.activeSketchInfo = null;
+      this.syncSketchChips();
       this.solvedEmitSketchLine = null;
       this.pendingEmissions = [];
       if (this.keepToolbar) {
@@ -954,6 +1001,59 @@ export class SketchToolbarService {
     }
   }
 
+  /** The picked dimension in the current model, or null once it is gone (or was never a dimension). */
+  private pickedDimensionView(): SolvedConstraintView | null {
+    const pick = this.pickedDimension;
+    if (!pick || !this.activeSketchInfo) {
+      return null;
+    }
+    const model = buildSolvedSketchModel(this.activeSketchInfo.sketchObj, this.viewer.currentSceneObjects);
+    if (!model) {
+      return null;
+    }
+    // Render ids change with every render; the statement's line does not
+    // until the file is edited above it.
+    const line = pick.sourceLocation?.line;
+    const constraint = model.constraints.find(c => c.obj.id === pick.objId)
+      ?? (line !== undefined ? model.constraints.find(c => c.obj.sourceLocation?.line === line) : undefined);
+    return constraint && SolvedDimensionEditor.isDimensional(constraint) ? constraint : null;
+  }
+
+  /**
+   * "Edit value": open the picked dimension's value input, as a double click
+   * on its label does. A finger's double tap on a small label is the hard
+   * way in; a tap that picks it and a chip are the easy one.
+   */
+  private editPickedDimension(): void {
+    const constraint = this.pickedDimensionView();
+    if (constraint && this.pickedDimension) {
+      this.solvedDimensionEditor.show(constraint, this.pickedDimension.clientX, this.pickedDimension.clientY);
+    }
+  }
+
+  /** The sketch's chips are up while a sketch is being edited; "Edit value" while a dimension is picked. */
+  private syncSketchChips(): void {
+    if (this.pickedDimension && !this.pickedDimensionView()) {
+      this.pickedDimension = null;
+    }
+    this.sketchChips.setChipShown('edit-value', this.pickedDimension !== null);
+    this.sketchChips.setNeeded(this.activeSketchInfo !== null);
+  }
+
+  /** The click tool (Trim, Split) that is armed, if one is. */
+  private activeClickOp(): SketchClickOpService<unknown> | undefined {
+    return this.toolbar.activeTool ? this.clickOps[this.toolbar.activeTool] : undefined;
+  }
+
+  /**
+   * Whether an armed click tool holds a finger's press itself, to slide its
+   * cut along an edge and make it at the lift. Neither sketch drag may claim
+   * that press, and the hover handler makes no click of its own from it.
+   */
+  private clickOpHoldsContact(): boolean {
+    return this.activeClickOp()?.holdsContact ?? false;
+  }
+
   private activateDragHandler(): void {
     if (this.activeSolvedDragHandler || !this.activeSketchInfo) {
       return;
@@ -966,11 +1066,10 @@ export class SketchToolbarService {
       this.viewer.sceneContext,
       this.activeSketchInfo.plane,
       snapCtrl,
-      (x, y) => this.activeHoverSelectHandler?.hasBadgeAt(x, y) ?? false,
+      (x, y) => (this.activeHoverSelectHandler?.hasBadgeAt(x, y) ?? false) || this.clickOpHoldsContact(),
       (message) => this.showOpMessage(message),
     );
     this.activeSolvedDragHandler.updateSceneData(this.viewer.currentSceneObjects, this.activeSketchInfo.sketchObj.id!);
-    this.activeSolvedDragHandler.activate();
 
     this.activeHoverSelectHandler = new SketchHoverSelectHandler(
       this.viewer.sceneContext,
@@ -979,19 +1078,13 @@ export class SketchToolbarService {
       // label on its way to a new spot.
       () => (this.activeSolvedDragHandler?.isResizing ?? false)
         || (this.activeLabelDragHandler?.isDragging ?? false),
-      // The copy, mirror and fillet dialogs' picks accumulate like the 3D
-      // dialogs': every click toggles a target in or out and an empty-space
-      // click keeps the list — a multi-pick dialog's set must not vanish
-      // under a stray click (a fillet routinely wants several edges). The
-      // armed two-pick dimension tool accumulates the same way (its second
-      // plain click must not replace the first pick). The remaining
-      // single-value ops keep the classic replace-and-clear rails.
-      () => (this.toolbar.activeTool === 'copy' || this.toolbar.activeTool === 'mirror'
-        || this.toolbar.activeTool === 'fillet'
-        || this.solvedToolbar.isDimensionArmed
-        ? 'toggle' : 'replace'),
+      (kind) => sketchClickPolicy(this.toolbar.activeTool, this.solvedToolbar.isDimensionArmed, kind),
     );
+    this.activeHoverSelectHandler.contactAnsweredElsewhere = () => this.clickOpHoldsContact();
     this.activeHoverSelectHandler.onSelectionChange = () => {
+      // A pick of geometry (or of nothing) supersedes a picked dimension.
+      this.pickedDimension = null;
+      this.syncSketchChips();
       this.activeOpService()?.refresh();
       this.solvedToolbar.selectionChanged(this.activeHoverSelectHandler);
     };
@@ -1007,13 +1100,22 @@ export class SketchToolbarService {
         gotoSource(pick.sourceLocation, { revealEditor: false });
       }
       this.solvedToolbar.noteConstraintPick(pick);
+      // A picked dimension offers its value for editing without the double
+      // click (the chip shows for a finger and a pen; see syncSketchChips).
+      this.pickedDimension = pick;
+      this.syncSketchChips();
       this.onConstraintPick?.(pick);
     };
     this.activeHoverSelectHandler.onConstraintDoubleClick = (pick) => {
       this.openSolvedDimensionEditor(pick);
     };
     this.activeHoverSelectHandler.updateSceneData(this.viewer.currentSceneObjects, this.activeSketchInfo.sketchObj.id!);
+    // The hover handler first, then the two drags: all three listen for the
+    // press on the canvas in the capture phase, a drag that claims it stops
+    // it there, and the handler must have heard it by then — it finds what a
+    // finger's press is on, and reads the click from that press's release.
     this.activeHoverSelectHandler.activate();
+    this.activeSolvedDragHandler.activate();
 
     // Dimension labels drag to where they read best. The grab is the hover
     // handler's own pick, so a press moves exactly what the hover lit; every
@@ -1130,6 +1232,10 @@ export class SketchToolbarService {
   }
 
   private deactivateDragHandler(): void {
+    if (this.pickedDimension) {
+      this.pickedDimension = null;
+      this.syncSketchChips();
+    }
     if (this.activeHoverSelectHandler) {
       this.activeHoverSelectHandler.deactivate();
       this.activeHoverSelectHandler = null;

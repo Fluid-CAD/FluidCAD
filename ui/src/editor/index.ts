@@ -1,5 +1,6 @@
 import { setupMonaco, monaco } from './monaco-setup';
 import { EditorPane } from './editor-pane';
+import { editorUnderTouch, opensOnArrival } from './editor-touch';
 import type { LeftSlot, LeftSlotOccupant } from '../ui/left-slot';
 import { ProjectModels, type ModelEntry } from './models';
 import { loadEngineTypes, loadOcctTypes, packageTypes } from './engine-types';
@@ -56,6 +57,13 @@ export interface EditorSurfaceDeps {
   slot: LeftSlot;
   occupant: LeftSlotOccupant;
   initialOpen?: boolean;
+  /**
+   * Whether {@link initialOpen} is the user's own press for the pane (true)
+   * or the "open at startup" preference alone (false). Under touch only a
+   * press opens the pane (editor-touch.ts). Absent: the editor goes by
+   * whether the panel rail's Code button was pressed.
+   */
+  initialOpenAsked?: boolean;
   onOpenChange?(open: boolean): void;
   /** Report a refused edit to the user, through the UI's own toast. */
   onEditRefused?(message: string): void;
@@ -154,7 +162,8 @@ export class EditorSurface {
       container: deps.container,
       slot: deps.slot,
       occupant: deps.occupant,
-      initialOpen: deps.initialOpen,
+      // Under touch only a press opens the pane, never the preference.
+      initialOpen: opensOnArrival(deps.initialOpen, deps.initialOpenAsked),
       onOpenChange: deps.onOpenChange,
     });
     this.quickOpen = new QuickOpen({
@@ -767,8 +776,10 @@ export class EditorSurface {
     editor.setPosition(position);
     // A passive jump scrolls the caret into view but leaves the keyboard
     // where the user put it — they clicked the timeline, so Escape and the
-    // arrow keys still belong to the scene, not to Monaco.
-    if (reveal) {
+    // arrow keys still belong to the scene, not to Monaco. Under touch no
+    // jump takes the focus: it would raise the on-screen keyboard over the
+    // line the user asked to see.
+    if (reveal && !editorUnderTouch()) {
       editor.focus();
     }
   }

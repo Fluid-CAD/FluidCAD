@@ -1,10 +1,13 @@
 import { AccordionSection } from './accordion-section';
+import { onLongPress } from './long-press';
+import { MOUSE_OPENER, openerAt, openerOf, settleTouchMenu, type MenuOpener } from './touch-menu';
 import {
   ICON_CHEVRON_RIGHT, ICON_CODE, ICON_COPY, ICON_DOTS_VERTICAL, ICON_EYE, ICON_EYE_OFF, ICON_PENCIL, ICON_TRASH,
 } from './icons';
 import { escapeHtml } from './expression-core';
 import { connectorLabel, type SerializedAssemblyConnector } from '../types';
 import { iconUrl } from './icon-url';
+import { PANEL_ROW_COMFORTABLE, PANEL_ROW_FOLD_SMALL_COMFORTABLE } from './rail-styles';
 
 export interface ConnectorsPanelOptions {
   /** A host that cannot edit source: rows are inert labels; the eye toggle stays. */
@@ -224,7 +227,7 @@ export class ConnectorsPanel {
     const text = row.kind === 'copy' ? `instance(${connector.copy!.slot})` : label;
     const padding = row.kind === 'copy' ? 'pl-10 pr-3' : row.kind === 'seed' ? 'pl-1.5 pr-3' : 'px-3';
     const chevron = row.kind === 'seed'
-      ? `<button class="flex items-center justify-center w-4 h-4 shrink-0 opacity-50 hover:opacity-100 transition-transform${row.expanded ? ' rotate-90' : ''}" data-chevron="${escapeHtml(connector.name)}" title="${row.expanded ? 'Hide' : 'Show'} its copies">${ICON_CHEVRON_RIGHT}</button>`
+      ? `<button class="flex items-center justify-center w-4 h-4 ${PANEL_ROW_FOLD_SMALL_COMFORTABLE} shrink-0 opacity-50 hover:opacity-100 transition-transform${row.expanded ? ' rotate-90' : ''}" data-chevron="${escapeHtml(connector.name)}" title="${row.expanded ? 'Hide' : 'Show'} its copies">${ICON_CHEVRON_RIGHT}</button>`
       : '';
     const count = row.kind === 'seed'
       ? `<span class="text-xs text-base-content/40 tabular-nums shrink-0" data-family-count title="${escapeHtml(label)} and its ${row.count - 1} copies">${row.count}</span>`
@@ -233,7 +236,7 @@ export class ConnectorsPanel {
       ? ''
       : `<button class="opacity-0 group-hover:opacity-100 btn btn-ghost btn-square btn-xs text-base-content/40 hover:text-base-content/70 shrink-0" data-dots="${escapeHtml(connector.connectorId)}">${ICON_DOTS_VERTICAL}</button>`;
     return `
-      <div class="group flex items-center gap-2 ${padding} py-1.5 ${rowCursor} hover:bg-base-content/[0.06] text-sm text-base-content/80${pickClass}" data-connector-id="${escapeHtml(connector.connectorId)}" data-row="${row.kind}" title="${escapeHtml(title)}">
+      <div class="group flex items-center gap-2 ${padding} py-1.5 ${PANEL_ROW_COMFORTABLE} ${rowCursor} hover:bg-base-content/[0.06] text-sm text-base-content/80${pickClass}" data-connector-id="${escapeHtml(connector.connectorId)}" data-row="${row.kind}" title="${escapeHtml(title)}">
         ${chevron}
         <img src="${iconUrl('mate-connector')}" class="w-4 h-4 object-contain shrink-0 opacity-70" alt="" />
         <span class="truncate">${escapeHtml(text)}</span>
@@ -259,7 +262,19 @@ export class ConnectorsPanel {
         row.addEventListener('contextmenu', (event) => {
           event.preventDefault();
           const hostRect = this.host.getBoundingClientRect();
-          this.showDropdown(connector, { top: event.clientY - hostRect.top, left: event.clientX - hostRect.left });
+          this.showDropdown(
+            connector, { top: event.clientY - hostRect.top, left: event.clientX - hostRect.left }, undefined, openerAt(event),
+          );
+        });
+        // A finger's or a pen's right click: held still on the row, it opens
+        // the same menu whether or not the browser sends a `contextmenu` for
+        // it (an iPad sends none). The ⋮ button stays the visible way in.
+        onLongPress(row, (press) => {
+          const hostRect = this.host.getBoundingClientRect();
+          this.showDropdown(
+            connector, { top: press.clientY - hostRect.top, left: press.clientX - hostRect.left }, undefined, openerAt(press),
+          );
+          return this.activeDropdown !== null;
         });
       }
     });
@@ -293,7 +308,9 @@ export class ConnectorsPanel {
         }
         const rect = button.getBoundingClientRect();
         const hostRect = this.host.getBoundingClientRect();
-        this.showDropdown(connector, { top: rect.bottom - hostRect.top + 2, left: rect.left - hostRect.left - 140 }, button);
+        this.showDropdown(
+          connector, { top: rect.bottom - hostRect.top + 2, left: rect.left - hostRect.left - 140 }, button, openerOf(event),
+        );
       });
     });
   }
@@ -346,6 +363,9 @@ export class ConnectorsPanel {
     connector: SerializedAssemblyConnector,
     position: { top: number; left: number },
     anchor?: HTMLElement,
+    // Who asked: a finger's or a pen's menu has taller rows and, opened at
+    // the pointer, goes clear of it.
+    opener: MenuOpener = MOUSE_OPENER,
   ): void {
     this.closeDropdown();
     if (this.readOnly) {
@@ -365,6 +385,7 @@ export class ConnectorsPanel {
     }
     this.host.appendChild(dropdown);
     this.activeDropdown = dropdown;
+    settleTouchMenu(dropdown, opener);
 
     const onClickOutside = (event: MouseEvent) => {
       if (!dropdown.contains(event.target as Node) && !anchor?.contains(event.target as Node)) {

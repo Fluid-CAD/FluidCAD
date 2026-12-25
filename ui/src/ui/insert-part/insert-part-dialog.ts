@@ -184,7 +184,7 @@ export class InsertPartDialog {
 
   private buildHTML(): string {
     return `
-      <div class="w-[680px] max-w-[92vw] h-[78vh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col">
+      <div class="w-[680px] max-w-[92vw] h-[78dvh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col">
         <div class="flex items-center justify-between mb-3">
           <h3 data-ref="title" class="text-sm font-medium text-base-content/90">Insert part</h3>
           <div class="flex items-center gap-1">

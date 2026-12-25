@@ -46,7 +46,7 @@ export class ErrorBanner {
             ${ICON_CHEVRON_DOWN}
           </button>
         </div>
-        <div data-ref="list" class="hidden border-t border-base-content/10 max-h-[40vh] overflow-y-auto"></div>
+        <div data-ref="list" class="hidden border-t border-base-content/10 max-h-[40dvh] overflow-y-auto"></div>
       </div>
     `;
     container.appendChild(this.element);

@@ -32,7 +32,8 @@ export class RegionPickControl {
     this.countEl.className = 'text-base-content/70 tabular-nums';
     const clearBtn = document.createElement('button');
     clearBtn.type = 'button';
-    clearBtn.className = 'btn btn-ghost btn-xs btn-square h-4 w-4 min-h-0 text-[9px] text-base-content/50 hover:text-base-content';
+    // `comfortable:`: 44 px to hit around the same 16 px cross under the comfortable density (ui/density-styles.ts).
+    clearBtn.className = 'btn btn-ghost btn-xs btn-square h-4 w-4 min-h-0 comfortable:size-11 comfortable:-m-3.5 text-[9px] text-base-content/50 hover:text-base-content';
     clearBtn.title = 'Build the whole sketch again';
     clearBtn.textContent = '✕';
     clearBtn.addEventListener('click', () => this.onClear?.());

@@ -150,7 +150,7 @@
   width: auto;
   height: auto;
   max-width: calc(100vw - 62px);
-  max-height: calc(100vh - 190px);
+  max-height: calc(100dvh - 190px);
   touch-action: none;
   cursor: crosshair;
   user-select: none;

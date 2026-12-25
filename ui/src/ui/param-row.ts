@@ -1,4 +1,5 @@
 import { ICON_PENCIL } from './icons';
+import { HIT_AREA_FROM_16 } from './density-styles';
 
 /**
  * One parameter row's markup and wiring, shared by the model's Parameters
@@ -140,7 +141,7 @@ export function updateParamValuesInPlace(root: ParentNode, params: ParamRowDefin
 function renderLabelRow(p: ParamRowDefinition, trailing: string, options: ParamRowRenderOptions): string {
   const escapedLabel = escapeHtml(p.label);
   const editButton = !options.editable ? '' : `
-        <button class="btn btn-ghost btn-xs btn-square h-4 min-h-0 w-4 opacity-0 group-hover:opacity-100 focus:opacity-100 text-base-content/40 hover:text-base-content/70"
+        <button class="btn btn-ghost btn-xs btn-square h-4 min-h-0 w-4 ${HIT_AREA_FROM_16} opacity-0 group-hover:opacity-100 focus:opacity-100 text-base-content/40 hover:text-base-content/70"
           data-param-edit="${escapeHtml(paramRowKey(p))}" title="Edit parameter">
           <span class="[&>svg]:size-3">${ICON_PENCIL}</span>
         </button>`;

@@ -319,6 +319,13 @@ export type MeasureResult = {
 
 export interface UserPreferences {
   theme: string;
+  /** How large the chrome's controls are (Settings → Appearance, `ui/density.ts`). Default 'auto'. */
+  uiDensity?: 'auto' | 'compact' | 'comfortable';
+  /**
+   * Pen mode in the 3D view (`input/input-mode.ts`): 'auto' until the user
+   * touches its switch, then what they said. Default 'auto'.
+   */
+  penMode?: 'auto' | 'on' | 'off';
   showGrid: boolean;
   /** Part-view connector gizmos visible. Default true. */
   showConnectors?: boolean;

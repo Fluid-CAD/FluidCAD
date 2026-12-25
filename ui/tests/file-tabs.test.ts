@@ -2,6 +2,9 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import { FileTabs, type FileTab, type FileTabsHandlers } from '../src/editor/tabs';
 import { renamedBasename, editableNameOf } from '../src/editor/tab-rename';
+import { closePopupMenu } from '../src/ui/popup-menu';
+import { MENU_ROWS_ATTR } from '../src/ui/menu-styles';
+import { longPressMs } from '../src/input/pointer-kind';
 
 // The strip's scroller measures itself through ResizeObserver, which jsdom
 // doesn't ship.
@@ -151,6 +154,176 @@ describe('FileTabs drag reorder', () => {
     pointer('pointermove', window, 260);
     pointer('pointerup', window, 260);
     expect(h.tabEls().map((el) => el.title)).toEqual(TABS.map((tab) => tab.relPath));
+  });
+});
+
+// The strip scrolls under a sideways drag, and a tab used to take every drag
+// on it for a reorder, so a finger could not reach a tab that was out of
+// view. A finger or a pen now holds a tab still to lift it; a move before
+// that is the strip's. A mouse drags as it did.
+//
+// The hold is the long press that also asks for the tab's menu: one press,
+// timed once, and the tab lifts as its menu opens (see "FileTabs held press"
+// below for the menu's half).
+const HOLD_MS = longPressMs('touch');
+const ORDER = TABS.map((tab) => tab.absPath);
+const MOVED = ['/ws/rig.assembly.js', '/ws/bracket.part.js', '/ws/init.js'];
+
+function press(type: string, target: EventTarget, clientX: number, pointerType: 'touch' | 'pen' | 'mouse', clientY = 20): void {
+  target.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, cancelable: true, clientX, clientY, button: 0, pointerId: 3, pointerType, isPrimary: true,
+    buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
+  }));
+}
+
+/** The strip of three 100px tabs in a 150px viewport, so there is something to pan. */
+function strip(overrides: Partial<FileTabsHandlers> = {}): Harness & { offset(): number } {
+  // The hold is a timeout and nothing else is: the frame the strip
+  // measures on stays the stub below, and the suite's own after it.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const rafs: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => rafs.push(cb));
+  const h = mount(overrides);
+  Object.defineProperty(h.track.parentElement!, 'clientWidth', { get: () => 150 });
+  Object.defineProperty(h.track, 'scrollWidth', { get: () => TABS.length * TAB_WIDTH });
+  rafs.splice(0).forEach((cb) => cb(0));
+  layoutTrack(h.track);
+  return { ...h, offset: () => 0 - (parseFloat(h.track.style.left) || 0) };
+}
+
+const order = (h: Harness) => h.tabEls().map((el) => el.dataset.tabKey);
+const lifted = (tab: HTMLElement) => tab.classList.contains('shadow-lg');
+const menusOf = (h: Harness) => Array.from(h.container.querySelectorAll<HTMLElement>(':scope > [role="menu"]'));
+
+/** What every test of a finger or a pen leaves behind it: no press still timed, no menu, a mouse in use. */
+function endOfTouchTest(): void {
+  // A mouse press ends whatever press was left timed, and is the pointer in
+  // use for the tests that follow.
+  window.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', pointerId: 99 }));
+  window.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'mouse', pointerId: 99 }));
+  closePopupMenu();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+}
+
+describe('FileTabs drag reorder under a finger or a pen', () => {
+  afterEach(endOfTouchTest);
+
+  it('a swipe along the strip pans it: no tab lifts, none moves, and the lift opens none', () => {
+    for (const kind of ['touch', 'pen'] as const) {
+      const h = strip();
+      const second = h.tabEls()[1];
+      press('pointerdown', second, 140, kind);
+      press('pointermove', window, 120, kind);
+      press('pointermove', window, 60, kind);
+      expect(h.offset(), kind).toBeGreaterThan(60);
+      // The hold's time passing changes nothing: the press was given up.
+      vi.advanceTimersByTime(HOLD_MS * 2);
+      press('pointermove', window, 40, kind);
+      expect(lifted(second), kind).toBe(false);
+      expect(menusOf(h), kind).toEqual([]);
+      expect(order(h), kind).toEqual(ORDER);
+      press('pointerup', window, 40, kind);
+      // The click the browser sends for the lift is the swipe's, not the tab's.
+      second.click();
+      expect(h.handlers.onActivate, kind).not.toHaveBeenCalled();
+      expect(h.handlers.onReorder, kind).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a tab held still lifts, and is then dragged into a new place while the strip stays', () => {
+    for (const kind of ['touch', 'pen'] as const) {
+      const h = strip();
+      const [first] = h.tabEls();
+      press('pointerdown', first, 50, kind);
+      vi.advanceTimersByTime(HOLD_MS - 1);
+      expect(lifted(first), kind).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(lifted(first), kind).toBe(true);
+      press('pointermove', window, 170, kind); // past the second tab's midpoint
+      expect(order(h), kind).toEqual(MOVED);
+      expect(h.offset(), kind).toBe(0);
+      press('pointerup', window, 170, kind);
+      expect(lifted(first), kind).toBe(false);
+      expect(h.handlers.onReorder, kind).toHaveBeenCalledWith(MOVED);
+      first.click();
+      expect(h.handlers.onActivate, kind).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1000);
+    }
+  });
+
+  it('a tap opens the tab, and a tab lifted and put back where it was moves nothing', () => {
+    const h = strip();
+    const [first, second] = h.tabEls();
+    press('pointerdown', second, 150, 'touch');
+    vi.advanceTimersByTime(100);
+    press('pointermove', window, 153, 'touch'); // a fingertip rolling, inside the slop
+    press('pointerup', window, 153, 'touch');
+    second.click();
+    expect(h.handlers.onActivate).toHaveBeenCalledWith('/ws/rig.assembly.js');
+    // The hold's timer went with the press.
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(lifted(second)).toBe(false);
+    expect(menusOf(h)).toEqual([]);
+
+    press('pointerdown', first, 50, 'touch');
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(lifted(first)).toBe(true);
+    press('pointerup', window, 50, 'touch');
+    expect(lifted(first)).toBe(false);
+    expect(order(h)).toEqual(ORDER);
+    expect(h.handlers.onReorder).not.toHaveBeenCalled();
+  });
+
+  it('a lifted tab rests where it is while the fingertip only rolls, and follows once it leaves its slop', () => {
+    const h = strip();
+    const [first] = h.tabEls();
+    press('pointerdown', first, 50, 'touch');
+    vi.advanceTimersByTime(HOLD_MS);
+    press('pointermove', window, 55, 'touch', 23);
+    expect(first.style.transform).toBe('');
+    expect(order(h)).toEqual(ORDER);
+    press('pointermove', window, 70, 'touch');
+    expect(first.style.transform).toBe('translateX(20px)');
+    press('pointerup', window, 70, 'touch');
+    // Not past its neighbour's middle: back where it was.
+    expect(h.handlers.onReorder).not.toHaveBeenCalled();
+  });
+
+  it('a press that drifts up or down before the hold is over is given up too', () => {
+    const h = strip();
+    const [first] = h.tabEls();
+    press('pointerdown', first, 50, 'touch', 20);
+    press('pointermove', window, 50, 'touch', 32);
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(lifted(first)).toBe(false);
+    expect(menusOf(h)).toEqual([]);
+    press('pointerup', window, 50, 'touch', 32);
+  });
+
+  it('a press the browser cancels while it waits never lifts the tab', () => {
+    const h = strip();
+    const [first] = h.tabEls();
+    press('pointerdown', first, 50, 'touch');
+    press('pointercancel', window, 50, 'touch');
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(lifted(first)).toBe(false);
+    expect(menusOf(h)).toEqual([]);
+    press('pointermove', window, 170, 'touch');
+    expect(order(h)).toEqual(ORDER);
+  });
+
+  it('a mouse drags a tab from its first pixels, with no hold, and never pans the strip', () => {
+    const h = strip();
+    const [first] = h.tabEls();
+    press('pointerdown', first, 50, 'mouse');
+    press('pointermove', window, 55, 'mouse');
+    expect(lifted(first)).toBe(true);
+    press('pointermove', window, 170, 'mouse');
+    expect(order(h)).toEqual(MOVED);
+    press('pointerup', window, 170, 'mouse');
+    expect(h.handlers.onReorder).toHaveBeenCalledWith(MOVED);
+    expect(h.offset()).toBe(0);
   });
 });
 
@@ -349,6 +522,368 @@ describe('FileTabs remove file', () => {
     const menu = openMenu(h, h.tabEls()[0]);
     expect(menu.querySelector('[role="separator"]')).toBeNull();
     expect(menuRow(menu, 'Remove file')).toBeDefined();
+  });
+});
+
+// A finger and a pen have no right button, and Safari on an iPad sends no
+// `contextmenu` for a long press: the tab's menu opens for a press held on
+// the tab, timed by the strip itself. The same press lifts the tab; what the
+// pointer does next says which of the two it was for.
+describe('FileTabs held press', () => {
+  const ALL = { onRemove: vi.fn(), onCloseOthers: vi.fn() };
+  const rowLabels = (menu: HTMLElement) =>
+    Array.from(menu.querySelectorAll(':scope > button')).map((row) => row.textContent?.trim());
+  const leftOf = (menu: HTMLElement) => parseFloat(menu.style.left);
+
+  /** A contextmenu the way a browser sends one for a finger's or a pen's held press. */
+  function nativeMenu(target: EventTarget, pointerType: 'touch' | 'pen', clientX = 50): PointerEvent {
+    const event = new PointerEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY: 20, pointerId: 3, pointerType });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  afterEach(endOfTouchTest);
+
+  it.each(['touch', 'pen'] as const)('held by %s for the long press time, a tab shows its menu, not before, and lifts with it', (kind) => {
+    const h = strip(ALL);
+    const [first] = h.tabEls();
+    press('pointerdown', first, 50, kind);
+    vi.advanceTimersByTime(longPressMs(kind) - 1);
+    expect(menusOf(h)).toEqual([]);
+    expect(lifted(first)).toBe(false);
+    vi.advanceTimersByTime(1);
+    const [menu] = menusOf(h);
+    expect(menu).toBeDefined();
+    expect(lifted(first)).toBe(true);
+    // The rows a right click shows, a finger's size.
+    expect(rowLabels(menu)).toEqual(['Rename', 'Close', 'Close other tabs', 'Remove file']);
+    expect(menu.getAttribute(MENU_ROWS_ATTR)).toBe('touch');
+    // Holding on changes nothing.
+    vi.advanceTimersByTime(5000);
+    expect(menusOf(h)).toEqual([menu]);
+    press('pointerup', window, 50, kind);
+  });
+
+  it('hangs the menu from the tab, not from where the finger is on it', () => {
+    const open = (tabIndex: number, clientX: number) => {
+      const h = strip(ALL);
+      press('pointerdown', h.tabEls()[tabIndex], clientX, 'touch');
+      vi.advanceTimersByTime(HOLD_MS);
+      const [menu] = menusOf(h);
+      const at = { left: leftOf(menu), top: parseFloat(menu.style.top) };
+      press('pointerup', window, clientX, 'touch');
+      endOfTouchTest();
+      return at;
+    };
+    const nearLeftEdge = open(1, 110);
+    const nearRightEdge = open(1, 190);
+    const firstTab = open(0, 50);
+    expect(nearRightEdge).toEqual(nearLeftEdge);
+    // One tab along is one tab's width along, and under the strip either way.
+    expect(nearLeftEdge.left - firstTab.left).toBe(TAB_WIDTH);
+    expect(nearLeftEdge.top).toBe(firstTab.top);
+    expect(firstTab.top).toBeGreaterThanOrEqual(40);
+  });
+
+  it('a move before the hold is over opens nothing: the strip pans, or the tap slid', () => {
+    const h = strip(ALL);
+    const second = h.tabEls()[1];
+    press('pointerdown', second, 140, 'touch');
+    press('pointermove', window, 120, 'touch');
+    vi.advanceTimersByTime(HOLD_MS * 2);
+    expect(menusOf(h)).toEqual([]);
+    expect(lifted(second)).toBe(false);
+    expect(h.offset()).toBeGreaterThan(0);
+    press('pointerup', window, 120, 'touch');
+
+    // A pen's slop along the strip is 4 px: past it the press is the strip's,
+    // though a pen's tap may still slide further than that elsewhere.
+    press('pointerdown', second, 140, 'pen');
+    press('pointermove', window, 134, 'pen');
+    vi.advanceTimersByTime(HOLD_MS * 2);
+    expect(menusOf(h)).toEqual([]);
+    expect(lifted(second)).toBe(false);
+    press('pointerup', window, 134, 'pen');
+    expect(h.handlers.onReorder).not.toHaveBeenCalled();
+  });
+
+  it('a move after the hold closes the menu and carries the tab to a new place', () => {
+    const h = strip(ALL);
+    const [first] = h.tabEls();
+    press('pointerdown', first, 50, 'touch');
+    vi.advanceTimersByTime(HOLD_MS);
+    const [menu] = menusOf(h);
+    // A fingertip rolling where it rests is not a move.
+    press('pointermove', window, 54, 'touch');
+    expect(menu.isConnected).toBe(true);
+    expect(order(h)).toEqual(ORDER);
+
+    press('pointermove', window, 170, 'touch'); // past the second tab's midpoint
+    expect(menu.isConnected).toBe(false);
+    expect(menusOf(h)).toEqual([]);
+    expect(lifted(first)).toBe(true);
+    expect(order(h)).toEqual(MOVED);
+    press('pointerup', window, 170, 'touch');
+    expect(h.handlers.onReorder).toHaveBeenCalledWith(MOVED);
+    expect(lifted(first)).toBe(false);
+    // The drop's click opens neither the tab nor a menu.
+    first.click();
+    expect(h.handlers.onActivate).not.toHaveBeenCalled();
+    expect(menusOf(h)).toEqual([]);
+  });
+
+  it('a lift without a move keeps the menu, puts the tab back down and reports no reorder', () => {
+    const h = strip(ALL);
+    const [first, second] = h.tabEls();
+    press('pointerdown', first, 50, 'touch');
+    vi.advanceTimersByTime(HOLD_MS);
+    const [menu] = menusOf(h);
+    press('pointerup', window, 50, 'touch');
+    expect(lifted(first)).toBe(false);
+    expect(order(h)).toEqual(ORDER);
+    expect(h.handlers.onReorder).not.toHaveBeenCalled();
+    expect(menu.isConnected).toBe(true);
+
+    // The click a browser sends for the lift is not a click on the tab, and
+    // closes nothing.
+    first.click();
+    expect(h.handlers.onActivate).not.toHaveBeenCalled();
+    expect(menu.isConnected).toBe(true);
+    expect(menusOf(h)).toEqual([menu]);
+
+    // A row of it works.
+    menuRow(menu, 'Close').click();
+    expect(h.handlers.onClose).toHaveBeenLastCalledWith('/ws/bracket.part.js');
+    expect(menu.isConnected).toBe(false);
+
+    // And the next tap on a tab is a tap.
+    vi.advanceTimersByTime(1000);
+    press('pointerdown', second, 150, 'touch');
+    press('pointerup', window, 150, 'touch');
+    second.click();
+    expect(h.handlers.onActivate).toHaveBeenCalledTimes(1);
+    expect(h.handlers.onActivate).toHaveBeenLastCalledWith('/ws/rig.assembly.js');
+  });
+
+  it('a click that comes late for the lift still opens no tab, and the tap after it does', () => {
+    const h = strip(ALL);
+    const [first] = h.tabEls();
+    press('pointerdown', first, 50, 'touch');
+    vi.advanceTimersByTime(HOLD_MS);
+    const [menu] = menusOf(h);
+    press('pointerup', window, 50, 'touch');
+    // Past the time the long press itself waits for the click.
+    vi.advanceTimersByTime(2000);
+    first.click();
+    expect(h.handlers.onActivate).not.toHaveBeenCalled();
+    expect(menu.isConnected).toBe(true);
+
+    // No click came at all for this one: the tap after it is not the one that pays.
+    closePopupMenu();
+    press('pointerdown', first, 50, 'touch');
+    vi.advanceTimersByTime(HOLD_MS);
+    press('pointerup', window, 50, 'touch');
+    vi.advanceTimersByTime(2000);
+    closePopupMenu();
+    press('pointerdown', first, 50, 'touch');
+    press('pointerup', window, 50, 'touch');
+    first.click();
+    expect(h.handlers.onActivate).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes on a press outside it, as any menu does', () => {
+    const h = strip(ALL);
+    const [first] = h.tabEls();
+    press('pointerdown', first, 50, 'touch');
+    vi.advanceTimersByTime(HOLD_MS);
+    const [menu] = menusOf(h);
+    press('pointerup', window, 50, 'touch');
+    vi.advanceTimersByTime(1000);
+    // A press inside it is not one outside.
+    press('pointerdown', menuRow(menu, 'Rename'), 60, 'touch', 60);
+    expect(menu.isConnected).toBe(true);
+    press('pointerup', window, 60, 'touch', 60);
+    press('pointerdown', document.body, 400, 'touch', 300);
+    expect(menu.isConnected).toBe(false);
+    press('pointerup', window, 400, 'touch', 300);
+  });
+
+  it('a contextmenu the browser sends for the same press opens no second menu and leaves the first open', () => {
+    const h = strip(ALL);
+    const [first] = h.tabEls();
+    press('pointerdown', first, 50, 'touch');
+    vi.advanceTimersByTime(HOLD_MS);
+    const [menu] = menusOf(h);
+
+    // During the hold (Chromium on Android).
+    const during = nativeMenu(first, 'touch');
+    expect(during.defaultPrevented).toBe(true);
+    expect(menusOf(h)).toEqual([menu]);
+    expect(lifted(first)).toBe(true);
+
+    // And only once the finger has lifted (Windows).
+    press('pointerup', window, 50, 'touch');
+    vi.advanceTimersByTime(200);
+    const atLift = nativeMenu(first, 'touch');
+    expect(atLift.defaultPrevented).toBe(true);
+    expect(menusOf(h)).toEqual([menu]);
+    expect(menu.isConnected).toBe(true);
+  });
+
+  it('a contextmenu the browser sends first is the same answer, and the hold adds no second one', () => {
+    const h = strip(ALL);
+    const second = h.tabEls()[1];
+    press('pointerdown', second, 150, 'touch');
+    vi.advanceTimersByTime(HOLD_MS / 2);
+    const sent = nativeMenu(second, 'touch', 150);
+    expect(sent.defaultPrevented).toBe(true);
+    const [menu] = menusOf(h);
+    expect(menu).toBeDefined();
+    expect(lifted(second)).toBe(true);
+    expect(menu.getAttribute(MENU_ROWS_ATTR)).toBe('touch');
+    // Hung from the tab, as the hold's own menu is: where the same hold puts it.
+    const left = leftOf(menu);
+
+    vi.advanceTimersByTime(HOLD_MS * 2);
+    expect(menusOf(h)).toEqual([menu]);
+    press('pointerup', window, 150, 'touch');
+    expect(lifted(second)).toBe(false);
+    expect(menu.isConnected).toBe(true);
+    second.click();
+    expect(h.handlers.onActivate).not.toHaveBeenCalled();
+    endOfTouchTest();
+
+    const again = strip(ALL);
+    press('pointerdown', again.tabEls()[1], 150, 'touch');
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(leftOf(menusOf(again)[0])).toBe(left);
+    press('pointerup', window, 150, 'touch');
+  });
+
+  it('a mouse is as it was: a right click opens the menu at the pointer, and a held button opens nothing', () => {
+    const h = strip(ALL);
+    const [first] = h.tabEls();
+    press('pointerdown', first, 50, 'mouse');
+    vi.advanceTimersByTime(HOLD_MS * 3);
+    expect(menusOf(h)).toEqual([]);
+    expect(lifted(first)).toBe(false);
+    press('pointerup', window, 50, 'mouse');
+
+    const menu = openMenu(h, first);
+    expect(rowLabels(menu)).toEqual(['Rename', 'Close', 'Close other tabs', 'Remove file']);
+    // At the click (40, 20), with the rows a mouse has always had.
+    expect(menu.style.left).toBe('40px');
+    expect(menu.style.top).toBe('20px');
+    expect(menu.getAttribute(MENU_ROWS_ATTR)).toBeNull();
+    expect(lifted(first)).toBe(false);
+  });
+
+  it('a press in the rename field, or on the close button, opens nothing', () => {
+    const h = strip(ALL);
+    menuRow(openMenu(h, h.tabEls()[0]), 'Rename').click();
+    layoutTrack(h.track);
+    const field = h.tabEls()[0].querySelector<HTMLInputElement>('[data-rename-input]')!;
+    press('pointerdown', field, 50, 'touch');
+    vi.advanceTimersByTime(HOLD_MS * 2);
+    expect(menusOf(h)).toEqual([]);
+    expect(lifted(h.tabEls()[0])).toBe(false);
+    press('pointerup', window, 50, 'touch');
+    // The field is still there to type in.
+    expect(field.isConnected).toBe(true);
+
+    const second = h.tabEls()[1];
+    press('pointerdown', second.querySelector('button[title="Close tab"]')!, 190, 'touch');
+    vi.advanceTimersByTime(HOLD_MS * 2);
+    expect(menusOf(h)).toEqual([]);
+    expect(lifted(second)).toBe(false);
+    press('pointerup', window, 190, 'touch');
+  });
+
+  it('a tab with no menu to show just lifts, and is carried as any other', () => {
+    // The viewer's package files: a fixed tab set, nothing to rename or close.
+    const h = strip({ onRename: undefined, onClose: undefined });
+    const [first] = h.tabEls();
+    press('pointerdown', first, 50, 'touch');
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(lifted(first)).toBe(true);
+    expect(menusOf(h)).toEqual([]);
+    press('pointermove', window, 170, 'touch');
+    press('pointerup', window, 170, 'touch');
+    expect(h.handlers.onReorder).toHaveBeenCalledWith(MOVED);
+  });
+
+  it('opens the menu where tabs do not reorder too, and lifts nothing there', () => {
+    const h = strip({ ...ALL, onReorder: undefined });
+    const [first, second] = h.tabEls();
+    press('pointerdown', first, 50, 'touch');
+    vi.advanceTimersByTime(HOLD_MS);
+    const [menu] = menusOf(h);
+    expect(rowLabels(menu)).toEqual(['Rename', 'Close', 'Close other tabs', 'Remove file']);
+    expect(lifted(first)).toBe(false);
+    // Nothing to carry: the finger sliding to a row moves no tab and leaves the menu.
+    press('pointermove', window, 170, 'touch');
+    expect(menu.isConnected).toBe(true);
+    expect(h.tabEls().map((el) => el.title)).toEqual(TABS.map((tab) => tab.relPath));
+    press('pointerup', window, 170, 'touch');
+    closePopupMenu();
+    vi.advanceTimersByTime(1000);
+
+    // A pen that has begun to pan the strip is not holding a tab, though its
+    // tap slop is wider than the strip's.
+    press('pointerdown', second, 140, 'pen');
+    press('pointermove', window, 134, 'pen');
+    expect(h.offset()).toBeGreaterThan(0);
+    vi.advanceTimersByTime(HOLD_MS * 2);
+    expect(menusOf(h)).toEqual([]);
+    press('pointerup', window, 134, 'pen');
+  });
+
+  it('leaves no button for the menu in the strip', () => {
+    const h = mount({ ...ALL, onAdd: vi.fn() });
+    const names = Array.from(h.container.querySelectorAll('button')).map((button) => button.getAttribute('aria-label'));
+    expect(names).toEqual([
+      'Close bracket.part.js', 'Close rig.assembly.js', 'Close init.js',
+      'Scroll tabs left', 'Scroll tabs right',
+      'Open a file',
+    ]);
+  });
+});
+
+describe('FileTabs close button', () => {
+  const closeOf = (tab: HTMLElement) => tab.querySelector<HTMLButtonElement>('button[title="Close tab"]')!;
+
+  it('always shows on the active tab, and on the others under the pointer or wherever it cannot hover', () => {
+    const h = mount();
+    const [active, other] = h.tabEls().map(closeOf);
+    expect(active.classList.contains('opacity-0')).toBe(false);
+    expect(active.classList.contains('opacity-70')).toBe(true);
+    // `group-hover:opacity-100` is what styles.css shows outright where
+    // nothing hovers, unless the button names a coarse-pointer opacity itself.
+    for (const cls of ['opacity-0', 'group-hover:opacity-100']) {
+      expect(other.classList.contains(cls), cls).toBe(true);
+    }
+    for (const close of [active, other]) {
+      expect(close.className).not.toContain('pointer-coarse:opacity-');
+    }
+    expect(other.getAttribute('aria-label')).toBe('Close rig.assembly.js');
+  });
+
+  it('is a 24px target that takes no more room in the tab than the 16px one did', () => {
+    const h = mount();
+    for (const close of h.tabEls().map(closeOf)) {
+      // 12px glyph + 6px padding a side; the margins give the extra 8px back.
+      for (const cls of ['p-1.5', '[&>svg]:size-3', '-my-1', '-mr-1']) {
+        expect(close.classList.contains(cls), cls).toBe(true);
+      }
+      expect(close.classList.contains('ml-1')).toBe(false);
+    }
+  });
+
+  it('closes its tab without activating it', () => {
+    const h = mount();
+    closeOf(h.tabEls()[1]).click();
+    expect(h.handlers.onClose).toHaveBeenCalledWith('/ws/rig.assembly.js');
+    expect(h.handlers.onActivate).not.toHaveBeenCalled();
   });
 });
 

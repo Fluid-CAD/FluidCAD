@@ -61,8 +61,9 @@ const ROWS = 'flex flex-col';
 const CELLS = 'grid gap-1';
 const SELECTED = 'bg-primary/15';
 // MENU_ROW_CLASS at the dialogs' text size (its own 13px would fight a second size class).
+// Like it, 44 px tall under the comfortable density (ui/density.ts).
 const ROW =
-  'flex items-center gap-2 w-full min-w-0 px-2 py-1.5 rounded text-left text-xs '
+  'flex items-center gap-2 w-full min-w-0 px-2 py-1.5 comfortable:min-h-11 rounded text-left text-xs '
   + 'text-base-content/80 cursor-pointer hover:bg-base-content/[0.08] '
   + 'focus-visible:outline-none focus-visible:bg-base-content/[0.08]';
 const CELL =

@@ -49,19 +49,20 @@ import { createParamControl, effectiveControlType, type ParamControl } from './p
 import { SpreadsheetClipboard } from './spreadsheet-clipboard';
 
 const OVERLAY_CLASS = 'fixed inset-0 z-[300] bg-black/50 flex items-center justify-center';
-const CARD_CLASS = 'w-[min(1180px,94vw)] max-h-[84vh] bg-base-100 border border-base-content/10 rounded-lg p-5 '
+const CARD_CLASS = 'w-[min(1180px,94vw)] max-h-[84dvh] bg-base-100 border border-base-content/10 rounded-lg p-5 '
   + 'shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col min-h-0';
 const TOOLBAR_BUTTON_CLASS = 'btn btn-ghost btn-xs gap-1 font-normal text-base-content/70 hover:text-base-content/90 [&_svg]:size-3.5';
 /** The sheet's frame; its cells draw the inner gridlines, the last row and column leave the edge to it. */
 const SHEET_CLASS = 'overflow-auto flex-1 min-h-0 border border-base-content/15 rounded-md '
   + '[&_tr>*:last-child]:border-r-0 [&_tbody>tr:last-child>*]:border-b-0';
 const GRID_LINE = 'border-r border-b border-base-content/15';
-const HEADER_CELL_CLASS = `h-8 px-2 bg-base-200 text-xs font-medium text-base-content/70 whitespace-nowrap ${GRID_LINE}`;
+// (`comfortable:h-11` here and on the cells: the grid's rows are 44 px under the comfortable density, ui/density.ts.)
+const HEADER_CELL_CLASS = `h-8 comfortable:h-11 px-2 bg-base-200 text-xs font-medium text-base-content/70 whitespace-nowrap ${GRID_LINE}`;
 /** The row-number column — sticky, so it gets an opaque background like the name column. */
 const GUTTER_CELL_CLASS = `sticky left-0 w-10 min-w-10 px-1 bg-base-200 text-center text-[11px] tabular-nums text-base-content/45 select-none ${GRID_LINE}`;
 /** The sticky name column — each use gives it an opaque background, so the parameters scrolling under it stay hidden. */
 const NAME_CELL_CLASS = `sticky left-10 w-48 min-w-48 p-0 ${GRID_LINE}`;
-const VALUE_CELL_CLASS = `group/cell min-w-40 h-8 p-0 align-middle ${GRID_LINE}`;
+const VALUE_CELL_CLASS = `group/cell min-w-40 h-8 comfortable:h-11 p-0 align-middle ${GRID_LINE}`;
 /**
  * An editable value cell's surface: the field one — white in the light
  * theme, the dark theme's input surface — set on the cell itself, so the
@@ -79,9 +80,9 @@ const ACTIVE_CELL_CLASS = 'focus-within:outline-2 focus-within:-outline-offset-2
 const SELECTED_TINT_CLASS = 'group-data-[selected]/row:shadow-[inset_0_0_0_9999px_color-mix(in_oklab,var(--color-primary)_7%,transparent)]';
 const SELECTED_GUTTER_CLASS = 'group-data-[selected]/row:text-primary group-data-[selected]/row:font-semibold '
   + 'group-data-[selected]/row:shadow-[inset_0_0_0_9999px_color-mix(in_oklab,var(--color-primary)_16%,transparent)]';
-const NAME_INPUT_CLASS = 'w-full h-8 px-2 bg-transparent text-[13px] font-medium border-0 outline-none '
+const NAME_INPUT_CLASS = 'w-full h-8 comfortable:h-11 px-2 bg-transparent text-[13px] font-medium border-0 outline-none '
   + 'aria-[invalid=true]:text-error aria-[invalid=true]:bg-error/10';
-const RESET_BUTTON_CLASS = 'btn btn-ghost btn-square btn-xs size-6 min-h-0 shrink-0 mr-0.5 text-base-content/40 hover:text-base-content/80 '
+const RESET_BUTTON_CLASS = 'btn btn-ghost btn-square btn-xs size-6 min-h-0 comfortable:size-8 shrink-0 mr-0.5 text-base-content/40 hover:text-base-content/80 '
   + 'opacity-0 group-hover/cell:opacity-100 group-focus-within/cell:opacity-100';
 /** A right-aligned header or Default value ends where a cell's number does: its padding plus the ↺ slot. */
 const NUMERIC_TEXT_CLASS = 'text-right tabular-nums pr-[2.125rem]';
@@ -634,7 +635,7 @@ class ConfigurationsGrid {
     td.dataset.key = key;
     td.dataset.col = String(column);
     const wrap = document.createElement('div');
-    wrap.className = 'flex items-center h-8';
+    wrap.className = 'flex items-center h-8 comfortable:h-11';
     td.appendChild(wrap);
 
     const reset = document.createElement('button');

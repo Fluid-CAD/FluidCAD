@@ -37,7 +37,7 @@ export class ConflictDialog {
           <span class="flex items-center gap-1.5"><i class="size-2 rounded-full bg-error"></i>On disk</span>
           <span class="flex items-center gap-1.5"><i class="size-2 rounded-full bg-success"></i>Yours</span>
         </div>
-        <div data-ref="body" class="mx-5 h-[50vh] min-h-0 border border-base-content/10 rounded overflow-hidden"></div>
+        <div data-ref="body" class="mx-5 h-[50dvh] min-h-0 border border-base-content/10 rounded overflow-hidden"></div>
         <div class="flex flex-wrap items-center justify-end gap-2 px-5 py-3">
           <button data-ref="later" type="button" class="btn btn-sm btn-ghost">Decide later</button>
           <button data-ref="theirs" type="button" class="btn btn-sm btn-outline"></button>

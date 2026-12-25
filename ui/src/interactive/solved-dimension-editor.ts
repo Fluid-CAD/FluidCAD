@@ -53,7 +53,9 @@ export class SolvedDimensionEditor {
   ) {
     this.expressionInput = new ExpressionInput(container);
     this.boundOutsidePointerDown = (e: PointerEvent) => {
-      if (!this.expressionInput.containsElement(e.target)) {
+      // A value typed with a finger or a pen stays through a tap elsewhere:
+      // the input's own two buttons answer it (always false for a mouse).
+      if (!this.expressionInput.containsElement(e.target) && !this.expressionInput.keepsTypedValueOn(e)) {
         this.hide();
       }
     };
@@ -123,6 +125,9 @@ export class SolvedDimensionEditor {
       value: String(roundToUnitDecimals(target.value, sceneUnit.current)),
       clientX,
       clientY,
+      // Opened by asking for this dimension's value: it takes the focus, and
+      // the on-screen keyboard with it, under a finger or a pen too.
+      intent: 'edit',
       variables: this.cachedVariables,
       onCommit: ({ expression, newVariable }) => {
         const num = parseFloat(expression);

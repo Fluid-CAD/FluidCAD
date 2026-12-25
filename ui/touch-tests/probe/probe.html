@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The same viewport line the app ships (ui/index.html): the browser's own zoom and gestures stay as a device has them. -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FluidCAD touch and pen probe</title>
+<!-- No icon: one request less for the server to refuse. -->
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --ink: #1b1f24; --soft: #5b6470; --paper: #f6f7f9; --card: #ffffff; --line: #d5dae1; --accent: #1d6fd8; --pad: #e9edf3;
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e7eaee; --soft: #9aa4b1; --paper: #15181c; --card: #1d2126; --line: #343b44; --accent: #6aa9ff; --pad: #262c33; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--paper); color: var(--ink); }
+  /* One column that may shrink: the log's long lines scroll inside it and never widen the page. */
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  h1 { font-size: 1.3rem; margin: 0; }
+  h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  p { margin: 0 0 8px; }
+  .lede, .how, #env, #viewport-line { color: var(--soft); }
+  .how { font-size: 0.85rem; display: block; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  code, pre, #env, #viewport-line, #readout { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.8rem; }
+  details + details { margin-top: 6px; }
+  summary { font-weight: 600; padding: 10px 0; cursor: pointer; }
+  .questions { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .questions label { display: grid; grid-template-columns: 28px 1fr; gap: 8px; padding: 8px 4px; border-radius: 6px; }
+  .questions input { width: 22px; height: 22px; margin: 2px 0 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+  .row label { display: inline-flex; gap: 6px; align-items: center; min-height: 44px; }
+  button, select, input[type="text"], input:not([type]) {
+    font: inherit; min-height: 44px; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+  }
+  button { cursor: pointer; }
+  button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #pad {
+    position: relative; height: 300px; margin-top: 10px; border-radius: 8px; background: var(--pad); border: 1px dashed var(--soft);
+    overflow: hidden; user-select: none; -webkit-user-select: none;
+  }
+  #pad .caption { position: absolute; left: 10px; top: 8px; color: var(--soft); pointer-events: none; }
+  #dot { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 2px solid var(--accent); pointer-events: none; display: none; }
+  #dot.down { background: var(--accent); }
+  #readout { min-height: 1.4em; margin-top: 6px; }
+  .samples { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-top: 14px; }
+  .samples > div > strong { display: block; margin-bottom: 4px; }
+  .field { display: grid; gap: 2px; margin-bottom: 8px; }
+  .field input { width: 100%; }
+  #small-field { font-size: 14px; min-height: 28px; padding: 2px 8px; }
+  #rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; }
+  #rows li { padding: 12px; border-bottom: 1px solid var(--line); background: var(--card); cursor: grab; }
+  #rows li:last-child { border-bottom: 0; }
+  #rows li.over { outline: 2px solid var(--accent); outline-offset: -2px; }
+  #reveal { position: relative; height: 96px; border-radius: 8px; background: var(--pad); border: 1px dashed var(--soft); padding: 8px; }
+  #revealed { display: none; position: absolute; right: 8px; bottom: 8px; padding: 6px 10px; border-radius: 6px; background: var(--accent); color: #fff; }
+  #log {
+    margin: 10px 0 0; height: 46vh; min-height: 260px; overflow: auto; padding: 10px; border-radius: 8px; background: var(--pad);
+    white-space: pre; touch-action: pan-x pan-y; overscroll-behavior: contain;
+  }
+  #status { color: var(--soft); font-size: 0.85rem; }
+  #export { display: none; width: 100%; height: 160px; margin-top: 10px; font: 0.8rem ui-monospace, Menlo, Consolas, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>FluidCAD touch and pen probe</h1>
+    <p class="lede">Logs what this device and browser send for a finger, a pen and a mouse. Nothing here is FluidCAD's code: it answers what the platform does before the app depends on it.</p>
+    <div id="env"></div>
+    <div id="viewport-line"></div>
+  </header>
+
+  <section data-quiet>
+    <h2>What to find out</h2>
+    <p class="lede">The questions of the plan's table "What only real tablets can settle". Tick each once the log has answered it; the ticks and the note go out with the log.</p>
+    <div class="field">
+      <label for="device-note">This device (model, OS version, browser, pen)</label>
+      <input id="device-note" type="text" placeholder="iPad Air M2, iPadOS 26.1, Safari, Pencil Pro" autocomplete="off">
+    </div>
+
+    <details open>
+      <summary>iPad, Safari, Apple Pencil</summary>
+      <ul class="questions">
+        <li><label><input type="checkbox" data-q="ipad-longpress"><span>Does a long press send <code>contextmenu</code>? <span class="how">Hold a finger, then the Pencil, still on the pad for a second. Expected: no <code>contextmenu</code> line.</span></span></label></li>
+        <li><label><input type="checkbox" data-q="ipad-dblclick"><span>Does a double tap yield <code>dblclick</code>? <span class="how">Double tap the pad with a finger, then with the Pencil. Does the page zoom instead?</span></span></label></li>
+        <li><label><input type="checkbox" data-q="ipad-pencil-mouse-burst"><span>Do Pencil taps send the touch-style delayed mouse burst? <span class="how">Tap once with the Pencil: do <code>mousemove, mousedown, mouseup, click</code> all come after <code>pointerup</code>, or does <code>mousedown</code> come with <code>pointerdown</code>?</span></span></label></li>
+        <li><label><input type="checkbox" data-q="ipad-hover"><span>Does hover <code>pointermove</code> arrive? <span class="how">Hold the Pencil tip just above the pad and move it: lines with <code>pen</code> and <code>bs=0</code> mean hover is reported.</span></span></label></li>
+        <li><label><input type="checkbox" data-q="ipad-palm"><span>Are fingers silent while the Pencil is down? <span class="how">Draw on the pad with the Pencil and rest your palm, then tap with a finger: do <code>touch</code> pointers appear, and are they cancelled?</span></span></label></li>
+        <li><label><input type="checkbox" data-q="ipad-scribble"><span>What does Scribble do on value fields? <span class="how">Write a number with the Pencil into each field below, and drag the Pencil across the pad: does handwriting swallow the pointer events? Try again with "pad cancels touchmove" on.</span></span></label></li>
+        <li><label><input type="checkbox" data-q="ipad-keyboard"><span>Does the keyboard overlap the page, and does focus zoom it? <span class="how">Focus each field: watch the <code>visualViewport</code> lines for a smaller height or a scale above 1. The 14 px field is the one expected to zoom.</span></span></label></li>
+        <li><label><input type="checkbox" data-q="ipad-edge-swipe"><span>Does a swipe from the left edge leave the page, in a tab and from the Home Screen? <span class="how">Open another page first, come here, swipe in from the left edge. A <code>pagehide</code> line, or this log restored after a reload, says it left. Repeat after "Add to Home Screen".</span></span></label></li>
+        <li><label><input type="checkbox" data-q="ipad-reveal"><span>Does un-hiding an element inside <code>mousemove</code> swallow the tap? <span class="how">Tap the "reveal on mousemove" box once: is there a <code>click</code> line, or only <code>mousemove</code>?</span></span></label></li>
+      </ul>
+    </details>
+
+    <details>
+      <summary>Android tablet, Chrome, stylus</summary>
+      <ul class="questions">
+        <li><label><input type="checkbox" data-q="android-longpress"><span>When does <code>contextmenu</code> fire on a long press, and does it fire once? <span class="how">Hold a finger, then the stylus, still on the pad. Note the delay before the line, and whether a <code>click</code> follows the release.</span></span></label></li>
+        <li><label><input type="checkbox" data-q="android-row-drag"><span>Does a long press on a draggable row start a drag? <span class="how">Hold a row of the list below, then move: a <code>dragstart</code> line, or a <code>contextmenu</code>, or both?</span></span></label></li>
+        <li><label><input type="checkbox" data-q="android-side-button"><span>What does the S Pen side button report? <span class="how">Hover with the button held, then touch with it held: read <code>b=</code> and <code>bs=</code>. The specification says <code>bs=2</code>; one report saw <code>bs=1</code> while hovering.</span></span></label></li>
+        <li><label><input type="checkbox" data-q="android-palm"><span>Do palm contacts arrive, and are they cancelled? <span class="how">Write on the pad with the stylus, hand resting: look for <code>touch</code> pointers with a large <code>size=</code> and for <code>pointercancel</code>.</span></span></label></li>
+        <li><label><input type="checkbox" data-q="android-handwriting"><span>Does handwriting into fields work? <span class="how">Write with the stylus on each field. Compare with the page's touch-action set to <code>pan-x pan-y</code> and to <code>none</code>.</span></span></label></li>
+        <li><label><input type="checkbox" data-q="android-pull-refresh"><span>Does a pull down refresh the page? <span class="how">Scroll to the top and pull down, on the page and on the pad; then again with "page overscroll" set to <code>none</code>.</span></span></label></li>
+      </ul>
+    </details>
+
+    <details>
+      <summary>Windows pen device, Edge or Chrome, and the desktop app</summary>
+      <ul class="questions">
+        <li><label><input type="checkbox" data-q="windows-pen-pan"><span>Does the pen pan the page, and does <code>touch-action: none</code> stop it? <span class="how">Drag the pen on the pad with its touch-action on <code>auto</code>: <code>pointercancel</code> after a few moves means the browser took the drag. Switch the pad to <code>none</code> and repeat.</span></span></label></li>
+        <li><label><input type="checkbox" data-q="windows-barrel-eraser"><span>What do the barrel button and the eraser report? <span class="how">Tap with the barrel button held, then with the eraser end: read <code>b=</code> and <code>bs=</code> (the specification says 2/2 and 5/32), and whether <code>contextmenu</code> follows.</span></span></label></li>
+        <li><label><input type="checkbox" data-q="windows-swipe-back"><span>Is the swipe back gone? <span class="how">Open another page first, come here, swipe right on the pad with a finger. Then set "page overscroll" to <code>none</code> and the pad to <code>pan-y</code>, and repeat.</span></span></label></li>
+        <li><label><input type="checkbox" data-q="windows-fine-pointer"><span>What does a device with a mouse and a touch screen say its pointer is? <span class="how">Read the line under the title: <code>pointer</code>, <code>any-pointer</code>, <code>hover</code>. A touch density keyed on <code>pointer: coarse</code> would miss a device that says <code>fine</code>.</span></span></label></li>
+        <li><label><input type="checkbox" data-q="windows-keyboard"><span>What does the on-screen keyboard do to the page? <span class="how">Focus each field with a finger: does the keyboard come up, and do the <code>visualViewport</code> lines change?</span></span></label></li>
+        <li><label><input type="checkbox" data-q="windows-app-field-menu"><span>Is there a context menu in the desktop app's text fields? <span class="how">Not answerable on this page: in the FluidCAD desktop app, right click and long press inside a dialog's value field.</span></span></label></li>
+      </ul>
+    </details>
+  </section>
+
+  <section>
+    <h2>Try it</h2>
+    <div class="row" data-quiet>
+      <label>pad touch-action
+        <select id="pad-action">
+          <option>auto</option><option>none</option><option>pan-y</option><option>pan-x pan-y</option><option>manipulation</option>
+        </select>
+      </label>
+      <label>page touch-action
+        <select id="page-action"><option>auto</option><option>pan-x pan-y</option><option>manipulation</option><option>none</option></select>
+      </label>
+      <label>page overscroll
+        <select id="page-overscroll"><option>auto</option><option>none</option><option>contain</option></select>
+      </label>
+      <label><input type="checkbox" id="cancel-touchmove"> pad cancels touchmove</label>
+      <label><input type="checkbox" id="cancel-pointerdown"> pad cancels pointerdown</label>
+    </div>
+    <div id="pad"><span class="caption">pad: tap, double tap, hold, drag, pinch, hover</span><span id="dot"></span></div>
+    <div id="readout">no pointer yet</div>
+
+    <div class="samples">
+      <div>
+        <strong>Fields</strong>
+        <div class="field"><label for="text-field">text (<code>type="text"</code>, as the app's value fields are)</label><input id="text-field" type="text" autocomplete="off"></div>
+        <div class="field"><label for="number-field">numeric (<code>inputmode="decimal"</code>)</label><input id="number-field" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off"></div>
+        <div class="field"><label for="small-field">14 px text, 28 px tall</label><input id="small-field" type="text" autocomplete="off"></div>
+      </div>
+      <div>
+        <strong>Draggable rows</strong>
+        <ul id="rows">
+          <li draggable="true" id="row-1">Row one</li>
+          <li draggable="true" id="row-2">Row two</li>
+          <li draggable="true" id="row-3">Row three</li>
+        </ul>
+      </div>
+      <div>
+        <strong>Reveal on mousemove</strong>
+        <div id="reveal">tap here once<span id="revealed">shown by mousemove</span></div>
+        <span class="how">A click line after the tap means the tap got through.</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Log</h2>
+    <div class="row" data-quiet>
+      <button id="copy" class="main" type="button">Copy log</button>
+      <button id="send" type="button">Send to the computer</button>
+      <button id="download" type="button">Download</button>
+      <button id="clear" type="button">Clear</button>
+      <label><input type="checkbox" id="show-moves" checked> show moves</label>
+      <span id="status"></span>
+    </div>
+    <textarea id="export" readonly data-quiet></textarea>
+    <pre id="log" data-quiet></pre>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const STORE = 'fluidcad-probe-log';
+  const MAX_ENTRIES = 4000;
+  const MOVES = new Set(['pointermove', 'pointerrawupdate', 'mousemove', 'touchmove', 'dragover', 'scroll']);
+  const t0 = performance.now();
+  let lastTime = 0;
+  /** One entry a logged event; a run of the same move from the same pointer is one entry with a count. */
+  let entries = [];
+
+  // ---- what the device says about itself ---------------------------------
+
+  const media = (query) => (matchMedia(query).matches ? 'yes' : 'no');
+  function environment() {
+    return [
+      navigator.userAgent,
+      `maxTouchPoints ${navigator.maxTouchPoints} | pointer: ${matchMedia('(pointer: coarse)').matches ? 'coarse' : matchMedia('(pointer: fine)').matches ? 'fine' : 'none'}`
+        + ` | any-pointer fine ${media('(any-pointer: fine)')}, coarse ${media('(any-pointer: coarse)')}`
+        + ` | hover ${media('(hover: hover)')}, any-hover ${media('(any-hover: hover)')}`
+        + ` | devicePixelRatio ${devicePixelRatio} | PointerEvent ${'PointerEvent' in window ? 'yes' : 'no'}, ontouchstart ${'ontouchstart' in window ? 'yes' : 'no'}`
+        + ` | secure context ${isSecureContext ? 'yes' : 'no'} | standalone ${matchMedia('(display-mode: standalone)').matches || navigator.standalone === true ? 'yes' : 'no'}`,
+    ];
+  }
+  function viewportLine() {
+    const vv = window.visualViewport;
+    return `window ${innerWidth}x${innerHeight}`
+      + (vv ? ` | visualViewport ${Math.round(vv.width)}x${Math.round(vv.height)} scale ${+vv.scale.toFixed(3)} offset ${Math.round(vv.offsetLeft)},${Math.round(vv.offsetTop)}` : ' | no visualViewport');
+  }
+  $('env').textContent = environment().join('\n');
+  $('env').style.whiteSpace = 'pre-wrap';
+  const showViewport = () => { $('viewport-line').textContent = viewportLine(); };
+  showViewport();
+
+  // ---- recording ----------------------------------------------------------
+
+  const describe = (target) => {
+    if (!target || !target.tagName) { return target === window ? 'window' : target === document ? 'document' : String(target); }
+    return target.id ? `#${target.id}` : target.tagName.toLowerCase();
+  };
+  const round = (value, digits = 2) => (typeof value === 'number' ? +value.toFixed(digits) : value);
+
+  /** The fields of an event worth a line, by the kind of event it is. */
+  function fieldsOf(e) {
+    const f = {};
+    if (typeof PointerEvent !== 'undefined' && e instanceof PointerEvent) {
+      f.pt = e.pointerType || '?';
+      f.id = e.pointerId;
+      f.primary = e.isPrimary;
+      f.b = e.button; f.bs = e.buttons;
+      f.p = round(e.pressure);
+      if (e.tangentialPressure) { f.tp = round(e.tangentialPressure); }
+      f.tilt = `${round(e.tiltX, 0)},${round(e.tiltY, 0)}`;
+      f.twist = e.twist;
+      if (typeof e.altitudeAngle === 'number') { f.alt = round(e.altitudeAngle); f.azi = round(e.azimuthAngle); }
+      f.size = `${round(e.width, 1)}x${round(e.height, 1)}`;
+      f.at = `${Math.round(e.clientX)},${Math.round(e.clientY)}`;
+    } else if (typeof TouchEvent !== 'undefined' && e instanceof TouchEvent) {
+      f.touches = e.touches.length;
+      const touch = e.changedTouches[0];
+      if (touch) {
+        f.id = touch.identifier;
+        if (touch.touchType) { f.touchType = touch.touchType; }
+        f.force = round(touch.force);
+        f.radius = `${round(touch.radiusX, 1)}x${round(touch.radiusY, 1)}`;
+        f.at = `${Math.round(touch.clientX)},${Math.round(touch.clientY)}`;
+      }
+    } else if (e instanceof MouseEvent) {
+      f.b = e.button; f.bs = e.buttons;
+      f.at = `${Math.round(e.clientX)},${Math.round(e.clientY)}`;
+    }
+    if (e.detail && /click|mousedown|mouseup/.test(e.type)) { f.detail = e.detail; }
+    if (e.type === 'keydown') { f.key = e.key; }
+    if (e.type === 'beforeinput' || e.type === 'input') { f.inputType = e.inputType; if (e.data != null) { f.data = JSON.stringify(e.data); } }
+    if (e.type === 'pageshow' || e.type === 'pagehide') { f.persisted = e.persisted; }
+    if (e.type === 'visibilitychange') { f.state = document.visibilityState; }
+    return f;
+  }
+
+  function add(type, fields, target, prevented) {
+    const now = performance.now() - t0;
+    const last = entries[entries.length - 1];
+    if (last && MOVES.has(type) && last.type === type && last.fields.id === fields.id && last.target === target && last.fields.bs === fields.bs) {
+      // The run goes on: keep where and when it began, show where it is now.
+      last.count++;
+      last.until = now;
+      last.fields = { ...fields, from: last.fields.from ?? last.fields.at };
+      if (fields.p !== undefined) { last.maxP = Math.max(last.maxP ?? 0, fields.p); }
+      if (prevented) { last.prevented = true; }
+    } else {
+      entries.push({ t: now, dt: now - lastTime, type, fields, target, prevented, count: 1 });
+      if (entries.length > MAX_ENTRIES) { entries.splice(0, entries.length - MAX_ENTRIES); }
+    }
+    lastTime = now;
+    scheduleDraw();
+  }
+
+  function record(e) {
+    // The page's own controls are not the subject: taps on them would bury the answer.
+    if (e.target instanceof Element && e.target.closest('[data-quiet]') && !/^(pagehide|pageshow)$/.test(e.type)) { return; }
+    const entryTarget = describe(e.target);
+    const fields = fieldsOf(e);
+    add(e.type, fields, entryTarget, e.defaultPrevented);
+    // Whether a later listener cancelled it is only known once they have all run.
+    const entry = entries[entries.length - 1];
+    queueMicrotask(() => { if (e.defaultPrevented) { entry.prevented = true; scheduleDraw(); } });
+    if (fields.pt) { showPointer(e); }
+  }
+
+  const EVENTS = [
+    'pointerover', 'pointerenter', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerout', 'pointerleave', 'gotpointercapture', 'lostpointercapture',
+    'mousedown', 'mousemove', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu',
+    'touchstart', 'touchmove', 'touchend', 'touchcancel',
+    'dragstart', 'dragover', 'drop', 'dragend', 'selectstart',
+    'focusin', 'focusout', 'keydown', 'beforeinput', 'input', 'compositionstart', 'compositionend',
+    'gesturestart', 'gesturechange', 'gestureend',
+  ];
+  // Passive, in the capture phase, on the window: the probe sees every event first and changes none.
+  for (const type of EVENTS) { window.addEventListener(type, record, { capture: true, passive: true }); }
+  for (const type of ['pageshow', 'pagehide']) { window.addEventListener(type, record); }
+  document.addEventListener('visibilitychange', record);
+  window.addEventListener('scroll', (e) => add('scroll', { at: `${Math.round(scrollX)},${Math.round(scrollY)}` }, describe(e.target), false), { passive: true });
+
+  // The keyboard, a page pinch and focus zoom show only here.
+  const viewportChanged = (type) => () => { showViewport(); add(type, { viewport: viewportLine() }, 'visualViewport', false); };
+  if (window.visualViewport) {
+    visualViewport.addEventListener('resize', viewportChanged('vv-resize'));
+    visualViewport.addEventListener('scroll', viewportChanged('vv-scroll'));
+  }
+  window.addEventListener('resize', viewportChanged('resize'));
+
+  // ---- drawing the log ----------------------------------------------------
+
+  function lineOf(entry) {
+    const f = entry.fields;
+    const parts = [entry.t.toFixed(1).padStart(9), `+${entry.dt.toFixed(1)}`.padStart(8), entry.type.padEnd(18)];
+    if (entry.count > 1) { parts.push(`x${entry.count} over ${(entry.until - entry.t).toFixed(0)}ms`); }
+    if (f.pt !== undefined) { parts.push(String(f.pt).padEnd(5), `id=${f.id}`, f.primary ? 'primary' : 'secondary'); }
+    if (f.touches !== undefined) { parts.push(`touches=${f.touches}`, `id=${f.id}`); }
+    if (f.touchType) { parts.push(`touchType=${f.touchType}`); }
+    if (f.b !== undefined) { parts.push(`b=${f.b}`, `bs=${f.bs}`); }
+    if (f.p !== undefined) { parts.push(`p=${f.p}${entry.maxP !== undefined ? ` (max ${entry.maxP})` : ''}`); }
+    if (f.tp !== undefined) { parts.push(`tp=${f.tp}`); }
+    if (f.force !== undefined) { parts.push(`force=${f.force}`); }
+    if (f.tilt !== undefined) { parts.push(`tilt=${f.tilt}`, `twist=${f.twist}`); }
+    if (f.alt !== undefined) { parts.push(`alt=${f.alt}`, `azi=${f.azi}`); }
+    if (f.size !== undefined) { parts.push(`size=${f.size}`); }
+    if (f.radius !== undefined) { parts.push(`radius=${f.radius}`); }
+    if (f.at !== undefined) { parts.push(f.from ? `@${f.from}->${f.at}` : `@${f.at}`); }
+    for (const key of ['detail', 'key', 'inputType', 'data', 'persisted', 'state', 'viewport', 'note']) {
+      if (f[key] !== undefined) { parts.push(`${key}=${f[key]}`); }
+    }
+    if (entry.prevented) { parts.push('PREVENTED'); }
+    parts.push(`-> ${entry.target}`);
+    return parts.join(' ');
+  }
+
+  const LEGEND = '        t      +dt type               pointer id primary button buttons pressure tilt twist size @x,y -> target';
+  function logText(withMoves) {
+    return [LEGEND, ...entries.filter((entry) => withMoves || !MOVES.has(entry.type)).map(lineOf)].join('\n');
+  }
+
+  let drawing = false;
+  function scheduleDraw() {
+    if (drawing) { return; }
+    drawing = true;
+    requestAnimationFrame(() => {
+      drawing = false;
+      const log = $('log');
+      const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 24;
+      log.textContent = logText($('show-moves').checked);
+      if (atEnd) { log.scrollTop = log.scrollHeight; }
+    });
+  }
+  $('show-moves').addEventListener('change', scheduleDraw);
+
+  /** The latest pointer, drawn where it is: what a pen reports is easier read live than in the log. */
+  function showPointer(e) {
+    const pad = $('pad').getBoundingClientRect();
+    const dot = $('dot');
+    const inside = e.clientX >= pad.left && e.clientX <= pad.right && e.clientY >= pad.top && e.clientY <= pad.bottom;
+    dot.style.display = inside && !/out|leave|cancel/.test(e.type) ? 'block' : 'none';
+    dot.style.left = `${e.clientX - pad.left}px`;
+    dot.style.top = `${e.clientY - pad.top}px`;
+    dot.classList.toggle('down', e.buttons !== 0);
+    $('readout').textContent = `${e.pointerType || '?'} #${e.pointerId} ${e.type} | button ${e.button} buttons ${e.buttons} | pressure ${round(e.pressure)}`
+      + ` | tilt ${round(e.tiltX, 0)},${round(e.tiltY, 0)} twist ${e.twist} | ${round(e.width, 1)}x${round(e.height, 1)} px | ${e.buttons === 0 && /move/.test(e.type) ? 'HOVERING' : 'in contact or released'}`;
+  }
+
+  // ---- the samples --------------------------------------------------------
+
+  const pad = $('pad');
+  $('pad-action').addEventListener('change', (e) => { pad.style.touchAction = e.target.value; note(`pad touch-action: ${e.target.value}`); });
+  $('page-action').addEventListener('change', (e) => {
+    document.documentElement.style.touchAction = document.body.style.touchAction = e.target.value === 'auto' ? '' : e.target.value;
+    note(`page touch-action: ${e.target.value}`);
+  });
+  $('page-overscroll').addEventListener('change', (e) => {
+    document.documentElement.style.overscrollBehavior = document.body.style.overscrollBehavior = e.target.value === 'auto' ? '' : e.target.value;
+    note(`page overscroll-behavior: ${e.target.value}`);
+  });
+  for (const id of ['cancel-touchmove', 'cancel-pointerdown']) {
+    $(id).addEventListener('change', (e) => note(`${id}: ${e.target.checked ? 'on' : 'off'}`));
+  }
+  // The two defences the plan may need: neither is on unless its box is ticked.
+  pad.addEventListener('touchmove', (e) => { if ($('cancel-touchmove').checked) { e.preventDefault(); } }, { passive: false });
+  pad.addEventListener('pointerdown', (e) => { if ($('cancel-pointerdown').checked) { e.preventDefault(); } });
+
+  // What the app's sketch tools do on hover: show something that was hidden.
+  $('reveal').addEventListener('mousemove', () => { $('revealed').style.display = 'block'; });
+  $('reveal').addEventListener('mouseleave', () => { $('revealed').style.display = 'none'; });
+
+  for (const row of document.querySelectorAll('#rows li')) {
+    row.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', row.id); e.dataTransfer.effectAllowed = 'move'; });
+    row.addEventListener('dragover', (e) => { e.preventDefault(); row.classList.add('over'); });
+    row.addEventListener('dragleave', () => row.classList.remove('over'));
+    row.addEventListener('drop', (e) => {
+      e.preventDefault();
+      row.classList.remove('over');
+      const dragged = document.getElementById(e.dataTransfer.getData('text/plain'));
+      if (dragged && dragged !== row) { row.parentElement.insertBefore(dragged, row); }
+    });
+  }
+
+  /** A line of the probe's own, between the events: a setting that changed. */
+  function note(text) { add('probe', { note: JSON.stringify(text) }, 'probe', false); }
+
+  // ---- the log out of the device -----------------------------------------
+
+  function report() {
+    const ticks = [...document.querySelectorAll('[data-q]')].map((box) => `[${box.checked ? 'x' : ' '}] ${box.dataset.q}`);
+    return [
+      'FluidCAD touch and pen probe',
+      new Date().toISOString(),
+      `device: ${$('device-note').value || '(not noted)'}`,
+      ...environment(),
+      viewportLine(),
+      `settings: pad touch-action ${$('pad-action').value} | page touch-action ${$('page-action').value} | page overscroll ${$('page-overscroll').value}`
+        + ` | cancel touchmove ${$('cancel-touchmove').checked} | cancel pointerdown ${$('cancel-pointerdown').checked}`,
+      '',
+      ...ticks,
+      '',
+      logText(true),
+      '',
+    ].join('\n');
+  }
+  const say = (text) => { $('status').textContent = text; };
+
+  $('copy').addEventListener('click', async () => {
+    const text = report();
+    try {
+      // Only a secure context has the clipboard API, and a page served over the LAN is not one.
+      await navigator.clipboard.writeText(text);
+      say('Copied.');
+    } catch {
+      const box = $('export');
+      box.style.display = 'block';
+      box.value = text;
+      box.focus();
+      box.select();
+      const copied = document.execCommand && document.execCommand('copy');
+      say(copied ? 'Copied.' : 'Select all in the box and copy it by hand.');
+    }
+  });
+  $('send').addEventListener('click', async () => {
+    try {
+      const response = await fetch('log', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: report() });
+      say(response.ok ? `Saved on the computer as ${await response.text()}.` : `The computer refused it (${response.status}).`);
+    } catch {
+      say('No computer answered: this works when the page is served by `npm run probe:touch`.');
+    }
+  });
+  $('download').addEventListener('click', () => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([report()], { type: 'text/plain' }));
+    link.download = `fluidcad-probe-${new Date().toISOString().replace(/[:.]/g, '-')}.txt`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  });
+  $('clear').addEventListener('click', () => { entries = []; lastTime = performance.now() - t0; sessionStorage.removeItem(STORE); scheduleDraw(); say('Cleared.'); });
+
+  // A swipe back takes the page away with its log; kept here, it is still there on return.
+  window.addEventListener('pagehide', () => {
+    try {
+      sessionStorage.setItem(STORE, JSON.stringify({ entries: entries.slice(-1500), note: $('device-note').value }));
+    } catch { /* a full or forbidden store loses the log, not the page */ }
+  });
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(STORE) || 'null');
+    if (kept) {
+      entries = kept.entries;
+      $('device-note').value = kept.note || '';
+      add('probe', { note: JSON.stringify('the page was left and has come back: the lines above are from before') }, 'probe', false);
+    }
+  } catch { /* nothing kept */ }
+  scheduleDraw();
+})();
+</script>
+</body>
+</html>

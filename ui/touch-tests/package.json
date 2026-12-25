@@ -1,0 +1,13 @@
+{
+  "name": "fluidcad-touch-tests",
+  "private": true,
+  "type": "module",
+  "description": "The built UI (ui/dist) behind a server (server/dist), driven in Chromium by an emulated finger, an emulated hovering pen and a mouse.",
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit",
+    "probe": "node probe/serve.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.58.0"
+  }
+}

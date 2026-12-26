@@ -42,8 +42,13 @@ const DEVICES: Record<DeviceName, BrowserContextOptions> = {
  * every baseline was written in, on the tablet as on the desk. A test of the
  * touch density, and the size census under it, pass `comfortable`; `auto` is
  * the setting a new user has, where the page chooses by the device.
+ * `prepare` runs on the page before it goes to the workspace: a request to
+ * hold up, a script that watches the page from its first frame.
  */
-export type WorkbenchOptions = BrowserContextOptions & { density?: 'compact' | 'comfortable' | 'auto' };
+export type WorkbenchOptions = BrowserContextOptions & {
+  density?: 'compact' | 'comfortable' | 'auto';
+  prepare?: (page: Page) => Promise<void>;
+};
 
 /**
  * Chromium as the evidence was recorded in: the new headless mode, with
@@ -200,7 +205,7 @@ export class Workbench {
    * newest scene, which is the one moment "loaded" is a fact.
    */
   static async open(browser: Browser, server: AppServer, device: DeviceName, model: string, options: WorkbenchOptions = {}): Promise<Workbench> {
-    const { density = 'compact', ...contextOptions } = options;
+    const { density = 'compact', prepare, ...contextOptions } = options;
     // The preferences are the server's, so one test's open code editor or
     // dragged pane width would be the next one's layout; every page starts
     // from the defaults instead.
@@ -229,6 +234,7 @@ export class Workbench {
     if (device === 'tablet') {
       await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 10 });
     }
+    await prepare?.(page);
     const bench = new Workbench(device, server, context, page, cdp);
     // A new tab is on `about:blank`, so the workspace is the second entry of
     // its history: a swipe back has somewhere to go, as in a tab a user
@@ -236,10 +242,9 @@ export class Workbench {
     await page.goto(server.url, { waitUntil: 'load' });
     await page.locator('#fluidcad-scene canvas').first().waitFor({ state: 'visible' });
     await bench.loadModel(model);
-    // Undo and Redo join the toolbar a moment after the rest, at its start,
-    // and push every tool 99 px to the right: a tap aimed before that lands on
-    // another tool.
-    await bench.controlOnScreen('Undo');
+    // The code editor loads after the scene and holds the page up while it
+    // does; Undo, greyed until then, says when it is done and undoing works.
+    await bench.enabledControl('Undo');
     // The first scene is framed with an eased move; a gesture that starts
     // during it is measured against a pose that was never the start.
     await bench.cameraAtRest();
@@ -765,6 +770,21 @@ export class Workbench {
       }
       if (Date.now() > deadline) {
         throw new Error(`No control named "${name}" came on screen.`);
+      }
+      await sleep(100);
+    }
+  }
+
+  /** The control, waited for until it takes a press: some are greyed until what they work with has loaded. */
+  async enabledControl(name: string, exact = true): Promise<Control> {
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      const control = await this.controlOnScreen(name, exact);
+      if (!control.disabled) {
+        return control;
+      }
+      if (Date.now() > deadline) {
+        throw new Error(`The control named "${name}" stayed greyed.`);
       }
       await sleep(100);
     }

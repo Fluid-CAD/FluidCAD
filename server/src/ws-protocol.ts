@@ -886,7 +886,8 @@ export type UIRenderVersionMessage = {
  * Which editing affordances the attached editor host offers. Broadcast when
  * the host announces itself (`editor-hello`) and replayed to late-joining
  * clients. Never sent on a server without an editor host, so the UI's
- * default is "no editor" and it hides the dependent controls.
+ * default is "no editor yet": it greys the dependent controls on a page that
+ * is about to host one, and hides them on any other.
  */
 export type UIEditorCapabilitiesMessage = {
   type: 'editor-capabilities';

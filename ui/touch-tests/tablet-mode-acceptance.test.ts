@@ -90,6 +90,67 @@ describe('tablet mode: the feature tree', () => {
   });
 });
 
+describe('the toolbar while the app loads', () => {
+  const open = useWorkbenches();
+
+  /** A tool on the bar: its caption, its left edge and width in CSS px, and whether it is greyed. */
+  type Tool = [caption: string, left: number, width: number, greyed: boolean];
+
+  /**
+   * Writes down the toolbar's buttons from the page's first frame on, each
+   * time one differs from the frame before, with the two answers that change
+   * the bar held up: the feature catalog, and after it the code editor.
+   */
+  const watchTheBar = async (page: Workbench['page']) => {
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      Object.assign(window, { __toolbarSeen: seen });
+      const look = () => {
+        const bar = document.querySelector('[data-ref="navbar-cover"]')?.parentElement;
+        const tools = [...bar?.querySelectorAll<HTMLButtonElement>('button:has(> span:last-child)') ?? []]
+          .filter((button) => button.getClientRects().length > 0)
+          .map((button) => {
+            const { left, width } = button.getBoundingClientRect();
+            return [button.lastElementChild!.textContent!.trim(), left, width, button.disabled] as const;
+          })
+          // The arrow that scrolls the bar has no caption: it lies over the bar's end and moves nothing.
+          .filter(([caption]) => caption !== '');
+        const now = JSON.stringify(tools);
+        if (tools.length > 0 && now !== seen.at(-1)) {
+          seen.push(now);
+        }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await page.route('**/api/features/catalog', async (route) => {
+      await sleep(1000);
+      await route.continue();
+    });
+    await page.route(/\/assets\/editor-[^/]*\.js$/, async (route) => {
+      await sleep(2500);
+      await route.continue();
+    });
+  };
+
+  it.each([
+    { how: 'under a finger', device: 'tablet', options: COMFORTABLE },
+    { how: 'at the compact density with a mouse', device: 'desk', options: {} },
+  ] as const)('keeps every tool in its place from the first frame, $how: Undo, Redo and Draft are there greyed until they work', async ({ device, options }) => {
+    const bench = await open(device, BOX, { ...options, prepare: watchTheBar });
+    await sleep(A_BEAT);
+    const frames = (await bench.page.evaluate(() => (window as unknown as { __toolbarSeen: string[] }).__toolbarSeen))
+      .map((frame) => JSON.parse(frame) as Tool[]);
+    const greyed = (tools: Tool[]) => tools.filter(([, , , off]) => off).map(([caption]) => caption);
+    const places = (tools: Tool[]) => tools.map(([caption, left, width]) => [caption, left, width]);
+
+    expect(frames.map(greyed)).toEqual([['Undo', 'Redo', 'Draft'], ['Undo', 'Redo'], []]);
+    for (const frame of frames) {
+      expect(places(frame)).toEqual(places(frames[0]));
+    }
+  });
+});
+
 describe('tablet mode: the constraint bar', () => {
   const open = useWorkbenches();
 

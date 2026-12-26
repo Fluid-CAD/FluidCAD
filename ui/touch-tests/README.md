@@ -44,7 +44,7 @@ TOUCH_TEST_CPUS=2 npm run test:touch     # fewer cores; a number at or above the
 
 The whole suite is 195 tests. Split over four runs side by side, each on 5 cores of its own, it took 7.5 minutes (2026-12-26); an earlier run of 171 tests used 2.4 cores on average, 3.6 at its peak (both on a 20-core machine). The two baseline groups alone take about 6 minutes. While working on one thing, run one test or one file, not the suite.
 
-On a machine that is busy with something else, a step can still come too early for a page that is slow. The failure's picture shows what was on screen. Run that test again on its own before calling it a failure. Two causes are dealt with: a tap whose lift the page hears late stays a tap (`hold-timer.ts`), and the finger and the pen here lift on time however long the page takes to answer the landing; and a test starts only once Undo and Redo are in the toolbar, since they arrive after the rest and push every tool to the right.
+On a machine that is busy with something else, a step can still come too early for a page that is slow. The failure's picture shows what was on screen. Run that test again on its own before calling it a failure. Two causes are dealt with: a tap whose lift the page hears late stays a tap (`hold-timer.ts`), and the finger and the pen here lift on time however long the page takes to answer the landing; and a test starts only once Undo is enabled, which is when the code editor, the last thing to load, has stopped holding the page up.
 
 ## What is emulated, and what is not
 

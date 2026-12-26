@@ -300,6 +300,7 @@ function startEditorSurface(): void {
     }
   }).catch((err) => {
     console.warn('FluidCAD: the code editor could not be loaded:', err);
+    historyToolbar.editorFailed();
   });
 }
 
@@ -1814,10 +1815,12 @@ const navbar = new Navbar(container);
 
 // Undo/Redo — registered first so the group leads the bar, ahead of every
 // other tool. The buttons step the attached editor's native undo stack
-// (each UI-applied operation is one editor edit); the group appears once the
-// editor host announces the capability over the WebSocket and never shows on
-// an editor-less server. The file targeted is whatever the last render came
-// from — the same file every other toolbar action edits.
+// (each UI-applied operation is one editor edit). On a page that hosts the
+// editor they are there from the first frame, greyed until the editor host
+// announces the capability over the WebSocket; on any other page the group
+// appears with that announcement, which an editor-less server never makes.
+// The file targeted is whatever the last render came from — the same file
+// every other toolbar action edits.
 let currentSceneAbsPath: string | null = null;
 // Set while the last render carried a compile error — drag-to-part refuses
 // then: the timeline's rows describe the previous scene, so their line
@@ -1848,7 +1851,7 @@ const runEditorHistory = (action: 'undo' | 'redo') => {
 const historyToolbar = new HistoryToolbar(navbar, {
   onUndo: () => runEditorHistory('undo'),
   onRedo: () => runEditorHistory('redo'),
-});
+}, { editorExpected: editorSurfaceEnabled });
 
 // The Part tool appends an empty part() statement — constructed right after
 // the history toolbar so its group registers (and therefore renders) between
@@ -5230,6 +5233,7 @@ function connectWebSocket() {
         // waits for a render that never comes.
         if (msg.success === false) {
           loadingOverlay.fail(`FluidCAD failed to start: ${msg.error ?? 'unknown error'}`);
+          featureCatalog.releasePlaces();
         } else {
           loadingOverlay.hide();
           // The engine is up: the project's custom features can be listed,

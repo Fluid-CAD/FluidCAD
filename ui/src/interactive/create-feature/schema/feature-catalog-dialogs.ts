@@ -9,7 +9,7 @@ import type { Navbar } from '../../../ui/navbar';
 import { engineImages } from '../../../engine-transport/engine-images';
 import type { FeatureDialogRegistry } from '../../feature-dialog-registry';
 import { FeatureButton, type FeatureLauncher } from '../feature-button';
-import { createGroup } from '../toolbar-groups';
+import { createGroup, modifyGroup } from '../toolbar-groups';
 import { CustomFeaturesMenu, type CustomFeatureCell } from './custom-features-menu';
 import { FeatureSchema } from './feature-schema';
 import type { SchemaFeatureService } from './schema-feature-service';
@@ -23,6 +23,15 @@ export type SchemaDialogFactory = (schema: FeatureSchema, iconSrc: string, launc
 
 /** How every {@link featureAssetUrl} starts. */
 const FEATURE_ASSET_PREFIX = 'api/features/asset?';
+
+/**
+ * The built-ins that get a button on the bar once the catalog has come, by id
+ * and caption. Each one's place is held from the start by a greyed button at
+ * the end of the modify group, where its own will be: the catalog comes
+ * seconds after the bar, and a button arriving then would push every tool
+ * after it sideways.
+ */
+const EXPECTED_BUILT_INS = [{ id: 'draft', label: 'Draft' }] as const;
 
 /** A catalog entry the page can offer: one feature, with its metadata. */
 type OfferedEntry = FeatureCatalogEntry & { id: string; meta: FeatureMetaSnapshot };
@@ -39,7 +48,8 @@ type OfferedEntry = FeatureCatalogEntry & { id: string; meta: FeatureMetaSnapsho
  *
  * The project's features open from one toolbar button, the custom
  * features {@link menu}: a cell apiece. A built-in keeps a regular button in
- * its group, as the product's own tools do.
+ * its group, as the product's own tools do, and has its place held there
+ * until the catalog comes ({@link EXPECTED_BUILT_INS}).
  *
  * An entry the catalog can't offer — a module that fails to load, an id two
  * builders share, a module exporting no feature — gets a greyed cell (a
@@ -61,6 +71,8 @@ export class FeatureCatalogDialogs {
     cell: CustomFeatureCell | null;
   }>();
   private readonly broken = new Map<string, { launcher: FeatureLauncher; error: string }>();
+  /** The greyed buttons holding a built-in's place; empty once the catalog has answered. */
+  private readonly places: FeatureButton[] = [];
   /** Bumped on every module change, so an image shown after one — a rebuilt dialog's, a kept one's — is fetched fresh. */
   private revision = 0;
   /** The latest refresh — an older one's answer is dropped. */
@@ -73,6 +85,13 @@ export class FeatureCatalogDialogs {
     pins?: ToolbarPins,
   ) {
     this.menu = new CustomFeaturesMenu(navbar, pins ? { pins } : {});
+    for (const { id, label } of EXPECTED_BUILT_INS) {
+      const place = new FeatureButton(modifyGroup(navbar), {
+        icon: iconUrl(id), label, tip: label, ariaLabel: label, datasetTool: `feature:${id}`,
+      });
+      place.setBlocked(`${label} is still loading`);
+      this.places.push(place);
+    }
   }
 
   /** The registered dialogs, by feature id. */
@@ -92,7 +111,11 @@ export class FeatureCatalogDialogs {
       this.revision++;
     }
     const entries = await getFeatureCatalog();
-    if (entries === null || ticket !== this.ticket) {
+    if (ticket !== this.ticket) {
+      return;
+    }
+    if (entries === null) {
+      this.releasePlaces();
       return;
     }
     const kept = opts.changed ? new Set(this.services) : null;
@@ -137,6 +160,17 @@ export class FeatureCatalogDialogs {
       if (url.startsWith(FEATURE_ASSET_PREFIX)) {
         img.setAttribute('src', engineImages.srcOf(`${url.replace(/&v=\d+$/, '')}&v=${revision}`));
       }
+    }
+  }
+
+  /**
+   * Take the held places off the bar: the catalog came, and a feature it
+   * offers has its own button there by now, or no catalog will come (the
+   * engine failed to start, or has none to give).
+   */
+  releasePlaces(): void {
+    for (const place of this.places.splice(0)) {
+      place.remove();
     }
   }
 
@@ -192,6 +226,8 @@ export class FeatureCatalogDialogs {
       changed = true;
     }
     changed = this.syncBroken(broken) || changed;
+    // Last, in the same frame as the buttons that take the places over: nothing on the bar moves.
+    this.releasePlaces();
     if (changed) {
       this.onChange?.();
     }
@@ -259,7 +295,8 @@ export class FeatureCatalogDialogs {
         ...(entry.package ? { package: entry.package } : {}),
       });
     }
-    const button = new FeatureButton(createGroup(this.navbar), {
+    const group = FeatureCatalogDialogs.groupOf(entry.meta) === 'modify' ? modifyGroup(this.navbar) : createGroup(this.navbar);
+    const button = new FeatureButton(group, {
       icon: DEFAULT_ICON_SRC,
       label,
       tip,

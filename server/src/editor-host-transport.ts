@@ -25,8 +25,8 @@ export interface EditorHostTransportDeps {
 
 /**
  * Tell every client what the winning host offers. A `false` is meaningful, not
- * merely absent: it's how the UI hides its history controls again when the page
- * that was hosting goes away.
+ * merely absent: it's how the UI turns its history controls off again when the
+ * page that was hosting goes away.
  */
 export function broadcastEditorCapabilities(core: ServerCore, hosts: HostRegistry): void {
   const capabilities = hosts.effectiveCapabilities();

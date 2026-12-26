@@ -76,6 +76,15 @@ export const SKETCH_AT = {
   empty: { x: 450, y: 650 },
 } as const;
 
+/** The same line, 30 mm by a dimension: its value is a label over the middle of it. */
+export const SKETCH_WITH_DIMENSION = `import { line, sketch } from 'fluidcad/core';
+import { distance } from 'fluidcad/constraints';
+sketch('xy', () => {
+  const l1 = line([-40, -25], [40, -25]);
+  distance(l1.start(), l1.end(), 80);
+}).name('Sketch 1');
+`;
+
 /** A finished sketch of one circle, with nothing built on it: what Extrude picks up by itself. */
 export const CIRCLE_SKETCH = `import { circle, sketch } from 'fluidcad/core';
 const s = sketch('xy', () => {

@@ -205,7 +205,9 @@ describe('flagged by phase 3: the sketcher', () => {
         parts: parts.map((el) => {
           const rect = el.getBoundingClientRect();
           const at = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-          return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height, own: at !== null && el.contains(at) };
+          // The field lets a finger's press through to the row it is in, which answers it (ui/value-keypad.ts).
+          const own = at !== null && (el.contains(at) || (el === field && at === field.parentElement));
+          return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height, own };
         }),
       };
     });

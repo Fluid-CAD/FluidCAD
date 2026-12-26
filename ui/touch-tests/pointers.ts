@@ -181,6 +181,23 @@ export class Finger implements Pointer {
     await this.touch('touchEnd', []);
   }
 
+  /**
+   * A quick tap with two fingers on one row about a centre, `gap` pixels
+   * apart: the right one lands `late` ms after the left, both rest `hold` ms
+   * and lift together. `drift` slides them that many pixels down meanwhile,
+   * as fingertips do.
+   */
+  async twoFingerTap(cx: number, cy: number, { gap = 90, late = 25, hold = 70, drift = 0 } = {}): Promise<void> {
+    const at = (dy: number): Contact[] => [{ x: cx - gap / 2, y: cy + dy, id: 0 }, { x: cx + gap / 2, y: cy + dy, id: 1 }];
+    await atAHandsPace([
+      [() => this.touch('touchStart', at(0).slice(0, 1)), late],
+      [() => this.touch('touchStart', at(0)), hold / 2],
+      ...(drift === 0 ? [] : [[() => this.touch('touchMove', at(drift)), 0] satisfies Paced]),
+      [async () => {}, hold / 2],
+      [() => this.touch('touchEnd', [])],
+    ]);
+  }
+
   /** Two fingers on one row about a centre, from `spread0` pixels apart to `spread1`. */
   async pinch(cx: number, cy: number, spread0: number, spread1: number): Promise<void> {
     await this.twoFingers(

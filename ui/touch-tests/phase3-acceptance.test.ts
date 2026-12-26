@@ -230,14 +230,14 @@ describe('phase 3: typing a size with a finger', () => {
     await dimensionsALine(bench, bench.finger);
   });
 
-  it('offers Edit value for a dimension picked by its label', async () => {
+  it('offers "Edit" for a dimension picked by its label', async () => {
     const bench = await open('tablet', SKETCH_WITH_LINE_AND_CIRCLE);
     await dimensionsALine(bench, bench.finger);
     await sleep(A_BEAT);
-    expect(await bench.control('Edit value')).toBeNull();
+    expect(await bench.control('Edit')).toBeNull();
     // The label is where the dimension was dropped.
     await bench.finger.tap(430, 560);
-    await bench.press(bench.finger, 'Edit value');
+    await bench.press(bench.finger, 'Edit');
     // Asked for by name: the field opens ready to be typed into.
     await eventually(() => valueFields(bench)).toEqual(['45*']);
     await bench.page.keyboard.type('50');

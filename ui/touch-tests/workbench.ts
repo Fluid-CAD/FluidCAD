@@ -100,8 +100,8 @@ export interface MeasuredControl extends Control {
    * What it belongs to, where its markup says: a file tab, a docked feature
    * dialog, a History row, the sketch constraint bar, a row of touch chips,
    * the status row, the numpad of a value field, or one of the two circles
-   * under the view sphere that only a finger or a pen brings (pen mode, look
-   * straight at the sketch). Null for the rest, which `region` places.
+   * by the view sphere that only a finger or a pen brings (pen mode beside it,
+   * look straight at the sketch under it). Null for the rest, which `region` places.
    */
   part: 'tab' | 'dialog' | 'history-row' | 'constraints' | 'chips' | 'status' | 'numpad' | 'hand-circle' | null;
   /**
@@ -976,7 +976,16 @@ export class Workbench {
   }
 
   /** The visible text fields outside the code editor: where they are, what they hold, which has the focus. */
-  textFields(): Promise<{ value: string; x: number; y: number; width: number; height: number; type: string; inputMode: string | null; focused: boolean }[]> {
+  textFields(): Promise<{
+    value: string; x: number; y: number; width: number; height: number; type: string; inputMode: string | null; focused: boolean;
+    /**
+     * The value is selected as a whole for the next key to replace: by the
+     * browser for a mouse, and by the app for a finger or a pen, with no more
+     * than a caret of the browser's. A selection of the browser's under a
+     * finger is what brings Android's text menu.
+     */
+    selected: 'browser' | 'app' | null;
+  }[]> {
     return this.page.evaluate(() => [...document.querySelectorAll<HTMLInputElement>('input, textarea')]
       .filter((field) => field.getClientRects().length > 0 && !field.closest('.monaco-editor') && field.type !== 'checkbox')
       .map((field) => {
@@ -990,6 +999,9 @@ export class Workbench {
           type: field.type,
           inputMode: field.getAttribute('inputmode'),
           focused: document.activeElement === field,
+          selected: field.selectionStart !== field.selectionEnd
+            ? 'browser' as const
+            : field.hasAttribute('data-value-selected') && getComputedStyle(field).backgroundImage !== 'none' ? 'app' as const : null,
         };
       }));
   }

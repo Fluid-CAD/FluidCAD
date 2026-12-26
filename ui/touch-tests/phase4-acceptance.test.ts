@@ -279,7 +279,7 @@ describe('phase 4: touch density and tablet layout', () => {
       await eventually(() => sketch.statements(/distance\(/)).toHaveLength(1);
       await sleep(A_BEAT);
       await sketch.finger.tap(430, 560);
-      await sketch.controlOnScreen('Edit value');
+      await sketch.controlOnScreen('Edit');
       rows.push(...await onlyByHand());
       // The circles a pen and a free camera bring.
       await sketch.press(sketch.finger, 'Lock camera');
@@ -305,7 +305,7 @@ describe('phase 4: touch density and tablet layout', () => {
       expect([...new Set(small.map(kindOf))].sort()).toEqual([]);
     }, TIMEOUT);
 
-    it('gives what only a finger or a pen is shown 44 px too: the on-screen keys, the numpad, the two circles under the view sphere, and the fields and buttons of the coordinate pill', async () => {
+    it('gives what only a finger or a pen is shown 44 px too: the on-screen keys, the numpad, the two circles by the view sphere, and the fields and buttons of the coordinate pill', async () => {
       const controls = (await census()).filter((control) => ['chips', 'status', 'numpad', 'hand-circle'].includes(control.part ?? ''));
       const names = controls.map((control) => control.name);
       const namesOf = (part: MeasuredControl['part']) => [...new Set(controls.filter((control) => control.part === part).map((control) => control.name))].sort();

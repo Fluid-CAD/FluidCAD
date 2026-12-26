@@ -94,6 +94,26 @@ const MODEL_REGION = { left: 300, top: 110, right: 1090, bottom: 765 };
  * faces or a light theme needs this rule revisited.
  */
 export function modelBoundsIn(screenshot: Buffer, region = MODEL_REGION): Bounds | null {
+  return boundsOf(screenshot, region, (r, g, b) => r > 105 && g > 110 && b > 115 && Math.abs(r - g) < 30 && b >= r);
+}
+
+/**
+ * The box around the label of the picked dimension, which is the one thing
+ * drawn in the highlight's amber: the letters are pictures on the canvas, and
+ * no DOM reading says where they are.
+ *
+ * @param region The scene's box, in CSS pixels.
+ * @param except Boxes of the page over it, some of which hold an amber dot of their own.
+ */
+export function pickedLabelIn(screenshot: Buffer, region: Region, except: readonly Region[]): Bounds | null {
+  return boundsOf(screenshot, region, (r, g, b, x, y) => r > 120 && r - b > 70 && g - b > 25 && r > g + 20
+    && !except.some((box) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom));
+}
+
+type Region = Pick<Bounds, 'left' | 'top' | 'right' | 'bottom'>;
+
+/** The box around the pixels of a region that `is` picks. */
+function boundsOf(screenshot: Buffer, region: Region, is: (r: number, g: number, b: number, x: number, y: number) => boolean): Bounds | null {
   const { width, height, channels, pixels } = decodePng(screenshot);
   let left = Infinity;
   let top = Infinity;
@@ -103,10 +123,7 @@ export function modelBoundsIn(screenshot: Buffer, region = MODEL_REGION): Bounds
   for (let y = region.top; y < Math.min(region.bottom, height); y++) {
     for (let x = region.left; x < Math.min(region.right, width); x++) {
       const at = (y * width + x) * channels;
-      const r = pixels[at];
-      const g = pixels[at + 1];
-      const b = pixels[at + 2];
-      if (r > 105 && g > 110 && b > 115 && Math.abs(r - g) < 30 && b >= r) {
+      if (is(pixels[at], pixels[at + 1], pixels[at + 2], x, y)) {
         count++;
         left = Math.min(left, x);
         right = Math.max(right, x);

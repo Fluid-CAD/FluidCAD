@@ -234,7 +234,8 @@ export async function valueFields(bench: Workbench): Promise<string[]> {
 
 /**
  * With a finger or a pen: taps the one value field on screen, which holds
- * `holds` and has no focus, and has the numpad under it and the focus in it.
+ * `holds` and has no focus, and has the numpad under it, the focus in it, and
+ * its value selected by the app and not by the browser.
  */
 export async function opensTheNumpad(bench: Workbench, pointer: Pointer, holds: string): Promise<void> {
   // Shown, and not focused: nothing has asked for a keyboard or a numpad yet.
@@ -245,7 +246,9 @@ export async function opensTheNumpad(bench: Workbench, pointer: Pointer, holds: 
   await eventually(() => valueFields(bench)).toEqual([`${holds}*`]);
   await eventually(async () => (await bench.numpad()) !== null).toBe(true);
   // The device is asked for no keyboard of its own.
-  expect((await bench.textFields())[0].inputMode).toBe('none');
+  const [opened] = await bench.textFields();
+  expect(opened.inputMode).toBe('none');
+  expect(opened.selected).toBe('app');
 }
 
 /**
@@ -260,7 +263,8 @@ export async function opensTheNumpad(bench: Workbench, pointer: Pointer, holds: 
  */
 export async function typesTheValue(bench: Workbench, pointer: Pointer, holds: string, value: string): Promise<void> {
   if (pointer.kind === 'mouse') {
-    await eventually(async () => (await bench.textFields()).filter((field) => field.focused).map((field) => field.value)).toEqual([holds]);
+    await eventually(async () => (await bench.textFields()).filter((field) => field.focused).map((field) => [field.value, field.selected]))
+      .toEqual([[holds, 'browser']]);
     await bench.page.keyboard.press('Control+A');
     await bench.page.keyboard.type(value);
     await bench.page.keyboard.press('Enter');

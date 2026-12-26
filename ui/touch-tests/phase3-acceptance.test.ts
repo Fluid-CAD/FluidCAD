@@ -12,7 +12,7 @@ import {
   valueFields,
 } from './scenarios.ts';
 import { A_BEAT, eventually, useWorkbenches } from './suite.ts';
-import { throughout } from './workbench.ts';
+import { throughout, type Workbench } from './workbench.ts';
 
 /**
  * Phase 3 of the touch and pen plan, as assertions: the sketcher reads
@@ -39,6 +39,12 @@ const RECTANGLE = [
   'const l3 = line([-15.75, -13.07], [-40, -13.07]);',
   'const l4 = line([-40, -13.07], [-40, -25]);',
 ];
+
+/** What the chips over the scene say, in the order they stand in. (N, look straight at the sketch, has its button in the column under the view sphere: `tablet-mode-acceptance.test.ts`.) */
+function chipsUp(bench: Workbench): Promise<string[]> {
+  return bench.page.evaluate(() => [...document.querySelectorAll('[data-ref="touch-chips"] button')]
+    .filter((chip) => chip.getClientRects().length > 0).map((chip) => chip.textContent!.trim()));
+}
 
 describe('phase 3: drawing with a finger', () => {
   const open = useWorkbenches();
@@ -143,10 +149,11 @@ describe('phase 3: drawing with a finger', () => {
   it('shows the keys of a keyboard as chips to a finger, and none to a mouse', async () => {
     const bench = await open('tablet', OPEN_SKETCH);
     await bench.press(bench.finger, 'Line');
-    // The tool's keys, and under them the sketch's own (N, look straight
-    // at it). 32 px at the compact density, which this page has; the size
-    // census (phase4-acceptance.test.ts) has them at 44 under the comfortable one.
-    for (const chip of ['Type size', 'Free', 'Cancel', 'Normal view']) {
+    // The tool's keys, all of them. 32 px at the compact density, which this
+    // page has; the size census (phase4-acceptance.test.ts) has them at 44
+    // under the comfortable one.
+    await eventually(() => chipsUp(bench)).toEqual(['Type size', 'Free', 'Cancel']);
+    for (const chip of ['Type size', 'Free', 'Cancel']) {
       const control = await bench.controlOnScreen(chip);
       expect(control.height, chip).toBe(32);
     }
@@ -162,7 +169,8 @@ describe('phase 3: drawing with a finger', () => {
     await bench.press(bench.mouse, 'Line');
     await bench.mouse.move(LINE.from.x, LINE.from.y);
     await sleep(A_BEAT);
-    for (const chip of ['Cancel', 'Free', 'Normal view']) {
+    expect(await chipsUp(bench)).toEqual([]);
+    for (const chip of ['Cancel', 'Free', 'Type size']) {
       expect(await bench.control(chip), chip).toBeNull();
     }
   });

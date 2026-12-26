@@ -359,8 +359,8 @@ describe('with a pen that hovers', () => {
     await sleep(A_BEAT);
     await bench.pen.hover(LINE.to.x, LINE.to.y);
     // The size follows the tip as it follows the mouse. It is a readout
-    // here, not a focused field: a pen has no keyboard under it, and a field
-    // that took the focus at every move would raise the on-screen one.
+    // here, not a focused field: a pen has no keyboard under it, and the
+    // field waits for a tap, which brings the numpad.
     await eventually(() => valueFields(bench)).toEqual(['30.95']);
     // The same strip of the band the mouse baseline looks at.
     expect(changedPixels(armed, await bench.picture(), { left: 395, top: 601, right: 540, bottom: 621 })).toBeGreaterThan(60);

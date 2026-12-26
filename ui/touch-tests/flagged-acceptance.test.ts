@@ -5,7 +5,7 @@ import {
 } from './models.ts';
 import { changedPixels } from './png.ts';
 import { sleep, type Pointer } from './pointers.ts';
-import { BAR_READS, BOX_READS, SKETCH_PANEL, expectSameView, typesTheValue, valueFields } from './scenarios.ts';
+import { BAR_READS, BOX_READS, SKETCH_PANEL, expectSameView, opensTheNumpad, typesTheValue, valueFields } from './scenarios.ts';
 import { A_BEAT, eventually, useWorkbenches } from './suite.ts';
 import { throughout, type Workbench } from './workbench.ts';
 
@@ -185,7 +185,7 @@ describe('flagged by phase 3: the sketcher', () => {
     expect(await drawsWithin(draws, 1000)).toBe(0);
   });
 
-  it('opens a tapped readout clear of the finger and inside the scene, under the comfortable density', async () => {
+  it('opens a tapped readout clear of the finger and inside the scene, and its numpad too, under the comfortable density', async () => {
     const bench = await open('tablet', SKETCH_WITH_LINE_AND_CIRCLE, { density: 'comfortable' });
     await bench.finger.tap(SKETCH_AT.lineBody.x, SKETCH_AT.lineBody.y);
     await eventually(() => bench.enabledConstraints()).toEqual(BAR_READS.line);
@@ -228,8 +228,17 @@ describe('flagged by phase 3: the sketcher', () => {
       expect(parts[0].height).toBe(44);
     };
     await check();
-    // Tapped, it is typed into where it stands, and its check mark confirms.
-    await typesTheValue(bench, bench.finger, '30', '45');
+    // Tapped, it opens its numpad under it, and moves where it has to for the
+    // two to be as clear of that contact and as whole in the scene.
+    await opensTheNumpad(bench, bench.finger, '30');
+    await check();
+    const pad = (await bench.numpad())!;
+    const { scene } = await editor();
+    expect(contact.x >= pad.left && contact.x <= pad.right && contact.y >= pad.top && contact.y <= pad.bottom).toBe(false);
+    expect([pad.left >= scene.left, pad.right <= scene.right, pad.top >= scene.top, pad.bottom <= scene.bottom]).toEqual([true, true, true, true]);
+    // Typed into there, by the numpad's own keys, and its check mark confirms.
+    await bench.pressKeys(bench.finger, ['4', '5']);
+    await bench.press(bench.finger, 'Confirm (Enter)');
     await eventually(() => bench.statements(/distance\(/).join()).toMatch(/^distance\(l1\.start\(\), l1\.end\(\), 45\)/);
   });
 });
@@ -280,7 +289,8 @@ describe('flagged by phase 5: pen mode and the drawing buffer', () => {
     await eventually(() => bench.selection()).toEqual(BOX_READS.topAndRightFace);
 
     // Switched on: the next page starts with it on and its button showing, before any pen.
-    await bench.press(bench.finger, 'Pen mode off', false);
+    // Off or on, the button keeps its name; `aria-pressed` says which.
+    await bench.press(bench.finger, 'Pen mode');
     await eventually(() => pressed(bench)).toBe('true');
     await eventually(() => saved(bench)).toBe('on');
     await reload(bench);

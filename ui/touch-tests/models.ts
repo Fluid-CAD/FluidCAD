@@ -130,6 +130,31 @@ export const CROSSING_AT = {
 } as const;
 
 /**
+ * The crossing lines again, and a second circle inside the first: between
+ * them, picks for every button of the constraint bar.
+ */
+export const SKETCH_FOR_EVERY_CONSTRAINT = `import { line, circle, sketch } from 'fluidcad/core';
+sketch('xy', () => {
+  const l1 = line([-40, -25], [-10, -25]);
+  const c1 = circle([25, -25], 20);
+  const l2 = line([-25, -45], [-25, -5]);
+  const c2 = circle([25, -25], 10);
+
+}).name('Sketch 1');
+`;
+
+/** Where that sketch's entities are: framed as the crossing lines are. */
+export const EVERY_CONSTRAINT_AT = {
+  lyingLine: { x: 505, y: 462 },
+  lyingLineEnd: { x: 561, y: 462 },
+  standingLine: { x: 449, y: 560 },
+  standingLineEnd: { x: 449, y: 312 },
+  outerCircle: { x: 824, y: 387 },
+  innerCircle: { x: 824, y: 424 },
+  empty: { x: 560, y: 640 },
+} as const;
+
+/**
  * An assembly of one part inserted twice: two 40 x 30 x 20 blocks, `a` on
  * the origin and `b` 60 mm along Y. Neither is mated, so both can be moved.
  */

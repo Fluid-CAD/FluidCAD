@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { BOX, BOX_AT, CIRCLE_SKETCH, CYLINDER, OPEN_SKETCH, SKETCH_AT, SKETCH_WITH_LINE_AND_CIRCLE } from './models.ts';
+import {
+  BOX, BOX_AT, CIRCLE_SKETCH, CYLINDER, OPEN_SKETCH, SKETCH_AT, SKETCH_FOR_EVERY_CONSTRAINT, SKETCH_WITH_LINE_AND_CIRCLE,
+} from './models.ts';
 import { sleep, type Pointer } from './pointers.ts';
 import {
-  BOX_READS, dimensionsALine, extrudesTheSketch, filletsBothRims, selectsAFace, selectsAnEdgeAndARim,
+  BAR_READS, BOX_READS, PICKS_FOR_EVERY_CONSTRAINT, dimensionsALine, extrudesTheSketch, filletsBothRims, opensTheNumpad, picksTheSet,
+  selectsAFace, selectsAnEdgeAndARim,
 } from './scenarios.ts';
 import { A_BEAT, eventually, useWorkbenches } from './suite.ts';
-import type { MeasuredControl, Workbench } from './workbench.ts';
+import { CONSTRAINTS, type MeasuredControl, type Workbench } from './workbench.ts';
 
 /**
  * Phase 4's verification sentence as assertions
@@ -15,7 +18,10 @@ import type { MeasuredControl, Workbench } from './workbench.ts';
  * under 44", and the three layouts, 1180x820, 1024x768 and 820x1180.
  *
  * Every page here is opened in the comfortable density unless the test is
- * about which density a page takes; the baselines are all compact.
+ * about which density a page takes; the baselines are all compact. The app's
+ * own page is then in its tablet mode, which starts with the feature tree
+ * closed: a test about the tree's rows or its column opens it first. What that
+ * mode does by itself is in `tablet-mode-acceptance.test.ts`.
  *
  * Where a control falls short of the pass mark it is listed by name, with
  * what it measures and why it was left: the rule is not loosened, and a
@@ -146,8 +152,31 @@ function shortOf(control: MeasuredControl, px: number): boolean {
   return Math.min(width, height) < px;
 }
 
+/** How many rows of buttons a constraint bar of this height has. */
+function rowsOf(bar: Box): number {
+  return Math.round((bar.bottom - bar.top) / 46);
+}
+
 describe('phase 4: touch density and tablet layout', () => {
   const open = useWorkbenches();
+
+  /**
+   * A sketch at the comfortable density with two crossing lines picked, which
+   * shows the constraint bar at its widest (seven buttons), in a window of
+   * this size with the feature tree open. The lines are picked at the size
+   * the coordinates of `models.ts` are for, before the window takes its own.
+   *
+   * @param on A page that has the sketch open at that size already, its tree closed.
+   */
+  async function widestBarBesideTheTree(viewport: { width: number; height: number }, on?: Workbench): Promise<Workbench> {
+    const bench = on ?? await open('tablet', SKETCH_FOR_EVERY_CONSTRAINT, COMFORTABLE);
+    const widest = PICKS_FOR_EVERY_CONSTRAINT[0];
+    await picksTheSet(bench, bench.finger, widest);
+    await bench.resize(viewport);
+    await bench.openTree(bench.finger);
+    expect(await bench.constraintButtons()).toEqual(widest.allow);
+    return bench;
+  }
 
   describe('which density a page takes', () => {
     it('Automatic is comfortable on a tablet and compact on a desk', async () => {
@@ -168,7 +197,14 @@ describe('phase 4: touch density and tablet layout', () => {
       await bench.page.locator('#settings-ui-density').selectOption('comfortable');
       await bench.page.locator('[data-ref="save"]:visible').click();
       await eventually(() => bench.density()).toBe('comfortable');
-      // The same button of the same row, a finger's size now.
+      // The tree nobody had opened or closed goes by the density's own
+      // default, and is closed now. Opened, it has the same button in the
+      // same row, a finger's size.
+      await eventually(() => bench.historyRows()).toEqual([]);
+      // (Saved, the settings stay up until they are closed.)
+      await bench.press(bench.mouse, 'Cancel');
+      await bench.page.locator('#settings-ui-density').waitFor({ state: 'hidden' });
+      await bench.openTree(bench.mouse);
       await eventually(async () => (await dotsOf()).height).toBeGreaterThanOrEqual(44);
       expect(dotsBefore.height).toBeLessThan(24);
       await eventually(async () => (await (await fetch(`${bench.server.url}/api/preferences`)).json()).uiDensity).toBe('comfortable');
@@ -180,6 +216,7 @@ describe('phase 4: touch density and tablet layout', () => {
       await bench.page.locator('#fluidcad-scene canvas').first().waitFor({ state: 'visible' });
       expect(await bench.density()).toBe('comfortable');
       await bench.controlOnScreen('Extrude');
+      expect(await bench.historyRows()).toEqual([]);
       // And it stays once the saved preferences have arrived.
       await sleep(1000);
       expect(await bench.density()).toBe('comfortable');
@@ -187,13 +224,23 @@ describe('phase 4: touch density and tablet layout', () => {
   });
 
   describe('the size census under the comfortable density', () => {
+    /** Taken once and read by every test of the group: it is a list of sizes, and goes through half a dozen states of the page. */
+    let taken: Promise<MeasuredControl[]> | null = null;
+    const census = () => (taken ??= takeCensus());
+    /** The census is taken inside whichever test asks first. */
+    const TIMEOUT = 150_000;
+
     /**
-     * What is on screen in each of the three states a part is made in: the
-     * model with a feature dialog open, and a sketch with a line picked (the
-     * constraint bar live) and with a tool armed (the chips up).
+     * What is on screen in each of the states a part is made in: the model
+     * with the feature tree open and with a feature dialog; a sketch with a
+     * line picked, with a tool armed, with its coordinates typed into, with a
+     * dimension's value on the numpad and with a dimension picked; and the
+     * constraint bar under every set of picks it has a button for, since it
+     * shows no button the picks do not allow.
      */
-    async function census(): Promise<MeasuredControl[]> {
+    async function takeCensus(): Promise<MeasuredControl[]> {
       const model = await open('tablet', BOX, COMFORTABLE);
+      await model.openTree(model.finger);
       const rows = await inSight(model);
       await model.press(model.finger, 'Extrude');
       await model.page.locator('#fluidcad-extrude-panel').waitFor({ state: 'visible' });
@@ -206,9 +253,47 @@ describe('phase 4: touch density and tablet layout', () => {
       await eventually(() => sketch.enabledConstraints()).toContain('Horizontal');
       rows.push(...(await inSight(sketch)).filter((control) => control.part !== 'history-row' && control.region !== 'topbar' && control.region !== 'rail'));
       await sketch.finger.tap(SKETCH_AT.empty.x, SKETCH_AT.empty.y);
+      const onlyByHand = async () => (await inSight(sketch)).filter((control) => ['chips', 'status', 'numpad', 'hand-circle'].includes(control.part ?? ''));
+      // A tool armed: its chips, and the coordinate pill as a readout.
       await sketch.press(sketch.finger, 'Line');
       await sleep(A_BEAT);
-      rows.push(...(await inSight(sketch)).filter((control) => control.part === 'chips' || control.part === 'status'));
+      rows.push(...await onlyByHand());
+      // The pill typed into, with a name in it that P can declare.
+      await sketch.press(sketch.finger, 'Type the coordinates');
+      await sketch.page.keyboard.type('w=5');
+      await sketch.controlOnScreen('P');
+      rows.push(...await onlyByHand());
+      // The pill's cross is Escape: it lets go of the tool too.
+      await sketch.press(sketch.finger, 'Cancel (Escape)');
+      await eventually(() => sketch.control('Type the coordinates')).toBeNull();
+      // A dimension's value, on the numpad; then the dimension picked.
+      await sketch.finger.tap(SKETCH_AT.lineBody.x, SKETCH_AT.lineBody.y);
+      await eventually(() => sketch.enabledConstraints()).toEqual(BAR_READS.line);
+      await sketch.press(sketch.finger, 'Dimension');
+      await sleep(A_BEAT);
+      await sketch.finger.tap(430, 560);
+      await opensTheNumpad(sketch, sketch.finger, '30');
+      rows.push(...await onlyByHand());
+      await sketch.pressKeys(sketch.finger, ['4', '5']);
+      await sketch.press(sketch.finger, 'Confirm (Enter)');
+      await eventually(() => sketch.statements(/distance\(/)).toHaveLength(1);
+      await sleep(A_BEAT);
+      await sketch.finger.tap(430, 560);
+      await sketch.controlOnScreen('Edit value');
+      rows.push(...await onlyByHand());
+      // The circles a pen and a free camera bring.
+      await sketch.press(sketch.finger, 'Lock camera');
+      await sketch.controlOnScreen('Look straight at the sketch (N)');
+      await sketch.pen.tap(SKETCH_AT.empty.x, SKETCH_AT.empty.y - 440);
+      await sketch.controlOnScreen('Pen mode');
+      rows.push(...await onlyByHand());
+      await sketch.close();
+
+      const picks = await open('tablet', SKETCH_FOR_EVERY_CONSTRAINT, COMFORTABLE);
+      for (const set of PICKS_FOR_EVERY_CONSTRAINT) {
+        await picksTheSet(picks, picks.finger, set);
+        rows.push(...(await inSight(picks)).filter((control) => control.part === 'constraints'));
+      }
       return rows;
     }
 
@@ -218,18 +303,22 @@ describe('phase 4: touch density and tablet layout', () => {
         .filter((control) => control.name !== 'timeline-breakpoint-grip')
         .filter((control) => Math.min(control.width, control.height) < 24);
       expect([...new Set(small.map(kindOf))].sort()).toEqual([]);
-    });
+    }, TIMEOUT);
 
-    it('gives what only a finger or a pen is shown 44 px too: the on-screen keys, and the fields and buttons of the coordinate pill', async () => {
-      const controls = (await census()).filter((control) => control.part === 'chips' || control.part === 'status');
+    it('gives what only a finger or a pen is shown 44 px too: the on-screen keys, the numpad, the two circles under the view sphere, and the fields and buttons of the coordinate pill', async () => {
+      const controls = (await census()).filter((control) => ['chips', 'status', 'numpad', 'hand-circle'].includes(control.part ?? ''));
       const names = controls.map((control) => control.name);
-      // The sketch's chip and the armed Line tool's three; the pill's key,
-      // its two fields and its P; the grid's value and lock, and the unit.
-      expect(controls.filter((control) => control.part === 'chips').length).toBeGreaterThanOrEqual(4);
+      const namesOf = (part: MeasuredControl['part']) => [...new Set(controls.filter((control) => control.part === part).map((control) => control.name))].sort();
+      // The armed Line tool's three and the picked dimension's one; the
+      // pill's key, its two fields and its P; the grid's value and lock, and
+      // the unit; every key of the numpad; both circles.
+      expect(namesOf('chips')).toEqual([/^Cancel the shape/, /^Draw free/, /^Keep the size open/, /^Type a new value/].map((name) => expect.stringMatching(name)));
       expect(names).toEqual(expect.arrayContaining(['Type the coordinates', 'P', 'Click to set the grid spacing']));
       expect(controls.filter((control) => control.tag === 'input').length).toBeGreaterThanOrEqual(2);
+      expect(namesOf('numpad')).toHaveLength(14);
+      expect(namesOf('hand-circle')).toEqual(['Look straight at the sketch (N)', 'Pen mode']);
       expect(controls.filter((control) => shortOf(control, 44)).map(measured)).toEqual([]);
-    });
+    }, TIMEOUT);
 
     it('gives every primary control 44 px to be pressed on, but the ones listed', async () => {
       const controls = (await census()).filter(isPrimary);
@@ -237,7 +326,9 @@ describe('phase 4: touch density and tablet layout', () => {
       const count = (test: (control: MeasuredControl) => boolean) => controls.filter(test).length;
       expect(count((control) => control.region === 'toolbar' && control.part === null)).toBeGreaterThan(30);
       expect(count((control) => control.region === 'rail' && control.part === null)).toBeGreaterThanOrEqual(6);
-      expect(count((control) => control.part === 'constraints')).toBe(15);
+      // Every button the bar has, each under picks that show it.
+      expect([...new Set(controls.filter((control) => control.part === 'constraints').map((control) => control.name))].sort())
+        .toEqual([...CONSTRAINTS].sort());
       expect(count((control) => control.part === 'history-row')).toBeGreaterThanOrEqual(8);
       expect(count((control) => control.part === 'dialog')).toBeGreaterThanOrEqual(6);
       expect(count((control) => control.part === 'tab')).toBe(1);
@@ -254,7 +345,7 @@ describe('phase 4: touch density and tablet layout', () => {
       // paging arrow lies over the tool at the end of a page, by design.)
       const covered = controls.filter((control) => control.hit === null && !control.disabled && !control.clipped && control.region !== 'toolbar');
       expect(covered.map(measured)).toEqual([]);
-    });
+    }, TIMEOUT);
   });
 
   describe.each(WINDOWS)('the layout at $name', ({ width, height, layout }) => {
@@ -275,45 +366,54 @@ describe('phase 4: touch density and tablet layout', () => {
       expect((await bench.controlOnScreen('Apply')).y).toBeLessThan(at.statusRow!.top);
     });
 
-    it('keeps the constraint bar clear of History, the view sphere and the dialog, the chip rows clear of the status row, and the status row clear of History', async () => {
-      const bench = await open('tablet', SKETCH_WITH_LINE_AND_CIRCLE, WINDOW);
-      await bench.press(bench.finger, 'Line');
-      await eventually(async () => (await layoutOf(bench)).chipRows.length).toBe(2);
-      // An armed tool also puts the coordinate pill at the head of the status row.
-      const pill = await bench.controlOnScreen('Type the coordinates');
+    it('keeps the constraint bar at its widest clear of the feature tree, the view sphere and the dialog', async () => {
+      const bench = await widestBarBesideTheTree({ width, height });
       const at = await layoutOf(bench);
       expect(at.constraintBar).not.toBeNull();
+      expect(at.history).not.toBeNull();
+      expect(at.viewSphere).not.toBeNull();
+      expect(at.dialog).not.toBeNull();
       expect(overlap(at.constraintBar, at.history)).toEqual({ x: 0, y: 0 });
       expect(overlap(at.constraintBar, at.viewSphere)).toEqual({ x: 0, y: 0 });
+      expect(overlap(at.constraintBar, at.dialog)).toEqual({ x: 0, y: 0 });
       // The bar is inside the scene, every button of it.
       expect(at.constraintBar!.left).toBeGreaterThanOrEqual(at.scene!.left);
       expect(at.constraintBar!.right).toBeLessThanOrEqual(at.scene!.right);
-      const [first, second] = at.chipRows;
-      expect(overlap(first.box, second.box)).toEqual({ x: 0, y: 0 });
-      for (const row of at.chipRows) {
-        expect(overlap(row.box, at.statusRow), row.name).toEqual({ x: 0, y: 0 });
-        expect(overlap(row.box, at.dialog), row.name).toEqual({ x: 0, y: 0 });
-        // A row of chips is in the scene, all of it.
-        expect(row.box.left, row.name).toBeGreaterThanOrEqual(at.scene!.left);
-        expect(row.box.right, row.name).toBeLessThanOrEqual(at.scene!.right);
-      }
-      // The bar and the docked Sketch dialog share the band beside the
-      // History column. Where the bar wraps to two rows (the two narrower
-      // windows) it ends below where a dialog starts, and the dialog starts
-      // under it: every button of the bar keeps its whole 44 px.
-      expect(overlap(at.constraintBar, at.dialog)).toEqual({ x: 0, y: 0 });
-      const rows = Math.round((at.constraintBar!.bottom - at.constraintBar!.top) / 46);
-      expect(rows).toBe(layout === 'wide' ? 1 : 2);
-      expect(at.dialog!.top).toBe(layout === 'wide' ? 196 : at.constraintBar!.bottom + 4);
+      // Holding only what the picks allow it is one row in all three windows,
+      // and the dialog keeps its own place under it.
+      expect(rowsOf(at.constraintBar!)).toBe(1);
+      expect(at.dialog!.top).toBe(196);
+    });
+
+    it('keeps the chips of an armed tool clear of the status row and the dialog, and the status row clear of the feature tree', async () => {
+      const bench = await open('tablet', SKETCH_WITH_LINE_AND_CIRCLE, WINDOW);
+      await bench.openTree(bench.finger);
+      await bench.press(bench.finger, 'Line');
+      // One row, the tool's own: the sketch has no chips of its own to stand under it.
+      await eventually(async () => (await layoutOf(bench)).chipRows.map((row) => row.name)).toEqual(['Line tool']);
+      // An armed tool also puts the coordinate pill at the head of the status row.
+      const pill = await bench.controlOnScreen('Type the coordinates');
+      const at = await layoutOf(bench);
+      expect(at.history).not.toBeNull();
+      expect(at.dialog).not.toBeNull();
+      expect(at.statusRow).not.toBeNull();
+      const [{ box, name }] = at.chipRows;
+      expect(overlap(box, at.statusRow), name).toEqual({ x: 0, y: 0 });
+      expect(overlap(box, at.dialog), name).toEqual({ x: 0, y: 0 });
+      expect(overlap(box, at.constraintBar), name).toEqual({ x: 0, y: 0 });
+      // The row of chips is in the scene, all of it.
+      expect(box.left, name).toBeGreaterThanOrEqual(at.scene!.left);
+      expect(box.right, name).toBeLessThanOrEqual(at.scene!.right);
       // The status row holds the coordinate pill while a tool is armed, and
-      // is then wider than what the History column leaves of an upright
-      // tablet's scene: the column ends above the row there, and the two
-      // never share a pixel.
+      // the tree's column takes its width from the scene the row stands in:
+      // the two never share a pixel, nor does the dialog above.
       expect(pill.x).toBeGreaterThan(at.statusRow!.left);
       expect(pill.x).toBeLessThan(at.statusRow!.right);
       expect(overlap(at.statusRow, at.history)).toEqual({ x: 0, y: 0 });
-      // Whole and in the window, the pill's first button with it.
+      expect(overlap(at.statusRow, at.dialog)).toEqual({ x: 0, y: 0 });
+      // Whole and in the scene, the pill's first button with it.
       expect(at.statusRow!.left).toBeGreaterThanOrEqual(at.scene!.left);
+      expect(at.statusRow!.right).toBeLessThanOrEqual(at.scene!.right);
       expect(pill.x - pill.width / 2).toBeGreaterThanOrEqual(at.scene!.left);
     });
 
@@ -373,8 +473,29 @@ describe('phase 4: touch density and tablet layout', () => {
     });
   });
 
-  it('keeps the constraint bar clear of the History column when build timings widen it', async () => {
-    const bench = await open('tablet', SKETCH_WITH_LINE_AND_CIRCLE, { ...COMFORTABLE, viewport: { width: 1024, height: 768 } });
+  it('starts the docked dialog under a constraint bar that wraps to two rows', async () => {
+    // Narrower than any of the three windows, half a landscape screen: beside
+    // the open tree the widest set of buttons does not fit one row here.
+    const bench = await widestBarBesideTheTree({ width: 678, height: 1024 });
+    await eventually(async () => rowsOf((await layoutOf(bench)).constraintBar!)).toBe(2);
+    const at = await layoutOf(bench);
+    // The bar ends below where a dialog starts, and the dialog starts under
+    // it: every button of the bar keeps its whole 44 px.
+    expect(at.constraintBar!.bottom).toBeGreaterThan(196);
+    expect(at.dialog!.top).toBe(at.constraintBar!.bottom + 4);
+    expect(overlap(at.constraintBar, at.dialog)).toEqual({ x: 0, y: 0 });
+    expect(overlap(at.constraintBar, at.viewSphere)).toEqual({ x: 0, y: 0 });
+    expect(at.constraintBar!.left).toBeGreaterThanOrEqual(at.scene!.left);
+    const buttons = (await bench.controlSizes()).filter((control) => control.part === 'constraints' && control.region !== 'offscreen');
+    expect(buttons).toHaveLength(7);
+    expect(buttons.filter((button) => shortOf(button, 44)).map(measured)).toEqual([]);
+  });
+
+  it('keeps the constraint bar clear of the feature tree when build timings widen its column', async () => {
+    const WINDOW = { width: 1024, height: 768 };
+    const bench = await open('tablet', SKETCH_FOR_EVERY_CONSTRAINT, COMFORTABLE);
+    await bench.resize(WINDOW);
+    await bench.openTree(bench.finger);
     const narrow = await layoutOf(bench);
     const dots = await bench.page.locator('[data-ref="history-dots"]').boundingBox();
     await bench.finger.tap(dots!.x + dots!.width / 2, dots!.y + dots!.height / 2);
@@ -384,11 +505,25 @@ describe('phase 4: touch density and tablet layout', () => {
       const { history } = await layoutOf(bench);
       return history!.right - history!.left;
     }).toBe(270);
-    const wide = await layoutOf(bench);
     expect(narrow.history!.right - narrow.history!.left).toBe(220);
+    // The scene gives the column what it gained, and the bar, which stands in
+    // the middle of what is left beside the view sphere, moves by half of it.
+    await eventually(async () => (await layoutOf(bench)).scene!.left - narrow.scene!.left).toBe(50);
+    await eventually(async () => (await layoutOf(bench)).constraintBar!.left - narrow.constraintBar!.left).toBe(25);
+
+    // And at its widest, beside the wider column: the tree closed and the
+    // window at its first size while the lines are picked.
+    await bench.press(bench.finger, 'Feature tree');
+    await eventually(async () => (await bench.tree()).column).toBeNull();
+    await bench.resize({ width: 1180, height: 820 });
+    await widestBarBesideTheTree(WINDOW, bench);
+    const wide = await layoutOf(bench);
+    expect(wide.history!.right - wide.history!.left).toBe(270);
+    expect(wide.scene!.left).toBe(wide.history!.right);
     expect(overlap(wide.constraintBar, wide.history)).toEqual({ x: 0, y: 0 });
-    // The bar gave way by what the column gained.
-    expect(wide.constraintBar!.left - wide.history!.right).toBe(narrow.constraintBar!.left - narrow.history!.right);
+    expect(overlap(wide.constraintBar, wide.viewSphere)).toEqual({ x: 0, y: 0 });
+    expect(overlap(wide.constraintBar, wide.dialog)).toEqual({ x: 0, y: 0 });
+    expect(rowsOf(wide.constraintBar!)).toBe(1);
   });
 
   /**
@@ -421,7 +556,7 @@ describe('phase 4: touch density and tablet layout', () => {
       const pointer = pointerOf(bench);
       await bench.press(pointer, 'Line');
       await sleep(A_BEAT);
-      // Left of the chip rows, which stand in the middle of the scene's lower third.
+      // Left of the chips, which stand in the middle of the scene's lower third.
       await pointer.tap(340, 500);
       await sleep(A_BEAT);
       await pointer.tap(460, 501);
@@ -456,6 +591,7 @@ describe('phase 4: touch density and tablet layout', () => {
 
     it('opens a History row\'s menu from its dots', async () => {
       const bench = await open('tablet', CYLINDER, COMFORTABLE);
+      await bench.openTree(pointerOf(bench));
       const row = await bench.historyRow('Extrude 1');
       const dots = row.buttons.find((button) => /^Feature actions/.test(button.name));
       expect(dots, 'a menu button on the Extrude 1 row').toBeDefined();

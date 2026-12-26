@@ -6,7 +6,7 @@ import { Finger, Mouse, Pen, sleep, type Pointer } from './pointers.ts';
 import { modelBoundsIn, type Bounds } from './png.ts';
 
 /** The constraint bar's buttons, by their accessible names, left to right. */
-const CONSTRAINTS = ['Coincident', 'Horizontal', 'Vertical', 'Parallel', 'Perpendicular', 'Tangent', 'Equal', 'Concentric', 'Collinear', 'Midpoint', 'Symmetric', 'Fix', 'Dimension', 'Angle', 'Delete'];
+export const CONSTRAINTS = ['Coincident', 'Horizontal', 'Vertical', 'Parallel', 'Perpendicular', 'Tangent', 'Equal', 'Concentric', 'Collinear', 'Midpoint', 'Symmetric', 'Fix', 'Dimension', 'Angle', 'Delete'];
 
 /** The tablet the evidence was recorded on: an 11 inch landscape screen in CSS pixels. */
 export const TABLET = { width: 1180, height: 820 };
@@ -94,9 +94,11 @@ export interface MeasuredControl extends Control {
   /**
    * What it belongs to, where its markup says: a file tab, a docked feature
    * dialog, a History row, the sketch constraint bar, a row of touch chips,
-   * the status row. Null for the rest, which `region` places.
+   * the status row, the numpad of a value field, or one of the two circles
+   * under the view sphere that only a finger or a pen brings (pen mode, look
+   * straight at the sketch). Null for the rest, which `region` places.
    */
-  part: 'tab' | 'dialog' | 'history-row' | 'constraints' | 'chips' | 'status' | null;
+  part: 'tab' | 'dialog' | 'history-row' | 'constraints' | 'chips' | 'status' | 'numpad' | 'hand-circle' | null;
   /**
    * How much of the page takes a press for it, through its centre: the run
    * of points, across and down, that hit the control itself (or the label
@@ -485,12 +487,54 @@ export class Workbench {
    * The constraint bar's buttons that can be pressed now. The bar is the one
    * place the page says what a sketch selection is: a line enables
    * Horizontal, Vertical, Dimension and Delete, a point Fix and Dimension,
-   * nothing leaves Dimension alone.
+   * nothing leaves Dimension alone. Under the comfortable density those are
+   * also all it shows (`constraintButtons`).
    */
   enabledConstraints(): Promise<string[]> {
     return this.page.evaluate((names) => [...document.querySelectorAll<HTMLButtonElement>('button')]
       .filter((button) => names.includes(button.getAttribute('aria-label') ?? '') && !button.disabled && button.getClientRects().length > 0)
       .map((button) => button.getAttribute('aria-label')!), CONSTRAINTS);
+  }
+
+  /** The constraint bar's buttons as they are shown, left to right: a greyed one with a `!` after its name. */
+  constraintButtons(): Promise<string[]> {
+    return this.page.evaluate((names) => [...document.querySelectorAll<HTMLButtonElement>('button')]
+      .filter((button) => names.includes(button.getAttribute('aria-label') ?? '') && button.getClientRects().length > 0)
+      .map((button) => `${button.getAttribute('aria-label')}${button.disabled ? '!' : ''}`), CONSTRAINTS);
+  }
+
+  /**
+   * The numpad under the value field that is open, which a finger's or a
+   * pen's tap on the readout brings: its box, and its keys by what they type
+   * (`'7'`, `'.'`, `'-'`) or do (`'backspace'`, `'keyboard'`). Null while no
+   * numpad is on screen.
+   */
+  numpad(): Promise<{ left: number; top: number; right: number; bottom: number; keys: Record<string, { x: number; y: number }> } | null> {
+    return this.page.evaluate(() => {
+      const pad = [...document.querySelectorAll<HTMLElement>('[data-ref="value-keypad"]')].find((el) => el.getClientRects().length > 0);
+      if (!pad) {
+        return null;
+      }
+      const box = pad.getBoundingClientRect();
+      const keys = [...pad.querySelectorAll<HTMLElement>('[data-keypad-key]')]
+        .filter((key) => key.getClientRects().length > 0)
+        .map((key) => {
+          const rect = key.getBoundingClientRect();
+          return [key.dataset.keypadKey!, { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) }] as const;
+        });
+      return { left: box.left, top: box.top, right: box.right, bottom: box.bottom, keys: Object.fromEntries(keys) };
+    });
+  }
+
+  /** Presses keys of the numpad one after the other, each where it is then. */
+  async pressKeys(pointer: Pointer, keys: readonly string[]): Promise<void> {
+    for (const name of keys) {
+      const key = (await this.numpad())?.keys[name];
+      if (!key) {
+        throw new Error(`No key "${name}" on screen: ${JSON.stringify(await this.numpad())}`);
+      }
+      await pointer.tap(key.x, key.y);
+    }
   }
 
   /** Whether a sketch is being edited: its toolbar has replaced the feature tools. */
@@ -501,6 +545,69 @@ export class Workbench {
   // ---------------------------------------------------------------------------
   // Panels and panes
   // ---------------------------------------------------------------------------
+
+  /**
+   * The feature tree's column (History; an assembly's Parts) and the scene
+   * beside or behind it, in CSS px; `column` is null while the tree is closed.
+   */
+  tree(): Promise<{ column: { left: number; right: number; bottom: number } | null; scene: { left: number; right: number } }> {
+    return this.page.evaluate(() => {
+      const column = [...document.querySelectorAll('[data-rail-panel]')].find((el) => el.getClientRects().length > 0)?.getBoundingClientRect();
+      const scene = document.querySelector('#fluidcad-scene canvas')!.getBoundingClientRect();
+      return {
+        column: column ? { left: Math.round(column.left), right: Math.round(column.right), bottom: Math.round(column.bottom) } : null,
+        scene: { left: Math.round(scene.left), right: Math.round(scene.right) },
+      };
+    });
+  }
+
+  /**
+   * Gives the window another size, as turning the tablet does, and waits until
+   * the scene has taken it and the view has settled. The page draws everything
+   * anew for it, which can take a loaded machine longer than the 400 ms after
+   * which a press counts as held: a tap in the middle of that is not a tap to
+   * the app.
+   */
+  async resize(viewport: { width: number; height: number }): Promise<void> {
+    await this.page.setViewportSize(viewport);
+    const deadline = Date.now() + 6_000;
+    while ((await this.tree()).scene.right !== viewport.width) {
+      if (Date.now() > deadline) {
+        throw new Error(`The scene did not take the window's new width: ${JSON.stringify(await this.tree())}`);
+      }
+      await sleep(50);
+    }
+    await this.cameraAtRest();
+  }
+
+  /**
+   * Opens the feature tree with its button on the rail. Under the comfortable
+   * density a page starts with it closed, and it docks: the scene begins where
+   * the column ends, and everything in it is that much further right, so the
+   * coordinates of `models.ts` hold only while it is closed. (Compact, it is
+   * open from the start and floats over the scene.)
+   *
+   * @param name The button's: `'Feature tree'`, or `'Parts'` in an assembly.
+   */
+  async openTree(pointer: Pointer, name = 'Feature tree'): Promise<void> {
+    if ((await this.tree()).column) {
+      throw new Error('The feature tree is open already.');
+    }
+    await this.press(pointer, name);
+    const deadline = Date.now() + 6_000;
+    for (;;) {
+      const { column, scene } = await this.tree();
+      if (column && scene.left === column.right) {
+        break;
+      }
+      if (Date.now() > deadline) {
+        throw new Error(`The feature tree did not dock beside the scene: ${JSON.stringify({ column, scene })}`);
+      }
+      await sleep(50);
+    }
+    // The canvas took its new width; the view settles on it.
+    await this.cameraAtRest();
+  }
 
   /**
    * The picks a feature dialog holds, one string a chip: `'Edge · Extrude 1'`.
@@ -768,6 +875,8 @@ export class Workbench {
         if (el.closest('[data-display-index]')) { return 'history-row'; }
         if (el.closest('[data-ref="touch-chips"]')) { return 'chips'; }
         if (el.closest('[data-ref="bottom-right-row"]')) { return 'status'; }
+        if (el.closest('[data-ref="value-keypad"]')) { return 'numpad'; }
+        if (el.matches('[data-role="pen-mode"], [data-role="normal-view"]')) { return 'hand-circle'; }
         // The constraint bar is the panel that holds Coincident.
         return el.closest('.panel-bg')?.querySelector(':scope > * > button[aria-label="Coincident"]') ? 'constraints' : null;
       };

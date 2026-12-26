@@ -1,5 +1,5 @@
 import { expect } from 'vitest';
-import { BOX_AT, CYLINDER_AT, SKETCH_AT } from './models.ts';
+import { BOX_AT, CYLINDER_AT, EVERY_CONSTRAINT_AT, SKETCH_AT } from './models.ts';
 import { sleep, type Pointer } from './pointers.ts';
 import { A_BEAT, eventually } from './suite.ts';
 import type { Workbench } from './workbench.ts';
@@ -158,6 +158,31 @@ export const BAR_READS = {
   lineAndCircle: ['Tangent', 'Dimension', 'Delete'],
 };
 
+/**
+ * `SKETCH_FOR_EVERY_CONSTRAINT`: six sets of picks that between them allow
+ * every button of the constraint bar, each with the buttons it allows, in the
+ * bar's order.
+ */
+export const PICKS_FOR_EVERY_CONSTRAINT: readonly { picks: readonly (keyof typeof EVERY_CONSTRAINT_AT)[]; allow: readonly string[] }[] = [
+  { picks: ['lyingLine', 'standingLine'], allow: ['Parallel', 'Perpendicular', 'Equal', 'Collinear', 'Dimension', 'Angle', 'Delete'] },
+  { picks: ['outerCircle', 'innerCircle'], allow: ['Tangent', 'Equal', 'Concentric', 'Dimension', 'Delete'] },
+  { picks: ['outerCircle', 'innerCircle', 'standingLine'], allow: ['Symmetric', 'Dimension', 'Delete'] },
+  { picks: ['lyingLineEnd', 'standingLineEnd'], allow: ['Coincident', 'Horizontal', 'Vertical', 'Dimension'] },
+  { picks: ['lyingLineEnd', 'standingLine'], allow: ['Coincident', 'Midpoint', 'Dimension', 'Delete'] },
+  { picks: ['lyingLineEnd'], allow: ['Fix', 'Dimension'] },
+];
+
+/** `SKETCH_FOR_EVERY_CONSTRAINT`: taps one of those sets into an empty selection, and waits until the bar allows what it names. */
+export async function picksTheSet(bench: Workbench, pointer: Pointer, set: (typeof PICKS_FOR_EVERY_CONSTRAINT)[number]): Promise<void> {
+  await pointer.tap(EVERY_CONSTRAINT_AT.empty.x, EVERY_CONSTRAINT_AT.empty.y);
+  await eventually(() => bench.enabledConstraints()).toEqual(BAR_READS.nothing);
+  for (const pick of set.picks) {
+    await sleep(A_BEAT);
+    await pointer.tap(EVERY_CONSTRAINT_AT[pick].x, EVERY_CONSTRAINT_AT[pick].y);
+  }
+  await eventually(() => bench.enabledConstraints()).toEqual(set.allow);
+}
+
 /** Taps the sketch plane clear of everything and waits for the sketch selection to be gone. */
 export async function clearSketchSelection(bench: Workbench, pointer: Pointer): Promise<void> {
   await pointer.tap(SKETCH_AT.empty.x, SKETCH_AT.empty.y);
@@ -205,12 +230,30 @@ export async function valueFields(bench: Workbench): Promise<string[]> {
 }
 
 /**
+ * With a finger or a pen: taps the one value field on screen, which holds
+ * `holds` and has no focus, and has the numpad under it and the focus in it.
+ */
+export async function opensTheNumpad(bench: Workbench, pointer: Pointer, holds: string): Promise<void> {
+  // Shown, and not focused: nothing has asked for a keyboard or a numpad yet.
+  await eventually(() => valueFields(bench)).toEqual([holds]);
+  expect(await bench.numpad()).toBeNull();
+  const [field] = await bench.textFields();
+  await pointer.tap(field.x, field.y);
+  await eventually(() => valueFields(bench)).toEqual([`${holds}*`]);
+  await eventually(async () => (await bench.numpad()) !== null).toBe(true);
+  // The device is asked for no keyboard of its own.
+  expect((await bench.textFields())[0].inputMode).toBe('none');
+}
+
+/**
  * Types `value` over what the one value field on screen holds, and confirms
  * it. A mouse comes with a keyboard: its field has the focus from the moment
  * it opens, and Enter confirms. A finger and a pen find a readout that waits:
- * a tap on it takes the focus (and would raise the on-screen keyboard), and
- * the field's own check mark confirms. The characters are a hardware
- * keyboard's either way; an on-screen one cannot be emulated.
+ * a tap on it takes the focus and opens the app's own numpad under it, with
+ * `inputmode="none"` on the field so that the device's keyboard stays down,
+ * and the field's own check mark confirms. The characters are a hardware
+ * keyboard's either way, which types beside the numpad as it does without it;
+ * the numpad's own keys are pressed in `tablet-mode-acceptance.test.ts`.
  */
 export async function typesTheValue(bench: Workbench, pointer: Pointer, holds: string, value: string): Promise<void> {
   if (pointer.kind === 'mouse') {
@@ -220,11 +263,7 @@ export async function typesTheValue(bench: Workbench, pointer: Pointer, holds: s
     await bench.page.keyboard.press('Enter');
     return;
   }
-  // Shown, and not focused: nothing has asked for a keyboard yet.
-  await eventually(() => valueFields(bench)).toEqual([holds]);
-  const [field] = await bench.textFields();
-  await pointer.tap(field.x, field.y);
-  await eventually(() => valueFields(bench)).toEqual([`${holds}*`]);
+  await opensTheNumpad(bench, pointer, holds);
   // The tap selected the measure: the first key replaces it.
   await bench.page.keyboard.type(value);
   await bench.press(pointer, 'Confirm (Enter)');

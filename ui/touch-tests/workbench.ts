@@ -236,6 +236,10 @@ export class Workbench {
     await page.goto(server.url, { waitUntil: 'load' });
     await page.locator('#fluidcad-scene canvas').first().waitFor({ state: 'visible' });
     await bench.loadModel(model);
+    // Undo and Redo join the toolbar a moment after the rest, at its start,
+    // and push every tool 99 px to the right: a tap aimed before that lands on
+    // another tool.
+    await bench.controlOnScreen('Undo');
     // The first scene is framed with an eased move; a gesture that starts
     // during it is measured against a pose that was never the start.
     await bench.cameraAtRest();
@@ -564,9 +568,7 @@ export class Workbench {
   /**
    * Gives the window another size, as turning the tablet does, and waits until
    * the scene has taken it and the view has settled. The page draws everything
-   * anew for it, which can take a loaded machine longer than the 400 ms after
-   * which a press counts as held: a tap in the middle of that is not a tap to
-   * the app.
+   * anew for it, and a tap in the middle of that is aimed at where things were.
    */
   async resize(viewport: { width: number; height: number }): Promise<void> {
     await this.page.setViewportSize(viewport);

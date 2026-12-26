@@ -84,6 +84,9 @@ export async function doubleTapIsADoubleClick(bench: Workbench, pointer: Pointer
 export async function looksAlongXFromTheViewSphere(bench: Workbench, pointer: Pointer): Promise<void> {
   // The ball marked X, at the lower right of the sphere in the default view.
   await pointer.tap(1151, 163);
+  // On a slow machine the turn starts late, and a camera that has not left yet
+  // is at rest too: wait for it to arrive before reading where it stays.
+  await eventually(async () => (await bench.camera()).position[1]).toBeCloseTo(25, 0);
   const { position } = await bench.cameraAtRest();
   // On the X axis through the box's centre (40, 25, 15), out past the box.
   expect(position[0]).toBeGreaterThan(80);

@@ -41,6 +41,29 @@ function* along(x0: number, y0: number, x1: number, y1: number, steps: number): 
   }
 }
 
+/** An input, and how long the hand takes before its next one, ms. */
+type Paced = [send: () => Promise<void>, rest?: number];
+
+/**
+ * Sends inputs at a hand's pace: every pause is counted from the moment its
+ * input was sent. The page's answers are waited for once, at the end. To wait
+ * for each in turn is to press for as long as the page is busy: a 60 ms tap
+ * on a loaded machine lasted up to 1800 ms by the events' own times, and
+ * really was a long press. CDP hands inputs on in the order they are sent and
+ * stamps them as they arrive, so neither suffers from not waiting.
+ */
+async function atAHandsPace(inputs: Paced[]): Promise<void> {
+  const answers: Promise<void>[] = [];
+  for (const [send, rest = 0] of inputs) {
+    const answer = send();
+    // Reported below; a page that closes meanwhile is not a second, unhandled failure.
+    answer.catch(() => {});
+    answers.push(answer);
+    await sleep(rest);
+  }
+  await Promise.all(answers);
+}
+
 /** One contact of a touch: `id` tells the fingers apart. */
 export interface Contact extends Point {
   id?: number;
@@ -94,9 +117,7 @@ export class Finger implements Pointer {
   }
 
   async tap(x: number, y: number, hold = 60): Promise<void> {
-    await this.down(x, y);
-    await sleep(hold);
-    await this.up();
+    await atAHandsPace([[() => this.down(x, y), hold], [() => this.up()]]);
   }
 
   /**
@@ -104,19 +125,19 @@ export class Finger implements Pointer {
    * pixels along x and two thirds of that along y, in `moves` moves.
    */
   async driftingTap(x: number, y: number, drift: number, moves = 2): Promise<void> {
-    await this.down(x, y);
-    await sleep(30);
-    for (const point of along(x, y, x + drift, y + (drift * 2) / 3, moves)) {
-      await this.move(point.x, point.y);
-      await sleep(30);
-    }
-    await this.up();
+    const slide = [...along(x, y, x + drift, y + (drift * 2) / 3, moves)];
+    await atAHandsPace([
+      [() => this.down(x, y), 30],
+      ...slide.map((point): Paced => [() => this.move(point.x, point.y), 30]),
+      [() => this.up()],
+    ]);
   }
 
   async doubleTap(x: number, y: number, gap = 120): Promise<void> {
-    await this.tap(x, y, 40);
-    await sleep(gap);
-    await this.tap(x, y, 40);
+    await atAHandsPace([
+      [() => this.down(x, y), 40], [() => this.up(), gap],
+      [() => this.down(x, y), 40], [() => this.up()],
+    ]);
   }
 
   /** A finger that rests. The emulation sends no `contextmenu` for it, and a late click on release. */
@@ -245,17 +266,17 @@ export class Pen implements Pointer {
   async tap(x: number, y: number, hold = 50): Promise<void> {
     await this.hover(x, y);
     await sleep(40);
-    await this.down(x, y);
-    await sleep(hold);
-    await this.up(x, y);
+    await atAHandsPace([[() => this.down(x, y), hold], [() => this.up(x, y)]]);
   }
 
   async doubleTap(x: number, y: number): Promise<void> {
-    await this.tap(x, y);
-    await sleep(100);
-    await this.send('mousePressed', x, y, { clickCount: 2 });
-    await sleep(50);
-    await this.send('mouseReleased', x, y, { clickCount: 2 });
+    await this.hover(x, y);
+    await sleep(40);
+    await atAHandsPace([
+      [() => this.down(x, y), 50], [() => this.up(x, y), 100],
+      [() => this.send('mousePressed', x, y, { clickCount: 2 }), 50],
+      [() => this.send('mouseReleased', x, y, { clickCount: 2 })],
+    ]);
   }
 
   async longPress(x: number, y: number, ms = 900): Promise<void> {

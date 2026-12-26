@@ -7,7 +7,8 @@ import {
 } from '../src/input/input-mode';
 import type { EngineClient } from '../src/engine-client';
 import { DIALOG_DOCK_CLASS, PanelShell } from '../src/interactive/create-feature/panel-controls';
-import { PenModeToggle, SettingsPanel } from '../src/ui/settings-panel';
+import { VIEW_SPHERE_INSET, VIEW_SPHERE_SIZE } from '../src/scene/view-sphere-box';
+import { NormalViewButton, PEN_BUTTON_ATTR, PenModeToggle, SettingsPanel } from '../src/ui/settings-panel';
 import { viewportChrome } from '../src/ui/viewport-chrome';
 import type { PointerKind } from '../src/input/pointer-kind';
 
@@ -329,13 +330,14 @@ describe('the user\'s switch, kept', () => {
 });
 
 describe('the pen mode button', () => {
-  /** The column under the view sphere with the button at its foot, as the viewer builds them. */
+  /** The column under the view sphere, and the button beside the sphere, as the viewer builds them. */
   function mount() {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const panel = new SettingsPanel(container, { savePreference: vi.fn() } as unknown as EngineClient, vi.fn());
     const column = panel.panelHost;
-    const toggle = new PenModeToggle(panel.stayingHost);
+    const toggle = new PenModeToggle(container);
+    const seat = toggle.element.parentElement!;
     /** Laid out at all: neither it nor what it is in is taken away. */
     const shown = () => {
       for (let el: HTMLElement | null = toggle.element; el; el = el.parentElement) {
@@ -346,7 +348,7 @@ describe('the pen mode button', () => {
       return true;
     };
     const circle = (title: string) => column.querySelector<HTMLButtonElement>(`button[title="${title}"]`)!;
-    return { container, panel, column, toggle, button: toggle.element, shown, circle };
+    return { container, panel, column, toggle, seat, button: toggle.element, shown, circle };
   }
 
   it('is not shown until a pen has touched the screen', () => {
@@ -360,34 +362,65 @@ describe('the pen mode button', () => {
     toggle.dispose();
   });
 
-  it('stands under the column\'s own circles, below the view sphere', () => {
-    const { column, button, toggle, circle } = mount();
+  it('stands left of the view sphere, centred on the height its axes cross at, and not in the column under it', () => {
+    const { container, column, seat, toggle } = mount();
     penTap();
-    const buttons = [...column.querySelectorAll('button')];
-    expect(buttons.at(-1)).toBe(button);
-    expect(buttons).toContain(circle('Fit to view'));
-    // The foot of the column is a column like the rest of it, with nothing between the two.
-    expect(column.lastElementChild!.className).toBe(column.firstElementChild!.className);
-    expect(column.lastElementChild!.contains(button)).toBe(true);
-    // Not in the speed dial, whose own children are hidden by their index.
-    expect(button.closest('.settings-fab')).toBeNull();
-    expect(column.querySelector('.settings-fab')!.children).toHaveLength(5);
+    expect(seat.parentElement).toBe(container);
+    expect(column.contains(seat)).toBe(false);
+    // The sphere's box is 80 px wide and 10 px in from the scene's top right corner.
+    expect([VIEW_SPHERE_SIZE, VIEW_SPHERE_INSET]).toEqual([80, 10]);
+    expect(seat.style.top).toBe('calc(var(--fluidcad-chrome-top, 104px) + 50px)');
+    expect(seat.classList.contains('-translate-y-1/2')).toBe(true);
+    // Its right edge 8 px left of the box.
+    expect(seat.style.right).toBe('calc(var(--fluidcad-scene-right, 0px) + 98px)');
+    expect(seat.classList.contains('translate-x-1/2')).toBe(false);
     toggle.dispose();
   });
 
-  it('is an icon alone, and wears what the column\'s other circles do, lit and not', () => {
+  it('is where it was while a dialog is docked under the sphere', () => {
+    const { container, seat, shown, toggle } = mount();
+    penTap();
+    const place = () => [seat.className, seat.style.cssText, seat.parentElement === container, shown()];
+    const before = place();
+    viewportChrome.setDialogOpen('extrude', true);
+    expect(place()).toEqual(before);
+    viewportChrome.setDialogOpen('extrude', false);
+    expect(place()).toEqual(before);
+    toggle.dispose();
+  });
+
+  it('takes the sphere\'s own place in a view that hides it, level as before and centred over the column', () => {
+    const { container, seat, shown, toggle } = mount();
+    penTap();
+    const level = seat.style.top;
+    toggle.setSphereVisible(false);
+    expect(shown()).toBe(true);
+    expect(seat.style.right).toBe('calc(var(--fluidcad-scene-right, 0px) + 50px)');
+    expect(seat.classList.contains('translate-x-1/2')).toBe(true);
+    expect(seat.style.top).toBe(level);
+    // Nothing has to make room beside a sphere that is not there.
+    expect(container.hasAttribute(PEN_BUTTON_ATTR)).toBe(false);
+    toggle.setSphereVisible(true);
+    expect(seat.style.right).toBe('calc(var(--fluidcad-scene-right, 0px) + 98px)');
+    expect(container.hasAttribute(PEN_BUTTON_ATTR)).toBe(true);
+    toggle.dispose();
+  });
+
+  it('is an icon alone, and wears what the column\'s circles do, lit and not', () => {
     const { panel, button, toggle, circle } = mount();
+    /** What a circle of the column wears, but for the gap to the one over it. */
+    const worn = (title: string) => [...circle(title).classList].filter(name => name !== 'mt-2').join(' ');
     penTap();
     expect(button.textContent?.trim()).toBe('');
     expect(button.querySelectorAll('svg')).toHaveLength(1);
     // The parameters button latches too: the two are lit alike.
     panel.setParamsButtonActive(true);
-    expect(button.className).toBe(circle('Toggle parameters').className);
+    expect(button.className).toBe(worn('Toggle parameters'));
     expect(button.classList.contains('btn-primary')).toBe(true);
     button.click();
     panel.setParamsButtonActive(false);
-    expect(button.className).toBe(circle('Toggle parameters').className);
-    expect(button.className).toBe(circle('Fit to view').className);
+    expect(button.className).toBe(worn('Toggle parameters'));
+    expect(button.className).toBe(worn('Fit to view'));
     expect(button.classList.contains('btn-primary')).toBe(false);
     toggle.dispose();
   });
@@ -424,34 +457,34 @@ describe('the pen mode button', () => {
     toggle.dispose();
   });
 
-  it('keeps no room beside the view sphere: nothing is published on the page', () => {
-    // Whatever the page had on it already: the button adds nothing and changes nothing.
-    const published = () => document.documentElement.style.cssText;
-    const before = published();
-    const { button, shown, toggle } = mount();
-    expect(published()).toBe(before);
+  it('says on the viewer that it is there, for what has to keep clear of it, and only while it is', () => {
+    const { container, button, toggle } = mount();
+    const said = () => container.hasAttribute(PEN_BUTTON_ATTR);
+    expect(said()).toBe(false);
+    send('pointerdown', 'touch');
+    expect(said()).toBe(false);
     penTap();
-    expect(shown()).toBe(true);
-    expect(published()).toBe(before);
+    expect(said()).toBe(true);
+    // It is there with the mode off as well.
     button.click();
-    expect(published()).toBe(before);
+    expect(said()).toBe(true);
     toggle.dispose();
-    expect(published()).toBe(before);
+    expect(said()).toBe(false);
   });
 
   it('follows a switch made elsewhere, and goes with its viewer', () => {
-    const { column, button, toggle } = mount();
+    const { container, seat, button, toggle } = mount();
     penTap();
     setPenMode(false);
     expect(button.getAttribute('aria-pressed')).toBe('false');
     toggle.dispose();
-    expect(column.contains(button)).toBe(false);
+    expect(container.contains(seat)).toBe(false);
     setPenMode(true);
     expect(button.getAttribute('aria-pressed')).toBe('false');
   });
 });
 
-describe('the pen mode button while a dialog is docked', () => {
+describe('the circle that stays while a dialog is docked', () => {
   const VARIABLE = '--fluidcad-beside-dialog';
   let resized: (() => void)[] = [];
   let watched = new Set<Element>();
@@ -474,7 +507,6 @@ describe('the pen mode button while a dialog is docked', () => {
         this.mine.clear();
       }
     });
-    setPenModePreference('on');
   });
 
   afterEach(() => {
@@ -491,7 +523,10 @@ describe('the pen mode button while a dialog is docked', () => {
     document.body.appendChild(container);
     place(container, 0, 1180);
     const panel = new SettingsPanel(container, { savePreference: vi.fn() } as unknown as EngineClient, vi.fn());
-    const toggle = new PenModeToggle(panel.stayingHost);
+    const normal = new NormalViewButton(panel.stayingHost, vi.fn());
+    // Shown to a finger, while there is a sketch to look straight at.
+    normal.setNeeded(true);
+    send('pointerdown', 'touch');
     const [circles, staying] = [...panel.panelHost.children] as HTMLElement[];
     /** A real dialog, its box `width` wide against the 16 px it keeps from the container's edge. */
     const dialog = (id: string, width: number) => {
@@ -502,55 +537,42 @@ describe('the pen mode button while a dialog is docked', () => {
       return { shell, box };
     };
     const beside = () => staying.style.getPropertyValue(VARIABLE);
-    return { container, panel, toggle, circles, staying, dialog, beside };
+    return { container, panel, normal, circles, staying, dialog, beside };
   }
 
-  it('stays, the same button in the same state, when the other circles step aside', () => {
-    const { panel, toggle, circles, staying, dialog } = mount();
-    const before = toggle.element.className;
+  it('stays, the same button, when the other circles step aside', () => {
+    const { panel, normal, circles, staying, dialog } = mount();
+    const before = normal.element.className;
     const { shell } = dialog('extrude', 240);
     shell.show();
     expect(circles.style.display).toBe('none');
-    expect(staying.contains(toggle.element)).toBe(true);
-    expect([toggle.element, staying, panel.panelHost].map(el => el.style.display)).toEqual(['', '', '']);
-    expect(toggle.element.className).toBe(before);
-    toggle.element.click();
-    expect(penModeOn()).toBe(false);
-    expect(toggle.element.getAttribute('aria-pressed')).toBe('false');
+    expect([...staying.children]).toEqual([normal.element]);
+    expect([normal.element, staying, panel.panelHost].map(el => el.style.display)).toEqual(['', '', '']);
+    expect(normal.element.className).toBe(before);
     shell.hide();
     expect(circles.style.display).toBe('');
     expect(staying.className).toBe(circles.className);
     expect(panel.panelHost.className.split(' ')).not.toContain('sm:contents');
-    toggle.dispose();
-  });
-
-  it('is not shown beside a dialog either until a pen has been seen', () => {
-    setPenModePreference('auto');
-    const { toggle, dialog } = mount();
-    dialog('extrude', 240).shell.show();
-    expect(toggle.element.style.display).toBe('none');
-    penTap();
-    expect(toggle.element.style.display).toBe('');
-    toggle.dispose();
+    normal.dispose();
   });
 
   it('takes its top from where the dialogs take theirs, and leaves a bottom sheet\'s layout to the column', () => {
-    const { panel, toggle, staying, dialog } = mount();
+    const { panel, normal, staying, dialog } = mount();
     dialog('extrude', 240).shell.show();
     const top = 'sm:top-[var(--fluidcad-dialog-top,196px)]';
     const classes = staying.className.split(' ');
     expect(DIALOG_DOCK_CLASS.split(' ')).toEqual(expect.arrayContaining(['fluidcad-dialog-dock', top]));
     expect(classes).toEqual(expect.arrayContaining(['fluidcad-dialog-dock', top, 'sm:absolute', 'sm:-mt-2']));
     // A circle of the column has 8 px over it: taken back, its own top is the dialog's.
-    expect(toggle.element.classList.contains('mt-2')).toBe(true);
+    expect(normal.element.classList.contains('mt-2')).toBe(true);
     // Below `sm:` it is the foot of a column that is still there.
     expect(classes.filter(name => !name.includes('sm:'))).toEqual(['flex', 'flex-col', 'items-end', 'fluidcad-dialog-dock']);
     expect(panel.panelHost.className.split(' ')).toEqual(expect.arrayContaining(['absolute', 'flex', 'sm:contents']));
-    toggle.dispose();
+    normal.dispose();
   });
 
   it('stands 8 px left of the dialog, whichever is open and however wide', () => {
-    const { toggle, dialog, beside } = mount();
+    const { normal, dialog, beside } = mount();
     const common = dialog('extrude', 240);
     const wider = dialog('repeat', 288);
     expect(beside()).toBe('');
@@ -563,11 +585,11 @@ describe('the pen mode button while a dialog is docked', () => {
     expect(beside()).toBe('312px');
     wider.shell.hide();
     expect(beside()).toBe('');
-    toggle.dispose();
+    normal.dispose();
   });
 
   it('goes left of a card the dialog floats beside itself, as the card comes and goes', () => {
-    const { toggle, dialog, beside } = mount();
+    const { normal, dialog, beside } = mount();
     const { shell, box } = dialog('hole', 272);
     const card = shell.addSideCard();
     place(card, 0, 0);
@@ -580,14 +602,14 @@ describe('the pen mode button while a dialog is docked', () => {
     place(card, 0, 0);
     resized.forEach(tell => tell());
     expect(beside()).toBe('296px');
-    toggle.dispose();
+    normal.dispose();
   });
 
   it('is gone with its viewer, which then follows no dialog', () => {
-    const { panel, toggle, circles, staying, dialog } = mount();
+    const { panel, normal, circles, staying, dialog } = mount();
     const { shell, box } = dialog('extrude', 240);
     shell.show();
-    toggle.dispose();
+    normal.dispose();
     panel.dispose();
     expect(staying.children).toHaveLength(0);
     expect(watched.has(box)).toBe(false);

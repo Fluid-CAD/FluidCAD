@@ -57,25 +57,16 @@ import {
 } from '../sketch-solver-client';
 import { SolvedDimensionEditor } from './solved-dimension-editor';
 import { SolvedConstraintToolbarService } from './solved-constraint-toolbar';
-import { TouchChips } from './touch-chips';
+import { PickedValuePopup } from './picked-value-popup';
 import { NormalViewButton } from '../ui/settings-panel';
 import { viewerSettings } from '../scene/viewer-settings';
 import type { SolvedConstraintView } from '../sketch-solver-client/model';
+import type { BadgeHitTarget } from '../meshes/containers/solved-constraint-meshes';
 
-/**
- * Where the sketch's own chips sit: centered on the scene, one row above the
- * readout pill (the Move tool's chips use the same spot in an assembly). An
- * armed drawing tool's chips have the same spot (sketch-tool.ts): the two are
- * never up together, see {@link SketchToolbarService.syncSketchChips}.
- *
- * `tight:` (styles.css: the comfortable density, or a window under the
- * desktop layout's width) raises the row as `max-lg:` does, and for the same
- * reason: the status chips in the corner are larger there and reach the
- * centre, so the pill below these chips goes up a row (ui/sketch-dof-status.ts)
- * and everything stacked on it follows.
- */
-const SKETCH_CHIPS_CLASS = 'left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 '
-  + 'bottom-[72px] max-lg:bottom-[116px] tight:bottom-[116px] z-[111]';
+/** What a constraint is about, whatever its value: what still tells it from the others after an edit has moved every line. */
+function subjectOf(constraint: SolvedConstraintView): string {
+  return JSON.stringify({ ...constraint.spec, value: undefined, statement: constraint.kind });
+}
 
 export class SketchToolbarService {
   /**
@@ -165,16 +156,12 @@ export class SketchToolbarService {
   private shortcuts: ShortcutManager;
   private opMessageToast: HTMLDivElement | null = null;
   private opMessageTimer: number | null = null;
-  /**
-   * The on-screen twin of the sketch's own gesture, for a finger or a pen:
-   * the double click that opens a dimension's value. See {@link TouchChips}
-   * for when it shows.
-   */
-  private sketchChips: TouchChips;
+  /** "Edit" beside the picked dimension, for a finger or a pen: a mouse double-clicks the label. */
+  private valuePopup: PickedValuePopup;
   /** The on-screen twin of N, in the column under the view sphere. */
   private normalView: NormalViewButton;
-  /** The dimension last picked by its label, and where: what "Edit value" opens. */
-  private pickedDimension: { objId?: string; sourceLocation?: SourceLocation; clientX: number; clientY: number } | null = null;
+  /** The dimension last picked by its label, by its row in the last render: what "Edit" opens. */
+  private pickedDimension: { objId?: string; subject?: string } | null = null;
   // Snap options, owned here; the sketch dialog's toggles write them via the
   // setters below (session-only state, deliberately not persisted).
   private snapToVertices = true;
@@ -368,14 +355,14 @@ export class SketchToolbarService {
       () => this.activeSketchInfo?.sourceLocation.line ?? null,
     );
 
-    this.sketchChips = new TouchChips(container, [
-      {
-        id: 'edit-value',
-        label: 'Edit value',
-        ariaLabel: 'Type a new value for the picked dimension (double-click on it)',
-        onPress: () => this.editPickedDimension(),
-      },
-    ], { label: 'Sketch', className: SKETCH_CHIPS_CLASS });
+    // Once more a frame, in which the popup finds the label or lets go of it.
+    this.solvedDimensionEditor.onVisibilityChange = () => viewer.sceneContext.requestRender();
+    this.valuePopup = new PickedValuePopup(viewer.sceneContext, container, (at) => {
+      const constraint = this.pickedDimensionView();
+      if (constraint) {
+        this.solvedDimensionEditor.show(constraint, at.clientX, at.clientY);
+      }
+    });
 
     this.normalView = new NormalViewButton(viewer.stayingCirclesHost, () => this.lookAlongSketchNormal());
     // The Lock camera switch, live: the sketch dialog's or the Project tool's.
@@ -711,8 +698,8 @@ export class SketchToolbarService {
       );
 
       this.dofStatus.update(computeSketchDofState(buildSolvedSketchModel(lastRoot, sceneObjects)));
-      // A render may have removed the picked dimension.
-      this.syncSketchChips();
+      // A render draws every label anew, and may have removed the picked one.
+      this.syncValuePopup();
       this.syncNormalView();
     } else {
       if (this.activeDrawingTool) {
@@ -742,7 +729,7 @@ export class SketchToolbarService {
       this.solvedDimensionEditor.hide();
       this.dofStatus.update({ result: 'hidden' });
       this.activeSketchInfo = null;
-      this.syncSketchChips();
+      this.syncValuePopup();
       this.syncNormalView();
       this.solvedEmitSketchLine = null;
       this.pendingEmissions = [];
@@ -1015,37 +1002,46 @@ export class SketchToolbarService {
     if (!model) {
       return null;
     }
-    // Render ids change with every render; the statement's line does not
-    // until the file is edited above it.
-    const line = pick.sourceLocation?.line;
+    // Render ids change with every render, and so may the statement's line:
+    // the typed value can name a parameter, declared above it. What it
+    // measures does not.
     const constraint = model.constraints.find(c => c.obj.id === pick.objId)
-      ?? (line !== undefined ? model.constraints.find(c => c.obj.sourceLocation?.line === line) : undefined);
+      ?? (pick.subject !== undefined ? model.constraints.find(c => subjectOf(c) === pick.subject) : undefined);
     return constraint && SolvedDimensionEditor.isDimensional(constraint) ? constraint : null;
   }
 
   /**
-   * "Edit value": open the picked dimension's value input, as a double click
-   * on its label does. A finger's double tap on a small label is the hard
-   * way in; a tap that picks it and a chip are the easy one.
+   * "Edit" stands beside the picked dimension for as long as one is
+   * picked. Never beside an armed drawing tool: arming one takes the picking
+   * away and lets the picked dimension go with it
+   * ({@link deactivateDragHandler}).
    */
-  private editPickedDimension(): void {
+  private syncValuePopup(): void {
     const constraint = this.pickedDimensionView();
-    if (constraint && this.pickedDimension) {
-      this.solvedDimensionEditor.show(constraint, this.pickedDimension.clientX, this.pickedDimension.clientY);
+    this.pickedDimension = constraint && { objId: constraint.obj.id, subject: subjectOf(constraint) };
+    if (constraint && this.activeDrawingTool === null) {
+      this.valuePopup.follow(() => this.pickedLabel());
+    } else {
+      this.valuePopup.release();
     }
   }
 
   /**
-   * "Edit value" is up while a dimension is picked, and the row with it: it is
-   * the row's one chip. Never beside an armed drawing tool, whose own chips
-   * have this spot: arming one takes the picking away and lets the picked
-   * dimension go with it ({@link deactivateDragHandler}).
+   * The picked dimension's label as it is drawn now; null while the popup
+   * steps aside: its value is being typed, or a drag is moving the label, and
+   * the popup would be under way with it, at the finger. It is back where the
+   * label comes to rest.
    */
-  private syncSketchChips(): void {
-    if (this.pickedDimension && !this.pickedDimensionView()) {
-      this.pickedDimension = null;
+  private pickedLabel(): BadgeHitTarget | null {
+    if (!this.pickedDimension?.objId || this.solvedDimensionEditor.isVisible || this.dragInProgress()) {
+      return null;
     }
-    this.sketchChips.setNeeded(this.pickedDimension !== null && this.activeDrawingTool === null);
+    return this.activeHoverSelectHandler?.dimensionLabel(this.pickedDimension.objId) ?? null;
+  }
+
+  /** Geometry, or a dimension label on its way to a new spot, is being dragged. */
+  private dragInProgress(): boolean {
+    return (this.activeSolvedDragHandler?.isResizing ?? false) || (this.activeLabelDragHandler?.isDragging ?? false);
   }
 
   /**
@@ -1091,17 +1087,15 @@ export class SketchToolbarService {
     this.activeHoverSelectHandler = new SketchHoverSelectHandler(
       this.viewer.sceneContext,
       this.activeSketchInfo.plane,
-      // Either drag owns the cursor while it runs: geometry, or a dimension
-      // label on its way to a new spot.
-      () => (this.activeSolvedDragHandler?.isResizing ?? false)
-        || (this.activeLabelDragHandler?.isDragging ?? false),
+      // Either drag owns the cursor while it runs.
+      () => this.dragInProgress(),
       (kind) => sketchClickPolicy(this.toolbar.activeTool, this.solvedToolbar.isDimensionArmed, kind),
     );
     this.activeHoverSelectHandler.contactAnsweredElsewhere = () => this.clickOpHoldsContact();
     this.activeHoverSelectHandler.onSelectionChange = () => {
       // A pick of geometry (or of nothing) supersedes a picked dimension.
       this.pickedDimension = null;
-      this.syncSketchChips();
+      this.syncValuePopup();
       this.activeOpService()?.refresh();
       this.solvedToolbar.selectionChanged(this.activeHoverSelectHandler);
     };
@@ -1118,9 +1112,9 @@ export class SketchToolbarService {
       }
       this.solvedToolbar.noteConstraintPick(pick);
       // A picked dimension offers its value for editing without the double
-      // click (the chip shows for a finger and a pen; see syncSketchChips).
-      this.pickedDimension = pick;
-      this.syncSketchChips();
+      // click (to a finger and a pen; see PickedValuePopup).
+      this.pickedDimension = { objId: pick.objId };
+      this.syncValuePopup();
       this.onConstraintPick?.(pick);
     };
     this.activeHoverSelectHandler.onConstraintDoubleClick = (pick) => {
@@ -1251,7 +1245,7 @@ export class SketchToolbarService {
   private deactivateDragHandler(): void {
     if (this.pickedDimension) {
       this.pickedDimension = null;
-      this.syncSketchChips();
+      this.syncValuePopup();
     }
     if (this.activeHoverSelectHandler) {
       this.activeHoverSelectHandler.deactivate();
@@ -1364,7 +1358,7 @@ export class SketchToolbarService {
     if (!this.opMessageToast) {
       this.opMessageToast = document.createElement('div');
       // Below the constraint mini bar (top-[106px]) so refusals don't cover it.
-      this.opMessageToast.className = 'absolute top-[152px] left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 z-[1003] max-w-[440px] '
+      this.opMessageToast.className = 'fluidcad-scene-message fluidcad-under-constraint-bar absolute left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 z-[1003] max-w-[440px] '
         + 'bg-base-100 border border-base-300 text-base-content rounded-lg px-3 py-2 text-xs leading-snug shadow-md';
       this.container.appendChild(this.opMessageToast);
     }

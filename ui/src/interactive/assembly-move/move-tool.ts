@@ -8,7 +8,8 @@ import { viewerSettings } from '../../scene/viewer-settings';
 import { sceneUnit } from '../../units/scene-unit';
 import { worldFromMm } from '../../units/scene-scale';
 import { isEditableTarget } from '../../editable-target';
-import { isReplayedPress, isSecondaryTouch } from '../../input/drag-session';
+import { isReplayedPress, isSecondaryTouch, replayPress } from '../../input/drag-session';
+import { pointerKindOf, type PointerKind } from '../../input/pointer-kind';
 import { previewScene } from '../generated/preview-scene';
 import { pickInstanceId } from '../pick-candidates';
 import { hitIsClipped } from '../pick-visibility';
@@ -185,7 +186,7 @@ type Moving = {
    * the part where it is — unless it never went past a click, which leaves
    * the part following the cursor until the next click.
    */
-  heldPointer: { id: number; downX: number; downY: number } | null;
+  heldPointer: { id: number; kind: PointerKind; downX: number; downY: number } | null;
   /** The `.translate()` texts, read at pick-up for the commit's echo. */
   exprs: Promise<{ translate: AxisTexts | null } | null>;
 };
@@ -243,7 +244,7 @@ export class AssemblyMoveTool {
   /** The file the tool was opened on. */
   private file: string | null = null;
   /** The press of a click in progress that started off any vertex (pick) or while following (move). */
-  private press: { id: number; x: number; y: number } | null = null;
+  private press: { id: number; kind: PointerKind; x: number; y: number } | null = null;
   /** The last pointer position over the canvas, for re-running a frame after a key. */
   private lastPointer: { x: number; y: number } | null = null;
   private frameRequested = false;
@@ -717,7 +718,7 @@ export class AssemblyMoveTool {
    */
   private beginMove(
     source: { vertex: VertexEntity; instanceId: string; mover: Mover },
-    held: { id: number; downX: number; downY: number } | null,
+    held: Moving['heldPointer'],
   ): boolean {
     const controller = this.controller();
     const { mover, instanceId: lead } = source;
@@ -1129,27 +1130,52 @@ export class AssemblyMoveTool {
     // only navigate (pen mode), the second finger of a pinch: the camera's,
     // whatever it lands on. It picks nothing up, and its lift is no click —
     // it drops nothing either.
-    if (isReplayedPress(e) || isSecondaryTouch(e)) {
+    if (isReplayedPress(e)) {
+      return;
+    }
+    if (isSecondaryTouch(e)) {
+      this.meetSecondFinger();
       return;
     }
     this.lastPointer = { x: e.clientX, y: e.clientY };
+    const kind = pointerKindOf(e);
     if (this.phase.kind === 'pick') {
       const source = this.sourceAt(e.clientX, e.clientY);
-      if (source && this.beginMove(source, { id: e.pointerId, downX: e.clientX, downY: e.clientY })) {
+      if (source && this.beginMove(source, { id: e.pointerId, kind, downX: e.clientX, downY: e.clientY })) {
         // The press is the tool's: no orbit, and the drag follows it out of the canvas.
         e.stopImmediatePropagation();
         this.capture(e.pointerId);
         return;
       }
       // Off any vertex the press stays the camera's; a click explains.
-      this.press = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      this.press = { id: e.pointerId, kind, x: e.clientX, y: e.clientY };
       return;
     }
     if (this.phase.kind === 'move' && !this.phase.moving.heldPointer) {
       // Following: a click drops, a drag orbits the camera.
-      this.press = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      this.press = { id: e.pointerId, kind, x: e.clientX, y: e.clientY };
     }
   };
+
+  /**
+   * A second finger has landed. Two fingers are the camera's, or a tap of
+   * both: the first one's press is no click any more, and a part it has just
+   * picked up goes back, the finger handed on to the camera as any other
+   * drag's is. A pen's press, with the hand beside it, stays the pen's.
+   */
+  private meetSecondFinger(): void {
+    if (this.press?.kind === 'touch') {
+      this.press = null;
+    }
+    const held = this.phase.kind === 'move' ? this.phase.moving.heldPointer : null;
+    if (held?.kind !== 'touch') {
+      return;
+    }
+    // Where the finger is now: the camera measures the pinch from here.
+    const at = this.lastPointer ?? { x: held.downX, y: held.downY };
+    this.cancelMove();
+    replayPress(this.ctx.renderer.domElement, { pointerId: held.id, pointerType: 'touch', clientX: at.x, clientY: at.y });
+  }
 
   private handlePointerMove = (e: PointerEvent): void => {
     this.lastPointer = { x: e.clientX, y: e.clientY };

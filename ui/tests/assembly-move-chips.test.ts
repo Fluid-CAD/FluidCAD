@@ -347,6 +347,43 @@ describe('assembly Move tool: presses that are the camera\'s', () => {
     expect(rig.camPresses).toEqual([{ id: 2, replayed: false }]);
   });
 
+  /** A second finger landing on a world point, beside the one that is down. */
+  const secondFinger = (rig: ReturnType<typeof makeRig>, p: [number, number, number]) => {
+    const at = rig.client(p);
+    rig.canvas.dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 2, clientX: at.x, clientY: at.y,
+      button: 0, buttons: 1, isPrimary: false,
+    }));
+  };
+
+  it('a second finger beside one that has just picked a part up puts it back, and both are the camera\'s', () => {
+    const rig = makeRig();
+    rig.tool.enter();
+    rig.pointer('pointerdown', 'touch', [1, 1, 1]);
+    expect(rig.tool.isMoving).toBe(true);
+    secondFinger(rig, [5, 2, 1]);
+    expect(rig.tool.isMoving).toBe(false);
+    expect(rig.camPresses).toEqual([{ id: 1, replayed: true }, { id: 2, replayed: false }]);
+    lift(rig, 'touch', [1, 1, 1], 1);
+    lift(rig, 'touch', [5, 2, 1], 2);
+    expect({ moving: rig.tool.isMoving, active: rig.tool.isActive }).toEqual({ moving: false, active: true });
+    expect(rig.position()).toEqual([0, 0, 0]);
+  });
+
+  it('two fingers do not drop a part that follows the taps of one', () => {
+    const rig = makeRig();
+    rig.tool.enter();
+    rig.tap('touch', [1, 1, 1]);
+    expect(rig.tool.isMoving).toBe(true);
+    rig.pointer('pointerdown', 'touch', [9, 4, 1]);
+    secondFinger(rig, [5, 2, 1]);
+    lift(rig, 'touch', [9, 4, 1], 1);
+    lift(rig, 'touch', [5, 2, 1], 2);
+    expect(rig.tool.isMoving).toBe(true);
+    rig.tap('touch', [9, 4, 1]);
+    expect(rig.tool.isMoving).toBe(false);
+  });
+
   it('a navigating finger\'s tap does not drop the part that follows the pen', () => {
     const rig = makeRig();
     rig.tool.enter();

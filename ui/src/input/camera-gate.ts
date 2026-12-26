@@ -25,11 +25,16 @@
  *   view. The press is handed on FROM WHERE THE POINTER IS BY THEN, not from
  *   where it landed: the library measures a drag from its press, and the
  *   view would otherwise jump by the slop as the drag began;
- * - a second finger hands both over at once, the first before the second: a
- *   pinch and a two-finger slide have no dead zone and start where the
- *   fingers are;
+ * - a second finger hands both over, the first before the second, as soon as
+ *   the two can no longer be a tap of both (`pairMayBeTap`): at once where
+ *   nobody listens for such a tap, else when either finger leaves its slop or
+ *   the tap's time is up. A two-finger tap never moves the view; a pinch and
+ *   a two-finger slide still have no dead zone, because the pair is handed on
+ *   from where it was when the second finger landed, and the view catches up
+ *   with the fingers;
  * - a press sent again by an owner that let its pointer go (`replayPress`)
- *   goes straight through: the owner has already decided it is the camera's;
+ *   goes straight through: the owner has already decided it is the camera's.
+ *   Only the pair that may be a tap is waited for here too;
  * - a pointer whose press was answered by a long press (`spendPointer`) is
  *   never handed on: holding still, then moving, turns nothing;
  * - a finger landing while a pen is in contact is the hand that holds the
@@ -74,6 +79,12 @@ export interface CameraGateOptions {
    * Called only while exactly one pointer is with the camera.
    */
   endCameraDrag?(): void;
+  /**
+   * Whether the two fingers that have landed may still turn out to be a tap
+   * of both, which is not the camera's (two-finger-tap.ts). While true they
+   * are held back; asked again at every event of theirs.
+   */
+  pairMayBeTap?(): boolean;
 }
 
 /** A finger's or a pen's press that the camera has not been told of yet. */
@@ -82,6 +93,10 @@ interface Withheld {
   kind: Exclude<PointerKind, 'mouse'>;
   downX: number;
   downY: number;
+  /**
+   * Where the camera is to take the pointer up from: where it is now, for one
+   * that is alone; where it was when the pair formed, for one of two.
+   */
   x: number;
   y: number;
   button: number;
@@ -133,9 +148,14 @@ export class CameraGate {
   private onPress = (event: Event): void => {
     const e = event as PointerEvent;
     if (isPressSentAgain(e)) {
-      // Its owner let the pointer go to the camera: nothing left to wait for.
+      // Its owner let the pointer go to the camera, for a second finger that
+      // has landed: nothing left to wait for, unless the two may be a tap.
       this.withheld.delete(e.pointerId);
-      this.handOn(e, pointerKindOf(e));
+      if (e.pointerType === 'touch' && this.pairMayBeTap()) {
+        this.withhold(e, 'touch');
+      } else {
+        this.handOn(e, pointerKindOf(e));
+      }
       return;
     }
     const kind = pointerKindOf(e);
@@ -144,6 +164,9 @@ export class CameraGate {
       return;
     }
     this.forgetStale(e, kind);
+    // Before the newcomer is looked at: a third finger, or a pen, may be what
+    // makes a pair still waiting the camera's.
+    this.settlePair();
     if (kind === 'touch') {
       if (penIsDown()) {
         return;
@@ -152,13 +175,18 @@ export class CameraGate {
         this.ignore(e.pointerId);
         return;
       }
-      if (this.touches() > 0) {
+      if (this.touches() > 0 && !this.pairMayBeTap()) {
         // The second finger: the gesture is the camera's now, all of it.
         this.releaseTouches();
         this.handOn(e, kind);
         return;
       }
     }
+    this.withhold(e, kind);
+  };
+
+  /** Hold a press back until it is known whose it is. */
+  private withhold(e: PointerEvent, kind: Withheld['kind']): void {
     this.withheld.set(e.pointerId, {
       pointerId: e.pointerId,
       kind,
@@ -170,7 +198,23 @@ export class CameraGate {
       buttons: e.buttons,
     });
     this.follow();
-  };
+  }
+
+  private pairMayBeTap(): boolean {
+    return this.options.pairMayBeTap?.() ?? false;
+  }
+
+  /** Two fingers held back together: a pair that may be, or may have been, a tap of both. */
+  private pairIsWithheld(): boolean {
+    return this.count(this.withheld, 'touch') > 1;
+  }
+
+  /** Hand a pair that was waiting to the camera, once it can no longer be a tap. */
+  private settlePair(): void {
+    if (this.pairIsWithheld() && !this.pairMayBeTap()) {
+      this.releaseTouches();
+    }
+  }
 
   /**
    * A pen has come into range or touched down. One finger alone on the
@@ -246,9 +290,16 @@ export class CameraGate {
     if (!held) {
       return;
     }
+    held.buttons = e.buttons;
+    if (held.kind === 'touch' && this.pairIsWithheld()) {
+      // Not from where the fingers are by now: what they have travelled is
+      // part of the pinch or the slide, and this very move brings it to the
+      // library.
+      this.settlePair();
+      return;
+    }
     held.x = e.clientX;
     held.y = e.clientY;
-    held.buttons = e.buttons;
     if (!exceedsTapSlop(held.x - held.downX, held.y - held.downY, held.kind)) {
       return;
     }
@@ -288,7 +339,7 @@ export class CameraGate {
     this.options.toCamera(press);
   }
 
-  /** The press of a held-back pointer as the camera is to see it: where the pointer is now. */
+  /** The press of a held-back pointer as the camera is to see it: where the camera takes the pointer up from. */
   private pressOf(held: Withheld): CameraPress {
     const init = {
       bubbles: true,

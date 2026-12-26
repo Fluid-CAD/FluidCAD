@@ -1837,21 +1837,37 @@ let breakpointActive = false;
  * against a broken buffer. A successful render — or the timeout — disarms.
  */
 let moveRevertGuard: { filePath: string; expiresAt: number } | null = null;
-const runEditorHistory = (action: 'undo' | 'redo') => {
+/** Steps the editor's history; resolves to whether there was a step to take. */
+const runEditorHistory = async (action: 'undo' | 'redo'): Promise<boolean> => {
   const editor = engineClient.editor;
   if (!editor || !currentSceneAbsPath) {
-    return;
+    return false;
   }
-  editor[action](currentSceneAbsPath).then((result) => {
-    if (!result.success) {
-      console.warn(`${action} failed:`, result.reason);
-    }
-  });
+  const result = await editor[action](currentSceneAbsPath);
+  if (!result.success) {
+    console.warn(`${action} failed:`, result.reason);
+  }
+  return result.success;
 };
 const historyToolbar = new HistoryToolbar(navbar, {
   onUndo: () => runEditorHistory('undo'),
   onRedo: () => runEditorHistory('redo'),
 }, { editorExpected: editorSurfaceEnabled });
+// A quick tap with two fingers on the canvas is a press of Undo, as it is in
+// drawing apps. No button goes down under the fingers to say so, so a notice
+// does, once the editor has answered that there was something to undo: short,
+// for a hand that taps several times in a row.
+const UNDO_NOTICE_MS = 1200;
+viewer.setTwoFingerTapHandler(() => {
+  if (!historyToolbar.isAvailable) {
+    return;
+  }
+  void runEditorHistory('undo').then((undone) => {
+    if (undone) {
+      showToast('Undo', UNDO_NOTICE_MS);
+    }
+  });
+});
 
 // The Part tool appends an empty part() statement — constructed right after
 // the history toolbar so its group registers (and therefore renders) between
@@ -2692,17 +2708,18 @@ async function enterSketchEdit(
 }
 
 // Transient toast for messages with no dialog to carry them — an edit the
-// server refused, a file that changed on disk under an unsaved buffer.
+// server refused, a file that changed on disk under an unsaved buffer, an
+// undo no button was pressed for.
 let editRefusalToast: HTMLDivElement | null = null;
 let editRefusalTimer: number | null = null;
 
-function showToast(message: string): void {
+function showToast(message: string, ms = 5000): void {
   if (!editRefusalToast) {
     editRefusalToast = document.createElement('div');
     // Below the constraint mini bar (top-[106px]) so refusals don't cover it,
     // and centered on the scene rather than the window — the panel rail and
     // the editor pane take real width off the left.
-    editRefusalToast.className = 'absolute top-[152px] left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] '
+    editRefusalToast.className = 'fluidcad-scene-message fluidcad-under-constraint-bar absolute left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] '
       + '-translate-x-1/2 z-[1003] max-w-[440px] '
       + 'bg-base-100 border border-base-300 text-base-content rounded-lg px-3 py-2 text-xs leading-snug shadow-md';
     container.appendChild(editRefusalToast);
@@ -2715,7 +2732,7 @@ function showToast(message: string): void {
   editRefusalTimer = window.setTimeout(() => {
     editRefusalTimer = null;
     editRefusalToast?.classList.add('hidden');
-  }, 5000);
+  }, ms);
 }
 
 function showEditRefusal(reason: string): void {

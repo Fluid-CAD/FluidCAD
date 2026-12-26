@@ -443,14 +443,14 @@ describe('expression input: focus', () => {
     const m = mountExpression();
     m.open();
     const select = vi.spyOn(m.field, 'select');
-    m.field.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId: 7 }));
-    m.field.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', pointerId: 7 }));
-    m.field.focus(); // the browser's own, from the tap
-    m.field.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(select).toHaveBeenCalledTimes(1);
-    // The next tap places the caret, as in any field.
     tap(m.field);
-    expect(select).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(m.field);
+    expect(m.field.hasAttribute('data-value-selected')).toBe(true);
+    // The next tap goes on behind the value.
+    tap(m.field);
+    expect(m.field.hasAttribute('data-value-selected')).toBe(false);
+    // Never the browser's selection: a finger would find the system's text menu on it.
+    expect(select).not.toHaveBeenCalled();
   });
 
   it('a mouse click in the field selects nothing it did not before', () => {
@@ -632,6 +632,25 @@ describe('expression input: placement', () => {
         }
       }
     }
+  });
+
+  it('leaves the bars at the top of the app alone, for as long as there is room under them', () => {
+    use('touch');
+    const m = mountExpression();
+    const topAt = (y: number) => {
+      m.input.hide();
+      m.open({ clientX: 500, clientY: y });
+      return box(m.el, 200, 40).top;
+    };
+    expect(topAt(130)).toBeGreaterThanOrEqual(104);
+    // A page with no bars has the whole scene for it.
+    m.el.parentElement!.style.setProperty('--fluidcad-chrome-top', '0px');
+    expect(topAt(130)).toBeLessThan(104);
+    m.el.parentElement!.style.removeProperty('--fluidcad-chrome-top');
+    // Nearly all of the window is under the device's keyboard.
+    setValueEntryBottomInset(768 - 140);
+    expect(topAt(130)).toBeLessThan(100);
+    setValueEntryBottomInset(0);
   });
 
   it('opens above the finger that placed a dimension, not centred under it', () => {
@@ -1038,6 +1057,8 @@ describe('coordinate pill', () => {
     tap(m.open, 'pen');
     // What Tab does: X has the focus, with the live value selected.
     expect(document.activeElement).toBe(m.x);
+    expect(m.x.hasAttribute('data-value-selected')).toBe(true);
+    expect(m.x.selectionStart).toBe(m.x.selectionEnd);
     expect(m.input.isFocused).toBe(true);
     expect(m.x.value).toBe('10');
     expect([shown(m.open), shown(m.confirm), shown(m.cancel)]).toEqual([false, true, true]);
@@ -1050,6 +1071,8 @@ describe('coordinate pill', () => {
     use('touch');
     const m = mountPill();
     tap(m.open);
+    // From before the first character: Android starts its keyboard afresh when this changes.
+    expect(m.x.getAttribute('enterkeyhint')).toBe('next');
     type(m.x, '100');
     expect(m.x.getAttribute('enterkeyhint')).toBe('next');
     tap(m.confirm);

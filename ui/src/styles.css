@@ -757,6 +757,61 @@ html.fluidcad-editor-animating {
   inset: var(--fluidcad-chrome-top, 104px) var(--fluidcad-scene-right, 0px) var(--fluidcad-scene-bottom, 0px) var(--fluidcad-scene-left, 0px);
 }
 
+/* The pen mode button stands left of the view sphere (PenModeToggle in
+   ui/settings-panel.ts), and the viewer is stamped `data-pen-button` for as
+   long as it does. What shares the top of the scene with it keeps clear of it
+   too then, and is laid out as if there were no such button otherwise. The
+   room it takes beside the sphere: the button, 32 px wide and 44 under the
+   comfortable density, and the 8 px between the two. The constraint bar takes
+   it off its own band (solved-constraint-toolbar.ts). */
+[data-pen-button] {
+  --fluidcad-pen-button-room: 40px;
+}
+
+[data-density="comfortable"] [data-pen-button] {
+  --fluidcad-pen-button-room: 52px;
+}
+
+/* A message over the top of the scene, centred on it by its own classes: the
+   build errors, the loading pill, a refusal, what a workspace asks to be
+   picked. Beside the button it stays there as far as it can: it gives way to
+   the left by what the widest it may be (`--fluidcad-message-width`) would
+   reach past 10 px short of the button, no further than the middle of what
+   is free, and is no wider than that. */
+[data-pen-button] .fluidcad-scene-message {
+  --fluidcad-message-start: calc(max(var(--fluidcad-scene-left, 0px), var(--fluidcad-panel-left, 0px)) + 8px);
+  --fluidcad-message-end: calc(100% - var(--fluidcad-scene-right, 0px) - 100px - var(--fluidcad-pen-button-room));
+  left: min(
+    50% + (var(--fluidcad-scene-left, 0px) - var(--fluidcad-scene-right, 0px)) / 2,
+    max(
+      (var(--fluidcad-message-start) + var(--fluidcad-message-end)) / 2,
+      var(--fluidcad-message-end) - var(--fluidcad-message-width, 440px) / 2
+    )
+  );
+  max-width: min(var(--fluidcad-message-width, 440px), var(--fluidcad-message-end) - var(--fluidcad-message-start));
+}
+
+/* What such a message hangs under in a sketch: the constraint bar, from 106 px
+   down. With the taller buttons the bar reaches past the 152 px that clear it
+   otherwise, more so on two rows, and says how tall it is
+   (`--fluidcad-constraint-bar-height`): 4 px under it then, as the dialogs. */
+.fluidcad-under-constraint-bar {
+  top: 152px;
+}
+
+[data-density="comfortable"] .fluidcad-under-constraint-bar {
+  top: max(152px, 110px + var(--fluidcad-constraint-bar-height, 0px));
+}
+
+/* The measure panel hangs over the scene's lower right corner and grows up
+   from there: with much to say, it ends under the button. */
+[data-pen-button] .fluidcad-measure-panel {
+  max-height: max(
+    8rem,
+    min(70dvh, 100% - var(--fluidcad-scene-bottom, 0px) - 64px - var(--fluidcad-chrome-top, 104px) - 80px)
+  );
+}
+
 /* Everything a finger or a pen does on the scene is the scene's: orbit, pan,
    pinch, a pick, a drag of a sketch point. The camera library says so itself
    with an inline `touch-action: none` on the canvas, but takes it away again
@@ -879,6 +934,21 @@ html.fluidcad-editor-animating {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+/* A value selected as a whole for the next key to replace, while a finger or
+   a pen is in use (ui/value-selection.ts): drawn here, since a selection of
+   the browser's own would bring the system's text menu over it. Its text on
+   the selection's colour and no caret, as a selection looks; and only in the
+   field that has the focus, as a selection shows. */
+input[data-value-selected]:focus {
+  caret-color: transparent;
+  background-image: linear-gradient(color-mix(in oklab, var(--color-primary) 45%, transparent) 0 0);
+  background-repeat: no-repeat;
+  background-origin: content-box;
+  background-clip: content-box;
+  background-position: 0 50%;
+  background-size: var(--value-text-width, 100%) 1.4em;
 }
 
 /* One-shot attention flash when a 3D pick highlights its creating feature's

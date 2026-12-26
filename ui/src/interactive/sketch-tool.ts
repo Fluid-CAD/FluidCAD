@@ -72,12 +72,15 @@ const MODIFIER_CHIPS: Record<ToolModifier, { label: string; hint: string }> = {
 
 /**
  * Where a tool's chip row sits: centered on the scene, one row above the
- * readout pill. The sketch's own chip has the same spot and is never up with
- * a drawing tool armed (see sketch-toolbar-service.ts).
+ * readout pill (the Move tool's chips use the same spot in an assembly).
+ *
+ * `tight:` (styles.css: the comfortable density, or a window under the
+ * desktop layout's width) raises the row as `max-lg:` does, and for the same
+ * reason: the status chips in the corner are larger there and reach the
+ * centre, so the pill below these chips goes up a row (ui/sketch-dof-status.ts)
+ * and everything stacked on it follows.
  */
 const TOOL_CHIPS_CLASS = 'left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 '
-  // `tight:`: raised with the pill under it (see SKETCH_CHIPS_CLASS in
-  // sketch-toolbar-service.ts).
   + 'bottom-[72px] max-lg:bottom-[116px] tight:bottom-[116px] z-[111]';
 
 /**

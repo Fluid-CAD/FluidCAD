@@ -261,11 +261,11 @@ export class ExpressionInput {
     this.input.value = opts.value;
     if (!keyboardless() || opts.intent === 'edit') {
       this.input.focus();
-      this.input.select();
+      this.keypad.selection.selectAll();
     } else if (document.activeElement === this.input) {
       // A re-target of a field the user is already in: it keeps the focus it
       // was given by a tap, and the numpad with it.
-      this.input.select();
+      this.keypad.selection.selectAll();
     }
     this.clearInlineError();
     this.updateParamAvailability();
@@ -403,7 +403,7 @@ export class ExpressionInput {
    */
   private selectValue(): void {
     if (!keyboardless() || document.activeElement === this.input) {
-      this.input.select();
+      this.keypad.selection.selectAll();
     }
   }
 
@@ -504,7 +504,7 @@ export class ExpressionInput {
     if ((e.key.length === 1 && e.key !== ' ') || e.key === 'Backspace' || e.key === 'Delete') {
       e.stopPropagation();
       this.input.focus();
-      this.input.select();
+      this.keypad.selection.selectForKey();
     }
   }
 
@@ -659,6 +659,7 @@ export class ExpressionInput {
   }
 
   private applyVariableName(name: string): void {
+    this.keypad.selection.release();
     this.input.value = applyVariableName(this.input.value, name);
   }
 

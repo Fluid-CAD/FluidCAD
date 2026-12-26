@@ -155,14 +155,16 @@ export class SolvedConstraintToolbar {
     // on the other. There it lives in the band between the two instead, from
     // the History column's edge (`--fluidcad-tree-clear`, 0px while the
     // column is hidden) to 10 px short of the view sphere (80 px wide, 10 px
-    // in from the scene's right edge), centred in that band and as wide as
-    // its buttons, and wraps to a second row where one does not fit: every
-    // button stays in sight, which a bar that scrolled would not give.
+    // in from the scene's right edge), or of the pen mode button beside it
+    // while there is one (`--fluidcad-pen-button-room`), centred in that band
+    // and as wide as its buttons, and wraps to a second row where one does
+    // not fit: every button stays in sight, which a bar that scrolled would
+    // not give.
     this.root.className = 'absolute top-[106px] left-[calc(50%+var(--fluidcad-editor-width,0px)/2)] -translate-x-1/2 z-[110] '
       + 'panel-bg border border-base-content/10 rounded-md shadow-sm '
       + 'px-1.5 py-1 flex items-center gap-0.5 hidden '
       + 'tight:left-[calc(var(--fluidcad-scene-left,0px)+var(--fluidcad-tree-clear,0px)+12px)] '
-      + 'tight:right-[calc(var(--fluidcad-scene-right,0px)+100px)] '
+      + 'tight:right-[calc(var(--fluidcad-scene-right,0px)+100px+var(--fluidcad-pen-button-room,0px))] '
       + 'tight:translate-x-0 tight:w-fit tight:mx-auto tight:flex-wrap tight:justify-center';
 
     for (const { id, label } of BUTTONS) {

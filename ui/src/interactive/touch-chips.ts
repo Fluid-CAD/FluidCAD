@@ -20,9 +20,18 @@ export type TouchChipSpec = {
   onPress(): void;
 };
 
-/** The chip row: a pill like the readouts over the scene. */
-const ROW_CLASS = 'absolute pointer-events-auto panel-bg border border-base-content/10 rounded-full '
-  + 'p-1 flex items-center gap-1 shadow-lg select-none hidden';
+const ROW_CLASS = 'absolute pointer-events-auto panel-bg border border-base-content/10 '
+  + 'flex items-center shadow-lg select-none hidden';
+/**
+ * Pills both, like the readouts over the scene. A tool's keys are a row inside
+ * one, with air around them. What belongs to one thing in the drawing is a
+ * popup beside it, filled by its chip, which is wide enough at the sides for a
+ * short word to be a pill still and no circle.
+ */
+const LOOKS = {
+  pill: { row: 'rounded-full p-1 gap-1', chip: 'rounded-full px-3 comfortable:px-4' },
+  popup: { row: 'rounded-full', chip: 'rounded-full border-0 px-4 comfortable:px-6' },
+};
 /**
  * 32 px and no less under the compact density, whatever its tokens make of
  * `btn-sm`: a chip is pressed by a finger. 44 px under the comfortable one,
@@ -31,8 +40,8 @@ const ROW_CLASS = 'absolute pointer-events-auto panel-bg border border-base-cont
  * (`--fluidcad-chip-row-grow` in styles.css). `touch-manipulation` keeps a
  * quick second tap a tap instead of the browser's double-tap gesture.
  */
-const CHIP_CLASS = 'btn btn-sm h-8 min-h-8 min-w-8 px-3 rounded-full font-medium touch-manipulation '
-  + 'comfortable:h-11 comfortable:min-h-11 comfortable:min-w-11 comfortable:px-4';
+const CHIP_CLASS = 'btn btn-sm h-8 min-h-8 min-w-8 font-medium touch-manipulation '
+  + 'comfortable:h-11 comfortable:min-h-11 comfortable:min-w-11';
 const CHIP_OFF = 'btn-ghost';
 const CHIP_ON = 'btn-primary';
 
@@ -60,9 +69,14 @@ export class TouchChips {
   /** Called when the row goes from hidden to shown, for the owner to place it. */
   onShow: (() => void) | null = null;
 
-  constructor(container: HTMLElement, specs: readonly TouchChipSpec[], options: { label: string; className?: string }) {
+  constructor(
+    container: HTMLElement,
+    specs: readonly TouchChipSpec[],
+    options: { label: string; className?: string; look?: keyof typeof LOOKS },
+  ) {
+    const look = LOOKS[options.look ?? 'pill'];
     this.element = document.createElement('div');
-    this.element.className = options.className ? `${ROW_CLASS} ${options.className}` : ROW_CLASS;
+    this.element.className = [ROW_CLASS, look.row, options.className].filter(Boolean).join(' ');
     this.element.setAttribute('role', 'toolbar');
     this.element.setAttribute('aria-label', options.label);
     this.element.dataset.ref = 'touch-chips';
@@ -70,7 +84,7 @@ export class TouchChips {
     for (const spec of specs) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = `${CHIP_CLASS} ${CHIP_OFF}`;
+      button.className = `${CHIP_CLASS} ${look.chip} ${CHIP_OFF}`;
       button.textContent = spec.label;
       button.title = spec.ariaLabel;
       button.setAttribute('aria-label', spec.ariaLabel);

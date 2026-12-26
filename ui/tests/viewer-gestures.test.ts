@@ -782,6 +782,22 @@ describe('presses that are someone else\'s', () => {
     expect(r.log).toEqual([]);
   });
 
+  it('the menu a browser asks for after a tap with two fingers is not opened, and one asked for after that is', () => {
+    const r = rig();
+    r.send('pointerdown', 'touch', 1, 100, 100);
+    r.send('pointerdown', 'touch', 2, 300, 100, { isPrimary: false });
+    r.send('pointerup', 'touch', 1, 100, 100);
+    r.send('pointerup', 'touch', 2, 300, 100, { isPrimary: false });
+    // Chromium's, where the platform has it: at the place of the first finger.
+    const native = r.send('contextmenu', 'touch', 1, 100, 100);
+    expect(r.log.filter(line => line.startsWith('menu'))).toEqual([]);
+    expect(native.defaultPrevented).toBe(true);
+
+    r.send('pointerdown', 'touch', 3, 100, 100);
+    r.send('contextmenu', 'touch', 3, 100, 100);
+    expect(r.log.filter(line => line.startsWith('menu'))).toEqual(['menu touch@100,100']);
+  });
+
   it('a second finger makes the gesture the camera\'s: neither lift is a tap', () => {
     const r = rig();
     r.send('pointerdown', 'touch', 1, 100, 100);

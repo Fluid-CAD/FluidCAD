@@ -12,6 +12,7 @@ import { isTabletMode } from '../src/ui/layout-class';
 import { MeasureStatusBar } from '../src/ui/measure/measure-status-bar';
 import { PointInput } from '../src/ui/point-input';
 import { CLICK_THROUGH, GLOBAL_PANEL_CLASS, RAIL_PANEL_CLASS, TREE_WIDTH_VARIABLE } from '../src/ui/rail-styles';
+import { PEN_BUTTON_ATTR } from '../src/ui/settings-panel';
 
 /**
  * The stylesheet's block for the tablet layout
@@ -191,10 +192,8 @@ describe('what is stacked over the scene\'s bottom edge', () => {
     expect(sourceOf('interactive/tools/polyline/mode-indicator.ts')).toContain('\'tight:bottom-[calc(164px+var(--fluidcad-chip-row-grow,0px))]\'');
   });
 
-  it('gives an armed tool\'s chips and the sketch\'s own the one spot, over the readout pill: they are never up together', () => {
-    const spot = '\'bottom-[72px] max-lg:bottom-[116px] tight:bottom-[116px] z-[111]\'';
-    expect(sourceOf('interactive/sketch-tool.ts')).toContain(spot);
-    expect(sourceOf('interactive/sketch-toolbar-service.ts')).toContain(spot);
+  it('gives an armed tool\'s chips the spot over the readout pill', () => {
+    expect(sourceOf('interactive/sketch-tool.ts')).toContain('\'bottom-[72px] max-lg:bottom-[116px] tight:bottom-[116px] z-[111]\'');
   });
 
   it('runs the docked tree\'s rows to the bottom, and above the status row only where the panel lies over the scene', () => {
@@ -357,12 +356,38 @@ describe('the sketch constraint bar', () => {
     const tight = classes.filter(name => name.startsWith('tight:'));
     expect(tight).toEqual(expect.arrayContaining(['tight:flex-wrap', 'tight:justify-center', 'tight:w-fit', 'tight:mx-auto', 'tight:translate-x-0']));
     expect(tight.some(name => name.includes('--fluidcad-tree-clear'))).toBe(true);
-    // The sphere is 80 px wide, 10 px in from the scene's edge, and nothing stands beside it.
-    expect(tight).toContain('tight:right-[calc(var(--fluidcad-scene-right,0px)+100px)]');
+    // The sphere is 80 px wide, 10 px in from the scene's edge, and the pen mode button stands beside it once a pen has been used.
+    expect(tight).toContain('tight:right-[calc(var(--fluidcad-scene-right,0px)+100px+var(--fluidcad-pen-button-room,0px))]');
     // Without the variant it is the bar it always was: centred, one row.
     const plain = classes.filter(name => !name.startsWith('tight:'));
     expect(plain).toEqual(expect.arrayContaining(['left-[calc(50%+var(--fluidcad-editor-width,0px)/2)]', '-translate-x-1/2', 'flex', 'items-center']));
     expect(plain).not.toContain('flex-wrap');
+  });
+});
+
+describe('what keeps clear of the pen mode button', () => {
+  const flat = code.replace(/\s+/g, ' ');
+
+  it('is laid out for it only while the viewer says it is there', () => {
+    // 32 px wide, 44 under the comfortable density, and 8 px from the sphere.
+    expect(flat).toContain(`[${PEN_BUTTON_ATTR}] { --fluidcad-pen-button-room: 40px; }`);
+    expect(flat).toContain(`[data-density="comfortable"] [${PEN_BUTTON_ATTR}] { --fluidcad-pen-button-room: 52px; }`);
+    // No rule for a message or the measure panel without the stamp.
+    const rules = flat.match(/[^{};]*\.fluidcad-(?:scene-message|measure-panel)[^{]*\{/g)!.map(one => one.trim());
+    expect(rules).toEqual([`[${PEN_BUTTON_ATTR}] .fluidcad-scene-message {`, `[${PEN_BUTTON_ATTR}] .fluidcad-measure-panel {`]);
+  });
+
+  it('is every message centred over the top of the scene', () => {
+    const others = files(SRC, ['.ts']).flatMap((path) => {
+      const source = readFileSync(path, 'utf8');
+      return (source.match(/'[^'\n]*\babsolute top-\[[^'\n]*'(?:\s*\+ '[^'\n]*')*/g) ?? [])
+        .filter(classes => classes.includes('-translate-x-1/2') && !classes.includes('fluidcad-scene-message'))
+        .map(() => path.slice(SRC.length + 1));
+    });
+    // The bar has a band of its own.
+    expect(others).toEqual(['interactive/solved-constraint-toolbar/solved-constraint-toolbar.ts']);
+    // The build errors' banner has its top from elsewhere: lower in a sketch.
+    expect(readFileSync(join(SRC, 'ui/error-banner.ts'), 'utf8')).toMatch(/fluidcad-scene-message \[--fluidcad-message-width:600px\][^']* max-w-\[600px\]'/);
   });
 });
 

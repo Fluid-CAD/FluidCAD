@@ -566,9 +566,8 @@ export class Viewer {
     new DialogViewOffset(this.ctx);
     this.settingsPanel = new SettingsPanel(container, client, (mode) => this.ctx.switchCamera(mode));
     this.settingsPanel.setFitHandler(() => this.fitViewToScene());
-    // Under that column's own circles, and beside a docked dialog when they
-    // step aside; shows itself at the first pen contact, and not before.
-    this.penModeToggle = new PenModeToggle(this.settingsPanel.stayingHost);
+    // Beside the view sphere; shows itself at the first pen contact, and not before.
+    this.penModeToggle = new PenModeToggle(container);
     this.gridScaleBar = new GridScaleBar(container, (key, value) => client.savePreference(key, value));
     this.modeManager.subscribeGridSpacing((spacing, visible) => this.gridScaleBar.update(spacing, visible));
     if (viewerSettings.current.cameraMode === 'perspective') {
@@ -739,6 +738,11 @@ export class Viewer {
     this.doubleClickHandler = fn;
   }
 
+  /** Notified of a quick tap with two fingers on the canvas, in every mode, whatever is under them; null for nobody. */
+  setTwoFingerTapHandler(fn: (() => void) | null): void {
+    this.ctx.twoFingerTap.onTap = fn;
+  }
+
   get settingsPanelHost(): HTMLElement {
     return this.settingsPanel.panelHost;
   }
@@ -870,6 +874,7 @@ export class Viewer {
   /** The orientation gizmo in the corner of the viewport. */
   setGizmoVisible(visible: boolean): void {
     this.ctx.setGizmoVisible(visible);
+    this.penModeToggle.setSphereVisible(visible);
   }
 
   /**

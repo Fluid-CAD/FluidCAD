@@ -249,6 +249,8 @@ export class SketchHoverSelectHandler {
   private selectedDatums = new Map<SketchDatumName, { overlay: Group | null }>();
   /** Solved-sketch constraint glyph pick targets (from the SketchMesh). */
   private badgeTargets: BadgeHitTarget[] = [];
+  /** The SketchMesh they are from; null for a sketch that has none. */
+  private badgeOwner: Object3D | null = null;
   /** entityId → the entity statement's edge shapeIds (badge hover tint). */
   private entityShapeIds = new Map<number, string[]>();
   /** Sketch-space click point per selected edge pick (see SolvedPick.at). */
@@ -1590,14 +1592,35 @@ export class SketchHoverSelectHandler {
 
   /** The active sketch's badge pick targets, stashed on its SketchMesh. */
   private collectBadgeTargets(sketchId: string): BadgeHitTarget[] {
-    let targets: BadgeHitTarget[] = [];
+    this.badgeOwner = null;
     this.ctx.scene.traverse((obj: Object3D) => {
       if (obj.userData.isSketchRoot && obj.userData.sketchObjectId === sketchId
         && Array.isArray(obj.userData.solvedBadgeTargets)) {
-        targets = obj.userData.solvedBadgeTargets as BadgeHitTarget[];
+        this.badgeOwner = obj;
       }
     });
-    return targets;
+    return SketchHoverSelectHandler.targetsOf(this.badgeOwner);
+  }
+
+  private static targetsOf(owner: Object3D | null): BadgeHitTarget[] {
+    return (owner?.userData.solvedBadgeTargets as BadgeHitTarget[] | undefined) ?? [];
+  }
+
+  /**
+   * The drawn label of the dimension `objId`, or null while it has none. Asked
+   * of the mesh itself, not of the targets held here: a live drag of the
+   * geometry makes new ones at every frame. And of the mesh in the scene: a
+   * change of theme, say, draws the sketch anew without a render.
+   */
+  dimensionLabel(objId: string): BadgeHitTarget | null {
+    let root = this.badgeOwner;
+    while (root?.parent) {
+      root = root.parent;
+    }
+    if (root !== this.ctx.scene) {
+      this.refreshBadgeTargets();
+    }
+    return SketchHoverSelectHandler.targetsOf(this.badgeOwner).find(target => target.objId === objId) ?? null;
   }
 
   /** Screen position of a badge's center: its anchor projected, plus the

@@ -391,7 +391,8 @@ export class WorkspaceHost {
     this.hint.dataset.ref = 'workspace-pick-hint';
     // Over the scene, above a full workspace's layer: it steps back while one is open.
     this.hint.dataset.sceneOverlay = '';
-    this.hint.className = 'absolute top-[calc(var(--fluidcad-chrome-top,104px)+12px)] z-[150] hidden -translate-x-1/2 '
+    this.hint.className = 'fluidcad-scene-message absolute top-[calc(var(--fluidcad-chrome-top,104px)+12px)] '
+      + 'left-[calc(50%+(var(--fluidcad-scene-left,0px)-var(--fluidcad-scene-right,0px))/2)] z-[150] hidden -translate-x-1/2 '
       + 'panel-bg border border-primary/40 rounded-full px-4 py-1.5 text-xs text-base-content/85 shadow pointer-events-none';
     env.container.appendChild(this.hint);
     this.bindSplitter();
@@ -1130,7 +1131,6 @@ export class WorkspaceHost {
     this.picking = picking;
     this.hint.textContent = request.hint;
     this.hint.classList.remove('hidden');
-    this.positionHint();
     window.addEventListener('keydown', this.onKey, true);
     this.env.onPickingChange?.();
     // Another workspace's pick ended by this one is told as Esc tells it: that workspace did not end it itself.
@@ -1356,7 +1356,6 @@ export class WorkspaceHost {
     }
     WorkspaceHost.seatMaximized(root, maximized);
     this.splitter.classList.toggle('hidden', maximized);
-    this.positionHint();
     // The scene's size changes with the variables; the workspace draws once it has its own.
     requestAnimationFrame(() => entry.instance.onResized?.());
   }
@@ -1485,12 +1484,6 @@ export class WorkspaceHost {
       }
     }
     return cover;
-  }
-
-  private positionHint(): void {
-    const containerRect = this.env.container.getBoundingClientRect();
-    const sceneRect = this.env.scene.getBoundingClientRect();
-    this.hint.style.left = `${sceneRect.left - containerRect.left + sceneRect.width / 2}px`;
   }
 
   private bindSplitter(): void {

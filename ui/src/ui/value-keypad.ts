@@ -1,7 +1,8 @@
-import { pointerKindOf } from '../input/pointer-kind';
+import { exceedsTapSlop, longPressMs } from '../input/pointer-kind';
 import {
   contactIsDown, createEntryButton, ENTRY_ICONS, FloatingEntryPlacement, keyboardless,
 } from './value-entry-touch';
+import { ValueSelection } from './value-selection';
 
 /**
  * The on-screen numpad of the floating value inputs (the size and dimension
@@ -13,6 +14,11 @@ import {
  * `inputmode="none"`, which keeps that keyboard down, and types from here.
  * The keyboard comes only when its key is pressed, for a parameter's name or
  * an expression.
+ *
+ * Until then the browser is kept from the field's touches as well: a tap
+ * would leave a caret handle on it, a tap on selected text and a long press
+ * the system's menu over the numpad. The field lets them through to its row,
+ * and {@link KeypadEntry} answers them there.
  *
  * Two pieces: {@link ValueKeypad} is the keys, {@link KeypadEntry} decides
  * when they show and holds the field's half of it.
@@ -81,15 +87,20 @@ function keepingSelection(input: HTMLInputElement, change: () => void): void {
 }
 
 /**
- * The keys, typing into `input`: over what is selected, else at the caret,
- * and announced by the field's own `input` event, so its owner cannot tell
- * them from a keyboard's. Created hidden.
+ * The keys, typing into `input`: over what is selected (`selection`, or a
+ * range of the browser's), else at the caret, and announced by the field's
+ * own `input` event, so its owner cannot tell them from a keyboard's. Created
+ * hidden.
  */
 export class ValueKeypad {
   readonly element: HTMLDivElement;
   private readonly buttons = new Map<KeypadKey, HTMLButtonElement>();
 
-  constructor(private readonly input: HTMLInputElement, private readonly onKeyboard: () => void) {
+  constructor(
+    private readonly input: HTMLInputElement,
+    private readonly selection: ValueSelection,
+    private readonly onKeyboard: () => void,
+  ) {
     this.element = document.createElement('div');
     this.element.className = 'grid grid-cols-4 gap-1 px-1.5 pb-1.5 pt-0.5 select-none touch-manipulation hidden';
     this.element.setAttribute('role', 'group');
@@ -110,6 +121,9 @@ export class ValueKeypad {
     this.element.addEventListener('mousedown', (e) => e.preventDefault());
     // A key held down asks for no menu.
     this.element.addEventListener('contextmenu', (e) => e.preventDefault());
+    // Chrome on Android gives a button that is held down the focus, whatever
+    // became of its `mousedown`.
+    this.element.addEventListener('focusin', () => keepingSelection(this.input, () => this.input.focus()));
   }
 
   setShown(shown: boolean): void {
@@ -176,8 +190,10 @@ export class ValueKeypad {
       // the field, where the caret was.
       keepingSelection(input, () => input.focus());
     }
-    const end = input.selectionEnd ?? input.value.length;
-    let start = input.selectionStart ?? end;
+    const all = this.selection.held;
+    const end = all ? input.value.length : input.selectionEnd ?? input.value.length;
+    let start = all ? 0 : input.selectionStart ?? end;
+    this.selection.release();
     if (key === 'backspace') {
       if (start === end) {
         start = Math.max(0, end - 1);
@@ -233,17 +249,23 @@ const NUMPAD_SURFACE = 'bg-base-100';
 
 /**
  * How long after a press on the field has ended its click may still come, ms.
- * The numpad opens at the click; without one (a long press selects a word and
- * clicks nothing) it opens after this. Not sooner: the numpad can move the
- * editor, and a click still on its way would land on a key.
+ * The numpad opens at the click; without one (a long press clicks nothing) it
+ * opens after this. Not sooner: the numpad can move the editor, and a click
+ * still on its way would land on a key.
  */
 const CLICK_GRACE_MS = 350;
 
+/** What a press on the field is made of, as the row hears it. */
+const FIELD_PRESS_EVENTS = [
+  'pointerdown', 'pointerup', 'pointercancel', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu',
+] as const;
+
 export type KeypadEntryParts = {
+  /** The field: directly in `row`, with nothing between the two. */
   input: HTMLInputElement;
   /** The box the row and the numpad under it share: what `placement` places. */
   panel: HTMLElement;
-  /** The field's row, which gets the button back to the numpad. */
+  /** The field's row, which gets the button back to the numpad, and the field's touches. */
   row: HTMLElement;
   placement: FloatingEntryPlacement;
   /** Whether the field holds something the user typed. */
@@ -260,56 +282,46 @@ export type KeypadEntryParts = {
  * and the field has no `inputmode`.
  */
 export class KeypadEntry {
+  /** The selection of the field's value: what the owner selects it with. */
+  readonly selection: ValueSelection;
   private readonly keypad: ValueKeypad;
   private readonly numpadBtn: HTMLButtonElement;
   private state: EntryState = 'waiting';
   private open = false;
   /** The field is being blurred and focused again, and has not been left. */
   private refocusing = false;
-  /** A finger or a pen pressed the field while it had neither the focus nor
-   * typed text: the click that follows selects the value, for the first key
-   * to replace it. */
-  private selectOnTap = false;
+  /** When a finger or a pen landed on the field, while it is down there or its click has not come yet. */
+  private pressedAt: number | null = null;
+  /** The touch that is down on the field, and where it landed. */
+  private touch: { id: number; x: number; y: number } | null = null;
   private clickGrace: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly parts: KeypadEntryParts) {
     const { input, panel, row } = parts;
-    this.keypad = new ValueKeypad(input, () => this.use('keyboard'));
+    this.selection = new ValueSelection(input, () => !this.coversField);
+    this.keypad = new ValueKeypad(input, this.selection, () => this.use('keyboard'));
     panel.appendChild(this.keypad.element);
     this.numpadBtn = createEntryButton('numpad', 'Back to the number pad', () => this.use('numpad'));
     row.appendChild(this.numpadBtn);
 
-    // A readout tapped to be edited opens like one shown to a keyboard: with
-    // its value selected, so the first key replaces it. The selection waits
-    // for the click, which is after the browser has put the caret where the
-    // tap landed. Only the tap that brings the focus does this — the next one
-    // places the caret, as in any field.
-    input.addEventListener('pointerdown', (e) => {
-      this.selectOnTap = pointerKindOf(e) !== 'mouse' && !parts.isTyping()
-        && document.activeElement !== input;
-    });
-    input.addEventListener('click', (e) => {
-      if (this.selectOnTap) {
-        this.selectOnTap = false;
-        this.selectTapped();
-      }
-      if (pointerKindOf(e) !== 'mouse') {
-        this.openNumpad();
-      }
-    });
-    // The press that ends in no click.
-    input.addEventListener('pointerup', () => this.awaitClick());
-    input.addEventListener('pointercancel', () => this.awaitClick());
-    input.addEventListener('focus', () => {
-      if (this.selectOnTap) {
-        this.awaitClick();
-      }
-    });
+    // On the way down, before the field's own listeners and before anything
+    // behind the editor.
+    for (const name of FIELD_PRESS_EVENTS) {
+      row.addEventListener(name, (e) => this.onRowEvent(e), true);
+    }
+    row.addEventListener('touchstart', (e) => this.onTouchStart(e), { capture: true, passive: false });
+    row.addEventListener('touchend', (e) => this.onTouchEnd(e), true);
+    row.addEventListener('touchcancel', () => this.forgetTap(), true);
     // Left with nothing typed, the input is a readout again, free to follow
     // the drawing: without the numpad, as the device's keyboard would go. A
     // blur that leaves the field the active element is the window's own.
-    input.addEventListener('blur', () => {
+    input.addEventListener('blur', (e) => {
+      // To a key that is held down, which gives it straight back.
+      if (e.relatedTarget instanceof Node && this.keypad.element.contains(e.relatedTarget)) {
+        return;
+      }
       if (!this.refocusing && this.state !== 'waiting' && !parts.isTyping() && document.activeElement !== input) {
+        this.selection.release();
         parts.placement.resize(() => this.enter('waiting'));
       }
     });
@@ -343,6 +355,7 @@ export class KeypadEntry {
   stop(): void {
     this.open = false;
     this.forgetTap();
+    this.selection.release();
     this.enter('waiting');
   }
 
@@ -353,11 +366,14 @@ export class KeypadEntry {
     const numpad = this.numpadShown;
     // From before the field has the focus: the tap that gives it would bring
     // the keyboard up.
-    if (touch && this.state !== 'keyboard') {
+    if (this.coversField) {
       input.setAttribute('inputmode', 'none');
+      input.setAttribute('virtualkeyboardpolicy', 'manual');
     } else {
       input.removeAttribute('inputmode');
+      input.removeAttribute('virtualkeyboardpolicy');
     }
+    input.classList.toggle('pointer-events-none', this.coversField);
     this.keypad.setShown(numpad);
     this.numpadBtn.classList.toggle('hidden', !(touch && this.open && this.state === 'keyboard'));
     for (const name of PANEL_WIDTH) {
@@ -380,18 +396,114 @@ export class KeypadEntry {
   }
 
   /**
-   * Select the value the tap landed on. Twice: Chromium drops a selection
-   * that was pressed on once the click has been handled, and a field that is
-   * used again can still have its last one (its text may be the same).
+   * Whether a finger's or a pen's presses on the field are answered here and
+   * never reach the browser's own handling of a text field. Not with the
+   * device's keyboard up: there a tap places the caret, and a long press
+   * selects text to be copied or pasted over.
    */
-  private selectTapped(): void {
+  private get coversField(): boolean {
+    return keyboardless() && this.state !== 'keyboard';
+  }
+
+  private onRowEvent(e: MouseEvent): void {
+    if (!this.coversField || !this.isOnField(e.target, e.clientX, e.clientY)) {
+      return;
+    }
+    switch (e.type) {
+      case 'pointerdown':
+        this.pressedAt = performance.now();
+        return;
+      case 'pointerup':
+        this.awaitClick();
+        return;
+      case 'pointercancel':
+        this.forgetTap();
+        return;
+      case 'mousedown':
+        // The row takes no focus, and a press on it would take the field's.
+      case 'contextmenu':
+        e.preventDefault();
+        break;
+      case 'click':
+        this.endPress();
+        break;
+    }
+    e.stopPropagation();
+  }
+
+  /**
+   * The browser makes nothing of a touch on the field: no click, and no long
+   * press, with which Chrome on Android takes the focus from the field
+   * before anybody hears of it, and the numpad with it. A pen that sends no
+   * touch events (on Windows) has its click instead, and so has a screen
+   * reader.
+   */
+  private onTouchStart(e: TouchEvent): void {
+    const [touch] = e.changedTouches;
+    if (!this.coversField || !this.isOnField(e.target, touch.clientX, touch.clientY)) {
+      return;
+    }
+    e.preventDefault();
+    this.touch = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
+  }
+
+  /** A touch that stayed where it landed is what its click would have been. */
+  private onTouchEnd(e: TouchEvent): void {
+    const start = this.touch;
+    const end = Array.from(e.changedTouches).find((touch) => touch.identifier === start?.id);
+    if (!start || !end) {
+      return;
+    }
+    if (this.coversField && !exceedsTapSlop(end.clientX - start.x, end.clientY - start.y)) {
+      this.endPress();
+    } else {
+      this.forgetTap();
+    }
+  }
+
+  /** The press was one on the field: a tap, however long, for a readout that waits for it. With the numpad open a long one does nothing. */
+  private endPress(): void {
+    const long = this.pressedAt !== null && performance.now() - this.pressedAt >= longPressMs();
+    this.forgetTap();
+    if (!long || this.state === 'waiting') {
+      this.tapField();
+    }
+  }
+
+  /** On the field: let through by it to the row, or a screen reader's click, which goes to the element itself. */
+  private isOnField(target: EventTarget | null, x: number, y: number): boolean {
+    const { input, row } = this.parts;
+    if (target === input) {
+      return true;
+    }
+    const box = input.getBoundingClientRect();
+    return target === row && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+  }
+
+  /**
+   * A tap on the field. The one that brings the focus opens it as it opens
+   * with a keyboard, its value selected for the first key to replace. One
+   * after that is the way out of a value half kept: it changes between
+   * replacing all of it and going on behind it.
+   */
+  private tapField(): void {
     const { input, isTyping } = this.parts;
-    input.select();
-    setTimeout(() => {
-      if (document.activeElement === input && !isTyping() && input.selectionStart === input.selectionEnd) {
-        input.select();
+    if (document.activeElement !== input) {
+      keepingSelection(input, () => input.focus());
+      if (!isTyping()) {
+        this.selection.selectAll();
       }
-    });
+    } else if (this.state !== 'numpad') {
+      // Typed into by a keyboard before it was ever tapped: that goes on.
+      if (!isTyping()) {
+        this.selection.selectAll();
+      }
+    } else if (this.selection.held) {
+      this.selection.continueAtEnd();
+    } else {
+      this.selection.selectAll();
+    }
+    this.openNumpad();
   }
 
   /** A tap on the field: the numpad, unless something is typing already. */
@@ -404,8 +516,23 @@ export class KeypadEntry {
 
   /** One of the two switches was pressed, inside whose click the field has to take the focus. */
   private use(state: 'numpad' | 'keyboard'): void {
+    const { input } = this.parts;
+    if (state === 'numpad' && input.selectionStart !== input.selectionEnd) {
+      // Text selected by a long press while the keyboard was up: the browser's
+      // selection, and its menu with it, ends with that keyboard.
+      if (input.selectionStart === 0 && input.selectionEnd === input.value.length) {
+        this.selection.selectAll();
+      } else {
+        this.selection.continueAtEnd();
+      }
+    }
     this.parts.placement.resize(() => this.enter(state));
     this.refocus();
+    if (state === 'numpad') {
+      // Chrome on Android keeps a keyboard that is up, whatever the mode says
+      // by now, until it is told: which a field of the manual policy may.
+      (navigator as { virtualKeyboard?: { hide(): void } }).virtualKeyboard?.hide();
+    }
   }
 
   /**
@@ -423,8 +550,9 @@ export class KeypadEntry {
     this.refocusing = false;
   }
 
+  /** The press on the field has ended: its click opens the numpad, or this does if none comes. */
   private awaitClick(): void {
-    if (this.state !== 'waiting' || !this.open || !keyboardless()) {
+    if (this.pressedAt === null || this.state !== 'waiting' || !this.open) {
       return;
     }
     if (this.clickGrace !== null) {
@@ -432,15 +560,16 @@ export class KeypadEntry {
     }
     this.clickGrace = setTimeout(() => {
       this.clickGrace = null;
-      // Still held: its end asks again.
-      if (document.activeElement === this.parts.input && !contactIsDown()) {
-        this.openNumpad();
+      // Pressed again: that one's end asks again.
+      if (this.pressedAt !== null && this.coversField && !contactIsDown()) {
+        this.tapField();
       }
     }, CLICK_GRACE_MS);
   }
 
   private forgetTap(): void {
-    this.selectOnTap = false;
+    this.pressedAt = null;
+    this.touch = null;
     if (this.clickGrace !== null) {
       clearTimeout(this.clickGrace);
       this.clickGrace = null;

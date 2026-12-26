@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OrthographicCamera, Raycaster, Scene, Vector2, Vector3 } from 'three';
+import { Group, OrthographicCamera, Raycaster, Scene, Vector2, Vector3 } from 'three';
 
 vi.mock('../src/api', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/api')>(),
@@ -17,7 +17,8 @@ import type { Viewer as ViewerType } from '../src/viewer';
 
 // "Look straight at the sketch" for hands with no N key under them: a circle
 // in the column under the view sphere, where a chip at the bottom of the
-// scene used to be. And that chip's row, which has one chip left.
+// scene used to be. And the other one of that row, "Edit", which is a
+// popup beside the picked dimension now.
 
 /**
  * The service brings most of the app with it, and the suite's files share one
@@ -31,10 +32,11 @@ async function load() {
   const { resetInputMode } = await import('../src/input/input-mode');
   const { SketchToolbarService } = await import('../src/interactive/sketch-toolbar-service');
   const { viewerSettings } = await import('../src/scene/viewer-settings');
+  const { runFrameHooks } = await import('../src/meshes/frame-hooks');
   const density = await import('../src/ui/density');
   const { NormalViewButton, PenModeToggle, SettingsPanel } = await import('../src/ui/settings-panel');
   const { Viewer } = await import('../src/viewer');
-  return { resetInputMode, SketchToolbarService, viewerSettings, density, NormalViewButton, PenModeToggle, SettingsPanel, Viewer };
+  return { resetInputMode, SketchToolbarService, viewerSettings, runFrameHooks, density, NormalViewButton, PenModeToggle, SettingsPanel, Viewer };
 }
 let app: Awaited<ReturnType<typeof load>>;
 
@@ -93,17 +95,18 @@ function settingsPanel(): { container: HTMLElement; panel: Panel } {
 
 describe('the Normal view button', () => {
   function mount() {
-    const { panel } = settingsPanel();
-    const pen = new app.PenModeToggle(panel.stayingHost);
+    const { container, panel } = settingsPanel();
+    const pen = new app.PenModeToggle(container);
     const onPress = vi.fn();
     const normal = new app.NormalViewButton(panel.stayingHost, onPress);
     cleanups.push(() => pen.dispose(), () => normal.dispose());
     return { panel, pen, normal, button: normal.element, onPress, shown: () => normal.element.style.display !== 'none' };
   }
 
-  it('stands under the pen mode button, among the circles that stay beside a docked dialog', () => {
+  it('is the one circle that stays beside a docked dialog: the pen mode button is not of the column', () => {
     const { panel, pen, button } = mount();
-    expect([...panel.stayingHost.children]).toEqual([pen.element, button]);
+    expect([...panel.stayingHost.children]).toEqual([button]);
+    expect(panel.panelHost.contains(pen.element)).toBe(false);
   });
 
   it('is an icon alone, and says in full what it does', () => {
@@ -126,13 +129,15 @@ describe('the Normal view button', () => {
 
   it('wears what the pen mode button wears unlit, and is never lit itself', () => {
     const { pen, normal, button } = mount();
+    /** But for its gap to the circle over it. */
+    const worn = () => [...button.classList].filter(name => name !== 'mt-2').join(' ');
     use('pen');
     normal.setNeeded(true);
     expect(pen.element.classList.contains('btn-primary')).toBe(true);
     pen.element.click();
-    expect(button.className).toBe(pen.element.className);
+    expect(worn()).toBe(pen.element.className);
     button.click();
-    expect(button.className).toBe(pen.element.className);
+    expect(worn()).toBe(pen.element.className);
     expect(button.hasAttribute('aria-pressed')).toBe(false);
   });
 
@@ -210,6 +215,10 @@ describe('a sketch being edited', () => {
     const { container, panel } = settingsPanel();
     const canvas = document.createElement('canvas');
     container.appendChild(canvas);
+    // jsdom lays nothing out: the scene is 400 x 400, and the whole container.
+    for (const el of [canvas, container]) {
+      el.getBoundingClientRect = () => new DOMRect(0, 0, 400, 400);
+    }
     const camera = new OrthographicCamera(-200, 200, 200, -200, 0.1, 1000);
     camera.position.set(0, 0, 100);
     camera.updateMatrixWorld();
@@ -225,11 +234,23 @@ describe('a sketch being edited', () => {
       subscribeCameraChange: () => () => {},
       createPickingRaycaster: () => new Raycaster(),
     };
+    /** The sketch as it is drawn: the dimension's label at the middle of the scene, as its mesh lists it. */
+    const draw = () => {
+      const label = {
+        objId: 'length-1', anchorWorld: new Vector3(), placement: { visible: true, dx: 0, dy: 0 },
+        halfWidthPx: 26, halfHeightPx: 9, roll: 0, materials: [],
+      };
+      const mesh = new Group();
+      Object.assign(mesh.userData, { isSketchRoot: true, sketchObjectId: 'sketch-1', solvedBadgeTargets: [label] });
+      ctx.scene.clear().add(mesh);
+      return label;
+    };
+    const label = draw();
     const rows = sketchRows();
     const viewer = Object.assign(Object.create(app.Viewer.prototype), {
       ctx, modeManager, settingsPanel: panel, sceneObjects: rows,
     }) as ViewerType;
-    const pen = new app.PenModeToggle(viewer.stayingCirclesHost);
+    const pen = new app.PenModeToggle(container);
     const service = new app.SketchToolbarService(
       container, viewer,
       { isPicking: false, isEditing: false, enter: vi.fn(), exit: vi.fn() } as any,
@@ -237,12 +258,22 @@ describe('a sketch being edited', () => {
     );
     cleanups.push(() => service.update([]), () => pen.dispose());
     const button = panel.stayingHost.querySelector<HTMLButtonElement>('[data-role="normal-view"]')!;
-    const row = container.querySelector<HTMLElement>('[data-ref="touch-chips"][aria-label="Sketch"]')!;
+    const popup = container.querySelector<HTMLElement>('[data-ref="touch-chips"][aria-label="Picked dimension"]')!;
+    const frame = () => app.runFrameHooks(ctx.renderer as any, camera);
     return {
-      container, panel, viewer, service, modeManager, rows, button, row, straightened,
+      container, panel, viewer, service, modeManager, rows, button, popup, label, draw, straightened,
       open: () => service.update(rows),
+      /** A render as the app takes it in: the viewer first. */
+      render: (next: SceneObjectRender[]) => {
+        (viewer as any).sceneObjects = next;
+        service.update(next);
+      },
       shown: () => button.style.display !== 'none',
-      rowShown: () => !row.classList.contains('hidden'),
+      /** As of the next frame, the one the popup is placed in. */
+      popupShown: () => {
+        frame();
+        return !popup.classList.contains('hidden');
+      },
       /** A tap on the dimension's label. */
       pickDimension: () => (service as any).activeHoverSelectHandler.onConstraintPick({
         objId: 'length-1', sourceLocation: rows[2].sourceLocation, clientX: 10, clientY: 10,
@@ -260,7 +291,7 @@ describe('a sketch being edited', () => {
     cleanups.push(() => vi.useRealTimers());
   });
 
-  it('has the button for a finger while it is open, with no pen seen the only circle there', () => {
+  it('has the button for a finger while it is open, the only circle there', () => {
     const { panel, service, open, button, shown } = mount();
     use('touch');
     expect(shown()).toBe(false);
@@ -273,17 +304,21 @@ describe('a sketch being edited', () => {
   });
 
   it('leaves the pen mode button where it is as Lock camera takes the button away and brings it back', () => {
-    const { panel, viewer, open, button, shown } = mount();
+    const { container, viewer, open, button, shown } = mount();
     use('pen');
     open();
-    const onScreen = () => [...panel.stayingHost.children].filter(el => (el as HTMLElement).style.display !== 'none');
-    const pen = panel.stayingHost.querySelector('[data-role="pen-mode"]')!;
-    expect(onScreen()).toEqual([pen, button]);
+    const pen = container.querySelector<HTMLElement>('[data-role="pen-mode"]')!;
+    const penPlace = () => [pen.style.display, pen.parentElement!.style.cssText, pen.parentElement!.className];
+    const before = penPlace();
+    expect(before[0]).toBe('');
+    // Nothing of the one's is laid out by the other's box.
+    expect(pen.parentElement!.contains(button)).toBe(false);
     viewer.setSketchCameraLockEnabled(true);
     expect(shown()).toBe(false);
-    expect(onScreen()).toEqual([pen]);
+    expect(penPlace()).toEqual(before);
     viewer.setSketchCameraLockEnabled(false);
-    expect(onScreen()).toEqual([pen, button]);
+    expect(shown()).toBe(true);
+    expect(penPlace()).toEqual(before);
   });
 
   it('is looked straight at by the button and by N alike', () => {
@@ -333,42 +368,106 @@ describe('a sketch being edited', () => {
     expect(shown()).toBe(false);
   });
 
-  it('has a row of chips only while a dimension is picked, with Edit value alone in it', () => {
-    const { service, open, row, rowShown, pickDimension } = mount();
+  it('has "Edit" beside the dimension only while one is picked', () => {
+    const { service, open, popup, popupShown, pickDimension } = mount();
     use('touch');
     open();
-    // No empty pill.
-    expect(rowShown()).toBe(false);
+    expect(popupShown()).toBe(false);
     pickDimension();
-    expect(rowShown()).toBe(true);
-    expect([...row.querySelectorAll<HTMLElement>('[data-chip]')].map(chip => chip.dataset.chip)).toEqual(['edit-value']);
-    expect(row.querySelector('[data-chip="edit-value"]')!.classList.contains('hidden')).toBe(false);
+    expect(popupShown()).toBe(true);
+    expect([...popup.querySelectorAll<HTMLElement>('[data-chip]')].map(chip => chip.dataset.chip)).toEqual(['edit-value']);
+    expect(popup.querySelector('[data-chip="edit-value"]')!.classList.contains('hidden')).toBe(false);
+    expect(popup.textContent!.trim()).toBe('Edit');
     // The pick goes with the next one, of geometry or of nothing.
     (service as any).activeHoverSelectHandler.onSelectionChange();
-    expect(rowShown()).toBe(false);
+    expect(popupShown()).toBe(false);
     // And a mouse double-clicks the label.
     pickDimension();
     use('mouse');
-    expect(rowShown()).toBe(false);
+    expect(popupShown()).toBe(false);
   });
 
-  it('never has that row up beside an armed tool\'s chips, which have the same spot', () => {
-    const { container, service, open, row, rowShown, pickDimension, arm } = mount();
+  it('never has it up beside an armed tool, whose chips are the only ones then', () => {
+    const { container, service, open, popup, popupShown, pickDimension, arm } = mount();
     use('touch');
     open();
-    const rowsUp = () => [...container.querySelectorAll('[data-ref="touch-chips"]')].filter(el => !el.classList.contains('hidden'));
+    const chipsUp = () => [...container.querySelectorAll('[data-ref="touch-chips"]')].filter(el => !el.classList.contains('hidden'));
     pickDimension();
-    expect(rowsUp()).toEqual([row]);
+    expect(popupShown()).toBe(true);
+    expect(chipsUp()).toEqual([popup]);
     arm('line');
     expect(service.hasActiveDrawingTool).toBe(true);
-    expect(rowShown()).toBe(false);
-    expect(rowsUp()).toHaveLength(1);
+    expect(popupShown()).toBe(false);
+    expect(chipsUp()).toHaveLength(1);
     // Even where the picking came back under a tool that kept itself armed.
     (service as any).activateDragHandler();
     pickDimension();
-    expect(rowShown()).toBe(false);
-    expect(rowsUp()).toHaveLength(1);
+    expect(popupShown()).toBe(false);
+    expect(chipsUp()).toHaveLength(1);
     arm(null);
-    expect(rowsUp()).toEqual([]);
+    expect(popupShown()).toBe(false);
+    expect(chipsUp()).toEqual([]);
+  });
+
+  it('opens the value at the label, and has the popup back once that is closed', () => {
+    const { service, open, popup, popupShown, pickDimension } = mount();
+    const editor = (service as any).solvedDimensionEditor;
+    const show = vi.spyOn(editor, 'show').mockImplementation(() => {});
+    let typing = false;
+    vi.spyOn(editor, 'isVisible', 'get').mockImplementation(() => typing);
+    use('touch');
+    open();
+    pickDimension();
+    expect(popupShown()).toBe(true);
+    popup.querySelector<HTMLElement>('[data-chip="edit-value"]')!.click();
+    // Not where the finger landed: (10, 10).
+    expect(show).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'distance' }), 200, 200);
+    typing = true;
+    expect(popupShown()).toBe(false);
+    typing = false;
+    expect(popupShown()).toBe(true);
+  });
+
+  it('steps aside while a drag moves the label or the geometry', () => {
+    const { service, open, popupShown, pickDimension } = mount();
+    use('touch');
+    open();
+    pickDimension();
+    const dragging = vi.spyOn((service as any).activeLabelDragHandler, 'isDragging', 'get').mockReturnValue(true);
+    expect(popupShown()).toBe(false);
+    dragging.mockReturnValue(false);
+    expect(popupShown()).toBe(true);
+    vi.spyOn((service as any).activeSolvedDragHandler, 'isResizing', 'get').mockReturnValue(true);
+    expect(popupShown()).toBe(false);
+  });
+
+  it('follows the label of a sketch that is drawn anew without a render, as for another theme', () => {
+    const { open, draw, popup, popupShown, pickDimension } = mount();
+    use('touch');
+    open();
+    pickDimension();
+    expect(popupShown()).toBe(true);
+    const before = parseFloat(popup.style.top);
+    draw().placement.dy = 50;
+    expect(popupShown()).toBe(true);
+    expect(parseFloat(popup.style.top)).toBe(before + 50);
+  });
+
+  it('keeps to the dimension through a render that renames and moves its statement, and lets go of one that is gone', () => {
+    const { render, open, rows, label, popupShown, pickDimension } = mount();
+    use('touch');
+    open();
+    pickDimension();
+    expect(popupShown()).toBe(true);
+    // The typed value became a parameter: a line more above, and the value of the dimension is another.
+    const length = structuredClone(rows[2]) as any;
+    length.id = 'length-2';
+    length.sourceLocation.line += 1;
+    length.object.value = length.object.spec.value = 45;
+    label.objId = 'length-2';
+    render([rows[0], rows[1], length]);
+    expect(popupShown()).toBe(true);
+    render([rows[0], rows[1]]);
+    expect(popupShown()).toBe(false);
   });
 });

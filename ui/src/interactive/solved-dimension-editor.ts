@@ -40,6 +40,9 @@ const DIM_LABELS: Record<string, string> = {
 };
 
 export class SolvedDimensionEditor {
+  /** Fires when the value input opens, and when it closes, whatever closed it. */
+  onVisibilityChange?: () => void;
+
   private expressionInput: ExpressionInput;
   private cachedVariables: VariableInfo[] = [];
   private boundOutsidePointerDown: (e: PointerEvent) => void;
@@ -143,7 +146,9 @@ export class SolvedDimensionEditor {
         );
         this.hide();
       },
+      onHide: () => this.onVisibilityChange?.(),
     });
+    this.onVisibilityChange?.();
     document.addEventListener('pointerdown', this.boundOutsidePointerDown, { capture: true });
 
     // Upgrade the numeric opening value to the source expression once the

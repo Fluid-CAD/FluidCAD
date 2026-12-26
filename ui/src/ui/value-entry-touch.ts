@@ -476,6 +476,12 @@ export function watchVisibleBounds(fn: () => void): () => void {
 const MOUSE_OFFSET_X = 16;
 const MOUSE_OFFSET_Y = -36;
 
+/** How far down the bars at the top of the app reach over `el`'s container, px: `--fluidcad-chrome-top`, as the stylesheets read it. */
+function chromeTop(el: HTMLElement): number {
+  const top = parseFloat(getComputedStyle(el).getPropertyValue('--fluidcad-chrome-top'));
+  return Number.isFinite(top) ? top : 104;
+}
+
 /**
  * Where a floating value editor sits. `el` is the editor, `position:
  * absolute` in its container; `box` is the part that is placed: the field's
@@ -492,6 +498,19 @@ export class FloatingEntryPlacement {
   private held: Placed | null = null;
 
   constructor(private readonly el: HTMLElement, private readonly box: HTMLElement) {}
+
+  /**
+   * Where a finger or a pen may have the editor: what can be seen of the
+   * container (`rect`), under the app's own bars, whose buttons it would
+   * otherwise lie on. Over them only where nothing else is left for what is
+   * `height` px tall, the editor with what hangs from it: a low window with
+   * the device's keyboard up.
+   */
+  private boundsIn(rect: DOMRect, height = this.box.offsetHeight): Box {
+    const bounds = visibleBounds(rect);
+    const under = Math.max(bounds.top, rect.top + chromeTop(this.el));
+    return bounds.bottom - under >= height + 2 * EDGE_MARGIN ? { ...bounds, top: under } : bounds;
+  }
 
   /**
    * Place the editor for the point (`clientX`, `clientY`).
@@ -527,7 +546,7 @@ export class FloatingEntryPlacement {
       y: clientY,
       width: this.box.offsetWidth,
       height: this.box.offsetHeight,
-      bounds: visibleBounds(rect),
+      bounds: this.boundsIn(rect),
       kind,
       // An editor that opens now also keeps off the spot just tapped: its
       // owner may anchor it elsewhere (a dimension's label, a gizmo), and
@@ -561,7 +580,7 @@ export class FloatingEntryPlacement {
     const rect = this.el.parentElement!.getBoundingClientRect();
     const width = this.box.offsetWidth;
     const height = this.box.offsetHeight;
-    const bounds = visibleBounds(rect);
+    const bounds = this.boundsIn(rect);
     const left = this.held.left + rect.left;
     const top = this.held.top + rect.top;
     for (const candidate of [top, top + before - height]) {
@@ -585,7 +604,7 @@ export class FloatingEntryPlacement {
       return false;
     }
     const rect = this.el.parentElement!.getBoundingClientRect();
-    const bounds = visibleBounds(rect);
+    const bounds = this.boundsIn(rect, this.box.offsetHeight + height);
     const top = this.held.top + rect.top;
     const below = bounds.bottom - EDGE_MARGIN - (top + this.box.offsetHeight);
     return height > below && top - bounds.top - EDGE_MARGIN > below;
@@ -600,12 +619,13 @@ export class FloatingEntryPlacement {
       return;
     }
     const rect = this.el.parentElement!.getBoundingClientRect();
+    const height = Math.max(this.box.offsetHeight, this.el.offsetHeight);
     this.hold(clampIntoBounds(
       this.held.left + rect.left,
       this.held.top + rect.top,
       Math.max(this.box.offsetWidth, this.el.offsetWidth),
-      Math.max(this.box.offsetHeight, this.el.offsetHeight),
-      visibleBounds(rect),
+      height,
+      this.boundsIn(rect, height),
     ), rect);
   }
 

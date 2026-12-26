@@ -7,6 +7,7 @@ import { sceneUnit } from '../units/scene-unit';
 import { viewerSettings } from '../scene/viewer-settings';
 import { bottomRightRow, BOTTOM_RIGHT_ORDER } from './bottom-right-row';
 import { HIT_AREA_FROM_24 } from './density-styles';
+import { ValueSelection } from './value-selection';
 
 /** How long the field flashes red after a value it cannot use. */
 const INVALID_FLASH_MS = 600;
@@ -32,6 +33,7 @@ export class GridScaleBar {
   private valueBtn: HTMLButtonElement;
   private unitEl: HTMLSpanElement;
   private inputEl: HTMLInputElement;
+  private selection: ValueSelection;
   private lockBtn: HTMLButtonElement;
   private spacing: GridSpacing | null = null;
   private editing = false;
@@ -79,6 +81,7 @@ export class GridScaleBar {
       'border border-base-content/20 outline-none focus:border-primary/60 hidden';
     this.inputEl.dataset.ref = 'grid-scale-input';
     this.inputEl.setAttribute('aria-label', 'Grid spacing');
+    this.selection = new ValueSelection(this.inputEl);
     this.inputEl.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -183,11 +186,12 @@ export class GridScaleBar {
     this.valueBtn.classList.add('hidden');
     this.inputEl.classList.remove('hidden');
     this.inputEl.focus();
-    this.inputEl.select();
+    this.selection.selectAll();
   }
 
   private endEdit(): void {
     this.editing = false;
+    this.selection.release();
     this.inputEl.classList.add('hidden');
     this.inputEl.classList.remove('ring-2', 'ring-error');
     this.valueBtn.classList.remove('hidden');
@@ -210,7 +214,7 @@ export class GridScaleBar {
     if (pitch === null) {
       this.flashInvalid();
       if (keepOpenOnError) {
-        this.inputEl.select();
+        this.selection.selectAll();
         return;
       }
       this.cancelEdit();

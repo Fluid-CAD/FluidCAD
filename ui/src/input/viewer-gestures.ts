@@ -136,6 +136,8 @@ export class ViewerGestures {
   /** The long press last answered with a menu, for the `contextmenu` the browser may still send for it. */
   private menuFrom: { x: number; y: number; liftedAt: number | null } | null = null;
   private swallowClick: (() => void) | null = null;
+  /** A second finger has landed since the last press of the viewer's own. */
+  private severalFingers = false;
   /** The buttons the pointer last reported with one down, to tell a button going down from one staying down. */
   private buttonsDown = 0;
 
@@ -192,15 +194,21 @@ export class ViewerGestures {
       const held = this.gesture;
       if (held && held.pointerId !== e.pointerId && held.kind === 'touch') {
         // A second finger: the two are the camera's, and the first is no tap.
+        this.severalFingers = true;
         this.endGesture();
         return;
       }
       // A finger landing beside one that is down elsewhere, or under a pen
       // in contact: the camera's, or the hand that holds the pen.
-      if (isSecondaryTouch(e) || penIsDown()) {
+      if (isSecondaryTouch(e)) {
+        this.severalFingers = true;
+        return;
+      }
+      if (penIsDown()) {
         return;
       }
     }
+    this.severalFingers = false;
     this.swallowClick?.();
     this.pressX = e.clientX;
     this.pressY = e.clientY;
@@ -450,7 +458,9 @@ export class ViewerGestures {
       return;
     }
     const kind = pointerKindOf(e);
-    if (kind === 'touch' && fingersOnlyNavigate()) {
+    // Chromium asks for the menu after a tap with two fingers as well, at the
+    // place of the first.
+    if (kind === 'touch' && (fingersOnlyNavigate() || this.severalFingers)) {
       e.preventDefault();
       return;
     }

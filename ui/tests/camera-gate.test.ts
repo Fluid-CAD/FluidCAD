@@ -48,13 +48,17 @@ function canvasElement(): HTMLElement {
   return canvas;
 }
 
-/** A gate in front of a stand-in for the camera, which writes down what it is handed. */
-function rig() {
+/**
+ * A gate in front of a stand-in for the camera, which writes down what it is
+ * handed. `pair` answers for whoever knows whether two fingers may be a tap.
+ */
+function rig(pair: { mayBeTap: boolean } = { mayBeTap: false }) {
   const canvas = canvasElement();
   const handed: string[] = [];
   const events: CameraPress[] = [];
   const gate = new CameraGate({
     element: canvas,
+    pairMayBeTap: () => pair.mayBeTap,
     toCamera: (press) => {
       events.push(press);
       handed.push(`${press.pointerType}#${press.pointerId}@${press.clientX},${press.clientY}`);
@@ -221,6 +225,91 @@ describe('two fingers', () => {
   });
 });
 
+describe('two fingers that may be a tap of both', () => {
+  const second = { isPrimary: false };
+
+  it('never reach the camera when a tap is what they were', () => {
+    const pair = { mayBeTap: false };
+    const r = rig(pair);
+    r.send('pointerdown', 'touch', 1, 100, 100);
+    pair.mayBeTap = true;
+    r.send('pointerdown', 'touch', 2, 300, 100, second);
+    r.send('pointermove', 'touch', 1, 104, 103);
+    r.send('pointermove', 'touch', 2, 296, 98, second);
+    r.send('pointerup', 'touch', 1, 104, 103);
+    r.send('pointermove', 'touch', 2, 297, 98, second);
+    r.send('pointerup', 'touch', 2, 297, 98, second);
+    pair.mayBeTap = false;
+    expect(r.handed).toEqual([]);
+    // Nothing of them is left on the books.
+    r.send('pointerdown', 'touch', 3, 100, 100);
+    r.send('pointermove', 'touch', 3, 120, 100);
+    expect(r.handed).toEqual(['touch#3@120,100']);
+  });
+
+  it('are handed over as soon as they cannot be one, from where they were when the second landed', () => {
+    const pair = { mayBeTap: false };
+    const r = rig(pair);
+    r.send('pointerdown', 'touch', 1, 100, 100);
+    r.send('pointermove', 'touch', 1, 103, 101);
+    pair.mayBeTap = true;
+    r.send('pointerdown', 'touch', 2, 300, 100, second);
+    r.send('pointermove', 'touch', 1, 99, 101);
+    r.send('pointermove', 'touch', 2, 304, 100, second);
+    expect(r.handed).toEqual([]);
+    pair.mayBeTap = false;
+    r.send('pointermove', 'touch', 1, 90, 101);
+    expect(r.handed).toEqual(['touch#1@103,101', 'touch#2@300,100']);
+    r.send('pointermove', 'touch', 2, 320, 100, second);
+    expect(r.handed).toHaveLength(2);
+  });
+
+  it('are waited for when a drag had the first finger and sent it again', () => {
+    const pair = { mayBeTap: true };
+    const r = rig(pair);
+    replayPress(r.canvas, { pointerId: 1, pointerType: 'touch', clientX: 120, clientY: 100 });
+    r.send('pointerdown', 'touch', 2, 300, 100, second);
+    expect(r.handed).toEqual([]);
+    pair.mayBeTap = false;
+    r.send('pointermove', 'touch', 2, 320, 100, second);
+    expect(r.handed).toEqual(['touch#1@120,100', 'touch#2@300,100']);
+  });
+
+  it('go to the camera with a third finger, and before a pen that lands beside them', () => {
+    const pair = { mayBeTap: false };
+    for (const [kind, handed] of [
+      ['touch', ['touch#1@100,100', 'touch#2@300,100', 'touch#5@400,400']],
+      // The camera cannot mix a pen with fingers: they were first.
+      ['pen', ['touch#1@100,100', 'touch#2@300,100']],
+    ] as const) {
+      const r = rig(pair);
+      r.send('pointerdown', 'touch', 1, 100, 100);
+      pair.mayBeTap = true;
+      r.send('pointerdown', 'touch', 2, 300, 100, second);
+      pair.mayBeTap = false;
+      r.send('pointerdown', kind, 5, 400, 400, { isPrimary: kind === 'pen' });
+      r.send('pointermove', kind, 5, 460, 400, { isPrimary: kind === 'pen' });
+      expect(r.handed).toEqual(handed);
+      r.send('pointerup', kind, 5, 460, 400);
+      r.gate.dispose();
+    }
+  });
+
+  it('of which one has lifted leave a single finger: it waits for its slop and turns the view from where it is', () => {
+    const pair = { mayBeTap: false };
+    const r = rig(pair);
+    r.send('pointerdown', 'touch', 1, 100, 100);
+    pair.mayBeTap = true;
+    r.send('pointerdown', 'touch', 2, 300, 100, second);
+    r.send('pointerup', 'touch', 1, 100, 100);
+    r.send('pointermove', 'touch', 2, 305, 100, second);
+    expect(r.handed).toEqual([]);
+    pair.mayBeTap = false;
+    r.send('pointermove', 'touch', 2, 320, 100, second);
+    expect(r.handed).toEqual(['touch#2@320,100']);
+  });
+});
+
 describe('a pointer spent on a long press', () => {
   it('is never handed on, however far it moves afterwards', () => {
     const r = rig();
@@ -313,14 +402,19 @@ function eyeOf(cc: CameraControls): Vector3 {
   return cc.getPosition(new Vector3());
 }
 
-function realRig() {
+function realRig(pair: { mayBeTap: boolean } = { mayBeTap: false }) {
   const canvas = canvasElement();
   const camera = new OrthographicCamera(-W / 20, W / 20, H / 20, -H / 20, 0.1, 1000);
   const cc = new CameraControls(camera);
   const press = connectBehindGate(cc, canvas);
   cc.setLookAt(40, -40, 30, 0, 0, 0, false);
   cc.update(0);
-  const gate = new CameraGate({ element: canvas, toCamera: (p) => press(p as PointerEvent), endCameraDrag: () => cc.cancel() });
+  const gate = new CameraGate({
+    element: canvas,
+    toCamera: (p) => press(p as PointerEvent),
+    endCameraDrag: () => cc.cancel(),
+    pairMayBeTap: () => pair.mayBeTap,
+  });
   const send = (type: string, kind: PointerKind, id: number, x: number, y: number, init: Init = {}) => {
     const e = pointer(type, kind, id, x, y, init);
     // Presses land on the canvas; the library follows moves and lifts on the document.
@@ -663,6 +757,56 @@ describe('the gate in front of camera-controls', () => {
     r.send('pointermove', 'touch', 1, 299, 300);
     r.settle();
     expect(r.cc.camera.zoom).toBeGreaterThan(zoom);
+    r.cc.dispose();
+  });
+});
+
+describe('a pair held back until it cannot be a tap, on the real library', () => {
+  it('ends as far slid and as far zoomed as one that was never held back', () => {
+    const slideOf = (held: boolean): number[] => {
+      const pair = { mayBeTap: held };
+      const r = realRig(pair);
+      r.cc.touches.two = CameraControls.ACTION.TOUCH_ZOOM_TRUCK;
+      r.send('pointerdown', 'touch', 1, 300, 300);
+      r.send('pointerdown', 'touch', 2, 500, 300, { isPrimary: false });
+      r.send('pointermove', 'touch', 1, 306, 304);
+      r.send('pointermove', 'touch', 2, 507, 303, { isPrimary: false });
+      pair.mayBeTap = false;
+      r.send('pointermove', 'touch', 1, 320, 310);
+      r.send('pointermove', 'touch', 2, 540, 306, { isPrimary: false });
+      r.send('pointermove', 'touch', 1, 360, 330);
+      r.send('pointermove', 'touch', 2, 600, 320, { isPrimary: false });
+      r.send('pointerup', 'touch', 1, 360, 330);
+      r.send('pointerup', 'touch', 2, 600, 320, { isPrimary: false });
+      r.settle();
+      const target = r.cc.getTarget(new Vector3());
+      const zoom = r.cc.camera.zoom;
+      r.gate.dispose();
+      r.cc.dispose();
+      return [...target.toArray(), zoom];
+    };
+    const held = slideOf(true);
+    const free = slideOf(false);
+    expect(free[3]).not.toBe(1);
+    // Zoom and slide are taken in turns along the way, so not to the last
+    // digit: within a pixel, 0.1 of the scene here.
+    held.forEach((value, i) => expect(Math.abs(value - free[i])).toBeLessThan(0.1));
+  });
+
+  it('leaves the camera exactly where it was when it is a tap, however the fingers drift inside their slop', () => {
+    const r = realRig({ mayBeTap: true });
+    const before = [...eyeOf(r.cc).toArray(), r.cc.camera.zoom];
+    let begun = 0;
+    r.cc.addEventListener('controlstart', () => { begun += 1; });
+    r.send('pointerdown', 'touch', 1, 300, 300);
+    r.send('pointerdown', 'touch', 2, 500, 300, { isPrimary: false });
+    r.send('pointermove', 'touch', 1, 306, 304);
+    r.send('pointermove', 'touch', 2, 494, 296, { isPrimary: false });
+    r.send('pointerup', 'touch', 2, 494, 296, { isPrimary: false });
+    r.send('pointerup', 'touch', 1, 306, 304);
+    r.settle();
+    expect([...eyeOf(r.cc).toArray(), r.cc.camera.zoom]).toEqual(before);
+    expect(begun).toBe(0);
     r.cc.dispose();
   });
 });

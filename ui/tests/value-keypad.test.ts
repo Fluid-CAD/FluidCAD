@@ -65,10 +65,49 @@ function key(target: EventTarget, name: string): void {
   target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
 }
 
-/** A character of a keyboard, over the selection. */
+/** What a keyboard types, over the browser's selection, or at its caret. */
 function typeText(field: HTMLInputElement, text: string): void {
+  field.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertText', data: text }));
   field.setRangeText(text, field.selectionStart!, field.selectionEnd!, 'end');
-  field.dispatchEvent(new Event('input', { bubbles: true }));
+  field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+}
+
+/**
+ * Whether the value is selected for the next key to replace, as it is for a
+ * finger and a pen: said and drawn by the app. The browser is left with a
+ * caret behind the value: a selection of its own would bring the system's
+ * text menu.
+ */
+function selectedByHand(field: HTMLInputElement): boolean {
+  if (!field.hasAttribute('data-value-selected')) {
+    return false;
+  }
+  const end = field.value.length;
+  expect([field.selectionStart, field.selectionEnd]).toEqual([end, end]);
+  return true;
+}
+
+/** A touch on the field as Chrome on Android reports it: on the row, which the field lets it through to. */
+function touchField(field: HTMLInputElement, options: { held?: number; to?: [number, number] } = {}): { prevented: boolean } {
+  const row = field.parentElement!;
+  field.getBoundingClientRect = () => ({ left: 100, top: 100, right: 200, bottom: 144, x: 100, y: 100, width: 100, height: 44, toJSON: () => ({}) });
+  const send = (type: string, [clientX, clientY]: [number, number]) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(event, { changedTouches: [{ identifier: 3, clientX, clientY }] });
+    row.dispatchEvent(event);
+    return event;
+  };
+  const pointer = (type: string) => row.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, pointerType: 'touch', pointerId: 7, isPrimary: true, clientX: 150, clientY: 120,
+  }));
+  pointer('pointerdown');
+  const start = send('touchstart', [150, 120]);
+  if (options.held) {
+    vi.advanceTimersByTime(options.held);
+  }
+  pointer('pointerup');
+  send('touchend', options.to ?? [150, 120]);
+  return { prevented: start.defaultPrevented };
 }
 
 const hidden = (el: Element) => el.closest('.hidden') !== null;
@@ -199,7 +238,7 @@ describe('when the numpad shows', () => {
       expect(document.activeElement, kind).toBe(m.field);
       // Already there as the focus lands: a keyboard would not wait for it.
       expect(modes, kind).toEqual(['none']);
-      expect([m.field.selectionStart, m.field.selectionEnd], kind).toEqual([0, 2]);
+      expect(selectedByHand(m.field), kind).toBe(true);
     }
   });
 
@@ -218,31 +257,17 @@ describe('when the numpad shows', () => {
     expect(document.activeElement).toBe(m.field);
     expect(m.field.getAttribute('inputmode')).toBe('none');
     // Selected, for the first key to replace.
-    expect([m.field.selectionStart, m.field.selectionEnd]).toEqual([0, 4]);
-  });
-
-  it('has the value selected even where the browser drops the selection after the click', () => {
-    vi.useFakeTimers();
-    use('touch');
-    const m = mount();
-    m.open();
-    tap(m.field);
-    // Chromium, for a press on text that was selected already.
-    m.field.setSelectionRange(2, 2);
-    vi.advanceTimersByTime(0);
-    expect([m.field.selectionStart, m.field.selectionEnd]).toEqual([0, 2]);
+    expect(selectedByHand(m.field)).toBe(true);
     m.keys('7');
-    vi.advanceTimersByTime(1000);
-    expect([m.field.value, m.field.selectionStart]).toEqual(['7', 1]);
+    expect([m.field.value, m.field.selectionStart, selectedByHand(m.field)]).toEqual(['7', 1, false]);
   });
 
-  it('after a press on the readout that ends in no click (a long press), once no click can follow', () => {
+  it('after a press on the readout that ends in no click (a pen\'s long press), once no click can follow', () => {
     vi.useFakeTimers();
     use('touch');
     const m = mount();
     m.open();
     press(m.field, 'pointerdown');
-    m.field.focus();
     vi.advanceTimersByTime(1000);
     // Held: the editor must not move under the finger.
     expect(hidden(m.pad)).toBe(true);
@@ -335,6 +360,129 @@ describe('when the numpad shows', () => {
     m.keys('-', '1', '2', '.', '5');
     tap(m.confirm);
     expect(values).toEqual([-12.5]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('a finger on the field', () => {
+  it('never reaches the browser\'s text field while the numpad is what types, and does with the device\'s keyboard', () => {
+    const m = mount();
+    m.open();
+    // A mouse has the field to itself.
+    expect(m.field.classList.contains('pointer-events-none')).toBe(false);
+    m.input.hide();
+    use('touch');
+    m.open();
+    expect(m.field.classList.contains('pointer-events-none')).toBe(true);
+    // Prevented, a touch is neither a click nor a long press of the browser's.
+    expect(touchField(m.field).prevented).toBe(true);
+    expect(hidden(m.pad)).toBe(false);
+    expect(document.activeElement).toBe(m.field);
+    expect(selectedByHand(m.field)).toBe(true);
+
+    tap(m.keyOf('keyboard'));
+    // Its long press selects text there, to copy it or to paste over it.
+    expect(m.field.classList.contains('pointer-events-none')).toBe(false);
+    expect(touchField(m.field).prevented).toBe(false);
+    const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    m.field.dispatchEvent(menu);
+    expect(menu.defaultPrevented).toBe(false);
+    tap(m.back);
+    expect(m.field.classList.contains('pointer-events-none')).toBe(true);
+    use('mouse');
+    expect(m.field.classList.contains('pointer-events-none')).toBe(false);
+  });
+
+  it('changes between replacing the value and going on behind it, tap by tap', () => {
+    use('touch');
+    const m = mount();
+    m.open();
+    touchField(m.field);
+    expect(selectedByHand(m.field)).toBe(true);
+    touchField(m.field);
+    expect(selectedByHand(m.field)).toBe(false);
+    m.keys('5');
+    expect(m.field.value).toBe('255');
+    touchField(m.field);
+    expect(selectedByHand(m.field)).toBe(true);
+    m.keys('backspace');
+    expect(m.field.value).toBe('');
+    // Nothing to select, and the numpad stays.
+    touchField(m.field);
+    expect(selectedByHand(m.field)).toBe(false);
+    expect(hidden(m.pad)).toBe(false);
+  });
+
+  it('held down does nothing once the numpad is open, and opens it on a readout; dragged off, it is no tap', () => {
+    vi.useFakeTimers();
+    use('touch');
+    const m = mount();
+    m.open();
+    touchField(m.field, { to: [190, 120] });
+    expect(hidden(m.pad)).toBe(true);
+    touchField(m.field, { held: 900 });
+    expect(hidden(m.pad)).toBe(false);
+    expect(selectedByHand(m.field)).toBe(true);
+    touchField(m.field, { held: 900 });
+    expect(selectedByHand(m.field)).toBe(true);
+    vi.advanceTimersByTime(1000);
+    expect(selectedByHand(m.field)).toBe(true);
+    expect(hidden(m.pad)).toBe(false);
+  });
+
+  it('beside the field is not on it: the row\'s own padding opens nothing', () => {
+    use('touch');
+    const m = mount();
+    m.open();
+    m.field.getBoundingClientRect = () => ({ left: 100, top: 100, right: 200, bottom: 144, x: 100, y: 100, width: 100, height: 44, toJSON: () => ({}) });
+    const click = (clientX: number) => m.field.parentElement!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY: 120 }));
+    click(60);
+    expect(hidden(m.pad)).toBe(true);
+    click(150);
+    expect(hidden(m.pad)).toBe(false);
+  });
+
+  it('back from the keyboard, text the browser had selected is the app\'s to replace, or a caret behind the value', () => {
+    use('touch');
+    const m = mount();
+    m.open({ intent: 'edit' });
+    tap(m.keyOf('keyboard'));
+    typeText(m.field, 'wall');
+    m.field.setSelectionRange(0, 4);
+    tap(m.back);
+    expect(selectedByHand(m.field)).toBe(true);
+    tap(m.keyOf('keyboard'));
+    press(m.field, 'pointerdown');
+    m.field.setSelectionRange(1, 3);
+    tap(m.back);
+    expect([m.field.selectionStart, m.field.selectionEnd, selectedByHand(m.field)]).toEqual([4, 4, false]);
+  });
+
+  it('on a key that is held down leaves the focus in the field and the numpad open', () => {
+    use('touch');
+    const m = mount();
+    m.open({ intent: 'edit' });
+    m.keys('backspace');
+    // Chrome on Android focuses a button it is held on.
+    m.keyOf('backspace').focus();
+    expect(document.activeElement).toBe(m.field);
+    expect(hidden(m.pad)).toBe(false);
+  });
+
+  it('has the device\'s keyboard put away by the 123 button, on a field whose keyboard is the app\'s to call', () => {
+    const hide = vi.fn();
+    Object.defineProperty(navigator, 'virtualKeyboard', { configurable: true, value: { hide } });
+    cleanups.push(() => { delete (navigator as { virtualKeyboard?: unknown }).virtualKeyboard; });
+    use('touch');
+    const m = mount();
+    m.open({ intent: 'edit' });
+    tap(m.keyOf('keyboard'));
+    expect(m.field.hasAttribute('virtualkeyboardpolicy')).toBe(false);
+    expect(hide).not.toHaveBeenCalled();
+    tap(m.back);
+    expect(m.field.getAttribute('virtualkeyboardpolicy')).toBe('manual');
+    expect(hide).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -499,8 +647,9 @@ describe('the device\'s keyboard', () => {
     tap(m.keyOf('keyboard'));
     // The blur of the switch is not the user leaving the field.
     expect(m.field.hasAttribute('inputmode')).toBe(false);
-    expect([m.field.selectionStart, m.field.selectionEnd]).toEqual([0, 2]);
+    expect(selectedByHand(m.field)).toBe(true);
     typeText(m.field, 'width');
+    expect(m.field.value).toBe('width');
     tap(m.confirm);
     expect(m.commits).toEqual([{ expression: 'width' }]);
   });
@@ -544,7 +693,7 @@ describe('the device\'s keyboard', () => {
       expect(modes, intent).toEqual(['none']);
       expect(hidden(m.pad), intent).toBe(false);
       expect(hidden(m.back), intent).toBe(true);
-      expect([m.field.selectionStart, m.field.selectionEnd], intent).toEqual([0, 2]);
+      expect(selectedByHand(m.field), intent).toBe(true);
       expect(m.input.isTyping, intent).toBe(false);
     }
 

@@ -111,7 +111,7 @@ export class DimensionInput {
     this.input.value = String(roundToUnitDecimals(value, sceneUnit.current));
     if (!keyboardless() || options.intent !== 'readout') {
       this.input.focus();
-      this.input.select();
+      this.keypad.selection.selectAll();
     }
   }
 
@@ -158,7 +158,7 @@ export class DimensionInput {
     // from script can take the focus with it (WebKit's has), and a readout
     // nobody tapped is not in use.
     if (!keyboardless() || document.activeElement === this.input) {
-      this.input.select();
+      this.keypad.selection.selectAll();
     }
   }
 

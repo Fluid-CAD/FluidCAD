@@ -24,9 +24,11 @@ import CameraControls from 'camera-controls';
 import { ViewportGizmo } from 'three-viewport-gizmo';
 import { CameraControlsAdapter, connectBehindGate, truckSpeedFor } from './camera-controls-adapter';
 import { renderPixelRatio } from './render-pixel-ratio';
+import { VIEW_SPHERE_INSET, VIEW_SPHERE_SIZE } from './view-sphere-box';
 import { guardViewSphere } from './view-sphere-guard';
 import { pointerKindOf } from '../input/pointer-kind';
 import { CameraGate, type CameraPress } from '../input/camera-gate';
+import { TwoFingerTap } from '../input/two-finger-tap';
 import { guardCanvasTouch } from '../input/canvas-touch-guard';
 import { CameraTransition } from './camera-transition';
 import { computeTightFraming, sphereCoverScale, sphereFitWorldPerPixel, type FitLens, type FitOptions, type FitViewport } from './camera-fit';
@@ -112,6 +114,8 @@ export class SceneContext {
    * are rebuilt on every camera switch.
    */
   private cameraGate: CameraGate;
+  /** The quick tap with two fingers on the canvas; what it does is the owner's to set. */
+  readonly twoFingerTap: TwoFingerTap;
   /** The handler of a press of the controls now in use — what the gate calls. */
   private cameraPress: ((press: PointerEvent) => void) | null = null;
   /** Takes back what {@link guardCanvasTouch} put on the canvas. */
@@ -196,6 +200,8 @@ export class SceneContext {
     this.scene.add(this.dirLight);
     this.scene.add(new AmbientLight(0xddeeff, 2.5));
 
+    // Before the gate, which asks it about the event both have just heard.
+    this.twoFingerTap = new TwoFingerTap(this.renderer.domElement);
     // The gate first: its listener on the canvas stands where the controls'
     // own would, ahead of any other that is added later.
     this.cameraGate = new CameraGate({
@@ -204,6 +210,7 @@ export class SceneContext {
       // The library's own way out of a drag: it forgets its pointers and
       // leaves the view where the drag had brought it, easing to rest.
       endCameraDrag: () => this._cc.cancel(),
+      pairMayBeTap: () => this.twoFingerTap.pending,
     });
 
     // Camera-controls (starts with ortho)
@@ -225,7 +232,8 @@ export class SceneContext {
     // fall above the inset canvas, clipping the gizmo away.
     this.gizmo = new ViewportGizmo(this.camera, this.renderer, {
       container,
-      size: 80,
+      size: VIEW_SPHERE_SIZE,
+      offset: { top: VIEW_SPHERE_INSET, right: VIEW_SPHERE_INSET },
       type: 'sphere',
     });
     const eye = defaultEye();
@@ -687,6 +695,7 @@ export class SceneContext {
     this.resizeObserver.disconnect();
     this.renderer.domElement.removeEventListener('pointerdown', this.panSpeedListener, true);
     this.cameraGate.dispose();
+    this.twoFingerTap.dispose();
     this.releaseCanvasTouch();
     this.cameraPress = null;
     this.transition.dispose();

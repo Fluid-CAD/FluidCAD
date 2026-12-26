@@ -11,6 +11,7 @@ import {
   coveredBottom, createEntryButton, keyboardless, sendEscape, setEntryAttributes, sizeEntryField,
   sizeEntryToggle, sizeSuggestionRows, watchVisibleBounds,
 } from './value-entry-touch';
+import { ValueSelection } from './value-selection';
 
 export type { VariableInfo };
 
@@ -121,6 +122,7 @@ function round2(v: number): number {
  */
 class Axis {
   input!: HTMLInputElement;
+  selection!: ValueSelection;
   labelEl!: HTMLSpanElement;
   seedValue = '';
   userIsTyping = false;
@@ -134,6 +136,7 @@ class Axis {
     this.locked = null;
     this.lockedValue = null;
     this.newVariable = null;
+    this.selection.release();
     this.input.value = '';
   }
 
@@ -332,11 +335,14 @@ export class PointInput {
     } else {
       delete this.el.dataset.byHand;
     }
-    // What the keyboard's own Enter key will do, as its label.
+    // What the keyboard's own Enter key will do, as its label. Of the field in
+    // use it says what it will do once something is typed: a label that
+    // changes at the first character has Android start its keyboard afresh,
+    // and Gboard go from the digits back to the letters under the finger.
     for (const id of ['x', 'y'] as AxisId[]) {
       const axis = this.axes[id];
       const other = this.axes[id === 'x' ? 'y' : 'x'];
-      const advances = (axis.userIsTyping || axis.isPinned) && !other.isPinned;
+      const advances = (this.activeField === id || axis.userIsTyping || axis.isPinned) && !other.isPinned;
       axis.input.setAttribute('enterkeyhint', advances ? 'next' : 'done');
     }
   }
@@ -458,7 +464,7 @@ export class PointInput {
       // A focused-but-untyped field tracks the cursor, so keep it selected —
       // the first keystroke then replaces the live value rather than appending.
       if (this.activeField === id) {
-        axis.input.select();
+        axis.selection.selectAll();
       }
     }
     this.updateParamAvailability();
@@ -514,6 +520,7 @@ export class PointInput {
     e.preventDefault();
     this.focusAxis('x');
     const axis = this.axes.x;
+    axis.selection.release();
     axis.input.value = e.key;
     axis.userIsTyping = true;
     this.updateParamAvailability();
@@ -585,6 +592,7 @@ export class PointInput {
 
   private bindAxis(id: AxisId): void {
     const axis = this.axes[id];
+    axis.selection = new ValueSelection(axis.input);
 
     axis.input.addEventListener('keydown', (e) => {
       // Escape and the bare modifiers stay on their way to the tool: the
@@ -677,6 +685,10 @@ export class PointInput {
 
     // The keyboard goes away with the focus: the pill comes back down.
     axis.input.addEventListener('blur', () => {
+      // The window's own blur leaves the field the active element, and in use.
+      if (document.activeElement !== axis.input) {
+        axis.selection.release();
+      }
       if (keyboardless()) {
         this.syncDock();
       }
@@ -691,7 +703,7 @@ export class PointInput {
     this.activeField = id;
     const axis = this.axes[id];
     axis.input.focus();
-    axis.input.select();
+    axis.selection.selectAll();
     this.renderChrome();
   }
 
@@ -870,6 +882,7 @@ export class PointInput {
 
   private applyVariableName(id: AxisId, name: string): void {
     const axis = this.axes[id];
+    axis.selection.release();
     axis.input.value = applyVariableName(axis.input.value, name);
   }
 

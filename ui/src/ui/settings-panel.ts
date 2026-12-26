@@ -1,4 +1,5 @@
 import { viewerSettings } from '../scene/viewer-settings';
+import { VIEW_SPHERE_INSET, VIEW_SPHERE_SIZE } from '../scene/view-sphere-box';
 import { viewportChrome } from './viewport-chrome';
 import type { EngineClient } from '../engine-client';
 import { onInputModeChange, penModeOn, penSeen, setPenMode } from '../input/input-mode';
@@ -7,8 +8,9 @@ import { ICON_FIT, ICON_VIDEO, ICON_GRID, ICON_GIZMO, ICON_EYE, ICON_CLOSE, ICON
 
 const FAB_BTN = 'btn btn-ghost btn-circle btn-sm text-base-content/60';
 const FAB_BTN_ACTIVE = 'btn btn-soft btn-primary btn-circle btn-sm';
-const STACK_BTN = 'btn btn-circle btn-sm panel-bg border border-base-content/10 text-base-content/60 mt-2';
-const STACK_BTN_ACTIVE = FAB_BTN_ACTIVE + ' mt-2';
+const CIRCLE_BTN = 'btn btn-circle btn-sm panel-bg border border-base-content/10 text-base-content/60';
+const STACK_BTN = `${CIRCLE_BTN} mt-2`;
+const STACK_BTN_ACTIVE = `${FAB_BTN_ACTIVE} mt-2`;
 
 /**
  * The column of circles. It sits directly under the viewport gizmo (80px
@@ -22,22 +24,22 @@ const COLUMN = 'absolute right-[calc(var(--fluidcad-scene-right,0px)+34px)] comf
   + 'top-[calc(var(--fluidcad-chrome-top,104px)+92px)] z-[100] flex flex-col items-end select-none';
 /**
  * While a dialog floats in the column's corner the column is no box of its
- * own (`contents`), so the circles that stay are placed in the container the
+ * own (`contents`), so what stays of it is placed in the container the
  * dialog is placed in. Below `sm:` the dialogs are bottom sheets and the
- * corner is free: the column stands where it stood, those circles at its
- * head, clear of a sheet that takes half the screen.
+ * corner is free: the column stands where it stood, what stays at its head,
+ * clear of a sheet that takes half the screen.
  */
 const COLUMN_DOCKED = `${COLUMN} sm:contents`;
 
-/** The circles that stay while a dialog is docked, one under the other: the foot of the column. */
+/** What stays while a dialog is docked: the foot of the column. */
 const STAYING = 'flex flex-col items-end';
-/** How far left of the dialog they stand, px. */
+/** How far left of the dialog it stands, px. */
 const BESIDE_DIALOG_GAP = 8;
-/** From the container's right edge to where they end, px: kept at the dialog's real left edge by {@link SettingsPanel}. */
+/** From the container's right edge to where it ends, px: kept at the dialog's real left edge by {@link SettingsPanel}. */
 const BESIDE_DIALOG_VARIABLE = '--fluidcad-beside-dialog';
 /**
- * The same circles beside a docked dialog, the first one's top level with the
- * dialog's (`-mt-2` takes back the margin a circle of the column has over it).
+ * The same beside a docked dialog, its top level with the dialog's (`-mt-2`
+ * takes back the margin a circle of the column has over it).
  *
  * `fluidcad-dialog-dock` is what the dialogs wear for their top edge: the
  * rule on it in styles.css moves `--fluidcad-dialog-top` down when the sketch
@@ -45,7 +47,7 @@ const BESIDE_DIALOG_VARIABLE = '--fluidcad-beside-dialog';
  * measured. Sideways there is no such rule, since a dialog is as wide as its
  * kind, so that edge is measured. Never further right than the column's own
  * place: with a workspace frame open on the right a dialog lies over the
- * frame, and circles beside it would be under the frame's edge. 264 px is the
+ * frame, and a circle beside it would be under the frame's edge. 264 px is the
  * common dialog: 16 px in, 240 wide, and the gap.
  */
 const STAYING_DOCKED = `${STAYING} fluidcad-dialog-dock sm:absolute sm:z-[100] sm:-mt-2 sm:top-[var(--fluidcad-dialog-top,196px)] `
@@ -53,10 +55,10 @@ const STAYING_DOCKED = `${STAYING} fluidcad-dialog-dock sm:absolute sm:z-[100] s
   + 'comfortable:sm:right-[max(var(--fluidcad-beside-dialog,264px),calc(var(--fluidcad-scene-right,0px)+28px))]';
 
 /**
- * What of the open dialogs stands level with those circles: each one's box,
+ * What of the open dialogs stands level with that circle: each one's box,
  * and the card some float to the left of it. Not the rows docked under the
  * box (the statement preview, a message): they run wider than it, and start
- * below where the circles end.
+ * below where the circle ends.
  */
 function dockedDialogEdges(): HTMLElement[] {
   return viewportChrome.openDialogElements.flatMap(dialog =>
@@ -67,7 +69,7 @@ export class SettingsPanel {
   private wrapper: HTMLDivElement;
   /** The circles that step aside while a dialog is docked: all of this panel's own. */
   private circlesEl: HTMLDivElement;
-  /** The ones that stay ({@link stayingHost}). */
+  /** What stays ({@link stayingHost}). */
   private stayingEl: HTMLDivElement;
   /** Watches the docked dialogs' width, where there is something to watch it with. */
   private readonly dialogEdges = typeof ResizeObserver === 'undefined'
@@ -156,7 +158,7 @@ export class SettingsPanel {
   /**
    * A feature dialog docks in this same corner and takes the space over: the
    * circles step out of its way (params panel included) for as long as it is
-   * open, and the ones that stay move to its left. Run at every change of
+   * open, and the one that stays moves to its left. Run at every change of
    * which dialogs are open, since the next one can be of another width.
    */
   private syncDocked(): void {
@@ -172,7 +174,7 @@ export class SettingsPanel {
   }
 
   /**
-   * Keep the staying circles left of the docked dialog. Again whenever its
+   * Keep the staying circle left of the docked dialog. Again whenever its
    * box or its side card changes size: a dialog says it is open before it has
    * filled in, and a card comes and goes with what is chosen in it. A resize
    * of the window needs nothing, both being placed from the same right edge.
@@ -247,11 +249,9 @@ export class SettingsPanel {
   }
 
   /**
-   * Where a circle goes that must stay in reach while a dialog is docked (the
-   * {@link PenModeToggle}, the {@link NormalViewButton}): at the foot of the
-   * column, and beside the dialog while there is one. More than one stack
-   * there as they do in the column. One that comes and goes belongs last, so
-   * that no other moves under a finger already on its way to it.
+   * Where a circle of the column goes that must stay in reach while a dialog
+   * is docked (the {@link NormalViewButton}): at the foot of the column, and
+   * beside the dialog while there is one.
    */
   get stayingHost(): HTMLElement {
     return this.stayingEl;
@@ -339,13 +339,29 @@ export class SettingsPanel {
 }
 
 /**
+ * Between the view sphere's box and the {@link PenModeToggle}, px. The middle
+ * of the ball at the sphere's left is 11 px inside the box at its furthest out
+ * (a view straight down an axis), so a finger that takes the sphere by it is
+ * 19 px and more from the button.
+ */
+const BESIDE_SPHERE_GAP = 8;
+/**
+ * On the viewer's container for as long as the {@link PenModeToggle} stands
+ * beside the view sphere. What else is laid out along the scene's top reads
+ * it in styles.css, where it stands for the room the button takes.
+ */
+export const PEN_BUTTON_ATTR = 'data-pen-button';
+
+/**
  * The switch for pen mode (input/input-mode.ts): the pen acts on the model,
- * fingers move the view. One more circle of the column under the view
- * sphere, lit while the mode is on like the others that latch.
+ * fingers move the view. A circle like those of the column under the view
+ * sphere, lit while the mode is on like the ones that latch, but not one of
+ * them: it stands left of the sphere, its centre level with the point where
+ * the axes cross.
  *
  * The mode switches itself on at the first pen contact, and a mode nobody
  * asked for has to be seen and has to be reversible: from that contact on
- * this button is in the column, says which way the mode is, and flips it.
+ * this button is beside the sphere, says which way the mode is, and flips it.
  * Where no pen has ever touched the screen there is no mode to speak of and
  * no button.
  *
@@ -355,37 +371,59 @@ export class SettingsPanel {
  * fingers already select nothing there. One that begins with it left off
  * shows it at the first pen contact, as ever — the mode stays off.
  *
- * It stays while a dialog is docked in the column's corner, when the other
- * circles step aside ({@link SettingsPanel.stayingHost}). A sketch has its
- * dialog docked for as long as it is edited, and there a finger that draws
- * and selects nothing is what most needs its switch in reach.
+ * The dialogs dock under the sphere, so it is in one place whether or not one
+ * is open. A sketch has its own docked for as long as it is edited, and there
+ * a finger that draws and selects nothing is what most needs its switch in
+ * reach.
  */
 export class PenModeToggle {
   readonly element: HTMLButtonElement;
+  /** What is placed, and centred on its place. Not the button: a pressed one moves by a `translate` of its own. */
+  private readonly seat: HTMLDivElement;
   private readonly unsubscribe: () => void;
+  private besideSphere = true;
 
-  /** @param host The circles that stay beside a docked dialog ({@link SettingsPanel.stayingHost}). */
-  constructor(host: HTMLElement) {
+  /** @param container The viewer's: the full-size element the scene's overlays hang on. */
+  constructor(private readonly container: HTMLElement) {
+    this.seat = document.createElement('div');
+    this.seat.className = 'absolute z-[100] -translate-y-1/2 select-none';
+    this.seat.style.top = `calc(var(--fluidcad-chrome-top, 104px) + ${VIEW_SPHERE_INSET + VIEW_SPHERE_SIZE / 2}px)`;
     this.element = document.createElement('button');
     this.element.type = 'button';
     this.element.dataset.role = 'pen-mode';
     this.element.setAttribute('aria-label', 'Pen mode');
     this.element.innerHTML = ICON_PENCIL;
     this.element.addEventListener('click', () => setPenMode(!penModeOn()));
-    host.appendChild(this.element);
+    this.seat.appendChild(this.element);
+    container.appendChild(this.seat);
     this.unsubscribe = onInputModeChange(() => this.sync());
+    this.sync();
+  }
+
+  /**
+   * Whether there is a sphere to stand beside. In a view that hides it the
+   * button takes the sphere's own place: level as ever, and over the middle
+   * of the column of circles rather than beside an empty corner.
+   */
+  setSphereVisible(visible: boolean): void {
+    this.besideSphere = visible;
     this.sync();
   }
 
   dispose(): void {
     this.unsubscribe();
-    this.element.remove();
+    this.seat.remove();
+    this.container.removeAttribute(PEN_BUTTON_ATTR);
   }
 
   private sync(): void {
     const on = penModeOn();
+    const inset = this.besideSphere ? VIEW_SPHERE_INSET + VIEW_SPHERE_SIZE + BESIDE_SPHERE_GAP : VIEW_SPHERE_INSET + VIEW_SPHERE_SIZE / 2;
+    this.seat.style.right = `calc(var(--fluidcad-scene-right, 0px) + ${inset}px)`;
+    this.seat.classList.toggle('translate-x-1/2', !this.besideSphere);
+    this.container.toggleAttribute(PEN_BUTTON_ATTR, penSeen() && this.besideSphere);
     this.element.style.display = penSeen() ? '' : 'none';
-    this.element.className = on ? STACK_BTN_ACTIVE : STACK_BTN;
+    this.element.className = on ? FAB_BTN_ACTIVE : CIRCLE_BTN;
     this.element.setAttribute('aria-pressed', String(on));
     this.element.title = on
       ? 'Pen mode is on: the pen selects and drags, fingers only move the view. Press to let fingers select too.'
@@ -395,11 +433,9 @@ export class PenModeToggle {
 
 /**
  * The on-screen twin of a sketch's N: swing the view back to look straight at
- * the sketch. A circle under the {@link PenModeToggle}, and like it one that
- * stays while a dialog is docked: a sketch has its own docked for as long as
- * it is edited. Under it, because this one comes and goes with the Lock
- * camera switch: above, it would push the pen's down and be where a tap meant
- * for the pen's lands.
+ * the sketch. The circle of the column that stays while a dialog is docked
+ * ({@link SettingsPanel.stayingHost}): a sketch has its own docked for as long
+ * as it is edited.
  *
  * Shown only when both hold, as a row of on-screen keys is (interactive/
  * touch-chips.ts): its owner needs it ({@link setNeeded}: there is a sketch
@@ -413,7 +449,7 @@ export class NormalViewButton {
   private readonly unsubscribe: () => void;
   private needed = false;
 
-  /** @param host The circles that stay beside a docked dialog ({@link SettingsPanel.stayingHost}). */
+  /** @param host Where a circle stays beside a docked dialog ({@link SettingsPanel.stayingHost}). */
   constructor(host: HTMLElement, onPress: () => void) {
     this.element = document.createElement('button');
     this.element.type = 'button';
@@ -426,7 +462,6 @@ export class NormalViewButton {
     // in the sketch keeps the caret and the on-screen keyboard.
     this.element.addEventListener('mousedown', (e) => e.preventDefault());
     this.element.addEventListener('click', () => onPress());
-    // Last: the viewer has built the pen's by the time there is a sketch service.
     host.appendChild(this.element);
     this.unsubscribe = onPointerKindChange(() => this.sync());
     this.sync();

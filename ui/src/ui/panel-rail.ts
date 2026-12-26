@@ -2,8 +2,9 @@ import { ICON_AGENT, ICON_BUG, ICON_CODE, ICON_LIST_TREE, ICON_SLIDERS } from '.
 import { HubIcons } from './hub/hub-icons';
 import { iconImage } from './object-icons';
 import { ScrollEdgeFade } from './scroll-edge-fade';
-import { PanelLayoutMemory, onLayoutClassChange, type LayoutClass } from './layout-class';
-import { TREE_CLEAR_VARIABLE, treeClearWidth } from './rail-styles';
+import { onDensityChange } from './density';
+import { PanelLayoutMemory, isTabletMode, onLayoutClassChange, type LayoutClass } from './layout-class';
+import { TREE_CLEAR_VARIABLE, TREE_COLUMN_WIDTH, TREE_WIDTH_VARIABLE, treeClearWidth } from './rail-styles';
 import { noteEditorAsked } from '../editor/editor-touch';
 import { holdTooltipOnLongPress } from './touch-tooltips';
 
@@ -133,6 +134,22 @@ export interface PanelRailHandlers {
    */
   treeWidth?: () => number | undefined;
   /**
+   * What the user has made of that column, where the host opens and closes
+   * it by a default until they do (tree-panel-state.ts): whether they left it
+   * open, or null while the default stands. {@link PanelRail.followLayout}
+   * keeps this for each layout class, and not whether the column happened to
+   * be open: a column open by the compact density's default would otherwise
+   * be opened again on a tablet turned back, where the default has since
+   * become closed. Absent, whether it is open is all there is to keep.
+   */
+  treeChoice?: { get(): boolean | null; set(choice: boolean | null): void };
+  /**
+   * The docked column's width changed, or it came or went (tablet mode only:
+   * a floating column takes nothing). The scene's left edge has moved with
+   * it, so whatever is measured from that edge measures again.
+   */
+  onTreeDock?: () => void;
+  /**
    * Toggle the code-editor pane. Absent on a viewport-only host, which is
    * what removes the button.
    */
@@ -213,6 +230,10 @@ export interface PanelRailHandlers {
  * to find the tooltip with. And which surfaces are open is kept apart for
  * each layout class ({@link followLayout}), so a tablet turned on its side
  * finds each way up as it was left.
+ *
+ * The rail also says what the tree column does to the scene: how much of it
+ * the floating column covers, or how much the docked one takes
+ * ({@link publishTree}).
  */
 export class PanelRail {
   private readonly el: HTMLDivElement;
@@ -231,6 +252,10 @@ export class PanelRail {
   private readonly workspaceTip: HTMLSpanElement;
   /** Which surfaces were open in each layout class the window has been in. */
   private readonly layoutMemory = new PanelLayoutMemory<RailPanel>();
+  /** And what the user had made of the tree in each ({@link PanelRailHandlers.treeChoice}). */
+  private readonly treeChoices = new Map<LayoutClass, boolean | null>();
+  /** The width the docked tree takes from the scene, px, as last published; 0 while it takes none. */
+  private treeDocked = 0;
 
   constructor(container: HTMLElement, private readonly handlers: PanelRailHandlers) {
     this.el = document.createElement('div');
@@ -285,6 +310,8 @@ export class PanelRail {
     this.floatQuery?.addEventListener('change', () => this.applyMode());
     this.applyMode();
     onLayoutClassChange((next, previous) => this.followLayout(next, previous));
+    // The tree column floats at one density and is docked at the other.
+    onDensityChange(() => this.sync());
   }
 
   /**
@@ -297,8 +324,19 @@ export class PanelRail {
    * The closes go first: the left slot holds one surface at a time, and an
    * open that had to push another out would be undone by that one's own
    * close a moment later.
+   *
+   * The tree goes by what the user chose, where the host tells that apart
+   * from its default ({@link PanelRailHandlers.treeChoice}).
    */
   followLayout(next: LayoutClass, previous: LayoutClass): void {
+    const { treeChoice } = this.handlers;
+    if (treeChoice) {
+      this.treeChoices.set(previous, treeChoice.get());
+      const chosen = this.treeChoices.get(next);
+      if (chosen !== undefined) {
+        treeChoice.set(chosen);
+      }
+    }
     const panels = this.panels();
     const open = {} as Record<RailPanel, boolean>;
     for (const [name, panel] of panels) {
@@ -318,11 +356,11 @@ export class PanelRail {
     this.sync();
   }
 
-  /** The surfaces this host has, each with how to ask whether it is open and how to toggle it. */
+  /** The surfaces {@link followLayout} keeps by whether they are open: how to ask, and how to toggle each. */
   private panels(): [RailPanel, { isOpen(): boolean; toggle(): void }][] {
     const h = this.handlers;
     const all: [RailPanel, (() => void) | undefined, (() => boolean) | undefined][] = [
-      ['tree', h.onToggleTree, h.isTreeVisible],
+      ['tree', h.treeChoice ? undefined : h.onToggleTree, h.isTreeVisible],
       ['editor', h.onToggleEditor, h.isEditorOpen],
       ['globalParams', h.onToggleGlobalParams, h.isGlobalParamsOpen],
       ['hub', h.onToggleHub, h.isHubOpen],
@@ -423,12 +461,7 @@ export class PanelRail {
     const treeLabel = this.handlers.treeLabel?.() ?? 'Feature tree';
     // The assembly's column is named in one word already; the part's is "the tree".
     this.setState(this.treeBtn, treeVisible, treeLabel, treeLabel.includes(' ') ? 'Tree' : treeLabel);
-    // What the column covers of the scene's left while it shows, for the
-    // bars that would otherwise run under it (rail-styles.ts).
-    document.documentElement.style.setProperty(
-      TREE_CLEAR_VARIABLE,
-      treeVisible ? treeClearWidth(this.handlers.treeWidth?.()) : '0px',
-    );
+    this.publishTree(treeVisible ? this.handlers.treeWidth?.() ?? TREE_COLUMN_WIDTH : 0);
     if (this.globalParamsBtn) {
       this.setState(
         this.globalParamsBtn,
@@ -450,6 +483,32 @@ export class PanelRail {
     }
     for (const entry of this.workspaceButtons) {
       this.setWorkspaceState(entry);
+    }
+  }
+
+  /**
+   * Publish what the tree column, `width` px wide (0 while it is hidden),
+   * does to the scene (rail-styles.ts). In tablet mode it is docked: it takes
+   * its width from the scene, which then starts past it, and covers nothing.
+   * Anywhere else it takes nothing and covers the scene's left, which the
+   * bars laid over the scene keep clear of. So does the tablet's panel on a
+   * window too narrow to give the width up ({@link floating}): it lies over
+   * the scene there, which starts at the window's edge, so the rail's gutter
+   * counts as covered too.
+   */
+  private publishTree(width: number): void {
+    const style = document.documentElement.style;
+    const tablet = isTabletMode();
+    const docked = tablet && !this.floating ? width : 0;
+    let clear = '0px';
+    if (width > 0 && docked === 0) {
+      clear = tablet ? `calc(var(${RAIL_WIDTH_VARIABLE}, 0px) + ${width}px)` : treeClearWidth(width);
+    }
+    style.setProperty(TREE_CLEAR_VARIABLE, clear);
+    style.setProperty(TREE_WIDTH_VARIABLE, `${docked}px`);
+    if (docked !== this.treeDocked) {
+      this.treeDocked = docked;
+      this.handlers.onTreeDock?.();
     }
   }
 

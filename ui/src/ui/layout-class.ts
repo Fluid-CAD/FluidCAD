@@ -29,6 +29,8 @@
  * what it always was.
  */
 
+import { currentDensity } from './density';
+
 export type LayoutClass = 'narrow' | 'medium' | 'wide';
 
 export const LAYOUT_ATTR = 'data-layout';
@@ -157,6 +159,20 @@ function tracker(): LayoutClassTracker | null {
   // module loaded is picked up then.
   shared?.start();
   return shared;
+}
+
+/**
+ * Tablet mode: the app's own page at the comfortable density, whatever the
+ * window's width. The `tablet:` variant in styles.css is the same condition.
+ *
+ * Not an embedded viewer whose page opted in to the comfortable density: its
+ * controls grow, but how it is laid out stays its page's business. The tree
+ * column closed by default there might have no button to open it by.
+ */
+export function isTabletMode(): boolean {
+  return typeof document !== 'undefined'
+    && document.documentElement.hasAttribute(APP_ATTR)
+    && currentDensity() === 'comfortable';
 }
 
 /** The layout class in force on this page; wide wherever nothing says otherwise. */

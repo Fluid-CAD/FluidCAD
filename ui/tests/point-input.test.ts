@@ -231,6 +231,25 @@ describe('PointInput variables', () => {
     expect(toggle.classList.contains('hidden')).toBe(false);
   });
 
+  it('answers with P for the field typed into, not for the one just left', () => {
+    const h = mount();
+    const toggle = h.container.querySelector('.point-param-wrap')!;
+    type(h.x, 'cx = 5');
+    expect(toggle.classList.contains('hidden')).toBe(false);
+    key(h.x, 'Tab');
+    expect(document.activeElement).toBe(h.y);
+    expect(toggle.classList.contains('hidden')).toBe(true);
+  });
+
+  it('takes P away once the name it would declare turns out to exist', () => {
+    const h = mount({ variables: [] });
+    const toggle = h.container.querySelector('.point-param-wrap')!;
+    type(h.x, 'depth');
+    expect(toggle.classList.contains('hidden')).toBe(false);
+    h.input.setVariables([{ name: 'depth', initializer: '3' }]);
+    expect(toggle.classList.contains('hidden')).toBe(true);
+  });
+
   it('declares a new variable per axis', () => {
     const h = mount();
     type(h.x, 'cx = 100');
@@ -360,5 +379,89 @@ describe('PointInput late variable list', () => {
     h.input.hide();
     h.input.setVariables(VARS);
     expect(h.container.querySelectorAll('[data-idx]')).toHaveLength(0);
+  });
+});
+
+// The status row keeps to the scene in tablet mode (bottom-right-row.ts): the
+// pill has P only while it can be used, and nothing in it moves when P comes.
+// jsdom lays nothing out: these keep the classes that do it.
+describe('PointInput in tablet mode', () => {
+  const wrapOf = (h: Harness) => h.container.querySelector('.point-param-wrap')!;
+  /** The width a field has in tablet mode while it keeps P's room, or null. */
+  const room = (field: HTMLInputElement) => [...field.classList].find((name) => name.startsWith('tablet:w-')) ?? null;
+  const TOUCH_ROOM = 'tablet:w-[calc(5rem+0.375rem+2.75rem)]';
+  const MOUSE_ROOM = 'tablet:w-[calc(3.5rem+0.375rem+2rem)]';
+
+  function use(kind: 'mouse' | 'touch'): void {
+    for (const name of ['pointerdown', 'pointerup']) {
+      window.dispatchEvent(new PointerEvent(name, {
+        bubbles: true, pointerType: kind, pointerId: 7, isPrimary: true, clientX: -5000, clientY: -5000,
+      }));
+    }
+  }
+
+  afterEach(() => use('mouse'));
+
+  it('hides P by a class that wins over the wrap\'s own display', () => {
+    const h = mount();
+    expect(wrapOf(h).classList.contains('tablet:hidden')).toBe(true);
+    type(h.x, 'cx = 5');
+    expect(wrapOf(h).classList.contains('tablet:hidden')).toBe(false);
+    type(h.x, '5');
+    expect(wrapOf(h).classList.contains('tablet:hidden')).toBe(true);
+  });
+
+  it('keeps P\'s room in the field typed into, and puts P there', () => {
+    use('touch');
+    const h = mount();
+    // A live readout keeps none.
+    expect([room(h.x), room(h.y)]).toEqual([null, null]);
+
+    type(h.x, '-123.45');
+    expect([room(h.x), room(h.y)]).toEqual([TOUCH_ROOM, null]);
+    type(h.x, 'cx = 5');
+    expect([room(h.x), room(h.y)]).toEqual([null, null]);
+    // Between the X field and the Y label.
+    expect(wrapOf(h).classList.contains('tablet:order-1')).toBe(true);
+    expect(wrapOf(h).classList.contains('tablet:order-2')).toBe(false);
+
+    type(h.y, '7');
+    expect([room(h.x), room(h.y)]).toEqual([null, TOUCH_ROOM]);
+    type(h.y, 'cy = 7');
+    expect([room(h.x), room(h.y)]).toEqual([null, null]);
+    // After the Y field, before cancel and confirm.
+    expect(wrapOf(h).classList.contains('tablet:order-2')).toBe(true);
+    expect(wrapOf(h).classList.contains('tablet:order-1')).toBe(false);
+    const second = [...h.container.querySelectorAll('.point-wrapper > *')].filter((el) => el.classList.contains('tablet:order-2'));
+    expect(second.map((el) => el.classList.contains('point-param-wrap') ? 'P' : (el as HTMLElement).dataset.entryAction ?? el.textContent ?? ''))
+      .toEqual(['Y', '', 'P', 'cancel', 'confirm']);
+  });
+
+  it('sizes the room for the pointer in use, and keeps none where P never comes', () => {
+    const h = mount();
+    type(h.x, '5');
+    expect(room(h.x)).toBe(MOUSE_ROOM);
+    use('touch');
+    expect(room(h.x)).toBe(TOUCH_ROOM);
+    key(h.x, 'Escape');
+    expect(room(h.x)).toBeNull();
+
+    const numbers = mount({ numericOnly: true });
+    type(numbers.x, '5');
+    expect(room(numbers.x)).toBeNull();
+  });
+
+  it('says on the pill what a hand is doing with it, for the row to make room by', () => {
+    const h = mount();
+    const pill = h.container.querySelector<HTMLElement>('[data-ref="point-input"]')!;
+    type(h.x, '5');
+    // A mouse has none of the pill's buttons and needs no room for them.
+    expect(pill.dataset.byHand).toBeUndefined();
+    use('touch');
+    expect(pill.dataset.byHand).toBe('typing');
+    key(h.x, 'Escape');
+    expect(pill.dataset.byHand).toBe('readout');
+    h.input.hide();
+    expect(pill.dataset.byHand).toBeUndefined();
   });
 });

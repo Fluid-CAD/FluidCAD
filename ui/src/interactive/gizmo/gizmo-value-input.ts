@@ -44,7 +44,8 @@ export class GizmoValueInput {
     /**
      * `'edit'` when the pill opens because its value was asked for (a tapped
      * handle, a tapped dimension), not to read out a drag: only then does it
-     * take the focus under a finger or a pen. A mouse's always does.
+     * take the focus under a finger or a pen, and open the numpad. A mouse's
+     * always takes it.
      */
     intent?: ValueEntryIntent;
     onValue: (value: number) => void;

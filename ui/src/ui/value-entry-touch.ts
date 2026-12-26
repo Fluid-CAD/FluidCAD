@@ -4,7 +4,8 @@ import { lastPointerKind } from '../input/pointer-kind';
  * What the value editors over the scene — the size and dimension input, the
  * calibration distance, the coordinate pill — do for a hand that has no
  * keyboard under it: the confirm and cancel buttons, the size of the field,
- * and where the floating ones go.
+ * and where the floating ones go. The on-screen numpad the two floating
+ * inputs have is `value-keypad.ts`.
  *
  * Everything here is decided by the pointer in use (`pointerType`, through
  * `pointer-kind.ts`), never by a media query: a mouse comes with a keyboard
@@ -20,16 +21,19 @@ export function keyboardless(): boolean {
 // Buttons
 // ---------------------------------------------------------------------------
 
-export type EntryAction = 'confirm' | 'cancel' | 'open';
+export type EntryAction = 'confirm' | 'cancel' | 'open' | 'numpad';
 
 const ICON_ATTRS = 'width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
   + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
-const ICONS: Record<EntryAction, string> = {
+/** What each button shows. */
+export const ENTRY_ICONS: Record<EntryAction, string> = {
   confirm: `<svg ${ICON_ATTRS} stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>`,
   cancel: `<svg ${ICON_ATTRS} stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
   // A keyboard: the button that asks for one.
   open: `<svg ${ICON_ATTRS} stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/>`
     + '<path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>',
+  // Back to the numbers, spelled as a keyboard's own key for them is.
+  numpad: '<span class="text-xs font-semibold leading-none">123</span>',
 };
 
 /**
@@ -55,7 +59,7 @@ export function createEntryButton(action: EntryAction, label: string, onPress: (
   button.type = 'button';
   button.tabIndex = -1;
   button.className = `${ACTION_CLASS} ${action === 'confirm' ? 'btn-primary' : 'btn-ghost'} hidden`;
-  button.innerHTML = ICONS[action];
+  button.innerHTML = ENTRY_ICONS[action];
   button.title = label;
   button.setAttribute('aria-label', label);
   button.dataset.entryAction = action;
@@ -100,6 +104,8 @@ const TOUCH_FIELD = ['h-8', 'comfortable:h-11', 'px-1.5', 'rounded', 'bg-base-co
 export function setEntryAttributes(input: HTMLInputElement, enterKeyHint: 'done' | 'next' = 'done'): void {
   // Still `type="text"` and no `inputmode="decimal"`: the field takes
   // expressions and parameter names, and the iOS decimal keypad has no minus.
+  // The floating inputs set `inputmode="none"` themselves while their own
+  // numpad is what types (value-keypad.ts).
   input.setAttribute('enterkeyhint', enterKeyHint);
   input.setAttribute('autocapitalize', 'off');
   input.setAttribute('autocorrect', 'off');
@@ -472,8 +478,9 @@ const MOUSE_OFFSET_Y = -36;
 
 /**
  * Where a floating value editor sits. `el` is the editor, `position:
- * absolute` in its container; `box` is its field row, the part that is placed
- * (a suggestion list and an error line hang below it).
+ * absolute` in its container; `box` is the part that is placed: the field's
+ * row, with the numpad under it while that is open (a suggestion list and an
+ * error line hang below it).
  *
  * For a mouse this is the placement the editors have always had: 16 px right
  * of the cursor and 36 px above it, or centred on the point. For a finger or
@@ -530,6 +537,58 @@ export class FloatingEntryPlacement {
       current,
       pressed: contactIsDown(),
     }), rect);
+  }
+
+  /**
+   * Run `change`, which makes the box taller or shorter — the numpad opens
+   * under the field's row, or goes — and settle the editor at its new size.
+   *
+   * It stays where it is if it can: whole in view, and clear of the point it
+   * is anchored to, which is where the hand last pointed at the drawing.
+   * Otherwise it grows upwards, its bottom edge staying where it was (a
+   * readout sits just above that point, and a numpad unfolding down would
+   * cover it); and where neither fits it is placed afresh. The tap that asked
+   * for the numpad is no reason to move: it landed on the editor itself.
+   */
+  resize(change: () => void): void {
+    const before = this.box.offsetHeight;
+    change();
+    const kind = lastPointerKind();
+    if (!this.held || !this.anchor || kind === 'mouse') {
+      return;
+    }
+    const { x, y } = this.anchor;
+    const rect = this.el.parentElement!.getBoundingClientRect();
+    const width = this.box.offsetWidth;
+    const height = this.box.offsetHeight;
+    const bounds = visibleBounds(rect);
+    const left = this.held.left + rect.left;
+    const top = this.held.top + rect.top;
+    for (const candidate of [top, top + before - height]) {
+      const placed = clampIntoBounds(left, candidate, width, height, bounds);
+      if (distanceToBox(x, y, placed, width, height) >= CLEARANCE[kind].keepOut) {
+        this.hold(placed, rect);
+        return;
+      }
+    }
+    this.hold(placeClearOfContact({ x, y, width, height, bounds, kind }), rect);
+  }
+
+  /**
+   * Whether something `height` px tall that hangs from the editor belongs
+   * above it: there is no room for it below, and more above. For an editor
+   * that must not move to make the room ({@link keepInView}), because its
+   * keys are being pressed.
+   */
+  hangsAbove(height: number): boolean {
+    if (!this.held || lastPointerKind() === 'mouse') {
+      return false;
+    }
+    const rect = this.el.parentElement!.getBoundingClientRect();
+    const bounds = visibleBounds(rect);
+    const top = this.held.top + rect.top;
+    const below = bounds.bottom - EDGE_MARGIN - (top + this.box.offsetHeight);
+    return height > below && top - bounds.top - EDGE_MARGIN > below;
   }
 
   /**

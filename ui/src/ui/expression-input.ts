@@ -9,6 +9,7 @@ import {
   createEntryButton, FloatingEntryPlacement, keyboardless, sendEscape, setEntryAttributes,
   sizeEntryField, sizeEntryToggle, sizeSuggestionRows, watchVisibleBounds,
 } from './value-entry-touch';
+import { KeypadEntry } from './value-keypad';
 
 export type { VariableInfo };
 
@@ -44,13 +45,13 @@ export type ExpressionInputOptions = {
    * dragged, and typing over it is an option. `'edit'`: the user asked to
    * type this value (a double-click on a dimension, an "edit value" action).
    *
-   * Read only while the pointer in use is a finger or a pen. Focus there
-   * raises the on-screen keyboard, so a readout does not take it — it is
-   * tapped to be edited — and an edit does. Omitted counts as `'readout'`:
-   * most inputs are opened by a pointer on its way somewhere else, and an
-   * edit left unmarked costs one tap where a readout left unmarked would put
-   * a keyboard over the drawing. With a mouse the field takes the focus
-   * however it was opened, as it always has.
+   * Read only while the pointer in use is a finger or a pen. An edit takes
+   * the focus there and opens the on-screen numpad; a readout does neither —
+   * it is tapped to be edited. Omitted counts as `'readout'`: most inputs are
+   * opened by a pointer on its way somewhere else, and an edit left unmarked
+   * costs one tap where a readout left unmarked would put a numpad over the
+   * drawing. With a mouse the field takes the focus however it was opened, as
+   * it always has.
    */
   intent?: ValueEntryIntent;
   variables: VariableInfo[];
@@ -72,7 +73,10 @@ export type ExpressionInputOptions = {
 
 export class ExpressionInput {
   private el: HTMLDivElement;
+  /** The panel: the field's row, and the numpad under it. */
   private wrapperEl: HTMLDivElement;
+  /** The suggestions and the error line, which hang below the panel (see {@link settleHanging}). */
+  private hangingEl: HTMLDivElement;
   private input: HTMLInputElement;
   private label: HTMLSpanElement;
   private dropdown: HTMLDivElement;
@@ -82,11 +86,10 @@ export class ExpressionInput {
   private confirmBtn: HTMLButtonElement;
   private cancelBtn: HTMLButtonElement;
   private placement: FloatingEntryPlacement;
+  /** The on-screen numpad, and whether it or the device's keyboard types. */
+  private keypad: KeypadEntry;
   /** What the input listens to only while it is open (see {@link listenWhileOpen}). */
   private stopListening: (() => void)[] = [];
-  /** A finger or a pen pressed the field while it had neither focus nor typed
-   * text: the click that follows selects the value, for typing to replace it. */
-  private selectOnTap = false;
   /** Whether the value would declare a variable — the P toggle shows then,
    * unless the dropdown matches the bare name. Its on/off state is the
    * session's ({@link ParamDeclareMode}), not the input's. */
@@ -116,18 +119,23 @@ export class ExpressionInput {
     this.el = document.createElement('div');
     this.el.className = 'absolute z-[1000] pointer-events-auto hidden';
     this.el.innerHTML = `
-      <div class="expression-wrapper flex items-center gap-1.5 panel-bg border border-base-content/10 rounded-md px-2 py-1 shadow-lg">
-        <span class="text-xs text-base-content/50 select-none expression-label"></span>
-        <input type="text" class="border-none outline-none text-base-content font-mono expression-input" />
-        <button type="button" tabindex="-1" title="Declare as parameter — param()"
-          class="hidden shrink-0 w-5 h-5 comfortable:size-8 rounded text-xs font-mono font-semibold border cursor-pointer select-none expression-param-btn"></button>
+      <div class="expression-wrapper panel-bg border border-base-content/10 rounded-md shadow-lg">
+        <div class="expression-row flex items-center gap-1.5 px-2 py-1">
+          <span class="text-xs text-base-content/50 select-none expression-label"></span>
+          <input type="text" class="border-none outline-none text-base-content font-mono expression-input" />
+          <button type="button" tabindex="-1" title="Declare as parameter — param()"
+            class="hidden shrink-0 w-5 h-5 comfortable:size-8 rounded text-xs font-mono font-semibold border cursor-pointer select-none expression-param-btn"></button>
+        </div>
       </div>
-      <div class="mt-1 panel-bg border border-base-content/10 rounded-md shadow-lg max-h-[150px] overflow-y-auto hidden expression-dropdown"></div>
-      <div class="mt-1 bg-red-500/90 text-white text-xs rounded-md px-2 py-1 shadow-lg hidden expression-error"></div>
+      <div class="expression-hanging">
+        <div class="mt-1 panel-bg border border-base-content/10 rounded-md shadow-lg max-h-[150px] overflow-y-auto hidden expression-dropdown"></div>
+        <div class="mt-1 bg-red-500/90 text-white text-xs rounded-md px-2 py-1 shadow-lg hidden expression-error"></div>
+      </div>
     `;
     container.appendChild(this.el);
 
     this.wrapperEl = this.el.querySelector('.expression-wrapper')!;
+    this.hangingEl = this.el.querySelector('.expression-hanging')!;
     this.input = this.el.querySelector('.expression-input')!;
     this.label = this.el.querySelector('.expression-label')!;
     this.dropdown = this.el.querySelector('.expression-dropdown')!;
@@ -139,8 +147,17 @@ export class ExpressionInput {
     setEntryAttributes(this.input);
     this.cancelBtn = createEntryButton('cancel', 'Cancel (Escape)', () => sendEscape(this.input));
     this.confirmBtn = createEntryButton('confirm', 'Confirm (Enter)', () => this.confirm());
-    this.wrapperEl.append(this.cancelBtn, this.confirmBtn);
+    const row = this.el.querySelector<HTMLElement>('.expression-row')!;
     this.placement = new FloatingEntryPlacement(this.el, this.wrapperEl);
+    this.keypad = new KeypadEntry({
+      input: this.input,
+      panel: this.wrapperEl,
+      row,
+      placement: this.placement,
+      isTyping: () => this.userIsTyping,
+      onChange: () => this.settleHanging(),
+    });
+    row.append(this.cancelBtn, this.confirmBtn);
     this.syncPointerKind();
 
     // mousedown would blur the input; toggle without stealing focus. The flip
@@ -206,25 +223,9 @@ export class ExpressionInput {
       this.filterAndRender();
     });
 
-    // A readout tapped to be edited opens like one shown to a keyboard: with
-    // its value selected, so the first key replaces it. The selection waits
-    // for the click, which is after the browser has put the caret where the
-    // tap landed. Only the tap that brings the focus does this — the next one
-    // places the caret, as in any field.
-    this.input.addEventListener('pointerdown', (e) => {
-      this.selectOnTap = pointerKindOf(e) !== 'mouse' && !this.userIsTyping
-        && document.activeElement !== this.input;
-    });
-
     this.input.addEventListener('mousedown', (e) => e.stopPropagation());
     this.input.addEventListener('mouseup', (e) => e.stopPropagation());
-    this.input.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (this.selectOnTap) {
-        this.selectOnTap = false;
-        this.input.select();
-      }
-    });
+    this.input.addEventListener('click', (e) => e.stopPropagation());
     this.dropdown.addEventListener('mousedown', (e) => e.stopPropagation());
   }
 
@@ -251,7 +252,10 @@ export class ExpressionInput {
     this.seededExpression = null;
     this.el.classList.remove('hidden');
     this.listenWhileOpen();
-    // Sized for the pointer in use before it is measured and placed.
+    // Sized for the pointer in use, the numpad with it, before it is measured
+    // and placed. A field of numbers only offers no keyboard: a name is
+    // refused there, and whatever follows the number is dropped.
+    this.keypad.start({ edit: opts.intent === 'edit', keyboard: !this.numericOnly });
     this.syncPointerKind();
     this.placement.place(opts.clientX, opts.clientY, { centered: this.centered, fresh: true });
     this.input.value = opts.value;
@@ -260,7 +264,7 @@ export class ExpressionInput {
       this.input.select();
     } else if (document.activeElement === this.input) {
       // A re-target of a field the user is already in: it keeps the focus it
-      // was given by a tap, and the keyboard with it.
+      // was given by a tap, and the numpad with it.
       this.input.select();
     }
     this.clearInlineError();
@@ -274,10 +278,10 @@ export class ExpressionInput {
     }
     this.visible = false;
     this.userIsTyping = false;
-    this.selectOnTap = false;
     for (const stop of this.stopListening.splice(0)) {
       stop();
     }
+    this.keypad.stop();
     this.placement.reset();
     this.el.classList.add('hidden');
     this.dropdown.classList.add('hidden');
@@ -395,7 +399,7 @@ export class ExpressionInput {
   /**
    * Select the value, for the next key to replace it. Not in a field a finger
    * or a pen has not tapped yet: a selection made from script can take the
-   * focus with it (WebKit's has), and the focus is what raises the keyboard.
+   * focus with it (WebKit's has), and a readout nobody tapped is not in use.
    */
   private selectValue(): void {
     if (!keyboardless() || document.activeElement === this.input) {
@@ -404,8 +408,29 @@ export class ExpressionInput {
   }
 
   /**
-   * The buttons, the field's size and the rows' height for the pointer in
-   * use. A mouse sees the input it has always seen.
+   * The suggestions and the error line hang below the panel, and the editor
+   * moves up for them where the bottom edge is near. Not while the numpad is
+   * open: its keys would move from under the finger that is pressing them. It
+   * holds still then, and they go above it when there is no room below.
+   */
+  private settleHanging(): void {
+    this.setHangingAbove(false);
+    if (this.keypad.numpadShown) {
+      this.setHangingAbove(this.placement.hangsAbove(this.hangingEl.offsetHeight));
+    } else {
+      this.placement.keepInView();
+    }
+  }
+
+  private setHangingAbove(above: boolean): void {
+    for (const name of ['absolute', 'bottom-full', 'left-0', 'pb-1']) {
+      this.hangingEl.classList.toggle(name, above);
+    }
+  }
+
+  /**
+   * The buttons, the numpad, the field's size and the rows' height for the
+   * pointer in use. A mouse sees the input it has always seen.
    */
   private syncPointerKind(): void {
     const touch = keyboardless();
@@ -414,6 +439,11 @@ export class ExpressionInput {
     sizeEntryField(this.input, touch, 'w-24', 'w-32');
     sizeEntryToggle(this.paramBtn, touch);
     sizeSuggestionRows(this.dropdown, touch);
+    this.keypad.sync();
+    // Up to a window's width with every button of the row showing, which a
+    // narrow one does not have: the field gives way, never the buttons.
+    this.el.classList.toggle('max-w-[calc(100%-1rem)]', touch);
+    this.label.classList.toggle('whitespace-nowrap', touch);
   }
 
   /**
@@ -430,6 +460,7 @@ export class ExpressionInput {
     this.stopListening.push(onPointerKindChange(() => {
       this.syncPointerKind();
       this.placement.kindChanged();
+      this.settleHanging();
     }));
     this.stopListening.push(watchVisibleBounds(() => this.placement.keepInView()));
     // At the body, bubbling: where the field itself would have heard the key
@@ -571,8 +602,8 @@ export class ExpressionInput {
     this.errorEl.classList.remove('hidden');
     this.wrapperEl.classList.add('border-red-500/70');
     this.wrapperEl.classList.remove('border-base-content/10');
-    // The line hangs below the field: not under the keyboard's edge.
-    this.placement.keepInView();
+    // Not under the keyboard's edge.
+    this.settleHanging();
   }
 
   private clearInlineError(): void {
@@ -662,8 +693,8 @@ export class ExpressionInput {
         this.commit();
       });
     });
-    // The list hangs below the field: not under the keyboard's edge.
-    this.placement.keepInView();
+    // Not under the keyboard's edge.
+    this.settleHanging();
 
     if (this.selectedIndex >= 0) {
       const activeEl = this.dropdown.children[this.selectedIndex] as HTMLElement;

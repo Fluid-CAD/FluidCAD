@@ -30,6 +30,8 @@ import { ShareDialog } from './ui/share-dialog';
 import { PublishDialog } from './ui/publish/publish-dialog';
 import { PublishState } from './ui/publish/publish-state';
 import { PanelRail } from './ui/panel-rail';
+import { TreePanelState } from './ui/tree-panel-state';
+import { isTabletMode } from './ui/layout-class';
 import { DEFAULT_PARAMS_FILE, GlobalParamsPanel } from './ui/global-params-panel';
 import {
   createProjectFile, fetchFileKinds, listProjectFiles, openDocumentFile, rawProjectFileUrl, readProjectFile, writeProjectFile,
@@ -596,6 +598,13 @@ for (const panel of [paramsPanel, assemblyParamsPanel]) {
 // when the current scene's `sceneKind` changes.
 // ---------------------------------------------------------------------------
 
+/**
+ * Whether that column is open. Kept here and not in the panels, which are
+ * rebuilt with every swap: each new one is mounted into this and comes up as
+ * the last one was left.
+ */
+const treePanel = new TreePanelState(() => panelRail.sync());
+
 type LeftRail =
   | { kind: 'part'; timeline: TimelinePanel }
   | { kind: 'assembly'; parts: PartsPanel; connectors: ConnectorsPanel; joints: JointsPanel; dragReadout: DragReadout; animateWorkspace: WorkspaceHandle<AnimateBar>; instanceVisibility: Map<string, boolean> };
@@ -684,6 +693,7 @@ function buildPartRail(): Extract<LeftRail, { kind: 'part' }> {
   timeline.attachParams(paramsPanel);
   timelinePanel = timeline;
   wireTimelinePanel(timeline);
+  treePanel.mount(timeline);
   return { kind: 'part', timeline };
 }
 
@@ -1008,6 +1018,7 @@ function buildAssemblyRail(): LeftRail {
     onToggleVisibility: (label, visible) => viewer.getAssemblyController()?.setWorldConnectorHidden(label, !visible),
     isHidden: (label) => viewer.getAssemblyController()?.isWorldConnectorHidden(label) ?? false,
   });
+  treePanel.mount(parts);
   return { kind: 'assembly', parts, connectors, joints, dragReadout, animateWorkspace, instanceVisibility: visibility };
 }
 
@@ -1570,7 +1581,11 @@ const globalParamsPanel = new GlobalParamsPanel(container, {
   },
   onEdit: (def) => paramEditorDialog.openForEditGlobal(def),
   onError: (message) => showToast(message),
-  onOpenChange: () => panelRail.sync(),
+  onOpenChange: () => {
+    panelRail.sync();
+    // Beside a docked tree, this column counts against the slot's width too.
+    leftSlot.layout();
+  },
 });
 
 /**
@@ -1597,10 +1612,11 @@ let knownProjectRoot: string | null = null;
 // button is absent on a viewport-only host, and the Hub button is in all.
 const panelRail = new PanelRail(container, {
   onToggleTree: () => {
-    if (currentRail?.kind === 'part') {
-      timelinePanel.togglePanel();
-    } else if (currentRail?.kind === 'assembly') {
-      currentRail.parts.togglePanel();
+    treePanel.toggle();
+    // The docked tree starts where the left slot does: a drawer open there
+    // would hide the panel just asked for.
+    if (treePanel.open && isTabletMode()) {
+      leftSlot.uncover();
     }
   },
   isTreeVisible: () => currentRail?.kind === 'assembly'
@@ -1609,6 +1625,14 @@ const panelRail = new PanelRail(container, {
   treeLabel: () => currentRail?.kind === 'assembly' ? 'Parts' : 'Feature tree',
   // The History column is wider while it shows build timings.
   treeWidth: () => currentRail?.kind === 'part' ? currentRail.timeline.panelWidth : undefined,
+  treeChoice: { get: () => treePanel.choice, set: (choice) => treePanel.restore(choice) },
+  // Docked, the column moves the scene's left edge: the left slot keeps a
+  // least width of scene beside it, and a workspace beside or under the model
+  // is seated from that edge.
+  onTreeDock: () => {
+    leftSlot.layout();
+    workspaceHost.layout();
+  },
   onToggleEditor: editorSurfaceEnabled ? () => toggleEditorPane() : undefined,
   isEditorOpen: editorSurfaceEnabled ? () => editorSurface?.isOpen() === true : undefined,
   onToggleGlobalParams: () => globalParamsPanel.toggle(),
@@ -2190,7 +2214,7 @@ function wireTimelinePanel(panel: TimelinePanel): void {
   // An armed create dialog takes sketch (or plane) rows clicked in the
   // timeline as its input instead of the default rollback-preview.
   panel.onFeatureIntercept = (obj) => featureDialogs.routeTimelinePick(obj);
-  // The rail publishes how much of the scene the column covers.
+  // The rail publishes how much of the scene the column covers, or takes.
   panel.onWidthChange = () => panelRail.sync();
   // Part rows don't navigate: a click makes that part the active part — new
   // statements land inside its callback body instead of at top level — and

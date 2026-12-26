@@ -186,7 +186,7 @@ export class TimelinePanel {
   /**
    * The column changed width ({@link panelWidth}): build timings were
    * switched on or off. For whoever publishes how much of the scene the
-   * column covers (the panel rail).
+   * column covers, or takes where it is docked (the panel rail).
    */
   onWidthChange?: () => void;
 
@@ -421,8 +421,9 @@ export class TimelinePanel {
       }
     });
     this.panel = document.createElement('div');
-    // Docked in the scene's left gutter, below the host chrome and any inset
-    // an embedding host has claimed (see RAIL_PANEL_CLASS).
+    // In the scene's left gutter, below the host chrome and any inset an
+    // embedding host has claimed; docked beside the scene in tablet mode
+    // (see RAIL_PANEL_CLASS).
     this.panel.className = RAIL_PANEL_CLASS;
     this.panel.dataset.railPanel = 'history';
     container.appendChild(this.panel);
@@ -1003,9 +1004,14 @@ export class TimelinePanel {
     }
   }
 
-  /** Toggle panel visibility (driven by the top-bar hamburger). */
+  /** Toggle panel visibility, for a host that keeps no state of its own for it. */
   togglePanel(): void {
-    this.userHidden = !this.userHidden;
+    this.setPanelOpen(this.userHidden);
+  }
+
+  /** Open or close the panel. Before the first scene it stays off screen, and then comes up as last said here. */
+  setPanelOpen(open: boolean): void {
+    this.userHidden = !open;
     this.syncVisibility();
   }
 

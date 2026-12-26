@@ -24,7 +24,31 @@ export type { VariableInfo };
  */
 // `relative` so syncDock can lift the pill above a phone bottom sheet with an
 // inline `bottom` without leaving the row's flow.
-const DOCK = `relative z-[1000] pointer-events-auto ${BOTTOM_RIGHT_ORDER.pointInput}`;
+// `min-w-0` in tablet mode, where the row has a width to keep to: the pill is
+// the one member that narrows, by its two fields (FIELD_CLASS).
+const DOCK = `relative z-[1000] pointer-events-auto tablet:min-w-0 ${BOTTOM_RIGHT_ORDER.pointInput}`;
+
+/**
+ * A coordinate field. In tablet mode the two of them give up width where the
+ * scene has none to spare, down to 40 px. Elsewhere the row is as wide as its
+ * members, and nothing narrows.
+ */
+const FIELD_CLASS = 'border-none outline-none text-base-content font-mono tablet:min-w-10';
+
+/**
+ * In tablet mode the field being typed into is wider by the P button and the
+ * gap before it (6 px, then 44, or a mouse's 32) for as long as P is not
+ * there. P then takes its place out of the end of the field, and nothing else
+ * in the pill moves while it comes and goes: not the other field, and not the
+ * confirm and cancel buttons a finger may be on its way to.
+ *
+ * The shrink is the field's own width over this one: where the row is short of
+ * room, both fields then lose the same number of pixels with P there or not.
+ */
+const PARAM_ROOM = {
+  touch: ['tablet:w-[calc(5rem+0.375rem+2.75rem)]', 'tablet:shrink-[0.6]'],
+  mouse: ['tablet:w-[calc(3.5rem+0.375rem+2rem)]', 'tablet:shrink-[0.6]'],
+};
 
 /**
  * Keys that never open the pill: Space cycles the polyline mode, and the
@@ -163,6 +187,7 @@ export class PointInput {
     ensureTipStyle();
     this.el = document.createElement('div');
     this.el.className = `${DOCK} hidden`;
+    this.el.dataset.ref = 'point-input';
     // The chip is pinned to the bottom of the viewport, so the dropdown and
     // the error stack *above* it: laid out below they would grow downward off
     // screen, and with the bottom edge anchored they would shove the fields
@@ -172,10 +197,10 @@ export class PointInput {
       <div class="mb-1 panel-bg border border-base-content/10 rounded-md shadow-lg max-h-[150px] overflow-y-auto hidden point-dropdown"></div>
       <div class="point-wrapper flex items-center gap-1.5 panel-bg border border-base-content/10 rounded-md px-2 py-1 comfortable:h-11 comfortable:py-0 shadow-lg">
         <span class="text-xs text-base-content/50 select-none point-label-x">X</span>
-        <input type="text" class="border-none outline-none text-base-content font-mono point-input-x" />
-        <span class="text-xs text-base-content/50 select-none point-label-y">Y</span>
-        <input type="text" class="border-none outline-none text-base-content font-mono point-input-y" />
-        <span class="tooltip tooltip-top point-tip inline-flex items-center shrink-0 hidden point-param-wrap"
+        <input type="text" class="${FIELD_CLASS} point-input-x" />
+        <span class="text-xs text-base-content/50 select-none tablet:order-2 point-label-y">Y</span>
+        <input type="text" class="${FIELD_CLASS} tablet:order-2 point-input-y" />
+        <span class="tooltip tooltip-top point-tip inline-flex items-center shrink-0 hidden tablet:hidden tablet:order-2 point-param-wrap"
           data-tip="Declare as a parameter">
           <button type="button" tabindex="-1"
             class="w-5 h-5 rounded text-xs font-mono font-semibold border cursor-pointer select-none point-param-btn">P</button>
@@ -227,6 +252,10 @@ export class PointInput {
     this.confirmBtn = createEntryButton('confirm', 'Confirm (Enter)', () => this.confirmFrom(this.activeField ?? 'x'));
     this.wrapperEl.prepend(this.openBtn);
     this.wrapperEl.append(this.cancelBtn, this.confirmBtn);
+    // After the Y field, which is second so that P can stand between the two (renderParamButton).
+    for (const button of [this.cancelBtn, this.confirmBtn]) {
+      button.classList.add('tablet:order-2');
+    }
     this.syncPointerKind();
 
     this.dropdown.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -280,6 +309,7 @@ export class PointInput {
     }
     sizeEntryToggle(this.paramBtn, touch);
     sizeSuggestionRows(this.dropdown, touch);
+    this.renderParamButton();
     this.renderActions();
   }
 
@@ -294,6 +324,14 @@ export class PointInput {
     this.openBtn.classList.toggle('hidden', !touch || editing);
     this.cancelBtn.classList.toggle('hidden', !touch || !editing);
     this.confirmBtn.classList.toggle('hidden', !touch || !editing);
+    // With its buttons the pill is the widest thing in the status row, 50 px
+    // more while typed into. Said on the pill, for styles.css to make room by
+    // where the scene is narrow ("The status row in tablet mode").
+    if (this.visible && touch) {
+      this.el.dataset.byHand = editing ? 'typing' : 'readout';
+    } else {
+      delete this.el.dataset.byHand;
+    }
     // What the keyboard's own Enter key will do, as its label.
     for (const id of ['x', 'y'] as AxisId[]) {
       const axis = this.axes[id];
@@ -361,6 +399,7 @@ export class PointInput {
   setVariables(variables: VariableInfo[]): void {
     this.variables = variables;
     if (this.visible) {
+      this.updateParamAvailability();
       this.filterAndRender();
     }
   }
@@ -373,6 +412,7 @@ export class PointInput {
     this.activeField = null;
     this.stopListeningWhileHidden();
     this.el.classList.add('hidden');
+    delete this.el.dataset.byHand;
     this.dropdown.classList.add('hidden');
     this.clearInlineError();
     this.onCommit = null;
@@ -626,6 +666,8 @@ export class PointInput {
         return;
       }
       this.activeField = id;
+      // P answers for the field typed into, not for the one just left.
+      this.updateParamAvailability();
       this.filterAndRender();
       this.renderChrome();
       if (keyboardless()) {
@@ -762,12 +804,33 @@ export class PointInput {
     const shown = this.paramAvailable
       && !(field && suggestsExistingName(field.value, this.filteredVars));
     this.paramWrap.classList.toggle('hidden', !shown);
+    // What hides it: a plain `hidden` loses to the wrap's `inline-flex`, which
+    // the stylesheet lists after it, so at the compact density P has always
+    // been there, whether it could be used or not.
+    this.paramWrap.classList.toggle('tablet:hidden', !shown);
+    // At the end of the field it is for, in the room that field kept for it.
+    this.paramWrap.classList.toggle('tablet:order-1', this.activeField === 'x');
+    this.paramWrap.classList.toggle('tablet:order-2', this.activeField !== 'x');
+    this.renderParamRoom(shown);
     const active = this.paramMode;
     this.paramBtn.classList.toggle('bg-primary/20', active);
     this.paramBtn.classList.toggle('text-primary', active);
     this.paramBtn.classList.toggle('border-primary/40', active);
     this.paramBtn.classList.toggle('text-base-content/40', !active);
     this.paramBtn.classList.toggle('border-base-content/20', !active);
+  }
+
+  /** Keep the room P would take in the field typed into while it is not `shown` ({@link PARAM_ROOM}). */
+  private renderParamRoom(shown: boolean): void {
+    const touch = keyboardless();
+    for (const id of ['x', 'y'] as AxisId[]) {
+      const kept = !shown && !this.numericOnly && this.activeField === id;
+      const { classList } = this.axes[id].input;
+      classList.remove(...PARAM_ROOM.touch, ...PARAM_ROOM.mouse);
+      if (kept) {
+        classList.add(...PARAM_ROOM[touch ? 'touch' : 'mouse']);
+      }
+    }
   }
 
   private showInlineError(msg: string): void {

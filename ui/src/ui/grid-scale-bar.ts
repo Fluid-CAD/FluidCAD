@@ -96,6 +96,8 @@ export class GridScaleBar {
 
     this.unitEl = document.createElement('span');
     this.unitEl.className = 'font-medium whitespace-nowrap';
+    // The unit chip beside this one says it too: it goes first where the row is short of room (styles.css).
+    this.unitEl.dataset.ref = 'grid-scale-unit';
 
     this.lockBtn = document.createElement('button');
     this.lockBtn.type = 'button';

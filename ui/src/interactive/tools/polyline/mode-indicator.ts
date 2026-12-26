@@ -17,9 +17,9 @@ const FOLLOWING_CLASS = ['pointer-events-none'];
 const DOCKED_CLASS = [
   'pointer-events-auto', 'left-[calc(50%+var(--fluidcad-scene-left,0px)/2)]', '-translate-x-1/2',
   // `tight:`: raised with the chips under it (see SKETCH_CHIPS_CLASS in
-  // sketch-toolbar-service.ts), and by what the two rows of chips under it
-  // are taller for under the comfortable density (styles.css).
-  'bottom-[164px]', 'max-lg:bottom-[208px]', 'tight:bottom-[calc(208px+2*var(--fluidcad-chip-row-grow,0px))]',
+  // sketch-toolbar-service.ts), and by what that one row of chips is taller
+  // for under the comfortable density (styles.css).
+  'bottom-[120px]', 'max-lg:bottom-[164px]', 'tight:bottom-[calc(164px+var(--fluidcad-chip-row-grow,0px))]',
 ];
 /** A badge a finger can hit: as tall as the chips are, 32 px and 44 under the comfortable density. */
 const DOCKED_BADGE_CLASS = ['min-h-8', 'comfortable:min-h-11', 'px-3', 'cursor-pointer', 'touch-manipulation', 'select-none'];

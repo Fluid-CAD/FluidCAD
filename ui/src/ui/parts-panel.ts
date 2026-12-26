@@ -165,7 +165,7 @@ export class PartsPanel {
     this.onEditParams = onEditParams ?? null;
 
     this.panel = document.createElement('div');
-    // Docked exactly like the part-design timeline (see RAIL_PANEL_CLASS).
+    // Placed exactly like the part-design timeline (see RAIL_PANEL_CLASS).
     // The TopBar owns the logo and file name for both rails.
     this.panel.className = RAIL_PANEL_CLASS;
     this.panel.dataset.railPanel = 'parts';
@@ -253,12 +253,17 @@ export class PartsPanel {
   }
 
   /**
-   * Toggle the whole assembly rail (driven by the top-bar hamburger, like
-   * the part-design timeline). The joints panel mounts inside this panel's
-   * column, so one toggle covers both sections.
+   * Toggle the whole assembly rail, for a host that keeps no state of its
+   * own for it (like the part-design timeline). The joints panel mounts
+   * inside this panel's column, so one toggle covers both sections.
    */
   togglePanel(): void {
-    this.userHidden = !this.userHidden;
+    this.setPanelOpen(this.userHidden);
+  }
+
+  /** Open or close the whole rail (same contract as the timeline). */
+  setPanelOpen(open: boolean): void {
+    this.userHidden = !open;
     this.syncVisibility();
   }
 

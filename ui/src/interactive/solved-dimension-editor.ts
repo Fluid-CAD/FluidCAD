@@ -126,7 +126,7 @@ export class SolvedDimensionEditor {
       clientX,
       clientY,
       // Opened by asking for this dimension's value: it takes the focus, and
-      // the on-screen keyboard with it, under a finger or a pen too.
+      // opens on the numpad, under a finger or a pen too.
       intent: 'edit',
       variables: this.cachedVariables,
       onCommit: ({ expression, newVariable }) => {

@@ -18,8 +18,7 @@ import { AssemblyController, DragValueHandler, InstanceDragReleaseHandler, Solve
 import { CONNECTOR_HOVER_SCALE, ConnectorGizmoPicker, type ConnectorPickCandidate } from './scene/connector-gizmo-picker';
 import { FaceMesh } from './meshes/shape-meshes/face-mesh';
 import { EdgeMesh } from './meshes/shape-meshes/edge-mesh';
-import { SettingsPanel } from './ui/settings-panel';
-import { PenModeToggle } from './ui/viewport-chrome';
+import { PenModeToggle, SettingsPanel } from './ui/settings-panel';
 import { captureScreenshot, type ScreenshotOptions } from './screenshot';
 import { resolveView, type ScreenshotView } from './screenshot-view';
 import type { EngineClient } from './engine-client';
@@ -562,8 +561,9 @@ export class Viewer {
     new DialogViewOffset(this.ctx);
     this.settingsPanel = new SettingsPanel(container, client, (mode) => this.ctx.switchCamera(mode));
     this.settingsPanel.setFitHandler(() => this.fitViewToScene());
-    // Shows itself at the first pen contact, and not before.
-    this.penModeToggle = new PenModeToggle(container);
+    // Under that column's own circles, and beside a docked dialog when they
+    // step aside; shows itself at the first pen contact, and not before.
+    this.penModeToggle = new PenModeToggle(this.settingsPanel.stayingHost);
     this.gridScaleBar = new GridScaleBar(container, (key, value) => client.savePreference(key, value));
     this.modeManager.subscribeGridSpacing((spacing, visible) => this.gridScaleBar.update(spacing, visible));
     if (viewerSettings.current.cameraMode === 'perspective') {
@@ -736,6 +736,11 @@ export class Viewer {
     return this.settingsPanel.panelHost;
   }
 
+  /** Where a circle goes that stays while a dialog is docked — see {@link SettingsPanel.stayingHost}. */
+  get stayingCirclesHost(): HTMLElement {
+    return this.settingsPanel.stayingHost;
+  }
+
   /**
    * The section-view toggle lives in the sketch dialog, which the modify-pick
    * service owns; it registers the control here so the viewer can drive its
@@ -786,6 +791,20 @@ export class Viewer {
     } else {
       this.clearSectionView();
     }
+  }
+
+  /**
+   * The view is held square to the sketch: "Lock camera" is on and the viewer
+   * is in sketch mode. Nothing can tilt it then. A drag, one finger and the
+   * view sphere do not rotate, entering the mode and engaging the lock both
+   * swing the camera to the plane's normal, and so does every full render.
+   *
+   * The setting alone does not say so, since only sketch mode applies it: a
+   * feature dialog cancelled over a rolled-back model gives the sketch its
+   * tools back while the camera is still the free 3D one.
+   */
+  get sketchViewHeld(): boolean {
+    return this.modeManager.isSketchMode && viewerSettings.current.sketchLockCamera;
   }
 
   /**
@@ -3000,6 +3019,7 @@ export class Viewer {
     this.assemblyController = null;
     this.gestures?.dispose();
     this.penModeToggle.dispose();
+    this.settingsPanel.dispose();
     this.vertexPicking?.dispose();
     this.referenceImage.dispose();
     this.ctx.dispose();

@@ -15,6 +15,24 @@ import './keyboard-inset';
  */
 export const BOTTOM_RIGHT_ROW_REF = 'bottom-right-row';
 
+/**
+ * The box the row stands in. In tablet mode (`tablet:`, styles.css) it is a
+ * line along the scene's bottom edge, the width the row may have: from 8 px
+ * inside the scene's left edge to where the row has always ended. The feature
+ * tree is a panel beside the scene there, and the row with the coordinate pill
+ * in it reached over the panel's edge on a tablet held upright. It is a size
+ * container as well (`status-row`), which is how styles.css knows how much
+ * room there is and lets the chips give way before the pill's fields do.
+ *
+ * Anywhere else it has no box at all (`contents`), so the row is placed in the
+ * container and is as wide as its chips, as it always was. No height in either
+ * case: the row grows up from it, and the scene keeps every press beside it.
+ */
+const ROOM_CLASS =
+  'contents tablet:block tablet:absolute tablet:z-[150] tablet:@container/status-row ' +
+  'tablet:left-[calc(var(--fluidcad-scene-left,0px)+8px)] tablet:right-[calc(var(--fluidcad-scene-right,0px)+76px)] ' +
+  'tablet:bottom-[max(calc(var(--fluidcad-scene-bottom,0px)+1.5rem),calc(var(--keyboard-inset,0px)+0.5rem))]';
+
 /** Slot order in the row, left to right. */
 export const BOTTOM_RIGHT_ORDER = {
   pointInput: 'order-1',
@@ -42,26 +60,36 @@ const HIDDEN_FLAG = 'fluidcadStatusRowHidden';
 
 /** Find the row in `container`, creating it on first use. */
 export function bottomRightRow(container: HTMLElement): HTMLDivElement {
-  const existing = container.querySelector<HTMLDivElement>(`:scope > [data-ref="${BOTTOM_RIGHT_ROW_REF}"]`);
+  const existing = findRow(container);
   if (existing) {
     return existing;
   }
+  const room = document.createElement('div');
+  room.className = ROOM_CLASS;
+  // Readouts of the scene: hidden with it under a page in the model's place (styles.css).
+  room.dataset.sceneOverlay = '';
   const row = document.createElement('div');
   // The measure panel opens above this row (64px up, 76px in from the scene's corner).
   // The flat pane (step 15) takes the scene's right or bottom: the row stays on the scene's corner.
   // With an on-screen keyboard up it sits just above the keyboard instead
   // (`--keyboard-inset`, ui/keyboard-inset.ts; unset, the first term wins):
   // the coordinate pill and the grid chip are typed into.
-  row.className = 'absolute bottom-[max(calc(var(--fluidcad-scene-bottom,0px)+1.5rem),calc(var(--keyboard-inset,0px)+0.5rem))] right-[calc(var(--fluidcad-scene-right,0px)+76px)] z-[150] flex items-end gap-2';
+  // In tablet mode its box above is what sits there, and the row in the box's
+  // corner, no wider than it.
+  row.className = 'absolute bottom-[max(calc(var(--fluidcad-scene-bottom,0px)+1.5rem),calc(var(--keyboard-inset,0px)+0.5rem))] right-[calc(var(--fluidcad-scene-right,0px)+76px)] z-[150] flex items-end gap-2 '
+    + 'tablet:bottom-0 tablet:right-0 tablet:max-w-full tablet:justify-end';
   row.dataset.ref = BOTTOM_RIGHT_ROW_REF;
-  // Readouts of the scene: hidden with it under a page in the model's place (styles.css).
-  row.dataset.sceneOverlay = '';
   // Born hidden when the host has already said so, so a chip that arrives
   // later cannot reopen a row that was turned off.
   row.classList.toggle('hidden', container.dataset[HIDDEN_FLAG] === 'true');
-  container.appendChild(row);
+  room.appendChild(row);
+  container.appendChild(room);
   publishHeight(container, row);
   return row;
+}
+
+function findRow(container: HTMLElement): HTMLDivElement | null {
+  return container.querySelector<HTMLDivElement>(`:scope > * > [data-ref="${BOTTOM_RIGHT_ROW_REF}"]`);
 }
 
 /** Keep {@link STATUS_ROW_HEIGHT_VARIABLE} on `container` at the row's height, as chips come, go and grow. */
@@ -90,6 +118,5 @@ function publishHeight(container: HTMLElement, row: HTMLElement): void {
  */
 export function setBottomRightRowVisible(container: HTMLElement, visible: boolean): void {
   container.dataset[HIDDEN_FLAG] = visible ? 'false' : 'true';
-  const row = container.querySelector<HTMLDivElement>(`:scope > [data-ref="${BOTTOM_RIGHT_ROW_REF}"]`);
-  row?.classList.toggle('hidden', !visible);
+  findRow(container)?.classList.toggle('hidden', !visible);
 }

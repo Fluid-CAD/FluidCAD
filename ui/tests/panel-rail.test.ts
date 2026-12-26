@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setDensityPreference } from '../src/ui/density';
 import { PanelRail, type PanelRailHandlers } from '../src/ui/panel-rail';
 
 // The rail that replaced the top bar's hamburger: a latch per docked surface.
@@ -458,6 +459,103 @@ describe('the History column\'s clearance', () => {
   });
 });
 
+// Tablet mode: the column is a docked panel there. It takes its width from the
+// scene (`--fluidcad-tree-width`, folded into the scene's left edge by
+// styles.css) and covers none of it (`--fluidcad-tree-clear`).
+describe('the docked tree of tablet mode', () => {
+  const root = document.documentElement;
+  const taken = () => root.style.getPropertyValue('--fluidcad-tree-width');
+  const covered = () => root.style.getPropertyValue('--fluidcad-tree-clear');
+
+  /** The app's own page at the comfortable density. */
+  function tablet(): void {
+    root.setAttribute('data-fluidcad-app', '');
+    root.setAttribute('data-density', 'comfortable');
+  }
+
+  afterEach(() => {
+    for (const name of ['data-fluidcad-app', 'data-density', 'data-layout']) {
+      root.removeAttribute(name);
+    }
+    for (const name of ['--fluidcad-tree-width', '--fluidcad-tree-clear']) {
+      root.style.removeProperty(name);
+    }
+  });
+
+  it('takes the column\'s width from the scene while it shows, and covers nothing', () => {
+    tablet();
+    const h = mount();
+    expect([taken(), covered()]).toEqual(['0px', '0px']);
+    h.button('Feature tree').click();
+    expect([taken(), covered()]).toEqual(['220px', '0px']);
+    h.button('Feature tree').click();
+    expect([taken(), covered()]).toEqual(['0px', '0px']);
+  });
+
+  it('is as wide as the column the host says is showing: wider with build timings on', () => {
+    tablet();
+    let width: number | undefined = 270;
+    const onTreeDock = vi.fn();
+    const h = mount({ treeWidth: () => width, onTreeDock });
+    h.button('Feature tree').click();
+    expect(taken()).toBe('270px');
+    width = undefined;
+    h.rail.sync();
+    expect(taken()).toBe('220px');
+    expect(onTreeDock).toHaveBeenCalledTimes(2);
+  });
+
+  it('says so when the scene\'s edge has moved, with the width already published, and only then', () => {
+    tablet();
+    const seen: string[] = [];
+    const h = mount({ onTreeDock: () => seen.push(taken()) });
+    h.rail.sync();
+    expect(seen).toEqual([]);
+    h.button('Feature tree').click();
+    h.rail.sync();
+    h.button('Feature tree').click();
+    expect(seen).toEqual(['220px', '0px']);
+  });
+
+  it('takes nothing at the compact density, nor on a page that embeds the viewer', () => {
+    const onTreeDock = vi.fn();
+    root.setAttribute('data-fluidcad-app', '');
+    root.setAttribute('data-density', 'compact');
+    const h = mount({ onTreeDock });
+    h.button('Feature tree').click();
+    expect([taken(), covered()]).toEqual(['0px', '244px']);
+    // Somebody else's page, opted in to the larger controls: the column floats as ever.
+    root.removeAttribute('data-fluidcad-app');
+    root.setAttribute('data-density', 'comfortable');
+    h.rail.sync();
+    expect([taken(), covered()]).toEqual(['0px', '244px']);
+    expect(onTreeDock).not.toHaveBeenCalled();
+  });
+
+  it('lies over the scene where the rail floats: the scene gives nothing, and the panel covers the rail\'s gutter too', () => {
+    tablet();
+    const resize = stubFloatQuery(true);
+    const h = mount();
+    h.button('Feature tree').click();
+    expect([taken(), covered()]).toEqual(['0px', 'calc(var(--fluidcad-rail-width, 0px) + 220px)']);
+    // Past the breakpoint it docks.
+    resize(false);
+    expect([taken(), covered()]).toEqual(['220px', '0px']);
+  });
+
+  it('docks and floats with the density', () => {
+    root.setAttribute('data-fluidcad-app', '');
+    setDensityPreference('compact');
+    const h = mount();
+    h.button('Feature tree').click();
+    expect([taken(), covered()]).toEqual(['0px', '244px']);
+    setDensityPreference('comfortable');
+    expect([taken(), covered()]).toEqual(['220px', '0px']);
+    setDensityPreference('compact');
+    expect([taken(), covered()]).toEqual(['0px', '244px']);
+  });
+});
+
 // Which surfaces are open is kept apart for each layout class, so a tablet
 // turned on its side finds each way up as it was left.
 describe('the rail across layout classes', () => {
@@ -512,6 +610,32 @@ describe('the rail across layout classes', () => {
     expect(h.button('Feature tree').getAttribute('aria-pressed')).toBe('true');
     h.rail.followLayout('medium', 'wide');
     expect(h.button('Feature tree').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('keeps what the user chose for the tree, not what a default made of it', () => {
+    // A host that opens the tree by a default until the user toggles it.
+    let choice: boolean | null = null;
+    let byDefault = true;
+    const visible = () => choice ?? byDefault;
+    const h = mount({
+      onToggleTree: () => { choice = !visible(); },
+      isTreeVisible: visible,
+      treeChoice: { get: () => choice, set: (next) => { choice = next; } },
+    });
+    h.rail.followLayout('medium', 'wide');
+    // The default changes meanwhile (the first touch): coming back does not
+    // open the tree again because it was open when the class was left.
+    byDefault = false;
+    h.rail.followLayout('wide', 'medium');
+    expect(choice).toBeNull();
+    expect(h.button('Feature tree').getAttribute('aria-pressed')).toBe('false');
+    // Opened by the user, it is kept for the class it was opened in.
+    h.button('Feature tree').click();
+    h.rail.followLayout('medium', 'wide');
+    expect(visible()).toBe(false);
+    h.rail.followLayout('wide', 'medium');
+    expect(visible()).toBe(true);
+    expect(h.button('Feature tree').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('leaves a surface this host does not have out of it', () => {

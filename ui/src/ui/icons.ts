@@ -94,6 +94,8 @@ export const ICON_MOON = iconMoon;
 export const ICON_EYE = iconEye;
 export const ICON_EYE_OFF = iconEyeOff;
 export const ICON_SECTION_VIEW = iconCircleHalf2;
+/** Look straight at a flat face: a square seen face-on, and the eye on it. The frame is what tells it from {@link ICON_EYE}. */
+export const ICON_LOOK_STRAIGHT = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M6.5 12c1.4-2.3 3.3-3.5 5.5-3.5s4.1 1.2 5.5 3.5c-1.4 2.3-3.3 3.5-5.5 3.5s-4.1-1.2-5.5-3.5z"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>';
 export const ICON_TRANSPARENCY = iconDropletHalf2;
 export const ICON_PAUSE = iconPlayerPause;
 export const ICON_PLAY = iconPlayerPlay;

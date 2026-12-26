@@ -15,6 +15,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   root.style.removeProperty('--fluidcad-editor-width');
   root.style.removeProperty('--fluidcad-rail-width');
+  root.style.removeProperty('--fluidcad-tree-width');
   root.classList.remove('fluidcad-editor-animating');
   document.body.innerHTML = '';
 });
@@ -407,5 +408,121 @@ describe('the left slot on a window narrower than the desktop layout', () => {
     log.length = 0;
     tap(canvas, 'touch');
     expect(log).toEqual([]);
+  });
+});
+
+// In tablet mode the feature tree is docked beside the scene and takes its
+// width from it (`--fluidcad-tree-width`, published by the panel rail).
+describe('the left slot beside a docked feature tree', () => {
+  /** The rail publishes the tree's width, then has the slot lay out again. */
+  function dockTree(slot: LeftSlot, width: number): void {
+    root.style.setProperty('--fluidcad-tree-width', `${width}px`);
+    slot.layout();
+  }
+
+  it('narrows a docked holder that would leave under 280 px of scene, and gives the width back when the tree closes', () => {
+    vi.stubGlobal('innerWidth', 1180);
+    root.style.setProperty('--fluidcad-rail-width', '48px');
+    const onResize = vi.fn();
+    const slot = new LeftSlot({ width: 700, onResize });
+    const editor = occupant(slot, 'editor', [], 240);
+    editor.show();
+    expect(editor.el.style.width).toBe('700px');
+    dockTree(slot, 220);
+    expect(slot.mode()).toBe('dock');
+    expect(editor.el.style.width).toBe(`${1180 - 48 - 220 - 280}px`);
+    expect(variable()).toBe(editor.el.style.width);
+    // With build timings on, by as much more.
+    dockTree(slot, 270);
+    expect(editor.el.style.width).toBe(`${1180 - 48 - 270 - 280}px`);
+    dockTree(slot, 0);
+    expect(editor.el.style.width).toBe('700px');
+    // The width is the user's: none of that was a drag, and nothing is saved.
+    expect(slot.width()).toBe(700);
+    expect(onResize).not.toHaveBeenCalled();
+  });
+
+  it('counts the tree when it is open already, and in a drag', () => {
+    vi.stubGlobal('innerWidth', 1180);
+    root.style.setProperty('--fluidcad-rail-width', '48px');
+    root.style.setProperty('--fluidcad-tree-width', '220px');
+    const onResize = vi.fn();
+    const slot = new LeftSlot({ width: 700, onResize });
+    const editor = occupant(slot, 'editor', [], 240);
+    editor.show();
+    expect(editor.el.style.width).toBe('632px');
+    const handle = slot.resizeHandle();
+    editor.el.appendChild(handle);
+    drag(handle, 680, 980);
+    expect(editor.el.style.width).toBe('632px');
+    expect(onResize).toHaveBeenLastCalledWith(632);
+  });
+
+  it('counts the project Parameters column beside a docked tree, and only there', () => {
+    vi.stubGlobal('innerWidth', 1180);
+    root.style.setProperty('--fluidcad-rail-width', '48px');
+    root.style.setProperty('--fluidcad-global-params-width', '260px');
+    const slot = new LeftSlot({ width: 420 });
+    const editor = occupant(slot, 'editor', [], 240);
+    editor.show();
+    slot.layout();
+    expect(editor.el.style.width).toBe('420px');
+    dockTree(slot, 220);
+    expect(editor.el.style.width).toBe(`${1180 - 48 - 260 - 220 - 280}px`);
+    root.style.removeProperty('--fluidcad-global-params-width');
+    slot.layout();
+    expect(editor.el.style.width).toBe('420px');
+  });
+
+  it('lies over the scene where docking beside the tree would leave too little of it, at its own width', () => {
+    vi.stubGlobal('innerWidth', 1024);
+    root.style.setProperty('--fluidcad-rail-width', '48px');
+    const slot = new LeftSlot({ width: 300 });
+    const editor = occupant(slot, 'editor', [], 240);
+    editor.show();
+    expect(slot.mode()).toBe('dock');
+    dockTree(slot, 220);
+    expect(slot.mode()).toBe('overlay');
+    expect(variable()).toBe('0px');
+    expect(editor.el.style.width).toBe('300px');
+    dockTree(slot, 0);
+    expect(slot.mode()).toBe('dock');
+    expect(variable()).toBe('300px');
+
+    // Upright: over the scene with the tree or without, and no narrower for it.
+    vi.stubGlobal('innerWidth', 820);
+    slot.setWidth(420);
+    dockTree(slot, 220);
+    expect(slot.mode()).toBe('overlay');
+    expect(editor.el.style.width).toBe('420px');
+  });
+
+  it('closes what lies over the scene to uncover the tree, and leaves what is docked beside it', () => {
+    vi.stubGlobal('innerWidth', 1180);
+    root.style.setProperty('--fluidcad-rail-width', '48px');
+    const slot = new LeftSlot({ width: 420 });
+    const editor = occupant(slot, 'editor', [], 240);
+    expect(() => slot.uncover()).not.toThrow();
+    editor.show();
+    dockTree(slot, 220);
+    slot.uncover();
+    expect(editor.isOpen()).toBe(true);
+    for (const width of [820, 600]) {
+      vi.stubGlobal('innerWidth', width);
+      editor.show();
+      slot.uncover();
+      expect(editor.isOpen(), String(width)).toBe(false);
+    }
+  });
+
+  it('keeps the width it had on a window that changes size with no tree docked', () => {
+    vi.stubGlobal('innerWidth', 1440);
+    root.style.setProperty('--fluidcad-rail-width', '48px');
+    const slot = new LeftSlot({ width: 1000 });
+    const editor = occupant(slot, 'editor', [], 240);
+    editor.show();
+    vi.stubGlobal('innerWidth', 1200);
+    slot.layout();
+    expect(editor.el.style.width).toBe('1000px');
   });
 });

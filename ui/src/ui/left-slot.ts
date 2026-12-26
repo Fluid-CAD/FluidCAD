@@ -15,7 +15,9 @@
  * which `--fluidcad-dock-left` and `--fluidcad-scene-left` fold in: the
  * slot takes width from the scene rather than covering it. The width is
  * shared: whoever drags the edge sets it for everyone, clamped to keep
- * 280 px of scene.
+ * 280 px of scene. The feature tree's column takes its own share of that
+ * scene where it is docked (tablet mode, `--fluidcad-tree-width`), so it is
+ * counted, and {@link layout} measures again when it comes or goes.
  *
  * Two layouts do not dock ({@link LeftSlot.modeFor}). Below 640 px the
  * holder covers the scene whole, as it always did. And from there up to the
@@ -23,12 +25,14 @@
  * holder that would leave the scene narrower than
  * {@link USABLE_SCENE_WIDTH} lies over the scene at its own width instead of
  * pushing it: an upright tablet with the code pane open kept 350 px of
- * scene, most of it under the History column. Lying over it, the holder is
+ * scene, most of it under the History column, or 130 beside that column
+ * docked. Lying over it (and over a docked History column), the holder is
  * a drawer: a finger's or a pen's tap on the scene beside it closes it.
  */
 
 import { exceedsTapSlop } from '../input/pointer-kind';
 import { MEDIUM_MIN_WIDTH, layoutClassFor } from './layout-class';
+import { GLOBAL_PANEL_WIDTH_VARIABLE, TREE_WIDTH_VARIABLE } from './rail-styles';
 // The holder ends above an on-screen keyboard (`[data-left-slot]` in
 // styles.css reads `--keyboard-inset`); importing the tracker starts it.
 import './keyboard-inset';
@@ -74,10 +78,11 @@ const MIN_SCENE_WIDTH = 280;
 /**
  * The narrowest scene worth docking beside, in the `medium` layout: the
  * width under which a whole window is laid out as a phone's
- * (`MEDIUM_MIN_WIDTH`). The History column (232 px) and a docked feature
- * dialog (256 px) float over the scene's two sides, 488 px of it: on a
- * 1024 px window the code pane at its default width left a 556 px scene,
- * 68 px of it clear. A scene that narrow is not worked in, so the holder
+ * (`MEDIUM_MIN_WIDTH`). The History column (232 px where it floats) and a
+ * docked feature dialog (256 px) lie over the scene's two sides, 488 px of
+ * it: on a 1024 px window the code pane at its default width left a 556 px
+ * scene, 68 px of it clear. A History column docked beside the scene takes
+ * its width before this is asked, which comes to the same. A scene that narrow is not worked in, so the holder
  * lies over it instead and the scene keeps the window's width; a pane
  * dragged narrow enough to leave 640 px docks as it always did.
  */
@@ -87,8 +92,9 @@ export const USABLE_SCENE_WIDTH = MEDIUM_MIN_WIDTH;
  * Where the main pointer is a finger an unseen strip around it takes the
  * press as well, 24 px in all, the way the History panel's breakpoint bar
  * grows its own reach (`timeline-breakpoint-bar.css`). It leans outward: 14 px
- * over the scene, where the gap before the docked panels is, and 6 px over
- * the pane, where the code editor keeps its scrollbar. A mouse gets the same
+ * over the scene, where the gap before a floating column is (a docked one
+ * keeps its rows' own padding there), and 6 px over the pane, where the code
+ * editor keeps its scrollbar. A mouse gets the same
  * 4 px as ever, so no click beside the edge changes hands.
  *
  * The same under the comfortable density (`comfortable:`, ui/density.ts),
@@ -107,6 +113,8 @@ export class LeftSlot {
   private current: number;
   /** The width the holder was last given, clamped for it. */
   private applied = 0;
+  /** What the docked panels took from the scene when {@link applied} was worked out, px ({@link LeftSlot.panelsWidth}). */
+  private panelsCounted = 0;
   /** Stops listening for the tap that closes an overlaid holder; null while none is listened for. */
   private unwatchOutside: (() => void) | null = null;
   private watchingWindow = false;
@@ -141,7 +149,7 @@ export class LeftSlot {
         other.close();
       }
     }
-    this.applied = LeftSlot.clamp(this.current, panel.minWidth);
+    this.measure();
     this.fit(true);
   }
 
@@ -158,22 +166,23 @@ export class LeftSlot {
 
   /** How the holder sits now; null while nothing holds the slot. */
   mode(): LeftSlotMode | null {
-    return this.holder ? LeftSlot.modeFor(this.applied, window.innerWidth, LeftSlot.railWidth()) : null;
+    return this.holder ? LeftSlot.modeFor(this.applied, window.innerWidth, LeftSlot.dockedWidth()) : null;
   }
 
   /**
-   * How a holder `width` px wide sits in a window `windowWidth` px wide whose
-   * rail takes `rail` px: covering the scene in the narrow layout, over it in
-   * the medium one when docking would leave less than
+   * How a holder `width` px wide sits in a window `windowWidth` px wide where
+   * `docked` px are taken from the scene already (the rail, and the feature
+   * tree where it is docked): covering the scene in the narrow layout, over
+   * it in the medium one when docking would leave less than
    * {@link USABLE_SCENE_WIDTH} of scene, docked beside it otherwise. The wide
    * layout always docks: the desktop's arrangement is not touched.
    */
-  static modeFor(width: number, windowWidth: number, rail: number): LeftSlotMode {
+  static modeFor(width: number, windowWidth: number, docked: number): LeftSlotMode {
     const layout = layoutClassFor(windowWidth);
     if (layout === 'narrow') {
       return 'cover';
     }
-    return layout === 'medium' && windowWidth - rail - width < USABLE_SCENE_WIDTH ? 'overlay' : 'dock';
+    return layout === 'medium' && windowWidth - docked - width < USABLE_SCENE_WIDTH ? 'overlay' : 'dock';
   }
 
   /** Whether `occupant` holds the slot. */
@@ -193,15 +202,37 @@ export class LeftSlot {
     }
     this.current = width;
     if (this.holder) {
-      this.applied = LeftSlot.clamp(width, this.holder.minWidth);
+      this.measure();
       this.fit(false);
     }
   }
 
-  /** The window changed size: the holder covers the scene or stops covering it. */
+  /**
+   * The window changed size, or the feature tree (or the Parameters column
+   * beside it) was docked, undocked or resized: the holder covers the scene
+   * or stops covering it. With docked panels in the reckoning, now or the
+   * last time, its width is worked out again as well: narrower where they
+   * leave the scene too little, and back to the width the user set once they
+   * are gone.
+   */
   layout(): void {
-    if (this.holder) {
-      this.fit(false);
+    if (!this.holder) {
+      return;
+    }
+    if (LeftSlot.panelsWidth() > 0 || this.panelsCounted > 0) {
+      this.measure();
+    }
+    this.fit(false);
+  }
+
+  /**
+   * Close the holder if it lies over the scene, and leave a docked one: for
+   * what is about to be shown under it (the docked feature tree, which a
+   * drawer covers whole).
+   */
+  uncover(): void {
+    if (this.holder && this.mode() !== 'dock') {
+      this.holder.occupant.close();
     }
   }
 
@@ -254,15 +285,21 @@ export class LeftSlot {
     if (!this.holder) {
       return;
     }
-    const clamped = LeftSlot.clamp(width, this.holder.minWidth);
+    const clamped = LeftSlot.fitting(width, this.holder.minWidth);
     this.setWidth(clamped);
     this.options.onResize?.(clamped);
+  }
+
+  /** Work out the holder's width again from the shared one. */
+  private measure(): void {
+    this.panelsCounted = LeftSlot.panelsWidth();
+    this.applied = LeftSlot.fitting(this.current, this.holder!.minWidth);
   }
 
   /** Size the holder: its own element, and the room it takes from the scene. */
   private fit(animate: boolean): void {
     const el = this.holder!.el;
-    const mode = LeftSlot.modeFor(this.applied, window.innerWidth, LeftSlot.railWidth());
+    const mode = LeftSlot.modeFor(this.applied, window.innerWidth, LeftSlot.dockedWidth());
     el.setAttribute(LEFT_SLOT_ATTR, mode);
     this.watchOutside(mode === 'overlay');
     if (mode === 'cover') {
@@ -354,16 +391,51 @@ export class LeftSlot {
     }
   }
 
-  /** `width` within `[minWidth, what leaves 280 px of scene]`. */
-  static clamp(width: number, minWidth: number): number {
+  /**
+   * The width a holder that is to be `width` px wide gets. A docked feature
+   * tree takes its share of the scene only beside a holder that is docked
+   * too: one that lies over the scene lies over the tree as well, and
+   * squeezing it would clear nothing.
+   */
+  private static fitting(width: number, minWidth: number): number {
+    const over = LeftSlot.clamp(width, minWidth);
+    return LeftSlot.modeFor(over, window.innerWidth, LeftSlot.dockedWidth()) === 'dock'
+      ? LeftSlot.clamp(width, minWidth, LeftSlot.panelsWidth())
+      : over;
+  }
+
+  /** `width` within `[minWidth, what leaves 280 px of scene]`, beside docked panels `panels` px wide. */
+  static clamp(width: number, minWidth: number, panels = 0): number {
     // The rail is chrome the slot can never borrow from, so it comes off the
-    // budget before the scene's own minimum does.
-    const max = Math.max(minWidth, window.innerWidth - LeftSlot.railWidth() - MIN_SCENE_WIDTH);
+    // budget before the scene's own minimum does. So do docked panels.
+    const max = Math.max(minWidth, window.innerWidth - LeftSlot.railWidth() - panels - MIN_SCENE_WIDTH);
     return Math.round(Math.min(max, Math.max(minWidth, Number.isFinite(width) ? width : DEFAULT_WIDTH)));
   }
 
   /** The gutter the panel rail owns, px; 0 on a host that mounts none. */
   private static railWidth(): number {
-    return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fluidcad-rail-width')) || 0;
+    return LeftSlot.published('--fluidcad-rail-width');
+  }
+
+  /**
+   * What the docked feature tree takes from the scene, px (rail-styles.ts),
+   * and the project Parameters column with it where that is open as well: a
+   * landscape tablet with the two and the code pane open kept 232 px of
+   * scene. 0 while the tree is closed or floats, whatever the Parameters
+   * column does, so nothing outside tablet mode is sized differently.
+   */
+  private static panelsWidth(): number {
+    const tree = LeftSlot.published(TREE_WIDTH_VARIABLE);
+    return tree > 0 ? tree + LeftSlot.published(GLOBAL_PANEL_WIDTH_VARIABLE) : 0;
+  }
+
+  /** Everything docked beside the scene besides the holder, px. */
+  private static dockedWidth(): number {
+    return LeftSlot.railWidth() + LeftSlot.panelsWidth();
+  }
+
+  /** A length published on `<html>`, px; 0 while it is not. */
+  private static published(variable: string): number {
+    return parseFloat(getComputedStyle(document.documentElement).getPropertyValue(variable)) || 0;
   }
 }

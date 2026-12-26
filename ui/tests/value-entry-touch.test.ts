@@ -917,6 +917,7 @@ describe('dimension input', () => {
     expect(m.field.classList.contains('w-16')).toBe(true);
     expect(m.field.classList.contains('text-sm')).toBe(true);
     expect(document.activeElement).toBe(m.field);
+    expect(m.field.hasAttribute('inputmode')).toBe(false);
   });
 
   it('shows a finger and a pen its buttons and a 16 px field, clear of the contact', () => {
@@ -928,7 +929,8 @@ describe('dimension input', () => {
       expect(m.cancel.classList.contains('hidden'), kind).toBe(false);
       expect(m.field.classList.contains('text-[16px]'), kind).toBe(true);
       expect(m.field.getAttribute('enterkeyhint')).toBe('done');
-      expect(m.field.hasAttribute('inputmode')).toBe(false);
+      // Its own numpad types (value-keypad.test.ts): the device's keyboard stays down.
+      expect(m.field.getAttribute('inputmode')).toBe('none');
       expect(distance(500, 400, box(m.el, 160, 40)), kind).toBeGreaterThanOrEqual(12);
     }
   });

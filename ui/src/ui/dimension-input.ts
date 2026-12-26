@@ -5,11 +5,12 @@ import {
   createEntryButton, FloatingEntryPlacement, keyboardless, sendEscape, setEntryAttributes,
   sizeEntryField, watchVisibleBounds,
 } from './value-entry-touch';
+import { KeypadEntry } from './value-keypad';
 
 export type DimensionInputOptions = {
   /**
    * Read only while the pointer in use is a finger or a pen: whether the
-   * field takes the focus, and the on-screen keyboard with it, as it opens.
+   * field takes the focus, and the on-screen numpad with it, as it opens.
    * `'edit'`, the default, does — this input asks a question that only
    * typing answers (the real distance between two points picked on an
    * image). `'readout'` leaves it to be tapped, for a value that follows the
@@ -21,6 +22,7 @@ export type DimensionInputOptions = {
 
 export class DimensionInput {
   private el: HTMLDivElement;
+  /** The panel: the field's row, and the numpad under it. */
   private wrapperEl: HTMLDivElement;
   private input: HTMLInputElement;
   private label: HTMLSpanElement;
@@ -28,6 +30,7 @@ export class DimensionInput {
   private confirmBtn: HTMLButtonElement;
   private cancelBtn: HTMLButtonElement;
   private placement: FloatingEntryPlacement;
+  private keypad: KeypadEntry;
   /** What the input listens to only while it is open. */
   private stopListening: (() => void)[] = [];
   private onCommit: ((value: number) => void) | null = null;
@@ -38,9 +41,11 @@ export class DimensionInput {
     this.el = document.createElement('div');
     this.el.className = 'absolute z-[1000] pointer-events-auto hidden';
     this.el.innerHTML = `
-      <div class="dimension-wrapper flex items-center gap-1.5 panel-bg border border-base-content/10 rounded-md px-2 py-1 shadow-lg">
-        <span class="text-xs text-base-content/50 select-none dimension-label"></span>
-        <input type="text" class="border-none outline-none text-base-content font-mono dimension-input" />
+      <div class="dimension-wrapper panel-bg border border-base-content/10 rounded-md shadow-lg">
+        <div class="dimension-row flex items-center gap-1.5 px-2 py-1">
+          <span class="text-xs text-base-content/50 select-none dimension-label"></span>
+          <input type="text" class="border-none outline-none text-base-content font-mono dimension-input" />
+        </div>
       </div>
     `;
     container.appendChild(this.el);
@@ -52,8 +57,16 @@ export class DimensionInput {
     setEntryAttributes(this.input);
     this.cancelBtn = createEntryButton('cancel', 'Cancel (Escape)', () => this.cancel());
     this.confirmBtn = createEntryButton('confirm', 'Confirm (Enter)', () => this.commitCurrentValue());
-    this.wrapperEl.append(this.cancelBtn, this.confirmBtn);
+    const row = this.el.querySelector<HTMLElement>('.dimension-row')!;
     this.placement = new FloatingEntryPlacement(this.el, this.wrapperEl);
+    this.keypad = new KeypadEntry({
+      input: this.input,
+      panel: this.wrapperEl,
+      row,
+      placement: this.placement,
+      isTyping: () => this.userIsTyping,
+    });
+    row.append(this.cancelBtn, this.confirmBtn);
     this.syncPointerKind();
 
     this.input.addEventListener('keydown', (e) => {
@@ -89,7 +102,10 @@ export class DimensionInput {
     this.userIsTyping = false;
     this.el.classList.remove('hidden');
     this.listenWhileOpen();
-    // Sized for the pointer in use before it is measured and placed.
+    // Sized for the pointer in use, the numpad with it, before it is measured
+    // and placed. No keyboard is offered: a distance is a number and nothing
+    // else, a name or an expression is not taken ({@link commitCurrentValue}).
+    this.keypad.start({ edit: options.intent !== 'readout', keyboard: false });
     this.syncPointerKind();
     this.placement.place(clientX, clientY, { fresh: true });
     this.input.value = String(roundToUnitDecimals(value, sceneUnit.current));
@@ -108,6 +124,7 @@ export class DimensionInput {
     for (const stop of this.stopListening.splice(0)) {
       stop();
     }
+    this.keypad.stop();
     this.placement.reset();
     this.el.classList.add('hidden');
     this.onCommit = null;
@@ -138,8 +155,8 @@ export class DimensionInput {
     }
     this.input.value = String(roundToUnitDecimals(value, sceneUnit.current));
     // Not in a field a finger or a pen has not tapped yet: a selection made
-    // from script can take the focus with it (WebKit's has), and the focus
-    // raises the keyboard.
+    // from script can take the focus with it (WebKit's has), and a readout
+    // nobody tapped is not in use.
     if (!keyboardless() || document.activeElement === this.input) {
       this.input.select();
     }
@@ -173,13 +190,15 @@ export class DimensionInput {
     sendEscape(document.body);
   }
 
-  /** The buttons and the field's size for the pointer in use. A mouse sees
-   * the input it has always seen. */
+  /** The buttons, the numpad and the field's size for the pointer in use. A
+   * mouse sees the input it has always seen. */
   private syncPointerKind(): void {
     const touch = keyboardless();
     this.cancelBtn.classList.toggle('hidden', !touch);
     this.confirmBtn.classList.toggle('hidden', !touch);
     sizeEntryField(this.input, touch, 'w-16', 'w-24');
+    this.keypad.sync();
+    this.el.classList.toggle('max-w-[calc(100%-1rem)]', touch);
   }
 
   /** Follow, while open and only then, the kind of pointer in use (both

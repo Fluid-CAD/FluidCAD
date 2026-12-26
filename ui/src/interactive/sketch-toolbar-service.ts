@@ -58,12 +58,15 @@ import {
 import { SolvedDimensionEditor } from './solved-dimension-editor';
 import { SolvedConstraintToolbarService } from './solved-constraint-toolbar';
 import { TouchChips } from './touch-chips';
+import { NormalViewButton } from '../ui/settings-panel';
+import { viewerSettings } from '../scene/viewer-settings';
 import type { SolvedConstraintView } from '../sketch-solver-client/model';
 
 /**
  * Where the sketch's own chips sit: centered on the scene, one row above the
  * readout pill (the Move tool's chips use the same spot in an assembly). An
- * armed drawing tool's chips go one row higher (sketch-tool.ts).
+ * armed drawing tool's chips have the same spot (sketch-tool.ts): the two are
+ * never up together, see {@link SketchToolbarService.syncSketchChips}.
  *
  * `tight:` (styles.css: the comfortable density, or a window under the
  * desktop layout's width) raises the row as `max-lg:` does, and for the same
@@ -163,11 +166,13 @@ export class SketchToolbarService {
   private opMessageToast: HTMLDivElement | null = null;
   private opMessageTimer: number | null = null;
   /**
-   * The on-screen twins of the sketch's own keys and gestures, for a finger
-   * or a pen: N (look straight at the sketch) and the double click that
-   * opens a dimension's value. See {@link TouchChips} for when they show.
+   * The on-screen twin of the sketch's own gesture, for a finger or a pen:
+   * the double click that opens a dimension's value. See {@link TouchChips}
+   * for when it shows.
    */
   private sketchChips: TouchChips;
+  /** The on-screen twin of N, in the column under the view sphere. */
+  private normalView: NormalViewButton;
   /** The dimension last picked by its label, and where: what "Edit value" opens. */
   private pickedDimension: { objId?: string; sourceLocation?: SourceLocation; clientX: number; clientY: number } | null = null;
   // Snap options, owned here; the sketch dialog's toggles write them via the
@@ -370,14 +375,11 @@ export class SketchToolbarService {
         ariaLabel: 'Type a new value for the picked dimension (double-click on it)',
         onPress: () => this.editPickedDimension(),
       },
-      {
-        id: 'normal',
-        label: 'Normal view',
-        ariaLabel: 'Look straight at the sketch (N)',
-        onPress: () => this.lookAlongSketchNormal(),
-      },
     ], { label: 'Sketch', className: SKETCH_CHIPS_CLASS });
-    this.sketchChips.setChipShown('edit-value', false);
+
+    this.normalView = new NormalViewButton(viewer.stayingCirclesHost, () => this.lookAlongSketchNormal());
+    // The Lock camera switch, live: the sketch dialog's or the Project tool's.
+    viewerSettings.subscribe(() => this.syncNormalView());
   }
 
   /**
@@ -711,6 +713,7 @@ export class SketchToolbarService {
       this.dofStatus.update(computeSketchDofState(buildSolvedSketchModel(lastRoot, sceneObjects)));
       // A render may have removed the picked dimension.
       this.syncSketchChips();
+      this.syncNormalView();
     } else {
       if (this.activeDrawingTool) {
         this.deactivateDrawingTool();
@@ -740,6 +743,7 @@ export class SketchToolbarService {
       this.dofStatus.update({ result: 'hidden' });
       this.activeSketchInfo = null;
       this.syncSketchChips();
+      this.syncNormalView();
       this.solvedEmitSketchLine = null;
       this.pendingEmissions = [];
       if (this.keepToolbar) {
@@ -1031,13 +1035,26 @@ export class SketchToolbarService {
     }
   }
 
-  /** The sketch's chips are up while a sketch is being edited; "Edit value" while a dimension is picked. */
+  /**
+   * "Edit value" is up while a dimension is picked, and the row with it: it is
+   * the row's one chip. Never beside an armed drawing tool, whose own chips
+   * have this spot: arming one takes the picking away and lets the picked
+   * dimension go with it ({@link deactivateDragHandler}).
+   */
   private syncSketchChips(): void {
     if (this.pickedDimension && !this.pickedDimensionView()) {
       this.pickedDimension = null;
     }
-    this.sketchChips.setChipShown('edit-value', this.pickedDimension !== null);
-    this.sketchChips.setNeeded(this.activeSketchInfo !== null);
+    this.sketchChips.setNeeded(this.pickedDimension !== null && this.activeDrawingTool === null);
+  }
+
+  /**
+   * The Normal view circle is there while a sketch is being edited and the
+   * view can be off it: with the camera held square to the sketch it would do
+   * nothing ({@link Viewer.sketchViewHeld}).
+   */
+  private syncNormalView(): void {
+    this.normalView.setNeeded(this.activeSketchInfo !== null && !this.viewer.sketchViewHeld);
   }
 
   /** The click tool (Trim, Split) that is armed, if one is. */

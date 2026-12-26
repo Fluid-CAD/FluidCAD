@@ -25,6 +25,12 @@ describe('bottomRightRow', () => {
     expect(container.querySelectorAll(`[data-ref="${BOTTOM_RIGHT_ROW_REF}"]`)).toHaveLength(1);
   });
 
+  it('hides with the scene: its box is what a page in the model\'s place hides, a child of the container', () => {
+    const room = bottomRightRow(container).parentElement!;
+    expect(room.parentElement).toBe(container);
+    expect(room.matches('* > [data-scene-overlay]')).toBe(true);
+  });
+
   it('hides every chip as one row, and keeps it hidden for chips built later', () => {
     new GridScaleBar(container, () => {});
     setBottomRightRowVisible(container, false);

@@ -72,13 +72,13 @@ const MODIFIER_CHIPS: Record<ToolModifier, { label: string; hint: string }> = {
 
 /**
  * Where a tool's chip row sits: centered on the scene, one row above the
- * sketch's own chips (see sketch-toolbar-service.ts) and the readout pill.
+ * readout pill. The sketch's own chip has the same spot and is never up with
+ * a drawing tool armed (see sketch-toolbar-service.ts).
  */
 const TOOL_CHIPS_CLASS = 'left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 '
-  // `tight:`: raised with the rows under it (see SKETCH_CHIPS_CLASS in
-  // sketch-toolbar-service.ts), and by what the one row of chips under this
-  // one is taller for under the comfortable density (styles.css).
-  + 'bottom-[116px] max-lg:bottom-[160px] tight:bottom-[calc(160px+var(--fluidcad-chip-row-grow,0px))] z-[111]';
+  // `tight:`: raised with the pill under it (see SKETCH_CHIPS_CLASS in
+  // sketch-toolbar-service.ts).
+  + 'bottom-[72px] max-lg:bottom-[116px] tight:bottom-[116px] z-[111]';
 
 /**
  * Where a finger last was on the sketch canvas, client px — kept across

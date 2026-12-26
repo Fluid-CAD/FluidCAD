@@ -1468,7 +1468,9 @@ export class WorkspaceHost {
 
   /**
    * How far into the scene, from its left edge, the History (or Parts) panel
-   * reaches, with a little air: the room a refit leaves it. 0 when none shows.
+   * reaches, with a little air: the room a refit leaves it. 0 when none shows,
+   * and when it stands beside the scene instead of over it (tablet mode): the
+   * scene is then clear from edge to edge.
    */
   sidePanelCover(): number {
     const sceneRect = this.env.scene.getBoundingClientRect();
@@ -1477,9 +1479,12 @@ export class WorkspaceHost {
       if (panel.classList.contains('hidden') || panel.getClientRects().length === 0) {
         continue;
       }
-      cover = Math.max(cover, panel.getBoundingClientRect().right - sceneRect.left + SIDE_PANEL_AIR_PX);
+      const reach = Math.round(panel.getBoundingClientRect().right - sceneRect.left);
+      if (reach > 0) {
+        cover = Math.max(cover, reach + SIDE_PANEL_AIR_PX);
+      }
     }
-    return Math.max(0, Math.round(cover));
+    return cover;
   }
 
   private positionHint(): void {

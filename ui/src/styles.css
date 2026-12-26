@@ -462,6 +462,15 @@ html[data-fluidcad-app][data-density="comfortable"] {
    weightless, as `comfortable:` above. */
 @custom-variant tight (&:where([data-density="comfortable"] *, [data-layout="medium"] *, [data-layout="narrow"] *));
 
+/* `tablet:` — tablet mode: the app's own page at the comfortable density, at
+   any width (`isTabletMode` in ui/layout-class.ts is the same condition). For
+   what is arranged differently there and not only sized differently: the
+   feature tree's column is a docked panel (TABLET_PANEL_CLASS in
+   ui/rail-styles.ts), and the status row keeps to the scene beside it
+   (ROOM_CLASS in ui/bottom-right-row.ts). A page that embeds the viewer keeps its own
+   arrangement even where it opted in to the comfortable density. */
+@custom-variant tablet (&:where(html[data-fluidcad-app][data-density="comfortable"] *));
+
 /* The on-screen keyboard. `--keyboard-inset` is how much of the bottom of
    the window it covers (ui/keyboard-inset.ts writes it on `<html>` while a
    keyboard is up, and `data-keyboard-open` beside it): on a tablet the
@@ -536,29 +545,67 @@ html[data-keyboard-open] .fixed.inset-0.flex.justify-center > * {
   --fluidcad-dialog-top: max(196px, 110px + var(--fluidcad-constraint-bar-height, 0px));
 }
 
+/* The status row in tablet mode. The feature tree is a panel beside the scene
+   there, and the row keeps to the scene: its box (ROOM_CLASS in
+   ui/bottom-right-row.ts) is the container `status-row`, as wide as the row
+   may be, and exists in that mode only. An armed sketch tool's coordinate
+   pill makes the row 459 px wide under a finger, and 559 while it is typed
+   into, with confirm and cancel and the place of P. The row has 688 px on a
+   tablet held upright, but 468 beside the tree and 418 beside the tree with
+   its build timings on. The pill is what the hand is at, and two fields too
+   narrow to show their values are no use, so the chips give way first, each
+   only where it has to. What is still missing comes off the fields.
+
+   `data-by-hand` on the pill (ui/point-input.ts) is `readout` or `typing`
+   while a finger or a pen is the pointer in use; a mouse needs none of its
+   buttons, nor the room. */
+
+/* Typed into: the grid spacing leaves, and the pill takes all of its room and
+   any left over. The field then opens under the finger that asked for it: a
+   pill that only moved along to the right left the scene there, where a
+   second tap draws. */
+@container status-row (width < 35rem) {
+  [data-ref='bottom-right-row']:has(> [data-by-hand='typing']) {
+    width: 100%;
+  }
+
+  [data-ref='bottom-right-row']:has(> [data-by-hand='typing']) > [data-ref='grid-scale'] {
+    display: none;
+  }
+
+  [data-by-hand='typing'],
+  [data-by-hand='typing'] input {
+    flex-grow: 1;
+  }
+}
+
+/* The grid spacing without its unit, which the chip beside it names as well,
+   and the fields with less air around their text: `-123.45` still fits. */
+@container status-row (width < 29rem) {
+  [data-ref='bottom-right-row']:has(> [data-by-hand]) [data-ref='grid-scale-unit'] {
+    display: none;
+  }
+
+  [data-ref='point-input'][data-by-hand] input {
+    padding-inline: 2px;
+  }
+}
+
+/* A window as narrow as a phone's: the pill, and the unit while it is read. */
+@container status-row (width < 25rem) {
+  [data-ref='bottom-right-row']:has(> [data-ref='point-input']:not(.hidden)) > [data-ref='grid-scale'],
+  [data-ref='bottom-right-row']:has(> [data-by-hand='typing']) > [data-ref='document-unit'] {
+    display: none;
+  }
+}
+
 /* A row of on-screen keys (interactive/touch-chips.ts) is 12 px taller under
    the comfortable density, where its chips are 44 px and not 32. The rows
    stand over the scene's bottom edge at fixed heights, one a row above the
-   other, so whatever stands on a row of chips steps up by as much for every
-   such row under it: an armed tool's chips over the sketch's (sketch-tool.ts),
-   the polyline's mode badge over both (tools/polyline/mode-indicator.ts). */
+   other, so what stands on a row of chips steps up by as much: the polyline's
+   mode badge over the armed tool's chips (tools/polyline/mode-indicator.ts). */
 [data-density="comfortable"] {
   --fluidcad-chip-row-grow: 12px;
-}
-
-/* How much higher the docked panel column ends (RAIL_PANEL_CLASS in
-   ui/rail-styles.ts, which adds this to its bottom). Where the controls are
-   a finger's size and the window is narrower than the desktop's, the status
-   row in the scene's corner is wider than what the column leaves of the
-   scene: on an upright tablet the coordinate pill at the row's head lay
-   over the column's last 40 px, across the buttons of the bottom rows of a
-   long History. There the column ends 8 px above the row, as a docked
-   dialog does (`--fluidcad-status-row-height`, ui/bottom-right-row.ts,
-   unset while the row shows nothing, when the column keeps its length). On
-   the column itself: the row's height is set further down the tree than
-   `<html>`. */
-[data-density="comfortable"]:is([data-layout="medium"], [data-layout="narrow"]) .fluidcad-rail-column {
-  --fluidcad-rail-bottom-clear: calc(var(--fluidcad-status-row-height, -8px) + 8px);
 }
 
 /* A tooltip shown for a hover, while the pointer in use is a finger
@@ -674,11 +721,13 @@ html.fluidcad-editor-animating {
      in ui/rail-styles.ts, 0px while closed) — chrome like the editor pane,
      so it pushes the feature tree / parts column right by its width. */
   --fluidcad-panel-left: calc(var(--fluidcad-dock-left) + var(--fluidcad-global-params-width, 0px));
-  /* How far the scene's own left edge is pushed in. The same thing while the
-     rail is docked, which is why every overlay that lines up with the scene —
-     the centred toasts and pills — reads this rather than adding the pieces
-     up itself. */
-  --fluidcad-scene-left: var(--fluidcad-panel-left);
+  /* How far the scene's own left edge is pushed in: the same, and past the
+     feature tree / parts column where that is docked (TREE_WIDTH_VARIABLE in
+     ui/rail-styles.ts: tablet mode only, 0px or unset wherever the column
+     floats over the scene). Every overlay that lines up with the scene — the
+     centred toasts and pills — reads this rather than adding the pieces up
+     itself. */
+  --fluidcad-scene-left: calc(var(--fluidcad-panel-left) + var(--fluidcad-tree-width, 0px));
   /* How far a docked panel column sits in from the rail it clears, and down
      from the host's top chrome. One value on both axes: the column reads the
      same gap to its left as it does above it, so the corner it tucks into
@@ -690,8 +739,9 @@ html.fluidcad-editor-animating {
    its buttons over the scene instead of docking beside it (see FLOAT_QUERY in
    ui/panel-rail.ts, which must match), so the scene reclaims the width. The
    buttons still own their gutter, which is the whole reason the docked panels
-   read --fluidcad-panel-left instead. With no rail mounted both sides of this
-   are --fluidcad-editor-width, so it is a no-op. */
+   read --fluidcad-panel-left instead: the tablet's tree panel among them,
+   which lies over the scene here instead of pushing it. With no rail mounted
+   both sides of this are --fluidcad-editor-width, so it is a no-op. */
 @media (width < 40rem) {
   :root {
     --fluidcad-scene-left: var(--fluidcad-editor-width, 0px);

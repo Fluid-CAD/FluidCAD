@@ -17,7 +17,7 @@ import { sceneUnit } from '../units/scene-unit';
 import { ICON_IMG_FALLBACK } from './object-icons';
 import { ICON_PLAY } from './icons';
 import { AccordionSection } from './accordion-section';
-import { onLongPress } from './long-press';
+import { closerOf, onLongPress } from './long-press';
 import { MOUSE_OPENER, openerAt, openerOf, settleTouchMenu, type MenuOpener } from './touch-menu';
 import { iconUrl } from './icon-url';
 import { PANEL_ROW_COMFORTABLE } from './rail-styles';
@@ -318,7 +318,7 @@ export class JointsPanel {
           left: press.clientX - hostRect.left,
         }, undefined, openerAt(press));
         // A read-only row with nothing to animate opens nothing: its tap stays a tap.
-        return this.activeDropdown !== null;
+        return closerOf(() => this.activeDropdown, () => this.closeDropdown());
       });
     });
 
@@ -363,7 +363,7 @@ export class JointsPanel {
           top: press.clientY - hostRect.top,
           left: press.clientX - hostRect.left,
         }, undefined, openerAt(press));
-        return this.activeDropdown !== null;
+        return closerOf(() => this.activeDropdown, () => this.closeDropdown());
       });
     });
     this.body.querySelectorAll<HTMLElement>('[data-relation-dots]').forEach((btn) => {

@@ -1,5 +1,5 @@
 import { AccordionSection } from './accordion-section';
-import { onLongPress } from './long-press';
+import { closerOf, onLongPress } from './long-press';
 import { MOUSE_OPENER, openerAt, openerOf, settleTouchMenu, type MenuOpener } from './touch-menu';
 import {
   ICON_CHEVRON_RIGHT, ICON_CODE, ICON_COPY, ICON_DOTS_VERTICAL, ICON_EYE, ICON_EYE_OFF, ICON_PENCIL, ICON_TRASH,
@@ -274,7 +274,7 @@ export class ConnectorsPanel {
           this.showDropdown(
             connector, { top: press.clientY - hostRect.top, left: press.clientX - hostRect.left }, undefined, openerAt(press),
           );
-          return this.activeDropdown !== null;
+          return closerOf(() => this.activeDropdown, () => this.closeDropdown());
         });
       }
     });

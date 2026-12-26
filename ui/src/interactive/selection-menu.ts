@@ -65,6 +65,25 @@ export class SelectionContextMenu {
     return SelectionContextMenu.shown.size > 0;
   }
 
+  /**
+   * {@link anyOpen}, answered with what closes the menu that is open, for a
+   * press that turns out not to have been held after all; false when none
+   * is. It closes this opening of the menu and no later one.
+   */
+  static closerOfOpen(): false | (() => void) {
+    if (!SelectionContextMenu.anyOpen()) {
+      return false;
+    }
+    const openings = [...SelectionContextMenu.shown].map(menu => ({ menu, seq: menu.openSeq }));
+    return () => {
+      for (const { menu, seq } of openings) {
+        if (menu.openSeq === seq) {
+          menu.hide();
+        }
+      }
+    };
+  }
+
   private el: HTMLDivElement;
   private openSeq = 0;
 

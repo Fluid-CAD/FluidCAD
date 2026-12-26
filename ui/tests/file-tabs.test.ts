@@ -178,9 +178,10 @@ function press(type: string, target: EventTarget, clientX: number, pointerType: 
 
 /** The strip of three 100px tabs in a 150px viewport, so there is something to pan. */
 function strip(overrides: Partial<FileTabsHandlers> = {}): Harness & { offset(): number } {
-  // The hold is a timeout and nothing else is: the frame the strip
-  // measures on stays the stub below, and the suite's own after it.
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  // The hold is a timeout, and how long it lasted is read from the events'
+  // times (jsdom stamps them with Date). Nothing else is faked: the frame the
+  // strip measures on stays the stub below, and the suite's own after it.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   const rafs: FrameRequestCallback[] = [];
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => rafs.push(cb));
   const h = mount(overrides);
@@ -663,6 +664,26 @@ describe('FileTabs held press', () => {
     second.click();
     expect(h.handlers.onActivate).toHaveBeenCalledTimes(1);
     expect(h.handlers.onActivate).toHaveBeenLastCalledWith('/ws/rig.assembly.js');
+  });
+
+  it('a tap whose lift is heard only after the hold closes the menu, puts the tab down and opens the tab', () => {
+    const h = strip(ALL);
+    const second = h.tabEls()[1];
+    const downAt = Date.now();
+    press('pointerdown', second, 140, 'touch');
+    vi.advanceTimersByTime(HOLD_MS + 100);
+    expect(menusOf(h)).toHaveLength(1);
+    expect(lifted(second)).toBe(true);
+    const up = new PointerEvent('pointerup', { bubbles: true, cancelable: true, clientX: 140, clientY: 20, button: 0, buttons: 0, pointerId: 3, pointerType: 'touch', isPrimary: true });
+    Object.defineProperty(up, 'timeStamp', { value: downAt + 73 });
+    second.dispatchEvent(up);
+    expect(menusOf(h)).toEqual([]);
+    expect(lifted(second)).toBe(false);
+    expect(order(h)).toEqual(ORDER);
+    second.click();
+    expect(h.handlers.onActivate).toHaveBeenCalledTimes(1);
+    expect(h.handlers.onActivate).toHaveBeenLastCalledWith('/ws/rig.assembly.js');
+    expect(h.handlers.onReorder).not.toHaveBeenCalled();
   });
 
   it('a click that comes late for the lift still opens no tab, and the tap after it does', () => {

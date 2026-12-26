@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIFT_GRACE_MS } from '../src/input/hold-timer';
 import { longPressMs, type PointerKind } from '../src/input/pointer-kind';
-import { onLongPress, type LongPress } from '../src/ui/long-press';
+import { closerOf, onLongPress, type LongPress, type LongPressHandler } from '../src/ui/long-press';
 
 // A finger's or a pen's right click on a panel row: held still for the long
 // press time it asks for the row's menu, once — whether the browser also
@@ -30,7 +30,13 @@ function freeze(ms: number): void {
   (setTimeout as unknown as { clock: { jump(ms: number): void } }).clock.jump(ms);
 }
 
-function rig(result?: boolean) {
+/** `event` as it is heard late: it carries the time it happened at, ms, not the time it is sent. */
+function happened<E extends Event>(at: number, event: E): E {
+  Object.defineProperty(event, 'timeStamp', { value: at });
+  return event;
+}
+
+function rig(result?: ReturnType<LongPressHandler>) {
   const scroller = document.createElement('div');
   const row = document.createElement('div');
   const label = document.createElement('span');
@@ -406,5 +412,124 @@ describe('long press — a draggable row', () => {
     h.row.dispatchEvent(drag);
     expect(drag.defaultPrevented).toBe(false);
     expect(h.drags).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The page keeps time and the browser does not: the lift of a short tap is
+// heard hundreds of ms after it happened, when the menu is already open. Its
+// own time tells.
+describe('long press — a lift heard after the menu opened', () => {
+  /** A press answered by our timer, with a way to close what was opened. */
+  function answered(kind: 'touch' | 'pen' = 'touch') {
+    const close = vi.fn();
+    const h = rig(close);
+    const downAt = Date.now();
+    h.row.dispatchEvent(pointer('pointerdown', kind));
+    vi.advanceTimersByTime(HOLD + 100);
+    expect(h.presses).toHaveLength(1);
+    return { ...h, close, downAt, kind };
+  }
+
+  it.each(['touch', 'pen'] as const)('closes the menu for a %s that was down for 73 ms, and the click is the row\'s', (kind) => {
+    const h = answered(kind);
+    h.row.dispatchEvent(happened(h.downAt + 73, pointer('pointerup', kind)));
+    expect(h.close).toHaveBeenCalledTimes(1);
+    const click = mouse('click');
+    h.row.dispatchEvent(click);
+    expect(h.clicks).toHaveBeenCalledTimes(1);
+    expect(click.defaultPrevented).toBe(false);
+    // The press is over: a right click after it is one.
+    h.row.dispatchEvent(mouse('contextmenu'));
+    expect(h.menus).toHaveBeenCalledTimes(1);
+    expect(h.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes it for a press that slid away, or was taken away, before the time was up', () => {
+    for (const event of [pointer('pointermove', 'touch', { clientY: 230 }), pointer('pointercancel', 'touch')]) {
+      const h = answered();
+      h.row.dispatchEvent(happened(h.downAt + 90, event));
+      expect(h.close, event.type).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('keeps the menu of a real hold whose lift is heard late, and swallows its click', () => {
+    const h = answered();
+    vi.advanceTimersByTime(600);
+    h.row.dispatchEvent(happened(h.downAt + HOLD, pointer('pointerup', 'touch')));
+    h.row.dispatchEvent(mouse('click'));
+    expect(h.close).not.toHaveBeenCalled();
+    expect(h.clicks).not.toHaveBeenCalled();
+  });
+
+  it('keeps it when the finger moves on after the hold, and for a move inside the slop before it', () => {
+    const h = answered();
+    h.row.dispatchEvent(happened(h.downAt + 90, pointer('pointermove', 'touch', { clientX: 104 })));
+    h.row.dispatchEvent(happened(h.downAt + HOLD + 90, pointer('pointermove', 'touch', { clientX: 160 })));
+    h.row.dispatchEvent(pointer('pointerup', 'touch', { clientX: 160 }));
+    expect(h.close).not.toHaveBeenCalled();
+  });
+
+  it('keeps it where the lift carries no usable time: none, or one before the press', () => {
+    for (const at of [0, 1]) {
+      const h = answered();
+      h.row.dispatchEvent(happened(at, pointer('pointerup', 'touch')));
+      h.row.dispatchEvent(mouse('click'));
+      expect(h.close, `at ${at}`).not.toHaveBeenCalled();
+      expect(h.clicks, `at ${at}`).not.toHaveBeenCalled();
+    }
+  });
+
+  it('keeps it where the browser\'s contextmenu opened it, or came for the press as well', () => {
+    const close = vi.fn();
+    const first = rig(close);
+    const downAt = Date.now();
+    first.row.dispatchEvent(pointer('pointerdown', 'touch'));
+    vi.advanceTimersByTime(HOLD - 100);
+    first.row.dispatchEvent(mouse('contextmenu'));
+    first.row.dispatchEvent(happened(downAt + 73, pointer('pointerup', 'touch')));
+    first.row.dispatchEvent(mouse('click'));
+    expect(first.presses).toEqual([]);
+    expect(close).not.toHaveBeenCalled();
+    expect(first.clicks).not.toHaveBeenCalled();
+
+    const both = answered();
+    both.row.dispatchEvent(mouse('contextmenu'));
+    both.row.dispatchEvent(happened(both.downAt + 73, pointer('pointerup', 'touch')));
+    expect(both.close).not.toHaveBeenCalled();
+  });
+
+  it('keeps it once the user has done something in it: a key, another finger', () => {
+    const typed = answered();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    typed.row.dispatchEvent(happened(typed.downAt + 73, pointer('pointerup', 'touch')));
+    expect(typed.close).not.toHaveBeenCalled();
+
+    const pressed = answered();
+    document.body.dispatchEvent(pointer('pointerdown', 'touch', { pointerId: 2, isPrimary: false }));
+    pressed.row.dispatchEvent(happened(pressed.downAt + 73, pointer('pointerup', 'touch')));
+    expect(pressed.close).not.toHaveBeenCalled();
+  });
+
+  it('leaves alone what a handler gave no way to close: its click is swallowed as before', () => {
+    const h = rig(true);
+    const downAt = Date.now();
+    h.row.dispatchEvent(pointer('pointerdown', 'touch'));
+    vi.advanceTimersByTime(HOLD + 100);
+    h.row.dispatchEvent(happened(downAt + 73, pointer('pointerup', 'touch')));
+    h.row.dispatchEvent(mouse('click'));
+    expect(h.clicks).not.toHaveBeenCalled();
+  });
+
+  it('closerOf closes the menu it was asked about, and none opened since', () => {
+    let open: string | null = null;
+    const close = vi.fn(() => { open = null; });
+    expect(closerOf(() => open, close)).toBe(false);
+    open = 'first';
+    const closeFirst = closerOf(() => open, close) as () => void;
+    open = 'second';
+    closeFirst();
+    expect(close).not.toHaveBeenCalled();
+    (closerOf(() => open, close) as () => void)();
+    expect(open).toBeNull();
   });
 });

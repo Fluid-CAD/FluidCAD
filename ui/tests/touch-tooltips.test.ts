@@ -91,6 +91,21 @@ describe('a long press on a control with a tooltip', () => {
     expect(h.wrap.classList.contains('tooltip-open')).toBe(false);
   });
 
+  it('gives the button its press back where a tap\'s lift is heard only after the tooltip showed', () => {
+    const h = host();
+    holdTooltipOnLongPress(h.wrap);
+    const downAt = Date.now();
+    h.button.dispatchEvent(event('pointerdown', 'touch'));
+    vi.advanceTimersByTime(longPressMs('touch') + 100);
+    expect(h.wrap.classList.contains('tooltip-open')).toBe(true);
+    const up = event('pointerup', 'touch');
+    Object.defineProperty(up, 'timeStamp', { value: downAt + 73 });
+    h.button.dispatchEvent(up);
+    expect(h.wrap.classList.contains('tooltip-open')).toBe(false);
+    h.button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(h.clicks).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves a plain tap the control\'s own, with no tooltip left behind', () => {
     const h = host();
     holdTooltipOnLongPress(h.wrap);

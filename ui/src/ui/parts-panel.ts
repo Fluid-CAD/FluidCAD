@@ -26,7 +26,7 @@
 // same container and selected by ui/main.ts based on `sceneKind`.
 
 import type { RenderedInstance, SerializedAssemblyOccurrence } from '../types';
-import { onLongPress } from './long-press';
+import { closerOf, onLongPress } from './long-press';
 import { MOUSE_OPENER, openerAt, openerOf, settleTouchMenu, type MenuOpener } from './touch-menu';
 import {
   ICON_ADJUSTMENTS,
@@ -505,7 +505,7 @@ export class PartsPanel {
           left: press.clientX - panelRect.left,
         }, undefined, openerAt(press));
         // A read-only panel opens nothing: the row's tap stays a tap.
-        return this.activeDropdown !== null;
+        return closerOf(() => this.activeDropdown, () => this.closeDropdown());
       });
     });
 
@@ -570,7 +570,7 @@ export class PartsPanel {
           top: press.clientY - panelRect.top,
           left: press.clientX - panelRect.left,
         }, undefined, openerAt(press));
-        return this.activeDropdown !== null;
+        return closerOf(() => this.activeDropdown, () => this.closeDropdown());
       });
     });
 

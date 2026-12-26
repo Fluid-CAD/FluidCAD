@@ -1,5 +1,6 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LATE_MS, LIFT_GRACE_MS, startHold } from '../src/input/hold-timer';
+import { happenedWithin, HeldAnswer, LATE_MS, LIFT_GRACE_MS, startHold } from '../src/input/hold-timer';
 
 // A press held still, timed on a page that can freeze: a lift that waited
 // through the freeze is heard before the press is answered, and a pointer
@@ -105,5 +106,60 @@ describe('hold timer', () => {
     vi.setSystemTime(Date.now() - 3_600_000);
     vi.advanceTimersByTime(HOLD);
     expect(h.heldAt).toHaveLength(1);
+  });
+});
+
+/** `event` as it is heard late: it carries the time it happened at, ms, not the time it is sent. */
+function happened<E extends Event>(at: number, event: E): E {
+  Object.defineProperty(event, 'timeStamp', { value: at });
+  return event;
+}
+
+describe('how long a press lasted', () => {
+  const within = (down: number, later: number) =>
+    happenedWithin(HOLD, happened(down, new Event('pointerdown')), happened(later, new Event('pointerup')));
+
+  it('is read from the events\' own times', () => {
+    expect(within(1000, 1000)).toBe(true);
+    expect(within(1000, 1073)).toBe(true);
+    expect(within(1000, 1000 + HOLD - 1)).toBe(true);
+    expect(within(1000, 1000 + HOLD)).toBe(false);
+    expect(within(1000, 5000)).toBe(false);
+  });
+
+  it('is not known where an event carries no usable time', () => {
+    expect(within(0, 100)).toBe(false);
+    expect(within(1000, 0)).toBe(false);
+    expect(within(1000, 900)).toBe(false);
+    expect(within(NaN, 100)).toBe(false);
+  });
+});
+
+describe('the answer to a held press', () => {
+  const down = () => happened(1000, new Event('pointerdown'));
+  const lift = (at: number) => happened(at, new Event('pointerup'));
+
+  it('is taken back once, by an event from before the hold was up', () => {
+    const takeBack = vi.fn();
+    const answer = new HeldAnswer(down(), HOLD, takeBack);
+    expect(answer.isRefutedBy(lift(1600))).toBe(false);
+    expect(takeBack).not.toHaveBeenCalled();
+    expect(answer.isRefutedBy(lift(1100))).toBe(true);
+    expect(answer.isRefutedBy(lift(1100))).toBe(false);
+    expect(takeBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('stands once its owner says so, or the user has done something else since', () => {
+    const takeBack = vi.fn();
+    const settled = new HeldAnswer(down(), HOLD, takeBack);
+    settled.stand();
+    const pressed = new HeldAnswer(down(), HOLD, takeBack);
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    const typed = new HeldAnswer(down(), HOLD, takeBack);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    for (const answer of [settled, pressed, typed]) {
+      expect(answer.isRefutedBy(lift(1100))).toBe(false);
+    }
+    expect(takeBack).not.toHaveBeenCalled();
   });
 });

@@ -47,14 +47,17 @@ function rig() {
 
   const log: string[] = [];
   const releases: GestureRelease[] = [];
-  const state = { armed: true, somethingThere: true };
+  const state = { armed: true, somethingThere: true, closable: true };
   const at = (p: GesturePoint) => `${p.kind}@${p.clientX},${p.clientY}`;
   const gestures = new ViewerGestures(canvas, {
     press: () => { log.push('press'); },
     release: (r) => { releases.push(r); log.push(`${r.tap ? 'tap' : 'release'} ${at(r)}`); },
     doubleTap: (p) => { log.push(`double ${at(p)}`); },
     contextMenuArmed: () => state.armed,
-    contextMenu: (p) => { log.push(`menu ${at(p)}`); return state.somethingThere; },
+    contextMenu: (p) => {
+      log.push(`menu ${at(p)}`);
+      return state.somethingThere && (state.closable ? () => { log.push('close menu'); } : true);
+    },
     hover: (p) => { log.push(`hover ${at(p)}`); },
     hoverEnd: () => { log.push('hoverEnd'); },
     pressHighlight: (p) => { log.push(p ? `light ${at(p)}` : 'unlight'); },
@@ -63,6 +66,13 @@ function rig() {
 
   const send = (type: string, kind: PointerKind, id: number, x: number, y: number, init: PointerEventInit & Buttons = {}) => {
     const e = pointer(type, kind, id, x, y, init);
+    canvas.dispatchEvent(e);
+    return e;
+  };
+  /** The same, heard late: the event carries the time it happened at, ms, not the time it is sent. */
+  const sendLate = (at: number, type: string, kind: PointerKind, id: number, x: number, y: number) => {
+    const e = pointer(type, kind, id, x, y);
+    Object.defineProperty(e, 'timeStamp', { value: at });
     canvas.dispatchEvent(e);
     return e;
   };
@@ -77,7 +87,7 @@ function rig() {
     vi.advanceTimersByTime(hold / 2);
     send('pointerup', kind, id, x + drift, y);
   };
-  return { canvas, container, log, releases, state, gestures, send, tap };
+  return { canvas, container, log, releases, state, gestures, send, sendLate, tap };
 }
 
 /** The page frozen for `ms`: no timer runs meanwhile, and what came due runs at the end of it, before a waiting lift is heard. */
@@ -485,6 +495,133 @@ describe('long press', () => {
     r.canvas.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     expect(clicks).toHaveBeenCalledTimes(1);
     document.removeEventListener('click', clicks);
+  });
+});
+
+// The page keeps time and the browser does not: the lift of a short tap is
+// heard hundreds of ms after it happened, when the menu is already open. Its
+// own time tells.
+describe('a lift heard after the long press opened the menu', () => {
+  /** A press our timer answered with the menu. */
+  function answered(kind: 'touch' | 'pen' = 'touch') {
+    const r = rig();
+    const downAt = Date.now();
+    r.send('pointerdown', kind, 1, 200, 150);
+    vi.advanceTimersByTime(longPressMs(kind) + 100);
+    expect(r.log).toContain(`menu ${kind}@200,150`);
+    r.log.length = 0;
+    return { ...r, downAt };
+  }
+
+  it.each(['touch', 'pen'] as const)('of a %s that was down for 73 ms: the menu closes, and the press is a tap', (kind) => {
+    const r = answered(kind);
+    expect(isPointerSpent(1)).toBe(true);
+    const clicks = vi.fn();
+    r.canvas.addEventListener('click', clicks);
+    r.sendLate(r.downAt + 73, 'pointerup', kind, 1, 200, 150);
+    r.canvas.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(r.log).toEqual(['close menu', `tap ${kind}@200,150`]);
+    expect(isPointerSpent(1)).toBe(false);
+    expect(clicks).toHaveBeenCalledTimes(1);
+    // No menu was served for it, so a right click right after it gets one.
+    r.send('contextmenu', kind, 1, 200, 150);
+    expect(r.log.at(-1)).toBe(`menu ${kind}@200,150`);
+  });
+
+  it('two such taps are a double tap', () => {
+    const r = answered();
+    r.sendLate(r.downAt + 40, 'pointerup', 'touch', 1, 200, 150);
+    r.tap('touch', 200, 150);
+    expect(r.log.at(-1)).toBe('double touch@200,150');
+  });
+
+  it('of a press that a drag had claimed: the menu closes and it is a tap, the drag stays cancelled', () => {
+    const r = rig();
+    const ends: DragEnd[] = [];
+    r.canvas.addEventListener('pointerdown', (e) => {
+      DragSession.begin(e as PointerEvent, { element: r.canvas, capture: 'press', onEnd: (end) => { ends.push(end); } });
+      e.stopImmediatePropagation();
+    }, true);
+    const downAt = Date.now();
+    r.send('pointerdown', 'touch', 1, 200, 150);
+    vi.advanceTimersByTime(500);
+    r.sendLate(downAt + 73, 'pointerup', 'touch', 1, 200, 150);
+    expect(r.log.slice(-2)).toEqual(['close menu', 'tap touch@200,150']);
+    expect(ends).toEqual(['cancel']);
+  });
+
+  it('a press that slid away before the time was up is a drag: the menu closes and the camera gets the pointer', () => {
+    const r = answered();
+    r.sendLate(r.downAt + 90, 'pointermove', 'touch', 1, 230, 150);
+    expect(r.log).toEqual(['close menu']);
+    expect(isPointerSpent(1)).toBe(false);
+    r.send('pointerup', 'touch', 1, 260, 150);
+    expect(r.log).toEqual(['close menu', 'release touch@260,150']);
+  });
+
+  it('a press the browser took away before the time was up closes the menu and taps nothing', () => {
+    const r = answered();
+    r.sendLate(r.downAt + 90, 'pointercancel', 'touch', 1, 200, 150);
+    expect(r.log).toEqual(['close menu']);
+  });
+
+  it('of a real hold: the menu stays, however late the lift is heard, and wherever the finger moved on to', () => {
+    const r = answered();
+    vi.advanceTimersByTime(600);
+    r.sendLate(r.downAt + longPressMs('touch') + 50, 'pointermove', 'touch', 1, 260, 150);
+    expect(isPointerSpent(1)).toBe(true);
+    r.sendLate(r.downAt + longPressMs('touch') + 90, 'pointerup', 'touch', 1, 260, 150);
+    expect(r.log).toEqual(['release touch@260,150']);
+
+    const edge = answered();
+    edge.sendLate(edge.downAt + longPressMs('touch'), 'pointerup', 'touch', 1, 200, 150);
+    expect(edge.log).toEqual(['release touch@200,150']);
+  });
+
+  it('that carries no usable time keeps the menu: none, or one before the press', () => {
+    for (const at of [0, 1]) {
+      const r = answered();
+      r.sendLate(at, 'pointerup', 'touch', 1, 200, 150);
+      expect(r.log, `at ${at}`).toEqual(['release touch@200,150']);
+    }
+  });
+
+  it('keeps a menu the browser\'s contextmenu opened, or came for as well', () => {
+    const first = rig();
+    const downAt = Date.now();
+    first.send('pointerdown', 'touch', 1, 200, 150);
+    vi.advanceTimersByTime(longPressMs('touch') - 50);
+    first.send('contextmenu', 'touch', 1, 200, 150);
+    first.sendLate(downAt + 73, 'pointerup', 'touch', 1, 200, 150);
+    expect(first.log).not.toContain('close menu');
+    expect(taps(first.log)).toEqual(['release touch@200,150']);
+
+    const both = answered();
+    both.send('contextmenu', 'touch', 1, 200, 150);
+    both.sendLate(both.downAt + 73, 'pointerup', 'touch', 1, 200, 150);
+    expect(both.log).toEqual(['release touch@200,150']);
+  });
+
+  it('keeps a menu the user has done something in: a key, another finger on it', () => {
+    const typed = answered();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    typed.sendLate(typed.downAt + 73, 'pointerup', 'touch', 1, 200, 150);
+    expect(typed.log).toEqual(['release touch@200,150']);
+
+    const pressed = answered();
+    document.body.dispatchEvent(pointer('pointerdown', 'touch', 2, 400, 300, { isPrimary: false }));
+    pressed.sendLate(pressed.downAt + 73, 'pointerup', 'touch', 1, 200, 150);
+    expect(pressed.log).toEqual(['release touch@200,150']);
+  });
+
+  it('keeps a menu nobody can close', () => {
+    const r = rig();
+    r.state.closable = false;
+    const downAt = Date.now();
+    r.send('pointerdown', 'touch', 1, 200, 150);
+    vi.advanceTimersByTime(500);
+    r.sendLate(downAt + 73, 'pointerup', 'touch', 1, 200, 150);
+    expect(taps(r.log)).toEqual(['release touch@200,150']);
   });
 });
 

@@ -89,7 +89,7 @@ export function holdTooltipOnLongPress(host: HTMLElement): () => void {
       window.removeEventListener('pointerup', onLift, true);
       window.removeEventListener('pointercancel', onLift, true);
     };
-    return true;
+    return close;
   });
   return () => {
     detach();

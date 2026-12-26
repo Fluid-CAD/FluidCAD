@@ -541,6 +541,22 @@ describe('the viewport\'s selection menu', () => {
     await vi.advanceTimersByTimeAsync(0);
   });
 
+  it('hands out what closes the menu that is open, and closes no later one', async () => {
+    use('touch');
+    const h = mount();
+    expect(SelectionContextMenu.closerOfOpen()).toBe(false);
+    void h.menu.open(edge(1), 400, 300);
+    const close = SelectionContextMenu.closerOfOpen() as () => void;
+    close();
+    expect(h.menu.isOpen).toBe(false);
+    // The rows that were on their way open nothing.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.menu.isOpen).toBe(false);
+    await h.open(400, 300);
+    close();
+    expect(h.menu.isOpen).toBe(true);
+  });
+
   it('is not open once it closed itself: a pick with nothing to offer, Escape, a press outside, a choice', async () => {
     use('touch');
     const h = mount();

@@ -66,6 +66,44 @@ async function tapsWhileThePageIsFrozen(bench: Workbench, x: number, y: number):
   expect(heard.lateBy, 'ms the page heard the lift late').toBeGreaterThan(300);
 }
 
+/**
+ * A 70 ms tap whose lift the browser hands on late, as it does on a busy
+ * machine while the page itself keeps time: the lift, and the click after it,
+ * are held back on their way into the page until `meanwhile` is over, and
+ * arrive then with the time they happened at.
+ */
+async function tapsWithTheLiftHeardLate(bench: Workbench, x: number, y: number, meanwhile: () => Promise<void>): Promise<void> {
+  await bench.page.evaluate(() => {
+    const held: { event: PointerEvent; target: EventTarget }[] = [];
+    // Ahead of every listener of the app's: those of a press join the window as it lands.
+    const holdBack = (event: Event) => {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      held.push({ event: event as PointerEvent, target: event.target! });
+    };
+    window.addEventListener('pointerup', holdBack, true);
+    window.addEventListener('click', holdBack, true);
+    (window as unknown as { __letTheLiftIn?: () => string[] }).__letTheLiftIn = () => {
+      window.removeEventListener('pointerup', holdBack, true);
+      window.removeEventListener('click', holdBack, true);
+      return held.map(({ event, target }) => {
+        const { pointerId, pointerType, isPrimary, clientX, clientY, button, buttons, detail } = event;
+        const again = new PointerEvent(event.type, {
+          bubbles: true, cancelable: true, composed: true, view: window,
+          pointerId, pointerType, isPrimary, clientX, clientY, button, buttons, detail,
+        });
+        Object.defineProperty(again, 'timeStamp', { value: event.timeStamp });
+        target.dispatchEvent(again);
+        return event.type;
+      });
+    };
+  });
+  await bench.finger.tap(x, y, 70);
+  await meanwhile();
+  const heard = await bench.page.evaluate(() => (window as unknown as { __letTheLiftIn: () => string[] }).__letTheLiftIn());
+  expect(heard).toEqual(['pointerup', 'click']);
+}
+
 describe('phase 2: with a finger', () => {
   const open = useWorkbenches();
 
@@ -172,6 +210,27 @@ describe('phase 2: with a finger', () => {
       await eventually(isOpen).toBe(false);
       await tapsWhileThePageIsFrozen(bench, button.x, button.y);
       await eventually(isOpen).toBe(true);
+    });
+
+    it('takes the menu back where a tap\'s lift is heard only after it opened: the face is selected, and the menu is gone', async () => {
+      const bench = await open('tablet', BOX);
+      await tapsWithTheLiftHeardLate(bench, BOX_AT.topFace.x, BOX_AT.topFace.y, async () => {
+        await eventually(() => bench.menuItems()).toContain(MENU_ITEM);
+      });
+      await eventually(() => bench.selection()).toEqual(BOX_READS.topFace);
+      expect(await throughout(600, () => bench.menuItems(), (items) => items.length === 0)).toEqual([]);
+    });
+
+    it('gives a button its tap back where the lift is heard only after its tooltip showed: the Feature tree button closes the tree', async () => {
+      const bench = await open('tablet', BOX);
+      const button = await bench.controlOnScreen('Feature tree');
+      const tooltips = () => bench.page.locator('.tooltip-open').count();
+      expect((await bench.tree()).column).not.toBeNull();
+      await tapsWithTheLiftHeardLate(bench, button.x, button.y, async () => {
+        await eventually(tooltips).toBe(1);
+      });
+      await eventually(async () => (await bench.tree()).column).toBeNull();
+      expect(await tooltips()).toBe(0);
     });
 
     it('keeps a press held on empty space a press: nothing opens, and its lift still clears the selection', async () => {

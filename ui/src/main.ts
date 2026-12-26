@@ -4410,15 +4410,16 @@ viewer.setHoverMoveHandler((shapeId, sub, clientX, clientY, instanceId) => {
 const createDialogPicking = () => featureDialogs.isPicking || projectionService.isPicking;
 
 /**
- * Whether a pick menu is showing. Every route the handler below hands the
- * request to closes its menu first and opens it only for a pick it has a
- * menu for — at once, its rows to follow from the server — so asked right
- * after a route this says whether that route opened one. The menus are the
- * viewport's `SelectionContextMenu`s, which know which of them are open.
+ * What closes the pick menu that is showing; false when none is. Every route
+ * the handler below hands the request to closes its menu first and opens it
+ * only for a pick it has a menu for — at once, its rows to follow from the
+ * server — so asked right after a route this says whether that route opened
+ * one. The menus are the viewport's `SelectionContextMenu`s, which know which
+ * of them are open.
  */
-const pickMenuOpen = (): boolean => SelectionContextMenu.anyOpen();
+const pickMenuCloser = (): false | (() => void) => SelectionContextMenu.closerOfOpen();
 
-// Returns whether a menu was opened. A finger or a pen asks by holding
+// Returns what closes the menu that was opened, or false. A finger or a pen asks by holding
 // still, and a press held on something no menu is offered for — a vertex,
 // anything at all while the mate dialog picks — has to stay an ordinary
 // press: answered as if a menu had opened, it would be spent with nothing
@@ -4432,29 +4433,29 @@ viewer.setContextMenuHandler((shapeId, sub, clientX, clientY, instanceId) => {
       && !assemblyConnectorCopyService.isPicking && !assemblyRelationService.isPicking
       && !assemblyMoveTool.isActive) {
       measureController.handleContextMenu(shapeId, sub, clientX, clientY, instanceId);
-      return pickMenuOpen();
+      return pickMenuCloser();
     }
     return false;
   }
   if (modifyService.isActive) {
     modifyService.handleContextMenu(shapeId, sub, clientX, clientY);
-    return pickMenuOpen();
+    return pickMenuCloser();
   }
   // The sweep dialog's live path picking takes the same tangent-chain menu.
   if (featureDialogs.routeContextMenu(shapeId, sub, clientX, clientY)) {
-    return pickMenuOpen();
+    return pickMenuCloser();
   }
   if (projectionService.isPicking) {
     // The armed Project tool filters its picks through the same menu as the
     // modify tools — right-click an edge for its tangent chain or bucket.
     projectionService.handleContextMenu(shapeId, sub, clientX, clientY);
-    return pickMenuOpen();
+    return pickMenuCloser();
   }
   if (!createDialogPicking() && !shapePropertiesModal.isOpen) {
     // Neutral mode: the multi-select menu accumulates a measure selection,
     // which seeds the modify tools when one arms.
     measureController.handleContextMenu(shapeId, sub, clientX, clientY);
-    return pickMenuOpen();
+    return pickMenuCloser();
   }
   return false;
 });

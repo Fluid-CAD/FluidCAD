@@ -23,7 +23,9 @@
  *   `contextmenu` event needed. Where the browser sends one as well (Android
  *   and Windows for a long press, a right click, a pen's barrel button), the
  *   menu opens once, whichever comes first. A page that froze meanwhile hears
- *   a waiting lift first ({@link startHold}): a short tap stays a tap;
+ *   a waiting lift first ({@link startHold}), and a lift that is heard after
+ *   the menu opened but happened before the time was up takes the menu back
+ *   ({@link HeldAnswer}): a short tap stays a tap;
  * - a pointer that moves with nothing pressed — a mouse, a pen above the
  *   glass — hovers;
  * - a finger, and a pen that has not been seen to hover, light up what they
@@ -45,7 +47,7 @@
 import { afterDragOf, DragSession, isReplayedPress, isSecondaryTouch, spendPointer } from './drag-session';
 import { fingersOnlyNavigate, penIsDown } from './input-mode';
 import { kindLandsBlind } from './blind-pointer';
-import { startHold } from './hold-timer';
+import { HeldAnswer, startHold } from './hold-timer';
 import {
   buttonBit, doubleTapMs, doubleTapSlopPx, exceedsTapSlop, longPressMs, NATIVE_MENU_GRACE_MS, notePointerKindInUse,
   pointerKindOf, type PointerKind,
@@ -79,8 +81,10 @@ export interface ViewerGestureSink {
   /**
    * The context menu is asked for at a point. Returns whether there was
    * anything there to ask it for: a long press on nothing stays a press.
+   * A function in place of `true` closes the menu again, for a press that
+   * turns out to have been a tap; without one the menu stays.
    */
-  contextMenu(at: GesturePoint): boolean;
+  contextMenu(at: GesturePoint): boolean | (() => void);
   /** A pointer moved over the canvas with nothing pressed. */
   hover(at: GesturePoint): void;
   /** The pointer left the canvas. */
@@ -99,6 +103,8 @@ export const PRESS_HIGHLIGHT_MS = 100;
 
 /** One press of the first button, from landing to lift. */
 interface Gesture {
+  /** The event it began with. */
+  down: PointerEvent;
   pointerId: number;
   kind: PointerKind;
   downX: number;
@@ -108,6 +114,8 @@ interface Gesture {
   moved: boolean;
   /** The press was answered with the context menu: its lift is no tap. */
   menuOpened: boolean;
+  /** The menu our timer opened, while a late lift can still take it back. */
+  answer: HeldAnswer | null;
   /** Stop the timing of the highlight and of the long press; null while not timed. */
   cancelHighlightHold: (() => void) | null;
   cancelLongPressHold: (() => void) | null;
@@ -133,7 +141,9 @@ export class ViewerGestures {
 
   /**
    * @param now The clock taps and presses are timed by, ms. Its own, not the
-   *   events' `timeStamp`: the timers below run on the same one.
+   *   events' `timeStamp`: the timers below run on the same one. How long a
+   *   press lasted is read from the events, once its lift is heard: under load
+   *   a lift can be heard long after it happened.
    */
   constructor(
     private readonly canvas: HTMLElement,
@@ -200,6 +210,7 @@ export class ViewerGestures {
     }
     this.endGesture();
     const gesture: Gesture = {
+      down: e,
       pointerId: e.pointerId,
       kind,
       downX: e.clientX,
@@ -207,6 +218,7 @@ export class ViewerGestures {
       downAt: this.now(),
       moved: false,
       menuOpened: false,
+      answer: null,
       cancelHighlightHold: null,
       cancelLongPressHold: null,
       highlighted: false,
@@ -253,6 +265,7 @@ export class ViewerGestures {
     }
     if (e.type === 'pointercancel') {
       // The browser took the pointer away: nothing was tapped.
+      this.takeBackMenu(gesture, e);
       this.endGesture();
       return;
     }
@@ -268,6 +281,7 @@ export class ViewerGestures {
     }
     if (!gesture.moved && exceedsTapSlop(e.clientX - gesture.downX, e.clientY - gesture.downY, gesture.kind)) {
       gesture.moved = true;
+      this.takeBackMenu(gesture, e);
       this.clearTimers(gesture);
       this.clearHighlight(gesture);
     }
@@ -305,6 +319,7 @@ export class ViewerGestures {
   // -------------------------------------------------------------------------
 
   private lifted(gesture: Gesture, e: PointerEvent): void {
+    this.takeBackMenu(gesture, e);
     const overCanvas = e.target === this.canvas;
     const tap = !gesture.menuOpened && (gesture.kind === 'mouse'
       // A mouse's click is judged where it lifts, against its last press of
@@ -385,10 +400,32 @@ export class ViewerGestures {
     // The press is at least 400 ms old by now. The pick, and a menu that places
     // itself by the pointer in use, are to find the pressing finger in use.
     notePointerKindInUse(gesture.kind);
-    if (!this.sink.contextMenu(at)) {
+    const opened = this.sink.contextMenu(at);
+    if (!opened) {
       return; // nothing there: the press stays a press
     }
     this.menuTaken(gesture, at.clientX, at.clientY);
+    if (typeof opened === 'function') {
+      gesture.answer = new HeldAnswer(gesture.down, longPressMs(gesture.kind), opened);
+    }
+  }
+
+  /**
+   * `e` is heard of the gesture's pointer. Where it happened before the press
+   * could be a long one, the menu our timer opened was never asked for: it
+   * goes, and the pointer is what it was, free to tap or to turn the view. (A
+   * drag that had claimed the press stays cancelled.)
+   */
+  private takeBackMenu(gesture: Gesture, e: PointerEvent): void {
+    if (!gesture.answer?.isRefutedBy(e)) {
+      return;
+    }
+    gesture.answer = null;
+    gesture.menuOpened = false;
+    // No menu was served: a `contextmenu` still to come is judged by itself.
+    this.menuFrom = null;
+    gesture.unspend?.();
+    gesture.unspend = null;
   }
 
   /** The press of `gesture` has been answered with the menu: nothing else comes of it. */
@@ -423,7 +460,9 @@ export class ViewerGestures {
       && (served.liftedAt === null || this.now() - served.liftedAt <= NATIVE_MENU_GRACE_MS)
       && !exceedsTapSlop(e.clientX - served.x, e.clientY - served.y, kind)
     ) {
-      // The long press this belongs to has its menu already.
+      // The long press this belongs to has its menu already, and was one by
+      // the browser's word too.
+      this.gesture?.answer?.stand();
       e.preventDefault();
       return;
     }
@@ -490,6 +529,7 @@ export class ViewerGestures {
       return;
     }
     this.gesture = null;
+    gesture.answer?.stand();
     this.clearTimers(gesture);
     this.clearHighlight(gesture);
     if (gesture.menuOpened && this.menuFrom && this.menuFrom.liftedAt === null) {

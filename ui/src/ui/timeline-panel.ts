@@ -13,7 +13,7 @@ import { AccordionSection } from './accordion-section';
 import { CLICK_THROUGH, PANEL_ROW_BTN_COMFORTABLE, PANEL_ROW_COMFORTABLE, PANEL_ROW_FOLD_COMFORTABLE, RAIL_PANEL_CLASS, TREE_COLUMN_WIDTH } from './rail-styles';
 import { HEADER_BTN_COMFORTABLE, HEADER_BTN_END_COMFORTABLE } from './density-styles';
 import { MENU_HEADER_CLASS } from './menu-styles';
-import { onLongPress } from './long-press';
+import { closerOf, onLongPress } from './long-press';
 import { MOUSE_OPENER, openerAt, openerOf, settleTouchMenu, type MenuOpener } from './touch-menu';
 import { viewerSettings, type ViewerSettings } from '../scene/viewer-settings';
 import { iconUrl } from './icon-url';
@@ -1214,7 +1214,7 @@ export class TimelinePanel {
         }
         this.showRowContextMenu(press, parseInt(el.dataset.index!, 10), openerAt(press));
         // A row with nothing to offer opens nothing: its tap stays a tap.
-        return this.activeDropdown !== null;
+        return closerOf(() => this.activeDropdown, () => this.closeDropdown());
       });
     });
 

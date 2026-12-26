@@ -1,4 +1,4 @@
-import { startHold } from '../input/hold-timer';
+import { HeldAnswer, startHold } from '../input/hold-timer';
 import { exceedsTapSlop, longPressMs, NATIVE_MENU_GRACE_MS } from '../input/pointer-kind';
 
 /**
@@ -11,7 +11,9 @@ import { exceedsTapSlop, longPressMs, NATIVE_MENU_GRACE_MS } from '../input/poin
  * `contextmenu` the browser sends for the same press is the same answer, not
  * a second one: whichever comes first opens the menu, and the other is
  * dropped. A page that froze while the pointer was down hears a waiting lift
- * before the press is answered (`startHold`), so a short tap stays a tap.
+ * before the press is answered (`startHold`), so a short tap stays a tap. And
+ * where the lift is heard only after our answer but happened before the time
+ * was up, the answer is taken back and the tap is the element's (`HeldAnswer`).
  *
  * What it leaves alone:
  * - a mouse, which has a right button and never gets here;
@@ -46,8 +48,26 @@ export interface LongPress {
  * Called with the press once it has lasted. Returning `false` says nothing
  * was opened: the press goes on as if it had not been timed (its click
  * arrives, and so does the browser's own `contextmenu`).
+ *
+ * Returning a function says how to close what was opened, and only that: it
+ * is called when the press turns out to have been a tap whose lift was heard
+ * late. Without one, what was opened stays.
  */
-export type LongPressHandler = (press: LongPress) => boolean | void;
+export type LongPressHandler = (press: LongPress) => boolean | void | (() => void);
+
+/**
+ * A handler's answer for an owner that keeps the one menu it has open in a
+ * field: false when `current` is empty, else the function that closes the
+ * menu that is there now, and no menu opened later.
+ */
+export function closerOf<T>(current: () => T | null, close: () => void): false | (() => void) {
+  const opened = current();
+  return opened !== null && (() => {
+    if (current() === opened) {
+      close();
+    }
+  });
+}
 
 /**
  * How long after an answered press lifts its `click` may still arrive, ms:
@@ -77,6 +97,8 @@ interface Press {
   cancelHold: (() => void) | null;
   /** A menu answers this press — ours, or the one the browser's `contextmenu` opened. */
   answered: boolean;
+  /** Our timer's answer, while a late lift can still take it back. */
+  answer: HeldAnswer | null;
   /** The pointer is up; what is left is to drop the events that trail it. */
   lifted: boolean;
   /** The lift's click has not been seen yet, and is not the element's. */
@@ -125,8 +147,8 @@ function begin(el: HTMLElement, handler: LongPressHandler, e: PointerEvent): voi
   press = {
     el, handler, origin: e, pointerId: e.pointerId, kind,
     x: e.clientX, y: e.clientY, target: e.target, downAt: Date.now(),
-    cancelHold: startHold(longPressMs(kind), answer, () => Date.now()),
-    answered: false, lifted: false, clickOwed: false, clickTimer: null, endTimer: null,
+    cancelHold: startHold(longPressMs(kind), () => answer(true), () => Date.now()),
+    answered: false, answer: null, lifted: false, clickOwed: false, clickTimer: null, endTimer: null,
   };
   window.addEventListener('pointerdown', onOtherPointerDown, PASSIVE);
   window.addEventListener('pointermove', onPointerMove, PASSIVE);
@@ -144,6 +166,7 @@ function end(): void {
     return;
   }
   press.cancelHold?.();
+  press.answer?.stand();
   for (const timer of [press.clickTimer, press.endTimer]) {
     if (timer !== null) {
       clearTimeout(timer);
@@ -160,8 +183,8 @@ function end(): void {
   window.removeEventListener('click', onClick, ACTIVE);
 }
 
-/** The press has lasted: ask for the menu. */
-function answer(): void {
+/** The press has lasted, by our timer (`timed`) or by the browser's word: ask for the menu. */
+function answer(timed: boolean): void {
   const p = press;
   if (!p || p.answered) {
     return;
@@ -184,6 +207,11 @@ function answer(): void {
     return;
   }
   p.answered = true;
+  // The browser times a press by the pointer itself; only we can have
+  // answered one that was already over.
+  if (timed && typeof opened === 'function') {
+    p.answer = new HeldAnswer(p.origin, longPressMs(p.kind), opened);
+  }
 }
 
 function onOtherPointerDown(e: PointerEvent): void {
@@ -196,10 +224,11 @@ function onOtherPointerDown(e: PointerEvent): void {
 
 function onPointerMove(e: PointerEvent): void {
   const p = press;
-  if (!p || e.pointerId !== p.pointerId || p.answered) {
+  if (!p || e.pointerId !== p.pointerId) {
     return;
   }
-  if (exceedsTapSlop(e.clientX - p.x, e.clientY - p.y, p.kind)) {
+  // Answered, it is over only if it was a drag before it could be a long press.
+  if (exceedsTapSlop(e.clientX - p.x, e.clientY - p.y, p.kind) && (!p.answered || p.answer?.isRefutedBy(e))) {
     end();
   }
 }
@@ -209,7 +238,7 @@ function onPointerEnd(e: PointerEvent): void {
   if (!p || e.pointerId !== p.pointerId || p.lifted) {
     return;
   }
-  if (!p.answered) {
+  if (!p.answered || p.answer?.isRefutedBy(e)) {
     // A tap, or a pan the browser took over: the element's own business.
     end();
     return;
@@ -247,7 +276,9 @@ function onContextMenu(e: Event): void {
   if (p.answered) {
     // The browser's answer to a press that already has its menu: it must
     // neither open a second one, nor reach the listeners that close an open
-    // menu on a right click elsewhere, nor show the browser's own.
+    // menu on a right click elsewhere, nor show the browser's own. And it
+    // says the press was a long one.
+    p.answer?.stand();
     e.preventDefault();
     e.stopImmediatePropagation();
     return;
@@ -274,7 +305,7 @@ function onDragStart(e: Event): void {
   // no drag starts, and the element's own `dragstart` listener hears nothing.
   e.preventDefault();
   e.stopImmediatePropagation();
-  answer();
+  answer(false);
 }
 
 function onClick(e: Event): void {

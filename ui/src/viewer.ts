@@ -95,6 +95,11 @@ const HIGHLIGHT_SKETCH_WIRE_LINE_WIDTH = 3;
 /** A hovered sketch wire reads like a selected one: the width is what makes it stand out of its sketch. */
 const HOVER_SKETCH_WIRE_LINE_WIDTH = HIGHLIGHT_SKETCH_WIRE_LINE_WIDTH;
 
+/** See {@link Viewer.setContextMenuHandler}. */
+export type ContextMenuHandler = (
+  shapeId: string | null, sub: SubSelection, clientX: number, clientY: number, instanceId: string | null,
+) => void | boolean | (() => void);
+
 export type SelectionModifiers = {
   /**
    * The pick joins the selection (and leaves it when already in) instead of
@@ -414,7 +419,7 @@ export class Viewer {
   private selectedHoverHandler: ((shapeId: string, sub: SubSelection) => void) | null = null;
   /** The selected sub-shape the cursor last rested on, so its handler hears of it once. */
   private selectedHoverKey: string | null = null;
-  private contextMenuHandler: ((shapeId: string | null, sub: SubSelection, clientX: number, clientY: number, instanceId: string | null) => void | boolean) | null = null;
+  private contextMenuHandler: ContextMenuHandler | null = null;
   private doubleClickHandler: ((shapeId: string | null, sub: SubSelection) => void) | null = null;
   private centroidIndicator = new CentroidIndicator();
   private hoverState: { shapeId: string; sub: SubSelection; instanceId: string | null } | null = null;
@@ -722,8 +727,10 @@ export class Viewer {
    * A handler may return `false` to say it opened nothing for this pick. A
    * long press is then no long press: the press stays one, and its lift
    * selects as a tap does. Returning nothing counts as having answered.
+   * Returning a function says how to close what it opened: called when a long
+   * press turns out to have been a tap whose lift was heard late.
    */
-  setContextMenuHandler(fn: (shapeId: string | null, sub: SubSelection, clientX: number, clientY: number, instanceId: string | null) => void | boolean): void {
+  setContextMenuHandler(fn: ContextMenuHandler): void {
     this.contextMenuHandler = fn;
   }
 
@@ -1186,9 +1193,10 @@ export class Viewer {
    * The context menu is asked for: a right click that was no drag, a pen's
    * barrel button, a finger or a pen held still. Returns whether the pointer
    * was on something a menu is offered for — what tells a long press that
-   * opened one from a press that merely took its time.
+   * opened one from a press that merely took its time — or, better, what
+   * closes that menu again.
    */
-  private onCanvasContextMenu(at: GesturePoint): boolean {
+  private onCanvasContextMenu(at: GesturePoint): boolean | (() => void) {
     if (!this.contextMenuHandler || this.sketchOwnsPointer) {
       return false;
     }
@@ -1199,7 +1207,10 @@ export class Viewer {
     const instanceId = result?.instanceId ?? null;
     // Called on empty space too: that is what closes a menu left open.
     const answered = this.contextMenuHandler(result?.shapeId ?? null, result?.sub ?? null, at.clientX, at.clientY, instanceId);
-    return result !== null && answered !== false;
+    if (result === null || answered === false) {
+      return false;
+    }
+    return typeof answered === 'function' ? answered : true;
   }
 
   /** Walk up parents looking for an `instanceId` user-data marker. */

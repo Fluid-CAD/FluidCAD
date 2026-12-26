@@ -160,12 +160,7 @@ export class FileTabs {
       onReorder: (absPaths) => this.handlers.onReorder?.(absPaths),
       // The held tab is on its way somewhere: its menu was for a pointer
       // that stayed.
-      onCarry: () => {
-        if (this.heldMenu?.isConnected) {
-          closePopupMenu();
-        }
-        this.heldMenu = null;
-      },
+      onCarry: () => this.closeHeldMenu(),
     });
 
     container.appendChild(this.bar);
@@ -387,8 +382,10 @@ export class FileTabs {
    * (the reorder gave it up, {@link TabReorder.lift}), and one on the close
    * button or in the rename field. That press goes on as if it had not been
    * timed. A tab with no menu to show just lifts.
+   *
+   * Otherwise returns what undoes both, for a tap whose lift was heard late.
    */
-  private answerHold(el: HTMLElement, items: PopupMenuItem[], kind: PointerKind, target: EventTarget | null): boolean {
+  private answerHold(el: HTMLElement, items: PopupMenuItem[], kind: PointerKind, target: EventTarget | null): false | (() => void) {
     if (target instanceof Element && target.closest('button, input')) {
       return false;
     }
@@ -401,7 +398,18 @@ export class FileTabs {
     if (items.length > 0) {
       this.openHeldMenu(el, items, kind);
     }
-    return true;
+    return () => {
+      this.closeHeldMenu();
+      this.reorder.putBack(el);
+    };
+  }
+
+  /** Close the menu a held press opened, unless it has been closed since. */
+  private closeHeldMenu(): void {
+    if (this.heldMenu?.isConnected) {
+      closePopupMenu();
+    }
+    this.heldMenu = null;
   }
 
   /**

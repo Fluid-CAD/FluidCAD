@@ -294,6 +294,21 @@ describe.each(ROWS)('the row menu of %s', (_name, mount) => {
     expect(menuOf(early)).toBe(opened);
   });
 
+  it('closes again for a tap whose lift is heard only after it opened, and the click is the row\'s', () => {
+    const rig = mount();
+    const downAt = Date.now();
+    hold(rig, 'touch');
+    expect(menuOf(rig)).not.toBeNull();
+    const up = pointer('pointerup', 'touch', X, Y);
+    Object.defineProperty(up, 'timeStamp', { value: downAt + 73 });
+    rig.row.dispatchEvent(up);
+    expect(menuOf(rig)).toBeNull();
+    const heard = vi.fn();
+    rig.row.addEventListener('click', heard);
+    rig.row.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: X, clientY: Y }));
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+
   it('does not open for a tap, a slide or a scroll', () => {
     const rig = mount();
     press(rig, 'touch');

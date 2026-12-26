@@ -121,6 +121,22 @@ export class TabReorder {
     return true;
   }
 
+  /**
+   * The press that lifted `el` was a tap, or a swipe, after all: its lift was
+   * heard too late (`HeldAnswer`). The tab goes back to its slot, and the
+   * click that follows is a tab click.
+   */
+  putBack(el: HTMLElement): void {
+    const drag = this.drag;
+    if (!drag || drag.el !== el || drag.slop === null) {
+      return;
+    }
+    if (drag.stage === 'carried') {
+      this.restoreOrder(drag);
+    }
+    this.finish(drag);
+  }
+
   private onPointerDown(event: PointerEvent, el: HTMLElement): void {
     this.clickSuppressed = false;
     if (event.button !== 0 || this.drag) {
@@ -239,12 +255,16 @@ export class TabReorder {
       return;
     }
     if (drag.active) {
-      for (const tab of drag.original) {
-        this.track.appendChild(tab);
-      }
+      this.restoreOrder(drag);
     }
     this.finish(drag);
   };
+
+  private restoreOrder(drag: Drag): void {
+    for (const tab of drag.original) {
+      this.track.appendChild(tab);
+    }
+  }
 
   private finish(drag: Drag): void {
     this.drag = null;

@@ -21,7 +21,9 @@
     "../../launcher/src/file-kind.ts", "../../launcher/src/projects/folder-kind.ts",
     "../../ui/src/start/*.ts", "../../ui/src/helpers/sanitize-html.ts", "../../ui/src/vite-env.d.ts",
     "../../server/tests/fixtures/fake-directory.ts", "../../server/tests/fixtures/memory-table.ts",
-    "../../ui/src/ui/brand.ts", "../../ui/src/ui/icons.ts", "../../ui/src/ui/menu-styles.ts", "../../ui/src/ui/popup-menu.ts"
+    "../../ui/src/ui/brand.ts", "../../ui/src/ui/icons.ts", "../../ui/src/ui/menu-styles.ts", "../../ui/src/ui/popup-menu.ts",
+    "../../ui/src/input/pointer-kind.ts", "../../ui/src/ui/density.ts", "../../ui/src/ui/icon-button-names.ts",
+    "../../ui/src/ui/keyboard-inset.ts", "../../ui/src/ui/touch-menu.ts", "../../ui/src/ui/value-entry-touch.ts"
   ],
   "exclude": ["dist"],
   "references": [{ "path": "../../lib" }, { "path": "../../server" }]

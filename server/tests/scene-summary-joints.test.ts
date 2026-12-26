@@ -9,7 +9,7 @@
 // of the assembly left it. A part file's summary has none of these keys.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import express from 'express';
+import express from './fixtures/express.ts';
 import http from 'http';
 import { setupOC, render } from '../../lib/tests/setup.js';
 import { getSceneManager } from '../../lib/scene-manager.js';
@@ -28,6 +28,7 @@ import { testRect } from '../../lib/tests/helpers/profiles.js';
 import { face } from '../../lib/filters/index.js';
 import { CABINET_DEFAULTS, defineCabinet, drawerTravel } from '../../lib/tests/fixtures/custom-features/cabinet.js';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../src/host/local-scene-host.ts';
 import type { SceneSummary, SceneSummaryMate } from '../src/fluidcad-server/index.ts';
 import { createSceneRouter } from '../src/routes/scene.ts';
 
@@ -124,7 +125,7 @@ describe('scene summary joints through the real route', () => {
   setupOC();
 
   beforeAll(async () => {
-    engine = new FluidCadServer();
+    engine = new FluidCadServer(new LocalSceneHost());
     engine.setSceneManager(getSceneManager() as any);
     const app = express();
     app.use('/api', createSceneRouter(engine));

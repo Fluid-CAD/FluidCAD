@@ -196,9 +196,12 @@ const SPLIT_SEAT = 'z-[90]';
  * it sits one row up (68px). A bare embed with no status chips moves it
  * with `--fluidcad-animation-bottom`. Over the drag readout (z 110), which
  * lifts itself above the open strip ({@link WorkspaceHost.openElement}).
+ * `tight:` (styles.css: the comfortable density) is one row up at any
+ * width: the chips are larger there and reach the centre.
  */
 const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidcad-animation-bottom,1.5rem))] '
   + 'max-lg:bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidcad-animation-bottom,68px))] '
+  + 'tight:bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidcad-animation-bottom,68px))] '
   + 'left-[calc(50%+(var(--fluidcad-scene-left,0px)-var(--fluidcad-scene-right,0px))/2)] -translate-x-1/2 z-[115] '
   + 'w-max max-w-[calc(100%-var(--fluidcad-scene-left,0px)-var(--fluidcad-scene-right,0px)-1rem)]';
 /**
@@ -371,13 +374,25 @@ export class WorkspaceHost {
   constructor(private readonly env: WorkspaceHostEnv) {
     this.splitter = document.createElement('div');
     this.splitter.dataset.ref = 'workspace-splitter';
-    this.splitter.className = 'absolute z-[91] hidden bg-base-content/10 hover:bg-primary/40 transition-colors';
+    // `touch-none`: the drag is the splitter's from its first pixel; left to
+    // the browser, a finger's movement becomes a pan of the page a few pixels
+    // in and the pointer is cancelled. And 6 px is a mouse's target, not a
+    // finger's: where the main pointer is a finger an unseen strip 9 px
+    // deep on every side takes the press too, 24 px across the bar whichever
+    // way it lies (side by side or stacked), as the History panel's
+    // breakpoint bar grows its own reach. A mouse gets the 6 px it always had.
+    // The same under the comfortable density (`comfortable:`, ui/density.ts),
+    // which also knows the touch screen of a device whose main pointer is a mouse.
+    this.splitter.className = 'absolute z-[91] hidden bg-base-content/10 hover:bg-primary/40 transition-colors touch-none '
+      + 'pointer-coarse:before:absolute pointer-coarse:before:-inset-[9px] '
+      + 'comfortable:before:absolute comfortable:before:-inset-[9px]';
     env.container.appendChild(this.splitter);
     this.hint = document.createElement('div');
     this.hint.dataset.ref = 'workspace-pick-hint';
     // Over the scene, above a full workspace's layer: it steps back while one is open.
     this.hint.dataset.sceneOverlay = '';
-    this.hint.className = 'absolute top-[calc(var(--fluidcad-chrome-top,104px)+12px)] z-[150] hidden -translate-x-1/2 '
+    this.hint.className = 'fluidcad-scene-message absolute top-[calc(var(--fluidcad-chrome-top,104px)+12px)] '
+      + 'left-[calc(50%+(var(--fluidcad-scene-left,0px)-var(--fluidcad-scene-right,0px))/2)] z-[150] hidden -translate-x-1/2 '
       + 'panel-bg border border-primary/40 rounded-full px-4 py-1.5 text-xs text-base-content/85 shadow pointer-events-none';
     env.container.appendChild(this.hint);
     this.bindSplitter();
@@ -1116,7 +1131,6 @@ export class WorkspaceHost {
     this.picking = picking;
     this.hint.textContent = request.hint;
     this.hint.classList.remove('hidden');
-    this.positionHint();
     window.addEventListener('keydown', this.onKey, true);
     this.env.onPickingChange?.();
     // Another workspace's pick ended by this one is told as Esc tells it: that workspace did not end it itself.
@@ -1342,7 +1356,6 @@ export class WorkspaceHost {
     }
     WorkspaceHost.seatMaximized(root, maximized);
     this.splitter.classList.toggle('hidden', maximized);
-    this.positionHint();
     // The scene's size changes with the variables; the workspace draws once it has its own.
     requestAnimationFrame(() => entry.instance.onResized?.());
   }
@@ -1454,7 +1467,9 @@ export class WorkspaceHost {
 
   /**
    * How far into the scene, from its left edge, the History (or Parts) panel
-   * reaches, with a little air: the room a refit leaves it. 0 when none shows.
+   * reaches, with a little air: the room a refit leaves it. 0 when none shows,
+   * and when it stands beside the scene instead of over it (tablet mode): the
+   * scene is then clear from edge to edge.
    */
   sidePanelCover(): number {
     const sceneRect = this.env.scene.getBoundingClientRect();
@@ -1463,15 +1478,12 @@ export class WorkspaceHost {
       if (panel.classList.contains('hidden') || panel.getClientRects().length === 0) {
         continue;
       }
-      cover = Math.max(cover, panel.getBoundingClientRect().right - sceneRect.left + SIDE_PANEL_AIR_PX);
+      const reach = Math.round(panel.getBoundingClientRect().right - sceneRect.left);
+      if (reach > 0) {
+        cover = Math.max(cover, reach + SIDE_PANEL_AIR_PX);
+      }
     }
-    return Math.max(0, Math.round(cover));
-  }
-
-  private positionHint(): void {
-    const containerRect = this.env.container.getBoundingClientRect();
-    const sceneRect = this.env.scene.getBoundingClientRect();
-    this.hint.style.left = `${sceneRect.left - containerRect.left + sceneRect.width / 2}px`;
+    return cover;
   }
 
   private bindSplitter(): void {
@@ -1486,7 +1498,9 @@ export class WorkspaceHost {
     });
     this.splitter.addEventListener('pointermove', (event) => {
       const entry = dragged();
-      if (!this.dragging || !entry) {
+      // Only the pointer that took the splitter moves it: a second finger on
+      // its strip, or a palm, is another pointer.
+      if (!this.dragging || this.dragging.pointer !== event.pointerId || !entry) {
         return;
       }
       const containerRect = this.env.container.getBoundingClientRect();
@@ -1503,9 +1517,16 @@ export class WorkspaceHost {
       this.dragging.moved = true;
       this.layout();
     });
+    // A lift, the browser taking the pointer back (`pointercancel`: a palm
+    // rejected, a system gesture) or the capture going any other way
+    // (`lostpointercapture`) all end the drag the same way, with the share it
+    // reached. After a lift or a cancel the capture's own loss follows and
+    // finds no drag left.
     const release = (event: PointerEvent) => {
       if (this.dragging?.pointer === event.pointerId) {
-        this.splitter.releasePointerCapture?.(event.pointerId);
+        if (event.type !== 'lostpointercapture') {
+          this.splitter.releasePointerCapture?.(event.pointerId);
+        }
         const moved = this.dragging.moved;
         this.dragging = null;
         const entry = dragged();
@@ -1519,6 +1540,7 @@ export class WorkspaceHost {
     };
     this.splitter.addEventListener('pointerup', release);
     this.splitter.addEventListener('pointercancel', release);
+    this.splitter.addEventListener('lostpointercapture', release);
   }
 
   // -------------------------------------------------------------------------

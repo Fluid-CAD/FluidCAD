@@ -12,7 +12,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import http from 'http';
-import express from 'express';
+import express from './fixtures/express.ts';
 import { setupOC, render } from '../../lib/tests/setup.js';
 import { FlatPattern } from '../../lib/oc/sheet-metal/flat-pattern.js';
 import { FlatPatterns } from '../../lib/features/sheet-metal/flat-pattern-service.js';
@@ -467,6 +467,44 @@ describe('outputs through the export route', () => {
     expect(JSON.parse(decodeURIComponent(manifest.headers.get('x-fluidcad-export-warnings')!))).toEqual([
       expect.stringMatching(/^Extrude 2 is left out: This body is not a flat sheet: /),
     ]);
+    await served.close();
+  });
+
+  it('several plates of one part: every flat the route lists is sent under a name of its own, in either spelling, and the manifest names them', async () => {
+    part('Plates', () => {
+      for (const [at, width] of [[0, 10], [20, 11], [40, 12]]) {
+        sketch('xy', () => {
+          line([at, 0], [at + width, 0]);
+          line([at + width, 0], [at + width, 8]);
+          line([at + width, 8], [at, 8]);
+          line([at, 8], [at, 0]);
+        });
+        extrude(1).new();
+      }
+    });
+    const scene = render();
+    expect(scene.getAllSceneObjects().map(obj => obj.getError()).filter(Boolean)).toEqual([]);
+    const manager = getSceneManager();
+    const host = {
+      getFlatPatterns: (fixed: any, options: any) => manager.flatPatterns(scene, fixed, options),
+      exportFlatPattern: (req: any) => manager.exportFlatPattern(scene, { ...req, baseName: 'plates' }),
+      listOutputs: () => manager.outputs(),
+      runOutput: (id: string, req: any) => manager.runOutput(scene, id, { ...req, baseName: 'plates' }),
+    };
+    const served = await serve(host, project());
+    const listed = (await get(`${served.base}/flat-pattern?slabs=true`)).body.parts;
+    expect(listed.map((view: any) => [view.label, view.size.width])).toEqual([['Plates', 10], ['Plates', 11], ['Plates', 12]]);
+    for (const format of ['svg', 'dxf']) {
+      const names = [`plates-plates-flat.${format}`, `plates-plates-2-flat.${format}`, `plates-plates-3-flat.${format}`];
+      for (const [at, view] of listed.entries()) {
+        const newer = await post(`${served.base}/export`, { output: 'flat-pattern', format, args: { part: view.shapeId, slabs: true } });
+        expect(newer.headers.get('content-disposition')).toBe(`attachment; filename="${names[at]}"`);
+        const older = await post(`${served.base}/export`, { format, flat: true, part: view.shapeId, slabs: true });
+        expect(fileHeaders(older)).toEqual(fileHeaders(newer));
+      }
+      const manifest = await post(`${served.base}/export`, { output: 'flat-manifest', format: 'json', args: { slabs: true }, options: { files: format } });
+      expect(manifest.body.parts.map((row: any) => [row.file, row.size.width])).toEqual([[names[0], 10], [names[1], 11], [names[2], 12]]);
+    }
     await served.close();
   });
 

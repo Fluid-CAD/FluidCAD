@@ -408,6 +408,7 @@ export class PublishText {
       [contents.features.length, PublishText.count(contents.features.length, 'feature')],
       [contents.parts.length, PublishText.count(contents.parts.length, 'part')],
       [contents.assemblies.length, PublishText.count(contents.assemblies.length, 'assembly', 'assemblies')],
+      [contents.workspaces?.length ?? 0, PublishText.count(contents.workspaces?.length ?? 0, 'workspace')],
       [contents.docs?.length ?? 0, PublishText.count(contents.docs?.length ?? 0, 'doc page')],
     ];
     return counts.filter(([n]) => n > 0).map(([, text]) => text).join(' · ');

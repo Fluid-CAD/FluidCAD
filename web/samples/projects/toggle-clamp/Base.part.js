@@ -1,0 +1,111 @@
+import { arc, circle, color, connector, cut, extrude, line, origin, part, plane, project, select, sketch, xAxis, yAxis } from 'fluidcad/core';
+import { angle, coincident, diameter, distance, equal, horizontal, midpoint, offsetFrom, radius, symmetric, tangent, vertical } from 'fluidcad/constraints';
+import { edge, face } from 'fluidcad/filters';
+
+export const base = part('Base', () => {
+  const s = sketch('xy', () => {
+    const l1 = line([-38, -30], [38, -30]);
+    const a1 = arc([38, -30], [50, -18], [38, -18]);
+    const l2 = line([50, -18], [50, 18]);
+    const a2 = arc([50, 18], [38, 30], [38, 18]);
+    const l3 = line([38, 30], [-38, 30]);
+    const a3 = arc([-38, 30], [-50, 18], [-38, 18]);
+    const l4 = line([-50, 18], [-50, -18]);
+    const a4 = arc([-50, -18], [-38, -30], [-38, -18]);
+    const c1 = circle([38, 18], 8);
+    const c2 = circle([38, -18], 11.14);
+    const c3 = circle([-38, 18], 17.09);
+    const c4 = circle([-38, -18], 12.46);
+    coincident(l1.end(), a1.start());
+    coincident(a1.end(), l2.start());
+    coincident(l2.end(), a2.start());
+    coincident(a2.end(), l3.start());
+    coincident(l3.end(), a3.start());
+    coincident(a3.end(), l4.start());
+    coincident(l4.end(), a4.start());
+    coincident(a4.end(), l1.start());
+    tangent(l1, a1);
+    tangent(a1, l2);
+    tangent(l2, a2);
+    tangent(a2, l3);
+    tangent(l3, a3);
+    tangent(a3, l4);
+    tangent(l4, a4);
+    tangent(a4, l1);
+    horizontal(l1);
+    horizontal(l3);
+    vertical(l2);
+    vertical(l4);
+    equal(a1, a2);
+    equal(a1, a3);
+    equal(a1, a4);
+    distance(l4, l2, 100).labelAt(-6.66, -42.15);
+    distance(l1, l3, 60);
+    radius(a1, 12).labelAt(24.84, -15.91);
+    midpoint(origin(), a4.center(), a2.center());
+    coincident(c1.center(), a2.center());
+    diameter(c1, 8).labelAt(-7.78, -5.45);
+    coincident(c2.center(), a1.center());
+    coincident(c3.center(), a3.center());
+    coincident(c4.center(), a4.center());
+    equal(c4, c2, c1, c3);
+
+  }).name('Sketch 1').close();
+  const e = extrude(3, s).name('Extrude 1');
+  const s2 = sketch('xz', () => {
+    const l5 = line([-50.08, 7.67], [47.83, 7.67]);
+    const l6 = line([47.83, 7.67], [60, 20]);
+    const a5 = arc([60, 20], [46.33, 32.2], [53.47, 26.44]);
+    const a6 = arc([46.33, 32.2], [28.61, 23.72], [28.6, 46.5]).cw();
+    const l7 = line([28.61, 23.72], [-38.42, 23.69]);
+    const l8 = line([-50.08, 7.67], [-50.08, 22.56]);
+    const c5 = circle([52.31, 23], 5);
+    coincident(l6.start(), l5.end());
+    coincident(a5.start(), l6.end());
+    tangent(l6, a5);
+    coincident(a6.start(), a5.end());
+    tangent(a5, a6);
+    coincident(l7.start(), a6.end());
+    tangent(a6, l7);
+    coincident(l8.start(), l5.start());
+    vertical(l8);
+    coincident(l7.end(), l8.end());
+    angle(xAxis(), l6, 60);
+    distance(l5, xAxis(), 3);
+    symmetric(l5.end(), l8.start(), yAxis());
+    distance(l5.start(), l5.end(), 100);
+    radius(a5, 8);
+    horizontal(l7);
+    distance(l7, l5, 11);
+    radius(a6, 25);
+    distance(a5.center(), xAxis(), 23);
+    coincident(c5.center(), a5.center());
+    diameter(c5, 5);
+
+  }).name('Sketch 2').close();
+  const e2 = extrude(12, s2).symmetric().name('Extrude 2');
+  const sel = select(face().edgeCount(6));
+  const s3 = sketch('xz', () => {
+    const c6 = circle([43.29, 36.92], 60);
+    diameter(c6, 60);
+    distance(c6.center(), xAxis(), 33);
+    const prj1 = project(sel).guide();
+    vertical(prj1.start(), c6.center());
+
+  }).name('Sketch 3').close();
+  const c = cut(4.1, s3).symmetric().name('Cut 1');
+  const p = plane(e2.sideFaces(0), 10).name('Plane 1');
+  const s4 = sketch(p, () => {
+    const c8 = circle([0, 23], 10);
+    const c9 = circle([0, 23], 22);
+    diameter(c8, 10);
+    distance(c8.center(), xAxis(), 23);
+    coincident(c8.center(), yAxis());
+    offsetFrom(c9, c8, 6);
+
+  }).name('Sketch 4').close();
+  const e3 = extrude(-42, s4).name('Extrude 3');
+  connector('c1', e3.startEdges(edge().smallest()).center());
+  connector('c2', c.endEdges(edge().circle().below('xz')).center()).offset(0, 0, 2.05);
+  color('#808080', e3).name('Color 1');
+});

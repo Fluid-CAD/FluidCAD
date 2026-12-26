@@ -1,26 +1,38 @@
-import getSystemFontsDefault from "get-system-fonts";
-import { openSync, create } from "fontkit";
-import type { Font, FontCollection } from "fontkit";
+import { create } from "fontkit";
+import type { Font } from "fontkit";
 import { FileImport } from "./file-import.js";
 import { AssetRoots, type AssetRoot } from "./asset-roots.js";
+import { FontFaces } from "./font-faces.js";
+import { ProjectFonts } from "./project-fonts.js";
 import { info } from "../common/log.js";
-
-// get-system-fonts ships a CJS default export; nodenext types the default import
-// as the module namespace, so cast it to its callable signature (the runtime
-// default import is the function).
-const listSystemFonts = getSystemFontsDefault as unknown as (
-  opts?: { extensions?: string[]; additionalFolders?: string[] },
-) => Promise<string[]>;
+import { FontFetchError, platform, type FontFaceInfo, type FontSource } from "../platform/index.js";
 
 /**
  * A single registered font face within a family (one weight/style variant).
  */
-interface FontVariant {
+interface FontVariant extends FontFaceInfo {
   path: string;
-  psName: string;
-  weight: number;
-  italic: boolean;
 }
+
+/** What a `text()` asks for. */
+export interface FontRequest {
+  font?: string;
+  weight?: number;
+  italic?: boolean;
+  /** Where a font file, and a family's own files, are read: an installed package's directory, the project for null. */
+  root?: AssetRoot | null;
+}
+
+/** A family there is to choose, and where its letters come from. */
+export interface FontChoice {
+  family: string;
+  source: "project" | FontSource["origin"];
+  /** The files of a `project` family, from the project. */
+  files?: string[];
+}
+
+/** From this weight on a face is bold. */
+const BOLD_FROM = 600;
 
 /**
  * A `.font(...)` argument is treated as a local project file when it ends in a
@@ -31,7 +43,7 @@ const FONT_FILE_RE = /\.(ttf|otf|ttc|woff2?|dfont)$/i;
 /**
  * Fallback families for common names that may be absent on a given OS. The OS
  * matcher (fontconfig/CoreText/DirectWrite) would normally substitute these;
- * since `get-system-fonts` only lists files, we substitute ourselves.
+ * since the platform only lists files, we substitute ourselves.
  */
 const FAMILY_ALIASES: Record<string, string[]> = {
   "arial": ["helvetica", "helvetica neue", "liberation sans", "arimo", "dejavu sans", "noto sans"],
@@ -56,36 +68,16 @@ const DEFAULT_FAMILIES = [
   "segoe ui", "san francisco", "roboto",
 ];
 
-function normName(name: string): string {
-  return name.trim().toLowerCase().replace(/\s+/g, " ");
-}
-
-function faces(opened: Font | FontCollection): Font[] {
-  return (opened as FontCollection).fonts ?? [opened as Font];
-}
-
-function isItalic(font: Font): boolean {
-  if (font.italicAngle && Math.abs(font.italicAngle) > 0.01) {
-    return true;
-  }
-  return /italic|oblique/i.test(font.subfamilyName || "");
-}
-
-function weightOf(font: Font): number {
-  const os2 = (font as any)["OS/2"];
-  if (os2 && typeof os2.usWeightClass === "number") {
-    return os2.usWeightClass;
-  }
-  return /bold/i.test(font.subfamilyName || "") ? 700 : 400;
-}
-
 /**
  * Resolves font names/paths to ready-to-use fontkit `Font` instances.
  *
- * `init()` enumerates system fonts (via `get-system-fonts`) once per process and
+ * `init()` enumerates system fonts (the platform's `fonts`) once per process and
  * builds a family -> variants index (via `fontkit`). `resolve()` is synchronous
  * so it can be called from `SceneObject.build()`; it requires `init()` to have
  * completed first, mirroring `getOC()` / `loadOC()`.
+ *
+ * The fonts a project carries ({@link ProjectFonts}) come before the
+ * platform's and are not part of that index: they come and go while it stands.
  */
 export class FontRegistry {
   private static index: Map<string, FontVariant[]> | null = null;
@@ -100,7 +92,7 @@ export class FontRegistry {
     const index = new Map<string, FontVariant[]>();
     let files: string[] = [];
     try {
-      files = await listSystemFonts();
+      files = await platform.fonts.list();
     } catch (e) {
       console.warn("FontRegistry: failed to list system fonts:", (e as Error).message);
     }
@@ -108,20 +100,15 @@ export class FontRegistry {
 
     for (const file of files) {
       try {
-        for (const face of faces(openSync(file))) {
-          if (!face || !face.familyName) {
+        for (const face of platform.fonts.describe?.(file) ?? FontFaces.in(platform.fonts.open(file)).map(FontFaces.describe)) {
+          if (!face) {
             continue;
           }
-          const key = normName(face.familyName);
+          const key = FontFaces.key(face.family);
           if (!this.displayNames.has(key)) {
-            this.displayNames.set(key, face.familyName);
+            this.displayNames.set(key, face.family);
           }
-          const variant: FontVariant = {
-            path: file,
-            psName: face.postscriptName,
-            weight: weightOf(face),
-            italic: isItalic(face),
-          };
+          const variant: FontVariant = { ...face, path: file };
           const list = index.get(key);
           if (list) {
             list.push(variant);
@@ -142,11 +129,15 @@ export class FontRegistry {
    * Resolves a font request into a ready fontkit `Font`. A font file name is
    * read under `root` — an installed package's directory, the project for
    * null (see `AssetRoots`) — and a missing one throws, naming where it was
-   * looked for. A family name never fails: it falls back through aliases ->
-   * default families -> any available font, and only throws if the machine
-   * has no usable fonts at all.
+   * looked for. A family name is the package's or the project's own font when
+   * one of their files has it, whatever else is installed. Otherwise it never
+   * fails: it falls back through aliases -> default families -> any
+   * available font ({@link noticeOf} says so), and only throws if the
+   * machine has no usable fonts at all, or a font that is there does not come
+   * ({@link FontFetchError}). Without a name the project's fonts are not looked
+   * at: adding one changes no text that does not name it.
    */
-  static resolve(opts: { font?: string; weight?: number; italic?: boolean; root?: AssetRoot | null }): Font {
+  static resolve(opts: FontRequest): Font {
     const weight = opts.weight ?? 400;
     const italic = opts.italic ?? false;
     const name = opts.font?.trim();
@@ -158,9 +149,13 @@ export class FontRegistry {
 
     const index = this.ensureInit();
 
-    // 2. Requested system family (+ aliases).
+    // 2. A family of the package or the project, then of the system (+ aliases).
     if (name) {
-      const font = this.openFirstRenderable(this.collectVariants(normName(name), true), weight, italic);
+      const [own] = FontFaces.bestFirst(ProjectFonts.named(name, opts.root ?? null), weight, italic);
+      if (own) {
+        return own.font;
+      }
+      const font = this.openFirstRenderable(this.collectVariants(FontFaces.key(name), true), weight, italic);
       if (font) {
         return font;
       }
@@ -205,19 +200,42 @@ export class FontRegistry {
   }
 
   /**
-   * For a `.font(...)` argument naming a font file, the file's on-disk
-   * identity under `root` (the project for null), noting it as an input of
-   * the render being evaluated ({@link FileImport.diskStamp}); null for a
-   * system family name, or when fonts come from an asset provider. `text()`
-   * takes it when `.font()` runs — every render, even one whose text build
-   * the scene compare reuses — and compares it, so an edited font file
-   * rebuilds the text, and a share link carries the file.
+   * What the user is to know of `font`, the answer {@link resolve} gave to
+   * `opts`: that it stands in for a family that is not there, or that the
+   * project's own files of the family lack the bold or the italic asked for.
+   * Null when it is what was asked for.
    */
-  static localFileStamp(name: string | undefined, root: AssetRoot | null = null): string | null {
-    if (!this.isLocalFile(name)) {
+  static noticeOf(opts: FontRequest, font: Font): string | null {
+    const name = opts.font?.trim();
+    if (!name || this.isLocalFile(name)) {
       return null;
     }
-    return FileImport.diskStamp([name], root);
+    if (FontFaces.key(font.familyName) !== FontFaces.key(name)) {
+      return `There is no font "${name}" here that can be used, so the text is set in "${font.familyName}". `
+        + `Put a font file of "${name}" in the project's ${ProjectFonts.FOLDER} folder to have its letters everywhere.`;
+    }
+    const face = ProjectFonts.named(name, opts.root ?? null).find((own) => own.font === font);
+    const bold = (opts.weight ?? 400) >= BOLD_FROM;
+    const italic = opts.italic ?? false;
+    if (!face || ((face.weight >= BOLD_FROM) === bold && face.italic === italic)) {
+      return null;
+    }
+    const asked = [bold ? "bold" : "", italic ? "italic" : ""].filter(Boolean).join(" ") || "regular";
+    return `The project's files of the font "${face.family}" have no ${asked} face, so the text is set in the nearest there is (${face.path}).`;
+  }
+
+  /**
+   * The on-disk identity under `root` (the project for null) of the files a
+   * `.font(...)` argument names: a font file's own, or those of the package's
+   * or the project's fonts of that family. They are noted as inputs of the
+   * render being evaluated ({@link FileImport.diskStamp}); null for a family
+   * neither has, or when fonts come from an asset provider. `text()` takes it
+   * when `.font()` runs — every render, even one whose text build the scene
+   * compare reuses — and compares it, so an edited, added or removed font file
+   * rebuilds the text, and a share link carries the file.
+   */
+  static stamp(name: string, root: AssetRoot | null = null): string | null {
+    return this.isLocalFile(name) ? FileImport.diskStamp([name], root) : ProjectFonts.stamp(name, root);
   }
 
   /**
@@ -227,6 +245,7 @@ export class FontRegistry {
    * carry no on-disk identity to tell them apart.
    */
   static forgetLocalFiles(): void {
+    ProjectFonts.forget();
     for (const key of [...this.fontCache.keys()]) {
       if (key.startsWith("file:")) {
         this.fontCache.delete(key);
@@ -247,6 +266,24 @@ export class FontRegistry {
       .sort((a, b) => a.localeCompare(b));
   }
 
+  /**
+   * Every family to choose from: the project's, then the platform's others,
+   * each by name. Requires `init()` to have completed, like `resolve()`.
+   */
+  static choices(): FontChoice[] {
+    const own = new Map<string, FontChoice & { files: string[] }>();
+    for (const { family, path } of ProjectFonts.under(null)) {
+      const key = FontFaces.key(family);
+      const choice = own.get(key) ?? { family, source: "project", files: [] };
+      own.set(key, { ...choice, files: [...new Set([...choice.files, path])] });
+    }
+    const others = this.families().filter((family) => !own.has(FontFaces.key(family)));
+    return [
+      ...[...own.values()].sort((a, b) => a.family.localeCompare(b.family)),
+      ...others.map((family): FontChoice => ({ family, source: platform.fonts.origin })),
+    ];
+  }
+
   private static ensureInit(): Map<string, FontVariant[]> {
     if (!this.index) {
       throw new Error("Fonts not initialized. Call FontRegistry.init() first.");
@@ -264,7 +301,7 @@ export class FontRegistry {
     }
     if (useAliases) {
       for (const alias of FAMILY_ALIASES[key] ?? []) {
-        const list = index.get(normName(alias));
+        const list = index.get(FontFaces.key(alias));
         if (list) {
           out.push(...list);
         }
@@ -278,15 +315,7 @@ export class FontRegistry {
    * actually renders (skipping fonts that throw on outline access).
    */
   private static openFirstRenderable(list: FontVariant[], weight: number, italic: boolean): Font | null {
-    const sorted = [...list].sort((a, b) => {
-      const ai = a.italic === italic ? 0 : 1;
-      const bi = b.italic === italic ? 0 : 1;
-      if (ai !== bi) {
-        return ai - bi;
-      }
-      return Math.abs(a.weight - weight) - Math.abs(b.weight - weight);
-    });
-    for (const variant of sorted) {
+    for (const variant of FontFaces.bestFirst(list, weight, italic)) {
       const font = this.openVariant(variant);
       if (font) {
         return font;
@@ -304,17 +333,18 @@ export class FontRegistry {
     }
     let font: Font | null = null;
     try {
-      // Do NOT pass the postscriptName as openSync's 2nd argument: for a single
-      // (non-collection) font that arg is treated as a *variation instance*
-      // name and throws on non-variable fonts. Open the file, then pick the
-      // matching face out of a collection (.ttc) ourselves.
-      const list = faces(openSync(variant.path));
+      // Open the file, then pick the matching face out of a collection (.ttc)
+      // ourselves.
+      const list = FontFaces.in(platform.fonts.open(variant.path));
       const picked = list.find(f => f.postscriptName === variant.psName) ?? list[0];
       // Weight/italic come from face selection above; we never call fontkit
       // getVariation() — some fonts declare an fvar wght axis without the
       // variable outline tables and throw lazily at layout() time.
-      font = picked && this.canRender(picked) ? picked : null;
-    } catch {
+      font = picked && FontFaces.canRender(picked) ? picked : null;
+    } catch (error) {
+      if (error instanceof FontFetchError) {
+        throw error;
+      }
       font = null;
     }
     this.fontCache.set(cacheKey, font);
@@ -328,8 +358,8 @@ export class FontRegistry {
 
   private static tryOpenFile(file: string): Font | null {
     try {
-      const face = faces(openSync(file))[0];
-      if (face?.familyName && this.canRender(face)) {
+      const face = FontFaces.in(platform.fonts.open(file))[0];
+      if (face?.familyName && FontFaces.canRender(face)) {
         return face;
       }
     } catch {
@@ -339,27 +369,12 @@ export class FontRegistry {
   }
 
   /**
-   * A font is usable only if its outlines compute without throwing. Fonts that
-   * declare an fvar variation axis but lack the variable outline tables
-   * (gvar/glyf or CFF2) throw lazily when glyph paths are accessed.
-   */
-  private static canRender(font: Font): boolean {
-    try {
-      const glyph = font.glyphForCodePoint(65); // 'A'
-      void glyph.path.commands;
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  /**
    * Opens a font file under `root` (the project for null), cached by its
    * root, its relative path and its on-disk identity: a file edited on disk
    * opens again, and the project's `fonts/Brand.ttf` and a package's never
    * share an entry — not even behind an asset provider, which gives no
    * on-disk identity. Resolving notes the file as an input of the render,
-   * like {@link localFileStamp}. A missing file is never looked for under
+   * like {@link stamp}. A missing file is never looked for under
    * another root.
    */
   private static loadLocalFile(name: string, root: AssetRoot | null): Font {
@@ -377,7 +392,7 @@ export class FontRegistry {
     }
     // The bytes as they are: fontkit 2 parses a plain Uint8Array (its types
     // still say Buffer), and a viewer's browser worker has no Buffer.
-    const font = faces(create(bytes as Buffer))[0];
+    const font = FontFaces.in(create(bytes as Buffer))[0];
     this.fontCache.set(cacheKey, font);
     return font;
   }

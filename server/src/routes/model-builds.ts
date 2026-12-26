@@ -1,6 +1,7 @@
-import fs from 'fs';
 import path from 'path';
-import { Router } from 'express';
+import { platform } from '../../../lib/dist/platform/index.js';
+import { Bytes } from '../bytes.ts';
+import { Router } from '../http/router.ts';
 import {
   ScratchBuildRefusal,
   ScratchBuildStore,
@@ -121,7 +122,7 @@ export class ModelBuildRequests {
         : inProject;
     }
     // A project folder may start with `@`; a package spelling nothing offers and no such file is a package's name gone wrong.
-    if (catalogSpelling && !fs.existsSync(inProject.absPath)) {
+    if (catalogSpelling && !platform.files.exists(inProject.absPath)) {
       return { status: 404, error: `No installed package offers ${file}: the part catalog lists a package's parts as @scope/name/<module>, by the version the project pins or else the library's newest.` };
     }
     return inProject;
@@ -144,7 +145,7 @@ export class ModelBuildRequests {
     }
     let real = absPath;
     try {
-      real = normalizePath(fs.realpathSync(absPath));
+      real = normalizePath(platform.files.canonical(absPath));
     } catch {
       // Not there: the build answers that it cannot be read.
     }
@@ -179,7 +180,7 @@ export class ModelBuildRequests {
       if (typeof provider !== 'string' || provider.length === 0 || provider.length > ModelBuildRequests.MAX_NAME_LENGTH) {
         return `\`queries[${index}].provider\` must be a provider's id.`;
       }
-      if (args !== undefined && Buffer.byteLength(JSON.stringify(args) ?? '', 'utf8') > ModelBuildRequests.MAX_ARGS_BYTES) {
+      if (args !== undefined && Bytes.sizeOfText(JSON.stringify(args) ?? '') > ModelBuildRequests.MAX_ARGS_BYTES) {
         return `\`queries[${index}].args\` must be at most ${ModelBuildRequests.MAX_ARGS_BYTES} bytes of JSON.`;
       }
       parsed.push(args === undefined ? { provider } : { provider, args });
@@ -336,7 +337,7 @@ export function createModelBuildsRouter(
   fluidCadServer: Pick<FluidCadServer, 'scratchBuild' | 'engineTurns' | 'workspaceBuilds' | 'scratchAnswers' | 'scratchReads' | 'describeMissingEngine'>,
   projectPath: string,
 ): Router {
-  const router = Router();
+  const router = new Router();
   const queue = new ModelBuildQueue(fluidCadServer);
   const named = (error: unknown) => ModelBuildAnswers.message((error as Error)?.message ?? String(error), projectPath);
 

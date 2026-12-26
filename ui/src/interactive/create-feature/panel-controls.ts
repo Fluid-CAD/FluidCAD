@@ -1,5 +1,6 @@
 import { isEditableTarget } from '../../editable-target';
 import { ICON_IMG_FALLBACK } from '../../ui/object-icons';
+import { engineImages } from '../../engine-transport/engine-images';
 import { viewportChrome } from '../../ui/viewport-chrome';
 import { consumedReveal } from './consumed-reveal';
 import { ExpressionField, ExpressionFieldResult, collectNewVariables } from '../../ui/expression-field';
@@ -756,9 +757,18 @@ function readExtendAmount(
  * it becomes a full-width bottom sheet. daisyUI's modal-bottom and drawer are
  * both modal overlays, and these dialogs must leave the viewport pickable
  * while open, so the sheet is plain positioning over the same daisyUI tokens.
+ * The sheet rises with the on-screen keyboard (`--keyboard-inset`,
+ * ui/keyboard-inset.ts; unset, it sits on the bottom edge as before).
+ *
+ * `fluidcad-dialog-dock` (styles.css) is where the float's top is moved
+ * from, `--fluidcad-dialog-top`: where the window is tight the sketch
+ * constraint bar wraps to a second row, which ends below 196px, and the
+ * dialog starts under it. Unset on a desktop window at the compact density,
+ * where the top is the 196px it always was. The two height caps below read
+ * the same variable, so a dialog that starts lower ends where it did.
  */
 export const DIALOG_DOCK_CLASS =
-  'absolute z-[999] pointer-events-auto inset-x-0 bottom-0 sm:inset-x-auto sm:bottom-auto sm:top-[196px] sm:right-4 '
+  'fluidcad-dialog-dock absolute z-[999] pointer-events-auto inset-x-0 bottom-[var(--keyboard-inset,0px)] sm:inset-x-auto sm:bottom-auto sm:top-[var(--fluidcad-dialog-top,196px)] sm:right-4 '
   + 'max-sm:animate-[dialog-slide-up_0.25s_ease-out] motion-reduce:animate-none';
 
 /**
@@ -768,9 +778,17 @@ export const DIALOG_DOCK_CLASS =
  * float is capped as a whole just above the screen bottom, so a tall
  * dialog's box gives way — its body scrolls — to the rows under it: a
  * message is never pushed off the screen by the dialog it is about.
+ *
+ * `fluidcad-dialog-column` (styles.css) says how much further up the float
+ * has to end, `--fluidcad-dialog-clear`: the on-screen keyboard's height
+ * while one is up, so a focused field can be scrolled into sight, and, where
+ * the window is tight, the status chips in the same corner, which a tall
+ * dialog ran down over. Zero on a desktop window at the compact density,
+ * where the cap is what it always was.
  */
 export const DIALOG_COLUMN_CLASS =
-  'flex flex-col-reverse items-stretch gap-1.5 sm:flex-col sm:items-end sm:max-h-[calc(100vh-212px)]';
+  'fluidcad-dialog-column flex flex-col-reverse items-stretch gap-1.5 sm:flex-col sm:items-end '
+  + 'sm:max-h-[calc(100dvh-var(--fluidcad-dialog-top,196px)-16px-var(--fluidcad-dialog-clear,0px))]';
 
 /**
  * The dialog box: the chrome (surface, border, radius, shadow) and the height
@@ -784,8 +802,8 @@ export const DIALOG_COLUMN_CLASS =
  */
 export const DIALOG_BOX_CLASS =
   'group flex flex-col items-stretch overflow-hidden bg-base-100 text-base-content text-xs select-none shadow-md '
-  + 'border-t border-base-300 rounded-t-xl max-h-[50dvh] '
-  + 'sm:w-60 sm:border sm:rounded-lg sm:max-h-[calc(100vh-260px)]';
+  + 'border-t border-base-300 rounded-t-xl max-h-[min(50dvh,calc(100dvh-var(--keyboard-inset,0px)-104px))] '
+  + 'sm:w-60 sm:border sm:rounded-lg sm:max-h-[calc(100dvh-var(--fluidcad-dialog-top,196px)-64px-var(--fluidcad-dialog-clear,0px))]';
 
 /**
  * The floats wider than the shared w-60 column a dialog can take (the sheet
@@ -905,7 +923,7 @@ export class PanelShell {
     this.root.innerHTML = `
       <div data-role="column" class="${DIALOG_COLUMN_CLASS}">
         ${PanelShell.frameHtml({
-          header: `<img data-role="icon" src="${iconSrc}" ${ICON_IMG_FALLBACK} class="w-4 h-4 object-contain" alt="" />
+          header: `<img data-role="icon" src="${engineImages.srcOf(iconSrc)}" ${ICON_IMG_FALLBACK} class="w-4 h-4 object-contain" alt="" />
             <span data-role="title" class="font-medium text-sm">${title}</span>`,
         })}
         <div data-role="preview" class="hidden max-sm:hidden sm:max-w-[380px] whitespace-pre-wrap bg-base-100 border border-base-300 rounded-lg px-3 py-1.5 font-mono text-[11px] text-base-content shadow-md"></div>
@@ -996,7 +1014,7 @@ export class PanelShell {
 
   /** Swap the header icon — a dialog serving two statements wears the active one's. */
   setIcon(src: string): void {
-    this.iconImg.src = src;
+    this.iconImg.src = engineImages.srcOf(src);
   }
 
   /** Swap the shared w-60 float for a wider one. */

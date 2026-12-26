@@ -34,8 +34,10 @@ export class DragReadout {
     this.pill = document.createElement('div');
     // Centered on the scene rather than the window, on the same row as the
     // animate bar (see the bottom slot in workspace/workspace-host.ts for the `lg`
-    // breakpoint reasoning).
-    this.pill.className = 'absolute bottom-6 max-lg:bottom-[68px] left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 z-[110] panel-bg border border-base-content/10 rounded-full px-4 py-2 text-xs text-base-content/80 select-none flex items-center gap-2 cursor-default hidden';
+    // breakpoint reasoning). `tight:` (styles.css) raises it the same way:
+    // under the comfortable density the status chips reach the centre on a
+    // window of any width.
+    this.pill.className = 'absolute bottom-6 max-lg:bottom-[68px] tight:bottom-[68px] left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 z-[110] panel-bg border border-base-content/10 rounded-full px-4 py-2 text-xs text-base-content/80 select-none flex items-center gap-2 cursor-default hidden';
 
     this.label = document.createElement('span');
     this.label.className = 'text-base-content/50';

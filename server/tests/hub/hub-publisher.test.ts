@@ -6,7 +6,7 @@ import { packPackage, PackageBuildError, type PackPackageInputs, type PackPackag
 import { TreeHash } from '../../src/packages/tree-hash.ts';
 import { HubClient } from '../../src/hub/hub-client.ts';
 import { HubConfig } from '../../src/hub/hub-config.ts';
-import type { ResolvedHubCredential } from '../../src/hub/hub-credentials.ts';
+import type { ResolvedHubCredential } from '../../src/hub/hub-credential-store.ts';
 import { HubPublishError, HubPublishMessages } from '../../src/hub/hub-publish-error.ts';
 import { HubPublisher, type HubPublishProgress, type HubPublishSummary } from '../../src/hub/hub-publisher.ts';
 import { HubRequestError } from '../../src/hub/hub-request-error.ts';

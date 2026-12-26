@@ -8,6 +8,7 @@
 
 import { MENU_CLASS as MENU, MENU_ROW_CLASS as ROW } from './menu-styles';
 import { ICON_SEARCH, ICON_SUBMENU } from './icons';
+import { openerAt, openerOf, placeTouchMenu, sizeMenuRows } from './touch-menu';
 
 export type PopupMenuItem = {
   icon: string;
@@ -55,7 +56,7 @@ const SEARCH_MAX_HEIGHT = 420;
 // A searchable menu's parts, in Quick Find's look (quick-find-popover.ts): a
 // borderless field row with the search icon over a rule, the rows under it
 // with the menu's own inset, and the pinned rows under a rule of their own.
-const SEARCH_FIELD_ROW = 'flex items-center gap-2 h-10 px-3 border-b border-base-content/10 shrink-0 cursor-text';
+const SEARCH_FIELD_ROW = 'flex items-center gap-2 h-10 comfortable:h-11 px-3 border-b border-base-content/10 shrink-0 cursor-text';
 const SEARCH_FIELD = 'grow min-w-0 bg-transparent outline-none text-[13px] text-base-content placeholder:text-base-content/40';
 const SEARCH_LIST = 'flex-1 min-h-0 overflow-y-auto p-1';
 const SEARCH_FOOTER = 'shrink-0 p-1 border-t border-base-content/10';
@@ -83,17 +84,28 @@ export function isPopupMenuOpen(): boolean {
  * Show `items` at a viewport position. One menu at a time: opening another
  * closes the first. Closes on a pointer press anywhere outside it, on Escape,
  * and after an item is picked.
+ *
+ * A position that is a pointer's own — the `contextmenu` event of a right
+ * click, a long press — is where that pointer still is; any other is a point
+ * worked out from a button. For a mouse the two are placed alike, as they
+ * always were. A finger's or a pen's menu gets taller rows, and one opened
+ * at the pointer goes clear of it instead of under it (touch-menu.ts).
  */
 export function showPopupMenu(
   host: HTMLElement,
-  position: { clientX: number; clientY: number },
+  position: { clientX: number; clientY: number; pointerType?: string },
   items: PopupMenuItem[],
   options: PopupMenuOptions = {},
 ): HTMLElement {
   closePopupMenu();
+  const atPointer = position instanceof Event || typeof position.pointerType === 'string';
+  // Hung from a button, the menu is opened by whoever just pressed it.
+  const opener = atPointer ? openerAt(position) : openerOf(null);
   const menu = document.createElement('div');
   menu.className = MENU;
   menu.setAttribute('role', 'menu');
+  // Before anything below measures the menu.
+  sizeMenuRows(menu, opener.kind);
   // `close` is assigned below; a row only calls it once the menu is showing.
   const search = options.search ? fillSearchMenu(menu, items, options.search, () => close()) : null;
   if (!search) {
@@ -131,6 +143,10 @@ export function showPopupMenu(
   const overflowY = rect.bottom - (window.innerHeight - EDGE_MARGIN);
   if (overflowY > 0) {
     menu.style.top = `${position.clientY - hostRect.top - overflowY}px`;
+  }
+  // A searchable menu is sized to the room its button leaves and stays there.
+  if (!search) {
+    placeTouchMenu(menu, opener);
   }
 
   const onPointerDown = (event: PointerEvent) => {

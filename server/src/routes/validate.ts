@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import type { ValidateSceneRequest } from '../../../lib/dist/index.js';
 
@@ -64,7 +64,7 @@ export class ValidateRequests {
  * or no rendered scene, is a 404; an engine without the validator a 501.
  */
 export function createValidateRouter(fluidCadServer: FluidCadServer): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/validate', (req, res) => {
     const bodyError = ValidateRequests.bodyError(req.body);

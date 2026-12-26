@@ -7,8 +7,8 @@ import { TreeHash } from '../../src/packages/tree-hash.ts';
 import { HubConfig } from '../../src/hub/hub-config.ts';
 import { HubCredentials } from '../../src/hub/hub-credentials.ts';
 import { HubPublishMessages } from '../../src/hub/hub-publish-error.ts';
-import { HubTransport } from '../../src/hub/hub-transport.ts';
 import { PublishRefusal, PublishSession, PublishSessionError, type HubAppPublishState } from '../../src/hub/hub-app-publish.ts';
+import { HubParts } from '../fixtures/hub-parts.ts';
 import { FakeHub, type FakeHubVersion } from '../fixtures/fake-hub.ts';
 
 /**
@@ -51,9 +51,7 @@ function session(options: SessionOptions = {}): PublishSession {
   const made = new PublishSession({
     projectPath: options.projectPath ?? project,
     config: () => HubConfig.resolve({ env }),
-    version: ENGINE,
-    env,
-    transport: new HubTransport({ version: ENGINE, client: 'app', retryDelayMs: 1 }),
+    publisher: HubParts.publisher(ENGINE, env),
     pack: options.pack ?? (async () => {
       packCalls += 1;
       return packed;

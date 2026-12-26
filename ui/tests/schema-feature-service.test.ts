@@ -40,6 +40,9 @@ import { ParamDeclareMode } from '../src/ui/expression-core';
 import { setActivePartLocationProvider } from '../src/helpers/scene-utils';
 import { Navbar } from '../src/ui/navbar';
 import { ObjectIcons } from '../src/ui/object-icons';
+import { toolIndex } from '../src/ui/quick-find/tool-index';
+import * as core from '../../lib/core/index.js';
+import { listFeatureExports } from '../../lib/sdk/meta.js';
 import type { SceneObjectRender } from '../src/types';
 import type { Viewer } from '../src/viewer';
 import { Object3D, PerspectiveCamera, Scene } from 'three';
@@ -144,7 +147,7 @@ const POCKET = meta('acme.pocket', 'Pocket', {
 const DRAFT = meta('draft', 'Draft', {
   angle: { type: 'angle', default: 5, label: 'Angle' },
   faces: { picker: 'face', multiple: true, label: 'Faces' },
-}, { group: 'modify', kind: 'modifier', call: ['angle', '...faces'] });
+}, { group: 'modify', kind: 'modifier', call: ['angle', '...faces'], ghostMode: 'always' });
 
 /** A part holding a plate, a sketch, a boss and a standoff row. */
 function scene(): SceneObjectRender[] {
@@ -1340,11 +1343,12 @@ describe('the feature catalog on the page', () => {
     builtIn: false, meta: featureMeta, ...extra,
   });
 
-  /** Every catalog a test builds — its dropdown closed afterwards, so no document listener outlives the test. */
+  /** Every catalog a test builds — its dropdown closed afterwards and its held places given up, so no document listener and no Quick Find tool outlives the test. */
   const catalogs: FeatureCatalogDialogs[] = [];
   afterEach(() => {
     for (const dialogs of catalogs.splice(0)) {
       dialogs.menu.close();
+      dialogs.releasePlaces();
     }
   });
 
@@ -1432,6 +1436,52 @@ describe('the feature catalog on the page', () => {
     expect(ObjectIcons.srcFor(undefined, 'draft')).toBe('icons/draft.png');
   });
 
+  describe('before the catalog has come', () => {
+    /** The buttons of the modify group, where a built-in's place is held. */
+    const inModify = (navbar: Navbar) => [...navbar.getGroup('modify')!.querySelectorAll<HTMLElement>('[data-tool]')];
+
+    it('holds the place of every built-in the engine has, by its id, caption and group', () => {
+      const { navbar } = catalog();
+      const builtIns = listFeatureExports(core).map(({ meta: { id, label, group } }) => ({ tool: `feature:${id}`, label, group }));
+      expect(inModify(navbar).map(el => ({ tool: el.dataset.tool, label: el.textContent, group: 'modify' }))).toEqual(builtIns);
+    });
+
+    it("greys the button and says why, on the bar and in Quick Find, until the feature's own takes its place", async () => {
+      const { dialogs, navbar } = catalog();
+      const [place] = inModify(navbar);
+      expect(place.querySelector('button')!.disabled).toBe(true);
+      expect(place.dataset.tip).toBe('Draft is still loading');
+      const held = toolIndex.get('part:feature:draft')!;
+      expect(held.isDisabled!()).toBe(true);
+      expect(held.disabledReason!()).toBe('Draft is still loading');
+
+      vi.mocked(api.getFeatureCatalog).mockResolvedValueOnce([
+        { id: 'draft', exportName: 'draft', modulePath: 'fluidcad/core', builtIn: true, meta: DRAFT },
+      ]);
+      await dialogs.refresh();
+      const [button, ...more] = inModify(navbar);
+      expect(more).toEqual([]);
+      expect(place.isConnected).toBe(false);
+      expect(button.querySelector('button')!.disabled).toBe(false);
+      // The same icon and caption, so the same width.
+      expect(button.querySelector('button')!.innerHTML).toBe(place.querySelector('button')!.innerHTML);
+      expect(toolIndex.get('part:feature:draft')!.isDisabled!()).toBe(false);
+    });
+
+    it('gives the place up when no catalog comes, or one without the feature, and the feature still gets its button later', async () => {
+      for (const answer of [null, []]) {
+        const { dialogs, navbar } = catalog();
+        vi.mocked(api.getFeatureCatalog).mockResolvedValueOnce(answer);
+        await dialogs.refresh();
+        expect(inModify(navbar)).toEqual([]);
+        expect(toolIndex.get('part:feature:draft')).toBeNull();
+        dialogs.apply([{ id: 'draft', exportName: 'draft', modulePath: 'fluidcad/core', builtIn: true, meta: DRAFT }]);
+        expect(inModify(navbar).map(el => el.querySelector('button')!.disabled)).toEqual([false]);
+        dialogs.apply([]);
+      }
+    });
+  });
+
   it('rebuilds a dialog whose metadata changed, closing it, and leaves the others open', () => {
     const { registry, dialogs, built, changes } = catalog();
     dialogs.apply([entry(STANDOFF), entry(BRACKET)]);
@@ -1489,7 +1539,7 @@ describe('the feature catalog on the page', () => {
   });
 
   it("offers an entry it can't as a greyed cell that says why — a built-in's as a greyed button", async () => {
-    const { dialogs, registry, buttons, menuButton, menuGroup, cells } = catalog();
+    const { dialogs, registry, buttons, modify, menuButton, menuGroup, cells } = catalog();
     vi.mocked(api.getFeatureCatalog).mockResolvedValueOnce([
       entry(STANDOFF, { error: "the feature id 'acme.standoff' is used by more than one builder" }),
       { id: null, exportName: null, modulePath: '/ws/bolt-boss.feature.js', builtIn: false, meta: null, error: 'boom' },
@@ -1511,7 +1561,8 @@ describe('the feature catalog on the page', () => {
     // A built-in that can't be offered greys where its button would be.
     dialogs.apply([{ id: 'draft', exportName: 'draft', modulePath: 'fluidcad/core', builtIn: true, meta: DRAFT, error: 'shared id' }]);
     warn.mockRestore();
-    expect(buttons()).toEqual(['Custom features', "Draft can't be offered: shared id"]);
+    expect(buttons()).toEqual(["Draft can't be offered: shared id", 'Custom features']);
+    expect(modify.querySelectorAll('button:disabled')).toHaveLength(1);
     expect(dialogs.brokenButtons).toHaveLength(1);
     expect(dialogs.menu.entries).toEqual([]);
     expect(menuGroup.classList.contains('hidden')).toBe(true);

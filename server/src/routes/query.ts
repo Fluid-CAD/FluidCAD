@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 
 /** Reading a query request: the provider it names and the arguments it sends. */
@@ -55,7 +55,7 @@ export class QueryRequests {
  *   - 500 `{ error }`: the provider failed.
  */
 export function createQueryRouter(fluidCadServer: Pick<FluidCadServer, 'query' | 'listProviders'> & Partial<Pick<FluidCadServer, 'listProviderPackages'>>): Router {
-  const router = Router();
+  const router = new Router();
 
   router.get('/query', (_req, res) => {
     try {

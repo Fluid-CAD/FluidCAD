@@ -7,6 +7,7 @@ import type {
   SerializedAssemblyMate,
 } from '../types';
 import { PartThumbnailRenderer, type ThumbnailOptions } from '../ui/insert-part/part-thumbnails';
+import { engineFetch } from '../engine-transport/engine-transport';
 
 /** A value a `param()` can be given: what the route's `params` take (`ScratchBuildRequests.paramsError`). */
 export type ModelParamValue = string | number | boolean | (string | number)[];
@@ -615,7 +616,7 @@ export class ModelBuilds {
       ...(base !== undefined ? { base } : {}),
       ...(queries.length > 0 ? { queries } : {}),
     };
-    const res = await fetch('api/model-builds', {
+    const res = await engineFetch('api/model-builds', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -725,7 +726,7 @@ export class ModelBuilds {
 
   private async fetchMeshes(id: string, signal: AbortSignal): Promise<ModelBuildMeshes | null> {
     try {
-      const res = await fetch(`api/model-builds/${encodeURIComponent(id)}/meshes`, { signal });
+      const res = await engineFetch(`api/model-builds/${encodeURIComponent(id)}/meshes`, { signal });
       return res.ok ? (await res.json()) as ModelBuildMeshes : null;
     } catch (err) {
       if ((err as Error)?.name === 'AbortError') {
@@ -737,7 +738,7 @@ export class ModelBuilds {
 
   private async fetchAnswers(id: string, signal: AbortSignal): Promise<ModelBuildAnswer[] | null> {
     try {
-      const res = await fetch(`api/model-builds/${encodeURIComponent(id)}/answers`, { signal });
+      const res = await engineFetch(`api/model-builds/${encodeURIComponent(id)}/answers`, { signal });
       const body = res.ok ? await res.json() : null;
       return Array.isArray(body?.answers) ? body.answers as ModelBuildAnswer[] : null;
     } catch (err) {

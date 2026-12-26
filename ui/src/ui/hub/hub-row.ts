@@ -4,7 +4,7 @@ import { HubIcons, HubImage } from './hub-icons';
 import { HubText } from './hub-text';
 
 /** The engine a search asked about: what the incompatibility message compares with. */
-export type HubEngine = { engine: string | null; sdk: number | null };
+export type HubEngine = { engine: string | null; sdk: number | null; /** Whether there is a user library; one is assumed when absent. */ hasLibrary?: boolean };
 
 /** What the badges read of a row: the detail builds the same shape from the package. */
 export type HubBadgeSubject = Pick<HubSearchRow, 'version' | 'minEngine' | 'sdkVersion' | 'compatible' | 'deprecated'> & { local: HubLocalMarks };
@@ -26,7 +26,7 @@ export class HubBadges {
     if (installed.length > 0) {
       const label = installed.length === 1 && installed[0] === subject.version ? 'installed' : `installed ${installed.join(', ')}`;
       const badge = HubBadges.badge(label, 'badge-soft badge-success', 'installed');
-      badge.title = 'In your library or this project\'s packages/ folder';
+      badge.title = engine.hasLibrary === false ? 'In this project\'s packages/ folder' : 'In your library or this project\'s packages/ folder';
       badges.push(badge);
     }
     if (pinned) {

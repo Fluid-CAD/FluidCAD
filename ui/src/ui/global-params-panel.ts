@@ -3,6 +3,7 @@ import type { ParamEditResponse } from '../api';
 import { AccordionSection } from './accordion-section';
 import { ICON_ALERT_TRIANGLE, ICON_CODE } from './icons';
 import { GLOBAL_PANEL_CLASS, GLOBAL_PANEL_WIDTH, GLOBAL_PANEL_WIDTH_VARIABLE } from './rail-styles';
+import { HEADER_BTN_COMFORTABLE, HEADER_BTN_END_COMFORTABLE } from './density-styles';
 import {
   ParamDebouncer,
   bindParamGroups,
@@ -26,7 +27,7 @@ const PLUS_ICON = `
     <path d="M10 4.25a.75.75 0 01.75.75v4.25H15a.75.75 0 010 1.5h-4.25V15a.75.75 0 01-1.5 0v-4.25H5a.75.75 0 010-1.5h4.25V5a.75.75 0 01.75-.75z" />
   </svg>`;
 
-const HEADER_BTN = 'btn btn-ghost btn-xs btn-circle text-base-content/40 hover:text-base-content/70';
+const HEADER_BTN = `btn btn-ghost btn-xs btn-circle ${HEADER_BTN_COMFORTABLE} text-base-content/40 hover:text-base-content/70`;
 
 /**
  * The identifier beside a row's label: the token to type in an expression,
@@ -255,7 +256,7 @@ export class GlobalParamsPanel {
     const section = new AccordionSection(PANEL_TITLE, {
       sheet: true,
       trailing: `
-        <span class="ml-auto flex items-center">
+        <span class="ml-auto flex items-center ${HEADER_BTN_END_COMFORTABLE}">
           <button class="${HEADER_BTN}" title="Add a project parameter" data-add-global>${PLUS_ICON}</button>
         </span>`,
     });
@@ -275,7 +276,7 @@ export class GlobalParamsPanel {
       sheet: true,
       expanded: !this.collapsedFiles.has(file.file),
       trailing: `
-        <span class="ml-auto flex items-center">
+        <span class="ml-auto flex items-center ${HEADER_BTN_END_COMFORTABLE}">
           <button class="${HEADER_BTN}" title="Add a parameter to ${escapeHtml(file.relPath)}" data-add-global>${PLUS_ICON}</button>
           <button class="${HEADER_BTN} [&>svg]:size-3.5" title="Open ${escapeHtml(file.relPath)}" data-open-file>${ICON_CODE}</button>
         </span>`,

@@ -188,7 +188,7 @@ export class ShareDialog {
     this.overlay = document.createElement('div');
     this.overlay.className = 'fixed inset-0 z-[300] bg-black/50 flex items-center justify-center hidden';
     this.overlay.innerHTML = `
-      <div class="w-[440px] max-w-[92vw] max-h-[82vh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col">
+      <div class="w-[440px] max-w-[92vw] max-h-[82dvh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col">
         <div class="flex items-center justify-between mb-2">
           <h3 class="text-sm font-medium text-base-content/90">Share this model</h3>
           <button data-ref="close-btn" class="btn btn-ghost btn-square btn-xs text-base-content/60" title="Close">
@@ -201,7 +201,7 @@ export class ShareDialog {
             will be able to see the model and its source code.
           </p>
           <div class="text-[11px] uppercase tracking-wide text-base-content/50 mt-3 mb-1">Files in the link</div>
-          <div data-ref="files" class="overflow-y-auto max-h-[36vh] border border-base-content/10 rounded-md divide-y divide-base-content/[0.06]"></div>
+          <div data-ref="files" class="overflow-y-auto max-h-[36dvh] border border-base-content/10 rounded-md divide-y divide-base-content/[0.06]"></div>
           <p class="text-[13px] text-base-content/60 leading-snug mt-3">
             Confirm to open it in the FluidCAD viewer; the link it opens is the one to share.
           </p>

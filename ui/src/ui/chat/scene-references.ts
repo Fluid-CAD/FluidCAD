@@ -14,6 +14,7 @@
 import { ChatIcons } from './chat-icons';
 import type { SceneReference } from './chat-types';
 import { MAX_REFERENCES, referenceColor, type ReferenceColor } from './reference-colors';
+import { engineFetch } from '../../engine-transport/engine-transport';
 
 /** One face or edge of the idle selection, valid for the render it was picked in. */
 export type ReferencePick = { shapeId: string; kind: 'face' | 'edge'; index: number };
@@ -114,7 +115,7 @@ export type ChatSceneHost = {
 /** `POST api/resolve-selection` with `{ picks }` (a relative URL: the page is served at `/` and `/p/<id>/`). */
 export const httpSelectionResolver: SelectionResolver = async (picks) => {
   try {
-    const res = await fetch('api/resolve-selection', {
+    const res = await engineFetch('api/resolve-selection', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ picks: picks.map((p) => ({ shapeId: p.shapeId, kind: p.kind, index: p.index })) }),

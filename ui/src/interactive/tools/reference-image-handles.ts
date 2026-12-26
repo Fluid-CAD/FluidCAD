@@ -17,12 +17,28 @@ import { applyConstantPixelSize } from '../../meshes/screen-scale';
 import { createPointMarker } from '../../meshes/point-marker';
 import { createDashedPolyline } from './tool-preview-utils';
 import { CORNERS, ReferenceImageFrame, type CornerId, type FrameHit, type Point2 } from './reference-image-frame';
+import { scaledPickRadiusPx, type PointerKind } from '../../input/pointer-kind';
 
 /** Handle sizes on screen. */
 export const HANDLE_PX = 9;
 export const KNOB_PX = 12;
 export const STEM_PX = 28;
 export const CALIBRATION_DOT_PX = 8;
+
+/**
+ * How far from the centre of a corner square, and of the rotate knob, a
+ * press still takes the handle, CSS px. Under a mouse the reach is the drawn
+ * size, as it always was; a pen and a finger reach further, by the scale of
+ * their kind — the handles are drawn no bigger, so a fingertip covers them
+ * whole. `kind` is the pointer in use when omitted.
+ */
+export function cornerReachPx(kind?: PointerKind): number {
+  return scaledPickRadiusPx(HANDLE_PX, kind);
+}
+
+export function knobReachPx(kind?: PointerKind): number {
+  return scaledPickRadiusPx(KNOB_PX, kind);
+}
 const RENDER_ORDER = 5;
 /** Geometry unit the pixel-constant markers are authored at; only the order of magnitude matters. */
 const MARKER_UNITS = 1;

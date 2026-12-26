@@ -5,11 +5,16 @@ import { TimelineView } from '../helpers/timeline-view';
 import type { TimelineEntry } from '../../../lib/dist/common/timeline';
 import { findActiveObject, findActiveSketch, findEnclosingPartRow, findMatchingRow, rollbackScopeIds, isRollbackViewTruncated, isHiddenTimelineRow, isHideableRow, isShowableConsumedRow } from '../helpers/scene-utils';
 import type { EngineClient } from '../engine-client';
-import { ICON_CIRCLE_CHECK, ICON_REFRESH, ICON_CHEVRON_RIGHT, ICON_DOTS_VERTICAL, ICON_CHECK, ICON_ALERT_DOT, ICON_ALERT_TRIANGLE, ICON_PAUSE, ICON_PENCIL, ICON_ADJUSTMENTS, ICON_TRASH, ICON_EYE, ICON_EYE_OFF, ICON_COPY, ICON_SCALE, ICON_PALETTE, ICON_PACKAGE } from './icons';
+import { ICON_CIRCLE_CHECK, ICON_REFRESH, ICON_CHEVRON_RIGHT, ICON_DOTS_VERTICAL, ICON_CUBE, ICON_CHECK, ICON_ALERT_DOT, ICON_ALERT_TRIANGLE, ICON_PAUSE, ICON_PENCIL, ICON_ADJUSTMENTS, ICON_TRASH, ICON_EYE, ICON_EYE_OFF, ICON_COPY, ICON_SCALE, ICON_PALETTE, ICON_PACKAGE } from './icons';
 import { ObjectIcons, ICON_IMG_FALLBACK, CONSTRAINT_KIND_ICONS } from './object-icons';
+import { engineImages } from '../engine-transport/engine-images';
 import { ShapesPanel } from './shapes-panel';
 import { AccordionSection } from './accordion-section';
-import { CLICK_THROUGH, RAIL_PANEL_CLASS } from './rail-styles';
+import { CLICK_THROUGH, PANEL_ROW_BTN_COMFORTABLE, PANEL_ROW_COMFORTABLE, PANEL_ROW_FOLD_COMFORTABLE, RAIL_PANEL_CLASS, TREE_COLUMN_WIDTH } from './rail-styles';
+import { HEADER_BTN_COMFORTABLE, HEADER_BTN_END_COMFORTABLE } from './density-styles';
+import { MENU_HEADER_CLASS } from './menu-styles';
+import { closerOf, onLongPress } from './long-press';
+import { MOUSE_OPENER, openerAt, openerOf, settleTouchMenu, type MenuOpener } from './touch-menu';
 import { viewerSettings, type ViewerSettings } from '../scene/viewer-settings';
 import { iconUrl } from './icon-url';
 import { TimelineBreakpointBar, type BreakpointStop } from './timeline-breakpoint-bar';
@@ -29,6 +34,9 @@ function formatDuration(ms: number): string {
  * walks the same set.
  */
 const isHiddenRow = isHiddenTimelineRow;
+
+/** How wide the column is while it shows build timings, px: the `w-[270px]` it then carries. */
+const TIMINGS_COLUMN_WIDTH = 270;
 
 /**
  * Constraint statements of a solved sketch (sketch-rewrite P3). They render
@@ -174,6 +182,13 @@ export class TimelinePanel {
    * returning true.
    */
   onFeatureIntercept?: (obj: SceneObjectRender) => boolean;
+
+  /**
+   * The column changed width ({@link panelWidth}): build timings were
+   * switched on or off. For whoever publishes how much of the scene the
+   * column covers, or takes where it is docked (the panel rail).
+   */
+  onWidthChange?: () => void;
 
   /**
    * Point the timeline's ACTIVE part — the part whose callback body receives
@@ -406,8 +421,9 @@ export class TimelinePanel {
       }
     });
     this.panel = document.createElement('div');
-    // Docked in the scene's left gutter, below the host chrome and any inset
-    // an embedding host has claimed (see RAIL_PANEL_CLASS).
+    // In the scene's left gutter, below the host chrome and any inset an
+    // embedding host has claimed; docked beside the scene in tablet mode
+    // (see RAIL_PANEL_CLASS).
     this.panel.className = RAIL_PANEL_CLASS;
     this.panel.dataset.railPanel = 'history';
     container.appendChild(this.panel);
@@ -423,7 +439,7 @@ export class TimelinePanel {
     this.historySection = new AccordionSection('History', {
       trailing: `
         <span data-ref="history-total" class="text-xs text-base-content/40 tabular-nums hidden"></span>
-        <button data-ref="history-dots" class="ml-auto btn btn-ghost btn-square btn-xs text-base-content/40 hover:text-base-content/70 shrink-0">${ICON_DOTS_VERTICAL}</button>
+        <button data-ref="history-dots" class="ml-auto btn btn-ghost btn-square btn-xs ${HEADER_BTN_COMFORTABLE} ${HEADER_BTN_END_COMFORTABLE} text-base-content/40 hover:text-base-content/70 shrink-0">${ICON_DOTS_VERTICAL}</button>
       `,
     });
     if (options.header !== false) {
@@ -988,9 +1004,14 @@ export class TimelinePanel {
     }
   }
 
-  /** Toggle panel visibility (driven by the top-bar hamburger). */
+  /** Toggle panel visibility, for a host that keeps no state of its own for it. */
   togglePanel(): void {
-    this.userHidden = !this.userHidden;
+    this.setPanelOpen(this.userHidden);
+  }
+
+  /** Open or close the panel. Before the first scene it stays off screen, and then comes up as last said here. */
+  setPanelOpen(open: boolean): void {
+    this.userHidden = !open;
     this.syncVisibility();
   }
 
@@ -1096,10 +1117,12 @@ export class TimelinePanel {
         }
         const dots = (e.target as HTMLElement).closest<HTMLElement>('[data-row-menu]');
         if (dots) {
-          // A part row's dots open its action menu under the button — the
-          // same menu as a right-click — without activating the part.
+          // A row's dots open its action menu under the button — the same
+          // menu as a right-click — without rolling back to the row or
+          // activating the part, and without dropping a drag-to-part
+          // selection the menu's "Move into part…" may be about to move.
           const rect = dots.getBoundingClientRect();
-          this.showRowContextMenu({ clientX: rect.left, clientY: rect.bottom }, index);
+          this.showRowContextMenu({ clientX: rect.left, clientY: rect.bottom }, index, openerOf(e));
           return;
         }
         // Ctrl/meta toggles a row into the drag-to-part selection, shift
@@ -1177,7 +1200,21 @@ export class TimelinePanel {
         }
         e.preventDefault();
         const index = parseInt(el.dataset.index!, 10);
-        this.showRowContextMenu(e, index);
+        this.showRowContextMenu(e, index, openerAt(e));
+      });
+      // A finger's or a pen's right click: held still on the row, it opens
+      // the same menu, with or without a `contextmenu` from the browser (an
+      // iPad sends none). The dots stay the visible way in. A movable row is
+      // `draggable`, and where a long press also starts a drag the menu has
+      // the press: the drag is cancelled (long-press.ts) and "Move into
+      // part…" in the menu does its job.
+      onLongPress(el, (press) => {
+        if ((press.target as Element | null)?.closest('[data-toggle]')) {
+          return false;
+        }
+        this.showRowContextMenu(press, parseInt(el.dataset.index!, 10), openerAt(press));
+        // A row with nothing to offer opens nothing: its tap stays a tap.
+        return closerOf(() => this.activeDropdown, () => this.closeDropdown());
       });
     });
 
@@ -1587,7 +1624,7 @@ export class TimelinePanel {
       ? `<span class="text-error shrink-0 [&>svg]:w-2.5 [&>svg]:h-2.5">${ICON_ALERT_DOT}</span>`
       : '';
     return `
-      <div class="flex items-center gap-1 px-3 py-1.5 ${TimelinePanel.indentClass(depth)} cursor-pointer hover:bg-base-content/[0.06] text-sm ${textClass}" data-constraints-toggle="${sketchId}">
+      <div class="flex items-center gap-1 px-3 py-1.5 ${PANEL_ROW_COMFORTABLE} ${TimelinePanel.indentClass(depth)} cursor-pointer hover:bg-base-content/[0.06] text-sm ${textClass}" data-constraints-toggle="${sketchId}">
         <span class="flex items-center justify-center w-5 h-5 opacity-50 hover:opacity-100 transition-transform ${rotation}">
           ${ICON_CHEVRON_RIGHT}
         </span>
@@ -1611,7 +1648,7 @@ export class TimelinePanel {
       ? `<span class="text-error shrink-0 [&>svg]:w-2.5 [&>svg]:h-2.5">${ICON_ALERT_DOT}</span>`
       : '';
     return `
-      <div class="flex items-center gap-1 px-3 py-1.5 ${TimelinePanel.indentClass(depth)} cursor-pointer hover:bg-base-content/[0.06] text-sm ${textClass}" data-group-toggle="${groupKey}">
+      <div class="flex items-center gap-1 px-3 py-1.5 ${PANEL_ROW_COMFORTABLE} ${TimelinePanel.indentClass(depth)} cursor-pointer hover:bg-base-content/[0.06] text-sm ${textClass}" data-group-toggle="${groupKey}">
         <span class="flex items-center justify-center w-5 h-5 opacity-50 hover:opacity-100 transition-transform ${rotation}">
           ${ICON_CHEVRON_RIGHT}
         </span>
@@ -1663,7 +1700,7 @@ export class TimelinePanel {
       iconSrc = iconUrl(isSheetMetalPart ? 'box-sheet-metal' : isActivePart ? 'box-blue' : 'box');
     }
 
-    let itemClass = 'group flex items-center gap-1 px-3 py-1.5 cursor-pointer hover:bg-base-content/[0.06] text-sm';
+    let itemClass = `group flex items-center gap-1 px-3 py-1.5 ${PANEL_ROW_COMFORTABLE} cursor-pointer hover:bg-base-content/[0.06] text-sm`;
     const indent = TimelinePanel.indentClass(depth);
     if (indent) {
       itemClass += ` ${indent}`;
@@ -1720,7 +1757,7 @@ export class TimelinePanel {
     let chevron = '';
     if (hasChildren) {
       const rotation = isCollapsed ? '' : 'rotate-90';
-      chevron = `<span data-toggle="${obj.id}" class="flex items-center justify-center w-5 h-5 opacity-50 hover:opacity-100 transition-transform ${rotation}">
+      chevron = `<span data-toggle="${obj.id}" class="flex items-center justify-center w-5 h-5 ${PANEL_ROW_FOLD_COMFORTABLE} opacity-50 hover:opacity-100 transition-transform ${rotation}">
         ${ICON_CHEVRON_RIGHT}
       </span>`;
     } else {
@@ -1729,8 +1766,8 @@ export class TimelinePanel {
 
     // A consumed sketch, plane or axis (one a feature hid in this world)
     // carries an eye: shown ones wear it always, hidden ones reveal it on
-    // hover — the shapes panel's own eye convention. The eye (and the part
-    // row's dots) fit the row's text line: a button taller than the line
+    // hover — the shapes panel's own eye convention. The eye (and the row's
+    // dots) fit the row's text line: a button taller than the line
     // would make a row grow when its sketch gets consumed and shrink when
     // a rollback or pause un-consumes it — rows jumping under the pointer
     // on every double-click and exit.
@@ -1745,13 +1782,13 @@ export class TimelinePanel {
       const eyeIcon = shown ? ICON_EYE : ICON_EYE_OFF;
       const eyeVisibility = shown ? 'opacity-0 group-hover:opacity-100 text-base-content/40' : 'opacity-100 text-base-content/70';
       const eyeTitle = shown ? `Hide the ${obj.type}` : `Show the ${obj.type}`;
-      eyeBtn = `<button class="ml-auto btn btn-ghost btn-square btn-xs h-5 min-h-0 ${eyeVisibility} hover:text-base-content/70 shrink-0 [&>svg]:size-4" data-show-eye="${index}" title="${eyeTitle}">${eyeIcon}</button>`;
+      eyeBtn = `<button class="ml-auto btn btn-ghost btn-square btn-xs h-5 min-h-0 ${PANEL_ROW_BTN_COMFORTABLE} ${eyeVisibility} hover:text-base-content/70 shrink-0 [&>svg]:size-4" data-show-eye="${index}" title="${eyeTitle}">${eyeIcon}</button>`;
     } else if (!unevaluated && isShowableConsumedRow(obj) && this.onToggleRowShown) {
       const shown = this.isRowShown?.(obj) === true;
       const eyeIcon = shown ? ICON_EYE : ICON_EYE_OFF;
       const eyeVisibility = shown ? 'opacity-100 text-base-content/70' : 'opacity-0 group-hover:opacity-100 text-base-content/40';
       const eyeTitle = shown ? `Hide the ${obj.type} again` : `Show the ${obj.type} (a feature used it)`;
-      eyeBtn = `<button class="ml-auto btn btn-ghost btn-square btn-xs h-5 min-h-0 ${eyeVisibility} hover:text-base-content/70 shrink-0 [&>svg]:size-4" data-show-eye="${index}" title="${eyeTitle}">${eyeIcon}</button>`;
+      eyeBtn = `<button class="ml-auto btn btn-ghost btn-square btn-xs h-5 min-h-0 ${PANEL_ROW_BTN_COMFORTABLE} ${eyeVisibility} hover:text-base-content/70 shrink-0 [&>svg]:size-4" data-show-eye="${index}" title="${eyeTitle}">${eyeIcon}</button>`;
     } else if (!unevaluated && isImageRow && obj.sourceLocation && this.onToggleImageHidden) {
       // An image is shown by default, so the shapes panel's convention
       // applies as is: a hidden one wears its crossed eye always, a shown
@@ -1759,16 +1796,34 @@ export class TimelinePanel {
       const eyeIcon = isImageHidden ? ICON_EYE_OFF : ICON_EYE;
       const eyeVisibility = isImageHidden ? 'opacity-100 text-base-content/70' : 'opacity-0 group-hover:opacity-100 text-base-content/40';
       const eyeTitle = isImageHidden ? 'Show the reference image' : 'Hide the reference image';
-      eyeBtn = `<button class="ml-auto btn btn-ghost btn-square btn-xs h-5 min-h-0 ${eyeVisibility} hover:text-base-content/70 shrink-0 [&>svg]:size-4" data-show-eye="${index}" title="${eyeTitle}">${eyeIcon}</button>`;
+      eyeBtn = `<button class="ml-auto btn btn-ghost btn-square btn-xs h-5 min-h-0 ${PANEL_ROW_BTN_COMFORTABLE} ${eyeVisibility} hover:text-base-content/70 shrink-0 [&>svg]:size-4" data-show-eye="${index}" title="${eyeTitle}">${eyeIcon}</button>`;
     }
 
 
-    // A part row carries a dots button opening its action menu (Rename, Set
-    // material…, Remove) so the menu is discoverable without a right-click;
-    // an editor-less host has no actions to offer, so no button.
+    // A row carries a dots button opening its action menu (Rename, Edit
+    // feature, Remove…) so the menu is reachable without a right-click: a
+    // finger has none, and a long press is no substitute where the browser
+    // sends no `contextmenu` for it (Safari on an iPad). The rows are the
+    // ones a right-click answers with actions: an editor-less host has none
+    // to offer, a row without a statement nothing to act on, and a package's
+    // row only the note its badge already carries — so no button there.
+    // A top-level part wears its dots always, as it did when it was the only
+    // row with any; every other row reveals them on hover, so under a mouse
+    // a long History stays a list of names. The reveal is the eye's own
+    // pair of classes and nothing more: styles.css shows every
+    // `group-hover:opacity-100` control outright where the pointer cannot
+    // hover or is a finger, unless the control names an opacity of its own
+    // for that case — which would take these dots out of that rule.
     let menuBtn = '';
-    if (!unevaluated && isTopLevel && obj.type === 'part' && obj.sourceLocation != null && this.client.editor && !TimelinePanel.isPackageRow(obj)) {
-      menuBtn = `<button class="ml-auto btn btn-ghost btn-square btn-xs h-5 min-h-0 text-base-content/40 hover:text-base-content/70 shrink-0 [&>svg]:size-4" data-row-menu="${index}" title="Part actions">${ICON_DOTS_VERTICAL}</button>`;
+    if (!unevaluated && obj.sourceLocation != null && this.client.editor && !TimelinePanel.isPackageRow(obj)) {
+      const menuTitle = obj.type === 'part' ? 'Part actions' : 'Feature actions';
+      const menuVisibility = isTopLevel && obj.type === 'part'
+        ? ''
+        : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 ';
+      // Beside an eye the dots follow it: a second `ml-auto` would split the
+      // row's free space between the two and strand the eye mid-row.
+      const menuPush = eyeBtn ? '' : 'ml-auto ';
+      menuBtn = `<button class="${menuPush}btn btn-ghost btn-square btn-xs h-5 min-h-0 ${PANEL_ROW_BTN_COMFORTABLE} ${menuVisibility}text-base-content/40 hover:text-base-content/70 shrink-0 [&>svg]:size-4" data-row-menu="${index}" title="${menuTitle}" aria-label="${this.escapeAttribute(`${menuTitle}: ${name}`)}" aria-haspopup="menu">${ICON_DOTS_VERTICAL}</button>`;
     }
 
     // The eye or the dots, when present, is what pushes the right-aligned
@@ -1809,7 +1864,7 @@ export class TimelinePanel {
       <div class="${itemClass}" ${rowTarget} data-display-index="${displayIndex}" data-container="${obj.isContainer ?? false}" data-current="${isCurrent}" data-active-part="${isActivePart}"${isSheetMetalPart ? ' data-sheet-metal="true"' : ''} data-picked="${isPicked}"${isDraggable ? ' draggable="true" data-movable="true"' : ''}${isDropTarget ? ' data-drop-part="true"' : ''}>
         ${chevron}
         ${errorDot}${warningMark}
-        <img src="${iconSrc}" ${ICON_IMG_FALLBACK} class="${imgClass}" alt="" />
+        <img src="${engineImages.srcOf(iconSrc)}" ${ICON_IMG_FALLBACK} class="${imgClass}" alt="" />
         <span class="${nameClass}">${this.escapeHtml(name)}</span>
         ${packageBadge}${activeDot}
         ${eyeBtn}${menuBtn}
@@ -1877,6 +1932,12 @@ export class TimelinePanel {
   private applyPanelWidth(): void {
     this.panel.classList.toggle('w-[220px]', !this.showBuildTimings);
     this.panel.classList.toggle('w-[270px]', this.showBuildTimings);
+    this.onWidthChange?.();
+  }
+
+  /** How wide the column is, px: wider while it shows build timings. */
+  get panelWidth(): number {
+    return this.showBuildTimings ? TIMINGS_COLUMN_WIDTH : TREE_COLUMN_WIDTH;
   }
 
   // ---------------------------------------------------------------------------
@@ -1953,12 +2014,21 @@ export class TimelinePanel {
    * inline input editing the feature's chained `.name('…')`, "Edit feature"
    * (or "Edit sketch") runs the double-click gesture (breakpoint after the
    * row plus the feature's edit dialog), "Breakpoint here" places the breakpoint after
-   * the row without opening a dialog and "Remove" deletes the feature's
+   * the row without opening a dialog, "Move into part…" lists the parts the
+   * row could be dragged into and "Remove" deletes the feature's
    * statement from the code. Rows without a source location get no menu —
    * none of the actions can target them.
    */
-  /** Open the row's action menu at `position` (the right-click, or the row's dots button). */
-  private showRowContextMenu(position: { clientX: number; clientY: number }, index: number): void {
+  /**
+   * Open the row's action menu at `position` (the right-click, the long
+   * press, or the row's dots button). `opener` says who asked: a finger's or
+   * a pen's menu has taller rows and, opened at the pointer, goes clear of it.
+   */
+  private showRowContextMenu(
+    position: { clientX: number; clientY: number },
+    index: number,
+    opener: MenuOpener = MOUSE_OPENER,
+  ): void {
     this.closeDropdown();
     // Every menu action edits or navigates source — nothing to offer
     // without an editor-backed host.
@@ -1980,7 +2050,7 @@ export class TimelinePanel {
     if (obj.package) {
       // Every action edits the row's file, which is a package's: the menu
       // only says why there are none.
-      this.showPackageRowMenu(dropdown, obj.package);
+      this.showPackageRowMenu(dropdown, obj.package, opener);
       return;
     }
 
@@ -2044,12 +2114,23 @@ export class TimelinePanel {
           <span class="flex items-center justify-center w-4 h-4 shrink-0 [&>svg]:size-3.5">${ICON_PALETTE}</span>
           <span>Set appearance…</span>
         </button></li>`;
+    // Dragging a row onto a part row, without the drag: an HTML5 drag does
+    // not start under a finger in every browser, and where a long press
+    // does start one it is the same press that opens this menu. Offered on
+    // the rows that drag, and only while a part row would take the drop.
+    const moveIndices = this.moveIndicesFor(index);
+    const moveTargets = moveIndices ? this.moveTargetsFor(moveIndices) : [];
+    const moveItem = !moveIndices || moveTargets.length === 0 ? '' : `
+        <li><button data-action="move-to-part" class="flex items-center gap-2">
+          <span class="flex items-center justify-center w-4 h-4 shrink-0 [&>svg]:size-3.5">${ICON_CUBE}</span>
+          <span>${moveIndices.length > 1 ? `Move ${moveIndices.length} features into part…` : 'Move into part…'}</span>
+        </button></li>`;
     dropdown.innerHTML = `
       <ul class="menu menu-xs p-1 min-w-[160px]">
         <li><button data-action="rename" class="flex items-center gap-2">
           <span class="flex items-center justify-center w-4 h-4 shrink-0 [&>svg]:size-3.5">${ICON_PENCIL}</span>
           <span>Rename</span>
-        </button></li>${editItem}${materialItem}${appearanceItem}${copyConnectorItem}${tangencyItem}${resetLabelItem}${breakpointItem}
+        </button></li>${editItem}${materialItem}${appearanceItem}${copyConnectorItem}${tangencyItem}${resetLabelItem}${moveItem}${breakpointItem}
         <li><button data-action="remove" class="flex items-center gap-2 text-error">
           <span class="flex items-center justify-center w-4 h-4 shrink-0 [&>svg]:size-3.5">${ICON_TRASH}</span>
           <span>Remove</span>
@@ -2059,6 +2140,8 @@ export class TimelinePanel {
 
     this.panel.appendChild(dropdown);
     this.activeDropdown = dropdown;
+    this.keepDropdownInView(dropdown);
+    settleTouchMenu(dropdown, opener);
 
     dropdown.querySelector('[data-action="rename"]')!.addEventListener('click', (e) => {
       // Swapping to the input detaches the clicked button; without this the
@@ -2066,6 +2149,12 @@ export class TimelinePanel {
       // longer inside the dropdown and instantly closes the menu.
       e.stopPropagation();
       this.showRenameInput(dropdown, obj);
+    });
+
+    dropdown.querySelector('[data-action="move-to-part"]')?.addEventListener('click', (e) => {
+      // The list replaces the menu's rows, as the rename input does.
+      e.stopPropagation();
+      this.showMoveTargets(dropdown, moveIndices!, moveTargets);
     });
 
     dropdown.querySelector('[data-action="edit"]')?.addEventListener('click', () => {
@@ -2139,8 +2228,62 @@ export class TimelinePanel {
     };
   }
 
+  /**
+   * Swap the row context menu's content for the parts the rows at `indices`
+   * can move into — the second step of "Move into part…", as the rename
+   * input is Rename's. A list in the menu's place instead of a submenu
+   * beside it: a submenu opens on hover, which a finger does not have, and
+   * would hang off a panel with the scene on its other side. Picking a part
+   * ends where dropping the rows on its row ends.
+   */
+  private showMoveTargets(dropdown: HTMLDivElement, indices: number[], targets: number[]): void {
+    const rows = targets.map((partIndex) => {
+      const part = this.sceneObjects[partIndex];
+      const icon = iconUrl(this.statesSheetMetalRules(part) ? 'box-sheet-metal' : 'box');
+      return `
+        <li><button data-move-target="${partIndex}" class="flex items-center gap-2">
+          <img src="${engineImages.srcOf(icon)}" ${ICON_IMG_FALLBACK} class="w-4 h-4 shrink-0 object-contain" alt="" />
+          <span class="truncate">${this.escapeHtml(part.name || 'Unknown')}</span>
+        </button></li>`;
+    }).join('');
+    // `flex-nowrap`: a daisyUI menu wraps its rows, and under a height cap a
+    // long list would wrap into a second column instead of scrolling.
+    dropdown.innerHTML = `
+      <ul data-ref="move-targets" class="menu menu-xs flex-nowrap p-1 min-w-[160px] max-w-[240px] max-h-[240px] overflow-y-auto">
+        <li class="${MENU_HEADER_CLASS}">${indices.length > 1 ? `Move ${indices.length} features into` : 'Move into'}</li>${rows}
+      </ul>
+    `;
+    this.keepDropdownInView(dropdown);
+
+    dropdown.querySelectorAll<HTMLElement>('[data-move-target]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.closeDropdown();
+        this.moveIntoPart(indices, parseInt(el.dataset.moveTarget!, 10));
+      });
+    });
+  }
+
+  /**
+   * Pull a row menu that would run past the window's bottom or right edge
+   * back inside it. A row's dots are the only way to its menu under a
+   * finger, and the newest features — the rows worked on — are the last
+   * ones in the list: a menu cut off there would keep Remove out of reach.
+   */
+  private keepDropdownInView(dropdown: HTMLDivElement): void {
+    const margin = 8;
+    const rect = dropdown.getBoundingClientRect();
+    const overflowX = rect.right - (window.innerWidth - margin);
+    if (overflowX > 0) {
+      dropdown.style.left = `${Math.max(0, dropdown.offsetLeft - overflowX)}px`;
+    }
+    const overflowY = rect.bottom - (window.innerHeight - margin);
+    if (overflowY > 0) {
+      dropdown.style.top = `${Math.max(0, dropdown.offsetTop - overflowY)}px`;
+    }
+  }
+
   /** The read-only row's menu: one line naming the package, no actions. */
-  private showPackageRowMenu(dropdown: HTMLDivElement, pkg: { name: string; version: string }): void {
+  private showPackageRowMenu(dropdown: HTMLDivElement, pkg: { name: string; version: string }, opener: MenuOpener): void {
     dropdown.innerHTML = `
       <div data-ref="package-row-note" class="flex items-start gap-2 px-3 py-2 max-w-[240px] text-xs text-base-content/70 leading-snug">
         <span class="shrink-0 mt-0.5 [&>svg]:size-3.5">${ICON_PACKAGE}</span>
@@ -2149,6 +2292,8 @@ export class TimelinePanel {
     `;
     this.panel.appendChild(dropdown);
     this.activeDropdown = dropdown;
+    // The note is read past the finger that asked for it.
+    settleTouchMenu(dropdown, opener);
     const onClickOutside = (ev: MouseEvent) => {
       if (!dropdown.contains(ev.target as Node)) {
         this.closeDropdown();
@@ -2491,32 +2636,85 @@ export class TimelinePanel {
     this.renderTimeline();
   }
 
+  /**
+   * The rows the menu's "Move into part…" moves from the row at `index`:
+   * what dragging that row would carry — the whole selection when the row
+   * is part of it, the row alone otherwise — or null on a row that does not
+   * drag at all.
+   */
+  private moveIndicesFor(index: number): number[] | null {
+    if (this.sketchActive || !this.isMovableRow(this.sceneObjects[index])) {
+      return null;
+    }
+    return this.selectedIndices.has(index) ? [...this.selectedIndices].sort((a, b) => a - b) : [index];
+  }
+
+  /**
+   * Flat indices of the part rows the rows at `indices` can move into, in
+   * timeline order: the rows that take a drop right now — read off the
+   * rendered rows, so the menu can never list a part the drag would not
+   * land on — less those the drop itself would turn down.
+   */
+  private moveTargetsFor(indices: number[]): number[] {
+    const out: number[] = [];
+    for (const el of this.timelineBody.querySelectorAll<HTMLElement>('[data-drop-part="true"]')) {
+      const partIndex = parseInt(el.dataset.index!, 10);
+      const part = this.sceneObjects[partIndex];
+      if (part && this.linesMovingInto(indices, part).length > 0) {
+        out.push(partIndex);
+      }
+    }
+    return out;
+  }
+
   /** The selected rows landed on a part row — hand the move to the host. */
   private completeDrop(partIndex: number): void {
     const indices = this.dragIndices;
     this.dragIndices = null;
+    if (indices) {
+      this.moveIntoPart(indices, partIndex);
+    }
+  }
+
+  /**
+   * Hand the move of the rows at `indices` into the part at `partIndex` to
+   * the host — where a drop on the part row and the menu's "Move into
+   * part…" both end.
+   */
+  private moveIntoPart(indices: number[], partIndex: number): void {
     const part = this.sceneObjects[partIndex];
-    if (!indices || !part || part.type !== 'part' || !part.sourceLocation || !this.onMoveToPart) {
+    if (!part || part.type !== 'part' || !part.sourceLocation || !this.onMoveToPart) {
       return;
     }
+    const lines = this.linesMovingInto(indices, part);
+    if (lines.length === 0) {
+      return;
+    }
+    this.onMoveToPart(part.sourceLocation.filePath, lines, part.sourceLocation);
+  }
+
+  /** The 1-based source lines (deduped, ascending) of the rows at `indices` that can move into `part`. */
+  private linesMovingInto(indices: number[], part: SceneObjectRender): number[] {
     const lines = new Set<number>();
     for (const i of indices) {
       const obj = this.sceneObjects[i];
       // Rows rendered from another file can't move into this one.
-      if (obj?.sourceLocation && obj.sourceLocation.filePath === part.sourceLocation.filePath) {
+      if (obj?.sourceLocation && part.sourceLocation && obj.sourceLocation.filePath === part.sourceLocation.filePath) {
         lines.add(obj.sourceLocation.line);
       }
     }
-    if (lines.size === 0) {
-      return;
-    }
-    this.onMoveToPart(part.sourceLocation.filePath, [...lines].sort((a, b) => a - b), part.sourceLocation);
+    return [...lines].sort((a, b) => a - b);
   }
 
   private escapeHtml(text: string): string {
     const div = document.createElement('div');
     div.textContent = text;
     return div.innerHTML;
+  }
+
+  /** {@link escapeHtml} for text inside a double-quoted attribute: a name may hold a quote. */
+  private escapeAttribute(text: string): string {
+    return this.escapeHtml(text).replace(/"/g, '&quot;');
   }
 
 }

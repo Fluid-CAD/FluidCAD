@@ -7,7 +7,7 @@
 // the real engine.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from './fixtures/express.ts';
 import http from 'http';
 import { setupOC, render } from '../../lib/tests/setup.js';
 import sketch from '../../lib/core/sketch.js';

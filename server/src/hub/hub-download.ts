@@ -1,4 +1,4 @@
-import fs from 'fs';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { PackageLayout } from '../packages/package-manifest.ts';
 import { PackageScratch } from '../packages/package-scratch.ts';
 import { HubClient } from './hub-client.ts';
@@ -51,7 +51,7 @@ export type HubDownloadRequest = {
 };
 
 export type HubDownloaded = {
-  bytes: Buffer;
+  bytes: Uint8Array;
   /** The hub's `x-fluidcad-integrity`. */
   integrity: string;
 };
@@ -111,8 +111,8 @@ export class HubDownload {
       if (total !== null && received !== total) {
         throw HubInstallError.local('truncated', `The download of ${at} from ${origin} ended after ${received} of its ${total} bytes.`, { received, total });
       }
-      fs.renameSync(partial, archive);
-      return { bytes: fs.readFileSync(archive), integrity };
+      platform.files.move(partial, archive);
+      return { bytes: platform.files.readBytes(archive), integrity };
     } finally {
       watchdog.stop();
       scratch.dispose();
@@ -125,39 +125,35 @@ export class HubDownload {
     file: string,
     request: HubDownloadRequest & { at: string; total: number | null; watchdog: StallWatchdog },
   ): Promise<number> {
-    const handle = await fs.promises.open(file, 'wx');
-    let received = 0;
-    try {
-      if (!response.body) {
-        return 0;
-      }
-      const reader = response.body.getReader();
-      try {
-        for (;;) {
-          let chunk: ReadableStreamReadResult<Uint8Array>;
-          try {
-            chunk = await reader.read();
-          } catch (err) {
-            throw this.failure(err, request.watchdog, request.signal, request.at);
-          }
-          if (chunk.done) {
-            break;
-          }
-          request.watchdog.touch();
-          received += chunk.value.byteLength;
-          if (received > request.maxBytes) {
-            throw HubDownload.tooLarge(request.at, received, request.maxBytes, this.client.config.origin);
-          }
-          await handle.write(chunk.value);
-          request.onProgress?.(received, request.total);
-        }
-      } finally {
-        await reader.cancel().catch(() => {});
-      }
-      return received;
-    } finally {
-      await handle.close();
+    platform.files.write(file, new Uint8Array(), { exclusive: true });
+    if (!response.body) {
+      return 0;
     }
+    let received = 0;
+    const reader = response.body.getReader();
+    try {
+      for (;;) {
+        let chunk: ReadableStreamReadResult<Uint8Array>;
+        try {
+          chunk = await reader.read();
+        } catch (err) {
+          throw this.failure(err, request.watchdog, request.signal, request.at);
+        }
+        if (chunk.done) {
+          break;
+        }
+        request.watchdog.touch();
+        received += chunk.value.byteLength;
+        if (received > request.maxBytes) {
+          throw HubDownload.tooLarge(request.at, received, request.maxBytes, this.client.config.origin);
+        }
+        platform.files.append(file, chunk.value);
+        request.onProgress?.(received, request.total);
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+    return received;
   }
 
   /** Why the request or its body failed: the watchdog, the caller, or what the transport said. */

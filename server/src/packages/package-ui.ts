@@ -1,6 +1,8 @@
-import fs from 'fs';
 import path from 'path';
+import { FileTooLargeError, platform, type FileStat } from '../../../lib/dist/platform/index.js';
+import { statOf } from '../files/stat-of.ts';
 import { HtmlDocuments } from '../html-view/html-document.ts';
+import { PageFiles, type PageFileList } from './page-files.ts';
 import { WorkspaceKit } from '../html-view/workspace-kit.ts';
 import { PackageContributions } from './package-contributions.ts';
 import { PackageLayout } from './package-manifest.ts';
@@ -11,8 +13,8 @@ import { Semver } from './semver.ts';
 
 /** A file of a package's `ui/` that may be served. */
 export type PackageUiFile = {
-  /** The file on disk, links resolved, inside the package's `ui/`. */
-  file: string;
+  /** The file on disk, links resolved, inside the package's `ui/`; or the bytes of one FluidCAD lends the page (`WorkspaceKit`). */
+  file: string | Uint8Array;
   /** The package path, `ui/sheets.html`: what a refusal names. */
   packagePath: string;
   /** What it is served as. */
@@ -83,31 +85,43 @@ export class PackageUi {
   }
 
   /**
+   * The files under `ui/` that {@link resolve} serves a page of the package,
+   * the kit's among them; of the open project's own package with `name` and
+   * `version` null.
+   */
+  static list(project: string | null, name: string | null, version: string | null, resolver?: PackageResolver): PageFileList | PackageUiRefusal {
+    const pages = WorkspaceCatalog.pages(project, name, version, resolver);
+    if (!pages) {
+      return { status: 404, code: 'not-offered', error: 'No such package adds a workspace to this project.' };
+    }
+    if (pages.problem !== undefined) {
+      return { status: 404, code: 'unusable', error: pages.problem };
+    }
+    const folder = path.join(pages.directory, PackageLayout.UI);
+    const prefix = `${PackageLayout.UI}/`;
+    const shipped = pages.files?.filter((file) => PackageLayout.isUiFile(file) && HtmlDocuments.fileType(file) !== null).map((file) => file.slice(prefix.length));
+    const { files, left } = shipped ? PageFiles.within(folder, shipped) : PageFiles.under(folder);
+    const own = (file: string) => !PackageContributions.isReservedUiPath(prefix + file);
+    return { files: [...WorkspaceKit.FILES.map((file) => `${WorkspaceKit.DIR}/${file}`), ...files.filter(own)], left };
+  }
+
+  /**
    * The bytes of a file {@link resolve} answered, or a refusal when it is
    * gone, is no file, or is larger than a `ui/` file may be. The size is
    * read from the open file, so what is measured is what is sent.
    */
-  static async read(found: PackageUiFile): Promise<Buffer | PackageUiRefusal> {
-    let handle: fs.promises.FileHandle;
-    try {
-      // The path is a real one already; a link put in its place since is not followed.
-      handle = await fs.promises.open(found.file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
-    } catch {
-      return PackageUi.missing(found.packagePath);
+  static async read(found: PackageUiFile): Promise<Uint8Array | PackageUiRefusal> {
+    if (typeof found.file !== 'string') {
+      return found.file;
     }
     try {
-      const stat = await handle.stat();
-      if (!stat.isFile()) {
-        return PackageUi.missing(found.packagePath);
+      // The path is a real one already; a link put in its place since is not followed.
+      return await platform.files.readBytesLater(found.file, { followLinks: false, maxBytes: PackageLayout.UI_FILE_BYTES });
+    } catch (err) {
+      if (err instanceof FileTooLargeError) {
+        return { status: 413, code: 'too-large', error: PackageLayout.describeUiFileTooLarge(found.packagePath, err.size) };
       }
-      if (stat.size > PackageLayout.UI_FILE_BYTES) {
-        return { status: 413, code: 'too-large', error: PackageLayout.describeUiFileTooLarge(found.packagePath, stat.size) };
-      }
-      return await handle.readFile();
-    } catch {
       return PackageUi.missing(found.packagePath);
-    } finally {
-      await handle.close();
     }
   }
 
@@ -136,9 +150,9 @@ export class PackageUi {
     let root: string;
     let real: string;
     try {
-      home = fs.realpathSync(pages.directory);
-      root = fs.realpathSync(path.join(pages.directory, PackageLayout.UI));
-      real = fs.realpathSync(path.join(pages.directory, PackageLayout.UI, ...segments));
+      home = platform.files.canonical(pages.directory);
+      root = platform.files.canonical(path.join(pages.directory, PackageLayout.UI));
+      real = platform.files.canonical(path.join(pages.directory, PackageLayout.UI, ...segments));
     } catch {
       return PackageUi.missing(packagePath);
     }
@@ -146,13 +160,13 @@ export class PackageUi {
     if (!root.startsWith(home + path.sep) || !real.startsWith(root + path.sep)) {
       return { status: 403, code: 'outside-ui', error: `${packagePath} leads outside the package's ${PackageLayout.UI}/ folder.` };
     }
-    let stat: fs.Stats;
+    let stat: FileStat;
     try {
-      stat = fs.statSync(real);
+      stat = statOf(real);
     } catch {
       return PackageUi.missing(packagePath);
     }
-    if (!stat.isFile()) {
+    if (stat.kind !== 'file') {
       return PackageUi.missing(packagePath);
     }
     if (stat.size > PackageLayout.UI_FILE_BYTES) {
@@ -168,16 +182,16 @@ export class PackageUi {
    * build that lacks it.
    */
   private static kit(segments: readonly string[], packagePath: string): PackageUiFile | PackageUiRefusal {
-    const name = segments.length === 2 && segments[0] === WorkspaceKit.DIR ? segments[1] : null;
-    if (name === null || !WorkspaceKit.FILES.includes(name)) {
+    const name = segments.length === 2 && segments[0] === WorkspaceKit.DIR ? WorkspaceKit.named(segments[1]) : null;
+    if (name === null) {
       return { status: 404, code: 'not-found', error: `FluidCAD lends a workspace's page ${WorkspaceKit.FILES.map((file) => `${WorkspaceKit.DIR}/${file}`).join(', ')} and nothing else under ${WorkspaceKit.DIR}/.` };
     }
-    const file = WorkspaceKit.file(name);
+    const text = WorkspaceKit.read(name);
     const type = HtmlDocuments.fileType(name);
-    if (file === null || type === null) {
+    if (text === null || type === null) {
       return { status: 404, code: 'not-found', error: `This FluidCAD's build is missing ${WorkspaceKit.DIR}/${name}.` };
     }
-    return { file, packagePath, type, document: false };
+    return { file: new TextEncoder().encode(text), packagePath, type, document: false };
   }
 
   /** A refusal for a path that is not one of plain segments, else null. */

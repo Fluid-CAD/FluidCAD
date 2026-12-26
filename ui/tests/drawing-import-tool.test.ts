@@ -6,6 +6,7 @@ import type { SolvedEmissionRequest } from '../src/interactive/tools/solved-emis
 import type { FontMeasure, FontMeasureRequest } from '../../lib/io/drawing/imported-text.js';
 import type { PlaneData } from '../src/types';
 import { sceneUnit } from '../src/units/scene-unit';
+import { isReplayedPress } from '../src/input/drag-session';
 
 // The DXF tool's flows, driven against its dialog and a stubbed scene: a
 // file read and shown where it is drawn (or in view when that is off
@@ -88,7 +89,23 @@ function makeTool(opts: {
   const scene = new Scene();
   const canvas = document.createElement('canvas');
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 1000, right: 1000, bottom: 1000, x: 0, y: 0, toJSON() {} });
-  const cameraControls = { enabled: true };
+  document.body.appendChild(canvas);
+  const captures: string[] = [];
+  (canvas as any).setPointerCapture = (id: number) => { captures.push(`set:${id}`); };
+  (canvas as any).releasePointerCapture = (id: number) => { captures.push(`release:${id}`); };
+  // What camera-controls is to the real canvas: a bubble-phase listener the
+  // claim keeps its presses from.
+  const camPresses: { id: number; replayed: boolean }[] = [];
+  canvas.addEventListener('pointerdown', (e: PointerEvent) => {
+    camPresses.push({ id: e.pointerId, replayed: isReplayedPress(e) });
+  });
+  // The camera is never switched off for a drag any more: the claimed press
+  // is kept from it instead. Every write to `enabled` is on record.
+  const cameraWrites: boolean[] = [];
+  const cameraControls = {
+    get enabled() { return true; },
+    set enabled(value: boolean) { cameraWrites.push(value); },
+  };
   const ctx: any = {
     renderer: { domElement: canvas },
     scene,
@@ -126,8 +143,12 @@ function makeTool(opts: {
   const moveTo = (p: [number, number], init: PointerEventInit = {}) => {
     window.dispatchEvent(new PointerEvent('pointermove', { ...toClient(p), bubbles: true, ...init }));
   };
-  const release = (p: [number, number]) => {
-    window.dispatchEvent(new PointerEvent('pointerup', { ...toClient(p), button: 0, bubbles: true }));
+  const release = (p: [number, number], init: PointerEventInit = {}) => {
+    window.dispatchEvent(new PointerEvent('pointerup', { ...toClient(p), button: 0, bubbles: true, ...init }));
+  };
+  /** Any other pointer event, sent to the canvas as the browser sends a captured pointer's. */
+  const send = (type: string, p: [number, number], init: PointerEventInit = {}) => {
+    canvas.dispatchEvent(new PointerEvent(type, { ...toClient(p), button: 0, bubbles: true, ...init }));
   };
   const drag = (from: [number, number], to: [number, number], init: PointerEventInit = {}) => {
     press(from);
@@ -140,12 +161,22 @@ function makeTool(opts: {
   };
   const texts = () => (emit.mock.calls[emit.mock.calls.length - 1][0] as SolvedEmissionRequest).geometry.map((g) => g.text);
   const layerBox = (name: string) => root.querySelector<HTMLInputElement>(`input[data-layer="${name}"]`)!;
-  return { tool: tool as any, ctx, scene, emit, onRequestExit, cameraControls, role, message, choose, press, moveTo, release, drag, apply, texts, layerBox };
+  return {
+    tool: tool as any, ctx, scene, emit, onRequestExit, cameraControls, cameraWrites, camPresses, captures,
+    role, message, choose, press, moveTo, release, send, drag, apply, texts, layerBox,
+  };
 }
+
+/** One pointer of a kind: pointer 1 is the first contact, any other id a finger that landed beside it. */
+const as = (pointerType: 'mouse' | 'touch' | 'pen', pointerId = 1): PointerEventInit => ({
+  pointerType, pointerId, isPrimary: pointerId === 1,
+});
 
 afterEach(() => {
   document.body.innerHTML = '';
   sceneUnit.set('mm');
+  // The suite shares one window: leave it believing in a mouse.
+  window.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse' }));
 });
 
 describe('DrawingImportTool: reading a file', () => {
@@ -1172,14 +1203,17 @@ describe('DrawingImportTool: an SVG', () => {
 });
 
 describe('DrawingImportTool: placing by hand', () => {
-  it('drags the drawing: the camera held meanwhile, the statements written where it was dropped', async () => {
-    const { choose, press, moveTo, release, cameraControls, role, apply, texts } = makeTool();
+  it('drags the drawing: the press kept from the camera, the statements written where it was dropped', async () => {
+    const { choose, press, moveTo, release, cameraWrites, camPresses, captures, role, apply, texts } = makeTool();
     await choose(PLATE);
     press([120, 60]);
-    expect(cameraControls.enabled).toBe(false);
+    // The camera never hears of the press, and is not switched off for it.
+    expect(camPresses).toEqual([]);
+    expect(captures).toEqual(['set:0']);
     moveTo([20, 10]);
     release([20, 10]);
-    expect(cameraControls.enabled).toBe(true);
+    expect(captures).toEqual(['set:0', 'release:0']);
+    expect(cameraWrites).toEqual([]);
     expect(role('readout').textContent).toBe('40.00 × 20.00 mm at 20.00, 10.00');
     await apply();
     expect(texts()[0]).toBe('line([0, 0], [40, 0])');
@@ -1187,14 +1221,21 @@ describe('DrawingImportTool: placing by hand', () => {
   });
 
   it('does not take a press off the drawing, or a click that never moved', async () => {
-    const { choose, press, moveTo, release, cameraControls, role } = makeTool();
+    const { tool, choose, press, moveTo, release, camPresses, role } = makeTool();
     await choose(PLATE);
     press([-300, -300]);
-    expect(cameraControls.enabled).toBe(true);
+    // Off the drawing the press is the camera's.
+    expect(camPresses).toHaveLength(1);
+    expect(tool.press).toBeNull();
     press([120, 60]);
     moveTo([121, 60]);
-    release([121, 60]);
+    moveTo([122, 60]);                    // 2 px: still under the mouse's 3
+    release([122, 60]);
     expect(role('readout').textContent).toBe('40.00 × 20.00 mm at 120.00, 60.00');
+    press([120, 60]);
+    moveTo([123, 60]);                    // 3 px: a drag, as ever
+    release([123, 60]);
+    expect(role('readout').textContent).toBe('40.00 × 20.00 mm at 123.00, 60.00');
   });
 
   it('scales from a corner in proportion, and shows the factor in the dialog', async () => {
@@ -1235,16 +1276,123 @@ describe('DrawingImportTool: placing by hand', () => {
   });
 
   it('folds a drag on Escape, and clears the scene when it leaves', async () => {
-    const { tool, choose, press, moveTo, cameraControls, scene } = makeTool();
+    const { tool, choose, press, moveTo, release, role, cameraWrites, captures, scene } = makeTool();
     await choose(PLATE);
     expect(tool.handleEscape()).toBe(false);
     press([120, 60]);
     moveTo([200, 60]);
     expect(tool.handleEscape()).toBe(true);
-    expect(cameraControls.enabled).toBe(true);
+    // The fold lets go of the pointer, still down: nothing follows it.
+    expect(captures).toEqual(['set:0', 'release:0']);
+    moveTo([300, 60]);
+    release([300, 60]);
+    expect(role('readout').textContent).toBe('40.00 × 20.00 mm at 200.00, 60.00');
+    expect(cameraWrites).toEqual([]);
     tool.deactivate();
     expect(scene.children).not.toContain(tool.preview.group);
     expect(scene.children).not.toContain(tool.handles.group);
     expect(document.querySelector('#fluidcad-drawing-import-panel')).toBeNull();
+  });
+});
+
+// The drag belongs to the pointer that pressed the drawing. It used to take
+// every pointer's moves and releases for its own, never heard a cancel, and
+// started after 3 px whatever pressed: a finger's tap nudged the drawing.
+describe('DrawingImportTool: fingers and pens', () => {
+  const AS_DRAWN = '40.00 × 20.00 mm at 120.00, 60.00';
+
+  it('takes a finger\'s or a pen\'s wobble for a tap, and drags past the tap slop', async () => {
+    for (const kind of ['touch', 'pen'] as const) {
+      const { tool, choose, press, moveTo, release, role } = makeTool();
+      await choose(PLATE);
+      press([120, 60], as(kind));
+      moveTo([126, 60], as(kind));        // 6 px: a mouse's drag twice over, a tap's wobble
+      release([126, 60], as(kind));
+      expect(role('readout').textContent).toBe(AS_DRAWN);
+      expect(tool.press).toBeNull();
+
+      press([120, 60], as(kind));
+      moveTo([128, 60], as(kind));        // the slop itself: reached, not left
+      expect(role('readout').textContent).toBe(AS_DRAWN);
+      moveTo([129, 60], as(kind));
+      release([129, 60], as(kind));
+      expect(role('readout').textContent).toBe('40.00 × 20.00 mm at 129.00, 60.00');
+      tool.deactivate();
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('follows the pointer that pressed and no other', async () => {
+    const { tool, choose, press, moveTo, release, role, camPresses, cameraWrites } = makeTool();
+    await choose(PLATE);
+    press([120, 60], as('pen'));
+    moveTo([140, 60], as('pen'));
+    // The palm of the hand that holds the pen: its moves are not the drag's,
+    // its lift is not a drop, and its press is neither a grab nor the camera's.
+    moveTo([-200, 90], as('touch', 7));
+    release([-200, 90], as('touch', 7));
+    expect(tool.drag).not.toBeNull();
+    press([130, 60], { pointerType: 'touch', pointerId: 5, isPrimary: true });
+    expect(camPresses).toEqual([]);
+    expect(tool.drag).not.toBeNull();
+    expect(role('readout').textContent).toBe('40.00 × 20.00 mm at 140.00, 60.00');
+    moveTo([150, 60], as('pen'));
+    release([150, 60], as('pen'));
+    expect(tool.drag).toBeNull();
+    expect(role('readout').textContent).toBe('40.00 × 20.00 mm at 150.00, 60.00');
+    expect(cameraWrites).toEqual([]);
+  });
+
+  it('puts the drawing back, scale and all, when the browser cancels the pointer or the capture is lost', async () => {
+    for (const end of ['pointercancel', 'lostpointercapture']) {
+      const { tool, choose, press, moveTo, release, send, role, cameraWrites } = makeTool();
+      await choose(PLATE);
+      // The top-right corner (140, 70) out to twice as far from the bottom-left one.
+      press([140, 70], as('touch'));
+      moveTo([180, 90], as('touch'));
+      expect(role<HTMLInputElement>('scale').value).toBe('2');
+      send(end, [180, 90], as('touch'));
+      expect(role<HTMLInputElement>('scale').value).toBe('1');
+      expect(role('readout').textContent).toBe(AS_DRAWN);
+      expect(tool.drag).toBeNull();
+      expect(tool.press).toBeNull();
+      // The pointer's later lift drops nothing.
+      release([220, 110], as('touch'));
+      expect(role('readout').textContent).toBe(AS_DRAWN);
+      expect(cameraWrites).toEqual([]);
+      tool.deactivate();
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('gives a second finger, and the first with it, to the camera — the drawing back where it was', async () => {
+    const { tool, choose, press, moveTo, release, role, camPresses, cameraWrites } = makeTool();
+    await choose(PLATE);
+    press([120, 60], as('touch'));
+    moveTo([160, 60], as('touch'));
+    expect(role('readout').textContent).toBe('40.00 × 20.00 mm at 160.00, 60.00');
+    press([150, 60], as('touch', 2));     // on the drawing, as it happens
+    expect(role('readout').textContent).toBe(AS_DRAWN);
+    expect(tool.drag).toBeNull();
+    expect(tool.pending).toBeNull();
+    expect(camPresses).toEqual([{ id: 1, replayed: true }, { id: 2, replayed: false }]);
+    // The pinch that follows moves no drawing.
+    moveTo([200, 60], as('touch'));
+    moveTo([100, 60], as('touch', 2));
+    release([200, 60], as('touch'));
+    release([100, 60], as('touch', 2));
+    expect(role('readout').textContent).toBe(AS_DRAWN);
+    expect(cameraWrites).toEqual([]);
+  });
+
+  it('lets go of the pointer when the tool is put away mid-drag', async () => {
+    const { tool, choose, press, moveTo, captures, cameraWrites } = makeTool();
+    await choose(PLATE);
+    press([120, 60], as('pen'));
+    moveTo([160, 60], as('pen'));
+    tool.deactivate();
+    expect(captures).toEqual(['set:1', 'release:1']);
+    expect(tool.press).toBeNull();
+    expect(cameraWrites).toEqual([]);
   });
 });

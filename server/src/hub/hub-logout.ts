@@ -1,6 +1,6 @@
 import type { HubClient } from './hub-client.ts';
 import type { HubConfig } from './hub-config.ts';
-import { HubCredentials } from './hub-credentials.ts';
+import type { HubCredentialStore } from './hub-credential-store.ts';
 import { HubRequestError } from './hub-request-error.ts';
 
 /**
@@ -46,8 +46,8 @@ export type HubLogoutOptions = {
   config: HubConfig;
   /** A client for that hub; the saved token is put on it for the revoke. */
   client: HubClient;
-  /** Where `FLUIDCAD_HUB_TOKEN` is read; defaults to `process.env`. */
-  env?: NodeJS.ProcessEnv;
+  /** The sign-ins, of which that hub's saved one is forgotten. */
+  credentials: HubCredentialStore;
 };
 
 export class HubLogout {
@@ -57,8 +57,8 @@ export class HubLogout {
    */
   static async run(options: HubLogoutOptions): Promise<HubLogoutResult> {
     const origin = options.config.origin;
-    const envToken = Boolean((options.env ?? process.env)[HubCredentials.ENV_TOKEN]);
-    const stored = HubCredentials.stored(origin);
+    const envToken = options.credentials.hasEnvToken();
+    const stored = options.credentials.stored(origin);
     if (!stored) {
       return { hub: origin, outcome: 'not-signed-in', handle: null, email: null, reason: null, unreachable: false, envToken };
     }
@@ -77,7 +77,7 @@ export class HubLogout {
         failure = err;
       }
     }
-    HubCredentials.clear(origin);
+    options.credentials.clear(origin);
 
     const who = { hub: origin, handle: stored.handle, email: stored.email, envToken };
     if (failure) {

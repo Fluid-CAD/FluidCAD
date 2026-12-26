@@ -10,6 +10,7 @@ import { DrawingExport, DxfWriter, SvgWriter } from "./drawing/index.js";
 import type { Drawing2D, DrawingExportOptions, DrawingFormat } from "./drawing/index.js";
 import { FlatLayers } from "./drawing/flat-layers.js";
 import type { FlatLayerOverrides } from "./drawing/flat-layers.js";
+import { FileNames } from "./file-names.js";
 import { FlatDrawing } from "./flat-drawing.js";
 import type { FlatPattern } from "../oc/sheet-metal/flat-pattern.js";
 
@@ -171,6 +172,20 @@ export class FileExport {
     const slug = FileExport.slug;
     const parts = [slug(base) || 'export', ...(part !== null && slug(part) ? [slug(part)] : []), 'flat'];
     return `${parts.join('-')}.${format}`;
+  }
+
+  /**
+   * The file names of a model's flat patterns written as a set, one a part
+   * in the parts' order: {@link flatFileName} of each, the part's name left
+   * out for the only one. Two parts whose names make the same file name —
+   * two bodies of one part, `Side panel` and `side-panel` — are told apart
+   * by a number after the part's name (`<base>-<part>-2-flat.dxf`), and a
+   * name one part alone makes is left as it is ({@link FileNames.distinct}).
+   */
+  static flatFileNames(base: string, parts: readonly string[], format: DrawingFormat): string[] {
+    const names = parts.map(part => FileExport.flatFileName(base, parts.length > 1 ? part : null, format));
+    const tail = `-flat.${format}`;
+    return FileNames.distinct(names, (name, n) => `${name.slice(0, -tail.length)}-${n}${tail}`);
   }
 
   /** The flat patterns' manifest's file name: `<base>-flat-manifest.json`, the base as {@link flatFileName} writes it. */

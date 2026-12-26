@@ -18,14 +18,19 @@ import { AssemblyController, DragValueHandler, InstanceDragReleaseHandler, Solve
 import { CONNECTOR_HOVER_SCALE, ConnectorGizmoPicker, type ConnectorPickCandidate } from './scene/connector-gizmo-picker';
 import { FaceMesh } from './meshes/shape-meshes/face-mesh';
 import { EdgeMesh } from './meshes/shape-meshes/edge-mesh';
-import { SettingsPanel } from './ui/settings-panel';
+import { PenModeToggle, SettingsPanel } from './ui/settings-panel';
 import { captureScreenshot, type ScreenshotOptions } from './screenshot';
 import { resolveView, type ScreenshotView } from './screenshot-view';
 import type { EngineClient } from './engine-client';
 import { CentroidIndicator } from './scene/centroid-indicator';
 import { connectorHostHidden } from './scene/connector-host';
 import { LineageShapeState } from './scene/shape-state';
-import { viewerSettings } from './scene/viewer-settings';
+import { pickRadiusPxFor, viewerSettings } from './scene/viewer-settings';
+import {
+  edgePickRadiusPx, lastPointerKind, pickRadiusScale, tapTogglesSelection,
+  type PointerKind,
+} from './input/pointer-kind';
+import { ViewerGestures, type GesturePoint, type GestureRelease } from './input/viewer-gestures';
 import { SceneLook, themeColors, type SceneLookName } from './scene/theme-colors';
 import { STANDARD_PLANE_IDS, StandardPlaneId, StandardPlanes } from './scene/standard-planes';
 import { StandardAxes, StandardAxisId } from './scene/standard-axes';
@@ -90,8 +95,20 @@ const HIGHLIGHT_SKETCH_WIRE_LINE_WIDTH = 3;
 /** A hovered sketch wire reads like a selected one: the width is what makes it stand out of its sketch. */
 const HOVER_SKETCH_WIRE_LINE_WIDTH = HIGHLIGHT_SKETCH_WIRE_LINE_WIDTH;
 
+/** See {@link Viewer.setContextMenuHandler}. */
+export type ContextMenuHandler = (
+  shapeId: string | null, sub: SubSelection, clientX: number, clientY: number, instanceId: string | null,
+) => void | boolean | (() => void);
+
 export type SelectionModifiers = {
+  /**
+   * The pick joins the selection (and leaves it when already in) instead of
+   * replacing it: Ctrl, Cmd or Shift held, or a finger's or a pen's tap on
+   * something — see {@link clickIsAdditive}.
+   */
   additive: boolean;
+  /** The pointer that made the pick. Absent on a selection no pointer made. */
+  pointerKind?: PointerKind;
   /** Where the click landed (viewport-relative popovers anchor here). */
   clientX?: number;
   clientY?: number;
@@ -198,6 +215,63 @@ const SKETCH_GHOST_EDGE_TINT_FACTOR = 0.3;
 
 
 /**
+ * Whether a click adds its pick to the selection. With a mouse that is Ctrl,
+ * Cmd or Shift, as ever. A finger and a pen have no modifier to hold, so
+ * their tap on an entity adds it (and takes a selected one back out) — but
+ * their tap on empty space (`hit` false) is NOT additive: additive misses
+ * keep the selection, which is right for a Ctrl-click that slipped and wrong
+ * for the only gesture a tablet has to clear with.
+ */
+export function clickIsAdditive(
+  e: Pick<MouseEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>,
+  kind: PointerKind,
+  hit: boolean,
+): boolean {
+  return e.ctrlKey || e.metaKey || e.shiftKey || (hit && tapTogglesSelection(kind));
+}
+
+/**
+ * The model edges are fat lines (LineSegments2), and three.js tests those in
+ * screen space with `(linewidth + Line2.threshold) / 2` as the reach from
+ * the line's centre — the threshold is added to the WIDTH, then halved. So
+ * the threshold that gives a reach of `radiusPx` CSS px is `2 × radius −
+ * width`, stated here for the 1 px model edge (wider lines — sketch wires,
+ * a highlighted edge — reach half their extra width further).
+ */
+const MODEL_EDGE_LINE_WIDTH_PX = 1;
+export function fatLineThresholdFor(radiusPx: number): number {
+  return 2 * radiusPx - MODEL_EDGE_LINE_WIDTH_PX;
+}
+
+/**
+ * The closest point of a line hit to its own line, in world space:
+ * LineSegments2 hits expose it as `pointOnLine`, legacy Line hits carry it as
+ * `point`.
+ */
+function pointOnLineOf(hit: Intersection): Vector3 {
+  return (hit as { pointOnLine?: Vector3 }).pointOnLine ?? hit.point;
+}
+
+/**
+ * Line hits reordered for a pointer with a wide pick band: nearest the
+ * pointer on screen first, to the whole pixel, and as the raycaster had them
+ * (nearest the camera first) among hits equally near.
+ *
+ * The raycaster's own order is good enough under a mouse: inside a 4.5 px
+ * band, whichever edge it lists first is as good as under the cursor. Inside
+ * a finger's band that stops being true. Near a corner three edges are in
+ * reach, and across a narrow chamfer two: by depth alone a tap right ON one
+ * of them would take whichever comes nearest the eye, and the far edge of
+ * the chamfer could not be picked at all.
+ */
+export function nearestOnScreenFirst(hits: Intersection[], screenDistancePx: (point: Vector3) => number): Intersection[] {
+  return hits
+    .map(hit => ({ hit, px: Math.round(screenDistancePx(pointOnLineOf(hit))) }))
+    .sort((a, b) => a.px - b.px)
+    .map(entry => entry.hit);
+}
+
+/**
  *  - SceneContext      — scene, camera, renderer, controls
  *  - SceneModeManager  — default / sketch mode transitions
  *  - buildSceneMesh    — object-type → mesh factory
@@ -210,6 +284,8 @@ export class Viewer {
   /** The sketches' reference pictures: loaded once per path, placed on every render, previewed by the Image tool. */
   readonly referenceImage: ReferenceImageController;
   private settingsPanel: SettingsPanel;
+  /** The switch for pen mode: the pen acts, fingers move the view. */
+  private penModeToggle: PenModeToggle;
   private gridScaleBar: GridScaleBar;
   private sceneObjects: SceneObjectRender[] = [];
   private highlightedShapeId: string | null = null;
@@ -343,7 +419,7 @@ export class Viewer {
   private selectedHoverHandler: ((shapeId: string, sub: SubSelection) => void) | null = null;
   /** The selected sub-shape the cursor last rested on, so its handler hears of it once. */
   private selectedHoverKey: string | null = null;
-  private contextMenuHandler: ((shapeId: string | null, sub: SubSelection, clientX: number, clientY: number, instanceId: string | null) => void) | null = null;
+  private contextMenuHandler: ContextMenuHandler | null = null;
   private doubleClickHandler: ((shapeId: string | null, sub: SubSelection) => void) | null = null;
   private centroidIndicator = new CentroidIndicator();
   private hoverState: { shapeId: string; sub: SubSelection; instanceId: string | null } | null = null;
@@ -356,7 +432,10 @@ export class Viewer {
    */
   private highlightedInstanceId: string | null = null;
   private hoverRafId: number | null = null;
-  private isMouseDown = false;
+  /** A button, a finger or a pen's tip is down on the canvas: no hover paints under a press. */
+  private isPointerDown = false;
+  /** Reads taps, double taps, long presses and hovers off the canvas's pointer events. */
+  private gestures: ViewerGestures | null = null;
   /**
    * After a drag-release inside the assembly controller, the cursor sits
    * on the just-dropped part. We don't want hover to instantly re-paint
@@ -432,7 +511,7 @@ export class Viewer {
   private assemblyController: AssemblyController | null = null;
   /**
    * Generic gesture-ownership hooks for overlay tools (the transform
-   * gizmo). `clickInterceptor` runs first in the mouseup-as-click handler:
+   * gizmo). `clickInterceptor` runs first when a click's release is handled:
    * returning true swallows the click entirely — the tool already managed
    * its own state and a selection pass would fight it. `hoverSuppressor`
    * gates {@link updateHover} the same way `isDragGestureActive` does,
@@ -467,6 +546,10 @@ export class Viewer {
   constructor(containerId: string, client: EngineClient) {
     const container = document.getElementById(containerId)!;
     this.chromeContainer = container;
+    // The stylesheet is also an embedding page's (viewer-ui.ts), and a rule
+    // of it that goes by a class name alone would reach that page's own
+    // elements: such rules are written for what is inside this element.
+    container.setAttribute('data-fluidcad-viewer', '');
     // The renderer fills a dedicated sub-container inset below the toolbar
     // (see #fluidcad-scene in styles.css); it sizes, resizes, and raycasts
     // against this element, so the scene starts under the toolbar with no
@@ -483,6 +566,8 @@ export class Viewer {
     new DialogViewOffset(this.ctx);
     this.settingsPanel = new SettingsPanel(container, client, (mode) => this.ctx.switchCamera(mode));
     this.settingsPanel.setFitHandler(() => this.fitViewToScene());
+    // Beside the view sphere; shows itself at the first pen contact, and not before.
+    this.penModeToggle = new PenModeToggle(container);
     this.gridScaleBar = new GridScaleBar(container, (key, value) => client.savePreference(key, value));
     this.modeManager.subscribeGridSpacing((spacing, visible) => this.gridScaleBar.update(spacing, visible));
     if (viewerSettings.current.cameraMode === 'perspective') {
@@ -517,8 +602,7 @@ export class Viewer {
     });
     this.ctx.subscribeViewportResize(() => this.refitForViewport());
 
-    this.initClickDetection();
-    this.initHoverDetection();
+    this.initGestures();
   }
 
   get sceneContext(): SceneContext {
@@ -605,6 +689,11 @@ export class Viewer {
     return !this.lastRenderIsRollback && isSceneEmpty(this.sceneObjects);
   }
 
+  /** The scene is the model as it is made: no blank document, none rolled back, and none cut open for the sketch that is edited. */
+  get showsWholeModel(): boolean {
+    return !this.lastRenderIsRollback && !this.isSketchMode && !isSceneEmpty(this.sceneObjects);
+  }
+
   setSelectionHandler(fn: (shapeId: string | null, sub: SubSelection, instanceId: string | null, modifiers: SelectionModifiers) => void): void {
     this.selectionHandler = fn;
   }
@@ -628,18 +717,39 @@ export class Viewer {
     this.hoverMoveHandler = fn;
   }
 
-  /** Notified on a non-drag right-click over the canvas (pick may be null). */
-  setContextMenuHandler(fn: (shapeId: string | null, sub: SubSelection, clientX: number, clientY: number, instanceId: string | null) => void): void {
+  /**
+   * Notified when the context menu is asked for over the canvas (pick may be
+   * null): a right click that was no drag, a pen's barrel button, or a
+   * finger or a pen held still — which arrives here as the right click does,
+   * at the point of the press, and needs no `contextmenu` event.
+   *
+   * A handler may return `false` to say it opened nothing for this pick. A
+   * long press is then no long press: the press stays one, and its lift
+   * selects as a tap does. Returning nothing counts as having answered.
+   * Returning a function says how to close what it opened: called when a long
+   * press turns out to have been a tap whose lift was heard late.
+   */
+  setContextMenuHandler(fn: ContextMenuHandler): void {
     this.contextMenuHandler = fn;
   }
 
-  /** Notified on a non-drag double-click over the canvas (pick may be null). */
+  /** Notified on a non-drag double-click, or a finger's or a pen's double tap, over the canvas (pick may be null). */
   setDoubleClickHandler(fn: (shapeId: string | null, sub: SubSelection) => void): void {
     this.doubleClickHandler = fn;
   }
 
+  /** Notified of a quick tap with two fingers on the canvas, in every mode, whatever is under them; null for nobody. */
+  setTwoFingerTapHandler(fn: (() => void) | null): void {
+    this.ctx.twoFingerTap.onTap = fn;
+  }
+
   get settingsPanelHost(): HTMLElement {
     return this.settingsPanel.panelHost;
+  }
+
+  /** Where a circle goes that stays while a dialog is docked — see {@link SettingsPanel.stayingHost}. */
+  get stayingCirclesHost(): HTMLElement {
+    return this.settingsPanel.stayingHost;
   }
 
   /**
@@ -692,6 +802,20 @@ export class Viewer {
     } else {
       this.clearSectionView();
     }
+  }
+
+  /**
+   * The view is held square to the sketch: "Lock camera" is on and the viewer
+   * is in sketch mode. Nothing can tilt it then. A drag, one finger and the
+   * view sphere do not rotate, entering the mode and engaging the lock both
+   * swing the camera to the plane's normal, and so does every full render.
+   *
+   * The setting alone does not say so, since only sketch mode applies it: a
+   * feature dialog cancelled over a rolled-back model gives the sketch its
+   * tools back while the camera is still the free 3D one.
+   */
+  get sketchViewHeld(): boolean {
+    return this.modeManager.isSketchMode && viewerSettings.current.sketchLockCamera;
   }
 
   /**
@@ -750,6 +874,7 @@ export class Viewer {
   /** The orientation gizmo in the corner of the viewport. */
   setGizmoVisible(visible: boolean): void {
     this.ctx.setGizmoVisible(visible);
+    this.penModeToggle.setSphereVisible(visible);
   }
 
   /**
@@ -960,130 +1085,137 @@ export class Viewer {
   }
 
 
-  private initClickDetection(): void {
-    const canvas = this.ctx.renderer.domElement;
-    let downX = 0;
-    let downY = 0;
-
-    canvas.addEventListener('mousedown', (e) => {
-      downX = e.clientX;
-      downY = e.clientY;
+  /**
+   * Everything a pointer on the canvas means to the 3D view — a tap, a
+   * double tap, a long press, a hover — is read from pointer events by one
+   * recogniser ({@link ViewerGestures}) and lands in the methods below. They
+   * are what the canvas's `mouseup`, `dblclick`, `contextmenu`, `mousemove`
+   * and `mouseleave` listeners used to do; the mouse events themselves are
+   * no longer listened to.
+   */
+  private initGestures(): void {
+    this.gestures = new ViewerGestures(this.ctx.renderer.domElement, {
+      press: () => this.onCanvasPress(),
+      release: (release) => this.onCanvasRelease(release),
+      doubleTap: (at) => this.onCanvasDoubleTap(at),
+      contextMenuArmed: () => this.contextMenuHandler !== null && !this.sketchOwnsPointer,
+      contextMenu: (at) => this.onCanvasContextMenu(at),
+      hover: (at) => this.onCanvasHover(at),
+      hoverEnd: () => this.onCanvasHoverEnd(),
+      pressHighlight: (at) => this.onCanvasPressHighlight(at),
     });
+  }
 
-    canvas.addEventListener('mouseup', (e) => {
-      // Left releases only: a right-click release arrives right after the
-      // `contextmenu` event (before it on some platforms) and would both
-      // toggle a selection and dismiss the menu the right-click just opened.
-      if (e.button !== 0) {
-        return;
-      }
-      if (!this.selectionHandler || this.sketchOwnsPointer) {
-        return;
-      }
-      // A gizmo gesture (drag, handle click, typed commit) owns this click
-      // completely — no selection, no highlight churn.
-      if (this.clickIntercepted()) {
-        return;
-      }
-      // A drag of a draggable part shouldn't double as a face-selection
-      // click — otherwise a drop leaves a stray face/edge highlight on the
-      // part. Clear any pre-existing highlight too in case it was set by an
-      // earlier click. A claim that never moved IS a click on the part: it
-      // falls through to the ordinary pick below, so faces and edges of
-      // movable parts select (and measure) exactly like locked ones, with
-      // the pick's instance id attaching the transform gizmo.
-      const dropped = this.assemblyController?.consumeRecentDrag();
-      if (dropped?.moved) {
-        this.clearHighlight();
-        this.clearHover();
-        // The parts panel may have called assemblyController.highlightInstance
-        // earlier (whole-instance tint via assemblyOriginalColor); viewer's
-        // clearHighlight only handles selection/hover overlays, so clear the
-        // controller's own tint too.
-        this.assemblyController?.clearHighlight();
-        // Suppress hover on the part the user just dropped — they're still
-        // over it, and re-painting its face on the next mousemove would
-        // look like the highlight didn't clear. Cleared in updateHover as
-        // soon as the cursor moves to a different instance or empty space.
-        this.hoverSuppressForInstance = dropped.instanceId;
-        this.selectionHandler(null, null, null, { additive: false });
-        return;
-      }
-      const dx = e.clientX - downX;
-      const dy = e.clientY - downY;
-      if (dx * dx + dy * dy > 64) {
-        return; // was a drag (> 8px)
-      }
-
+  /** The first button of a pointer came up over the canvas: a click when `release.tap`. */
+  private onCanvasRelease(release: GestureRelease): void {
+    this.isPointerDown = false;
+    if (!this.selectionHandler || this.sketchOwnsPointer) {
+      return;
+    }
+    // A gizmo gesture (drag, handle click, typed commit) owns this click
+    // completely — no selection, no highlight churn.
+    if (this.clickIntercepted()) {
+      return;
+    }
+    // A drag of a draggable part shouldn't double as a face-selection
+    // click — otherwise a drop leaves a stray face/edge highlight on the
+    // part. Clear any pre-existing highlight too in case it was set by an
+    // earlier click. A claim that never moved IS a click on the part: it
+    // falls through to the ordinary pick below, so faces and edges of
+    // movable parts select (and measure) exactly like locked ones, with
+    // the pick's instance id attaching the transform gizmo.
+    const dropped = this.assemblyController?.consumeRecentDrag();
+    if (dropped?.moved) {
+      this.clearHighlight();
       this.clearHover();
-      const modifiers: SelectionModifiers = {
-        additive: e.ctrlKey || e.metaKey || e.shiftKey,
-        clientX: e.clientX,
-        clientY: e.clientY,
-      };
-      const result = this.pickAt(e.clientX, e.clientY);
-      if (this.pickOverlayHolds(result, e.clientX, e.clientY)) {
-        this.pickOverlay!.clickAt(e.clientX, e.clientY);
-        return;
-      }
-      if (isPlanePick(result)) {
-        this.standardPlanePickHandler?.(result.standardPlane);
-        return;
-      }
-      if (isAxisPick(result)) {
-        this.standardAxisPickHandler?.(result.standardAxis);
-        return;
-      }
-      if (result) {
-        if (result.connectorCandidates) {
-          modifiers.connectorCandidates = result.connectorCandidates;
-        }
-        this.selectionHandler(result.shapeId, result.sub, result.instanceId ?? null, modifiers);
-      } else {
-        this.selectionHandler(null, null, null, modifiers);
-      }
-    });
+      // The parts panel may have called assemblyController.highlightInstance
+      // earlier (whole-instance tint via assemblyOriginalColor); viewer's
+      // clearHighlight only handles selection/hover overlays, so clear the
+      // controller's own tint too.
+      this.assemblyController?.clearHighlight();
+      // Suppress hover on the part the user just dropped — they're still
+      // over it, and re-painting its face on the next move would look like
+      // the highlight didn't clear. Cleared in updateHover as soon as the
+      // cursor moves to a different instance or empty space.
+      this.hoverSuppressForInstance = dropped.instanceId;
+      this.selectionHandler(null, null, null, { additive: false });
+      return;
+    }
+    if (!release.tap) {
+      return; // was a drag, or a long press that opened the menu
+    }
 
-    // Non-drag double-click. The two single-click selections have already
-    // fired by the time this arrives (DOM event order), so the handler sees
-    // the selection as the clicks left it.
-    canvas.addEventListener('dblclick', (e) => {
-      if (!this.doubleClickHandler || this.sketchOwnsPointer) {
-        return;
+    const { clientX, clientY, kind } = release;
+    this.clearHover();
+    const result = this.pickAt(clientX, clientY);
+    const modifiers: SelectionModifiers = {
+      additive: clickIsAdditive(release, kind, result !== null),
+      pointerKind: kind,
+      clientX,
+      clientY,
+    };
+    if (this.pickOverlayHolds(result, clientX, clientY)) {
+      this.pickOverlay!.clickAt(clientX, clientY);
+      return;
+    }
+    if (isPlanePick(result)) {
+      this.standardPlanePickHandler?.(result.standardPlane);
+      return;
+    }
+    if (isAxisPick(result)) {
+      this.standardAxisPickHandler?.(result.standardAxis);
+      return;
+    }
+    if (result) {
+      if (result.connectorCandidates) {
+        modifiers.connectorCandidates = result.connectorCandidates;
       }
-      const dx = e.clientX - downX;
-      const dy = e.clientY - downY;
-      if (dx * dx + dy * dy > 64) {
-        return; // was a drag (> 8px)
-      }
-      const result = this.pickAt(e.clientX, e.clientY);
-      // The two clicks already went to the overlay — the shape behind it is
-      // not what was double-clicked.
-      if (isDatumPick(result) || this.pickOverlayHolds(result, e.clientX, e.clientY)) {
-        return;
-      }
-      this.doubleClickHandler(result?.shapeId ?? null, result?.sub ?? null);
-    });
+      this.selectionHandler(result.shapeId, result.sub, result.instanceId ?? null, modifiers);
+    } else {
+      this.selectionHandler(null, null, null, modifiers);
+    }
+  }
 
-    // Non-drag right-click. OrbitControls suppresses the browser menu on the
-    // canvas; this hook adds pick-aware context actions on top.
-    canvas.addEventListener('contextmenu', (e) => {
-      if (!this.contextMenuHandler || this.sketchOwnsPointer) {
-        return;
-      }
-      const dx = e.clientX - downX;
-      const dy = e.clientY - downY;
-      if (dx * dx + dy * dy > 64) {
-        return; // was a right-drag (pan)
-      }
-      e.preventDefault();
-      const result = this.pickAt(e.clientX, e.clientY);
-      if (isDatumPick(result) || this.pickOverlayHolds(result, e.clientX, e.clientY)) {
-        return;
-      }
-      const instanceId = result?.instanceId ?? null;
-      this.contextMenuHandler(result?.shapeId ?? null, result?.sub ?? null, e.clientX, e.clientY, instanceId);
-    });
+  /**
+   * A double click, or a finger's or a pen's double tap. The two single
+   * selections have already been made by the time this arrives, so the
+   * handler sees the selection as the clicks left it.
+   */
+  private onCanvasDoubleTap(at: GesturePoint): void {
+    if (!this.doubleClickHandler || this.sketchOwnsPointer) {
+      return;
+    }
+    const result = this.pickAt(at.clientX, at.clientY);
+    // The two clicks already went to the overlay — the shape behind it is
+    // not what was double-clicked.
+    if (isDatumPick(result) || this.pickOverlayHolds(result, at.clientX, at.clientY)) {
+      return;
+    }
+    this.doubleClickHandler(result?.shapeId ?? null, result?.sub ?? null);
+  }
+
+  /**
+   * The context menu is asked for: a right click that was no drag, a pen's
+   * barrel button, a finger or a pen held still. Returns whether the pointer
+   * was on something a menu is offered for — what tells a long press that
+   * opened one from a press that merely took its time — or, better, what
+   * closes that menu again.
+   */
+  private onCanvasContextMenu(at: GesturePoint): boolean | (() => void) {
+    if (!this.contextMenuHandler || this.sketchOwnsPointer) {
+      return false;
+    }
+    const result = this.pickAt(at.clientX, at.clientY);
+    if (isDatumPick(result) || this.pickOverlayHolds(result, at.clientX, at.clientY)) {
+      return false;
+    }
+    const instanceId = result?.instanceId ?? null;
+    // Called on empty space too: that is what closes a menu left open.
+    const answered = this.contextMenuHandler(result?.shapeId ?? null, result?.sub ?? null, at.clientX, at.clientY, instanceId);
+    if (result === null || answered === false) {
+      return false;
+    }
+    return typeof answered === 'function' ? answered : true;
   }
 
   /** Walk up parents looking for an `instanceId` user-data marker. */
@@ -1121,8 +1253,20 @@ export class Viewer {
     const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
 
     const raycaster = this.ctx.createPickingRaycaster(ndcX, ndcY);
-    raycaster.params.Line = { threshold: this.computeEdgePickThreshold() };
-    raycaster.params.Line2 = { threshold: 8 };
+    // How near a pick must be to a line depends on what is pointing: a
+    // fingertip hides the edge it aims at, a pen lands a few pixels off its
+    // tip. The pointer in use is the one that last pressed or hovered, which
+    // is also who sent the mouse event that got us here. A mouse keeps the
+    // band it always had (a Line2 threshold of exactly 8: 4.5 px on a model
+    // edge, so a click 4 px off takes it and one 5 px off does not); a pen
+    // still takes it 8 px off and a finger 12. Kept modest on purpose: an
+    // edge inside its band outranks the face under the pointer (pickAt), so
+    // every pixel of band is taken from the faces beside the edge, and a
+    // face narrower than two bands can no longer be picked at all. Until the
+    // target is shown before the lift, that is the price of a wider one.
+    const kind = lastPointerKind();
+    raycaster.params.Line = { threshold: this.computeEdgePickThreshold() * pickRadiusScale(kind) };
+    raycaster.params.Line2 = { threshold: fatLineThresholdFor(edgePickRadiusPx(kind)) };
 
     const candidates = collectPickCandidates(this.ctx.scene, {
       sketchWires: this.pickSketchWires,
@@ -1172,6 +1316,15 @@ export class Viewer {
     return this.connectorPicker.candidatesAt(ConnectorGizmoPicker.gizmosIn(compiled, null), clientX, clientY);
   }
 
+  /** How far, in CSS px, the world `point` is drawn from a client position. */
+  private screenDistancePx(point: Vector3, clientX: number, clientY: number): number {
+    const rect = this.ctx.renderer.domElement.getBoundingClientRect();
+    const ndc = point.clone().project(this.ctx.camera);
+    const x = rect.left + (ndc.x + 1) / 2 * rect.width;
+    const y = rect.top + (1 - ndc.y) / 2 * rect.height;
+    return Math.hypot(x - clientX, y - clientY);
+  }
+
   /**
    * Whether `point` is visible from the camera: no occluder strictly in
    * front of it (beyond `tolerance` world units) along the sight line
@@ -1210,11 +1363,12 @@ export class Viewer {
     // The vertex channel is opt-in. `pickFilter = 'vertex'` picks vertices
     // and nothing else; `pickVertices` tries the dots first and falls through
     // to the face/edge path when none is within reach.
+    // The dots take the pick radius of the pointer in use (see castPick).
     if (this.pickFilter === 'vertex') {
-      return this.vertexPicking?.pick(clientX, clientY) ?? null;
+      return this.vertexPicking?.pick(clientX, clientY, pickRadiusPxFor()) ?? null;
     }
     if (this._pickVertices) {
-      const vertexHit = this.vertexPicking?.pick(clientX, clientY) ?? null;
+      const vertexHit = this.vertexPicking?.pick(clientX, clientY, pickRadiusPxFor()) ?? null;
       if (vertexHit) {
         return vertexHit;
       }
@@ -1298,10 +1452,14 @@ export class Viewer {
       // nearest visible edge.
       const curvesWhole = this.pickSketchWires;
       const visible: VisibleEdgeHit[] = [];
-      for (const edgeHit of edgeHits) {
-        // LineSegments2 hits expose `pointOnLine` (closest point on the
-        // segment in world space); legacy Line hits carry it as `point`.
-        const pointOnLine = (edgeHit as { pointOnLine?: Vector3 }).pointOnLine ?? edgeHit.point;
+      // A mouse reads the hits as the raycaster lists them, as it always
+      // has; the wider bands of a pen and a finger take the edge nearest
+      // the tap (see nearestOnScreenFirst).
+      const candidates = lastPointerKind() === 'mouse'
+        ? edgeHits
+        : nearestOnScreenFirst(edgeHits, point => this.screenDistancePx(point, clientX, clientY));
+      for (const edgeHit of candidates) {
+        const pointOnLine = pointOnLineOf(edgeHit);
         // An edge point on the half a section view removed is not on screen.
         if (hitIsClipped(edgeHit, pointOnLine)) {
           continue;
@@ -1967,7 +2125,7 @@ export class Viewer {
       // just-dropped part still highlighted. A click that never moves keeps
       // its selection — it is a pick.
       this.assemblyController.setDragClaimHandler(() => {
-        // Cancel any hover RAF that was scheduled by a mousemove fired
+        // Cancel any hover RAF that was scheduled by a move fired
         // before the drag began — otherwise its callback runs mid-drag and
         // paints a face overlay on the part we're currently dragging.
         if (this.hoverRafId !== null) {
@@ -2457,60 +2615,83 @@ export class Viewer {
   // Hover highlighting
   // ---------------------------------------------------------------------------
 
-  private initHoverDetection(): void {
-    const canvas = this.ctx.renderer.domElement;
+  /** A press landed on the canvas, any button: whatever was hovered is behind it. */
+  private onCanvasPress(): void {
+    this.isPointerDown = true;
+    // A hover frame scheduled by the move before the press must not paint
+    // under it.
+    if (this.hoverRafId !== null) {
+      cancelAnimationFrame(this.hoverRafId);
+      this.hoverRafId = null;
+    }
+    // A new gesture: the user explicitly clicked on something, so any
+    // post-drop hover suppression no longer applies.
+    this.hoverSuppressForInstance = null;
+    this.clearHover();
+  }
 
-    canvas.addEventListener('mousedown', () => {
-      this.isMouseDown = true;
-      // A new gesture: the user explicitly clicked on something, so any
-      // post-drop hover suppression no longer applies.
-      this.hoverSuppressForInstance = null;
-      this.clearHover();
-    });
-
-    canvas.addEventListener('mouseup', () => {
-      this.isMouseDown = false;
-    });
-
-    canvas.addEventListener('mousemove', (e) => {
-      if (this.isMouseDown || this.sketchOwnsPointer) {
-        return;
-      }
-      // Authoritative drag-active gate. `isMouseDown` above is mouse-event
-      // derived; the browser sometimes suppresses compatibility mouse events
-      // (touch/pen, palm rejection, fast input). The pointer-event-driven
-      // controller state is reliable, so we always consult it.
-      if (this.assemblyController?.isDragGestureActive()) {
-        return;
-      }
-      if (this.hoverRafId !== null) {
-        return;
-      }
-      this.hoverRafId = requestAnimationFrame(() => {
-        this.hoverRafId = null;
-        this.updateHover(e.clientX, e.clientY);
-      });
-    });
-
-    canvas.addEventListener('mouseleave', () => {
-      this.clearHover();
-      // Clear the hovered instance when the cursor leaves the canvas. While
-      // a mate dialog is picking, updateHover reveals connectors
-      // per-instance; without this, a connector left visible by the last
-      // hit would linger until the cursor re-enters.
-      this.assemblyController?.setHoveredInstance(null);
+  /** A mouse, or a pen above the glass, moved over the canvas with nothing pressed. */
+  private onCanvasHover(at: GesturePoint): void {
+    // A move with nothing pressed says the press is over, whether or not
+    // its release was heard here.
+    this.isPointerDown = false;
+    if (this.sketchOwnsPointer) {
+      return;
+    }
+    // A part drag that the pointer no longer holds a button for is still
+    // settling: nothing paints under it.
+    if (this.assemblyController?.isDragGestureActive()) {
+      return;
+    }
+    if (this.hoverRafId !== null) {
+      return;
+    }
+    this.hoverRafId = requestAnimationFrame(() => {
+      this.hoverRafId = null;
+      this.updateHover(at.clientX, at.clientY);
     });
   }
 
-  private updateHover(clientX: number, clientY: number): void {
+  private onCanvasHoverEnd(): void {
+    this.clearHover();
+    // Clear the hovered instance when the cursor leaves the canvas. While
+    // a mate dialog is picking, updateHover reveals connectors
+    // per-instance; without this, a connector left visible by the last
+    // hit would linger until the cursor re-enters.
+    this.assemblyController?.setHoveredInstance(null);
+  }
+
+  /**
+   * A finger, or a pen that does not hover, rests on the canvas: light up
+   * what its lift would pick, as a hover does for a mouse — or take that
+   * off again (`null`: it lifted, slid away, or was answered with a menu).
+   */
+  private onCanvasPressHighlight(at: GesturePoint | null): void {
+    if (!at) {
+      this.clearHover();
+      return;
+    }
+    if (this.sketchOwnsPointer) {
+      return;
+    }
+    this.updateHover(at.clientX, at.clientY, true);
+  }
+
+  /**
+   * Paint the hover of whatever is under (`clientX`, `clientY`).
+   * `whilePressed`: the pointer is down and resting — a finger's stand-in
+   * for a hover — so a press, and a part drag that has claimed it but not
+   * yet moved, do not stand in the way.
+   */
+  private updateHover(clientX: number, clientY: number, whilePressed = false): void {
     if (!this.selectionHandler) {
       return;
     }
-    // A hover RAF can be scheduled by a mousemove that fired *before* a
-    // drag began; the callback then runs mid-drag. Re-check authoritative
-    // state here so a stale RAF can't paint a face overlay onto the part
-    // we're currently dragging.
-    if (this.isMouseDown || this.assemblyController?.isDragGestureActive()) {
+    // A hover RAF can be scheduled by a move that fired *before* a drag
+    // began; the callback then runs mid-drag. Re-check authoritative state
+    // here so a stale RAF can't paint a face overlay onto the part we're
+    // currently dragging.
+    if (!whilePressed && (this.isPointerDown || this.assemblyController?.isDragGestureActive())) {
       return;
     }
     // The pointer sits on a tool handle (gizmo) — part hover must not paint
@@ -2850,6 +3031,11 @@ export class Viewer {
 
   dispose(): void {
     this.unwatchMeshes();
+    this.assemblyController?.dispose();
+    this.assemblyController = null;
+    this.gestures?.dispose();
+    this.penModeToggle.dispose();
+    this.settingsPanel.dispose();
     this.vertexPicking?.dispose();
     this.referenceImage.dispose();
     this.ctx.dispose();
@@ -2871,6 +3057,9 @@ export class Viewer {
   /**
    * Compute an edge pick threshold in world units equivalent to ~8 screen pixels,
    * so edge selection scales correctly regardless of model size or zoom level.
+   * It is the reach of the plain lines (axis lines) and the base of the edge
+   * visibility tolerance; the fat model edges have their own, in pixels — see
+   * {@link fatLineThresholdFor}.
    */
   private computeEdgePickThreshold(): number {
     const camera = this.ctx.camera;

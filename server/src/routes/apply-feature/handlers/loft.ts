@@ -1,6 +1,6 @@
 // POST /apply-feature, the loft create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   LoftConnections,
   renderCreatedLoft,
@@ -29,7 +29,7 @@ const PROFILES_CROSS_FILE = 'the loft profiles come from features in different f
 // sketch and picked edges. Picks run synthesis ONE PROFILE AT A TIME: the
 // kernel groups picks by (producer, bucket), so a batched call would merge
 // same-bucket faces into one part and destroy profile order and arity.
-export async function handleLoft(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleLoft(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateLoft(req.body);
   if ('error' in request) {

@@ -7,7 +7,7 @@
 // alone; the routes on a fake server, then on a scene the real engine built.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from './fixtures/express.ts';
 import http from 'http';
 import { setupOC, render } from '../../lib/tests/setup.js';
 import { getSceneManager } from '../../lib/scene-manager.js';

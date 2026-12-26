@@ -3,6 +3,7 @@ import { HubAccountMenu } from './hub-account-menu';
 import { HubHandle } from './hub-handle';
 import { HubIcons } from './hub-icons';
 import type { HubTimers } from './hub-panel-state';
+import { HIT_AREA_FROM_20 } from '../density-styles';
 
 export type HubAccountDeps = {
   hub: HubClient;
@@ -417,7 +418,7 @@ export class HubAccount {
       const dismiss = document.createElement('button');
       dismiss.type = 'button';
       dismiss.dataset.ref = 'sign-in-dismiss';
-      dismiss.className = 'btn btn-ghost btn-square btn-xs h-5 w-5 min-h-0 text-base-content/50';
+      dismiss.className = `btn btn-ghost btn-square btn-xs h-5 w-5 min-h-0 ${HIT_AREA_FROM_20} text-base-content/50`;
       dismiss.title = 'Dismiss';
       dismiss.setAttribute('aria-label', 'Dismiss');
       dismiss.appendChild(HubIcons.span(HubIcons.CLOSE, '[&>svg]:size-3.5'));

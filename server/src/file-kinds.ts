@@ -328,6 +328,11 @@ export class FileKinds {
     };
   }
 
+  /** Whether a document of the kind opens a page the engine serves: every one but a workspace of the app's own. */
+  static opensPage(kind: Pick<FileKindEntry, 'role' | 'workspace'>): boolean {
+    return kind.role === 'document' && kind.workspace !== 'parameters';
+  }
+
   /** The kinds as plain data, for `GET /api/file-kinds`. */
   static info(): FileKindInfo[] {
     return FileKinds.entries.map(({ template, ...entry }) => ({

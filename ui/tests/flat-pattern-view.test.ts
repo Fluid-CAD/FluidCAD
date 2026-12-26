@@ -566,6 +566,9 @@ describe('FlatViewService', () => {
     // The scene starts at 48: the workspace covers 232 px of it, and 12 px of air.
     expect(host.sidePanelCover()).toBe(280 - 48 + 12);
     shown.remove();
+    // Docked beside the scene it covers none of it, and the air is not asked for either.
+    workspace(48, false);
+    expect(host.sidePanelCover()).toBe(0);
   });
 
   it('frames the model again when the pane opens or closes and when the splitter is let go, never on a render', async () => {

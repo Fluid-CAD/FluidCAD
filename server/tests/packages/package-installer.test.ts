@@ -11,6 +11,7 @@ import { PackagePinError, PackagePins } from '../../src/packages/package-pins.ts
 import { PackageRoots, type PackageTarget } from '../../src/packages/package-roots.ts';
 import { ProjectPackages } from '../../src/packages/project-packages.ts';
 import { TreeHash } from '../../src/packages/tree-hash.ts';
+import { UnfinishedPackage } from '../../src/packages/unfinished-package.ts';
 import { FeatureModules } from '../../src/feature-catalog/walk.ts';
 import { listCandidateFiles } from '../../src/part-catalog/walk.ts';
 import { ProjectFiles } from '../../src/files/project-files.ts';
@@ -298,6 +299,36 @@ describe('PackageInstaller.install', () => {
     expect(fs.readdirSync(own)).toEqual(['notes.txt']);
   });
 
+  describe('over the part of the package that a browser left, whose tab ended', () => {
+    const files = ArchiveFixture.defaultFiles();
+    const own = () => path.join(project, 'packages', '@acme', 'kit', '0.1.0');
+    const left = (extra: Record<string, string> = {}) => Object.entries({ 'standoff.feature.js': files['standoff.feature.js'], 'index.js': '', ...extra })
+      .forEach(([file, text]) => write(path.join(own(), file), text));
+
+    afterEach(() => { UnfinishedPackage.isExpected = false; });
+
+    it('puts the whole one', async () => {
+      UnfinishedPackage.isExpected = true;
+      left();
+      const { status, integrity } = await install({}, 'project');
+      expect(status).toBe('installed');
+      expect(await TreeHash.ofDirectory(own())).toBe(integrity);
+      expect(scratchEntries(path.join(project, 'packages'))).toEqual([]);
+    });
+
+    it('refuses to once anything there is not the package\'s, and on a disk always', async () => {
+      left();
+      await expectRefusal(install({}, 'project'), PackageInstallError, 'not-a-package-folder');
+      UnfinishedPackage.isExpected = true;
+      for (const [file, text] of [['notes.txt', 'mine'], ['deep/notes.txt', ''], ['standoff.feature.js', '// mine']]) {
+        left({ [file]: text });
+        await expectRefusal(install({}, 'project'), PackageInstallError, 'not-a-package-folder');
+        expect(fs.readFileSync(path.join(own(), file), 'utf8')).toBe(text);
+        fs.rmSync(own(), { recursive: true });
+      }
+    });
+  });
+
   it('refuses a token that is gone', async () => {
     const inspection = await inspect();
     await PackageInstaller.install(inspection.token, 'library', {});
@@ -453,6 +484,17 @@ describe('pins', () => {
     const { strandedPin } = ProjectPackages.remove('@acme/kit', '0.1.0', 'library', project);
     expect(strandedPin).toMatchObject({ name: '@acme/kit', version: '0.1.0', availability: 'missing' });
     expect(PackagePins.missing(project).map((p) => p.name)).toEqual(['@acme/kit']);
+  });
+
+  it('drops a package from the project: every version of its copy, and its pin', async () => {
+    for (const version of ['0.1.0', '0.2.0']) {
+      const inspection = await inspect({ version });
+      await ProjectPackages.installInspected({ token: inspection.token, target: 'project', project, upgrade: true });
+    }
+    expect(ProjectPackages.drop('@acme/kit', project)).toEqual({ removed: ['0.1.0', '0.2.0'], unpinned: true });
+    expect(fs.existsSync(path.join(project, 'packages'))).toBe(false);
+    expect(PackagePins.of(project)).toEqual({});
+    await expectRefusal((async () => ProjectPackages.drop('@acme/kit', project))(), PackageInstallError, 'not-installed');
   });
 
   it('pins a library package by name: the newest version, or the one asked for, copied in on request', async () => {

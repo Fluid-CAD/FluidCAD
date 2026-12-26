@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
-import { SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint } from '../sketch-tool';
+import {
+  SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint, ToolClick, ToolModifier, ToolPointer,
+} from '../sketch-tool';
 import { SceneContext } from '../../scene/scene-context';
 import { PlaneData, SceneObjectRender } from '../../types';
 import { SnapController } from '../../snapping/snap-controller';
@@ -55,12 +57,7 @@ export class RectTool extends SketchTool {
   private widthTyped = false;
   private heightTyped = false;
 
-  private boundMouseDown: (e: MouseEvent) => void;
-  private boundMouseUp: (e: MouseEvent) => void;
-  private boundMouseMove: (e: MouseEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
-  private downX = 0;
-  private downY = 0;
 
   constructor(
     ctx: SceneContext,
@@ -74,9 +71,6 @@ export class RectTool extends SketchTool {
     super(ctx, plane, snapController, insertGeometry, container, fetchVariables);
     this.expressionInput = new ExpressionInput(container);
     this.centered = centered;
-    this.boundMouseDown = this.handleMouseDown.bind(this);
-    this.boundMouseUp = this.handleMouseUp.bind(this);
-    this.boundMouseMove = this.handleMouseMove.bind(this);
     this.boundKeyDown = this.handleKeyDown.bind(this);
   }
 
@@ -86,16 +80,10 @@ export class RectTool extends SketchTool {
 
   protected onActivate(): void {
     this.addPreviewToScene();
-    this.canvas.addEventListener('mousedown', this.boundMouseDown);
-    this.canvas.addEventListener('mouseup', this.boundMouseUp);
-    this.canvas.addEventListener('mousemove', this.boundMouseMove);
     window.addEventListener('keydown', this.boundKeyDown);
   }
 
   protected onDeactivate(): void {
-    this.canvas.removeEventListener('mousedown', this.boundMouseDown);
-    this.canvas.removeEventListener('mouseup', this.boundMouseUp);
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
     window.removeEventListener('keydown', this.boundKeyDown);
     this.resetState();
     this.removePreviewFromScene();
@@ -141,18 +129,7 @@ export class RectTool extends SketchTool {
     this.expressionInput.hide();
   }
 
-  private handleMouseDown(e: MouseEvent): void {
-    this.downX = e.clientX;
-    this.downY = e.clientY;
-  }
-
-  private handleMouseUp(e: MouseEvent): void {
-    const dx = e.clientX - this.downX;
-    const dy = e.clientY - this.downY;
-    if (dx * dx + dy * dy > 64) {
-      return;
-    }
-
+  protected override onPointerClick(e: ToolClick): void {
     const raw = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (!raw) {
       return;
@@ -175,14 +152,44 @@ export class RectTool extends SketchTool {
     // The click's own snap is fresher than the last mousemove sample.
     this.lastSnap = e.ctrlKey || e.metaKey ? null : result;
 
-    if (this.expressionInput.isVisible) {
-      this.expressionInput.commitCurrentValue();
-    } else {
+    // A finger that pressed on one corner and lifted on the other has drawn
+    // the whole rectangle: both sizes are the stroke's, where a click sets
+    // the width and leaves the height to the next one. A stroke along one
+    // axis has no rectangle in it yet, and sets what a click would.
+    if (e.dragged && this.expressionPhase === 'width') {
+      const { width, height } = this.computeDimensions(point);
+      if (width !== 0 && height !== 0) {
+        this.widthTyped = false;
+        this.heightTyped = false;
+        this.commitFromGeometry(point);
+        return;
+      }
+    }
+
+    if (this.commitReadoutOnClick(this.expressionInput) === 'none') {
       this.commitFromGeometry(point);
     }
   }
 
-  private handleMouseMove(e: MouseEvent): void {
+  /** A finger that presses and slides draws the rectangle from the press to the lift. */
+  protected override dragStartsShape(): boolean {
+    return this.startPoint === null;
+  }
+
+  protected override cancelShape(): void {
+    this.resetState();
+    this.rebuildPreview();
+  }
+
+  protected override sizeReadout(): ExpressionInput {
+    return this.expressionInput;
+  }
+
+  protected override latchableModifiers(): readonly ToolModifier[] {
+    return ['ctrl'];
+  }
+
+  protected override onPointerHover(e: ToolPointer): void {
     this.lastClientX = e.clientX;
     this.lastClientY = e.clientY;
 
@@ -266,7 +273,7 @@ export class RectTool extends SketchTool {
     const mid: [number, number] = this.expressionPhase === 'width'
       ? [(c1[0] + c2[0]) / 2, c1[1]]
       : [c2[0], (c1[1] + c2[1]) / 2];
-    return sketchToClient(this.ctx, this.plane, mid);
+    return this.readoutAnchor(sketchToClient(this.ctx, this.plane, mid));
   }
 
   private updateDimensionInput(): void {

@@ -9,7 +9,7 @@
 // edit rides the apply-feature-edit round trip in that same order.
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import express from 'express';
+import express from './fixtures/express.ts';
 import http from 'http';
 import { mkdtempSync, mkdirSync, readdirSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'fs';
 import { tmpdir } from 'os';

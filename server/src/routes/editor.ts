@@ -1,6 +1,6 @@
-import fs from 'fs';
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import { normalizePath } from '../normalize-path.ts';
+import { statOf } from '../files/stat-of.ts';
 import type { FeatureEditDispatcher } from '../edit-dispatch.ts';
 
 export type DirtyFileEntry = {
@@ -71,7 +71,7 @@ export class DirtyBufferState {
 
   private readMtime(absPath: string): number {
     try {
-      return fs.statSync(absPath).mtimeMs;
+      return statOf(absPath).mtimeMs;
     } catch {
       return 0;
     }
@@ -79,7 +79,7 @@ export class DirtyBufferState {
 }
 
 export function createEditorRouter(state: DirtyBufferState, dispatcher: FeatureEditDispatcher): Router {
-  const router = Router();
+  const router = new Router();
 
   router.get('/editor/dirty-files', (_req, res) => {
     res.json(state.list());

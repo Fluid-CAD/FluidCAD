@@ -116,7 +116,11 @@ are Down and the flat is mirrored.
   options. Both spellings send the same request. `list_outputs` (MCP) and
   `GET /api/outputs` list the outputs with their formats and options.
 - CLI: `fluidcad export dxf --flat` (or `svg --flat`) writes every sheet metal
-  part, one file each, on its default face; `--layer
+  part, one file each, on its default face: `<model>-flat.dxf`, or
+  `<model>-<part>-flat.dxf` when there are several (with `-o`:
+  `<out>-<part>.dxf`). Parts whose names make the same file name (bodies of
+  one part, `Side panel` and `side-panel`) are numbered from the second on:
+  `<model>-<part>-2-flat.dxf`. `--layer
   bend-up=color:5,linetype:dashed` and `--bend-lines off` as above. `--flat`
   is `--output flat-pattern`, and `--bend-lines off` is `--option
   bendLines=off`; `fluidcad export --list-outputs` prints the outputs. The

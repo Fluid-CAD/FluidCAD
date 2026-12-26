@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import fs from 'fs';
 import path from 'path';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from '../fixtures/project-host.ts';
 import { collectEntryFiles } from '../../src/files/entry-files.ts';
 import { PackageAssetRoots } from '../../src/packages/package-asset-roots.ts';
 import type { SceneRenderedData } from '../../src/fluidcad-server/render-types.ts';
@@ -87,7 +87,7 @@ const KIT_EXPORTS = [
 ].join('\n');
 
 let project: PackageProject;
-let host: LocalSceneHost | null;
+let host: ProjectSceneHost | null;
 let server: FluidCadServer;
 let fonts: [FontFile, FontFile] | null = null;
 
@@ -126,7 +126,7 @@ async function start(target: 'library' | 'project', edit?: (dir: string) => void
     },
   });
   project.config({ [KIT]: { version: VERSION, integrity } });
-  host = new LocalSceneHost(undefined, { linkEngine: false });
+  host = projectHost({ linkEngine: false });
   server = new FluidCadServer(host);
   await server.init(project.root);
   return dir;
@@ -199,7 +199,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await host?.server.close();
+  await host?.close();
   project.dispose();
 });
 

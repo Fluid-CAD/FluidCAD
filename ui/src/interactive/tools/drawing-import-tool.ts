@@ -22,11 +22,16 @@ import { DrawingImportPreview } from './drawing-import-preview';
 import { DrawingImportEmission } from './drawing-import-emission';
 import { DrawingPlacements, type DrawingPlacement } from './drawing-import-placement';
 import { ReferenceImageFrame, type FrameHit, type FrameTolerances, type Point2 } from './reference-image-frame';
-import { HANDLE_PX, KNOB_PX, ReferenceImageHandles, STEM_PX } from './reference-image-handles';
+import { ReferenceImageHandles, STEM_PX, cornerReachPx, knobReachPx } from './reference-image-handles';
+import { ClaimedPress } from '../drag-move-handler/claimed-press';
+import { pointerKindOf, type PointerKind } from '../../input/pointer-kind';
 import type { SolvedEmissionRequest, SolvedEmitResult } from './solved-emission';
 
-/** A press that moves less than this is a click, not a drag. */
-const DRAG_THRESHOLD_PX = 3;
+/**
+ * A mouse's press that moves less than this is a click, not a drag. A
+ * finger's and a pen's take their tap slop (drag-move-handler/claimed-press.ts).
+ */
+const MOUSE_DRAG_THRESHOLD_PX = 3;
 /** Shift while rotating snaps to this step. */
 const ROTATE_SNAP_DEGREES = 15;
 
@@ -119,7 +124,7 @@ type Drag =
   | { kind: 'rotate' };
 
 /** A press on the drawing that may turn into a drag once the pointer moves. */
-type Pending = { hit: FrameHit; point: Point2; clientX: number; clientY: number };
+type Pending = { hit: FrameHit; point: Point2 };
 
 /** What the tool needs beyond a drawing tool's basics. The I/O is injectable so the flows run under test. */
 export type DrawingImportToolDeps = {
@@ -163,6 +168,8 @@ export class DrawingImportTool extends SketchTool {
   readonly icon = ICON_FILE_IMPORT;
   /** The dialog takes the sketch dialog's dock while the tool is up. */
   override readonly docksDialog = true;
+  /** The handles are dragged, not clicked: the tool listens to the canvas itself. */
+  protected override readonly pointerMode = 'none' as const;
 
   private readonly source: DrawingImportSource;
   private readonly panel: DrawingImportPanel;
@@ -193,6 +200,12 @@ export class DrawingImportTool extends SketchTool {
   private userScale = 1;
   private pending: Pending | null = null;
   private drag: Drag | null = null;
+  /** The press in hand, from the pointerdown that took the drawing or a
+   * handle until its pointer is gone or the gesture is folded. */
+  private press: ClaimedPress | null = null;
+  /** The placement and the scale as the drag in flight found them: what a
+   * pointer taken away mid-drag puts back. */
+  private beforeDrag: { placement: DrawingPlacement | null; userScale: number } | null = null;
   private hover: FrameHit | null = null;
   private busy = false;
   private unsubscribeCamera: (() => void) | null = null;
@@ -241,6 +254,10 @@ export class DrawingImportTool extends SketchTool {
   protected onActivate(): void {
     this.ctx.scene.add(this.preview.group);
     this.ctx.scene.add(this.handles.group);
+    // Capture phase, so a press on the drawing is claimed before
+    // camera-controls can begin a drag of its own with it. A claimed press
+    // is heard out by its own session, for its pointer alone; the two window
+    // listeners are for the pointers nothing has claimed — the hover.
     this.canvas.addEventListener('pointerdown', this.boundPointerDown, { capture: true });
     window.addEventListener('pointermove', this.boundPointerMove);
     window.addEventListener('pointerup', this.boundPointerUp, { capture: true });
@@ -525,6 +542,12 @@ export class DrawingImportTool extends SketchTool {
   // -------------------------------------------------------------- pointer
 
   private handlePointerDown(e: PointerEvent): void {
+    // Not a press to grab with: one handed on to the camera, a pointer
+    // beside a press already in hand (settled there), or the second finger
+    // of a pinch.
+    if (ClaimedPress.isSpokenFor(e, this.canvas)) {
+      return;
+    }
     if (e.button !== 0 || !this.placement) {
       return;
     }
@@ -532,41 +555,41 @@ export class DrawingImportTool extends SketchTool {
     if (!point) {
       return;
     }
-    const hit = this.frame()?.hitTest(point, this.tolerances()) ?? null;
+    // The reach of the pointer that pressed: a fingertip covers a handle.
+    const hit = this.frame()?.hitTest(point, this.tolerances(pointerKindOf(e))) ?? null;
     if (!hit) {
       return;
     }
-    this.pending = { hit, point, clientX: e.clientX, clientY: e.clientY };
-    this.ctx.cameraControls.enabled = false;
-    e.stopPropagation();
+    this.pending = { hit, point };
+    // The claim keeps the press from the camera: nothing turns under a
+    // drawing that is about to move.
+    this.press = ClaimedPress.claim(e, this.canvas, {
+      mouseDragPx: MOUSE_DRAG_THRESHOLD_PX,
+      onDragStart: () => this.beginDrag(),
+      onMove: (move) => this.moveDrag(move),
+      onRelease: (up) => this.releasePress(up),
+      onTakenAway: () => this.revertDrag(),
+    });
     e.preventDefault();
   }
 
-  private handlePointerMove(e: PointerEvent): void {
-    if (this.pending && !this.drag) {
-      const dx = e.clientX - this.pending.clientX;
-      const dy = e.clientY - this.pending.clientY;
-      if (dx * dx + dy * dy < DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX) {
-        return;
-      }
+  /** The press left its slop: the gesture is a drag from here on. */
+  private beginDrag(): void {
+    if (this.pending) {
       this.startDrag(this.pending);
       this.pending = null;
     }
-    const point = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
-    if (!point) {
-      return;
-    }
-    if (this.drag) {
-      this.applyDrag(point, e.shiftKey);
-      return;
-    }
-    this.setHover(this.frame()?.hitTest(point, this.tolerances()) ?? null);
   }
 
-  private handlePointerUp(e: PointerEvent): void {
-    if (e.button !== 0) {
-      return;
+  private moveDrag(e: PointerEvent): void {
+    const point = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
+    if (point && this.drag) {
+      this.applyDrag(point, e.shiftKey);
     }
+  }
+
+  /** The pointer of the press in hand lifted: the drawing stays where the drag left it. */
+  private releasePress(e: PointerEvent): void {
     const scaled = this.drag?.kind === 'corner';
     if (this.drag) {
       e.stopPropagation();
@@ -577,11 +600,75 @@ export class DrawingImportTool extends SketchTool {
       // A corner drag changed the scale: what the import writes may have changed with it.
       this.refreshSummary();
     }
-    // The drawing moved under a still pointer: re-read what is under it now.
+    this.rehover(e);
+  }
+
+  /**
+   * The pointer was taken away mid-gesture — cancelled by the browser, its
+   * capture lost, a second finger making the gesture the camera's. Nothing
+   * was dropped: the drawing goes back where the drag found it, at the
+   * scale it had.
+   */
+  private revertDrag(): void {
+    const before = this.drag ? this.beforeDrag : null;
+    this.endDrag();
+    if (!before) {
+      return;
+    }
+    const rescaled = this.userScale !== before.userScale;
+    this.placement = before.placement;
+    this.userScale = before.userScale;
+    this.refresh();
+    if (rescaled) {
+      // A corner drag had changed the scale, and with it what the import writes.
+      this.panel.setScale(this.userScale);
+      this.refreshSummary();
+    }
+  }
+
+  /** Hover: the moves of a pointer nothing has claimed. */
+  private handlePointerMove(e: PointerEvent): void {
+    // A press in hand is its session's, for its pointer alone: nothing
+    // hovers under it, and no other pointer's move is part of the drag.
+    if (this.press) {
+      return;
+    }
+    const point = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
+    if (!point) {
+      return;
+    }
+    this.setHover(this.hitUnder(e, point));
+  }
+
+  /** The release of a pointer nothing has claimed. */
+  private handlePointerUp(e: PointerEvent): void {
+    // A press in hand ends in its own session (releasePress), on its own
+    // pointer's lift and no other's.
+    if (e.button !== 0 || this.press) {
+      return;
+    }
+    this.endDrag();
+    this.rehover(e);
+  }
+
+  /** The drawing moved under a still pointer: re-read what is under it now. */
+  private rehover(e: PointerEvent): void {
     const point = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (point) {
-      this.setHover(this.frame()?.hitTest(point, this.tolerances()) ?? null);
+      this.setHover(this.hitUnder(e, point));
     }
+  }
+
+  /**
+   * What the hover lights under `e`'s pointer at `point`: nothing under a
+   * finger, which is nowhere once it lifts and would leave the handle lit.
+   */
+  private hitUnder(e: PointerEvent, point: Point2): FrameHit | null {
+    const kind = pointerKindOf(e);
+    if (kind === 'touch') {
+      return null;
+    }
+    return this.frame()?.hitTest(point, this.tolerances(kind)) ?? null;
   }
 
   private setHover(hit: FrameHit | null): void {
@@ -595,6 +682,7 @@ export class DrawingImportTool extends SketchTool {
   }
 
   private startDrag(pending: Pending): void {
+    this.beforeDrag = { placement: this.placement, userScale: this.userScale };
     switch (pending.hit.part) {
       case 'body':
         this.drag = { kind: 'move', grab: pending.point };
@@ -634,11 +722,13 @@ export class DrawingImportTool extends SketchTool {
   }
 
   private endDrag(): void {
-    if (this.drag || this.pending) {
-      this.ctx.cameraControls.enabled = true;
-    }
+    // Escape and a tool put away end the gesture with the pointer still
+    // down: its capture and its listeners go with it.
+    this.press?.release();
+    this.press = null;
     this.drag = null;
     this.pending = null;
+    this.beforeDrag = null;
     this.canvas.style.cursor = ReferenceImageFrame.cursorFor(this.hover, this.placement?.angle ?? 0);
   }
 
@@ -648,11 +738,11 @@ export class DrawingImportTool extends SketchTool {
     return this.placement && this.bounds ? DrawingPlacements.frame(this.placement, this.bounds) : null;
   }
 
-  /** Handle reaches in sketch units for the current zoom. */
-  private tolerances(): FrameTolerances {
+  /** Handle reaches in sketch units for the current zoom, under `kind` of pointer (the one in use when omitted). */
+  private tolerances(kind?: PointerKind): FrameTolerances {
     return {
-      corner: pixelToSketchThreshold(this.ctx, HANDLE_PX),
-      rotate: pixelToSketchThreshold(this.ctx, KNOB_PX),
+      corner: pixelToSketchThreshold(this.ctx, cornerReachPx(kind)),
+      rotate: pixelToSketchThreshold(this.ctx, knobReachPx(kind)),
       stem: this.stem(),
     };
   }

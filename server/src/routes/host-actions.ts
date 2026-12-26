@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { HostSend } from '../host-registry.ts';
 
 /**
@@ -25,7 +25,7 @@ export type HostActionsDeps = {
 };
 
 export function createHostActionsRouter(deps: HostActionsDeps): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/host/open-external', (req, res) => {
     const url = HostActions.httpUrl(req.body?.url);

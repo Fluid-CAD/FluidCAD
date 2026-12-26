@@ -1,6 +1,6 @@
 // POST /apply-feature, the helix create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   extractNumericParams,
   makeProducerNamer,
@@ -21,7 +21,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // picked edge synthesized into `axis(<selector>)`) or on a
 // cylindrical/conical face (its selector on its own). It consumes no
 // sketch, so there is no profile producer.
-export async function handleHelix(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleHelix(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateHelix(req.body);
   if ('error' in request) {

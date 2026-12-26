@@ -8,6 +8,11 @@
 // across all touched statements through /api/update-sketch-positions — one
 // undo step; a refusal resets the preview to the payload state, because a
 // refused write-back means the source did NOT change.
+//
+// The press belongs to the pointer that made it (claimed-press.ts): no other
+// pointer moves or drops the drag, and only a lift commits it. A pointer the
+// browser cancels, a capture lost, a second finger landing — each puts the
+// preview back on the payload, as Escape does, and writes nothing.
 
 import { SceneContext } from '../../scene/scene-context';
 import { PlaneData, SceneObjectRender } from '../../types';
@@ -25,18 +30,20 @@ import {
 import type { SolvedDragMode, SolvedDragTarget, SolvedHit } from '../../sketch-solver-client';
 import type { SolveOutcome } from '../../../../lib/sketch-solver/types.js';
 import type { SketchMesh } from '../../meshes/containers/sketch-mesh';
-import { DRAG_THRESHOLD_PX } from './types';
+import { pointerKindOf, scaledPickRadiusPx } from '../../input/pointer-kind';
+import { ClaimedPress } from './claimed-press';
+import { MOUSE_DRAG_THRESHOLD_PX } from './types';
 
 // Equal thresholds: a grab that can see both must take the vertex — a
 // line's endpoint is on the line, so the body is always in range there too.
+// Stated for the mouse; a pen and a finger reach further, by the scale of
+// their kind (input/pointer-kind.ts), and stay equal to each other.
 const VERTEX_GRAB_PX = 12;
 const EDGE_GRAB_PX = 12;
 
 type PendingSolvedHit = {
   hit: SolvedHit;
   point2d: [number, number];
-  clientX: number;
-  clientY: number;
 };
 
 export class SolvedDragHandler {
@@ -50,6 +57,9 @@ export class SolvedDragHandler {
   private live: LiveSolvedSystem | null = null;
 
   private _isResizing = false;
+  /** The press in hand, from the pointerdown that grabbed something until
+   * its pointer is gone or the gesture is called off. */
+  private press: ClaimedPress | null = null;
   private pendingHit: PendingSolvedHit | null = null;
   private targets: SolvedDragTarget[] = [];
   /** Vertex grabs chase the cursor; body grabs translate by its delta.
@@ -67,8 +77,6 @@ export class SolvedDragHandler {
   private committing = false;
 
   private boundCanvasPointerDown: (e: PointerEvent) => void;
-  private boundPointerMove: (e: PointerEvent) => void;
-  private boundPointerUp: (e: PointerEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
 
   constructor(
@@ -85,8 +93,6 @@ export class SolvedDragHandler {
     this.snapController = snapController;
     this.canvas = ctx.renderer.domElement;
     this.boundCanvasPointerDown = this.handleCanvasPointerDown.bind(this);
-    this.boundPointerMove = this.handlePointerMove.bind(this);
-    this.boundPointerUp = this.handlePointerUp.bind(this);
     this.boundKeyDown = this.handleKeyDown.bind(this);
   }
 
@@ -95,22 +101,22 @@ export class SolvedDragHandler {
   }
 
   activate(): void {
+    // Capture phase, so the press is claimed before camera-controls can
+    // begin a drag of its own with it. The rest of a claimed gesture — its
+    // moves, its release, its cancel — is heard by the press's own session,
+    // for its pointer alone.
     this.canvas.addEventListener('pointerdown', this.boundCanvasPointerDown, { capture: true });
-    window.addEventListener('pointermove', this.boundPointerMove);
-    window.addEventListener('pointerup', this.boundPointerUp, { capture: true });
     window.addEventListener('keydown', this.boundKeyDown);
   }
 
   deactivate(): void {
     this.canvas.removeEventListener('pointerdown', this.boundCanvasPointerDown, { capture: true });
-    window.removeEventListener('pointermove', this.boundPointerMove);
-    window.removeEventListener('pointerup', this.boundPointerUp, { capture: true });
     window.removeEventListener('keydown', this.boundKeyDown);
     if (this._isResizing) {
       this.resetPreview();
       this.endDrag();
     }
-    this.pendingHit = null;
+    this.dropPress();
   }
 
   updatePlane(plane: PlaneData): void {
@@ -142,6 +148,12 @@ export class SolvedDragHandler {
   }
 
   private handleCanvasPointerDown(e: PointerEvent): void {
+    // Not a press to grab with: one handed on to the camera, a pointer
+    // beside a press already in hand (settled there), or the second finger
+    // of a pinch — which must not drag the line it happens to land on.
+    if (ClaimedPress.isSpokenFor(e, this.canvas)) {
+      return;
+    }
     if (e.button !== 0 || this._isResizing || !this.model || !this.live) {
       return;
     }
@@ -152,18 +164,45 @@ export class SolvedDragHandler {
     if (!point2d) {
       return;
     }
+    // The reach of the pointer that pressed: a fingertip covers its target.
+    const kind = pointerKindOf(e);
     const hit = solvedHitTest(
       this.model,
       point2d,
-      pixelToSketchThreshold(this.ctx, VERTEX_GRAB_PX),
-      pixelToSketchThreshold(this.ctx, EDGE_GRAB_PX),
+      pixelToSketchThreshold(this.ctx, scaledPickRadiusPx(VERTEX_GRAB_PX, kind)),
+      pixelToSketchThreshold(this.ctx, scaledPickRadiusPx(EDGE_GRAB_PX, kind)),
     );
     if (!hit || this.isFixedEntity(hit.entityId)) {
       return;
     }
-    this.pendingHit = { hit, point2d, clientX: e.clientX, clientY: e.clientY };
-    this.ctx.cameraControls.enabled = false;
-    e.stopPropagation();
+    this.pendingHit = { hit, point2d };
+    // The press is ours until it proves to be a click, and the claim keeps
+    // it from the camera: nothing orbits under geometry that is about to
+    // move. No preventDefault: the hover handler reads the click from the
+    // pointer's own release now, but cancelling the press would also cancel
+    // what a press does by default — it takes the focus off a field that is
+    // being typed in.
+    this.press = ClaimedPress.claim(e, this.canvas, {
+      mouseDragPx: MOUSE_DRAG_THRESHOLD_PX,
+      onDragStart: () => this.beginDrag(),
+      onMove: (move) => this.moveDrag(move),
+      onRelease: (up) => this.releasePress(up),
+      onTakenAway: () => this.abandonPress(),
+    });
+  }
+
+  /** The press left its slop: the gesture is a drag from here on. */
+  private beginDrag(): void {
+    const pending = this.pendingHit;
+    this.pendingHit = null;
+    if (pending) {
+      this.startDrag(pending);
+    }
+    if (!this._isResizing) {
+      // Nothing to move after all (the model went away under the press):
+      // the press is let go, and what is left of the gesture is nobody's.
+      this.dropPress();
+    }
   }
 
   private isFixedEntity(entityId: number): boolean {
@@ -214,23 +253,11 @@ export class SolvedDragHandler {
 
     this._isResizing = true;
     this.grabStart = pending.point2d;
-    this.ctx.cameraControls.enabled = false;
     this.canvas.style.cursor = 'crosshair';
     this.snapController.setExcludedVertices(this.targets.map(t => t.origin));
   }
 
-  private handlePointerMove(e: PointerEvent): void {
-    if (this.pendingHit && !this._isResizing) {
-      const dx = e.clientX - this.pendingHit.clientX;
-      const dy = e.clientY - this.pendingHit.clientY;
-      if (dx * dx + dy * dy >= DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX) {
-        const pending = this.pendingHit;
-        this.pendingHit = null;
-        this.startDrag(pending);
-      } else {
-        return;
-      }
-    }
+  private moveDrag(e: PointerEvent): void {
     if (!this._isResizing || !this.live || !this.grabStart) {
       return;
     }
@@ -247,20 +274,39 @@ export class SolvedDragHandler {
     this.ctx.requestRender();
   }
 
-  private handlePointerUp(e: PointerEvent): void {
-    if (e.button !== 0) {
+  /** The pointer lifted: a drop to write back, or a click after all. */
+  private releasePress(e: PointerEvent): void {
+    this.press = null;
+    this.pendingHit = null;
+    if (!this._isResizing) {
+      // A click — the hover handler makes the pick from the same release.
       return;
     }
+    this.commitDrag();
+    e.stopPropagation();
+    e.preventDefault();
+  }
+
+  /**
+   * The pointer was taken away — cancelled by the browser, its capture
+   * lost, a second finger making the gesture the camera's. Nothing was
+   * dropped: the preview goes back on the payload, as on Escape, and the
+   * source is not touched.
+   */
+  private abandonPress(): void {
+    this.press = null;
+    this.pendingHit = null;
     if (this._isResizing) {
-      this.commitDrag();
-      e.stopPropagation();
-      e.preventDefault();
-      return;
+      this.resetPreview();
+      this.endDrag();
     }
-    if (this.pendingHit) {
-      this.pendingHit = null;
-      this.ctx.cameraControls.enabled = true;
-    }
+  }
+
+  /** Let go of a press that is not (or no longer) a drag. */
+  private dropPress(): void {
+    this.press?.release();
+    this.press = null;
+    this.pendingHit = null;
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
@@ -317,10 +363,11 @@ export class SolvedDragHandler {
 
   private endDrag(): void {
     this._isResizing = false;
-    this.pendingHit = null;
+    // Escape and a tool put away end the drag with the pointer still down:
+    // its capture and its listeners go with it.
+    this.dropPress();
     this.targets = [];
     this.grabStart = null;
-    this.ctx.cameraControls.enabled = true;
     this.canvas.style.cursor = 'default';
     this.snapController.setExcludedVertices([]);
   }

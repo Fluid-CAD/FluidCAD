@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import { setupOC, render } from '../../../lib/tests/setup.ts';
 import { surface, TopologySheets } from '../../../lib/tests/helpers/topology-surfaces.ts';
@@ -9,6 +9,7 @@ import extrude from '../../../lib/core/extrude.ts';
 import { testRect } from '../../../lib/tests/helpers/profiles.ts';
 import type { SceneObject } from '../../../lib/common/scene-object.ts';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
 import { createApplyFeatureRouter } from '../../src/routes/apply-feature/index.ts';
 
 const FIXTURE_FILE = '/tmp/fluidcad-selection-loop.fluid.js';
@@ -35,7 +36,7 @@ describe('loop selection routes', () => {
   setupOC();
 
   beforeAll(async () => {
-    fluidCadServer = new FluidCadServer();
+    fluidCadServer = new FluidCadServer(new LocalSceneHost());
     fluidCadServer.setSceneManager(getSceneManager() as any);
 
     const app = express();

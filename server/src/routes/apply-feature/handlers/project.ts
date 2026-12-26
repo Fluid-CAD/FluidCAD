@@ -1,6 +1,6 @@
 // POST /apply-feature, the project create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   extractNumericParams,
   makeProducerNamer,
@@ -20,7 +20,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // (synthesized like a fillet's), but the statement lands inside the body
 // of the sketch named by `sketch` — `project()` reads the sketch it is
 // called from. The transform binds the producers where they already live.
-export async function handleProject(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleProject(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, foreignPicks, dispatchCrossFileCreates, foreignBody, preview, selectorOverride } = ctx;
   // The sources: 3D picks (synthesized like a fillet's) and/or previous
   // sketches referenced whole (`project(s1)`, bound like an extrude's

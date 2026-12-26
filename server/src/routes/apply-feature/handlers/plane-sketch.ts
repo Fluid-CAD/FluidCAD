@@ -1,6 +1,6 @@
 // POST /apply-feature, pick-less sketch: a sketch on an origin plane or an existing plane statement.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import type { ApplyFeatureEditSpec } from '../../../apply-feature-edit/index.ts';
 import { validateSketchLoc } from '../locations.ts';
 import { allocateProducerVars } from '../synthesis.ts';
@@ -12,7 +12,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // origin target ('xy'/'xz'/'yz'), `planeRef` an existing plane statement by
 // call site (bound to a variable — `sketch(p, () => {})`), absent defaults
 // to xy.
-export async function handlePlaneSketch(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handlePlaneSketch(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, activePartFor } = ctx;
   const plane = req.body?.plane;
   if (plane !== undefined && plane !== 'xy' && plane !== 'xz' && plane !== 'yz') {

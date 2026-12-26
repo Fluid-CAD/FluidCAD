@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { UNIQUE_TYPE_ICONS, resolveIconName, DEFAULT_ICON_SRC } from '../src/ui/object-icons';
+import { UNIQUE_TYPE_ICONS, resolveIconName, DEFAULT_ICON_SRC, ICON_IMG_FALLBACK } from '../src/ui/object-icons';
+import { SiteHeaders } from '../../web/site-headers';
 
 const iconPath = (name: string) =>
   fileURLToPath(new URL(`../public/icons/${name}.png`, import.meta.url));
@@ -109,5 +110,9 @@ describe('icon artwork', () => {
 
   it('has the default icon on disk, since it backstops every missing PNG', () => {
     expect(existsSync(fileURLToPath(new URL(`../public/${DEFAULT_ICON_SRC}`, import.meta.url)))).toBe(true);
+  });
+
+  it('is swapped in by the one script in markup the policy of a site with no server allows', () => {
+    expect(ICON_IMG_FALLBACK).toBe(`onerror="${SiteHeaders.ICON_FALLBACK}"`);
   });
 });

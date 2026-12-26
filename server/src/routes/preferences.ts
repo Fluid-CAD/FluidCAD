@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import {
   EDITOR_FONT_SIZE_RANGE,
   GRID_MAJOR_EVERY_RANGE,
@@ -6,9 +6,11 @@ import {
   MAX_WORKERS_RANGE,
   MEASURE_LENGTH_UNITS,
   PACKAGE_INSTALL_TARGETS,
+  PEN_MODES,
   PICK_RADIUS_PX_RANGE,
   SNAP_RADIUS_PX_RANGE,
   TIMELINE_SKETCH_CHILDREN,
+  UI_DENSITIES,
   loadPreferences,
   mergeAgentPreferences,
   parseAgentProviders,
@@ -20,7 +22,7 @@ import {
   serializePreferenceWrite,
   type Preferences,
 } from '../preferences.ts';
-import { AgentCredentials } from '../agent-credentials.ts';
+import type { AgentCredentials } from '../agent-credentials.ts';
 import { parseProjectMaterials } from '../project-config.ts';
 import { LibraryMove } from '../packages/library-move.ts';
 import { PackageRoots } from '../packages/package-roots.ts';
@@ -47,10 +49,10 @@ function customProviderIds(prefs: Preferences): string[] {
  * `after` does not (§20.3: deleting an entry deletes its key). Nothing is
  * read or written when no entry went.
  */
-function forgetRemovedProviderKeys(credentials: AgentCredentials, before: string[], after: string[]): void {
+function forgetRemovedProviderKeys(credentials: PreferencesRouterOptions['agentCredentials'], before: string[], after: string[]): void {
   for (const id of before.filter((id) => !after.includes(id))) {
     try {
-      credentials.delete(id);
+      credentials?.delete(id);
     } catch (err: any) {
       console.error(`[preferences] could not delete the stored key of provider ${id}: ${err?.message ?? err}`);
     }
@@ -58,8 +60,8 @@ function forgetRemovedProviderKeys(credentials: AgentCredentials, before: string
 }
 
 export type PreferencesRouterOptions = {
-  /** The agent's key store (tests pass their own). */
-  agentCredentials?: AgentCredentials;
+  /** Where the agent's API keys are kept, to forget one with its provider; null where none are. */
+  agentCredentials: Pick<AgentCredentials, 'delete'> | null;
 };
 
 /**
@@ -67,9 +69,9 @@ export type PreferencesRouterOptions = {
  * reset, so the settings the engine itself acts on (the kernel's worker
  * count) apply without waiting for a restart.
  */
-export function createPreferencesRouter(onSaved: (prefs: Preferences) => void = () => {}, options: PreferencesRouterOptions = {}): Router {
-  const router = Router();
-  const credentials = options.agentCredentials ?? new AgentCredentials();
+export function createPreferencesRouter(onSaved: (prefs: Preferences) => void, options: PreferencesRouterOptions): Router {
+  const router = new Router();
+  const credentials = options.agentCredentials;
   // Writes are read-modify-write on one file, so two POSTs in flight at once
   // (the grid chip persists a pitch and the lock back to back) would each
   // load the pre-edit file and the later `writeFile` could land mid-way
@@ -116,6 +118,12 @@ export function createPreferencesRouter(onSaved: (prefs: Preferences) => void = 
         providersBefore = customProviderIds(current);
         if (body.theme && typeof body.theme === 'string') {
           current.theme = body.theme;
+        }
+        if (UI_DENSITIES.includes(body.uiDensity)) {
+          current.uiDensity = body.uiDensity;
+        }
+        if (PEN_MODES.includes(body.penMode)) {
+          current.penMode = body.penMode;
         }
         if (typeof body.showGrid === 'boolean') {
           current.showGrid = body.showGrid;

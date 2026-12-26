@@ -1,6 +1,6 @@
 // POST /apply-feature, custom features: a create, and the in-place edit of a statement — both through the feature's call shape.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   CustomFeatureImport,
   CustomFeaturePoints,
@@ -59,7 +59,7 @@ type ResolvedPicks = {
  * and the statement written through the feature's call shape — at the end
  * of the scope its picks pin, or in the active part when nothing pins it.
  */
-export async function handleCustomFeature(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleCustomFeature(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables } = ctx;
   const request = validateCustomRequest(req.body, false);
   if ('error' in request) {
@@ -159,7 +159,7 @@ export async function handleCustomFeature(ctx: ApplyFeatureRequestContext, req: 
  * statement's own text, picked elements may be kept by position — and its
  * re-picks synthesized against the world before it.
  */
-export async function handleCustomFeatureEdit(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleCustomFeatureEdit(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables } = ctx;
   const request = validateCustomRequest(req.body, true);
   if ('error' in request) {

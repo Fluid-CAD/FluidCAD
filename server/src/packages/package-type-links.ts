@@ -1,5 +1,5 @@
-import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { normalizePath } from '../normalize-path.ts';
 
 /**
@@ -57,7 +57,7 @@ export class PackageTypeLinks {
   /** Whether `dir` is a shim the server keeps (it holds the {@link MARKER}). */
   static isShim(dir: string): boolean {
     try {
-      return fs.statSync(path.join(dir, PackageTypeLinks.MARKER)).isFile();
+      return platform.files.stat(path.join(dir, PackageTypeLinks.MARKER))?.kind === 'file';
     } catch {
       return false;
     }
@@ -77,7 +77,7 @@ export class PackageTypeLinks {
       return null;
     }
     try {
-      const target = normalizePath(fs.realpathSync(`${match[1]}/${PackageTypeLinks.LINK}`));
+      const target = normalizePath(platform.files.canonical(`${match[1]}/${PackageTypeLinks.LINK}`));
       return `${target}${match[2] ?? ''}`;
     } catch {
       return null;

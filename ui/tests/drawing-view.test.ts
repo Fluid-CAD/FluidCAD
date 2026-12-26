@@ -48,7 +48,16 @@ function mount(width = 600, height = 400) {
     svg.dispatchEvent(event);
     return event;
   };
-  return { host, legend, area, view, svg, onHover, scales, content, box, pointer, wheel };
+  /** A finger's event: pointer 1 is the first to land, and so the primary one. */
+  const finger = (type: string, pointerId: number, clientX: number, clientY: number) => {
+    svg.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, cancelable: true, pointerType: 'touch', pointerId, clientX, clientY,
+      button: type === 'pointermove' ? -1 : 0,
+      buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
+      isPrimary: pointerId === 1,
+    }));
+  };
+  return { host, legend, area, view, svg, onHover, scales, content, box, pointer, wheel, finger };
 }
 
 function expectBox(actual: DrawingBox, expected: DrawingBox): void {
@@ -314,5 +323,204 @@ describe('DrawingView', () => {
     pointer('pointermove', 121, 110, sheet);
     expect(onHover).toHaveBeenCalledTimes(1);
     expect(onHover).toHaveBeenLastCalledWith({ kind: 'sheet', id: 3 });
+  });
+  // -- Two fingers -----------------------------------------------------------
+  // The svg has `touch-action: none`, so the browser pinches nothing itself:
+  // without these a finger could pan the drawing and never zoom it.
+
+  it('one finger pans as the mouse does', () => {
+    const { view, content, box, finger } = mount();
+    view.setContent(content());
+    const fitted = box();
+    const unitsPerPixel = fitted.width / 600;
+    finger('pointerdown', 1, 300, 200);
+    finger('pointermove', 1, 330, 180);
+    expectBox(box(), { ...fitted, x: fitted.x - 30 * unitsPerPixel, y: fitted.y + 20 * unitsPerPixel });
+    finger('pointerup', 1, 330, 180);
+    finger('pointermove', 1, 100, 100);
+    expectBox(box(), { ...fitted, x: fitted.x - 30 * unitsPerPixel, y: fitted.y + 20 * unitsPerPixel });
+  });
+
+  it('two fingers spreading zoom in about the point between them, which stays put', () => {
+    const { view, svg, host, content, box, finger } = mount();
+    const capture = vi.fn();
+    svg.setPointerCapture = capture;
+    svg.releasePointerCapture = vi.fn();
+    view.setContent(content());
+    const before = box();
+    const unitsPerPixel = before.width / 600;
+    // Fingers at (110, 120) and (210, 120): between them (160, 120), which
+    // is 150 pixels right and 100 down of the host's corner at (10, 20).
+    const at = { x: before.x + 150 * unitsPerPixel, y: before.y + 100 * unitsPerPixel };
+
+    finger('pointerdown', 1, 110, 120);
+    finger('pointerdown', 2, 210, 120);
+    expect(capture).toHaveBeenCalledWith(1);
+    expect(capture).toHaveBeenCalledWith(2);
+    // Landing changes nothing.
+    expectBox(box(), before);
+
+    // Twice as far apart, about the same midpoint: twice the size on screen.
+    finger('pointermove', 1, 60, 120);
+    finger('pointermove', 2, 260, 120);
+    const after = box();
+    expect(after.width).toBeCloseTo(before.width / 2, 9);
+    expect(after.height).toBeCloseTo(before.height / 2, 9);
+    const scale = after.width / 600;
+    expect(after.x + 150 * scale).toBeCloseTo(at.x, 9);
+    expect(after.y + 100 * scale).toBeCloseTo(at.y, 9);
+    expect(host.classList.contains('cursor-grabbing')).toBe(true);
+
+    // Back together: back where it was.
+    finger('pointermove', 1, 110, 120);
+    finger('pointermove', 2, 210, 120);
+    expectBox(box(), before);
+  });
+
+  it('two fingers moving together pan by their distance, and zoom nothing', () => {
+    const { view, content, box, finger } = mount();
+    view.setContent(content());
+    const before = box();
+    const unitsPerPixel = before.width / 600;
+    finger('pointerdown', 1, 110, 120);
+    finger('pointerdown', 2, 210, 120);
+    finger('pointermove', 1, 150, 90);
+    finger('pointermove', 2, 250, 90);
+    expectBox(box(), { ...before, x: before.x - 40 * unitsPerPixel, y: before.y + 30 * unitsPerPixel });
+  });
+
+  it('a pinch that also moves keeps the drawing\'s point between the fingers', () => {
+    const { view, content, box, finger } = mount();
+    view.setContent(content());
+    const before = box();
+    const unitsPerPixel = before.width / 600;
+    const at = { x: before.x + 150 * unitsPerPixel, y: before.y + 100 * unitsPerPixel };
+    finger('pointerdown', 1, 110, 120);
+    finger('pointerdown', 2, 210, 120);
+    // Half as far apart, the midpoint moved to (260, 220): 250 right and 200 down of the corner.
+    finger('pointermove', 1, 235, 220);
+    finger('pointermove', 2, 285, 220);
+    const after = box();
+    expect(after.width).toBeCloseTo(before.width * 2, 9);
+    const scale = after.width / 600;
+    expect(after.x + 250 * scale).toBeCloseTo(at.x, 9);
+    expect(after.y + 200 * scale).toBeCloseTo(at.y, 9);
+  });
+
+  it('a pinch starts from where a one-finger pan left the drawing', () => {
+    const { view, content, box, finger } = mount();
+    view.setContent(content());
+    const fitted = box();
+    const unitsPerPixel = fitted.width / 600;
+    finger('pointerdown', 1, 300, 200);
+    finger('pointermove', 1, 340, 200);
+    const panned = box();
+    expectBox(panned, { ...fitted, x: fitted.x - 40 * unitsPerPixel });
+    finger('pointerdown', 2, 440, 200);
+    expectBox(box(), panned);
+    // The first finger's moves pinch now; they pan no more by themselves.
+    finger('pointermove', 1, 340, 230);
+    finger('pointermove', 2, 440, 230);
+    expectBox(box(), { ...panned, y: panned.y - 30 * unitsPerPixel });
+  });
+
+  it('when one finger of a pinch lifts, the other goes on panning from where it is', () => {
+    const { view, svg, host, content, box, finger } = mount();
+    const release = vi.fn();
+    svg.setPointerCapture = vi.fn();
+    svg.releasePointerCapture = release;
+    view.setContent(content());
+    finger('pointerdown', 1, 110, 120);
+    finger('pointerdown', 2, 210, 120);
+    finger('pointermove', 1, 60, 120);
+    finger('pointermove', 2, 260, 120);
+    const pinched = box();
+    const scale = pinched.width / 600;
+
+    finger('pointerup', 2, 260, 120);
+    expect(release).toHaveBeenCalledWith(2);
+    // Nothing jumps as the finger lifts.
+    expectBox(box(), pinched);
+    expect(host.classList.contains('cursor-grabbing')).toBe(true);
+
+    finger('pointermove', 1, 80, 150);
+    expectBox(box(), { ...pinched, x: pinched.x - 20 * scale, y: pinched.y - 30 * scale });
+    finger('pointerup', 1, 80, 150);
+    expect(release).toHaveBeenCalledWith(1);
+    expect(host.classList.contains('cursor-grabbing')).toBe(false);
+    finger('pointermove', 1, 300, 300);
+    expectBox(box(), { ...pinched, x: pinched.x - 20 * scale, y: pinched.y - 30 * scale });
+  });
+
+  it('a finger the browser cancels ends the pinch as a lift does, and both cancelled end everything', () => {
+    const { view, host, content, box, finger } = mount();
+    view.setContent(content());
+    finger('pointerdown', 1, 110, 120);
+    finger('pointerdown', 2, 210, 120);
+    finger('pointermove', 2, 310, 120);
+    const pinched = box();
+    finger('pointercancel', 1, 110, 120);
+    expectBox(box(), pinched);
+    finger('pointercancel', 2, 310, 120);
+    expect(host.classList.contains('cursor-grabbing')).toBe(false);
+    finger('pointermove', 2, 400, 300);
+    expectBox(box(), pinched);
+  });
+
+  it('a third finger joins nothing, and its lift ends nothing', () => {
+    const { view, content, box, finger } = mount();
+    view.setContent(content());
+    const before = box();
+    finger('pointerdown', 1, 110, 120);
+    finger('pointerdown', 2, 210, 120);
+    finger('pointerdown', 3, 400, 300);
+    finger('pointermove', 3, 450, 350);
+    expectBox(box(), before);
+    finger('pointerup', 3, 450, 350);
+    // The pair still pinches.
+    finger('pointermove', 1, 60, 120);
+    finger('pointermove', 2, 260, 120);
+    expect(box().width).toBeCloseTo(before.width / 2, 9);
+  });
+
+  it('tells no hover while two fingers pinch', () => {
+    const { view, svg, content, onHover, finger } = mount();
+    view.setContent(content());
+    finger('pointerdown', 1, 110, 120);
+    finger('pointerdown', 2, 210, 120);
+    onHover.mockClear();
+    finger('pointermove', 1, 100, 120);
+    svg.dispatchEvent(new MouseEvent('pointerleave'));
+    expect(onHover).not.toHaveBeenCalled();
+  });
+
+  it('labels are drawn again at the pinch\'s scale', () => {
+    const { view, content, scales, box, finger } = mount();
+    view.setContent(content());
+    finger('pointerdown', 1, 110, 120);
+    finger('pointerdown', 2, 210, 120);
+    finger('pointermove', 2, 310, 120);
+    expect(scales.at(-1)).toBeCloseTo(box().width / 600, 9);
+  });
+
+  it('a first finger landing forgets fingers whose lift never arrived', () => {
+    const { view, content, box, finger } = mount();
+    view.setContent(content());
+    const fitted = box();
+    const unitsPerPixel = fitted.width / 600;
+    finger('pointerdown', 1, 110, 120);
+    finger('pointerdown', 2, 210, 120);
+    // Neither lift is heard. The next touch is a first finger again: it pans.
+    finger('pointerdown', 1, 300, 200);
+    finger('pointermove', 1, 320, 200);
+    expectBox(box(), { ...fitted, x: fitted.x - 20 * unitsPerPixel });
+  });
+
+  it('two fingers do nothing before there is a content', () => {
+    const { svg, finger } = mount();
+    finger('pointerdown', 1, 110, 120);
+    finger('pointerdown', 2, 210, 120);
+    finger('pointermove', 2, 310, 120);
+    expect(svg.hasAttribute('viewBox')).toBe(false);
   });
 });

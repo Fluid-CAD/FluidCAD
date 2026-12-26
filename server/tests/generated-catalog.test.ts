@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from './fixtures/project-host.ts';
 import { listCandidateFiles } from '../src/part-catalog/walk.ts';
 import { GeneratedCatalog } from '../src/part-catalog/generated.ts';
 import type { SceneRenderedData } from '../src/fluidcad-server/render-types.ts';
@@ -20,7 +20,7 @@ import type { SceneRenderedData } from '../src/fluidcad-server/render-types.ts';
 const FIXTURE = path.resolve(__dirname, 'fixtures/generated-project');
 
 let root: string;
-let host: LocalSceneHost;
+let host: ProjectSceneHost;
 let server: FluidCadServer;
 
 const at = (rel: string) => path.join(root, rel).replace(/\\/g, '/');
@@ -53,13 +53,13 @@ beforeAll(async () => {
   fs.cpSync(FIXTURE, root, { recursive: true });
   instrument('features/lib/crate.js', [['layout(g) {', '__crateLayouts'], ['static build(type, inputs, ctx) {', '__crateBuilds']]);
   instrument('features/spur.feature.js', [['buildTool() {', '__spurBuilds']]);
-  host = new LocalSceneHost();
+  host = projectHost();
   server = new FluidCadServer(host);
   await server.init(root);
 });
 
 afterAll(async () => {
-  await host?.server.close();
+  await host?.close();
   fs.rmSync(root, { recursive: true, force: true });
 });
 

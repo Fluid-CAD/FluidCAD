@@ -39,7 +39,8 @@ export class MeasureStatusBar {
 
     this.el = document.createElement('div');
     this.el.className =
-      'panel-bg border border-base-content/10 rounded-lg h-8 px-3 ' +
+      // 44 px tall under the comfortable density (ui/density.ts), like the chips beside it.
+      'panel-bg border border-base-content/10 rounded-lg h-8 comfortable:h-11 px-3 ' +
       'text-xs text-base-content flex items-center gap-2 ' +
       `cursor-pointer select-none hover:border-base-content/30 hidden ${BOTTOM_RIGHT_ORDER.measure}`;
     this.el.title = 'Show all measurements';
@@ -64,7 +65,7 @@ export class MeasureStatusBar {
     this.unitChip = document.createElement('button');
     this.unitChip.type = 'button';
     this.unitChip.className =
-      'panel-bg border border-base-content/10 rounded-lg h-8 min-w-[44px] px-2 ' +
+      'panel-bg border border-base-content/10 rounded-lg h-8 comfortable:h-11 min-w-[44px] px-2 ' +
       'text-xs font-medium text-base-content/70 flex items-center justify-center select-none ' +
       `focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${BOTTOM_RIGHT_ORDER.unit}`;
     this.unitChip.title = 'Document unit — set with unit(\'in\') in the file or "unit" in fluidcad.json';

@@ -8,6 +8,15 @@ import { PackageResolver } from './resolver.ts';
  * publish` still uses.
  */
 export class EsbuildPlugins {
+  static readonly BLOCK_NODE_BUILTINS = 'block-node-builtins';
+
+  /** Why no model may import the Node built-in `specifier` names; null for any other module. */
+  static blockedBuiltin(specifier: string): string | null {
+    const blocked = getBlockedNodeModule(specifier);
+    return blocked && `Module "${specifier}" is not allowed in FluidCAD scripts. `
+      + `Access to Node.js "${blocked}" module is restricted for security.`;
+  }
+
   /**
    * Refuses the Node built-ins model scripts may not touch — the same deny
    * list the render host enforces, applied at bundle/resolve time so a packed
@@ -15,22 +24,11 @@ export class EsbuildPlugins {
    */
   static blockNodeBuiltins(): Plugin {
     return {
-      name: 'block-node-builtins',
+      name: EsbuildPlugins.BLOCK_NODE_BUILTINS,
       setup(b) {
         b.onResolve({ filter: /.*/ }, (args) => {
-          const blocked = getBlockedNodeModule(args.path);
-          if (!blocked) {
-            return null;
-          }
-          return {
-            errors: [
-              {
-                text:
-                  `Module "${args.path}" is not allowed in FluidCAD scripts. ` +
-                  `Access to Node.js "${blocked}" module is restricted for security.`,
-              },
-            ],
-          };
+          const text = EsbuildPlugins.blockedBuiltin(args.path);
+          return text === null ? null : { errors: [{ text }] };
         });
       },
     };

@@ -27,6 +27,18 @@ export class HubText {
     newest: { desc: 'Newest first', asc: 'Oldest first' },
   });
 
+  /** All a page can tell of a hub that gave it nothing: a browser does not say why. */
+  static readonly SILENT = 'it doesn’t answer, or doesn’t let this page read its packages';
+
+  /** What to do where the hub couldn't be reached, and what goes on working; with no library the page itself asks the hub (a browser). */
+  static unreachable(hasLibrary: boolean): string {
+    if (hasLibrary) {
+      return 'Check the connection and try again. The packages in your library and in this project keep working.';
+    }
+    const why = navigator.onLine ? 'It doesn’t answer, or doesn’t let this page read its packages.' : 'This computer is offline.';
+    return `${why} The packages in this project keep working.`;
+  }
+
   private static readonly NUMBER = new Intl.NumberFormat('en-US');
 
   static count(n: number): string {

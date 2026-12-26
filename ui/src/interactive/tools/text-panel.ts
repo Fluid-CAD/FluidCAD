@@ -4,12 +4,13 @@ import { applyUnitTitles } from '../../units/apply-unit-defaults';
 import { EntitySlotControl } from '../create-feature/entity-slot';
 import { FlagControl, SelectControl, TabsControl, TextControl, type OptionLabel } from '../create-feature/expression-rows';
 import {
-  getFontFamilies, FeatureExprValue, FeatureRefValue, NewVariable, TextAlignOption, TextAlignValue, TextOptionValues,
+  FeatureExprValue, FontChoice, FeatureRefValue, NewVariable, TextAlignOption, TextAlignValue, TextOptionValues,
   TextPreviewOptions, ValueExpr,
 } from '../../api';
 import { ExpressionField, collectNewVariables, type ExpressionFieldResult } from '../../ui/expression-field';
 import { resolveExpressionValue, type VariableInfo } from '../../ui/expression-core';
 import { iconUrl } from '../../ui/icon-url';
+import { FontPicker } from './font-picker';
 
 /** The Distribute row's choices: off = the Align tabs stand. */
 type TextDistributeOption = 'off' | 'space-between' | 'space-around';
@@ -120,6 +121,7 @@ export class TextPanel {
   private textControl: TextControl;
   private fontSelect: HTMLSelectElement;
   private fontControl: SelectControl<string>;
+  private fontPicker: FontPicker;
   private sizeField: ExpressionField;
   private weightSelect: HTMLSelectElement;
   private weightControl: SelectControl<string>;
@@ -141,8 +143,6 @@ export class TextPanel {
   private alignJoin: HTMLDivElement;
   /** True while a path is selected — the path-only options apply. */
   private pathMode = false;
-  /** Family chosen before the font list arrived; applied by setFonts. */
-  private pendingFont: string | null = null;
   /** The variables in scope, as last pushed — the number rows resolve their expressions by them. */
   private variables: VariableInfo[] = [];
 
@@ -176,12 +176,15 @@ export class TextPanel {
           <input data-role="path-flip" type="checkbox" class="toggle toggle-sm toggle-primary" />
         </label>
       </div>
-      <label class="flex flex-col gap-1.5">
-        <span class="text-base-content/70">Font</span>
-        <select data-role="font" class="select select-sm select-bordered w-full text-xs">
-          <option value="">Default</option>
-        </select>
-      </label>
+      <div class="flex flex-col gap-1.5">
+        <label class="flex flex-col gap-1.5">
+          <span class="text-base-content/70">Font</span>
+          <select data-role="font" class="select select-sm select-bordered w-full text-xs">
+            <option value="">Default</option>
+          </select>
+        </label>
+        <div data-role="font-add"></div>
+      </div>
       <div class="flex items-start gap-1.5">
         <label class="flex flex-col gap-1.5 flex-1 min-w-0">
           <span class="text-base-content/70">Size</span>
@@ -268,6 +271,11 @@ export class TextPanel {
       'off',
     );
 
+    this.fontPicker = new FontPicker(this.fontSelect, this.shell.body.querySelector('[data-role="font-add"]')!);
+    this.fontPicker.onChange = () => this.onChange?.();
+    this.fontPicker.onError = (text) => this.shell.setMessage(text);
+    this.fontPicker.onNotice = (text) => this.shell.setWarnings(text === null ? [] : [text]);
+
     // The typed-in rows and their ƒ modes: each statement slot one control,
     // reading a literal or `{ expr }`; the number rows are expression fields.
     this.textControl = new TextControl(this.textInput, this.labelOf(this.textInput), { name: 'text', label: 'Text' });
@@ -321,16 +329,6 @@ export class TextPanel {
     this.applyBtn.addEventListener('click', () => this.onApply?.());
     this.shell.footer.querySelector('[data-role="exit"]')!
       .addEventListener('click', () => this.onExit?.());
-  }
-
-  /** System font families are per-server-process; fetch once per page. */
-  private static fontFamiliesPromise: Promise<string[]> | null = null;
-
-  static loadFontFamilies(): Promise<string[]> {
-    if (!TextPanel.fontFamiliesPromise) {
-      TextPanel.fontFamiliesPromise = getFontFamilies();
-    }
-    return TextPanel.fontFamiliesPromise;
   }
 
   /** Whether a text slot is the one string the statement refuses: a blank literal. An expression is the build's to judge. */
@@ -388,20 +386,9 @@ export class TextPanel {
     this.sizeField.setValue(values.size);
     const font = values.font ?? '';
     if (typeof font === 'string') {
-      if (font && ![...this.fontSelect.options].some(o => o.value === font)) {
-        // Not offered (yet): add it so the choice sticks — setFonts dedupes
-        // when the real list arrives.
-        const option = document.createElement('option');
-        option.value = font;
-        option.textContent = font;
-        this.fontSelect.insertBefore(option, this.fontSelect.options[1] ?? null);
-      }
-      this.fontControl.setValue(font);
-      this.pendingFont = font || null;
-    } else {
-      this.fontControl.setValue(font);
-      this.pendingFont = null;
+      this.fontPicker.choose(font);
     }
+    this.fontControl.setValue(font);
     const weight = seedOf<number>(values.weight);
     this.weightControl.setValue(typeof weight === 'number' ? String(weight) : weight);
     this.italicControl.setValue(values.italic);
@@ -436,33 +423,19 @@ export class TextPanel {
     this.shell.destroy();
   }
 
-  /** Fill the family dropdown, keeping the current choice when still offered. */
-  setFonts(families: string[]): void {
-    const current = this.fontSelect.value || this.pendingFont || '';
-    while (this.fontSelect.options.length > 1) {
-      this.fontSelect.remove(1);
-    }
-    for (const family of families) {
-      const option = document.createElement('option');
-      option.value = family;
-      option.textContent = family;
-      this.fontSelect.appendChild(option);
-    }
-    if (current) {
-      if (!families.includes(current)) {
-        // A statement's font the list doesn't offer (a font file path, a
-        // family this machine lacks): keep it selectable so editing other
-        // options doesn't silently drop the .font() chain.
-        const option = document.createElement('option');
-        option.value = current;
-        option.textContent = current;
-        this.fontSelect.insertBefore(option, this.fontSelect.options[1] ?? null);
-      }
-      this.fontSelect.value = current;
-    }
-    this.pendingFont = null;
-    // An expression in the font row describes what it comes to against the
-    // list: a family the machine lacks is its warning, not a refusal.
+  /** Fill the family dropdown with the fonts there are now, keeping the current choice. */
+  async loadFonts(): Promise<void> {
+    await this.fontPicker.refresh();
+    this.describeFont();
+  }
+
+  setFonts(fonts: FontChoice[]): void {
+    this.fontPicker.setFonts(fonts);
+    this.describeFont();
+  }
+
+  /** An expression in the font row says what it comes to against the list: a family that is not there is its warning, not a refusal. */
+  private describeFont(): void {
     this.fontControl.setVariables(this.variables);
   }
 

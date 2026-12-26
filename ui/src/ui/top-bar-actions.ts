@@ -106,22 +106,33 @@ const COLLAPSE_QUERY = '(width < 40rem)';
 
 // Icons alone on the bar: the words live in the tooltips, and in the menu
 // rows the collapsed bar falls back to.
-const ACTION_BTN = 'btn btn-ghost btn-sm btn-square text-base-content/70';
+// Under the comfortable density (ui/density.ts) a finger has no tooltip to
+// read an icon by, and the button is 44 px tall: it says its name in small
+// print under the icon ({@link ACTION_CAPTION}), at no cost in width. Inert
+// under the compact density, where the caption is in the markup and hidden.
+const ACTION_BTN = 'btn btn-ghost btn-sm btn-square text-base-content/70 comfortable:flex-col comfortable:gap-0.5';
 /** The Export disclosure — an icon plus its caret, so it cannot be square. */
-const ACTION_BTN_CARET = 'btn btn-ghost btn-sm px-1.5 gap-0.5 text-base-content/70';
+// With a caption the caret stays beside the icon and the word runs under both.
+const ACTION_BTN_CARET = 'btn btn-ghost btn-sm px-1.5 gap-0.5 text-base-content/70 '
+  + 'comfortable:grid comfortable:grid-cols-[auto_auto] comfortable:content-center comfortable:justify-items-center comfortable:gap-y-0.5';
+/** A button's name under its icon, shown under the comfortable density only; cut short where a host's word is long. */
+const ACTION_CAPTION =
+  'hidden comfortable:block comfortable:col-span-2 max-w-11 truncate text-[9px] leading-none font-normal pointer-events-none';
 /** A host action that shows its label beside the icon (the `labelled` look). */
 const ACTION_BTN_LABELLED = 'btn btn-ghost btn-sm px-2 gap-1.5 font-normal text-base-content/80';
 /** A host action as the word alone in a bordered accent button (the `accent` look). */
 // Shorter than the bar's icon buttons (h-7 against their h-8), so the word
 // sits inside the row rather than filling it.
-const ACTION_BTN_ACCENT = 'btn btn-xs btn-outline btn-accent h-7 px-2.5 font-medium';
+// Under the comfortable density (ui/density.ts) it is as tall as they are, 44 px.
+const ACTION_BTN_ACCENT = 'btn btn-xs btn-outline btn-accent h-7 comfortable:h-11 px-2.5 font-medium';
 const ACTION_ICON = 'shrink-0 [&>svg]:size-4';
 
 const PANEL =
-  'absolute right-0 top-full mt-1 z-[200] min-w-[240px] max-h-[60vh] overflow-y-auto p-1 ' +
+  'absolute right-0 top-full mt-1 z-[200] min-w-[240px] max-h-[60dvh] overflow-y-auto p-1 ' +
   'panel-bg border border-base-content/10 rounded-md shadow-[0_4px_12px_rgba(0,0,0,0.4)]';
+// The menu rows' look and, like them, 44 px tall under the comfortable density (menu-styles.ts).
 const PANEL_ROW =
-  'flex items-center gap-2.5 w-full px-2 py-1.5 rounded text-left text-[13px] ' +
+  'flex items-center gap-2.5 w-full px-2 py-1.5 comfortable:min-h-11 rounded text-left text-[13px] ' +
   'text-base-content/80 cursor-pointer hover:bg-base-content/[0.08]';
 const PANEL_EMPTY = 'px-3 py-2.5 text-[13px] text-base-content/50';
 const ROW_THUMB =
@@ -194,7 +205,7 @@ export class TopBarActions {
     this.inline.appendChild(this.slot);
 
     if (handlers.onImport) {
-      const importBtn = this.addButton(this.inline, ICON_FILE_IMPORT, 'Import a STEP file');
+      const importBtn = this.addButton(this.inline, ICON_FILE_IMPORT, 'Import a STEP file', 'Import');
       importBtn.addEventListener('click', () => {
         this.closePanel();
         handlers.onImport?.();
@@ -202,7 +213,7 @@ export class TopBarActions {
     }
 
     if (handlers.export) {
-      this.exportBtn = this.addButton(this.inline, ICON_DOWNLOAD, 'Export a solid or surface', true);
+      this.exportBtn = this.addButton(this.inline, ICON_DOWNLOAD, 'Export a solid or surface', 'Export', true);
       this.exportBtn.addEventListener('click', () => this.togglePanel('export'));
     }
 
@@ -213,14 +224,14 @@ export class TopBarActions {
     }
 
     if (handlers.onSettings) {
-      const settingsBtn = this.addButton(this.inline, ICON_SETTINGS, 'Settings');
+      const settingsBtn = this.addButton(this.inline, ICON_SETTINGS, 'Settings', 'Settings');
       settingsBtn.addEventListener('click', () => {
         this.closePanel();
         handlers.onSettings?.();
       });
     }
 
-    this.themeBtn = this.addButton(this.inline, ICON_SUN, '');
+    this.themeBtn = this.addButton(this.inline, ICON_SUN, '', 'Theme');
     this.themeBtn.addEventListener('click', () => {
       this.closePanel();
       this.toggleTheme();
@@ -230,7 +241,7 @@ export class TopBarActions {
     onThemeChange(() => this.syncThemeButton());
     this.syncThemeButton();
 
-    this.menuBtn = this.addButton(this.el, ICON_MENU, 'Actions');
+    this.menuBtn = this.addButton(this.el, ICON_MENU, 'Actions', 'Menu');
     this.menuBtn.addEventListener('click', () => this.togglePanel('menu'));
 
     this.collapseQuery = window.matchMedia?.(COLLAPSE_QUERY) ?? null;
@@ -242,7 +253,10 @@ export class TopBarActions {
 
   /** Add a host's own button, ahead of Import/Export/theme and styled like them. */
   addAction(action: TopBarAction): HTMLButtonElement {
-    const entry = { action: { ...action }, button: this.addButton(this.slot, action.icon, action.title) };
+    const entry = {
+      action: { ...action },
+      button: this.addButton(this.slot, action.icon, action.title, action.label ?? action.title),
+    };
     TopBarActions.dress(entry.button, entry.action);
     this.hostActions.push(entry);
     // Read at click time, so {@link setAction} can swap the handler too.
@@ -296,6 +310,12 @@ export class TopBarActions {
     } else {
       label?.remove();
     }
+    // The icon alone gets its name under it; a look that already shows the word does not say it twice.
+    const caption = button.querySelector<HTMLSpanElement>('[data-ref="action-caption"]');
+    if (caption) {
+      caption.textContent = action.label ?? action.title;
+      caption.className = look === 'icon' ? ACTION_CAPTION : 'hidden';
+    }
   }
 
   /**
@@ -346,7 +366,8 @@ export class TopBarActions {
     this.closePanel();
   }
 
-  private addButton(parent: HTMLElement, icon: string, tooltip: string, caret = false): HTMLButtonElement {
+  /** `tooltip` is the button's whole name (its `title`, its accessible name); `caption` the word under its icon. */
+  private addButton(parent: HTMLElement, icon: string, tooltip: string, caption: string, caret = false): HTMLButtonElement {
     const button = document.createElement('button');
     button.className = caret ? ACTION_BTN_CARET : ACTION_BTN;
     button.title = tooltip;
@@ -361,6 +382,11 @@ export class TopBarActions {
       caretEl.innerHTML = ICON_CHEVRON_DOWN;
       button.appendChild(caretEl);
     }
+    const captionEl = document.createElement('span');
+    captionEl.dataset.ref = 'action-caption';
+    captionEl.className = ACTION_CAPTION;
+    captionEl.textContent = caption;
+    button.appendChild(captionEl);
     parent.appendChild(button);
     return button;
   }

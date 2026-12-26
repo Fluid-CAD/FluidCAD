@@ -1,4 +1,5 @@
 import type { PackageInspection, PackageInstallOutcome, PackageResult, PackagesClient, PackageTarget } from '../../api';
+import { engineImages } from '../../engine-transport/engine-images';
 import { ICON_ALERT_TRIANGLE, ICON_CLOSE } from '../icons';
 import { DEFAULT_ICON_SRC } from '../object-icons';
 import { PackageText } from './packages-state';
@@ -16,6 +17,8 @@ export type ConsentRequest = {
   reinspect(target: PackageTarget): Promise<PackageResult<{ inspection: PackageInspection }>>;
   /** Whether a project is open, so "This project" can be chosen. */
   projectOpen: boolean;
+  /** Whether there is a user library, so "My library" can be; one is assumed when absent. */
+  hasLibrary?: boolean;
   /** Pin into the open project as well (the missing-package banner: the download must match the pin). */
   pin?: boolean;
   /** A sentence shown above the summary. */
@@ -77,7 +80,7 @@ export class PackageConsentDialog {
     this.overlay.setAttribute('aria-label', 'Install package');
     this.overlay.dataset.role = 'package-consent';
     this.overlay.innerHTML = `
-      <div data-ref="box" class="w-[480px] max-w-[92vw] max-h-[86vh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col">
+      <div data-ref="box" class="w-[480px] max-w-[92vw] max-h-[86dvh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col">
         <div class="flex items-center justify-between mb-2 shrink-0">
           <h3 class="text-sm font-medium text-base-content/90">Install package</h3>
           <button data-ref="close" class="btn btn-ghost btn-square btn-xs text-base-content/60" title="Close" aria-label="Close">
@@ -141,7 +144,7 @@ export class PackageConsentDialog {
     this.finish(null, { discard: true });
     this.request = request;
     this.inspection = request.inspection;
-    this.target = request.projectOpen ? request.inspection.defaultTarget : 'library';
+    this.target = PackageConsentDialog.firstTarget(request);
     this.render();
     this.setState('review');
     this.overlay.classList.remove('hidden');
@@ -149,6 +152,13 @@ export class PackageConsentDialog {
     return new Promise((resolve) => {
       this.resolve = resolve;
     });
+  }
+
+  private static firstTarget({ projectOpen, hasLibrary = true, inspection }: ConsentRequest): PackageTarget {
+    if (!hasLibrary) {
+      return 'project';
+    }
+    return projectOpen ? inspection.defaultTarget : 'library';
   }
 
   // ---------------------------------------------------------------------------
@@ -261,7 +271,7 @@ export class PackageConsentDialog {
     this.body.appendChild(trust);
 
     this.body.appendChild(PackageConsentDialog.section('Install into'));
-    this.body.appendChild(this.targetChoice(request.projectOpen));
+    this.body.appendChild(this.targetChoice(request));
   }
 
   /**
@@ -310,11 +320,11 @@ export class PackageConsentDialog {
     const icon = document.createElement('img');
     icon.className = 'w-4 h-4 object-contain shrink-0';
     icon.alt = '';
-    icon.src = feature.meta?.icon ? this.client.inspectedIconUrl(this.inspection!.token, feature.id) : DEFAULT_ICON_SRC;
     // A missing or broken icon falls back to the generic one, once.
     icon.addEventListener('error', () => {
       icon.src = DEFAULT_ICON_SRC;
     }, { once: true });
+    engineImages.show(icon, feature.meta?.icon ? this.client.inspectedIconUrl(this.inspection!.token, feature.id) : DEFAULT_ICON_SRC);
     const label = document.createElement('span');
     label.className = 'truncate';
     label.textContent = feature.meta?.label ?? feature.exportName;
@@ -325,7 +335,7 @@ export class PackageConsentDialog {
     return row;
   }
 
-  private targetChoice(projectOpen: boolean): HTMLDivElement {
+  private targetChoice({ projectOpen, hasLibrary = true }: ConsentRequest): HTMLDivElement {
     const wrap = document.createElement('div');
     wrap.dataset.ref = 'target';
     wrap.className = 'flex flex-col gap-1.5';
@@ -357,7 +367,9 @@ export class PackageConsentDialog {
       row.append(input, text);
       return row;
     };
-    wrap.appendChild(option('library', 'My library', 'Every project can use it; a project records only the version it uses.', true));
+    if (hasLibrary) {
+      wrap.appendChild(option('library', 'My library', 'Every project can use it; a project records only the version it uses.', true));
+    }
     wrap.appendChild(option('project', 'This project', projectOpen
       ? "A copy in this project's packages/ folder, committed with it."
       : 'Needs an open project.', projectOpen));

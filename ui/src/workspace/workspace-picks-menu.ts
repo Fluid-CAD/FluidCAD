@@ -1,5 +1,6 @@
 import { ICON_CLOSE, ICON_CUBE, ICON_TRASH } from '../ui/icons';
 import { MENU_CLASS, MENU_ROW_CLASS } from '../ui/menu-styles';
+import { openerOf, sizeMenuRows } from '../ui/touch-menu';
 import type { PartPick, PickRef } from './workspace-picks';
 
 /** What the list needs of its workspace. */
@@ -57,7 +58,7 @@ export class WorkspacePicksMenu {
     this.button = document.createElement('button');
     this.button.type = 'button';
     this.button.dataset.ref = 'workspace-picks';
-    this.button.className = 'hidden btn btn-ghost btn-xs h-5 min-h-0 px-1.5 gap-1 rounded-full text-[11px] font-normal '
+    this.button.className = 'hidden btn btn-ghost btn-xs h-5 min-h-0 comfortable:h-8 px-1.5 gap-1 rounded-full text-[11px] font-normal '
       + 'text-base-content/60 hover:text-base-content shrink-0';
     this.button.title = WorkspacePicksMenu.tip(deps.title);
     this.button.setAttribute('aria-haspopup', 'dialog');
@@ -129,6 +130,9 @@ export class WorkspacePicksMenu {
     menu.tabIndex = -1;
     menu.setAttribute('role', 'dialog');
     menu.setAttribute('aria-label', WorkspacePicksMenu.heading(this.deps.title));
+    // Rows a finger can hit when a finger or a pen is the pointer in use:
+    // the list is also opened with no press of its button, to say why.
+    sizeMenuRows(menu, openerOf(null).kind);
     this.menu = menu;
     this.fill(menu, picks);
     this.deps.host.appendChild(menu);

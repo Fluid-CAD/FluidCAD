@@ -19,6 +19,7 @@ import {
 } from '../src/apply-feature-edit/index.ts';
 import { findEditableCallAt, getJavaScriptParser, splitLines, type TSNode } from '../src/code-editor/index.ts';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../src/host/local-scene-host.ts';
 import { SceneCallees } from '../src/scene-callees.ts';
 
 const FILE = '/ws/model.fluid.js';
@@ -230,7 +231,7 @@ describe('the scene question through the server', () => {
     at(extrude(10), 5, 14);
     at(loadShapes([TestSheets.plate(10, 10)]), 7, 0);
     at(helix('z').radius(10).pitch(5).turns(2), 9, 0);
-    const server = new FluidCadServer();
+    const server = new FluidCadServer(new LocalSceneHost());
     server.setSceneManager(getSceneManager() as any);
     server._setSceneForTesting(FILE, render(), -1);
     return server;
@@ -244,7 +245,7 @@ describe('the scene question through the server', () => {
     expect(server.statementProduct({ filePath: FILE, line: 7 })).toEqual({ curve: false, surface: true });
     expect(server.statementProduct({ filePath: FILE, line: 9 })).toEqual({ curve: true, surface: false });
     expect(server.statementProduct({ filePath: FILE, line: 40 })).toBeNull();
-    expect(new FluidCadServer().statementProduct({ filePath: FILE, line: 3 })).toBeNull();
+    expect(new FluidCadServer(new LocalSceneHost()).statementProduct({ filePath: FILE, line: 3 })).toBeNull();
   });
 
   it('binds a loaded curve as a sweep path through the scene callees, and refuses the block', async () => {

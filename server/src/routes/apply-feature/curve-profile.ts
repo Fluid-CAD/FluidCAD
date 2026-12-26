@@ -1,6 +1,6 @@
 // A profile given as curves: the request's picks, and the arguments they come to.
 
-import type { Response } from 'express';
+import type { RouteResponse } from '../../http/router.ts';
 import {
   COMPOSITE_CURVE_FEATURE,
   SurfaceProfiles,
@@ -180,7 +180,7 @@ export class CurveProfile {
    * once the export is refused, which is answered here.
    */
   static async stageCreated(
-    res: Response,
+    res: RouteResponse,
     code: string | null,
     spec: ApplyFeatureEditSpec,
     callees: () => Promise<FeatureCallees>,

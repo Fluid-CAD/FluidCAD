@@ -129,6 +129,24 @@ describe('GridScaleBar', () => {
     expect(input().classList.contains('hidden')).toBe(true);
   });
 
+  it('opens with the value selected: by the browser for a mouse, by the app for a finger, which gets a menu on the other', () => {
+    const use = (pointerType: string) => window.dispatchEvent(new PointerEvent('pointermove', { pointerType, clientX: -5000, clientY: -5000 }));
+    const selected = () => [input().selectionStart, input().selectionEnd, input().hasAttribute('data-value-selected')];
+    value().click();
+    const end = input().value.length;
+    expect(selected()).toEqual([0, end, false]);
+    key(input(), 'Escape');
+    use('touch');
+    try {
+      value().click();
+      expect(selected()).toEqual([end, end, true]);
+      key(input(), 'Escape');
+      expect(input().hasAttribute('data-value-selected')).toBe(false);
+    } finally {
+      use('mouse');
+    }
+  });
+
   it('Escape cancels without touching the store', () => {
     value().click();
     input().value = '2';

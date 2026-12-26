@@ -425,7 +425,7 @@ export class ExportDialog {
 
   private buildHTML(): string {
     return `
-      <div data-ref="card" class="${WIDTH_CLASS} max-h-[calc(100vh-2rem)] overflow-y-auto bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)]">
+      <div data-ref="card" class="${WIDTH_CLASS} max-h-[calc(100dvh-2rem)] overflow-y-auto bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)]">
         <div class="flex items-center justify-between mb-4">
           <h3 data-ref="title" class="text-sm font-medium text-base-content/90">Export</h3>
           <button data-ref="close-btn" class="btn btn-ghost btn-square btn-xs text-base-content/60">

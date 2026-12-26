@@ -231,7 +231,7 @@ The server also serves the companion modeling skills to the agent (`read_skill`)
 
 ## About the project
 
-FluidCAD uses the [OpenCascade](https://dev.opencascade.org/) B-Rep modeling kernel through [opencascade.js](https://ocjs.org/) for precise solid geometry. Thanks to the opencascade.js team for making it available in WebAssembly.
+FluidCAD uses the [OpenCascade](https://dev.opencascade.org/) B-Rep modeling kernel through [opencascade.js](https://ocjs.org/) for precise solid geometry. Thanks to the opencascade.js team for making it available in WebAssembly. The source of the build FluidCAD ships is at [Fluid-CAD/opencascade.js](https://github.com/Fluid-CAD/opencascade.js).
 
 Licensed under [MIT](LICENSE.txt).
 

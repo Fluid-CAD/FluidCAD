@@ -13,7 +13,7 @@ import { HubCli } from '../lib/hub.js';
 async function runLogout(opts) {
   const mods = await HubCli.load();
   const config = HubCli.config(mods, opts);
-  const result = await mods.HubLogout.run({ config, client: HubCli.client(mods, config) });
+  const result = await mods.HubLogout.run({ config, client: HubCli.client(mods, config), credentials: mods.HubCredentials.store() });
   const envNote = () => {
     if (result.envToken) {
       console.log(`  ${mods.HubCredentials.ENV_TOKEN} is still set; unset it to stop using that token.`);

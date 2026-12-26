@@ -6,9 +6,10 @@
 // disk), evaluates derived exports across files, and caches the result
 // until a file changes.
 
-import { readFile, stat } from 'fs/promises';
 import { join } from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { ProjectFiles } from '../files/project-files.ts';
+import { statOf } from '../files/stat-of.ts';
 import { isParamsFile } from '../file-kind.ts';
 import { normalizePath } from '../normalize-path.ts';
 import type { LengthUnit } from '../project-config.ts';
@@ -226,7 +227,8 @@ export class GlobalParamCatalog {
       return { key: `buffer:${buffer}`, text: buffer };
     }
     try {
-      const [text, info] = await Promise.all([readFile(absPath, 'utf8'), stat(absPath)]);
+      const info = statOf(absPath);
+      const text = await platform.files.readTextLater(absPath);
       return { key: `disk:${info.mtimeMs}:${info.size}`, text };
     } catch {
       return null;

@@ -1,5 +1,6 @@
 import { onThemeChange } from '../../scene/theme-colors';
-import { FIELD_LABEL, type PersistPreference, type SettingsContext, type SettingsTab } from './settings-tab';
+import { DENSITY_PREFERENCES, densityPreference, setDensityPreference, type DensityPreference } from '../density';
+import { FIELD_LABEL, SELECT, field, type PersistPreference, type SettingsContext, type SettingsTab } from './settings-tab';
 
 const DARK_THEME = 'fluidcad-dark';
 const LIGHT_THEME = 'fluidcad-light';
@@ -11,16 +12,34 @@ const CARD = 'flex-1 flex flex-col items-center gap-2 rounded-lg border-2 px-3 p
 const CARD_IDLE = `${CARD} border-base-content/15 hover:border-base-content/40`;
 const CARD_ACTIVE = `${CARD} border-primary`;
 
+const DENSITY_LABELS: Record<DensityPreference, string> = {
+  auto: 'Automatic',
+  compact: 'Compact',
+  comfortable: 'Comfortable',
+};
+// Also where someone who needs larger controls is told to look: a pinch no
+// longer zooms the app's page (styles.css holds it back, or a finger on a
+// panel zoomed the whole layout off screen), so this is the way to enlarge
+// them from inside the app.
+const DENSITY_HINT =
+  'Comfortable makes buttons, fields, rows and menus larger: for a finger or a pen, or for anyone who finds them '
+  + 'too small to hit. Automatic chooses it once a touch screen or a pen is in use.';
+
 function currentTheme(): string {
   return document.documentElement.getAttribute('data-theme') || DARK_THEME;
 }
 
-/** Dark or light. Applied on Save; the top bar's toggle switches the same preference at once. */
+/**
+ * Dark or light, and how large the controls are. Applied on Save; the top
+ * bar's toggle switches the theme preference at once.
+ */
 export class AppearanceTab implements SettingsTab {
   readonly id = 'appearance';
   readonly label = 'Appearance';
   private cards = new Map<string, HTMLButtonElement>();
   private draft = currentTheme();
+  private density!: HTMLSelectElement;
+  private densityDraft: DensityPreference = densityPreference();
 
   mount(root: HTMLElement, ctx: SettingsContext): void {
     const label = document.createElement('p');
@@ -29,7 +48,7 @@ export class AppearanceTab implements SettingsTab {
     root.appendChild(label);
 
     const row = document.createElement('div');
-    row.className = 'flex gap-3';
+    row.className = 'flex gap-3 mb-5';
     root.appendChild(row);
 
     for (const [theme, text, swatch] of [
@@ -60,24 +79,50 @@ export class AppearanceTab implements SettingsTab {
       }
       this.paint();
     });
+
+    this.density = document.createElement('select');
+    this.density.className = SELECT;
+    this.density.dataset.ref = 'ui-density';
+    for (const value of DENSITY_PREFERENCES) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = DENSITY_LABELS[value];
+      this.density.appendChild(option);
+    }
+    this.density.addEventListener('change', () => {
+      const value = DENSITY_PREFERENCES.find(preference => preference === this.density.value);
+      if (!value) {
+        return;
+      }
+      this.densityDraft = value;
+      ctx.changed();
+    });
+    const densityField = field('Control size', this.density, DENSITY_HINT);
+    this.density.id = 'settings-ui-density';
+    densityField.querySelector('label')!.htmlFor = this.density.id;
+    root.appendChild(densityField);
     this.sync();
   }
 
   sync(): void {
     this.draft = currentTheme();
+    this.densityDraft = densityPreference();
     this.paint();
   }
 
   isDirty(): boolean {
-    return this.draft !== currentTheme();
+    return this.draft !== currentTheme() || this.densityDraft !== densityPreference();
   }
 
   save(persist: PersistPreference): void {
-    if (!this.isDirty()) {
-      return;
+    if (this.draft !== currentTheme()) {
+      document.documentElement.setAttribute('data-theme', this.draft);
+      persist('theme', this.draft);
     }
-    document.documentElement.setAttribute('data-theme', this.draft);
-    persist('theme', this.draft);
+    if (this.densityDraft !== densityPreference()) {
+      setDensityPreference(this.densityDraft);
+      persist('uiDensity', this.densityDraft);
+    }
   }
 
   private paint(): void {
@@ -85,5 +130,6 @@ export class AppearanceTab implements SettingsTab {
       card.className = theme === this.draft ? CARD_ACTIVE : CARD_IDLE;
       card.setAttribute('aria-pressed', String(theme === this.draft));
     }
+    this.density.value = this.densityDraft;
   }
 }

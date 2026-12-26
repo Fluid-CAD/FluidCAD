@@ -1,4 +1,4 @@
-import crypto from 'crypto';
+import { Bytes } from '../bytes.ts';
 
 /**
  * Where a view's document comes from: HTML held here (an agent's page), or a
@@ -106,7 +106,7 @@ export class HtmlViews {
   show(input: { source: HtmlViewSource; title: string; id?: string; tab?: boolean; now?: number }): { view: HtmlView; replaced: boolean; evicted: string[] } {
     const { source } = input;
     if (source.kind === 'inline') {
-      const size = Buffer.byteLength(source.html, 'utf8');
+      const size = Bytes.sizeOfText(source.html);
       if (size > HtmlViews.MAX_HTML_BYTES) {
         throw new HtmlViewError(413, `The page is ${size} bytes; an HTML view holds at most ${HtmlViews.MAX_HTML_BYTES} bytes (1 MiB). Write it to a project .html file and show that by path.`, 'too-large');
       }
@@ -311,7 +311,7 @@ export class HtmlViews {
 
   private static sizeOf(view: HtmlView): number {
     const source = view.source.kind === 'inline' ? view.source.html : view.source.absPath;
-    return Buffer.byteLength(source, 'utf8') + Buffer.byteLength(view.title, 'utf8');
+    return Bytes.sizeOfText(source) + Bytes.sizeOfText(view.title);
   }
 
   private static wake(outcome: Outcome): void {

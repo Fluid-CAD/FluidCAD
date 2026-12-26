@@ -485,6 +485,14 @@ describe('Check: a dry run', () => {
 });
 
 describe('Publish: the summary, the upload and the result', () => {
+  it('the summary card says a package holds a workspace, the only thing it may hold', async () => {
+    const h = await mount();
+    await toSummary(h, FakePublishClient.summary({
+      contents: { features: [], parts: [], assemblies: [], models: 0, docs: [], workspaces: [{ id: 'notes', title: 'Notes' }] },
+    }));
+    expect(words(h.$('summary-contents'))).toBe('1 workspace');
+  });
+
   it('the summary card tables where it goes and what it holds, and waits for Upload', async () => {
     const h = await mount();
     await toSummary(h, FakePublishClient.summary({

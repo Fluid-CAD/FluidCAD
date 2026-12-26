@@ -3,6 +3,7 @@ import { iconUrl } from '../../ui/icon-url';
 import type { Navbar } from '../../ui/navbar';
 import type { NavbarMode } from '../../ui/navbar/navbar';
 import { ICON_IMG_FALLBACK } from '../../ui/object-icons';
+import { engineImages } from '../../engine-transport/engine-images';
 import { showPopupMenu } from '../../ui/popup-menu';
 import { isShownOnBar } from '../../ui/quick-find/tool-index';
 import type { ToolbarPins } from '../../ui/toolbar-pins';
@@ -103,7 +104,7 @@ const CELL_ACTIVE = `${CELL_SHAPE} btn-soft btn-primary`;
 const CELL_LABEL = 'block max-w-full truncate text-[11px] leading-tight';
 /** A cell's pin, at its corner, showing while the cell is hovered or the pin has focus. */
 const CELL_PIN =
-  'btn btn-ghost btn-xs btn-square size-5 min-h-0 absolute top-0.5 right-0.5 text-base-content/45 '
+  'btn btn-ghost btn-xs btn-square size-5 min-h-0 comfortable:size-8 absolute top-0.5 right-0.5 text-base-content/45 '
   + 'hover:text-base-content [&>svg]:size-3.5 opacity-0 group-hover/cell:opacity-100 focus-visible:opacity-100';
 /** A cell pinned to the toolbar wears a toolbar button's look, in its tooltip wrapper. */
 const PINNED_WRAP = 'tooltip tooltip-bottom shrink-0';
@@ -154,7 +155,7 @@ export class ToolMenuCell<S extends ToolMenuCellLook = ToolMenuCellSpec> impleme
     this.button = document.createElement('button');
     this.button.setAttribute('aria-label', spec.tip);
     this.button.disabled = this.disabled;
-    this.button.innerHTML = `<img src="${spec.iconSrc}" ${ICON_IMG_FALLBACK} class="${TOOLBAR_BTN_ICON}" alt="" />`;
+    this.button.innerHTML = `<img src="${engineImages.srcOf(spec.iconSrc)}" ${ICON_IMG_FALLBACK} class="${TOOLBAR_BTN_ICON}" alt="" />`;
     this.label = document.createElement('span');
     this.label.textContent = spec.label;
     this.button.appendChild(this.label);

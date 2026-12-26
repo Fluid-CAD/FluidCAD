@@ -18,8 +18,15 @@ import { refreshScopeVariables } from './scope-variables';
 import { SketchUISuspender } from './sketch-suspender';
 import { PickChips } from './pick-chips';
 import type { PickSlotChip } from '../pick-slot';
+import { ClaimedPress } from '../drag-move-handler/claimed-press';
+import { landsBlind } from '../../input/blind-pointer';
+import { penIsDown } from '../../input/input-mode';
+import { exceedsTapSlop, pointerKindOf, scaledPickRadiusPx, type PointerKind } from '../../input/pointer-kind';
 
 const PREVIEW_DEBOUNCE_MS = 250;
+/** How near a path a pick has to land, CSS px, for the mouse; a pen and a
+ * finger get it widened for their kind. */
+const PATH_PICK_RADIUS_PX = 12;
 
 /**
  * The text edit dialog (timeline double-click on a text row). The session
@@ -36,6 +43,9 @@ const PREVIEW_DEBOUNCE_MS = 250;
  * statement's own path seeds the keep chip (its ✕ drops the path — back to
  * plain anchored text), and arming the slot turns viewport clicks into
  * whole-geometry picks over the paused sketch, re-targeting the statement.
+ * A mouse and a pen that hovers pick with a click (the hand cursor says
+ * what is pickable). A finger, and a pen that does not hover, press to light
+ * the path under the contact, slide to another, and lift to pick it.
  * The effective path — the statement's own (server-resolved onto the paused
  * sketch's shapes) or the re-pick — is tinted in the viewport, and the
  * glyph outlines preview laid along it.
@@ -63,11 +73,15 @@ export class TextEditService {
   private pathIndex: PathTargetEntry[] = [];
   /** The effective path geometry's selection tint in the viewport. */
   private pathHighlight: PathHighlight;
-  private boundPathMouseDown: (e: MouseEvent) => void;
-  private boundPathMouseUp: (e: MouseEvent) => void;
-  private boundPathMouseMove: (e: MouseEvent) => void;
-  private pathDownX = 0;
-  private pathDownY = 0;
+  private boundPathPointerDown: (e: PointerEvent) => void;
+  private boundPathPointerUp: (e: PointerEvent) => void;
+  private boundPathPointerMove: (e: PointerEvent) => void;
+  private boundPathPointerCancel: (e: PointerEvent) => void;
+  /** The press a pick click may come of: whose it is, and where it landed. */
+  private pathDown: { pointerId: number; kind: PointerKind; x: number; y: number } | null = null;
+  /** The press of a finger, or of a pen that does not hover, that the pick
+   * holds: the path under that contact is lit, and its lift picks it. */
+  private pathHold: { press: ClaimedPress; pointerId: number; kind: PointerKind } | null = null;
   private plane: PlaneData | null = null;
   private anchor: [number, number] | null = null;
   private previewGroup = new Group();
@@ -107,12 +121,10 @@ export class TextEditService {
     };
     this.panel.pathSlot.onArm = () => this.togglePathArmed();
     this.panel.pathSlot.onRemove = () => this.handlePathRemove();
-    this.boundPathMouseDown = (e: MouseEvent) => {
-      this.pathDownX = e.clientX;
-      this.pathDownY = e.clientY;
-    };
-    this.boundPathMouseUp = this.handlePathMouseUp.bind(this);
-    this.boundPathMouseMove = this.handlePathMouseMove.bind(this);
+    this.boundPathPointerDown = this.handlePathPointerDown.bind(this);
+    this.boundPathPointerUp = this.handlePathPointerUp.bind(this);
+    this.boundPathPointerMove = this.handlePathPointerMove.bind(this);
+    this.boundPathPointerCancel = this.handlePathPointerCancel.bind(this);
 
     this.runner = new ApplyRunner({
       panel: this.panel,
@@ -186,11 +198,7 @@ export class TextEditService {
     });
     this.panel.setPathMode(this.hasEffectivePath());
     this.panel.show();
-    void TextPanel.loadFontFamilies().then((families) => {
-      if (this.armed) {
-        this.panel.setFonts(families);
-      }
-    });
+    void this.panel.loadFonts();
     void this.refreshScopeVariables();
     this.schedulePreview();
     this.hooks.onActiveChange?.();
@@ -368,9 +376,14 @@ export class TextEditService {
     this.pathArmed = true;
     this.panel.pathSlot.setArmed(true);
     const canvas = this.viewer.sceneContext.renderer.domElement;
-    canvas.addEventListener('mousedown', this.boundPathMouseDown);
-    canvas.addEventListener('mouseup', this.boundPathMouseUp);
-    canvas.addEventListener('mousemove', this.boundPathMouseMove);
+    // Pointer events, not the mouse events a browser derives from them: a
+    // finger gets those only as one burst after a clean tap, and none while
+    // it is down. The press is heard in the capture phase, where a press
+    // can still be kept from the camera.
+    canvas.addEventListener('pointerdown', this.boundPathPointerDown, true);
+    canvas.addEventListener('pointerup', this.boundPathPointerUp);
+    canvas.addEventListener('pointermove', this.boundPathPointerMove);
+    canvas.addEventListener('pointercancel', this.boundPathPointerCancel);
   }
 
   private disarmPathPick(): void {
@@ -380,34 +393,132 @@ export class TextEditService {
     this.pathArmed = false;
     this.panel.pathSlot.setArmed(false);
     const canvas = this.viewer.sceneContext.renderer.domElement;
-    canvas.removeEventListener('mousedown', this.boundPathMouseDown);
-    canvas.removeEventListener('mouseup', this.boundPathMouseUp);
-    canvas.removeEventListener('mousemove', this.boundPathMouseMove);
+    canvas.removeEventListener('pointerdown', this.boundPathPointerDown, true);
+    canvas.removeEventListener('pointerup', this.boundPathPointerUp);
+    canvas.removeEventListener('pointermove', this.boundPathPointerMove);
+    canvas.removeEventListener('pointercancel', this.boundPathPointerCancel);
     canvas.style.cursor = '';
+    this.pathDown = null;
+    // A press still held goes with the pick: nothing is called back, and
+    // the path it lit gives way to the one the statement follows.
+    const hold = this.pathHold;
+    this.pathHold = null;
+    if (hold) {
+      hold.press.release();
+      this.syncPathHighlight();
+    }
   }
 
-  /** The hand cursor while a pickable path is hovered (armed slot only). */
-  private handlePathMouseMove(e: MouseEvent): void {
+  /** The pickable path at a point of the canvas, client px, as a pointer of `kind` reaches it. */
+  private pathTargetAt(clientX: number, clientY: number, kind: PointerKind): PathTargetEntry | null {
     const ctx = this.viewer.sceneContext;
-    const raw = this.plane ? projectToSketch(ctx, this.plane, e.clientX, e.clientY) : null;
-    const hit = raw ? hitTestPathTargets(this.pathIndex, raw, pixelToSketchThreshold(ctx, 12)) : null;
-    ctx.renderer.domElement.style.cursor = hit ? 'pointer' : '';
+    const raw = this.plane ? projectToSketch(ctx, this.plane, clientX, clientY) : null;
+    return raw
+      ? hitTestPathTargets(this.pathIndex, raw, pixelToSketchThreshold(ctx, scaledPickRadiusPx(PATH_PICK_RADIUS_PX, kind)))
+      : null;
   }
 
-  private handlePathMouseUp(e: MouseEvent): void {
-    const dx = e.clientX - this.pathDownX;
-    const dy = e.clientY - this.pathDownY;
-    if (dx * dx + dy * dy > 64 || !this.plane) {
+  private handlePathPointerMove(e: PointerEvent): void {
+    if (landsBlind(e)) {
+      // A finger, and a pen that does not hover, move only while they are
+      // down; only the contact the pick holds lights a path. Any other is
+      // the camera's, or the palm under the pen.
+      if (this.pathHold?.pointerId === e.pointerId) {
+        this.lightPathUnder(e.clientX, e.clientY, this.pathHold.kind);
+      }
       return;
     }
-    const ctx = this.viewer.sceneContext;
-    const raw = projectToSketch(ctx, this.plane, e.clientX, e.clientY);
-    if (!raw) {
+    // The hand cursor while a pickable path is hovered (armed slot only).
+    const hit = this.pathTargetAt(e.clientX, e.clientY, pointerKindOf(e));
+    this.viewer.sceneContext.renderer.domElement.style.cursor = hit ? 'pointer' : '';
+  }
+
+  /**
+   * What a hover is to the mouse: the path under a held contact takes the
+   * tint, so what the lift will pick shows before it does. Off every path,
+   * the tint goes back to the path the statement follows as things stand.
+   */
+  private lightPathUnder(clientX: number, clientY: number, kind: PointerKind): void {
+    const hit = this.pathTargetAt(clientX, clientY, kind);
+    if (hit) {
+      this.pathHighlight.set(hit.shapeIds);
+    } else {
+      this.syncPathHighlight();
+    }
+  }
+
+  private handlePathPointerDown(e: PointerEvent): void {
+    const canvas = this.viewer.sceneContext.renderer.domElement;
+    // Sent again for the camera, a finger's while fingers only navigate, the
+    // second finger of a pinch, a press beside one already in hand: not a
+    // press to pick with.
+    if (ClaimedPress.isSpokenFor(e, canvas)) {
       return;
     }
-    const hit = hitTestPathTargets(this.pathIndex, raw, pixelToSketchThreshold(ctx, 12));
+    const kind = pointerKindOf(e);
+    // A finger landing while a pen is in contact is the hand that holds it.
+    if (kind === 'touch' && penIsDown()) {
+      return;
+    }
+    if (!landsBlind(e) || e.button !== 0) {
+      // A mouse, a pen that hovers: the press stays everyone's — dragged,
+      // it turns the view — and a click of it picks.
+      this.pathDown = { pointerId: e.pointerId, kind, x: e.clientX, y: e.clientY };
+      return;
+    }
+    // A finger, a pen that does not hover: nothing showed what it would
+    // pick, so the press shows it and the lift picks. The press is kept
+    // from the camera, and the contact can slide to the path it wants.
+    this.pathDown = null;
+    const press = ClaimedPress.claim(e, canvas, {
+      // Never a mouse's press: a finger and a pen take their tap slop.
+      mouseDragPx: 0,
+      // Followed from the first move, on the canvas (handlePathPointerMove).
+      onMove: () => {},
+      onRelease: (up) => {
+        this.pathHold = null;
+        if (!this.pickPathAt(up.clientX, up.clientY, kind)) {
+          // Lifted off every path: nothing is picked, the slot stays armed.
+          this.syncPathHighlight();
+        }
+      },
+      // A second finger made the gesture the camera's (the claim hands both
+      // on), or the browser cancelled the contact: nothing is picked.
+      onTakenAway: () => {
+        this.pathHold = null;
+        this.syncPathHighlight();
+      },
+    });
+    this.pathHold = { press, pointerId: e.pointerId, kind };
+    this.lightPathUnder(e.clientX, e.clientY, kind);
+  }
+
+  private handlePathPointerCancel(e: PointerEvent): void {
+    // The browser took the pointer away: no click comes of that press.
+    if (this.pathDown?.pointerId === e.pointerId) {
+      this.pathDown = null;
+    }
+  }
+
+  private handlePathPointerUp(e: PointerEvent): void {
+    const down = this.pathDown;
+    // Another pointer's release is not the end of this press.
+    if (!down || down.pointerId !== e.pointerId) {
+      return;
+    }
+    this.pathDown = null;
+    // The mouse's slop is the 8 px this click always had.
+    if (exceedsTapSlop(e.clientX - down.x, e.clientY - down.y, down.kind)) {
+      return;
+    }
+    this.pickPathAt(e.clientX, e.clientY, down.kind);
+  }
+
+  /** Pick the path at a point of the canvas, client px; false when none is there. */
+  private pickPathAt(clientX: number, clientY: number, kind: PointerKind): boolean {
+    const hit = this.pathTargetAt(clientX, clientY, kind);
     if (!hit) {
-      return;
+      return false;
     }
     this.pickedPath = {
       shapeId: hit.shapeId,
@@ -421,6 +532,7 @@ export class TextEditService {
     this.disarmPathPick();
     this.panel.setMessage(null);
     this.schedulePreview();
+    return true;
   }
 
   /** The ✕ on the picked chip reverts to the statement's own path; the ✕ on

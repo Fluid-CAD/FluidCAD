@@ -96,7 +96,8 @@ export class InsertPartDialog {
   private pages: PageGroup[] = [];
   private pageIndex = 0;
 
-  constructor(container: HTMLElement) {
+  /** `hasLibrary`: whether there is a user library whose parts can be shown too. */
+  constructor(container: HTMLElement, { hasLibrary }: { hasLibrary?(): boolean } = {}) {
     this.overlay = document.createElement('div');
     this.overlay.className = 'fixed inset-0 z-[300] bg-black/50 flex items-center justify-center hidden';
     this.overlay.innerHTML = this.buildHTML();
@@ -115,6 +116,7 @@ export class InsertPartDialog {
       multiple: true,
       quantities: true,
       generated: true,
+      hasLibrary,
       words: {
         noFiles: 'No other part or assembly files in this project.',
         nothingFound: 'Nothing insertable found.',
@@ -182,7 +184,7 @@ export class InsertPartDialog {
 
   private buildHTML(): string {
     return `
-      <div class="w-[680px] max-w-[92vw] h-[78vh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col">
+      <div class="w-[680px] max-w-[92vw] h-[78dvh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col">
         <div class="flex items-center justify-between mb-3">
           <h3 data-ref="title" class="text-sm font-medium text-base-content/90">Insert part</h3>
           <div class="flex items-center gap-1">

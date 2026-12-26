@@ -5,6 +5,7 @@ import { Edge } from "../../common/edge.js";
 import { ExtrudableGeometryBase } from "./extrudable-base.js";
 import type { FontOptions, IText } from "../../core/interfaces.js";
 import { FontRegistry } from "../../io/font-registry.js";
+import { FontFetchError } from "../../platform/index.js";
 import { AssetRoots, type AssetRoot } from "../../io/asset-roots.js";
 import { TextOutline, type TextAlign } from "../../oc/text-outline.js";
 import { PathSampler } from "../../oc/path-sampler.js";
@@ -195,13 +196,15 @@ export class Text extends ExtrudableGeometryBase implements IText {
   private _size = 10;
   private _font?: string;
   /**
-   * The installed package whose directory a font file name is read under, or
-   * null for the project — resolved when `.font()` runs, from the file
+   * The installed package whose directory a font file, or its own font of a
+   * family, is read under, or null for the project — resolved when `.font()` runs, from the file
    * that wrote the call and its `{ from }` (see AssetRoots).
    */
   private _fontRoot: AssetRoot | null = null;
-  /** A font file's on-disk identity as of this render — see FontRegistry.localFileStamp. */
+  /** The on-disk identity of the package's or the project's files of the font as of this render — see FontRegistry.stamp. */
   private _fontStamp: string | null = null;
+  /** The font's file did not come, though it is there: the next render asks for it again. */
+  private fontFetchFailed = false;
   private _weight = 400;
   private _italic = false;
   private _align: TextAlign = "left";
@@ -280,7 +283,7 @@ export class Text extends ExtrudableGeometryBase implements IText {
       ? this.anchors.solvedValues(this)[0]
       : this._anchor ?? new Point2D(0, 0);
 
-    const font = FontRegistry.resolve({ font: this._font, weight: this._weight, italic: this._italic, root: this._fontRoot });
+    const font = this.resolveFont();
 
     const edges: Edge[] = TextOutline.buildEdges(
       font,
@@ -299,7 +302,7 @@ export class Text extends ExtrudableGeometryBase implements IText {
   }
 
   private buildAlongPath(): void {
-    const font = FontRegistry.resolve({ font: this._font, weight: this._weight, italic: this._italic, root: this._fontRoot });
+    const font = this.resolveFont();
     const { edges, plane } = buildTextEdgesAlongPath(this.path, this.text, font, {
       size: this._size,
       align: this._align,
@@ -311,6 +314,22 @@ export class Text extends ExtrudableGeometryBase implements IText {
     });
     this._pathPlane = plane;
     this.addShapes(edges);
+  }
+
+  private resolveFont(): Font {
+    const request = { font: this._font, weight: this._weight, italic: this._italic, root: this._fontRoot };
+    let font: Font;
+    try {
+      font = FontRegistry.resolve(request);
+    } catch (error) {
+      this.fontFetchFailed = error instanceof FontFetchError;
+      throw error;
+    }
+    const notice = FontRegistry.noticeOf(request, font);
+    if (notice) {
+      this.setWarnings([notice]);
+    }
+    return font;
   }
 
   override getPlane(): Plane {
@@ -345,9 +364,8 @@ export class Text extends ExtrudableGeometryBase implements IText {
   font(name: string, options?: FontOptions): this {
     const from = AssetRoots.parseFrom('text().font()', options?.from);
     this._font = name;
-    // Only a font file is read from a directory; a family name is the system's.
-    this._fontRoot = FontRegistry.isLocalFile(name) ? AssetRoots.forCall(from) : null;
-    this._fontStamp = FontRegistry.localFileStamp(name, this._fontRoot);
+    this._fontRoot = AssetRoots.forCall(from);
+    this._fontStamp = FontRegistry.stamp(name, this._fontRoot);
     return this;
   }
 
@@ -434,7 +452,7 @@ export class Text extends ExtrudableGeometryBase implements IText {
     if (!(other instanceof Text)) {
       return false;
     }
-    if (!super.compareTo(other)) {
+    if (!super.compareTo(other) || this.fontFetchFailed || other.fontFetchFailed) {
       return false;
     }
     if (this.path?.constructor !== other.path?.constructor) {

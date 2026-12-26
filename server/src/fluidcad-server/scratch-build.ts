@@ -1,10 +1,10 @@
 // Scratch builds: a candidate version of a model file built to see what it would produce, with nothing live touched.
 
-import { createHash, randomUUID } from 'crypto';
 import type { FluidScriptKind } from '../file-kind.ts';
 import type { LengthUnit } from '../project-config.ts';
 import type { CompileError } from '../ws-protocol.ts';
 import type { ParamDefinition, SceneValidationReport } from '../../../lib/dist/index.js';
+import { platform } from '../../../lib/dist/platform/index.js';
 import type { ConfigurationRow } from '../../../lib/dist/param-registry.js';
 import type { RenderFingerprint } from '../render-inputs.ts';
 import { SceneMeshes, type MeshPayload } from '../scene-meshes/scene-meshes.ts';
@@ -421,22 +421,22 @@ export class ScratchBuildReport {
    * (statements in another order).
    */
   static geometryOf(objects: any[], assembly: unknown | null): string {
-    const hash = createHash('sha1');
+    const drawn: string[] = [];
     for (const row of objects) {
       if (row?.visible === false) {
         continue;
       }
-      hash.update('|row');
+      drawn.push('|row');
       for (const shape of (row?.sceneShapes ?? []) as any[]) {
-        hash.update(`|${shape?.shapeType ?? ''}:${shape?.isMetaShape ? 'meta' : ''}:`);
-        hash.update(typeof shape?.meshKey === 'string' ? shape.meshKey : JSON.stringify(shape?.meshes ?? null));
+        drawn.push(`|${shape?.shapeType ?? ''}:${shape?.isMetaShape ? 'meta' : ''}:`);
+        drawn.push(typeof shape?.meshKey === 'string' ? shape.meshKey : JSON.stringify(shape?.meshes ?? null));
       }
     }
     if (assembly) {
-      hash.update('|assembly');
-      hash.update(JSON.stringify(assembly, (key, value) => (key === 'sourceLocation' ? undefined : value)));
+      drawn.push('|assembly');
+      drawn.push(JSON.stringify(assembly, (key, value) => (key === 'sourceLocation' ? undefined : value)));
     }
-    return hash.digest('hex');
+    return platform.sha1(drawn.join(''));
   }
 
   /**
@@ -522,7 +522,7 @@ export class ScratchBuildStore {
 
   /** A fresh id for a build about to be stored. */
   static newId(): string {
-    return randomUUID();
+    return crypto.randomUUID();
   }
 
   /** Whether `id` has the form of a build id — what a route checks before it looks one up. */

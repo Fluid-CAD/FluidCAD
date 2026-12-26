@@ -98,14 +98,14 @@ export class FlatViewPane {
         <span class="flex-1 min-w-0"></span>
         <span data-ref="fixed-chip" class="inline-flex items-center gap-1.5 min-w-0 shrink text-xs text-base-content/70 border border-base-content/15 rounded-full pl-2 pr-1 h-6">
           <span data-ref="fixed-text" class="truncate max-w-[12rem] min-w-[3rem]"></span>
-          <button data-ref="set" type="button" class="btn btn-xs h-5 min-h-0 px-2 rounded-full btn-ghost text-primary whitespace-nowrap shrink-0" title="Pick the face that lies on the bench: its wall stays fixed">Set Face</button>
-          <button data-ref="reset" type="button" class="hidden btn btn-xs h-5 min-h-0 px-2 rounded-full btn-ghost text-base-content/60 hover:text-base-content shrink-0" title="Back to the default: the first wall, its sketch-plane side on the bench">Reset</button>
+          <button data-ref="set" type="button" class="btn btn-xs h-5 min-h-0 comfortable:h-8 px-2 rounded-full btn-ghost text-primary whitespace-nowrap shrink-0" title="Pick the face that lies on the bench: its wall stays fixed">Set Face</button>
+          <button data-ref="reset" type="button" class="hidden btn btn-xs h-5 min-h-0 comfortable:h-8 px-2 rounded-full btn-ghost text-base-content/60 hover:text-base-content shrink-0" title="Back to the default: the first wall, its sketch-plane side on the bench">Reset</button>
         </span>
     `;
     surface.body.innerHTML = `
       <div data-ref="armed" class="hidden flex items-center gap-2 px-3 py-1.5 text-xs bg-primary/10 text-base-content/85 border-b border-base-content/10">
         <span class="flex-1">Click the face of a wall that lies on the bench. That wall stays fixed. <span class="text-base-content/50">Esc to cancel</span></span>
-        <button data-ref="cancel-set" type="button" class="btn btn-ghost btn-xs h-5 min-h-0">Cancel</button>
+        <button data-ref="cancel-set" type="button" class="btn btn-ghost btn-xs h-5 min-h-0 comfortable:h-8">Cancel</button>
       </div>
       <div data-ref="message" class="hidden px-3 py-1.5 text-xs text-error border-b border-base-content/10"></div>
       <div data-ref="notice" class="hidden px-3 py-1.5 text-xs text-warning border-b border-base-content/10"></div>
@@ -128,7 +128,7 @@ export class FlatViewPane {
         </div>
         <div data-ref="table" class="shrink-0 border-t border-base-content/10 flex flex-col min-h-0 min-w-0">
           <button data-ref="table-header" type="button" class="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-1.5 min-h-8 shrink-0 text-xs text-left hover:bg-base-content/5" aria-expanded="true"></button>
-          <div data-ref="table-body" class="overflow-auto max-h-[34vh]"></div>
+          <div data-ref="table-body" class="overflow-auto max-h-[34dvh]"></div>
         </div>
       </div>
     `;
@@ -263,7 +263,7 @@ export class FlatViewPane {
     // The columns pack closer and the units move up to the headers, so the seven fit.
     this.table.classList.toggle('[&_td]:px-2', stacked);
     this.table.classList.toggle('[&_th]:px-2', stacked);
-    this.tableBody.classList.toggle('max-h-[34vh]', !stacked);
+    this.tableBody.classList.toggle('max-h-[34dvh]', !stacked);
     this.tableBody.classList.toggle('flex-1', stacked);
     if (changed) {
       this.renderTable();

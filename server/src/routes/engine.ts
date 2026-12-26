@@ -1,10 +1,10 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { EngineHealth } from '../engine-health.ts';
 
 export type EngineRouterOptions = {
   /**
    * End this engine with `code` once the answer is on its way — the host
-   * that forked it starts a fresh one. Index wires it to its shutdown path.
+   * that forked it starts a fresh one. `index.ts` gives its shutdown path.
    */
   exit: (code: number) => void;
   /** How long the answer gets to leave before the process ends. */
@@ -22,7 +22,7 @@ export type EngineRouterOptions = {
  * restart instead.
  */
 export function createEngineRouter(health: EngineHealth, options: EngineRouterOptions): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/engine/restart', (_req, res) => {
     const exitCode = health.restartExitCode;

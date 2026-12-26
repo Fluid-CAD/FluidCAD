@@ -1,5 +1,6 @@
 import { UserPreferences, type TimelineSketchChildren } from '../api';
 import type { LengthUnit } from '../units/units';
+import { lastPointerKind, scaledPickRadiusPx, type PointerKind } from '../input/pointer-kind';
 import {
   DEFAULT_GRID_FIXED_SPACING,
   DEFAULT_GRID_MAJOR_EVERY,
@@ -96,6 +97,16 @@ class ViewerSettingsStore {
 }
 
 export const viewerSettings = new ViewerSettingsStore();
+
+/**
+ * The pick radius the pointer in use gets, screen px. The `pickRadiusPx`
+ * preference is the mouse's and stays stored as the user set it; a pen and a
+ * finger get it widened here, where it is read, because the same setting has
+ * to serve whichever pointer makes the next pick.
+ */
+export function pickRadiusPxFor(kind: PointerKind = lastPointerKind()): number {
+  return scaledPickRadiusPx(viewerSettings.current.pickRadiusPx, kind);
+}
 
 export function applyPreferences(prefs: UserPreferences): void {
   viewerSettings.update({

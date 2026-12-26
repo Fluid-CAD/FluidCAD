@@ -1,6 +1,6 @@
 // POST /apply-feature, the tab create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderCreatedTab,
   renderSheetMetalRulesStatement,
@@ -18,7 +18,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // re-verifies that the line holds a sketch() call. Its thickness is the
 // rules': a request made while the part states none carries one, and the
 // transform states the rules with the tab, in the one edit.
-export async function handleTab(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleTab(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateTab(req.body);
   if ('error' in request) {

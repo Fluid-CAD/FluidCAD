@@ -1,5 +1,5 @@
-import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { FileKinds, type FileKindEntry } from '../file-kinds.ts';
 import { PackageContributions } from './package-contributions.ts';
 import { PackageLayout } from './package-manifest.ts';
@@ -176,12 +176,12 @@ export class PackageFileKinds {
       return '';
     }
     try {
-      const ui = fs.realpathSync(path.join(directory, PackageLayout.UI));
-      const file = fs.realpathSync(path.join(directory, packagePath));
-      if (!file.startsWith(ui + path.sep) || !fs.statSync(file).isFile()) {
+      const ui = platform.files.canonical(path.join(directory, PackageLayout.UI));
+      const file = platform.files.canonical(path.join(directory, packagePath));
+      if (!file.startsWith(ui + path.sep) || platform.files.stat(file)?.kind !== 'file') {
         return '';
       }
-      return fs.readFileSync(file, 'utf8');
+      return platform.files.readText(file);
     } catch {
       return '';
     }

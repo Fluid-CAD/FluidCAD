@@ -22,24 +22,37 @@ export interface HistoryToolbarHandlers {
 /**
  * The editor-history group — Undo/Redo, first on the bar. The buttons drive
  * the attached editor's native undo stack (every UI-applied operation lands
- * there as one edit), so the group only shows once an editor host has
- * announced the capability ({@link setAvailable}); a server without an editor
- * (standalone serve, hub) never announces and the group stays hidden. The
- * `immune` flag keeps it reachable while the sketch toolbar owns the bar, and
- * `mode: 'all'` keeps it on the bar in both the part and assembly workbenches
- * — history is source-level, so it applies to either scene kind.
+ * there as one edit), so they work only while an editor host announces the
+ * capability ({@link setAvailable}).
  *
- * The buttons stay enabled even when there is nothing left to undo — neither
- * editor exposes its stack depth cheaply — and simply no-op at the ends of
- * the history, like mashing Ctrl+Z in the editor would.
+ * A page that hosts the editor itself (`editorExpected`) announces it only
+ * once the editor has loaded, seconds after the bar is up. The group leads
+ * the bar, so showing it then would push every tool sideways under a finger
+ * already on its way: there it is on the bar from the first frame, greyed
+ * until the editor answers and whenever it is gone again, and it leaves only
+ * when there will be no editor ({@link editorFailed}). On any other page the
+ * group stays hidden until a host announces itself, which on a server
+ * without an editor (standalone serve, hub) is never.
+ *
+ * The `immune` flag keeps it reachable while the sketch toolbar owns the bar,
+ * and `mode: 'all'` keeps it on the bar in both the part and assembly
+ * workbenches — history is source-level, so it applies to either scene kind.
+ *
+ * Once available, the buttons stay enabled even when there is nothing left to
+ * undo — neither editor exposes its stack depth cheaply — and simply no-op at
+ * the ends of the history, like mashing Ctrl+Z in the editor would.
  */
 export class HistoryToolbar {
   private navbar: Navbar;
   private available = false;
+  private editorExpected: boolean;
+  /** Greys or enables each button, with the tooltip to match. */
+  private readonly syncButtons: (() => void)[] = [];
 
-  constructor(navbar: Navbar, handlers: HistoryToolbarHandlers) {
+  constructor(navbar: Navbar, handlers: HistoryToolbarHandlers, opts: { editorExpected?: boolean } = {}) {
     this.navbar = navbar;
-    const group = navbar.addGroup('history', { visible: false, immune: true, mode: 'all' });
+    this.editorExpected = opts.editorExpected ?? false;
+    const group = navbar.addGroup('history', { visible: this.editorExpected, immune: true, mode: 'all' });
     this.addButton(group, ICON_UNDO, 'Undo', HISTORY_SHORTCUTS.undo, handlers.onUndo);
     this.addButton(group, ICON_REDO, 'Redo', HISTORY_SHORTCUTS.redo, handlers.onRedo);
   }
@@ -49,13 +62,26 @@ export class HistoryToolbar {
     return this.available;
   }
 
-  /** Show the group once the attached editor has declared undo/redo support. */
+  /** The attached editor has declared undo/redo support, or is gone. */
   setAvailable(available: boolean): void {
     if (this.available === available) {
       return;
     }
     this.available = available;
-    this.navbar.setGroupVisible('history', available);
+    for (const sync of this.syncButtons) {
+      sync();
+    }
+    this.syncGroup();
+  }
+
+  /** This page's editor could not be loaded: nothing is left to hold the group's place for. */
+  editorFailed(): void {
+    this.editorExpected = false;
+    this.syncGroup();
+  }
+
+  private syncGroup(): void {
+    this.navbar.setGroupVisible('history', this.editorExpected || this.available);
   }
 
   private addButton(group: HTMLElement, icon: string, label: string, shortcut: string, onClick: () => void): void {
@@ -68,8 +94,14 @@ export class HistoryToolbar {
     button.addEventListener('click', onClick);
     const wrap = document.createElement('span');
     wrap.className = 'tooltip tooltip-bottom shrink-0';
-    wrap.dataset.tip = `${label} (${formatShortcut(shortcut)})`;
     wrap.appendChild(button);
     group.appendChild(wrap);
+    const sync = () => {
+      button.disabled = !this.available;
+      // The keys are not bound either while the button is greyed, so the tooltip says why instead.
+      wrap.dataset.tip = this.available ? `${label} (${formatShortcut(shortcut)})` : `${label} (not ready)`;
+    };
+    this.syncButtons.push(sync);
+    sync();
   }
 }

@@ -7,6 +7,7 @@ import { EngineScratch } from '../../launcher/src/engine/scratch';
 import { thumbnailsDir } from '../../launcher/src/paths';
 import { pinnedVersions, projectForPath } from '../../launcher/src/projects/app-state';
 import { StartApi } from '../../launcher/src/start/api';
+import { projectFromArgv } from './argv-project';
 import { inLastDirectory, rememberDirectory } from './dialog-directory';
 import { buildApplicationMenu, refreshApplicationMenu, type MenuActions } from './menu';
 import { chooseNewProjectFolder } from './new-project';
@@ -51,32 +52,6 @@ registerAppScheme();
 const singleInstance = app.requestSingleInstanceLock();
 if (!singleInstance) {
   app.quit();
-}
-
-/**
- * A path passed on the command line: `fluidcad-desktop <project|file>`.
- *
- * Scans rather than slices by index. A dev run is `electron <app-dir> <project>`
- * and a packaged run is `fluidcad <project>`, and the `second-instance` event
- * hands over the *other* process's argv, which need not match either shape —
- * an index-based slice picked the app directory itself as the project.
- */
-function pathFromArgv(argv: string[]): string | null {
-  const appPath = app.getAppPath();
-  for (const arg of argv.slice(1)) {
-    if (arg.startsWith('-')) {
-      continue;
-    }
-    const resolved = path.resolve(arg);
-    if (resolved === appPath || resolved === process.execPath) {
-      continue;
-    }
-    const project = projectForPath(resolved);
-    if (project) {
-      return project;
-    }
-  }
-  return null;
 }
 
 async function promptForProject(parent: BrowserWindow | null): Promise<string | null> {
@@ -338,8 +313,10 @@ if (singleInstance) {
   /** A quit is being prepared (a question may be up); further requests wait for it. */
   let quitPending = false;
 
-  app.on('second-instance', (_event, argv) => {
-    const target = pathFromArgv(argv);
+  const fromArgv = (argv: string[], cwd: string) => projectFromArgv(argv, { appPath: app.getAppPath(), execPath: process.execPath, cwd });
+
+  app.on('second-instance', (_event, argv, cwd) => {
+    const target = fromArgv(argv, cwd);
     if (target) {
       openFromOs(target);
       return;
@@ -385,7 +362,7 @@ if (singleInstance) {
     // A launch with a path (the command line, a Finder double-click) opens
     // just that project's window; any other launch starts on the start
     // screen. It never assumes the last project is the one wanted now.
-    const explicit = pendingOpen ?? pathFromArgv(process.argv);
+    const explicit = pendingOpen ?? fromArgv(process.argv, process.cwd());
     if (!explicit || !openFromOs(explicit)) {
       AppWindow.create();
     }

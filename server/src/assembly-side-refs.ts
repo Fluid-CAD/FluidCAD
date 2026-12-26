@@ -1,5 +1,5 @@
 import { basename } from 'path';
-import { readFile } from 'fs/promises';
+import { platform } from '../../lib/dist/platform/index.js';
 import type { FluidCadServer } from './fluidcad-server/index.ts';
 import type { FeatureEditDispatcher } from './edit-dispatch.ts';
 import { resolveExportKey } from './assembly-mate-edit.ts';
@@ -146,7 +146,7 @@ export function makeSidePreparer(
       }
       if (code === null) {
         try {
-          code = await readFile(task.filePath, 'utf8');
+          code = await platform.files.readTextLater(task.filePath);
         } catch {
           return { status: 422, body: { success: false, reason: `could not read ${basename(task.filePath)} to export the picked instance` } };
         }

@@ -78,8 +78,11 @@ export class Explorer {
    * shells no solid owns, faces avoiding shells the faces no shell owns.
    */
   static findShapes<T = TopoDS_Shape>(shape: TopoDS_Shape, lookFor: TopAbs_ShapeEnum, avoid?: TopAbs_ShapeEnum): T[] {
+    if (avoid === undefined) {
+      return Explorer.mappedShapes<T>(shape, lookFor);
+    }
     const oc = getOC();
-    const explorer = new oc.TopExp_Explorer(shape, lookFor, avoid ?? oc.TopAbs_ShapeEnum.TopAbs_SHAPE as TopAbs_ShapeEnum);
+    const explorer = new oc.TopExp_Explorer(shape, lookFor, avoid);
     const map = new oc.TopTools_MapOfShape();
     const result: T[] = [];
 
@@ -99,6 +102,26 @@ export class Explorer {
     explorer.delete();
     // The map's internal entries hold their own TShape references — leaving
     // it undeleted pins every explored sub-shape's geometry forever.
+    map.delete();
+    return result;
+  }
+
+  /**
+   * {@link findShapes} where the kernel does the walk: MapShapes keeps what
+   * the explorer reaches as the map takes it, the first visit of each, so
+   * only the distinct shapes cross into JavaScript. An edge is reached once
+   * per face and a vertex once per edge of each, all of them copies.
+   */
+  private static mappedShapes<T>(shape: TopoDS_Shape, lookFor: TopAbs_ShapeEnum): T[] {
+    const oc = getOC();
+    const map = new oc.TopTools_IndexedMapOfShape();
+    oc.TopExp.MapShapes(shape, lookFor, map);
+    const result: T[] = [];
+    const count = map.Extent();
+    for (let index = 1; index <= count; index++) {
+      result.push(map.FindKey(index) as T);
+    }
+    // As above: the keys are copies, and the map's own hold their TShapes.
     map.delete();
     return result;
   }

@@ -1,4 +1,3 @@
-import * as fs from "fs";
 import { join } from "path";
 import { Shape } from "../common/shape.js";
 import { OcIO, type ImportedBodyKind, type ImportedFaceColor } from "../oc/io.js";
@@ -10,6 +9,7 @@ import type { StepFileUnits } from "../oc/step-units.js";
 import { AssetRoots, type AssetRoot } from "./asset-roots.js";
 import { describeImportContents, type ImportContents } from "./import-contents.js";
 import { info } from "../common/log.js";
+import { platform } from "../platform/index.js";
 
 export type { ImportContents } from "./import-contents.js";
 
@@ -55,9 +55,12 @@ export interface ImportFileResult {
 export type AssetProvider = (projectRelPath: string) => Uint8Array | null;
 
 let assetProvider: AssetProvider | null = null;
+let providedPaths: () => Iterable<string> = () => [];
 
-export function setAssetProvider(provider: AssetProvider | null): void {
+/** `paths` names every file the provider has, for a reader that lists a folder ({@link FileImport.listAssets}). */
+export function setAssetProvider(provider: AssetProvider | null, paths: () => Iterable<string> = () => []): void {
   assetProvider = provider;
+  providedPaths = paths;
 }
 
 /**
@@ -66,7 +69,7 @@ export function setAssetProvider(provider: AssetProvider | null): void {
  */
 function ensureImportsDir(projectPath: string): string {
   const dir = join(projectPath, 'imports');
-  fs.mkdirSync(dir, { recursive: true });
+  platform.files.makeDirectory(dir);
   return dir;
 }
 
@@ -100,7 +103,7 @@ export class FileImport {
     const file = OcIO.writeBRep(shape, fileName);
 
     info(`Writing file ${fileName} to actual filesystem at ${projectPath}`);
-    fs.writeFileSync(
+    platform.files.write(
       join(ensureImportsDir(projectPath), fileName.replace(/\.(step|stp)$/i, '.brep')),
       file);
   }
@@ -141,11 +144,11 @@ export class FileImport {
     const importsDir = ensureImportsDir(projectPath);
     const brepFileName = fileName.replace(/\.(step|stp)$/i, '.brep');
     const brepContent = OcIO.writeBodiesAsBRep(bodies.map(b => b.shape), brepFileName);
-    fs.writeFileSync(join(importsDir, brepFileName), brepContent);
+    platform.files.write(join(importsDir, brepFileName), brepContent);
 
     const jsonFileName = fileName.replace(/\.(step|stp)$/i, '.colors.json');
     const jsonPath = join(importsDir, jsonFileName);
-    fs.writeFileSync(jsonPath, JSON.stringify(colorData, null, 2));
+    platform.files.write(jsonPath, JSON.stringify(colorData, null, 2));
     info(`Written color metadata to ${jsonPath}`);
 
     // The reader converts every file unit into mm, so the cache is mm
@@ -158,7 +161,7 @@ export class FileImport {
       contents,
     };
     const metaPath = join(importsDir, fileName.replace(/\.(step|stp)$/i, '.import.json'));
-    fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
+    platform.files.write(metaPath, JSON.stringify(meta, null, 2));
 
     info(`Imported ${describeImportContents(contents) ?? 'nothing'} with color metadata (file units: ${sourceUnits.length.join(', ') || 'undeclared'})`);
     return { bodies, contents, unit: 'mm', sourceUnits };
@@ -183,10 +186,10 @@ export class FileImport {
       }
     }
     const filePath = join(root ? root.dir : getSceneManager()!.rootPath, relPath);
-    if (!fs.existsSync(filePath)) {
+    if (!platform.files.exists(filePath)) {
       return { exists: false };
     }
-    return { text: fs.readFileSync(filePath, 'utf8'), exists: true };
+    return { text: platform.files.readText(filePath), exists: true };
   }
 
   /**
@@ -209,10 +212,49 @@ export class FileImport {
       return null;
     }
     const filePath = join(base, relPath);
-    if (!fs.existsSync(filePath)) {
+    if (!platform.files.exists(filePath)) {
       return null;
     }
-    return fs.readFileSync(filePath);
+    return platform.files.readBytes(filePath);
+  }
+
+  /**
+   * The files under `folder`, a folder of `root` (the project for null), by
+   * path from the root and in the order of their names on every machine,
+   * each with its on-disk identity. The asset provider's when there is one:
+   * those never change, so they have none. A folder that is not there has no
+   * files.
+   */
+  static listAssets(folder: string, root: AssetRoot | null = null): { path: string; stamp: string }[] {
+    const key = FileImport.providerKey(folder, root);
+    if (assetProvider && key !== null) {
+      const above = key.length - folder.length;
+      return [...providedPaths()].filter((path) => path.startsWith(`${key}/`)).sort().map((path) => ({ path: path.slice(above), stamp: '' }));
+    }
+    const base = root ? root.dir : getSceneManager()?.rootPath;
+    return base ? FileImport.filesIn(base, folder).sort((a, b) => (a.path < b.path ? -1 : 1)) : [];
+  }
+
+  /** What tells an asset apart from every other root's: the provider's name for it, or its path on disk. */
+  static assetKey(relPath: string, root: AssetRoot | null = null): string {
+    const key = assetProvider ? FileImport.providerKey(relPath, root) : null;
+    return key !== null ? `provided:${key}` : join(root ? root.dir : getSceneManager()?.rootPath ?? '', relPath);
+  }
+
+  /** The files under `folder` of `base`. A link to a file is one; one to a folder is not followed, as it may lead back. */
+  private static filesIn(base: string, folder: string): { path: string; stamp: string }[] {
+    try {
+      return platform.files.list(join(base, folder)).flatMap(({ name, kind }) => {
+        const path = `${folder}/${name}`;
+        if (kind === 'directory') {
+          return FileImport.filesIn(base, path);
+        }
+        const stat = platform.files.stat(join(base, path));
+        return stat?.kind === 'file' ? [{ path, stamp: `${stat.mtimeMs}:${stat.size}` }] : [];
+      });
+    } catch {
+      return [];
+    }
   }
 
   /**
@@ -315,8 +357,8 @@ export class FileImport {
       const filePath = join(base, normalized);
       sceneManager.recordRenderInput(filePath);
       try {
-        const stats = fs.statSync(filePath);
-        stamps.push(`${stats.mtimeMs}:${stats.size}`);
+        const stats = platform.files.stat(filePath);
+        stamps.push(stats ? `${stats.mtimeMs}:${stats.size}` : '-');
       } catch {
         stamps.push('-');
       }

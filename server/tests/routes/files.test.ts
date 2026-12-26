@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
-import fs from 'fs';
+import nodeFs from 'fs';
 import os from 'os';
 import path from 'path';
+import { projectDisk, type DiskCalls } from '../fixtures/project-disk.ts';
 import { createFilesRouter } from '../../src/routes/files.ts';
 import { FileKinds } from '../../src/file-kinds.ts';
 
@@ -15,27 +16,34 @@ import { FileKinds } from '../../src/file-kinds.ts';
 let server: http.Server;
 let baseUrl: string;
 let project: string;
+/** The disk the project is on. */
+let fs: DiskCalls;
+let settled: () => Promise<void>;
+let closeDisk: () => void;
 let opened: string[];
 let closed: string[];
 let written: { absPath: string; content: string }[];
 
 async function get(route: string): Promise<{ status: number; body: any }> {
+  await settled();
   const res = await fetch(`${baseUrl}/api${route}`);
   return { status: res.status, body: await res.json() };
 }
 
 async function post(route: string, body: unknown): Promise<{ status: number; body: any }> {
+  await settled();
   const res = await fetch(`${baseUrl}/api${route}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+  await settled();
   return { status: res.status, body: await res.json() };
 }
 
 describe('project file routes', () => {
   beforeAll(async () => {
-    project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-files-')));
+    ({ root: project, disk: fs, settled, close: closeDisk } = await projectDisk('fluidcad-files-'));
 
     const app = express();
     app.use(express.json());
@@ -54,7 +62,7 @@ describe('project file routes', () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    fs.rmSync(project, { recursive: true, force: true });
+    closeDisk();
   });
 
   beforeEach(() => {
@@ -205,6 +213,16 @@ describe('project file routes', () => {
 
       const again = await post('/files/create', { path: 'fresh.fluid.js' });
       expect(again.status).toBe(409);
+    });
+
+    it('answers 500, not 404, for a path that leads through a file', async () => {
+      fs.writeFileSync(path.join(project, 'a.js'), 'a');
+
+      const read = await get('/files/read?path=a.js/b.js');
+      expect(read.status).toBe(500);
+      expect(read.body.error).toContain('ENOTDIR: not a directory, stat ');
+      expect((await post('/files/rename', { path: 'a.js/b.js', newPath: 'c.js' })).status).toBe(500);
+      expect((await post('/files/delete', { path: 'a.js/b.js' })).status).toBe(500);
     });
 
     it('with ifExists "unique" makes the file under the first free numbered name, the number before its kind\'s suffix, and replaces nothing (WP D3)', async () => {
@@ -393,8 +411,8 @@ describe('project file routes', () => {
     }
 
     it('refuses a symlink that points out of the project', async () => {
-      const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-outside-')));
-      fs.writeFileSync(path.join(outside, 'secret.js'), 'secret');
+      const outside = nodeFs.realpathSync(nodeFs.mkdtempSync(path.join(os.tmpdir(), 'fluidcad-outside-')));
+      nodeFs.writeFileSync(path.join(outside, 'secret.js'), 'secret');
       try {
         fs.symlinkSync(outside, path.join(project, 'link'));
       } catch {
@@ -404,7 +422,7 @@ describe('project file routes', () => {
       const { status } = await get('/files/read?path=link/secret.js');
       expect(status).toBe(403);
 
-      fs.rmSync(outside, { recursive: true, force: true });
+      nodeFs.rmSync(outside, { recursive: true, force: true });
     });
 
     it('refuses a rename whose destination escapes', async () => {
@@ -423,6 +441,7 @@ describe('project file routes', () => {
     const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 
     async function getRaw(route: string): Promise<{ status: number; type: string | null; bytes: Buffer; body?: any }> {
+      await settled();
       const res = await fetch(`${baseUrl}/api${route}`);
       const type = res.headers.get('content-type');
       if (type && type.includes('application/json')) {

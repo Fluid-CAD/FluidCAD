@@ -3,11 +3,15 @@ import type { HubSearchSnapshot } from '../hub/hub-panel-state';
 import { HubIcons, HubImage } from '../hub/hub-icons';
 import { ICON_PIN, ICON_PINNED_OFF } from '../icons';
 import { DEFAULT_ICON_SRC } from '../object-icons';
+import { engineImages } from '../../engine-transport/engine-images';
 import { QuickFindPins } from './quick-find-pins';
 import type { QuickFindTool, ToolIndex } from './tool-index';
+import { HIT_AREA_FROM_20 } from '../density-styles';
 
 /** The hub, as the popover reaches it: a search of its own, and the Hub panel to hand a package or a query to. */
 export type QuickFindHub = {
+  /** Whether the engine has a hub, asked at each empty result; absent, it has. */
+  isAvailable?(): boolean;
   /** A `HubPanelState` of the popover's own, so its lookups never move the Hub panel's results. */
   state: {
     readonly snapshot: HubSearchSnapshot;
@@ -48,7 +52,7 @@ const ROOT =
   'fixed z-[1200] w-[300px] max-w-[calc(100vw-16px)] flex flex-col bg-base-100 text-base-content '
   + 'border border-base-content/10 rounded-lg shadow-[0_4px_12px_rgba(0,0,0,0.4)] overflow-hidden select-none '
   + 'animate-[quick-find-in_0.12s_cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none';
-const FIELD_ROW = 'flex items-center gap-2 h-10 px-3 border-b border-base-content/10 shrink-0';
+const FIELD_ROW = 'flex items-center gap-2 h-10 comfortable:h-11 px-3 border-b border-base-content/10 shrink-0';
 const FIELD = 'grow min-w-0 bg-transparent outline-none text-[13px] text-base-content placeholder:text-base-content/40';
 const BODY = 'min-h-0 overflow-y-auto p-1.5';
 /** Three tiles across, the Custom dropdown's grid. */
@@ -63,7 +67,8 @@ const TILE_DRAGGING = 'opacity-60 rounded-md ring-1 ring-primary/40';
 /** How far the pointer travels before a press on a tile is a drag, not a click, in pixels. */
 const DRAG_SLOP = 4;
 const TILE_LABEL = 'block max-w-full truncate text-[11px] leading-tight';
-const ROW = 'group/row relative flex items-center gap-2.5 w-full pl-2 pr-1 py-1.5 rounded text-left text-[13px] text-base-content/80 cursor-pointer';
+// A menu row in all but name, and 44 px tall like one under the comfortable density (menu-styles.ts).
+const ROW = 'group/row relative flex items-center gap-2.5 w-full pl-2 pr-1 py-1.5 comfortable:min-h-11 rounded text-left text-[13px] text-base-content/80 cursor-pointer';
 const ROW_ICON = 'size-5 object-contain shrink-0';
 /** The highlight the arrow keys and the pointer share: the menus' hover tint. */
 const HIGHLIGHT = 'bg-base-content/[0.08]';
@@ -368,7 +373,10 @@ export class QuickFindPopover {
     label.textContent = tool.label;
     button.appendChild(label);
     const pin = this.pinButton(tool);
-    pin.className = `${PIN_BUTTON} absolute top-0.5 right-0.5 opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100 group-data-[highlighted]/tile:opacity-100`;
+    // `comfortable:size-8`: at a tile's corner the pin shows at 32 px under the
+    // comfortable density (ui/density.ts), as a tool menu cell's does. A wider
+    // unseen box there would take the taps meant for the tile.
+    pin.className = `${PIN_BUTTON} comfortable:size-8 absolute top-0.5 right-0.5 opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100 group-data-[highlighted]/tile:opacity-100`;
     cell.append(button, pin);
     this.listen(cell, button, { el: cell, run: () => this.run(tool), disabled });
     // A tile drags to another slot (the pins' order is the user's); the pin
@@ -540,7 +548,7 @@ export class QuickFindPopover {
     }
     const pin = this.pinButton(tool);
     const pinned = this.deps.pins.isPinned(tool.id);
-    pin.className = `${PIN_BUTTON} ${pinned ? 'opacity-60' : 'opacity-0'} group-hover/row:opacity-100 focus-visible:opacity-100 group-data-[highlighted]/row:opacity-100`;
+    pin.className = `${PIN_BUTTON} ${HIT_AREA_FROM_20} ${pinned ? 'opacity-60' : 'opacity-0'} group-hover/row:opacity-100 focus-visible:opacity-100 group-data-[highlighted]/row:opacity-100`;
     row.appendChild(pin);
     this.listen(row, row, { el: row, run: () => this.run(tool), disabled });
     return row;
@@ -554,7 +562,7 @@ export class QuickFindPopover {
     notice.textContent = `No tool matches “${query}”.`;
     this.status.textContent = notice.textContent;
     const hub = this.deps.hub;
-    if (!hub) {
+    if (!hub || hub.isAvailable?.() === false) {
       return [notice];
     }
     const normalized = query.toLowerCase();
@@ -651,7 +659,7 @@ export class QuickFindPopover {
   private icon(tool: QuickFindTool, cls: string): HTMLElement {
     if (tool.iconSrc) {
       const img = document.createElement('img');
-      img.src = tool.iconSrc;
+      img.src = engineImages.srcOf(tool.iconSrc);
       img.alt = '';
       img.className = cls;
       img.addEventListener('error', () => {

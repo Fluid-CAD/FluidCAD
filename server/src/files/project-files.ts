@@ -1,7 +1,6 @@
-import { readFile, readdir } from 'fs/promises';
-import { existsSync } from 'fs';
 import { join, relative } from 'path';
 import ignoreFactory, { type Ignore } from 'ignore';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { normalizePath } from '../normalize-path.ts';
 import { PackageRoots } from '../packages/package-roots.ts';
 
@@ -42,10 +41,10 @@ export class ProjectFiles {
    */
   static async collect(projectAbs: string): Promise<string[]> {
     const gitignorePath = join(projectAbs, '.gitignore');
-    const hasGitignore = existsSync(gitignorePath);
+    const hasGitignore = platform.files.exists(gitignorePath);
     const ig = ignore().add(ProjectFiles.ALWAYS_EXCLUDE);
     if (hasGitignore) {
-      ig.add(await readFile(gitignorePath, 'utf8'));
+      ig.add(await platform.files.readTextLater(gitignorePath));
     }
 
     const out: string[] = [];
@@ -53,7 +52,7 @@ export class ProjectFiles {
     async function walk(dir: string) {
       let entries;
       try {
-        entries = await readdir(dir, { withFileTypes: true });
+        entries = await platform.files.listLater(dir);
       } catch {
         return;
       }
@@ -67,12 +66,12 @@ export class ProjectFiles {
 
         const full = join(dir, name);
         const rel = normalizePath(relative(projectAbs, full));
-        if (entry.isDirectory()) {
+        if (entry.kind === 'directory') {
           if (PackageRoots.isManaged(full, projectAbs)) {
             continue;
           }
           await walk(full);
-        } else if (entry.isFile()) {
+        } else if (entry.kind === 'file') {
           if (ig.ignores(rel)) {
             continue;
           }

@@ -1,4 +1,4 @@
-import crypto from 'crypto';
+import { Bytes } from '../bytes.ts';
 import { HtmlDocuments } from './html-document.ts';
 import { HtmlViewError } from './html-views.ts';
 
@@ -50,7 +50,7 @@ const ESCAPES: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '
 export class PrintDocuments {
   /** A nonce for one answer: 128 random bits, in base64. */
   static nonce(): string {
-    return crypto.randomBytes(16).toString('base64');
+    return Bytes.toBase64(crypto.getRandomValues(new Uint8Array(16)));
   }
 
   /** The print script, as it is put in a document ({@link PRINT_SCRIPT}). */
@@ -118,7 +118,7 @@ export class PrintViews {
    * @throws {HtmlViewError} 413 when the document is over {@link MAX_HTML_BYTES}.
    */
   add(input: { html: string; title?: string | null }): PrintView {
-    const size = Buffer.byteLength(input.html, 'utf8');
+    const size = Bytes.sizeOfText(input.html);
     if (size > PrintViews.MAX_HTML_BYTES) {
       throw new HtmlViewError(413, `The document is ${size} bytes; a print takes at most ${PrintViews.MAX_HTML_BYTES} bytes (4 MiB). Make its pictures smaller.`, 'too-large');
     }

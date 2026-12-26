@@ -1,7 +1,7 @@
 // The apply and preview routes of a profile feature with a surface mode (extrude, revolve, sweep, loft), mounted over a fake engine host or one reading a scene the real engine built, and what the tests read of that engine.
 
 import { expect } from 'vitest';
-import express from 'express';
+import express from './express.ts';
 import http from 'http';
 import { render } from '../../../lib/tests/setup.js';
 import { getSceneManager } from '../../../lib/scene-manager.js';

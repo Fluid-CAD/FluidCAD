@@ -1,9 +1,10 @@
-import fs from 'fs';
 import path from 'path';
-import { Router, type Request, type Response } from 'express';
+import { platform, type FileStat } from '../../../lib/dist/platform/index.js';
+import { Router, type RouteRequest, type RouteResponse } from '../http/router.ts';
 import { HtmlDocuments } from '../html-view/html-document.ts';
 import { HtmlViewError, HtmlViews, type HtmlViewReport, type HtmlViewSource } from '../html-view/html-views.ts';
 import { resolveProjectFile, ProjectPathError, type ProjectFile } from '../files/project-paths.ts';
+import { statOf } from '../files/stat-of.ts';
 import { readHtmlViewNetwork } from '../project-config.ts';
 import { PublicBases } from '../public-base.ts';
 import type { UIHtmlViewClosedMessage, UIHtmlViewMessage } from '../ws-protocol.ts';
@@ -64,14 +65,14 @@ export type HtmlViewRouterDeps = {
  * project confinement every file route uses.
  */
 export function createHtmlViewRouter(deps: HtmlViewRouterDeps): Router {
-  const router = Router();
+  const router = new Router();
   const { projectPath, views } = deps;
   const waitMs = deps.reportWaitMs ?? HTML_VIEW_REPORT_WAIT_MS;
   const graceMs = deps.reportGraceMs ?? HTML_VIEW_ERROR_GRACE_MS;
   const network = () => (deps.network ? deps.network() : readHtmlViewNetwork(projectPath));
 
   /** The isolation headers of an answer about view `id` (null: no view, so no files to lend). */
-  const isolate = (req: Request, res: Response, id: string | null) => {
+  const isolate = (req: RouteRequest, res: RouteResponse, id: string | null) => {
     const [base = null, ...sources] = id === null ? [] : HtmlViewRoutes.filesSources(req, id);
     for (const [name, value] of Object.entries(HtmlDocuments.headers(base, { network: network(), sources }))) {
       res.setHeader(name, value);
@@ -148,12 +149,12 @@ export function createHtmlViewRouter(deps: HtmlViewRouterDeps): Router {
       if (!type) {
         throw new HtmlViewError(415, `${path.basename(file.absPath)} is not a file an HTML view loads (styles, scripts, pictures, fonts, JSON).`, 'not-served');
       }
-      const stat = await HtmlViewRoutes.statFile(file);
+      const stat = HtmlViewRoutes.statFile(file);
       if (stat.size > MAX_FILE_BYTES) {
         throw new HtmlViewError(413, `${file.relPath} is ${stat.size} bytes; a view's file is at most ${MAX_FILE_BYTES}.`, 'too-large');
       }
       res.setHeader('Content-Type', type);
-      res.send(await fs.promises.readFile(file.absPath));
+      res.send(await platform.files.readBytesLater(file.absPath));
     } catch (err) {
       HtmlViewRoutes.refuse(res, err);
     }
@@ -284,13 +285,13 @@ export class HtmlViewRoutes {
     if (!HtmlDocuments.isDocument(file.absPath)) {
       throw new HtmlViewError(400, `${file.relPath} is not an .html or .htm file.`, 'not-html');
     }
-    let stat: fs.Stats;
+    let stat: FileStat;
     try {
-      stat = fs.statSync(file.absPath);
+      stat = statOf(file.absPath);
     } catch {
       throw new HtmlViewError(404, `${file.relPath} does not exist.`, 'not-found');
     }
-    if (!stat.isFile()) {
+    if (stat.kind !== 'file') {
       throw new HtmlViewError(400, `${file.relPath} is not a file.`, 'not-html');
     }
     return { kind: 'file', absPath: file.absPath, relPath: file.relPath };
@@ -322,12 +323,12 @@ export class HtmlViewRoutes {
   }
 
   /** A file view's document, read now, the bridge first in it. */
-  static async sendDocument(res: Response, document: { absPath: string; relPath: string }): Promise<void> {
-    const stat = await HtmlViewRoutes.statFile(document);
+  static async sendDocument(res: RouteResponse, document: { absPath: string; relPath: string }): Promise<void> {
+    const stat = HtmlViewRoutes.statFile(document);
     if (stat.size > MAX_FILE_DOCUMENT_BYTES) {
       throw new HtmlViewError(413, `${document.relPath} is ${stat.size} bytes; a view's document is at most ${MAX_FILE_DOCUMENT_BYTES}.`, 'too-large');
     }
-    const html = await fs.promises.readFile(document.absPath, 'utf8');
+    const html = await platform.files.readTextLater(document.absPath);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(HtmlDocuments.withBridge(html, HtmlDocuments.bridgeScript()));
   }
@@ -335,7 +336,7 @@ export class HtmlViewRoutes {
   /** A file view's name when it was given none: its document's title, else its file name. */
   static titleOfFile(source: { absPath: string }): string {
     try {
-      const head = fs.readFileSync(source.absPath, 'utf8').slice(0, 64 * 1024);
+      const head = platform.files.readText(source.absPath).slice(0, 64 * 1024);
       return HtmlDocuments.titleOf(head) ?? path.basename(source.absPath);
     } catch {
       return path.basename(source.absPath);
@@ -350,7 +351,7 @@ export class HtmlViewRoutes {
    * and a port): the page is then lent no files rather than a policy the
    * Host could rewrite.
    */
-  static filesSources(req: Request, id: string): string[] {
+  static filesSources(req: RouteRequest, id: string): string[] {
     return PublicBases.of(req).map(base => `${base}${req.baseUrl}/html-view/${id}/files/`);
   }
 
@@ -359,7 +360,7 @@ export class HtmlViewRoutes {
    * proxy's prefix, which the page resolves against whichever origin it was
    * loaded from; served directly, absolute when the Host allows, else the path.
    */
-  static documentUrl(req: Request, id: string): string {
+  static documentUrl(req: RouteRequest, id: string): string {
     const pathname = `${req.baseUrl}/html-view/${id}/`;
     if (PublicBases.announced(req.headers).length > 0) {
       return `${PublicBases.pathPrefix(req.headers)}${pathname}`;
@@ -374,7 +375,7 @@ export class HtmlViewRoutes {
   }
 
   /** Answer a refusal: its status and sentence, a confinement as 403, anything else 500. */
-  static refuse(res: Response, err: unknown): void {
+  static refuse(res: RouteResponse, err: unknown): void {
     if (err instanceof HtmlViewError) {
       res.status(err.status).json({ error: err.message, code: err.code });
       return;
@@ -396,14 +397,14 @@ export class HtmlViewRoutes {
   }
 
   /** The file's stat, refusing with 404 when it is missing or no file. */
-  static async statFile(file: { absPath: string; relPath: string }): Promise<fs.Stats> {
-    let stat: fs.Stats;
+  static statFile(file: { absPath: string; relPath: string }): FileStat {
+    let stat: FileStat;
     try {
-      stat = await fs.promises.stat(file.absPath);
+      stat = statOf(file.absPath);
     } catch {
       throw new HtmlViewError(404, `${file.relPath} does not exist.`, 'not-found');
     }
-    if (!stat.isFile()) {
+    if (stat.kind !== 'file') {
       throw new HtmlViewError(404, `${file.relPath} is not a file.`, 'not-found');
     }
     return stat;

@@ -1,6 +1,8 @@
 import { setupMonaco, EDITOR_OPTIONS, monaco } from './monaco-setup';
 import { editorPrefOptions, editorPrefs } from './editor-prefs';
 import type { LeftSlot, LeftSlotOccupant } from '../ui/left-slot';
+import { dismissKeyboardNote, editorUnderTouch, keyboardNoteDue } from './editor-touch';
+import { HIT_AREA_FROM_20 } from '../ui/density-styles';
 
 /**
  * The code editor's surface: a pane docked to the left of the scene, hidden by
@@ -15,6 +17,12 @@ import type { LeftSlot, LeftSlotOccupant } from '../ui/left-slot';
  * and the viewport re-renders itself at the new size, correctly, with no
  * viewer changes at all. `setViewOffset` is deliberately *not* used: that is
  * for overlays occluding a full-size canvas, and this genuinely takes room.
+ *
+ * Under touch (editor-touch.ts) two things differ. Opening the pane does not
+ * focus the code: a focused editor brings the on-screen keyboard up over
+ * half the window, for someone who may only want to read. And the pane says
+ * once, above the code, that editing is best done with a hardware keyboard
+ * attached, since Monaco has no touch support of its own to offer.
  */
 
 const MIN_WIDTH = 240;
@@ -40,6 +48,10 @@ export class EditorPane {
   private readonly options: EditorPaneOptions;
   private editor: monaco.editor.IStandaloneCodeEditor | null = null;
   private open = false;
+  /** The note about a hardware keyboard, while it shows. */
+  private note: HTMLDivElement | null = null;
+  /** Dismissed on this page, where the browser keeps nothing between pages. */
+  private noteDismissed = false;
 
   constructor(options: EditorPaneOptions) {
     this.options = options;
@@ -110,14 +122,60 @@ export class EditorPane {
       // shared width — or covers the scene on a phone, the one documented
       // exception to "pushes, never overlays".
       this.options.slot.take(this.options.occupant, { el: this.el, minWidth: MIN_WIDTH });
+      this.syncNote();
       // Monaco measures its container on create; if that happened while the
       // pane was still `hidden` it measured zero.
       this.editor?.layout();
-      this.editor?.focus();
+      // Under touch the focus stays where it was: the keyboard comes up when
+      // the code is tapped, not when the pane is opened.
+      if (!editorUnderTouch()) {
+        this.editor?.focus();
+      }
     } else {
       this.options.slot.release(this.options.occupant);
     }
     this.options.onOpenChange?.(open);
+  }
+
+  /**
+   * Show the note about a hardware keyboard while it is due (under touch,
+   * until dismissed), above the code; take it away otherwise, so a mouse
+   * that opens the pane after a finger did sees the editor alone.
+   */
+  private syncNote(): void {
+    const due = !this.noteDismissed && keyboardNoteDue();
+    if (!due) {
+      this.note?.remove();
+      this.note = null;
+      return;
+    }
+    if (this.note) {
+      return;
+    }
+    const note = document.createElement('div');
+    note.dataset.ref = 'editor-touch-note';
+    note.setAttribute('role', 'note');
+    note.className = 'flex items-start gap-2 px-3 py-2 text-xs leading-snug text-base-content/70 '
+      + 'bg-base-200 border-b border-base-content/10 select-none';
+    const text = document.createElement('span');
+    text.className = 'flex-1 min-w-0';
+    text.textContent = 'Editing code on a tablet works best with a hardware keyboard. '
+      + 'Everything in the model can be changed from the toolbar and the History panel without it.';
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.dataset.ref = 'editor-touch-note-dismiss';
+    dismiss.className = `btn btn-ghost btn-xs btn-square size-5 min-h-0 shrink-0 text-base-content/60 ${HIT_AREA_FROM_20}`;
+    dismiss.setAttribute('aria-label', 'Dismiss');
+    dismiss.title = 'Dismiss';
+    dismiss.textContent = '\u00d7';
+    dismiss.addEventListener('click', () => {
+      this.noteDismissed = true;
+      dismissKeyboardNote();
+      this.syncNote();
+    });
+    note.append(text, dismiss);
+    this.el.insertBefore(note, this.editorHost);
+    this.note = note;
   }
 }
 

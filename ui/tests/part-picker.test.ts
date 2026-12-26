@@ -230,6 +230,22 @@ describe('PartPickerDialog: choosing', () => {
     expect((await answer)!.map(pick => [pick.exportName, pick.quantity])).toEqual([['bracket', 2], ['frame', 1]]);
   });
 
+  // The − was laid out by the tile's
+  // hover alone, and a finger does not hover.
+  it('the − is there for a finger whenever the tile has an instance to take back, and never otherwise', async () => {
+    await open({ multiple: true, quantities: true });
+    const minus = () => tile('Bracket').querySelector<HTMLButtonElement>('button')!;
+    // Laid out without hover where the pointer is coarse, but only while it shows...
+    expect(minus().classList.contains('pointer-coarse:not-[.hidden]:flex')).toBe(true);
+    // ...which it does not on a tile with nothing chosen,
+    expect(minus().classList.contains('hidden')).toBe(true);
+    tile('Bracket').click();
+    expect(minus().classList.contains('hidden')).toBe(false);
+    // and no longer once the last instance is taken back.
+    minus().click();
+    expect(minus().classList.contains('hidden')).toBe(true);
+  });
+
   it('counts one export without multiple: another tile starts over at one', async () => {
     const { result: answer } = await open({ quantities: true });
     tile('Bracket').click();
@@ -324,5 +340,20 @@ describe('PartDescriptions', () => {
     vi.mocked(api.scanPartCatalogFile).mockResolvedValueOnce(null);
     await expect(PartDescriptions.describe(bracket)).rejects.toThrow('FluidCAD could not read parts/bracket.part.js now.');
     await settle();
+  });
+});
+
+describe('PartPickerDialog: without a library', () => {
+  it('has no way to show library parts, asked each time it opens', async () => {
+    let hasLibrary = false;
+    root.replaceChildren();
+    dialog = new PartPickerDialog(root, { hasLibrary: () => hasLibrary });
+    await open();
+    const option = () => ref('library-option').classList.contains('hidden');
+    expect(option()).toBe(true);
+    session!.cancel();
+    hasLibrary = true;
+    await open();
+    expect(option()).toBe(false);
   });
 });

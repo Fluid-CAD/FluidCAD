@@ -1,6 +1,6 @@
 // POST /apply-feature, the lofted flange create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderCreatedLoftedFlange,
   renderSheetMetalRulesStatement,
@@ -21,7 +21,7 @@ const PROFILES_CROSS_FILE = 'the two profile sketches of the lofted flange come 
 // re-verifies each line holds a sketch() call). In a part that states no
 // rules the request carries a thickness and the transform states the rules
 // with it, in the one edit, as a tab's.
-export async function handleLoftedFlange(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleLoftedFlange(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateLoftedFlange(req.body);
   if ('error' in request) {

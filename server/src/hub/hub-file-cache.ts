@@ -3,6 +3,7 @@ import fs from 'fs';
 import fsp from 'fs/promises';
 import path from 'path';
 import { FluidcadHome } from '../fluidcad-home.ts';
+import type { HubCachedFile, HubFileStore } from './hub-file-store.ts';
 
 /**
  * The engine's disk cache of hub files and screenshots (hub-plan H10):
@@ -24,14 +25,6 @@ import { FluidcadHome } from '../fluidcad-home.ts';
  * and an entry missing one of its two halves.
  */
 
-/** One cached answer: the bytes and what to serve them with. */
-export type HubCachedFile = {
-  body: Buffer;
-  contentType: string;
-  /** The hub's headers worth passing on (`content-security-policy`, `content-disposition`), lower-cased. */
-  headers: Record<string, string>;
-};
-
 export type HubFileCacheOptions = {
   /** Defaults to `$FLUIDCAD_HOME/cache/hub`. */
   dir?: string;
@@ -43,7 +36,7 @@ export type HubCacheSweep = { kept: number; removed: number; bytes: number };
 
 type EntryMeta = { url: string; contentType: string; headers: Record<string, string>; bytes: number; storedAt: string };
 
-export class HubFileCache {
+export class HubFileCache implements HubFileStore {
   /** The sweep's limit: the bytes all entries may take together. */
   static readonly MAX_BYTES = 200 * 1024 * 1024;
   /** A larger answer is served but not kept (the hub's own entry limit is 25 MB). */
@@ -70,12 +63,6 @@ export class HubFileCache {
   /** The entry name for a hub URL. */
   static keyOf(url: string): string {
     return crypto.createHash('sha256').update(url).digest('hex');
-  }
-
-  /** True when the hub's `Cache-Control` says the answer never changes and isn't private. */
-  static isImmutable(cacheControl: string | null | undefined): boolean {
-    const directives = (cacheControl ?? '').toLowerCase().split(',').map((part) => part.trim());
-    return directives.includes('immutable') && !directives.includes('private') && !directives.includes('no-store');
   }
 
   /** The entry for `url`, its use recorded; null when there is none (or half of one). */
@@ -200,7 +187,7 @@ export class HubFileCache {
     return { kept, removed, bytes: total };
   }
 
-  private async writeAtomic(target: string, data: string | Buffer): Promise<void> {
+  private async writeAtomic(target: string, data: string | Uint8Array): Promise<void> {
     const temp = `${target}.${process.pid}.${crypto.randomBytes(6).toString('hex')}${HubFileCache.TEMP}`;
     try {
       await fsp.writeFile(temp, data);

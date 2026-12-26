@@ -1,5 +1,7 @@
 import { Quaternion, Ray, Vector3 } from 'three';
 import { sceneUnit } from '../../units/scene-unit';
+import { exceedsGrabSlop } from '../../input/drag-session';
+import type { PointerKind } from '../../input/pointer-kind';
 import type { GizmoValueUnit } from './gizmo-value-input';
 import { GizmoMath } from './gizmo-math';
 
@@ -26,9 +28,6 @@ export type GizmoSessionRelease =
   | { kind: 'typing' }
   | { kind: 'cancel' };
 
-/** Same movement threshold the assembly free-drag uses. */
-const DRAG_THRESHOLD_PX = 4;
-
 const AXIS_HANDLES: Record<string, 0 | 1 | 2> = { tx: 0, ty: 1, tz: 2 };
 const RING_HANDLES: Record<string, 0 | 1 | 2> = { rx: 0, ry: 1, rz: 2 };
 /** Plane handle → its normal's frame-axis index. */
@@ -46,6 +45,13 @@ export type GizmoSessionOptions = {
   viewDir: Vector3;
   downX: number;
   downY: number;
+  /**
+   * The kind of pointer that pressed the handle: it sets how far the press
+   * travels before it is a drag (the grab slop the assembly free-drag uses
+   * too — 4 px under a mouse, the whole tap slop under a finger or a pen).
+   * A mouse when omitted.
+   */
+  pointerKind?: PointerKind;
 };
 
 /**
@@ -63,6 +69,7 @@ export class GizmoDragSession {
   private readonly origin: Vector3;
   private readonly downX: number;
   private readonly downY: number;
+  private readonly pointerKind: PointerKind;
 
   /** Frame axes (world when the orientation is identity). */
   private readonly axes: [Vector3, Vector3, Vector3];
@@ -92,6 +99,7 @@ export class GizmoDragSession {
     this.origin = opts.origin.clone();
     this.downX = opts.downX;
     this.downY = opts.downY;
+    this.pointerKind = opts.pointerKind ?? 'mouse';
     this.axes = [
       new Vector3(1, 0, 0).applyQuaternion(opts.orientation),
       new Vector3(0, 1, 0).applyQuaternion(opts.orientation),
@@ -185,7 +193,7 @@ export class GizmoDragSession {
     if (this.stateValue === 'pending') {
       const dx = clientX - this.downX;
       const dy = clientY - this.downY;
-      if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) {
+      if (!exceedsGrabSlop(dx, dy, this.pointerKind)) {
         return null;
       }
       this.stateValue = 'dragging';

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
-import { LocalSceneHost } from '../../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from '../fixtures/project-host.ts';
 import { PackagePins } from '../../src/packages/package-pins.ts';
 import { PackageProject } from './package-project.ts';
 import type { SceneRenderedData } from '../../src/fluidcad-server/render-types.ts';
@@ -65,12 +65,12 @@ type Row = {
 };
 
 let project: PackageProject;
-let host: LocalSceneHost | null;
+let host: ProjectSceneHost | null;
 let server: FluidCadServer;
 let pins: Record<string, { version: string; integrity: string }>;
 
 async function boot(): Promise<void> {
-  host = new LocalSceneHost();
+  host = projectHost();
   server = new FluidCadServer(host);
   await server.init(project.root);
 }
@@ -113,7 +113,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await host?.server.close();
+  await host?.close();
   project.dispose();
 });
 
@@ -196,7 +196,7 @@ describe('a project\'s pins decide what @acme/kit loads', () => {
     await pinKit('0.1.0', { edit: (dir) => PackagePinsTest.editManifest(dir, { minEngine: '99.0.0' }) });
     await boot();
     await expect(quietly(() => render())).rejects.toThrow(
-      /^`@acme\/kit` 0\.1\.0 needs FluidCAD 99\.0\.0 or newer; this engine is \d+\.\d+\.\d+\./,
+      /^`@acme\/kit` 0\.1\.0 needs FluidCAD 99\.0\.0 or newer; this engine is \d+\.\d+\.\d+(-[\w.]+)?\./,
     );
   });
 

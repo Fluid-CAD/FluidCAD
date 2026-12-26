@@ -18,13 +18,19 @@ import {
 import { ReferenceImageController, type ReferenceImageHost } from '../../scene/reference-image-controller';
 import { ReferenceImagePanel, type CalibrateState } from './reference-image-panel';
 import { ReferenceImageFrame, type FrameHit, type FrameTolerances, type Point2 } from './reference-image-frame';
-import { HANDLE_PX, KNOB_PX, ReferenceImageHandles, STEM_PX } from './reference-image-handles';
+import { ReferenceImageHandles, STEM_PX, cornerReachPx, knobReachPx } from './reference-image-handles';
+import { ClaimedPress } from '../drag-move-handler/claimed-press';
+import { exceedsTapSlop, pointerKindOf, type PointerKind } from '../../input/pointer-kind';
+import { isSecondaryTouch } from '../../input/drag-session';
 
 /** The folder beside the model file that uploaded pictures land in. */
 export const REFERENCE_IMAGE_FOLDER = 'images';
 
-/** A press that moves less than this is a click, not a drag. */
-const DRAG_THRESHOLD_PX = 3;
+/**
+ * A mouse's press that moves less than this is a click, not a drag. A
+ * finger's and a pen's take their tap slop (drag-move-handler/claimed-press.ts).
+ */
+const MOUSE_DRAG_THRESHOLD_PX = 3;
 /** Shift while rotating snaps to this step. */
 const ROTATE_SNAP_DEGREES = 15;
 /** A freshly chosen picture opens this wide, as a share of the visible width. */
@@ -37,7 +43,7 @@ type Drag =
   | { kind: 'rotate' };
 
 /** A press on the picture that may turn into a drag once the pointer moves. */
-type Pending = { hit: FrameHit; point: Point2; clientX: number; clientY: number };
+type Pending = { hit: FrameHit; point: Point2 };
 
 /** A statement location with the file it is in. */
 type FileLocation = SourceLocationParam & { filePath: string };
@@ -84,6 +90,8 @@ export class ReferenceImageTool extends SketchTool {
   readonly icon = ICON_IMAGE;
   /** The dialog takes the sketch dialog's dock while the tool is up. */
   override readonly docksDialog = true;
+  /** The handles are dragged, not clicked: the tool listens to the canvas itself. */
+  protected override readonly pointerMode = 'none' as const;
 
   private readonly panel: ReferenceImagePanel;
   private readonly handles: ReferenceImageHandles;
@@ -104,8 +112,17 @@ export class ReferenceImageTool extends SketchTool {
   private chosen: { file: File; image: LoadedImage } | null = null;
   private pending: Pending | null = null;
   private drag: Drag | null = null;
+  /** The press in hand, from the pointerdown that took the picture or a
+   * handle until its pointer is gone or the gesture is folded. */
+  private press: ClaimedPress | null = null;
+  /** The record as the drag in flight found it: what a pointer taken away
+   * mid-drag puts back. */
+  private beforeDrag: SketchImageData | null = null;
   private hover: FrameHit | null = null;
   private calibrate: { state: CalibrateState; points: Point2[] } = { state: 'idle', points: [] };
+  /** A finger's or a pen's press while a calibration point is wanted: the
+   * point is taken at its lift, if the press was a tap and stayed one. */
+  private calibrateTap: { pointerId: number; kind: PointerKind; x: number; y: number } | null = null;
   private busy = false;
   private unsubscribeCamera: (() => void) | null = null;
 
@@ -147,6 +164,11 @@ export class ReferenceImageTool extends SketchTool {
   protected onActivate(): void {
     this.seedFromRecord();
     this.ctx.scene.add(this.handles.group);
+    // Capture phase, so a press on the picture is claimed before
+    // camera-controls can begin a drag of its own with it. A claimed press
+    // is heard out by its own session, for its pointer alone; the two window
+    // listeners are for the pointers nothing has claimed — the hover, the
+    // calibration rubber band.
     this.canvas.addEventListener('pointerdown', this.boundPointerDown, { capture: true });
     window.addEventListener('pointermove', this.boundPointerMove);
     window.addEventListener('pointerup', this.boundPointerUp, { capture: true });
@@ -228,6 +250,17 @@ export class ReferenceImageTool extends SketchTool {
   // -------------------------------------------------------------- pointer
 
   private handlePointerDown(e: PointerEvent): void {
+    // Not a press to act on: one handed on to the camera, a pointer beside
+    // a press already in hand (settled there), or the second finger of a
+    // pinch — which must neither grab a handle nor take a calibration point.
+    if (ClaimedPress.isSpokenFor(e, this.canvas)) {
+      if (isSecondaryTouch(e)) {
+        // The two fingers are a pinch: the first one's press is no tap, and
+        // no calibration point comes of it.
+        this.calibrateTap = null;
+      }
+      return;
+    }
     if (e.button !== 0 || !this.spec) {
       return;
     }
@@ -236,6 +269,15 @@ export class ReferenceImageTool extends SketchTool {
       return;
     }
     if (this.calibrate.state === 'first' || this.calibrate.state === 'second') {
+      const kind = pointerKindOf(e);
+      if (kind !== 'mouse') {
+        // A finger's press may be the first of a pinch, or the start of a
+        // slide of the view, and so may a pen's: neither is known yet. The
+        // press is left to the camera, which holds it back while it is a
+        // tap, and the point is taken at the lift (handlePointerUp).
+        this.calibrateTap = { pointerId: e.pointerId, kind, x: e.clientX, y: e.clientY };
+        return;
+      }
       this.takeCalibrationPoint(this.snapAt(e.clientX, e.clientY) ?? point, e.clientX, e.clientY);
       e.stopPropagation();
       e.preventDefault();
@@ -244,32 +286,71 @@ export class ReferenceImageTool extends SketchTool {
     if (this.calibrate.state === 'distance') {
       return;
     }
-    const hit = this.frame()?.hitTest(point, this.tolerances()) ?? null;
+    // The reach of the pointer that pressed: a fingertip covers a handle.
+    const hit = this.frame()?.hitTest(point, this.tolerances(pointerKindOf(e))) ?? null;
     if (!hit) {
       return;
     }
-    this.pending = { hit, point, clientX: e.clientX, clientY: e.clientY };
-    this.ctx.cameraControls.enabled = false;
-    e.stopPropagation();
+    this.pending = { hit, point };
+    // The claim keeps the press from the camera: nothing turns under a
+    // picture that is about to move.
+    this.press = ClaimedPress.claim(e, this.canvas, {
+      mouseDragPx: MOUSE_DRAG_THRESHOLD_PX,
+      onDragStart: () => this.beginDrag(),
+      onMove: (move) => this.moveDrag(move),
+      onRelease: (up) => this.releasePress(up),
+      onTakenAway: () => this.revertDrag(),
+    });
     e.preventDefault();
   }
 
-  private handlePointerMove(e: PointerEvent): void {
-    if (this.pending && !this.drag) {
-      const dx = e.clientX - this.pending.clientX;
-      const dy = e.clientY - this.pending.clientY;
-      if (dx * dx + dy * dy < DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX) {
-        return;
-      }
+  /** The press left its slop: the gesture is a drag from here on. */
+  private beginDrag(): void {
+    if (this.pending) {
       this.startDrag(this.pending);
       this.pending = null;
     }
+  }
+
+  private moveDrag(e: PointerEvent): void {
     const point = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
-    if (!point) {
+    if (point && this.drag) {
+      this.applyDrag(point, e.shiftKey);
+    }
+  }
+
+  /** The pointer of the press in hand lifted: the picture stays where the drag left it. */
+  private releasePress(e: PointerEvent): void {
+    if (this.drag) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+    this.endDrag();
+    this.rehover(e);
+  }
+
+  /**
+   * The pointer was taken away mid-gesture — cancelled by the browser, its
+   * capture lost, a second finger making the gesture the camera's. Nothing
+   * was dropped: the picture goes back where the drag found it.
+   */
+  private revertDrag(): void {
+    const before = this.drag ? this.beforeDrag : null;
+    this.endDrag();
+    if (before) {
+      this.setSpec(before);
+    }
+  }
+
+  /** Hover and the calibration rubber band: the moves of a pointer nothing has claimed. */
+  private handlePointerMove(e: PointerEvent): void {
+    // A press in hand is its session's, for its pointer alone: nothing
+    // hovers under it, and no other pointer's move is part of the drag.
+    if (this.press) {
       return;
     }
-    if (this.drag) {
-      this.applyDrag(point, e.shiftKey);
+    const point = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
+    if (!point) {
       return;
     }
     if (this.calibrate.state === 'second') {
@@ -281,23 +362,63 @@ export class ReferenceImageTool extends SketchTool {
     if (this.calibrate.state !== 'idle') {
       return;
     }
-    this.setHover(this.frame()?.hitTest(point, this.tolerances()) ?? null);
+    this.setHover(this.hitUnder(e, point));
   }
 
+  /** The release of a pointer nothing has claimed. */
   private handlePointerUp(e: PointerEvent): void {
-    if (e.button !== 0) {
+    // A press in hand ends in its own session (releasePress), on its own
+    // pointer's lift and no other's.
+    if (e.button !== 0 || this.press) {
       return;
     }
-    if (this.drag) {
-      e.stopPropagation();
-      e.preventDefault();
-    }
+    this.liftCalibrationTap(e);
     this.endDrag();
-    // The picture moved under a still pointer: re-read what is under it now.
+    this.rehover(e);
+  }
+
+  /**
+   * A finger or a pen lifted while a calibration point is wanted: its press
+   * gives the point, where it lifts, if it stayed within the tap slop of its
+   * kind. A press that slid moved the view, and one a second finger joined
+   * was a pinch: neither places anything.
+   */
+  private liftCalibrationTap(e: PointerEvent): void {
+    const tap = this.calibrateTap;
+    if (!tap || tap.pointerId !== e.pointerId) {
+      return;
+    }
+    this.calibrateTap = null;
+    if (this.calibrate.state !== 'first' && this.calibrate.state !== 'second') {
+      return;
+    }
+    if (exceedsTapSlop(e.clientX - tap.x, e.clientY - tap.y, tap.kind)) {
+      return;
+    }
+    const point = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
+    if (point) {
+      this.takeCalibrationPoint(this.snapAt(e.clientX, e.clientY) ?? point, e.clientX, e.clientY);
+    }
+  }
+
+  /** The picture moved under a still pointer: re-read what is under it now. */
+  private rehover(e: PointerEvent): void {
     const point = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (point && this.calibrate.state === 'idle') {
-      this.setHover(this.frame()?.hitTest(point, this.tolerances()) ?? null);
+      this.setHover(this.hitUnder(e, point));
     }
+  }
+
+  /**
+   * What the hover lights under `e`'s pointer at `point`: nothing under a
+   * finger, which is nowhere once it lifts and would leave the handle lit.
+   */
+  private hitUnder(e: PointerEvent, point: Point2): FrameHit | null {
+    const kind = pointerKindOf(e);
+    if (kind === 'touch') {
+      return null;
+    }
+    return this.frame()?.hitTest(point, this.tolerances(kind)) ?? null;
   }
 
   private setHover(hit: FrameHit | null): void {
@@ -311,6 +432,7 @@ export class ReferenceImageTool extends SketchTool {
   }
 
   private startDrag(pending: Pending): void {
+    this.beforeDrag = this.spec;
     switch (pending.hit.part) {
       case 'body':
         this.drag = { kind: 'move', grab: pending.point };
@@ -348,11 +470,13 @@ export class ReferenceImageTool extends SketchTool {
   }
 
   private endDrag(): void {
-    if (this.drag || this.pending) {
-      this.ctx.cameraControls.enabled = true;
-    }
+    // Escape and a tool put away end the gesture with the pointer still
+    // down: its capture and its listeners go with it.
+    this.press?.release();
+    this.press = null;
     this.drag = null;
     this.pending = null;
+    this.beforeDrag = null;
     this.canvas.style.cursor = ReferenceImageFrame.cursorFor(this.hover, this.spec?.angle ?? 0);
   }
 
@@ -365,6 +489,7 @@ export class ReferenceImageTool extends SketchTool {
   private setCalibrateState(state: CalibrateState): void {
     if (state === 'idle') {
       this.calibrate = { state, points: [] };
+      this.calibrateTap = null;
       this.distanceInput.hide();
       this.canvas.style.cursor = '';
     } else {
@@ -463,11 +588,11 @@ export class ReferenceImageTool extends SketchTool {
     return this.spec ? new ReferenceImageFrame(this.spec, this.pixel) : null;
   }
 
-  /** Handle reaches in sketch units for the current zoom. */
-  private tolerances(): FrameTolerances {
+  /** Handle reaches in sketch units for the current zoom, under `kind` of pointer (the one in use when omitted). */
+  private tolerances(kind?: PointerKind): FrameTolerances {
     return {
-      corner: pixelToSketchThreshold(this.ctx, HANDLE_PX),
-      rotate: pixelToSketchThreshold(this.ctx, KNOB_PX),
+      corner: pixelToSketchThreshold(this.ctx, cornerReachPx(kind)),
+      rotate: pixelToSketchThreshold(this.ctx, knobReachPx(kind)),
       stem: this.stem(),
     };
   }

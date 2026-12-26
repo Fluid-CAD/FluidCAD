@@ -9,7 +9,7 @@
 
 import { describe, it, expect, afterEach } from 'vitest';
 import http from 'http';
-import express from 'express';
+import express from './fixtures/express.ts';
 import { FluidCadServer, sceneFactFields, type SceneRenderedData } from '../src/fluidcad-server/index.ts';
 import type { SceneHost } from '../src/host/scene-host.ts';
 import { createTimelineRouter } from '../src/routes/timeline.ts';

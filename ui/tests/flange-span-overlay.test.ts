@@ -23,9 +23,12 @@ function makeRect(el: HTMLElement): void {
   }) as DOMRect;
 }
 
-function pointer(type: string, clientX: number, clientY: number): PointerEvent {
+function pointer(type: string, clientX: number, clientY: number, pointerType?: string): PointerEvent {
   const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY, button: 0, buttons: 1 });
   (e as any).pointerId = 1;
+  if (pointerType) {
+    (e as any).pointerType = pointerType;
+  }
   return e as unknown as PointerEvent;
 }
 
@@ -118,9 +121,9 @@ function mount(placement: Placement = 'both') {
   return {
     container, world, overlay, state, calls, frame,
     /** A click on the viewport at a world point, as the viewer reports it to its interceptors. */
-    clickAt: (point: Vector3) => {
+    clickAt: (point: Vector3, pointerType?: string) => {
       const p = toClient(point);
-      container.dispatchEvent(pointer('pointerdown', p.x, p.y));
+      container.dispatchEvent(pointer('pointerdown', p.x, p.y, pointerType));
       return interceptors.some(fn => fn());
     },
     drag: (from: Vector3, to: Vector3) => {
@@ -223,6 +226,16 @@ describe('FlangeSpanOverlay — typing a value on the model', () => {
     expect(rig.calls).toEqual(['start=40']);
     // The dimensions follow the new span.
     expect(rig.overlay.drawnDimensions().map(d => d.value)).toEqual([40, 45, 15]);
+  });
+
+  it.each(['mouse', 'touch', 'pen'] as const)('a value a %s taps opens focused: it was asked for', (kind) => {
+    const rig = mount('both');
+    rig.overlay.refresh();
+    rig.frame();
+    expect(rig.clickAt(LABEL_AT.start, kind)).toBe(true);
+    expect(document.activeElement).toBe(rig.input());
+    // The suite shares one window: leave it believing in a mouse.
+    window.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse' }));
   });
 
   it('writes the other end from its own dimension, and arithmetic as its value', () => {

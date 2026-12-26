@@ -4,8 +4,10 @@ import { ICON_CHEVRON_RIGHT } from './icons';
  * The card the header reads as — the same surface the docked column's other
  * chrome uses, so the sections stack as one column of cards over the scene.
  */
+// `comfortable:min-h-11`: the header is pressed to fold its section, and is
+// 44 px tall under the comfortable density (ui/density.ts), from 38.
 const HEADER_CLASS =
-  'flex items-center gap-2 px-3 py-2 panel-bg border border-base-content/10 rounded-md cursor-pointer select-none shrink-0';
+  'flex items-center gap-2 px-3 py-2 comfortable:min-h-11 panel-bg border border-base-content/10 rounded-md cursor-pointer select-none shrink-0';
 /**
  * How the column divides itself, and it is the same deal for every section.
  * Each body grows from nothing (`flex-1`, so a zero basis) but never past its

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from './fixtures/express.ts';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
@@ -75,9 +75,9 @@ async function pinKit(version = '0.1.0', edit?: (manifest: Record<string, any>) 
   return installed;
 }
 
-async function serve(): Promise<string> {
+async function serve(options: { pages?: boolean } = {}): Promise<string> {
   const app = express();
-  app.use('/api', createWorkspaceCatalogRouter(project.root));
+  app.use('/api', createWorkspaceCatalogRouter(project.root, options));
   // What the app answers for a path no route takes: the asset route must never fall through to it.
   app.use((_req, res) => res.status(200).send('<!doctype html><title>app</title>'));
   server = http.createServer(app);
@@ -114,6 +114,13 @@ describe('the workspace catalog lists packages', () => {
         { ...COMMANDS[1], id: '@acme/kit:dxf', package: pkg, permissions: PERMISSIONS },
       ],
     });
+  });
+
+  it('lists no workspace, nor a command that opens one, where the engine serves no pages', async () => {
+    await pinKit();
+    const { workspaces, commands } = await (await fetch(`${await serve({ pages: false })}/workspaces/catalog`)).json();
+    expect(workspaces).toEqual([]);
+    expect(commands.map((command: { id: string }) => command.id)).toEqual(['@acme/kit:dxf']);
   });
 
   it('carries a declared shortcut on a command and on a title bar button, and binds nothing', async () => {

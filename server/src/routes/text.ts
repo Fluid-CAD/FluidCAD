@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import { getOC } from '../../../lib/dist/oc/init.js';
 import { FontRegistry } from '../../../lib/dist/io/font-registry.js';
@@ -28,7 +28,8 @@ function readNumber(value: unknown, fallback: number): number {
 
 /**
  * Font + text-outline queries backing the UI's Text tool: the font-family
- * list for the options dialog, and a layout preview — the same glyph edges
+ * list for the options dialog (`families` by name, `fonts` with where each
+ * comes from, the project's first), and a layout preview — the same glyph edges
  * `text()` would build, discretized to world-space polylines the viewport
  * can draw while the user tweaks options, without touching the code. A
  * request carrying `path` lays the glyphs along a picked sketch geometry
@@ -37,18 +38,20 @@ function readNumber(value: unknown, fallback: number): number {
  * never this repo's lib.
  */
 export function createTextRouter(fluidCadServer: FluidCadServer): Router {
-  const router = Router();
+  const router = new Router();
 
   router.get('/fonts', async (_req, res) => {
     try {
       await FontRegistry.init();
-      res.json({ families: FontRegistry.families() });
+      const fonts = FontRegistry.choices();
+      const families = fonts.map(({ family }) => family).sort((a, b) => a.localeCompare(b));
+      res.json({ families, fonts });
     } catch (err: any) {
       res.status(500).json({ error: err?.message ?? 'Could not list fonts' });
     }
   });
 
-  // How the fonts installed here measure, for the text of a drawing an
+  // How the fonts there are here measure, for the text of a drawing an
   // import is about to write as text() statements (see FontMeasures).
   router.post('/font-measure', async (req, res) => {
     const texts = req.body?.texts;

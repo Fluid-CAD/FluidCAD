@@ -1,4 +1,5 @@
 import { MENU_CLASS, MENU_ROW_CLASS } from '../menu-styles';
+import { openerOf, sizeMenuRows } from '../touch-menu';
 import { ChatIcons } from './chat-icons';
 import type { SessionStatus, SessionSummary } from './chat-types';
 import { relativeTime } from './time-format';
@@ -65,6 +66,8 @@ export class ChatSessionsMenu {
     this.close();
     const el = document.createElement('div');
     el.className = `${MENU_CLASS} chat-sessions-menu`;
+    // Rows a finger can hit when a finger or a pen tapped the button.
+    sizeMenuRows(el, openerOf(null).kind);
     el.dataset.ref = 'session-menu';
     el.setAttribute('role', 'menu');
     el.setAttribute('aria-label', 'Chats');

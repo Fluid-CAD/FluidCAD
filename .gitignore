@@ -21,3 +21,4 @@ shell/release/
 shell/engine/
 .verify-tmp/
 deploy/cloudflare/
+.wrangler/

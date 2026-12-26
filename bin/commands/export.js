@@ -17,6 +17,7 @@ import {
   flatManifestOutPath,
   flatOutPaths,
   manifestWithFiles,
+  numberedFlatPath,
   parseDrawingOptions,
 } from '../lib/export-drawing.js';
 import {
@@ -473,7 +474,10 @@ async function runOutputExport(format, opts, command) {
  * `manifest`, the flat patterns' manifest too (`flat-manifest`, naming
  * files in `format`), its files naming the ones written here. Every file
  * is exported before any is written, so a part that cannot be unfolded
- * leaves no partial set behind, and is named in the failure.
+ * leaves no partial set behind, and is named in the failure. No two are
+ * written at one path: the engine names each part's file apart, and the
+ * paths are checked again here, for an engine that predates that and for
+ * the names -o makes.
  *
  * With `slabs` the plain flat plates are parts too
  * (`GET /api/flat-pattern?slabs=true`). The scene's other solids come back
@@ -528,7 +532,11 @@ async function exportEachFlatPattern(ctx, opts, format, bodyOf, { manifest = fal
     list = { fileName: basename(fileNameOf(result.headers) ?? `${slugOf(ctx.modelName)}-flat-manifest.json`), buffer: result.buffer };
   }
   const extension = `.${format}`;
-  const outPaths = flatOutPaths(files, { outOption: opts.out, modelSlug: slugOf(ctx.modelName), extension });
+  const { FileNames } = await import('../../lib/dist/io/file-names.js');
+  const outPaths = FileNames.distinct(
+    flatOutPaths(files, { outOption: opts.out, modelSlug: slugOf(ctx.modelName), extension }),
+    (path, n) => numberedFlatPath(path, n, extension),
+  );
   files.forEach((file, index) => {
     writeOutput(outPaths[index], file.buffer, `flat pattern of ${file.label}${file.quantity !== null ? `, quantity ${file.quantity}` : ''}`);
     printWarnings(file.headers);

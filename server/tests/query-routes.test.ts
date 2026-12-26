@@ -11,7 +11,7 @@ import http from 'http';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import express from 'express';
+import express from './fixtures/express.ts';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
 import type { SceneHost } from '../src/host/scene-host.ts';
 import { createQueryRouter, QueryRequests } from '../src/routes/query.ts';

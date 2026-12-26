@@ -1,5 +1,6 @@
 import { ICON_CHECK } from './icons';
 import { MENU_CLASS, MENU_HEADER_CLASS, MENU_ROW_CLASS } from './menu-styles';
+import { openerOf, sizeMenuRows } from './touch-menu';
 
 export type DropupMenuItem = {
   label: string;
@@ -41,6 +42,9 @@ export function showDropupMenu(host: HTMLElement, anchor: HTMLElement, options: 
   const menu = document.createElement('div');
   menu.className = MENU_CLASS;
   menu.setAttribute('role', 'menu');
+  // Rows a finger can hit when a finger or a pen tapped the chip. The menu
+  // hangs off the chip by its bottom edge, so taller rows grow it upward.
+  sizeMenuRows(menu, openerOf(null).kind);
   if (options.header) {
     const header = document.createElement('div');
     header.className = MENU_HEADER_CLASS;

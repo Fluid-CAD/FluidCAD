@@ -1,4 +1,5 @@
 import type { HubCatalogFeature, HubCatalogModel, HubClient, HubMedia, HubPackage, HubResult, HubVersion, HubVersionSummary, PackagesClient } from '../../api';
+import { engineImages } from '../../engine-transport/engine-images';
 import { FeatureParamTable } from './feature-param-table';
 import { HubIcons, HubImage } from './hub-icons';
 import { HubInstallControl, type HubInstalled, type HubInstallTarget } from './hub-install-control';
@@ -24,6 +25,8 @@ export type HubPackageViewDeps = {
   onInstalled(installed: HubInstalled): void;
   /** The name's `@scope` (the publisher's handle) was clicked: list that publisher's packages. */
   onPublisher?(handle: string): void;
+  /** Whether anyone can sign in here; assumed when absent. Without, the likes are only counted. */
+  hasAccount?(): boolean;
   /** Like pressed while signed out (or the sign-in predates likes): start the panel's sign-in. */
   signIn(): void;
   /** The sign-in predates likes: sign out (revoking its token), then sign in. */
@@ -172,7 +175,9 @@ export class HubPackageView {
       this.loadError = null;
       this.pkg = answer.pkg;
       // Whether you like it is read beside the detail, never before it.
-      this.like.show(name, answer.pkg.counts.likes);
+      if (this.hasAccount()) {
+        this.like.show(name, answer.pkg.counts.likes);
+      }
     }
     const scroll = this.body.scrollTop;
     this.render();
@@ -214,6 +219,10 @@ export class HubPackageView {
     this.install.destroy();
     this.like.destroy();
     this.el.remove();
+  }
+
+  private hasAccount(): boolean {
+    return this.deps.hasAccount?.() ?? true;
   }
 
   // ---------------------------------------------------------------------------
@@ -268,10 +277,15 @@ export class HubPackageView {
     byline.dataset.ref = 'byline';
     byline.className = 'text-hub-xs text-base-content/50';
     const published = latest?.publishedAt ? `published ${HubText.ago(latest.publishedAt, this.now())}` : null;
-    byline.textContent = [published, HubText.plural(pkg.counts.installs, 'install')].filter(Boolean).join(' · ');
+    const likes = this.hasAccount() ? null : HubText.plural(pkg.counts.likes, 'like');
+    byline.textContent = [published, HubText.plural(pkg.counts.installs, 'install'), likes].filter(Boolean).join(' · ');
     titleBlock.append(title, byline);
-    top.append(titleBlock, this.like.el);
-    head.append(top, this.like.notice);
+    top.append(titleBlock);
+    head.append(top);
+    if (this.hasAccount()) {
+      top.append(this.like.el);
+      head.append(this.like.notice);
+    }
 
     if (pkg.description) {
       const description = document.createElement('p');
@@ -393,7 +407,7 @@ export class HubPackageView {
     const figure = document.createElement('figure');
     figure.className = 'relative flex-1 min-w-0 rounded-md overflow-hidden bg-base-200 border border-base-content/[0.06] aspect-[4/3] max-h-40';
     const img = document.createElement('img');
-    img.src = current.url;
+    engineImages.show(img, current.url);
     img.alt = current.caption;
     img.className = 'size-full object-contain';
     figure.appendChild(img);
@@ -416,10 +430,10 @@ export class HubPackageView {
         thumb.className = 'block rounded overflow-hidden bg-base-200 border border-base-content/[0.06] aspect-[4/3] hover:border-primary/50';
         thumb.title = shot.caption || 'Show this screenshot';
         const small = document.createElement('img');
-        small.src = shot.url;
         small.alt = '';
         small.loading = 'lazy';
         small.className = 'size-full object-contain';
+        engineImages.show(small, shot.url);
         thumb.appendChild(small);
         thumb.addEventListener('click', () => {
           this.shown = shot.id;
@@ -522,7 +536,10 @@ export class HubPackageView {
   private features(pkg: HubPackage, into: HTMLElement): void {
     const features = pkg.latest?.features ?? [];
     if (features.length === 0) {
-      into.appendChild(HubPackageView.note('This package adds no features: its parts and assemblies are in the Parts tab.'));
+      // A package may hold a workspace and nothing else: then the Parts tab has nothing either.
+      into.appendChild(HubPackageView.note((pkg.latest?.models.length ?? 0) > 0
+        ? 'This package adds no features: its parts and assemblies are in the Parts tab.'
+        : 'This package adds no features.'));
       return;
     }
     for (const feature of features) {
@@ -771,37 +788,41 @@ export class HubPackageView {
     const runs = v.status === 'published' && !v.removed
       && (!v.minEngine || !engine.engine || HubText.compareVersions(v.minEngine, engine.engine) <= 0)
       && (v.sdkVersion === null || engine.sdk === null || v.sdkVersion === engine.sdk);
-    if (runs && !pkg.local.installed.includes(v.version)) {
+    const hasLibrary = this.deps.target.hasLibrary();
+    // A library holds any number of versions; a project one, which the Install control above moves.
+    if (runs && !pkg.local.installed.includes(v.version) && (hasLibrary || !pkg.local.pinned)) {
       const install = document.createElement('button');
       install.type = 'button';
       install.dataset.ref = 'install-version';
       install.className = 'btn btn-ghost btn-xs text-hub-xs font-normal shrink-0';
       install.textContent = 'Install';
-      install.title = 'Installs this version into your library';
+      install.title = `Installs this version into ${hasLibrary ? 'your library' : 'this project'}`;
       install.addEventListener('click', () => void this.installVersion(pkg, v.version, install));
       row.appendChild(install);
     }
     return row;
   }
 
-  /** A version from the list: into the library, pinned only when the project uses no version of the package yet. */
+  /** A version from the list: into the library where there is one, pinned only when the project uses no version of the package yet. */
   private async installVersion(pkg: HubPackage, version: string, button: HTMLButtonElement): Promise<void> {
     button.disabled = true;
     button.textContent = 'Installing…';
-    const inspected = await this.deps.hub.inspect({ name: pkg.name, version, target: 'library' });
+    const target = this.deps.target.hasLibrary() ? 'library' : 'project';
+    const inspected = await this.deps.hub.inspect({ name: pkg.name, version, target });
     if (inspected.ok === false) {
       this.versionInstalls.set(version, HubInstallControl.refusal(inspected, { name: pkg.name, offered: version, local: pkg.local, projectOpen: this.deps.projectOpen(), host: this.host(), size: null }, version));
       this.render();
       return;
     }
     const pin = this.deps.projectOpen() && !pkg.local.pinned;
-    const installed = await this.deps.packages.install({ token: inspected.inspection.token, target: 'library', pin });
+    const installed = await this.deps.packages.install({ token: inspected.inspection.token, target, pin });
     if (installed.ok === false) {
       this.versionInstalls.set(version, installed.error);
       this.render();
       return;
     }
-    this.versionInstalls.set(version, pin ? `Installed ${version} in your library, and this project uses it.` : `Installed ${version} in your library.`);
+    const where = target === 'library' ? 'your library' : 'this project\'s packages/ folder';
+    this.versionInstalls.set(version, `Installed ${version} in ${where}${pin ? ', and this project uses it' : ''}.`);
     this.deps.onInstalled({ name: pkg.name, version, outcome: installed.outcome, upgrade: false });
     await this.reload();
   }
@@ -922,7 +943,7 @@ export class HubPackageView {
     const text = document.createElement('p');
     text.className = 'text-hub-sm text-base-content/60 leading-snug';
     text.textContent = error.code === 'hub-unreachable'
-      ? 'Check the connection and try again. The packages in your library and in this project keep working.'
+      ? HubText.unreachable(this.deps.target.hasLibrary())
       : error.code === 'not-found' ? 'It may have been removed, or it isn’t published yet.' : error.error;
     const retry = document.createElement('button');
     retry.type = 'button';

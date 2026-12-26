@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
-import { SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint } from '../sketch-tool';
+import {
+  SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint, ToolClick, ToolModifier, ToolPointer,
+} from '../sketch-tool';
 import { SceneContext } from '../../scene/scene-context';
 import { PlaneData, SceneObjectRender } from '../../types';
 import { SnapController } from '../../snapping/snap-controller';
@@ -61,13 +63,8 @@ export class ThreePointArcTool extends SketchTool {
 
   private shiftHeld = false;
 
-  private boundMouseDown: (e: MouseEvent) => void;
-  private boundMouseUp: (e: MouseEvent) => void;
-  private boundMouseMove: (e: MouseEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
   private boundKeyUp: (e: KeyboardEvent) => void;
-  private downX = 0;
-  private downY = 0;
 
   constructor(
     ctx: SceneContext,
@@ -79,9 +76,6 @@ export class ThreePointArcTool extends SketchTool {
   ) {
     super(ctx, plane, snapController, insertGeometry, container, fetchVariables);
     this.expressionInput = new ExpressionInput(container);
-    this.boundMouseDown = this.handleMouseDown.bind(this);
-    this.boundMouseUp = this.handleMouseUp.bind(this);
-    this.boundMouseMove = this.handleMouseMove.bind(this);
     this.boundKeyDown = this.handleKeyDown.bind(this);
     this.boundKeyUp = this.handleKeyUp.bind(this);
   }
@@ -92,17 +86,11 @@ export class ThreePointArcTool extends SketchTool {
 
   protected onActivate(): void {
     this.addPreviewToScene();
-    this.canvas.addEventListener('mousedown', this.boundMouseDown);
-    this.canvas.addEventListener('mouseup', this.boundMouseUp);
-    this.canvas.addEventListener('mousemove', this.boundMouseMove);
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
   }
 
   protected onDeactivate(): void {
-    this.canvas.removeEventListener('mousedown', this.boundMouseDown);
-    this.canvas.removeEventListener('mouseup', this.boundMouseUp);
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
     window.removeEventListener('keydown', this.boundKeyDown);
     window.removeEventListener('keyup', this.boundKeyUp);
     this.resetState();
@@ -160,18 +148,8 @@ export class ThreePointArcTool extends SketchTool {
     this.mousePoint = null;
   }
 
-  private handleMouseDown(e: MouseEvent): void {
-    this.downX = e.clientX;
-    this.downY = e.clientY;
-  }
-
-  private handleMouseUp(e: MouseEvent): void {
+  protected override onPointerClick(e: ToolClick): void {
     this.shiftHeld = e.shiftKey;
-    const dx = e.clientX - this.downX;
-    const dy = e.clientY - this.downY;
-    if (dx * dx + dy * dy > 64) {
-      return;
-    }
 
     const raw = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (!raw) {
@@ -199,15 +177,13 @@ export class ThreePointArcTool extends SketchTool {
     }
 
     if (this.state === State.END_PLACED) {
-      if (this.expressionInput.isVisible) {
-        this.expressionInput.commitCurrentValue();
-      } else {
+      if (this.commitReadoutOnClick(this.expressionInput) === 'none') {
         this.commitFromMouse();
       }
     }
   }
 
-  private handleMouseMove(e: MouseEvent): void {
+  protected override onPointerHover(e: ToolPointer): void {
     this.shiftHeld = e.shiftKey;
     this.lastClientX = e.clientX;
     this.lastClientY = e.clientY;
@@ -256,11 +232,42 @@ export class ThreePointArcTool extends SketchTool {
 
   private handleKeyUp(e: KeyboardEvent): void {
     if (e.key === 'Shift' && this.shiftHeld) {
-      this.shiftHeld = false;
+      // Released, unless its chip holds it for a hand with no keyboard.
+      this.shiftHeld = this.shiftOn();
       this.rebuildPreview();
       if (this.state === State.END_PLACED) {
         this.updateDimensionInput();
       }
+    }
+  }
+
+  /** A finger that presses and slides lays the chord from the press to the lift; the bulge follows. */
+  protected override dragStartsShape(): boolean {
+    return this.state === State.IDLE;
+  }
+
+  protected override cancelShape(): void {
+    this.resetState();
+    this.expressionInput.hide();
+    this.rebuildPreview();
+  }
+
+  protected override sizeReadout(): ExpressionInput {
+    return this.expressionInput;
+  }
+
+  protected override latchableModifiers(): readonly ToolModifier[] {
+    return ['ctrl', 'shift'];
+  }
+
+  protected override onModifierLatch(modifier: ToolModifier): void {
+    if (modifier !== 'shift') {
+      return;
+    }
+    this.shiftHeld = this.shiftOn();
+    this.rebuildPreview();
+    if (this.state === State.END_PLACED) {
+      this.updateDimensionInput();
     }
   }
 

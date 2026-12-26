@@ -3,7 +3,7 @@
 // host, and the project-unit write that assemblies use instead.
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import fs from 'fs';
 import os from 'os';

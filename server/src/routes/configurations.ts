@@ -1,4 +1,4 @@
-import { Router, type Response } from 'express';
+import { Router, type RouteResponse } from '../http/router.ts';
 import { sceneFactFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
 import type { FluidCadServer, SceneRenderedData } from '../fluidcad-server/index.ts';
 import type { FeatureEditDispatcher } from '../edit-dispatch.ts';
@@ -85,11 +85,11 @@ export function createConfigurationsRouter(
   broadcastToUI: (msg: any) => void,
   dispatcher?: FeatureEditDispatcher,
 ): Router {
-  const router = Router();
+  const router = new Router();
   const broadcastRender = sceneRenderedBroadcaster(sendToExtension, broadcastToUI);
 
   /** The current file, or a 404 answered. */
-  function currentFile(res: Response): string | null {
+  function currentFile(res: RouteResponse): string | null {
     const file = fluidCadServer.getCurrentFileName();
     if (!file) {
       res.status(404).json({ error: 'No active scene' });
@@ -104,7 +104,7 @@ export function createConfigurationsRouter(
    * `400`s — and the spec then rides the dispatcher to the host's live
    * buffer. True when the edit landed; the response is answered otherwise.
    */
-  async function rewrite(res: Response, file: string, edit: ConfigurationEditSpec): Promise<boolean> {
+  async function rewrite(res: RouteResponse, file: string, edit: ConfigurationEditSpec): Promise<boolean> {
     const code = fluidCadServer.getCurrentCode();
     if (code !== null) {
       const verdict = await ConfigurationEditor.apply(code, edit);
@@ -135,7 +135,7 @@ export function createConfigurationsRouter(
   }
 
   /** A `values` body field as cells, or a `400` answered. Absent → undefined. */
-  function cellValues(res: Response, input: unknown): Record<string, ConfigurationCellValue> | undefined | null {
+  function cellValues(res: RouteResponse, input: unknown): Record<string, ConfigurationCellValue> | undefined | null {
     if (input === undefined || input === null) {
       return undefined;
     }
@@ -152,7 +152,7 @@ export function createConfigurationsRouter(
   }
 
   /** A name field as a row name, or a `400` answered. */
-  function rowName(res: Response, input: unknown, field: string): string | null {
+  function rowName(res: RouteResponse, input: unknown, field: string): string | null {
     if (typeof input !== 'string' || input.trim() === '') {
       res.status(400).json({ error: `${field} must be a non-empty string — a configuration row` });
       return null;
@@ -161,7 +161,7 @@ export function createConfigurationsRouter(
   }
 
   /** The request's home body (`part` / `body`), or a `400` answered. */
-  function homeOf(res: Response, targets: ConfigurationTargets, body: any): BodyHome | null {
+  function homeOf(res: RouteResponse, targets: ConfigurationTargets, body: any): BodyHome | null {
     const home = targets.home(body?.part, body?.body);
     if ('error' in home) {
       res.status(400).json({ error: home.error });

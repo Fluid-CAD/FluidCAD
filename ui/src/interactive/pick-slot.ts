@@ -64,6 +64,23 @@ const ROW_ARMED = 'border-primary';
 /** Reorderable rows carry 2px top/bottom borders that become drop markers. */
 const ROW_DRAG_EXTRA = 'border-t-2 border-b-2 border-t-transparent border-b-transparent';
 
+/** What the line number on a chip is pressed by: see where it is used. */
+const GOTO_HIT_AREA = 'py-1.5 -my-1.5 pl-1.5 -ml-1.5 '
+  + 'comfortable:h-11 comfortable:py-0 comfortable:-my-4 comfortable:pl-[17px] comfortable:-ml-[17px]';
+/**
+ * A chip's square button (its cross, its pencil) under the comfortable
+ * density (`comfortable:`, see styles.css): a `btn-xs`, 33 px there, in a
+ * box of 44. The margins hand back all it grew by, so the chip is as tall
+ * as it was and the label as wide. Sideways the box closes the 6 px gap to
+ * what is on its left; the cross, the last thing in the chip, takes the
+ * rest from the chip's own padding on its right, and the pencil stands the
+ * rest over the tail of the label. One margin each way to a button: the two
+ * strings are never worn together.
+ */
+const CHIP_BTN_COMFORTABLE = 'comfortable:size-11 comfortable:-my-[5.5px]';
+const CHIP_EDIT_COMFORTABLE = `${CHIP_BTN_COMFORTABLE} comfortable:-ml-[11px]`;
+const CHIP_REMOVE_COMFORTABLE = `${CHIP_BTN_COMFORTABLE} comfortable:-mr-1 comfortable:-ml-[7px]`;
+
 /**
  * A pick slot: header label, the picked chips, and a prompt while (more)
  * picks are wanted. `multiple` wraps the chips in a bordered container;
@@ -300,7 +317,16 @@ export class PickSlot {
       // slot (a re-pick would otherwise fire from the row's click handler).
       const goto = document.createElement('button');
       goto.type = 'button';
-      goto.className = 'flex items-center gap-0.5 shrink-0 text-[10px] tabular-nums text-base-content/40 hover:text-base-content transition-colors';
+      // The number and its arrow are 19 x 13 px: too little to press, so the
+      // button's own box is larger than what it shows. 25 x 25 by padding
+      // that negative margins hand straight back: it takes up the gap to the
+      // label and nothing of the label, and the row is no taller. Under the
+      // comfortable density 36 x 44, the size of a History row's buttons:
+      // the full height of the chip, and to the left over the tail of the
+      // label, which is cut there with an ellipsis and loses none of its
+      // room. The button after it closes the gap on the right.
+      goto.className = 'flex items-center gap-0.5 shrink-0 text-[10px] tabular-nums text-base-content/40 hover:text-base-content transition-colors '
+        + GOTO_HIT_AREA;
       goto.title = `Go to line ${chip.line}`;
       goto.innerHTML = `<span>${chip.line}</span>${GOTO_ARROW}`;
       goto.addEventListener('click', (e) => {
@@ -312,7 +338,7 @@ export class PickSlot {
 
     if (chip.onEdit) {
       const edit = document.createElement('button');
-      edit.className = 'btn btn-ghost btn-xs btn-square text-base-content/50 hover:text-base-content shrink-0';
+      edit.className = `btn btn-ghost btn-xs btn-square text-base-content/50 hover:text-base-content shrink-0 ${CHIP_EDIT_COMFORTABLE}`;
       edit.title = chip.editTitle ?? 'Edit properties';
       edit.innerHTML = PEN_ICON;
       edit.addEventListener('click', (e) => {
@@ -324,7 +350,8 @@ export class PickSlot {
 
     if (chip.removable) {
       const remove = document.createElement('button');
-      remove.className = 'btn btn-ghost btn-xs btn-square text-base-content/50 hover:text-base-content shrink-0 text-[9px]';
+      remove.className = 'btn btn-ghost btn-xs btn-square text-base-content/50 hover:text-base-content shrink-0 text-[9px] '
+        + CHIP_REMOVE_COMFORTABLE;
       remove.title = 'Remove this selection';
       remove.textContent = '✕';
       remove.addEventListener('click', () => this.onRemove?.(index));

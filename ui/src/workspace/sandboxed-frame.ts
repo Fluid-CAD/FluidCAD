@@ -1,3 +1,4 @@
+import { putFrame } from '../engine-transport/handed-page';
 import { FrameBridge, type FrameBridgeHandlers, type HostMessage } from './frame-bridge';
 
 /** After a quiet frame's page has loaded, focus that moves into it this soon goes back: the page took it, not the user. */
@@ -5,7 +6,7 @@ const QUIET_FOCUS_MS = 1000;
 
 /** What a sandboxed frame is built with. */
 export type SandboxedFrameOptions = {
-  /** The document's own URL, on a route that serves it with the isolation headers. */
+  /** The document's own URL, on a route of the engine that serves it with the isolation headers. */
   url: string;
   /** The frame's accessible name. */
   title: string;
@@ -18,7 +19,9 @@ export type SandboxedFrameOptions = {
   quiet?: boolean;
   /** What the page does with what the frame says. */
   handlers: FrameBridgeHandlers;
-  /** The document was replaced (the frame loaded a second time): the frame is down already. */
+  /** The frame was handed its document. Called only where no server answers it ({@link SandboxedFrame.waits}). */
+  onHanded?(): void;
+  /** The document was replaced (the frame loaded once more): the frame is down already. */
   onLeft(): void;
 };
 
@@ -29,19 +32,22 @@ export type SandboxedFrameOptions = {
  * again), `referrerpolicy="no-referrer"`, and `src` the document's own URL,
  * never `srcdoc`, so the document never runs with the page's origin — and
  * the {@link FrameBridge} that is the only way anything comes out of it or
- * goes into it.
+ * goes into it. Where no server answers a frame, `src` is a document of the
+ * site's with the same policy, which is handed the page (`putFrame`).
  *
- * A frame loads once. A second `load` is the document replaced: the page
- * navigated itself away, which no policy of its own stops (and a navigation
- * the app page's policy blocked fires it too, in Chromium). The frame is
- * taken down and {@link SandboxedFrameOptions.onLeft} called. Showing
- * something else is a new `SandboxedFrame`.
+ * A frame loads once, one that is handed its page twice. A `load` more is
+ * the document replaced: the page navigated itself away, which no policy of
+ * its own stops (and a navigation the app page's policy blocked fires it
+ * too, in Chromium). The frame is taken down and
+ * {@link SandboxedFrameOptions.onLeft} called. Showing something else is a
+ * new `SandboxedFrame`.
  */
 export class SandboxedFrame {
   readonly element: HTMLIFrameElement;
   private readonly bridge: FrameBridge;
-  /** `load` events so far: the second is the document replaced. */
+  /** `load` events so far: one more than the document's is the document replaced. */
   private loads = 0;
+  private readonly given: ReturnType<typeof putFrame>;
   private disposed = false;
   /** Focus the frame takes before this time goes back to {@link focusBefore}. */
   private quietUntil: number;
@@ -57,8 +63,6 @@ export class SandboxedFrame {
     frame.title = options.title;
     frame.setAttribute('sandbox', 'allow-scripts allow-forms');
     frame.setAttribute('referrerpolicy', 'no-referrer');
-    // Before the frame is in the page, so it loads the document and nothing first.
-    frame.setAttribute('src', options.url);
     this.element = frame;
     this.bridge = new FrameBridge(frame, {
       ...options.handlers,
@@ -69,7 +73,12 @@ export class SandboxedFrame {
     });
     frame.addEventListener('load', () => this.frameLoaded());
     frame.addEventListener('focus', () => this.keepFocus());
-    parent.appendChild(frame);
+    this.given = putFrame(parent, frame, options.url, { onHanded: () => options.onHanded?.() });
+  }
+
+  /** Whether the document comes later, by {@link SandboxedFrameOptions.onHanded}. */
+  get waits(): boolean {
+    return this.given.loads > 1;
   }
 
   /** Whether the frame is in the page still. */
@@ -88,19 +97,23 @@ export class SandboxedFrame {
       return;
     }
     this.disposed = true;
+    this.given.stop();
     this.bridge.dispose();
     this.element.remove();
   }
 
-  /** The frame loaded: once is the document; again, it was replaced. */
+  /** The frame loaded: its document, or after that another in its place. */
   private frameLoaded(): void {
     if (this.disposed) {
       return;
     }
     this.loads += 1;
-    if (this.loads > 1) {
+    if (this.loads > this.given.loads) {
       this.dispose();
       this.options.onLeft();
+      return;
+    }
+    if (this.loads < this.given.loads) {
       return;
     }
     if (this.quietUntil === Number.POSITIVE_INFINITY) {

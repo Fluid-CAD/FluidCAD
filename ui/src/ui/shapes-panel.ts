@@ -2,7 +2,9 @@ import type { SceneObjectRender } from '../types';
 import { ICON_EYE, ICON_EYE_OFF, ICON_CHEVRON_RIGHT, ICON_DOTS_VERTICAL } from './icons';
 import { ICON_IMG_FALLBACK } from './object-icons';
 import { AccordionSection } from './accordion-section';
+import { openerOf, settleTouchMenu, type MenuOpener } from './touch-menu';
 import { iconUrl } from './icon-url';
+import { PANEL_ROW_COMFORTABLE } from './rail-styles';
 import { findMatchingRow, rollbackScopeIds, sourceLocKey } from '../helpers/scene-utils';
 import { ShapeLabels } from '../../../lib/rendering/shape-labels.js';
 
@@ -208,7 +210,7 @@ export class ShapesPanel extends AccordionSection {
       const rotation = isCollapsed ? '' : 'rotate-90';
 
       html += `
-        <div class="flex items-center gap-1 px-3 py-1.5 cursor-pointer hover:bg-base-content/[0.06] text-sm text-base-content/70 font-medium" data-shape-group="${ShapesPanel.escapeHtml(group.key)}">
+        <div class="flex items-center gap-1 px-3 py-1.5 ${PANEL_ROW_COMFORTABLE} cursor-pointer hover:bg-base-content/[0.06] text-sm text-base-content/70 font-medium" data-shape-group="${ShapesPanel.escapeHtml(group.key)}">
           <span class="flex items-center justify-center w-5 h-5 opacity-50 hover:opacity-100 transition-transform ${rotation}">
             ${ICON_CHEVRON_RIGHT}
           </span>
@@ -223,7 +225,7 @@ export class ShapesPanel extends AccordionSection {
           // did not draw.
           if (shape.past) {
             html += `
-            <div class="flex items-center gap-2 pl-9 pr-3 py-1 text-sm text-base-content/35 leading-tight" data-shape-id="${shape.shapeId}" data-shape-type="${shape.shapeType}" data-past="true" title="Not built at the previewed step">
+            <div class="flex items-center gap-2 pl-9 pr-3 py-1 ${PANEL_ROW_COMFORTABLE} text-sm text-base-content/35 leading-tight" data-shape-id="${shape.shapeId}" data-shape-type="${shape.shapeType}" data-past="true" title="Not built at the previewed step">
               <img src="${iconUrl(shape.shapeType)}" ${ICON_IMG_FALLBACK} class="w-4 h-4 object-contain shrink-0 grayscale opacity-60" alt="" />
               <span class="min-w-0 flex-1">
                 <span class="block truncate" data-shape-label>${ShapesPanel.escapeHtml(shape.label)}</span>
@@ -241,7 +243,7 @@ export class ShapesPanel extends AccordionSection {
           const eyeBtn = `<button class="ml-auto btn btn-ghost btn-square btn-xs ${eyeVisibility} hover:text-base-content/70 shrink-0 [&>svg]:size-3.5" data-eye="${shape.shapeId}">${eyeIcon}</button>`;
           const dotsBtn = `<button class="opacity-0 group-hover:opacity-100 btn btn-ghost btn-square btn-xs text-base-content/40 hover:text-base-content/70 shrink-0" data-dots="${shape.shapeId}">${ICON_DOTS_VERTICAL}</button>`;
           html += `
-            <div class="group flex items-center gap-2 pl-9 pr-3 py-1 cursor-pointer hover:bg-base-content/[0.06] text-sm text-base-content/70 leading-tight${selectedClass}" data-shape-id="${shape.shapeId}" data-shape-type="${shape.shapeType}">
+            <div class="group flex items-center gap-2 pl-9 pr-3 py-1 ${PANEL_ROW_COMFORTABLE} cursor-pointer hover:bg-base-content/[0.06] text-sm text-base-content/70 leading-tight${selectedClass}" data-shape-id="${shape.shapeId}" data-shape-type="${shape.shapeType}">
               <img src="${iconUrl(shape.shapeType)}" ${ICON_IMG_FALLBACK} class="w-4 h-4 object-contain shrink-0" alt="" />
               <span class="min-w-0 flex-1">
                 <span class="block truncate" data-shape-label>${ShapesPanel.escapeHtml(shape.label)}</span>
@@ -302,7 +304,7 @@ export class ShapesPanel extends AccordionSection {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const shapeId = btn.dataset.dots!;
-        this.showDropdown(btn, shapeId);
+        this.showDropdown(btn, shapeId, openerOf(e));
       });
     });
 
@@ -317,7 +319,7 @@ export class ShapesPanel extends AccordionSection {
     });
   }
 
-  private showDropdown(anchor: HTMLElement, shapeId: string): void {
+  private showDropdown(anchor: HTMLElement, shapeId: string, opener: MenuOpener): void {
     this.closeDropdown();
 
     const dropdown = document.createElement('div');
@@ -337,6 +339,8 @@ export class ShapesPanel extends AccordionSection {
 
     this.panel.appendChild(dropdown);
     this.activeDropdown = dropdown;
+    // Taller rows for a finger or a pen, and the menu kept inside the window.
+    settleTouchMenu(dropdown, opener);
 
     const resolveIds = (): string[] => {
       if (this.selectedIds.has(shapeId) && this.selectedIds.size > 0) {

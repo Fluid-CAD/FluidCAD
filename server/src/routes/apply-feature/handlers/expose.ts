@@ -1,6 +1,6 @@
 // POST /apply-feature, the expose create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import type { ApplyFeatureEditSpec } from '../../../apply-feature-edit/index.ts';
 import { validatePicks } from '../picks.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
@@ -11,7 +11,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // stamps the name and the enclosing part() call site into the spec, the
 // transform lands the statement inside that part's callback body — minus
 // the frame adjustments (an exposure has no anchor/rotate/offset).
-export async function handleExpose(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleExpose(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, synthesisOptionsForFile, preview, selectorOverride } = ctx;
   const picks = validatePicks(req.body?.entities);
   if (!picks) {

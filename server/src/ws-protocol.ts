@@ -731,6 +731,12 @@ export type UIInitCompleteMessage = {
   error?: string;
 };
 
+/** The engine is still loading: how much of the kernel has been downloaded, where it has to be. */
+export type UIInitProgressMessage = {
+  type: 'init-progress';
+  percent: number;
+};
+
 export type UIProcessingFileMessage = {
   type: 'processing-file';
 };
@@ -880,7 +886,8 @@ export type UIRenderVersionMessage = {
  * Which editing affordances the attached editor host offers. Broadcast when
  * the host announces itself (`editor-hello`) and replayed to late-joining
  * clients. Never sent on a server without an editor host, so the UI's
- * default is "no editor" and it hides the dependent controls.
+ * default is "no editor yet": it greys the dependent controls on a page that
+ * is about to host one, and hides them on any other.
  */
 export type UIEditorCapabilitiesMessage = {
   type: 'editor-capabilities';
@@ -1029,6 +1036,15 @@ export type UIHostMessage = {
 
 
 /**
+ * The engine has the place of one the user stopped, and renders nothing until
+ * the model is edited or the user asks (`web/worker/render-hold.ts`; only an
+ * engine in a worker of the page is ever stopped). What is on screen stays:
+ * no scene comes with it. `absPath` is the model it would render, for the
+ * editor to have a file to edit; null in a project without one.
+ */
+export type UIRenderHeldMessage = { type: 'render-held'; absPath: string | null };
+
+/**
  * The global-parameters catalog, pushed whenever it changes — a `*.params.js`
  * file edited (in the page or outside it), created, removed, or a value set
  * through `POST /api/global-params/set`. Carries the same
@@ -1040,6 +1056,7 @@ export type UIGlobalParamsMessage = { type: 'global-params' } & GlobalParamsSnap
 export type ServerToUIMessage =
   | UIGlobalParamsMessage
   | UIInitCompleteMessage
+  | UIInitProgressMessage
   | UIProcessingFileMessage
   | UISceneClosedMessage
   | UISceneRenderedMessage
@@ -1055,6 +1072,7 @@ export type ServerToUIMessage =
   | UIHtmlViewClosedMessage
   | UIFeaturesChangedMessage
   | UIEngineSuspectMessage
+  | UIRenderHeldMessage
   | UIHostMessage
   | UIAssemblyPreviewEndedMessage;
 

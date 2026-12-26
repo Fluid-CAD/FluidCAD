@@ -180,6 +180,9 @@ class PublishView {
     if (contents.docs?.length > 0) {
       rows.push(['docs/', PublishView.count(contents.docs.length, 'page')]);
     }
+    if (contents.workspaces?.length > 0) {
+      rows.push(['ui/', PublishView.count(contents.workspaces.length, 'workspace')]);
+    }
     for (const [folder, counted] of rows) {
       console.log(`  ${folder.padEnd(12)}${counted}`);
     }

@@ -46,13 +46,14 @@ export class PartPickerDialog {
   /** Counts the pickers built, so each one's filter chips are a radio group of their own. */
   private built = 0;
 
-  constructor(container: HTMLElement) {
+  /** `hasLibrary`: whether there is a user library whose parts can be shown too. */
+  constructor(container: HTMLElement, private readonly options: { hasLibrary?(): boolean } = {}) {
     this.overlay = document.createElement('div');
     this.overlay.className = 'fixed inset-0 z-[300] bg-black/50 flex items-center justify-center hidden';
     this.overlay.dataset.ref = 'part-picker';
     this.overlay.innerHTML = `
       <div data-ref="box" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="part-picker-title"
-        class="w-[680px] max-w-[92vw] h-[78vh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col outline-none">
+        class="w-[680px] max-w-[92vw] h-[78dvh] bg-base-100 border border-base-content/10 rounded-lg p-5 shadow-[0_4px_24px_rgba(0,0,0,0.5)] flex flex-col outline-none">
         <div class="flex items-center justify-between mb-1">
           <h3 id="part-picker-title" data-ref="title" class="text-sm font-medium text-base-content/90"></h3>
           <button data-ref="close-btn" type="button" class="btn btn-ghost btn-square btn-xs text-base-content/60" aria-label="Cancel">
@@ -181,6 +182,7 @@ export class PartPickerDialog {
       multiple: request.multiple,
       quantities: request.quantities,
       generated: false,
+      hasLibrary: this.options.hasLibrary,
       words: {
         noFiles: 'No part or assembly files in this project.',
         nothingFound: 'Nothing to choose from.',

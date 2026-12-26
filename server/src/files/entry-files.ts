@@ -1,6 +1,6 @@
-import { readFile } from 'fs/promises';
-import { existsSync, realpathSync } from 'fs';
 import { join, relative } from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
+import { Bytes } from '../bytes.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { PROJECT_CONFIG_FILENAME, readProjectConfig } from '../project-config.ts';
 import { ModuleClosure, ModuleClosurePackageError } from '../packages/module-closure.ts';
@@ -28,7 +28,7 @@ export type EntryFiles = Record<string, EntryFile>;
  * link, one by its real path) and still meet.
  */
 export function entryPath(entryAbs: string, projectAbs: string): string {
-  return normalizePath(relative(normalizePath(realpathSync(projectAbs)), normalizePath(realpathSync(entryAbs))));
+  return normalizePath(relative(normalizePath(platform.files.canonical(projectAbs)), normalizePath(platform.files.canonical(entryAbs))));
 }
 
 /**
@@ -75,11 +75,11 @@ export async function collectEntryFiles(
   // and every imported file through symlinks but names the stdin wrapper by
   // the resolveDir it was given, so a project reached through a link
   // (macOS's /var, /tmp) would list the wrapper as a path outside itself.
-  const project = normalizePath(realpathSync(projectAbs));
+  const project = normalizePath(platform.files.canonical(projectAbs));
   const entryRel = './' + entryPath(entryAbs, projectAbs);
   const initAbs = join(project, 'init.js');
   const imports = [entryRel];
-  if (existsSync(initAbs)) {
+  if (platform.files.exists(initAbs)) {
     imports.unshift('./init.js');
   }
   const config = readProjectConfig(project);
@@ -104,12 +104,12 @@ export async function collectEntryFiles(
     if (ModuleClosure.isInNodeModules(rel)) {
       throw new Error(`${rel} is an npm dependency; a link cannot carry it — share the model as a package instead`);
     }
-    files[rel] = await readFile(join(project, rel), 'utf8');
+    files[rel] = await platform.files.readTextLater(join(project, rel));
   }
   for (const asset of options.assets ?? []) {
     const rel = EntryAssets.projectPath(asset, project);
     if (rel !== null && !(rel in files)) {
-      files[rel] = EntryAssets.content(await readFile(join(project, rel)));
+      files[rel] = EntryAssets.content(await platform.files.readBytesLater(join(project, rel)));
     }
   }
   const { unit, materials } = config;
@@ -163,7 +163,7 @@ class EntryAssets {
     try {
       return EntryAssets.utf8.decode(bytes);
     } catch {
-      return { b64: Buffer.from(bytes).toString('base64') };
+      return { b64: Bytes.toBase64(bytes) };
     }
   }
 

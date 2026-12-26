@@ -1,5 +1,6 @@
-import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
+import { statOf } from '../files/stat-of.ts';
 import { GeneratedManifestEntry, PackageLayout, type PackageManifest, type PackageManifestFeature, type PackageManifestPart } from './package-manifest.ts';
 
 /**
@@ -22,7 +23,7 @@ export class PackageManifests {
     const file = path.join(directory, PackageLayout.MANIFEST);
     let stamp: string;
     try {
-      const stat = fs.statSync(file);
+      const stat = statOf(file);
       stamp = `${stat.size}:${stat.mtimeMs}`;
     } catch {
       PackageManifests.cache.delete(directory);
@@ -73,7 +74,7 @@ export class PackageManifests {
   private static read(file: string): PackageManifest | null {
     let parsed: any;
     try {
-      parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      parsed = JSON.parse(platform.files.readText(file));
     } catch {
       return null;
     }

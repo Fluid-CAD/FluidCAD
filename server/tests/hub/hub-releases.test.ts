@@ -1,18 +1,18 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import fs from 'fs';
 import http from 'http';
 import net from 'net';
 import os from 'os';
 import path from 'path';
 import { HubReleases } from '../../src/hub/hub-releases.ts';
-import { HubTransport } from '../../src/hub/hub-transport.ts';
 import { PackageRoots } from '../../src/packages/package-roots.ts';
 import { ProjectPackages } from '../../src/packages/project-packages.ts';
 import { createPackagesRouter } from '../../src/routes/packages.ts';
 import { normalizePath } from '../../src/normalize-path.ts';
 import { ArchiveFixture } from '../packages/archive-fixture.ts';
 import { LibrarySeed } from '../packages/library-seed.ts';
+import { HubParts } from '../fixtures/hub-parts.ts';
 import { FakeHub } from '../fixtures/fake-hub.ts';
 
 /**
@@ -43,7 +43,7 @@ function releases(options: { hubUrl?: string; waitMs?: number } = {}): HubReleas
     engineVersion: ENGINE,
     sdkVersion: 1,
     env: { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin },
-    transport: new HubTransport({ version: ENGINE, client: 'app', retryDelayMs: 1 }),
+    transport: HubParts.transport(ENGINE),
     waitMs: options.waitMs,
     now: () => clock,
   });
@@ -161,7 +161,7 @@ describe('HubReleases.newest', () => {
   });
 
   it('gives nothing when the hub URL is not one', async () => {
-    const feed = new HubReleases({ engineVersion: ENGINE, env: { FLUIDCAD_HUB_URL: 'not a url' } });
+    const feed = new HubReleases({ engineVersion: ENGINE, env: { FLUIDCAD_HUB_URL: 'not a url' }, transport: HubParts.transport(ENGINE) });
     expect(await feed.newest([KIT])).toEqual({});
   });
 });

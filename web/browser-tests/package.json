@@ -1,0 +1,13 @@
+{
+  "name": "fluidcad-browser-tests",
+  "private": true,
+  "type": "module",
+  "description": "The built web page (web/dist) in Chromium, Firefox and WebKit.",
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit",
+    "webkit": "node webkit-container.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.58.0"
+  }
+}

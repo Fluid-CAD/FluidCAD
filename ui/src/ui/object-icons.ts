@@ -1,4 +1,5 @@
 import { iconUrl } from './icon-url';
+import { engineImages } from '../engine-transport/engine-images';
 /**
  * Artwork for the 17 solved-sketch constraint kinds, keyed by the kind itself
  * (`SOLVED_CONSTRAINT_KINDS`) rather than by the `constraint-<kind>` unique
@@ -128,7 +129,7 @@ export const ICON_IMG_FALLBACK = `onerror="this.onerror=null;this.src='${DEFAULT
  */
 export function iconImage(src: string, className: string): HTMLImageElement {
   const img = document.createElement('img');
-  img.src = src;
+  img.src = engineImages.srcOf(src);
   img.alt = '';
   img.draggable = false;
   img.className = className;

@@ -1,15 +1,29 @@
-import { closePopupMenu } from '../ui/popup-menu';
+import { closePopupMenu, isPopupMenuOpen } from '../ui/popup-menu';
+import { AskDialog } from './ask-dialog';
 import { ContractError } from './contract-guards';
 import { EngineDialog } from './engine-dialog';
 import { FolderPicker } from './folder-picker';
-import { START_SCREEN_PROTOCOL, type ProjectDialogs, type StartProject, type StartScreenHost } from './host';
+import { START_SCREEN_PROTOCOL, type ProjectDialogs, type ProjectStorage, type StartProject, type StartScreenHost } from './host';
 import { LearnPanel } from './learn-panel';
 import { Notices } from './notices';
 import { OpeningOverlay } from './opening-overlay';
 import { PackageNameDialog } from './package-name-dialog';
-import { PROTOCOL_MISMATCH, problemText } from './problem';
+import { PROTOCOL_MISMATCH, problemText, Refusal } from './problem';
+import { ProjectFileDrop } from './project-file-drop';
 import { ProjectGrid } from './project-grid';
+import { SamplesPanel } from './samples-panel';
 import { StartTopBar } from './start-top-bar';
+import { StoredCopy } from './stored-copy';
+// For what it does as it loads: it marks the page with its density before
+// the screen below builds anything (the menus bring it in too; said here so
+// that no reshuffle of theirs takes it away).
+import '../ui/density';
+// And for what these two do as they load, which the workspace gets through
+// its top bar and its left slot and this page has neither of: the modals
+// here (the folder picker, the engine and package dialogs) are lifted clear
+// of the on-screen keyboard, and the icon buttons get their names.
+import '../ui/keyboard-inset';
+import '../ui/icon-button-names';
 
 /** Only a theme name reaches `data-theme`; anything else is ignored. */
 const THEME_NAME = /^[\w-]+$/;
@@ -27,6 +41,10 @@ const THEME_NAME = /^[\w-]+$/;
  * asks the `@handle/name` in a small dialog of its own first, then the native
  * folder dialog follows; the browser's folder picker asks both at once.
  *
+ * A host that is no launcher (the web app) may keep the projects itself, take
+ * them as files, have samples to start from, and lack what only a launcher can
+ * do; it says so, and the page offers what there is.
+ *
  * Everything it shows comes from the host and every action goes back to it;
  * the page keeps no state of its own beyond what is on screen. It re-reads the
  * recents, the feed and the theme whenever the window regains focus, and the
@@ -37,6 +55,8 @@ export class StartScreen {
   private readonly problem: HTMLDivElement;
   private readonly notices: Notices;
   private readonly grid: ProjectGrid;
+  /** For a host that has some. */
+  private readonly samples: SamplesPanel | null;
   private readonly learn: LearnPanel;
   private readonly overlay: OpeningOverlay;
   private readonly engineDialog: EngineDialog;
@@ -44,10 +64,18 @@ export class StartScreen {
   private readonly folderPicker: FolderPicker | null;
   /** New Package's name dialog, for a host with native dialogs (the desktop app); the picker asks the name otherwise. */
   private readonly packageNameDialog: PackageNameDialog | null;
+  /** The page's own questions, for a host that has some. */
+  private readonly askDialog: AskDialog | null;
+  /** Where projects come as files. */
+  private readonly projectFile: ProjectFileDrop | null;
   private readonly content: HTMLElement;
   private home = '';
   /** The folder every project lives in, when the launcher keeps them in one. */
   private projectsRoot: string | null = null;
+  /** The problem line holds a {@link Refusal}: an answer to the last thing asked, which the next one makes old. */
+  private showsRefusal = false;
+  /** The list on screen, to tell whether another is any different. */
+  private drawnList = '';
 
   constructor(
     root: HTMLElement,
@@ -63,16 +91,26 @@ export class StartScreen {
             create: (path, options) => void this.run(() => dialogs.create(path, options)),
           })
         : null;
-    this.packageNameDialog = dialogs.kind === 'native' ? new PackageNameDialog() : null;
-    this.topBar = new StartTopBar({
-      openProject: () =>
-        this.run(() => (dialogs.kind === 'native' ? dialogs.open() : this.folderPicker!.show('open'))),
-      newProject: () =>
-        this.run(() =>
-          dialogs.kind === 'native' ? dialogs.create() : this.folderPicker!.show('create', this.projectsRoot),
-        ),
-      newPackage: () => this.run(() => this.newPackage(dialogs)),
-    });
+    const hasPackages = !host.lacks?.has('packages');
+    this.packageNameDialog = dialogs.kind === 'native' && hasPackages ? new PackageNameDialog() : null;
+    this.askDialog = host.onQuestion || host.storage || dialogs.kind === 'name' ? new AskDialog() : null;
+    host.onQuestion?.((question) => this.askDialog!.confirm(question));
+    this.projectFile = host.projectFiles
+      ? new ProjectFileDrop(root, host.projectFiles, {
+          open: (file) => void this.act(() => host.projectFiles!.open(file)),
+          refuse: (refusal) => this.report(refusal),
+        })
+      : null;
+    this.topBar = new StartTopBar(
+      {
+        openProject: () =>
+          this.act(async () => (dialogs.kind === 'native' ? dialogs.open() : this.folderPicker!.show('open'))),
+        newProject: () => this.act(() => this.newProject(dialogs)),
+        newPackage: () => this.act(() => this.newPackage(dialogs)),
+        openFile: () => this.act(async () => this.projectFile!.choose()),
+      },
+      { open: dialogs.kind !== 'name', openFile: this.projectFile !== null, newPackage: hasPackages },
+    );
 
     this.problem = document.createElement('div');
     this.problem.className = 'hidden alert alert-error alert-soft mb-6 text-sm';
@@ -84,7 +122,7 @@ export class StartScreen {
     });
     this.grid = new ProjectGrid(
       {
-        open: (project) => this.run(() => this.host.open(project.path)),
+        open: (project) => this.act(() => this.host.open(project.path)),
         changeEngine: (project) => void this.openEngineDialog(project),
         close: (project) => this.run(async () => {
           const result = await this.host.close(project.path);
@@ -93,18 +131,34 @@ export class StartScreen {
           }
           await this.refreshProjects();
         }),
-        forget: (project) => this.run(async () => {
+        forget: (project) => this.act(async () => {
           await this.host.forget(project.path);
           await this.refreshProjects();
+        }),
+        download: (project) => this.change(project, (storage) => storage.download(project.path)),
+        rename: (project) => this.change(project, async (storage) => {
+          const name = await this.askDialog!.askName({ title: 'Rename project', label: 'Project name', value: project.name, action: 'Rename' });
+          if (name !== null && name !== project.name) {
+            await storage.rename(project.path, name);
+          }
+        }),
+        delete: (project) => this.change(project, async (storage) => {
+          const text = `Its files are deleted from this browser for good. ${StoredCopy.loss(project.stored!)}`;
+          if (await this.askDialog!.confirm({ title: `Delete “${project.name}”?`, text, action: 'Delete', danger: true })) {
+            await storage.delete(project.path);
+          }
         }),
       },
       root,
     );
+    this.samples = host.samples ? new SamplesPanel(host.samples.all, ({ id }) => void this.act(() => host.samples!.open(id))) : null;
+    // Which of the two there is to see is known once the projects are.
+    this.grid.element.classList.toggle('hidden', this.samples !== null);
     this.learn = new LearnPanel((url) => void this.run(() => this.host.openLink(url)));
 
     const column = document.createElement('div');
     column.className = 'max-w-[1100px] mx-auto px-6 pt-6 pb-10';
-    column.append(this.problem, this.notices.element, this.grid.element, this.learn.element);
+    column.append(this.problem, this.notices.element, this.grid.element, ...(this.samples ? [this.samples.element] : []), this.learn.element, ...(host.links ? [StartScreen.footer(host.links)] : []));
     this.content = document.createElement('main');
     this.content.className = 'flex-1 min-h-0 overflow-y-auto';
     this.content.appendChild(column);
@@ -123,7 +177,38 @@ export class StartScreen {
       this.engineDialog.element,
       ...(this.folderPicker ? [this.folderPicker.element] : []),
       ...(this.packageNameDialog ? [this.packageNameDialog.element] : []),
+      ...(this.askDialog ? [this.askDialog.element] : []),
+      ...(this.projectFile ? [this.projectFile.element] : []),
     );
+  }
+
+  private static footer(links: NonNullable<StartScreenHost['links']>): HTMLElement {
+    const footer = document.createElement('footer');
+    footer.className = 'mt-10 pt-4 border-t border-base-content/10 flex flex-wrap gap-x-5 gap-y-1 text-xs text-base-content/60';
+    footer.append(...links.map(({ label, url }) => {
+      const link = document.createElement('a');
+      link.className = 'link link-hover hover:text-base-content/90';
+      link.textContent = label;
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      return link;
+    }));
+    return footer;
+  }
+
+  /** New Project: a native dialog or the page's picker asks where, and a host that keeps the projects needs a name alone. */
+  private async newProject(dialogs: ProjectDialogs): Promise<void> {
+    if (dialogs.kind === 'native') {
+      await dialogs.create();
+    } else if (dialogs.kind === 'page') {
+      await this.folderPicker!.show('create', this.projectsRoot);
+    } else {
+      const name = await this.askDialog!.askName({ title: 'New project', label: 'Project name', action: 'Create' });
+      if (name !== null) {
+        await dialogs.create(name);
+      }
+    }
   }
 
   /**
@@ -137,7 +222,7 @@ export class StartScreen {
       return;
     }
     const name = await this.packageNameDialog!.ask();
-    if (name !== null) {
+    if (name !== null && dialogs.kind === 'native') {
       await dialogs.create({ package: name });
     }
   }
@@ -185,9 +270,38 @@ export class StartScreen {
 
   private async refreshProjects(): Promise<void> {
     await this.run(async () => {
-      const { projects } = await this.host.list();
+      const list = await this.host.list();
+      const drawn = JSON.stringify(list);
+      if (this.host.storage && isPopupMenuOpen() && drawn === this.drawnList) {
+        // The very click that opened the menu brought the window forward, which is when the list is read again.
+        return;
+      }
+      this.drawnList = drawn;
+      const { projects, unavailable } = list;
       closePopupMenu();
-      this.grid.render(projects, { home: this.home, rooted: this.projectsRoot !== null });
+      this.grid.render(projects, {
+        home: this.home,
+        rooted: this.projectsRoot !== null,
+        kept: this.host.dialogs.kind === 'name',
+        lacks: this.host.lacks,
+        unavailable,
+      });
+      // Before the first project the samples say more than an empty list does.
+      const onlySamples = this.samples !== null && projects.length === 0 && !unavailable;
+      this.grid.element.classList.toggle('hidden', onlySamples);
+      this.samples?.render({ shown: !unavailable, below: !onlySamples });
+      if (this.host.storage) {
+        this.topBar.setAvailable(!unavailable);
+      }
+    });
+  }
+
+  /** Something done to one project the host keeps, whose card then has the keyboard again. */
+  private change(project: StartProject, action: (storage: ProjectStorage) => Promise<void>): Promise<void> {
+    return this.act(async () => {
+      await action(this.host.storage!);
+      await this.refreshProjects();
+      this.grid.focus(project);
     });
   }
 
@@ -225,12 +339,22 @@ export class StartScreen {
       this.engineDialog.close();
       this.folderPicker?.close();
       this.packageNameDialog?.close();
+      this.askDialog?.close();
     }
   }
 
   private async openEngineDialog(project: StartProject): Promise<void> {
     closePopupMenu();
     await this.run(() => this.engineDialog.open(project));
+  }
+
+  /** {@link run} for something the user asked for, which makes the answer to what they asked before old. */
+  private act(action: () => Promise<void>): Promise<void> {
+    if (this.showsRefusal) {
+      this.showsRefusal = false;
+      this.problem.classList.add('hidden');
+    }
+    return this.run(action);
   }
 
   /**
@@ -247,10 +371,16 @@ export class StartScreen {
   }
 
   private report(err: unknown): void {
-    if (!(err instanceof ContractError)) {
+    const isRefusal = err instanceof Refusal;
+    if (!(err instanceof ContractError) && !isRefusal) {
       console.error('[start screen]', err);
     }
     this.showProblem(problemText(err));
+    this.showsRefusal = isRefusal;
+    if (isRefusal) {
+      // The line is above the projects, which may be scrolled out of sight.
+      this.content.scrollTop = 0;
+    }
   }
 
   private showProblem(message: string): void {

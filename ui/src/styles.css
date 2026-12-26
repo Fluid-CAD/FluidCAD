@@ -1,4 +1,13 @@
 @import "tailwindcss";
+/* The browser version's own pages use this file too. */
+@source "../../web/page";
+@source "../../web/start";
+@source "../../web/usage";
+/* The tests are scanned with everything else under ui/, and what looks like
+   a class name in them (a selector in an assertion, a word in a comment)
+   became a rule nobody uses. */
+@source not "../tests";
+@source not "../touch-tests";
 
 @import "./ui/timeline-breakpoint-bar.css";
 
@@ -189,6 +198,65 @@
   --text-hub-xl--line-height: 1.4;
 }
 
+/* The comfortable density: the sizes a finger or a pen can hit, on a page
+   whose `<html>` says `data-density="comfortable"` (ui/density.ts writes it:
+   the user's choice in Settings → Appearance, or its own once a touch screen
+   or a pen is in use). `compact`, or no attribute at all, is the app as it
+   has always been: every rule for the comfortable density names the
+   attribute, and nothing else in this file changed to make room for it.
+
+   `comfortable:` is that condition as a variant, for a class string that
+   sizes its own control (`comfortable:min-h-10` on a panel row). `:where`
+   keeps it weightless, so it beats the utility it answers by coming after
+   it, as every variant does, and never by out-weighing a state variant. */
+@custom-variant comfortable (&:where([data-density="comfortable"] *));
+
+/* Every daisyUI control takes its height from one of two tokens the themes
+   set to 0.25rem above: buttons, inputs and selects are `--size-field` times
+   6 (xs), 8 (sm) or 10; checkboxes, toggles, radios and range thumbs are
+   `--size-selector` times 4, 5 or 6. Raised here, a `btn-sm` or an
+   `input-sm` is 44 px (from 32) and a `btn-xs` 33 px (from 24); a toggle is
+   30 px (from 24), a `toggle-sm` or `checkbox-sm` 25 px (from 20), a
+   `checkbox-xs` 20 px (from 16). None of the few hundred places that use
+   them says so itself. The root font size is pinned below, so these are
+   exact pixels.
+
+   Unlayered, so it beats the themes' own values (daisyUI writes those in the
+   base layer); and on a nested `[data-theme]` too, which would otherwise set
+   both back for everything inside it. */
+[data-density="comfortable"],
+[data-density="comfortable"] [data-theme] {
+  --size-field: 0.34375rem;
+  --size-selector: 0.3125rem;
+}
+
+/* What shares the selector token without being a control: a badge, a key
+   cap and a spinner are read, not pressed, and sit in rows and bars sized
+   around them. They keep the size they had. Set on the element itself: it
+   is where daisyUI's own rule reads the token. */
+[data-density="comfortable"] :is(.badge, .kbd, .loading) {
+  --size-selector: 0.25rem;
+}
+
+/* A panel's row menu is a daisyUI list (`menu menu-xs`), whose rows carry no
+   class of ours: 24 px tall, and 44 here, like every other menu row at this
+   density (menu-styles.ts). A list's row is a grid that packs to its top
+   edge: taller, it has to centre its line. A menu stamped `compact` is one
+   that did not fit the window at 44 (touch-menu.ts) and keeps its 40 px.
+   Unlayered: daisyUI's own row rule is in the utilities layer. */
+[data-density="comfortable"] .menu-xs:not([data-menu-rows="compact"] *) > li > button {
+  min-height: 2.75rem;
+  align-content: center;
+}
+
+/* A toggle, a checkbox or a radio written inside its `label` is pressed
+   anywhere on the label, and the label is a line of text 20 px tall (the
+   feature dialogs' option rows). 40 px here, so the row is the target and
+   the switch itself need not be finger-sized. */
+[data-density="comfortable"] label:has(> :is(.toggle, .checkbox, .radio)) {
+  min-height: 2.5rem;
+}
+
 /* App-shell UI: overlay offsets (top-[106px] constraint bar, top-[116px]
    timeline, top-[196px] dialogs, the 104px scene inset below) are absolute
    pixels, while the bars they stack under are rem-sized (h-12 + h-14). Pin
@@ -198,6 +266,380 @@
 html {
   font-size: 16px;
 }
+
+/* The page is an app, not a document: a finger or a pen on its chrome must
+   not zoom it or leave it. Left to itself the browser took a pinch on a panel
+   for a page zoom (the fixed-pixel layout then sits partly off screen) and a
+   sideways swipe on a bar for "back", which unloads the project.
+
+   `touch-action` allows panning in both directions and nothing else, so no
+   pinch and no double tap zooms the page; a zoom is checked on every element
+   from the touched one up to the root, which is why this one rule covers
+   every panel and dialog. Scrolling is not touched: a pan is checked only up
+   to the nearest scrolling element, so every list still scrolls its own way.
+   `pan-x pan-y` and not `manipulation`, which would still allow the pinch,
+   and not `none`, which would also turn off a stylus writing into a text
+   field (Chrome ties that to panning being allowed).
+
+   `overscroll-behavior` is for the pans that find nothing to scroll: they
+   stop here instead of becoming the browser's swipe to the previous page or
+   its pull to refresh.
+
+   Only gestures are held back: the browser's own zoom (its menu, Ctrl +/-,
+   the desktop app's View menu) works as before.
+
+   Only where the page IS the app: `data-fluidcad-app` on the `html` of the
+   app's own pages (index.html, web.html and the two start pages). This file
+   is also the stylesheet of the viewer other pages embed (`viewer-ui.ts`),
+   and there the page is a document with a viewer in it. Said for every
+   `html` it would stop that page's visitor zooming it or selecting its
+   text; and in a frame the rules reach out of it, as Chromium shows: with
+   `overscroll-behavior: none` on a frame's root a swipe that starts in the
+   frame never scrolls the page around it, and with this `touch-action` a
+   pinch that starts there no longer zooms that page. An embedded viewer
+   keeps the rules for its canvas and its handles, further down. */
+html[data-fluidcad-app],
+html[data-fluidcad-app] body {
+  touch-action: pan-x pan-y;
+  overscroll-behavior: none;
+}
+
+/* And nothing of the app counts as page beyond its own box. The body's
+   `overflow-hidden` only keeps the window from scrolling: what is laid out
+   past the right or the bottom edge still widens the page (a tip waiting,
+   unseen, under the last button of the sketch constraint bar reached 100 px
+   past a tablet's edge once the comfortable density had moved the bar). A
+   desktop browser never shows that. A phone's or a tablet's sizes its
+   viewport by it: `innerWidth`, `100dvh` and every `fixed` box then measure
+   a window larger than the screen, so the layout class reads a wider
+   window, a modal is centred off screen and the keyboard's inset is read
+   where there is no keyboard. `clip`, not `hidden`: nothing in here is
+   scrolled to, by the user or by a focus. */
+html[data-fluidcad-app] #fluidcad-viewer {
+  overflow: clip;
+}
+
+/* A long press is not for the system's callout (the preview and the sheet a
+   link or a picture gets); what is there to read takes it back below. Only
+   Safari on an iPhone or an iPad knows the property. */
+html[data-fluidcad-app] body {
+  -webkit-touch-callout: none;
+}
+
+/* Where the main pointer is a finger, or cannot hover. Media queries tell
+   the main pointer only, so a laptop with a touch screen and a mouse reads
+   as a mouse here and keeps every rule below off: nothing in this block
+   changes what a mouse sees or does. */
+@media (hover: none), (pointer: coarse) {
+  /* A long press selects the word under it, which on the chrome is never
+     what the finger meant: a row, a label or a title is pressed to act on
+     it. The bars, the rail and the panel columns already said so one by one
+     (`select-none`); here the whole page does, and what follows hands the
+     selection back to everything there is to edit or copy. The app's own
+     pages only, as above: a page that embeds the viewer keeps its text. */
+  html[data-fluidcad-app] body {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* Text to edit: fields, and the code editor with the widgets it hangs on
+     the body (`fluidcad-monaco-overflow` wears the `monaco-editor` class
+     too). Said outright, not left to the browser: an older Safari takes the
+     body's `none` into a field and the field cannot be typed in.
+     Text to read and copy where the whole surface is for reading: the Agent
+     panel's conversation, the Hub panel (the names, versions and commands on
+     it are there to be copied), and what a page announces as an alert. */
+  html[data-fluidcad-app] input,
+  html[data-fluidcad-app] textarea,
+  html[data-fluidcad-app] [contenteditable]:not([contenteditable="false"]),
+  html[data-fluidcad-app] .monaco-editor,
+  html[data-fluidcad-app] [role="alert"],
+  html[data-fluidcad-app] [data-role="chat-panel"] .chat-transcript,
+  html[data-fluidcad-app] [data-role="hub-panel"] {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+
+  /* Text to copy wherever it turns up: code, and error text, known by the
+     two error colours. Not inside a control (a red "Delete" row is pressed,
+     not copied) and not inside chrome that opted out itself (`select-none`:
+     an errored row of the History panel stays a row). A rule of its own: a
+     browser that cannot read this selector drops only this, not the fields
+     above. Anything else that should be copied says `select-text`, as the
+     notices and the error lists that predate this block do. */
+  html[data-fluidcad-app] :is(pre, code, samp, .text-error, .text-error-content):not(.select-none *, :is(button, a, [role^="menuitem"]), :is(button, a, [role^="menuitem"]) *) {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+
+  /* A control shown only under a hovering pointer (`opacity-0` until its row
+     or tile is hovered: the eye and the dots of a panel row, a parameter's
+     pencil, a tile's pin) never shows here: Tailwind compiles `group-hover:`
+     inside `@media (hover: hover)`, so it stays invisible, and still takes
+     the tap meant for the row under it. It is shown outright instead. Matched
+     by the utility's own name, so every such control is covered without its
+     file saying so again: the plain `group-hover:opacity-100`, and the named
+     `group-hover/row:opacity-100` kind. Two are left alone: what the pointer
+     cannot reach (`pointer-events-none`: the hover tips of the sketch tools,
+     which are not controls), and a control that names its own opacity for a
+     coarse pointer, which keeps the last word. Unlayered, so it beats the
+     `opacity-0` utility it answers.
+
+     Only what is ours: on the app's own pages everything is, and in a page
+     that embeds the viewer what lies inside the element the viewer was
+     given (`data-fluidcad-viewer`, which Viewer stamps on its container;
+     the panels are mounted in it). The utility's name is Tailwind's, not
+     ours: a host page written with Tailwind has `group-hover:opacity-100`
+     controls of its own, and without the last clause this rule would show
+     them for good. `:where`, so the scope adds no weight. */
+  :is([class*="group-hover:opacity-100"], [class*="group-hover/"][class*=":opacity-100"]):not(.pointer-events-none):not([class*="pointer-coarse:opacity-"]):where(html[data-fluidcad-app] *, [data-fluidcad-viewer] *) {
+    opacity: 1;
+  }
+}
+
+/* The same rules under the comfortable density, whatever the media query
+   above says. It tells the main pointer only, and a Windows 2-in-1 with its
+   keyboard attached reports a mouse while its screen is being touched: there
+   the block above stays off, and the density (ui/density.ts, which goes by
+   any pointer the device has and by the first touch or pen event) is what
+   knows. Each rule below is the one above, selector for selector and
+   declaration for declaration, with the density in place of the query;
+   tests/touch-gesture-rules.test.ts keeps the two from drifting apart. See
+   the block above for the why of each.
+
+   The page-level ones stay on the app's own pages, as above. */
+html[data-fluidcad-app][data-density="comfortable"] {
+  & body {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  & input,
+  & textarea,
+  & [contenteditable]:not([contenteditable="false"]),
+  & .monaco-editor,
+  & [role="alert"],
+  & [data-role="chat-panel"] .chat-transcript,
+  & [data-role="hub-panel"] {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+
+  & :is(pre, code, samp, .text-error, .text-error-content):not(.select-none *, :is(button, a, [role^="menuitem"]), :is(button, a, [role^="menuitem"]) *) {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+}
+
+/* The hover-revealed controls, wherever the density is comfortable: an
+   embedded viewer whose page opted in has them shown too, as the block above
+   shows them in any page, and as there only the viewer's own, never the
+   host page's. A control that names its own opacity for a coarse pointer
+   names it for this density as well (`comfortable:opacity-*`) and keeps the
+   last word here too. */
+[data-density="comfortable"] :is([class*="group-hover:opacity-100"], [class*="group-hover/"][class*=":opacity-100"]):not(.pointer-events-none):not([class*="pointer-coarse:opacity-"]):where(html[data-fluidcad-app] *, [data-fluidcad-viewer] *) {
+  opacity: 1;
+}
+
+/* ==========================================================================
+   Tablet layout. Everything
+   from here to the matching end marker is keyed on something a desktop window
+   at the compact density never has: the `medium` or `narrow` layout class,
+   the comfortable density, an on-screen keyboard, a finger as the pointer in
+   use, or a screen with unsafe edges. With none of those, no rule below
+   changes a pixel.
+   ========================================================================== */
+
+/* `tight:` — the window has no room to spare: its layout class is below the
+   desktop's (`data-layout` on `<html>`, ui/layout-class.ts: under 1100 px
+   wide), or the density is comfortable, where every bar is a third larger.
+   For a class string that lays a bar or a dialog out differently then
+   (`tight:flex-wrap` on the sketch constraint bar). `:where` keeps it
+   weightless, as `comfortable:` above. */
+@custom-variant tight (&:where([data-density="comfortable"] *, [data-layout="medium"] *, [data-layout="narrow"] *));
+
+/* `tablet:` — tablet mode: the app's own page at the comfortable density, at
+   any width (`isTabletMode` in ui/layout-class.ts is the same condition). For
+   what is arranged differently there and not only sized differently: the
+   feature tree's column is a docked panel (TABLET_PANEL_CLASS in
+   ui/rail-styles.ts), and the status row keeps to the scene beside it
+   (ROOM_CLASS in ui/bottom-right-row.ts). A page that embeds the viewer keeps its own
+   arrangement even where it opted in to the comfortable density. */
+@custom-variant tablet (&:where(html[data-fluidcad-app][data-density="comfortable"] *));
+
+/* The on-screen keyboard. `--keyboard-inset` is how much of the bottom of
+   the window it covers (ui/keyboard-inset.ts writes it on `<html>` while a
+   keyboard is up, and `data-keyboard-open` beside it): on a tablet the
+   keyboard is laid over the page, whose own height does not change, so
+   whatever is anchored to the bottom has to step up by itself. Unset, every
+   rule below resolves to what the element had. */
+
+/* The panels of the left slot (the code pane, the Hub, the Agent and its
+   composer, the bug report): `bottom-0` in their own classes, and above the
+   keyboard here. LeftSlot stamps the holder (`data-left-slot`). */
+[data-left-slot] {
+  bottom: var(--keyboard-inset, 0px);
+}
+
+/* A holder that lies over the scene instead of docking beside it (LeftSlot,
+   the `medium` layout): a drawer, and its edge says so. */
+[data-left-slot="overlay"] {
+  box-shadow: 8px 0 24px rgb(0 0 0 / 0.35);
+}
+
+/* A modal (every dialog of the app is a `fixed inset-0` backdrop that
+   centres its box, written out in each dialog's own classes): with a
+   keyboard up the box is centred in what is left above it, and is never
+   taller than that, so its own list scrolls and the focused field can be
+   brought into view (KeyboardInset.reveal). Matched by the backdrop's own
+   utilities, so no dialog has to say it again. */
+html[data-keyboard-open] .fixed.inset-0.flex.justify-center {
+  padding-bottom: var(--keyboard-inset);
+}
+
+html[data-keyboard-open] .fixed.inset-0.flex.justify-center > * {
+  max-height: calc(100dvh - var(--keyboard-inset) - 1rem);
+}
+
+/* How far above the window's bottom edge a docked feature dialog has to end
+   (DIALOG_COLUMN_CLASS in create-feature/panel-controls.ts, which subtracts
+   it from its height cap; the dialog's own 16 px margin is on top of this).
+   Always: clear of the keyboard. And where the window is tight, clear of the
+   status row in the same corner too: at 1024 x 768 a tall dialog ran down
+   over the coordinate and unit chips. The row says how tall it is
+   (`--fluidcad-status-row-height`, ui/bottom-right-row.ts, unset while it
+   shows nothing) and sits 1.5rem up, or just above the keyboard; the dialog
+   stops 8 px short of its top. On the column itself, not on `<html>`: the
+   variables it reads are set further down the tree. */
+.fluidcad-dialog-column {
+  --fluidcad-dialog-clear: var(--keyboard-inset, 0px);
+}
+
+[data-density="comfortable"] .fluidcad-dialog-column,
+[data-layout="medium"] .fluidcad-dialog-column,
+[data-layout="narrow"] .fluidcad-dialog-column {
+  --fluidcad-dialog-clear: max(
+    var(--keyboard-inset, 0px),
+    max(1.5rem + var(--fluidcad-scene-bottom, 0px), var(--keyboard-inset, 0px) + 0.5rem)
+      + var(--fluidcad-status-row-height, -1.5rem) - 8px
+  );
+}
+
+/* Where a docked feature dialog starts (DIALOG_DOCK_CLASS in
+   create-feature/panel-controls.ts: 196 px down, under the view sphere).
+   Where the window is tight the sketch constraint bar is laid out in the
+   band beside the History column and wraps to a second row: 100 px tall
+   from 106, it ended 10 px below the top of the Sketch dialog docked in the
+   same band, and its last buttons lay under the dialog's edge. The bar says
+   how tall it is while it shows (`--fluidcad-constraint-bar-height`,
+   solved-constraint-toolbar.ts) and the dialog starts 4 px under it, or at
+   196 px, whichever is lower. On the dock itself, as for the column above:
+   the variable is set further down the tree than `<html>`. */
+[data-density="comfortable"] .fluidcad-dialog-dock,
+[data-layout="medium"] .fluidcad-dialog-dock,
+[data-layout="narrow"] .fluidcad-dialog-dock {
+  --fluidcad-dialog-top: max(196px, 110px + var(--fluidcad-constraint-bar-height, 0px));
+}
+
+/* The status row in tablet mode. The feature tree is a panel beside the scene
+   there, and the row keeps to the scene: its box (ROOM_CLASS in
+   ui/bottom-right-row.ts) is the container `status-row`, as wide as the row
+   may be, and exists in that mode only. An armed sketch tool's coordinate
+   pill makes the row 459 px wide under a finger, and 559 while it is typed
+   into, with confirm and cancel and the place of P. The row has 688 px on a
+   tablet held upright, but 468 beside the tree and 418 beside the tree with
+   its build timings on. The pill is what the hand is at, and two fields too
+   narrow to show their values are no use, so the chips give way first, each
+   only where it has to. What is still missing comes off the fields.
+
+   `data-by-hand` on the pill (ui/point-input.ts) is `readout` or `typing`
+   while a finger or a pen is the pointer in use; a mouse needs none of its
+   buttons, nor the room. */
+
+/* Typed into: the grid spacing leaves, and the pill takes all of its room and
+   any left over. The field then opens under the finger that asked for it: a
+   pill that only moved along to the right left the scene there, where a
+   second tap draws. */
+@container status-row (width < 35rem) {
+  [data-ref='bottom-right-row']:has(> [data-by-hand='typing']) {
+    width: 100%;
+  }
+
+  [data-ref='bottom-right-row']:has(> [data-by-hand='typing']) > [data-ref='grid-scale'] {
+    display: none;
+  }
+
+  [data-by-hand='typing'],
+  [data-by-hand='typing'] input {
+    flex-grow: 1;
+  }
+}
+
+/* The grid spacing without its unit, which the chip beside it names as well,
+   and the fields with less air around their text: `-123.45` still fits. */
+@container status-row (width < 29rem) {
+  [data-ref='bottom-right-row']:has(> [data-by-hand]) [data-ref='grid-scale-unit'] {
+    display: none;
+  }
+
+  [data-ref='point-input'][data-by-hand] input {
+    padding-inline: 2px;
+  }
+}
+
+/* A window as narrow as a phone's: the pill, and the unit while it is read. */
+@container status-row (width < 25rem) {
+  [data-ref='bottom-right-row']:has(> [data-ref='point-input']:not(.hidden)) > [data-ref='grid-scale'],
+  [data-ref='bottom-right-row']:has(> [data-by-hand='typing']) > [data-ref='document-unit'] {
+    display: none;
+  }
+}
+
+/* A row of on-screen keys (interactive/touch-chips.ts) is 12 px taller under
+   the comfortable density, where its chips are 44 px and not 32. The rows
+   stand over the scene's bottom edge at fixed heights, one a row above the
+   other, so what stands on a row of chips steps up by as much: the polyline's
+   mode badge over the armed tool's chips (tools/polyline/mode-indicator.ts). */
+[data-density="comfortable"] {
+  --fluidcad-chip-row-grow: 12px;
+}
+
+/* A tooltip shown for a hover, while the pointer in use is a finger
+   (`data-touch-pointer`, ui/touch-tooltips.ts). A finger does not hover, but
+   the button it tapped stays `:hover` until the next tap lands elsewhere,
+   and its tooltip stood there the whole time. Shown instead only when asked
+   for: daisyUI's `tooltip-open`, which a long press sets. Two kinds: the
+   daisyUI tooltip (the rail, the workspace frames), and the tips the sketch
+   tools and the constraint bar hang under their buttons (unreachable by the
+   pointer and revealed by `group-hover`). Unlayered: both are utilities. */
+html[data-touch-pointer] .tooltip:not(.tooltip-open):hover > .tooltip-content,
+html[data-touch-pointer] .tooltip:not(.tooltip-open):hover[data-tip]::before,
+html[data-touch-pointer] .tooltip:not(.tooltip-open):hover::after {
+  opacity: 0;
+}
+
+html[data-touch-pointer] .pointer-events-none:is([class*="group-hover:opacity-100"], [class*="group-hover/"][class*=":opacity-100"]) {
+  opacity: 0;
+}
+
+/* Safe areas. Installed to a tablet's Home Screen the page runs edge to
+   edge (`viewport-fit=cover` in the four entry pages), under the status bar
+   and the home indicator. The whole app steps in by the insets at once: the
+   chrome is laid out in fixed offsets from the edges of `#fluidcad-viewer`
+   (the bars' heights, the 104 px the scene starts at), so moving that one
+   box moves the top bar, the rail and the bottom chips together and nothing
+   has to be re-measured. The band left outside it shows the page's own
+   background. Zero on every screen without such edges, a desktop's among
+   them. Unlayered, to beat the `p-0` the pages' `body` wears. */
+html[data-fluidcad-app] body {
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+
+/* ======================= end of the tablet layout ========================= */
 
 /* daisyUI 5 paints a 2px full-contrast outline ring (offset 2px) around every
    focused field — against our dialogs it reads as a stray black line above the
@@ -279,11 +721,13 @@ html.fluidcad-editor-animating {
      in ui/rail-styles.ts, 0px while closed) — chrome like the editor pane,
      so it pushes the feature tree / parts column right by its width. */
   --fluidcad-panel-left: calc(var(--fluidcad-dock-left) + var(--fluidcad-global-params-width, 0px));
-  /* How far the scene's own left edge is pushed in. The same thing while the
-     rail is docked, which is why every overlay that lines up with the scene —
-     the centred toasts and pills — reads this rather than adding the pieces
-     up itself. */
-  --fluidcad-scene-left: var(--fluidcad-panel-left);
+  /* How far the scene's own left edge is pushed in: the same, and past the
+     feature tree / parts column where that is docked (TREE_WIDTH_VARIABLE in
+     ui/rail-styles.ts: tablet mode only, 0px or unset wherever the column
+     floats over the scene). Every overlay that lines up with the scene — the
+     centred toasts and pills — reads this rather than adding the pieces up
+     itself. */
+  --fluidcad-scene-left: calc(var(--fluidcad-panel-left) + var(--fluidcad-tree-width, 0px));
   /* How far a docked panel column sits in from the rail it clears, and down
      from the host's top chrome. One value on both axes: the column reads the
      same gap to its left as it does above it, so the corner it tucks into
@@ -295,8 +739,9 @@ html.fluidcad-editor-animating {
    its buttons over the scene instead of docking beside it (see FLOAT_QUERY in
    ui/panel-rail.ts, which must match), so the scene reclaims the width. The
    buttons still own their gutter, which is the whole reason the docked panels
-   read --fluidcad-panel-left instead. With no rail mounted both sides of this
-   are --fluidcad-editor-width, so it is a no-op. */
+   read --fluidcad-panel-left instead: the tablet's tree panel among them,
+   which lies over the scene here instead of pushing it. With no rail mounted
+   both sides of this are --fluidcad-editor-width, so it is a no-op. */
 @media (width < 40rem) {
   :root {
     --fluidcad-scene-left: var(--fluidcad-editor-width, 0px);
@@ -310,6 +755,86 @@ html.fluidcad-editor-animating {
   /* The flat pane (step 15) takes the right of the scene, or its bottom on a
      narrow window, by these two (see FlatViewService.layout). */
   inset: var(--fluidcad-chrome-top, 104px) var(--fluidcad-scene-right, 0px) var(--fluidcad-scene-bottom, 0px) var(--fluidcad-scene-left, 0px);
+}
+
+/* The pen mode button stands left of the view sphere (PenModeToggle in
+   ui/settings-panel.ts), and the viewer is stamped `data-pen-button` for as
+   long as it does. What shares the top of the scene with it keeps clear of it
+   too then, and is laid out as if there were no such button otherwise. The
+   room it takes beside the sphere: the button, 32 px wide and 44 under the
+   comfortable density, and the 8 px between the two. The constraint bar takes
+   it off its own band (solved-constraint-toolbar.ts). */
+[data-pen-button] {
+  --fluidcad-pen-button-room: 40px;
+}
+
+[data-density="comfortable"] [data-pen-button] {
+  --fluidcad-pen-button-room: 52px;
+}
+
+/* A message over the top of the scene, centred on it by its own classes: the
+   build errors, the loading pill, a refusal, what a workspace asks to be
+   picked. Beside the button it stays there as far as it can: it gives way to
+   the left by what the widest it may be (`--fluidcad-message-width`) would
+   reach past 10 px short of the button, no further than the middle of what
+   is free, and is no wider than that. */
+[data-pen-button] .fluidcad-scene-message {
+  --fluidcad-message-start: calc(max(var(--fluidcad-scene-left, 0px), var(--fluidcad-panel-left, 0px)) + 8px);
+  --fluidcad-message-end: calc(100% - var(--fluidcad-scene-right, 0px) - 100px - var(--fluidcad-pen-button-room));
+  left: min(
+    50% + (var(--fluidcad-scene-left, 0px) - var(--fluidcad-scene-right, 0px)) / 2,
+    max(
+      (var(--fluidcad-message-start) + var(--fluidcad-message-end)) / 2,
+      var(--fluidcad-message-end) - var(--fluidcad-message-width, 440px) / 2
+    )
+  );
+  max-width: min(var(--fluidcad-message-width, 440px), var(--fluidcad-message-end) - var(--fluidcad-message-start));
+}
+
+/* What such a message hangs under in a sketch: the constraint bar, from 106 px
+   down. With the taller buttons the bar reaches past the 152 px that clear it
+   otherwise, more so on two rows, and says how tall it is
+   (`--fluidcad-constraint-bar-height`): 4 px under it then, as the dialogs. */
+.fluidcad-under-constraint-bar {
+  top: 152px;
+}
+
+[data-density="comfortable"] .fluidcad-under-constraint-bar {
+  top: max(152px, 110px + var(--fluidcad-constraint-bar-height, 0px));
+}
+
+/* The measure panel hangs over the scene's lower right corner and grows up
+   from there: with much to say, it ends under the button. */
+[data-pen-button] .fluidcad-measure-panel {
+  max-height: max(
+    8rem,
+    min(70dvh, 100% - var(--fluidcad-scene-bottom, 0px) - 64px - var(--fluidcad-chrome-top, 104px) - 80px)
+  );
+}
+
+/* Everything a finger or a pen does on the scene is the scene's: orbit, pan,
+   pinch, a pick, a drag of a sketch point. The camera library says so itself
+   with an inline `touch-action: none` on the canvas, but takes it away again
+   whenever it is switched off, which a drag of sketch geometry does to it:
+   for the length of that drag the browser was free to claim the finger for
+   a pan and cancel the pointer. Said here it holds whoever is listening. On
+   the container too, so the view sphere and whatever else is laid over the
+   canvas is held by it as well. And by the canvas's own class
+   (SceneContext), for a page that embeds the viewer in a container of its
+   own naming. */
+#fluidcad-scene,
+#fluidcad-scene canvas,
+.fluidcad-scene-canvas {
+  touch-action: none;
+}
+
+/* The flat pattern's drawing, and every other drawing a DrawingView shows
+   (the export dialog's views): a press on it drags the drawing about, so the
+   browser must not take the finger for a pan of its own. Named by the markup
+   DrawingView writes, its `svg` ref directly inside the host it marks
+   `cursor-grab`; tests/touch-gesture-rules.test.ts keeps the two in step. */
+.cursor-grab > svg[data-ref="svg"] {
+  touch-action: none;
 }
 
 /* A scrolling list that does not end on a half-cut row: its last rows fade
@@ -409,6 +934,21 @@ html.fluidcad-editor-animating {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+/* A value selected as a whole for the next key to replace, while a finger or
+   a pen is in use (ui/value-selection.ts): drawn here, since a selection of
+   the browser's own would bring the system's text menu over it. Its text on
+   the selection's colour and no caret, as a selection looks; and only in the
+   field that has the focus, as a selection shows. */
+input[data-value-selected]:focus {
+  caret-color: transparent;
+  background-image: linear-gradient(color-mix(in oklab, var(--color-primary) 45%, transparent) 0 0);
+  background-repeat: no-repeat;
+  background-origin: content-box;
+  background-clip: content-box;
+  background-position: 0 50%;
+  background-size: var(--value-text-width, 100%) 1.4em;
 }
 
 /* One-shot attention flash when a 3D pick highlights its creating feature's

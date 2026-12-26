@@ -12,6 +12,7 @@ import { PartThumbnailRenderer } from './part-thumbnails';
 import { sceneUnit } from '../../units/scene-unit';
 import { MM_PER_UNIT, type LengthUnit } from '../../units/units';
 import { GeneratedDefinition } from '../../interactive/generated/generated-definition';
+import { engineImages } from '../../engine-transport/engine-images';
 import type { PickKind } from '../../workspace/workspace-picks';
 
 type CatalogFilter = 'all' | 'parts' | 'assemblies';
@@ -78,6 +79,8 @@ export type PartPickerOptions<T extends PartPickerEntry> = {
   /** Whether generated definitions (`definePart`, `defineAssembly`) are listed; a click on one calls {@link onGenerated}. */
   generated: boolean;
   words: PartPickerWords;
+  /** Whether there is a user library to list parts of; absent, there is. Without one its toggle is not shown. */
+  hasLibrary?(): boolean;
   /** An instance of an entry, made when its tile is clicked: what the basket holds. */
   instance(entry: PartPickerEntry): T;
   /** An instance left the basket (unchosen, the basket emptied). */
@@ -202,7 +205,7 @@ export class PartPicker<T extends PartPickerEntry> {
               name="${name}" data-filter="assemblies" aria-label="Assemblies" />` : '';
     return `
           <div class="flex items-center gap-2 mb-2">${chips}
-            <label class="ml-auto flex items-center gap-2 cursor-pointer"
+            <label data-ref="library-option" class="ml-auto flex items-center gap-2 cursor-pointer"
               title="Also list the parts of packages in your library that this project doesn't use yet">
               <span class="text-xs text-base-content/70">Show library parts</span>
               <input type="checkbox" data-ref="show-library" class="toggle toggle-xs toggle-primary" />
@@ -242,6 +245,7 @@ export class PartPicker<T extends PartPickerEntry> {
     this.failures = [];
     this.skipped = [];
     this.options.onChange?.();
+    this.element.querySelector('[data-ref="library-option"]')!.classList.toggle('hidden', this.options.hasLibrary?.() === false);
     this.setStatus('Looking for part files…');
 
     const [allFiles] = await Promise.all([
@@ -609,12 +613,23 @@ export class PartPicker<T extends PartPickerEntry> {
       + 'text-[9px] leading-none px-1.5 py-1 shadow pointer-events-none';
     tile.appendChild(badge);
 
-    // Hover-only − removes the last chosen instance of this tile: with counts only.
+    // − removes the last chosen instance of this tile: with counts only. It
+    // shows while the tile has an instance chosen (`hidden` until then, see
+    // updateTileBadge), and the tile's hover lays it out as a flex box, which
+    // is what centres its sign. A finger does not hover, and this button is
+    // all it has to take an instance back with: where the pointer is coarse
+    // the button is that flex box whenever it shows (`not-[.hidden]`, so a
+    // tile with nothing chosen still shows none), and an unseen margin around
+    // its 16 px takes the tap, which a near miss would otherwise hand to the
+    // tile as one more instance.
     let minus: HTMLButtonElement | null = null;
     if (this.options.quantities) {
       minus = document.createElement('button');
-      minus.className = 'absolute top-1 left-1 z-10 hidden group-hover:flex items-center justify-center '
-        + 'w-4 h-4 rounded-full bg-base-300 text-base-content/70 text-[10px] leading-none hover:bg-error hover:text-error-content';
+      minus.className = 'absolute top-1 left-1 z-10 hidden group-hover:flex pointer-coarse:not-[.hidden]:flex items-center justify-center '
+        + 'w-4 h-4 rounded-full bg-base-300 text-base-content/70 text-[10px] leading-none hover:bg-error hover:text-error-content '
+        + 'pointer-coarse:after:absolute pointer-coarse:after:-inset-2 '
+        // The same under the comfortable density (ui/density.ts), whatever the main pointer is.
+        + 'comfortable:not-[.hidden]:flex comfortable:after:absolute comfortable:after:-inset-2';
       minus.textContent = '−';
       minus.title = 'Remove one queued instance';
       minus.addEventListener('click', (e) => {
@@ -717,7 +732,7 @@ export class PartPicker<T extends PartPickerEntry> {
     tile.title = `${definition.tip} — opens its dialog with a live preview`;
     const img = document.createElement('img');
     img.className = 'w-24 h-24 object-contain p-4 pointer-events-none';
-    img.src = definition.iconSrc;
+    img.src = engineImages.srcOf(definition.iconSrc);
     img.alt = definition.label;
     const name = document.createElement('span');
     name.className = 'text-xs text-base-content/90 truncate w-full text-center';

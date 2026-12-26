@@ -19,7 +19,7 @@ export class FrameErrors {
     this.badge = document.createElement('button');
     this.badge.type = 'button';
     this.badge.dataset.ref = 'errors';
-    this.badge.className = 'hidden btn btn-ghost btn-xs h-5 min-h-0 px-1.5 rounded-full text-[11px] font-normal text-error/80 hover:text-error shrink-0';
+    this.badge.className = 'hidden btn btn-ghost btn-xs h-5 min-h-0 comfortable:h-8 px-1.5 rounded-full text-[11px] font-normal text-error/80 hover:text-error shrink-0';
     this.list = document.createElement('ul');
     this.list.dataset.ref = 'error-list';
     this.list.className = 'hidden max-h-32 overflow-auto px-3 py-1.5 text-xs text-error/90 border-b border-base-content/10 select-text space-y-0.5';

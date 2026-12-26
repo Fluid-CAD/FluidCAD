@@ -1,17 +1,14 @@
 // FluidCadServer: owns the scene host, live buffers, renders, rollbacks and parameter overrides.
 
-import { createHash } from 'crypto';
-import { basename, join, relative } from 'path';
-import { existsSync, readFileSync, realpathSync } from 'fs';
-import { readFile } from 'fs/promises';
+import { basename, dirname, join, relative } from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import { isAssemblyDefinition, isPartDefinition, type LoadModuleOptions, type SceneHost } from '../host/scene-host.ts';
-import { LocalSceneHost } from '../host/local-scene-host.ts';
+import { Bytes } from '../bytes.ts';
 import { normalizePath } from '../normalize-path.ts';
-import { findLibIdentityMismatch } from '../lib-identity.ts';
 import { detectKind, type FluidScriptKind } from '../file-kind.ts';
 import { BreakpointHit } from '../../../lib/dist/common/breakpoint-hit.js';
 import { DEFAULT_CONFIGURATION, type ConfigurationsSummary } from '../../../lib/dist/param-registry.js';
-import { readProjectConfiguration, rememberProjectConfiguration } from '../routes/project-state.ts';
+import { readProjectConfiguration, rememberProjectConfiguration } from '../project-editor-state.ts';
 import { listBreakpoints, type BreakpointSite } from '../code-editor/index.ts';
 import {
   createParamRegistry,
@@ -64,6 +61,7 @@ import { MeasureEntityResolver, type MeasureEntity } from '../measure-entities.t
 import type { CompileError, PackageProblem } from '../ws-protocol.ts';
 import { PROJECT_CONFIG_FILENAME, readProjectConfig, writeProjectMaterials, type LengthUnit, type ProjectMaterial, type ProjectMaterials } from '../project-config.ts';
 import { MaterialCatalog } from '../material-catalog.ts';
+import { serverPlatform } from '../platform/index.ts';
 import { loadPreferencesSync } from '../preferences.ts';
 import { PartPropertiesAggregator, type PartProperties } from './part-properties.ts';
 import { RenderInputs, type RenderFingerprint } from '../render-inputs.ts';
@@ -356,7 +354,7 @@ export class FluidCadServer {
    */
   readonly engineTurns = new EngineTurns();
 
-  constructor(host: SceneHost = new LocalSceneHost()) {
+  constructor(host: SceneHost) {
     this.host = host;
     this.renderInputs = new RenderInputs(host);
   }
@@ -439,14 +437,17 @@ export class FluidCadServer {
     await this.host.init(projectPath);
 
     const initFilePath = normalizePath(join(projectPath, 'init.js'));
-    if (!existsSync(initFilePath)) {
+    if (!platform.files.exists(initFilePath)) {
       // No engine to build with. Recorded rather than thrown so the server
       // still starts — the UI comes up, the file opens in the editor, and the
       // one thing that can't work says why. Reported by every render path;
       // see `describeMissingEngine`.
       this.initDiagnostic =
         'This project has no init.js, so there is no engine to build the model with. '
-        + `Run \`npx fluidcad init\` in ${projectPath}, then reload.`;
+        + (serverPlatform.hasCommandLine
+          ? `Run \`npx fluidcad init\` in ${projectPath}, then reload.`
+          // The editor creates an `init.js` with what belongs in it (`routes/files.ts`).
+          : 'In the project menu, choose “New or open file…” and create init.js, then choose “Restart engine”.');
       return;
     }
 
@@ -457,12 +458,8 @@ export class FluidCadServer {
 
     // Only meaningful once a project `init.js` has actually imported the
     // kernel — the hub path installs its manager via `setSceneManager` and
-    // never comes through here. Deliberately fatal: the failure it catches
-    // is silent, and a half-working session is worse than a clear stop.
-    const mismatch = findLibIdentityMismatch(projectPath, this.host.steeredEngineEntry?.() ?? null);
-    if (mismatch) {
-      throw new Error(mismatch.message);
-    }
+    // never comes through here.
+    this.host.checkEngine?.();
   }
 
   /**
@@ -756,7 +753,7 @@ export class FluidCadServer {
         const readTimelineSource = (path: string): string | null => {
           const buffer = this.host.getBuffer(path);
           if (buffer !== null) return buffer;
-          try { return readFileSync(path, 'utf8'); } catch { return null; }
+          try { return platform.files.readText(path); } catch { return null; }
         };
         const timelineSources = new Map([normalizedFileName, ...this.timelineHistory.sourceFiles(sessionId)]
           .map(path => [path, readTimelineSource(path)]));
@@ -1412,12 +1409,15 @@ export class FluidCadServer {
     }
     let code: string;
     try {
-      code = await readFile(fileName, 'utf8');
+      code = await platform.files.readTextLater(fileName);
     } catch {
       // Unreadable: the render reports that itself.
       return;
     }
-    this.seedBuffer(fileName, code);
+    // An editor's text that came while the file was read is the newer one.
+    if (this.host.getBuffer(fileName) === null) {
+      this.seedBuffer(fileName, code);
+    }
   }
 
   private seedBuffer(fileName: string, code: string): void {
@@ -1449,7 +1449,7 @@ export class FluidCadServer {
       return;
     }
     try {
-      this.seedBuffer(fileName, readFileSync(fileName, 'utf8'));
+      this.seedBuffer(fileName, platform.files.readText(fileName));
     } catch {
       // Vanished between the stat and the read: the render reports that itself.
     }
@@ -1840,7 +1840,7 @@ export class FluidCadServer {
       throw new Error('SceneManager not initialized');
     }
 
-    const binaryData = Buffer.from(data, 'base64');
+    const binaryData = Bytes.ofBase64(data);
     // Older lib installs return nothing here; the import route tolerates that.
     return await this.sceneManager.importFile(projectPath, fileName, binaryData);
   }
@@ -3441,19 +3441,14 @@ export class FluidCadServer {
    */
   private scratchKey(file: string, code: string, request: ScratchBuildRequest): string {
     const own = Object.entries(request.params ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return createHash('sha1')
-      .update(file)
-      .update('\0')
-      .update(code)
-      .update('\0')
-      .update(request.base === 'literals' ? 'literals' : this.overridesKey(file))
-      .update('\0')
-      .update(JSON.stringify(own))
-      .update('\0')
-      .update(JSON.stringify([request.configuration ?? null, request.exportName ?? null]))
-      .update('\0')
-      .update(ScratchBuildQueries.keyOf(request.queries))
-      .digest('hex');
+    return platform.sha1([
+      file,
+      code,
+      request.base === 'literals' ? 'literals' : this.overridesKey(file),
+      JSON.stringify(own),
+      JSON.stringify([request.configuration ?? null, request.exportName ?? null]),
+      ScratchBuildQueries.keyOf(request.queries),
+    ].join('\0'));
   }
 
   /**
@@ -3513,7 +3508,7 @@ export class FluidCadServer {
       return { code: buffer, from: 'buffer' };
     }
     try {
-      return { code: await readFile(file, 'utf8'), from: 'disk' };
+      return { code: await platform.files.readTextLater(file), from: 'disk' };
     } catch {
       if (buffer !== null) {
         return { code: buffer, from: 'buffer' };
@@ -3768,8 +3763,8 @@ export class FluidCadServer {
    * behind what it was built from: the file is an input of that render other
    * than the current file itself — a module it imports, directly or through
    * another (a `*.feature.js`, a helper, the part file an assembly inserts),
-   * `fluidcad.json`, a file the engine read — and the inputs no longer match
-   * the render. The current file's own edits reach the server through its
+   * `fluidcad.json`, a file the engine read or one in a folder it looked
+   * through — and the inputs no longer match the render. The current file's own edits reach the server through its
    * editor host, so they never count here.
    *
    * A render that failed keeps the inputs of the last one that succeeded, so
@@ -3796,10 +3791,20 @@ export class FluidCadServer {
       return true;
     }
     const fingerprint = this.renderFingerprints.get(current) ?? null;
-    if (fingerprint && candidates.some(file => fingerprint.files.has(file))) {
+    if (fingerprint && candidates.some(file => FluidCadServer.isInput(fingerprint, file))) {
       return !this.isFingerprintCurrent(current, fingerprint);
     }
     return this.compileError !== null && /\.[cm]?[jt]s$/.test(candidates[0]);
+  }
+
+  /** Whether the fingerprint holds `file`, or a folder it is in. */
+  private static isInput(fingerprint: RenderFingerprint, file: string): boolean {
+    for (let at = file; at !== dirname(at); at = dirname(at)) {
+      if (fingerprint.files.has(at)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -3931,7 +3936,7 @@ export class FluidCadServer {
   private static pathForms(absPath: string): string[] {
     const file = normalizePath(absPath);
     try {
-      const real = normalizePath(realpathSync(file));
+      const real = normalizePath(platform.files.canonical(file));
       return real === file ? [file] : [file, real];
     } catch {
       return [file];
@@ -4140,11 +4145,7 @@ export class FluidCadServer {
    */
   private computeParamsHash(sessionId: string, codeOrBundle: string): string {
     const normalized = codeOrBundle.replace(/\r\n/g, '\n');
-    return createHash('sha1')
-      .update(normalized)
-      .update('\0')
-      .update(this.overridesKey(sessionId))
-      .digest('hex');
+    return platform.sha1(`${normalized}\0${this.overridesKey(sessionId)}`);
   }
 
   /**

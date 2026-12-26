@@ -6,7 +6,7 @@
 // viewport" — the same flag the IPC hosts put on `live-update`.
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import { createRenderRouter, type RenderOutcome } from '../../src/routes/render.ts';
 

@@ -439,7 +439,7 @@ npx fluidcad export dxf --flat --layer bend-extent=export:on --bend-lines off
 npx fluidcad export dxf --output flat-pattern --option bendLines=off    # the same as --flat --bend-lines off
 ```
 
-Without `-o`, a file is named `<model>-flat.dxf`, or `<model>-<part>-flat.dxf` when the model has several sheet metal parts. With `-o` and one part, the file is that path; with several, the path minus its extension is the base name and each part's name follows it. Each flat is seen from above with the part's first wall fixed, its sketch-plane side on the bench. Another face is chosen in the app, with **Set Face** in the [flat pane](/docs/sheet-metal/flat-pattern#choosing-the-fixed-wall), and applies to exports from the app only. A part that cannot be unfolded fails the export with its message, and no file is written.
+Without `-o`, a file is named `<model>-flat.dxf`, or `<model>-<part>-flat.dxf` when the model has several sheet metal parts. With `-o` and one part, the file is that path; with several, the path minus its extension is the base name and each part's name follows it. Parts whose names make the same file name, such as several bodies of one part, or `Side panel` and `side-panel`, are numbered: the first keeps the name and the others get `-2`, `-3`, … after the part's name (`tray-side-panel-2-flat.dxf`, with `-o` `parts-side-panel-2.svg`), skipping a number that is another part's name. The other names do not change, and the numbers are the same on every run of the same model. Each flat is seen from above with the part's first wall fixed, its sketch-plane side on the bench. Another face is chosen in the app, with **Set Face** in the [flat pane](/docs/sheet-metal/flat-pattern#choosing-the-fixed-wall), and applies to exports from the app only. A part that cannot be unfolded fails the export with its message, and no file is written.
 
 The layers are the project's table (saved by the export dialog in `fluidcad.json`), over the defaults. `--layer` changes one kind for this export and may be given once per kind:
 
@@ -507,7 +507,7 @@ npx fluidcad export dxf --flat --slabs --manifest       # box-side-flat.dxf, box
 npx fluidcad export json --output flat-manifest --slabs # the manifest alone
 ```
 
-A plate is named after its part, or outside a part after the feature that made it (`Extrude 1`). On an assembly each plate is written once with its quantity, as a sheet metal part is, and the manifest gives each one's thickness as it was measured on the model. The model's sheet metal parts are written as they are without `--slabs`.
+A plate is named after its part, or outside a part after the feature that made it (`Extrude 1`). Several plates of one part share its name, so their files are numbered: `box-shelves-flat.dxf`, `box-shelves-2-flat.dxf`. On an assembly each plate is written once with its quantity, as a sheet metal part is, and the manifest gives each one's thickness as it was measured on the model. The model's sheet metal parts are written as they are without `--slabs`.
 
 With `--slabs` every solid of the model is looked at, and one that is not a flat plate is left out with a note that says why:
 
@@ -807,7 +807,7 @@ Before writing, the engine loads every file the folders export, builds every par
 features/hub-flange.part.js is a part in features/, but parts belong in parts/: move it there.
 ```
 
-The checks: the `package` block is valid (its name has your handle as its scope) and has no `exports` list; every file sits in the folder for its kind (`wrong-folder`) and the folders hold something (`no-exports`); nothing is imported from outside the three folders (`outside-layout`); no two files export the same name and no two features share an id; every part and assembly builds without an error; nothing is imported from `node_modules`, from outside the project, from `init.js`, from a blocked Node built-in or from another package; every picture a feature declares exists. A project without a `package` block is refused with "This project isn't a package — run `fluidcad package init` first."
+The checks: the `package` block is valid (its name has your handle as its scope) and has no `exports` list; every file sits in the folder for its kind (`wrong-folder`) and the package holds something, a workspace alone being enough (`no-exports`); nothing is imported from outside the three folders (`outside-layout`); no two files export the same name and no two features share an id; every part and assembly builds without an error; nothing is imported from `node_modules`, from outside the project, from `init.js`, from a blocked Node built-in or from another package; every picture a feature declares exists. A project without a `package` block is refused with "This project isn't a package — run `fluidcad package init` first."
 
 To release a new version: edit, `npx fluidcad version minor`, `npx fluidcad publish`.
 

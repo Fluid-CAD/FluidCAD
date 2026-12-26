@@ -1,5 +1,6 @@
 import { setupMonaco, monaco } from './monaco-setup';
 import { EditorPane } from './editor-pane';
+import { editorUnderTouch, opensOnArrival } from './editor-touch';
 import type { LeftSlot, LeftSlotOccupant } from '../ui/left-slot';
 import { ProjectModels, type ModelEntry } from './models';
 import { loadEngineTypes, loadOcctTypes, packageTypes } from './engine-types';
@@ -25,7 +26,9 @@ import { EditorHost } from './host/editor-host';
 import { FileKinds, type FileKindInfo } from './file-kinds';
 import { replaceSpecifiers } from './import-specifiers';
 import { Diagnostics, type CompileError } from './diagnostics';
+import { EditorDrafts, type Clash } from './drafts';
 import { Breakpoints } from './breakpoints';
+import type { DraftKeeper } from '../project/kept-project';
 import type { SceneObjectRender, SourceLocation } from '../types';
 
 /**
@@ -54,6 +57,13 @@ export interface EditorSurfaceDeps {
   slot: LeftSlot;
   occupant: LeftSlotOccupant;
   initialOpen?: boolean;
+  /**
+   * Whether {@link initialOpen} is the user's own press for the pane (true)
+   * or the "open at startup" preference alone (false). Under touch only a
+   * press opens the pane (editor-touch.ts). Absent: the editor goes by
+   * whether the panel rail's Code button was pressed.
+   */
+  initialOpenAsked?: boolean;
   onOpenChange?(open: boolean): void;
   /** Report a refused edit to the user, through the UI's own toast. */
   onEditRefused?(message: string): void;
@@ -86,6 +96,24 @@ export interface EditorSurfaceDeps {
    * one added, in either order against this call.
    */
   onFileRenamed?(fromAbsPath: string, toAbsPath: string): void;
+  /**
+   * Where no server is behind the page, and a tab that ends would take what
+   * is typed with it: unsaved text is kept, and comes back ({@link EditorDrafts}).
+   */
+  unsaved?: {
+    keeper: DraftKeeper;
+    /** The unsaved texts of these files are back, as the project was opened. */
+    onRestored(paths: string[]): void;
+    /** All the files that changed under an unsaved text, now that there is one more or less. */
+    onClashes(clashes: Clash[]): void;
+    /** The user saves over such a file: asks which text stays. Resolves once {@link EditorSurface.settleClash} was called, or the question dismissed. */
+    ask(clash: Clash): Promise<void>;
+  };
+  /**
+   * The engine renders nothing until the user edits or asks, and unsaved text
+   * coming back is neither. True only where the page can stop its engine.
+   */
+  isRenderHeld?(): boolean;
 }
 
 /**
@@ -125,13 +153,17 @@ export class EditorSurface {
   private documentPath: string | null = null;
   /** {@link documentPath}'s workspace is in the model's place: its tab is the one the main area shows. */
   private documentShown = false;
+  private drafts: EditorDrafts | null = null;
+  /** No scene came since the page was connected, so the next is of the files as they are saved. */
+  private isEngineNew = true;
 
   private constructor(private readonly deps: EditorSurfaceDeps) {
     this.pane = new EditorPane({
       container: deps.container,
       slot: deps.slot,
       occupant: deps.occupant,
-      initialOpen: deps.initialOpen,
+      // Under touch only a press opens the pane, never the preference.
+      initialOpen: opensOnArrival(deps.initialOpen, deps.initialOpenAsked),
       onOpenChange: deps.onOpenChange,
     });
     this.quickOpen = new QuickOpen({
@@ -183,7 +215,42 @@ export class EditorSurface {
     OcctTypes.watch(monaco.editor, loadOcctTypes);
     surface.installEditorCommands();
     await surface.restoreTabs().catch(() => undefined);
+    await surface.restoreDrafts();
     return surface;
+  }
+
+  /** From here on unsaved text is kept, where the page has to; what is there from before is put back first. */
+  private async restoreDrafts(): Promise<void> {
+    const { unsaved } = this.deps;
+    if (!unsaved) {
+      return;
+    }
+    const restored: ModelEntry[] = [];
+    this.drafts = new EditorDrafts({
+      models: this.models,
+      keeper: unsaved.keeper,
+      onRestored: (entry) => restored.push(entry),
+      onClashes: () => unsaved.onClashes(this.drafts!.clashes),
+      ask: (clash) => unsaved.ask(clash),
+    });
+    await this.drafts.restore();
+    for (const { absPath } of restored) {
+      await this.openFile(absPath, { activate: this.activePath === null, reveal: false });
+    }
+    if (restored.length > 0) {
+      if (!this.deps.isRenderHeld?.()) {
+        void this.host.renderUnsaved();
+      }
+      unsaved.onRestored(restored.map(({ relPath }) => relPath));
+    }
+  }
+
+  /** The user said which text stays of a file that changed under an unsaved one. */
+  settleClash(clash: Clash, keep: 'mine' | 'theirs'): void {
+    this.drafts?.settle(clash, keep);
+    this.breakpoints.refresh(clash.absPath);
+    this.host.scheduleLiveRender(clash.absPath);
+    this.renderTabs();
   }
 
   // ---------------------------------------------------------------------------
@@ -658,13 +725,19 @@ export class EditorSurface {
     this.renderTabs();
   }
 
-  /** The file the scene was last rendered from — the editor follows it. */
+  /** The file the scene was last rendered from — the editor follows it. Or the one that is to be, by an engine that renders nothing yet. */
   setSceneFile(absPath: string): void {
-    if (this.currentModelPath === absPath) {
-      return;
+    const isHeld = this.deps.isRenderHeld?.() === true;
+    const isFromFiles = this.isEngineNew && !isHeld;
+    this.isEngineNew = isHeld;
+    if (this.currentModelPath !== absPath) {
+      this.currentModelPath = absPath;
+      void this.openFile(absPath, { activate: this.activePath === null }).then(() => this.renderTabs());
     }
-    this.currentModelPath = absPath;
-    void this.openFile(absPath, { activate: this.activePath === null }).then(() => this.renderTabs());
+    if (this.drafts && isFromFiles) {
+      // The unsaved text came back with the page, or outlived the engine.
+      void this.host.renderUnsaved();
+    }
   }
 
   /**
@@ -703,8 +776,10 @@ export class EditorSurface {
     editor.setPosition(position);
     // A passive jump scrolls the caret into view but leaves the keyboard
     // where the user put it — they clicked the timeline, so Escape and the
-    // arrow keys still belong to the scene, not to Monaco.
-    if (reveal) {
+    // arrow keys still belong to the scene, not to Monaco. Under touch no
+    // jump takes the focus: it would raise the on-screen keyboard over the
+    // line the user asked to see.
+    if (reveal && !editorUnderTouch()) {
       editor.focus();
     }
   }
@@ -808,6 +883,10 @@ export class EditorSurface {
       return;
     }
     const outcome = this.models.adoptExternalChange(event.absPath, contents.content, contents.mtimeMs);
+    if (outcome === 'conflict' && this.drafts) {
+      this.drafts.clash(known!, contents.content);
+      return;
+    }
     if (outcome === 'conflict') {
       this.deps.onEditRefused?.(
         `${event.path} changed on disk, but you have unsaved changes here — save or undo to pick up the new version.`,
@@ -823,6 +902,7 @@ export class EditorSurface {
    * again.
    */
   onSocketOpen(): void {
+    this.isEngineNew = true;
     this.deps.send({ type: 'editor-hello', editor: 'monaco', capabilities: { undoRedo: true } });
     const dirty = this.models.dirtyPaths();
     if (dirty.length > 0) {

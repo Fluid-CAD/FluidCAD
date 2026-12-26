@@ -7,6 +7,7 @@ import { ReferenceImageHandles } from '../src/interactive/tools/reference-image-
 import { DimensionInput } from '../src/ui/dimension-input';
 import type { LoadedImage } from '../src/scene/reference-image-loader';
 import type { PlaneData } from '../src/types';
+import { isReplayedPress, reservePressForCamera } from '../src/input/drag-session';
 
 // The Image tool's flows, driven against its panel and a stubbed scene:
 // direct manipulation in the viewport (move, corner resize, rotate), the
@@ -45,10 +46,26 @@ function makeTool(opts: { current?: { spec: any; pixel: any } | null; commitResu
   const commit = vi.fn(async () => opts.commitResult ?? { success: true });
   const decode = vi.fn(async () => image(PIXEL.width, PIXEL.height));
   const onRequestExit = vi.fn();
-  const cameraControls = { enabled: true };
+  // The camera is never switched off for a drag any more: the claimed press
+  // is kept from it instead. Every write to `enabled` is on record.
+  const cameraWrites: boolean[] = [];
+  const cameraControls = {
+    get enabled() { return true; },
+    set enabled(value: boolean) { cameraWrites.push(value); },
+  };
   const tool: any = Object.create(ReferenceImageTool.prototype);
   tool.plane = XY;
   tool.canvas = document.createElement('canvas');
+  document.body.appendChild(tool.canvas);
+  const captures: string[] = [];
+  tool.canvas.setPointerCapture = (id: number) => { captures.push(`set:${id}`); };
+  tool.canvas.releasePointerCapture = (id: number) => { captures.push(`release:${id}`); };
+  // What camera-controls is to the real canvas: a bubble-phase listener the
+  // claim keeps its presses from.
+  const camPresses: { id: number; replayed: boolean }[] = [];
+  tool.canvas.addEventListener('pointerdown', (e: PointerEvent) => {
+    camPresses.push({ id: e.pointerId, replayed: isReplayedPress(e) });
+  });
   tool.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 1000, right: 1000, bottom: 1000, x: 0, y: 0, toJSON() {} });
   tool.ctx = { scene, cameraControls, requestRender: vi.fn(), subscribeCameraChange: vi.fn(() => () => {}) };
   tool.host = host;
@@ -63,6 +80,8 @@ function makeTool(opts: { current?: { spec: any; pixel: any } | null; commitResu
   tool.chosen = null;
   tool.pending = null;
   tool.drag = null;
+  tool.press = null;
+  tool.beforeDrag = null;
   tool.hover = null;
   tool.calibrate = { state: 'idle', points: [] };
   tool.busy = false;
@@ -92,12 +111,24 @@ function makeTool(opts: { current?: { spec: any; pixel: any } | null; commitResu
   const moveTo = (p: [number, number], init: PointerEventInit = {}) => {
     window.dispatchEvent(new PointerEvent('pointermove', { ...toClient(p), bubbles: true, ...init }));
   };
-  const release = (p: [number, number]) => {
-    window.dispatchEvent(new PointerEvent('pointerup', { ...toClient(p), button: 0, bubbles: true }));
+  const release = (p: [number, number], init: PointerEventInit = {}) => {
+    window.dispatchEvent(new PointerEvent('pointerup', { ...toClient(p), button: 0, bubbles: true, ...init }));
+  };
+  /** Any other pointer event, sent to the canvas as the browser sends a captured pointer's. */
+  const send = (type: string, p: [number, number], init: PointerEventInit = {}) => {
+    tool.canvas.dispatchEvent(new PointerEvent(type, { ...toClient(p), button: 0, bubbles: true, ...init }));
   };
   const lastPreview = () => (host.preview.mock.calls[host.preview.mock.calls.length - 1] as any)[0].spec;
-  return { tool, host, scene, upload, commit, decode, onRequestExit, cameraControls, field, message, press, moveTo, release, lastPreview };
+  return {
+    tool, host, scene, upload, commit, decode, onRequestExit, cameraControls, cameraWrites, camPresses, captures,
+    field, message, press, moveTo, release, send, lastPreview,
+  };
 }
+
+/** One pointer of a kind: pointer 1 is the first contact, any other id a finger that landed beside it. */
+const as = (pointerType: 'mouse' | 'touch' | 'pen', pointerId = 1): PointerEventInit => ({
+  pointerType, pointerId, isPrimary: pointerId === 1,
+});
 
 vi.mock('../src/interactive/sketch-plane-utils', async (importOriginal) => {
   const original = await importOriginal<typeof import('../src/interactive/sketch-plane-utils')>();
@@ -111,6 +142,8 @@ vi.mock('../src/interactive/sketch-plane-utils', async (importOriginal) => {
 
 afterEach(() => {
   document.body.innerHTML = '';
+  // The suite shares one window: leave it believing in a mouse.
+  window.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse' }));
 });
 
 describe('ReferenceImageTool path helpers', () => {
@@ -168,19 +201,27 @@ describe('ReferenceImageTool', () => {
     expect(tool.handles.group.children.length).toBeGreaterThan(0);
   });
 
-  it('drags the body to move it, taking the camera while the press lasts', () => {
-    const { tool, cameraControls, press, moveTo, release, lastPreview } = makeTool({ current: { spec: SEED, pixel: PIXEL } });
+  it('drags the body to move it, the press kept from the camera while it lasts', () => {
+    const { tool, cameraWrites, camPresses, captures, press, moveTo, release, lastPreview } = makeTool({ current: { spec: SEED, pixel: PIXEL } });
     tool.onActivate();
     press([10, 5]);
-    expect(cameraControls.enabled).toBe(false);
+    // The camera never hears of the press, and is not switched off for it.
+    expect(camPresses).toEqual([]);
+    expect(captures).toEqual(['set:0']);
     moveTo([11, 5]);                      // under the drag threshold: still a click
     expect(lastPreview().at).toEqual([0, 0]);
+    moveTo([12, 5]);                      // 2 px: still under the mouse's 3
+    expect(lastPreview().at).toEqual([0, 0]);
+    moveTo([13, 5]);                      // 3 px: a drag, as ever
+    expect(lastPreview().at).toEqual([3, 0]);
     moveTo([30, -5]);
     expect(lastPreview().at).toEqual([20, -10]);
     expect(tool.canvas.style.cursor).toBe('move');
     release([30, -5]);
-    expect(cameraControls.enabled).toBe(true);
     expect(tool.drag).toBeNull();
+    expect(tool.press).toBeNull();
+    expect(captures).toEqual(['set:0', 'release:0']);
+    expect(cameraWrites).toEqual([]);
   });
 
   it('drags a corner to resize about the opposite corner, Shift stretching', () => {
@@ -259,6 +300,21 @@ describe('ReferenceImageTool', () => {
     expect(tool.handleEscape()).toBe(false);
   });
 
+  it('Escape mid-drag leaves the picture where it is, and lets go of the pointer', () => {
+    const { tool, cameraWrites, captures, press, moveTo, release, lastPreview } = makeTool({ current: { spec: SEED, pixel: PIXEL } });
+    tool.onActivate();
+    press([10, 5]);
+    moveTo([30, 5]);
+    expect(tool.handleEscape()).toBe(true);
+    expect(lastPreview().at).toEqual([20, 0]);
+    expect(captures).toEqual(['set:0', 'release:0']);
+    // The pointer is still down: nothing of the folded drag follows it.
+    moveTo([60, 5]);
+    release([60, 5]);
+    expect(lastPreview().at).toEqual([20, 0]);
+    expect(cameraWrites).toEqual([]);
+  });
+
   it('uploads a chosen file beside the model and writes a new statement into the sketch with the relative path', async () => {
     const { tool, host, upload, commit, onRequestExit, field } = makeTool();
     tool.onActivate();
@@ -267,9 +323,10 @@ describe('ReferenceImageTool', () => {
     field('opacity').value = '30';
     field('opacity').dispatchEvent(new Event('input', { bubbles: true }));
     field('apply').click();
+    // Reading the file takes jsdom three immediates in a row: two 1 ms
+    // timers only outlast them while the machine is idle.
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
     await flush();
-    await flush();
-    expect(upload).toHaveBeenCalledTimes(1);
     expect(upload.mock.calls[0][0]).toBe('/ws/parts/images/Side-View.png');
     expect(upload.mock.calls[0][1]).toBe('AQID');
     expect(commit).toHaveBeenCalledWith({ kind: 'create', sketch: SKETCH, image: { src: 'images/pic.png', width: 500, at: [0, 0], angle: 0, opacity: 0.3 } });
@@ -334,5 +391,211 @@ describe('ReferenceImageTool', () => {
     expect(host.clearPreview).toHaveBeenCalled();
     expect(scene.children).not.toContain(tool.handles.group);
     expect(document.querySelector('#fluidcad-reference-image-panel')).toBeNull();
+  });
+});
+
+// The drag belongs to the pointer that pressed the picture. It used to take
+// every pointer's moves and releases for its own, never heard a cancel, and
+// started after 3 px whatever pressed: a finger's tap nudged the picture.
+describe('ReferenceImageTool: fingers and pens', () => {
+  it('takes a finger\'s or a pen\'s wobble for a tap, and drags past the tap slop', () => {
+    for (const kind of ['touch', 'pen'] as const) {
+      const { tool, press, moveTo, release, lastPreview } = makeTool({ current: { spec: SEED, pixel: PIXEL } });
+      tool.onActivate();
+      press([10, 5], as(kind));
+      moveTo([16, 5], as(kind));          // 6 px: a mouse's drag twice over, a tap's wobble
+      release([16, 5], as(kind));
+      expect(lastPreview().at).toEqual([0, 0]);
+      expect(tool.press).toBeNull();
+
+      press([10, 5], as(kind));
+      moveTo([18, 5], as(kind));          // the slop itself: reached, not left
+      expect(lastPreview().at).toEqual([0, 0]);
+      moveTo([19, 5], as(kind));
+      expect(lastPreview().at).toEqual([9, 0]);
+      release([19, 5], as(kind));
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('follows the pointer that pressed and no other', () => {
+    const { tool, cameraWrites, camPresses, press, moveTo, release, lastPreview } = makeTool({ current: { spec: SEED, pixel: PIXEL } });
+    tool.onActivate();
+    press([10, 5], as('pen'));
+    moveTo([30, 5], as('pen'));
+    expect(lastPreview().at).toEqual([20, 0]);
+    // The palm of the hand that holds the pen: its moves are not the drag's,
+    // its lift is not a drop, and its press is neither a grab nor the camera's.
+    moveTo([-200, 90], as('touch', 7));
+    expect(lastPreview().at).toEqual([20, 0]);
+    release([-200, 90], as('touch', 7));
+    expect(tool.drag).not.toBeNull();
+    press([0, 0], { pointerType: 'touch', pointerId: 5, isPrimary: true });
+    expect(camPresses).toEqual([]);
+    expect(tool.drag).not.toBeNull();
+    moveTo([40, 5], as('pen'));
+    expect(lastPreview().at).toEqual([30, 0]);
+    release([40, 5], as('pen'));
+    expect(tool.drag).toBeNull();
+    expect(lastPreview().at).toEqual([30, 0]);
+    expect(cameraWrites).toEqual([]);
+  });
+
+  it('puts the picture back when the browser cancels the pointer or the capture is lost', () => {
+    for (const end of ['pointercancel', 'lostpointercapture']) {
+      const { tool, cameraWrites, press, moveTo, release, send, lastPreview } = makeTool({ current: { spec: SEED, pixel: PIXEL } });
+      tool.onActivate();
+      press([40, 20], as('touch'));       // the top-right corner
+      moveTo([60, 30], as('touch'));
+      expect(lastPreview().width).toBeCloseTo(100);
+      send(end, [60, 30], as('touch'));
+      expect(lastPreview()).toEqual(SEED);
+      expect(tool.drag).toBeNull();
+      expect(tool.press).toBeNull();
+      // The pointer's later lift drops nothing.
+      release([90, 45], as('touch'));
+      expect(lastPreview()).toEqual(SEED);
+      expect(cameraWrites).toEqual([]);
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('gives a second finger, and the first with it, to the camera — the picture back where it was', () => {
+    const { tool, cameraWrites, camPresses, press, moveTo, release, lastPreview } = makeTool({ current: { spec: SEED, pixel: PIXEL } });
+    tool.onActivate();
+    press([10, 5], as('touch'));
+    moveTo([30, 5], as('touch'));
+    expect(lastPreview().at).toEqual([20, 0]);
+    press([-10, -5], as('touch', 2));     // on the picture, as it happens
+    expect(lastPreview()).toEqual(SEED);
+    expect(tool.drag).toBeNull();
+    expect(tool.pending).toBeNull();
+    expect(camPresses).toEqual([{ id: 1, replayed: true }, { id: 2, replayed: false }]);
+    // The pinch that follows moves no picture.
+    moveTo([50, 5], as('touch'));
+    moveTo([-50, -5], as('touch', 2));
+    release([50, 5], as('touch'));
+    release([-50, -5], as('touch', 2));
+    expect(lastPreview()).toEqual(SEED);
+    expect(cameraWrites).toEqual([]);
+  });
+
+  it('a finger gives a calibration point by a tap, taken where it lifts, and its press is left to the camera', () => {
+    const { tool, field, press, release, camPresses } = makeTool({ current: { spec: SEED, pixel: PIXEL } });
+    tool.onActivate();
+    field('calibrate').click();
+    press([-10, 0], as('touch'));
+    // Nothing yet: the press may be the first finger of a pinch.
+    expect(tool.calibrate.points).toHaveLength(0);
+    expect(tool.calibrate.state).toBe('first');
+    // Not stopped: the camera's gate holds a finger back while it is a tap.
+    expect(camPresses).toEqual([{ id: 1, replayed: false }]);
+    release([-8, 1], as('touch'));
+    expect(tool.calibrate.points).toEqual([[-8, 1]]);
+    expect(tool.calibrate.state).toBe('second');
+
+    press([10, 0], as('touch'));
+    expect(tool.calibrate.state).toBe('second');
+    release([10, 0], as('touch'));
+    expect(tool.calibrate.state).toBe('distance');
+    expect(document.querySelector<HTMLInputElement>('.dimension-input')!.value).toBe('18.03');
+  });
+
+  it('takes no calibration point from either finger of a pinch', () => {
+    const { tool, field, press, release } = makeTool({ current: { spec: SEED, pixel: PIXEL } });
+    tool.onActivate();
+    field('calibrate').click();
+    press([-10, 0], as('touch'));
+    press([10, 0], as('touch', 2));
+    expect(tool.calibrate.points).toHaveLength(0);
+    // The fingers lift where they landed: still no tap of either.
+    release([10, 0], as('touch', 2));
+    release([-10, 0], as('touch'));
+    expect(tool.calibrate.points).toHaveLength(0);
+    expect(tool.calibrate.state).toBe('first');
+  });
+
+  it('takes no calibration point from a finger that slid: that moved the view', () => {
+    const { tool, field, press, moveTo, release } = makeTool({ current: { spec: SEED, pixel: PIXEL } });
+    tool.onActivate();
+    field('calibrate').click();
+    press([-10, 0], as('touch'));
+    moveTo([20, 0], as('touch'));
+    release([20, 0], as('touch'));
+    expect(tool.calibrate.points).toHaveLength(0);
+    expect(tool.calibrate.state).toBe('first');
+  });
+
+  it('takes no calibration point from another pointer\'s lift, nor from a press kept for the camera', () => {
+    const { tool, field, press, release } = makeTool({ current: { spec: SEED, pixel: PIXEL } });
+    tool.onActivate();
+    field('calibrate').click();
+    press([-10, 0], as('touch'));
+    release([-10, 0], as('touch', 3));
+    expect(tool.calibrate.points).toHaveLength(0);
+    release([-10, 0], as('touch'));
+    expect(tool.calibrate.points).toHaveLength(1);
+
+    // Fingers only navigate: the gate keeps the press for the camera.
+    const reserved = new PointerEvent('pointerdown', { clientX: 510, clientY: 500, button: 0, bubbles: true, ...as('touch') });
+    reservePressForCamera(reserved);
+    tool.canvas.dispatchEvent(reserved);
+    release([10, 0], as('touch'));
+    expect(tool.calibrate.points).toHaveLength(1);
+    expect(tool.calibrate.state).toBe('second');
+  });
+
+  it('a pen gives a calibration point by a tap too, a mouse by its press as before', () => {
+    const { tool, field, press, release, camPresses } = makeTool({ current: { spec: SEED, pixel: PIXEL } });
+    tool.onActivate();
+    field('calibrate').click();
+    press([-10, 0], as('pen'));
+    expect(tool.calibrate.points).toHaveLength(0);
+    release([-10, 0], as('pen'));
+    expect(tool.calibrate.points).toEqual([[-10, 0]]);
+    camPresses.length = 0;
+
+    // The mouse: the point at the press, and the press kept from the camera.
+    press([10, 0], as('mouse'));
+    expect(tool.calibrate.state).toBe('distance');
+    expect(camPresses).toEqual([]);
+  });
+
+  it('Escape forgets a calibration tap in progress', () => {
+    const { tool, field, press, release } = makeTool({ current: { spec: SEED, pixel: PIXEL } });
+    tool.onActivate();
+    field('calibrate').click();
+    press([-10, 0], as('touch'));
+    expect(tool.handleEscape()).toBe(true);
+    field('calibrate').click();
+    release([-10, 0], as('touch'));
+    expect(tool.calibrate.points).toHaveLength(0);
+  });
+
+  it('reaches further for a handle under a pen, and further still under a finger', () => {
+    // 11 px right of the top-right corner (40, 20): off the picture, past the mouse's 9 px.
+    const beside: [number, number] = [51, 20];
+    const hitWith = (kind: 'mouse' | 'pen' | 'touch') => {
+      const { tool, press, release } = makeTool({ current: { spec: SEED, pixel: PIXEL } });
+      delete tool.tolerances;             // the tool's own reaches, not the rig's
+      tool.onActivate();
+      press(beside, as(kind));
+      const hit = tool.pending?.hit ?? null;
+      release(beside, as(kind));
+      document.body.innerHTML = '';
+      return hit;
+    };
+    expect(hitWith('mouse')).toBeNull();
+    expect(hitWith('pen')).toEqual({ part: 'corner', corner: 'tr' });      // 9 × 1.25 = 11.25
+    expect(hitWith('touch')).toEqual({ part: 'corner', corner: 'tr' });    // 9 × 1.5 = 13.5
+  });
+
+  it('lights no handle under a finger, which is nowhere once it lifts', () => {
+    const { tool, press, moveTo, release } = makeTool({ current: { spec: SEED, pixel: PIXEL } });
+    tool.onActivate();
+    press([40, 20], as('touch'));
+    moveTo([60, 30], as('touch'));
+    release([60, 30], as('touch'));
+    expect(tool.hover).toBeNull();
   });
 });

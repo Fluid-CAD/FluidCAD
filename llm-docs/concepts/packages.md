@@ -291,9 +291,11 @@ sentence naming the file (`pack-refused` from MCP, with `details.code`):
 - **`wrong-folder`**: a module whose suffix belongs in another folder
   ("features/hub-flange.part.js is a part in features/, but parts belong in
   parts/: move it there.");
-- **`no-exports`**: the three folders hold nothing ("@acme/mounting-hardware
-  exports nothing: put its feature modules in features/, its parts in parts/
-  and its assemblies in assemblies/. …");
+- **`no-exports`**: the three folders and `providers/` hold nothing and the
+  block declares no workspace ("@acme/mounting-hardware exports nothing: put
+  its feature modules in features/, its parts in parts/ and its assemblies
+  in assemblies/. …"). One of them is enough: a package may hold a workspace
+  and nothing else;
 - **`outside-layout`**: an import leaves the three folders ("parts/hub-flange.part.js
   imports lib/sizes.js, which is outside features/, parts/ and assemblies/:
   a package ships only what those folders hold. Move lib/sizes.js into one
@@ -324,6 +326,18 @@ sentence naming the file (`pack-refused` from MCP, with `details.code`):
   "minEngine" in the package block to 0.2.0 or later, then try again."),
   or with an output that takes input (`input: true`) whose `minEngine` is
   below 0.3.0;
+- a package with workspaces whose `minEngine` is below 0.2.0, or below 0.3.0
+  when the block asks for the `files` permission, has a workspace with
+  `"follows": "project"` or a button with `"hidden": true` ("@acme/nest
+  can't declare minEngine 0.2.0: its package block asks for the permission
+  'files', and FluidCAD 0.3.0 is the first to grant it. Set "minEngine" in
+  the package block to 0.3.0 or later, then try again."). Pack cannot tell
+  what a page calls: set `"minEngine": "0.3.0"` yourself when it uses a
+  method that arrived then (`files.*`, `documents.create`, `clipboard.write`,
+  `print`, `model.open`, `model.resetPose`, `model.screenshots`,
+  `model.materials`) or an option that did (`input` of `outputs.open`;
+  `hide`, `focus` and `fitTo` of `model.screenshot`; `kind: 'solid'` in
+  `model.highlight`);
 - an authored `index.js`, `manifest.json` or `fluidcad.json` at the root sits
   in the closure (those three are generated);
 - a shipped file has unsaved editor changes (the route and MCP; save first).

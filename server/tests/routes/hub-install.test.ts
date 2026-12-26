@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import fs from 'fs';
 import http from 'http';
 import net from 'net';
@@ -8,12 +8,12 @@ import path from 'path';
 import { createHubRouter } from '../../src/routes/hub.ts';
 import { createPackagesRouter } from '../../src/routes/packages.ts';
 import type { HubBridgeInstall } from '../../src/hub/hub-bridge.ts';
-import { HubTransport } from '../../src/hub/hub-transport.ts';
 import { PackageRoots } from '../../src/packages/package-roots.ts';
 import { normalizePath } from '../../src/normalize-path.ts';
 import { readProjectConfig } from '../../src/project-config.ts';
 import { ArchiveFixture } from '../packages/archive-fixture.ts';
 import { LibrarySeed } from '../packages/library-seed.ts';
+import { HubParts } from '../fixtures/hub-parts.ts';
 import { FakeHub } from '../fixtures/fake-hub.ts';
 
 /**
@@ -63,10 +63,8 @@ async function serve(options: { projectPath?: string; hubUrl?: string } = {}): P
   app.use('/api', createPackagesRouter({ projectPath }));
   app.use('/api', createHubRouter({
     projectPath,
-    engineVersion: ENGINE,
+    ...HubParts.forRoutes(ENGINE, { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin }),
     sdkVersion: 1,
-    env: { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin },
-    transport: new HubTransport({ version: ENGINE, client: 'app', retryDelayMs: 1 }),
     onInstalled: (installed) => installs.push(installed),
   }));
   const server = http.createServer(app);

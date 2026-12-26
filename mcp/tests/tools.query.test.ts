@@ -7,10 +7,11 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import http from 'http';
-import express from 'express';
+import express from '../../server/tests/fixtures/express.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { FluidCadServer } from '../../server/src/fluidcad-server/index.ts';
+import { LocalSceneHost } from '../../server/src/host/local-scene-host.ts';
 import { createQueryRouter } from '../../server/src/routes/query.ts';
 import { defineProvider, ProviderArgsError } from '../../lib/dist/sdk/provider.js';
 import { Providers } from '../../lib/dist/sdk/provider-registry.js';
@@ -99,7 +100,7 @@ beforeEach(async () => {
       compute: () => ['sheet 1'],
     })),
   ];
-  engine = new FluidCadServer();
+  engine = new FluidCadServer(new LocalSceneHost());
   engine.setSceneManager(fakeManager());
   await startEngine();
 });
@@ -193,7 +194,7 @@ describe('the query tool', () => {
     await new Promise<void>((resolve) => httpServer!.close(() => resolve()));
     const app = express();
     app.get('/api/query/*id', (_req, res) => {
-      res.status(502).type('text/plain').send('Bad gateway');
+      res.setHeader('Content-Type', 'text/plain').status(502).send('Bad gateway');
     });
     httpServer = http.createServer(app);
     await new Promise<void>((resolve) => httpServer!.listen(0, '127.0.0.1', () => resolve()));

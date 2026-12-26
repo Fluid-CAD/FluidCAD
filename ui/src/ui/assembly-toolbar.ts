@@ -5,6 +5,9 @@ import { TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE, TOOLBAR_BTN_ICON, TOOLBAR_BTN_LAB
 import type { AssemblyMateType, AssemblyRelationType } from '../api';
 import { iconUrl } from './icon-url';
 
+/** The tools that stay open until they are done; Insert closes its dialog before the part is placed. */
+export type AssemblyTool = AssemblyMateType | AssemblyRelationType | 'replicate' | 'connector' | 'move';
+
 /** The click handlers main.ts wires the implemented assembly tools to. */
 export type AssemblyToolbarHandlers = {
   onInsert?: () => void;
@@ -18,6 +21,8 @@ export type AssemblyToolbarHandlers = {
   onMate?: (type: AssemblyMateType) => void;
   /** A relation button (Gear, Rack) — opens the relation dialog with that type preselected. */
   onRelation?: (type: AssemblyRelationType) => void;
+  /** Whether the tool is open now, for Quick Find to show. */
+  isOpen?: (tool: AssemblyTool) => boolean;
 };
 
 /**
@@ -37,7 +42,7 @@ export type AssemblyToolbarHandlers = {
 export class AssemblyToolbar {
   private moveButton: HTMLButtonElement | null = null;
 
-  constructor(navbar: Navbar, handlers: AssemblyToolbarHandlers = {}) {
+  constructor(navbar: Navbar, private readonly handlers: AssemblyToolbarHandlers = {}) {
     const insertGroup = navbar.addGroup('assembly-insert', { mode: 'assembly' });
     if (handlers.onInsert) {
       this.addButton(insertGroup, { icon: 'insert', label: 'Insert', tip: 'Insert part' }, handlers.onInsert);
@@ -61,7 +66,7 @@ export class AssemblyToolbar {
     for (const { type, label } of mates) {
       const opts = { icon: `joint-${type}`, label, tip: `${label} mate` };
       if (handlers.onMate) {
-        this.addButton(mateGroup, opts, () => handlers.onMate!(type));
+        this.addButton(mateGroup, opts, () => handlers.onMate!(type), type);
       } else {
         this.addPlaceholder(mateGroup, opts);
       }
@@ -78,7 +83,7 @@ export class AssemblyToolbar {
     for (const { type, icon, label, tip } of relations) {
       const opts = { icon, label, tip };
       if (handlers.onRelation) {
-        this.addButton(relationGroup, opts, () => handlers.onRelation!(type));
+        this.addButton(relationGroup, opts, () => handlers.onRelation!(type), type);
       } else {
         this.addPlaceholder(relationGroup, opts);
       }
@@ -89,19 +94,19 @@ export class AssemblyToolbar {
     const connectorGroup = navbar.addGroup('assembly-connector', { mode: 'assembly' });
     const replicateOpts = { icon: 'replicate', label: 'Replicate', tip: 'Replicate a mated part or sub-assembly onto new targets' };
     if (handlers.onReplicate) {
-      this.addButton(connectorGroup, replicateOpts, handlers.onReplicate);
+      this.addButton(connectorGroup, replicateOpts, handlers.onReplicate, 'replicate');
     } else {
       this.addPlaceholder(connectorGroup, replicateOpts);
     }
     const connectorOpts = { icon: 'assembly-connector', label: 'Connector', tip: 'Assembly connector' };
     if (handlers.onConnector) {
-      this.addButton(connectorGroup, connectorOpts, handlers.onConnector);
+      this.addButton(connectorGroup, connectorOpts, handlers.onConnector, 'connector');
     } else {
       this.addPlaceholder(connectorGroup, connectorOpts);
     }
     const moveOpts = { icon: 'snap-move', label: 'Move', tip: 'Move a part by snapping one of its vertices onto another part (M)' };
     if (handlers.onMove) {
-      this.moveButton = this.addButton(connectorGroup, moveOpts, handlers.onMove);
+      this.moveButton = this.addButton(connectorGroup, moveOpts, handlers.onMove, 'move');
     } else {
       this.addPlaceholder(connectorGroup, moveOpts);
     }
@@ -120,6 +125,7 @@ export class AssemblyToolbar {
     group: HTMLElement,
     opts: { icon: string; label: string; tip: string },
     onClick: () => void,
+    tool: AssemblyTool | null = null,
     tipSuffix = '',
   ): HTMLButtonElement {
     const button = document.createElement('button');
@@ -141,6 +147,7 @@ export class AssemblyToolbar {
       bench: 'Assembly',
       iconSrc: iconUrl(opts.icon),
       isAvailable: () => isShownOnBar(wrap),
+      isActive: () => tool !== null && (this.handlers.isOpen?.(tool) ?? false),
       run: onClick,
     });
     return button;
@@ -150,6 +157,6 @@ export class AssemblyToolbar {
   private addPlaceholder(group: HTMLElement, opts: { icon: string; label: string; tip: string }): void {
     this.addButton(group, opts, () => {
       console.warn(`${opts.tip} not implemented yet`);
-    }, ' (coming soon)');
+    }, null, ' (coming soon)');
   }
 }

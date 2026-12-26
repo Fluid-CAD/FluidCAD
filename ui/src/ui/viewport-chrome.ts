@@ -4,7 +4,8 @@ type Listener = (dialogOpen: boolean) => void;
  * Tracks whether a feature dialog is docked in the top-right corner of the
  * viewport. While one is open the settings / fit-to-view / parameters button
  * stack hides, so the dialog can sit directly under the viewport gizmo instead
- * of being pushed below the buttons.
+ * of being pushed below the buttons; what has to stay in reach (look straight
+ * at the sketch) moves to the dialog's left (SettingsPanel).
  *
  * Dialogs register by id so overlapping open/close sequences (e.g. an edit
  * dialog handing off to another) can't leave the buttons hidden for good.

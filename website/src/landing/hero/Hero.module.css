@@ -92,6 +92,9 @@
 .header {
   grid-column: content-start / content-end;
   grid-row: table-start / sheet-start;
+  /* Above the table, which is positioned too. The entrance animations lift
+     their own elements, but nothing does where motion is reduced. */
+  position: relative;
   /* The headline measures itself against this column, and the column is cut
      to the headline: both lines are 10.08em wide by construction, so at the
      clamp ceiling they fill it with a little air either side. */
@@ -288,10 +291,10 @@
   outline-offset: 2px;
 }
 
-/* Below this the two labels no longer fit on one line, and two centred
-   buttons of different widths read as a wrap rather than a pair. Stacked to
-   one width they read as a pair again. */
-@media (max-width: 26rem) {
+/* Below this the three labels no longer fit on one line, and centred buttons
+   of different widths read as a wrap rather than a set. Stacked to one width
+   they read as a set again. */
+@media (max-width: 34rem) {
   .actions {
     flex-direction: column;
     align-items: stretch;

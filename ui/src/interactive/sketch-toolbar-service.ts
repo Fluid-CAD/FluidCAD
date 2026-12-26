@@ -20,7 +20,7 @@ import { DrawingImportTool, DXF_IMPORT, SVG_IMPORT } from './tools/drawing-impor
 import { ReferenceImageController } from '../scene/reference-image-controller';
 import { SolvedDragHandler } from './drag-move-handler/solved-drag-handler';
 import { DimensionLabelDragHandler } from './drag-move-handler/dimension-label-drag-handler';
-import { SketchHoverSelectHandler } from './sketch-hover-select-handler';
+import { SketchHoverSelectHandler, sketchClickPolicy } from './sketch-hover-select-handler';
 import { SnapManager } from '../snapping/snap-manager';
 import { SnapController } from '../snapping/snap-controller';
 import {
@@ -57,6 +57,16 @@ import {
 } from '../sketch-solver-client';
 import { SolvedDimensionEditor } from './solved-dimension-editor';
 import { SolvedConstraintToolbarService } from './solved-constraint-toolbar';
+import { PickedValuePopup } from './picked-value-popup';
+import { NormalViewButton } from '../ui/settings-panel';
+import { viewerSettings } from '../scene/viewer-settings';
+import type { SolvedConstraintView } from '../sketch-solver-client/model';
+import type { BadgeHitTarget } from '../meshes/containers/solved-constraint-meshes';
+
+/** What a constraint is about, whatever its value: what still tells it from the others after an edit has moved every line. */
+function subjectOf(constraint: SolvedConstraintView): string {
+  return JSON.stringify({ ...constraint.spec, value: undefined, statement: constraint.kind });
+}
 
 export class SketchToolbarService {
   /**
@@ -146,6 +156,12 @@ export class SketchToolbarService {
   private shortcuts: ShortcutManager;
   private opMessageToast: HTMLDivElement | null = null;
   private opMessageTimer: number | null = null;
+  /** "Edit" beside the picked dimension, for a finger or a pen: a mouse double-clicks the label. */
+  private valuePopup: PickedValuePopup;
+  /** The on-screen twin of N, in the column under the view sphere. */
+  private normalView: NormalViewButton;
+  /** The dimension last picked by its label, by its row in the last render: what "Edit" opens. */
+  private pickedDimension: { objId?: string; subject?: string } | null = null;
   // Snap options, owned here; the sketch dialog's toggles write them via the
   // setters below (session-only state, deliberately not persisted).
   private snapToVertices = true;
@@ -277,6 +293,11 @@ export class SketchToolbarService {
     const clickRail: SketchClickOpRail = {
       picks: opRail.picks,
       model: opRail.model,
+      // What a finger's press-slide-lift cut is made with: the canvas the
+      // tool claims the press on, and the pick the hover handler has under
+      // that finger.
+      canvas: () => this.viewer.sceneContext.renderer.domElement,
+      hoverPick: () => this.activeHoverSelectHandler?.hoverPick() ?? null,
       sketch: () => this.activeSketchInfo
         ? {
           filePath: this.activeSketchInfo.sourceLocation.filePath,
@@ -334,6 +355,18 @@ export class SketchToolbarService {
       () => this.activeSketchInfo?.sourceLocation.line ?? null,
     );
 
+    // Once more a frame, in which the popup finds the label or lets go of it.
+    this.solvedDimensionEditor.onVisibilityChange = () => viewer.sceneContext.requestRender();
+    this.valuePopup = new PickedValuePopup(viewer.sceneContext, container, (at) => {
+      const constraint = this.pickedDimensionView();
+      if (constraint) {
+        this.solvedDimensionEditor.show(constraint, at.clientX, at.clientY);
+      }
+    });
+
+    this.normalView = new NormalViewButton(viewer.stayingCirclesHost, () => this.lookAlongSketchNormal());
+    // The Lock camera switch, live: the sketch dialog's or the Project tool's.
+    viewerSettings.subscribe(() => this.syncNormalView());
   }
 
   /**
@@ -665,6 +698,9 @@ export class SketchToolbarService {
       );
 
       this.dofStatus.update(computeSketchDofState(buildSolvedSketchModel(lastRoot, sceneObjects)));
+      // A render draws every label anew, and may have removed the picked one.
+      this.syncValuePopup();
+      this.syncNormalView();
     } else {
       if (this.activeDrawingTool) {
         this.deactivateDrawingTool();
@@ -693,6 +729,8 @@ export class SketchToolbarService {
       this.solvedDimensionEditor.hide();
       this.dofStatus.update({ result: 'hidden' });
       this.activeSketchInfo = null;
+      this.syncValuePopup();
+      this.syncNormalView();
       this.solvedEmitSketchLine = null;
       this.pendingEmissions = [];
       if (this.keepToolbar) {
@@ -954,6 +992,81 @@ export class SketchToolbarService {
     }
   }
 
+  /** The picked dimension in the current model, or null once it is gone (or was never a dimension). */
+  private pickedDimensionView(): SolvedConstraintView | null {
+    const pick = this.pickedDimension;
+    if (!pick || !this.activeSketchInfo) {
+      return null;
+    }
+    const model = buildSolvedSketchModel(this.activeSketchInfo.sketchObj, this.viewer.currentSceneObjects);
+    if (!model) {
+      return null;
+    }
+    // Render ids change with every render, and so may the statement's line:
+    // the typed value can name a parameter, declared above it. What it
+    // measures does not.
+    const constraint = model.constraints.find(c => c.obj.id === pick.objId)
+      ?? (pick.subject !== undefined ? model.constraints.find(c => subjectOf(c) === pick.subject) : undefined);
+    return constraint && SolvedDimensionEditor.isDimensional(constraint) ? constraint : null;
+  }
+
+  /**
+   * "Edit" stands beside the picked dimension for as long as one is
+   * picked. Never beside an armed drawing tool: arming one takes the picking
+   * away and lets the picked dimension go with it
+   * ({@link deactivateDragHandler}).
+   */
+  private syncValuePopup(): void {
+    const constraint = this.pickedDimensionView();
+    this.pickedDimension = constraint && { objId: constraint.obj.id, subject: subjectOf(constraint) };
+    if (constraint && this.activeDrawingTool === null) {
+      this.valuePopup.follow(() => this.pickedLabel());
+    } else {
+      this.valuePopup.release();
+    }
+  }
+
+  /**
+   * The picked dimension's label as it is drawn now; null while the popup
+   * steps aside: its value is being typed, or a drag is moving the label, and
+   * the popup would be under way with it, at the finger. It is back where the
+   * label comes to rest.
+   */
+  private pickedLabel(): BadgeHitTarget | null {
+    if (!this.pickedDimension?.objId || this.solvedDimensionEditor.isVisible || this.dragInProgress()) {
+      return null;
+    }
+    return this.activeHoverSelectHandler?.dimensionLabel(this.pickedDimension.objId) ?? null;
+  }
+
+  /** Geometry, or a dimension label on its way to a new spot, is being dragged. */
+  private dragInProgress(): boolean {
+    return (this.activeSolvedDragHandler?.isResizing ?? false) || (this.activeLabelDragHandler?.isDragging ?? false);
+  }
+
+  /**
+   * The Normal view circle is there while a sketch is being edited and the
+   * view can be off it: with the camera held square to the sketch it would do
+   * nothing ({@link Viewer.sketchViewHeld}).
+   */
+  private syncNormalView(): void {
+    this.normalView.setNeeded(this.activeSketchInfo !== null && !this.viewer.sketchViewHeld);
+  }
+
+  /** The click tool (Trim, Split) that is armed, if one is. */
+  private activeClickOp(): SketchClickOpService<unknown> | undefined {
+    return this.toolbar.activeTool ? this.clickOps[this.toolbar.activeTool] : undefined;
+  }
+
+  /**
+   * Whether an armed click tool holds a finger's press itself, to slide its
+   * cut along an edge and make it at the lift. Neither sketch drag may claim
+   * that press, and the hover handler makes no click of its own from it.
+   */
+  private clickOpHoldsContact(): boolean {
+    return this.activeClickOp()?.holdsContact ?? false;
+  }
+
   private activateDragHandler(): void {
     if (this.activeSolvedDragHandler || !this.activeSketchInfo) {
       return;
@@ -966,32 +1079,23 @@ export class SketchToolbarService {
       this.viewer.sceneContext,
       this.activeSketchInfo.plane,
       snapCtrl,
-      (x, y) => this.activeHoverSelectHandler?.hasBadgeAt(x, y) ?? false,
+      (x, y) => (this.activeHoverSelectHandler?.hasBadgeAt(x, y) ?? false) || this.clickOpHoldsContact(),
       (message) => this.showOpMessage(message),
     );
     this.activeSolvedDragHandler.updateSceneData(this.viewer.currentSceneObjects, this.activeSketchInfo.sketchObj.id!);
-    this.activeSolvedDragHandler.activate();
 
     this.activeHoverSelectHandler = new SketchHoverSelectHandler(
       this.viewer.sceneContext,
       this.activeSketchInfo.plane,
-      // Either drag owns the cursor while it runs: geometry, or a dimension
-      // label on its way to a new spot.
-      () => (this.activeSolvedDragHandler?.isResizing ?? false)
-        || (this.activeLabelDragHandler?.isDragging ?? false),
-      // The copy, mirror and fillet dialogs' picks accumulate like the 3D
-      // dialogs': every click toggles a target in or out and an empty-space
-      // click keeps the list — a multi-pick dialog's set must not vanish
-      // under a stray click (a fillet routinely wants several edges). The
-      // armed two-pick dimension tool accumulates the same way (its second
-      // plain click must not replace the first pick). The remaining
-      // single-value ops keep the classic replace-and-clear rails.
-      () => (this.toolbar.activeTool === 'copy' || this.toolbar.activeTool === 'mirror'
-        || this.toolbar.activeTool === 'fillet'
-        || this.solvedToolbar.isDimensionArmed
-        ? 'toggle' : 'replace'),
+      // Either drag owns the cursor while it runs.
+      () => this.dragInProgress(),
+      (kind) => sketchClickPolicy(this.toolbar.activeTool, this.solvedToolbar.isDimensionArmed, kind),
     );
+    this.activeHoverSelectHandler.contactAnsweredElsewhere = () => this.clickOpHoldsContact();
     this.activeHoverSelectHandler.onSelectionChange = () => {
+      // A pick of geometry (or of nothing) supersedes a picked dimension.
+      this.pickedDimension = null;
+      this.syncValuePopup();
       this.activeOpService()?.refresh();
       this.solvedToolbar.selectionChanged(this.activeHoverSelectHandler);
     };
@@ -1007,13 +1111,22 @@ export class SketchToolbarService {
         gotoSource(pick.sourceLocation, { revealEditor: false });
       }
       this.solvedToolbar.noteConstraintPick(pick);
+      // A picked dimension offers its value for editing without the double
+      // click (to a finger and a pen; see PickedValuePopup).
+      this.pickedDimension = { objId: pick.objId };
+      this.syncValuePopup();
       this.onConstraintPick?.(pick);
     };
     this.activeHoverSelectHandler.onConstraintDoubleClick = (pick) => {
       this.openSolvedDimensionEditor(pick);
     };
     this.activeHoverSelectHandler.updateSceneData(this.viewer.currentSceneObjects, this.activeSketchInfo.sketchObj.id!);
+    // The hover handler first, then the two drags: all three listen for the
+    // press on the canvas in the capture phase, a drag that claims it stops
+    // it there, and the handler must have heard it by then — it finds what a
+    // finger's press is on, and reads the click from that press's release.
     this.activeHoverSelectHandler.activate();
+    this.activeSolvedDragHandler.activate();
 
     // Dimension labels drag to where they read best. The grab is the hover
     // handler's own pick, so a press moves exactly what the hover lit; every
@@ -1130,6 +1243,10 @@ export class SketchToolbarService {
   }
 
   private deactivateDragHandler(): void {
+    if (this.pickedDimension) {
+      this.pickedDimension = null;
+      this.syncValuePopup();
+    }
     if (this.activeHoverSelectHandler) {
       this.activeHoverSelectHandler.deactivate();
       this.activeHoverSelectHandler = null;
@@ -1241,7 +1358,7 @@ export class SketchToolbarService {
     if (!this.opMessageToast) {
       this.opMessageToast = document.createElement('div');
       // Below the constraint mini bar (top-[106px]) so refusals don't cover it.
-      this.opMessageToast.className = 'absolute top-[152px] left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 z-[1003] max-w-[440px] '
+      this.opMessageToast.className = 'fluidcad-scene-message fluidcad-under-constraint-bar absolute left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 z-[1003] max-w-[440px] '
         + 'bg-base-100 border border-base-300 text-base-content rounded-lg px-3 py-2 text-xs leading-snug shadow-md';
       this.container.appendChild(this.opMessageToast);
     }

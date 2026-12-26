@@ -1,12 +1,12 @@
 // POST /apply-feature, the boolean create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import { renderBooleanStatement, type BooleanEditOptions } from '../../../apply-feature-edit/index.ts';
 import { allocateProducerVars, makeProducerMerger } from '../synthesis.ts';
 import { validateBoolean } from '../validate/boolean.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
 
-export async function handleBoolean(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleBoolean(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables } = ctx;
   const request = validateBoolean(req.body);
   if ('error' in request) {

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Command } from 'commander';
-import { DRAWING_PLANES, exportWarnings, flatManifestOutPath, flatOutPaths, manifestWithFiles, parseDrawingOptions } from '../lib/export-drawing.js';
+import { DRAWING_PLANES, exportWarnings, flatManifestOutPath, flatOutPaths, manifestWithFiles, numberedFlatPath, parseDrawingOptions } from '../lib/export-drawing.js';
 import { registerExportCommand } from '../commands/export.js';
 import { STANDARD_PLANES, standardPlaneView } from '../../lib/dist/math/plane.js';
 
@@ -213,6 +213,23 @@ describe('flatManifestOutPath and manifestWithFiles — --manifest', () => {
     // The server's names, written where they say: the text is as the server wrote it.
     const same = [{ part: 'tray', path: '/w/rig-tray-flat.dxf' }, { part: 'plate', path: '/w/rig-plate-flat.dxf' }, { part: 'lid', path: '/w/rig-lid-flat.dxf' }];
     expect(manifestWithFiles(text, same, '/w/rig-flat-manifest.json')).toBe(text);
+  });
+});
+
+describe('parts that share a label or a file name', () => {
+  it('the manifest\'s rows of one label take the files written for it in turn', () => {
+    const text = JSON.stringify({ unit: 'mm', parts: ['Plates', 'Lid', 'Plates'].map((part, at) => ({ part, file: 'kit-plates-flat.svg', origin: [at, 0] })) });
+    const written = [{ part: 'Plates', path: '/out/kit-plates.svg' }, { part: 'Lid', path: '/out/kit-lid.svg' }, { part: 'Plates', path: '/out/kit-plates-2.svg' }];
+    expect(JSON.parse(manifestWithFiles(text, written, '/out/kit-manifest.json')).parts).toEqual([
+      { part: 'Plates', file: 'kit-plates.svg', origin: [0, 0] },
+      { part: 'Lid', file: 'kit-lid.svg', origin: [1, 0] },
+      { part: 'Plates', file: 'kit-plates-2.svg', origin: [2, 0] },
+    ]);
+  });
+
+  it('a path taken gets its number after the part\'s name, where the engine puts it', () => {
+    expect(numberedFlatPath('/w/kit-plates-flat.dxf', 2, '.dxf')).toBe('/w/kit-plates-2-flat.dxf');
+    expect(numberedFlatPath('/out/parts-plates.svg', 3, '.svg')).toBe('/out/parts-plates-3.svg');
   });
 });
 

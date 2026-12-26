@@ -1,6 +1,6 @@
 // POST /apply-feature, the copy create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderCopyAxisExpr,
   renderCopyStatement,
@@ -19,7 +19,7 @@ import { validateCopy, type CopyAxisInput } from '../validate/copy.ts';
 import { AxisInputs } from '../axis-inputs.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
 
-export async function handleCopy(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleCopy(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables } = ctx;
   const request = validateCopy(req.body);
   if ('error' in request) {

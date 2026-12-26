@@ -7,13 +7,14 @@
  * credentials are keyed by it, so a URL with a path, a query or a
  * fragment is refused rather than guessed at.
  */
+import { serverPlatform } from '../platform/index.ts';
 
 export type HubConfigSource = 'flag' | 'env' | 'default';
 
 export type HubConfigOptions = {
   /** `--hub <url>`, when given. */
   hub?: string | null;
-  /** Defaults to `process.env`. */
+  /** Defaults to the environment, which a browser has none of. */
   env?: NodeJS.ProcessEnv;
 };
 
@@ -44,12 +45,11 @@ export class HubConfig {
 
   /** `--hub`, then `FLUIDCAD_HUB_URL`, then the default. Blank values count as unset. */
   static resolve(options: HubConfigOptions = {}): HubConfig {
-    const env = options.env ?? process.env;
     const flag = options.hub?.trim();
     if (flag) {
       return new HubConfig(HubConfig.originOf(flag, '--hub'), 'flag');
     }
-    const fromEnv = env[HubConfig.ENV_URL]?.trim();
+    const fromEnv = (options.env ? options.env[HubConfig.ENV_URL] : serverPlatform.env(HubConfig.ENV_URL))?.trim();
     if (fromEnv) {
       return new HubConfig(HubConfig.originOf(fromEnv, HubConfig.ENV_URL), 'env');
     }

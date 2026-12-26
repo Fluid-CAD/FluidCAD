@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import express from 'express';
+import express from './fixtures/express.ts';
 import { loadPreferences, preferredNewProjectUnit, resetPreferences, savePreferences, updateAgentPreferences, type Preferences } from '../src/preferences.ts';
 import { createPreferencesRouter } from '../src/routes/preferences.ts';
 import { AgentCredentials } from '../src/agent-credentials.ts';
@@ -44,7 +44,7 @@ const onLinux = process.platform === 'linux';
 async function withServer<T>(run: (base: string) => Promise<T>, onSaved?: (prefs: Preferences) => void): Promise<T> {
   const app = express();
   app.use(express.json());
-  app.use('/api', createPreferencesRouter(onSaved));
+  app.use('/api', createPreferencesRouter(onSaved ?? (() => {}), { agentCredentials: new AgentCredentials() }));
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as { port: number };
@@ -98,6 +98,8 @@ describe.runIf(onLinux)('preferences — the Settings dialog keys', () => {
     expect(prefs.timelineSketchChildren).toBe('all');
     expect(prefs.timelineShowConstraints).toBe(true);
     expect(prefs.timelineShowRegions).toBe(false);
+    expect(prefs.uiDensity).toBe('auto');
+    expect(prefs.penMode).toBe('auto');
   });
 
   it('merges one key per POST, clamps the numbers and refuses a font family that is not a plain name', async () => {
@@ -127,6 +129,16 @@ describe.runIf(onLinux)('preferences — the Settings dialog keys', () => {
       expect(prefs.timelineSketchChildren).toBe('editable');
       expect(prefs.timelineShowConstraints).toBe(false);
       expect(prefs.timelineShowRegions).toBe(true);
+      prefs = await post(`${base}/preferences`, { uiDensity: 'comfortable' });
+      expect(prefs.uiDensity).toBe('comfortable');
+      prefs = await post(`${base}/preferences`, { uiDensity: 'huge' });
+      expect(prefs.uiDensity).toBe('comfortable');
+      prefs = await post(`${base}/preferences`, { penMode: 'off' });
+      expect(prefs.penMode).toBe('off');
+      prefs = await post(`${base}/preferences`, { penMode: true });
+      expect(prefs.penMode).toBe('off');
+      prefs = await post(`${base}/preferences`, { penMode: 'on' });
+      expect(prefs.penMode).toBe('on');
       // Every earlier key survived the later merges.
       expect(prefs.editorFontSize).toBe(40);
       expect(prefs.snapRadiusPx).toBe(2);

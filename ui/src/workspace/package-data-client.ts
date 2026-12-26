@@ -1,3 +1,4 @@
+import { engineFetch } from '../engine-transport/engine-transport';
 import type { FrameFileScope } from './frame-bridge';
 import type { FramedWorkspaceFileEntry, FramedWorkspacePackageData } from './framed-workspace';
 
@@ -27,7 +28,7 @@ export type PackageDataChange = { package: string; scope: FrameFileScope; paths:
 export class PackageDataClient {
   static readonly BASE = 'api/package-data';
 
-  constructor(private readonly fetcher: typeof fetch = (input, init) => fetch(input, init)) {}
+  constructor(private readonly fetcher: typeof engineFetch = engineFetch) {}
 
   /** What is directly in `dir` of the package's folder (the folder itself for ''), sorted; a folder not there yet lists empty. */
   async list(packageName: string, scope: FrameFileScope, dir: string): Promise<FramedWorkspaceFileEntry[]> {

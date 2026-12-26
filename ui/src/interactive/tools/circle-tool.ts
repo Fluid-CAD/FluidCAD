@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
-import { SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint } from '../sketch-tool';
+import {
+  SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint, ToolClick, ToolModifier, ToolPointer,
+} from '../sketch-tool';
 import { SceneContext } from '../../scene/scene-context';
 import { PlaneData, SceneObjectRender } from '../../types';
 import { SnapController } from '../../snapping/snap-controller';
@@ -39,12 +41,7 @@ export class CircleTool extends SketchTool {
   private lastClientX = 0;
   private lastClientY = 0;
 
-  private boundMouseDown: (e: MouseEvent) => void;
-  private boundMouseUp: (e: MouseEvent) => void;
-  private boundMouseMove: (e: MouseEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
-  private downX = 0;
-  private downY = 0;
 
   constructor(
     ctx: SceneContext,
@@ -56,9 +53,6 @@ export class CircleTool extends SketchTool {
   ) {
     super(ctx, plane, snapController, insertGeometry, container, fetchVariables);
     this.expressionInput = new ExpressionInput(container);
-    this.boundMouseDown = this.handleMouseDown.bind(this);
-    this.boundMouseUp = this.handleMouseUp.bind(this);
-    this.boundMouseMove = this.handleMouseMove.bind(this);
     this.boundKeyDown = this.handleKeyDown.bind(this);
   }
 
@@ -68,16 +62,10 @@ export class CircleTool extends SketchTool {
 
   protected onActivate(): void {
     this.addPreviewToScene();
-    this.canvas.addEventListener('mousedown', this.boundMouseDown);
-    this.canvas.addEventListener('mouseup', this.boundMouseUp);
-    this.canvas.addEventListener('mousemove', this.boundMouseMove);
     window.addEventListener('keydown', this.boundKeyDown);
   }
 
   protected onDeactivate(): void {
-    this.canvas.removeEventListener('mousedown', this.boundMouseDown);
-    this.canvas.removeEventListener('mouseup', this.boundMouseUp);
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
     window.removeEventListener('keydown', this.boundKeyDown);
     this.centerPoint = null;
     this.centerPick = null;
@@ -102,18 +90,7 @@ export class CircleTool extends SketchTool {
     this.refreshVariables();
   }
 
-  private handleMouseDown(e: MouseEvent): void {
-    this.downX = e.clientX;
-    this.downY = e.clientY;
-  }
-
-  private handleMouseUp(e: MouseEvent): void {
-    const dx = e.clientX - this.downX;
-    const dy = e.clientY - this.downY;
-    if (dx * dx + dy * dy > 64) {
-      return;
-    }
-
+  protected override onPointerClick(e: ToolClick): void {
     const raw = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (!raw) {
       return;
@@ -131,9 +108,11 @@ export class CircleTool extends SketchTool {
     }
 
     const point = roundPoint(result.point2d);
-    if (this.expressionInput.isVisible) {
-      this.expressionInput.commitCurrentValue();
-    } else {
+    const readout = this.commitReadoutOnClick(this.expressionInput);
+    if (readout === 'kept') {
+      return;
+    }
+    if (readout === 'none') {
       const diameter = Math.round(dist2D(this.centerPoint, point) * 2 * 100) / 100;
       if (diameter <= 0) {
         return;
@@ -142,6 +121,24 @@ export class CircleTool extends SketchTool {
     }
     this.expressionInput.hide();
     this.consumeCenter(null);
+  }
+
+  /** A finger that presses and slides draws the circle from its centre out to the lift. */
+  protected override dragStartsShape(): boolean {
+    return this.centerPoint === null;
+  }
+
+  protected override cancelShape(): void {
+    this.expressionInput.hide();
+    this.consumeCenter(null);
+  }
+
+  protected override sizeReadout(): ExpressionInput {
+    return this.expressionInput;
+  }
+
+  protected override latchableModifiers(): readonly ToolModifier[] {
+    return ['ctrl'];
   }
 
   private consumeCenter(center: PickedPoint | null): void {
@@ -156,7 +153,7 @@ export class CircleTool extends SketchTool {
     this.rebuildPreview();
   }
 
-  private handleMouseMove(e: MouseEvent): void {
+  protected override onPointerHover(e: ToolPointer): void {
     this.lastClientX = e.clientX;
     this.lastClientY = e.clientY;
 

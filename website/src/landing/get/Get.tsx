@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import Link from '@docusaurus/Link'
 import {
   IconBrandApple,
-  IconBrandWindows
+  IconBrandWindows,
+  IconWorld
 } from '@tabler/icons-react'
 import { usePluginData } from '@docusaurus/useGlobalData'
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext'
 import type { DesktopRelease } from '../../../plugins/desktop-release'
+import { ONLINE_VERSION_URL } from '../../lib/online-version'
 import { Section } from '../Section'
 import styles from './Get.module.css'
 
@@ -135,6 +137,19 @@ export default function Get() {
           )}
         </div>
 
+        <div className={styles.online}>
+          <IconWorld size={36} stroke={1.5} aria-hidden="true" />
+          <div className={styles.onlineText}>
+            <h3 className={styles.onlineTitle}>Use it in your browser</h3>
+            <p className={styles.onlineDetail}>
+              Nothing to install. Your projects stay on your computer.
+            </p>
+          </div>
+          <Link className={styles.secondary} href={ONLINE_VERSION_URL}>
+            Open FluidCAD online
+          </Link>
+        </div>
+
         <div className={styles.below}>
           <h3 className={styles.otherTitle}>Other installation options</h3>
           <div className={styles.package}>
@@ -161,10 +176,6 @@ export default function Get() {
                 Browse the source
               </Link>
             </div>
-            <p className={styles.ahead}>
-              A browser version that needs no install is in progress. Today the engine already runs
-              client-side in the viewer above.
-            </p>
           </div>
         </div>
       </div>

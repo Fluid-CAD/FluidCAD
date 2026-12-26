@@ -1,4 +1,4 @@
-import { Router, type Response } from 'express';
+import { Router, type RouteResponse } from '../http/router.ts';
 import { HtmlDocuments } from '../html-view/html-document.ts';
 import { HtmlViewError } from '../html-view/html-views.ts';
 import { PrintDocuments, PrintViews } from '../html-view/print-views.ts';
@@ -25,11 +25,11 @@ export type PrintViewRouterDeps = {
  * the server put on its own script. A refusal runs no script at all.
  */
 export function createPrintViewRouter(deps: PrintViewRouterDeps): Router {
-  const router = Router();
+  const router = new Router();
   const { views } = deps;
 
   /** The isolation headers of an answer: the policy with `nonce`, or none for an answer that is no document. */
-  const isolate = (res: Response, nonce: string | null) => {
+  const isolate = (res: RouteResponse, nonce: string | null) => {
     for (const [name, value] of Object.entries(HtmlDocuments.printHeaders(nonce))) {
       res.setHeader(name, value);
     }

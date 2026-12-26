@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
-import { SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint } from '../sketch-tool';
+import {
+  SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint, ToolClick, ToolModifier, ToolPointer,
+} from '../sketch-tool';
 import { SceneContext } from '../../scene/scene-context';
 import { PlaneData, SceneObjectRender } from '../../types';
 import { SnapController } from '../../snapping/snap-controller';
@@ -56,13 +58,8 @@ export class LineTool extends SketchTool {
   private sceneObjects: SceneObjectRender[] = [];
   private sketchId = '';
 
-  private boundMouseDown: (e: MouseEvent) => void;
-  private boundMouseUp: (e: MouseEvent) => void;
-  private boundMouseMove: (e: MouseEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
   private boundKeyUp: (e: KeyboardEvent) => void;
-  private downX = 0;
-  private downY = 0;
 
   constructor(
     ctx: SceneContext,
@@ -74,9 +71,6 @@ export class LineTool extends SketchTool {
   ) {
     super(ctx, plane, snapController, insertGeometry, container, fetchVariables);
     this.expressionInput = new ExpressionInput(container);
-    this.boundMouseDown = this.handleMouseDown.bind(this);
-    this.boundMouseUp = this.handleMouseUp.bind(this);
-    this.boundMouseMove = this.handleMouseMove.bind(this);
     this.boundKeyDown = this.handleKeyDown.bind(this);
     this.boundKeyUp = this.handleKeyUp.bind(this);
   }
@@ -87,17 +81,11 @@ export class LineTool extends SketchTool {
 
   protected onActivate(): void {
     this.addPreviewToScene();
-    this.canvas.addEventListener('mousedown', this.boundMouseDown);
-    this.canvas.addEventListener('mouseup', this.boundMouseUp);
-    this.canvas.addEventListener('mousemove', this.boundMouseMove);
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
   }
 
   protected onDeactivate(): void {
-    this.canvas.removeEventListener('mousedown', this.boundMouseDown);
-    this.canvas.removeEventListener('mouseup', this.boundMouseUp);
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
     window.removeEventListener('keydown', this.boundKeyDown);
     window.removeEventListener('keyup', this.boundKeyUp);
     this.startPoint = null;
@@ -116,19 +104,12 @@ export class LineTool extends SketchTool {
     this.refreshVariables();
   }
 
-  private handleMouseDown(e: MouseEvent): void {
-    this.downX = e.clientX;
-    this.downY = e.clientY;
+  protected override onPointerPress(e: ToolPointer): void {
     this.syncModifiers(e);
   }
 
-  private handleMouseUp(e: MouseEvent): void {
+  protected override onPointerClick(e: ToolClick): void {
     this.syncModifiers(e);
-    const dx = e.clientX - this.downX;
-    const dy = e.clientY - this.downY;
-    if (dx * dx + dy * dy > 64) {
-      return;
-    }
 
     const raw = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (!raw) {
@@ -148,15 +129,44 @@ export class LineTool extends SketchTool {
     this.lastSnapRef = result.ref ?? null;
     this.lastSnapPoint = result.ref ? result.point2d : null;
 
-    if (this.expressionInput.isVisible) {
-      this.expressionInput.commitCurrentValue();
-    } else {
+    const readout = this.commitReadoutOnClick(this.expressionInput);
+    if (readout === 'kept') {
+      return;
+    }
+    if (readout === 'none') {
       this.commitLine(this.startPick!, point);
     }
     this.expressionInput.hide();
     this.startPoint = null;
     this.startPick = null;
     this.rebuildPreview();
+  }
+
+  /** A finger that presses and slides draws the line from the press to the lift. */
+  protected override dragStartsShape(): boolean {
+    return this.startPoint === null;
+  }
+
+  protected override cancelShape(): void {
+    this.startPoint = null;
+    this.startPick = null;
+    this.startSnapRef = null;
+    this.expressionInput.hide();
+    this.rebuildPreview();
+  }
+
+  protected override sizeReadout(): ExpressionInput {
+    return this.expressionInput;
+  }
+
+  protected override latchableModifiers(): readonly ToolModifier[] {
+    return ['ctrl'];
+  }
+
+  protected override onModifierLatch(): void {
+    this.ctrlHeld = this.ctrlOn();
+    this.rebuildPreview();
+    this.updateDimensionInput();
   }
 
   /** The start is the point that lands in the source. The end is covered by
@@ -180,7 +190,7 @@ export class LineTool extends SketchTool {
     this.rebuildPreview();
   }
 
-  private handleMouseMove(e: MouseEvent): void {
+  protected override onPointerHover(e: ToolPointer): void {
     this.lastClientX = e.clientX;
     this.lastClientY = e.clientY;
     this.syncModifiers(e);
@@ -202,8 +212,8 @@ export class LineTool extends SketchTool {
     this.updateDimensionInput();
   }
 
-  private syncModifiers(e: MouseEvent | KeyboardEvent): void {
-    this.ctrlHeld = e.ctrlKey || e.metaKey;
+  private syncModifiers(e: { ctrlKey: boolean; metaKey: boolean }): void {
+    this.ctrlHeld = this.ctrlOn(e);
   }
 
   private handleKeyDown(e: KeyboardEvent): void {

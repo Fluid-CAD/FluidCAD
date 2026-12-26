@@ -3,6 +3,12 @@ declare module '*.svg?raw' {
   export default content;
 }
 
+/** Any other file as the text it is. */
+declare module '*?raw' {
+  const content: string;
+  export default content;
+}
+
 /** Vite compiles a `?worker` import into a Worker constructor. */
 declare module '*?worker' {
   const workerConstructor: new (options?: { name?: string }) => Worker;

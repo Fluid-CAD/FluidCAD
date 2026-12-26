@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import ts from 'typescript';
 import { createPackagesRouter } from '../../src/routes/packages.ts';
-import { PackageTypeLibs, PackageTypeShims } from '../../src/packages/package-editor-types.ts';
+import { PackageTypeShims } from '../../src/packages/package-editor-types.ts';
+import { PackageTypeLibs } from '../../src/packages/package-type-libs.ts';
 import { PackageTypeLinks } from '../../src/packages/package-type-links.ts';
 import { PackageRoots } from '../../src/packages/package-roots.ts';
 import { ProjectJsconfig } from '../../src/project-jsconfig.ts';

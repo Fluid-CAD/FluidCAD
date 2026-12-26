@@ -42,6 +42,15 @@ export type LoadModuleOptions = {
 
 export interface SceneHost {
   init(projectPath: string): Promise<void>;
+  /**
+   * Evaluate a module and build its exports. The host lets the event loop
+   * go round once before it evaluates anything (`next-turn.ts`): what
+   * reached the server meanwhile is read first, so a render that a later
+   * one has replaced is known to be old before it is sent. Evaluating, and
+   * the kernel, hold the loop from there on. One whose loading waits for the
+   * disk or the network does so anyway; one that has every module in memory
+   * must see to it, or each of a burst of renders is built and sent.
+   */
   loadModule(filePath: string, options?: LoadModuleOptions): Promise<Record<string, any>>;
   setBuffer(id: string, code: string): void;
   getBuffer(fileName: string): string | null;
@@ -66,12 +75,12 @@ export interface SceneHost {
    */
   getModuleImporters?(filePath: string): string[];
   /**
-   * The kernel entry file the host itself hands to the project's
-   * `import 'fluidcad'` (see `EngineImportResolver`), or null when the
-   * project's own resolution stands. `lib-identity.ts` compares it with
-   * the copy the server imports.
+   * Throw when the project's `import 'fluidcad'` loads another copy of the
+   * library than the server's own. Asked once, when `init.js` has loaded.
+   * Optional: a host that links the server's own library into every module
+   * has no second copy to find.
    */
-  steeredEngineEntry?(): string | null;
+  checkEngine?(): void;
   /**
    * The installed packages (`@scope/name` imports) the current render
    * loaded, each with the pin it was checked against — what tells a

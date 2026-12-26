@@ -1,5 +1,7 @@
 import { MENU_CLASS, MENU_HEADER_CLASS, MENU_ROW_CLASS } from '../../ui/menu-styles';
 import { escapeHtml } from '../../ui/expression-core';
+import { lastPointerKind, pointerKindOf } from '../../input/pointer-kind';
+import { placeTouchMenu, sizeMenuRows, type MenuOpener } from '../../ui/touch-menu';
 
 export type ConnectorPickMenuItem = {
   label: string;
@@ -14,6 +16,10 @@ export type ConnectorPickMenuItem = {
  * a part carrying several joints. Hovering a row highlights that gizmo;
  * clicking one picks it. Escape, a click elsewhere, or a wheel gesture
  * dismiss it.
+ *
+ * Under a finger or a pen the rows are 44 px tall, the menu opens clear of
+ * the tap instead of 6 px from it, and a row highlights its gizmo while it
+ * is pressed.
  */
 export class ConnectorPickMenu {
   private el: HTMLDivElement | null = null;
@@ -37,6 +43,9 @@ export class ConnectorPickMenu {
     el.className = MENU_CLASS;
     el.setAttribute('role', 'menu');
     el.dataset.role = 'connector-pick-menu';
+    // The click that asks "which one?" is the pointer last heard from.
+    const opener: MenuOpener = { kind: lastPointerKind(), contact: { clientX, clientY } };
+    sizeMenuRows(el, opener.kind);
     el.innerHTML = `<div class="${MENU_HEADER_CLASS}">${escapeHtml(title)}</div>`
       + items.map((item, i) =>
         `<button type="button" role="menuitem" class="${MENU_ROW_CLASS}" data-index="${i}">${escapeHtml(item.label)}</button>`,
@@ -50,6 +59,20 @@ export class ConnectorPickMenu {
       const item = items[Number(button.dataset.index)];
       button.addEventListener('mouseenter', () => item.onHover());
       button.addEventListener('mouseleave', () => onLeave());
+      // No hover under a finger: the press is what shows which gizmo the
+      // row stands for, until the pointer lifts or slides off the row.
+      button.addEventListener('pointerdown', (event) => {
+        if (pointerKindOf(event) !== 'mouse') {
+          item.onHover();
+        }
+      });
+      const endPressHighlight = (event: PointerEvent) => {
+        if (pointerKindOf(event) !== 'mouse') {
+          onLeave();
+        }
+      };
+      button.addEventListener('pointerleave', endPressHighlight);
+      button.addEventListener('pointercancel', endPressHighlight);
       button.addEventListener('click', (event) => {
         event.stopPropagation();
         this.close();
@@ -64,6 +87,8 @@ export class ConnectorPickMenu {
     if (menuRect.bottom > rect.bottom) {
       el.style.top = `${Math.max(0, Math.round(clientY - rect.top - menuRect.height - 6))}px`;
     }
+    // A mouse's menu stays there. A finger's or a pen's goes clear of the tap.
+    placeTouchMenu(el, opener);
     const onPointerDown = (event: PointerEvent) => {
       if (!el.contains(event.target as Node)) {
         onLeave();

@@ -1,4 +1,4 @@
-import { ExpressionInput } from '../../ui/expression-input';
+import { ExpressionInput, type ValueEntryIntent } from '../../ui/expression-input';
 import { resolveExpressionValue, VariableInfo } from '../../ui/expression-core';
 import type { LengthUnit } from '../../units/units';
 
@@ -41,6 +41,13 @@ export class GizmoValueInput {
     clientY: number;
     variables: VariableInfo[];
     initial: number;
+    /**
+     * `'edit'` when the pill opens because its value was asked for (a tapped
+     * handle, a tapped dimension), not to read out a drag: only then does it
+     * take the focus under a finger or a pen, and open the numpad. A mouse's
+     * always takes it.
+     */
+    intent?: ValueEntryIntent;
     onValue: (value: number) => void;
   }): void {
     this.variables = opts.variables;
@@ -54,6 +61,7 @@ export class GizmoValueInput {
       value: GizmoValueInput.format(opts.initial),
       clientX: opts.clientX,
       clientY: opts.clientY,
+      intent: opts.intent,
       variables: opts.variables,
       arithmeticOnly: true,
       onCommit: (result) => {
@@ -90,6 +98,8 @@ export class GizmoValueInput {
       value: GizmoValueInput.format(opts.initial),
       clientX: opts.clientX,
       clientY: opts.clientY,
+      // The axis was clicked to type its value: an edit, whatever the pointer.
+      intent: 'edit',
       variables: opts.variables,
       onCommit: (result) => {
         opts.onCommit({
@@ -124,6 +134,15 @@ export class GizmoValueInput {
 
   containsElement(el: EventTarget | null): boolean {
     return this.input.containsElement(el);
+  }
+
+  /**
+   * Whether the press `e` outside the pill must leave it open: it holds a
+   * value typed with a finger or a pen (see ExpressionInput). Always false
+   * for a mouse.
+   */
+  keepsTypedValueOn(e: Event | null | undefined): boolean {
+    return this.input.keepsTypedValueOn(e);
   }
 
   private static format(value: number): string {

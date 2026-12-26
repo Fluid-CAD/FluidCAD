@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import { Bytes } from '../bytes.ts';
+import { Router } from '../http/router.ts';
 import { ScreenshotRequests, type ScreenshotSceneIds, type ScreenshotSelectionResolver } from './screenshot-overlays.ts';
 import type { SectionSceneObjectLookup } from './screenshot-section.ts';
 import type { ScreenshotView } from '../ws-protocol.ts';
@@ -20,13 +21,13 @@ import { ConfigurationSwitchError } from './screenshot-configuration.ts';
  * without the hook the option is refused.
  */
 export function createScreenshotRouter(
-  requestScreenshot: (options: Record<string, unknown>) => Promise<Buffer>,
+  requestScreenshot: (options: Record<string, unknown>) => Promise<Uint8Array>,
   resolveSelection?: ScreenshotSelectionResolver,
   sceneIds?: ScreenshotSceneIds,
   sceneObject?: SectionSceneObjectLookup,
-  withConfiguration?: (name: string, capture: () => Promise<Buffer>) => Promise<Buffer>,
+  withConfiguration?: (name: string, capture: () => Promise<Uint8Array>) => Promise<Uint8Array>,
 ): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/screenshot', async (req, res) => {
     const {
@@ -191,7 +192,7 @@ export function createScreenshotRouter(
         : await requestScreenshot(options);
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Content-Disposition', 'inline; filename="screenshot.png"');
-      res.send(png);
+      res.send(Bytes.giveAway(png));
     } catch (err: any) {
       if (err instanceof ConfigurationSwitchError) {
         res.status(err.status).json({ error: err.message, ...(err.names.length > 0 ? { names: err.names } : {}) });

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import fs from 'fs';
 import os from 'os';
@@ -44,7 +44,7 @@ beforeEach(async () => {
 
   const app = express();
   app.use(express.json());
-  app.use('/api', createPreferencesRouter());
+  app.use('/api', createPreferencesRouter(() => {}, { agentCredentials: null }));
   server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;

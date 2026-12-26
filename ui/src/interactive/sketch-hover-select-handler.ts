@@ -34,7 +34,15 @@ import {
 import type {
   AnchorOwner, SketchDatumName, SolvedDatumHit, SolvedEntityKind, SolvedEntityView,
 } from '../sketch-solver-client';
-import { viewerSettings } from '../scene/viewer-settings';
+import { pickRadiusPxFor } from '../scene/viewer-settings';
+import {
+  doubleTapMs, doubleTapSlopPx, exceedsTapSlop, pointerKindOf, scaledPickRadiusPx, tapTogglesSelection,
+  type PointerKind,
+} from '../input/pointer-kind';
+import { kindLandsBlind } from '../input/blind-pointer';
+import { DragSession, isSecondaryTouch } from '../input/drag-session';
+import { ClaimedPress } from './drag-move-handler/claimed-press';
+import type { ToolId } from './sketch-tool';
 
 /**
  * What a click tool shows on the hovered edge: the point where a cut would
@@ -46,13 +54,55 @@ export type HoverPreview =
   | { kind: 'point'; at: [number, number]; snapped: boolean }
   | { kind: 'segment'; points: [number, number][] };
 
-/** Entity hover radius, screen px — the `pickRadiusPx` preference, read live. */
-const highlightThresholdPx = (): number => viewerSettings.current.pickRadiusPx;
+/** Entity hover radius, screen px — the `pickRadiusPx` preference, read live
+ * and widened for the pointer in use (a pen, a finger). */
+const highlightThresholdPx = (): number => pickRadiusPxFor();
 /** Grab radius for solved entity vertices. Deliberately equal to the edge
  * threshold: a click that can see both must prefer the vertex, or a
  * near-endpoint pick silently records the edge instead (a line's endpoint
  * is ON the line, so the edge is always in range there too). */
-const vertexPickPx = (): number => viewerSettings.current.pickRadiusPx;
+const vertexPickPx = (): number => pickRadiusPxFor();
+
+/**
+ * What a plain click does to the selection:
+ *  - `replace` — classic sketch editing: the pick replaces the selection, a
+ *    click on empty space clears it (Ctrl/Cmd toggles);
+ *  - `toggle` — the 3D create dialogs' pick contract: every click toggles
+ *    membership and a click on empty space keeps the picks, for dialogs
+ *    whose pick list is the dialog's own state (the 2D copy);
+ *  - `toggle-or-clear` — a finger's or a pen's tap, which has no Ctrl to
+ *    hold: every pick toggles membership, and the tap on empty space is what
+ *    clears.
+ */
+export type SketchClickPolicy = 'replace' | 'toggle' | 'toggle-or-clear';
+
+/**
+ * What a plain click on the sketch does to the selection, by what is armed
+ * and by who clicked.
+ *
+ * The copy, mirror and fillet dialogs' picks accumulate like the 3D
+ * dialogs': every click toggles a target in or out and an empty-space
+ * click keeps the list — a multi-pick dialog's set must not vanish
+ * under a stray click (a fillet routinely wants several edges). The
+ * armed two-pick dimension tool accumulates the same way (its second
+ * plain click must not replace the first pick). The remaining
+ * single-value ops keep the classic replace-and-clear rails, whoever clicks.
+ *
+ * With nothing armed the selection feeds the constraint bar, and ten of its
+ * constraints want two picks or more. A mouse adds the second with Ctrl/Cmd;
+ * a finger and a pen have no key to hold, so their taps toggle, and their
+ * tap on empty space clears.
+ */
+export function sketchClickPolicy(
+  activeTool: ToolId | null,
+  dimensionArmed: boolean,
+  kind: PointerKind,
+): SketchClickPolicy {
+  if (activeTool === 'copy' || activeTool === 'mirror' || activeTool === 'fillet' || dimensionArmed) {
+    return 'toggle';
+  }
+  return activeTool === null && tapTogglesSelection(kind) ? 'toggle-or-clear' : 'replace';
+}
 
 /** An ordered pick the solved constraint toolbar consumes: a whole entity
  * (edge click) or one of its named points (vertex click). */
@@ -115,8 +165,34 @@ const SNAP_MARKER_PX_RADIUS = 11;
 const SNAP_MARKER_RING_INNER = 0.8;
 /** The segment preview's line width (px) — heavier than the edge it sits on. */
 const SEGMENT_PREVIEW_WIDTH = 3;
-/** Extra slack around a constraint badge's box before a hover counts. */
+/** Extra slack around a constraint badge's box before a hover counts, for a
+ * mouse; a pen and a finger get it widened like every other pick radius. */
 const BADGE_HIT_SLACK_PX = 3;
+
+/**
+ * Whether a pointer of `kind` shows what it would pick only by touching: a
+ * finger, and a pen that has never been seen above the glass. A mouse and a
+ * pen that hovers have lit their target on the way to it.
+ */
+const picksByContact = kindLandsBlind;
+
+/** A click as the selection reads it: where, and whether Ctrl/Cmd makes it additive. */
+type SketchClick = { clientX: number; clientY: number; ctrlKey: boolean; metaKey: boolean };
+
+/** A finger (or a pen that does not hover) on the canvas, from its press to its lift. */
+type Contact = {
+  pointerId: number;
+  kind: PointerKind;
+  /** Where it landed, client px. */
+  x: number;
+  y: number;
+  /** It left its tap slop at some point: its lift is no tap. */
+  moved: boolean;
+  /** Someone else answers this contact's lift (see `contactAnsweredElsewhere`). */
+  answeredElsewhere: boolean;
+  /** Stops listening for the release that ends it. */
+  unwatch: () => void;
+};
 
 export class SketchHoverSelectHandler {
   /** Fired after any click mutates the selected set (operations read it). */
@@ -128,6 +204,9 @@ export class SketchHoverSelectHandler {
   onConstraintPick?: (pick: {
     objId?: string;
     sourceLocation?: SourceLocation;
+    /** Where the click landed, client px. */
+    clientX: number;
+    clientY: number;
   }) => void;
 
   /** Fired when a badge/dimension glyph is double-clicked — the dimensional
@@ -170,6 +249,8 @@ export class SketchHoverSelectHandler {
   private selectedDatums = new Map<SketchDatumName, { overlay: Group | null }>();
   /** Solved-sketch constraint glyph pick targets (from the SketchMesh). */
   private badgeTargets: BadgeHitTarget[] = [];
+  /** The SketchMesh they are from; null for a sketch that has none. */
+  private badgeOwner: Object3D | null = null;
   /** entityId → the entity statement's edge shapeIds (badge hover tint). */
   private entityShapeIds = new Map<number, string[]>();
   /** Sketch-space click point per selected edge pick (see SolvedPick.at). */
@@ -193,27 +274,47 @@ export class SketchHoverSelectHandler {
    * read model is the one mutated in place during live drags). */
   private sketchId = '';
   private isExternalResizing: () => boolean;
-  private clickPolicy?: () => 'replace' | 'toggle';
+  private clickPolicy?: (kind: PointerKind) => SketchClickPolicy;
 
-  private boundMouseMove: (e: MouseEvent) => void;
-  private boundMouseDown: (e: MouseEvent) => void;
-  private boundMouseUp: (e: MouseEvent) => void;
+  /**
+   * Whether the lift of a finger now on the canvas is answered by someone
+   * else, asked at its press: an armed click tool (Trim, Split) holds a
+   * finger's press itself and cuts where it lifts. The handler then shows
+   * the hover under that finger for as long as it is down — the tool reads
+   * its pick and draws its preview from it — and makes no selection click
+   * of its own when it lifts, or the cut would be made twice.
+   */
+  contactAnsweredElsewhere?: () => boolean;
+
+  private boundPointerMove: (e: PointerEvent) => void;
+  private boundPointerDown: (e: PointerEvent) => void;
+  private boundPointerUp: (e: PointerEvent) => void;
+  private boundPointerCancel: (e: PointerEvent) => void;
   private boundDoubleClick: (e: MouseEvent) => void;
+  /**
+   * Where the last press landed, any pointer, any button. Never cleared: a
+   * mouse's release is measured against the last press the canvas saw, as
+   * its `mouseup` was against the last `mousedown`.
+   */
   private downX = 0;
   private downY = 0;
+  private downAt = 0;
+  /** The finger on the canvas whose press set the hover, until it lifts. */
+  private contact: Contact | null = null;
+  /** The last tap of a finger or a pen, for the second one to make a double tap with. */
+  private lastTap: { x: number; y: number; at: number; kind: PointerKind } | null = null;
+  /** The clock taps are timed by, ms. */
+  private now: () => number = () => performance.now();
 
   constructor(
     ctx: SceneContext,
     plane: PlaneData,
     isExternalResizing: () => boolean,
     /**
-     * Per-click selection policy. `replace` is classic sketch editing: a
-     * plain click replaces the selection, an empty-space click clears it
-     * (Ctrl/Cmd toggles). `toggle` is the 3D create dialogs' pick contract —
-     * every click toggles membership and empty-space clicks keep the picks —
-     * for dialogs whose pick list is the dialog's own state (the 2D copy).
+     * Per-click selection policy — see {@link SketchClickPolicy} — asked with
+     * the kind of pointer that clicked. `replace` when omitted.
      */
-    clickPolicy?: () => 'replace' | 'toggle',
+    clickPolicy?: (kind: PointerKind) => SketchClickPolicy,
   ) {
     this.ctx = ctx;
     this.plane = plane;
@@ -221,24 +322,54 @@ export class SketchHoverSelectHandler {
     this.isExternalResizing = isExternalResizing;
     this.clickPolicy = clickPolicy;
 
-    this.boundMouseMove = this.handleMouseMove.bind(this);
-    this.boundMouseDown = this.handleMouseDown.bind(this);
-    this.boundMouseUp = this.handleMouseUp.bind(this);
+    this.boundPointerMove = this.handlePointerMove.bind(this);
+    this.boundPointerDown = this.handlePointerDown.bind(this);
+    this.boundPointerUp = this.handlePointerUp.bind(this);
+    this.boundPointerCancel = this.handlePointerCancel.bind(this);
     this.boundDoubleClick = this.handleDoubleClick.bind(this);
   }
 
+  /**
+   * Picking is read from pointer events, for a mouse, a pen and a finger
+   * alike. It used to be read from the mouse events a browser derives from
+   * them, and a pick was whatever the last `mousemove` had hovered: a finger
+   * has no move before its tap, so its pick rested on the one `mousemove`
+   * the browser sends inside a clean tap, and a slow or sliding tap picked
+   * nothing.
+   *
+   * - A pointer that hovers (a mouse, a pen above the glass) lights what it
+   *   is over, and its click takes what is lit: nothing changed for it.
+   * - A finger, and a pen that does not hover, are hit-tested where they
+   *   PRESS: what the lift would pick lights up under the finger, and the
+   *   lift takes it.
+   * - A mouse's double click is the browser's `dblclick`; a finger's and a
+   *   pen's double tap is recognised from its two taps (an iPad sends no
+   *   `dblclick` for a pen).
+   *
+   * Must be called BEFORE the sketch drags are activated: they claim a press
+   * on geometry or on a label in the capture phase and stop it there, and
+   * this listener has to have heard the press first. The release is read on
+   * the canvas, in the bubble phase: the canvas holds the pointer's capture
+   * when a drag claimed the press, and a finger's implicitly. A listener on
+   * the window that stops a release (a dimension being dropped by that very
+   * click) therefore keeps it from the selection, as it kept the `mouseup`.
+   */
   activate(): void {
-    this.canvas.addEventListener('mousemove', this.boundMouseMove);
-    this.canvas.addEventListener('mousedown', this.boundMouseDown);
-    this.canvas.addEventListener('mouseup', this.boundMouseUp);
+    this.canvas.addEventListener('pointerdown', this.boundPointerDown, { capture: true });
+    this.canvas.addEventListener('pointermove', this.boundPointerMove);
+    this.canvas.addEventListener('pointerup', this.boundPointerUp);
+    this.canvas.addEventListener('pointercancel', this.boundPointerCancel);
     this.canvas.addEventListener('dblclick', this.boundDoubleClick);
   }
 
   deactivate(): void {
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
-    this.canvas.removeEventListener('mousedown', this.boundMouseDown);
-    this.canvas.removeEventListener('mouseup', this.boundMouseUp);
+    this.canvas.removeEventListener('pointerdown', this.boundPointerDown, { capture: true });
+    this.canvas.removeEventListener('pointermove', this.boundPointerMove);
+    this.canvas.removeEventListener('pointerup', this.boundPointerUp);
+    this.canvas.removeEventListener('pointercancel', this.boundPointerCancel);
     this.canvas.removeEventListener('dblclick', this.boundDoubleClick);
+    this.endContact();
+    this.lastTap = null;
     this.clearHover();
     this.clearBadgeHover();
     this.clearVertexHover();
@@ -514,16 +645,105 @@ export class SketchHoverSelectHandler {
     return this.selectedShapeIds;
   }
 
-  private handleMouseDown(e: MouseEvent): void {
+  // ---------------------------------------------------------------- pointer
+
+  private handlePointerDown(e: PointerEvent): void {
+    // Not a press that picks: one handed on to the camera (a finger in pen
+    // mode, a finger let go to a pinch), a pointer beside a press a sketch
+    // drag already holds, or the second finger of a pinch — which also means
+    // the first finger's tap is no tap.
+    if (ClaimedPress.isSpokenFor(e, this.canvas)) {
+      if (isSecondaryTouch(e)) {
+        this.endContact();
+      }
+      return;
+    }
+    const kind = pointerKindOf(e);
     this.downX = e.clientX;
     this.downY = e.clientY;
+    this.downAt = this.now();
+    this.endContact();
+    if (!picksByContact(kind) || e.button !== 0 || this.isExternalResizing()) {
+      return;
+    }
+    // A finger has not hovered: what it would pick is found where it lands,
+    // and lit there, so the target shows before the lift commits to it.
+    const contact: Contact = {
+      pointerId: e.pointerId,
+      kind,
+      x: e.clientX,
+      y: e.clientY,
+      moved: false,
+      answeredElsewhere: this.contactAnsweredElsewhere?.() ?? false,
+      unwatch: () => {},
+    };
+    this.contact = contact;
+    contact.unwatch = this.watchRelease(contact);
+    this.hoverAt(e.clientX, e.clientY);
   }
 
-  private handleMouseMove(e: MouseEvent): void {
+  /**
+   * End `contact` once its release has gone through the page, wherever it
+   * was heard. The canvas makes the click from it and ends the contact
+   * itself; a release stopped on its way there (a dimension dropped by that
+   * tap) never arrives, and what the press lit would stay lit. Heard on the
+   * window in the capture phase, and acted on only after the event is done:
+   * whoever reads the hover from the same release still finds it.
+   */
+  private watchRelease(contact: Contact): () => void {
+    const page: EventTarget = this.canvas.ownerDocument.defaultView ?? this.canvas;
+    const released = (event: Event): void => {
+      if ((event as PointerEvent).pointerId !== contact.pointerId) {
+        return;
+      }
+      setTimeout(() => {
+        if (this.contact === contact) {
+          this.endContact();
+        }
+      }, 0);
+    };
+    page.addEventListener('pointerup', released, true);
+    page.addEventListener('pointercancel', released, true);
+    return () => {
+      page.removeEventListener('pointerup', released, true);
+      page.removeEventListener('pointercancel', released, true);
+    };
+  }
+
+  /** The finger is gone (or its press was taken away): what it lit goes dark. */
+  private endContact(): void {
+    const contact = this.contact;
+    if (!contact) {
+      return;
+    }
+    this.contact = null;
+    contact.unwatch();
+    this.clearPointerHover();
+  }
+
+  /** Take every hover mark off: nothing is under a pointer any more. */
+  private clearPointerHover(): void {
+    this.clearHover();
+    this.clearBadgeHover();
+    this.clearVertexHover();
+    this.clearDatumHover();
+    if (this.hoveredCenterOverlay) {
+      this.removeCenterOverlay();
+      this.ctx.requestRender();
+    }
+    this.canvas.style.cursor = '';
+  }
+
+  private handlePointerMove(e: PointerEvent): void {
+    const contact = this.contact?.pointerId === e.pointerId ? this.contact : null;
+    if (contact && !contact.moved && exceedsTapSlop(e.clientX - contact.x, e.clientY - contact.y, contact.kind)) {
+      contact.moved = true;
+    }
     if (this.isExternalResizing()) {
       // A drag owns the cursor: hover feedback (edge tint, vertex ring)
       // must not linger at the grab position while the geometry moves away
-      // from under it.
+      // from under it. Heard for every pointer: a finger's drag moves the
+      // geometry as a mouse's does.
       if (this.hoveredShapeId) {
         this.clearHover();
       }
@@ -532,6 +752,28 @@ export class SketchHoverSelectHandler {
       return;
     }
 
+    if (picksByContact(pointerKindOf(e))) {
+      if (!contact) {
+        return;
+      }
+      // Past its slop, a finger nobody holds is turning the view: it is not
+      // pointing at the sketch any more. One that is held (a click tool
+      // sliding its cut along an edge) goes on showing what it is over.
+      if (contact.moved && !DragSession.holding(e.pointerId)) {
+        this.clearPointerHover();
+        return;
+      }
+    }
+    this.hoverAt(e.clientX, e.clientY);
+  }
+
+  /**
+   * Find what is under (`clientX`, `clientY`) and light it: the hover of a
+   * pointer that hovers, the hit test of a finger's press. What it leaves
+   * lit is what the click takes.
+   */
+  private hoverAt(clientX: number, clientY: number): void {
+    const e = { clientX, clientY };
     const badge = this.findBadgeAt(e.clientX, e.clientY);
     if (badge) {
       // Badges draw over the geometry — while one is hovered it owns the
@@ -660,18 +902,81 @@ export class SketchHoverSelectHandler {
     }
   }
 
-  private handleMouseUp(e: MouseEvent): void {
+  private handlePointerUp(e: PointerEvent): void {
+    const kind = pointerKindOf(e);
+    const contact = this.contact;
+    if (contact && contact.pointerId === e.pointerId) {
+      // A finger's lift. A tap takes what its press lit; a lift after a
+      // slide, one a drag was made of, and one that is somebody else's to
+      // answer take nothing. Either way the light goes with the finger.
+      const tap = !contact.moved
+        && !contact.answeredElsewhere
+        && !this.isExternalResizing()
+        && !exceedsTapSlop(e.clientX - contact.x, e.clientY - contact.y, contact.kind);
+      if (tap) {
+        this.clickAt(e, contact.kind);
+      }
+      this.endContact();
+      if (tap) {
+        this.noteTap(contact.x, contact.y, contact.kind);
+      }
+      return;
+    }
+    if (picksByContact(kind)) {
+      // The lift of a finger whose press was never this handler's.
+      return;
+    }
+
     if (this.isExternalResizing()) {
       return;
     }
-
-    const dx = e.clientX - this.downX;
-    const dy = e.clientY - this.downY;
-    if (dx * dx + dy * dy > 64) {
+    if (exceedsTapSlop(e.clientX - this.downX, e.clientY - this.downY, kind)) {
       return;
     }
+    this.clickAt(e, kind);
+    if (kind !== 'mouse') {
+      // A pen that hovers clicks as a mouse does, and double taps as a pen.
+      this.noteTap(this.downX, this.downY, kind);
+    }
+  }
 
-    const isMulti = e.ctrlKey || e.metaKey || this.clickPolicy?.() === 'toggle';
+  private handlePointerCancel(e: PointerEvent): void {
+    // The browser took the pointer away: nothing was tapped.
+    if (this.contact?.pointerId === e.pointerId) {
+      this.endContact();
+    }
+  }
+
+  /**
+   * A tap of a finger or a pen was made at (`x`, `y`), where it pressed. The
+   * second one, soon enough and near enough, is a double tap — reported
+   * after both taps have been taken as clicks, as a `dblclick` follows its
+   * two clicks.
+   */
+  private noteTap(x: number, y: number, kind: PointerKind): void {
+    const first = this.lastTap;
+    if (
+      first
+      && first.kind === kind
+      && this.downAt - first.at <= doubleTapMs(kind)
+      && Math.hypot(x - first.x, y - first.y) <= doubleTapSlopPx(kind)
+    ) {
+      // A third tap starts over.
+      this.lastTap = null;
+      this.doubleClickAt(x, y);
+      return;
+    }
+    this.lastTap = { x, y, at: this.now(), kind };
+  }
+
+  /** Take what is lit, by the policy of the pointer that clicked. */
+  private clickAt(e: SketchClick, kind: PointerKind): void {
+    const policy = this.clickPolicy?.(kind) ?? 'replace';
+    // A pick joins the selection instead of replacing it...
+    const isMulti = e.ctrlKey || e.metaKey || policy !== 'replace';
+    // ...and a click on empty space keeps it — unless that click is a tap's
+    // way of clearing.
+    const emptyKeeps = e.ctrlKey || e.metaKey || policy === 'toggle';
 
     if (this.hoveredBadge) {
       // A constraint pick replaces the geometry selection the way an edge
@@ -686,6 +991,8 @@ export class SketchHoverSelectHandler {
       this.onConstraintPick?.({
         objId: this.hoveredBadge.objId,
         sourceLocation: this.hoveredBadge.sourceLocation,
+        clientX: e.clientX,
+        clientY: e.clientY,
       });
       return;
     }
@@ -729,7 +1036,7 @@ export class SketchHoverSelectHandler {
     }
 
     if (!this.hoveredShapeId) {
-      if (!isMulti) {
+      if (!emptyKeeps) {
         this.clearSelection();
         this.ctx.requestRender();
         this.onSelectionChange?.();
@@ -1285,14 +1592,35 @@ export class SketchHoverSelectHandler {
 
   /** The active sketch's badge pick targets, stashed on its SketchMesh. */
   private collectBadgeTargets(sketchId: string): BadgeHitTarget[] {
-    let targets: BadgeHitTarget[] = [];
+    this.badgeOwner = null;
     this.ctx.scene.traverse((obj: Object3D) => {
       if (obj.userData.isSketchRoot && obj.userData.sketchObjectId === sketchId
         && Array.isArray(obj.userData.solvedBadgeTargets)) {
-        targets = obj.userData.solvedBadgeTargets as BadgeHitTarget[];
+        this.badgeOwner = obj;
       }
     });
-    return targets;
+    return SketchHoverSelectHandler.targetsOf(this.badgeOwner);
+  }
+
+  private static targetsOf(owner: Object3D | null): BadgeHitTarget[] {
+    return (owner?.userData.solvedBadgeTargets as BadgeHitTarget[] | undefined) ?? [];
+  }
+
+  /**
+   * The drawn label of the dimension `objId`, or null while it has none. Asked
+   * of the mesh itself, not of the targets held here: a live drag of the
+   * geometry makes new ones at every frame. And of the mesh in the scene: a
+   * change of theme, say, draws the sketch anew without a render.
+   */
+  dimensionLabel(objId: string): BadgeHitTarget | null {
+    let root = this.badgeOwner;
+    while (root?.parent) {
+      root = root.parent;
+    }
+    if (root !== this.ctx.scene) {
+      this.refreshBadgeTargets();
+    }
+    return SketchHoverSelectHandler.targetsOf(this.badgeOwner).find(target => target.objId === objId) ?? null;
   }
 
   /** Screen position of a badge's center: its anchor projected, plus the
@@ -1341,17 +1669,29 @@ export class SketchHoverSelectHandler {
     this.applyPinnedTint();
   }
 
+  /**
+   * The browser's double click, for a mouse. A finger's and a pen's double
+   * tap is recognised from its taps ({@link noteTap}) and must not be
+   * answered twice where the browser reports it as well.
+   */
   private handleDoubleClick(e: MouseEvent): void {
+    if (pointerKindOf(e) !== 'mouse') {
+      return;
+    }
+    this.doubleClickAt(e.clientX, e.clientY);
+  }
+
+  private doubleClickAt(clientX: number, clientY: number): void {
     if (this.isExternalResizing()) {
       return;
     }
-    const badge = this.findBadgeAt(e.clientX, e.clientY);
+    const badge = this.findBadgeAt(clientX, clientY);
     if (badge) {
       this.onConstraintDoubleClick?.({
         objId: badge.objId,
         sourceLocation: badge.sourceLocation,
-        clientX: e.clientX,
-        clientY: e.clientY,
+        clientX,
+        clientY,
       });
     }
   }
@@ -1407,7 +1747,7 @@ export class SketchHoverSelectHandler {
       // dimension line, so a screen-axis box would claim corners the label
       // never covers — twice its area at 45°, all of it over the circle it
       // is dimensioning.
-      if (!insideGlyphBox(dx, dy, target, BADGE_HIT_SLACK_PX)) {
+      if (!insideGlyphBox(dx, dy, target, scaledPickRadiusPx(BADGE_HIT_SLACK_PX))) {
         continue;
       }
       const d = dx * dx + dy * dy;

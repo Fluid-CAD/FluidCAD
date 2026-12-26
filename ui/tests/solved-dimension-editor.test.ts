@@ -129,3 +129,67 @@ describe('SolvedDimensionEditor', () => {
     expect(vi.mocked(updateDimensionExpression)).toHaveBeenCalledWith('w / 2', LOC, 4, undefined, 1, 'radius');
   });
 });
+
+// The editor under a finger or a pen. It is opened by asking for a
+// dimension's value, so it takes the focus (and the on-screen keyboard) for
+// them too; and a value they have typed is answered by the input's own two
+// buttons, not lost to a tap beside it. A mouse's editor is as it was.
+describe('SolvedDimensionEditor — a finger, a pen and a mouse', () => {
+  function pointerDown(kind: 'mouse' | 'touch' | 'pen', target: EventTarget = document.body): void {
+    target.dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true, cancelable: true, pointerType: kind, pointerId: 7, isPrimary: true, clientX: -5000, clientY: -5000,
+    }));
+  }
+
+  function typeInto(field: HTMLInputElement, text: string): void {
+    field.value = text;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  // The suite shares one window: leave it believing in a mouse.
+  afterEach(() => {
+    pointerDown('mouse', window);
+  });
+
+  it.each(['mouse', 'touch', 'pen'] as const)('opens focused for a %s: the value was asked for', async (kind) => {
+    vi.mocked(getDimensionExpression).mockResolvedValue({ expression: null as never });
+    const { editor, input } = mount(deferred<VariableInfo[]>());
+    pointerDown(kind, window);
+    editor.show(constraint(), 0, 0);
+    await flush();
+    expect(document.activeElement).toBe(input());
+    editor.hide();
+  });
+
+  it.each(['touch', 'pen'] as const)('keeps a typed value open through a %s tap outside, and closes an untouched one', async (kind) => {
+    vi.mocked(getDimensionExpression).mockResolvedValue({ expression: null as never });
+    const { editor, input } = mount(deferred<VariableInfo[]>());
+    pointerDown(kind, window);
+    editor.show(constraint(), 0, 0);
+    await flush();
+    typeInto(input(), '12');
+    pointerDown(kind);
+    expect(editor.isVisible).toBe(true);
+    expect(input().value).toBe('12');
+    editor.hide();
+
+    // Nothing typed: the tap outside dismisses, as it did.
+    editor.show(constraint(), 0, 0);
+    await flush();
+    pointerDown(kind);
+    expect(editor.isVisible).toBe(false);
+  });
+
+  it('closes on a mouse press outside, typed value or not, and stays open for a press inside', async () => {
+    vi.mocked(getDimensionExpression).mockResolvedValue({ expression: null as never });
+    const { editor, input } = mount(deferred<VariableInfo[]>());
+    pointerDown('mouse', window);
+    editor.show(constraint(), 0, 0);
+    await flush();
+    typeInto(input(), '12');
+    pointerDown('mouse', input());
+    expect(editor.isVisible).toBe(true);
+    pointerDown('mouse');
+    expect(editor.isVisible).toBe(false);
+  });
+});

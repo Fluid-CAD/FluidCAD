@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import fs from 'fs';
 import os from 'os';
@@ -36,7 +36,7 @@ let servers: http.Server[];
 async function serve(): Promise<string> {
   const app = express();
   app.use(express.json());
-  app.use('/api', createPreferencesRouter());
+  app.use('/api', createPreferencesRouter(() => {}, { agentCredentials: null }));
   app.use('/api', createPackagesRouter({ projectPath: project }));
   const server = http.createServer(app);
   servers.push(server);

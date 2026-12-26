@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
-import express from 'express';
+import express from './fixtures/express.ts';
+import type { Router } from '../src/http/router.ts';
 import http from 'http';
 import { mkdtempSync, rmSync, realpathSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -222,7 +223,7 @@ describe('renderWithConfiguration — a scratch render for an export', () => {
 });
 
 /** An express app over `routers`, listening on a free port; returns its base URL and closer. */
-async function listen(...routers: express.Router[]): Promise<{ url: string; close: () => Promise<void> }> {
+async function listen(...routers: Router[]): Promise<{ url: string; close: () => Promise<void> }> {
   const app = express();
   app.use(express.json());
   for (const router of routers) {

@@ -126,7 +126,7 @@ A sheet metal part can also be drawn unfolded: its [flat pattern](/docs/sheet-me
 
 - **Part** chooses the sheet metal part when the file holds several, or **All sheet metal parts (one file each)**. A part that cannot be unfolded is not offered.
 - The flat is drawn as the pane shows it: seen from above, the face of the fixed wall on the bench. A face chosen with [**Set Face**](/docs/sheet-metal/flat-pattern#choosing-the-fixed-wall) in the pane is used here too, for each part. Its lower-left corner is at 0, 0, and the file keeps the document's unit, as a model view's does.
-- The file is named after the model, and after the part when there are several: `tray-flat.dxf`, `brackets-l-bracket-flat.svg`.
+- The file is named after the model, and after the part when there are several: `tray-flat.dxf`, `brackets-l-bracket-flat.svg`. Parts whose names make the same file name are numbered from the second on: `brackets-l-bracket-2-flat.svg`.
 - **View**, **Hidden lines**, **Tangent edges** and **Configuration** do not apply: the flat is the part on screen, drawn with the layer table below. An SVG keeps its **Stroke width (mm)**.
 - On an assembly, choose **Whole assembly**: **Part** lists each sheet metal part it inserts once, in the part's own frame, with how many the assembly holds (`tray × 2`), and **All sheet metal parts** writes one file per part. A part inserted with a configuration is listed apart, as `tray (Long)`. The flat pane itself shows a part file's flats only.
 

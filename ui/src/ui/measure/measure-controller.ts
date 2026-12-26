@@ -58,7 +58,7 @@ export type MeasureAssemblyHooks = {
 };
 
 /**
- * Owns the measure selection (plain click selects, ctrl/shift-click adds) and
+ * Owns the measure selection (plain click selects, ctrl/shift-click or a tap adds) and
  * coordinates the status bar, the expanded panel, and the viewport overlay.
  *
  * In an assembly every entity is stamped with its instance and that
@@ -169,12 +169,16 @@ export class MeasureController {
 
   /**
    * Routes a viewer click into the measure selection. Plain clicks replace the
-   * selection; ctrl/shift-clicks (or any click while the panel is open) toggle
-   * the entity in the set. Returns the resulting selection.
+   * selection; additive ones — ctrl/shift-clicks, a finger's or a pen's tap —
+   * (or any click while the panel is open) toggle the entity in the set.
+   * Returns the resulting selection.
    */
   handleClick(shapeId: string | null, sub: SubSelection, additive: boolean, instanceId: string | null = null): SelectedEntity[] {
     // Sketch-wire picks belong to the create dialogs, never to measurement.
     if (!shapeId || !sub || (sub.type !== 'face' && sub.type !== 'edge')) {
+      // Only a held modifier reaches here additive: a tap on empty space is
+      // never flagged so (the viewer's clickIsAdditive), because it is the
+      // one way a finger or a pen has to clear the selection.
       if (additive && this.entities.length > 0) {
         return this.entities; // missed ctrl-click shouldn't wipe a selection in progress
       }

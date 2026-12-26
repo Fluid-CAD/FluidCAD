@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import { createParamsRouter } from '../../src/routes/params.ts';
 import { createApplyFeatureRouter } from '../../src/routes/apply-feature/index.ts';

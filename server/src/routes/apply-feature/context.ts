@@ -1,6 +1,6 @@
 // The services and per-request fields the apply-feature endpoints and feature handlers share.
 
-import type { Response } from 'express';
+import type { RouteResponse } from '../../http/router.ts';
 import type { FluidCadServer } from '../../fluidcad-server/index.ts';
 import { FeatureEditDispatcher } from '../../edit-dispatch.ts';
 import type { ApplyFeatureEditSpec, FeatureCallees, FeatureCalleeSource, FeatureEditApply } from '../../apply-feature-edit/index.ts';
@@ -50,7 +50,7 @@ export type ApplyFeatureServices = {
   applyEdit: FeatureEditApply;
   foreignPicks: ForeignPickResolver;
   /** Lands cross-file expose() creates through their own dispatches; answers the request itself on failure. */
-  dispatchCrossFileCreates: (res: Response, creates: ApplyFeatureEditSpec[]) => Promise<boolean>;
+  dispatchCrossFileCreates: (res: RouteResponse, creates: ApplyFeatureEditSpec[]) => Promise<boolean>;
   /** A foreign pick list as the apply-feature response carries it. */
   foreignBody: (picks: ForeignPickSummary[]) => { foreign?: { picks: ForeignPickSummary[] } };
 };

@@ -68,12 +68,19 @@ import {
 } from './angle-sector';
 import { constraintTargetFor, sameStatementInstance } from './constraint-targets';
 import { DimensionPreview } from './dimension-preview';
+import { DragSession, isReplayedPress, isSecondaryTouch } from '../../input/drag-session';
+import { penIsDown } from '../../input/input-mode';
+import { landsBlind } from '../../input/blind-pointer';
+import { pointerCanHover } from '../../input/pointer-hover';
+import { exceedsTapSlop, pointerKindOf, type PointerKind } from '../../input/pointer-kind';
+import { ClaimedPress } from '../drag-move-handler/claimed-press';
 
 const GHOST_OPACITY = 0.45;
 /** Entities whose params moved more than this ghost-preview. */
 const GHOST_EPS = 1e-6;
-/** Below this pointer travel a mousedown+up pair reads as a click (the
- * drag handlers' shared threshold) — placement commits, orbits pass. */
+/** Below this pointer travel a mouse's press and release read as a click
+ * (the drag handlers' shared threshold) — placement commits, orbits pass. A
+ * finger and a pen are judged by the tap slop of their kind. */
 const CLICK_THRESHOLD_PX = 4;
 /** The value input's half extents when it opens centered on a placed value —
  * how far its point has to stay inside the viewport for the field to fit. */
@@ -158,7 +165,11 @@ export class SolvedConstraintToolbarService {
     label?: LabelCoords;
   } | null = null;
   private placement: DimensionPlacement | null = null;
-  private placementDown: { x: number; y: number; onCanvas: boolean } | null = null;
+  /** The press a click may come of: whose it is, and where it landed. */
+  private placementDown: { pointerId: number; kind: PointerKind; x: number; y: number; onCanvas: boolean } | null = null;
+  /** The press of a finger, or of a pen that does not hover, that the
+   * placement holds: the value follows that contact and its lift places it. */
+  private placementHold: { press: ClaimedPress; pointerId: number } | null = null;
   /** The dimension being created, drawn the way the sketch will draw it. */
   private preview: DimensionPreview;
   private placer: DimensionLabelPlacer;
@@ -168,9 +179,11 @@ export class SolvedConstraintToolbarService {
   private pointer: { x: number; y: number } | null = null;
   private cachedVariables: VariableInfo[] = [];
   private boundKeyDown: (e: KeyboardEvent) => void;
-  private boundPointerMove: (e: MouseEvent) => void;
-  private boundPlacementDown: (e: MouseEvent) => void;
-  private boundPlacementUp: (e: MouseEvent) => void;
+  private boundPointerMove: (e: PointerEvent) => void;
+  private boundPlacementDown: (e: PointerEvent) => void;
+  private boundPlacementUp: (e: PointerEvent) => void;
+  private boundPlacementCancel: (e: PointerEvent) => void;
+  private boundPlacementHold: (e: PointerEvent) => void;
 
   constructor(
     private container: HTMLElement,
@@ -200,13 +213,17 @@ export class SolvedConstraintToolbarService {
     this.boundPointerMove = this.handlePointerMove.bind(this);
     this.boundPlacementDown = this.handlePlacementDown.bind(this);
     this.boundPlacementUp = this.handlePlacementUp.bind(this);
+    this.boundPlacementCancel = this.handlePlacementCancel.bind(this);
+    this.boundPlacementHold = this.handlePlacementHold.bind(this);
   }
 
   show(): void {
     if (!this.view.isVisible) {
       this.view.show();
       window.addEventListener('keydown', this.boundKeyDown);
-      window.addEventListener('mousemove', this.boundPointerMove);
+      // Pointer events, not mouse events: a finger sends no `mousemove`
+      // while it is down, and the value has to follow it then.
+      window.addEventListener('pointermove', this.boundPointerMove);
       void this.fetchVariables().then((variables) => {
         this.cachedVariables = variables;
         // A dimension typed before the read landed completes with it.
@@ -220,7 +237,7 @@ export class SolvedConstraintToolbarService {
   hide(): void {
     if (this.view.isVisible) {
       window.removeEventListener('keydown', this.boundKeyDown);
-      window.removeEventListener('mousemove', this.boundPointerMove);
+      window.removeEventListener('pointermove', this.boundPointerMove);
     }
     this.view.hide();
     this.valueInput.hide();
@@ -490,6 +507,12 @@ export class SolvedConstraintToolbarService {
    * layout is what shows. A dimension with nowhere to place a value (lines
    * too near parallel to meet, a span of no length) skips straight to the
    * input.
+   *
+   * A finger, and a pen that does not hover, have no cursor for the value to
+   * ride: the automatic layout shows until they press. Their press on the
+   * sketch puts the value under the contact, it follows the contact while it
+   * slides, and the lift drops it — press, slide, lift. A tap drops it at the
+   * tap.
    */
   private startPlacement(id: 'dimension' | 'angle', picks: SolvedPick[], form: DimensionForm): void {
     const model = this.model;
@@ -510,13 +533,21 @@ export class SolvedConstraintToolbarService {
       form,
       axis: ellipse ? ellipseRadiusAxis(model, rawPicks[0]) : undefined,
       sector: null,
-      cursor: this.pointerOnSketch(model),
+      // A pointer that cannot hover is nowhere until it presses: where a
+      // mouse was last seen is not where the finger that tapped the bar is.
+      cursor: pointerCanHover() ? this.pointerOnSketch(model) : null,
       label: null,
     };
     // Capture-phase on window: the click that places must not reach the
-    // hover handler's selection toggle; >4px travels (orbits) pass through.
-    window.addEventListener('mousedown', this.boundPlacementDown, true);
-    window.addEventListener('mouseup', this.boundPlacementUp, true);
+    // hover handler's selection toggle, which reads its click from the
+    // `pointerup` on the canvas; >4px travels (orbits) pass through.
+    window.addEventListener('pointerdown', this.boundPlacementDown, true);
+    window.addEventListener('pointerup', this.boundPlacementUp, true);
+    window.addEventListener('pointercancel', this.boundPlacementCancel, true);
+    // On the canvas, capture phase, added now and so behind the hover handler
+    // (which has hit-tested the press by then) and the sketch drags (a press
+    // on geometry is theirs to drag, for a finger as for the mouse).
+    this.ctx.renderer.domElement.addEventListener('pointerdown', this.boundPlacementHold, true);
     this.refreshPlacement();
   }
 
@@ -547,8 +578,15 @@ export class SolvedConstraintToolbarService {
     }
     this.placement = null;
     this.placementDown = null;
-    window.removeEventListener('mousedown', this.boundPlacementDown, true);
-    window.removeEventListener('mouseup', this.boundPlacementUp, true);
+    // A press still held goes with the placement: nothing is called back,
+    // and the rest of that contact's gesture is nobody's.
+    const hold = this.placementHold;
+    this.placementHold = null;
+    hold?.press.release();
+    window.removeEventListener('pointerdown', this.boundPlacementDown, true);
+    window.removeEventListener('pointerup', this.boundPlacementUp, true);
+    window.removeEventListener('pointercancel', this.boundPlacementCancel, true);
+    this.ctx.renderer.domElement.removeEventListener('pointerdown', this.boundPlacementHold, true);
     this.preview.clear();
   }
 
@@ -646,42 +684,157 @@ export class SolvedConstraintToolbarService {
     return 'placing';
   }
 
-  private handlePointerMove(e: MouseEvent): void {
+  private handlePointerMove(e: PointerEvent): void {
+    if (landsBlind(e)) {
+      // A finger, and a pen that does not hover, move only while they are
+      // down, and only the press the placement holds carries the value. Any
+      // other is the camera's (a finger that navigates, the second of a
+      // pinch) or the palm under the pen.
+      if (this.placementHold?.pointerId === e.pointerId) {
+        this.movePlacementTo(e.clientX, e.clientY);
+      }
+      return;
+    }
     // Only the canvas carries the value: over the bar or a panel the
     // pointer is not on the sketch, whatever the plane behind it says.
     const onCanvas = e.target === this.ctx.renderer.domElement;
     this.pointer = onCanvas ? { x: e.clientX, y: e.clientY } : null;
+    if (onCanvas) {
+      this.movePlacementTo(e.clientX, e.clientY);
+    }
+  }
+
+  /** Bring the value being placed to a point of the canvas, client px. */
+  private movePlacementTo(clientX: number, clientY: number): void {
     const p = this.placement;
     const model = this.model;
-    if (!p || !model || !onCanvas) {
+    if (!p || !model) {
       return;
     }
-    const cursor = projectToSketch(this.ctx, model.plane, e.clientX, e.clientY);
+    const cursor = projectToSketch(this.ctx, model.plane, clientX, clientY);
     if (cursor) {
       p.cursor = cursor;
       this.refreshPlacement();
     }
   }
 
-  private handlePlacementDown(e: MouseEvent): void {
+  private handlePlacementDown(e: PointerEvent): void {
     if (!this.placement) {
       return;
     }
+    // Sent again to hand a finger on to the camera, or a finger's while
+    // fingers only navigate: no press of the placement's.
+    if (isReplayedPress(e)) {
+      return;
+    }
+    const kind = pointerKindOf(e);
+    if (isSecondaryTouch(e)) {
+      // A second finger: the two are a camera gesture, and the first is no
+      // tap any more.
+      if (this.placementDown?.kind === 'touch') {
+        this.placementDown = null;
+      }
+      return;
+    }
+    // A finger landing while a pen is in contact is the hand that holds it.
+    if (kind === 'touch' && penIsDown()) {
+      return;
+    }
     this.placementDown = {
+      pointerId: e.pointerId,
+      kind,
       x: e.clientX,
       y: e.clientY,
       onCanvas: e.target === this.ctx.renderer.domElement,
     };
   }
 
-  private handlePlacementUp(e: MouseEvent): void {
-    const down = this.placementDown;
-    this.placementDown = null;
+  /**
+   * A press reached the canvas while a dimension is being placed, past the
+   * hover handler and the sketch drags. A mouse and a pen that hovers have
+   * shown the value where they are and place it with a click, so their press
+   * stays everyone's: dragged, it turns the view, as it always has. A finger
+   * and a pen that does not hover show nothing until they press — the press
+   * is theirs to place with: it is kept from the camera, the value goes
+   * under the contact and follows it, and the lift drops it.
+   */
+  private handlePlacementHold(e: PointerEvent): void {
     const p = this.placement;
-    if (!p || !down || !down.onCanvas) {
+    const canvas = this.ctx.renderer.domElement;
+    if (!p || ClaimedPress.isSpokenFor(e, canvas)) {
       return;
     }
-    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > CLICK_THRESHOLD_PX) {
+    if (!landsBlind(e) || e.button !== 0) {
+      return;
+    }
+    if (pointerKindOf(e) === 'touch' && penIsDown()) {
+      return;
+    }
+    if (this.clickExtendsPicks(p)) {
+      // The press is on geometry the armed tool takes as a second pick: the
+      // selection's, by the tap it reads from the lift.
+      return;
+    }
+    // Where the value was before the press, to go back to if the press turns
+    // out to be the camera's.
+    const cursorBefore = p.cursor;
+    // The lift is the hold's now, wherever it lands — not a click to judge.
+    this.placementDown = null;
+    const press = ClaimedPress.claim(e, canvas, {
+      mouseDragPx: CLICK_THRESHOLD_PX,
+      // Followed from the first move, on the window with every other
+      // pointer's (handlePointerMove): the value stays under the contact
+      // inside the tap slop as well.
+      onMove: () => {},
+      onRelease: (up) => {
+        this.placementHold = null;
+        // The hover handler saw this press before it was claimed, and would
+        // read a click on empty space from its release.
+        up.stopPropagation();
+        if (this.placement === p) {
+          this.placeAt(p, up.clientX, up.clientY);
+        }
+      },
+      onTakenAway: () => {
+        // A second finger made the gesture the camera's (both fingers are
+        // handed on by the claim), or the browser cancelled the contact:
+        // nothing is placed, and the value goes back where it was.
+        this.placementHold = null;
+        if (this.placement === p) {
+          p.cursor = cursorBefore;
+          this.refreshPlacement();
+        }
+      },
+    });
+    this.placementHold = { press, pointerId: e.pointerId };
+    this.movePlacementTo(e.clientX, e.clientY);
+  }
+
+  private handlePlacementCancel(e: PointerEvent): void {
+    // The browser took the pointer away (a palm it rejected, a system
+    // gesture): no click comes of that press.
+    if (this.placementDown?.pointerId === e.pointerId) {
+      this.placementDown = null;
+    }
+  }
+
+  private handlePlacementUp(e: PointerEvent): void {
+    const down = this.placementDown;
+    // Another pointer's release (the camera's second finger, the palm) is
+    // not the end of this press.
+    if (!down || down.pointerId !== e.pointerId) {
+      return;
+    }
+    this.placementDown = null;
+    const p = this.placement;
+    if (!p || !down.onCanvas) {
+      return;
+    }
+    const dx = e.clientX - down.x;
+    const dy = e.clientY - down.y;
+    // The mouse keeps its own threshold; a finger and a pen never hold
+    // still through a tap and get the slop of their kind.
+    if (down.kind === 'mouse' ? Math.hypot(dx, dy) > CLICK_THRESHOLD_PX : exceedsTapSlop(dx, dy, down.kind)) {
       return;
     }
     if (this.clickExtendsPicks(p)) {
@@ -691,10 +844,54 @@ export class SolvedConstraintToolbarService {
     }
     e.stopPropagation();
     e.preventDefault();
+    this.passReleaseToCamera(e);
+    this.placeAt(p, e.clientX, e.clientY);
+  }
+
+  /**
+   * A release stopped at the window reaches nothing below it. That is the
+   * point for the canvas, where the hover handler would read a click from
+   * it, and wrong for the camera library: a mouse's press goes straight to
+   * it, and it ends the drag that press began on the `pointerup` it hears
+   * at the document. Left without one it keeps the pointer for down — no
+   * `controlend`, and every move after it a `control` event that wakes the
+   * render loop — until the next press. (The `mouseup` this handler used to
+   * stop was never the camera's to hear.) So the document is sent the
+   * release again, as a copy: the camera hears it, the canvas still does
+   * not.
+   *
+   * A press a drag holds (a click on geometry, claimed by the geometry
+   * drag) was never the camera's, and its drag hears the release itself, on
+   * the window.
+   */
+  private passReleaseToCamera(e: PointerEvent): void {
+    if (DragSession.holding(e.pointerId) || typeof PointerEvent !== 'function') {
+      return;
+    }
+    this.ctx.renderer.domElement.ownerDocument.dispatchEvent(new PointerEvent('pointerup', {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      isPrimary: e.isPrimary,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      button: e.button,
+      buttons: e.buttons,
+      ctrlKey: e.ctrlKey,
+      metaKey: e.metaKey,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+    }));
+  }
+
+  /** Drop the dimension being placed at a point of the canvas, client px, and ask for its value there. */
+  private placeAt(p: DimensionPlacement, clientX: number, clientY: number): void {
     // The click IS the placement: the value lands exactly under it, even
     // when no move event brought the cursor there first.
     const model = this.model;
-    const cursor = model ? projectToSketch(this.ctx, model.plane, e.clientX, e.clientY) : null;
+    const cursor = model ? projectToSketch(this.ctx, model.plane, clientX, clientY) : null;
     if (cursor) {
       p.cursor = cursor;
       if (!this.refreshPlacement()) {
@@ -853,6 +1050,13 @@ export class SolvedConstraintToolbarService {
       clientX,
       clientY,
       centered: label !== undefined,
+      // A readout, also right after the placing tap: for a finger or a pen
+      // it shows the measure with its confirm and cancel buttons and waits.
+      // Confirm pins the measure as it is, which is half of what dimensions
+      // are placed for; a tap on the field types another. Opened as an edit
+      // it would raise the on-screen keyboard over the sketch at every
+      // placement, wanted or not. A mouse's input takes the focus either way.
+      intent: 'readout',
       variables: this.cachedVariables,
       onHide: () => this.clearDimensionPreview(),
       // There are no negative angles — a sector's angle is its own positive

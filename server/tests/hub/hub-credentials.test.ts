@@ -141,6 +141,23 @@ describe('HubCredentials', () => {
     expect(fs.readFileSync(HubCredentials.path(), 'utf8')).not.toContain('fch_env');
   });
 
+  it('is a store over the file and one environment, both read at each ask', () => {
+    const env: NodeJS.ProcessEnv = {};
+    const store = HubCredentials.store(env);
+    expect(store.read(LOCAL)).toBeNull();
+    expect(store.hasEnvToken()).toBe(false);
+    HubCredentials.write(LOCAL, entry('one'));
+    HubCredentials.write(PROD, entry('two'));
+    expect(store.read(LOCAL)).toMatchObject({ token: 'one', source: 'file' });
+    env.FLUIDCAD_HUB_TOKEN = 'fch_env';
+    expect(store.read(LOCAL)).toMatchObject({ token: 'fch_env', source: 'env' });
+    expect(store.stored(LOCAL)).toMatchObject({ token: 'one' });
+    expect(store.hasEnvToken()).toBe(true);
+    expect(store.clear(LOCAL)).toBe(true);
+    expect(store.clear(LOCAL)).toBe(false);
+    expect(HubCredentials.stored(PROD)).toMatchObject({ token: 'two' });
+  });
+
   it('reads the environment it is given', () => {
     HubCredentials.write(LOCAL, entry('fch_file'));
     expect(HubCredentials.read(LOCAL, { FLUIDCAD_HUB_TOKEN: ' fch_given ' })?.token).toBe('fch_given');

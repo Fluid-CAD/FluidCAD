@@ -1,11 +1,11 @@
-import { readFileSync, realpathSync, statSync } from 'fs';
+import { Bytes } from '../bytes.ts';
 import { BlockedImports } from '../host/blocked-imports.ts';
-import { readFile, readdir } from 'fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'path';
 import JSZip from 'jszip';
 import { normalizePath } from '../normalize-path.ts';
 import { isScriptPath, readDeclaredUnit } from '../file-unit.ts';
 import { RenderAssets } from '../files/render-assets.ts';
+import { statOf } from '../files/stat-of.ts';
 import {
   readProjectConfig,
   type LengthUnit,
@@ -18,7 +18,8 @@ import type { FeatureScanResult } from '../feature-catalog/scan.ts';
 import type { CatalogConfiguration, GeneratedEntryFields, PartScanResult } from '../part-catalog/scan.ts';
 import type { ProviderScanResult } from './provider-scan.ts';
 import { FeatureDocs, GeneratedSchemas, listFeatureAssets, type DocGap, type FeatureMetaSnapshot } from '../../../lib/dist/index.js';
-import { WORKSPACE_API_SINCE, WORKSPACE_API_VERSION, SDK_REVISION_SINCE, SDK_SINCE, SDK_VERSION } from '../../../lib/dist/sdk/version.js';
+import { platform } from '../../../lib/dist/platform/index.js';
+import { WORKSPACE_API_SINCE, WORKSPACE_API_VERSION, WORKSPACE_DECLARATION_SINCE, SDK_REVISION_SINCE, SDK_SINCE, SDK_VERSION } from '../../../lib/dist/sdk/version.js';
 import { GeneratedAssets } from '../part-catalog/generated.ts';
 import { DocLinks } from './doc-links.ts';
 import { EsbuildPlugins } from './esbuild-plugins.ts';
@@ -68,9 +69,9 @@ export type PackPackageInputs = {
 
 export type PackPackageResult = {
   manifest: PackageManifest;
-  zip: Buffer;
+  zip: Uint8Array;
   /** Every file of the archive by its path, `manifest.json` included: the installed tree, byte for byte. */
-  files: Record<string, Buffer>;
+  files: Record<string, Uint8Array>;
   /** What the author should look at; never a refusal, and never in the archive ({@link PackWarning}). */
   warnings: PackWarning[];
 };
@@ -105,7 +106,7 @@ export type PackWarning = {
  * What kind of refusal a {@link PackageBuildError} is. The layout's own
  * (HD20, and `docs/`'s, DOC6) have codes the hub shares; every other check
  * is `refused`.
- * - `no-exports`: nothing in `features/`, `parts/`, `assemblies/` or `providers/`;
+ * - `no-exports`: nothing in `features/`, `parts/`, `assemblies/` or `providers/`, and no workspace declared;
  * - `wrong-folder`: a module whose suffix belongs in another of the four folders;
  * - `outside-layout`: a shipped module outside the four folders, or a script in `docs/`;
  * - `docs-file`: a file in `docs/` that is neither a markdown page nor an image;
@@ -178,7 +179,8 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  * 1. the `package` block is valid, and its `minEngine` is no older than
  *    the first FluidCAD of the SDK it is packed against (`SDK_SINCE`); no
  *    module sits in the wrong folder for its suffix (`wrong-folder`), and
- *    the folders hold something to export (`no-exports`);
+ *    the folders hold something to export, `providers/` holds a module or
+ *    the block declares a workspace (`no-exports`);
  * 2. every export module evaluates in the engine;
  * 3. no name is exported twice, and no feature id is declared twice (ids are plain, keyed by the package at load);
  * 4. every exported part and assembly builds with its defaults, no object in error;
@@ -222,7 +224,8 @@ export async function packPackage(inputs: PackPackageInputs): Promise<PackPackag
  *    imports a file of `ui/` (check 5's `outside-layout`): engine code and
  *    page code do not import each other. A package with workspaces records the
  *    workspace API it is packed against (`workspaceApi`), and its `minEngine` is no
- *    older than the first FluidCAD that reads workspaces (`WORKSPACE_API_SINCE`), or
+ *    older than the first FluidCAD that reads workspaces (`WORKSPACE_API_SINCE`) and
+ *    everything the block declares for them (`WORKSPACE_DECLARATION_SINCE`), or
  *    than the packing engine when that one is older still.
  * 11. every provider module (`providers/**\/*.provider.js`, which
  *    `index.js` does not re-export) evaluates, exports a provider or an
@@ -380,7 +383,9 @@ export class PackageBuilder {
 
   /**
    * What the three folders export, refused when a module sits in the wrong
-   * one of the four, or when neither they nor `providers/` hold anything.
+   * one of the four, or when neither they nor `providers/` hold anything and
+   * the block declares no workspace: a workspace alone is a package, its page
+   * in `ui/` and an entry that exports nothing.
    */
   private exports(): string[] {
     const [misplaced] = PackageLayout.misplacedIn(this.project);
@@ -388,10 +393,11 @@ export class PackageBuilder {
       throw new PackageBuildError(PackageLayout.describeMisplaced(misplaced), 'wrong-folder');
     }
     const exports = PackageLayout.exportsOf(this.project);
-    if (exports.length === 0 && PackageLayout.providersOf(this.project).length === 0) {
+    if (exports.length === 0 && PackageLayout.providersOf(this.project).length === 0 && this.contributions().workspaces.length === 0) {
       throw new PackageBuildError(
         `${this.info.name} exports nothing: put its feature modules in features/, its parts in parts/ and ` +
-          'its assemblies in assemblies/. A package exports what those folders hold.',
+          'its assemblies in assemblies/. A package holds at least one of those, a provider in providers/, ' +
+          'or a workspace declared under "workspaces" in fluidcad.json\'s package block.',
         'no-exports',
       );
     }
@@ -478,7 +484,7 @@ export class PackageBuilder {
       }
       let disk: string | null = null;
       try {
-        disk = readFileSync(abs, 'utf8');
+        disk = platform.files.readText(abs);
       } catch {
         disk = null;
       }
@@ -812,12 +818,12 @@ export class PackageBuilder {
         let realDirectory: string;
         let realFile: string;
         try {
-          realDirectory = realpathSync(directory);
-          realFile = realpathSync(abs);
+          realDirectory = platform.files.canonical(directory);
+          realFile = platform.files.canonical(abs);
         } catch {
           throw new PackageBuildError(`${where}, which doesn't exist next to the module.`);
         }
-        if (!realFile.startsWith(realDirectory + sep) || !statSync(realFile).isFile()) {
+        if (!realFile.startsWith(realDirectory + sep) || statOf(realFile).kind !== 'file') {
           throw new PackageBuildError(`${where}, which leads outside the module's directory.`);
         }
         const rel = normalizePath(relative(this.project, abs));
@@ -925,7 +931,7 @@ export class PackageBuilder {
       }
     }
     try {
-      const rel = normalizePath(relative(this.project, realpathSync(named)));
+      const rel = normalizePath(relative(this.project, platform.files.canonical(named)));
       return !ModuleClosure.isOutsideProject(rel) && !isAbsolute(rel) ? rel : null;
     } catch {
       return null;
@@ -934,9 +940,9 @@ export class PackageBuilder {
 
   /** The README, LICENSE and CHANGELOG at the project root, when present. */
   private async extras(): Promise<string[]> {
-    const entries = await readdir(this.project, { withFileTypes: true });
+    const entries = await platform.files.listLater(this.project);
     return entries
-      .filter((e) => e.isFile() && PackageBuilder.EXTRAS.some((pattern) => pattern.test(e.name)))
+      .filter((e) => e.kind === 'file' && PackageBuilder.EXTRAS.some((pattern) => pattern.test(e.name)))
       .map((e) => e.name);
   }
 
@@ -949,7 +955,7 @@ export class PackageBuilder {
     const files = PackageLayout.docsIn(this.project);
     let realProject: string;
     try {
-      realProject = realpathSync(this.project);
+      realProject = platform.files.canonical(this.project);
     } catch {
       realProject = this.project;
     }
@@ -962,11 +968,11 @@ export class PackageBuilder {
         throw new PackageBuildError(PackageLayout.describeDocsFile(rel), 'docs-file');
       }
       // A linked page or image ships its target's bytes: it must be the project's own.
-      const real = realpathSync(join(this.project, rel));
+      const real = platform.files.canonical(join(this.project, rel));
       if (!real.startsWith(realProject + sep)) {
         throw new PackageBuildError(`${rel} links to a file outside the project: a package ships only its own files.`);
       }
-      const size = statSync(real).size;
+      const size = statOf(real).size;
       const cap = PackageLayout.isDocPage(rel) ? PackageLayout.DOCS_PAGE_BYTES : PackageLayout.DOCS_IMAGE_BYTES;
       if (size > cap) {
         throw new PackageBuildError(PackageLayout.describeDocsFileTooLarge(rel, size), 'docs-too-large');
@@ -989,22 +995,67 @@ export class PackageBuilder {
    * packing engine is older still (a pre-release build), than that engine:
    * the oldest one known to show them. A `minEngine` below that floor is
    * refused before anything is evaluated, as for generated definitions, so
-   * the package's `minEngine` alone says which FluidCAD it needs.
+   * the package's `minEngine` alone says which FluidCAD it needs. So is one
+   * below the first FluidCAD that reads something the block declares for its
+   * workspaces ({@link laterDeclarations}).
    */
   private checkWorkspaceMinEngine(): void {
     const [workspace] = this.contributions().workspaces;
     if (!workspace) {
       return;
     }
-    const floor = this.floorOf(WORKSPACE_API_SINCE);
-    const version = this.declaredBelow(floor);
-    if (version === null) {
+    const needs = [
+      { since: WORKSPACE_API_SINCE, declares: `declares the workspace '${workspace.id}'`, first: 'to show workspaces' },
+      ...this.laterDeclarations(),
+    ];
+    // The highest floor of those the version is below: the one that, once met, meets them all.
+    let highest: { floor: string; declares: string; first: string } | null = null;
+    for (const { since, declares, first } of needs) {
+      const floor = this.floorOf(since);
+      if (this.declaredBelow(floor) !== null && (highest === null || Semver.compare(Semver.parse(floor)!, Semver.parse(highest.floor)!) > 0)) {
+        highest = { floor, declares, first };
+      }
+    }
+    if (highest === null) {
       return;
     }
+    const { floor, declares, first } = highest;
     throw new PackageBuildError(
-      `${this.info.name} can't declare minEngine ${version}: its package block declares the workspace '${workspace.id}', ` +
-        `and FluidCAD ${floor} is the first to show workspaces. Set "minEngine" in the package block to ${floor} or later, then try again.`,
+      `${this.info.name} can't declare minEngine ${this.minEngine().version}: its package block ${declares}, ` +
+        `and FluidCAD ${floor} is the first ${first}. Set "minEngine" in the package block to ${floor} or later, then try again.`,
     );
+  }
+
+  /**
+   * What the block declares for its workspaces that the first FluidCAD to
+   * show them does not read (`WORKSPACE_DECLARATION_SINCE`), each with the
+   * version that does. A key that says the default (`"follows": "model"`,
+   * `"hidden": false`) asks nothing of an engine.
+   */
+  private laterDeclarations(): { since: string; declares: string; first: string }[] {
+    const { permissions, workspaces } = this.contributions();
+    const found: { since: string; declares: string; first: string }[] = [];
+    if (permissions.includes('files')) {
+      found.push({ since: WORKSPACE_DECLARATION_SINCE.files, declares: "asks for the permission 'files'", first: 'to grant it' });
+    }
+    for (const workspace of workspaces) {
+      if (workspace.follows === 'project') {
+        found.push({
+          since: WORKSPACE_DECLARATION_SINCE.followsProject,
+          declares: `has the workspace '${workspace.id}' follow the project ("follows": "project")`,
+          first: 'to keep it open across models',
+        });
+      }
+      const hidden = workspace.commands?.find((button) => button.hidden === true);
+      if (hidden) {
+        found.push({
+          since: WORKSPACE_DECLARATION_SINCE.hiddenButton,
+          declares: `starts the button '${hidden.id}' of the workspace '${workspace.id}' hidden ("hidden": true)`,
+          first: 'to hide one',
+        });
+      }
+    }
+    return found;
   }
 
   /** What the block declares for the page; nothing for a package without workspaces, commands or documents. */
@@ -1047,7 +1098,7 @@ export class PackageBuilder {
 
     let realProject: string;
     try {
-      realProject = realpathSync(this.project);
+      realProject = platform.files.canonical(this.project);
     } catch {
       realProject = this.project;
     }
@@ -1056,14 +1107,14 @@ export class PackageBuilder {
       const where = `The ${file.owner} names the ${file.role} ${file.path}`;
       let real: string;
       try {
-        real = realpathSync(join(this.project, file.path));
+        real = platform.files.canonical(join(this.project, file.path));
       } catch {
         throw new PackageBuildError(`${where}, which doesn't exist in the project.`);
       }
       if (!real.startsWith(realUi + sep)) {
         throw new PackageBuildError(`${where}, which leads outside ${PackageLayout.UI}/: a workspace's files live in ${PackageLayout.UI}/.`);
       }
-      if (!statSync(real).isFile()) {
+      if (statOf(real).kind !== 'file') {
         throw new PackageBuildError(`${where}, which is not a file.`);
       }
     }
@@ -1074,18 +1125,18 @@ export class PackageBuilder {
         throw new PackageBuildError(PackageLayout.describeUiFile(rel), 'ui-file');
       }
       // A linked file ships its target's bytes: it must be the project's own.
-      const real = realpathSync(join(this.project, rel));
+      const real = platform.files.canonical(join(this.project, rel));
       if (!real.startsWith(realProject + sep)) {
         throw new PackageBuildError(`${rel} links to a file outside the project: a package ships only its own files.`);
       }
-      const size = statSync(real).size;
+      const size = statOf(real).size;
       if (size > PackageLayout.UI_FILE_BYTES) {
         throw new PackageBuildError(PackageLayout.describeUiFileTooLarge(rel, size), 'ui-too-large');
       }
       // The installer scans every script of the archive for Node built-ins
       // and refuses the package on one: said here, before it is published.
       if (/\.(?:js|mjs)$/.test(rel)) {
-        const blocked = BlockedImports.firstIn(readFileSync(real, 'utf8'));
+        const blocked = BlockedImports.firstIn(platform.files.readText(real));
         if (blocked) {
           throw new PackageBuildError(
             `${rel} imports "${blocked}": a workspace's page runs in the browser, where Node's modules do not exist, and the package would be refused when it is installed.`,
@@ -1195,13 +1246,13 @@ export class PackageBuilder {
   }
 
   /** Each relative link or image in a doc page that leads to no file of the archive, or out of the package. */
-  private docLinks(files: Record<string, Buffer>): PackWarning[] {
+  private docLinks(files: Record<string, Uint8Array>): PackWarning[] {
     const out: PackWarning[] = [];
     for (const page of Object.keys(files).sort()) {
       if (!PackageLayout.isDocPage(page)) {
         continue;
       }
-      for (const link of DocLinks.scan(files[page].toString('utf8'))) {
+      for (const link of DocLinks.scan(Bytes.toText(files[page]))) {
         const target = DocLinks.resolve(page, link.target);
         if (target === null || (target.kind === 'file' && files[target.path] !== undefined)) {
           continue;
@@ -1229,14 +1280,14 @@ export class PackageBuilder {
     parts: PackageManifestPart[],
     provided: ProviderExports = { providers: [], outputs: [] },
   ): Promise<Omit<PackPackageResult, 'warnings'>> {
-    const files: Record<string, Buffer> = {};
+    const files: Record<string, Uint8Array> = {};
     for (const rel of shipped) {
-      files[rel] = await readFile(join(this.project, rel));
+      files[rel] = await platform.files.readBytesLater(join(this.project, rel));
     }
-    files[PackageLayout.ENTRY] = Buffer.from(this.entrySource(features, parts));
-    files[PackageLayout.CONFIG] = Buffer.from(this.reducedConfig());
+    files[PackageLayout.ENTRY] = Bytes.ofText(this.entrySource(features, parts));
+    files[PackageLayout.CONFIG] = Bytes.ofText(this.reducedConfig());
     const manifest = await this.manifest(files, features, parts, provided);
-    files[PackageLayout.MANIFEST] = Buffer.from(JSON.stringify(manifest, null, 2) + '\n');
+    files[PackageLayout.MANIFEST] = Bytes.ofText(JSON.stringify(manifest, null, 2) + '\n');
 
     // Folder entries are added here, dated like the files: JSZip's own
     // (`createFolders`) would be dated by the clock.
@@ -1250,12 +1301,12 @@ export class PackageBuilder {
       }
       zip.file(rel, files[rel], { date, createFolders: false });
     }
-    const buffer = await zip.generateAsync({
-      type: 'nodebuffer',
+    const bytes = await zip.generateAsync({
+      type: 'uint8array',
       compression: 'DEFLATE',
       compressionOptions: { level: 6 },
     });
-    return { manifest, zip: buffer, files };
+    return { manifest, zip: bytes, files };
   }
 
   /** The folders above an archive path, outermost first: `a/b/c.js` → `a/`, `a/b/`. */
@@ -1291,7 +1342,7 @@ export class PackageBuilder {
   }
 
   private async manifest(
-    files: Record<string, Buffer>,
+    files: Record<string, Uint8Array>,
     features: PackageManifestFeature[],
     parts: PackageManifestPart[],
     provided: ProviderExports,
@@ -1341,13 +1392,13 @@ export class PackageBuilder {
   }
 
   /** Every shipped model script's `unit()` declaration, read statically. A page's script in `ui/` is no model and declares none. */
-  private static async fileUnits(files: Record<string, Buffer>): Promise<Record<string, LengthUnit>> {
+  private static async fileUnits(files: Record<string, Uint8Array>): Promise<Record<string, LengthUnit>> {
     const units: Record<string, LengthUnit> = {};
     for (const rel of Object.keys(files).sort()) {
       if (!isScriptPath(rel) || PackageLayout.isUiPath(rel)) {
         continue;
       }
-      const unit = await readDeclaredUnit(files[rel].toString('utf8'));
+      const unit = await readDeclaredUnit(Bytes.toText(files[rel]));
       if (unit) {
         units[rel] = unit;
       }
@@ -1364,7 +1415,7 @@ export class PackageBuilder {
   /** The project as the filesystem names it, so esbuild's realpath'd inputs stay relative to it. */
   private static canonical(projectPath: string): string {
     try {
-      return normalizePath(realpathSync(projectPath));
+      return normalizePath(platform.files.canonical(projectPath));
     } catch {
       return normalizePath(projectPath);
     }

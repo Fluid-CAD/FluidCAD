@@ -363,7 +363,7 @@ export class HubSearchView {
     const host = this.deps.hubHost();
     box.appendChild(HubSearchView.line('text-hub-lg font-medium text-base-content/85', host ? `Couldn’t reach ${host}` : 'Couldn’t reach the hub'));
     box.appendChild(HubSearchView.line('text-hub-sm text-base-content/60 leading-snug',
-      'Nothing was searched. Check the connection and try again. The packages in your library and in this project keep working.'));
+      `Nothing was searched. ${HubText.unreachable(this.deps.engine().hasLibrary !== false)}`));
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.dataset.ref = 'retry';

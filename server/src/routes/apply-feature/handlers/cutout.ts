@@ -1,6 +1,6 @@
 // POST /apply-feature, the cut-out create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderCreatedCutout,
   type ApplyFeatureEditSpec,
@@ -15,7 +15,7 @@ import type { ApplyFeatureRequestContext } from '../context.ts';
 // bound (producers[0]; the transform re-verifies the line holds a sketch()
 // call), the solids its removal is scoped to after it, and its chained
 // options. It only removes, and its rules are the part's.
-export async function handleCutout(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleCutout(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateCutout(req.body);
   if ('error' in request) {

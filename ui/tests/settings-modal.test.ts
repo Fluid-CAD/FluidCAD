@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SettingsModal } from '../src/ui/settings/settings-modal';
+import { densityPreference, setDensityPreference } from '../src/ui/density';
 import { viewerSettings } from '../src/scene/viewer-settings';
 import { editorPrefs } from '../src/editor/editor-prefs';
 import { newProjectDefaults } from '../src/ui/settings/new-project-defaults';
 import { engineSettings } from '../src/ui/settings/engine-settings';
+import { setKeptProject, type KeptProject } from '../src/project/kept-project';
 import type { UserPreferences } from '../src/api';
 
 // The Settings dialog: a gear-opened modal with one vertical tab per area.
@@ -17,6 +19,13 @@ const initialWorkers = engineSettings.current.maxWorkers;
 afterEach(() => {
   document.body.innerHTML = '';
   document.documentElement.removeAttribute('data-theme');
+  // The density is the page's, and the page is every test file's: back to
+  // Auto, then unmarked, so nothing here sizes another file's menus.
+  setDensityPreference('auto');
+  document.documentElement.removeAttribute('data-density');
+  document.documentElement.removeAttribute('data-fluidcad-app');
+  localStorage.removeItem('fluidcad-density');
+  sessionStorage.removeItem('fluidcad-density-touch');
   viewerSettings.update({ snapRadiusPx: 15, pickRadiusPx: 12, timelineSketchChildren: 'all', timelineShowConstraints: true, timelineShowRegions: false });
   editorPrefs.update({ fontFamily: '', fontSize: 13, wordWrap: false, openAtStartup: false });
   newProjectDefaults.update({ unit: 'mm' });
@@ -126,6 +135,64 @@ describe('SettingsModal', () => {
     expect(dotVisible(overlay, 'sketch')).toBe(false);
     expect(dotVisible(overlay, 'appearance')).toBe(false);
     expect(saveButton(overlay).disabled).toBe(true);
+  });
+
+  it('Appearance sets the control size: Automatic by default, applied and saved on Save, dropped on Cancel', () => {
+    // One of the app's own pages: the density marks no other (ui/density.ts).
+    document.documentElement.setAttribute('data-fluidcad-app', '');
+    // Marked now: where another file has already started the density, it is not worked out again by itself.
+    setDensityPreference('auto');
+    const density = () => document.documentElement.getAttribute('data-density');
+    // What Automatic comes to is density.test.ts's subject. Compact, unless an
+    // earlier file had a finger on this page, which is not taken back. The
+    // size chosen below is the other one, so that taking it shows.
+    const automatic = density()!;
+    expect(['compact', 'comfortable']).toContain(automatic);
+    const chosen = automatic === 'compact' ? 'comfortable' : 'compact';
+    const { modal, overlay, savePreference } = mount();
+    modal.show('appearance');
+    const select = panel(overlay, 'appearance').querySelector<HTMLSelectElement>('select[data-ref="ui-density"]')!;
+    expect([...select.options].map(option => [option.value, option.textContent])).toEqual([
+      ['auto', 'Automatic'], ['compact', 'Compact'], ['comfortable', 'Comfortable'],
+    ]);
+    expect(select.value).toBe('auto');
+    // Labelled, and its hint says what the larger size is for: the app's page no longer pinch-zooms.
+    expect(panel(overlay, 'appearance').querySelector<HTMLLabelElement>(`label[for="${select.id}"]`)!.textContent).toBe('Control size');
+    expect(panel(overlay, 'appearance').textContent).toContain('Comfortable makes buttons, fields, rows and menus larger');
+    expect(density()).toBe(automatic);
+
+    select.value = chosen;
+    select.dispatchEvent(new Event('change'));
+    expect(dotVisible(overlay, 'appearance')).toBe(true);
+    expect(saveButton(overlay).disabled).toBe(false);
+    // A draft until Save.
+    expect(density()).toBe(automatic);
+    expect(savePreference).not.toHaveBeenCalled();
+
+    saveButton(overlay).click();
+    expect(density()).toBe(chosen);
+    expect(densityPreference()).toBe(chosen);
+    expect(savePreference).toHaveBeenCalledWith('uiDensity', chosen);
+    // The theme was not touched, so it is not saved again.
+    expect(savePreference).not.toHaveBeenCalledWith('theme', expect.anything());
+    expect(dotVisible(overlay, 'appearance')).toBe(false);
+
+    // The first size said outright, then cancelled: the page keeps what was saved.
+    select.value = automatic;
+    select.dispatchEvent(new Event('change'));
+    expect(modal.hasUnsavedChanges()).toBe(true);
+    overlay.querySelector<HTMLButtonElement>('[data-ref="cancel"]')!.click();
+    expect(density()).toBe(chosen);
+    modal.show('appearance');
+    expect(select.value).toBe(chosen);
+    expect(savePreference).toHaveBeenCalledTimes(1);
+
+    // Back to Automatic, and to its size.
+    select.value = 'auto';
+    select.dispatchEvent(new Event('change'));
+    saveButton(overlay).click();
+    expect(savePreference).toHaveBeenLastCalledWith('uiDensity', 'auto');
+    expect(density()).toBe(automatic);
   });
 
   it('Cancel drops the drafts and re-reads the stores', () => {
@@ -267,5 +334,31 @@ describe('SettingsModal', () => {
     expect(workers.value).toBe('3');
     expect(dotVisible(overlay, 'advanced')).toBe(false);
     expect(advanced.textContent).toContain('Every setting is back to its default.');
+  });
+});
+
+describe('the switch for the analytics', () => {
+  const usageSwitch = (overlay: HTMLElement) => panel(overlay, 'advanced').querySelector<HTMLInputElement>('input[type="checkbox"]');
+
+  afterEach(() => setKeptProject(null as unknown as KeptProject, null as never));
+
+  it('is not there where nothing is counted', () => {
+    expect(usageSwitch(mount().overlay)).toBeNull();
+  });
+
+  it('acts on Save, and is no setting of the engine', () => {
+    const usage = { shares: true, share: vi.fn((isShared: boolean) => { usage.shares = isShared; }) };
+    setKeptProject({} as KeptProject, { restartEngine: async () => {}, privacy: '', usage });
+    const { modal, overlay, savePreference } = mount();
+    modal.show();
+    const input = usageSwitch(overlay)!;
+    expect(input.checked).toBe(true);
+    input.click();
+    expect([dotVisible(overlay, 'advanced'), usage.shares]).toEqual([true, true]);
+    saveButton(overlay).click();
+    expect(usage.share).toHaveBeenCalledExactlyOnceWith(false);
+    expect(savePreference).not.toHaveBeenCalled();
+    modal.show();
+    expect(input.checked).toBe(false);
   });
 });

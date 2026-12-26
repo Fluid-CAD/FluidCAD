@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'http';
 import { createEditorRouter, DirtyBufferState } from '../../src/routes/editor.ts';
 import { FeatureEditDispatcher } from '../../src/edit-dispatch.ts';

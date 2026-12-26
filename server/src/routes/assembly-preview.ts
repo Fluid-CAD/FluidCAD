@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { AssemblyPreviews } from '../assembly-preview/assembly-previews.ts';
 
 /**
@@ -22,7 +22,7 @@ import type { AssemblyPreviews } from '../assembly-preview/assembly-previews.ts'
  * scene was no longer the session's.
  */
 export function createAssemblyPreviewRouter(previews: AssemblyPreviews): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/assembly-preview', async (req, res) => {
     const answer = await previews.request(req.body);

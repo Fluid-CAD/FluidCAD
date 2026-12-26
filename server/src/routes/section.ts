@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import type { FeatureEditDispatcher } from '../edit-dispatch.ts';
 import type { ApplyFeatureEditSpec } from '../apply-feature-edit/index.ts';
@@ -14,7 +14,7 @@ export function createSectionRouter(
   fluidCadServer: FluidCadServer,
   dispatcher: FeatureEditDispatcher,
 ): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/section-options', async (req, res) => {
     const { filePath, sourceLine, offset, flip } = req.body ?? {};

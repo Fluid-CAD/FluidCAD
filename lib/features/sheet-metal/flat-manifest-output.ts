@@ -128,8 +128,8 @@ export class FlatManifestOutput {
     }
     const query = FlatManifestOutput.queryOf(context.args);
     const flats = FlatPatterns.of(context.scene, query.fixed, { slabs: query.slabs === true });
-    const files = options.files ?? 'dxf';
-    const parts = listed.map((view): FlatManifestPart => {
+    const files = FlatPatternOutput.fileNamesOf(listed, context.baseName, options.files ?? 'dxf');
+    const parts = listed.map((view, at): FlatManifestPart => {
       const flat = flats.find(candidate => candidate.solid.id === view.shapeId);
       if (!flat?.pattern) {
         throw new OutputRefusal(`${view.label} cannot be unfolded: ${flat?.error?.message ?? 'the engine found no flat pattern for it.'}`, 422, { parts: labels });
@@ -137,7 +137,7 @@ export class FlatManifestOutput {
       const part = flat.inserted?.part ?? FlatPatterns.enclosingPart(flat.holder);
       return {
         part: view.label,
-        file: FileExport.flatFileName(context.baseName, listed.length > 1 ? view.label : null, files),
+        file: files[at],
         quantity: view.quantity ?? 1,
         ...(view.configuration !== undefined ? { configuration: view.configuration } : {}),
         ...(view.instances !== undefined ? { instances: view.instances } : {}),

@@ -32,7 +32,8 @@ export class ErrorBanner {
 
     this.element = document.createElement('div');
     this.element.id = 'fluidcad-error-banner';
-    this.element.className = 'absolute left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 z-[1001] pointer-events-auto hidden max-w-[600px]';
+    // The project's menu, in a page that has one, hangs below the bar and so under this.
+    this.element.className = '[body:has([data-ref=project][aria-expanded=true])_&]:invisible fluidcad-scene-message [--fluidcad-message-width:600px] absolute left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] -translate-x-1/2 z-[1001] pointer-events-auto hidden max-w-[600px]';
     this.applyOffset();
     this.element.innerHTML = `
       <div class="panel-bg border border-error/40 rounded-lg shadow-md overflow-hidden">
@@ -45,7 +46,7 @@ export class ErrorBanner {
             ${ICON_CHEVRON_DOWN}
           </button>
         </div>
-        <div data-ref="list" class="hidden border-t border-base-content/10 max-h-[40vh] overflow-y-auto"></div>
+        <div data-ref="list" class="hidden border-t border-base-content/10 max-h-[40dvh] overflow-y-auto"></div>
       </div>
     `;
     container.appendChild(this.element);
@@ -85,7 +86,7 @@ export class ErrorBanner {
 
   private applyOffset(): void {
     this.element.classList.toggle('top-[112px]', !this.sketchActive);
-    this.element.classList.toggle('top-[152px]', this.sketchActive);
+    this.element.classList.toggle('fluidcad-under-constraint-bar', this.sketchActive);
   }
 
   /**

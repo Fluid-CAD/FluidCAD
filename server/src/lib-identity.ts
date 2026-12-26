@@ -62,7 +62,7 @@ function packageRootOf(entry: string): string | null {
  * copy to find and nothing to warn about.
  *
  * `steeredEntry` is the file the host itself hands to that import when it
- * answers it in place of a `node_modules` walk (`SceneHost.steeredEngineEntry`).
+ * answers it in place of a `node_modules` walk (`LocalSceneHost.steeredEngineEntry`).
  * Then *that* is what the project imports, whatever sits on disk — a
  * different copy in an ancestor directory is never consulted — so it is what
  * gets compared.
@@ -75,7 +75,7 @@ export function findLibIdentityMismatch(
     return null;
   }
 
-  // The same specifier `fluidcad-server.ts` imports, resolved from the same
+  // The same file every module of the server imports, resolved from the same
   // directory — this file is its sibling in both `server/src` and `server/dist`.
   const serverLib = realpathOrNull(path.resolve(import.meta.dirname, '../../lib/dist/index.js'));
   if (!serverLib) {

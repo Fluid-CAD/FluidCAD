@@ -467,6 +467,27 @@ describe('fluidcad export dxf / svg --flat and --output flat-pattern', () => {
     expect(failed).toEqual([]);
   });
 
+  it('writes every part to a file of its own when an engine from before file names were told apart gives two the same, and the manifest names each', async () => {
+    // Three bodies of one part, a part that is the same in a file name, and one whose name is a number the others would take.
+    served.parts = ['Plates', 'Plates', 'plates', 'Plates 2'].map((label, at) => ({ shapeId: `s${at}`, label }));
+    const partOf = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8').slice('file of '.length)).args.part;
+    const rowsOf = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8')).parts.map((row: any) => row.file);
+    await run('svg', '--flat', '--manifest', '-p', String(port), '-o', path.join(dir, 'kit.svg'));
+    const renamed = ['kit-plates.svg', 'kit-plates-3.svg', 'kit-plates-4.svg', 'kit-plates-2.svg'];
+    expect(logged.slice(0, 4).map((text) => path.basename(text.split(' ')[1]))).toEqual(renamed);
+    expect(renamed.map((name) => partOf(path.join(dir, name)))).toEqual(['s0', 's1', 's2', 's3']);
+    expect(rowsOf(path.join(dir, 'kit-manifest.json'))).toEqual(renamed);
+
+    const here = fs.mkdtempSync(path.join(dir, 'cwd-'));
+    vi.spyOn(process, 'cwd').mockReturnValue(here);
+    await run('dxf', '--flat', '--manifest', '-p', String(port));
+    const named = ['tray-plates-flat.dxf', 'tray-plates-3-flat.dxf', 'tray-plates-4-flat.dxf', 'tray-plates-2-flat.dxf'];
+    expect(fs.readdirSync(here).sort()).toEqual([...named, 'tray-flat-manifest.json'].sort());
+    expect(named.map((name) => partOf(path.join(here, name)))).toEqual(['s0', 's1', 's2', 's3']);
+    expect(rowsOf(path.join(here, 'tray-flat-manifest.json'))).toEqual(named);
+    expect(failed).toEqual([]);
+  });
+
   it('--manifest is refused without --flat, and against a server whose engine does not write it, before any export', async () => {
     await expect(run('dxf', '--plane', 'top', '--manifest', '-p', String(port))).rejects.toThrow('exit 1');
     expect(failed.pop()).toBe('--layer, --bend-lines, --manifest and --slabs are flat pattern options: add --flat (or --output flat-pattern).');

@@ -1,5 +1,6 @@
 import { Viewer, type SelectedEntity } from './viewer';
 import { HttpEngineClient } from './http-engine-client';
+import { EngineFacilities } from './engine-facilities';
 import { ShapePropertiesModal } from './ui/shape-properties-modal';
 import { SetMaterialDialog } from './ui/set-material-dialog';
 import { SetAppearanceDialog } from './ui/set-appearance-dialog';
@@ -9,6 +10,8 @@ import { iconUrl } from './ui/icon-url';
 import { PartsPanel } from './ui/parts-panel';
 import { JointsPanel } from './ui/joints-panel';
 import { ConnectorsPanel } from './ui/connectors-panel';
+import { parseDensityPreference, setDensityPreference } from './ui/density';
+import { onInputModeChange, parsePenModePreference, penModePreference, setPenModePreference, type PenModePreference } from './input/input-mode';
 import { DragReadout } from './ui/drag-readout';
 import { ANIMATE_WORKSPACE, AnimateBar } from './ui/animate-bar';
 import { ParamsPanel } from './ui/params-panel';
@@ -27,6 +30,8 @@ import { ShareDialog } from './ui/share-dialog';
 import { PublishDialog } from './ui/publish/publish-dialog';
 import { PublishState } from './ui/publish/publish-state';
 import { PanelRail } from './ui/panel-rail';
+import { TreePanelState } from './ui/tree-panel-state';
+import { isTabletMode } from './ui/layout-class';
 import { DEFAULT_PARAMS_FILE, GlobalParamsPanel } from './ui/global-params-panel';
 import {
   createProjectFile, fetchFileKinds, listProjectFiles, openDocumentFile, rawProjectFileUrl, readProjectFile, writeProjectFile,
@@ -116,8 +121,9 @@ import { ScreenshotShapeFraming } from './screenshot-shape-framing';
 import { LiveHighlight } from './scene/live-highlight';
 import { RenderedInstance, SerializedAssembly, SerializedAssemblyConnector, SerializedAssemblyInstance, SerializedAssemblyMate, SerializedAssemblyRelation } from './types';
 import { onThemeChange } from './scene/theme-colors';
+import { engineFetch, engineTransport, type EngineStream } from './engine-transport/engine-transport';
 import { fetchWorkspaceCatalog, listHtmlViews, packageUiUrl, workspaceAssetUrl, queryProvider, reportHtmlView, showHtmlFile } from './api';
-import { loadPreferences, savePreference, savePreferenceNow, resetPreferences, gotoSource, parseFeatureAt, addBreakpoint, pauseAfterStatement, removeFeature, setSketchClosed, applyInstancePose, renameInstance, setInstanceTransparency, getInstancePoseExpressions, getScopeVariables, setActivePartProvider, explainSelection, getEngineVersion, applyAssemblyConnectorCopy, restartEngine, getGlobalParams, setGlobalParam, EVERY_SOLID, type PauseAfterResult, type ShapeSelection, type UserPreferences } from './api';
+import { loadPreferences, savePreference, savePreferenceNow, resetPreferences, gotoSource, parseFeatureAt, addBreakpoint, pauseAfterStatement, removeFeature, setSketchClosed, applyInstancePose, renameInstance, setInstanceTransparency, getInstancePoseExpressions, getScopeVariables, setActivePartProvider, explainSelection, getEngineInfo, getEngineVersion, applyAssemblyConnectorCopy, restartEngine, getGlobalParams, setGlobalParam, EVERY_SOLID, type PauseAfterResult, type ShapeSelection, type UserPreferences } from './api';
 import { SceneIndex } from './helpers/scene-index';
 import { setActivePartLocationProvider, isRollbackViewTruncated, sourceLocKey, findActiveSketch, isHideableRow } from './helpers/scene-utils';
 import { renderVersions } from './render-versions';
@@ -157,6 +163,7 @@ import { applyPackagePreferences, packageSettings } from './ui/settings/package-
 import { agentSettings, applyAgentPreferences, rememberEffort, rememberModel } from './ui/settings/agent-settings';
 import { HttpChatClient } from './ui/chat/chat-client';
 import type { ChatPanel } from './ui/chat/chat-panel';
+import { DesktopAgentPanel } from './ui/desktop-agent-panel';
 import { viewportCaptureSize } from './ui/chat/markup';
 import { isChatComposer } from './editable-target';
 import { HttpHubClient, HttpPackagesClient, HttpPublishClient, ProjectUiStateClient, recompute, fetchMeshes } from './api';
@@ -176,7 +183,8 @@ import { sceneUnit } from './units/scene-unit';
 import { describeMateFailure } from './ui/mate-failure-text';
 import { sceneDocument } from './units/scene-document';
 import type { LengthUnit } from './units/units';
-import { canCaptureDesktopWindow, captureDesktopWindow, deliverFile, desktop, installDesktopMenu } from './desktop';
+import { keptPage, keptProject } from './project/kept-project';
+import { canCaptureDesktopWindow, captureDesktopWindow, deliverFile, desktop, installDesktopMenu, type DesktopMenuHandlers } from './desktop';
 import { BugReportClipboard, BugReportPanel } from './ui/bug-report/bug-report-panel';
 import { BugReportEnvironment } from './ui/bug-report/bug-report';
 import { ConfigurationExport } from './ui/export-configurations';
@@ -196,6 +204,8 @@ const editorSurfaceEnabled =
 let editorSurface: EditorSurface | null = null;
 /** The file the scene last rendered from, held for a late-arriving surface. */
 let editorSceneFile: string | null = null;
+/** The engine said that it renders nothing for now (`render-held`). */
+let isRenderHeld = false;
 let editorSurfaceStarted = false;
 /**
  * Actions that arrived before the surface finished loading — a menu command
@@ -231,6 +241,13 @@ function startEditorSurface(): void {
       send: sendToServer,
       setTabs: (tabs, activePath, currentModelPath, shownPath) => topBar.setTabs(tabs, activePath, currentModelPath, shownPath),
       setProjectName: (name) => topBar.setProjectName(name),
+      unsaved: kept ? {
+        keeper: kept.drafts,
+        onRestored: (paths) => void projectUi!.then((ui) => ui.tellRestored(paths)),
+        onClashes: (clashes) => void projectUi!.then((ui) => ui.showClashes(clashes)),
+        ask: async (clash) => (await projectUi!).settle(clash),
+      } : undefined,
+      isRenderHeld: () => isRenderHeld,
       onEditRefused: (message) => showToast(message),
       // A document's tab opens its kind's workspace: one of the workspace host's, in
       // the model's place — an `.html` file's page, shown however the tab was
@@ -259,6 +276,10 @@ function startEditorSurface(): void {
       slot: leftSlot,
       occupant: editorOccupant,
       initialOpen: editorPaneOpenOnArrival || editorPreferences.open,
+      // Under touch only a press opens the pane (editor-touch.ts), and the
+      // press may have come while the editor was loading, by any of its
+      // routes: the rail's button, Ctrl+B, the desktop menu.
+      initialOpenAsked: editorPaneOpenOnArrival,
       // Whether the pane opens at startup is a Settings choice, not the last
       // state the pane was left in — so nothing is saved here.
       onOpenChange: () => {
@@ -279,6 +300,7 @@ function startEditorSurface(): void {
     }
   }).catch((err) => {
     console.warn('FluidCAD: the code editor could not be loaded:', err);
+    historyToolbar.editorFailed();
   });
 }
 
@@ -360,6 +382,26 @@ viewerSettings.subscribe((s) => {
 const editorPreferences = { open: false };
 
 /**
+ * The pen mode switch as the server last had it or was last sent it: the
+ * switch is saved when the user flips it, and only then. Null until the
+ * saved preferences have arrived: the page stands on the switch the last
+ * page kept until then, which is not news to save, and what arrives has the
+ * last word.
+ */
+let savedPenMode: PenModePreference | null = null;
+// The switch is the viewport's button (ui/viewport-chrome.ts), which knows
+// nothing of preferences; this is where a flip of it is saved. The mode
+// coming on by itself at the first pen contact leaves the choice at Auto,
+// and saves nothing.
+onInputModeChange(() => {
+  const choice = penModePreference();
+  if (savedPenMode !== null && choice !== savedPenMode) {
+    savedPenMode = choice;
+    savePreference('penMode', choice);
+  }
+});
+
+/**
  * Apply a full preference set to the page: at startup, and again after the
  * Settings dialog resets everything — the same routine, so a reset leaves
  * the page exactly as a fresh start would.
@@ -370,6 +412,22 @@ function applyLoadedPreferences(prefs: UserPreferences): void {
   // and trigger a needless full scene re-mesh.
   if (document.documentElement.getAttribute('data-theme') !== prefs.theme) {
     document.documentElement.setAttribute('data-theme', prefs.theme);
+  }
+  // The page began on the density it could tell by itself (the one the
+  // server wrote beside the theme, or the device's); the saved choice has
+  // the last word. A server from before the setting sends none, and the
+  // page keeps what it has.
+  if (prefs.uiDensity !== undefined) {
+    setDensityPreference(parseDensityPreference(prefs.uiDensity));
+  }
+  // Pen mode likewise: the page began on the switch the last page of this
+  // origin kept, and the saved one has the last word (as above, a server
+  // from before the setting sends none).
+  if (prefs.penMode !== undefined) {
+    savedPenMode = parsePenModePreference(prefs.penMode);
+    setPenModePreference(savedPenMode);
+  } else {
+    savedPenMode = penModePreference();
   }
   applyPreferences(prefs);
   applyEditorPreferences(prefs);
@@ -541,6 +599,13 @@ for (const panel of [paramsPanel, assemblyParamsPanel]) {
 // when the current scene's `sceneKind` changes.
 // ---------------------------------------------------------------------------
 
+/**
+ * Whether that column is open. Kept here and not in the panels, which are
+ * rebuilt with every swap: each new one is mounted into this and comes up as
+ * the last one was left.
+ */
+const treePanel = new TreePanelState(() => panelRail.sync());
+
 type LeftRail =
   | { kind: 'part'; timeline: TimelinePanel }
   | { kind: 'assembly'; parts: PartsPanel; connectors: ConnectorsPanel; joints: JointsPanel; dragReadout: DragReadout; animateWorkspace: WorkspaceHandle<AnimateBar>; instanceVisibility: Map<string, boolean> };
@@ -629,6 +694,7 @@ function buildPartRail(): Extract<LeftRail, { kind: 'part' }> {
   timeline.attachParams(paramsPanel);
   timelinePanel = timeline;
   wireTimelinePanel(timeline);
+  treePanel.mount(timeline);
   return { kind: 'part', timeline };
 }
 
@@ -953,6 +1019,7 @@ function buildAssemblyRail(): LeftRail {
     onToggleVisibility: (label, visible) => viewer.getAssemblyController()?.setWorldConnectorHidden(label, !visible),
     isHidden: (label) => viewer.getAssemblyController()?.isWorldConnectorHidden(label) ?? false,
   });
+  treePanel.mount(parts);
   return { kind: 'assembly', parts, connectors, joints, dragReadout, animateWorkspace, instanceVisibility: visibility };
 }
 
@@ -1089,7 +1156,7 @@ async function updateInsertChain(
   row?: string,
 ): Promise<void> {
   try {
-    await fetch('api/update-insert-chain', {
+    await engineFetch('api/update-insert-chain', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sourceLocation, edit, ...(row ? { row } : {}) }),
@@ -1165,6 +1232,10 @@ currentRail = initialRail;
 const packagesClient = new HttpPackagesClient();
 const packagesState = new PackagesState(packagesClient);
 const hubClient = new HttpHubClient();
+/** What this page's engine has: what it lacks is not offered. */
+const facilities = new EngineFacilities();
+const hasHub = () => facilities.current.hub;
+const hasHubAccount = () => hasHub() && facilities.current.account;
 function packagesChanged(options: { fromHubPanel?: boolean } = {}): void {
   void packagesState.refresh();
   void featureCatalog.refresh();
@@ -1213,6 +1284,7 @@ function projectOpen(): boolean {
   const overview = packagesState.current;
   return overview ? overview.project !== null : true;
 }
+const hasLibrary = () => packagesState.hasLibrary;
 // The consent dialog, for the missing-package banner's Install from the hub
 // (it keeps its consent, the user's decision of 2026-10-10); the Hub panel's
 // own Install has none (H11 decision 6).
@@ -1222,6 +1294,7 @@ const missingPackageInstall = new HubMissingInstall({
   consent: packageConsentDialog,
   installSetting: () => packageSettings.current.installTarget,
   projectOpen,
+  hasLibrary,
   onBusy: (busy) => errorBanner.setInstallBusy(busy),
   onError: (message) => showToast(message),
   onInstalled: () => packagesChanged(),
@@ -1229,6 +1302,7 @@ const missingPackageInstall = new HubMissingInstall({
 const projectPackagesDialog = new ProjectPackagesDialog(container, {
   state: packagesState,
   onChanged: () => packagesChanged(),
+  hasHub,
   onFindPackages: () => hubPanel.show(),
   onInstallMissing: (pin) => void missingPackageInstall.run(pin),
 });
@@ -1256,6 +1330,8 @@ const settingsModal = new SettingsModal(container, {
     state: packagesState,
     onLibraryChanged: () => packagesChanged(),
     hub: {
+      isAvailable: hasHub,
+      hasAccount: hasHubAccount,
       status: async () => {
         const answer = await hubClient.status();
         return answer.ok ? answer.status : null;
@@ -1267,6 +1343,7 @@ const settingsModal = new SettingsModal(container, {
     },
   },
   agent: {
+    isAvailable: () => facilities.current.agent,
     agents: async (fresh) => {
       const answer = await chatClient.agents(fresh);
       return answer.ok ? answer.value : null;
@@ -1323,10 +1400,24 @@ const topBar = new TopBar(container, {
   },
   onImport: () => fileImporter.openPicker(),
 });
-void getEngineVersion().then((version) => {
-  if (version) {
-    topBar.setEngineVersion(version);
+/** The start page's picture of the project, before it is cut to the model: as the desktop's launcher takes it. */
+const THUMBNAIL_SIZE = 1024;
+// A page with no server behind it keeps the project itself, and says how that
+// goes. Loaded only there: to every other page the project is the server's.
+const kept = keptProject();
+const projectUi = kept && import('./project/project-ui').then(({ ProjectUi }) => new ProjectUi({
+  container,
+  project: kept,
+  mount: (header) => topBar.mountProject(header),
+  settleClash: (clash, keep) => editorSurface?.settleClash(clash, keep),
+  toast: (message) => showToast(message),
+  menu: { commands: menuCommands, page: keptPage()!, openExternal: (url) => void ExternalLinks.open(url) },
+}));
+void getEngineInfo().then((engine) => {
+  if (engine?.version) {
+    topBar.setEngineVersion(engine.version);
   }
+  facilities.update(engine?.has);
 });
 
 // Share: the rendered model opens in the public viewer as a link that
@@ -1366,13 +1457,15 @@ const publishAction: TopBarAction = {
 };
 const shareButton = topBar.addAction(shareAction);
 let publishShown = false;
-packagesState.subscribe(() => {
-  const publish = packagesState.isPackageProject;
+function syncPublish(): void {
+  const publish = packagesState.isPackageProject && hasHubAccount();
   if (publish !== publishShown) {
     publishShown = publish;
     topBar.setAction(shareButton, publish ? publishAction : shareAction);
   }
-});
+}
+packagesState.subscribe(syncPublish);
+facilities.follow(syncPublish);
 
 // Packages: the project's pins and where each loads from. A project action
 // beside Share, in every host (Neovim and VS Code show the page without the
@@ -1412,12 +1505,15 @@ const hubPanel = new HubPanel({
   packages: packagesClient,
   installSetting: () => packageSettings.current.installTarget,
   projectOpen,
+  hasLibrary,
+  hasAccount: hasHubAccount,
   targetMemory: HubTargetMemories.project(new ProjectUiStateClient()),
   openExternal: (url) => void ExternalLinks.open(url),
   onPackagesChanged: () => packagesChanged({ fromHubPanel: true }),
   slot: leftSlot,
   onOpenChange: () => panelRail.sync(),
 });
+facilities.follow(() => hubPanel.syncAccount());
 
 // The bug report panel, from the bug button at the foot of the rail (and the
 // desktop's Help → Report an Issue): a title, a description, a screenshot of
@@ -1428,7 +1524,7 @@ const bugReportPanel = new BugReportPanel({
   slot: leftSlot,
   listFiles: async () => (await listProjectFiles()).files,
   readFile: async (file) => {
-    const res = await fetch(rawProjectFileUrl(file.absPath));
+    const res = await engineFetch(rawProjectFileUrl(file.absPath));
     if (!res.ok) {
       throw new Error(res.status === 413 ? 'it is too large' : `the engine answered ${res.status}`);
     }
@@ -1486,7 +1582,11 @@ const globalParamsPanel = new GlobalParamsPanel(container, {
   },
   onEdit: (def) => paramEditorDialog.openForEditGlobal(def),
   onError: (message) => showToast(message),
-  onOpenChange: () => panelRail.sync(),
+  onOpenChange: () => {
+    panelRail.sync();
+    // Beside a docked tree, this column counts against the slot's width too.
+    leftSlot.layout();
+  },
 });
 
 /**
@@ -1513,25 +1613,38 @@ let knownProjectRoot: string | null = null;
 // button is absent on a viewport-only host, and the Hub button is in all.
 const panelRail = new PanelRail(container, {
   onToggleTree: () => {
-    if (currentRail?.kind === 'part') {
-      timelinePanel.togglePanel();
-    } else if (currentRail?.kind === 'assembly') {
-      currentRail.parts.togglePanel();
+    treePanel.toggle();
+    // The docked tree starts where the left slot does: a drawer open there
+    // would hide the panel just asked for.
+    if (treePanel.open && isTabletMode()) {
+      leftSlot.uncover();
     }
   },
   isTreeVisible: () => currentRail?.kind === 'assembly'
     ? currentRail.parts.isPanelVisible
     : timelinePanel.isPanelVisible,
   treeLabel: () => currentRail?.kind === 'assembly' ? 'Parts' : 'Feature tree',
+  // The History column is wider while it shows build timings.
+  treeWidth: () => currentRail?.kind === 'part' ? currentRail.timeline.panelWidth : undefined,
+  treeChoice: { get: () => treePanel.choice, set: (choice) => treePanel.restore(choice) },
+  // Docked, the column moves the scene's left edge: the left slot keeps a
+  // least width of scene beside it, and a workspace beside or under the model
+  // is seated from that edge.
+  onTreeDock: () => {
+    leftSlot.layout();
+    workspaceHost.layout();
+  },
   onToggleEditor: editorSurfaceEnabled ? () => toggleEditorPane() : undefined,
   isEditorOpen: editorSurfaceEnabled ? () => editorSurface?.isOpen() === true : undefined,
   onToggleGlobalParams: () => globalParamsPanel.toggle(),
   isGlobalParamsOpen: () => globalParamsPanel.isOpen,
   onToggleHub: () => hubPanel.toggle(),
   isHubOpen: () => hubPanel.isOpen(),
+  isHubAvailable: hasHub,
   onToggleAgent: () => toggleAgentPanel(),
-  isAgentOpen: () => agentPanel?.isOpen() === true,
-  isAgentAvailable: () => agentAvailable,
+  isAgentOpen: () => (facilities.current.agent ? agentPanel : desktopAgentPanel)?.isOpen() === true,
+  // An engine that has none says so, and the button is where the user learns why.
+  isAgentAvailable: () => agentAvailable || !facilities.current.agent,
   onToggleBugReport: () => bugReportPanel.toggle(),
   isBugReportOpen: () => bugReportPanel.isOpen(),
 });
@@ -1540,8 +1653,15 @@ const panelRail = new PanelRail(container, {
 // Claude Code, in the left slot with the editor and the Hub. Its code (and
 // streaming-markdown) is fetched on the first open; the rail button shows
 // once the engine answers for an agent runtime, whether or not a CLI is
-// installed — the panel explains what is missing.
+// installed — the panel explains what is missing. On a page whose engine says
+// that it has no agent, the button opens a panel that says where there is one.
+let desktopAgentPanel: DesktopAgentPanel | null = null;
 function toggleAgentPanel(): void {
+  if (!facilities.current.agent) {
+    desktopAgentPanel ??= new DesktopAgentPanel(container, leftSlot, (url) => void ExternalLinks.open(url), () => panelRail.sync());
+    desktopAgentPanel.toggle();
+    return;
+  }
   if (agentPanel) {
     agentPanel.toggle();
     panelRail.sync();
@@ -1689,14 +1809,18 @@ void chatClient.agents().then((answer) => {
   panelRail.sync();
 });
 
+facilities.follow(() => panelRail.sync());
+
 const navbar = new Navbar(container);
 
 // Undo/Redo — registered first so the group leads the bar, ahead of every
 // other tool. The buttons step the attached editor's native undo stack
-// (each UI-applied operation is one editor edit); the group appears once the
-// editor host announces the capability over the WebSocket and never shows on
-// an editor-less server. The file targeted is whatever the last render came
-// from — the same file every other toolbar action edits.
+// (each UI-applied operation is one editor edit). On a page that hosts the
+// editor they are there from the first frame, greyed until the editor host
+// announces the capability over the WebSocket; on any other page the group
+// appears with that announcement, which an editor-less server never makes.
+// The file targeted is whatever the last render came from — the same file
+// every other toolbar action edits.
 let currentSceneAbsPath: string | null = null;
 // Set while the last render carried a compile error — drag-to-part refuses
 // then: the timeline's rows describe the previous scene, so their line
@@ -1713,20 +1837,36 @@ let breakpointActive = false;
  * against a broken buffer. A successful render — or the timeout — disarms.
  */
 let moveRevertGuard: { filePath: string; expiresAt: number } | null = null;
-const runEditorHistory = (action: 'undo' | 'redo') => {
+/** Steps the editor's history; resolves to whether there was a step to take. */
+const runEditorHistory = async (action: 'undo' | 'redo'): Promise<boolean> => {
   const editor = engineClient.editor;
   if (!editor || !currentSceneAbsPath) {
-    return;
+    return false;
   }
-  editor[action](currentSceneAbsPath).then((result) => {
-    if (!result.success) {
-      console.warn(`${action} failed:`, result.reason);
-    }
-  });
+  const result = await editor[action](currentSceneAbsPath);
+  if (!result.success) {
+    console.warn(`${action} failed:`, result.reason);
+  }
+  return result.success;
 };
 const historyToolbar = new HistoryToolbar(navbar, {
   onUndo: () => runEditorHistory('undo'),
   onRedo: () => runEditorHistory('redo'),
+}, { editorExpected: editorSurfaceEnabled });
+// A quick tap with two fingers on the canvas is a press of Undo, as it is in
+// drawing apps. No button goes down under the fingers to say so, so a notice
+// does, once the editor has answered that there was something to undo: short,
+// for a hand that taps several times in a row.
+const UNDO_NOTICE_MS = 1200;
+viewer.setTwoFingerTapHandler(() => {
+  if (!historyToolbar.isAvailable) {
+    return;
+  }
+  void runEditorHistory('undo').then((undone) => {
+    if (undone) {
+      showToast('Undo', UNDO_NOTICE_MS);
+    }
+  });
 });
 
 // The Part tool appends an empty part() statement — constructed right after
@@ -1761,12 +1901,14 @@ globalShortcuts.enable();
  * The desktop shell's application menu. It sends intents, never actions — each
  * one lands on exactly the code the equivalent in-page affordance uses, so
  * there is one implementation and the browser build is unaffected (nothing
- * below is installed when `window.fluidcadDesktop` is absent).
+ * below is installed when `window.fluidcadDesktop` is absent, but for a page
+ * that keeps its project itself, which has the same commands in its project's
+ * menu).
  *
  * These also settle the keybindings a browser tab was stealing: Ctrl/Cmd+S no
  * longer offers to save the HTML, and Ctrl+N no longer opens a window.
  */
-installDesktopMenu({
+const menuCommands: DesktopMenuHandlers = {
   save: () => void editorSurface?.saveActive(),
   'save-all': () => void editorSurface?.saveAll(),
   'new-file': () => withEditorSurface((surface) => surface.showQuickOpen(topBar.tabAddAnchor)),
@@ -1777,7 +1919,8 @@ installDesktopMenu({
   'report-bug': () => bugReportPanel.show(),
   import: () => fileImporter.openPicker(),
   export: () => exportDialog.show(sceneExportTarget()),
-});
+};
+installDesktopMenu(menuCommands);
 
 /** An export of `shapeIds` in the scene on screen — see {@link ExportDialog.shapesTarget}. */
 function shapesExportTarget(shapeIds: ShapeSelection): ExportTarget {
@@ -1808,7 +1951,7 @@ toolbarPins.onChange = (tools, packages) => {
 // the part-design tools whenever the scene kind is assembly (navbar.setMode
 // in the scene-rendered handler). Insert opens the part-catalog browser;
 // the rest are placeholders for now.
-const insertPartDialog = new InsertPartDialog(container);
+const insertPartDialog = new InsertPartDialog(container, { hasLibrary });
 // Parts-panel "Edit parameters…" — merges changed values into an inserted
 // instance's/occurrence's insert() statement.
 const editParamsDialog = new EditParamsDialog(container);
@@ -1838,6 +1981,18 @@ const assemblyToolbar = new AssemblyToolbar(navbar, {
     assemblyReplicateService.begin(owner
       ? { kind: 'occurrence', id: owner.split('/')[0] }
       : { kind: 'instance', id: inst.instanceId });
+  },
+  isOpen: (tool) => {
+    switch (tool) {
+      case 'move':
+        return assemblyMoveTool.isActive;
+      case 'connector':
+        return assemblyConnectorService.isActive;
+      case 'replicate':
+        return assemblyReplicateService.isActive;
+      default:
+        return assemblyMateService.openType === tool || assemblyRelationService.openType === tool;
+    }
   },
 });
 
@@ -1874,7 +2029,7 @@ generatedMenu.onOpen = (definition) => {
   openGeneratedCreate(definition);
 };
 // With nothing generated to list, the dropdown sends the user to the Hub panel.
-generatedMenu.setEmptyAction(() => hubPanel.show());
+facilities.follow(() => generatedMenu.setEmptyAction(hasHub() ? () => hubPanel.show() : null));
 // A generated tile of the Insert dialog opens the definition's dialog.
 insertPartDialog.onGenerated = (definition) => openGeneratedCreate(definition);
 insertPartDialog.sceneBounds = () => viewer.getGeometryBounds();
@@ -2078,6 +2233,8 @@ function wireTimelinePanel(panel: TimelinePanel): void {
   // An armed create dialog takes sketch (or plane) rows clicked in the
   // timeline as its input instead of the default rollback-preview.
   panel.onFeatureIntercept = (obj) => featureDialogs.routeTimelinePick(obj);
+  // The rail publishes how much of the scene the column covers, or takes.
+  panel.onWidthChange = () => panelRail.sync();
   // Part rows don't navigate: a click makes that part the active part — new
   // statements land inside its callback body instead of at top level — and
   // a click on the active part steps out to the file's top level, the part
@@ -2551,17 +2708,18 @@ async function enterSketchEdit(
 }
 
 // Transient toast for messages with no dialog to carry them — an edit the
-// server refused, a file that changed on disk under an unsaved buffer.
+// server refused, a file that changed on disk under an unsaved buffer, an
+// undo no button was pressed for.
 let editRefusalToast: HTMLDivElement | null = null;
 let editRefusalTimer: number | null = null;
 
-function showToast(message: string): void {
+function showToast(message: string, ms = 5000): void {
   if (!editRefusalToast) {
     editRefusalToast = document.createElement('div');
     // Below the constraint mini bar (top-[106px]) so refusals don't cover it,
     // and centered on the scene rather than the window — the panel rail and
     // the editor pane take real width off the left.
-    editRefusalToast.className = 'absolute top-[152px] left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] '
+    editRefusalToast.className = 'fluidcad-scene-message fluidcad-under-constraint-bar absolute left-[calc(50%+var(--fluidcad-scene-left,0px)/2)] '
       + '-translate-x-1/2 z-[1003] max-w-[440px] '
       + 'bg-base-100 border border-base-300 text-base-content rounded-lg px-3 py-2 text-xs leading-snug shadow-md';
     container.appendChild(editRefusalToast);
@@ -2574,7 +2732,7 @@ function showToast(message: string): void {
   editRefusalTimer = window.setTimeout(() => {
     editRefusalTimer = null;
     editRefusalToast?.classList.add('hidden');
-  }, 5000);
+  }, ms);
 }
 
 function showEditRefusal(reason: string): void {
@@ -3411,7 +3569,7 @@ const contributedWorkspaces = new ContributedWorkspaces(workspaceHost, commandRe
   // A workspace asks the user to choose parts and assemblies with the Insert
   // dialog's grid (WP 5.10), from a click: it is told what was chosen, and
   // may describe only that.
-  parts: new PartPickerDialog(container).workspaceParts(),
+  parts: new PartPickerDialog(container, { hasLibrary }).workspaceParts(),
   // A workspace opens the tab of a project file the user picked for it, from a
   // click (WP F2), as Quick Open does: the tab is activated and the scene
   // follows it, the editor's pane left as it is. A page without the editor
@@ -3779,7 +3937,7 @@ const featureCatalog = new FeatureCatalogDialogs(featureDialogs, navbar, (schema
   }, launcher), toolbarPins);
 // With no custom features the Custom dropdown stays on the bar (H11): it says
 // none are installed and opens the Hub panel.
-featureCatalog.menu.setEmptyAction(() => hubPanel.show());
+facilities.follow(() => featureCatalog.menu.setEmptyAction(hasHub() ? () => hubPanel.show() : null));
 
 // While a sketch is active, a green "Finish Sketch" button heads the create
 // group and the create-feature buttons leave the bar. It marks the sketch
@@ -3831,6 +3989,7 @@ const quickFind = new QuickFindPopover({
   index: toolIndex,
   pins: quickFindPins,
   hub: {
+    isAvailable: hasHub,
     state: new HubPanelState(hubClient),
     openPackage: (name) => {
       hubPanel.show();
@@ -3886,7 +4045,7 @@ const errorBanner = new ErrorBanner(container, (loc) => {
 // package is installed nowhere names the command that downloads it, and
 // Install from the hub downloads it, asks for consent and installs it
 // (never through the Hub panel).
-errorBanner.setInstallMissingHandler((pkg) => void missingPackageInstall.run(pkg));
+facilities.follow(() => errorBanner.setInstallMissingHandler(hasHub() ? (pkg) => void missingPackageInstall.run(pkg) : null));
 // The engine's kernel trapped: its memory may be damaged until it restarts.
 // The desktop shell restarts its own engine; elsewhere the engine ends
 // itself and its host starts a fresh one, or the banner says how.
@@ -4270,6 +4429,21 @@ viewer.setHoverMoveHandler((shapeId, sub, clientX, clientY, instanceId) => {
 // dropdown/timeline/wire clicks only.
 const createDialogPicking = () => featureDialogs.isPicking || projectionService.isPicking;
 
+/**
+ * What closes the pick menu that is showing; false when none is. Every route
+ * the handler below hands the request to closes its menu first and opens it
+ * only for a pick it has a menu for — at once, its rows to follow from the
+ * server — so asked right after a route this says whether that route opened
+ * one. The menus are the viewport's `SelectionContextMenu`s, which know which
+ * of them are open.
+ */
+const pickMenuCloser = (): false | (() => void) => SelectionContextMenu.closerOfOpen();
+
+// Returns what closes the menu that was opened, or false. A finger or a pen asks by holding
+// still, and a press held on something no menu is offered for — a vertex,
+// anything at all while the mate dialog picks — has to stay an ordinary
+// press: answered as if a menu had opened, it would be spent with nothing
+// shown, and its lift would select nothing.
 viewer.setContextMenuHandler((shapeId, sub, clientX, clientY, instanceId) => {
   if (currentRail?.kind === 'assembly') {
     // The multi-select menu over an instance's face/edge; members inherit
@@ -4279,26 +4453,31 @@ viewer.setContextMenuHandler((shapeId, sub, clientX, clientY, instanceId) => {
       && !assemblyConnectorCopyService.isPicking && !assemblyRelationService.isPicking
       && !assemblyMoveTool.isActive) {
       measureController.handleContextMenu(shapeId, sub, clientX, clientY, instanceId);
+      return pickMenuCloser();
     }
-    return;
+    return false;
   }
   if (modifyService.isActive) {
     modifyService.handleContextMenu(shapeId, sub, clientX, clientY);
-    return;
+    return pickMenuCloser();
   }
   // The sweep dialog's live path picking takes the same tangent-chain menu.
   if (featureDialogs.routeContextMenu(shapeId, sub, clientX, clientY)) {
-    return;
+    return pickMenuCloser();
   }
   if (projectionService.isPicking) {
     // The armed Project tool filters its picks through the same menu as the
     // modify tools — right-click an edge for its tangent chain or bucket.
     projectionService.handleContextMenu(shapeId, sub, clientX, clientY);
-  } else if (!createDialogPicking() && !shapePropertiesModal.isOpen) {
+    return pickMenuCloser();
+  }
+  if (!createDialogPicking() && !shapePropertiesModal.isOpen) {
     // Neutral mode: the multi-select menu accumulates a measure selection,
     // which seeds the modify tools when one arms.
     measureController.handleContextMenu(shapeId, sub, clientX, clientY);
+    return pickMenuCloser();
   }
+  return false;
 });
 
 viewer.setDoubleClickHandler((shapeId, sub) => {
@@ -4546,7 +4725,7 @@ measureController.onSelectionChanged = (selection) => {
 // Screenshot handling
 // ---------------------------------------------------------------------------
 
-async function handleScreenshotRequest(ws: WebSocket, requestId: string, options: any) {
+async function handleScreenshotRequest(ws: EngineStream, requestId: string, options: any) {
   try {
     const opts = { ...(options || {}) };
     const multi = !!opts.multi;
@@ -4589,7 +4768,7 @@ async function handleScreenshotRequest(ws: WebSocket, requestId: string, options
 const CAMERA_STATE_INTERVAL_MS = 200;
 let lastCameraStatePush = 0;
 let cameraStatePending = false;
-let activeWs: WebSocket | null = null;
+let activeWs: EngineStream | null = null;
 
 /** @returns true when a socket was open to take it. */
 function sendToServer(msg: unknown): boolean {
@@ -4746,7 +4925,7 @@ function refreshActivePartScope(): void {
  * before its frame paints. A hidden tab gets no animation frames, so a timer
  * sends the acknowledgement there instead.
  */
-function acknowledgeSceneApplied(ws: WebSocket, version: unknown): void {
+function acknowledgeSceneApplied(ws: EngineStream, version: unknown): void {
   if (typeof version !== 'number') {
     return;
   }
@@ -5004,12 +5183,7 @@ function applySceneRendered(msg: any): void {
 const sceneMeshes = new SceneMeshes(meshCache, fetchMeshes);
 
 function connectWebSocket() {
-  // Next to the page, like every other request: at `/` under `fluidcad serve`,
-  // under `/p/<project>/` behind `npx fluidcad`'s proxy. Protocol-relative
-  // too: plain ws:// is blocked from an https page.
-  const wsUrl = new URL('.', window.location.href);
-  wsUrl.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const ws = new WebSocket(wsUrl);
+  const ws = engineTransport().openStream();
 
   // One answer per connection: the hello announces it, every scene follows it.
   const cacheOn = MeshCache.enabled();
@@ -5058,7 +5232,17 @@ function connectWebSocket() {
 
   const handleMessage = (msg: any): void => {
     switch (msg.type) {
+      case 'render-held':
+        isRenderHeld = true;
+        loadingOverlay.hide();
+        if (msg.absPath) {
+          editorSceneFile = msg.absPath;
+          editorSurface?.setSceneFile(msg.absPath);
+        }
+        startEditorSurface();
+        break;
       case 'init-complete':
+        isRenderHeld = false;
         // The engine is up; nothing is rendering yet. A model that is about to
         // open announces itself with `processing-file` (replayed on connect
         // while it is in flight), so a project with nothing to open — an
@@ -5066,6 +5250,7 @@ function connectWebSocket() {
         // waits for a render that never comes.
         if (msg.success === false) {
           loadingOverlay.fail(`FluidCAD failed to start: ${msg.error ?? 'unknown error'}`);
+          featureCatalog.releasePlaces();
         } else {
           loadingOverlay.hide();
           // The engine is up: the project's custom features can be listed,
@@ -5074,6 +5259,9 @@ function connectWebSocket() {
           void packagesState.refresh();
           void contributedWorkspaces.refresh();
         }
+        break;
+      case 'init-progress':
+        loadingOverlay.show(`Loading FluidCAD... ${msg.percent}%`);
         break;
       case 'features-changed':
         // A feature module (or a file one imports) changed: its dialog follows.
@@ -5120,6 +5308,9 @@ function connectWebSocket() {
         meshCache.setOnScreen(SceneMeshes.keysOf(msg));
         meshCache.trim();
         SceneTimings.applied(msg, performance.now() - start, meshCache.stats());
+        if (kept && viewer.showsWholeModel) {
+          kept.shown(() => viewer.captureSceneThumbnail(THUMBNAIL_SIZE));
+        }
         break;
       }
       case 'scene-closed': {

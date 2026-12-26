@@ -1,6 +1,8 @@
-import { build, type Metafile, type Plugin } from 'esbuild';
+import type { Plugin } from 'esbuild';
 import { normalizePath } from '../normalize-path.ts';
+import { serverPlatform } from '../platform/index.ts';
 import { EsbuildPlugins } from './esbuild-plugins.ts';
+import { ImportGraph, type ImportInputs } from './import-graph.ts';
 import { PackageResolver } from './resolver.ts';
 
 export type ModuleClosureOptions = {
@@ -32,7 +34,8 @@ export class ModuleClosurePackageError extends Error {
 
 /**
  * The modules a set of entries transitively imports, read off esbuild's
- * metafile: the resolution a bundler would do, without keeping the bundle.
+ * metafile where there is an esbuild: the resolution a bundler would do,
+ * without keeping the bundle.
  * `fluidcad/*` stays external (whoever loads the files links its own
  * engine) and Node built-ins the render host refuses are refused here too.
  *
@@ -46,14 +49,16 @@ export class ModuleClosure {
   static readonly DEFAULT_WRAPPER = '__closure_entry__.js';
 
   private constructor(
-    private readonly metafile: Metafile,
+    private readonly inputs: ImportInputs,
     private readonly wrapperName: string,
   ) {}
 
   /**
    * Resolve `options.entries` from `projectAbs`; a resolution error
    * rejects, as esbuild reports it, and an import of a pinned package
-   * rejects with {@link ModuleClosurePackageError}.
+   * rejects with {@link ModuleClosurePackageError}. Without a bundler, as
+   * in a browser that ships none, the modules' own source is read instead
+   * ({@link ImportGraph}); a call with plugins then rejects.
    */
   static async of(projectAbs: string, options: ModuleClosureOptions): Promise<ModuleClosure> {
     const project = normalizePath(projectAbs);
@@ -73,9 +78,20 @@ export class ModuleClosure {
         });
       },
     }];
+    if (serverPlatform.loadBundler === null) {
+      if (options.plugins) {
+        throw new Error("FluidCAD can't tell which files a model needs here: this build has no bundler.");
+      }
+      return new ModuleClosure(ImportGraph.of(project, options.entries, {
+        wrapperName,
+        pinned,
+        onPinned: (name, importer) => { throw new ModuleClosurePackageError(name, importer); },
+      }), wrapperName);
+    }
+    const bundler = await serverPlatform.loadBundler();
     let result;
     try {
-      result = await build({
+      result = await bundler.build({
         stdin: {
           contents: options.entries.map((rel) => `import ${JSON.stringify(rel)};\n`).join(''),
           resolveDir: project,
@@ -104,7 +120,7 @@ export class ModuleClosure {
     if (result.errors.length) {
       throw new Error(result.errors.map((e) => e.text).join('\n'));
     }
-    return new ModuleClosure(result.metafile, wrapperName);
+    return new ModuleClosure(result.metafile.inputs, wrapperName);
   }
 
   /** A closure path that lies outside the project it was resolved from. */
@@ -123,7 +139,7 @@ export class ModuleClosure {
    * imports are never listed.
    */
   get files(): string[] {
-    return Object.keys(this.metafile.inputs)
+    return Object.keys(this.inputs)
       .filter((input) => !this.isWrapper(input))
       .map((input) => normalizePath(input));
   }
@@ -131,7 +147,7 @@ export class ModuleClosure {
   /** The modules that import `rel` (a path {@link files} lists); the virtual wrapper is left out. */
   importersOf(rel: string): string[] {
     const importers: string[] = [];
-    for (const [input, { imports }] of Object.entries(this.metafile.inputs)) {
+    for (const [input, { imports }] of Object.entries(this.inputs)) {
       if (this.isWrapper(input)) {
         continue;
       }
@@ -149,7 +165,7 @@ export class ModuleClosure {
    * listed.
    */
   importsOf(rel: string): string[] {
-    const input = Object.entries(this.metafile.inputs).find(([name]) => !this.isWrapper(name) && normalizePath(name) === rel);
+    const input = Object.entries(this.inputs).find(([name]) => !this.isWrapper(name) && normalizePath(name) === rel);
     const out: string[] = [];
     for (const imported of input?.[1].imports ?? []) {
       const path = normalizePath(imported.path);

@@ -156,6 +156,28 @@ describe('fluidcad publish', () => {
     expect(run.stdout).toMatch(new RegExp(`✓ Dry run: ${hub.origin.replace(/[.]/g, '\\.')} accepts @acme/kit@0\\.1\\.0 · sha256-\\S+ · it would be a draft you finish in your browser\\. Nothing was stored\\.`));
   }, 120_000);
 
+  it('publishes a package that holds a workspace and nothing else, and says so', async () => {
+    const kit = project;
+    project = path.join(scratch, 'panel');
+    try {
+      fs.mkdirSync(path.join(project, 'ui'), { recursive: true });
+      fs.copyFileSync(path.join(kit, 'init.js'), path.join(project, 'init.js'));
+      fs.writeFileSync(path.join(project, 'ui', 'notes.html'), '<!doctype html>\n<p>Notes</p>\n');
+      const config = JSON.parse(fs.readFileSync(path.join(kit, 'fluidcad.json'), 'utf8'));
+      config.package.minEngine = '0.2.0';
+      config.package.workspaces = [{ id: 'notes', title: 'Notes', entry: 'ui/notes.html' }];
+      fs.writeFileSync(path.join(project, 'fluidcad.json'), JSON.stringify(config, null, 2));
+      const run = await cli(['publish', '-y']);
+      expect(run.stderr).toBe('');
+      expect(run.status).toBe(0);
+      expect(hub.requestsTo(uploadPath())).toHaveLength(1);
+      expect(run.stdout).toContain('  parts/      0 parts\n');
+      expect(run.stdout).toContain('  ui/         1 workspace\n');
+    } finally {
+      project = kit;
+    }
+  }, 120_000);
+
   it('asks before uploading, and without a terminal needs -y: nothing is sent, nothing is left', async () => {
     const run = await cli(['publish']);
     expect(run.status).toBe(1);
@@ -182,7 +204,7 @@ describe('fluidcad publish', () => {
     hub.minCliVersion = '99.0.0';
     const old = await cli(['publish', '-y']);
     expect(old.status).toBe(1);
-    expect(old.stderr).toMatch(/^This FluidCAD is \d+\.\d+\.\d+, and http:\/\/127\.0\.0\.1:\d+ takes uploads from 99\.0\.0 or newer: update FluidCAD, then publish again\.\n$/);
+    expect(old.stderr).toMatch(/^This FluidCAD is \d+\.\d+\.\d+(-[\w.]+)?, and http:\/\/127\.0\.0\.1:\d+ takes uploads from 99\.0\.0 or newer: update FluidCAD, then publish again\.\n$/);
     expect(old.stdout).not.toContain('Packing');
 
     hub.minCliVersion = null;

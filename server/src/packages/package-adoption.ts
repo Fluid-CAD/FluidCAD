@@ -1,7 +1,7 @@
 import type { DispatchRefusal } from '../edit-dispatch.ts';
-import { PackageInstallError } from './package-installer.ts';
+import { InstalledPackages } from './installed-packages.ts';
+import { PackageInstallError } from './package-install-error.ts';
 import { PackagePinError, PackagePins } from './package-pins.ts';
-import { ProjectPackages } from './project-packages.ts';
 
 /** What adopting a package for use wrote: the pin, or nothing when the project pinned it already. */
 export type PackageAdoptionOutcome = {
@@ -49,8 +49,9 @@ export class PackageAdoption {
     if (pinned && (version === undefined || pinned.version === version)) {
       return { name, version: pinned.version, integrity: pinned.integrity, pin: 'unchanged' };
     }
-    const used = await ProjectPackages.useInstalled(version ? `${name}@${version}` : name, project);
-    return { name, version: used.location.version, integrity: used.integrity, pin: used.pin };
+    const planned = await InstalledPackages.planInstalled(version ? `${name}@${version}` : name, project);
+    const pin = PackagePins.pin(project, name, planned.version, planned.integrity);
+    return { name, version: planned.version, integrity: planned.integrity, pin };
   }
 
   /**
@@ -67,7 +68,7 @@ export class PackageAdoption {
     if (pinned && (version === undefined || pinned.version === version)) {
       return { name, version: pinned.version, integrity: pinned.integrity, pin: 'unchanged' };
     }
-    const planned = await ProjectPackages.planInstalled(version ? `${name}@${version}` : name, project);
+    const planned = await InstalledPackages.planInstalled(version ? `${name}@${version}` : name, project);
     return { name, version: planned.version, integrity: planned.integrity, pin: planned.pin };
   }
 

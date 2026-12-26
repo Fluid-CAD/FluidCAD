@@ -80,7 +80,7 @@ export class SettingsModal {
     // A fixed height: the tallest tab does not decide it, so switching tabs
     // never moves the footer or resizes the box.
     this.overlay.innerHTML = `
-      <div data-ref="box" class="w-[600px] max-w-[calc(100vw-2rem)] h-[480px] max-h-[85vh] flex flex-col bg-base-100 border border-base-content/10 rounded-lg shadow-[0_4px_24px_rgba(0,0,0,0.5)] overflow-hidden">
+      <div data-ref="box" class="w-[600px] max-w-[calc(100vw-2rem)] h-[480px] max-h-[85dvh] flex flex-col bg-base-100 border border-base-content/10 rounded-lg shadow-[0_4px_24px_rgba(0,0,0,0.5)] overflow-hidden">
         <div class="flex items-center justify-between px-5 py-3 border-b border-base-content/10 shrink-0">
           <h3 class="text-sm font-medium text-base-content/90">Settings</h3>
           <button data-ref="close" class="btn btn-ghost btn-square btn-xs text-base-content/60" title="Close" aria-label="Close settings">
@@ -116,7 +116,10 @@ export class SettingsModal {
       dot.className = `${TAB_DOT} hidden`;
       dot.title = 'Unsaved changes';
       button.appendChild(dot);
-      button.addEventListener('click', () => this.activate(tab.id));
+      button.addEventListener('click', () => {
+        this.activate(tab.id);
+        tab.shown?.();
+      });
       nav.appendChild(button);
       this.tabButtons.set(tab.id, button);
       this.tabDots.set(tab.id, dot);
@@ -158,12 +161,12 @@ export class SettingsModal {
    * reloaded from the app; with its `section` unfolded when given.
    */
   show(tabId?: string, section?: string): void {
-    if (tabId && this.tabPanels.has(tabId)) {
-      this.activate(tabId);
-    }
+    const asked = this.tabsById.get(tabId ?? '') ?? this.tabsById.get(this.activeId)!;
+    this.activate(SettingsModal.isAvailable(asked) ? asked.id : this.tabs[0].id);
     this.syncAll();
     this.overlay.classList.remove('hidden');
     this.tabButtons.get(this.activeId)?.focus();
+    this.tabsById.get(this.activeId)?.shown?.();
     if (section) {
       this.tabsById.get(this.activeId)?.reveal?.(section);
     }
@@ -194,6 +197,10 @@ export class SettingsModal {
     this.refreshDirty();
   }
 
+  private static isAvailable(tab: SettingsTab): boolean {
+    return tab.isAvailable?.() !== false;
+  }
+
   private syncAll(): void {
     for (const tab of this.tabs) {
       tab.sync();
@@ -216,6 +223,7 @@ export class SettingsModal {
     for (const [id, button] of this.tabButtons) {
       const active = id === tabId;
       button.className = active ? TAB_BTN_ACTIVE : TAB_BTN_IDLE;
+      button.classList.toggle('hidden', !SettingsModal.isAvailable(this.tabsById.get(id)!));
       button.setAttribute('aria-selected', String(active));
       if (active) {
         // On a phone the tabs are one scrolling row: keep the chosen one in view.

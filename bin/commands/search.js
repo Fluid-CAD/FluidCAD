@@ -43,7 +43,8 @@ class SearchCli {
       hub: config.origin,
       project: mods.PackagePins.isProject(cwd) ? cwd : null,
       engineVersion: HubCli.version(),
-      client: 'cli',
+      transport: new mods.HubTransport({ version: HubCli.version(), client: 'cli' }),
+      credentials: mods.HubCredentials.store(),
     });
     const query = mods.HubSearchQuery.from({
       q: terms.join(' '),

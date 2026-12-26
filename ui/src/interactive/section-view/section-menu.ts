@@ -1,5 +1,6 @@
 import { ICON_CHECK, ICON_PLUS, ICON_TRASH } from '../../ui/icons';
 import { MENU_CLASS, MENU_HEADER_CLASS, MENU_ROW_CLASS } from '../../ui/menu-styles';
+import { openerOf, sizeMenuRows } from '../../ui/touch-menu';
 
 export type SectionMenuEntry = {
   key: string;
@@ -53,6 +54,9 @@ export function showSectionMenu(host: HTMLElement, anchor: HTMLElement, options:
   menu.className = MENU_CLASS;
   menu.setAttribute('role', 'menu');
   menu.dataset.role = 'section-menu';
+  // Rows a finger can hit when a finger or a pen tapped the viewport button.
+  // The menu is top-aligned with the button, so taller rows grow it downward.
+  sizeMenuRows(menu, openerOf(null).kind);
   const header = document.createElement('div');
   header.className = MENU_HEADER_CLASS;
   header.textContent = 'Section views';

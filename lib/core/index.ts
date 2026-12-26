@@ -39,7 +39,7 @@ export { default as helix } from "./helix.js";
 export { default as bridge } from "./bridge.js";
 export { default as curve } from "./curve.js";
 export { default as color } from "./color.js";
-export { default as draft } from "./draft.js";
+export { default as draft, type DraftOptions } from "./draft.js";
 export { default as remove } from "./remove.js";
 export { default as part } from "./part.js";
 export { default as assembly } from "./assembly.js";

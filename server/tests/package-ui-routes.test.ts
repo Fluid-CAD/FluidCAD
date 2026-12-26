@@ -1,5 +1,7 @@
+// Whole and first: a part of it alone runs into its import cycles.
+import '../../lib/dist/index.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from './fixtures/express.ts';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
@@ -115,10 +117,10 @@ function ownPackage(files: Record<string, string | Buffer> = { 'ui/teeth.html': 
   }
 }
 
-async function serve(): Promise<void> {
+async function serve(options?: { listsFiles?: boolean }): Promise<void> {
   const app = express();
   app.use(createHostGuard('127.0.0.1'));
-  app.use('/api', createPackageUiRouter(project.root));
+  app.use('/api', createPackageUiRouter(project.root, options));
   // What the app answers for a path no route takes: a package page route must never fall through to it.
   app.use((_req, res) => res.status(200).send('<!doctype html><title>app</title>'));
   server = http.createServer(app);
@@ -187,6 +189,44 @@ afterEach(async () => {
     server = null;
   }
   project.dispose();
+});
+
+describe("the names of a page's files, for a host that hands them over", () => {
+  it('are the ui/ files the package ships, and the kit, all of which the route serves', async () => {
+    await pinKit();
+    await serve({ listsFiles: true });
+    const listed = await request('/api/package-ui/@acme/kit/0.1.0');
+    expect(listed.status).toBe(200);
+    const kitFiles = WorkspaceKit.FILES.map((file) => `${WorkspaceKit.DIR}/${file}`);
+    expect(listed.body.left).toEqual([]);
+    expect([...listed.body.files].sort()).toEqual([...kitFiles, ...Object.keys(UI_FILES).map((file) => file.slice('ui/'.length)).filter((file) => !file.endsWith('.html'))].sort());
+    for (const file of listed.body.files) {
+      expect((await request(kit(file))).status, file).toBe(200);
+    }
+    expectIsolated(listed, null, 'list');
+    expectNoCors(listed, 'list');
+  });
+
+  it("are, of the project's own package, what lies in its ui/ within the limits, the nearest first", async () => {
+    const big = Buffer.alloc(PackageLayout.UI_BYTES);
+    ownPackage({ 'ui/teeth.html': '<p>', 'ui/teeth.js': 'void 0;', 'ui/notes.md': 'x', 'ui/.hidden.js': 'x', 'ui/node_modules/x/x.js': 'x', 'ui/deep/a.png': PNG, 'ui/deep/z.png': big });
+    await serve({ listsFiles: true });
+    const { body } = await request('/api/package-ui/project');
+    expect(body.files.filter((file: string) => !file.startsWith(WorkspaceKit.DIR))).toEqual(['teeth.js', 'deep/a.png']);
+    expect(body.left).toEqual(['deep/z.png']);
+  });
+
+  it('are refused of a package that is not pinned, and told by no server', async () => {
+    await pinKit();
+    await serve({ listsFiles: true });
+    expect((await request('/api/package-ui/@acme/kit/9.9.9')).status).toBe(404);
+    expect((await request('/api/package-ui/project')).status).toBe(404);
+    await new Promise<void>((resolve) => server!.close(() => resolve()));
+    await serve();
+    const answer = await request('/api/package-ui/@acme/kit/0.1.0');
+    expect(answer.status).toBe(404);
+    expect(answer.body.files).toBeUndefined();
+  });
 });
 
 describe('GET /api/package-ui/@scope/name/<version>/<path>: a pinned package\'s page', () => {

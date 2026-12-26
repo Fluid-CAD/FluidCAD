@@ -49,6 +49,16 @@ export class PackagesState {
   }
 
   /**
+   * Whether this host keeps a user library, which every project can use
+   * packages from. Without one (a browser, where a project holds all it uses)
+   * a package only ever installs into the project. Assumed until the first
+   * overview says.
+   */
+  get hasLibrary(): boolean {
+    return this.current?.library.path !== null;
+  }
+
+  /**
    * Whether the open project is itself a package: its `fluidcad.json` has
    * a `package` block, readable or not. A block the engine can't read still
    * counts, so the top bar shows Publish and the dialog can say what is

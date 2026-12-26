@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import fs from 'fs';
 import http from 'http';
 import net from 'net';
@@ -9,13 +9,13 @@ import { createHubRouter } from '../../src/routes/hub.ts';
 import { createPackagesRouter } from '../../src/routes/packages.ts';
 import { HubCredentials } from '../../src/hub/hub-credentials.ts';
 import { HubFileCache } from '../../src/hub/hub-file-cache.ts';
-import { HubTransport } from '../../src/hub/hub-transport.ts';
 import { PackageArchive } from '../../src/packages/package-archive.ts';
 import { PackageRoots } from '../../src/packages/package-roots.ts';
 import { normalizePath } from '../../src/normalize-path.ts';
 import { readProjectConfig } from '../../src/project-config.ts';
 import { ArchiveFixture } from '../packages/archive-fixture.ts';
 import { LibrarySeed } from '../packages/library-seed.ts';
+import { HubParts } from '../fixtures/hub-parts.ts';
 import { FakeHub } from '../fixtures/fake-hub.ts';
 import { SearchFixture } from '../fixtures/search-fixture.ts';
 
@@ -63,17 +63,16 @@ async function publish(version: string, row: Parameters<FakeHub['addArchive']>[1
   return hub.addArchive(await kitArchive(version, manifest), row);
 }
 
-async function serve(options: { projectPath?: string; env?: Record<string, string>; hubUrl?: string } = {}): Promise<string> {
+async function serve(options: { projectPath?: string; env?: Record<string, string>; hubUrl?: string; cache?: false } = {}): Promise<string> {
   const projectPath = options.projectPath ?? project;
   const app = express();
   app.use(express.json());
   app.use('/api', createPackagesRouter({ projectPath }));
   app.use('/api', createHubRouter({
     projectPath,
-    engineVersion: ENGINE,
+    ...HubParts.forRoutes(ENGINE, { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin, ...options.env }),
     sdkVersion: 1,
-    env: { FLUIDCAD_HUB_URL: options.hubUrl ?? hub.origin, ...options.env },
-    transport: new HubTransport({ version: ENGINE, client: 'app', retryDelayMs: 1 }),
+    ...(options.cache === false ? { cache: undefined } : {}),
   }));
   const server = http.createServer(app);
   servers.push(server);
@@ -445,6 +444,18 @@ describe('GET /api/hub/files and /api/hub/media (the disk cache)', () => {
     } finally {
       hub = await FakeHub.start();
     }
+  });
+
+  it('asks the hub each time when it is given nowhere to keep a file', async () => {
+    await publish('0.2.0');
+    const base = await serve({ cache: false });
+    for (let ask = 1; ask <= 2; ask += 1) {
+      const answer = await fetch(`${base}/hub/files/@acme/kit/0.2.0/standoff.svg`);
+      expect(answer.headers.get('x-fluidcad-hub-cache')).toBe('none');
+      expect(await answer.text()).toBe(ICON);
+      expect(hub.requests.filter((r) => r.path.endsWith('/files/standoff.svg'))).toHaveLength(ask);
+    }
+    expect(cacheEntries()).toEqual([]);
   });
 
   it("keeps nothing the hub doesn't call immutable: an owner's unpublished version is asked for each time", async () => {

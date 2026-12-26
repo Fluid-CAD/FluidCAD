@@ -1,8 +1,5 @@
-import fs from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import os from 'node:os';
 import { defaultMaxWorkers, logicalCpuCount } from '../../lib/dist/oc/workers.js';
+import { serverPlatform } from './platform/index.ts';
 import { parseProjectMaterials, type ProjectMaterials } from './project-config.ts';
 
 export type MeasureLengthUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
@@ -22,6 +19,14 @@ export const MAX_WORKERS_RANGE: [number, number] = [1, logicalCpuCount()];
 
 export interface Preferences {
   theme: string;
+  /** How large the UI's controls are: its own choice by the pointers it sees (`auto`), or one said outright. */
+  uiDensity: UiDensity;
+  /**
+   * Pen mode in the 3D view (the pen acts on the model, fingers only move
+   * the view): on from the first pen contact of a session (`auto`), or as
+   * the user last switched it.
+   */
+  penMode: PenModePreference;
   showGrid: boolean;
   /** Part-view connector gizmos visible. */
   showConnectors: boolean;
@@ -468,11 +473,19 @@ export function parseToolbarTools(value: unknown): string[] | null {
 
 export type PackageInstallTarget = (typeof PACKAGE_INSTALL_TARGETS)[number];
 
+export const UI_DENSITIES = ['auto', 'compact', 'comfortable'] as const;
+export type UiDensity = (typeof UI_DENSITIES)[number];
+
+export const PEN_MODES = ['auto', 'on', 'off'] as const;
+export type PenModePreference = (typeof PEN_MODES)[number];
+
 export const TIMELINE_SKETCH_CHILDREN = ['all', 'editable'] as const;
 export type TimelineSketchChildren = (typeof TIMELINE_SKETCH_CHILDREN)[number];
 
 const DEFAULTS: Preferences = {
   theme: 'fluidcad-dark',
+  uiDensity: 'auto',
+  penMode: 'auto',
   showGrid: true,
   showConnectors: true,
   cameraMode: 'orthographic',
@@ -517,26 +530,9 @@ export function defaultPreferences(): Preferences {
   };
 }
 
-function getConfigDir(): string {
-  const platform = process.platform;
-  if (platform === 'win32') {
-    return path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'fluidcad');
-  }
-  if (platform === 'darwin') {
-    return path.join(os.homedir(), 'Library', 'Application Support', 'fluidcad');
-  }
-  // Linux / other
-  const xdg = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
-  return path.join(xdg, 'fluidcad');
-}
-
-function getPreferencesPath(): string {
-  return path.join(getConfigDir(), 'preferences.json');
-}
-
 export async function loadPreferences(): Promise<Preferences> {
   try {
-    return parsePreferences(await fs.readFile(getPreferencesPath(), 'utf-8'));
+    return parsePreferences(await serverPlatform.preferences.readLater());
   } catch {
     return defaultPreferences();
   }
@@ -549,7 +545,7 @@ export async function loadPreferences(): Promise<Preferences> {
  */
 export function loadPreferencesSync(): Preferences {
   try {
-    return parsePreferences(readFileSync(getPreferencesPath(), 'utf-8'));
+    return parsePreferences(serverPlatform.preferences.read());
   } catch {
     return defaultPreferences();
   }
@@ -599,9 +595,7 @@ export function updateAgentPreferences(patch: Partial<AgentPreferences>): Promis
 }
 
 export async function savePreferences(prefs: Preferences): Promise<void> {
-  const dir = getConfigDir();
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(getPreferencesPath(), JSON.stringify(prefs, null, 2), 'utf-8');
+  await serverPlatform.preferences.write(JSON.stringify(prefs, null, 2));
 }
 
 /** Put every preference back to its default and persist that. */

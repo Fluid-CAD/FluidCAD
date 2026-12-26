@@ -1,4 +1,5 @@
 import type { KernelTrapReport } from '../../lib/dist/index.js';
+import { serverPlatform } from './platform/index.ts';
 import type { ObjectBuildError } from './fluidcad-server/render-types.ts';
 import type { ServerToUIMessage, UIEngineSuspectMessage } from './ws-protocol.ts';
 
@@ -58,12 +59,12 @@ export class EngineHealth {
   private readonly restart: EngineRestart;
 
   constructor(private readonly options: EngineHealthOptions) {
-    this.restart = options.restart ?? EngineHealth.restartFromEnv(process.env);
+    this.restart = options.restart ?? EngineHealth.restartFromEnv(serverPlatform.env);
   }
 
   /** What the environment says about restarting: an exit code a host restarts on, or nothing. */
-  static restartFromEnv(env: NodeJS.ProcessEnv): EngineRestart {
-    const code = Number.parseInt(env[EngineHealth.RESTART_EXIT_CODE_ENV] ?? '', 10);
+  static restartFromEnv(env: (name: string) => string | undefined): EngineRestart {
+    const code = Number.parseInt(env(EngineHealth.RESTART_EXIT_CODE_ENV) ?? '', 10);
     return Number.isInteger(code) && code > 0 && code < 256 ? { kind: 'exit', exitCode: code } : { kind: 'none' };
   }
 

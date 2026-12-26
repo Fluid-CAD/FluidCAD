@@ -116,7 +116,7 @@ statement the dialog wrote is exactly one the builder reads back. In order:
 | `['face', { height: 'height', outer: 'outer', hole: 'hole' }]` | `standoff(e.endFaces(), { height: 12 })` |
 | `['around', { count: 'count', circle: 'circle', … }]` | `boltCircle('z', { count: 6 })` |
 | `['at', { diameter: 'diameter', height: 'height', hole: 'hole' }]` | `boss([bolt, s.geometries.a], { height: 4 })` |
-| `['angle', '...faces']` (`draft()`'s own) | `draft(5, e.sideFaces(), e2.sideFaces())` |
+| `['angle', { neutral: 'neutral', pull: 'pull' }, '...faces']` (`draft()`'s own) | `draft(5, e.sideFaces(), e2.sideFaces())`, `draft(5, { neutral: 'xy' }, e.sideFaces())` |
 | `['at', { teeth: 'teeth', width: 'width' }]`, `at` optional | `gear(shaft.endFaces(), { teeth: 14 })`, `gear({ teeth: 24 })`, `gear()` |
 
 - Any argument may be left out when the values it holds may be: a trailing

@@ -6,6 +6,12 @@ import {
 import { bottomRightRow, BOTTOM_RIGHT_ORDER } from './bottom-right-row';
 import { isEditableTarget } from '../editable-target';
 import { viewportChrome } from './viewport-chrome';
+import { onPointerKindChange, pointerKindOf } from '../input/pointer-kind';
+import {
+  coveredBottom, createEntryButton, keyboardless, sendEscape, setEntryAttributes, sizeEntryField,
+  sizeEntryToggle, sizeSuggestionRows, watchVisibleBounds,
+} from './value-entry-touch';
+import { ValueSelection } from './value-selection';
 
 export type { VariableInfo };
 
@@ -19,7 +25,31 @@ export type { VariableInfo };
  */
 // `relative` so syncDock can lift the pill above a phone bottom sheet with an
 // inline `bottom` without leaving the row's flow.
-const DOCK = `relative z-[1000] pointer-events-auto ${BOTTOM_RIGHT_ORDER.pointInput}`;
+// `min-w-0` in tablet mode, where the row has a width to keep to: the pill is
+// the one member that narrows, by its two fields (FIELD_CLASS).
+const DOCK = `relative z-[1000] pointer-events-auto tablet:min-w-0 ${BOTTOM_RIGHT_ORDER.pointInput}`;
+
+/**
+ * A coordinate field. In tablet mode the two of them give up width where the
+ * scene has none to spare, down to 40 px. Elsewhere the row is as wide as its
+ * members, and nothing narrows.
+ */
+const FIELD_CLASS = 'border-none outline-none text-base-content font-mono tablet:min-w-10';
+
+/**
+ * In tablet mode the field being typed into is wider by the P button and the
+ * gap before it (6 px, then 44, or a mouse's 32) for as long as P is not
+ * there. P then takes its place out of the end of the field, and nothing else
+ * in the pill moves while it comes and goes: not the other field, and not the
+ * confirm and cancel buttons a finger may be on its way to.
+ *
+ * The shrink is the field's own width over this one: where the row is short of
+ * room, both fields then lose the same number of pixels with P there or not.
+ */
+const PARAM_ROOM = {
+  touch: ['tablet:w-[calc(5rem+0.375rem+2.75rem)]', 'tablet:shrink-[0.6]'],
+  mouse: ['tablet:w-[calc(3.5rem+0.375rem+2rem)]', 'tablet:shrink-[0.6]'],
+};
 
 /**
  * Keys that never open the pill: Space cycles the polyline mode, and the
@@ -92,6 +122,7 @@ function round2(v: number): number {
  */
 class Axis {
   input!: HTMLInputElement;
+  selection!: ValueSelection;
   labelEl!: HTMLSpanElement;
   seedValue = '';
   userIsTyping = false;
@@ -105,6 +136,7 @@ class Axis {
     this.locked = null;
     this.lockedValue = null;
     this.newVariable = null;
+    this.selection.release();
     this.input.value = '';
   }
 
@@ -127,6 +159,17 @@ export class PointInput {
   private errorEl: HTMLDivElement;
   private paramBtn: HTMLButtonElement;
   private paramWrap: HTMLSpanElement;
+  /**
+   * The pill's keys as buttons, for a finger or a pen. `openBtn` is the key
+   * that opens a live readout for typing; once it is open, `confirmBtn` is
+   * Enter (which pins the axis and moves to the other, then commits) and
+   * `cancelBtn` is Escape.
+   */
+  private openBtn: HTMLButtonElement;
+  private confirmBtn: HTMLButtonElement;
+  private cancelBtn: HTMLButtonElement;
+  /** What the pill listens to only while it is shown. */
+  private stopListening: (() => void)[] = [];
 
   private axes: Record<AxisId, Axis> = { x: new Axis(), y: new Axis() };
   private activeField: AxisId | null = null;
@@ -147,6 +190,7 @@ export class PointInput {
     ensureTipStyle();
     this.el = document.createElement('div');
     this.el.className = `${DOCK} hidden`;
+    this.el.dataset.ref = 'point-input';
     // The chip is pinned to the bottom of the viewport, so the dropdown and
     // the error stack *above* it: laid out below they would grow downward off
     // screen, and with the bottom edge anchored they would shove the fields
@@ -154,12 +198,12 @@ export class PointInput {
     this.el.innerHTML = `
       <div class="mb-1 bg-red-500/90 text-white text-xs rounded-md px-2 py-1 shadow-lg hidden point-error"></div>
       <div class="mb-1 panel-bg border border-base-content/10 rounded-md shadow-lg max-h-[150px] overflow-y-auto hidden point-dropdown"></div>
-      <div class="point-wrapper flex items-center gap-1.5 panel-bg border border-base-content/10 rounded-md px-2 py-1 shadow-lg">
+      <div class="point-wrapper flex items-center gap-1.5 panel-bg border border-base-content/10 rounded-md px-2 py-1 comfortable:h-11 comfortable:py-0 shadow-lg">
         <span class="text-xs text-base-content/50 select-none point-label-x">X</span>
-        <input type="text" class="bg-transparent border-none outline-none text-sm text-base-content w-14 font-mono point-input-x" />
-        <span class="text-xs text-base-content/50 select-none point-label-y">Y</span>
-        <input type="text" class="bg-transparent border-none outline-none text-sm text-base-content w-14 font-mono point-input-y" />
-        <span class="tooltip tooltip-top point-tip inline-flex items-center shrink-0 hidden point-param-wrap"
+        <input type="text" class="${FIELD_CLASS} point-input-x" />
+        <span class="text-xs text-base-content/50 select-none tablet:order-2 point-label-y">Y</span>
+        <input type="text" class="${FIELD_CLASS} tablet:order-2 point-input-y" />
+        <span class="tooltip tooltip-top point-tip inline-flex items-center shrink-0 hidden tablet:hidden tablet:order-2 point-param-wrap"
           data-tip="Declare as a parameter">
           <button type="button" tabindex="-1"
             class="w-5 h-5 rounded text-xs font-mono font-semibold border cursor-pointer select-none point-param-btn">P</button>
@@ -169,6 +213,11 @@ export class PointInput {
 
     bottomRightRow(container).appendChild(this.el);
 
+    // The pill is one of the chips of the status row, and 44 px tall under
+    // the comfortable density as they are (`comfortable:h-11` above): its
+    // fields and buttons are 44 px there too and fill it from edge to edge,
+    // where a pill that kept its padding around them stood 10 px over the
+    // row, into the readout above it.
     this.wrapperEl = this.el.querySelector('.point-wrapper')!;
     this.dropdown = this.el.querySelector('.point-dropdown')!;
     this.errorEl = this.el.querySelector('.point-error')!;
@@ -192,7 +241,25 @@ export class PointInput {
 
     for (const id of ['x', 'y'] as AxisId[]) {
       this.bindAxis(id);
+      setEntryAttributes(this.axes[id].input);
     }
+
+    // Typing a key is how a keyboard opens the pill; a finger and a pen get
+    // the key as a button, at the head of the pill — the least it takes to
+    // say that the readout can be typed into. It does what Tab does there:
+    // X takes the focus with the live value selected.
+    this.openBtn = createEntryButton('open', 'Type the coordinates', () => this.focusAxis('x'));
+    this.cancelBtn = createEntryButton('cancel', 'Cancel (Escape)', () => {
+      sendEscape(this.axes[this.activeField ?? 'x'].input);
+    });
+    this.confirmBtn = createEntryButton('confirm', 'Confirm (Enter)', () => this.confirmFrom(this.activeField ?? 'x'));
+    this.wrapperEl.prepend(this.openBtn);
+    this.wrapperEl.append(this.cancelBtn, this.confirmBtn);
+    // After the Y field, which is second so that P can stand between the two (renderParamButton).
+    for (const button of [this.cancelBtn, this.confirmBtn]) {
+      button.classList.add('tablet:order-2');
+    }
+    this.syncPointerKind();
 
     this.dropdown.addEventListener('mousedown', (e) => e.stopPropagation());
 
@@ -221,7 +288,82 @@ export class PointInput {
         }
       }
     }
+    // A field being typed into by a finger or a pen sits where the on-screen
+    // keyboard comes up: above whatever of the container it covers.
+    if (keyboardless() && this.fieldHasFocus()) {
+      lift = Math.max(lift, coveredBottom(this.container.getBoundingClientRect()));
+    }
     this.el.style.bottom = lift > 0 ? `${Math.round(lift) + 8}px` : '';
+  }
+
+  private fieldHasFocus(): boolean {
+    const focused = document.activeElement;
+    return focused === this.axes.x.input || focused === this.axes.y.input;
+  }
+
+  /**
+   * The buttons and the fields' size for the pointer in use. A mouse sees
+   * the pill it has always seen.
+   */
+  private syncPointerKind(): void {
+    const touch = keyboardless();
+    for (const id of ['x', 'y'] as AxisId[]) {
+      sizeEntryField(this.axes[id].input, touch, 'w-14', 'w-20');
+    }
+    sizeEntryToggle(this.paramBtn, touch);
+    sizeSuggestionRows(this.dropdown, touch);
+    this.renderParamButton();
+    this.renderActions();
+  }
+
+  /**
+   * Which buttons a finger or a pen is shown: the opener while the pill is a
+   * live readout, confirm and cancel once it holds the focus or a typed or
+   * pinned axis — the two states Escape tells apart.
+   */
+  private renderActions(): void {
+    const touch = keyboardless();
+    const editing = this.activeField !== null || this.hasInput;
+    this.openBtn.classList.toggle('hidden', !touch || editing);
+    this.cancelBtn.classList.toggle('hidden', !touch || !editing);
+    this.confirmBtn.classList.toggle('hidden', !touch || !editing);
+    // With its buttons the pill is the widest thing in the status row, 50 px
+    // more while typed into. Said on the pill, for styles.css to make room by
+    // where the scene is narrow ("The status row in tablet mode").
+    if (this.visible && touch) {
+      this.el.dataset.byHand = editing ? 'typing' : 'readout';
+    } else {
+      delete this.el.dataset.byHand;
+    }
+    // What the keyboard's own Enter key will do, as its label. Of the field in
+    // use it says what it will do once something is typed: a label that
+    // changes at the first character has Android start its keyboard afresh,
+    // and Gboard go from the digits back to the letters under the finger.
+    for (const id of ['x', 'y'] as AxisId[]) {
+      const axis = this.axes[id];
+      const other = this.axes[id === 'x' ? 'y' : 'x'];
+      const advances = (this.activeField === id || axis.userIsTyping || axis.isPinned) && !other.isPinned;
+      axis.input.setAttribute('enterkeyhint', advances ? 'next' : 'done');
+    }
+  }
+
+  /** Follow, while shown and only then, the kind of pointer in use (both
+   * ways) and the area the on-screen keyboard leaves visible. */
+  private listenWhileShown(): void {
+    if (this.stopListening.length > 0) {
+      return;
+    }
+    this.stopListening.push(onPointerKindChange(() => {
+      this.syncPointerKind();
+      this.syncDock();
+    }));
+    this.stopListening.push(watchVisibleBounds(() => this.syncDock()));
+  }
+
+  private stopListeningWhileHidden(): void {
+    for (const stop of this.stopListening.splice(0)) {
+      stop();
+    }
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -229,6 +371,7 @@ export class PointInput {
   /** Release the viewport-chrome subscription and remove the pill. */
   destroy(): void {
     this.unsubscribeChrome();
+    this.stopListeningWhileHidden();
     this.el.remove();
   }
 
@@ -243,6 +386,8 @@ export class PointInput {
     this.axes.x.reset();
     this.axes.y.reset();
     this.el.classList.remove('hidden');
+    this.listenWhileShown();
+    this.syncPointerKind();
     this.syncDock();
     this.updateValue(opts.value);
     this.clearInlineError();
@@ -260,6 +405,7 @@ export class PointInput {
   setVariables(variables: VariableInfo[]): void {
     this.variables = variables;
     if (this.visible) {
+      this.updateParamAvailability();
       this.filterAndRender();
     }
   }
@@ -270,7 +416,9 @@ export class PointInput {
     }
     this.visible = false;
     this.activeField = null;
+    this.stopListeningWhileHidden();
     this.el.classList.add('hidden');
+    delete this.el.dataset.byHand;
     this.dropdown.classList.add('hidden');
     this.clearInlineError();
     this.onCommit = null;
@@ -316,7 +464,7 @@ export class PointInput {
       // A focused-but-untyped field tracks the cursor, so keep it selected —
       // the first keystroke then replaces the live value rather than appending.
       if (this.activeField === id) {
-        axis.input.select();
+        axis.selection.selectAll();
       }
     }
     this.updateParamAvailability();
@@ -372,6 +520,7 @@ export class PointInput {
     e.preventDefault();
     this.focusAxis('x');
     const axis = this.axes.x;
+    axis.selection.release();
     axis.input.value = e.key;
     axis.userIsTyping = true;
     this.updateParamAvailability();
@@ -443,6 +592,7 @@ export class PointInput {
 
   private bindAxis(id: AxisId): void {
     const axis = this.axes[id];
+    axis.selection = new ValueSelection(axis.input);
 
     axis.input.addEventListener('keydown', (e) => {
       // Escape and the bare modifiers stay on their way to the tool: the
@@ -480,10 +630,7 @@ export class PointInput {
       }
       if (e.key === 'Enter') {
         e.preventDefault();
-        if (this.selectedIndex >= 0 && this.selectedIndex < this.filteredVars.length) {
-          this.applyVariableName(id, this.filteredVars[this.selectedIndex].name);
-        }
-        this.commitFrom(id);
+        this.confirmFrom(id);
         return;
       }
       if (e.key === ' ' && this.onSpaceOverride) {
@@ -515,9 +662,36 @@ export class PointInput {
     });
 
     axis.input.addEventListener('focus', () => {
+      // A finger or a pen moves between the axes by tapping the other field,
+      // where a keyboard presses Tab — and Tab pins the axis it leaves. So
+      // does the tap: left typed but unpinned, the first axis would take the
+      // focus back at the next Enter instead of the point being committed. As
+      // with Tab, a value that does not classify keeps the focus and shows why.
+      const otherId = id === 'x' ? 'y' : 'x';
+      const other = this.axes[otherId];
+      if (keyboardless() && other.userIsTyping && !other.isPinned && !this.pin(otherId)) {
+        this.focusAxis(otherId);
+        return;
+      }
       this.activeField = id;
+      // P answers for the field typed into, not for the one just left.
+      this.updateParamAvailability();
       this.filterAndRender();
       this.renderChrome();
+      if (keyboardless()) {
+        this.syncDock();
+      }
+    });
+
+    // The keyboard goes away with the focus: the pill comes back down.
+    axis.input.addEventListener('blur', () => {
+      // The window's own blur leaves the field the active element, and in use.
+      if (document.activeElement !== axis.input) {
+        axis.selection.release();
+      }
+      if (keyboardless()) {
+        this.syncDock();
+      }
     });
 
     axis.input.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -529,7 +703,7 @@ export class PointInput {
     this.activeField = id;
     const axis = this.axes[id];
     axis.input.focus();
-    axis.input.select();
+    axis.selection.selectAll();
     this.renderChrome();
   }
 
@@ -570,6 +744,15 @@ export class PointInput {
     this.renderDropdown();
     this.renderChrome();
     return true;
+  }
+
+  /** What Enter does in the field of `id`, and the confirm button with it:
+   * take the highlighted suggestion, if any, then {@link commitFrom}. */
+  private confirmFrom(id: AxisId): void {
+    if (this.selectedIndex >= 0 && this.selectedIndex < this.filteredVars.length) {
+      this.applyVariableName(id, this.filteredVars[this.selectedIndex].name);
+    }
+    this.commitFrom(id);
   }
 
   /**
@@ -614,6 +797,7 @@ export class PointInput {
     }
 
     this.renderParamButton();
+    this.renderActions();
   }
 
   /** The P toggle rides whichever field would declare a new variable, unless
@@ -632,12 +816,33 @@ export class PointInput {
     const shown = this.paramAvailable
       && !(field && suggestsExistingName(field.value, this.filteredVars));
     this.paramWrap.classList.toggle('hidden', !shown);
+    // What hides it: a plain `hidden` loses to the wrap's `inline-flex`, which
+    // the stylesheet lists after it, so at the compact density P has always
+    // been there, whether it could be used or not.
+    this.paramWrap.classList.toggle('tablet:hidden', !shown);
+    // At the end of the field it is for, in the room that field kept for it.
+    this.paramWrap.classList.toggle('tablet:order-1', this.activeField === 'x');
+    this.paramWrap.classList.toggle('tablet:order-2', this.activeField !== 'x');
+    this.renderParamRoom(shown);
     const active = this.paramMode;
     this.paramBtn.classList.toggle('bg-primary/20', active);
     this.paramBtn.classList.toggle('text-primary', active);
     this.paramBtn.classList.toggle('border-primary/40', active);
     this.paramBtn.classList.toggle('text-base-content/40', !active);
     this.paramBtn.classList.toggle('border-base-content/20', !active);
+  }
+
+  /** Keep the room P would take in the field typed into while it is not `shown` ({@link PARAM_ROOM}). */
+  private renderParamRoom(shown: boolean): void {
+    const touch = keyboardless();
+    for (const id of ['x', 'y'] as AxisId[]) {
+      const kept = !shown && !this.numericOnly && this.activeField === id;
+      const { classList } = this.axes[id].input;
+      classList.remove(...PARAM_ROOM.touch, ...PARAM_ROOM.mouse);
+      if (kept) {
+        classList.add(...PARAM_ROOM[touch ? 'touch' : 'mouse']);
+      }
+    }
   }
 
   private showInlineError(msg: string): void {
@@ -677,6 +882,7 @@ export class PointInput {
 
   private applyVariableName(id: AxisId, name: string): void {
     const axis = this.axes[id];
+    axis.selection.release();
     axis.input.value = applyVariableName(axis.input.value, name);
   }
 
@@ -711,6 +917,7 @@ export class PointInput {
     this.dropdown.innerHTML = this.filteredVars
       .map((v, i) => suggestionItemHtml(v, i, i === this.selectedIndex, newAsParam))
       .join('');
+    sizeSuggestionRows(this.dropdown, keyboardless());
 
     this.dropdown.querySelectorAll('[data-idx]').forEach((item) => {
       item.addEventListener('mousedown', (e) => {
@@ -722,6 +929,18 @@ export class PointInput {
         }
         const idx = parseInt((item as HTMLElement).dataset.idx!, 10);
         this.applyVariableName(id, this.filteredVars[idx].name);
+        if (pointerKindOf(e) !== 'mouse') {
+          // A tap takes the suggestion and no more: the name goes into the
+          // field, which stays open for the rest of the expression, and the
+          // confirm button pins it. (The mouse's click pins at once; it has
+          // Tab and the arrows for the name alone.)
+          const axis = this.axes[id];
+          axis.userIsTyping = true;
+          axis.input.focus();
+          this.filterAndRender();
+          this.renderChrome();
+          return;
+        }
         this.selectedIndex = -1;
         this.commitFrom(id);
       });

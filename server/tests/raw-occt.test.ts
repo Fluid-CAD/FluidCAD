@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { LocalSceneHost } from '../src/host/local-scene-host.ts';
+import { projectHost, type ProjectSceneHost } from './fixtures/project-host.ts';
 import { FeatureCatalog } from '../src/feature-catalog/catalog.ts';
 import { FeatureScanner, type FeatureScanSceneManager } from '../src/feature-catalog/scan.ts';
 import { RawOcctUse } from '../src/feature-catalog/raw-occt.ts';
@@ -88,7 +88,7 @@ describe('RawOcctUse: whether a module reaches raw OpenCascade, from its source'
 });
 
 describe('the feature catalog discloses raw OpenCascade', () => {
-  let host: LocalSceneHost;
+  let host: ProjectSceneHost;
   let catalog: FeatureCatalog;
 
   const manager: FeatureScanSceneManager = {
@@ -98,7 +98,7 @@ describe('the feature catalog discloses raw OpenCascade', () => {
   };
 
   beforeAll(async () => {
-    host = new LocalSceneHost();
+    host = projectHost();
     await host.init(project);
     catalog = new FeatureCatalog({
       projectPath: project,
@@ -108,7 +108,7 @@ describe('the feature catalog discloses raw OpenCascade', () => {
   });
 
   afterAll(async () => {
-    await host?.server.close();
+    await host?.close();
   });
 
   async function usesOcct(): Promise<Record<string, boolean>> {

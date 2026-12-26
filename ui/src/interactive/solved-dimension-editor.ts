@@ -40,6 +40,9 @@ const DIM_LABELS: Record<string, string> = {
 };
 
 export class SolvedDimensionEditor {
+  /** Fires when the value input opens, and when it closes, whatever closed it. */
+  onVisibilityChange?: () => void;
+
   private expressionInput: ExpressionInput;
   private cachedVariables: VariableInfo[] = [];
   private boundOutsidePointerDown: (e: PointerEvent) => void;
@@ -53,7 +56,9 @@ export class SolvedDimensionEditor {
   ) {
     this.expressionInput = new ExpressionInput(container);
     this.boundOutsidePointerDown = (e: PointerEvent) => {
-      if (!this.expressionInput.containsElement(e.target)) {
+      // A value typed with a finger or a pen stays through a tap elsewhere:
+      // the input's own two buttons answer it (always false for a mouse).
+      if (!this.expressionInput.containsElement(e.target) && !this.expressionInput.keepsTypedValueOn(e)) {
         this.hide();
       }
     };
@@ -123,6 +128,9 @@ export class SolvedDimensionEditor {
       value: String(roundToUnitDecimals(target.value, sceneUnit.current)),
       clientX,
       clientY,
+      // Opened by asking for this dimension's value: it takes the focus, and
+      // opens on the numpad, under a finger or a pen too.
+      intent: 'edit',
       variables: this.cachedVariables,
       onCommit: ({ expression, newVariable }) => {
         const num = parseFloat(expression);
@@ -138,7 +146,9 @@ export class SolvedDimensionEditor {
         );
         this.hide();
       },
+      onHide: () => this.onVisibilityChange?.(),
     });
+    this.onVisibilityChange?.();
     document.addEventListener('pointerdown', this.boundOutsidePointerDown, { capture: true });
 
     // Upgrade the numeric opening value to the source expression once the

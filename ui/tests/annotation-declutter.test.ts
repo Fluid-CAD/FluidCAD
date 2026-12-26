@@ -341,4 +341,12 @@ describe('vertex dot clutter', () => {
     expect(geometry.crosses({ cx: 50, cy: 52, hw: 8, hh: 8 })).toBe(true);
     expect(geometry.crosses({ cx: 80, cy: 50, hw: 8, hh: 8 })).toBe(false);
   });
+
+  it('answers for a segment seen from so near that it spans millions of pixels', () => {
+    const geometry = new GeometryIndex();
+    geometry.addSegment({ x: -4e8, y: -4e8 }, { x: 4e8, y: 4e8 }, 3);
+    expect(geometry.crosses({ cx: 100, cy: 100, hw: 6, hh: 6 })).toBe(true);
+    expect(geometry.crosses({ cx: 100, cy: 100, hw: 6, hh: 6 }, 3)).toBe(false);
+    expect(geometry.crosses({ cx: 180, cy: 20, hw: 6, hh: 6 })).toBe(false);
+  });
 });

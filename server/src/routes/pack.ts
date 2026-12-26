@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import { Router } from '../http/router.ts';
+import { Bytes } from '../bytes.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import { PackageBuildError, packPackage, type PackWarning } from '../packages/package-builder.ts';
 import { PackageLayout, type PackageContents } from '../packages/package-manifest.ts';
@@ -43,7 +44,7 @@ export function createPackRouter(
   projectPath: string,
   fluidcadVersion: string,
 ): Router {
-  const router = Router();
+  const router = new Router();
 
   router.post('/pack', async (req, res) => {
     const asJson = req.body?.format === 'json';
@@ -58,7 +59,7 @@ export function createPackRouter(
           bytes: zip.length,
           contents: PackageLayout.contentsOf(manifest),
           warnings,
-          archive: zip.toString('base64'),
+          archive: Bytes.toBase64(zip),
         };
         res.json(body);
         return;
@@ -67,7 +68,7 @@ export function createPackRouter(
       res.setHeader('X-FluidCAD-Package-Name', manifest.name);
       res.setHeader('X-FluidCAD-Package-Version', manifest.version);
       res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
-      res.send(zip);
+      res.send(Bytes.giveAway(zip));
     } catch (err: any) {
       if (err instanceof PackageBuildError) {
         res.status(400).json({ error: err.message, code: err.code });

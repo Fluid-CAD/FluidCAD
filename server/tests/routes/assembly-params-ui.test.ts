@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import express from 'express';
+import express from '../fixtures/express.ts';
 import http from 'node:http';
 import { createParamsRouter } from '../../src/routes/params.ts';
 import { createPartCatalogRouter } from '../../src/routes/part-catalog.ts';

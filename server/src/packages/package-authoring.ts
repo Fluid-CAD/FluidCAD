@@ -1,5 +1,5 @@
-import fs from 'fs';
 import path from 'path';
+import { platform } from '../../../lib/dist/platform/index.js';
 import {
   PROJECT_CONFIG_FILENAME,
   isProjectConfigUnreadable,
@@ -164,8 +164,8 @@ export class PackageAuthoring {
 
   private static isProject(projectPath: string): boolean {
     return (
-      fs.existsSync(path.join(projectPath, PROJECT_CONFIG_FILENAME)) ||
-      fs.existsSync(path.join(projectPath, 'init.js'))
+      platform.files.exists(path.join(projectPath, PROJECT_CONFIG_FILENAME)) ||
+      platform.files.exists(path.join(projectPath, 'init.js'))
     );
   }
 }

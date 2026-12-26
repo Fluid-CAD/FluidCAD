@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
-import { SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint } from '../sketch-tool';
+import {
+  SketchTool, InsertGeometryFn, FetchVariablesFn, PickedPoint, ToolClick, ToolModifier, ToolPointer,
+} from '../sketch-tool';
 import { SceneContext } from '../../scene/scene-context';
 import { PlaneData, SceneObjectRender } from '../../types';
 import { SnapController } from '../../snapping/snap-controller';
@@ -74,13 +76,8 @@ export class SlotTool extends SketchTool {
   /** Numeric full length for the preview, signed along {@link lockedDir}. */
   private lockedDistance: number | null = null;
 
-  private boundMouseDown: (e: MouseEvent) => void;
-  private boundMouseUp: (e: MouseEvent) => void;
-  private boundMouseMove: (e: MouseEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
   private boundKeyUp: (e: KeyboardEvent) => void;
-  private downX = 0;
-  private downY = 0;
 
   constructor(
     ctx: SceneContext,
@@ -94,9 +91,6 @@ export class SlotTool extends SketchTool {
     super(ctx, plane, snapController, insertGeometry, container, fetchVariables);
     this.expressionInput = new ExpressionInput(container);
     this.centered = centered;
-    this.boundMouseDown = this.handleMouseDown.bind(this);
-    this.boundMouseUp = this.handleMouseUp.bind(this);
-    this.boundMouseMove = this.handleMouseMove.bind(this);
     this.boundKeyDown = this.handleKeyDown.bind(this);
     this.boundKeyUp = this.handleKeyUp.bind(this);
   }
@@ -107,17 +101,11 @@ export class SlotTool extends SketchTool {
 
   protected onActivate(): void {
     this.addPreviewToScene();
-    this.canvas.addEventListener('mousedown', this.boundMouseDown);
-    this.canvas.addEventListener('mouseup', this.boundMouseUp);
-    this.canvas.addEventListener('mousemove', this.boundMouseMove);
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
   }
 
   protected onDeactivate(): void {
-    this.canvas.removeEventListener('mousedown', this.boundMouseDown);
-    this.canvas.removeEventListener('mouseup', this.boundMouseUp);
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
     window.removeEventListener('keydown', this.boundKeyDown);
     window.removeEventListener('keyup', this.boundKeyUp);
     this.resetState();
@@ -186,18 +174,7 @@ export class SlotTool extends SketchTool {
     this.expressionInput.hide();
   }
 
-  private handleMouseDown(e: MouseEvent): void {
-    this.downX = e.clientX;
-    this.downY = e.clientY;
-  }
-
-  private handleMouseUp(e: MouseEvent): void {
-    const dx = e.clientX - this.downX;
-    const dy = e.clientY - this.downY;
-    if (dx * dx + dy * dy > 64) {
-      return;
-    }
-
+  protected override onPointerClick(e: ToolClick): void {
     const raw = projectToSketch(this.ctx, this.plane, e.clientX, e.clientY);
     if (!raw) {
       return;
@@ -222,8 +199,7 @@ export class SlotTool extends SketchTool {
     // The click's own snap is fresher than the last mousemove sample.
     this.lastSnap = result;
 
-    if (this.expressionInput.isVisible) {
-      this.expressionInput.commitCurrentValue();
+    if (this.commitReadoutOnClick(this.expressionInput) !== 'none') {
       return;
     }
 
@@ -248,7 +224,7 @@ export class SlotTool extends SketchTool {
     this.onRadiusCommit({ expression: String(radius) });
   }
 
-  private handleMouseMove(e: MouseEvent): void {
+  protected override onPointerHover(e: ToolPointer): void {
     this.lastClientX = e.clientX;
     this.lastClientY = e.clientY;
     this.ctrlHeld = e.ctrlKey;
@@ -285,10 +261,35 @@ export class SlotTool extends SketchTool {
 
   private handleKeyUp(e: KeyboardEvent): void {
     if (e.key === 'Control') {
-      this.ctrlHeld = false;
+      // Released, unless its chip holds it for a hand with no keyboard.
+      this.ctrlHeld = this.ctrlOn();
       this.rebuildPreview();
       this.updateDimensionInput();
     }
+  }
+
+  /** A finger that presses and slides lays the slot's axis from the press to the lift; its width follows. */
+  protected override dragStartsShape(): boolean {
+    return this.startPoint === null;
+  }
+
+  protected override cancelShape(): void {
+    this.resetState();
+    this.rebuildPreview();
+  }
+
+  protected override sizeReadout(): ExpressionInput {
+    return this.expressionInput;
+  }
+
+  protected override latchableModifiers(): readonly ToolModifier[] {
+    return ['ctrl'];
+  }
+
+  protected override onModifierLatch(): void {
+    this.ctrlHeld = this.ctrlOn();
+    this.rebuildPreview();
+    this.updateDimensionInput();
   }
 
   /**

@@ -1,6 +1,6 @@
 // POST /apply-feature, the contour flange create branch.
 
-import type { Request, Response } from 'express';
+import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import {
   renderCreatedContourFlange,
   renderSheetMetalRulesStatement,
@@ -23,7 +23,7 @@ const EDGES_CROSS_FILE = 'the contour flange edges and its profile sketch come f
 // edges of a wall, synthesized together as a flange's are. Starting a part
 // in a part that states no rules, the request carries a thickness and the
 // transform states the rules with it, in the one edit, as a tab's.
-export async function handleContourFlange(ctx: ApplyFeatureRequestContext, req: Request, res: Response): Promise<void> {
+export async function handleContourFlange(ctx: ApplyFeatureRequestContext, req: RouteRequest, res: RouteResponse): Promise<void> {
   const { fluidCadServer, dispatcher, preview, newVariables, activePartFor } = ctx;
   const request = validateContourFlange(req.body);
   if ('error' in request) {

@@ -3,6 +3,7 @@ import {
   suggestionItemHtml, suggestsExistingName, trailingIdentifier, ParamDeclareMode, Suggestion,
   VariableInfo,
 } from './expression-core';
+import { keyboardless, setEntryAttributes, sizeEntryFont, sizeSuggestionRows } from './value-entry-touch';
 
 /** A read field value: a plain number, or an expression (with an optional
  * `name = value` declaration to write alongside the statement). */
@@ -110,6 +111,16 @@ export class ExpressionField {
     input.type = 'text';
     input.autocomplete = 'off';
     input.spellcheck = false;
+    // No `inputmode`: the field takes names and expressions, and the iOS
+    // decimal keypad has no minus key.
+    setEntryAttributes(input);
+    // iOS Safari zooms the page when a field with a font under 16 px takes
+    // the focus. The size is the dialog's, so it is only raised while a
+    // finger or a pen is the pointer in use — settled at the press, which
+    // comes before the focus it gives, and again at a focus given otherwise.
+    const sizeFont = () => sizeEntryFont(input, keyboardless());
+    input.addEventListener('pointerdown', sizeFont);
+    input.addEventListener('focus', sizeFont);
     this.seedValue = this.isPlainNumber(input.value) ? input.value.trim() : '';
 
     this.dropdown = document.createElement('div');
@@ -447,6 +458,8 @@ export class ExpressionField {
     this.dropdown.innerHTML = this.filtered
       .map((v, i) => suggestionItemHtml(v, i, i === this.selectedIndex, ParamDeclareMode.enabled))
       .join('');
+    // A tap on a row fills its name in, as a click does: 32 px to tap.
+    sizeSuggestionRows(this.dropdown, keyboardless());
     this.dropdown.querySelectorAll('[data-idx]').forEach((item) => {
       item.addEventListener('mousedown', (e) => {
         e.preventDefault();

@@ -69,7 +69,7 @@
     }
   },
   "scripts": {
-    "clean": "rm -rf lib/dist server/dist ui/dist ui/dist-start launcher/dist mcp/dist agent/dist lib/tsconfig.tsbuildinfo server/tsconfig.tsbuildinfo mcp/tsconfig.tsbuildinfo agent/tsconfig.tsbuildinfo",
+    "clean": "rm -rf lib/dist server/dist ui/dist ui/dist-lib ui/dist-start launcher/dist mcp/dist agent/dist lib/tsconfig.tsbuildinfo server/tsconfig.tsbuildinfo mcp/tsconfig.tsbuildinfo agent/tsconfig.tsbuildinfo",
     "build:lib": "tsc -p lib/tsconfig.json",
     "build:server": "tsc -p server/tsconfig.json && node -e \"for (const name of ['bridge.js', 'workspace-client.js', 'workspace-client.d.ts', 'workspace-kit.css']) require('fs').cpSync('server/src/html-view/' + name, 'server/dist/html-view/' + name)\"",
     "build:ui": "vite build --config ui/vite.config.ts",
@@ -91,7 +91,7 @@
     "build:llm-docs": "npm run build:llm-type-docs && tsx scripts/build-llm-docs.ts",
     "check:llm-docs": "npm run build:llm-docs && tsx scripts/check-llm-docs-coverage.ts && vitest run lib/tests/llm-docs-examples.test.ts",
     "hub:types": "node scripts/hub-types.mjs",
-    "build": "npm run clean && npm run build:lib && npm run build:server && npm run build:ui && npm run build:start-ui && npm run build:launcher && npm run build:mcp && npm run build:agent && npm run build:llm-docs",
+    "build": "npm run clean && npm run build:lib && npm run build:server && npm run build:ui && npm run build:viewer-ui && npm run build:start-ui && npm run build:launcher && npm run build:mcp && npm run build:agent && npm run build:llm-docs",
     "prepublishOnly": "npm run build",
     "dev:lib": "tsc -p lib/tsconfig.json --watch",
     "dev:server": "node --experimental-transform-types --no-warnings server/src/index.ts",

@@ -22,7 +22,8 @@
  * - a finger or a pen held still asks for the context menu, with no
  *   `contextmenu` event needed. Where the browser sends one as well (Android
  *   and Windows for a long press, a right click, a pen's barrel button), the
- *   menu opens once, whichever comes first;
+ *   menu opens once, whichever comes first. A page that froze meanwhile hears
+ *   a waiting lift first ({@link startHold}): a short tap stays a tap;
  * - a pointer that moves with nothing pressed — a mouse, a pen above the
  *   glass — hovers;
  * - a finger, and a pen that has not been seen to hover, light up what they
@@ -44,6 +45,7 @@
 import { afterDragOf, DragSession, isReplayedPress, isSecondaryTouch, spendPointer } from './drag-session';
 import { fingersOnlyNavigate, penIsDown } from './input-mode';
 import { kindLandsBlind } from './blind-pointer';
+import { startHold } from './hold-timer';
 import {
   buttonBit, doubleTapMs, doubleTapSlopPx, exceedsTapSlop, longPressMs, NATIVE_MENU_GRACE_MS, notePointerKindInUse,
   pointerKindOf, type PointerKind,
@@ -106,8 +108,9 @@ interface Gesture {
   moved: boolean;
   /** The press was answered with the context menu: its lift is no tap. */
   menuOpened: boolean;
-  highlightTimer: ReturnType<typeof setTimeout> | null;
-  longPressTimer: ReturnType<typeof setTimeout> | null;
+  /** Stop the timing of the highlight and of the long press; null while not timed. */
+  cancelHighlightHold: (() => void) | null;
+  cancelLongPressHold: (() => void) | null;
   highlighted: boolean;
   /** Gives the pointer back once it was spent on a long press. */
   unspend: (() => void) | null;
@@ -204,8 +207,8 @@ export class ViewerGestures {
       downAt: this.now(),
       moved: false,
       menuOpened: false,
-      highlightTimer: null,
-      longPressTimer: null,
+      cancelHighlightHold: null,
+      cancelLongPressHold: null,
       highlighted: false,
       unspend: null,
     };
@@ -218,22 +221,24 @@ export class ViewerGestures {
     }
     // A pen that hovers has shown its target on the way down.
     if (kindLandsBlind(kind)) {
-      gesture.highlightTimer = setTimeout(() => {
-        gesture.highlightTimer = null;
+      // Held like the long press: right after a freeze the lift may be waiting,
+      // and lighting up costs a pick and a frame, spent before it is heard.
+      gesture.cancelHighlightHold = startHold(PRESS_HIGHLIGHT_MS, () => {
+        gesture.cancelHighlightHold = null;
         if (this.gesture === gesture && !gesture.moved && !gesture.menuOpened) {
           gesture.highlighted = true;
           // The pick is this finger's, whatever else has moved since it landed.
           notePointerKindInUse(kind);
           this.sink.pressHighlight({ clientX: gesture.downX, clientY: gesture.downY, kind });
         }
-      }, PRESS_HIGHLIGHT_MS);
+      }, this.now);
     }
-    gesture.longPressTimer = setTimeout(() => {
-      gesture.longPressTimer = null;
+    gesture.cancelLongPressHold = startHold(longPressMs(kind), () => {
+      gesture.cancelLongPressHold = null;
       if (this.gesture === gesture && !gesture.moved && !gesture.menuOpened) {
         this.longPress(gesture);
       }
-    }, longPressMs(kind));
+    }, this.now);
   }
 
   // -------------------------------------------------------------------------
@@ -377,7 +382,7 @@ export class ViewerGestures {
       return;
     }
     const at: GesturePoint = { clientX: gesture.downX, clientY: gesture.downY, kind: gesture.kind };
-    // The press is 400 ms old by now. The pick, and a menu that places
+    // The press is at least 400 ms old by now. The pick, and a menu that places
     // itself by the pointer in use, are to find the pressing finger in use.
     notePointerKindInUse(gesture.kind);
     if (!this.sink.contextMenu(at)) {
@@ -466,14 +471,10 @@ export class ViewerGestures {
   // -------------------------------------------------------------------------
 
   private clearTimers(gesture: Gesture): void {
-    if (gesture.highlightTimer !== null) {
-      clearTimeout(gesture.highlightTimer);
-      gesture.highlightTimer = null;
-    }
-    if (gesture.longPressTimer !== null) {
-      clearTimeout(gesture.longPressTimer);
-      gesture.longPressTimer = null;
-    }
+    gesture.cancelHighlightHold?.();
+    gesture.cancelHighlightHold = null;
+    gesture.cancelLongPressHold?.();
+    gesture.cancelLongPressHold = null;
   }
 
   private clearHighlight(gesture: Gesture): void {

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PRESS_HIGHLIGHT_MS, ViewerGestures, type GesturePoint, type GestureRelease } from '../src/input/viewer-gestures';
 import { DragSession, isPointerSpent, replayPress, type DragEnd } from '../src/input/drag-session';
 import { resetInputMode, setPenMode } from '../src/input/input-mode';
+import { LIFT_GRACE_MS } from '../src/input/hold-timer';
 import { CameraGate } from '../src/input/camera-gate';
 import { forgetPenHover } from '../src/input/pointer-hover';
 import { doubleTapMs, lastPointerKind, longPressMs, onPointerKindChange, type PointerKind } from '../src/input/pointer-kind';
@@ -77,6 +78,11 @@ function rig() {
     send('pointerup', kind, id, x + drift, y);
   };
   return { canvas, container, log, releases, state, gestures, send, tap };
+}
+
+/** The page frozen for `ms`: no timer runs meanwhile, and what came due runs at the end of it, before a waiting lift is heard. */
+function freeze(ms: number): void {
+  (setTimeout as unknown as { clock: { jump(ms: number): void } }).clock.jump(ms);
 }
 
 const taps = (log: string[]) => log.filter(line => line.startsWith('tap') || line.startsWith('release'));
@@ -273,6 +279,52 @@ describe('double tap', () => {
 
 describe('long press', () => {
   for (const kind of ['touch', 'pen'] as const) {
+    it(`a ${kind} asks for the menu at its long press time, not before`, () => {
+      const r = rig();
+      r.send('pointerdown', kind, 1, 200, 150);
+      vi.advanceTimersByTime(longPressMs(kind) - 1);
+      expect(r.log).not.toContain(`menu ${kind}@200,150`);
+      vi.advanceTimersByTime(1);
+      expect(r.log).toContain(`menu ${kind}@200,150`);
+    });
+
+    it(`a ${kind} that tapped while the page was frozen is a tap: no menu, and nothing lit up on the way`, () => {
+      const r = rig();
+      r.send('pointerdown', kind, 1, 200, 150);
+      vi.advanceTimersByTime(10);
+      freeze(700);
+      // The lift is heard a moment after the page is free again.
+      vi.advanceTimersByTime(30);
+      r.send('pointerup', kind, 1, 200, 150);
+      vi.advanceTimersByTime(2000);
+      expect(r.log).toEqual(['press', `tap ${kind}@200,150`]);
+    });
+
+    it(`a ${kind} held through a freeze gets its menu, once, a little later`, () => {
+      const r = rig();
+      r.send('pointerdown', kind, 1, 200, 150);
+      freeze(700);
+      expect(r.log).toEqual(['press']);
+      vi.advanceTimersByTime(LIFT_GRACE_MS);
+      expect(r.log.filter(line => line.startsWith('menu'))).toEqual([`menu ${kind}@200,150`]);
+      vi.advanceTimersByTime(2000);
+      r.send('pointerup', kind, 1, 200, 150);
+      expect(r.log.filter(line => line.startsWith('menu'))).toHaveLength(1);
+      expect(taps(r.log)).toEqual([`release ${kind}@200,150`]);
+    });
+
+    it(`a ${kind} that moved away, or was taken away, while the page was frozen asks for nothing`, () => {
+      const r = rig();
+      for (const [type, x] of [['pointermove', 230], ['pointercancel', 200]] as const) {
+        r.send('pointerdown', kind, 1, 200, 150);
+        freeze(700);
+        vi.advanceTimersByTime(30);
+        r.send(type, kind, 1, x, 150);
+        vi.advanceTimersByTime(2000);
+        expect(r.log.some(line => line.startsWith('menu')), type).toBe(false);
+      }
+    });
+
     it(`a ${kind} held still asks for the menu where it pressed, with no contextmenu event`, () => {
       const r = rig();
       r.send('pointerdown', kind, 1, 200, 150);

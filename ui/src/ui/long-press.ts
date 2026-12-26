@@ -1,3 +1,4 @@
+import { startHold } from '../input/hold-timer';
 import { exceedsTapSlop, longPressMs, NATIVE_MENU_GRACE_MS } from '../input/pointer-kind';
 
 /**
@@ -9,7 +10,8 @@ import { exceedsTapSlop, longPressMs, NATIVE_MENU_GRACE_MS } from '../input/poin
  * Safari on an iPad sends nothing at all. So the press is timed here, and a
  * `contextmenu` the browser sends for the same press is the same answer, not
  * a second one: whichever comes first opens the menu, and the other is
- * dropped.
+ * dropped. A page that froze while the pointer was down hears a waiting lift
+ * before the press is answered (`startHold`), so a short tap stays a tap.
  *
  * What it leaves alone:
  * - a mouse, which has a right button and never gets here;
@@ -71,7 +73,8 @@ interface Press {
   y: number;
   target: EventTarget | null;
   downAt: number;
-  timer: ReturnType<typeof setTimeout> | null;
+  /** Stops the timing of the press; null once it is not timed any more. */
+  cancelHold: (() => void) | null;
   /** A menu answers this press — ours, or the one the browser's `contextmenu` opened. */
   answered: boolean;
   /** The pointer is up; what is left is to drop the events that trail it. */
@@ -122,7 +125,7 @@ function begin(el: HTMLElement, handler: LongPressHandler, e: PointerEvent): voi
   press = {
     el, handler, origin: e, pointerId: e.pointerId, kind,
     x: e.clientX, y: e.clientY, target: e.target, downAt: Date.now(),
-    timer: setTimeout(answer, longPressMs(kind)),
+    cancelHold: startHold(longPressMs(kind), answer, () => Date.now()),
     answered: false, lifted: false, clickOwed: false, clickTimer: null, endTimer: null,
   };
   window.addEventListener('pointerdown', onOtherPointerDown, PASSIVE);
@@ -140,7 +143,8 @@ function end(): void {
   if (!press) {
     return;
   }
-  for (const timer of [press.timer, press.clickTimer, press.endTimer]) {
+  press.cancelHold?.();
+  for (const timer of [press.clickTimer, press.endTimer]) {
     if (timer !== null) {
       clearTimeout(timer);
     }
@@ -162,10 +166,8 @@ function answer(): void {
   if (!p || p.answered) {
     return;
   }
-  if (p.timer !== null) {
-    clearTimeout(p.timer);
-    p.timer = null;
-  }
+  p.cancelHold?.();
+  p.cancelHold = null;
   // The panel rendered again under the finger: the row is gone, and with it
   // what the menu would have acted on.
   if (!p.el.isConnected) {
@@ -253,10 +255,8 @@ function onContextMenu(e: Event): void {
   // The browser was first. Its event goes on to the element's own
   // `contextmenu` listener, which opens the menu; the timer stands down, and
   // the lift is spent as it would be after ours.
-  if (p.timer !== null) {
-    clearTimeout(p.timer);
-    p.timer = null;
-  }
+  p.cancelHold?.();
+  p.cancelHold = null;
   p.answered = true;
 }
 

@@ -4,7 +4,7 @@ import { changedPixels } from './png.ts';
 import { sleep } from './pointers.ts';
 import { BOX_READS, clearSelection, selectsAFace } from './scenarios.ts';
 import { eventually, useWorkbenches } from './suite.ts';
-import { throughout } from './workbench.ts';
+import { throughout, type Workbench } from './workbench.ts';
 
 /**
  * Phase 2 of the touch and pen plan, as assertions: the 3D view reads taps,
@@ -31,6 +31,40 @@ const UNLIT = 40;
 
 /** An item the selection menu offers for the box's top face. */
 const MENU_ITEM = 'Extrude Side Faces (4)';
+
+/** How long the page is kept busy by `tapsWhileThePageIsFrozen`: well past the 400 ms a long press takes. */
+const FREEZE_MS = 700;
+
+/**
+ * A 70 ms tap whose landing the page hears and whose lift it cannot, being
+ * busy with one long task from then on, as a slow tablet is with a heavy
+ * model. Checks that it went so: the finger was down for a tap's time, and
+ * the page heard it lift only once it was free again.
+ */
+async function tapsWhileThePageIsFrozen(bench: Workbench, x: number, y: number): Promise<void> {
+  type Heard = { landed: number; lifted: number; lateBy: number };
+  await bench.page.evaluate((ms) => {
+    const page = window as unknown as { __frozenTap?: Promise<Heard> };
+    page.__frozenTap = new Promise((resolve) => {
+      window.addEventListener('pointerdown', (down) => {
+        window.addEventListener('pointerup', (up) => {
+          resolve({ landed: down.timeStamp, lifted: up.timeStamp, lateBy: performance.now() - up.timeStamp });
+        }, { capture: true, once: true });
+        // In the next frame, once every listener has had the landing. Not in a
+        // timer: Chromium holds those back for a moment after a finger lands,
+        // and the lift would be heard first.
+        requestAnimationFrame(() => {
+          const until = performance.now() + ms;
+          while (performance.now() < until) { /* busy */ }
+        });
+      }, { capture: true, once: true });
+    });
+  }, FREEZE_MS);
+  await bench.finger.tap(x, y, 70);
+  const heard = await bench.page.evaluate(() => (window as unknown as { __frozenTap: Promise<Heard> }).__frozenTap);
+  expect(heard.lifted - heard.landed, 'ms the finger was down').toBeLessThan(400);
+  expect(heard.lateBy, 'ms the page heard the lift late').toBeGreaterThan(300);
+}
 
 describe('phase 2: with a finger', () => {
   const open = useWorkbenches();
@@ -120,6 +154,24 @@ describe('phase 2: with a finger', () => {
       // The menu works: its item selects what it names.
       await bench.press(bench.finger, MENU_ITEM);
       await eventually(async () => (await bench.selection()).join(' ')).toContain('7800.00 mm²');
+    });
+
+    it('takes a short tap for a tap where the page froze before it could hear the lift: the face is selected, and no menu opens', async () => {
+      const bench = await open('tablet', BOX);
+      await tapsWhileThePageIsFrozen(bench, BOX_AT.topFace.x, BOX_AT.topFace.y);
+      await eventually(() => bench.selection()).toEqual(BOX_READS.topFace);
+      expect(await throughout(600, () => bench.menuItems(), (items) => items.length === 0)).toEqual([]);
+    });
+
+    it('takes a short tap on a button for a tap where the page froze: the Feature tree button closes the tree and opens it again', async () => {
+      const bench = await open('tablet', BOX);
+      const button = await bench.controlOnScreen('Feature tree');
+      const isOpen = async () => (await bench.tree()).column !== null;
+      expect(await isOpen()).toBe(true);
+      await tapsWhileThePageIsFrozen(bench, button.x, button.y);
+      await eventually(isOpen).toBe(false);
+      await tapsWhileThePageIsFrozen(bench, button.x, button.y);
+      await eventually(isOpen).toBe(true);
     });
 
     it('keeps a press held on empty space a press: nothing opens, and its lift still clears the selection', async () => {

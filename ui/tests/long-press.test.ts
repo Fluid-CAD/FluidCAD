@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LIFT_GRACE_MS } from '../src/input/hold-timer';
 import { longPressMs, type PointerKind } from '../src/input/pointer-kind';
 import { onLongPress, type LongPress } from '../src/ui/long-press';
 
@@ -22,6 +23,11 @@ function pointer(type: string, kind: PointerKind, init: PointerEventInit = {}): 
 /** A mouse event the way a browser sends it after a pointer: bubbling, cancelable. */
 function mouse(type: string, init: MouseEventInit = {}): MouseEvent {
   return new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 100, clientY: 200, ...init });
+}
+
+/** The page frozen for `ms`: no timer runs meanwhile, and what came due runs at the end of it, before a waiting lift is heard. */
+function freeze(ms: number): void {
+  (setTimeout as unknown as { clock: { jump(ms: number): void } }).clock.jump(ms);
 }
 
 function rig(result?: boolean) {
@@ -69,6 +75,46 @@ describe('long press — when it fires', () => {
     // Once: holding on changes nothing.
     vi.advanceTimersByTime(5000);
     expect(h.presses).toHaveLength(1);
+  });
+
+  it.each(['touch', 'pen'] as const)('a %s that tapped while the page was frozen is a tap: the row gets its click, and no menu', (kind) => {
+    const h = rig();
+    h.row.dispatchEvent(pointer('pointerdown', kind));
+    vi.advanceTimersByTime(10);
+    freeze(700);
+    // The lift is heard a moment after the page is free again.
+    vi.advanceTimersByTime(30);
+    h.row.dispatchEvent(pointer('pointerup', kind));
+    h.row.dispatchEvent(mouse('click'));
+    vi.advanceTimersByTime(HOLD * 5);
+    expect(h.presses).toEqual([]);
+    expect(h.clicks).toHaveBeenCalledTimes(1);
+  });
+
+  it('a finger that slid away, or was taken away, while the page was frozen asks for nothing', () => {
+    const h = rig();
+    for (const event of [pointer('pointermove', 'touch', { clientX: 140 }), pointer('pointercancel', 'touch')]) {
+      h.row.dispatchEvent(pointer('pointerdown', 'touch'));
+      freeze(700);
+      vi.advanceTimersByTime(30);
+      h.row.dispatchEvent(event);
+      vi.advanceTimersByTime(HOLD * 5);
+      expect(h.presses, event.type).toEqual([]);
+    }
+  });
+
+  it('a finger held through the freeze gets its menu, once, a little later, and its lift is no click', () => {
+    const h = rig();
+    h.row.dispatchEvent(pointer('pointerdown', 'touch'));
+    freeze(700);
+    expect(h.presses).toEqual([]);
+    vi.advanceTimersByTime(LIFT_GRACE_MS);
+    expect(h.presses).toHaveLength(1);
+    vi.advanceTimersByTime(HOLD * 5);
+    h.row.dispatchEvent(pointer('pointerup', 'touch'));
+    h.row.dispatchEvent(mouse('click'));
+    expect(h.presses).toHaveLength(1);
+    expect(h.clicks).not.toHaveBeenCalled();
   });
 
   it('never fires for a mouse, however long it is held', () => {

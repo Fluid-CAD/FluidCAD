@@ -4,7 +4,7 @@
 // viewport can pick and highlight it — while an unshown one draws nothing.
 import { describe, it, expect } from 'vitest';
 import { PerspectiveCamera } from 'three';
-import { buildSceneMesh } from '../src/meshes/mesh-factory';
+import { buildObjectMesh, buildSceneMesh } from '../src/meshes/mesh-factory';
 import type { SceneObjectRender } from '../src/types';
 
 const loc = { filePath: '/ws/model.fluid.js', line: 2, column: 1 };
@@ -70,5 +70,42 @@ describe('a plane no feature used in the scene mesh', () => {
     const child = { ...freePlane(), parentId: 'part' } as SceneObjectRender;
     expect(shapeIdsIn(buildSceneMesh([part, child], null, camera))).toEqual(['p-q']);
     expect(shapeIdsIn(buildSceneMesh([part, child], null, camera, false, new Set(), new Set(['p'])))).toEqual([]);
+  });
+});
+
+// A finished part is mostly rows that draw nothing — consumed sketches, used
+// planes and axes — and an assembly holds the part once per instance: an
+// empty object for each of them is walked every frame for nothing.
+describe('a row that draws nothing, under a part', () => {
+  const camera = new PerspectiveCamera(50, 1, 0.1, 1000);
+  const rows = (): SceneObjectRender[] => {
+    const part = {
+      id: 'part', name: 'part', parentId: null, isContainer: true, type: 'part', uniqueType: 'part',
+      object: {}, sceneShapes: [], ownShapes: [], visible: true, sourceLocation: loc,
+    } as unknown as SceneObjectRender;
+    const { consumedBy, hiddenShapes, ...free } = usedPlane();
+    const drawn = { ...free, id: 'q', parentId: 'part', visible: true, sceneShapes: hiddenShapes! } as SceneObjectRender;
+    return [part, drawn, { ...usedPlane(), parentId: 'part' }, { ...usedAxis(), parentId: 'part' }];
+  };
+  const partGroup = (shown: string[] = [], hidden: string[] = []) => (
+    buildSceneMesh(rows(), null, camera, false, new Set(shown), new Set(hidden)).children[0]
+  );
+
+  it('adds no object to the part: only the rows that draw are in it', () => {
+    expect(partGroup().children).toHaveLength(1);
+    expect(shapeIdsIn(partGroup())).toEqual(['p-q']);
+  });
+
+  it('is in the part once it is shown, and out of it once the eye hides it', () => {
+    expect(partGroup(['p']).children).toHaveLength(2);
+    expect(partGroup(['p', 'a']).children).toHaveLength(3);
+    expect(partGroup([], ['q']).children).toHaveLength(0);
+  });
+
+  it('is an empty object when it is the row asked for', () => {
+    const all = rows();
+    const alone = buildObjectMesh(all[2], all, null, camera);
+    expect(alone.children).toHaveLength(0);
+    expect(shapeIdsIn(alone)).toEqual([]);
   });
 });

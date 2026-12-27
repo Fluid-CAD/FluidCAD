@@ -77,6 +77,26 @@ function isDrawn(obj: SceneObjectRender, activeSketchId: string | null, shown: b
   return obj.visible || shown || (!!activeSketchId && obj.type === 'sketch');
 }
 
+/**
+ * Whether a row gets a mesh at all: it draws ({@link isDrawn}) and the
+ * timeline's eye did not hide it — except the sketch being edited, which
+ * sketch mode needs on screen. A row that fails this adds nothing to the
+ * tree: most rows of a finished part are consumed sketches, planes and
+ * constraints, and an object for each, in every instance of an assembly, is
+ * walked every frame for nothing.
+ */
+function hasMesh(
+  obj: SceneObjectRender,
+  activeSketchId: string | null,
+  shownIds: ReadonlySet<string>,
+  hiddenIds: ReadonlySet<string>,
+): boolean {
+  if (hiddenIds.has(obj.id) && obj.id !== activeSketchId) {
+    return false;
+  }
+  return isDrawn(obj, activeSketchId, shownIds.has(obj.id));
+}
+
 // ---------------------------------------------------------------------------
 // Public factory functions
 // ---------------------------------------------------------------------------
@@ -101,21 +121,18 @@ export function buildObjectMesh(
   shownIds: ReadonlySet<string> = NO_SHOWN_ROWS,
   hiddenIds: ReadonlySet<string> = NO_HIDDEN_ROWS,
 ): Object3D {
-  // A row the timeline eye hid draws nothing — except the sketch being
-  // edited, which sketch mode needs on screen.
-  if (hiddenIds.has(obj.id) && obj.id !== activeSketchId) {
+  // A row the timeline eye hid draws nothing, and neither does an invisible
+  // one (e.g. a child of a part hidden by `remove(part)`). The container
+  // types — connector/plane/axis/sketch — build their visuals from
+  // `obj.object` rather than `obj.sceneShapes`, so they need this guard to
+  // honor the `visible` flag the renderer set (see `isDrawn` for the
+  // invisible rows that still draw). A caller that asked for this row gets
+  // an empty group; the rows under a drawn one are left out before they get
+  // here, as `buildSceneMesh` leaves out the roots.
+  if (!hasMesh(obj, activeSketchId, shownIds, hiddenIds)) {
     return new Group();
   }
-
-  // Drop invisible objects (e.g. children of a part hidden by `remove(part)`).
-  // The container types — connector/plane/axis/sketch — build their visuals
-  // from `obj.object` rather than `obj.sceneShapes`, so they need this guard
-  // to honor the `visible` flag the renderer set (see `isDrawn` for the
-  // invisible rows that still draw, mirrored by `buildSceneMesh` below).
   const shown = shownIds.has(obj.id);
-  if (!isDrawn(obj, activeSketchId, shown)) {
-    return new Group();
-  }
 
   // --- dedicated mesh classes for construction geometry ---
   // A shown plane or axis draws the quad or line its consumer hid.
@@ -147,8 +164,9 @@ export function buildObjectMesh(
       group.add(new ShapeGroup(obj, options));
     }
     for (const child of children) {
-      group.add(buildObjectMesh(child, allObjects, activeSketchId, camera, options, isRollback, shownIds, hiddenIds));
-
+      if (hasMesh(child, activeSketchId, shownIds, hiddenIds)) {
+        group.add(buildObjectMesh(child, allObjects, activeSketchId, camera, options, isRollback, shownIds, hiddenIds));
+      }
     }
     result = group;
   } else {
@@ -180,10 +198,9 @@ export function buildSceneMesh(
 
   for (const obj of sceneObjects) {
     if (obj.parentId) continue;
-    if (!isDrawn(obj, activeSketchId, shownIds.has(obj.id))) continue;
+    if (!hasMesh(obj, activeSketchId, shownIds, hiddenIds)) continue;
     container.add(buildObjectMesh(obj, sceneObjects, activeSketchId, camera, undefined, isRollback, shownIds, hiddenIds));
   }
-
 
   return container;
 }

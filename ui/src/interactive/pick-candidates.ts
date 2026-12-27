@@ -1,4 +1,5 @@
 import { LineSegments, type Material, Mesh, Object3D, Vector3 } from 'three';
+import { EntityGeometry } from '../meshes/entity-geometry';
 import { clippedByMaterial } from './pick-visibility';
 
 /** Candidate buckets that are only collected while their pick channel is armed. */
@@ -141,7 +142,7 @@ export function collectPickCandidates(root: Object3D, channels: PickChannels): P
       candidates.faces.push(obj as Mesh);
     } else if (channels.sketchWires && obj.userData.isSketchWire) {
       candidates.sketchWires.push(obj as LineSegments);
-    } else if (((obj as LineSegments).isLine || obj.userData.isEdgeLine) && obj.userData.edgeIndex !== undefined) {
+    } else if (EntityGeometry.isPickableEdgeLine(obj)) {
       candidates.edges.push(obj as LineSegments);
     } else if (channels.axes && obj.userData.isAxisLine) {
       candidates.axes.push(obj as LineSegments);

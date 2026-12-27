@@ -13,8 +13,12 @@ type MeshEntry = {
   key: string;
   payload: MeshPayload;
   weight: number;
-  /** Built from the payload's meshes, one per mesh, on first use — shared by every object that draws it. */
-  geometries: Map<SceneObjectMesh, BufferGeometry>;
+  /**
+   * Built from the payload's meshes on first use and shared by every object
+   * that draws them: one per mesh drawn on its own, keyed by the mesh, and
+   * one per role for meshes drawn together ({@link MeshCache.mergedGeometryOf}).
+   */
+  geometries: Map<SceneObjectMesh | string, BufferGeometry>;
 };
 
 export type MeshCacheStats = { entries: number; weight: number; capacity: number; geometries: number; evicted: number };
@@ -32,7 +36,9 @@ export type MeshCacheStats = { entries: number; weight: number; capacity: number
  * **Geometry (P6).** {@link geometryOf} builds a canonical mesh's geometry
  * once and hands the same geometry to every object that draws it: every
  * instance of an assembly template, every render that keeps the shape (a
- * part re-rendered, a theme rebuild). A geometry the cache shares ignores
+ * part re-rendered, a theme rebuild). {@link mergedGeometryOf} does the same
+ * for meshes of one payload drawn as one object: a body's edges, one line
+ * between them (body-edges.ts). A geometry the cache shares ignores
  * `dispose()` — any code freeing a mesh tree may keep calling it — and is
  * freed by the cache alone, when its key is evicted. A mesh that is not a
  * canonical one (a dialog's ghost, a thumbnail) gets geometry of its own, as
@@ -145,16 +151,36 @@ export class MeshCache {
     if (!entry || this.entries.get(entry.key) !== entry) {
       return build();
     }
-    const shared = entry.geometries.get(mesh);
-    if (shared) {
-      return shared as T;
+    return this.shared(entry, mesh, build);
+  }
+
+  /**
+   * The geometry that draws `meshes` together, as one object: for canonical
+   * meshes of one payload, the one the cache shares under `role` (built by
+   * `build` the first time); for any others, `build()`'s, the caller's to
+   * dispose. `role` names the choice of meshes, which must depend on the
+   * payload alone: the same role of the same payload is the same geometry.
+   */
+  mergedGeometryOf<T extends BufferGeometry>(meshes: readonly SceneObjectMesh[], role: string, build: () => T): T {
+    const entry = meshes.length > 0 ? this.owners.get(meshes[0]) : undefined;
+    if (!entry || this.entries.get(entry.key) !== entry || meshes.some(mesh => this.owners.get(mesh) !== entry)) {
+      return build();
+    }
+    return this.shared(entry, role, build);
+  }
+
+  /** `entry`'s geometry under `key`, built and taken over by the cache the first time. */
+  private shared<T extends BufferGeometry>(entry: MeshEntry, key: SceneObjectMesh | string, build: () => T): T {
+    const held = entry.geometries.get(key);
+    if (held) {
+      return held as T;
     }
     const geometry = build();
     const dispose = geometry.dispose.bind(geometry);
     this.disposers.set(geometry, dispose);
     // The cache's: freeing a mesh tree that draws it leaves it alone.
     geometry.dispose = () => {};
-    entry.geometries.set(mesh, geometry);
+    entry.geometries.set(key, geometry);
     return geometry;
   }
 

@@ -259,8 +259,9 @@ export type EdgeMeshOptions = {
   depthWrite?: boolean;
   transparent?: boolean;
   /**
-   * {@link FaceMeshOptions.sharedGeometry} for edge lines: a solid's edges
-   * only — a sketch's lines are rewritten in place while they are dragged.
+   * {@link FaceMeshOptions.sharedGeometry} for the line of a body's edges
+   * (body-edges.ts). A line that is one edge always has geometry of its
+   * own: a sketch's lines are rewritten in place while they are dragged.
    */
   sharedGeometry?: boolean;
   /**

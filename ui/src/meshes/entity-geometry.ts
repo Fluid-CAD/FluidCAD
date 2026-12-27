@@ -1,4 +1,6 @@
 import { BufferGeometry, Color, DoubleSide, Mesh, MeshPhongMaterial, Object3D } from 'three';
+import type { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
+import { EdgeRuns, type SegmentRange } from './shape-meshes/edge-runs';
 
 /** The triangles of one B-rep face, in the owning mesh's local space. */
 export type FaceTriangles = {
@@ -9,12 +11,29 @@ export type FaceTriangles = {
 };
 
 /**
+ * One B-rep edge as the scene draws it: a line object, and the segments of
+ * it that are the edge. `segments` is null where the whole line is the edge
+ * (a curve's line, a wire's, a lone edge's): that line can be restyled
+ * itself. An edge of a body is a run of its body's line (body-edges.ts),
+ * which draws many edges and is shared with every other instance of the
+ * part: it is marked by drawing its run again over the line
+ * (`BodyEdges.overlay`), as a face is marked over its mesh.
+ */
+export type DrawnEdge = {
+  line: LineSegments2;
+  segments: SegmentRange | null;
+};
+
+/** An edge of a body: a run of its body's line (see {@link DrawnEdge}). */
+export type BodyEdge = DrawnEdge & { segments: SegmentRange };
+
+/**
  * Locates the rendered geometry of a B-rep face or edge — the triangles a
- * `faceMapping` assigns to a face index, the fat-line objects carrying an
- * edge index — under a traversal root. The viewer's selection highlight and
- * the screenshot overlay both build their meshes from this one lookup, so an
- * entity picked on screen and an entity named through the API light up the
- * same pixels.
+ * `faceMapping` assigns to a face index, the fat line carrying an edge
+ * index or the run of a body's line that is the edge — under a traversal
+ * root. The viewer's selection highlight and the screenshot overlay both
+ * build their meshes from this one lookup, so an entity picked on screen and
+ * an entity named through the API light up the same pixels.
  */
 export class EntityGeometry {
 
@@ -92,16 +111,69 @@ export class EntityGeometry {
     return found;
   }
 
-  /** The line objects rendering edge `edgeIndex` of shape `shapeId` under `scope`. */
-  static edgeLines(scope: Object3D, shapeId: string, edgeIndex: number): Object3D[] {
-    const found: Object3D[] = [];
+  /** Whether `obj` is a line an edge is drawn by. */
+  static isEdgeLine(obj: Object3D): boolean {
+    return Boolean((obj as { isLine?: boolean }).isLine || obj.userData.isEdgeLine);
+  }
+
+  /**
+   * The edge a raycast hit on an edge line is of: the hit segment's, on the
+   * line of a body's edges; the line's own otherwise. Undefined for a line
+   * that names no edge.
+   */
+  static edgeIndexOfHit(hit: { object: Object3D; faceIndex?: number | null }): number | undefined {
+    const runs = EdgeRuns.ofObject(hit.object);
+    if (runs) {
+      return hit.faceIndex == null ? undefined : runs.edgeIndexOfSegment(hit.faceIndex);
+    }
+    const edgeIndex = hit.object.userData.edgeIndex;
+    return typeof edgeIndex === 'number' ? edgeIndex : undefined;
+  }
+
+  /**
+   * Whether `obj` is a line a pick can take an edge from: one that carries
+   * an edge's index, or the line of a body's edges.
+   */
+  static isPickableEdgeLine(obj: Object3D): boolean {
+    if (!EntityGeometry.isEdgeLine(obj)) {
+      return false;
+    }
+    return obj.userData.edgeIndex !== undefined || EdgeRuns.ofObject(obj)?.hasIndexedEdges === true;
+  }
+
+  /** Edge `edgeIndex` of shape `shapeId` as it is drawn under `scope`: see {@link DrawnEdge}. */
+  static edges(scope: Object3D, shapeId: string, edgeIndex: number): DrawnEdge[] {
+    const found: DrawnEdge[] = [];
     scope.traverse((obj) => {
-      const isLine = (obj as any).isLine || obj.userData.isEdgeLine;
-      if (!isLine || obj.userData.edgeIndex !== edgeIndex) {
+      if (!EntityGeometry.isEdgeLine(obj)) {
         return;
       }
-      if (EntityGeometry.belongsToShape(obj, shapeId)) {
-        found.push(obj);
+      const line = obj as LineSegments2;
+      const runs = EdgeRuns.of(line.geometry);
+      if (runs) {
+        const ranges = runs.rangesOfEdge(edgeIndex);
+        if (ranges.length > 0 && EntityGeometry.belongsToShape(obj, shapeId)) {
+          found.push(...ranges.map(segments => ({ line, segments })));
+        }
+        return;
+      }
+      if (obj.userData.edgeIndex === edgeIndex && EntityGeometry.belongsToShape(obj, shapeId)) {
+        found.push({ line, segments: null });
+      }
+    });
+    return found;
+  }
+
+  /**
+   * Every line of a curve of its own (`userData.curveEdge`: a helix, a
+   * composite curve) in shape `shapeId` under `scope`, each its edge whole:
+   * what a dialog taking curves whole lights for a hover on one edge of it.
+   */
+  static curveLines(scope: Object3D, shapeId: string): DrawnEdge[] {
+    const found: DrawnEdge[] = [];
+    scope.traverse((obj) => {
+      if (EntityGeometry.isEdgeLine(obj) && obj.userData.curveEdge && EntityGeometry.belongsToShape(obj, shapeId)) {
+        found.push({ line: obj as LineSegments2, segments: null });
       }
     });
     return found;

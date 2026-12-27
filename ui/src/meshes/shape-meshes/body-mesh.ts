@@ -2,7 +2,7 @@ import { Group } from 'three';
 import { MeshRenderOptions, SceneObjectMesh, SceneObjectPart } from '../../types';
 import { themeColors } from '../../scene/theme-colors';
 import { FaceMesh } from './face-mesh';
-import { EdgeMesh } from './edge-mesh';
+import { BodyEdges } from './body-edges';
 import type { GrainAxis } from '../appearance/appearance-material';
 
 /** The kind of body drawn: a solid, or a surface (connected faces that need not close). */
@@ -38,7 +38,9 @@ function longestAxisOf(meshes: SceneObjectMesh[]): GrainAxis {
  * A body — a solid or a surface — is represented as two sub-meshes:
  * triangulated faces and edge line segments. The backend labels them
  * `solid-faces` and `solid-edges` (for either kind) so we can split them and
- * apply independent materials / render order.
+ * apply independent materials / render order. Each is drawn in as few
+ * objects as its looks allow: a face mesh per colour, and the edges as one
+ * line (two while tangent junctions are dimmed), whatever their number.
  *
  * The group says which kind it draws: `userData.isSolid` for a solid, which
  * the solid-only readers (section caps, the interference overlay) rely on,
@@ -69,17 +71,19 @@ export class BodyMesh extends Group {
     const faceOptions = edges.length > 0 && !edges.some(m => m.faceSides?.length)
       ? { restColor, ...options?.face, slopeOffset: true, sharedGeometry: true }
       : { restColor, ...options?.face, sharedGeometry: true };
-    const edgeOptions = { ...options?.edge, sharedGeometry: true };
     for (const meshData of shape.meshes) {
       if (meshData.label === 'solid-faces') {
         const faces = new FaceMesh({ shapeType: 'face', meshes: [meshData] }, faceOptions, options?.appearance, grainAxis);
         faces.renderOrder = 1;
         this.add(faces);
-      } else if (meshData.label === 'solid-edges') {
-        const edges = new EdgeMesh({ shapeType: 'edge', meshes: [meshData] }, edgeOptions);
-        edges.renderOrder = 2;
-        this.add(edges);
       }
+    }
+    // The edges together, after the faces: one line for all that draw alike
+    // (see body-edges.ts), not a line object an edge.
+    if (edges.length > 0) {
+      const lines = new BodyEdges(edges, { ...options?.edge, sharedGeometry: true });
+      lines.renderOrder = 2;
+      this.add(lines);
     }
   }
 }

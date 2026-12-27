@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DoubleSide, Mesh, MeshPhongMaterial, Object3D, PerspectiveCamera, Scene } from 'three';
 import type { GhostSolid } from '../src/api';
 import { FeatureGhostOverlay } from '../src/interactive/create-feature/feature-ghost';
+import { EdgeRuns } from '../src/meshes/shape-meshes/edge-runs';
 import { themeColors } from '../src/scene/theme-colors';
 import type { Viewer } from '../src/viewer';
 
@@ -88,13 +89,11 @@ describe('FeatureGhostOverlay', () => {
     const { overlay, group } = makeOverlay();
     overlay.set([{ meshes: PATCH }], 'surface');
 
+    // The rim and the inner edge draw alike, so they are one line (body-edges.ts).
     const lines = linesOf(group);
-    expect(lines).toHaveLength(2);
-    const rim = lines.find(line => line.userData.boundaryEdge)!;
-    const inner = lines.find(line => !line.userData.boundaryEdge)!;
-    expect(rim).toBeDefined();
-    expect(lineStyle(rim).color).toBe(themeColors.ghostAddEdgeColor.getHex());
-    expect(lineStyle(rim)).toEqual(lineStyle(inner));
+    expect(lines).toHaveLength(1);
+    expect(EdgeRuns.ofObject(lines[0])!.count).toBe(2);
+    expect(lineStyle(lines[0]).color).toBe(themeColors.ghostAddEdgeColor.getHex());
   });
 
   it('takes the kind a body names over the dialog\'s own', () => {

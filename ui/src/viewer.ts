@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, BufferGeometry, Color, Group, Intersection, LineSegments, Material, Mesh, MeshPhongMaterial, Object3D, Plane, Raycaster, Vector3 } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, Color, Group, Intersection, LineSegments, Material, Mesh, Object3D, Plane, Raycaster, Vector3 } from 'three';
 import { FIT_PADDING, SceneContext } from './scene/scene-context';
 import { meshCache } from './scene/mesh-cache';
 import type { FitMode } from './scene/camera-fit';
@@ -41,7 +41,8 @@ import { VertexPicking, type VertexPickScope } from './interactive/vertex-pickin
 import {
   chooseEdgeHit, hitIsClipped, hitIsOnSurface, hitIsSectioned, pointIsVisible, type VisibleEdgeHit,
 } from './interactive/pick-visibility';
-import { EntityGeometry } from './meshes/entity-geometry';
+import { EntityGeometry, type BodyEdge } from './meshes/entity-geometry';
+import { BodyEdges } from './meshes/shape-meshes/body-edges';
 import { SceneIndex } from './helpers/scene-index';
 import { carryShownKeys, findActiveSketch, isHideableRow, isSceneEmpty, isShowableConsumedRow, sketchIdentityKey, sourceLocKey } from './helpers/scene-utils';
 import { findGeometryRoot, geometryBoundsOf, geometryPartsOf, sceneGeometryBounds, unionBox } from './scene/scene-geometry-bounds';
@@ -308,7 +309,12 @@ export class Viewer {
   private readonly connectorPicker: ConnectorGizmoPicker;
   /** Overlay groups built by highlightDetachedShapes — disposed on clearHighlight. */
   private detachedHighlightGroups: Group[] = [];
-  private faceHighlightMeshes: Mesh[] = [];
+  /**
+   * What the selection draws over the bodies: a face's triangles again, an
+   * edge's run of its body's line again (a fat line is a mesh too). Removed
+   * and freed when the highlight clears.
+   */
+  private highlightOverlays: Mesh[] = [];
   private hasRendered = false;
   private lastFitBox: Box3 | null = null;
   private fitPolicy: FitPolicy = { ...DEFAULT_FIT_POLICY };
@@ -423,7 +429,8 @@ export class Viewer {
   private doubleClickHandler: ((shapeId: string | null, sub: SubSelection) => void) | null = null;
   private centroidIndicator = new CentroidIndicator();
   private hoverState: { shapeId: string; sub: SubSelection; instanceId: string | null } | null = null;
-  private hoverFaceOverlayMeshes: Mesh[] = [];
+  /** What the hover draws over the bodies, as {@link highlightOverlays} for the selection. */
+  private hoverOverlays: Mesh[] = [];
   /**
    * Identifies the assembly instance whose geometry was last selected. Stored
    * as an id (not a Group reference) so it stays valid across diff updates
@@ -1464,6 +1471,10 @@ export class Viewer {
         if (hitIsClipped(edgeHit, pointOnLine)) {
           continue;
         }
+        // A line that names no edge there (a ghost's outline) is nothing to pick.
+        if (EntityGeometry.edgeIndexOfHit(edgeHit) === undefined) {
+          continue;
+        }
         if (this.isPointVisible(pointOnLine, occluders, tolerance) && this.findShapeIdForObject(edgeHit.object)) {
           visible.push({ hit: edgeHit, point: pointOnLine });
           if (!curvesWhole) {
@@ -1475,7 +1486,7 @@ export class Viewer {
       if (edge) {
         return {
           shapeId: this.findShapeIdForObject(edge.object),
-          sub: { type: 'edge', index: edge.object.userData.edgeIndex as number },
+          sub: { type: 'edge', index: EntityGeometry.edgeIndexOfHit(edge) as number },
           instanceId: this.findInstanceIdForObject(edge.object),
         };
       }
@@ -1785,9 +1796,9 @@ export class Viewer {
     this.highlightedSolidShapeIds = [];
     this.highlightedEntities = [];
     this.highlightedPlaneQuads = [];
-    this.faceHighlightMeshes = [];
+    this.highlightOverlays = [];
     this.hoverState = null;
-    this.hoverFaceOverlayMeshes = [];
+    this.hoverOverlays = [];
     this.vertexPicking?.setSelected([]);
     this.vertexPicking?.setEmphasized(null);
     this.vertexPicking?.setHover(null);
@@ -2188,7 +2199,9 @@ export class Viewer {
     group.traverse((child) => {
       if (!(child as any).material) return;
 
-      const isEdge = (child as LineSegments).isLine || child.userData.isEdgeLine;
+      // A fat line is a mesh too: the body's edge lines, and an edge's mark
+      // drawn over them, which keeps the colour it was given.
+      const isEdge = (child as LineSegments).isLine || child.userData.isEdgeLine || child.userData.isEdgeOverlay;
 
       if (isFaceHighlight && child instanceof Mesh && !isEdge) {
         const mat = (child as any).material;
@@ -2392,7 +2405,7 @@ export class Viewer {
    */
   private clearHighlightState({ render = true }: { render?: boolean } = {}): void {
     if (!this.highlightedShapeId && this.highlightedEntities.length === 0
-      && this.highlightedSketchWires.length === 0 && this.faceHighlightMeshes.length === 0
+      && this.highlightedSketchWires.length === 0 && this.highlightOverlays.length === 0
       && this.highlightedSolidShapeIds.length === 0 && this.highlightedPlaneQuads.length === 0
       && this.highlightedConnectorIds.size === 0 && this.detachedHighlightGroups.length === 0) {
       return;
@@ -2432,12 +2445,8 @@ export class Viewer {
       }
     });
 
-    for (const m of this.faceHighlightMeshes) {
-      m.parent?.remove(m);
-      m.geometry.dispose();
-      (m.material as MeshPhongMaterial).dispose();
-    }
-    this.faceHighlightMeshes = [];
+    Viewer.discardOverlays(this.highlightOverlays);
+    this.highlightOverlays = [];
 
     this.highlightedShapeId = null;
     this.highlightedInstanceId = null;
@@ -2565,7 +2574,7 @@ export class Viewer {
       const overlayMesh = new Mesh(overlayGeo, overlayMat);
       overlayMesh.renderOrder = 1.5;
       (mesh.parent ?? this.ctx.scene).add(overlayMesh);
-      this.faceHighlightMeshes.push(overlayMesh);
+      this.highlightOverlays.push(overlayMesh);
     }
   }
 
@@ -2574,7 +2583,14 @@ export class Viewer {
     if (!scope) {
       return;
     }
-    for (const obj of EntityGeometry.edgeLines(scope, shapeId, edgeIndex)) {
+    for (const edge of EntityGeometry.edges(scope, shapeId, edgeIndex)) {
+      // An edge of a body is a run of the body's line: drawn again over it.
+      if (edge.segments) {
+        this.highlightOverlays.push(this.addEdgeOverlay(edge as BodyEdge, HIGHLIGHT_EDGE_LINE_WIDTH));
+        continue;
+      }
+      // A line that is the edge whole is restyled itself.
+      const obj = edge.line;
       // Skip if already highlighted, so the saved original color isn't overwritten.
       if (obj.userData.originalColor !== undefined) {
         continue;
@@ -2584,6 +2600,21 @@ export class Viewer {
       obj.userData.originalLineWidth = (obj as any).material.linewidth;
       (obj as any).material.linewidth = HIGHLIGHT_EDGE_LINE_WIDTH;
     }
+  }
+
+  /**
+   * Draw an edge of a body's line again over it, in the highlight colour at
+   * `lineWidth`, beside the line: in its group, so it is placed, ordered
+   * after the faces, hidden and freed with it. The caller keeps it to take
+   * it off again.
+   */
+  private addEdgeOverlay(edge: BodyEdge, lineWidth: number): Mesh {
+    const overlay = BodyEdges.overlay(edge.line, edge.segments, { color: themeColors.highlightColor, lineWidth });
+    overlay.material.clippingPlanes = this.overlayClipPlanes;
+    // After the line it lies on, which is the first of its group.
+    overlay.renderOrder = 1;
+    (edge.line.parent ?? this.ctx.scene).add(overlay);
+    return overlay;
   }
 
   /**
@@ -2907,7 +2938,7 @@ export class Viewer {
       const overlayMesh = new Mesh(overlayGeo, overlayMat);
       overlayMesh.renderOrder = 1.5;
       (mesh.parent ?? this.ctx.scene).add(overlayMesh);
-      this.hoverFaceOverlayMeshes.push(overlayMesh);
+      this.hoverOverlays.push(overlayMesh);
     });
 
     this.ctx.requestRender();
@@ -2922,30 +2953,18 @@ export class Viewer {
   private applyHoverEdge(shapeId: string, edgeIndex: number, instanceId: string | null): void {
     const scope = this.resolveScope(instanceId);
     if (!scope) return;
-    const lines: Object3D[] = [];
-    scope.traverse((obj) => {
-      if (!(obj as LineSegments).isLine && !obj.userData.isEdgeLine) {
-        return;
-      }
-
-      let belongsToShape = false;
-      let cur: Object3D | null = obj;
-      while (cur) {
-        if (cur.userData.shapeId === shapeId && !cur.userData.isMetaShape) {
-          belongsToShape = true;
-          break;
-        }
-        cur = cur.parent;
-      }
-      if (belongsToShape) {
-        lines.push(obj);
-      }
-    });
-    const hovered = lines.filter(line => line.userData.edgeIndex === edgeIndex);
-    const lit = this.pickSketchWires && hovered.some(line => line.userData.curveEdge)
-      ? lines.filter(line => line.userData.curveEdge)
+    const hovered = EntityGeometry.edges(scope, shapeId, edgeIndex);
+    const lit = this.pickSketchWires && hovered.some(edge => edge.line.userData.curveEdge)
+      ? EntityGeometry.curveLines(scope, shapeId)
       : hovered;
-    for (const obj of lit) {
+    for (const edge of lit) {
+      // An edge of a body is a run of the body's line: drawn again over it.
+      if (edge.segments) {
+        this.hoverOverlays.push(this.addEdgeOverlay(edge as BodyEdge, HOVER_EDGE_LINE_WIDTH));
+        continue;
+      }
+      // A line that is the edge whole is restyled itself.
+      const obj = edge.line;
       obj.userData.hoverOriginalColor = (obj as any).material.color.getHex();
       (obj as any).material.color.set(themeColors.highlightColor);
       obj.userData.hoverOriginalLineWidth = (obj as any).material.linewidth;
@@ -3512,12 +3531,8 @@ export class Viewer {
    * hovered object's group) and the edge tints.
    */
   private removeHoverDecorations(): void {
-    for (const m of this.hoverFaceOverlayMeshes) {
-      m.parent?.remove(m);
-      m.geometry.dispose();
-      (m.material as MeshPhongMaterial).dispose();
-    }
-    this.hoverFaceOverlayMeshes = [];
+    Viewer.discardOverlays(this.hoverOverlays);
+    this.hoverOverlays = [];
 
     this.ctx.scene.traverse((child) => {
       if (child.userData.hoverOriginalColor !== undefined) {
@@ -3533,6 +3548,19 @@ export class Viewer {
         delete child.userData.hoverOriginalOpacity;
       }
     });
+  }
+
+  /**
+   * Take marks drawn over the bodies ({@link highlightOverlays},
+   * {@link hoverOverlays}) off the scene, wherever they hang, and free what
+   * they are made of.
+   */
+  private static discardOverlays(overlays: readonly Mesh[]): void {
+    for (const overlay of overlays) {
+      overlay.parent?.remove(overlay);
+      overlay.geometry.dispose();
+      (overlay.material as Material).dispose();
+    }
   }
 
   /** Remove the previous compiled mesh tree and dispose its GPU resources. */

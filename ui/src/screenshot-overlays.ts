@@ -14,6 +14,7 @@ import {
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineResolutionRegistry } from './meshes/shape-meshes/line-resolution';
 import { createEdgeLineMaterial } from './meshes/shape-meshes/face-edge-line';
+import { BodyEdges } from './meshes/shape-meshes/body-edges';
 import { EntityGeometry, type FaceTriangles } from './meshes/entity-geometry';
 import { themeColors } from './scene/theme-colors';
 import type { ScreenshotView } from './screenshot-view';
@@ -209,27 +210,39 @@ export class ScreenshotHighlightOverlay {
   }
 
   private addEdge(root: Object3D, shapeId: string, edgeIndex: number, color: Color | null = null): void {
-    for (const line of EntityGeometry.edgeLines(root, shapeId, edgeIndex)) {
-      const source = line as LineSegments2;
+    for (const edge of EntityGeometry.edges(root, shapeId, edgeIndex)) {
+      const source = edge.line;
       if (!source.geometry) {
         continue;
       }
-      // The material the source geometry draws with — a solid edge's band
-      // has a centerline column only its face-edge material reads.
-      const material = createEdgeLineMaterial(source.geometry, {
-        color: (color ?? themeColors.highlightColor).getHex(),
-        linewidth: ScreenshotHighlightOverlay.EDGE_LINE_WIDTH,
-        transparent: true,
-        depthTest: false,
-        depthWrite: false,
-        side: DoubleSide,
-      });
-      LineResolutionRegistry.register(material);
-      // The source geometry is shared, not copied — only the material is ours.
-      const overlay = new LineSegments2(source.geometry, material);
+      let overlay: LineSegments2;
+      if (edge.segments) {
+        // An edge of a body: its run of the body's line, in a geometry of our own.
+        overlay = BodyEdges.overlay(source, edge.segments, {
+          color: color ?? themeColors.highlightColor,
+          lineWidth: ScreenshotHighlightOverlay.EDGE_LINE_WIDTH,
+          onTop: true,
+          opacity: 1,
+        });
+        this.owned.push(overlay.geometry, overlay.material);
+      } else {
+        // The material the source geometry draws with — a solid edge's band
+        // has a centerline column only its face-edge material reads.
+        const material = createEdgeLineMaterial(source.geometry, {
+          color: (color ?? themeColors.highlightColor).getHex(),
+          linewidth: ScreenshotHighlightOverlay.EDGE_LINE_WIDTH,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+          side: DoubleSide,
+        });
+        LineResolutionRegistry.register(material);
+        // The source geometry is shared, not copied — only the material is ours.
+        overlay = new LineSegments2(source.geometry, material);
+        this.owned.push(material);
+      }
       overlay.renderOrder = ScreenshotHighlightOverlay.RENDER_ORDER + 1;
-      this.attach(overlay, line.parent ?? root);
-      this.owned.push(material);
+      this.attach(overlay, source.parent ?? root);
     }
   }
 

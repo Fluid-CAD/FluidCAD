@@ -5,7 +5,9 @@ import { Viewer } from '../src/viewer';
 import { ShapeGroup } from '../src/meshes/containers/shape-group';
 import { collectPickCandidates, type PickChannels } from '../src/interactive/pick-candidates';
 import { EntityGeometry } from '../src/meshes/entity-geometry';
+import { EdgeRuns } from '../src/meshes/shape-meshes/edge-runs';
 import { themeColors } from '../src/scene/theme-colors';
+import { viewerSettings } from '../src/scene/viewer-settings';
 import type { SceneObjectMesh, SceneObjectPart, SceneObjectRender, ShapeType } from '../src/types';
 
 /**
@@ -13,8 +15,8 @@ import type { SceneObjectMesh, SceneObjectPart, SceneObjectRender, ShapeType } f
  * `solid-faces` with a face mapping, `solid-edges` with edge indices — and
  * its open rim flagged `boundary`. It draws as a body that says it is a
  * surface (not a solid), every edge of it, the rim included, in the colour and at the width of a
- * solid's edges; its faces and edges pick like a solid's, from either side; a whole-shape
- * highlight tints its faces.
+ * solid's edges — one line between them, as a solid's are (body-edges.ts); its faces and edges
+ * pick like a solid's, from either side; a whole-shape highlight tints its faces.
  */
 
 const NO_CHANNELS: PickChannels = { sketchWires: false, axes: false, planes: false };
@@ -93,8 +95,13 @@ function faceMeshesOf(root: Object3D): Mesh[] {
 const colorOf = (node: Object3D) => ((node as unknown as { material: { color: Color } }).material.color.getHex());
 const widthOf = (node: Object3D) => ((node as unknown as { material: { linewidth: number } }).material.linewidth);
 
-/** A viewer reduced to what pickAt reads, looking down -Z at the origin from z = 20. */
+/** A viewer reduced to what pickAt reads, looking down -Z at the origin from z = 20, picking the canvas's centre. */
 function pickAtCenter(scene: Scene): ReturnType<Viewer['pickAt']> {
+  return pickAt(scene, 200, 200);
+}
+
+/** The same viewer, picking (`x`, `y`) of its 400 px square canvas. */
+function pickAt(scene: Scene, x: number, y: number): ReturnType<Viewer['pickAt']> {
   const camera = new PerspectiveCamera(50, 1, 0.1, 100);
   camera.position.set(0, 0, 20);
   camera.lookAt(0, 0, 0);
@@ -123,7 +130,7 @@ function pickAtCenter(scene: Scene): ReturnType<Viewer['pickAt']> {
     },
   });
   return (Viewer.prototype as unknown as { pickAt: (x: number, y: number) => ReturnType<Viewer['pickAt']> })
-    .pickAt.call(fake, 200, 200);
+    .pickAt.call(fake, x, y);
 }
 
 describe('a surface body in the viewport', () => {
@@ -144,14 +151,33 @@ describe('a surface body in the viewport', () => {
     expect(solidWidths.size).toBe(1);
     const [solidWidth] = solidWidths;
 
+    // The rim and the shared edge alike: all seven are one line.
     const lines = linesOf(new ShapeGroup(rowOf(bodyPart('surface'))));
-    expect(lines).toHaveLength(7);
-    const rim = lines.filter(line => line.userData.boundaryEdge);
-    expect(rim.map(line => line.userData.edgeIndex)).toEqual([0, 1, 2, 4, 5, 6]);
-    expect(lines.find(line => line.userData.edgeIndex === 3)!.userData.boundaryEdge).toBeUndefined();
-    for (const line of lines) {
-      expect(colorOf(line)).toBe(themeColors.edgeColor.getHex());
-      expect(widthOf(line)).toBe(solidWidth);
+    expect(lines).toHaveLength(1);
+    const runs = EdgeRuns.ofObject(lines[0])!;
+    expect(Array.from({ length: runs.segmentCount }, (_, segment) => runs.edgeIndexOfSegment(segment))).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(colorOf(lines[0])).toBe(themeColors.edgeColor.getHex());
+    expect(widthOf(lines[0])).toBe(solidWidth);
+  });
+
+  it('keeps the rim in the edge colour when tangent junctions are dimmed', () => {
+    viewerSettings.update({ dimTangentEdges: true });
+    try {
+      const part = bodyPart('surface');
+      // A rim the engine also called smooth, and a junction that is one.
+      part.meshes[1].smooth = true;
+      part.meshes[4].smooth = true;
+      const lines = linesOf(new ShapeGroup(rowOf(part)));
+      expect(lines).toHaveLength(2);
+      const [creases, tangents] = lines;
+      expect(creases.userData.smoothEdge).toBeUndefined();
+      expect(EdgeRuns.ofObject(creases)!.rangesOfEdge(0)).toEqual([{ start: 0, count: 1 }]);
+      expect(colorOf(creases)).toBe(themeColors.edgeColor.getHex());
+      expect(tangents.userData.smoothEdge).toBe(true);
+      expect(EdgeRuns.ofObject(tangents)!.rangesOfEdge(3)).toEqual([{ start: 0, count: 1 }]);
+      expect(colorOf(tangents)).not.toBe(themeColors.edgeColor.getHex());
+    } finally {
+      viewerSettings.update({ dimTangentEdges: false });
     }
   });
 
@@ -167,12 +193,27 @@ describe('a surface body in the viewport', () => {
     root.add(new ShapeGroup(rowOf(bodyPart('surface'))));
     const candidates = collectPickCandidates(root, NO_CHANNELS);
     expect(candidates.faces).toHaveLength(1);
-    expect(candidates.edges.map(edge => edge.userData.edgeIndex).sort()).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    // The body's one line, which names every edge.
+    expect(candidates.edges).toHaveLength(1);
+    expect(EdgeRuns.ofObject(candidates.edges[0])!.hasIndexedEdges).toBe(true);
 
     // A single face's or edge's hover and selection overlay find their geometry by the same indices.
     const [face] = EntityGeometry.faceTriangles(root, 'surface-1', 1);
     expect(face.positions).toHaveLength(2 * 9);
-    expect(EntityGeometry.edgeLines(root, 'surface-1', 3)).toHaveLength(1);
+    expect(EntityGeometry.edges(root, 'surface-1', 3)).toEqual([{ line: candidates.edges[0], segments: { start: 3, count: 1 } }]);
+    expect(EntityGeometry.edges(root, 'surface-1', 7)).toEqual([]);
+  });
+
+  it("picks the edge of a surface under the cursor by its index in the body", () => {
+    const scene = new Scene();
+    scene.add(new ShapeGroup(rowOf(bodyPart('surface'))));
+    // 20 away through a 50° lens, the canvas is 18.65 across: x = 5 is 107 px right of its centre.
+    // The shared edge runs up the screen there.
+    expect(pickAt(scene, 307, 200)).toMatchObject({ shapeId: 'surface-1', sub: { type: 'edge', index: 3 } });
+    // And the rim along the top of the first face, y = 5, 107 px above the centre.
+    expect(pickAt(scene, 200, 93)).toMatchObject({ shapeId: 'surface-1', sub: { type: 'edge', index: 1 } });
+    // Between them, the face.
+    expect(pickAt(scene, 250, 150)).toMatchObject({ shapeId: 'surface-1', sub: { type: 'face', index: 0 } });
   });
 
   it("collects each line of a multi-edge wire as an edge candidate with its own index", () => {
@@ -194,7 +235,8 @@ describe('a surface body in the viewport', () => {
     root.add(new ShapeGroup(wire));
     const candidates = collectPickCandidates(root, NO_CHANNELS);
     expect(candidates.edges.map(edge => edge.userData.edgeIndex)).toEqual([0, 1, 2]);
-    expect(EntityGeometry.edgeLines(root, 'wire-shape', 1)).toEqual([candidates.edges[1]]);
+    // A wire's line is one edge whole: no run of a longer line.
+    expect(EntityGeometry.edges(root, 'wire-shape', 1)).toEqual([{ line: candidates.edges[1], segments: null }]);
   });
 
   it('picks a surface face seen from behind', () => {
@@ -222,8 +264,8 @@ describe('a surface body in the viewport', () => {
     (Viewer.prototype as unknown as { applyShapeHighlight: (id: string) => void }).applyShapeHighlight.call(fake, 'surface-1');
 
     expect(colorOf(faceMeshesOf(group)[0])).toBe(themeColors.highlightColor.getHex());
-    const rim = linesOf(group).find(line => line.userData.boundaryEdge)!;
-    expect(colorOf(rim)).toBe(themeColors.edgeColor.getHex());
-    expect(widthOf(rim)).toBe(widthOf(linesOf(group).find(line => !line.userData.boundaryEdge)!));
+    const [edges] = linesOf(group);
+    expect(colorOf(edges)).toBe(themeColors.edgeColor.getHex());
+    expect(widthOf(edges)).toBe(1);
   });
 });

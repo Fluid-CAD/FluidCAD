@@ -1,13 +1,21 @@
 import { Color, DoubleSide, Group } from 'three';
+import type { LineMaterialParameters } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { EdgeMeshOptions, SceneObjectMesh, SceneObjectPart } from '../../types';
-import { meshCache } from '../../scene/mesh-cache';
 import { themeColors } from '../../scene/theme-colors';
 import { viewerSettings } from '../../scene/viewer-settings';
 import { LineResolutionRegistry } from './line-resolution';
 import { createEdgeLineMaterial, faceSidesOf, FaceEdgeGeometry } from './face-edge-line';
 import { CurveLineMaterial } from './curve-line';
+
+/**
+ * One line object for each edge mesh of a shape: a wire's edges, a curve's,
+ * a sketch's lines, a lone edge — each its own to pick, to restyle and, in
+ * a sketch, to rewrite. The edges of a body are not drawn this way: there
+ * are thousands of them in a detailed part, and they are one line between
+ * them (body-edges.ts).
+ */
 
 /**
  * How far a tangent-junction edge's color is pulled from the edge color
@@ -31,23 +39,15 @@ export class EdgeMesh extends Group {
     const opts = { ...DEFAULTS, ...options };
 
     for (const meshData of shape.meshes) {
-      const geometry = opts.sharedGeometry
-        ? meshCache.geometryOf(meshData, () => EdgeMesh.buildGeometry(meshData))
-        : EdgeMesh.buildGeometry(meshData);
+      // A geometry of its own: a sketch's line is rewritten in place while it
+      // is dragged. (A body's edges share theirs, as one line: body-edges.ts.)
+      const geometry = EdgeMesh.buildGeometry(meshData);
 
       // A surface's open rim draws as a model edge of a solid does, in the
       // plain edge colour at the same width: it is never dimmed as a tangent
       // junction, and a colour of its own would read as a selection.
       const smooth = meshData.smooth === true && meshData.boundary !== true;
-      const parameters = {
-        color: EdgeMesh.lineColor(smooth, opts.color),
-        linewidth: opts.lineWidth,
-        transparent: opts.transparent || opts.opacity < 1,
-        opacity: opts.opacity,
-        side: DoubleSide,
-        depthWrite: opts.depthWrite,
-        depthTest: opts.depthWrite,
-      };
+      const parameters = EdgeMesh.lineParameters(options, smooth);
       // A curve's line tests its centerline against the faces' depth; one
       // drawn over everything (a ghost) has nothing to test.
       const material = opts.curve && opts.depthWrite
@@ -73,6 +73,25 @@ export class EdgeMesh extends Group {
       }
       this.add(ls);
     }
+  }
+
+  /**
+   * What an edge line's material is made with: the options over the
+   * defaults, and the resting colour of a line that is (`smooth`) or is not
+   * a tangent junction. One edge's line and the line of a body's edges
+   * (body-edges.ts) draw by the same.
+   */
+  static lineParameters(options: EdgeMeshOptions, smooth: boolean): LineMaterialParameters {
+    const opts = { ...DEFAULTS, ...options };
+    return {
+      color: EdgeMesh.lineColor(smooth, opts.color),
+      linewidth: opts.lineWidth,
+      transparent: opts.transparent || opts.opacity < 1,
+      opacity: opts.opacity,
+      side: DoubleSide,
+      depthWrite: opts.depthWrite,
+      depthTest: opts.depthWrite,
+    };
   }
 
   /**

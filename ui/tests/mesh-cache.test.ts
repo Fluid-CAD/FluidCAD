@@ -28,6 +28,7 @@ import { ServerInbox } from '../src/scene/server-inbox';
 import { SceneTimings } from '../src/scene/scene-timings';
 import { AssemblyController } from '../src/scene/assembly-controller';
 import { buildSceneMesh } from '../src/meshes/mesh-factory';
+import { BodyEdges } from '../src/meshes/shape-meshes/body-edges';
 import { EdgeMesh } from '../src/meshes/shape-meshes/edge-mesh';
 import { FaceMesh } from '../src/meshes/shape-meshes/face-mesh';
 import { meshCache } from '../src/scene/mesh-cache';
@@ -311,12 +312,43 @@ describe('cached geometry', () => {
   it('keeps a sketch line\'s geometry its own: a drag rewrites it in place', () => {
     const kept = meshCache.keep('S', payload(5));
     const sketchLine = new EdgeMesh({ shapeType: 'edge', meshes: [kept.meshes[1]] });
-    const solidEdge = new EdgeMesh({ shapeType: 'edge', meshes: [kept.meshes[1]] }, { sharedGeometry: true });
+    // The same mesh as a body's edge: one line with the body's others, shared.
+    const solidEdges = new BodyEdges([kept.meshes[1]], { sharedGeometry: true });
     const [own] = geometriesOf(sketchLine);
-    const [shared] = geometriesOf(solidEdge);
+    const [shared] = geometriesOf(solidEdges);
     expect(meshCache.isShared(own)).toBe(false);
     expect(meshCache.isShared(shared)).toBe(true);
-    expect(geometriesOf(new EdgeMesh({ shapeType: 'edge', meshes: [kept.meshes[1]] }, { sharedGeometry: true }))[0]).toBe(shared);
+    expect(geometriesOf(new BodyEdges([kept.meshes[1]], { sharedGeometry: true }))[0]).toBe(shared);
+    // Asked for no sharing (a ghost's body), it is the object's own too.
+    expect(meshCache.isShared(geometriesOf(new BodyEdges([kept.meshes[1]]))[0])).toBe(false);
+  });
+
+  it('shares the geometry of meshes drawn together by role, for meshes of one kept payload only', () => {
+    const cache = new MeshCache();
+    const a = cache.keep('A', payload(1));
+    const b = cache.keep('B', payload(2));
+    const build = vi.fn(() => new BufferGeometry());
+    const together = cache.mergedGeometryOf(a.meshes, 'all', build);
+    expect(cache.mergedGeometryOf(a.meshes, 'all', build)).toBe(together);
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(cache.isShared(together)).toBe(true);
+    // Another role, another payload: other geometries. A mesh's own is a third.
+    expect(cache.mergedGeometryOf(a.meshes, 'other', build)).not.toBe(together);
+    expect(cache.mergedGeometryOf(b.meshes, 'all', build)).not.toBe(together);
+    expect(cache.geometryOf(a.meshes[0], build)).not.toBe(together);
+    expect(cache.stats().geometries).toBe(4);
+
+    // Meshes of two payloads, loose meshes, or none: the caller's own, every time.
+    const mixed = cache.mergedGeometryOf([a.meshes[0], b.meshes[0]], 'all', build);
+    expect(cache.isShared(mixed)).toBe(false);
+    expect(cache.isShared(cache.mergedGeometryOf(payload(3).meshes, 'all', build))).toBe(false);
+    expect(cache.isShared(cache.mergedGeometryOf([], 'all', build))).toBe(false);
+
+    // It goes with its entry.
+    const disposals = countDisposals([together]);
+    cache.clear();
+    expect(disposals.get(together)).toBe(1);
+    expect(cache.isShared(together)).toBe(false);
   });
 
   it('a page without the cache: on unless the flag turns it off', () => {

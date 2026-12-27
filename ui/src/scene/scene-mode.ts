@@ -79,6 +79,13 @@ export class SceneModeManager {
   private lastGridNormal = Z_UP.clone();
   private lastGridPosition: Vector3 | undefined;
   private lastGridFrame: GridFrame | undefined;
+  /**
+   * The grid in the scene. Held, not looked up by its name: its pitch is
+   * re-derived on every view change, and a lookup by name walks the scene
+   * until it finds it — past every object of the model once a rebuild (a
+   * theme, a unit) has put the grid after it.
+   */
+  private grid: InfiniteGridHelper | null = null;
   /** The plane of the current sketch session — datum visuals rebuild from it
    * on theme changes. */
   private lastSketchPlane: PlaneData | null = null;
@@ -410,7 +417,7 @@ export class SceneModeManager {
     this.lastGridFrame = frame
       ? { xDirection: frame.xDirection.clone(), origin: frame.origin.clone() }
       : undefined;
-    this.removeByName('grid');
+    this.grid?.removeFromParent();
 
     const spacing = this.resolveSpacing();
     const grid = new InfiniteGridHelper(
@@ -429,6 +436,7 @@ export class SceneModeManager {
 
     grid.visible = this.gridVisible;
     this.ctx.scene.add(grid);
+    this.grid = grid;
     this.publishGridSpacing(spacing);
   }
 
@@ -437,9 +445,8 @@ export class SceneModeManager {
   }
 
   private applyGridVisibility(): void {
-    const grid = this.ctx.scene.getObjectByName('grid');
-    if (grid) {
-      grid.visible = this.gridVisible;
+    if (this.grid) {
+      this.grid.visible = this.gridVisible;
       this.ctx.requestRender();
     }
     this.publishGridSpacing(this.gridSpacing);
@@ -463,7 +470,7 @@ export class SceneModeManager {
   }
 
   private updateGridSpacing(): void {
-    const grid = this.ctx.scene.getObjectByName('grid') as InfiniteGridHelper | undefined;
+    const grid = this.grid;
     if (!grid) {
       return;
     }

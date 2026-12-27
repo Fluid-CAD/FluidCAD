@@ -152,14 +152,30 @@ export function buildConnectorGizmo(frame: ConnectorFrameData, camera: Camera, o
   // Render on top so the gizmo isn't hidden inside surrounding geometry.
   gizmo.traverse(child => { child.renderOrder = 1000; });
 
-  originBall.onBeforeRender = (_renderer, _scene, cam) => {
+  // The gizmo is sized for the view as it is drawn, by whichever of its
+  // parts is drawn first. Three draws them in depth order, so that is no one
+  // part: sized by the origin ball alone, the parts drawn before the ball
+  // were drawn at the size of the frame before, and kept it after a capture
+  // or a camera jump that drew once.
+  const fitToView: Mesh['onBeforeRender'] = (_renderer, _scene, cam) => {
     // `highlight` is the hover-feedback multiplier the assembly controller
     // sets while a mate dialog is picking connectors; the scale must be
     // re-derived here every draw, so the multiplier rides userData.
     const highlight = typeof gizmo.userData.highlight === 'number' ? gizmo.userData.highlight : 1;
-    gizmo.scale.setScalar(computeViewScale(cam, gizmo.position, VIEW_SCALE_FACTOR) * highlight);
+    const scale = computeViewScale(cam, gizmo.position, VIEW_SCALE_FACTOR) * highlight;
+    // Already this size: the frame's own matrix update placed every part,
+    // or a part drawn earlier in this frame did.
+    if (gizmo.scale.x === scale) {
+      return;
+    }
+    gizmo.scale.setScalar(scale);
     gizmo.updateMatrixWorld(true);
   };
+  gizmo.traverse((child) => {
+    if ((child as Mesh).isMesh) {
+      child.onBeforeRender = fitToView;
+    }
+  });
 
   return gizmo;
 }

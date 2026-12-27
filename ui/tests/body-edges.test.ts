@@ -540,6 +540,28 @@ describe("marking one edge of a body's line", () => {
     expect((faces[0] as unknown as { material: { color: Color } }).material.color.getHex()).toBe(0x3b82f6);
   });
 
+  it('takes the marks off wherever they hang, for a render that wipes the selection and the hover', () => {
+    const { scene, line } = sceneWith(solid(squareEdges()));
+    const viewer = viewerOver(scene);
+    viewer.applyEdgeHighlight('solid-1', 1, null);
+    viewer.applyHoverEdge('solid-1', 2, null);
+    const marks = [...viewer.highlightOverlays, ...viewer.hoverOverlays];
+    expect(marks).toHaveLength(2);
+    let freed = 0;
+    for (const mark of marks) {
+      mark.geometry.addEventListener('dispose', () => { freed++; });
+      mark.material.addEventListener('dispose', () => { freed++; });
+    }
+    // What a part's render does to them (Viewer.updateView): an assembly's
+    // instance groups outlive it, and must not keep a mark nothing knows of.
+    const discard = (Viewer as unknown as { discardOverlays(overlays: readonly Object3D[]): void }).discardOverlays;
+    discard(viewer.highlightOverlays);
+    discard(viewer.hoverOverlays);
+    expect(marks.every(mark => mark.parent === null)).toBe(true);
+    expect(freed).toBe(4);
+    expect(line.parent!.children).toEqual([line]);
+  });
+
   it('draws the mark as the line under it draws: as see-through, as deep, on the same faces', () => {
     const part = solid([
       edge(0, [[0, 0, 0], [10, 0, 0]], { faceSides: sides(1, [0, 1, 0], [0, 0, -1]) }),

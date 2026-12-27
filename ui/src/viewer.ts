@@ -1796,8 +1796,14 @@ export class Viewer {
     this.highlightedSolidShapeIds = [];
     this.highlightedEntities = [];
     this.highlightedPlaneQuads = [];
-    this.highlightOverlays = [];
     this.hoverState = null;
+    // The marks drawn over the bodies go with the selection and the hover.
+    // Taken off here, not left to the old tree being thrown away: an
+    // assembly's instance groups are only set aside by this render, and
+    // would come back with a mark nothing knows of still drawn in them.
+    Viewer.discardOverlays(this.highlightOverlays);
+    this.highlightOverlays = [];
+    Viewer.discardOverlays(this.hoverOverlays);
     this.hoverOverlays = [];
     this.vertexPicking?.setSelected([]);
     this.vertexPicking?.setEmphasized(null);

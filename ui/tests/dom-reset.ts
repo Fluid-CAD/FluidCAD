@@ -4,6 +4,17 @@
 // file's tests query the document, and a document-wide lookup finds the
 // stale element first. Each file leaves the body the way it found it.
 import { afterAll } from 'vitest';
+import { PageListeners } from './page-listeners';
+import { PageModules } from './page-modules';
+
+// The module cache is shared as well, and a module stays bound to what it
+// imported when it loaded. Each file starts with no page module loaded, the
+// way it does when run alone — see PageModules.
+PageModules.forget();
+
+// So are the window and the document, whose listeners outlive the elements
+// a file leaves behind. Each file takes its own off again — see PageListeners.
+const listeners = PageListeners.watch();
 
 // jsdom has no layout/scrolling implementation; expression suggestions use
 // the browser's method to keep the keyboard selection in view.
@@ -21,4 +32,5 @@ afterAll(() => {
   if (typeof window !== 'undefined' && typeof PointerEvent !== 'undefined') {
     window.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse' }));
   }
+  listeners.release();
 });

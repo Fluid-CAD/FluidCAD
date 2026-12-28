@@ -1,8 +1,9 @@
 // color request validation (create and edit).
 
 import { ColorValues, ValueSlots, type FeatureStatementEditTarget, type TextSlot } from '../../../apply-feature-edit/index.ts';
-import { validateSketchLoc, type SketchLoc } from '../locations.ts';
-import { validateChains, validatePicks, type Pick, type PickChain } from '../picks.ts';
+import type { SketchLoc } from '../locations.ts';
+import { selectorOverrideError, validateChains, validatePicks, type Pick, type PickChain } from '../picks.ts';
+import { FeatureTargets } from './feature-targets.ts';
 import type { StatementEditRequest } from './statement-edit.ts';
 
 /**
@@ -31,37 +32,9 @@ function colorValueError(value: unknown): string | null {
     : 'value must be a CSS colour — a hex value, a colour name or an rgb() string — or an expression';
 }
 
-function selectorOverrideError(selectorOverride: unknown): string | null {
-  if (selectorOverride !== undefined
-    && (typeof selectorOverride !== 'string' || selectorOverride.trim().length === 0 || selectorOverride.length > 500)) {
-    return 'selectorOverride must be a non-empty string (max 500 chars)';
-  }
-  return null;
-}
-
 /** The Solid tab's targets: 1–16 distinct feature statements, all in one file. */
 function validateTargetLocs(targets: unknown): SketchLoc[] | { error: string } {
-  if (!Array.isArray(targets) || targets.length < 1 || targets.length > MAX_COLOR_TARGETS) {
-    return { error: `targets must be 1-${MAX_COLOR_TARGETS} feature statements to colour` };
-  }
-  const locs: SketchLoc[] = [];
-  const seen = new Set<string>();
-  for (const raw of targets) {
-    const loc = validateSketchLoc(raw);
-    if (!loc) {
-      return { error: 'each target must be the {filePath, line} of a feature statement' };
-    }
-    if (locs.length > 0 && loc.filePath !== locs[0].filePath) {
-      return { error: 'the colour targets live in different files' };
-    }
-    const key = `${loc.filePath}:${loc.line}`;
-    if (seen.has(key)) {
-      return { error: 'the same feature was picked twice — each target must be different' };
-    }
-    seen.add(key);
-    locs.push(loc);
-  }
-  return locs;
+  return FeatureTargets.validate(targets, { max: MAX_COLOR_TARGETS, action: 'to colour', feature: 'colour' });
 }
 
 /**
@@ -145,33 +118,9 @@ export function validateColorEdit(
     return { error: 'a colour edit replaces its targets or its face selection, not both' };
   }
   if (hasTargets) {
-    if (!Array.isArray(targets) || targets.length > MAX_COLOR_TARGETS) {
-      return { error: `targets must be 0-${MAX_COLOR_TARGETS} kept or re-picked features` };
-    }
-    const list: NonNullable<StatementEditRequest['colorTargets']> = [];
-    const seenIndices = new Set<number>();
-    const seenLocs = new Set<string>();
-    for (const raw of targets) {
-      if (raw?.kind === 'verbatim') {
-        if (!Number.isInteger(raw.sourceIndex) || raw.sourceIndex < 0 || seenIndices.has(raw.sourceIndex)) {
-          return { error: 'each kept target must carry a distinct {sourceIndex} into the statement' };
-        }
-        seenIndices.add(raw.sourceIndex);
-        list.push({ kind: 'verbatim', sourceIndex: raw.sourceIndex });
-      } else if (raw?.kind === 'feature') {
-        const loc = validateSketchLoc(raw);
-        if (!loc) {
-          return { error: 'each re-picked target must be the {filePath, line} of a feature statement' };
-        }
-        const key = `${loc.filePath}:${loc.line}`;
-        if (seenLocs.has(key)) {
-          return { error: 'the same feature was picked twice — each target must be different' };
-        }
-        seenLocs.add(key);
-        list.push({ kind: 'feature', loc });
-      } else {
-        return { error: 'each target must be {kind: "verbatim"|"feature", …}' };
-      }
+    const list = FeatureTargets.validateEdit(targets, { min: 0, max: MAX_COLOR_TARGETS });
+    if ('error' in list) {
+      return list;
     }
     result.colorTargets = list;
     return result;

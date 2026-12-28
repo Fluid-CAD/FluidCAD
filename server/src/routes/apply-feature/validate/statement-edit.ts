@@ -20,7 +20,7 @@ import {
   type EditScopeTargetInput,
   type SketchLoc,
 } from '../locations.ts';
-import { validateChains, validatePick, validatePicks, validateSketchPicks, type Pick, type PickChain } from '../picks.ts';
+import { selectorOverrideError, validateChains, validatePick, validatePicks, validateSketchPicks, type Pick, type PickChain } from '../picks.ts';
 import { validateRegionEdits } from '../regions.ts';
 import { normalizePath } from '../../../normalize-path.ts';
 import { validateBooleanEdit } from './boolean.ts';
@@ -1156,9 +1156,9 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
   // session's pre-statement rollback, so they synthesize boundary-scoped
   // (`before` required) like the 3D edit dialogs'.
   if (feature === 'project') {
-    if (selectorOverride !== undefined
-      && (typeof selectorOverride !== 'string' || selectorOverride.trim().length === 0 || selectorOverride.length > 500)) {
-      return { error: 'selectorOverride must be a non-empty string (max 500 chars)' };
+    const overrideError = selectorOverrideError(selectorOverride);
+    if (overrideError) {
+      return { error: overrideError };
     }
     const result: StatementEditRequest = {
       ...base,
@@ -1214,9 +1214,9 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     if (!validConnectorOffset(frameOffset)) {
       return { error: 'offset must be [x, y, z] finite numbers or expressions' };
     }
-    if (selectorOverride !== undefined
-      && (typeof selectorOverride !== 'string' || selectorOverride.trim().length === 0 || selectorOverride.length > 500)) {
-      return { error: 'selectorOverride must be a non-empty string (max 500 chars)' };
+    const overrideError = selectorOverrideError(selectorOverride);
+    if (overrideError) {
+      return { error: overrideError };
     }
     edit.connector = { name, rotate: rotate ?? null, offset: frameOffset ?? null };
     const result: StatementEditRequest = {
@@ -1257,9 +1257,9 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     if ('error' in offset) {
       return offset;
     }
-    if (selectorOverride !== undefined
-      && (typeof selectorOverride !== 'string' || selectorOverride.trim().length === 0 || selectorOverride.length > 500)) {
-      return { error: 'selectorOverride must be a non-empty string (max 500 chars)' };
+    const overrideError = selectorOverrideError(selectorOverride);
+    if (overrideError) {
+      return { error: overrideError };
     }
     const result: StatementEditRequest = {
       ...base,
@@ -1301,9 +1301,9 @@ export function validateStatementEdit(body: any): StatementEditRequest | { error
     // the equal-distance form rather than keeping its own second value.
     edit.chamfer = chamfer.options;
   }
-  if (selectorOverride !== undefined
-    && (typeof selectorOverride !== 'string' || selectorOverride.trim().length === 0 || selectorOverride.length > 500)) {
-    return { error: 'selectorOverride must be a non-empty string (max 500 chars)' };
+  const overrideError = selectorOverrideError(selectorOverride);
+  if (overrideError) {
+    return { error: overrideError };
   }
   const result: StatementEditRequest = {
     ...base,

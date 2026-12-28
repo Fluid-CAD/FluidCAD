@@ -12,6 +12,7 @@ import { validateSketchLoc, type SketchLoc } from '../locations.ts';
 import { validatePick, type Pick } from '../picks.ts';
 import { validateRevolveAxis, type RevolveAxisInput } from './revolve.ts';
 import { AxisInputs } from '../axis-inputs.ts';
+import { FeatureTargets } from './feature-targets.ts';
 import type { StatementEditRequest } from './statement-edit.ts';
 
 /** The mirror plane of a repeat request: a standard plane, an existing plane feature, or a picked face. */
@@ -59,25 +60,9 @@ export function validateRepeat(body: any): RepeatRequest | { error: string } {
   if (kind !== 'linear' && kind !== 'circular' && kind !== 'mirror' && kind !== 'rotate') {
     return { error: 'kind must be "linear", "circular", "mirror" or "rotate"' };
   }
-  if (!Array.isArray(targets) || targets.length < 1 || targets.length > MAX_REPEAT_TARGETS) {
-    return { error: `targets must be 1-${MAX_REPEAT_TARGETS} feature statements to repeat` };
-  }
-  const targetLocs: SketchLoc[] = [];
-  const seen = new Set<string>();
-  for (const raw of targets) {
-    const loc = validateSketchLoc(raw);
-    if (!loc) {
-      return { error: 'each target must be the {filePath, line} of a feature statement' };
-    }
-    if (loc.filePath !== targetLocs[0]?.filePath && targetLocs.length > 0) {
-      return { error: 'the repeat targets live in different files' };
-    }
-    const key = `${loc.filePath}:${loc.line}`;
-    if (seen.has(key)) {
-      return { error: 'the same feature was picked twice — each target must be different' };
-    }
-    seen.add(key);
-    targetLocs.push(loc);
+  const targetLocs = FeatureTargets.validate(targets, { max: MAX_REPEAT_TARGETS, action: 'to repeat', feature: 'repeat' });
+  if ('error' in targetLocs) {
+    return targetLocs;
   }
   const filePath = targetLocs[0].filePath;
 
@@ -243,33 +228,9 @@ export function validateRepeatEdit(
   edit.repeat = rp;
 
   if (body?.targets !== undefined && body?.targets !== null) {
-    if (!Array.isArray(body.targets) || body.targets.length < 1 || body.targets.length > MAX_REPEAT_TARGETS) {
-      return { error: `targets must be 1-${MAX_REPEAT_TARGETS} kept or re-picked features` };
-    }
-    const targets: NonNullable<StatementEditRequest['repeatTargets']> = [];
-    const seenIndices = new Set<number>();
-    const seenLocs = new Set<string>();
-    for (const raw of body.targets) {
-      if (raw?.kind === 'verbatim') {
-        if (!Number.isInteger(raw.sourceIndex) || raw.sourceIndex < 0 || seenIndices.has(raw.sourceIndex)) {
-          return { error: 'each kept target must carry a distinct {sourceIndex} into the statement' };
-        }
-        seenIndices.add(raw.sourceIndex);
-        targets.push({ kind: 'verbatim', sourceIndex: raw.sourceIndex });
-      } else if (raw?.kind === 'feature') {
-        const loc = validateSketchLoc(raw);
-        if (!loc) {
-          return { error: 'each re-picked target must be the {filePath, line} of a feature statement' };
-        }
-        const key = `${loc.filePath}:${loc.line}`;
-        if (seenLocs.has(key)) {
-          return { error: 'the same feature was picked twice — each target must be different' };
-        }
-        seenLocs.add(key);
-        targets.push({ kind: 'feature', loc });
-      } else {
-        return { error: 'each target must be {kind: "verbatim"|"feature", …}' };
-      }
+    const targets = FeatureTargets.validateEdit(body.targets, { max: MAX_REPEAT_TARGETS });
+    if ('error' in targets) {
+      return targets;
     }
     result.repeatTargets = targets;
   }

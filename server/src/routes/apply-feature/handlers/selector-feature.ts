@@ -12,7 +12,7 @@ import {
   type ChamferEditOptions,
   type ShellJoinSlot,
 } from '../../../apply-feature-edit/index.ts';
-import { validateChains, validatePicks } from '../picks.ts';
+import { selectorOverrideError, validateChains, validatePicks } from '../picks.ts';
 import { validateChamferOptions, validateShellJoinType } from '../validate/options.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
 
@@ -110,9 +110,9 @@ export async function handleSelectorFeature(ctx: ApplyFeatureRequestContext, req
       chamferOptions = chamfer.options.distance2 !== null ? chamfer.options : undefined;
     }
   }
-  if (selectorOverride !== undefined
-    && (typeof selectorOverride !== 'string' || selectorOverride.trim().length === 0 || selectorOverride.length > 500)) {
-    res.status(400).json({ error: 'selectorOverride must be a non-empty string (max 500 chars)' });
+  const overrideError = selectorOverrideError(selectorOverride);
+  if (overrideError) {
+    res.status(400).json({ error: overrideError });
     return;
   }
 

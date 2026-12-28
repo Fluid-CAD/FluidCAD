@@ -5,7 +5,8 @@ import {
   type FeatureStatementEditTarget,
   type TranslationSpec,
 } from '../../../apply-feature-edit/index.ts';
-import { validateSketchLoc, type SketchLoc } from '../locations.ts';
+import type { SketchLoc } from '../locations.ts';
+import { FeatureTargets } from './feature-targets.ts';
 import type { StatementEditRequest } from './statement-edit.ts';
 
 type TranslateRequest = {
@@ -29,25 +30,9 @@ const TRANSLATION_ERROR = 'translation must be [x, y, z] distances that are not 
  */
 export function validateTranslate(body: any): TranslateRequest | { error: string } {
   const { targets, translation, copy } = body ?? {};
-  if (!Array.isArray(targets) || targets.length < 1 || targets.length > MAX_TRANSLATE_TARGETS) {
-    return { error: `targets must be 1-${MAX_TRANSLATE_TARGETS} feature statements to translate` };
-  }
-  const targetLocs: SketchLoc[] = [];
-  const seen = new Set<string>();
-  for (const raw of targets) {
-    const loc = validateSketchLoc(raw);
-    if (!loc) {
-      return { error: 'each target must be the {filePath, line} of a feature statement' };
-    }
-    if (targetLocs.length > 0 && loc.filePath !== targetLocs[0].filePath) {
-      return { error: 'the translate targets live in different files' };
-    }
-    const key = `${loc.filePath}:${loc.line}`;
-    if (seen.has(key)) {
-      return { error: 'the same feature was picked twice — each target must be different' };
-    }
-    seen.add(key);
-    targetLocs.push(loc);
+  const targetLocs = FeatureTargets.validate(targets, { max: MAX_TRANSLATE_TARGETS, action: 'to translate', feature: 'translate' });
+  if ('error' in targetLocs) {
+    return targetLocs;
   }
   if (!validTranslation(translation)) {
     return { error: TRANSLATION_ERROR };
@@ -81,33 +66,9 @@ export function validateTranslateEdit(
   edit.translate = { translation, copy: copy === true };
 
   if (body?.targets !== undefined && body?.targets !== null) {
-    if (!Array.isArray(body.targets) || body.targets.length < 1 || body.targets.length > MAX_TRANSLATE_TARGETS) {
-      return { error: `targets must be 1-${MAX_TRANSLATE_TARGETS} kept or re-picked features` };
-    }
-    const targets: NonNullable<StatementEditRequest['translateTargets']> = [];
-    const seenIndices = new Set<number>();
-    const seenLocs = new Set<string>();
-    for (const rawTarget of body.targets) {
-      if (rawTarget?.kind === 'verbatim') {
-        if (!Number.isInteger(rawTarget.sourceIndex) || rawTarget.sourceIndex < 0 || seenIndices.has(rawTarget.sourceIndex)) {
-          return { error: 'each kept target must carry a distinct {sourceIndex} into the statement' };
-        }
-        seenIndices.add(rawTarget.sourceIndex);
-        targets.push({ kind: 'verbatim', sourceIndex: rawTarget.sourceIndex });
-      } else if (rawTarget?.kind === 'feature') {
-        const loc = validateSketchLoc(rawTarget);
-        if (!loc) {
-          return { error: 'each re-picked target must be the {filePath, line} of a feature statement' };
-        }
-        const key = `${loc.filePath}:${loc.line}`;
-        if (seenLocs.has(key)) {
-          return { error: 'the same feature was picked twice — each target must be different' };
-        }
-        seenLocs.add(key);
-        targets.push({ kind: 'feature', loc });
-      } else {
-        return { error: 'each target must be {kind: "verbatim"|"feature", …}' };
-      }
+    const targets = FeatureTargets.validateEdit(body.targets, { max: MAX_TRANSLATE_TARGETS });
+    if ('error' in targets) {
+      return targets;
     }
     result.translateTargets = targets;
   }

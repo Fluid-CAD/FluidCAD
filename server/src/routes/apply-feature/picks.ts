@@ -111,3 +111,16 @@ export function validateChains(chains: unknown): PickChain[] | null {
   }
   return result;
 }
+
+/**
+ * Why `selectorOverride` — the selector a user typed over the synthesized
+ * one — cannot be written, or null when it can or none was sent. Shape
+ * only: whether the text is a selector is the build's to say.
+ */
+export function selectorOverrideError(selectorOverride: unknown): string | null {
+  if (selectorOverride !== undefined
+    && (typeof selectorOverride !== 'string' || selectorOverride.trim().length === 0 || selectorOverride.length > 500)) {
+    return 'selectorOverride must be a non-empty string (max 500 chars)';
+  }
+  return null;
+}

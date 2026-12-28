@@ -2,7 +2,7 @@
 
 import type { RouteRequest, RouteResponse } from '../../../http/router.ts';
 import type { ApplyFeatureEditSpec } from '../../../apply-feature-edit/index.ts';
-import { validatePicks } from '../picks.ts';
+import { selectorOverrideError, validatePicks } from '../picks.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
 
 // Named exposure (part files): the single pick is the exposure's source
@@ -23,9 +23,9 @@ export async function handleExpose(ctx: ApplyFeatureRequestContext, req: RouteRe
     res.status(400).json({ error: 'name must be a plain identifier (max 64 chars)' });
     return;
   }
-  if (selectorOverride !== undefined
-    && (typeof selectorOverride !== 'string' || selectorOverride.trim().length === 0 || selectorOverride.length > 500)) {
-    res.status(400).json({ error: 'selectorOverride must be a non-empty string (max 500 chars)' });
+  const overrideError = selectorOverrideError(selectorOverride);
+  if (overrideError) {
+    res.status(400).json({ error: overrideError });
     return;
   }
   try {

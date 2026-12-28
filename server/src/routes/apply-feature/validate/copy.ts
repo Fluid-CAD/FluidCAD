@@ -13,6 +13,7 @@ import { validateSketchPicks } from '../picks.ts';
 import { validateRepeatEditAxis, type RepeatEditAxisInput } from './repeat.ts';
 import { validateRevolveAxis, type RevolveAxisInput } from './revolve.ts';
 import { AxisInputs } from '../axis-inputs.ts';
+import { FeatureTargets } from './feature-targets.ts';
 import type { StatementEditRequest } from './statement-edit.ts';
 
 /**
@@ -341,33 +342,9 @@ export function validateCopyEdit(
       : { error: 'sketchAxisEntities must carry exactly one pick per sketch-edge direction' };
 
   if (body?.targets !== undefined && body?.targets !== null) {
-    if (!Array.isArray(body.targets) || body.targets.length < 1 || body.targets.length > MAX_COPY_TARGETS) {
-      return { error: `targets must be 1-${MAX_COPY_TARGETS} kept or re-picked features` };
-    }
-    const targets: NonNullable<StatementEditRequest['copyTargets']> = [];
-    const seenIndices = new Set<number>();
-    const seenLocs = new Set<string>();
-    for (const raw of body.targets) {
-      if (raw?.kind === 'verbatim') {
-        if (!Number.isInteger(raw.sourceIndex) || raw.sourceIndex < 0 || seenIndices.has(raw.sourceIndex)) {
-          return { error: 'each kept target must carry a distinct {sourceIndex} into the statement' };
-        }
-        seenIndices.add(raw.sourceIndex);
-        targets.push({ kind: 'verbatim', sourceIndex: raw.sourceIndex });
-      } else if (raw?.kind === 'feature' || raw?.kind === 'connector') {
-        const loc = validateSketchLoc(raw);
-        if (!loc) {
-          return { error: 'each re-picked target must be the {filePath, line} of a feature statement' };
-        }
-        const key = `${loc.filePath}:${loc.line}`;
-        if (seenLocs.has(key)) {
-          return { error: 'the same feature was picked twice — each target must be different' };
-        }
-        seenLocs.add(key);
-        targets.push({ kind: raw.kind, loc });
-      } else {
-        return { error: 'each target must be {kind: "verbatim"|"feature"|"connector", …}' };
-      }
+    const targets = FeatureTargets.validateEdit(body.targets, { max: MAX_COPY_TARGETS, picked: ['feature', 'connector'] as const });
+    if ('error' in targets) {
+      return targets;
     }
     result.copyTargets = targets;
   }

@@ -11,7 +11,7 @@ import {
 } from '../../../apply-feature-edit/index.ts';
 import { normalizePath } from '../../../normalize-path.ts';
 import { validateSketchLoc } from '../locations.ts';
-import { validateChains, validatePicks } from '../picks.ts';
+import { selectorOverrideError, validateChains, validatePicks } from '../picks.ts';
 import { allocateProducerVars, makeProducerMerger } from '../synthesis.ts';
 import { MAX_PROJECT_SKETCHES, projectSketchRefusal, validateProjectSketches } from '../validate/project.ts';
 import type { ApplyFeatureRequestContext } from '../context.ts';
@@ -58,9 +58,9 @@ export async function handleProject(ctx: ApplyFeatureRequestContext, req: RouteR
     res.status(400).json({ error: 'op must be "project" or "intersect"' });
     return;
   }
-  if (selectorOverride !== undefined
-    && (typeof selectorOverride !== 'string' || selectorOverride.trim().length === 0 || selectorOverride.length > 500)) {
-    res.status(400).json({ error: 'selectorOverride must be a non-empty string (max 500 chars)' });
+  const overrideError = selectorOverrideError(selectorOverride);
+  if (overrideError) {
+    res.status(400).json({ error: overrideError });
     return;
   }
   try {

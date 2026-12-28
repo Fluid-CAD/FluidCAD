@@ -20,7 +20,7 @@ import {
   type OffsetEditOptions,
   type TextStatementOptions,
 } from '../../../apply-feature-edit/index.ts';
-import { validateSketchPicks } from '../picks.ts';
+import { selectorOverrideError, validateSketchPicks } from '../picks.ts';
 import { allocateProducerVars } from '../synthesis.ts';
 import { validateOffsetOptions, validateTextOptions } from '../validate/options.ts';
 import { validateSketchCopy, validateSketchMirror } from '../validate/sketch-transforms.ts';
@@ -288,9 +288,9 @@ export async function handleSketchEntities(ctx: ApplyFeatureRequestContext, req:
     res.status(400).json({ error: 'close only applies to offset' });
     return;
   }
-  if (selectorOverride !== undefined
-    && (typeof selectorOverride !== 'string' || selectorOverride.trim().length === 0 || selectorOverride.length > 500)) {
-    res.status(400).json({ error: 'selectorOverride must be a non-empty string (max 500 chars)' });
+  const overrideError = selectorOverrideError(selectorOverride);
+  if (overrideError) {
+    res.status(400).json({ error: overrideError });
     return;
   }
   try {

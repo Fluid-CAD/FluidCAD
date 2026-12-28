@@ -866,14 +866,33 @@ export type EscapeScope = 'inside' | 'anywhere';
 const openEscapeAnywhere: PanelShell[] = [];
 let escapeListenerInstalled = false;
 
+/**
+ * The most recently opened dialog that is still in the page. A dialog whose
+ * element left the document without being hidden keeps no hold on Escape:
+ * it leaves the order here, so the key reaches whoever is really on top.
+ */
+function topOpenDialog(): PanelShell | undefined {
+  while (openEscapeAnywhere.length > 0) {
+    const top = openEscapeAnywhere[openEscapeAnywhere.length - 1];
+    if (top.isInDocument) {
+      return top;
+    }
+    openEscapeAnywhere.pop();
+  }
+  return undefined;
+}
+
 function installEscapeListener(): void {
   if (escapeListenerInstalled) {
     return;
   }
   escapeListenerInstalled = true;
   document.addEventListener('keydown', (e) => {
-    const top = openEscapeAnywhere[openEscapeAnywhere.length - 1];
-    if (!top || e.key !== 'Escape' || e.defaultPrevented || isEditableTarget(e.target)) {
+    if (e.key !== 'Escape' || e.defaultPrevented || isEditableTarget(e.target)) {
+      return;
+    }
+    const top = topOpenDialog();
+    if (!top) {
       return;
     }
     e.preventDefault();
@@ -956,6 +975,11 @@ export class PanelShell {
   }
 
   onEscape?: () => void;
+
+  /** Whether the dialog's element is still part of the page. */
+  get isInDocument(): boolean {
+    return this.root.isConnected;
+  }
 
   /**
    * The dialog box markup — header, body, footer — for panels that build

@@ -78,7 +78,7 @@ export class StartScreen {
   private drawnList = '';
 
   constructor(
-    root: HTMLElement,
+    private readonly root: HTMLElement,
     private readonly host: StartScreenHost,
   ) {
     root.classList.add('relative', 'flex', 'flex-col', 'overflow-hidden');
@@ -252,13 +252,20 @@ export class StartScreen {
       }
     });
     this.host.onUpgradeProgress((progress) => this.engineDialog.progress(progress));
-    window.addEventListener('focus', () => {
+    // A screen answers the window only while its page is in the document:
+    // one that was taken away redraws nothing and closes nobody's menu.
+    const whileShown = (react: () => void) => () => {
+      if (this.root.isConnected) {
+        react();
+      }
+    };
+    window.addEventListener('focus', whileShown(() => {
       void this.refreshAppearance();
       void this.refreshProjects();
       void this.refreshFeed();
-    });
-    window.addEventListener('blur', () => closePopupMenu());
-    window.addEventListener('resize', () => closePopupMenu());
+    }));
+    window.addEventListener('blur', whileShown(() => closePopupMenu()));
+    window.addEventListener('resize', whileShown(() => closePopupMenu()));
 
     await Promise.all([
       this.run(async () => this.showWindowState(await this.host.windowState())),

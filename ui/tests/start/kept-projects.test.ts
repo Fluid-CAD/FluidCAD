@@ -243,6 +243,20 @@ describe('a menu', () => {
     window.dispatchEvent(new Event('focus'));
     await vi.waitFor(() => expect(isOpen()).toBe(false));
   });
+
+  it('is left alone by a screen that is no longer in the page', async () => {
+    // The window outlives a page that was taken away, and still tells it of every focus.
+    const gone = await start({ storage: undefined });
+    gone.root.remove();
+    const list = vi.fn(async () => ({ projects: [project()] }));
+    const { root } = await start({ list });
+    root.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click();
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(root.querySelector('[role="menu"]')).not.toBeNull();
+    expect(gone.host.list).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('a project file', () => {

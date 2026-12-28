@@ -4,25 +4,22 @@ import { BucketDefs } from "../../common/bucket-defs.js";
 import type { Face } from "../../common/face.js";
 import { BuildSceneObjectContext, SceneObject } from "../../common/scene-object.js";
 import type { Shape } from "../../common/shape.js";
-import { ShapeHistoryTracker } from "../../common/shape-history-tracker.js";
 import type { Solid } from "../../common/solid.js";
 import type { IUnbend } from "../../core/interfaces.js";
 import { heldBodiesOf } from "../../helpers/live-solids.js";
-import { recordModifierHistory } from "../../helpers/scene-helpers.js";
 import { SubShapeLineage } from "../../helpers/sub-shape-lineage.js";
 import { Matrix4 } from "../../math/matrix4.js";
 import type { Point } from "../../math/point.js";
 import type { Vector3d } from "../../math/vector3d.js";
-import { ColorTransfer } from "../../oc/color-transfer.js";
 import { FaceIndex } from "../../oc/face-index.js";
 import { FaceOps } from "../../oc/face-ops.js";
 import { FlatPattern } from "../../oc/sheet-metal/flat-pattern.js";
 import { UnbendOps, type FlatStrip, type SheetNode, type SheetRole, type StripRun } from "../../oc/sheet-metal/unbend-ops.js";
-import { RecordedMaker } from "../../oc/traced-sewing.js";
 import { DefaultNames } from "../../rendering/default-names.js";
 import { mmTol } from "../../units/tolerance.js";
 import { LazySelectionSceneObject } from "../lazy-scene-object.js";
 import { Flange } from "./flange.js";
+import { FoldedSolid } from "./folded-solid.js";
 import type { RulesLookup } from "./rules-lookup.js";
 import type { ResolvedRules, SheetMetalRules } from "./rules.js";
 import { SheetModel } from "./sheet-model.js";
@@ -157,7 +154,7 @@ export class Unbend extends SceneObject implements IUnbend {
     });
     // One face per bend laid flat, on the part as it stood: what the dialog shows in its Bends row.
     this.setState(Unbend.FACES_KEY, located.bends.map(id => model.bends[id].facesA[0] ?? model.bends[id].facesB[0]));
-    this.keep(run, holder, solid, rules, Unbend.recordOf(run, strips, located.bends));
+    FoldedSolid.keep(this, run, holder, solid, { rules, ...Unbend.recordOf(run, strips, located.bends) });
     this.setState(Unbend.STRIPS_KEY, strips);
     this.setState(Unbend.ORIGINS_KEY, {
       walls: model.walls.map(wall => ({ maker: wall.feature, restores: wall.entry })),
@@ -202,29 +199,6 @@ export class Unbend extends SceneObject implements IUnbend {
   /** One face of each bend the statement laid flat when it last built, on the part as it stood before. */
   pickedFaces(): Face[] {
     return this.getState(Unbend.FACES_KEY) ?? [];
-  }
-
-  /** The run's solid placed in the scene in place of `solid`, with its history, colours and record. */
-  private keep(run: StripRun, holder: SceneObject, solid: Solid, rules: ResolvedRules, record: Omit<KeptSheetRecord, 'rules'>): void {
-    let kept = false;
-    const colors = holder.getFaceColors(solid);
-    try {
-      const maker = new RecordedMaker(run.solid.getShape(), run.history);
-      const history = ShapeHistoryTracker.collect(maker, [solid]);
-      const carried = ColorTransfer.applyThroughMaker([{ shape: solid, colors }], [run.solid], maker);
-      recordModifierHistory(history, holder, this);
-      this.recordCarriedColors(carried);
-      holder.removeShape(solid, this, [run.solid]);
-      SheetRecords.keep(this, { rules, ...record });
-      this.addShape(run.solid);
-      kept = true;
-    } finally {
-      colors.delete();
-      run.dispose();
-      if (!kept) {
-        run.solid.dispose();
-      }
-    }
   }
 
   /**

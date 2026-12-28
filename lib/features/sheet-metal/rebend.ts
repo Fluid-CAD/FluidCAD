@@ -1,16 +1,13 @@
 import { BuildError } from "../../common/build-error.js";
 import type { Face } from "../../common/face.js";
 import { BuildSceneObjectContext, SceneObject } from "../../common/scene-object.js";
-import { ShapeHistoryTracker } from "../../common/shape-history-tracker.js";
 import type { Solid } from "../../common/solid.js";
 import type { IRebend } from "../../core/interfaces.js";
 import { liveSolidsOf, type LiveSolidOptions } from "../../helpers/live-solids.js";
-import { recordModifierHistory } from "../../helpers/scene-helpers.js";
-import { ColorTransfer } from "../../oc/color-transfer.js";
 import { UnbendOps, type FlatStrip, type SheetRole, type StripRun } from "../../oc/sheet-metal/unbend-ops.js";
-import { RecordedMaker } from "../../oc/traced-sewing.js";
 import { DefaultNames } from "../../rendering/default-names.js";
 import { Flange } from "./flange.js";
+import { FoldedSolid } from "./folded-solid.js";
 import type { RulesLookup } from "./rules-lookup.js";
 import type { ResolvedRules, SheetMetalRules } from "./rules.js";
 import { SheetModel } from "./sheet-model.js";
@@ -64,7 +61,7 @@ export class Rebend extends SceneObject implements IRebend {
     const { holder, solid } = Rebend.partOf(unbend);
     const model = Flange.requireModel(solid, rules, sceneObjects, unit);
     const { run, strips } = p.record('Fold the bends back', () => Rebend.run(unbend, solid, model, sceneObjects));
-    this.keep(run, holder, solid, rules, Rebend.recordOf(run, strips, unbend.builtOrigins()));
+    FoldedSolid.keep(this, run, holder, solid, { rules, ...Rebend.recordOf(run, strips, unbend.builtOrigins()) });
   }
 
   /** The unbend to fold back; refused when there is none, or it is folded back already. */
@@ -129,29 +126,6 @@ export class Rebend extends SceneObject implements IRebend {
       .map(rebend => rebend.unbendOperand));
     return sceneObjects.some(object => object instanceof Unbend && object !== unbend && !folded.has(object)
       && object.builtStrips().length > 0 && liveSolidsOf(object).some(held => held.solid === solid));
-  }
-
-  /** The run's solid placed in the scene in place of `solid`, with its history, colours and record. */
-  private keep(run: StripRun, holder: SceneObject, solid: Solid, rules: ResolvedRules, record: Omit<KeptSheetRecord, 'rules'>): void {
-    let kept = false;
-    const colors = holder.getFaceColors(solid);
-    try {
-      const maker = new RecordedMaker(run.solid.getShape(), run.history);
-      const history = ShapeHistoryTracker.collect(maker, [solid]);
-      const carried = ColorTransfer.applyThroughMaker([{ shape: solid, colors }], [run.solid], maker);
-      recordModifierHistory(history, holder, this);
-      this.recordCarriedColors(carried);
-      holder.removeShape(solid, this, [run.solid]);
-      SheetRecords.keep(this, { rules, ...record });
-      this.addShape(run.solid);
-      kept = true;
-    } finally {
-      colors.delete();
-      run.dispose();
-      if (!kept) {
-        run.solid.dispose();
-      }
-    }
   }
 
   /** What each face of the unbent part is: walls by id, every bend alike (a strip holds none), the rest narrow faces. */

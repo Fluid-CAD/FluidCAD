@@ -6,25 +6,22 @@ import type { Face } from "../../common/face.js";
 import { BuildSceneObjectContext, SceneObject } from "../../common/scene-object.js";
 import type { Shape } from "../../common/shape.js";
 import { ShapeFactory } from "../../common/shape-factory.js";
-import { ShapeHistoryTracker } from "../../common/shape-history-tracker.js";
 import type { Solid } from "../../common/solid.js";
 import type { IBend } from "../../core/interfaces.js";
 import { heldBodiesOf } from "../../helpers/live-solids.js";
-import { recordModifierHistory } from "../../helpers/scene-helpers.js";
 import type { Matrix4 } from "../../math/matrix4.js";
 import type { Point } from "../../math/point.js";
 import type { Vector3d } from "../../math/vector3d.js";
-import { ColorTransfer } from "../../oc/color-transfer.js";
 import { EdgeQuery } from "../../oc/edge-query.js";
 import { FaceOps } from "../../oc/face-ops.js";
 import { getOC } from "../../oc/init.js";
 import { FoldOps, type FoldAlign, type FoldFaceKind, type FoldKeep, type FoldPlacement, type FoldResult } from "../../oc/sheet-metal/fold-ops.js";
-import { RecordedMaker } from "../../oc/traced-sewing.js";
 import { mmTol } from "../../units/tolerance.js";
 import { BucketSelection, type FaceBucketArgs } from "../bucket-selection.js";
 import type { LazySelectionSceneObject } from "../lazy-scene-object.js";
 import { PlaneFromObject } from "../plane-from-object.js";
 import { Flange } from "./flange.js";
+import { FoldedSolid } from "./folded-solid.js";
 import { FoldWalls, type FoldWallName, type FoldWallRecord } from "./fold-walls.js";
 import type { RulesLookup } from "./rules-lookup.js";
 import type { ResolvedRules, SheetMetalRules } from "./rules.js";
@@ -269,28 +266,11 @@ export class Bend extends SceneObject implements IBend {
     })));
 
     const run = p.record('Fold the wall', () => Bend.run(solid, model, located.lines, options));
-    let kept = false;
-    const colors = holder.getFaceColors(solid);
-    try {
-      const maker = new RecordedMaker(run.solid.getShape(), run.history);
-      const history = ShapeHistoryTracker.collect(maker, [solid]);
-      const carried = ColorTransfer.applyThroughMaker([{ shape: solid, colors }], [run.solid], maker);
-      recordModifierHistory(history, holder, this);
-      this.recordCarriedColors(carried);
-      holder.removeShape(solid, this, [run.solid]);
-      SheetRecords.keep(this, { rules, ...run.record });
+    FoldedSolid.keep(this, run, holder, solid, { rules, ...run.record }, () => {
       FoldWalls.write(this, run.walls);
       this.setState(Bend.MOVED_KEY, run.moved);
       this.setState(Bend.PLACEMENTS_KEY, run.placements);
-      this.addShape(run.solid);
-      kept = true;
-    } finally {
-      colors.delete();
-      run.dispose();
-      if (!kept) {
-        run.solid.dispose();
-      }
-    }
+    });
     // The lines are spent: a sketch line folded along is no longer drawn.
     for (const operand of this._lines) {
       for (const shape of operand.getShapes()) {

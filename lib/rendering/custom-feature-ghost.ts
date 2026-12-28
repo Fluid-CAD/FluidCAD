@@ -24,7 +24,7 @@ import { FeatureMetas, type PickerKind, type PickerParamSpec, type ResolvedFeatu
 import { ValueSchema } from "../sdk/value-schema.js";
 import { Producers } from "../selection/producers.js";
 import { VertexPointSynthesizer } from "../selection/vertex-synthesis.js";
-import type { FeatureGhostResult, GhostEntityRef, GhostSolid } from "./feature-ghost.js";
+import type { FeatureGhostResult, GhostEntityRef, GhostSolid } from "./feature-ghost-types.js";
 import { GhostScene } from "./ghost-scene.js";
 import { MeshBuilder } from "./mesh-builder.js";
 import { renderFacePatch } from "./render-face.js";

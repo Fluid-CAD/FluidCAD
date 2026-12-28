@@ -6,7 +6,7 @@
 // multiple, the agent must disambiguate.
 
 import { findByProject, listLiveInstances } from '../discovery.ts';
-import { FluidCadClient, HttpError } from '../client.ts';
+import { callError, FluidCadClient } from '../client.ts';
 import { err, ok, type ToolResult } from '../types.ts';
 import type { RegistryEntry } from '../types.ts';
 import { MeasureImage, type MeasureImageInput } from './measure-image.ts';
@@ -63,7 +63,12 @@ export function resolveClient(
   return ok({ client: new FluidCadClient(instances[0]), entry: instances[0] });
 }
 
-async function callWithClient<T>(
+/**
+ * Run `fn` against the project `input` names and answer with what it
+ * returns; a project that cannot be resolved, or a call that throws, is the
+ * tool's error. The client is closed either way.
+ */
+export async function callWithClient<T>(
   input: ProjectArg,
   fn: (client: FluidCadClient) => Promise<T>,
 ): Promise<ToolResult<T>> {
@@ -75,13 +80,8 @@ async function callWithClient<T>(
   try {
     const data = await fn(client);
     return ok(data);
-  } catch (e: any) {
-    if (e instanceof HttpError) {
-      return err('http-error', `HTTP ${e.statusCode}: ${e.body.slice(0, 200)}`, {
-        statusCode: e.statusCode,
-      });
-    }
-    return err('internal', e?.message ?? String(e));
+  } catch (e) {
+    return callError(e);
   } finally {
     await client.close().catch(() => {});
   }
@@ -713,7 +713,7 @@ export async function measure(input: MeasureInput) {
     const withImage: Record<string, unknown> = { ...measured, image: shot.data.image satisfies ImageBlock };
     return ok<unknown>(withImage);
   } catch (e: any) {
-    return ScreenshotRequest.wrapError<unknown>(e);
+    return callError<unknown>(e);
   } finally {
     await client.close().catch(() => {});
   }

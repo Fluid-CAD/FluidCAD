@@ -6,8 +6,8 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { resolveClient, type ProjectArg } from './inspection.ts';
-import { FluidCadClient, HttpError } from '../client.ts';
+import { callWithClient, resolveClient, type ProjectArg } from './inspection.ts';
+import { callError } from '../client.ts';
 import { err, ok, type ToolResult } from '../types.ts';
 import type { ObjectBuildError, RenderChanges } from './source.ts';
 import type { PackageContents } from '../../../server/dist/packages/package-manifest.js';
@@ -26,30 +26,6 @@ type RenderReport = {
   /** A connected viewer has this render on screen — see `RenderOutcome.uiApplied`. */
   uiApplied?: boolean;
 };
-
-async function callWithClient<T>(
-  input: ProjectArg,
-  fn: (client: FluidCadClient) => Promise<T>,
-): Promise<ToolResult<T>> {
-  const resolved = resolveClient(input);
-  if (resolved.ok === false) {
-    return resolved as ToolResult<T>;
-  }
-  const { client } = resolved.data;
-  try {
-    const data = await fn(client);
-    return ok(data);
-  } catch (e: any) {
-    if (e instanceof HttpError) {
-      return err('http-error', `HTTP ${e.statusCode}: ${e.body.slice(0, 200)}`, {
-        statusCode: e.statusCode,
-      });
-    }
-    return err('internal', e?.message ?? String(e));
-  } finally {
-    await client.close().catch(() => {});
-  }
-}
 
 // ---------------------------------------------------------------------------
 // recompute
@@ -462,13 +438,8 @@ export async function packPackage(input: PackInput): Promise<ToolResult<PackOutp
       bytes: archive.length,
       ...identity,
     });
-  } catch (e: any) {
-    if (e instanceof HttpError) {
-      return err('http-error', `HTTP ${e.statusCode}: ${e.body.slice(0, 200)}`, {
-        statusCode: e.statusCode,
-      });
-    }
-    return err('internal', e?.message ?? String(e));
+  } catch (e) {
+    return callError(e);
   } finally {
     await client.close().catch(() => {});
   }
@@ -917,13 +888,8 @@ async function postExport(input: ExportInput, body: Record<string, unknown> | Ou
       ...(posesSource ? { posesSource } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
     });
-  } catch (e: any) {
-    if (e instanceof HttpError) {
-      return err('http-error', `HTTP ${e.statusCode}: ${e.body.slice(0, 200)}`, {
-        statusCode: e.statusCode,
-      });
-    }
-    return err('internal', e?.message ?? String(e));
+  } catch (e) {
+    return callError(e);
   } finally {
     await client.close().catch(() => {});
   }

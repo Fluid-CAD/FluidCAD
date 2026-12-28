@@ -2,7 +2,7 @@
 // `measure`'s image both post here, so the error mapping and the image
 // block shape stay identical.
 
-import { FluidCadClient, HttpError } from '../client.ts';
+import { FluidCadClient } from '../client.ts';
 import { err, ok, type ToolResult } from '../types.ts';
 
 export type ImageBlock = { mimeType: string; base64: string };
@@ -28,14 +28,5 @@ export class ScreenshotRequest {
         base64: res.data.toString('base64'),
       },
     });
-  }
-
-  static wrapError<T>(e: any): ToolResult<T> {
-    if (e instanceof HttpError) {
-      return err('http-error', `HTTP ${e.statusCode}: ${e.body.slice(0, 200)}`, {
-        statusCode: e.statusCode,
-      }) as ToolResult<T>;
-    }
-    return err('internal', e?.message ?? String(e)) as ToolResult<T>;
   }
 }

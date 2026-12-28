@@ -10,6 +10,7 @@ import { MeasureEntityInputs, resolveClient, type MeasureEntityInput, type Proje
 import { ScreenshotRequest, type ImageResult } from './screenshot-request.ts';
 import { ScreenshotViews, type NamedView, type ScreenshotView } from './screenshot-views.ts';
 import { ScreenshotSections, type SectionSpec } from './screenshot-section.ts';
+import { callError } from '../client.ts';
 import { err, ok, type ToolResult } from '../types.ts';
 
 export type { ImageResult } from './screenshot-request.ts';
@@ -166,7 +167,7 @@ export async function screenshotShape(
   try {
     return ScreenshotShapeRequest.explain(await ScreenshotRequest.post(client, request.data));
   } catch (e: any) {
-    return ScreenshotShapeRequest.explain(ScreenshotRequest.wrapError<ImageResult>(e));
+    return ScreenshotShapeRequest.explain(callError<ImageResult>(e));
   } finally {
     await client.close().catch(() => {});
   }
@@ -257,7 +258,7 @@ export async function getCameraState(input: ProjectArg): Promise<ToolResult<Came
       projection: data.projection,
     });
   } catch (e: any) {
-    return ScreenshotRequest.wrapError<CameraState>(e);
+    return callError<CameraState>(e);
   } finally {
     await client.close().catch(() => {});
   }
@@ -530,7 +531,7 @@ async function runScreenshot(
   try {
     return await ScreenshotRequest.post(client, body);
   } catch (e: any) {
-    return ScreenshotRequest.wrapError<ImageResult>(e);
+    return callError<ImageResult>(e);
   } finally {
     await client.close().catch(() => {});
   }

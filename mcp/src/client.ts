@@ -7,7 +7,7 @@
 
 import { Pool, type Dispatcher } from 'undici';
 import { WebSocket } from 'ws';
-import type { RegistryEntry } from './types.ts';
+import { err, type RegistryEntry, type ToolResult } from './types.ts';
 
 const HEALTH_PROBE_TIMEOUT_MS = 500;
 
@@ -329,4 +329,18 @@ export class HttpError extends Error {
     super(`HTTP ${statusCode}: ${body.slice(0, 200)}`);
     this.name = 'HttpError';
   }
+}
+
+/**
+ * A failed call to the engine as a tool's error: the HTTP status with the
+ * start of the answer's body, else the failure's own message. Every tool
+ * maps a thrown call through here, so an agent reads one shape.
+ */
+export function callError<T = never>(e: unknown): ToolResult<T> {
+  if (e instanceof HttpError) {
+    return err('http-error', `HTTP ${e.statusCode}: ${e.body.slice(0, 200)}`, {
+      statusCode: e.statusCode,
+    });
+  }
+  return err('internal', (e as { message?: string } | null | undefined)?.message ?? String(e));
 }

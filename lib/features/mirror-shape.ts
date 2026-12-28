@@ -10,56 +10,30 @@ import type { CarriedColor } from "../oc/color-transfer.js";
 import type { BodyShape } from "../common/body-shape.js";
 import type { Face } from "../common/face.js";
 import { ShapeHistoryTracker, type ShapeHistory } from "../common/shape-history-tracker.js";
-import { requireShapes } from "../common/operand-check.js";
 import { transformTargets } from "../helpers/transform-targets.js";
+import { MoveBase } from "./move-base.js";
 import { BuildError } from "../common/build-error.js";
 import type { Solid } from "../common/solid.js";
 import { SheetMetalPart } from "./sheet-metal/sheet-metal-part.js";
 import { SheetModel } from "./sheet-metal/sheet-model.js";
 import { SheetRecords, type KeptSheetRecord } from "./sheet-metal/sheet-record.js";
 
-export class MirrorShape extends SceneObject {
-  private _excludedObjects: SceneObject[] = [];
-
+export class MirrorShape extends MoveBase {
   constructor(
     public plane: PlaneObjectBase,
-    public targetObjects: SceneObject[] | null = null
+    targetObjects: SceneObject[] | null = null
     ) {
-    super();
-  }
-
-  exclude(...objects: SceneObject[]): this {
-    this._excludedObjects.push(...objects);
-    return this;
-  }
-
-  override validate() {
-    if (!this.targetObjects || this.targetObjects.length === 0) {
-      return;
-    }
-    for (let i = 0; i < this.targetObjects.length; i++) {
-      requireShapes(this.targetObjects[i], `target ${i + 1}`, "mirror");
-    }
+    super(targetObjects);
   }
 
   build(context: BuildSceneObjectContext) {
-    let objects: SceneObject[];
     let plane: Plane;
 
     const allSceneObjects = context.getSceneObjects();
     const lastObj = context.getLastObject();
 
-    if (this.parentId) {
-      objects = this.getParent().getPreviousSiblings(this);
-    }
-    else {
-      objects = allSceneObjects;
-    }
-
-    const named = this.targetObjects && this.targetObjects.length > 0
-      ? objects.filter(obj => this.targetObjects.includes(obj))
-      : null;
-    const exclude = (list: SceneObject[]) => list.filter(obj => !this._excludedObjects.includes(obj));
+    const objects = this.objectsInScope(context);
+    const named = this.namedAmong(objects);
     // Without targets a mirror reflects the last statement's bodies, not the whole scope.
     const scope = lastObj ? [lastObj] : objects;
 
@@ -79,7 +53,7 @@ export class MirrorShape extends SceneObject {
 
     // A named target's body is read wherever the features since left it;
     // the mirror never takes it, so no holder to update.
-    const held = transformTargets("mirror", named && exclude(named), exclude(scope), allSceneObjects);
+    const held = transformTargets("mirror", named && this.withoutExcluded(named), this.withoutExcluded(scope), allSceneObjects);
     this.requireNewBodyInSheetMetal(held, allSceneObjects);
     const sheetRecords: KeptSheetRecord[] = [];
     for (const { holder, shape } of held) {
@@ -231,30 +205,7 @@ export class MirrorShape extends SceneObject {
       return false;
     }
 
-    const thisTargetObjects = this.targetObjects || [];
-    const otherTargetObjects = other.targetObjects || [];
-
-    if (thisTargetObjects.length !== otherTargetObjects.length) {
-      return false;
-    }
-
-    for (let i = 0; i < thisTargetObjects.length; i++) {
-      if (!thisTargetObjects[i].compareTo(otherTargetObjects[i])) {
-        return false;
-      }
-    }
-
-    if (this._excludedObjects.length !== other._excludedObjects.length) {
-      return false;
-    }
-
-    for (let i = 0; i < this._excludedObjects.length; i++) {
-      if (!this._excludedObjects[i].compareTo(other._excludedObjects[i])) {
-        return false;
-      }
-    }
-
-    return true;
+    return this.sameTargets(other);
   }
 
   getType(): string {

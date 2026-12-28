@@ -57,12 +57,19 @@ describe('the OpenCascade binding\'s declarations', () => {
   it('stay out of the engine payload, which names the binding but doesn\'t carry it', () => {
     const { files, bytes } = readEngineTypes();
     expect(files.some(file => file.uri.includes('ocjs-fluidcad'))).toBe(false);
-    // No file carries the binding's classes under another name, and the
-    // payload stays smaller than the binding alone — what a payload that
-    // inlined it could not be. Relative, not a fixed cap: the engine's own
-    // declarations grow with every API it gains.
-    expect(files.some(file => file.content.includes('declare class BRepOffsetAPI_ThruSections'))).toBe(false);
-    expect(bytes).toBeLessThan(readOcctTypes()!.bytes);
+    // No file carries the binding's classes under another name: not one of
+    // the classes the binding declares is declared in the payload. Asked of
+    // the declarations themselves, not of the payload's size — the engine's
+    // own declarations grow with every API it gains, past the binding's.
+    const binding = readOcctTypes()!.files.map(file => file.content).join('\n');
+    const bindingClasses = [...binding.matchAll(/^declare class (\w+)/gm)].map(match => match[1]);
+    expect(bindingClasses).toContain('BRepOffsetAPI_ThruSections');
+    expect(bindingClasses.length).toBeGreaterThan(100);
+    const declared = new Set(
+      files.flatMap(file => [...file.content.matchAll(/\bdeclare (?:abstract )?class (\w+)/g)].map(match => match[1])),
+    );
+    expect(bindingClasses.filter(name => declared.has(name))).toEqual([]);
+    expect(bytes).toBeGreaterThan(0);
     const occt = files.find(file => file.uri === 'file:///node_modules/fluidcad/lib/dist/sdk/occt.d.ts');
     expect(occt?.content).toContain('from "ocjs-fluidcad"');
   });

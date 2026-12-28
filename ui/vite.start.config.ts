@@ -45,7 +45,7 @@ function startPublicFiles(): Plugin {
 const START_DENYLIST: DeniedModule[] = [
   { pattern: /[\\/]node_modules[\\/]three[\\/]/, what: 'three.js' },
   { pattern: /[\\/]node_modules[\\/]monaco-editor[\\/]/, what: 'Monaco' },
-  { pattern: /[\\/]ui[\\/]src[\\/]api\.ts$/, what: "the product's server client (ui/src/api.ts)" },
+  { pattern: /[\\/]ui[\\/]src[\\/]api(?:\.ts|[\\/].+)$/, what: "the product's server client (ui/src/api.ts and its modules under ui/src/api/)" },
   { pattern: /[\\/]ui[\\/]src[\\/]main\.ts$/, what: "the product page's entry (ui/src/main.ts)" },
 ];
 

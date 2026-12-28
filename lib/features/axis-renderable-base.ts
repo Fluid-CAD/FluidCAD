@@ -2,6 +2,7 @@ import { Axis } from "../math/axis.js";
 import { SceneObject } from "../common/scene-object.js";
 import { IAxis } from "../core/interfaces.js";
 import { EdgeOps } from "../oc/edge-ops.js";
+import { SceneKinds } from "../math/scene-kinds.js";
 
 export abstract class AxisObjectBase extends SceneObject implements IAxis {
 
@@ -51,3 +52,6 @@ export abstract class AxisObjectBase extends SceneObject implements IAxis {
     this.addShape(edge);
   }
 }
+
+// Accepted wherever an axis is: see `SceneKinds`.
+SceneKinds.register('axis', AxisObjectBase);

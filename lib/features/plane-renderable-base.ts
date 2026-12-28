@@ -2,6 +2,7 @@ import { Plane } from "../math/plane.js";
 import { SceneObject } from "../common/scene-object.js";
 import { IPlane } from "../core/interfaces.js";
 import { Point } from "../math/point.js";
+import { SceneKinds } from "../math/scene-kinds.js";
 
 export abstract class PlaneObjectBase extends SceneObject implements IPlane {
 
@@ -32,4 +33,5 @@ export abstract class PlaneObjectBase extends SceneObject implements IPlane {
   }
 }
 
-
+// Accepted wherever a plane is: see `SceneKinds`.
+SceneKinds.register('plane', PlaneObjectBase);

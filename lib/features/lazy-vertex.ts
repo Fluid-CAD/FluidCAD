@@ -5,6 +5,7 @@ import { Vertex } from "../common/vertex.js";
 import { Plane } from "../math/plane.js";
 import { Point, Point2D } from "../math/point.js";
 import { withUnit } from "../units/registry.js";
+import { SceneKinds } from "../math/scene-kinds.js";
 
 export class LazyVertex extends SceneObject {
 
@@ -97,3 +98,6 @@ export class LazyVertex extends SceneObject {
     return new LazyVertex(uniqueName, () => [vertex]);
   }
 }
+
+// Accepted wherever a point is: see `SceneKinds`.
+SceneKinds.register('point', LazyVertex);

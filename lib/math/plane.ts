@@ -4,7 +4,8 @@ import { Axis, AxisLike } from "./axis.js";
 import { Matrix4 } from "./matrix4.js";
 import { Quaternion } from "./quaternion.js";
 import { rad } from "../helpers/math-helpers.js";
-import { PlaneObjectBase } from "../features/plane-renderable-base.js";
+import type { PlaneObjectBase } from "../features/plane-renderable-base.js";
+import { SceneKinds } from "./scene-kinds.js";
 import { IConnector, IPlane, ISceneObject } from "../core/interfaces.js";
 import { mmTol } from "../units/tolerance.js";
 import type { StandardPlane } from "./standard-plane.js";
@@ -401,7 +402,7 @@ export type PlaneLike = StandardPlane | Plane | IPlane | PlaneObjectBase;
 export type DirectionInputLike = AxisLike | PlaneLike | IConnector | ISceneObject;
 
 export function isPlaneLike(value: unknown): value is PlaneLike {
-  return value instanceof Plane || value instanceof PlaneObjectBase || isStandardPlane(value);
+  return value instanceof Plane || SceneKinds.is('plane', value) || isStandardPlane(value);
 }
 
 export function toPlane(value: PlaneLike): Plane {

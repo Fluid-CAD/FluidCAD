@@ -2,7 +2,8 @@ import { Point } from "./point.js";
 import { Vector3d } from "./vector3d.js";
 import { Matrix4 } from "./matrix4.js";
 import { Quaternion } from "./quaternion.js";
-import { AxisObjectBase } from "../features/axis-renderable-base.js";
+import type { AxisObjectBase } from "../features/axis-renderable-base.js";
+import { SceneKinds } from "./scene-kinds.js";
 import { IAxis } from "../core/interfaces.js";
 import type { SketchDatum } from "../features/2d/solved/datum.js";
 import { rad } from "../helpers/math-helpers.js";
@@ -213,7 +214,7 @@ export type StandardAxis = "x" | "y" | "z";
 export type AxisLike = StandardAxis | Axis | IAxis | AxisObjectBase | SketchDatum;
 
 export function isAxisLike(value: unknown): value is AxisLike {
-  return value instanceof AxisObjectBase || value instanceof Axis || isStandardAxis(value);
+  return SceneKinds.is('axis', value) || value instanceof Axis || isStandardAxis(value);
 }
 
 export function isStandardAxis(value: unknown): value is StandardAxis {

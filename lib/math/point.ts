@@ -2,7 +2,8 @@ import { Vector3d } from "./vector3d.js";
 import { Matrix4 } from "./matrix4.js";
 import type { Axis } from "./axis.js";
 import { Plane } from "./plane.js";
-import { LazyVertex } from "../features/lazy-vertex.js";
+import type { LazyVertex } from "../features/lazy-vertex.js";
+import { SceneKinds } from "./scene-kinds.js";
 
 export class Point {
   constructor(
@@ -271,7 +272,7 @@ export type Point2DLike =
   | LazyVertex;
 
 export function isPoint2DLike(value: unknown): value is Point2DLike {
-  if (value instanceof Point2D || value instanceof LazyVertex) {
+  if (value instanceof Point2D || SceneKinds.is('point', value)) {
     return true;
   }
 

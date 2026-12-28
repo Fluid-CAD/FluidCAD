@@ -1,5 +1,5 @@
 import { Router } from '../http/router.ts';
-import { sceneFactFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
+import { hostSceneRendered, pageSceneRendered, scenePanelFields } from '../fluidcad-server/index.ts';
 import type { FluidCadServer, SceneRenderedData } from '../fluidcad-server/index.ts';
 import { setDocumentUnit } from '../code-editor/index.ts';
 import { detectKind } from '../file-kind.ts';
@@ -24,29 +24,12 @@ export function broadcastProjectRecompute(
   deps: Pick<UnitRouterDeps, 'sendToExtension' | 'broadcastToUI'>,
   data: SceneRenderedData,
 ): void {
-  deps.sendToExtension({
-    type: 'scene-rendered',
-    absPath: data.absPath,
-    sceneKind: data.sceneKind,
-    ...sceneUnitFields(data),
-    result: data.result,
-    ...sceneStopFields(data),
-    ...(data.assembly ? { assembly: data.assembly } : {}),
-  });
+  deps.sendToExtension(hostSceneRendered(data));
   deps.broadcastToUI({
-    type: 'scene-rendered',
-    result: data.result,
-    absPath: data.absPath,
-    sceneKind: data.sceneKind,
-    ...sceneUnitFields(data),
-    ...sceneStopFields(data),
+    ...pageSceneRendered(data),
     breakpointHit: data.breakpointHit,
-    params: data.params,
-    properties: data.properties,
+    ...scenePanelFields(data),
     objectWarnings: data.objectWarnings,
-    ...(data.configurations ? { configurations: data.configurations } : {}),
-    ...(data.assembly ? { assembly: data.assembly } : {}),
-    ...sceneFactFields(data),
   });
 }
 

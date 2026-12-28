@@ -113,7 +113,10 @@ export type {
   SweepGhostRequest,
 } from './ghost-requests.ts';
 export {
+  hostSceneRendered,
+  pageSceneRendered,
   sceneFactFields,
+  scenePanelFields,
   scenePreviewFields,
   sceneStopFields,
   sceneUnitFields,

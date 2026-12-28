@@ -1,5 +1,5 @@
 import { Router, type RouteResponse } from '../http/router.ts';
-import { sceneFactFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
+import { hostSceneRendered, pageSceneRendered, scenePanelFields } from '../fluidcad-server/index.ts';
 import type { FluidCadServer, SceneRenderedData } from '../fluidcad-server/index.ts';
 import type { FeatureEditDispatcher } from '../edit-dispatch.ts';
 import type { ApplyFeatureEditSpec } from '../apply-feature-edit/index.ts';
@@ -372,28 +372,8 @@ export function sceneRenderedBroadcaster(
   broadcastToUI: (msg: any) => void,
 ): (data: SceneRenderedData) => void {
   return (data) => {
-    sendToExtension({
-      type: 'scene-rendered',
-      absPath: data.absPath,
-      sceneKind: data.sceneKind,
-      ...sceneUnitFields(data),
-      result: data.result,
-      ...sceneStopFields(data),
-      ...(data.assembly ? { assembly: data.assembly } : {}),
-    });
-    broadcastToUI({
-      type: 'scene-rendered',
-      result: data.result,
-      absPath: data.absPath,
-      sceneKind: data.sceneKind,
-      ...sceneUnitFields(data),
-      ...sceneStopFields(data),
-      params: data.params,
-      properties: data.properties,
-      ...(data.configurations ? { configurations: data.configurations } : {}),
-      ...(data.assembly ? { assembly: data.assembly } : {}),
-      ...sceneFactFields(data),
-    });
+    sendToExtension(hostSceneRendered(data));
+    broadcastToUI({ ...pageSceneRendered(data), ...scenePanelFields(data) });
   };
 }
 

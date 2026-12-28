@@ -1,5 +1,5 @@
 import { Router, type RouteResponse } from '../http/router.ts';
-import { sceneFactFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
+import { hostSceneRendered, pageSceneRendered, scenePanelFields } from '../fluidcad-server/index.ts';
 import { UI_APPLY_WAIT_MS } from './render.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import type { FeatureEditDispatcher } from '../edit-dispatch.ts';
@@ -188,28 +188,8 @@ export function createParamsRouter(
       res.status(404).json({ error: 'No active scene' });
       return false;
     }
-    sendToExtension({
-      type: 'scene-rendered',
-      absPath: data.absPath,
-      sceneKind: data.sceneKind,
-      ...sceneUnitFields(data),
-      result: data.result,
-      ...sceneStopFields(data),
-      ...(data.assembly ? { assembly: data.assembly } : {}),
-    });
-    broadcastToUI({
-      type: 'scene-rendered',
-      result: data.result,
-      absPath: data.absPath,
-      sceneKind: data.sceneKind,
-      ...sceneUnitFields(data),
-      ...sceneStopFields(data),
-      params: data.params,
-      properties: data.properties,
-      ...(data.configurations ? { configurations: data.configurations } : {}),
-      ...(data.assembly ? { assembly: data.assembly } : {}),
-      ...sceneFactFields(data),
-    });
+    sendToExtension(hostSceneRendered(data));
+    broadcastToUI({ ...pageSceneRendered(data), ...scenePanelFields(data) });
     return true;
   }
 
@@ -254,29 +234,8 @@ export function createParamsRouter(
       res.status(404).json({ error: 'No active scene' });
       return;
     }
-    sendToExtension({
-      type: 'scene-rendered',
-      absPath: data.absPath,
-      sceneKind: data.sceneKind,
-      ...sceneUnitFields(data),
-      result: data.result,
-      ...sceneStopFields(data),
-      ...(data.assembly ? { assembly: data.assembly } : {}),
-    });
-    broadcastToUI({
-      type: 'scene-rendered',
-      result: data.result,
-      absPath: data.absPath,
-      sceneKind: data.sceneKind,
-      ...sceneUnitFields(data),
-      ...sceneStopFields(data),
-      breakpointHit: data.breakpointHit,
-      params: data.params,
-      properties: data.properties,
-      ...(data.configurations ? { configurations: data.configurations } : {}),
-      ...(data.assembly ? { assembly: data.assembly } : {}),
-      ...sceneFactFields(data),
-    });
+    sendToExtension(hostSceneRendered(data));
+    broadcastToUI({ ...pageSceneRendered(data), breakpointHit: data.breakpointHit, ...scenePanelFields(data) });
     // A recompute that runs to completion can still leave features broken —
     // report which ones instead of a bare success. See `RenderOutcome`.
     // `awaitUi: true` (the MCP's recompute): answer once a viewer has the

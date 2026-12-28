@@ -1,7 +1,7 @@
 import type { EngineHealth } from './engine-health.ts';
 import { detectKind, isDocumentFile, isParamsFile, type FluidScriptKind } from './file-kind.ts';
 import { CompileErrors } from './fluidcad-server/compile-errors.ts';
-import { sceneFactFields, scenePreviewFields, sceneStopFields, sceneUnitFields } from './fluidcad-server/index.ts';
+import { hostSceneRendered, pageSceneRendered, sceneFactFields, scenePanelFields, scenePreviewFields, sceneStopFields } from './fluidcad-server/index.ts';
 import type { FluidCadServer, SceneRenderedData } from './fluidcad-server/index.ts';
 import type { GlobalParamCatalog } from './global-params/catalog.ts';
 import type { HostSend } from './host-registry.ts';
@@ -95,30 +95,13 @@ export function createLiveRenders(deps: LiveRendersDeps): LiveRenders {
       globalParamCatalog.noteRendered(globals);
     }
     if (!preview) {
-      sendToExtension({
-        type: 'scene-rendered',
-        absPath,
-        sceneKind,
-        ...sceneUnitFields(data),
-        result,
-        ...sceneStopFields(data),
-        ...(assembly ? { assembly } : {}),
-      });
+      sendToExtension(hostSceneRendered(data));
     }
     broadcastToUI({
-      type: 'scene-rendered',
-      result,
-      absPath,
-      sceneKind,
-      ...sceneUnitFields(data),
-      ...sceneStopFields(data),
+      ...pageSceneRendered(data),
       breakpointHit,
-      params,
-      properties,
+      ...scenePanelFields({ params, properties, configurations: data.configurations }),
       objectWarnings,
-      ...(data.configurations ? { configurations: data.configurations } : {}),
-      ...(assembly ? { assembly } : {}),
-      ...sceneFactFields(data),
       ...(fitView ? { fitView: true } : {}),
       ...scenePreviewFields(data),
     });

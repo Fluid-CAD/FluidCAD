@@ -146,6 +146,58 @@ export function sceneFactFields(data: Pick<SceneRenderedData, 'facts'>): Pick<Sc
 }
 
 /**
+ * The `scene-rendered` message an editor host gets for a render: the scene,
+ * its unit, the stop it renders to and its assembly. The same from every
+ * emitter — a host shows the scene and nothing of the panels.
+ */
+export function hostSceneRendered(data: SceneRenderedData) {
+  return {
+    type: 'scene-rendered' as const,
+    absPath: data.absPath,
+    sceneKind: data.sceneKind,
+    ...sceneUnitFields(data),
+    result: data.result,
+    ...sceneStopFields(data),
+    ...(data.assembly ? { assembly: data.assembly } : {}),
+  };
+}
+
+/**
+ * What every `scene-rendered` message to the pages carries, whoever emits
+ * it: the scene, its unit, its stop, its assembly and its facts. An emitter
+ * adds what its own render refreshed — the panels' fields
+ * ({@link scenePanelFields}), `objectWarnings`, the preview mark
+ * ({@link scenePreviewFields}).
+ */
+export function pageSceneRendered(data: SceneRenderedData) {
+  return {
+    type: 'scene-rendered' as const,
+    result: data.result,
+    absPath: data.absPath,
+    sceneKind: data.sceneKind,
+    ...sceneUnitFields(data),
+    ...sceneStopFields(data),
+    ...(data.assembly ? { assembly: data.assembly } : {}),
+    ...sceneFactFields(data),
+  };
+}
+
+/**
+ * The Parameters, Properties and Configurations panels' fields of a render:
+ * what a `scene-rendered` message to the pages adds when the render
+ * refreshed them. A message without them leaves the panels as they stand.
+ */
+export function scenePanelFields(
+  data: Pick<SceneRenderedData, 'params' | 'properties' | 'configurations'>,
+): Pick<SceneRenderedData, 'params' | 'properties' | 'configurations'> {
+  return {
+    params: data.params,
+    properties: data.properties,
+    ...(data.configurations ? { configurations: data.configurations } : {}),
+  };
+}
+
+/**
  * One instance's pose in exactly the shape an `interfere` `poses` entry
  * takes, so an agent can pass it back unchanged. What the pose is — its
  * frame and where it comes from — is `SceneSummary.instancePoses`.

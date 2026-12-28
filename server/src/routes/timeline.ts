@@ -1,5 +1,5 @@
 import { Router } from '../http/router.ts';
-import { sceneFactFields, scenePreviewFields, sceneStopFields, sceneUnitFields } from '../fluidcad-server/index.ts';
+import { hostSceneRendered, pageSceneRendered, scenePreviewFields } from '../fluidcad-server/index.ts';
 import type { FluidCadServer } from '../fluidcad-server/index.ts';
 import { FeatureEditDispatcher } from '../edit-dispatch.ts';
 import { FeatureCallees, type ApplyFeatureEditSpec, type FeatureCalleeSource } from '../apply-feature-edit/index.ts';
@@ -159,29 +159,14 @@ export function createTimelineRouter(
     // An assembly preview's scene rolled back stays the preview's: the
     // pages are told so, and the editor, whose code it isn't, never sees it.
     if (!data.preview) {
-      sendToExtension({
-        type: 'scene-rendered',
-        absPath: data.absPath,
-        sceneKind: data.sceneKind,
-        ...sceneUnitFields(data),
-        result: data.result,
-        ...sceneStopFields(data),
-        ...(data.assembly ? { assembly: data.assembly } : {}),
-      });
+      sendToExtension(hostSceneRendered(data));
     }
     broadcastToUI({
-      type: 'scene-rendered',
-      result: data.result,
-      absPath: data.absPath,
-      sceneKind: data.sceneKind,
-      ...sceneUnitFields(data),
-      ...sceneStopFields(data),
-      ...(data.assembly ? { assembly: data.assembly } : {}),
+      ...pageSceneRendered(data),
       // The last full render's paused state — a refresh replays whatever
       // scene message went out last, and the indicator must survive it.
       breakpointHit: data.breakpointHit,
       objectWarnings: data.objectWarnings,
-      ...sceneFactFields(data),
       ...scenePreviewFields(data),
     });
     // Features inside the rollback scope that failed to build are still

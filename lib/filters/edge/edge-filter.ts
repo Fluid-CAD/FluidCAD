@@ -16,7 +16,8 @@ import { ParallelPlaneFilter, NotParallelPlaneFilter } from "./parallel.js";
 import { NotVerticalFilter, VerticalFilter } from "./vertical-plane.js";
 import { PlaneObject } from "../../features/plane.js";
 import { PlaneObjectBase } from "../../features/plane-renderable-base.js";
-import { AtIndexFilter, NotAtIndexFilter } from "./at-index.js";
+import { AtIndexFilter, NotAtIndexFilter } from "../at-index.js";
+import { MirrorIndex } from "../mirror-index.js";
 import { BelongsToFaceFilter, NotBelongsToFaceFilter } from "./belongs-to-face.js";
 import { BelongsToFaceFromSceneObjectFilter, NotBelongsToFaceFromSceneObjectFilter } from "./belongs-to-object.js";
 import { WireMembershipFilter, WireMembershipFromSceneObjectFilter } from "./wire-membership.js";
@@ -58,7 +59,7 @@ export class EdgeFilterBuilder extends FilterBuilderBase<Edge> {
    * @internal
    */
   atIndex(index: number, shapes: Edge[], originalShapes?: Edge[]) {
-    const filter = new AtIndexFilter(index, shapes, originalShapes);
+    const filter = new AtIndexFilter(MirrorIndex.EDGES, index, shapes, originalShapes);
     this.filters.push(filter);
     return this;
   }
@@ -71,7 +72,7 @@ export class EdgeFilterBuilder extends FilterBuilderBase<Edge> {
    * @internal
    */
   notAtIndex(index: number, shapes: Edge[], originalShapes?: Edge[]) {
-    const filter = new NotAtIndexFilter(index, shapes, originalShapes);
+    const filter = new NotAtIndexFilter(MirrorIndex.EDGES, index, shapes, originalShapes);
     this.filters.push(filter);
     return this;
   }

@@ -35,7 +35,11 @@ describe('LocalSceneHost.loadModule — the export hook', () => {
   });
 
   it('resolves every export before any builds, and the scene refuses what the module does not export', async () => {
-    const scene = (getSceneManager() ?? createManager('')).startScene();
+    // The built lib's manager is whoever's ran before in this process: told
+    // which file is the entry, it takes the parts below for that file's.
+    const manager = getSceneManager() ?? createManager('');
+    const scene = manager.startScene();
+    manager.setCurrentFile(FILE);
     const built: string[] = [];
     const seen: [string, unknown][][] = [];
     const host = hostReturning(() => evaluate(`

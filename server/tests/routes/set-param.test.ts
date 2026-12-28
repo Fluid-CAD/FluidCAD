@@ -30,7 +30,11 @@ class FakeHost implements SceneHost {
 
   async loadModule(filePath: string): Promise<Record<string, any>> {
     const code = this.buffers.get(filePath) ?? '';
-    const scene = (getSceneManager() ?? createManager('')).startScene();
+    // The built lib's manager is whoever's ran before in this process: told
+    // which file is the entry, it takes the parts below for that file's.
+    const manager = getSceneManager() ?? createManager('');
+    const scene = manager.startScene();
+    manager.setCurrentFile(filePath);
     const lines: string[] = [];
     for (const block of code.matchAll(/part\("([^"]+)"\)\s*\{([^}]*)\}/g)) {
       lines.push(`part(${JSON.stringify(block[1])}, () => {`);

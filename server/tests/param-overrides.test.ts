@@ -32,7 +32,12 @@ class FakeHost implements SceneHost {
   async loadModule(filePath: string): Promise<Record<string, any>> {
     this.moduleRuns++;
     const code = this.buffers.get(filePath) ?? '';
-    const scene = (getSceneManager() ?? createManager('')).startScene();
+    // The built lib's manager is whoever's ran before in this process: it
+    // is told which file is the entry, as a host tells it, or it would take
+    // the parts below for those of the file it rendered last and build none.
+    const manager = getSceneManager() ?? createManager('');
+    const scene = manager.startScene();
+    manager.setCurrentFile(filePath);
     // `part("Name") { … }` blocks are parts of their own; a buffer without
     // any is one part, 'Model'.
     const blocks = [...code.matchAll(/part\("([^"]+)"\)\s*\{([^}]*)\}/g)];

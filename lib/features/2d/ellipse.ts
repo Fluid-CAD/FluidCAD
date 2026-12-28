@@ -1,15 +1,11 @@
 import { Vertex } from "../../common/vertex.js";
 import { SceneObject } from "../../common/scene-object.js";
-import { Edge } from "../../common/edge.js";
-import { Wire } from "../../common/wire.js";
-import { Plane } from "../../math/plane.js";
 import { Point2D } from "../../math/point.js";
-import { Extrudable } from "../../helpers/types.js";
 import { IEllipse } from "../../core/interfaces.js";
-import { GeometrySceneObject } from "./geometry.js";
 import { buildEllipseEdge } from "./ellipse-edge.js";
 import { SketchSolverContext } from "./solved/solver-context.js";
-import { SolvedGeometryBase, SolvedPointRole } from "./solved/solved-base.js";
+import { SolvedPointRole } from "./solved/solved-base.js";
+import { SolvedExtrudableBase } from "./solved/solved-extrudable-base.js";
 import { SolvedPointRef } from "./solved/refs.js";
 import type { EntityKind } from "../../sketch-solver/index.js";
 
@@ -22,7 +18,7 @@ const DEG = Math.PI / 180;
  * axis from the sketch x direction (the statement's `rotation` in degrees
  * is its guess, like the center literal is the position's).
  */
-export class Ellipse extends SolvedGeometryBase implements Extrudable, IEllipse {
+export class Ellipse extends SolvedExtrudableBase implements IEllipse {
 
   constructor(
     private centerGuess: Point2D,
@@ -90,28 +86,6 @@ export class Ellipse extends SolvedGeometryBase implements Extrudable, IEllipse 
     this.addShape(centerVertex);
 
     this.setState('solved', { center: { x: cx, y: cy }, rx, ry, rotation: theta / DEG });
-  }
-
-  isExtrudable(): boolean {
-    return true;
-  }
-
-  getGeometries(): Edge[] {
-    return this.getShapes() as Edge[];
-  }
-
-  getGeometriesWithOwner(): Map<Wire | Edge, GeometrySceneObject> {
-    const geometries = new Map<Wire | Edge, GeometrySceneObject>();
-    for (const shape of this.getShapes()) {
-      if (shape instanceof Edge) {
-        geometries.set(shape, this);
-      }
-    }
-    return geometries;
-  }
-
-  getPlane(): Plane {
-    return this.sketch.getPlane();
   }
 
   override getDependencies(): SceneObject[] {

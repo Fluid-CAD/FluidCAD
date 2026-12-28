@@ -1,18 +1,14 @@
 import { Point2D } from "../../../math/point.js";
 import { Vertex } from "../../../common/vertex.js";
 import { SceneObject } from "../../../common/scene-object.js";
-import { Edge } from "../../../common/edge.js";
-import { Wire } from "../../../common/wire.js";
 import { Geometry } from "../../../oc/geometry.js";
-import { Plane } from "../../../math/plane.js";
-import { Extrudable } from "../../../helpers/types.js";
-import { GeometrySceneObject } from "../geometry.js";
 import { SketchSolverContext } from "./solver-context.js";
-import { SolvedGeometryBase, SolvedPointRole } from "./solved-base.js";
+import { SolvedPointRole } from "./solved-base.js";
+import { SolvedExtrudableBase } from "./solved-extrudable-base.js";
 import { SolvedPointRef } from "./refs.js";
 import type { EntityKind } from "../../../sketch-solver/index.js";
 
-export class SolvedCircle extends SolvedGeometryBase implements Extrudable {
+export class SolvedCircle extends SolvedExtrudableBase {
 
   constructor(private centerGuess: Point2D, private diameter: number) {
     super();
@@ -56,28 +52,6 @@ export class SolvedCircle extends SolvedGeometryBase implements Extrudable {
 
   center(): SolvedPointRef {
     return this.pointRef('center');
-  }
-
-  isExtrudable(): boolean {
-    return true;
-  }
-
-  getGeometries(): Edge[] {
-    return this.getShapes() as Edge[];
-  }
-
-  getGeometriesWithOwner(): Map<Wire | Edge, GeometrySceneObject> {
-    const geometries = new Map<Wire | Edge, GeometrySceneObject>();
-    for (const shape of this.getShapes()) {
-      if (shape instanceof Edge) {
-        geometries.set(shape, this);
-      }
-    }
-    return geometries;
-  }
-
-  getPlane(): Plane {
-    return this.sketch.getPlane();
   }
 
   override createCopy(remap: Map<SceneObject, SceneObject>): SceneObject {

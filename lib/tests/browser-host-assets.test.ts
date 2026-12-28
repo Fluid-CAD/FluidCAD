@@ -117,6 +117,9 @@ describe("BrowserEngineHost — a shared tree's project font", () => {
 
   afterAll(() => {
     setAssetProvider(null);
+    // A provider's files carry no stamp: the fonts opened here would be
+    // served to whoever reads the same path through another provider.
+    FontRegistry.forgetLocalFiles();
   });
 
   /** The tree a link decodes to: the model's text and the font's bytes, at the path the source names it by. */

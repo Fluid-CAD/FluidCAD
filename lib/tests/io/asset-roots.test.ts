@@ -264,6 +264,10 @@ describe("AssetRoots", () => {
         }
         return rel === `${PACKAGE_KEY}fonts/brand.ttf` ? packageFont : null;
       });
+      // A provider's files carry no stamp, so one opened at this path by an
+      // earlier provider would be served again: a host installing a project
+      // forgets them first, and so does this.
+      FontRegistry.forgetLocalFiles();
       try {
         expect(FontRegistry.resolve({ font: "fonts/brand.ttf" }).familyName).toBe(fonts[0].family);
         expect(FontRegistry.resolve({ font: "fonts/brand.ttf", root: packageRoot() }).familyName).toBe(fonts[1].family);

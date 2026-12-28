@@ -2,6 +2,7 @@ import { Matrix4 } from "../../math/matrix4.js";
 import { Edge, Face } from "../../common/shapes.js";
 import { FilterBase, applyFilterStages } from "../filter-base.js";
 import { FilterBuilderBase } from "../filter-builder-base.js";
+import { sameList } from "../../helpers/same-list.js";
 
 export class HasEdgeFilter extends FilterBase<Face> {
   constructor(private edgeFilterBuilders: FilterBuilderBase<Edge>[]) {
@@ -17,13 +18,8 @@ export class HasEdgeFilter extends FilterBase<Face> {
   }
 
   compareTo(other: HasEdgeFilter): boolean {
-    if (this.edgeFilterBuilders.length !== other.edgeFilterBuilders.length) {
+    if (!sameList(this.edgeFilterBuilders, other.edgeFilterBuilders, (a, b) => a.equals(b))) {
       return false;
-    }
-    for (let i = 0; i < this.edgeFilterBuilders.length; i++) {
-      if (!this.edgeFilterBuilders[i].equals(other.edgeFilterBuilders[i])) {
-        return false;
-      }
     }
     return true;
   }
@@ -48,13 +44,8 @@ export class NotHasEdgeFilter extends FilterBase<Face> {
   }
 
   compareTo(other: NotHasEdgeFilter): boolean {
-    if (this.edgeFilterBuilders.length !== other.edgeFilterBuilders.length) {
+    if (!sameList(this.edgeFilterBuilders, other.edgeFilterBuilders, (a, b) => a.equals(b))) {
       return false;
-    }
-    for (let i = 0; i < this.edgeFilterBuilders.length; i++) {
-      if (!this.edgeFilterBuilders[i].equals(other.edgeFilterBuilders[i])) {
-        return false;
-      }
     }
     return true;
   }

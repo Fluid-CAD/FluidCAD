@@ -14,6 +14,7 @@ import { Edge } from "../common/edge.js";
 import { Wire } from "../common/wire.js";
 import { Sketch } from "./2d/sketch.js";
 import { AnchorableSelection } from "./anchored-vertex.js";
+import { sameList } from "../helpers/same-list.js";
 
 export class SelectSceneObject extends AnchorableSelection implements ISelect {
 
@@ -346,14 +347,8 @@ export class SelectSceneObject extends AnchorableSelection implements ISelect {
       return false;
     }
 
-    if (this.filters.length !== other.filters.length) {
+    if (!sameList(this.filters, other.filters, (a, b) => a.equals(b))) {
       return false;
-    }
-
-    for (let i = 0; i < this.filters.length; i++) {
-      if (!this.filters[i].equals(other.filters[i])) {
-        return false;
-      }
     }
 
     return true;

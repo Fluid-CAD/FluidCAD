@@ -2,6 +2,8 @@ import { SceneObject } from "../common/scene-object.js";
 import { type NumberParam } from "../core/param.js";
 import { CopyAxisSource, CopyBase } from "./copy-base.js";
 import { CopyLayout, CopySlotLayout } from "./copy-layout.js";
+import { sameList, sameObjects } from "../helpers/same-list.js";
+import { sameAxisSource } from "./axis-source.js";
 
 export type LinearCopyOptions = {
   count: NumberParam | number[];
@@ -46,27 +48,12 @@ export class CopyLinear extends CopyBase {
       return false;
     }
 
-    if (this.axes.length !== other.axes.length) {
+    if (!sameList(this.axes, other.axes, sameAxisSource)) {
       return false;
     }
 
-    for (let i = 0; i < this.axes.length; i++) {
-      if (!CopyLinear.axisSourceEquals(this.axes[i], other.axes[i])) {
-        return false;
-      }
-    }
-
-    const thisTargetObjects = this.targetObjects || [];
-    const otherTargetObjects = other.targetObjects || [];
-
-    if (thisTargetObjects.length !== otherTargetObjects.length) {
+    if (!sameObjects(this.targetObjects, other.targetObjects)) {
       return false;
-    }
-
-    for (let i = 0; i < thisTargetObjects.length; i++) {
-      if (!thisTargetObjects[i].compareTo(otherTargetObjects[i])) {
-        return false;
-      }
     }
 
     if (JSON.stringify(this.options) !== JSON.stringify(other.options)) {

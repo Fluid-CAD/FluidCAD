@@ -7,6 +7,7 @@ import { BuildError } from "../common/build-error.js";
 import { CssColor } from "../common/css-color.js";
 import { heldBodiesOf, liveOperandShapes } from "../helpers/live-solids.js";
 import { FaceOperand } from "../helpers/face-operand.js";
+import { sameObjects } from "../helpers/same-list.js";
 
 /** One face to paint, with the body it belongs to and the object holding that body now. */
 type PaintTarget = { holder: SceneObject; body: Shape; face: Face };
@@ -160,11 +161,7 @@ export class Color extends SceneObject {
       return false;
     }
 
-    if (this._selections.length !== other._selections.length) {
-      return false;
-    }
-
-    return this._selections.every((selection, i) => selection.compareTo(other._selections[i]));
+    return sameObjects(this._selections, other._selections);
   }
 
   getType(): string {

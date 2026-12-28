@@ -7,6 +7,7 @@ import { applyFilterStages } from "../filter-base.js";
 import { FilterBuilderBase } from "../filter-builder-base.js";
 import { resolveRefShapes } from "../plane-ref.js";
 import { BelongsToFaceFilterBase } from "./belongs-to-face.js";
+import { sameList } from "../../helpers/same-list.js";
 
 /**
  * Loop membership: is the edge on the outer wire of a qualifying face, or on
@@ -53,15 +54,7 @@ export class WireMembershipFilter extends WireMembershipFilterBase {
   }
 
   compareTo(other: WireMembershipFilter): boolean {
-    if (!this.sameRole(other) || this.faceFilterBuilders.length !== other.faceFilterBuilders.length) {
-      return false;
-    }
-    for (let i = 0; i < this.faceFilterBuilders.length; i++) {
-      if (!this.faceFilterBuilders[i].equals(other.faceFilterBuilders[i])) {
-        return false;
-      }
-    }
-    return true;
+    return this.sameRole(other) && sameList(this.faceFilterBuilders, other.faceFilterBuilders, (a, b) => a.equals(b));
   }
 
   transform(matrix: Matrix4): WireMembershipFilter {

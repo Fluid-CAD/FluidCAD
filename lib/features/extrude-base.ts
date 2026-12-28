@@ -31,6 +31,7 @@ import { fuseWithSceneObjects, type FuseRefusal } from "../helpers/scene-helpers
 import { mmTol } from "../units/tolerance.js";
 import { FaceMaker2 } from "../oc/face-maker2.js";
 import { UnfillableProfile } from "./unfillable-profile.js";
+import { sameList } from "../helpers/same-list.js";
 
 /** A 3D op's classified face buckets. Each is empty if the op doesn't produce that category. */
 export type ClassifiedFaces = {
@@ -245,73 +246,27 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
   }
 
   startFaces(...args: number[] | FaceFilterBuilder[]): LazySelectionSceneObject {
-    const suffix = this.buildSuffix('start-faces', args);
-    return new LazySelectionSceneObject(`${this.generateUniqueName(suffix)}`,
-      (parent) => {
-        const faces = parent.getState('start-faces') as Face[] || [];
-        const transform = parent.getTransform();
-        const originalFaces = transform
-          ? (this.bucketOrigin().getState('start-faces') as Face[] || [])
-          : null;
-        return this.resolveFaces(faces, args, transform, originalFaces, parent);
-      }, this, args);
+    return this.faceBucket('start-faces', args);
   }
 
   endFaces(...args: number[] | FaceFilterBuilder[]): LazySelectionSceneObject {
-    const suffix = this.buildSuffix('end-faces', args);
-    return new LazySelectionSceneObject(`${this.generateUniqueName(suffix)}`,
-      (parent) => {
-        const faces = parent.getState('end-faces') as Face[] || [];
-        const transform = parent.getTransform();
-        const originalFaces = transform
-          ? (this.bucketOrigin().getState('end-faces') as Face[] || [])
-          : null;
-        return this.resolveFaces(faces, args, transform, originalFaces, parent);
-      }, this, args);
+    return this.faceBucket('end-faces', args);
   }
 
   startEdges(...args: number[] | EdgeFilterBuilder[]): LazySelectionSceneObject {
-    const suffix = this.buildSuffix('start-edges', args);
-    return new LazySelectionSceneObject(`${this.generateUniqueName(suffix)}`,
-      (parent) => {
-        const edges = this.getClassifiedEdges(parent, 'start-edges', 'start-faces');
-        const transform = parent.getTransform();
-        const originalEdges = transform
-          ? this.getClassifiedEdges(this.bucketOrigin(), 'start-edges', 'start-faces')
-          : null;
-        return this.resolveEdges(edges, args, transform, originalEdges, parent);
-      }, this, args);
+    return this.edgeBucket('start-edges', 'start-faces', args, { carried: true });
   }
 
   endEdges(...args: number[] | EdgeFilterBuilder[]): LazySelectionSceneObject {
-    const suffix = this.buildSuffix('end-edges', args);
-    return new LazySelectionSceneObject(`${this.generateUniqueName(suffix)}`,
-      (parent) => {
-        const edges = this.getClassifiedEdges(parent, 'end-edges', 'end-faces');
-        const transform = parent.getTransform();
-        const originalEdges = transform
-          ? this.getClassifiedEdges(this.bucketOrigin(), 'end-edges', 'end-faces')
-          : null;
-        return this.resolveEdges(edges, args, transform, originalEdges, parent);
-      }, this, args);
+    return this.edgeBucket('end-edges', 'end-faces', args, { carried: true });
   }
 
   sideFaces(...args: number[] | FaceFilterBuilder[]): LazySelectionSceneObject {
-    const suffix = this.buildSuffix('side-faces', args);
-    return new LazySelectionSceneObject(`${this.generateUniqueName(suffix)}`,
-      (parent) => {
-        const faces = parent.getState('side-faces') as Face[] || [];
-        const transform = parent.getTransform();
-        const originalFaces = transform
-          ? (this.bucketOrigin().getState('side-faces') as Face[] || [])
-          : null;
-        return this.resolveFaces(faces, args, transform, originalFaces, parent);
-      }, this, args);
+    return this.faceBucket('side-faces', args);
   }
 
   sideEdges(...args: number[] | EdgeFilterBuilder[]): LazySelectionSceneObject {
-    const suffix = this.buildSuffix('side-edges', args);
-    return new LazySelectionSceneObject(`${this.generateUniqueName(suffix)}`,
+    return new LazySelectionSceneObject(this.generateUniqueName(BucketSelection.suffix('side-edges', args)),
       (parent) => {
         const classified = parent.getState('side-edges') as Edge[] | undefined;
         if (classified !== undefined) {
@@ -356,47 +311,19 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
   }
 
   internalFaces(...args: number[] | FaceFilterBuilder[]): LazySelectionSceneObject {
-    const suffix = this.buildSuffix('internal-faces', args);
-    return new LazySelectionSceneObject(`${this.generateUniqueName(suffix)}`,
-      (parent) => {
-        const faces = parent.getState('internal-faces') as Face[] || [];
-        const transform = parent.getTransform();
-        const originalFaces = transform
-          ? (this.bucketOrigin().getState('internal-faces') as Face[] || [])
-          : null;
-        return this.resolveFaces(faces, args, transform, originalFaces, parent);
-      }, this, args);
+    return this.faceBucket('internal-faces', args);
   }
 
   internalEdges(...args: number[] | EdgeFilterBuilder[]): LazySelectionSceneObject {
-    const suffix = this.buildSuffix('internal-edges', args);
-    return new LazySelectionSceneObject(`${this.generateUniqueName(suffix)}`,
-      (parent) => {
-        const edges = this.getClassifiedEdges(parent, 'internal-edges', 'internal-faces');
-        return this.resolveEdges(edges, args, null, null, parent);
-      }, this, args);
+    return this.edgeBucket('internal-edges', 'internal-faces', args, { carried: false });
   }
 
   capFaces(...args: number[] | FaceFilterBuilder[]): LazySelectionSceneObject {
-    const suffix = this.buildSuffix('cap-faces', args);
-    return new LazySelectionSceneObject(`${this.generateUniqueName(suffix)}`,
-      (parent) => {
-        const faces = parent.getState('cap-faces') as Face[] || [];
-        const transform = parent.getTransform();
-        const originalFaces = transform
-          ? (this.bucketOrigin().getState('cap-faces') as Face[] || [])
-          : null;
-        return this.resolveFaces(faces, args, transform, originalFaces, parent);
-      }, this, args);
+    return this.faceBucket('cap-faces', args);
   }
 
   capEdges(...args: number[] | EdgeFilterBuilder[]): LazySelectionSceneObject {
-    const suffix = this.buildSuffix('cap-edges', args);
-    return new LazySelectionSceneObject(`${this.generateUniqueName(suffix)}`,
-      (parent) => {
-        const edges = this.getClassifiedEdges(parent, 'cap-edges', 'cap-faces');
-        return this.resolveEdges(edges, args, null, null, parent);
-      }, this, args);
+    return this.edgeBucket('cap-edges', 'cap-faces', args, { carried: false });
   }
 
   /**
@@ -494,12 +421,42 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
     ClassifiedBuckets.classifyEdges(this, remapped);
   }
 
-  private buildSuffix(prefix: string, args: any[]): string {
-    if (args.length === 0) {
-      return prefix;
-    }
-    const key = args.map(a => typeof a === 'number' ? a : 'f').join('-');
-    return `${prefix}-${key}`;
+  /**
+   * The selection over the face bucket at state `key`. On a moved copy an
+   * index names the root original's member carried by the move.
+   */
+  private faceBucket(key: string, args: number[] | FaceFilterBuilder[]): LazySelectionSceneObject {
+    return new LazySelectionSceneObject(this.generateUniqueName(BucketSelection.suffix(key, args)),
+      (parent) => {
+        const faces = parent.getState(key) as Face[] || [];
+        const transform = parent.getTransform();
+        const originalFaces = transform
+          ? (this.bucketOrigin().getState(key) as Face[] || [])
+          : null;
+        return this.resolveFaces(faces, args, transform, originalFaces, parent);
+      }, this, args);
+  }
+
+  /**
+   * The selection over the edge bucket at state `key`, derived from the
+   * faces at `faceKey` where it was never classified. `carried`: on a moved
+   * copy an index names the root original's member carried by the move.
+   */
+  private edgeBucket(
+    key: string,
+    faceKey: string,
+    args: number[] | EdgeFilterBuilder[],
+    { carried }: { carried: boolean },
+  ): LazySelectionSceneObject {
+    return new LazySelectionSceneObject(this.generateUniqueName(BucketSelection.suffix(key, args)),
+      (parent) => {
+        const edges = this.getClassifiedEdges(parent, key, faceKey);
+        const transform = carried ? parent.getTransform() : null;
+        const originalEdges = transform
+          ? this.getClassifiedEdges(this.bucketOrigin(), key, faceKey)
+          : null;
+        return this.resolveEdges(edges, args, transform, originalEdges, parent);
+      }, this, args);
   }
 
   private resolveFaces<T extends Shape>(shapes: Face[], args: number[] | FaceFilterBuilder[],
@@ -890,14 +847,8 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
       return false;
     }
 
-    if (this._regionNames.length !== other._regionNames.length) {
+    if (!sameList(this._regionNames, other._regionNames, (a, b) => a === b)) {
       return false;
-    }
-
-    for (let i = 0; i < this._regionNames.length; i++) {
-      if (this._regionNames[i] !== other._regionNames[i]) {
-        return false;
-      }
     }
 
     const thisThin = this._thin;
@@ -905,15 +856,8 @@ export abstract class ExtrudeBase extends SceneObject implements IExtrude {
     if ((thisThin === undefined) !== (otherThin === undefined)) {
       return false;
     }
-    if (thisThin && otherThin) {
-      if (thisThin.length !== otherThin.length) {
-        return false;
-      }
-      for (let i = 0; i < thisThin.length; i++) {
-        if (thisThin[i] !== otherThin[i]) {
-          return false;
-        }
-      }
+    if (thisThin && otherThin && !sameList<number>(thisThin, otherThin, (a, b) => a === b)) {
+      return false;
     }
 
     let thisDraft = this._draft || [0, 0];

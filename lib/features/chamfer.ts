@@ -7,6 +7,7 @@ import { refuseSurfaceParts, requireShapes } from "../common/operand-check.js";
 import { recordModifierHistory, trackReplaced } from "../helpers/scene-helpers.js";
 import { ShapeHistory } from "../common/shape-history-tracker.js";
 import { info } from "../common/log.js";
+import { sameObjects } from "../helpers/same-list.js";
 
 export class Chamfer extends SceneObject {
   private _selections: SceneObject[] = [];
@@ -235,14 +236,8 @@ export class Chamfer extends SceneObject {
       return false;
     }
 
-    if (this.selections.length !== other.selections.length) {
+    if (!sameObjects(this.selections, other.selections)) {
       return false;
-    }
-
-    for (let i = 0; i < this.selections.length; i++) {
-      if (!this.selections[i].compareTo(other.selections[i])) {
-        return false;
-      }
     }
 
     return true;

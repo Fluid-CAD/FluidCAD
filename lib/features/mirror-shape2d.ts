@@ -29,6 +29,7 @@ import {
 } from "./2d/solved/derived-entities.js";
 import { X_AXIS_ENTITY, Y_AXIS_ENTITY } from "../sketch-solver/index.js";
 import type { EntityKind, PointRole, SolverRef } from "../sketch-solver/index.js";
+import { sameObjects } from "../helpers/same-list.js";
 
 /** The mirror line as the solver sees it: a line entity (a sketched line,
  * a datum axis) or a constant line [sx, sy, ex, ey] in sketch coordinates
@@ -470,17 +471,8 @@ export class MirrorShape2D extends GeometrySceneObject implements DerivedEntityP
       return false;
     }
 
-    const thisTargetObjects = this.targetObjects || [];
-    const otherTargetObjects = other.targetObjects || [];
-
-    if (thisTargetObjects.length !== otherTargetObjects.length) {
+    if (!sameObjects(this.targetObjects, other.targetObjects)) {
       return false;
-    }
-
-    for (let i = 0; i < thisTargetObjects.length; i++) {
-      if (!thisTargetObjects[i].compareTo(otherTargetObjects[i])) {
-        return false;
-      }
     }
 
     return true;

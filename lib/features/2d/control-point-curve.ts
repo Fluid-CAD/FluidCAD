@@ -17,6 +17,7 @@ import { SolvedPointRef } from "./solved/refs.js";
 import type { SolvedPointRole } from "./solved/solved-base.js";
 import { sourceEntitiesPayload, type SourceEntitiesRecord } from "./solved/source-entities.js";
 import type { Sketch } from "./sketch.js";
+import { sameObjects } from "../../helpers/same-list.js";
 
 /** The solver point a curve's control point rides — see
  * {@link ControlPointCurve.controlSources}. */
@@ -210,14 +211,8 @@ export abstract class ControlPointCurve extends GeometrySceneObject {
       return false;
     }
 
-    if (this.controlPoints.length !== other.controlPoints.length) {
+    if (!sameObjects(this.controlPoints, other.controlPoints)) {
       return false;
-    }
-
-    for (let i = 0; i < this.controlPoints.length; i++) {
-      if (!this.controlPoints[i].compareTo(other.controlPoints[i])) {
-        return false;
-      }
     }
 
     return this.anchors.sameAs(other.anchors);

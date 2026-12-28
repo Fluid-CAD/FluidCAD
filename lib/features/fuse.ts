@@ -6,6 +6,7 @@ import { BOOLEAN_SURFACE_HINT, requireShapes, requireSolidOperand } from "../com
 import { liveOperandShapes } from "../helpers/live-solids.js";
 import { fusedInto, recordModifierHistory } from "../helpers/scene-helpers.js";
 import { ShapeHistoryTracker } from "../common/shape-history-tracker.js";
+import { sameObjects } from "../helpers/same-list.js";
 
 export class Fuse extends SceneObject {
   private _sceneObjects: SceneObject[] = [];
@@ -108,14 +109,8 @@ export class Fuse extends SceneObject {
       return false;
     }
 
-    if (this.sceneObjects.length !== other.sceneObjects.length) {
+    if (!sameObjects(this.sceneObjects, other.sceneObjects)) {
       return false;
-    }
-
-    for (let i = 0; i < this.sceneObjects.length; i++) {
-      if (!this.sceneObjects[i].compareTo(other.sceneObjects[i])) {
-        return false;
-      }
     }
 
     return true;

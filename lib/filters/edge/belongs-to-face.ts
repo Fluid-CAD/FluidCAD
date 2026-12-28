@@ -4,6 +4,7 @@ import type { BodyShape } from "../../common/body-shape.js";
 import { FilterBase, applyFilterStages } from "../filter-base.js";
 import { FilterBuilderBase } from "../filter-builder-base.js";
 import { ScopeAwareFilter } from "../scope-injection.js";
+import { sameList } from "../../helpers/same-list.js";
 
 /**
  * Shared scope lookup for the edge predicates that reason about the faces an
@@ -86,13 +87,8 @@ export class BelongsToFaceFilter extends BelongsToFaceFilterBase {
   }
 
   compareTo(other: BelongsToFaceFilter): boolean {
-    if (this.faceFilterBuilders.length !== other.faceFilterBuilders.length) {
+    if (!sameList(this.faceFilterBuilders, other.faceFilterBuilders, (a, b) => a.equals(b))) {
       return false;
-    }
-    for (let i = 0; i < this.faceFilterBuilders.length; i++) {
-      if (!this.faceFilterBuilders[i].equals(other.faceFilterBuilders[i])) {
-        return false;
-      }
     }
     return true;
   }
@@ -113,13 +109,8 @@ export class NotBelongsToFaceFilter extends BelongsToFaceFilterBase {
   }
 
   compareTo(other: NotBelongsToFaceFilter): boolean {
-    if (this.faceFilterBuilders.length !== other.faceFilterBuilders.length) {
+    if (!sameList(this.faceFilterBuilders, other.faceFilterBuilders, (a, b) => a.equals(b))) {
       return false;
-    }
-    for (let i = 0; i < this.faceFilterBuilders.length; i++) {
-      if (!this.faceFilterBuilders[i].equals(other.faceFilterBuilders[i])) {
-        return false;
-      }
     }
     return true;
   }

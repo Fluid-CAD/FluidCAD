@@ -8,6 +8,7 @@ import { Part } from "./part.js";
 import { RepeatBase } from "./repeat-base.js";
 import { RepeatCircular } from "./repeat-circular.js";
 import { RepeatLinear } from "./repeat-linear.js";
+import { sameObjects } from "../helpers/same-list.js";
 
 /**
  * `copy(pattern, ...connectors)` — connector copies that follow a linear or
@@ -70,14 +71,8 @@ export class CopyPattern extends CopyBase {
       return false;
     }
 
-    if (this.targetObjects.length !== other.targetObjects.length) {
+    if (!sameObjects(this.targetObjects, other.targetObjects)) {
       return false;
-    }
-
-    for (let i = 0; i < this.targetObjects.length; i++) {
-      if (!this.targetObjects[i].compareTo(other.targetObjects[i])) {
-        return false;
-      }
     }
 
     return true;

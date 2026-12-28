@@ -2,6 +2,7 @@ import { Matrix4 } from "../math/matrix4.js";
 import { Shape } from "../common/shapes.js";
 import { SceneObject } from "../common/scene-object.js";
 import { FilterBase } from "./filter-base.js";
+import { sameList } from "../helpers/same-list.js";
 
 export type IndexSelector =
   | { type: 'first' }
@@ -222,20 +223,6 @@ export class FilterBuilderBase<TShape extends Shape = Shape> {
       return false;
     }
 
-    if (this.filters.length !== other.filters.length) {
-      return false;
-    }
-
-    for (let i = 0; i < this.filters.length; i++) {
-      if (this.filters[i].constructor !== other.filters[i].constructor) {
-        return false;
-      }
-
-      if (!this.filters[i].compareTo(other.filters[i])) {
-        return false;
-      }
-    }
-
-    return true;
+    return sameList(this.filters, other.filters, (a, b) => a.constructor === b.constructor && a.compareTo(b));
   }
 }

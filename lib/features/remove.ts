@@ -1,4 +1,5 @@
 import { SceneObject } from "../common/scene-object.js";
+import { sameObjects } from "../helpers/same-list.js";
 
 export class Remove extends SceneObject {
 
@@ -17,14 +18,8 @@ export class Remove extends SceneObject {
       return false;
     }
 
-    if (this.objects.length !== other.objects.length) {
+    if (!sameObjects(this.objects, other.objects)) {
       return false;
-    }
-
-    for (let i = 0; i < this.objects.length; i++) {
-      if (!this.objects[i].compareTo(other.objects[i])) {
-        return false;
-      }
     }
 
     return true;

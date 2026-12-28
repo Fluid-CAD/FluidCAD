@@ -1,21 +1,16 @@
 import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js";
 import type { Shape } from "../common/shape.js";
-import { Axis } from "../math/axis.js";
 import { ShapeOps } from "../oc/shape-ops.js";
-import { AxisObjectBase } from "./axis-renderable-base.js";
+import type { AxisSource } from "./axis-source.js";
 import { Connector } from "./connector.js";
-import { ConnectorAxis } from "./connector-axis.js";
 import { ConnectorCopy, ConnectorCopyRules, ConnectorCopyScope, ConnectorFamily } from "./connector-copy.js";
 import { Part } from "./part.js";
 import type { CopySlot, CopySlotLayout } from "./copy-layout.js";
 import { type HeldShape, liveOperandShapes } from "../helpers/live-solids.js";
 import { SheetMetalPart } from "./sheet-metal/sheet-metal-part.js";
 
-/**
- * An axis a copy can follow: a concrete Axis, a scene-resident axis object,
- * or a connector's Z axis ({@link ConnectorAxis}).
- */
-export type CopyAxisSource = Axis | AxisObjectBase | ConnectorAxis;
+/** An axis a copy can follow: any {@link AxisSource}, a connector's Z axis included. */
+export type CopyAxisSource = AxisSource;
 
 /**
  * Shared base for the 3D copy features. A copy takes the shapes its targets
@@ -29,11 +24,10 @@ export type CopyAxisSource = Axis | AxisObjectBase | ConnectorAxis;
  * one {@link ConnectorCopy} per placed slot, made when the statement runs and
  * folded away under it like a repeat's clones.
  *
- * Also holds axis-source equality for `compareTo`, which runs during
- * cache-compare — before any render — when an `AxisObjectBase` source may not
- * yet have its resolved `Axis` state. The slot moves read the axis lazily, at
- * build time, safe because an axis object is always added to the scene (and
- * thus built) before the copy that consumes it.
+ * The slot moves read their axis lazily, at build time — safe because an
+ * axis object is always added to the scene (and thus built) before the copy
+ * that consumes it. `compareTo` runs earlier, during cache-compare, and
+ * compares the axis sources structurally ({@link sameAxisSource}).
  */
 export abstract class CopyBase extends SceneObject {
 
@@ -197,21 +191,6 @@ export abstract class CopyBase extends SceneObject {
       clones.set(shape, made);
     }
     return clones;
-  }
-
-  protected static axisSourceEquals(a: CopyAxisSource, b: CopyAxisSource): boolean {
-    if (a instanceof ConnectorAxis || b instanceof ConnectorAxis) {
-      return a instanceof ConnectorAxis && a.compareTo(b);
-    }
-    const aObj = a instanceof AxisObjectBase;
-    const bObj = b instanceof AxisObjectBase;
-    if (aObj !== bObj) {
-      return false;
-    }
-    if (aObj) {
-      return a.compareTo(b as AxisObjectBase);
-    }
-    return (a as Axis).equals(b as Axis);
   }
 
   getDisplayType(): string {

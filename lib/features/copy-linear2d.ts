@@ -7,6 +7,8 @@ import { AxisObjectBase } from "./axis-renderable-base.js";
 import { AxisObject } from "./axis.js";
 import { AxisFromSketch } from "./axis-from-sketch.js";
 import { type NumberParam, resolveParam } from "../core/param.js";
+import { sameList, sameObjects } from "../helpers/same-list.js";
+import { sameAxisSource } from "./axis-source.js";
 
 export type CopyLinear2DAxis = Axis | AxisObjectBase;
 
@@ -157,39 +159,12 @@ export class CopyLinear2D extends Copy2DBase {
       return false;
     }
 
-    if (this.axes.length !== other.axes.length) {
+    if (!sameList(this.axes, other.axes, sameAxisSource)) {
       return false;
     }
 
-    for (let i = 0; i < this.axes.length; i++) {
-      const a = this.axes[i];
-      const b = other.axes[i];
-      const aIsObj = a instanceof AxisObjectBase;
-      const bIsObj = b instanceof AxisObjectBase;
-      if (aIsObj !== bIsObj) {
-        return false;
-      }
-      if (aIsObj) {
-        if (!a.compareTo(b as AxisObjectBase)) {
-          return false;
-        }
-      }
-      else if (!(a as Axis).equals(b as Axis)) {
-        return false;
-      }
-    }
-
-    const thisTargetObjects = this.targetObjects || [];
-    const otherTargetObjects = other.targetObjects || [];
-
-    if (thisTargetObjects.length !== otherTargetObjects.length) {
+    if (!sameObjects(this.targetObjects, other.targetObjects)) {
       return false;
-    }
-
-    for (let i = 0; i < thisTargetObjects.length; i++) {
-      if (!thisTargetObjects[i].compareTo(otherTargetObjects[i])) {
-        return false;
-      }
     }
 
     if (JSON.stringify(this.options) !== JSON.stringify(other.options)) {

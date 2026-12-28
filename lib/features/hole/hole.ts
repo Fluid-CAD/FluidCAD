@@ -5,16 +5,14 @@ import { Face } from "../../common/face.js";
 import { Edge } from "../../common/edge.js";
 import { Plane } from "../../math/plane.js";
 import { Vector3d } from "../../math/vector3d.js";
-import { Matrix4 } from "../../math/matrix4.js";
 import { FaceFilterBuilder } from "../../filters/face/face-filter.js";
 import { EdgeFilterBuilder } from "../../filters/edge/edge-filter.js";
-import { ShapeFilter } from "../../filters/filter.js";
-import { applyBucketFilters } from "../../filters/bucket-scope.js";
 import { IHole, ISceneObject, ISelection } from "../../core/interfaces.js";
+import { BucketSelection, type EdgeBucketArgs, type FaceBucketArgs } from "../bucket-selection.js";
+import { sameList } from "../../helpers/same-list.js";
 import { cutWithSceneObjects } from "../../helpers/scene-helpers.js";
 import { throughAllLength } from "../../helpers/through-all.js";
 import { heldSolidsOf, liveSolidsFrom, type HeldSolid } from "../../helpers/live-solids.js";
-import { LazySelectionSceneObject } from "../lazy-scene-object.js";
 import { LazyVertex } from "../lazy-vertex.js";
 import { AnchoredLazyVertex } from "../anchored-vertex.js";
 import { SolvedPoint } from "../2d/solved/point.js";
@@ -380,87 +378,18 @@ export class Hole extends SceneObject implements IHole {
     return buckets;
   }
 
-  private buildSuffix(prefix: string, args: unknown[]): string {
-    if (args.length === 0) {
-      return prefix;
-    }
-    const key = args.map(a => typeof a === 'number' ? a : 'f').join('-');
-    return `${prefix}-${key}`;
-  }
-
-  private faceSelection(prefix: string, key: string, args: (number | FaceFilterBuilder)[]): ISelection {
-    return new LazySelectionSceneObject(this.generateUniqueName(this.buildSuffix(prefix, args)),
-      (parent) => {
-        const faces = parent.getState(key) as Face[] || [];
-        const transform = parent.getTransform();
-        const originalFaces = transform
-          ? (this.bucketOrigin().getState(key) as Face[] || [])
-          : null;
-        return this.resolveFaces(faces, args, transform, originalFaces, parent);
-      }, this, args);
-  }
-
-  private edgeSelection(prefix: string, key: string, args: (number | EdgeFilterBuilder)[]): ISelection {
-    return new LazySelectionSceneObject(this.generateUniqueName(this.buildSuffix(prefix, args)),
-      (parent) => {
-        const edges = parent.getState(key) as Edge[] || [];
-        const transform = parent.getTransform();
-        const originalEdges = transform
-          ? (this.bucketOrigin().getState(key) as Edge[] || [])
-          : null;
-        return this.resolveEdges(edges, args, transform, originalEdges, parent);
-      }, this, args);
-  }
-
   /**
-   * Indices pick from the bucket (a mirrored copy's index follows the
-   * mirrored member); filters run over the bucket with the hole's as-built
-   * solids in scope, so `edge().convex()` reads adjacency there.
+   * The selection over the bucket at state `key`, named after the accessor
+   * (`prefix`): indices pick from the bucket (a mirrored copy's index follows
+   * the mirrored member); filters run over the bucket with the hole's
+   * as-built solids in scope, so `edge().convex()` reads adjacency there.
    */
-  private resolveEdges(shapes: Edge[], args: (number | EdgeFilterBuilder)[],
-                       transform: Matrix4 = null, originalShapes: Edge[] = null,
-                       owner: SceneObject = this): Edge[] {
-    if (args.length === 0) {
-      return shapes;
-    }
-
-    if (args.every(a => typeof a === 'number')) {
-      const indices = args as number[];
-      let filters = indices.map(i => new EdgeFilterBuilder().atIndex(i, shapes, originalShapes));
-      if (transform) {
-        filters = filters.map(f => f.transform(transform) as EdgeFilterBuilder);
-      }
-      return new ShapeFilter(shapes, ...filters).apply() as Edge[];
-    }
-
-    let filters = args.filter(a => a instanceof EdgeFilterBuilder) as EdgeFilterBuilder[];
-    if (transform) {
-      filters = filters.map(f => f.transform(transform) as EdgeFilterBuilder);
-    }
-    return applyBucketFilters(shapes, filters, owner) as Edge[];
+  private faceSelection(prefix: string, key: string, args: FaceBucketArgs): ISelection {
+    return BucketSelection.faces(this, this.generateUniqueName(BucketSelection.suffix(prefix, args)), key, args);
   }
 
-  private resolveFaces(shapes: Face[], args: (number | FaceFilterBuilder)[],
-                       transform: Matrix4 = null, originalShapes: Face[] = null,
-                       owner: SceneObject = this): Face[] {
-    if (args.length === 0) {
-      return shapes;
-    }
-
-    if (args.every(a => typeof a === 'number')) {
-      const indices = args as number[];
-      let filters = indices.map(i => new FaceFilterBuilder().atIndex(i, shapes, originalShapes));
-      if (transform) {
-        filters = filters.map(f => f.transform(transform) as FaceFilterBuilder);
-      }
-      return new ShapeFilter(shapes, ...filters).apply() as Face[];
-    }
-
-    let filters = args.filter(a => a instanceof FaceFilterBuilder) as FaceFilterBuilder[];
-    if (transform) {
-      filters = filters.map(f => f.transform(transform) as FaceFilterBuilder);
-    }
-    return applyBucketFilters(shapes, filters, owner) as Face[];
+  private edgeSelection(prefix: string, key: string, args: EdgeBucketArgs): ISelection {
+    return BucketSelection.edges(this, this.generateUniqueName(BucketSelection.suffix(prefix, args)), key, args);
   }
 
   /** Its walls through `faces()`; its edges through the cut's accessors. */
@@ -532,10 +461,7 @@ export class Hole extends SceneObject implements IHole {
     if (JSON.stringify(this._fasten) !== JSON.stringify(other._fasten)) {
       return false;
     }
-    if (this.placements.length !== other.placements.length) {
-      return false;
-    }
-    return this.placements.every((placement, i) => placement.compareTo(other.placements[i] as any));
+    return sameList(this.placements, other.placements, (a, b) => a.compareTo(b as any));
   }
 
   getType(): string {

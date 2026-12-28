@@ -21,6 +21,7 @@ import { PlaneObjectBase } from "./plane-renderable-base.js";
 import { CutterFromSketchEdge } from "./cutter-from-sketch-edge.js";
 import { SplitCutSource, type ResolvedCut, type SplitCut, type SplitCutKind } from "./split-cutter.js";
 import { SplitStock, type SplitMode, type StockBody } from "./split-stock.js";
+import { sameObjects } from "../helpers/same-list.js";
 
 export type { SplitCut, SplitCutKind } from "./split-cutter.js";
 export type { SplitMode } from "./split-stock.js";
@@ -608,15 +609,8 @@ export class Split extends SceneObject implements ISplit {
     if (this.movesCut !== other.movesCut || !(this.cut as SceneObject).compareTo(other.cut)) {
       return false;
     }
-    const thisTargets = this.targetObjects || [];
-    const otherTargets = other.targetObjects || [];
-    if (thisTargets.length !== otherTargets.length) {
+    if (!sameObjects(this.targetObjects, other.targetObjects)) {
       return false;
-    }
-    for (let i = 0; i < thisTargets.length; i++) {
-      if (!thisTargets[i].compareTo(otherTargets[i])) {
-        return false;
-      }
     }
     return this.getKeep() === other.getKeep();
   }

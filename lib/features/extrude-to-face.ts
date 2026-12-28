@@ -10,6 +10,7 @@ import { Extrudable } from "../helpers/types.js";
 import { ThinFaceMaker } from "../oc/thin-face-maker.js";
 import { FaceFilterBuilder } from "../filters/face/face-filter.js";
 import { ShapeFilter } from "../filters/filter.js";
+import { sameList } from "../helpers/same-list.js";
 
 export class ExtrudeToFace extends ExtrudeBase {
   constructor(
@@ -297,14 +298,8 @@ export class ExtrudeToFace extends ExtrudeBase {
       }
     }
 
-    if (this.faceFilters.length !== other.faceFilters.length) {
+    if (!sameList(this.faceFilters, other.faceFilters, (a, b) => a.equals(b))) {
       return false;
-    }
-
-    for (let i = 0; i < this.faceFilters.length; i++) {
-      if (!this.faceFilters[i].equals(other.faceFilters[i])) {
-        return false;
-      }
     }
 
     return true;

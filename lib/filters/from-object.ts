@@ -6,6 +6,7 @@ import { SceneObject } from "../common/scene-object.js";
 import { TopologyIndex } from "../oc/topology-index.js";
 import { FilterBase } from "./filter-base.js";
 import type { FilterBuilderBase } from "./filter-builder-base.js";
+import { sameObjects } from "../helpers/same-list.js";
 
 export class FromSceneObjectFilter<TShape extends Shape> extends FilterBase<TShape> {
   private membershipSet: TopTools_MapOfShape | null = null;
@@ -46,13 +47,8 @@ export class FromSceneObjectFilter<TShape extends Shape> extends FilterBase<TSha
     if (this.shapeType !== other.shapeType) {
       return false;
     }
-    if (this.sceneObjects.length !== other.sceneObjects.length) {
+    if (!sameObjects(this.sceneObjects, other.sceneObjects)) {
       return false;
-    }
-    for (let i = 0; i < this.sceneObjects.length; i++) {
-      if (!this.sceneObjects[i].compareTo(other.sceneObjects[i])) {
-        return false;
-      }
     }
     return true;
   }

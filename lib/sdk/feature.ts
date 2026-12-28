@@ -19,6 +19,7 @@ import { ShapeHistory, ShapeHistoryTracker } from "../common/shape-history-track
 import { disposeBuildTemporaries } from "../features/build-temporaries.js";
 import { ClassifiedBucketRemapper, ClassifiedBuckets, ToolImageCarrier, type NamedBucket } from "../features/classified-buckets.js";
 import { LazySelectionSceneObject } from "../features/lazy-scene-object.js";
+import { BucketSelection } from "../features/bucket-selection.js";
 import { FaceFilterBuilder } from "../filters/face/face-filter.js";
 import { EdgeFilterBuilder } from "../filters/edge/edge-filter.js";
 import { ShapeFilter } from "../filters/filter.js";
@@ -1222,7 +1223,7 @@ export abstract class Feature<V extends FeatureValues = FeatureValues, N extends
   }
 
   private faceSelection(key: string, args: FaceArgs): ISelection {
-    return new LazySelectionSceneObject(this.generateUniqueName(Feature.suffix(key, args)),
+    return new LazySelectionSceneObject(this.generateUniqueName(BucketSelection.suffix(key, args)),
       (parent) => {
         const faces = parent.getState(key) as Face[] || [];
         const transform = parent.getTransform();
@@ -1232,20 +1233,13 @@ export abstract class Feature<V extends FeatureValues = FeatureValues, N extends
   }
 
   private edgeSelection(key: string, args: EdgeArgs): ISelection {
-    return new LazySelectionSceneObject(this.generateUniqueName(Feature.suffix(key, args)),
+    return new LazySelectionSceneObject(this.generateUniqueName(BucketSelection.suffix(key, args)),
       (parent) => {
         const edges = parent.getState(key) as Edge[] || [];
         const transform = parent.getTransform();
         const originalEdges = transform ? (this.bucketOrigin().getState(key) as Edge[] || []) : null;
         return this.resolveEdges(edges, args, transform, originalEdges, parent);
       }, this, args);
-  }
-
-  private static suffix(key: string, args: unknown[]): string {
-    if (args.length === 0) {
-      return key;
-    }
-    return `${key}-${args.map(a => typeof a === 'number' ? a : 'f').join('-')}`;
   }
 
   /**

@@ -1,6 +1,8 @@
 import { BuildSceneObjectContext, SceneObject } from "../common/scene-object.js";
 import { AxisObjectBase } from "./axis-renderable-base.js";
 import { RepeatBase, RepeatAxisSource } from "./repeat-base.js";
+import { sameList, sameObjects } from "../helpers/same-list.js";
+import { sameAxisSource } from "./axis-source.js";
 
 export { RepeatAxisSource } from "./repeat-base.js";
 
@@ -52,27 +54,12 @@ export class RepeatLinear extends RepeatBase {
       return false;
     }
 
-    if (this.axes.length !== other.axes.length) {
+    if (!sameList(this.axes, other.axes, sameAxisSource)) {
       return false;
     }
 
-    for (let i = 0; i < this.axes.length; i++) {
-      if (!RepeatLinear.axisSourceEquals(this.axes[i], other.axes[i])) {
-        return false;
-      }
-    }
-
-    const thisTargetObjects = this.targetObjects || [];
-    const otherTargetObjects = other.targetObjects || [];
-
-    if (thisTargetObjects.length !== otherTargetObjects.length) {
+    if (!sameObjects(this.targetObjects, other.targetObjects)) {
       return false;
-    }
-
-    for (let i = 0; i < thisTargetObjects.length; i++) {
-      if (!thisTargetObjects[i].compareTo(otherTargetObjects[i])) {
-        return false;
-      }
     }
 
     if (JSON.stringify(this.options) !== JSON.stringify(other.options)) {

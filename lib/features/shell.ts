@@ -4,13 +4,10 @@ import { SelectSceneObject } from "./select.js";
 import { Face, Shape, Solid, Edge } from "../common/shapes.js";
 import { LazySelectionSceneObject } from "./lazy-scene-object.js";
 import { ShellInterior } from "./shell-interior.js";
-import { FaceFilterBuilder } from "../filters/face/face-filter.js";
-import { EdgeFilterBuilder } from "../filters/edge/edge-filter.js";
-import { ShapeFilter } from "../filters/filter.js";
-import { applyBucketFilters } from "../filters/bucket-scope.js";
-import { Matrix4 } from "../math/matrix4.js";
+import { BucketSelection, type EdgeBucketArgs, type FaceBucketArgs } from "./bucket-selection.js";
 import { IShell, ShellJoinType } from "../core/interfaces.js";
 import { refuseSurfaceParts, requireShapes } from "../common/operand-check.js";
+import { sameObjects } from "../helpers/same-list.js";
 
 export class Shell extends SceneObject implements IShell {
 
@@ -152,84 +149,14 @@ export class Shell extends SceneObject implements IShell {
     this.setState('internal-edges', internalEdges);
   }
 
-  internalFaces(...args: (number | FaceFilterBuilder)[]): LazySelectionSceneObject {
-    const suffix = this.buildSuffix('internal-faces', args);
-    return new LazySelectionSceneObject(`${this.generateUniqueName(suffix)}`,
-      (parent) => {
-        const faces = parent.getState('internal-faces') as Face[] || [];
-        const transform = parent.getTransform();
-        const originalFaces = transform
-          ? (this.bucketOrigin().getState('internal-faces') as Face[] || [])
-          : null;
-        return this.resolveFaces(faces, args, transform, originalFaces, parent);
-      }, this, args);
+  internalFaces(...args: FaceBucketArgs): LazySelectionSceneObject {
+    const name = this.generateUniqueName(BucketSelection.suffix('internal-faces', args));
+    return BucketSelection.faces(this, name, 'internal-faces', args);
   }
 
-  internalEdges(...args: (number | EdgeFilterBuilder)[]): LazySelectionSceneObject {
-    const suffix = this.buildSuffix('internal-edges', args);
-    return new LazySelectionSceneObject(`${this.generateUniqueName(suffix)}`,
-      (parent) => {
-        const edges = parent.getState('internal-edges') as Edge[] || [];
-        const transform = parent.getTransform();
-        const originalEdges = transform
-          ? (this.bucketOrigin().getState('internal-edges') as Edge[] || [])
-          : null;
-        return this.resolveEdges(edges, args, transform, originalEdges, parent);
-      }, this, args);
-  }
-
-  private buildSuffix(prefix: string, args: any[]): string {
-    if (args.length === 0) {
-      return prefix;
-    }
-    const key = args.map(a => typeof a === 'number' ? a : 'f').join('-');
-    return `${prefix}-${key}`;
-  }
-
-  private resolveEdges(shapes: Edge[], args: (number | EdgeFilterBuilder)[],
-                       transform: Matrix4 = null, originalShapes: Edge[] = null,
-                       owner: SceneObject = this): Edge[] {
-    if (args.length === 0) {
-      return shapes;
-    }
-
-    if (args.every(a => typeof a === 'number')) {
-      const indices = args as number[];
-      let filters = indices.map(i => new EdgeFilterBuilder().atIndex(i, shapes, originalShapes));
-      if (transform) {
-        filters = filters.map(f => f.transform(transform) as EdgeFilterBuilder);
-      }
-      return new ShapeFilter(shapes, ...filters).apply() as Edge[];
-    }
-
-    let filters = args.filter(a => a instanceof EdgeFilterBuilder) as EdgeFilterBuilder[];
-    if (transform) {
-      filters = filters.map(f => f.transform(transform) as EdgeFilterBuilder);
-    }
-    return applyBucketFilters(shapes, filters, owner) as Edge[];
-  }
-
-  private resolveFaces(shapes: Face[], args: (number | FaceFilterBuilder)[],
-                       transform: Matrix4 = null, originalShapes: Face[] = null,
-                       owner: SceneObject = this): Face[] {
-    if (args.length === 0) {
-      return shapes;
-    }
-
-    if (args.every(a => typeof a === 'number')) {
-      const indices = args as number[];
-      let filters = indices.map(i => new FaceFilterBuilder().atIndex(i, shapes, originalShapes));
-      if (transform) {
-        filters = filters.map(f => f.transform(transform) as FaceFilterBuilder);
-      }
-      return new ShapeFilter(shapes, ...filters).apply() as Face[];
-    }
-
-    let filters = args.filter(a => a instanceof FaceFilterBuilder) as FaceFilterBuilder[];
-    if (transform) {
-      filters = filters.map(f => f.transform(transform) as FaceFilterBuilder);
-    }
-    return applyBucketFilters(shapes, filters, owner) as Face[];
+  internalEdges(...args: EdgeBucketArgs): LazySelectionSceneObject {
+    const name = this.generateUniqueName(BucketSelection.suffix('internal-edges', args));
+    return BucketSelection.edges(this, name, 'internal-edges', args);
   }
 
   compareTo(other: SceneObject): boolean {
@@ -249,13 +176,8 @@ export class Shell extends SceneObject implements IShell {
       return false;
     }
 
-    if (this._faceSelections.length !== other._faceSelections.length) {
+    if (!sameObjects(this._faceSelections, other._faceSelections)) {
       return false;
-    }
-    for (let i = 0; i < this._faceSelections.length; i++) {
-      if (!this._faceSelections[i].compareTo(other._faceSelections[i])) {
-        return false;
-      }
     }
 
     return true;

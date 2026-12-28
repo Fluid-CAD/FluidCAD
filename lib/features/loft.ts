@@ -24,6 +24,7 @@ import { SelectSceneObject } from "./select.js";
 import { disposeBuildTemporaries } from "./build-temporaries.js";
 import { LoftSurface } from "./loft-surface.js";
 import { UnfillableProfile } from "./unfillable-profile.js";
+import { sameList, sameObjects } from "../helpers/same-list.js";
 
 export class Loft extends ExtrudeBase implements ILoft {
   private _profiles: SceneObject[] = [];
@@ -488,24 +489,12 @@ export class Loft extends ExtrudeBase implements ILoft {
       return false;
     }
 
-    if (this.profiles.length !== other.profiles.length) {
+    if (!sameObjects(this.profiles, other.profiles)) {
       return false;
     }
 
-    for (let i = 0; i < this.profiles.length; i++) {
-      if (!this.profiles[i].compareTo(other.profiles[i])) {
-        return false;
-      }
-    }
-
-    if (this._guides.length !== other._guides.length) {
+    if (!sameObjects(this._guides, other._guides)) {
       return false;
-    }
-
-    for (let i = 0; i < this._guides.length; i++) {
-      if (!this._guides[i].compareTo(other._guides[i])) {
-        return false;
-      }
     }
 
     if (!Loft.conditionsEqual(this._startCondition, other._startCondition)
@@ -513,23 +502,10 @@ export class Loft extends ExtrudeBase implements ILoft {
       return false;
     }
 
-    if (this._connections.length !== other._connections.length) {
-      return false;
-    }
-    for (let i = 0; i < this._connections.length; i++) {
-      const a = this._connections[i];
-      const b = other._connections[i];
-      if (a.length !== b.length || !a.every((point, k) => {
-        const otherPoint = b[k];
-        return point instanceof LazyVertex
-          ? otherPoint instanceof LazyVertex && point.compareTo(otherPoint)
-          : otherPoint instanceof Point && point.equals(otherPoint);
-      })) {
-        return false;
-      }
-    }
-
-    return true;
+    return sameList(this._connections, other._connections, (a, b) => sameList(a, b, (point, otherPoint) =>
+      point instanceof LazyVertex
+        ? otherPoint instanceof LazyVertex && point.compareTo(otherPoint)
+        : otherPoint instanceof Point && point.equals(otherPoint)));
   }
 
   private static conditionsEqual(a: LoftEndCondition | undefined, b: LoftEndCondition | undefined): boolean {

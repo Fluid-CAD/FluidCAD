@@ -4,6 +4,7 @@ import { FilterBuilderBase, checkChainSeeds } from "../filters/filter-builder-ba
 import { AnchorableSelection } from "./anchored-vertex.js";
 import { withUnit } from "../units/registry.js";
 import { SubShapeLineage } from "../helpers/sub-shape-lineage.js";
+import { sameList } from "../helpers/same-list.js";
 
 export type LazySelectionArg = number | FilterBuilderBase<Shape>;
 
@@ -138,27 +139,8 @@ export class LazySelectionSceneObject extends AnchorableSelection {
   // The unique name only encodes numeric args (filter builders all collapse to
   // 'f'), so filter-based selections must be compared structurally too.
   private compareSelectionArgs(other: LazySelectionSceneObject): boolean {
-    if (this.selectionArgs.length !== other.selectionArgs.length) {
-      return false;
-    }
-
-    for (let i = 0; i < this.selectionArgs.length; i++) {
-      const a = this.selectionArgs[i];
-      const b = other.selectionArgs[i];
-
-      if (typeof a === 'number' || typeof b === 'number') {
-        if (a !== b) {
-          return false;
-        }
-        continue;
-      }
-
-      if (!a.equals(b)) {
-        return false;
-      }
-    }
-
-    return true;
+    return sameList(this.selectionArgs, other.selectionArgs, (a, b) =>
+      typeof a === 'number' || typeof b === 'number' ? a === b : a.equals(b));
   }
 
   getType(): string {

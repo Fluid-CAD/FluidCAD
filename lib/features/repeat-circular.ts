@@ -3,6 +3,8 @@ import { AxisObjectBase } from "./axis-renderable-base.js";
 import { RepeatBase, RepeatAxisSource } from "./repeat-base.js";
 
 import { type NumberParam } from "../core/param.js";
+import { sameObjects } from "../helpers/same-list.js";
+import { sameAxisSource } from "./axis-source.js";
 
 export type CircularRepeatOptions = {
   count: NumberParam;
@@ -47,21 +49,12 @@ export class RepeatCircular extends RepeatBase {
       return false;
     }
 
-    if (!RepeatCircular.axisSourceEquals(this.axis, other.axis)) {
+    if (!sameAxisSource(this.axis, other.axis)) {
       return false;
     }
 
-    const thisTargetObjects = this.targetObjects || [];
-    const otherTargetObjects = other.targetObjects || [];
-
-    if (thisTargetObjects.length !== otherTargetObjects.length) {
+    if (!sameObjects(this.targetObjects, other.targetObjects)) {
       return false;
-    }
-
-    for (let i = 0; i < thisTargetObjects.length; i++) {
-      if (!thisTargetObjects[i].compareTo(otherTargetObjects[i])) {
-        return false;
-      }
     }
 
     if (JSON.stringify(this.options) !== JSON.stringify(other.options)) {

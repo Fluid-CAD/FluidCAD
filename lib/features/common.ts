@@ -4,6 +4,7 @@ import { BooleanOps } from "../oc/boolean-ops.js";
 import { ShapeOps } from "../oc/shape-ops.js";
 import { BOOLEAN_SURFACE_HINT, requireShapes, requireSolidOperand } from "../common/operand-check.js";
 import { liveOperandShapes } from "../helpers/live-solids.js";
+import { sameObjects } from "../helpers/same-list.js";
 
 export class Common extends SceneObject {
   private _sceneObjects: SceneObject[] = [];
@@ -84,14 +85,8 @@ export class Common extends SceneObject {
       return false;
     }
 
-    if (this.sceneObjects.length !== other.sceneObjects.length) {
+    if (!sameObjects(this.sceneObjects, other.sceneObjects)) {
       return false;
-    }
-
-    for (let i = 0; i < this.sceneObjects.length; i++) {
-      if (!this.sceneObjects[i].compareTo(other.sceneObjects[i])) {
-        return false;
-      }
     }
 
     return true;

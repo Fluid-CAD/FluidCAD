@@ -1,7 +1,7 @@
 import { SceneObject } from "../common/scene-object.js";
-import { Axis } from "../math/axis.js";
+import type { Axis } from "../math/axis.js";
 import { LazyMatrix } from "../math/lazy-matrix.js";
-import { AxisObjectBase } from "./axis-renderable-base.js";
+import type { AxisObjectBase } from "./axis-renderable-base.js";
 import { Connector } from "./connector.js";
 import { RepeatInstance } from "./repeat-instance.js";
 
@@ -43,11 +43,6 @@ export type RepeatSlotMatrix = LazyMatrix | null;
  *
  * A repeat refuses connector targets: it re-applies features, and a connector
  * is a frame to copy, not a feature to re-apply (see `refuseTargets`).
- *
- * It also holds structural equality helpers used by `compareTo`, which runs
- * during cache-compare — before any render — when an `AxisObjectBase` source
- * may not yet have its resolved `Axis` state. Comparing via `getAxis()` at
- * that point would NPE.
  */
 export abstract class RepeatBase extends SceneObject {
 
@@ -196,17 +191,5 @@ export abstract class RepeatBase extends SceneObject {
    */
   protected connectorCopyAdvice(name: string): string {
     return `copy('linear', axis, options, ${name}) or copy('circular', axis, options, ${name})`;
-  }
-
-  protected static axisSourceEquals(a: RepeatAxisSource, b: RepeatAxisSource): boolean {
-    const aObj = a instanceof AxisObjectBase;
-    const bObj = b instanceof AxisObjectBase;
-    if (aObj !== bObj) {
-      return false;
-    }
-    if (aObj) {
-      return a.compareTo(b as AxisObjectBase);
-    }
-    return (a as Axis).equals(b as Axis);
   }
 }

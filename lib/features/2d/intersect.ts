@@ -12,6 +12,7 @@ import {
   registerReferenceEntities,
 } from "./solved/reference.js";
 import { withUnit } from "../../units/registry.js";
+import { sameObjects } from "../../helpers/same-list.js";
 
 export class Intersect extends ExtrudableGeometryBase {
 
@@ -169,17 +170,8 @@ export class Intersect extends ExtrudableGeometryBase {
       return false;
     }
 
-    const thisObjects = this.sourceObjects || [];
-    const otherObjects = other.sourceObjects || [];
-
-    if (thisObjects.length !== otherObjects.length) {
+    if (!sameObjects(this.sourceObjects, other.sourceObjects)) {
       return false;
-    }
-
-    for (let i = 0; i < thisObjects.length; i++) {
-      if (!thisObjects[i].compareTo(otherObjects[i])) {
-        return false;
-      }
     }
 
     return true;

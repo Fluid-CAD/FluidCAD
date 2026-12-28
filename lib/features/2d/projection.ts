@@ -17,6 +17,7 @@ import {
   registerReferenceEntities,
 } from "./solved/reference.js";
 import { withUnit } from "../../units/registry.js";
+import { sameObjects } from "../../helpers/same-list.js";
 
 /**
  * The sketch a source belongs to when it IS sketch geometry: the sketch
@@ -248,23 +249,7 @@ export class Projection extends ExtrudableGeometryBase {
       return false;
     }
 
-    const thisObjects = this.sourceObjects || [];
-    const otherObjects = other.sourceObjects || [];
-
-    if (thisObjects.length !== otherObjects.length) {
-      return false;
-    }
-
-    for (let i = 0; i < thisObjects.length; i++) {
-      const thisObj = thisObjects[i];
-      const otherObj = otherObjects[i];
-
-      if (!thisObj.compareTo(otherObj)) {
-        return false;
-      }
-    }
-
-    return true;
+    return sameObjects(this.sourceObjects, other.sourceObjects);
   }
 
   getType(): string {

@@ -7,6 +7,7 @@ import { CircularCopyOptions } from "./copy-circular.js";
 import { SolvedPointRef } from "./2d/solved/refs.js";
 import { ReferencePointRef } from "./2d/solved/reference.js";
 import { type NumberParam, resolveParam } from "../core/param.js";
+import { sameObjects } from "../helpers/same-list.js";
 
 export class CopyCircular2D extends Copy2DBase {
   constructor(
@@ -108,17 +109,8 @@ export class CopyCircular2D extends Copy2DBase {
       return false;
     }
 
-    const thisTargetObjects = this.targetObjects || [];
-    const otherTargetObjects = other.targetObjects || [];
-
-    if (thisTargetObjects.length !== otherTargetObjects.length) {
+    if (!sameObjects(this.targetObjects, other.targetObjects)) {
       return false;
-    }
-
-    for (let i = 0; i < thisTargetObjects.length; i++) {
-      if (!thisTargetObjects[i].compareTo(otherTargetObjects[i])) {
-        return false;
-      }
     }
 
     if (JSON.stringify(this.options) !== JSON.stringify(other.options)) {

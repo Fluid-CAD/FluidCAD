@@ -9,6 +9,7 @@ import { FilterBuilderBase, checkChainSeeds } from "./filter-builder-base.js";
 import { ShapeFilter } from "./filter.js";
 import { resolveRefShapes } from "./plane-ref.js";
 import { injectFilterScope } from "./scope-injection.js";
+import { sameList, sameObjects } from "../helpers/same-list.js";
 
 /** What names a group of faces or edges in a topology predicate: filter builders, or a reference (a bucket accessor, a select()). */
 export type GroupArg<T extends Shape> = FilterBuilderBase<T> | SceneObject;
@@ -169,13 +170,9 @@ export class ShapeGroup<T extends Face | Edge> {
   }
 
   compareTo(other: ShapeGroup<T>): boolean {
-    if (this.kind !== other.kind
-      || this.builders.length !== other.builders.length
-      || this.refs.length !== other.refs.length) {
-      return false;
-    }
-    return this.builders.every((builder, i) => builder.equals(other.builders[i]))
-      && this.refs.every((ref, i) => ref.compareTo(other.refs[i]));
+    return this.kind === other.kind
+      && sameList(this.builders, other.builders, (a, b) => a.equals(b))
+      && sameObjects(this.refs, other.refs);
   }
 
   /** The builders moved with the clone; a reference is the referenced feature's own copy's business and stays. */

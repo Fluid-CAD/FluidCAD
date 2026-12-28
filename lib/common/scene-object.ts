@@ -15,6 +15,7 @@ import { BucketDefs, type BucketDef, type SubShapeKind } from "./bucket-defs.js"
 import { FaceColorView } from "./face-color-view.js";
 import type { CarriedColor } from "../oc/color-transfer.js";
 import { CssColor } from "./css-color.js";
+import { sameObjects } from "../helpers/same-list.js";
 
 export type SourceLocation = {
   filePath: string;
@@ -426,20 +427,7 @@ export abstract class SceneObject implements Comparable<SceneObject>, Serializab
       return this._fusionScope.compareTo(other._fusionScope);
     }
 
-    const thisScope = this._fusionScope as SceneObject[];
-    const otherScope = other._fusionScope as SceneObject[];
-
-    if (thisScope.length !== otherScope.length) {
-      return false;
-    }
-
-    for (let i = 0; i < thisScope.length; i++) {
-      if (!thisScope[i].compareTo(otherScope[i])) {
-        return false;
-      }
-    }
-
-    return true;
+    return sameObjects(this._fusionScope as SceneObject[], other._fusionScope as SceneObject[]);
   }
 
   getDependencies(): SceneObject[] {

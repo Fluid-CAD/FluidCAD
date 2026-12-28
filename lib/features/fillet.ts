@@ -6,6 +6,7 @@ import { FilletOps } from "../oc/fillet-ops.js";
 import { refuseSurfaceParts, requireShapes } from "../common/operand-check.js";
 import { recordModifierHistory } from "../helpers/scene-helpers.js";
 import { info } from "../common/log.js";
+import { sameObjects } from "../helpers/same-list.js";
 
 export class Fillet extends SceneObject {
   private _targetEdges: SceneObject[] = [];
@@ -182,14 +183,8 @@ export class Fillet extends SceneObject {
       return false;
     }
 
-    if (this.targetEdges.length !== other.targetEdges.length) {
+    if (!sameObjects(this.targetEdges, other.targetEdges)) {
       return false;
-    }
-
-    for (let i = 0; i < this.targetEdges.length; i++) {
-      if (!this.targetEdges[i].compareTo(other.targetEdges[i])) {
-        return false;
-      }
     }
 
     if (!super.compareTo(other)) {

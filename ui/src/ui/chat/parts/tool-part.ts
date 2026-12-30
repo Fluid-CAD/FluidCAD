@@ -1,7 +1,7 @@
 import { ChatIcons } from '../chat-icons';
 import type { ApprovalDecision, ChatPart, InstallSummary, InstallTarget, ToolPart } from '../chat-types';
 import { ChangePreviewView } from './change-preview';
-import type { PartContext, PartView } from './part-view';
+import type { PartContext, PartView, ShownPage } from './part-view';
 
 /** The longest input summary shown on the card's line. */
 const SUMMARY_CHARS = 90;
@@ -106,6 +106,43 @@ export function readRenderOutcome(text: string | undefined): RenderOutcomeView |
   }
 }
 
+/**
+ * The page a `show_html` call put beside the model, as the eye on its card
+ * brings it back: the id the engine answered (read past an answer cut short)
+ * and the page as the call gave it. Null for any other call, for one that
+ * did not end well (no page was shown), and for a card that holds neither.
+ */
+export function readShownPage(part: ToolPart): ShownPage | null {
+  if (part.name !== 'show_html' || part.source !== 'fluidcad' || part.state !== 'done') {
+    return null;
+  }
+  const input = (part.input && typeof part.input === 'object' ? part.input : {}) as Record<string, unknown>;
+  const text = part.output?.text ?? '';
+  let answer: Record<string, unknown> = {};
+  try {
+    const json = JSON.parse(text);
+    answer = json && typeof json === 'object' ? json : {};
+  } catch {
+    // Cut short (the transcript keeps 20 000 characters): the id comes first.
+    const match = /^\s*\{\s*"id"\s*:\s*"([^"\\]+)"/.exec(text);
+    answer = match ? { id: match[1] } : {};
+  }
+  const id = typeof answer.id === 'string' && answer.id !== '' ? answer.id : null;
+  const html = typeof input.html === 'string' ? input.html : null;
+  const path = typeof input.path === 'string' && input.path.trim() !== '' ? input.path : null;
+  if (id === null && html === null && path === null) {
+    return null;
+  }
+  // The engine's title first: the one the workspace showed the page under.
+  const title = [answer.title, input.title].find((t): t is string => typeof t === 'string' && t.trim() !== '');
+  return {
+    key: part.id,
+    id,
+    ...(html !== null ? { html } : path !== null ? { path } : {}),
+    ...(title !== undefined ? { title } : {}),
+  };
+}
+
 function isLocation(value: any): value is SourceLocation {
   return !!value && typeof value.filePath === 'string' && typeof value.line === 'number';
 }
@@ -153,6 +190,13 @@ const STATE_TEXT: Record<ToolPart['state'], string> = {
  * **Dirty buffer (§12.2).** A write refused because the file has unsaved
  * changes in the editor (`errorCode: 'dirty-buffer'`) shows as a card naming
  * the file, with Show in editor when the page has one.
+ *
+ * **A page beside the model.** A `show_html` call that ended well has an eye
+ * at the end of its line (`data-ref="show-page"`), where the page can bring
+ * pages back ({@link PartContext.showPage}): a click opens the Page
+ * workspace on that page again, after the user closed it or the engine let
+ * it go. It is a button of its own beside the line's, which folds the
+ * details.
  */
 export class ToolPartView implements PartView {
   readonly el: HTMLDivElement;
@@ -161,6 +205,10 @@ export class ToolPartView implements PartView {
   private readonly title: HTMLSpanElement;
   private readonly summary: HTMLSpanElement;
   private readonly chevron: HTMLSpanElement;
+  /** The eye of a `show_html` card; null where the page brings no pages back. */
+  private readonly pageButton: HTMLButtonElement | null;
+  /** The eye was clicked and the page has not answered yet. */
+  private showingPage = false;
   /** The change to approve and the buttons, while the call waits; the answer once given. */
   readonly approval: HTMLDivElement;
   private readonly dirty: HTMLDivElement;
@@ -204,6 +252,21 @@ export class ToolPartView implements PartView {
       this.paint();
     });
 
+    this.pageButton = ctx.showPage ? document.createElement('button') : null;
+    if (this.pageButton) {
+      this.pageButton.type = 'button';
+      this.pageButton.dataset.ref = 'show-page';
+      this.pageButton.className = 'chat-tool-action hidden';
+      this.pageButton.title = 'Show the page beside the model';
+      this.pageButton.setAttribute('aria-label', 'Show the page beside the model');
+      this.pageButton.append(ChatIcons.span(ChatIcons.VIEW, '[&>svg]:size-3.5'));
+      this.pageButton.addEventListener('click', () => void this.showPage());
+    }
+    // The line's own button folds the details; a card's actions are buttons beside it, never inside it.
+    const head = document.createElement('div');
+    head.className = 'chat-tool-head';
+    head.append(this.header, ...(this.pageButton ? [this.pageButton] : []));
+
     this.approval = div('chat-tool-approval', 'approval');
     this.dirty = div('chat-tool-dirty', 'dirty-buffer');
     this.outcome = div('chat-tool-outcome', 'outcome');
@@ -211,7 +274,7 @@ export class ToolPartView implements PartView {
     this.errorLine = div('chat-tool-error', 'error');
     this.details = div('chat-tool-details', 'details');
     this.preview = new ChangePreviewView(part, ctx);
-    this.el.append(this.header, this.approval, this.dirty, this.outcome, this.images, this.errorLine, this.details);
+    this.el.append(head, this.approval, this.dirty, this.outcome, this.images, this.errorLine, this.details);
     this.paint();
   }
 
@@ -245,6 +308,11 @@ export class ToolPartView implements PartView {
     this.summary.textContent = summarizeToolInput(part.input, this.title.textContent);
     this.chevron.classList.toggle('rotate-90', this.expanded);
     this.header.setAttribute('aria-expanded', String(this.expanded));
+    if (this.pageButton) {
+      this.pageButton.classList.toggle('hidden', readShownPage(part) === null);
+      this.pageButton.disabled = this.showingPage;
+      this.pageButton.setAttribute('aria-busy', String(this.showingPage));
+    }
 
     this.paintApproval();
     const dirty = part.state === 'error' && part.errorCode === 'dirty-buffer';
@@ -263,6 +331,24 @@ export class ToolPartView implements PartView {
       this.paintDetails();
     } else {
       this.details.replaceChildren();
+    }
+  }
+
+  /** The eye: the card's page beside the model again. One ask at a time; the page says so itself when it cannot. */
+  private async showPage(): Promise<void> {
+    const page = readShownPage(this.part);
+    if (!page || this.showingPage || !this.ctx.showPage) {
+      return;
+    }
+    this.showingPage = true;
+    this.paint();
+    try {
+      await this.ctx.showPage(page);
+    } catch {
+      // The page said why; the eye is there to ask again.
+    } finally {
+      this.showingPage = false;
+      this.paint();
     }
   }
 

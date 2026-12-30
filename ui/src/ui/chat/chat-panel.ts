@@ -32,6 +32,7 @@ import {
 } from './chat-types';
 import type { Colorizer } from './code-block';
 import type { ParamCardHost } from './parts/params-part';
+import type { ShownPage } from './parts/part-view';
 import { ImageAttachments, MAX_ATTACHMENTS, type ImagePreparer } from './image-attachments';
 import { VIEWPORT_CAPTURE_NAME, VIEWPORT_MARKUP_NAME } from './markup';
 import { MarkupAnnotator, type MarkupAnnotatorOptions, type MarkupImaging, type MarkupResult } from './markup-annotator';
@@ -93,6 +94,9 @@ export type ChatVariantsHost = {
 /** The model on screen as a parameter card reads and sets it (§26). */
 export type { ParamCardHost as ChatParamsHost } from './parts/params-part';
 
+/** The page of a `show_html` card, as the eye on it hands it to the page to bring back. */
+export type { ShownPage as ChatShownPage } from './parts/part-view';
+
 /** The permission modes as the panel names them (§12.1); Settings → Agent uses the same words. */
 export { PERMISSION_MODES } from './permission-modes';
 
@@ -114,6 +118,12 @@ export type ChatPanelDeps = {
   onInstallTargetChosen?(target: InstallTarget): void;
   /** Show a source location in the editor (a render error's line). */
   openSource?(filePath: string, line: number, column: number): void;
+  /**
+   * Bring a page the agent showed with `show_html` back beside the model
+   * (the eye on its card), saying so itself when it cannot. Absent: the
+   * cards have no eye.
+   */
+  showPage?(page: ShownPage): Promise<void>;
   /** Colours closed code blocks like the editor (Monaco's colorize), once the editor is loaded. */
   colorizer?(): Colorizer | null;
   /** The user picked the agent for new chats: remember it (§9.1, "the last one used"). */
@@ -338,6 +348,7 @@ export class ChatPanel {
       colorizer: () => deps.colorizer?.() ?? null,
       fileUrl: (name: string) => (this.state.session ? deps.client.fileUrl(this.state.session.id, name) : ''),
       ...(deps.openSource ? { openSource: deps.openSource } : {}),
+      ...(deps.showPage ? { showPage: deps.showPage } : {}),
       decideApproval: async (approvalId: string, decision: ApprovalDecision, target?: InstallTarget) => {
         const ok = await this.state.decideApproval(approvalId, decision, target);
         if (ok && decision === 'allow-always') {

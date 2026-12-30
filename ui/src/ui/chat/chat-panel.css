@@ -790,8 +790,49 @@
   font-size: 12px;
 }
 
+/* The card's line, and its actions beside it (the eye of a shown page). */
+[data-role='chat-panel'] .chat-tool-head {
+  display: flex;
+  align-items: center;
+}
+
+[data-role='chat-panel'] .chat-tool-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 3px;
+  border-radius: 5px;
+  color: var(--chat-muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+[data-role='chat-panel'] .chat-tool-action.hidden {
+  display: none;
+}
+
+[data-role='chat-panel'] .chat-tool-action:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  color: var(--color-base-content);
+}
+
+[data-role='chat-panel'] .chat-tool-action:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+[data-role='chat-panel'] .chat-tool-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 [data-role='chat-panel'] .chat-tool-header {
   display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
   align-items: center;
   gap: 7px;
   width: 100%;

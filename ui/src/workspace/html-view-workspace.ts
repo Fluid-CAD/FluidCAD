@@ -43,6 +43,29 @@ export type HtmlViewReport = { version: number; type: 'loaded' } | { version: nu
  */
 export type HtmlViewFileRequest = { path: string; tab: true; reveal: false };
 
+/**
+ * A page an agent showed, as its chat card still knows it: what the eye on a
+ * `show_html` card brings back ({@link HtmlViewWorkspace.reopen}).
+ */
+export type HtmlViewShownPage = {
+  /** What tells this showing from every other: its chat card's own id. */
+  key: string;
+  /** The view's id, as the engine answered the call; null when the card no longer says. */
+  id: string | null;
+  /** The page as the call gave it: the document itself, or a project `.html` / `.htm` file. */
+  html?: string;
+  path?: string;
+  title?: string;
+};
+
+/**
+ * What the page asks the server to show an agent's page again with (`POST
+ * /api/html-view`): the page as its call gave it, and never `reveal` — the
+ * page that asked opens the workspace itself, and every other page open on
+ * the project only lists the view.
+ */
+export type HtmlViewAgainRequest = ({ html: string } | { path: string }) & { title?: string; reveal: false };
+
 /** What both Page workspaces need of the page. */
 export type HtmlViewBaseDeps = {
   /** The views the server holds. */
@@ -57,6 +80,13 @@ export type HtmlViewBaseDeps = {
 export type HtmlViewWorkspaceDeps = HtmlViewBaseDeps & {
   /** Open a file view's file: its tab, with its code showing. */
   openSource(absPath: string): void;
+  /**
+   * Show an agent's page again, one the server no longer holds (`POST
+   * /api/html-view`): answers the view as the server lists it; rejects, with
+   * a sentence to show, when it cannot be shown. Absent: only a page the
+   * server still holds is brought back.
+   */
+  showAgain?(request: HtmlViewAgainRequest): Promise<HtmlViewEntry>;
 };
 
 /** What a file tab's page needs of the page. */
@@ -88,8 +118,9 @@ const RELOAD_COMMAND = { id: 'reload', title: 'Load the page again', label: 'Rel
  * agent opens it: MCP's `show_html` with `reveal`. No toolbar or rail
  * button (D9), and a project `.html` file's tab never touches it (that
  * page shows in the tab, {@link HTML_PAGE_WORKSPACE}); Quick Find's "Page"
- * brings it back while the server holds a page an agent showed. Its title
- * bar holds a select of those pages when there is more than one, a quiet
+ * brings it back while the server holds a page an agent showed, and so does
+ * the eye on the chat card of the call that showed it
+ * ({@link HtmlViewWorkspace.reopen}). Its title bar holds a select of those pages when there is more than one, a quiet
  * error badge, Reload, and — for a file an agent showed — Open source.
  *
  * Like every split workspace it belongs to the model it was opened beside
@@ -360,6 +391,8 @@ export class HtmlViewWorkspace extends HtmlViewBase {
 
   /** The pages agents showed, the newest first. */
   private views: HtmlViewEntry[] = [];
+  /** The pages shown again from their chat cards ({@link reopen}), by the card: the id the server gave each then. */
+  private readonly shownAgain = new Map<string, string>();
 
   static module(deps: HtmlViewWorkspaceDeps): WorkspaceModule<HtmlViewWorkspace> {
     return { mount: context => new HtmlViewWorkspace(context, deps) };
@@ -379,6 +412,22 @@ export class HtmlViewWorkspace extends HtmlViewBase {
     } else if (message.type === 'html-view-closed') {
       handle.instance.handleClosed(message.id);
     }
+  }
+
+  /**
+   * Bring back a page an agent showed, for the user who asks from its chat
+   * card (the eye on a `show_html` card): the workspace opens on it, beside
+   * the model on screen, quietly — the user asked from the chat, where the
+   * keyboard stays. A page the server still holds is opened as it is;
+   * one it let go (closed, the oldest of too many, an engine restarted) is
+   * shown again from what the card kept of it, under a new id the workspace
+   * remembers for the card, so asking twice does not pile pages up.
+   *
+   * Rejects, with a sentence to show, when the page cannot be shown again.
+   */
+  static async reopen(handle: WorkspaceHandle<HtmlViewWorkspace>, page: HtmlViewShownPage): Promise<void> {
+    const view = await handle.instance.viewFor(page);
+    handle.open({ id: view.id, quiet: true } satisfies HtmlViewOpenArgs);
   }
 
   /** Put "Page" in Quick Find (through the page's commands): it opens the workspace, while there is a page to open it on. */
@@ -524,6 +573,50 @@ export class HtmlViewWorkspace extends HtmlViewBase {
 
   protected rendered(): void {
     this.workspace.command('open-source').setHidden(this.sourceFile() === null);
+  }
+
+  /**
+   * The listed view of a page its chat card asks for: the one the server
+   * holds under the card's id, or under the id the page was shown again
+   * with; else the page shown again now, the server's list read first in
+   * case this one is behind it.
+   */
+  private async viewFor(page: HtmlViewShownPage): Promise<HtmlViewEntry> {
+    const held = () => {
+      for (const id of [page.id, this.shownAgain.get(page.key)]) {
+        const view = typeof id === 'string' ? this.viewOf(id) : null;
+        if (view) {
+          return view;
+        }
+      }
+      return null;
+    };
+    let view = held();
+    if (view) {
+      return view;
+    }
+    await this.refresh();
+    view = held();
+    if (view) {
+      return view;
+    }
+    const title = typeof page.title === 'string' && page.title.trim() !== '' ? { title: page.title } : {};
+    const request: HtmlViewAgainRequest | null = typeof page.html === 'string'
+      ? { html: page.html, ...title, reveal: false }
+      : typeof page.path === 'string' && page.path.trim() !== ''
+        ? { path: page.path, ...title, reveal: false }
+        : null;
+    if (!request || !this.pageDeps.showAgain) {
+      throw new Error('The page is no longer kept, and its chat card does not hold it.');
+    }
+    const answer = await this.pageDeps.showAgain(request);
+    if (!HtmlViewWorkspace.isListed(answer)) {
+      throw new Error('The server answered with no page.');
+    }
+    this.shownAgain.set(page.key, answer.id);
+    // Listed from the answer: the server's own announcement may come after it.
+    this.handleShown(answer);
+    return this.viewOf(answer.id) ?? HtmlViewBase.entryOf(answer);
   }
 
   /** Show view `id`, picked by the user. */

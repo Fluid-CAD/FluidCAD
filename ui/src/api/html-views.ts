@@ -1,7 +1,7 @@
 // HTML views: the pages agents show in the Page workspace and the pages of
 // `.html` files' tabs.
 
-import type { HtmlViewEntry, HtmlViewFileRequest, HtmlViewReport } from '../workspace/html-view-workspace';
+import type { HtmlViewAgainRequest, HtmlViewEntry, HtmlViewFileRequest, HtmlViewReport } from '../workspace/html-view-workspace';
 import { engineFetch } from '../engine-transport/engine-transport';
 import { JSON_HEADERS } from './internal/http';
 
@@ -23,7 +23,23 @@ export async function listHtmlViews(): Promise<HtmlViewEntry[]> {
  * gave one, when the file cannot be shown (gone, too large, outside the
  * project).
  */
-export async function showHtmlFile(request: HtmlViewFileRequest): Promise<HtmlViewEntry> {
+export function showHtmlFile(request: HtmlViewFileRequest): Promise<HtmlViewEntry> {
+  return postHtmlView(request);
+}
+
+/**
+ * Show an agent's page again (`POST /api/html-view` with the page as its
+ * `show_html` call gave it): what the eye on the call's chat card asks for
+ * once the server let the page go. The server holds it as a new view, under
+ * a new id, and answers it as it lists it. Throws, with the server's
+ * sentence when it gave one, when the page cannot be shown (its file gone,
+ * too large, outside the project).
+ */
+export function showHtmlViewAgain(request: HtmlViewAgainRequest): Promise<HtmlViewEntry> {
+  return postHtmlView(request);
+}
+
+async function postHtmlView(request: HtmlViewFileRequest | HtmlViewAgainRequest): Promise<HtmlViewEntry> {
   const res = await engineFetch('api/html-view', {
     method: 'POST',
     headers: JSON_HEADERS,

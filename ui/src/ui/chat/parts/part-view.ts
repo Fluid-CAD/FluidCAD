@@ -4,6 +4,21 @@ import type { ParamCardHost } from './params-part';
 import type { PickTaker } from '../answer-picks';
 import type { Pointer } from '../pointing';
 
+/**
+ * The page a `show_html` call put beside the model, as its card still knows
+ * it: enough to open it again, or to show it again once the engine let it go.
+ */
+export type ShownPage = {
+  /** The card's own id: what tells this showing from every other. */
+  key: string;
+  /** The page's id, as the engine answered the call; null when the card no longer says. */
+  id: string | null;
+  /** The page as the call gave it: the document itself, or a project `.html` / `.htm` file. */
+  html?: string;
+  path?: string;
+  title?: string;
+};
+
 /** What a part's view needs from the page. */
 export type PartContext = {
   /** Open an http(s) link in the user's browser (ExternalLinks). */
@@ -14,6 +29,12 @@ export type PartContext = {
   fileUrl(name: string): string;
   /** Show a source location in the editor (a render error's line); absent without one. */
   openSource?(filePath: string, line: number, column: number): void;
+  /**
+   * Bring the page of a `show_html` card back beside the model (the eye on
+   * the card): resolves once it is on screen, or once the page said why it
+   * cannot be. Absent: the card has no eye.
+   */
+  showPage?(page: ShownPage): Promise<void>;
   /** Settings → Agent, where "Always" for installs is turned off; absent where the page has no Settings. */
   openAgentSettings?(): void;
   /**

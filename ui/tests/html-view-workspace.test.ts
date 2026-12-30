@@ -6,7 +6,7 @@ import { FrameBridge, FRAME_CHANNEL } from '../src/workspace/frame-bridge';
 import { FileKinds } from '../src/editor/file-kinds';
 import {
   HTML_PAGE_WORKSPACE, HTML_WORKSPACE, HtmlPageWorkspace, HtmlViewWorkspace,
-  type HtmlViewEntry, type HtmlViewFileRequest, type HtmlViewWorkspaceDeps, type HtmlViewReport, type HtmlViewShown,
+  type HtmlViewAgainRequest, type HtmlViewEntry, type HtmlViewFileRequest, type HtmlViewWorkspaceDeps, type HtmlViewReport, type HtmlViewShown,
 } from '../src/workspace/html-view-workspace';
 import type { WorkspaceHandle, WorkspaceSpec } from '../src/workspace/workspace';
 import { WorkspaceHost } from '../src/workspace/workspace-host';
@@ -32,6 +32,9 @@ let reports: { id: string; report: HtmlViewReport }[];
 let opened: string[];
 /** What the workspace asked the server to show a file with, and the answer each ask waits on. */
 let asked: { request: HtmlViewFileRequest; answer: (view: HtmlViewEntry) => void; refuse: (err: Error) => void }[];
+/** What the workspace asked the server to show again, for a chat card's eye; `refuseAgain` set, the server refuses with it. */
+let again: HtmlViewAgainRequest[];
+let refuseAgain: string | null;
 let index: ToolIndex;
 let registry: CommandRegistry;
 let host: WorkspaceHost;
@@ -63,6 +66,8 @@ beforeEach(() => {
   reports = [];
   opened = [];
   asked = [];
+  again = [];
+  refuseAgain = null;
   document.body.innerHTML = '';
   const container = document.createElement('div');
   const scene = document.createElement('div');
@@ -84,6 +89,19 @@ beforeEach(() => {
       reports.push({ id, report });
     },
     openSource: absPath => opened.push(absPath),
+    // The server holds the page as a new view, under an id of its own.
+    showAgain: async (request) => {
+      again.push(request);
+      if (refuseAgain !== null) {
+        throw new Error(refuseAgain);
+      }
+      const entry = view(`again-${again.length}`, 100 + again.length, {
+        title: request.title ?? 'Page',
+        ...('path' in request ? { source: 'file' as const, path: request.path, absPath: `/ws/${request.path}` } : {}),
+      });
+      served = [entry, ...served];
+      return entry;
+    },
   };
   workspace = host.register(HTML_WORKSPACE, HtmlViewWorkspace.module(deps));
   HtmlViewWorkspace.registerQuickFind(registry, workspace);
@@ -342,6 +360,84 @@ describe('HtmlViewWorkspace', () => {
     expect(workspace.isOpen).toBe(true);
     expect(workspace.instance.shownId).toBe('b2');
     expect(frame()!.getAttribute('src')).toBe('api/html-view/b2/');
+  });
+
+  it('a chat card brings its page back: the page the server holds as it is, quietly, without asking the server for anything', async () => {
+    served = [view('a1', 1)];
+    HtmlViewWorkspace.receive(workspace, shown(view('a1', 1)));
+    workspace.surface.root.querySelector<HTMLButtonElement>('[data-ref="close"]')!.click();
+    expect(workspace.isOpen).toBe(false);
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    input.focus();
+    await HtmlViewWorkspace.reopen(workspace, { key: 'card-1', id: 'a1', html: '<p>BOM</p>', title: 'BOM' });
+    expect(workspace.isOpen).toBe(true);
+    expect(frame()!.getAttribute('src')).toBe('api/html-view/a1/');
+    expect(again).toEqual([]);
+    // The user asked from the chat: the page does not take the keyboard as it loads.
+    frame()!.focus();
+    frame()!.dispatchEvent(new Event('load'));
+    expect(document.activeElement).toBe(input);
+    // Of several pages, the card's own; one already on screen stays as it is.
+    HtmlViewWorkspace.receive(workspace, shown(view('b2', 2)));
+    expect(workspace.instance.shownId).toBe('b2');
+    await HtmlViewWorkspace.reopen(workspace, { key: 'card-1', id: 'a1', html: '<p>BOM</p>' });
+    expect(workspace.instance.shownId).toBe('a1');
+    const before = frame()!;
+    await HtmlViewWorkspace.reopen(workspace, { key: 'card-1', id: 'a1', html: '<p>BOM</p>' });
+    expect(frame()).toBe(before);
+    expect(again).toEqual([]);
+  });
+
+  it('a page the server let go is shown again from what its card kept, without reveal, and once however often it is asked for', async () => {
+    HtmlViewWorkspace.receive(workspace, shown(view('a1', 1)));
+    HtmlViewWorkspace.receive(workspace, { type: 'html-view-closed', id: 'a1' });
+    expect(workspace.isOpen).toBe(false);
+    await HtmlViewWorkspace.reopen(workspace, { key: 'card-1', id: 'a1', html: '<p>BOM</p>', title: 'BOM' });
+    expect(again).toEqual([{ html: '<p>BOM</p>', title: 'BOM', reveal: false }]);
+    expect(workspace.isOpen).toBe(true);
+    expect(frame()!.getAttribute('src')).toBe('api/html-view/again-1/');
+    expect(frame()!.title).toBe('BOM');
+    expect(workspace.instance.hasViews).toBe(true);
+    // The server's own announcement of it, after the answer, changes nothing.
+    const before = frame()!;
+    HtmlViewWorkspace.receive(workspace, shown(served[0], false));
+    expect(frame()).toBe(before);
+    // Closed and asked for again: the view it was shown again under, not one more.
+    workspace.surface.root.querySelector<HTMLButtonElement>('[data-ref="close"]')!.click();
+    await HtmlViewWorkspace.reopen(workspace, { key: 'card-1', id: 'a1', html: '<p>BOM</p>', title: 'BOM' });
+    expect(again).toHaveLength(1);
+    expect(frame()!.getAttribute('src')).toBe('api/html-view/again-1/');
+    // Another card's page is its own, a file by its path; a card with no id left is shown from its page too.
+    await HtmlViewWorkspace.reopen(workspace, { key: 'card-2', id: 'gone', path: 'reports/sweep.html' });
+    expect(again[1]).toEqual({ path: 'reports/sweep.html', reveal: false });
+    expect(frame()!.getAttribute('src')).toBe('api/html-view/again-2/');
+    await HtmlViewWorkspace.reopen(workspace, { key: 'card-3', id: null, html: '<p>Cut list</p>', title: '  ' });
+    expect(again[2]).toEqual({ html: '<p>Cut list</p>', reveal: false });
+    expect(workspace.instance.shownId).toBe('again-3');
+  });
+
+  it('reads the server\'s views before showing a page again: one it holds that this page missed is opened, not doubled', async () => {
+    served = [view('a1', 1)];
+    expect(workspace.instance.hasViews).toBe(false);
+    await HtmlViewWorkspace.reopen(workspace, { key: 'card-1', id: 'a1', html: '<p>BOM</p>' });
+    expect(again).toEqual([]);
+    expect(frame()!.getAttribute('src')).toBe('api/html-view/a1/');
+  });
+
+  it('a page that cannot be shown again says why and opens nothing', async () => {
+    refuseAgain = 'reports/sweep.html is not in the project.';
+    await expect(HtmlViewWorkspace.reopen(workspace, { key: 'card-1', id: 'gone', path: 'reports/sweep.html' }))
+      .rejects.toThrow('reports/sweep.html is not in the project.');
+    // A card that kept neither an id the server holds nor the page.
+    await expect(HtmlViewWorkspace.reopen(workspace, { key: 'card-2', id: 'gone' })).rejects.toThrow('no longer kept');
+    expect(again).toHaveLength(1);
+    expect(workspace.isOpen).toBe(false);
+    expect(frame()).toBeNull();
+    // Refused once is not refused for good.
+    refuseAgain = null;
+    await HtmlViewWorkspace.reopen(workspace, { key: 'card-1', id: 'gone', path: 'reports/sweep.html' });
+    expect(workspace.instance.shownId).toBe('again-2');
   });
 
   it('reads the server\'s views again on connect: a view the server lost closes the workspace', async () => {

@@ -122,7 +122,7 @@ import { LiveHighlight } from './scene/live-highlight';
 import { RenderedInstance, SerializedAssembly, SerializedAssemblyConnector, SerializedAssemblyInstance, SerializedAssemblyMate, SerializedAssemblyRelation } from './types';
 import { onThemeChange } from './scene/theme-colors';
 import { engineFetch, engineTransport, type EngineStream } from './engine-transport/engine-transport';
-import { fetchWorkspaceCatalog, listHtmlViews, packageUiUrl, workspaceAssetUrl, queryProvider, reportHtmlView, showHtmlFile } from './api';
+import { fetchWorkspaceCatalog, listHtmlViews, packageUiUrl, workspaceAssetUrl, queryProvider, reportHtmlView, showHtmlFile, showHtmlViewAgain } from './api';
 import { loadPreferences, savePreference, savePreferenceNow, resetPreferences, gotoSource, parseFeatureAt, addBreakpoint, pauseAfterStatement, removeFeature, setSketchClosed, applyInstancePose, renameInstance, setInstanceTransparency, getInstancePoseExpressions, getScopeVariables, setActivePartProvider, explainSelection, getEngineInfo, getEngineVersion, applyAssemblyConnectorCopy, restartEngine, getGlobalParams, setGlobalParam, EVERY_SOLID, type PauseAfterResult, type ShapeSelection, type UserPreferences } from './api';
 import { SceneIndex } from './helpers/scene-index';
 import { setActivePartLocationProvider, isRollbackViewTruncated, sourceLocKey, findActiveSketch, isHideableRow } from './helpers/scene-utils';
@@ -1700,6 +1700,11 @@ function loadAgentPanel(): Promise<ChatPanel> {
             void surface.gotoSource({ filePath, line, column: Math.max(0, column - 1) });
           })
         : undefined,
+      // The eye on a `show_html` card: its page in the Page workspace again,
+      // shown again by the server when it no longer holds it.
+      showPage: (page) => HtmlViewWorkspace.reopen(htmlWorkspace, page).catch((err) => {
+        showToast(`The page could not be shown again: ${err instanceof Error ? err.message : String(err)}`);
+      }),
       colorizer: () => (editorSurface ? (code, language) => editorSurface!.colorize(code, language) : null),
       onAgentChosen: (kind) => {
         const next = { ...agentSettings.current, defaultAgent: kind };
@@ -3486,10 +3491,12 @@ exportDialog.setFlatFaces(() => FlatViewService.fixedFacesIn(flatWorkspace.sessi
 // server (/api/html-view) in a sandboxed frame of its own. Only an agent
 // opens it (MCP's show_html with `reveal`); no toolbar or rail button, and
 // Quick Find's "Page" brings it back while the server holds a page an agent
-// showed. It shares the split slot with the flat pane, one at a time.
+// showed, as does the eye on the chat card of the call that showed it. It
+// shares the split slot with the flat pane, one at a time.
 const htmlWorkspace = workspaceHost.register(HTML_WORKSPACE, HtmlViewWorkspace.module({
   list: listHtmlViews,
   report: reportHtmlView,
+  showAgain: showHtmlViewAgain,
   // "Open source" of a file an agent showed: its tab with its code in the
   // in-page editor (the page in the model's place), or the file in the host's.
   openSource: (absPath) => {

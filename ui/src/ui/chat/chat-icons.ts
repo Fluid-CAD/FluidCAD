@@ -94,7 +94,7 @@ export const ChatIcons = {
   PIN: iconPin,
   /** Attach an image to the message. */
   ATTACH: iconPaperclip,
-  /** Show a proposed variant in the viewport. */
+  /** Show a proposed variant in the viewport, or a page the agent showed beside the model again. */
   VIEW: iconEye,
   /** A variant's tile with no picture to show. */
   NO_PICTURE: iconCubeOff,

@@ -1336,6 +1336,124 @@ describe('the tool card’s line', () => {
   });
 });
 
+describe('the eye on a show_html card', () => {
+  const HTML = '<!doctype html><title>BOM</title><table><tr><td>M4 screw</td><td>8</td></tr></table>';
+
+  function pagePart(overrides: Partial<ToolPart> = {}): ToolPart {
+    return {
+      type: 'tool',
+      id: 'page-1',
+      source: 'fluidcad',
+      name: 'show_html',
+      title: 'Show a page: Bill of materials',
+      kind: 'other',
+      state: 'done',
+      input: { html: HTML, title: 'Bill of materials' },
+      output: { text: JSON.stringify({ id: 'v-1', title: 'Bill of materials', shown: true, errors: [] }) },
+      ...overrides,
+    };
+  }
+
+  function pageSession(client: FakeChatClient, parts: ToolPart[]) {
+    return client.addSession({
+      id: 's',
+      title: 'Bill of materials',
+      messages: [
+        { id: 'u1', role: 'user', turnId: 't1', createdAt: '', parts: [{ type: 'text', id: 'u1t', text: 'list the hardware' }] },
+        { id: 'a1', role: 'assistant', turnId: 't1', createdAt: '', parts },
+      ],
+      turns: [{ id: 't1', userMessageId: 'u1', revertible: false }],
+    });
+  }
+
+  it('brings the page back: a button of its own beside the card\'s line, which hands the page as the call gave it', async () => {
+    const client = new FakeChatClient();
+    pageSession(client, [pagePart()]);
+    const showPage = vi.fn(async () => {});
+    const h = mount(client, {}, { showPage });
+    await opened(h);
+    const card = h.$('[data-part="tool"]')!;
+    const eye = card.querySelector<HTMLButtonElement>('[data-ref="show-page"]')!;
+    expect(eye.classList.contains('hidden')).toBe(false);
+    expect(eye.getAttribute('aria-label')).toBe('Show the page beside the model');
+    // Not inside the line's button, which folds the details.
+    expect(card.querySelector('[data-ref="toggle"]')!.contains(eye)).toBe(false);
+    eye.click();
+    await settle();
+    expect(showPage).toHaveBeenCalledWith({ key: 'page-1', id: 'v-1', html: HTML, title: 'Bill of materials' });
+    expect(card.querySelector('[data-ref="details"]')!.classList.contains('hidden')).toBe(true);
+  });
+
+  it('asks once at a time, and again after a page that could not be shown', async () => {
+    const client = new FakeChatClient();
+    pageSession(client, [pagePart()]);
+    let finish: (() => void) | null = null;
+    let fail: ((err: Error) => void) | null = null;
+    const showPage = vi.fn(() => new Promise<void>((resolve, reject) => {
+      finish = resolve;
+      fail = reject;
+    }));
+    const h = mount(client, {}, { showPage });
+    await opened(h);
+    const eye = () => h.$<HTMLButtonElement>('[data-ref="show-page"]')!;
+    eye().click();
+    expect(eye().disabled).toBe(true);
+    expect(eye().getAttribute('aria-busy')).toBe('true');
+    eye().click();
+    expect(showPage).toHaveBeenCalledTimes(1);
+    fail!(new Error('gone'));
+    await settle();
+    expect(eye().disabled).toBe(false);
+    eye().click();
+    expect(showPage).toHaveBeenCalledTimes(2);
+    finish!();
+    await settle();
+    expect(eye().disabled).toBe(false);
+    expect(eye().getAttribute('aria-busy')).toBe('false');
+  });
+
+  it('shows on a call that showed a page only: not while it runs, not when it failed, not on another tool, not without a page to bring pages back', async () => {
+    const client = new FakeChatClient();
+    pageSession(client, [
+      pagePart({ id: 'running', state: 'running', output: undefined }),
+      pagePart({ id: 'failed', state: 'error', output: undefined, error: 'The page is too large.' }),
+      pagePart({ id: 'closed', name: 'close_html', title: 'Close a page', input: { id: 'v-1' }, output: { text: '{"closed":["v-1"]}' } }),
+      pagePart({ id: 'file', title: 'Show a page: sweep.html', input: { path: 'reports/sweep.html' }, output: { text: JSON.stringify({ id: 'v-2', title: 'sweep.html', shown: false, errors: [] }) } }),
+    ]);
+    const h = mount(client, {}, { showPage: vi.fn(async () => {}) });
+    await opened(h);
+    const eyes = h.$$('[data-part="tool"]').map((card) => !card.querySelector('[data-ref="show-page"]')!.classList.contains('hidden'));
+    expect(eyes).toEqual([false, false, false, true]);
+    // The call ending well brings the eye.
+    client.emit('s', { type: 'part-update', messageId: 'a1', partId: 'running', patch: { state: 'done', output: { text: JSON.stringify({ id: 'v-3', title: 'BOM', shown: true, errors: [] }) } } });
+    expect(h.$$('[data-part="tool"]')[0].querySelector('[data-ref="show-page"]')!.classList.contains('hidden')).toBe(false);
+
+    const bare = mount(client);
+    await opened(bare);
+    expect(bare.$('[data-ref="show-page"]')).toBeNull();
+  });
+
+  it('reads the page from the card: the engine\'s id and title, past an answer cut short, and the page the call gave', async () => {
+    const { readShownPage } = await import('../src/ui/chat/parts/tool-part');
+    expect(readShownPage(pagePart())).toEqual({ key: 'page-1', id: 'v-1', html: HTML, title: 'Bill of materials' });
+    // The engine's title (the document's own) when the call named none.
+    expect(readShownPage(pagePart({ input: { html: HTML }, output: { text: JSON.stringify({ id: 'v-1', title: 'BOM', shown: true, errors: [] }) } })))
+      .toEqual({ key: 'page-1', id: 'v-1', html: HTML, title: 'BOM' });
+    expect(readShownPage(pagePart({ input: { path: 'reports/sweep.html' }, output: { text: '{"id":"v-2","title":"sweep.html","shown":false,"errors":[]}' } })))
+      .toEqual({ key: 'page-1', id: 'v-2', path: 'reports/sweep.html', title: 'sweep.html' });
+    // Cut short by the transcript: the id still reads, the title is the call's.
+    expect(readShownPage(pagePart({ output: { text: '{"id":"v-9","title":"Bill of materials","shown":true,"errors":["ReferenceError: x is not def\n…' } })))
+      .toEqual({ key: 'page-1', id: 'v-9', html: HTML, title: 'Bill of materials' });
+    // No answer left: the page alone, to show again.
+    expect(readShownPage(pagePart({ output: undefined }))).toEqual({ key: 'page-1', id: null, html: HTML, title: 'Bill of materials' });
+    expect(readShownPage(pagePart({ input: {}, output: undefined }))).toBeNull();
+    expect(readShownPage(pagePart({ state: 'error' }))).toBeNull();
+    expect(readShownPage(pagePart({ name: 'close_html' }))).toBeNull();
+    // The CLI's own tool of the same name is not FluidCAD's.
+    expect(readShownPage(pagePart({ source: 'agent' }))).toBeNull();
+  });
+});
+
 // --- Phase 4: approval, the permission mode, revert, the dirty buffer -------
 
 const DIFF = '--- a/plate.part.js\n+++ b/plate.part.js\n@@ -1,3 +1,4 @@\n a\n-b\n+B\n+fillet(2)\n c\n';

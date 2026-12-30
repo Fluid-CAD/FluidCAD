@@ -12,7 +12,7 @@ import {
   Scene,
   Vector3,
 } from 'three';
-import { captureScreenshot, ScreenshotCameraPose, ScreenshotPng } from '../src/screenshot';
+import { captureScreenshot, ScreenshotCameraPose, ScreenshotPng, ScreenshotSphereFit } from '../src/screenshot';
 import { orientCameraForView } from '../src/screenshot-view';
 import type { SceneContext } from '../src/scene/scene-context';
 
@@ -162,6 +162,92 @@ describe('ScreenshotCameraPose', () => {
       expect(stateOf(camera)).toEqual(before);
     });
   }
+});
+
+describe('ScreenshotSphereFit', () => {
+  /** Points spread evenly over the sphere a fit frames. */
+  function sphereOf(center: Vector3, diameter: number): Vector3[] {
+    const points: Vector3[] = [];
+    const count = 4000;
+    for (let at = 0; at < count; at++) {
+      const z = 1 - (2 * at + 1) / count;
+      const ring = Math.sqrt(1 - z * z);
+      const turn = at * Math.PI * (3 - Math.sqrt(5));
+      points.push(new Vector3(Math.cos(turn) * ring, Math.sin(turn) * ring, z).multiplyScalar(diameter / 2).add(center));
+    }
+    return points;
+  }
+
+  /** How far the sphere reaches on each axis of the picture, the frame's edge being 1, and in depth. */
+  function reachOf(camera: OrthographicCamera | PerspectiveCamera, center: Vector3, diameter: number): { x: number; y: number; depth: number } {
+    camera.updateMatrixWorld(true);
+    const reach = { x: 0, y: 0, depth: 0 };
+    for (const point of sphereOf(center, diameter)) {
+      point.project(camera);
+      reach.x = Math.max(reach.x, Math.abs(point.x));
+      reach.y = Math.max(reach.y, Math.abs(point.y));
+      reach.depth = Math.max(reach.depth, Math.abs(point.z));
+    }
+    return reach;
+  }
+
+  /** A capture's camera before the fit: the user's direction, the picture's proportions, looking at the model from the fixed stand-off. */
+  function shotCamera(kind: 'orthographic' | 'perspective', aspect: number, center: Vector3): OrthographicCamera | PerspectiveCamera {
+    const camera = userCamera(kind);
+    camera.zoom = 1;
+    if (camera instanceof OrthographicCamera) {
+      camera.left = -aspect * 100;
+      camera.right = aspect * 100;
+    } else {
+      camera.aspect = aspect;
+    }
+    const direction = camera.getWorldDirection(new Vector3());
+    camera.position.copy(center).addScaledVector(direction, -1000);
+    camera.lookAt(center);
+    camera.updateProjectionMatrix();
+    return camera;
+  }
+
+  const center = new Vector3(30, -12, 8);
+
+  // A perspective camera left at the stand-off drew a 20 m model cut off by the frame and a 5 mm one as a speck.
+  for (const diameter of [5, 120, 20000]) {
+    for (const aspect of [0.5, 1, 2.5]) {
+      for (const kind of ['orthographic', 'perspective'] as const) {
+        it(`a ${kind} camera frames a sphere ${diameter} across in a picture ${aspect} wide to its narrower side`, () => {
+          const camera = shotCamera(kind, aspect, center);
+          const direction = camera.getWorldDirection(new Vector3());
+          ScreenshotSphereFit.apply(camera, center, diameter);
+          const reach = reachOf(camera, center, diameter);
+          // Whole in the picture, in depth too, and touching the frame on the narrower side.
+          expect(Math.max(reach.x, reach.y)).toBeLessThanOrEqual(1 + 1e-6);
+          expect(Math.max(reach.x, reach.y)).toBeGreaterThan(0.98);
+          expect(reach.depth).toBeLessThan(1);
+          // Still seen from the user's side, the centre in the middle of the picture.
+          expect(camera.getWorldDirection(new Vector3()).distanceTo(direction)).toBeLessThan(1e-9);
+          const middle = center.clone().project(camera);
+          expect(Math.hypot(middle.x, middle.y)).toBeLessThan(1e-9);
+        });
+      }
+    }
+  }
+
+  it('a perspective camera that is zoomed stands further back for it', () => {
+    const camera = shotCamera('perspective', 1, center) as PerspectiveCamera;
+    camera.zoom = 2;
+    camera.updateProjectionMatrix();
+    ScreenshotSphereFit.apply(camera, center, 120);
+    const reach = reachOf(camera, center, 120);
+    expect(Math.max(reach.x, reach.y)).toBeLessThanOrEqual(1 + 1e-6);
+    expect(Math.max(reach.x, reach.y)).toBeGreaterThan(0.98);
+  });
+
+  it('leaves the camera where it is when there is nothing with extent to frame', () => {
+    const camera = shotCamera('perspective', 1, center);
+    const before = stateOf(camera);
+    ScreenshotSphereFit.apply(camera, center, 0);
+    expect(stateOf(camera)).toEqual(before);
+  });
 });
 
 describe('ScreenshotPng', () => {

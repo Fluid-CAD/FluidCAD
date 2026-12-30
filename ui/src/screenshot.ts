@@ -4,6 +4,7 @@ import {
   Color,
   Object3D,
   OrthographicCamera,
+  PerspectiveCamera,
   Quaternion,
   SRGBColorSpace,
   Vector3,
@@ -336,22 +337,7 @@ function renderToCanvas(sceneCtx: SceneContext, options: ScreenshotOptions): HTM
       const target = resolveView(view, resolved.center, resolved.diameter, savedCamPos, savedCamTarget, resolvedSection);
       if (target) {
         orientCameraForView(camera, target.eye, target.target);
-
-        if (cam.isOrthographicCamera && resolved.diameter > 0) {
-          const frustumW = cam.right - cam.left;
-          const frustumH = cam.top - cam.bottom;
-          cam.zoom = Math.min(frustumW / resolved.diameter, frustumH / resolved.diameter);
-        } else if (cam.isPerspectiveCamera && resolved.diameter > 0) {
-          // Place the camera at a distance that frames the bounding sphere.
-          const halfFovV = (cam.fov * Math.PI) / 360;
-          const halfFovH = Math.atan(Math.tan(halfFovV) * cam.aspect);
-          const halfFov = Math.min(halfFovV, halfFovH);
-          const distance = (resolved.diameter / 2) / Math.sin(halfFov);
-          const dir = camera.position.clone().sub(target.target).normalize();
-          camera.position.copy(target.target).add(dir.multiplyScalar(distance));
-          camera.lookAt(target.target);
-        }
-        cam.updateProjectionMatrix();
+        ScreenshotSphereFit.apply(camera, target.target, resolved.diameter);
       }
     } else if (autoCrop || fitToModel || fitBox) {
       // Original behavior: keep the user's viewing direction, just refit — to
@@ -363,13 +349,7 @@ function renderToCanvas(sceneCtx: SceneContext, options: ScreenshotOptions): HTM
         camera.getWorldDirection(dir);
         camera.position.copy(center).sub(dir.clone().multiplyScalar(1000));
         camera.lookAt(center);
-
-        if (cam.isOrthographicCamera) {
-          const frustumW = cam.right - cam.left;
-          const frustumH = cam.top - cam.bottom;
-          cam.zoom = Math.min(frustumW / diameter, frustumH / diameter);
-        }
-        cam.updateProjectionMatrix();
+        ScreenshotSphereFit.apply(camera, center, diameter);
       }
     }
 
@@ -614,6 +594,54 @@ export class ScreenshotCameraPose {
     camera.zoom = this.zoom;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld(true);
+  }
+}
+
+/**
+ * Framing a sphere (the model's, or a highlight's: a centre and a diameter)
+ * with a capture's camera, which already looks at `center` from the side the
+ * picture is taken from.
+ *
+ * An orthographic camera stays where it stands and takes the zoom at which
+ * the sphere fills the narrower side of its window. A perspective camera has
+ * no such zoom: what it sees is decided by how far it stands, so it is moved
+ * along its line of sight to the distance at which the sphere touches the
+ * narrower side of its view. Left at the stand-off an orthographic shot is
+ * taken from, it drew a model larger than that stand-off shows cut off by the
+ * frame, and a smaller one as a speck the auto-crop then cut out at a few
+ * pixels. Either camera's clip range is widened to hold the sphere from
+ * where it stands; the pose the capture saved puts the range back.
+ */
+export class ScreenshotSphereFit {
+
+  static apply(camera: SceneContext['camera'], center: Vector3, diameter: number): void {
+    if (!(diameter > 0)) {
+      camera.updateProjectionMatrix();
+      return;
+    }
+    const direction = camera.getWorldDirection(new Vector3());
+    if ((camera as OrthographicCamera).isOrthographicCamera) {
+      const ortho = camera as OrthographicCamera;
+      ortho.zoom = Math.min(ortho.right - ortho.left, ortho.top - ortho.bottom) / diameter;
+      const distance = center.clone().sub(ortho.position).dot(direction);
+      ortho.near = Math.min(ortho.near, distance - diameter);
+      ortho.far = Math.max(ortho.far, distance + diameter);
+    } else {
+      const persp = camera as PerspectiveCamera;
+      const distance = ScreenshotSphereFit.distanceFor(persp, diameter);
+      persp.position.copy(center).addScaledVector(direction, -distance);
+      persp.near = Math.min(persp.near, distance / 1000);
+      persp.far = Math.max(persp.far, distance + diameter);
+    }
+    camera.updateProjectionMatrix();
+  }
+
+  /** How far from a sphere's centre `camera` stands for the sphere to touch the narrower side of its view. */
+  static distanceFor(camera: PerspectiveCamera, diameter: number): number {
+    // The effective field of view: the camera's own, narrowed by its zoom.
+    const halfVertical = (camera.getEffectiveFOV() * Math.PI) / 360;
+    const halfHorizontal = Math.atan(Math.tan(halfVertical) * camera.aspect);
+    return (diameter / 2) / Math.sin(Math.min(halfVertical, halfHorizontal));
   }
 }
 

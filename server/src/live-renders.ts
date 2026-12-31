@@ -45,6 +45,8 @@ export interface LiveRenders {
   /** Show the scene of `fileName` as it was after its row `index`. */
   rollback(fileName: string, index: number): Promise<void>;
   closeFile(absPath: string): void;
+  /** The file was removed or renamed away: its buffer and its last scene are not those of a file made there later. */
+  forgetFile(absPath: string): void;
   /** The file on screen, as it was named when it was opened; null when none is. */
   currentFile(): string | null;
   /** The newest render's version. */
@@ -356,6 +358,11 @@ export function createLiveRenders(deps: LiveRendersDeps): LiveRenders {
     broadcastToUI({ type: 'scene-closed' });
   }
 
+  function forgetFile(absPath: string): void {
+    lastSceneByFile.delete(normalizePath(absPath));
+    fluidCadServer.forgetFile(absPath);
+  }
+
   async function renderCurrentFile(): Promise<void> {
     const fileName = currentFile;
     if (fileName === null) {
@@ -387,6 +394,7 @@ export function createLiveRenders(deps: LiveRendersDeps): LiveRenders {
     renderCurrentFile,
     rollback,
     closeFile,
+    forgetFile,
     currentFile: () => currentFile,
     version: () => renderVersion,
     nextVersion: () => ++renderVersion,

@@ -131,6 +131,9 @@ export class SheetPane {
   private hovered: string | null = null;
   private selected: string | null = null;
   private clearTop = 0;
+  /** What the fit on screen keeps clear on the right, and what the next one is to ({@link setClearRight}). */
+  private clearRight = 0;
+  private nextClearRight = 0;
   private sheet: SheetPaneSheet | null = null;
   private readonly overlay: SVGGElement;
   private readonly hint: HTMLElement;
@@ -207,8 +210,12 @@ export class SheetPane {
       return;
     }
     if (sheet.key !== this.key) {
-      // Another sheet: as it was last left, or fitted.
-      this.drawing.setState(this.views.get(sheet.key) ?? null);
+      // Another sheet: as it was last left, or fitted — a new fit, in the room there is now.
+      const kept = this.views.get(sheet.key) ?? null;
+      if (!kept?.moved) {
+        this.takeClearRight();
+      }
+      this.drawing.setState(kept);
       this.hovered = null;
     }
     this.key = sheet.key;
@@ -239,6 +246,7 @@ export class SheetPane {
 
   /** Show the whole sheet, and keep fitting it until it is moved again. */
   fit(): void {
+    this.takeClearRight();
     this.drawing.fit();
   }
 
@@ -257,6 +265,26 @@ export class SheetPane {
       return;
     }
     this.clearTop = clear;
+    this.drawing.setPadding(this.padding());
+  }
+
+  /**
+   * How much of the pane's right a docked panel lies over, in pixels (a
+   * view's properties). Unlike {@link setClearTop} this moves nothing: the
+   * panel comes with a pick and goes with it, and a pick does not move the
+   * paper. The next fit that is asked for — the Fit button, a sheet shown
+   * for the first time — keeps the paper clear of it, and a fit already on
+   * screen stays as it was made.
+   */
+  setClearRight(pixels: number): void {
+    this.nextClearRight = Math.max(0, Math.round(pixels));
+  }
+
+  private takeClearRight(): void {
+    if (this.nextClearRight === this.clearRight) {
+      return;
+    }
+    this.clearRight = this.nextClearRight;
     this.drawing.setPadding(this.padding());
   }
 
@@ -685,7 +713,7 @@ export class SheetPane {
   }
 
   private padding(): DrawingPadding {
-    return { left: PADDING, right: PADDING, top: PADDING + this.clearTop, bottom: PADDING };
+    return { left: PADDING, right: PADDING + this.clearRight, top: PADDING + this.clearTop, bottom: PADDING };
   }
 
   private static viewOf(region: DrawingRegion | null): string | null {

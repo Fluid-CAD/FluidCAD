@@ -98,7 +98,7 @@ export type DrawingEditSpec =
     configuration?: string;
     name?: string;
   }
-  /** A `projectedView()` statement after its parent's, the parent bound to a variable when it was not. */
+  /** A `projectedView()` statement after its parent's and the views already projected from it, the parent bound to a variable when it was not. */
   | { op: 'insert-projected-view'; parentLine: number; side: ViewSideValue; at?: [number, number]; aligned?: boolean; name?: string }
   /** A view with the views projected from it, or a sheet with its views; `expectedText` is the statement as the caller saw it. */
   | { op: 'delete'; line: number; expectedText?: string }
@@ -367,20 +367,42 @@ export class DrawingEdit extends StatementAnalysis {
     return code.includes('\r\n') ? '\r\n' : '\n';
   }
 
-  /** `<displayType> <n>`: one past the highest the file names, and past how many such statements it has (an unnamed one is listed by its number). */
+  /**
+   * `<displayType> <n>`, the next number free for its kind: one past the
+   * highest a `.name('<displayType> n')` of the file has, and past how many
+   * such statements have no name of their own — those are listed as
+   * `<displayType> 1`, `2`, … in the order they are written. A statement
+   * named otherwise (`'Front'`) takes no number.
+   */
   private static nameFor(tree: TSTree, displayType: string, callee: string): string {
     const allocated = FeatureNames.allocate(tree, displayType);
-    let count = 0;
+    let unnamed = 0;
     for (const node of walkTree(tree.rootNode)) {
       if (node.type === 'call_expression') {
         const fn = node.childForFieldName('function');
-        if (fn?.type === 'identifier' && fn.text === callee) {
-          count++;
+        if (fn?.type === 'identifier' && fn.text === callee && !DrawingEdit.chainCalls(node, 'name')) {
+          unnamed++;
         }
       }
     }
     const highest = Number(allocated.slice(displayType.length + 1)) - 1;
-    return `${displayType} ${Math.max(highest, count) + 1}`;
+    return `${displayType} ${Math.max(highest, unnamed) + 1}`;
+  }
+
+  /** Whether the chain on `call` (`view(…).at(…).name(…)`) calls `method`. */
+  private static chainCalls(call: TSNode, method: string): boolean {
+    for (let node = call; ;) {
+      const member = node.parent;
+      const outer = member?.parent;
+      if (member?.type !== 'member_expression' || member.childForFieldName('object')?.startIndex !== node.startIndex
+        || outer?.type !== 'call_expression' || outer.childForFieldName('function')?.startIndex !== member.startIndex) {
+        return false;
+      }
+      if (member.childForFieldName('property')?.text === method) {
+        return true;
+      }
+      node = outer;
+    }
   }
 
   private static nameChain(name: string): string {
@@ -710,14 +732,42 @@ export class DrawingEdit extends StatementAnalysis {
       + (spec.aligned === false ? '.aligned(false)' : '')
       + (spec.at ? `.at(${DrawingEdit.point(spec.at)})` : '')
       + ';';
-    const anchor = DrawingEdit.blockStatementOf(parent.statement);
+    const own = DrawingEdit.blockStatementOf(parent.statement);
+    const anchor = DrawingEdit.lastProjectedFrom(own, variable);
     const end = DrawingEdit.lineEnd(code, anchor);
-    edits.push({ start: end, end, text: `${DrawingEdit.lineBreakOf(code)}${indentOf(lines, anchor.startPosition.row)}${text}` });
+    edits.push({ start: end, end, text: `${DrawingEdit.lineBreakOf(code)}${indentOf(lines, own.startPosition.row)}${text}` });
     let out = applySpliceEdits(code, edits);
     const line = anchor.endPosition.row + 2;
     const before = splitLines(out).length;
     out = await ensureSymbolImport(out, 'projectedView', DRAWING_MODULE);
     return { newCode: out, line: line + (splitLines(out).length - before) };
+  }
+
+  /**
+   * The statement a new projected view of `parent` is written after, so
+   * the file reads in the order the views were made: the last of the
+   * projected views that follow the parent directly — those projected from
+   * it (bound to `variable`) and from one another — or the parent itself.
+   * The run ends at the first statement that is none of them: a view made
+   * later, of another parent or of none, stays below.
+   */
+  private static lastProjectedFrom(parent: TSNode, variable: string): TSNode {
+    const siblings = (parent.parent?.namedChildren ?? []).filter((node) => node.type !== 'comment');
+    const from = siblings.findIndex((node) => node.startIndex === parent.startIndex);
+    const family = new Set([variable]);
+    let last = parent;
+    for (const sibling of from < 0 ? [] : siblings.slice(from + 1)) {
+      const call = [...DrawingEdit.evaluatedCalls(sibling)].find((candidate) => chainRootCallee(candidate) !== null);
+      const [source] = call && chainRootCallee(call) === 'projectedView' ? DrawingEdit.argsOf(chainBaseCall(call)) : [];
+      if (source?.type !== 'identifier' || !family.has(source.text)) {
+        break;
+      }
+      for (const name of DrawingEdit.declaredNames(sibling)) {
+        family.add(name);
+      }
+      last = sibling;
+    }
+    return last;
   }
 
   /** A statement as a child of the block it runs in: an `export` around a declaration counts as the statement. */

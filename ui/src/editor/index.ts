@@ -24,6 +24,7 @@ import {
 } from './editor-api';
 import { EditorHost } from './host/editor-host';
 import { FileKinds, type FileKindInfo } from './file-kinds';
+import { splitModelName } from './model-name';
 import { replaceSpecifiers } from './import-specifiers';
 import { Diagnostics, type CompileError } from './diagnostics';
 import { EditorDrafts, type Clash } from './drafts';
@@ -67,6 +68,8 @@ export interface EditorSurfaceDeps {
   onOpenChange?(open: boolean): void;
   /** Report a refused edit to the user, through the UI's own toast. */
   onEditRefused?(message: string): void;
+  /** "Create drawing…" of a part's file, asked for in the `+` picker: the owner's dialog, as for the tab menu's. */
+  onCreateDrawing?(absPath: string): void;
   /**
    * A document's tab became active: a file whose kind (`FileKinds`) is
    * `document`, such as a `*.params.js` or an `.html` file. What it is for
@@ -170,6 +173,13 @@ export class EditorSurface {
       onOpen: (entry) => void this.openFile(entry.absPath),
       onCreate: (relPath) => void this.createFile(relPath),
       onCreateFolder: (relPath) => this.createFolder(relPath),
+      // A drawing asked for while a part's tab is active is a drawing of that part.
+      drawingSubject: () => {
+        const active = this.activePath ? this.models.get(this.activePath) : undefined;
+        const isPart = active && splitModelName(active.relPath.split('/').pop() ?? active.relPath)?.type === 'Part';
+        return isPart ? { path: active.relPath, absPath: active.absPath } : null;
+      },
+      onCreateDrawing: deps.onCreateDrawing ? (absPath) => deps.onCreateDrawing?.(absPath) : undefined,
     });
     this.diagnostics = new Diagnostics(this.models);
     this.breakpoints = new Breakpoints({

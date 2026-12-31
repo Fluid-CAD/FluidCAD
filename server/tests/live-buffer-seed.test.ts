@@ -31,6 +31,10 @@ class FakeHost implements SceneHost {
     return this.buffers.get(`virtual:live-render:${fileName}`) ?? null;
   }
 
+  dropBuffer(fileName: string): void {
+    this.buffers.delete(`virtual:live-render:${fileName}`);
+  }
+
   invalidateModule(): void {}
 }
 
@@ -83,6 +87,35 @@ describe('the current code after a raw-path render', () => {
 
   it('stays null when the file cannot be read', async () => {
     await server.processFile(path.join(project, 'missing.fluid.js'));
+    expect(server.getCurrentCode()).toBeNull();
+  });
+});
+
+// "Remove file" on a drawing the editor had edited, then "Create drawing…"
+// of the same part: the new file rendered as the removed one, and its first
+// edit was refused, because the editor's buffer for the path outlived the
+// file and a raw-path render keeps an editor's buffer over the disk.
+describe('a file removed and made again under the same name', () => {
+  it('renders the new file from disk, not the buffer the editor sent for the removed one', async () => {
+    fs.writeFileSync(file, 'const a = 1;\n');
+    await server.processFile(file);
+    await server.updateLiveCode(file, 'const a = 2;\n');
+
+    fs.rmSync(file);
+    server.forgetFile(file);
+    expect(server.getLiveBuffer(file)).toBeNull();
+
+    fs.writeFileSync(file, 'const b = 1;\n');
+    await server.processFile(file);
+    expect(server.getCurrentCode()).toBe('const b = 1;\n');
+  });
+
+  it('forgets a seed too, so the new file is not compared with the old one\'s disk hash', async () => {
+    fs.writeFileSync(file, 'const a = 1;\n');
+    await server.processFile(file);
+    fs.rmSync(file);
+    server.forgetFile(file);
+    await server.processFile(file);
     expect(server.getCurrentCode()).toBeNull();
   });
 });

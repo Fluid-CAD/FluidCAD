@@ -18,9 +18,15 @@ function entry(path: string, kind: 'model' | 'module' = 'model') {
   return { path, absPath: `/ws/${path}`, kind };
 }
 
-async function openWith(paths: Array<ReturnType<typeof entry>>, query: string) {
+async function openWith(paths: Array<ReturnType<typeof entry>>, query: string, activePart: string | null = null) {
   listProjectFiles.mockResolvedValue({ files: paths, folders: [] });
-  const handlers = { onOpen: vi.fn(), onCreate: vi.fn(), onCreateFolder: vi.fn(async () => {}) };
+  const handlers = {
+    onOpen: vi.fn(),
+    onCreate: vi.fn(),
+    onCreateFolder: vi.fn(async () => {}),
+    drawingSubject: () => (activePart ? { path: activePart, absPath: `/ws/${activePart}` } : null),
+    onCreateDrawing: vi.fn(),
+  };
   const picker = new QuickOpen(handlers);
   const anchor = document.createElement('button');
   document.body.appendChild(anchor);
@@ -112,6 +118,59 @@ describe('QuickOpen create rows', () => {
     } finally {
       FileKinds.reset();
     }
+  });
+});
+
+// "Create drawing…" was only in a part tab's right-click menu. With a part's
+// tab active the picker's drawing row is a drawing of that part, asked for
+// in the same dialog.
+describe('QuickOpen and the part on the active tab', () => {
+  const files = [entry('bracket.part.js'), entry('rig.assembly.js')];
+
+  it('offers a drawing of it before anything is typed, after the files, and Enter still opens the first file', async () => {
+    const { rows, enter, handlers } = await openWith(files, '', 'parts/bracket.part.js');
+    expect(rows).toEqual([
+      'bracket.part.jsbracket.part.js',
+      'rig.assembly.jsrig.assembly.js',
+      'Create drawing of "bracket"…parts/bracket.part.js',
+    ]);
+    enter();
+    expect(handlers.onOpen).toHaveBeenCalled();
+    expect(handlers.onCreateDrawing).not.toHaveBeenCalled();
+  });
+
+  it('asks for the drawing of that part where a bare name would have made an empty drawing', async () => {
+    const { rows, handlers } = await openWith(files, 'desk', 'bracket.part.js');
+    expect(rows.slice(0, 3).map((row) => row.replace(/(desk|bracket)\..*$/, ''))).toEqual([
+      'Create part "desk"', 'Create assembly "desk"', 'Create drawing of "bracket"…',
+    ]);
+    expect(rows.some((row) => row.includes('Create drawing "desk"'))).toBe(false);
+    rowButtons()[2].click();
+    expect(handlers.onCreateDrawing).toHaveBeenCalledWith('/ws/bracket.part.js');
+    expect(handlers.onCreate).not.toHaveBeenCalled();
+    expect(document.querySelector('input')).toBeNull();
+  });
+
+  it('still offers it when the name typed is a drawing that exists', async () => {
+    const { rows } = await openWith([...files, entry('bracket.drawing.js')], 'bracket', 'bracket.part.js');
+    expect(rows.some((row) => row.startsWith('Create drawing of "bracket"…'))).toBe(true);
+  });
+
+  it('makes the file as typed when the name is spelled out', async () => {
+    const { rows, enter, handlers } = await openWith(files, 'desk.drawing.js', 'bracket.part.js');
+    expect(rows).toEqual(['Create desk.drawing.js']);
+    enter();
+    expect(handlers.onCreate).toHaveBeenCalledWith('desk.drawing.js');
+  });
+
+  it('offers nothing of the kind without a part on the active tab: an empty drawing under the name typed', async () => {
+    expect((await openWith(files, '')).rows.some((row) => row.startsWith('Create'))).toBe(false);
+    document.body.replaceChildren();
+    const { rows, handlers } = await openWith(files, 'desk');
+    expect(rows[2]).toContain('Create drawing "desk"');
+    rowButtons()[2].click();
+    expect(handlers.onCreate).toHaveBeenCalledWith('desk.drawing.js');
+    expect(handlers.onCreateDrawing).not.toHaveBeenCalled();
   });
 });
 

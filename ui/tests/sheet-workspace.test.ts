@@ -139,6 +139,58 @@ describe('SheetWorkspace', () => {
     expect(paper().top).toBeCloseTo(clear, 6);
   });
 
+  // The view properties panel lay over the right of the paper once a view was picked.
+  it('a pick moves nothing, and a fit asked for while a dialog is docked over the right keeps the paper beside it', () => {
+    const { workspace, host, handlers, sheet, paper } = mount();
+    const dialog = document.createElement('div');
+    dialog.className = 'fluidcad-dialog-dock';
+    document.body.appendChild(dialog);
+    const dock = { width: 0 };
+    // Docked top right of the model's area, 16 from its edge, as the feature dialogs are.
+    place(dialog, () => ({ left: 1440 - 16 - dock.width, top: 196, width: dock.width, height: dock.width > 0 ? 420 : 0 }));
+    workspace.show(sheet, 'Sheet 1');
+    const before = paper();
+
+    // A view is picked: the panel is there, and the paper is where it was — also after a render and a resize.
+    dock.width = 380;
+    expect(paper()).toEqual(before);
+    workspace.show(sheet, 'Sheet 1');
+    workspace.onResized();
+    expect(paper()).toEqual(before);
+    expect(before.right).toBeGreaterThan(1440 - 16 - 380 - host.getBoundingClientRect().left);
+
+    // Fit: the paper ends left of the panel, with the fit's own room.
+    handlers.get('fit')!();
+    const beside = paper();
+    expect(beside.right).toBeLessThanOrEqual(1440 - 16 - 380 - host.getBoundingClientRect().left - 28);
+    expect(beside.left).toBeGreaterThanOrEqual(28 - 1e-6);
+
+    // The view is let go: the panel is gone, and again nothing moves until a fit is asked for.
+    dock.width = 0;
+    workspace.show(sheet, 'Sheet 1');
+    workspace.onResized();
+    expect(paper()).toEqual(beside);
+    handlers.get('fit')!();
+    expect(paper().right).toBeCloseTo(before.right, 6);
+    expect(paper().left).toBeCloseTo(before.left, 6);
+  });
+
+  it('a sheet shown for the first time is fitted beside a dialog docked then, and one across the page is no dock', () => {
+    const { workspace, host, handlers, sheet, paper } = mount();
+    const dialog = document.createElement('div');
+    dialog.className = 'fluidcad-dialog-dock';
+    document.body.appendChild(dialog);
+    const dock = { left: 1440 - 16 - 380, width: 380 };
+    place(dialog, () => ({ left: dock.left, top: 196, width: dock.width, height: 420 }));
+    workspace.show(sheet, 'Sheet 1');
+    expect(paper().right).toBeLessThanOrEqual(dock.left - host.getBoundingClientRect().left - 28);
+    // A phone's sheet across the bottom of the page.
+    dock.left = 0;
+    dock.width = 1440;
+    handlers.get('fit')!();
+    expect(paper().right).toBeGreaterThan(1440 - 16 - 380 - host.getBoundingClientRect().left);
+  });
+
   it('Undo, Redo, Insert view, Projected view, Fit and Export are its buttons', () => {
     const { workspace, handlers, sheet, paper, deps } = mount();
     workspace.show(sheet, 'Sheet 1');

@@ -326,9 +326,9 @@ describe.skipIf(OVER_VITE)('the drawing routes over a real engine', () => {
     expect(projected.line).toBe(row('Pin side').sourceLocation!.line);
     expect(row('Pin side').properties).toMatchObject({ side: 'right', aligned: true, parent: row('Pin').id });
 
-    // Placed as it is inserted: along the line to its parent.
+    // Placed as it is inserted: along the line to its parent. Written after the views already projected from it.
     const above = await edit('/drawing/insert-projected-view', { parent: loc('Front'), side: 'above', at: [200, 250], name: 'Under' });
-    expect(body()[8]).toBe(`  projectedView(front, 'above').name('Under').at(110, 250);`);
+    expect(body()[10]).toBe(`  projectedView(front, 'above').name('Under').at(110, 250);`);
     expect(above.line).toBe(row('Under').sourceLocation!.line);
     expect(where('Under')).toEqual([110, 250]);
   }, 120_000);
@@ -345,7 +345,7 @@ describe.skipIf(OVER_VITE)('the drawing routes over a real engine', () => {
     expect(removed).toEqual({ success: true, filePath: drawingFile, removed: 2 });
     // The part no view is left of is no longer imported.
     expect(text()).not.toContain('pair.part.js');
-    expect(rows().map((candidate) => candidate.name)).toEqual(['Sheet 1', 'Front', 'Under', 'Top', 'Side', 'Isometric']);
+    expect(rows().map((candidate) => candidate.name)).toEqual(['Sheet 1', 'Front', 'Top', 'Side', 'Under', 'Isometric']);
 
     const timeline = await edit('/remove-feature', { sourceLocation: loc('Under') });
     expect(timeline).toEqual({ success: true, filePath: drawingFile, removed: 1 });

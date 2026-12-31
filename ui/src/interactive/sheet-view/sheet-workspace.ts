@@ -53,6 +53,8 @@ const PANEL_AIR_PX = 8;
 const BANNER_AIR_PX = 4;
 /** The strip under the pane the sheet's caption lies in, in px. */
 const CAPTION_STRIP_PX = 32;
+/** A dialog in its dock (`DIALOG_DOCK_CLASS`): a view's properties, top right over the model's area. */
+const DOCKED_DIALOG = '.fluidcad-dialog-dock';
 /** The page's error banner (`ErrorBanner`), which lies over the top of the model's area. */
 const BANNER = '#fluidcad-error-banner';
 
@@ -112,7 +114,11 @@ export class SheetWorkspace implements WorkspaceInstance {
       this.resizes = new ResizeObserver(() => this.onResized());
       this.resizes.observe(this.host);
     }
-    workspace.command('fit').onRun(() => this.pane.fit());
+    workspace.command('fit').onRun(() => {
+      // A panel docked over the pane came and went since the room was last measured.
+      this.clear();
+      this.pane.fit();
+    });
     workspace.command('export').onRun(() => deps.onExport());
     workspace.command('insert-view').onRun(() => deps.onInsertTool?.());
     workspace.command('projected-view').onRun(() => deps.onProjectedTool?.());
@@ -223,5 +229,19 @@ export class SheetWorkspace implements WorkspaceInstance {
       }
     }
     this.pane.setClearTop(cover > pane.height * 0.4 ? 0 : cover);
+
+    // A dialog docked over the pane's right (a view's properties): the next
+    // fit asked for keeps the paper beside it. Not one that takes half the
+    // pane or more (a phone, where it is a sheet across the bottom).
+    let dock = 0;
+    if (pane.width > 0) {
+      for (const dialog of this.root.ownerDocument.querySelectorAll<HTMLElement>(DOCKED_DIALOG)) {
+        const rect = dialog.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0 && rect.left < pane.right && rect.right > pane.left && rect.bottom > pane.top && rect.top < pane.bottom) {
+          dock = Math.max(dock, pane.right - rect.left + PANEL_AIR_PX);
+        }
+      }
+    }
+    this.pane.setClearRight(dock > pane.width / 2 ? 0 : dock);
   }
 }

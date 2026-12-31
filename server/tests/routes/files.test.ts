@@ -22,6 +22,7 @@ let settled: () => Promise<void>;
 let closeDisk: () => void;
 let opened: string[];
 let closed: string[];
+let forgotten: string[];
 let written: { absPath: string; content: string }[];
 
 async function get(route: string): Promise<{ status: number; body: any }> {
@@ -51,6 +52,7 @@ describe('project file routes', () => {
       projectPath: project,
       openFile: async (absPath) => { opened.push(absPath); },
       closeFile: (absPath) => { closed.push(absPath); },
+      forgetFile: (absPath) => { forgotten.push(absPath); },
       onWrite: (absPath, content) => { written.push({ absPath, content }); },
     }));
 
@@ -68,6 +70,7 @@ describe('project file routes', () => {
   beforeEach(() => {
     opened = [];
     closed = [];
+    forgotten = [];
     written = [];
     for (const entry of fs.readdirSync(project)) {
       fs.rmSync(path.join(project, entry), { recursive: true, force: true });
@@ -273,6 +276,22 @@ describe('project file routes', () => {
       expect(deleted.status).toBe(200);
       expect(fs.existsSync(path.join(project, 'new.fluid.js'))).toBe(false);
       expect((await post('/files/delete', { path: 'new.fluid.js' })).status).toBe(404);
+    });
+
+    // What the server kept by path of a file that is gone — the editor's
+    // last buffer — would be rendered for a file made under the same name.
+    it('says which path is gone when a file is renamed away or deleted, and only then', async () => {
+      fs.writeFileSync(path.join(project, 'old.fluid.js'), 'body');
+      fs.writeFileSync(path.join(project, 'taken.fluid.js'), 'other');
+
+      expect((await post('/files/rename', { path: 'old.fluid.js', newPath: 'taken.fluid.js' })).status).toBe(409);
+      expect((await post('/files/delete', { path: 'missing.fluid.js' })).status).toBe(404);
+      expect(forgotten).toEqual([]);
+
+      await post('/files/rename', { path: 'old.fluid.js', newPath: 'new.fluid.js' });
+      expect(forgotten).toEqual([path.join(project, 'old.fluid.js')]);
+      await post('/files/delete', { path: 'new.fluid.js' });
+      expect(forgotten).toEqual([path.join(project, 'old.fluid.js'), path.join(project, 'new.fluid.js')]);
     });
 
     it('renames without touching importers unless asked, and never over an existing file', async () => {

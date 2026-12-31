@@ -459,6 +459,7 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
     projectPath,
     openFile: renders.processFile,
     closeFile: renders.closeFile,
+    forgetFile: renders.forgetFile,
     currentFile: renders.currentFile,
     onWrite: (absPath, content) => pageWrites.record(absPath, content),
   }));

@@ -1882,6 +1882,19 @@ export class FluidCadServer {
     return this.host.getBuffer(normalizePath(filePath));
   }
 
+  /**
+   * The file is gone from the project — removed, or renamed away. The text
+   * an editor last sent for its path goes with it: a file made under the
+   * same name later is a new file, and a render of it reads the disk
+   * (`seedLiveBufferFromDisk` keeps an editor's buffer over the disk, and
+   * would run the removed file's code for the new one).
+   */
+  forgetFile(filePath: string): void {
+    const fileName = normalizePath(filePath);
+    this.host.dropBuffer?.(fileName);
+    this.diskSeeds.delete(fileName);
+  }
+
   async recomputeCurrentFile(forceFullRebuild = false, options?: RenderOptions): Promise<SceneRenderedData | null> {
     if (!this.currentFilePath) {
       return null;

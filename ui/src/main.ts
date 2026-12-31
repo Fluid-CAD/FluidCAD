@@ -161,7 +161,7 @@ import { TextEditService } from './interactive/create-feature/text-edit-service'
 import { FeatureDialogRegistry } from './interactive/feature-dialog-registry';
 import { PartFeatureDialogs } from './interactive/part-feature-dialogs';
 import type { ConnectorData, SceneObjectRender, UIConfigurations, UIParamDefinition } from './types';
-import { ICON_CLOUD_UPLOAD, ICON_LIST_TREE, ICON_PACKAGE, ICON_SEARCH, ICON_SHARE, ICON_TRASH, ICON_UNDO } from './ui/icons';
+import { ICON_CLOUD_UPLOAD, ICON_DRAWING, ICON_LIST_TREE, ICON_PACKAGE, ICON_SEARCH, ICON_SHARE, ICON_TRASH, ICON_UNDO } from './ui/icons';
 import { HubPanelState } from './ui/hub/hub-panel-state';
 import { escapeHtml } from './ui/expression-core';
 import { applyPreferences, viewerSettings } from './scene/viewer-settings';
@@ -260,6 +260,7 @@ function startEditorSurface(): void {
       } : undefined,
       isRenderHeld: () => isRenderHeld,
       onEditRefused: (message) => showToast(message),
+      onCreateDrawing: (absPath) => openCreateDrawing(absPath),
       // A document's tab opens its kind's workspace: one of the workspace host's, in
       // the model's place — an `.html` file's page, shown however the tab was
       // activated, its code beside it on a jump to it — or beside the model
@@ -3653,7 +3654,8 @@ const sheetEdits: SheetEdits = new SheetEdits({
   askSheet: (anchor, request) => sheetSettingsPopover.open(anchor, request),
   setToolPressed: (tool, pressed) => sheetWorkspace.instance.setToolPressed(tool, pressed),
 });
-// "Create drawing of…" for a part's tab (the tab's menu): a new drawing file beside the part, opened in a tab.
+// "Create drawing of…" for a part: a new drawing file beside the part, opened in a tab. Asked for from
+// the part's tab menu, from the `+` picker while the part's tab is active, and from Quick Find on the part's bench.
 const createDrawingDialog = new CreateDrawingDialog(container, {
   scan: (absPath) => scanPartCatalogFile(absPath),
   create: (request) => drawingEditsApi.createDrawing(request),
@@ -3664,6 +3666,23 @@ function openCreateDrawing(absPath: string): void {
   const relPath = editorSurface?.models.get(absPath)?.relPath ?? absPath;
   createDrawingDialog.show({ absPath, label: relPath.split('/').pop() ?? relPath });
 }
+commandRegistry.register({
+  id: 'part:create-drawing',
+  title: 'Create drawing',
+  tip: 'Make a drawing of this part: a sheet with its views',
+  icon: ICON_DRAWING,
+  bench: 'Drawing',
+  keywords: ['drawing', 'sheet', 'views', '2d', 'technical drawing', 'blueprint', 'paper'],
+  context: 'part',
+}, {
+  run: () => {
+    if (currentSceneAbsPath) {
+      openCreateDrawing(currentSceneAbsPath);
+    }
+  },
+  // The drawing opens in a tab: a host that shows the viewport alone has none to open it in.
+  isAvailable: () => editorSurfaceEnabled && currentSceneAbsPath !== null,
+});
 // The workspaces and commands the project's packages add (the workspace catalog):
 // each workspace a sandboxed page of its package beside the model, toggled from
 // Quick Find and, when it asks, the side rail; each command in Quick Find

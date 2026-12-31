@@ -35,6 +35,12 @@ export interface FilesRouterDeps {
    */
   closeFile?(absPath: string): void;
   /**
+   * `absPath` is gone from the project (removed, or renamed away): what the
+   * server kept of it by path — the editor's last buffer above all — must
+   * not be served for a file made under the same name later.
+   */
+  forgetFile?(absPath: string): void;
+  /**
    * The model on screen now, absolute; null when none. A document's subject
    * that is already on screen is not rendered again.
    */
@@ -409,6 +415,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
 
       platform.files.makeDirectory(path.dirname(to.absPath));
       platform.files.move(from.absPath, to.absPath);
+      deps.forgetFile?.(from.absPath);
       // The `fluidcad serve` watcher sees the rename as a fresh model file and
       // would switch the viewport to it; the ledger lets it recognise the bytes.
       if (deps.onWrite && classifyFile(to.relPath) === 'model') {
@@ -498,6 +505,7 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
         return;
       }
       platform.files.removeFile(file.absPath);
+      deps.forgetFile?.(file.absPath);
       res.json({ success: true, path: file.relPath, absPath: file.absPath });
     } catch (err: any) {
       if (err?.code === 'ENOENT') {

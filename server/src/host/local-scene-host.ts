@@ -362,6 +362,10 @@ export class LocalSceneHost implements SceneHost {
     return this.buffers.get(`virtual:live-render:${fileName}`) ?? null;
   }
 
+  dropBuffer(fileName: string): void {
+    this.buffers.delete(`virtual:live-render:${fileName}`);
+  }
+
   async loadModule(filePath: string, options: LoadModuleOptions = {}) {
     const mod = await this.runner.import(filePath);
     await buildEntryExports(mod, options);

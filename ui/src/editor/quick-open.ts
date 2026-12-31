@@ -26,7 +26,18 @@ export interface QuickOpenHandlers {
   onCreate(relPath: string): void;
   /** Create the folder `relPath`; resolves once it exists on disk. */
   onCreateFolder(relPath: string): Promise<void>;
+  /**
+   * The part on the active tab, when it is one: a drawing asked for here
+   * is a drawing of it ({@link onCreateDrawing}). Absent, or null: a
+   * drawing is made as any file is, empty, under the name typed.
+   */
+  drawingSubject?(): DrawingSubject | null;
+  /** "Create drawing…" of that part: the owner asks what sheet and which views (the tab menu's dialog). */
+  onCreateDrawing?(absPath: string): void;
 }
+
+/** A part a drawing can be made of: its file, project-relative and absolute. */
+export type DrawingSubject = { path: string; absPath: string };
 
 /**
  * What the query offers to create when nothing answers to it yet. A bare
@@ -34,7 +45,10 @@ export interface QuickOpenHandlers {
  * which: a file kind's id (`FileKinds`) — while a name spelled with its
  * extension is created as typed.
  */
-type CreateTarget = { kind: 'file' | 'folder'; path: string; type?: string };
+type CreateTarget =
+  | { kind: 'file' | 'folder'; path: string; type?: string }
+  /** A drawing of the part on the active tab (`path` is the part's file): asked for in a dialog, not made here. */
+  | { kind: 'drawing-of'; path: string; absPath: string };
 
 /** A row of the list: an existing file to open, or a name to create. */
 type Row = { kind: 'open'; file: ProjectFileEntry } | { kind: 'create'; target: CreateTarget };
@@ -46,6 +60,9 @@ type Row = { kind: 'open'; file: ProjectFileEntry } | { kind: 'create'; target: 
 type CreateType = { type: string; suffix: string; label: string; model: boolean };
 
 const MAX_RESULTS = 12;
+
+/** A name of the drawing kind, for the tint its files' icons take ({@link QuickOpen.buildIcon}). */
+const DRAWING_ROW_TINT = 'new.drawing.js';
 
 /** The list's height before it scrolls: about six two-line rows. */
 const LIST_MAX_HEIGHT = 280;
@@ -224,8 +241,14 @@ export class QuickOpen {
    */
   private createTargets(): CreateTarget[] {
     const name = this.query.trim();
+    // While a part's tab is active a drawing is a drawing of that part:
+    // offered before anything is typed, and in place of the empty drawing a
+    // bare name would make. A name spelled out (`x.drawing.js`) is still
+    // created as typed.
+    const subject = this.handlers.onCreateDrawing ? this.handlers.drawingSubject?.() ?? null : null;
+    const drawingOf: CreateTarget[] = subject ? [{ kind: 'drawing-of', ...subject }] : [];
     if (name === '') {
-      return [];
+      return drawingOf;
     }
     if (name.endsWith('/')) {
       const folder = name.replace(/\/+$/, '');
@@ -234,10 +257,16 @@ export class QuickOpen {
       }
       return [{ kind: 'folder', path: folder }];
     }
-    const targets: CreateTarget[] = /\.[a-z0-9]+$/i.test(name)
-      ? [{ kind: 'file', path: name }]
-      : QuickOpen.createTypes().map(({ type, suffix }) => ({ kind: 'file', path: `${name}${suffix}`, type }));
-    return targets.filter((target) => !this.files.some((file) => file.path === target.path));
+    if (/\.[a-z0-9]+$/i.test(name)) {
+      return this.files.some((file) => file.path === name) ? [] : [{ kind: 'file', path: name }];
+    }
+    return QuickOpen.createTypes().flatMap(({ type, suffix }): CreateTarget[] => {
+      if (type === 'drawing' && subject) {
+        return drawingOf;
+      }
+      const path = `${name}${suffix}`;
+      return this.files.some((file) => file.path === path) ? [] : [{ kind: 'file', path, type }];
+    });
   }
 
   /**
@@ -249,6 +278,10 @@ export class QuickOpen {
    */
   private createFirst(): boolean {
     const name = this.query.trim();
+    // Nothing typed names nothing new: the files lead, and Enter opens the first.
+    if (name === '') {
+      return false;
+    }
     const models = FileKinds.list().filter((kind) => kind.role === 'model').map((kind) => `${name}${kind.suffix}`);
     return !this.files.some((file) => models.includes(file.path));
   }
@@ -278,6 +311,11 @@ export class QuickOpen {
       return;
     }
     const target = row.target;
+    if (target.kind === 'drawing-of') {
+      this.close();
+      this.handlers.onCreateDrawing?.(target.absPath);
+      return;
+    }
     if (target.kind === 'file') {
       this.close();
       this.handlers.onCreate(target.path);
@@ -436,6 +474,9 @@ export class QuickOpen {
     if (target.kind === 'folder') {
       return ICON_FOLDER;
     }
+    if (target.kind === 'drawing-of') {
+      return ICON_DRAWING;
+    }
     const offers = QuickOpen.createTypes();
     const type = target.type ?? offers.find(({ suffix }) => target.path.endsWith(suffix))?.type;
     if (type === 'drawing') {
@@ -463,6 +504,15 @@ export class QuickOpen {
    */
   private static describeCreate(target: CreateTarget): { icon: HTMLElement; label: string | Node; detail?: string } {
     const basename = target.path.split('/').pop() || target.path;
+    if (target.kind === 'drawing-of') {
+      const kind = document.createElement('strong');
+      kind.className = 'font-semibold';
+      kind.textContent = 'drawing';
+      const label = document.createDocumentFragment();
+      label.append('Create ', kind, ` of "${splitModelName(basename)?.stem ?? basename}"…`);
+      // Tinted as the drawing it makes, not as the part it is made of.
+      return { icon: QuickOpen.buildIcon(ICON_DRAWING, DRAWING_ROW_TINT, true), label, detail: target.path };
+    }
     const icon = QuickOpen.buildIcon(QuickOpen.createIcon(target), target.kind === 'file' ? basename : undefined, true);
     if (target.kind === 'folder') {
       return { icon, label: `Create folder ${target.path}/` };

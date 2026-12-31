@@ -112,6 +112,10 @@ export class BrowserSceneHost implements SceneHost {
     return this.buffers.get(BrowserSceneHost.fileOf(fileName)) ?? null;
   }
 
+  dropBuffer(fileName: string): void {
+    this.buffers.delete(BrowserSceneHost.fileOf(fileName));
+  }
+
   /** `SceneHost.setRenderOverlay`: {@link getBuffer} keeps answering the editor's buffer. */
   setRenderOverlay(overlay: RenderOverlay | null): void {
     this.overlay = overlay;

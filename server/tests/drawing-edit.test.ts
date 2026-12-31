@@ -425,14 +425,91 @@ describe('insert a view', () => {
 });
 
 describe('insert a projected view', () => {
-  it('goes after its parent, naming the variable the parent is bound to', async () => {
+  const model = { importFrom: './bracket.part.js', exportName: 'bracket' };
+
+  it('goes after the views already projected from its parent, naming the variable the parent is bound to', async () => {
     const result = await edit(SAMPLE, { op: 'insert-projected-view', parentLine: 6, side: 'above', at: [120, 250] });
-    expect(result.line).toBe(7);
-    expect(result.newCode.split('\n').slice(5, 8)).toEqual([
+    expect(result.line).toBe(9);
+    expect(result.newCode.split('\n').slice(5, 10)).toEqual([
       `  const front = view(bracket, 'front').at(120, 170).scale(1, 1);`,
-      `  projectedView(front, 'above').name('Projected view 3').at(120, 250);`,
       `  const top = projectedView(front, 'below');   // aligned with its parent, inherits scale`,
+      `  const side = projectedView(front, 'right');`,
+      `  projectedView(front, 'above').name('Projected view 3').at(120, 250);`,
+      `  view(bracket, 'iso').at(330, 230).scale(1, 2).hiddenLines(false);`,
     ]);
+  });
+
+  // Each was written right after the parent, so the file read newest first:
+  // 'Projected view 2' above 'Projected view 1'.
+  it('writes the views projected from one parent in the order they are made, each under the next free number', async () => {
+    let code = drawingOf(`sheet('A3');`, `view(bracket, 'front').at(120, 170);`, `view(bracket, 'iso').at(330, 230);`);
+    for (const side of ['right', 'below', 'above'] as const) {
+      code = (await edit(code, { op: 'insert-projected-view', parentLine: 6, side })).newCode;
+    }
+    for (const orientation of ['top', 'back'] as const) {
+      code = (await edit(code, { op: 'insert-view', sheetLine: 5, model, orientation })).newCode;
+    }
+    expect(code.split('\n').slice(4, 12)).toEqual([
+      `  sheet('A3');`,
+      `  const front = view(bracket, 'front').at(120, 170);`,
+      `  projectedView(front, 'right').name('Projected view 1');`,
+      `  projectedView(front, 'below').name('Projected view 2');`,
+      `  projectedView(front, 'above').name('Projected view 3');`,
+      `  view(bracket, 'iso').at(330, 230);`,
+      `  view(bracket, 'top').name('View 3');`,
+      `  view(bracket, 'back').name('View 4');`,
+    ]);
+  });
+
+  it('goes after the views projected from those views too, and stops at a statement of another view', async () => {
+    const code = drawingOf(
+      `sheet('A3');`,
+      `const front = view(bracket, 'front');`,
+      `const side = projectedView(front, 'right');`,
+      `projectedView(side, 'below').name('Under the side');`,
+      `const iso = view(bracket, 'iso');`,
+      `projectedView(front, 'above');`,
+      `projectedView(iso, 'right');`,
+    );
+    const result = await edit(code, { op: 'insert-projected-view', parentLine: 6, side: 'below' });
+    expect(result.line).toBe(9);
+    expect(result.newCode.split('\n').slice(7, 10)).toEqual([
+      `  projectedView(side, 'below').name('Under the side');`,
+      `  projectedView(front, 'below').name('Projected view 4');`,
+      `  const iso = view(bracket, 'iso');`,
+    ]);
+  });
+
+  // A drawing made by "Create drawing…" names its views Front, Top, Side and
+  // Isometric: the fifth view was written 'View 3', counting the two named ones.
+  it('numbers from 1 where the views there are have names of their own', async () => {
+    let code = drawingOf(
+      `sheet('A3');`,
+      `const front = view(bracket, 'front').name('Front').at(98, 204);`,
+      `projectedView(front, 'below').name('Top');`,
+      `projectedView(front, 'right').name('Side');`,
+      `view(bracket, 'iso').name('Isometric').at(218, 153);`,
+    );
+    code = (await edit(code, { op: 'insert-view', sheetLine: 5, model })).newCode;
+    code = (await edit(code, { op: 'insert-view', sheetLine: 5, model })).newCode;
+    code = (await edit(code, { op: 'insert-projected-view', parentLine: 6, side: 'above' })).newCode;
+    code = (await edit(code, { op: 'insert-projected-view', parentLine: 6, side: 'left' })).newCode;
+    expect(code.split('\n').slice(5, 12)).toEqual([
+      `  const front = view(bracket, 'front').name('Front').at(98, 204);`,
+      `  projectedView(front, 'below').name('Top');`,
+      `  projectedView(front, 'right').name('Side');`,
+      `  projectedView(front, 'above').name('Projected view 1');`,
+      `  projectedView(front, 'left').name('Projected view 2');`,
+      `  view(bracket, 'iso').name('Isometric').at(218, 153);`,
+      `  view(bracket, 'front').name('View 1');`,
+    ]);
+    expect(code).toContain(`view(bracket, 'front').name('View 2');`);
+  });
+
+  it('never takes a number a name of the file already has, whatever was deleted', async () => {
+    const code = drawingOf(`sheet('A3');`, `const front = view(bracket, 'front');`, `projectedView(front, 'right').name('Projected view 7');`, `view(bracket, 'iso').name('View 5');`);
+    expect((await edit(code, { op: 'insert-projected-view', parentLine: 6, side: 'below' })).newCode).toContain(`projectedView(front, 'below').name('Projected view 8');`);
+    expect((await edit(code, { op: 'insert-view', sheetLine: 5, model })).newCode).toContain(`.name('View 6')`);
   });
 
   it('binds a bare parent to a variable named after its orientation', async () => {

@@ -83,6 +83,16 @@ describe('BrowserSceneHost', () => {
     expect(await from()).toBe('buffer');
   });
 
+  it('reads the file again once the buffer kept for it is dropped', async () => {
+    await open({ '/p/main.part.js': `export const from = 'file';` });
+    host.setBuffer(`${LIVE}/p/main.part.js`, `export const from = 'buffer';`);
+    expect((await host.loadModule('/p/main.part.js')).from).toBe('buffer');
+    host.dropBuffer('/p/main.part.js');
+    expect(host.getBuffer('/p/main.part.js')).toBeNull();
+    host.invalidateModule();
+    expect((await host.loadModule('/p/main.part.js')).from).toBe('file');
+  });
+
   it('gives a model the library the server runs', async () => {
     const core = await import('../../lib/dist/core/index.js') as Record<string, unknown>;
     await open({ '/p/main.part.js': `export { sketch } from 'fluidcad/core';` });

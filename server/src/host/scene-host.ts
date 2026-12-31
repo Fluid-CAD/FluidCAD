@@ -61,6 +61,12 @@ export interface SceneHost {
   loadModule(filePath: string, options?: LoadModuleOptions): Promise<Record<string, any>>;
   setBuffer(id: string, code: string): void;
   getBuffer(fileName: string): string | null;
+  /**
+   * Forget the buffer kept for a file: the file is gone from the project
+   * (removed, renamed away), and what an editor last sent for its path is
+   * not the text of a file made there later.
+   */
+  dropBuffer?(fileName: string): void;
   invalidateModule(): void;
   /**
    * Load a module WITHOUT the render pipeline's invoke-every-exported-function

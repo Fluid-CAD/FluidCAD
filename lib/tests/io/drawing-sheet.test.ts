@@ -248,16 +248,19 @@ describe("SvgWriter.writeSheet — a page of placed views", () => {
       const [hidden, visible] = view.layers;
       expect(hidden.id).toBe('view-1-hidden');
       expect(visible.id).toBe('view-1-visible');
-      expect(visible.attributes['stroke-width']).toBe('0.25');
+      // The ISO style of an A4: visible lines wide, hidden ones narrow, 3 mm dashes 0.75 mm apart as seen —
+      // written a width shorter and longer, for the round caps.
+      expect(visible.attributes['stroke-width']).toBe('0.5');
       expect(visible.attributes['stroke-dasharray']).toBeUndefined();
-      expect(hidden.attributes['stroke-width']).toBe('0.125');
-      expect(hidden.attributes['stroke-dasharray']).toBe('3 1');
+      expect(hidden.attributes['stroke-width']).toBe('0.25');
+      expect(hidden.attributes['stroke-dasharray']).toBe('2.75 1');
       expect(view.curves.map((c) => c.entity).sort()).toEqual([0, 1, 2, 3]);
       expect(view.origin).toEqual({ x: 50, y: 150 });
     }
-    const [wide] = read(SvgWriter.writeSheet(sheet({ paper: 1, model: 1 }), { strokeWidth: 0.5, title: 'Bracket' })).views;
-    expect(wide.layers[1].attributes['stroke-width']).toBe('0.5');
-    expect(wide.layers[0].attributes['stroke-dasharray']).toBe('6 2');
+    const [wide] = read(SvgWriter.writeSheet(sheet({ paper: 1, model: 1 }), { strokeWidth: 1, title: 'Bracket' })).views;
+    expect(wide.layers[1].attributes['stroke-width']).toBe('1');
+    expect(wide.layers[0].attributes['stroke-width']).toBe('0.5');
+    expect(wide.layers[0].attributes['stroke-dasharray']).toBe('5.5 2');
   });
 
   it("writes the same page from a sheet that went through JSON", () => {
@@ -345,8 +348,8 @@ describe("a part on an A3 sheet: front, top, right and isometric views", () => {
       for (const view of page.views) {
         const byId = Object.fromEntries(view.layers.map((layer) => [layer.id.replace(/^view-\d+-/, ''), layer.attributes]));
         expect(Object.keys(byId)).toEqual(['HIDDEN', 'VISIBLE']);
-        expect([byId.VISIBLE['stroke-width'], byId.VISIBLE['stroke-dasharray']]).toEqual(['0.25', undefined]);
-        expect([byId.HIDDEN['stroke-width'], byId.HIDDEN['stroke-dasharray']]).toEqual(['0.125', '3 1']);
+        expect([byId.VISIBLE['stroke-width'], byId.VISIBLE['stroke-dasharray']]).toEqual(['0.5', undefined]);
+        expect([byId.HIDDEN['stroke-width'], byId.HIDDEN['stroke-dasharray']]).toEqual(['0.25', '2.75 1']);
       }
     }
 

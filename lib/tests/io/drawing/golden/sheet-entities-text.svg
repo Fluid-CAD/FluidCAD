@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" version="1.1" width="297mm" height="210mm" viewBox="0 0 297 210">
+  <title>Every kind</title>
+  <g id="sheet-marks" class="sheet-layer" inkscape:groupmode="layer" inkscape:label="marks" data-sheet-layer="marks" fill="none" stroke="#000000" stroke-linecap="round" stroke-linejoin="round">
+    <path data-sheet-entity="0" stroke-width="0.5" d="M 20 190 L 60 190"/>
+    <circle data-sheet-entity="1" stroke-width="0.25" stroke-dasharray="5.75 1 0 1" cx="40" cy="170" r="5"/>
+    <path data-sheet-entity="2" stroke-width="0.5" d="M 65 170 A 5 5 0 0 0 60 165"/>
+    <text data-sheet-entity="7" x="30" y="110" font-family="'Liberation Serif', Tinos, 'Times New Roman', sans-serif" font-size="7.6360925" font-weight="700" font-style="italic" textLength="9.3325876" lengthAdjust="spacingAndGlyphs" fill="#000000" stroke="none" xml:space="preserve" transform="rotate(-90 30 110)">Up</text>
+  </g>
+  <g id="sheet-notes" class="sheet-layer" inkscape:groupmode="layer" inkscape:label="notes" data-sheet-layer="notes" fill="none" stroke="#000000" stroke-linecap="round" stroke-linejoin="round">
+    <path data-sheet-entity="3" stroke-width="0.25" d="M 86 168 A 6.3245553 3.1622777 -18.434948823 0 0 76.1339746 168.4019238 A 6.3245553 3.1622777 -18.434948823 0 0 77.8660254 173.5980762 A 6.3245553 3.1622777 -18.434948823 0 0 86 168 Z"/>
+    <path data-sheet-entity="4" stroke-width="0.5" d="M 20 150 C 30 140 40 160 50 150"/>
+    <path data-sheet-entity="5" data-source="row-9" stroke-width="0.25" stroke-dasharray="5.75 1 1.25 1 1.25 1" d="M 60 150 L 70 145 L 80 150"/>
+    <text data-sheet-entity="6" data-source="row-7" x="76.6997871" y="61.75" font-family="'Liberation Sans', Arimo, Arial, Helvetica, sans-serif" font-size="5.087296" textLength="46.6004258" lengthAdjust="spacingAndGlyphs" fill="#000000" stroke="none" xml:space="preserve">Scale 1:2 &lt;A&amp;B&gt; &quot;q&quot;</text>
+  </g>
+  <g id="view-1" class="view" inkscape:groupmode="layer" inkscape:label="row-3" data-view="row-3" data-scale="1:2" data-at="150 100" data-factor="0.5">
+    <g id="view-1-HIDDEN" class="hidden-sharp" inkscape:groupmode="layer" inkscape:label="Hidden" data-width="narrow" data-line-type="hidden" fill="none" stroke="#000000" stroke-width="0.25" stroke-dasharray="2.75 1" stroke-linecap="round" stroke-linejoin="round">
+      <circle data-entity="2" data-layer="hidden-sharp" cx="157.5" cy="105" r="1.5"/>
+    </g>
+    <g id="view-1-TANGENT" class="tangent" inkscape:groupmode="layer" inkscape:label="Tangent" data-width="narrow" data-line-type="phantom" fill="none" stroke="#000000" stroke-width="0.25" stroke-dasharray="5.75 1 1.25 1 1.25 1" stroke-linecap="round" stroke-linejoin="round">
+      <path data-entity="1" data-layer="tangent" d="M 150 107.5 L 165 107.5"/>
+    </g>
+    <g id="view-1-VISIBLE" class="sharp" inkscape:groupmode="layer" inkscape:label="Visible" data-width="wide" data-line-type="continuous" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round">
+      <path data-entity="0" data-layer="sharp" data-sources="0:edge:4" d="M 150 110 L 165 110"/>
+    </g>
+  </g>
+</svg>

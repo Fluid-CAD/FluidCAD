@@ -3,16 +3,21 @@ import type { Curve2D, Drawing2D, DrawingBounds, Vec2 } from "./drawing.js";
 import { Curves } from "./drawing.js";
 import { DrawingViews } from "./views.js";
 import type { DrawingView, DrawingViewName } from "./views.js";
+import type { SheetLineType, SheetStyle, TangentEdgeMode, WidthClass } from "./sheet-style.js";
 
 // The sheets of a technical drawing, beside `Drawing2D`: paper, and the
 // model views placed on it. Plain data like the drawing itself — no kernel,
 // no class instance — so a sheet crosses a WebSocket or a worker's
 // MessagePort as JSON and the writers run wherever it lands.
 //
-// What later phases add has its place here without moving what is here: a
-// sheet's own entities in paper millimetres (border, title block, text,
-// hatch, fill), the same kinds on a view in its model coordinates, and a
-// width class beside each layer's `thin`.
+// A sheet has entities of its own beside its views, in paper millimetres:
+// curves and text, each on a layer, a curve with a width class
+// (`sheet-style.ts`). The border and the title block are made of them
+// (`sheet-frame.ts`); text is measured by `sheet-text.ts`.
+//
+// What later phases add has its place here without moving what is here:
+// hatch and fill as two more kinds of `SheetEntity`, and the same kinds on a
+// view in its model coordinates.
 
 /** A point or a direction of the model, as JSON keeps it. */
 export type Vec3 = [number, number, number];
@@ -20,8 +25,12 @@ export type Vec3 = [number, number, number];
 /** The paper, in millimetres, as it is read: a landscape A3 is 420 wide and 297 high. */
 export type SheetSize = { width: number; height: number };
 
-/** The ISO 216 sheets a drawing is made on, by name. */
-export type SheetFormat = 'A0' | 'A1' | 'A2' | 'A3' | 'A4';
+/**
+ * The sheets a drawing is made on, by name: the ISO 216 ones, `A0` the
+ * largest, and the American ones, `A` (8.5 × 11 in, letter) to `E`
+ * (34 × 44 in).
+ */
+export type SheetFormat = 'A0' | 'A1' | 'A2' | 'A3' | 'A4' | 'A' | 'B' | 'C' | 'D' | 'E';
 
 /**
  * A view's scale as the ratio a drawing states: `paper` on the sheet stands
@@ -75,7 +84,72 @@ export interface SheetView {
    */
   at: Vec2;
   scale: ViewScale;
+  /**
+   * How the smooth joins between faces are drawn, when the drawing has
+   * them: `'solid'` (the default), `'phantom'` or not at all (`'hidden'`).
+   * The curves stay in `drawing` whichever it is: changing it projects
+   * nothing again.
+   */
+  tangentEdges?: TangentEdgeMode;
 }
+
+/**
+ * A curve of the sheet itself — a line of the border, of the title block —
+ * in paper millimetres, origin bottom-left, Y up.
+ */
+export type SheetCurve = {
+  kind: 'curve';
+  /** What it is part of — `border`, `title-block` — any name; a written page groups a sheet's entities by it. */
+  layer: string;
+  /** Which of the style's two line widths it is drawn with. */
+  width: WidthClass;
+  /** Unbroken when absent. */
+  lineType?: SheetLineType;
+  curve: Curve2D;
+  /**
+   * The row of the drawing's source that made it: opaque here, carried to
+   * the written element like a view's `id`. The border and the title block
+   * use {@link BORDER_SOURCE} and {@link TITLE_BLOCK_SOURCE}.
+   */
+  source?: string;
+};
+
+/** The font a sheet's text is set in; what is left out is the style's family, regular and upright. */
+export type SheetFont = { family?: string; weight?: number; italic?: boolean };
+
+/**
+ * One line of text of the sheet itself, in paper millimetres.
+ *
+ * `at` is the point the text is placed by: `align` says which end of the
+ * line it is, `valign` which height of it — the baseline, the top of the
+ * capitals (`'top'`), half-way between those two (`'middle'`), or the
+ * lowest a letter of the font reaches (`'bottom'`). `height` is the height
+ * of a capital letter, the size a drawing states ("3.5 mm text"), not the
+ * font's em. `rotation` turns the line about `at`, radians
+ * counter-clockwise; 0 when absent. How wide the line is comes from the
+ * font, measured where the sheet is built (`SheetTexts.measure`).
+ */
+export type SheetText = {
+  kind: 'text';
+  layer: string;
+  text: string;
+  at: Vec2;
+  height: number;
+  align: 'left' | 'center' | 'right';
+  valign: 'baseline' | 'bottom' | 'middle' | 'top';
+  rotation?: number;
+  font?: SheetFont;
+  /** As a curve's. */
+  source?: string;
+};
+
+/** What a sheet holds beside its views. */
+export type SheetEntity = SheetCurve | SheetText;
+
+/** The `source` of every entity of a built-in border. */
+export const BORDER_SOURCE = 'border';
+/** The `source` of every entity of a built-in title block. */
+export const TITLE_BLOCK_SOURCE = 'title-block';
 
 /** One sheet: its paper and the views on it. Paper coordinates are millimetres, origin bottom-left, Y up. */
 export interface Sheet {
@@ -83,6 +157,14 @@ export interface Sheet {
   name?: string;
   size: SheetSize;
   views: SheetView[];
+  /** The sheet's own curves and text: border, title block. Drawn under the views, in this order within a layer. */
+  entities?: SheetEntity[];
+  /**
+   * The widths, dashes, colour and font everything on the sheet is drawn
+   * with. Without one, the ISO style for the sheet's size
+   * (`SheetStyles.preset`).
+   */
+  style?: SheetStyle;
 }
 
 /** A technical drawing: its sheets, in order. */
@@ -90,13 +172,18 @@ export interface SheetDrawing {
   sheets: Sheet[];
 }
 
-/** The longer and the shorter side of each ISO sheet, in millimetres. */
+/** The longer and the shorter side of each sheet, in millimetres: an American one is its inches, exactly. */
 const FORMATS: Record<SheetFormat, [number, number]> = {
   A0: [1189, 841],
   A1: [841, 594],
   A2: [594, 420],
   A3: [420, 297],
   A4: [297, 210],
+  A: [279.4, 215.9],
+  B: [431.8, 279.4],
+  C: [558.8, 431.8],
+  D: [863.6, 558.8],
+  E: [1117.6, 863.6],
 };
 
 /** Sheets and the views placed on them: sizes, frames, and the map between a view's drawing and the paper. */
@@ -215,7 +302,7 @@ export class Sheets {
     };
   }
 
-  /** Throws for a sheet no page can be made of: a paper without a size, a view without a place or a scale. */
+  /** Throws for a sheet no page can be made of: a paper without a size, a view without a place or a scale, a text without a height. */
   static check(sheet: Sheet): void {
     const { width, height } = sheet.size;
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
@@ -225,6 +312,23 @@ export class Sheets {
       Sheets.factor(view);
       if (!Number.isFinite(view.at.x) || !Number.isFinite(view.at.y)) {
         throw new Error(`A view's position must be two numbers of millimetres, got ${view.at.x}, ${view.at.y}`);
+      }
+    }
+    for (const entity of sheet.entities ?? []) {
+      if (entity.kind !== 'text') {
+        continue;
+      }
+      if (!Number.isFinite(entity.at.x) || !Number.isFinite(entity.at.y)) {
+        throw new Error(`A text's position must be two numbers of millimetres, got ${entity.at.x}, ${entity.at.y}`);
+      }
+      if (!Number.isFinite(entity.height) || entity.height <= 0) {
+        throw new Error(`A text's height must be a positive number of millimetres, got ${entity.height}`);
+      }
+      if (!Number.isFinite(entity.rotation ?? 0)) {
+        throw new Error(`A text's rotation must be a number of radians, got ${entity.rotation}`);
+      }
+      if (/[\r\n]/.test(entity.text)) {
+        throw new Error('A text of a sheet is one line: write each line as a text of its own');
       }
     }
   }

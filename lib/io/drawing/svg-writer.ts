@@ -2,8 +2,11 @@ import type { LengthUnit } from "../../units/units.js";
 import { MM_PER_UNIT } from "../../units/units.js";
 import type { Curve2D, Drawing2D, DrawingLayer, DrawingSource, Vec2, WrittenLayer } from "./drawing.js";
 import { Curves, DRAWING_TOLERANCE_MM, DrawingLayers } from "./drawing.js";
-import type { Sheet } from "./sheet.js";
+import type { Sheet, SheetCurve, SheetEntity, SheetText } from "./sheet.js";
 import { Sheets } from "./sheet.js";
+import type { SheetLine, SheetStyle } from "./sheet-style.js";
+import { SheetStyles } from "./sheet-style.js";
+import { SheetTexts } from "./sheet-text.js";
 import { Aci } from "./aci.js";
 import { BSplineCurve2D } from "./bspline.js";
 import { DrawingCleanup } from "./cleanup.js";
@@ -23,11 +26,22 @@ export interface SvgWriterOptions {
 export interface SvgSheetOptions {
   /**
    * The width visible edges are stroked with, in millimetres on the paper
-   * at every scale. Hidden and tangent edges take half of it.
+   * at every scale, in place of the style's wide lines; its narrow lines
+   * take half of it. Without one, the style's own widths.
    */
   strokeWidth?: number;
   /** The document's `<title>`. Without one, the sheet's name, else "Sheet". */
   title?: string;
+  /** The style the page is drawn with, in place of the sheet's own. */
+  style?: SheetStyle;
+  /**
+   * How text is written. `'outlines'` (the default): each text is one
+   * filled `<path>` of its letters' outlines, the same on every machine,
+   * with the string it draws in `data-text`. `'text'`: a `<text>` element
+   * naming the font and those of its letter widths, held to the measured
+   * length — smaller, and selectable, but its letters are the reader's.
+   */
+  text?: 'outlines' | 'text';
 }
 
 export const SVG_DEFAULT_STROKE_WIDTH_MM = 0.25;
@@ -61,6 +75,12 @@ const DASH_WIDTHS: Record<'hidden' | 'dashed' | 'chain', number[]> = { hidden: [
  * 14.999999998) is written as the 15 it is. Trailing zeros are trimmed.
  */
 const DECIMALS: Record<LengthUnit | 'deg', number> = { mm: 7, cm: 8, m: 10, in: 9, ft: 10, deg: 9 };
+
+/**
+ * Decimals of a millimetre a letter's outline is written with: a
+ * micrometre, far under anything a letter shows, and half the characters.
+ */
+const TEXT_DECIMALS = 3;
 
 /**
  * The longest sweep one `A` command is given. An SVG arc is stated by its
@@ -183,6 +203,21 @@ export class SvgWriter {
    * - **Paper widths.** Strokes and dashes are millimetres of paper whatever
    *   a view's scale and the model's unit: a hidden line's dashes are as long
    *   at 1:10 as at 1:1.
+   * - **Style.** Widths, dashes and the one colour are the sheet's style
+   *   (`Sheet.style`, else the ISO one for its size): each kind of line is
+   *   wide or narrow and of a line type (`SheetStyles.viewLine`), which its
+   *   group says (`data-width`, `data-line-type`). A view's smooth joins
+   *   follow its `tangentEdges`; in `'hidden'` mode they are not written.
+   *   Lines end in round caps, which lengthen a dash by the line's width: a
+   *   dash is written that much shorter and a gap that much longer, so what
+   *   is seen is the style's lengths.
+   * - **The sheet's own entities** come first, under the views: one `<g>`
+   *   per layer (`data-sheet-layer`), in the order the layers first appear.
+   *   Each element says which entity it is (`data-sheet-entity`, its place
+   *   in `sheet.entities`) and, when it has one, its source (`data-source`).
+   *   A curve carries its own width and dashes. A text is its letters'
+   *   outlines in one filled `<path>` with the string in `data-text`, or a
+   *   `<text>` (`options.text`).
    * - **Views** are one `<g>` each, in the sheet's order, with the row they
    *   are (`data-view`), their scale (`data-scale`, "1:2"), where the model's
    *   origin is on the paper (`data-at`, "x y" in paper millimetres, Y up)
@@ -205,14 +240,17 @@ export class SvgWriter {
    * sheet and the options.
    */
   static writeSheet(sheet: Sheet, options: SvgSheetOptions = {}): string {
-    const stroke = options.strokeWidth ?? SVG_DEFAULT_STROKE_WIDTH_MM;
-    if (!Number.isFinite(stroke) || stroke <= 0) {
-      throw new Error(`SVG stroke width must be a positive number of millimetres, got ${stroke}`);
+    const { strokeWidth } = options;
+    if (strokeWidth !== undefined && (!Number.isFinite(strokeWidth) || strokeWidth <= 0)) {
+      throw new Error(`SVG stroke width must be a positive number of millimetres, got ${strokeWidth}`);
     }
     Sheets.check(sheet);
     for (const view of sheet.views) {
       SvgWriter.checkSplines(view.drawing);
     }
+    const given = options.style ?? sheet.style ?? SheetStyles.preset('iso', sheet.size);
+    const style: SheetStyle = strokeWidth === undefined ? given : { ...given, widths: { wide: strokeWidth, narrow: strokeWidth / 2 } };
+    SheetStyles.check(style);
 
     const { width, height } = sheet.size;
     const n = (value: number) => SvgWriter.number(value, DECIMALS.mm);
@@ -225,6 +263,7 @@ export class SvgWriter {
     ];
 
     const usedIds = new Set<string>();
+    SvgWriter.sheetEntities(lines, sheet.entities ?? [], style, options.text ?? 'outlines', flip, n, usedIds);
     sheet.views.forEach((view, index) => {
       const { drawing } = view;
       const viewId = SvgWriter.uniqueId(`view-${index + 1}`, usedIds);
@@ -239,7 +278,12 @@ export class SvgWriter {
       const tolerance = Curves.tolerance(drawing.unit, DRAWING_TOLERANCE_MM);
       const paperTolerance = tolerance * Sheets.factor(view);
       for (const layer of [...DrawingLayers.written(drawing)].reverse()) {
-        lines.push(`    ${SvgWriter.layerGroup(drawing, layer, stroke, n, usedIds, `${viewId}-`)}`);
+        // The kinds of line that share a written layer are drawn alike; one the view leaves out takes its layer with it.
+        const line = SheetStyles.viewLine(layer.layers[0], layer.style, view.tangentEdges);
+        if (!line) {
+          continue;
+        }
+        lines.push(`    ${SvgWriter.sheetLayerGroup(drawing, layer, style, line, n, usedIds, `${viewId}-`)}`);
         drawing.entities.forEach((entity, place) => {
           if (!layer.layers.includes(entity.layer)) {
             return;
@@ -263,6 +307,136 @@ export class SvgWriter {
     });
     lines.push('</svg>');
     return lines.join('\n') + '\n';
+  }
+
+  /**
+   * The sheet's own entities, a group per layer. Nothing is written for a
+   * sheet that has none.
+   */
+  private static sheetEntities(
+    lines: string[],
+    entities: readonly SheetEntity[],
+    style: SheetStyle,
+    textAs: 'outlines' | 'text',
+    flip: Flip,
+    n: Format,
+    usedIds: Set<string>,
+  ): void {
+    const layers = [...new Set(entities.map((entity) => entity.layer))];
+    for (const layer of layers) {
+      const id = SvgWriter.uniqueId(`sheet-${layer}`, usedIds);
+      lines.push(
+        `  <g id="${SvgWriter.escape(id)}" class="sheet-layer" inkscape:groupmode="layer" inkscape:label="${SvgWriter.escape(layer)}"`
+        + ` data-sheet-layer="${SvgWriter.escape(layer)}" fill="none" stroke="${SvgWriter.escape(style.color)}"`
+        + ' stroke-linecap="round" stroke-linejoin="round">',
+      );
+      entities.forEach((entity, place) => {
+        if (entity.layer !== layer) {
+          return;
+        }
+        const source = entity.source === undefined ? '' : ` data-source="${SvgWriter.escape(entity.source)}"`;
+        const attributes = ` data-sheet-entity="${place}"${source}`;
+        const element = entity.kind === 'text'
+          ? SvgWriter.sheetText(entity, style, textAs, attributes, flip, n)
+          : SvgWriter.sheetCurve(entity, style, attributes, flip, n);
+        if (element) {
+          lines.push(`    ${element}`);
+        }
+      });
+      lines.push('  </g>');
+    }
+  }
+
+  private static sheetCurve(entity: SheetCurve, style: SheetStyle, attributes: string, flip: Flip, n: Format): string {
+    const { curve } = entity;
+    if (curve.kind === 'bspline') {
+      const invalid = BSplineCurve2D.invalidReason(curve);
+      if (invalid) {
+        throw new Error(`Cannot write B-spline to SVG: ${invalid}`);
+      }
+    }
+    const line: SheetLine = { width: entity.width, lineType: entity.lineType ?? 'continuous' };
+    const written = curve.kind === 'bspline' && (curve.degree > 3 || curve.weights) ? BSplineCurve2D.toCubic(curve, DRAWING_TOLERANCE_MM) : curve;
+    const chain: DrawingChain = {
+      layer: entity.layer,
+      closed: Curves.isClosed(curve, DRAWING_TOLERANCE_MM),
+      items: [{ curve: written, reversed: false }],
+    };
+    return SvgWriter.element(chain, flip, DRAWING_TOLERANCE_MM, n, `${attributes}${SvgWriter.strokeOf(style, line, n)}`);
+  }
+
+  /** One text: its letters' outlines as a filled path, or a `<text>`; null for outlines of nothing (a text of spaces). */
+  private static sheetText(entity: SheetText, style: SheetStyle, textAs: 'outlines' | 'text', attributes: string, flip: Flip, n: Format): string | null {
+    const paint = ` fill="${SvgWriter.escape(style.color)}" stroke="none"`;
+    if (textAs === 'outlines') {
+      const t = (p: Vec2) => {
+        const q = flip(p);
+        return `${SvgWriter.number(q.x, TEXT_DECIMALS)} ${SvgWriter.number(q.y, TEXT_DECIMALS)}`;
+      };
+      const commands = SheetTexts.outline(entity, style).map((command) => {
+        switch (command.op) {
+          case 'Z':
+            return 'Z';
+          case 'Q':
+            return `Q ${t(command.control)} ${t(command.to)}`;
+          case 'C':
+            return `C ${t(command.control1)} ${t(command.control2)} ${t(command.to)}`;
+          default:
+            return `${command.op} ${t(command.to)}`;
+        }
+      });
+      if (commands.length === 0) {
+        return null;
+      }
+      return `<path${attributes} data-text="${SvgWriter.escape(entity.text)}"${paint} d="${commands.join(' ')}"/>`;
+    }
+    const extent = SheetTexts.measure(entity, style);
+    const start = flip(SheetTexts.baseline(entity, style).start);
+    const families = [...SheetTexts.fallbacks(extent.family).map((family) => (/^[A-Za-z][A-Za-z0-9-]*$/.test(family) ? family : `'${family.replace(/['\\]/g, '')}'`)), 'sans-serif'];
+    const weight = entity.font?.weight !== undefined && entity.font.weight !== 400 ? ` font-weight="${n(entity.font.weight)}"` : '';
+    const slant = entity.font?.italic ? ' font-style="italic"' : '';
+    // The page's Y runs down: a turn counter-clockwise on the paper is a negative one here.
+    const degrees = (-(entity.rotation ?? 0) * 180) / Math.PI;
+    const turn = degrees === 0 ? '' : ` transform="rotate(${SvgWriter.number(degrees, DECIMALS.deg)} ${n(start.x)} ${n(start.y)})"`;
+    const length = extent.width > 0 ? ` textLength="${n(extent.width)}" lengthAdjust="spacingAndGlyphs"` : '';
+    return `<text${attributes} x="${n(start.x)}" y="${n(start.y)}" font-family="${SvgWriter.escape(families.join(', '))}" font-size="${n(extent.em)}"`
+      + `${weight}${slant}${length}${paint} xml:space="preserve"${turn}>${SvgWriter.escape(entity.text)}</text>`;
+  }
+
+  /**
+   * A line's width and dashes as attributes. Round caps reach half a width
+   * past each end of a dash: a dash is written a width shorter and a gap a
+   * width longer, so the page shows the style's lengths. A dash no longer
+   * than the width is a dot.
+   */
+  private static strokeOf(style: SheetStyle, line: SheetLine, n: Format): string {
+    const width = style.widths[line.width];
+    const dashes = SheetStyles.dashes(style, line).map((length, index) => (index % 2 === 0 ? Math.max(0, length - width) : length + width));
+    return ` stroke-width="${n(width)}"${dashes.length > 0 ? ` stroke-dasharray="${dashes.map(n).join(' ')}"` : ''}`;
+  }
+
+  /**
+   * The opening tag of one layer of a view on a sheet: as {@link layerGroup},
+   * drawn with the sheet's style.
+   */
+  private static sheetLayerGroup(
+    drawing: Drawing2D,
+    layer: WrittenLayer,
+    style: SheetStyle,
+    line: SheetLine,
+    n: Format,
+    usedIds: Set<string>,
+    prefix: string,
+  ): string {
+    const first = layer.layers[0];
+    const named = DrawingLayers.ownStyle(drawing, first) !== undefined;
+    const id = SvgWriter.uniqueId(prefix + (named ? layer.style.name : first), usedIds);
+    const label = layer.style.label ?? (named ? layer.style.name : (LAYER_LABELS.get(first) ?? layer.style.name));
+    const kinds = named ? ` class="${SvgWriter.escape(layer.layers.join(' '))}"` : '';
+    return `<g id="${SvgWriter.escape(id)}"${kinds} inkscape:groupmode="layer" inkscape:label="${SvgWriter.escape(label)}"`
+      + ` data-width="${line.width}" data-line-type="${line.lineType}"`
+      + ` fill="none" stroke="${SvgWriter.escape(style.color)}"${SvgWriter.strokeOf(style, line, n)}`
+      + ' stroke-linecap="round" stroke-linejoin="round">';
   }
 
   /** A source as a sheet's SVG names it: `0:edge:17`, `0:face:3?` for an ambiguous one. */

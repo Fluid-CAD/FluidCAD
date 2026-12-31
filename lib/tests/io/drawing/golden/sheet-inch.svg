@@ -2,10 +2,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" version="1.1" width="297mm" height="210mm" viewBox="0 0 297 210">
   <title>Sheet</title>
   <g id="view-1" class="view" inkscape:groupmode="layer" inkscape:label="row &quot;1&quot; &lt;a&amp;b&gt;" data-view="row &quot;1&quot; &lt;a&amp;b&gt;" data-scale="1:1" data-at="50 60" data-factor="25.4">
-    <g id="view-1-hidden" inkscape:groupmode="layer" inkscape:label="Hidden" fill="none" stroke="#808080" stroke-width="0.125" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 1">
+    <g id="view-1-hidden" inkscape:groupmode="layer" inkscape:label="Hidden" data-width="narrow" data-line-type="hidden" fill="none" stroke="#000000" stroke-width="0.25" stroke-dasharray="2.75 1" stroke-linecap="round" stroke-linejoin="round">
       <circle data-entity="2" data-layer="hidden" data-sources="0:edge:7 1:face:2?" cx="75.4" cy="137.3" r="3.175"/>
     </g>
-    <g id="view-1-visible" inkscape:groupmode="layer" inkscape:label="Visible" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round">
+    <g id="view-1-visible" inkscape:groupmode="layer" inkscape:label="Visible" data-width="wide" data-line-type="continuous" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round">
       <path data-entity="0" data-layer="visible" d="M 50 150 L 100.8 150"/>
       <path data-entity="1" data-layer="visible" d="M 100.8 150 A 12.7 12.7 0 0 0 113.5 137.3 A 12.7 12.7 0 0 0 100.8 124.6"/>
       <path data-entity="3" data-layer="visible" d="M 100.8 124.6 L 50 124.6"/>

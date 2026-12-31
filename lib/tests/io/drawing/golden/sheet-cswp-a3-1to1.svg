@@ -2,7 +2,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" version="1.1" width="420mm" height="297mm" viewBox="0 0 420 297">
   <title>CSWP sample 1:1</title>
   <g id="view-1" class="view" inkscape:groupmode="layer" inkscape:label="front" data-view="front" data-scale="1:1" data-at="40 40" data-factor="1">
-    <g id="view-1-HIDDEN" class="hidden-sharp hidden-outline" inkscape:groupmode="layer" inkscape:label="Hidden" fill="none" stroke="#808080" stroke-width="0.125" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 1">
+    <g id="view-1-HIDDEN" class="hidden-sharp hidden-outline" inkscape:groupmode="layer" inkscape:label="Hidden" data-width="narrow" data-line-type="hidden" fill="none" stroke="#000000" stroke-width="0.25" stroke-dasharray="2.75 1" stroke-linecap="round" stroke-linejoin="round">
       <path data-entity="21" data-layer="hidden-sharp" data-sources="0:edge:48 0:edge:44 0:face:13? 0:face:14? 0:face:11?" d="M 171 252 L 171 232"/>
       <path data-entity="22" data-layer="hidden-sharp" data-sources="0:edge:28 0:edge:32 0:face:3? 0:face:5? 0:face:7?" d="M 79 232 L 79 252"/>
       <path data-entity="23" data-layer="hidden-sharp" data-sources="0:edge:22 0:edge:39 0:edge:29 0:edge:45 0:edge:49 0:edge:35 0:edge:43 0:edge:33 0:edge:41 0:edge:25 0:edge:27" d="M 79 252 L 231 252"/>
@@ -36,7 +36,7 @@
       <path data-entity="51" data-layer="hidden-outline" data-sources="0:face:52" d="M 122 141.5 L 248 141.5"/>
       <path data-entity="52" data-layer="hidden-outline" data-sources="0:face:49" d="M 248 141.5 L 250 139.5"/>
     </g>
-    <g id="view-1-VISIBLE" class="sharp outline" inkscape:groupmode="layer" inkscape:label="Visible" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round">
+    <g id="view-1-VISIBLE" class="sharp outline" inkscape:groupmode="layer" inkscape:label="Visible" data-width="wide" data-line-type="continuous" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round">
       <path data-entity="0" data-layer="sharp" data-sources="0:edge:53 0:edge:55 0:edge:57 0:edge:59 0:edge:50 0:face:16? 0:face:25? 0:face:29?" d="M 240 200.3333333 L 240 257"/>
       <path data-entity="1" data-layer="sharp" data-sources="0:edge:72 0:edge:104 0:edge:108 0:edge:106 0:edge:83 0:edge:103 0:edge:105 0:face:30" d="M 240 257 L 40 257"/>
       <path data-entity="2" data-layer="sharp" data-sources="0:edge:119 0:edge:128 0:face:33? 0:face:42? 0:face:43?" d="M 40 257 L 40 232"/>
@@ -61,7 +61,7 @@
     </g>
   </g>
   <g id="view-2" class="view" inkscape:groupmode="layer" inkscape:label="top" data-view="top" data-scale="1:1" data-at="40 130" data-factor="1">
-    <g id="view-2-HIDDEN" class="hidden-sharp hidden-outline" inkscape:groupmode="layer" inkscape:label="Hidden" fill="none" stroke="#808080" stroke-width="0.125" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 1">
+    <g id="view-2-HIDDEN" class="hidden-sharp hidden-outline" inkscape:groupmode="layer" inkscape:label="Hidden" data-width="narrow" data-line-type="hidden" fill="none" stroke="#000000" stroke-width="0.25" stroke-dasharray="2.75 1" stroke-linecap="round" stroke-linejoin="round">
       <path data-entity="36" data-layer="hidden-sharp" data-sources="0:edge:138" d="M 57 175 L 98 175"/>
       <path data-entity="37" data-layer="hidden-sharp" data-sources="0:edge:72 0:edge:20 0:edge:76 0:edge:74 0:face:21" d="M 113 167 L 50 167"/>
       <path data-entity="38" data-layer="hidden-sharp" data-sources="0:edge:99 0:edge:105" d="M 42 163 A 10 10 0 0 0 50 167"/>
@@ -110,7 +110,7 @@
       <path data-entity="81" data-layer="hidden-outline" data-sources="0:face:52" d="M 122 -16 L 248 -16"/>
       <path data-entity="82" data-layer="hidden-outline" data-sources="0:face:49" d="M 248 -16 L 250 -18"/>
     </g>
-    <g id="view-2-VISIBLE" class="sharp outline" inkscape:groupmode="layer" inkscape:label="Visible" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round">
+    <g id="view-2-VISIBLE" class="sharp outline" inkscape:groupmode="layer" inkscape:label="Visible" data-width="wide" data-line-type="continuous" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round">
       <path data-entity="0" data-layer="sharp" data-sources="0:edge:111 0:edge:131 0:face:45" d="M 42 177 L 113 177"/>
       <path data-entity="1" data-layer="sharp" data-sources="0:edge:72 0:edge:20 0:edge:78 0:face:21" d="M 113 167 L 230 167"/>
       <path data-entity="2" data-layer="sharp" data-sources="0:edge:81 0:edge:83" d="M 230 167 A 10 10 0 0 0 240 157"/>
@@ -150,7 +150,7 @@
     </g>
   </g>
   <g id="view-3" class="view" inkscape:groupmode="layer" inkscape:label="right" data-view="right" data-scale="1:1" data-at="170 40" data-factor="1">
-    <g id="view-3-HIDDEN" class="hidden-sharp hidden-outline" inkscape:groupmode="layer" inkscape:label="Hidden" fill="none" stroke="#808080" stroke-width="0.125" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 1">
+    <g id="view-3-HIDDEN" class="hidden-sharp hidden-outline" inkscape:groupmode="layer" inkscape:label="Hidden" data-width="narrow" data-line-type="hidden" fill="none" stroke="#000000" stroke-width="0.25" stroke-dasharray="2.75 1" stroke-linecap="round" stroke-linejoin="round">
       <path data-entity="20" data-layer="hidden-sharp" data-sources="0:edge:46 0:edge:42 0:face:12? 0:face:14? 0:face:10?" d="M 239 252 L 239 232"/>
       <path data-entity="21" data-layer="hidden-sharp" data-sources="0:edge:36 0:edge:40 0:face:7? 0:face:9? 0:face:11?" d="M 179 232 L 179 252"/>
       <path data-entity="22" data-layer="hidden-sharp" data-sources="0:edge:22 0:edge:37 0:edge:31 0:edge:47 0:edge:49 0:edge:35 0:edge:43 0:edge:41 0:edge:33 0:edge:27 0:edge:25" d="M 179 252 L 331 252"/>
@@ -183,7 +183,7 @@
       <path data-entity="49" data-layer="hidden-outline" data-sources="0:face:53" d="M 162 141.5 L 288 141.5"/>
       <path data-entity="50" data-layer="hidden-outline" data-sources="0:face:51" d="M 288 141.5 L 290 139.5"/>
     </g>
-    <g id="view-3-VISIBLE" class="sharp outline" inkscape:groupmode="layer" inkscape:label="Visible" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round">
+    <g id="view-3-VISIBLE" class="sharp outline" inkscape:groupmode="layer" inkscape:label="Visible" data-width="wide" data-line-type="continuous" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round">
       <path data-entity="0" data-layer="sharp" data-sources="0:edge:79 0:edge:75 0:edge:77 0:edge:73 0:edge:66 0:face:21? 0:face:25? 0:face:33?" d="M 170 197.5 L 170 257"/>
       <path data-entity="1" data-layer="sharp" data-sources="0:edge:60 0:edge:107 0:edge:108 0:edge:105 0:edge:103 0:edge:106 0:edge:83 0:face:30" d="M 170 257 L 383 257"/>
       <path data-entity="2" data-layer="sharp" data-sources="0:edge:102 0:edge:127 0:face:29? 0:face:40? 0:face:43?" d="M 383 257 L 383 232"/>
@@ -207,7 +207,7 @@
     </g>
   </g>
   <g id="view-4" class="view" inkscape:groupmode="layer" inkscape:label="iso" data-view="iso" data-scale="1:1" data-at="255 175" data-factor="1">
-    <g id="view-4-HIDDEN" class="hidden-sharp hidden-outline" inkscape:groupmode="layer" inkscape:label="Hidden" fill="none" stroke="#808080" stroke-width="0.125" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 1">
+    <g id="view-4-HIDDEN" class="hidden-sharp hidden-outline" inkscape:groupmode="layer" inkscape:label="Hidden" data-width="narrow" data-line-type="hidden" fill="none" stroke="#000000" stroke-width="0.25" stroke-dasharray="2.75 1" stroke-linecap="round" stroke-linejoin="round">
       <path data-entity="71" data-layer="hidden-sharp" data-sources="0:edge:108" d="M 403.9213562 179.1547607 A 7.5 4.330127 0 0 0 392.6713562 175.4047607 A 7.5 4.330127 0 0 0 392.6713562 182.9047607 A 7.5 4.330127 0 0 0 403.9213562 179.1547607 Z"/>
       <path data-entity="72" data-layer="hidden-sharp" data-sources="0:edge:122" d="M 383.1925997 154.6598632 A 15 8.660254 0 0 0 396.4213562 167.4026002 A 15 8.660254 0 0 0 409.6501128 154.6598632"/>
       <path data-entity="73" data-layer="hidden-sharp" data-sources="0:edge:29" d="M 489.7594514 122 L 496.8305192 126.0824829"/>
@@ -294,7 +294,7 @@
       <path data-entity="154" data-layer="hidden-outline" data-sources="0:face:48" d="M 442.383297 3.1997475 L 442.383297 1.5667543"/>
       <path data-entity="155" data-layer="hidden-outline" data-sources="0:face:51" d="M 350.4594155 3.1997475 L 350.4594155 1.5667543"/>
     </g>
-    <g id="view-4-VISIBLE" class="sharp outline" inkscape:groupmode="layer" inkscape:label="Visible" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round">
+    <g id="view-4-VISIBLE" class="sharp outline" inkscape:groupmode="layer" inkscape:label="Visible" data-width="wide" data-line-type="continuous" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round">
       <path data-entity="0" data-layer="sharp" data-sources="0:edge:105" d="M 259.1421356 122 A 10 5.7735027 0 0 0 262.0710678 126.0824829"/>
       <path data-entity="1" data-layer="sharp" data-sources="0:edge:72" d="M 262.0710678 126.0824829 L 389.3502884 199.5671752"/>
       <path data-entity="2" data-layer="sharp" data-sources="0:edge:83" d="M 389.3502884 199.5671752 A 10 5.7735027 0 0 0 403.492424 199.5671752"/>

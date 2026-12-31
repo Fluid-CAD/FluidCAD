@@ -8,6 +8,8 @@ import { MaterialCatalog } from '../material-catalog.ts';
 import { isAppearanceId } from '../../../lib/dist/common/appearances.js';
 import { MoveToPart } from '../move-to-part.ts';
 import { PartRename } from '../part-rename.ts';
+import { FeatureRename } from '../feature-rename.ts';
+import { unresolvedNotice } from '../declaration-usages.ts';
 import { DeclarationRefactor } from '../declaration-refactor.ts';
 import type { ProjectMaterials } from '../project-config.ts';
 import { RemoveFeature } from '../remove-feature.ts';
@@ -275,7 +277,16 @@ export function createTimelineRouter(
     }
   });
 
-  router.post('/rename-feature', (req, res) => {
+  // A feature row's Rename: write the `.name('…')` chain of its statement.
+  // The name is what a drawing references the feature by
+  // (`<view>.feature('…')`), so the drawings of the project that reference
+  // it follow, whether they are open or not: their edits go first, then the
+  // statement's own, each through the dispatcher — one edit, and one undo
+  // step, per file. A feature nothing references is renamed by the host
+  // alone, as it always was. A reference that cannot be followed to the
+  // feature is left as written and named in the answer (`unresolved`,
+  // `notice`).
+  router.post('/rename-feature', async (req, res) => {
     const { sourceLocation, name } = req.body;
     if (
       !sourceLocation ||
@@ -286,13 +297,50 @@ export function createTimelineRouter(
       res.status(400).json({ error: 'Invalid request body' });
       return;
     }
-    sendToExtension({
-      type: 'rename-feature',
-      filePath: sourceLocation.filePath,
-      line: sourceLocation.line,
-      name,
-    });
-    res.json({ success: true });
+    const { filePath, line } = sourceLocation;
+    const dispatcher = options.dispatcher;
+    // A package's file (K8) and a generated row (G8) are read-only: refused before any drawing follows.
+    if (dispatcher && (dispatcher.refuseReadOnly(res, filePath)
+      || dispatcher.refuseRow(res, { location: sourceLocation, row: FeatureEditDispatcher.rowOf(req.body) }))) {
+      return;
+    }
+    // A drawing's own rows are views and sheets, which nothing references by name.
+    const code = dispatcher && refactor && detectKind(filePath) !== 'drawing' ? await refactor.readFile(filePath) : null;
+    const plan = code === null
+      ? null
+      : await FeatureRename.plan(code, filePath, line, name, fluidCadServer.getRowLabel?.(sourceLocation) ?? null);
+    // A name the file already holds is the host's to refuse and show, and nothing follows a rename that does not happen.
+    const declaration = plan && plan.clash === null ? plan.declaration : null;
+    const follow = declaration ? await refactor!.referenceSpecs(declaration, plan!.name) : { specs: [], unresolved: [] };
+    const answer = {
+      success: true,
+      ...(follow.unresolved.length > 0
+        ? { unresolved: follow.unresolved, notice: unresolvedNotice('feature', declaration!.key, follow.unresolved) }
+        : {}),
+    };
+    if (follow.specs.length === 0) {
+      sendToExtension({
+        type: 'rename-feature',
+        filePath,
+        line,
+        name,
+      });
+      res.json(answer);
+      return;
+    }
+    if (!await refactor!.dispatchConsumers(res, follow.specs)) {
+      return;
+    }
+    const spec: ApplyFeatureEditSpec = {
+      feature: 'sketch',
+      filePath,
+      producers: [],
+      parts: [],
+      imports: [],
+      featureRename: { sourceLine: line, name: plan!.name },
+      row: FeatureEditDispatcher.rowOf(req.body),
+    };
+    await dispatcher!.dispatch(res, spec, answer);
   });
 
   // The part row's Rename: rewrite the name `part('…', …)` takes and rename

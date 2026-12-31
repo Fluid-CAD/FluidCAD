@@ -117,14 +117,16 @@ export class FeatureEditDispatcher {
   /**
    * Why `spec` may not be applied to the file it names, by the file's
    * kind: a drawing file (`*.drawing.js`) holds sheets and views, so it
-   * takes the drawing edits (`drawingEdit`) and a breakpoint and no
-   * statement of a part or an assembly; and a drawing edit goes to a
-   * drawing file only. Null when it may.
+   * takes the drawing edits (`drawingEdit`), a breakpoint, and the rename
+   * of something it reads following through it (`usageEdit` with
+   * `action: 'rename'` — the part it imports, the feature a view
+   * references) and no statement of a part or an assembly; and a drawing
+   * edit goes to a drawing file only. Null when it may.
    */
   static kindRefusal(spec: ApplyFeatureEditSpec): DispatchRefusal | null {
     const drawing = typeof spec.filePath === 'string' && detectKind(spec.filePath.replace(/^virtual:live-render:/, '')) === 'drawing';
     const name = String(spec.filePath ?? '').split(/[\\/]/).pop() ?? '';
-    if (drawing && !spec.drawingEdit && !spec.timelineBreakpoint && !spec.pauseAfter) {
+    if (drawing && !spec.drawingEdit && !spec.timelineBreakpoint && !spec.pauseAfter && spec.usageEdit?.action !== 'rename') {
       return {
         status: 422,
         code: FeatureEditDispatcher.DRAWING_FILE,

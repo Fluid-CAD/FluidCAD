@@ -21,11 +21,22 @@
 // imports of its export. An instance an assembly returns among its parts is
 // read by name off an occurrence of the assembly (`occ.parts.name`), or
 // through an import when its binding is exported from the top level.
+//
+// A drawing names a part's geometry through the view that shows the part:
+// `<view>.feature('<name>')` reads a feature by the name its row is listed
+// under, `<view>.exposed('<name>')` an `expose()` by its own. The view is
+// followed back to the model it shows — a variable to its `view(<def>, …)`,
+// a `projectedView(<parent>, …)` to its parent — and the model through its
+// import to the declaring file, so a rename of the feature reaches the
+// drawings that reference it. A reference that cannot be followed that far
+// is left as written and reported ({@link DeclarationUsages.unresolved}).
 
 import {
   applySpliceEdits,
+  chainRootCallee,
   getJavaScriptParser,
   LexicalBindings,
+  quoteForSingleQuotes,
   RenderedProperties,
   spliceCode,
   splitLines,
@@ -72,7 +83,8 @@ export type DeclarationKind = 'param' | 'property';
  * or a `.parts` read in another file resolves to.
  */
 export type DeclarationRef = {
-  kind: DeclarationKind | 'part' | 'instance';
+  kind: DeclarationKind | 'part' | 'instance' | 'feature' | 'exposure';
+  /** A feature's is the name its row is listed under: the written `.name('…')`, else its numbered label. */
   key: string;
   /** Absolute path of the declaring file. */
   filePath: string;
@@ -111,7 +123,8 @@ export type UsageSite =
   | { kind: 'import'; specifier: TSNode; localName: string; references: BindingReference[] }
   | { kind: 'override'; call: TSNode; object: TSNode; entry: TSNode }
   | { kind: 'configuration'; call: TSNode; row: TSNode; object: TSNode; entry: TSNode }
-  | { kind: 'read'; member: TSNode; property: TSNode };
+  | { kind: 'read'; member: TSNode; property: TSNode }
+  | { kind: 'reference'; call: TSNode; name: TSNode };
 
 type OverrideSite = Extract<UsageSite, { kind: 'override' }>;
 type ConfigurationSite = Extract<UsageSite, { kind: 'configuration' }>;
@@ -121,6 +134,34 @@ export function isDroppedSite(site: UsageSite): boolean {
   return site.kind === 'override' || site.kind === 'configuration';
 }
 type ImportSite = Extract<UsageSite, { kind: 'import' }>;
+
+/**
+ * A `<view>.feature(…)` or `<view>.exposed(…)` a rename cannot follow, left
+ * as written: its `view` could not be followed to the model it shows (it
+ * came through a function, an import, a reassigned variable), or its `name`
+ * is not a string literal.
+ */
+export type UnresolvedReference = { line: number; text: string; reason: 'view' | 'name' };
+
+/** {@link UnresolvedReference}s as a per-file summary, the shape every other usage is reported in — null when there are none. */
+export function summarizeUnresolved(filePath: string, references: UnresolvedReference[]): UsageFileSummary | null {
+  if (references.length === 0) {
+    return null;
+  }
+  const lines = [...new Set(references.map((reference) => reference.line))].sort((a, b) => a - b);
+  return { filePath, count: references.length, lines: lines.slice(0, SUMMARY_LINES) };
+}
+
+/**
+ * What a rename says of the references it left alone: the drawing still
+ * reads the old name there, and has to be re-attached by hand.
+ */
+export function unresolvedNotice(kind: DeclarationRef['kind'], key: string, files: UsageFileSummary[]): string {
+  const count = files.reduce((sum, file) => sum + file.count, 0);
+  const accessor = REFERENCE_ACCESSORS[kind] ?? 'feature';
+  return `${count} ${accessor}() reference${count === 1 ? '' : 's'} could not be followed to "${key}" and `
+    + `${count === 1 ? 'was' : 'were'} left as written: ${describeFileSummaries(files)}`;
+}
 
 /** 1-indexed line of a usage site, for reporting. */
 export function usageLine(site: UsageSite): number {
@@ -134,6 +175,8 @@ export function usageLine(site: UsageSite): number {
       return site.entry.startPosition.row + 1;
     case 'read':
       return site.member.startPosition.row + 1;
+    case 'reference':
+      return site.name.startPosition.row + 1;
   }
 }
 
@@ -315,6 +358,8 @@ function usageNode(site: UsageSite): TSNode {
       return site.entry;
     case 'read':
       return site.member;
+    case 'reference':
+      return site.name;
   }
 }
 
@@ -486,6 +531,43 @@ function chainRootIdentifier(node: TSNode): TSNode | null {
 /** The member a declaration is read by name off, for the kinds that are read that way. */
 const READ_ACCESSORS: Partial<Record<DeclarationRef['kind'], string>> = { property: 'properties', instance: 'parts' };
 
+/** The method of a view a declaration is referenced by name through, for the kinds a drawing references. */
+const REFERENCE_ACCESSORS: Partial<Record<DeclarationRef['kind'], string>> = { feature: 'feature', exposure: 'exposed' };
+
+/** The call that makes a view of a model: its first argument is the model. */
+const VIEW_CALLEE = 'view';
+
+/**
+ * The calls that make a view from another view — their first argument is the
+ * parent, whose model they show. A section or a detail view joins here.
+ */
+const DERIVED_VIEW_CALLEES: ReadonlySet<string> = new Set(['projectedView']);
+
+/** Whether a view shows the declaration's model, another model, or cannot be followed to one. */
+type ViewModel = 'shown' | 'other' | 'unknown';
+
+/** The text a string literal stands for, or null for anything else (a template string, an expression). */
+function literalText(node: TSNode | null | undefined): string | null {
+  if (node?.type !== 'string') {
+    return null;
+  }
+  let text = '';
+  for (const child of node.namedChildren) {
+    if (child.type === 'string_fragment') {
+      text += child.text;
+    } else if (child.type === 'escape_sequence') {
+      const escaped = child.text.slice(1);
+      text += escaped === 'n' ? '\n' : escaped === 't' ? '\t' : escaped;
+    }
+  }
+  return text;
+}
+
+/** `name` as a string literal in the quotes `like` is written in. */
+function quotedLike(like: TSNode, name: string): string {
+  return like.text.startsWith('"') ? JSON.stringify(name) : `'${quoteForSingleQuotes(name)}'`;
+}
+
 /**
  * The reads one file makes of a declaration. `filePath` is the file the
  * code belongs to: the declaring file reads the variable directly and the
@@ -512,7 +594,188 @@ export class DeclarationUsages {
 
   /** Every read, in no particular order. */
   sites(): UsageSite[] {
-    return [...this.variableSites(), ...this.overrideSites(), ...this.configurationSites(), ...this.readSites()];
+    return [
+      ...this.variableSites(), ...this.overrideSites(), ...this.configurationSites(), ...this.readSites(),
+      ...this.referenceSites(),
+    ];
+  }
+
+  /**
+   * `<view>.feature('<key>')` / `<view>.exposed('<key>')` on a view that
+   * shows the declaration's model — a drawing's references to a feature or
+   * an exposure. The view may be a variable, a chain of views projected
+   * from one, or the `view(…)` call itself.
+   */
+  private referenceSites(): UsageSite[] {
+    const sites: UsageSite[] = [];
+    for (const { call, holder, argument } of this.referenceCalls()) {
+      if (argument && literalText(argument) === this.declaration.key && this.modelOf(holder) === 'shown') {
+        sites.push({ kind: 'reference', call, name: argument });
+      }
+    }
+    return sites;
+  }
+
+  /**
+   * The references of the declaration's kind this file makes that could be
+   * to the declaration and cannot be told: a name that is no string literal
+   * on a view of the declaration's model, and — in a file that imports the
+   * declaring file — a view that cannot be followed to its model, naming the
+   * declaration or nothing readable. A rename leaves them as written.
+   */
+  unresolved(): UnresolvedReference[] {
+    const found: UnresolvedReference[] = [];
+    const reads = this.sameFile || this.importsOfDeclaringFile().length > 0;
+    for (const { call, holder, argument } of this.referenceCalls()) {
+      const name = literalText(argument);
+      const model = this.modelOf(holder);
+      const reason = model === 'shown' && name === null
+        ? 'name'
+        : model === 'unknown' && reads && (name === null || name === this.declaration.key) ? 'view' : null;
+      if (reason !== null) {
+        found.push({ line: call.endPosition.row + 1, text: call.text, reason });
+      }
+    }
+    return found;
+  }
+
+  /** Every `<holder>.feature(<argument>)` — or `.exposed(…)`, by the declaration's kind — of the file. */
+  private referenceCalls(): { call: TSNode; holder: TSNode; argument: TSNode | null }[] {
+    const accessor = REFERENCE_ACCESSORS[this.declaration.kind];
+    if (accessor === undefined) {
+      return [];
+    }
+    const calls: { call: TSNode; holder: TSNode; argument: TSNode | null }[] = [];
+    for (const node of walkTree(this.tree.rootNode)) {
+      const callee = node.type === 'call_expression' ? node.childForFieldName('function') : null;
+      const holder = callee?.type === 'member_expression' ? callee.childForFieldName('object') : null;
+      if (!holder || callee!.childForFieldName('property')?.text !== accessor) {
+        continue;
+      }
+      const args = node.childForFieldName('arguments')?.namedChildren.filter((c) => c.type !== 'comment') ?? [];
+      calls.push({ call: node, holder, argument: args[0] ?? null });
+    }
+    return calls;
+  }
+
+  /**
+   * The model the view `node` evaluates to shows, read statically. A chained
+   * call (`.at()`, `.scale()`, `.name()`) is the view it hangs off; a
+   * `const` is its initializer; `view(<model>, …)` shows its first
+   * argument; a view made from another (`projectedView(<parent>, …)`) shows
+   * its parent's. Anything else — a parameter, an import, a reassignable
+   * variable, a function of the project's own — is `'unknown'`.
+   */
+  private modelOf(node: TSNode): ViewModel {
+    const seen = new Set<number>();
+    let current: TSNode | null = node;
+    while (current && !seen.has(current.startIndex)) {
+      // Every step but a variable's goes to a node that starts no later, so a start seen twice is a cycle of variables.
+      if (current.type === 'identifier') {
+        seen.add(current.startIndex);
+      }
+      switch (current.type) {
+        case 'parenthesized_expression':
+          current = current.namedChild(0);
+          break;
+        case 'identifier': {
+          const binding = this.bindings.resolve(current.text, current);
+          if (binding?.kind !== 'const' || binding.destructured || !binding.init) {
+            return 'unknown';
+          }
+          current = binding.init;
+          break;
+        }
+        case 'call_expression': {
+          const callee = current.childForFieldName('function');
+          if (callee?.type === 'member_expression') {
+            current = callee.childForFieldName('object');
+            break;
+          }
+          const made = callee?.type === 'identifier' ? this.libraryCallee(callee) : null;
+          if (made === null) {
+            return 'unknown';
+          }
+          const first: TSNode | null = current.childForFieldName('arguments')?.namedChildren.find((c) => c.type !== 'comment') ?? null;
+          if (made === VIEW_CALLEE) {
+            return first ? this.shownBy(first) : 'unknown';
+          }
+          if (!DERIVED_VIEW_CALLEES.has(made)) {
+            return 'other';
+          }
+          current = first;
+          break;
+        }
+        default:
+          return 'unknown';
+      }
+    }
+    return 'unknown';
+  }
+
+  /**
+   * The engine function a called identifier names: the export it imports
+   * from a `fluidcad/…` module, under whatever local name, or its own name
+   * when the file declares none and it is one of the calls that make a
+   * view. Null for a function of the project's own, whose result is unknown.
+   */
+  private libraryCallee(callee: TSNode): string | null {
+    const binding = this.bindings.resolve(callee.text, callee);
+    if (binding === null) {
+      return callee.text === VIEW_CALLEE || DERIVED_VIEW_CALLEES.has(callee.text) ? callee.text : null;
+    }
+    return binding.kind === 'import' && binding.imported && /^fluidcad(\/|$)/.test(binding.imported.source)
+      ? binding.imported.name
+      : null;
+  }
+
+  /**
+   * What `view(<model>, …)` shows, by its first argument: the declaration's
+   * model, another definition — another import, a `part()` of this file —
+   * or something unreadable. A `const` that only renames a model is the
+   * model it renames.
+   */
+  private shownBy(model: TSNode): ViewModel {
+    const seen = new Set<number>();
+    let current: TSNode | null = model;
+    while (current && !seen.has(current.startIndex)) {
+      seen.add(current.startIndex);
+      if (this.isModel(current)) {
+        return 'shown';
+      }
+      const binding = current.type === 'identifier' ? this.bindings.resolve(current.text, current) : null;
+      if (binding?.kind === 'import') {
+        return 'other';
+      }
+      if (binding?.kind !== 'const' || binding.destructured || !binding.init) {
+        return 'unknown';
+      }
+      if (binding.init.type !== 'identifier') {
+        const made = binding.init.type === 'call_expression' ? chainRootCallee(binding.init) : null;
+        return made === 'part' || made === 'assembly' ? 'other' : 'unknown';
+      }
+      current = binding.init;
+    }
+    return 'unknown';
+  }
+
+  /**
+   * Whether an expression is the model the declaration belongs to: its
+   * definition, or — for a declaration outside every definition bound to a
+   * name, which names are unique per file still tell apart — anything
+   * imported from the declaring file.
+   */
+  private isModel(node: TSNode): boolean {
+    const definition = this.declaration.definition;
+    if (definition && (definition.localName !== null || definition.exportName !== null)) {
+      return this.isDefinition(node);
+    }
+    if (this.sameFile || node.type !== 'identifier') {
+      return false;
+    }
+    const binding = this.bindings.resolve(node.text, node);
+    return binding?.kind === 'import' && binding.imported !== undefined
+      && specifierReaches(this.filePath, binding.imported.source, this.declaration.filePath);
   }
 
   /**
@@ -805,6 +1068,9 @@ export class DeclarationUsages {
         case 'read':
           edits.push({ start: site.property.startIndex, end: site.property.endIndex, text: newKey });
           break;
+        case 'reference':
+          edits.push({ start: site.name.startIndex, end: site.name.endIndex, text: quotedLike(site.name, newKey) });
+          break;
       }
     }
     return edits;
@@ -875,6 +1141,9 @@ export class DeclarationUsages {
           break;
         case 'configuration':
           cells.push(site);
+          break;
+        case 'reference':
+          // A feature has no value to stand in for its name: its references stay.
           break;
       }
     }

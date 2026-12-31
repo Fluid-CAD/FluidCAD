@@ -149,7 +149,7 @@ export class PackageEditGuard {
 
   /**
    * The row an edit spec rewrites: the statement of its row edit — a part's
-   * material, appearance or rename; an instance's pose, rename,
+   * material, appearance or rename; a feature's rename; an instance's pose, rename,
    * transparency or values; a removed statement — in its file, and the
    * `row` the route was told. Empty for every other edit.
    */
@@ -157,6 +157,7 @@ export class PackageEditGuard {
     const line: unknown = spec.partMaterial?.sourceLine
       ?? spec.partAppearance?.sourceLine
       ?? spec.partRename?.sourceLine
+      ?? spec.featureRename?.sourceLine
       ?? spec.instancePose?.sourceLine
       ?? spec.instanceRename?.sourceLine
       ?? spec.instanceTransparency?.sourceLine

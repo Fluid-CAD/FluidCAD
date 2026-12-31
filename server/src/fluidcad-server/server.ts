@@ -422,6 +422,25 @@ export class FluidCadServer {
   }
 
   /**
+   * The numbered label (`Extrude 2`) the current file's last render listed
+   * the statement at `location` under, or null when its row carries a name
+   * of its own, or no row of that render starts there. A feature with no
+   * written `.name()` is known to the rest of the project by this label
+   * alone — what a rename of it has to follow.
+   */
+  getRowLabel(location: { filePath: string; line: number; column?: number }): string | null {
+    const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
+    if (!scene) {
+      return null;
+    }
+    const filePath = normalizePath(location.filePath);
+    const rows = (scene.getRenderedObjects() as any[]).filter((row) => row.sourceLocation
+      && normalizePath(row.sourceLocation.filePath) === filePath && row.sourceLocation.line === location.line);
+    const row = rows.find((candidate) => candidate.sourceLocation.column === location.column) ?? rows[0];
+    return row && !row.hasCustomName && typeof row.name === 'string' && row.name !== '' ? row.name : null;
+  }
+
+  /**
    * The default variant of each `part()` definition the current file's
    * last render built, with the `property()` values it computed and the
    * `part()` call's location — what a dialog's expression fields offer and

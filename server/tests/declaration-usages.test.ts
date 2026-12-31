@@ -227,3 +227,198 @@ describe('DeclarationUsages — an imported top-level variable', () => {
     expect(result.newCode).toContain(`const inner = (width) => width * 2;`);
   });
 });
+
+// A drawing's references to a part's geometry: `<view>.feature('<name>')`
+// and `<view>.exposed('<name>')`, followed from the view to the model it
+// shows and through the model's import to the declaring file.
+
+const BOSS: DeclarationRef = {
+  kind: 'feature',
+  key: 'Boss',
+  filePath: '/ws/parts/plate.part.js',
+  variable: null,
+  variableExport: null,
+  definition: { localName: 'plate', exportName: 'plate' },
+};
+
+const BORE: DeclarationRef = { ...BOSS, kind: 'exposure', key: 'bore' };
+
+const DRAWING = '/ws/plate.drawing.js';
+
+const SHEET = [
+  `import { drawing, sheet, view, projectedView, dimension, diameter } from 'fluidcad/drawing';`,
+  `import { plate } from './parts/plate.part.js';`,
+  `import { cover } from './parts/cover.part.js';`,
+  ``,
+  `export const plateDrawing = drawing('Plate', () => {`,
+  `  sheet('A4');`,
+  `  const front = view(plate, 'front').name('View 1').at(45, 146).scale(2, 1);`,
+  `  const side = projectedView(front, 'right').name('Projected view 2').at(250, 146);`,
+  `  const below = projectedView(side, 'below');`,
+  `  const lid = view(cover, 'front').at(45, 40);`,
+  `  dimension(front.feature('Base').startEdges(), front.feature('Boss').endEdges()).labelAt(12, 0);`,
+  `  diameter(side.feature("Boss").sideFaces());`,
+  `  diameter(below.feature('Boss').sideFaces());`,
+  `  diameter(lid.feature('Boss').sideFaces());`,
+  `  diameter(view(plate, 'top').at(120, 40).feature('Boss').sideFaces());`,
+  `  diameter(front.exposed('bore'));`,
+  `});`,
+  ``,
+].join('\n');
+
+const referenceLines = (sites: { kind: string; name?: { startPosition: { row: number } } }[]) =>
+  sites.map((site) => site.kind === 'reference' && site.name!.startPosition.row + 1);
+
+describe('DeclarationUsages — a drawing\'s references to a feature', () => {
+  it('finds feature() on a view variable, down a chain of projected views and on the view call itself', async () => {
+    const sites = (await DeclarationUsages.of(SHEET, DRAWING, BOSS)).sites();
+    expect(sites.map((s) => s.kind)).toEqual(['reference', 'reference', 'reference', 'reference']);
+    expect(referenceLines(sites)).toEqual([11, 12, 13, 15]);
+  });
+
+  it('renames them in the quotes they are written in, leaving the view of another part and other names alone', async () => {
+    const result = await DeclarationUsages.apply(SHEET, DRAWING, {
+      action: 'rename', declaration: BOSS, newKey: `Lug's boss`, newVariable: null, newVariableExport: null,
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.newCode).toContain(`dimension(front.feature('Base').startEdges(), front.feature('Lug\\'s boss').endEdges()).labelAt(12, 0);`);
+    expect(result.newCode).toContain(`diameter(side.feature("Lug's boss").sideFaces());`);
+    expect(result.newCode).toContain(`diameter(below.feature('Lug\\'s boss').sideFaces());`);
+    expect(result.newCode).toContain(`diameter(view(plate, 'top').at(120, 40).feature('Lug\\'s boss').sideFaces());`);
+    // The cover has a Boss of its own, in its own file.
+    expect(result.newCode).toContain(`diameter(lid.feature('Boss').sideFaces());`);
+    expect(result.newCode).toContain(`diameter(front.exposed('bore'));`);
+  });
+
+  it('matches the part by the name it is exported under, whatever the drawing calls it', async () => {
+    const aliased = SHEET
+      .replace(`import { plate } from`, `import { plate as base } from`)
+      .replaceAll(`view(plate,`, `view(base,`);
+    expect(referenceLines((await DeclarationUsages.of(aliased, DRAWING, BOSS)).sites())).toEqual([11, 12, 13, 15]);
+    // Another part exported by the same file is another model.
+    const sibling = SHEET.replace(`import { plate } from`, `import { bracket as plate } from`);
+    expect((await DeclarationUsages.of(sibling, DRAWING, BOSS)).sites()).toEqual([]);
+    expect((await DeclarationUsages.of(sibling, DRAWING, BOSS)).unresolved()).toEqual([]);
+  });
+
+  it('follows a const that only renames the part, and an engine function imported under another name', async () => {
+    const code = [
+      `import { view as show, projectedView as project } from 'fluidcad/drawing';`,
+      `import { plate } from './parts/plate.part.js';`,
+      `const model = plate;`,
+      `const front = show(model, 'front');`,
+      `project(front, 'right').feature('Boss');`,
+      ``,
+    ].join('\n');
+    expect(referenceLines((await DeclarationUsages.of(code, DRAWING, BOSS)).sites())).toEqual([5]);
+  });
+
+  it('resolves the import from a drawing in a subfolder', async () => {
+    const nested = SHEET
+      .replace(`'./parts/plate.part.js'`, `'../parts/plate.part.js'`)
+      .replace(`'./parts/cover.part.js'`, `'../parts/cover.part.js'`);
+    expect(referenceLines((await DeclarationUsages.of(nested, '/ws/drawings/plate.drawing.js', BOSS)).sites()))
+      .toEqual([11, 12, 13, 15]);
+    // The same text beside the part reaches another file.
+    expect((await DeclarationUsages.of(nested, '/ws/parts/sub/plate.drawing.js', BOSS)).sites()).toEqual([]);
+  });
+
+  it('follows a numbered label as it follows a written name', async () => {
+    const code = SHEET.replaceAll(`feature('Boss')`, `feature('Extrude 2')`);
+    const result = await DeclarationUsages.apply(code, DRAWING, {
+      action: 'rename', declaration: { ...BOSS, key: 'Extrude 2' }, newKey: 'Boss', newVariable: null, newVariableExport: null,
+    });
+    expect(result.newCode).toContain(`front.feature('Boss').endEdges()`);
+    expect(result.newCode).toContain(`diameter(below.feature('Boss').sideFaces());`);
+    expect(result.newCode).toContain(`diameter(lid.feature('Extrude 2').sideFaces());`);
+  });
+
+  it('matches any import of the file for a feature outside every named definition', async () => {
+    const loose: DeclarationRef = { ...BOSS, definition: null };
+    expect(referenceLines((await DeclarationUsages.of(SHEET, DRAWING, loose)).sites())).toEqual([11, 12, 13, 15]);
+  });
+
+  it('follows exposed() for an exposure, and feature() for a feature, each alone', async () => {
+    const sites = (await DeclarationUsages.of(SHEET, DRAWING, BORE)).sites();
+    expect(referenceLines(sites)).toEqual([16]);
+    const result = await DeclarationUsages.apply(SHEET, DRAWING, {
+      action: 'rename', declaration: BORE, newKey: 'mainBore', newVariable: null, newVariableExport: null,
+    });
+    expect(result.newCode).toContain(`diameter(front.exposed('mainBore'));`);
+    // A feature that happens to be called `bore` is not the exposure.
+    const feature = SHEET.replace(`front.exposed('bore')`, `front.feature('bore')`);
+    expect((await DeclarationUsages.of(feature, DRAWING, BORE)).sites()).toEqual([]);
+  });
+
+  it('reports what it cannot follow, and leaves it as written', async () => {
+    const code = [
+      `import { drawing, sheet, view, diameter } from 'fluidcad/drawing';`,
+      `import { plate } from './parts/plate.part.js';`,
+      `import { cover } from './parts/cover.part.js';`,
+      `import { shared } from './views.js';`,
+      ``,
+      `const placed = (model) => view(model, 'front').at(10, 10);`,
+      `function dimensioned(v, name) {`,
+      `  diameter(v.feature('Boss'));`,
+      `  diameter(v.feature(name));`,
+      `}`,
+      `export const d = drawing('Plate', () => {`,
+      `  sheet('A4');`,
+      `  const front = view(plate, 'front');`,
+      `  let moving = view(plate, 'top');`,
+      `  const which = 'Boss';`,
+      `  diameter(front.feature(which));`,
+      '  diameter(front.feature(`Boss`));',
+      `  diameter(placed(plate).feature('Boss'));`,
+      `  diameter(moving.feature('Boss'));`,
+      `  diameter(shared.feature('Boss'));`,
+      `  diameter(placed(plate).feature('Base'));`,
+      `  diameter(view(cover, 'front').feature(which));`,
+      `  diameter(front.feature('Boss'));`,
+      `});`,
+      ``,
+    ].join('\n');
+    const usages = await DeclarationUsages.of(code, DRAWING, BOSS);
+    expect(referenceLines(usages.sites())).toEqual([23]);
+    expect(usages.unresolved().map(({ line, reason }) => ({ line, reason }))).toEqual([
+      { line: 8, reason: 'view' },
+      { line: 9, reason: 'view' },
+      { line: 16, reason: 'name' },
+      { line: 17, reason: 'name' },
+      { line: 18, reason: 'view' },
+      { line: 19, reason: 'view' },
+      { line: 20, reason: 'view' },
+    ]);
+    expect(usages.unresolved()[0].text).toBe(`v.feature('Boss')`);
+    const result = await DeclarationUsages.apply(code, DRAWING, {
+      action: 'rename', declaration: BOSS, newKey: 'Lug', newVariable: null, newVariableExport: null,
+    });
+    expect(result.newCode).toBe(code.replace(`diameter(front.feature('Boss'));\n});`, `diameter(front.feature('Lug'));\n});`));
+  });
+
+  it('reports nothing in a file that never imports the part\'s file', async () => {
+    const code = [
+      `import { view, diameter } from 'fluidcad/drawing';`,
+      `import { cover } from './parts/cover.part.js';`,
+      `const show = (v) => diameter(v.feature('Boss'));`,
+      `show(view(cover, 'front'));`,
+      ``,
+    ].join('\n');
+    const usages = await DeclarationUsages.of(code, DRAWING, BOSS);
+    expect(usages.sites()).toEqual([]);
+    expect(usages.unresolved()).toEqual([]);
+  });
+
+  it('takes feature() off something that is no view for nobody\'s reference', async () => {
+    const code = [
+      `import { insert } from 'fluidcad/core';`,
+      `import { plate } from './parts/plate.part.js';`,
+      `const a = insert(plate);`,
+      `a.feature('Boss');`,
+      ``,
+    ].join('\n');
+    const usages = await DeclarationUsages.of(code, '/ws/frame.assembly.js', BOSS);
+    expect(usages.sites()).toEqual([]);
+    expect(usages.unresolved()).toEqual([]);
+  });
+});

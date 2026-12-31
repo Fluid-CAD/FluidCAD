@@ -18,6 +18,7 @@ import type { InsertPartEditSpec } from '../part-catalog/insert-edit.ts';
 import type { InstancePoseEditSpec, InstanceTransparencySpec } from '../insert-chain-edit.ts';
 import type { InstanceRenameSpec } from '../instance-rename.ts';
 import type { PartRenameSpec } from '../part-rename.ts';
+import type { FeatureRenameSpec } from '../feature-rename.ts';
 import type { DrawingEditSpec } from '../drawing-edit/index.ts';
 import type { AssemblyConnectorEditSpec } from '../assembly-connector-edit.ts';
 import type { AssemblyConnectorCopyEditSpec } from '../assembly-connector-copy-edit.ts';
@@ -435,6 +436,12 @@ export type ApplyFeatureEditSpec = {
    * round trip as `instanceRename`; every other spec field is ignored.
    */
   partRename?: PartRenameSpec;
+  /**
+   * A feature row's Rename, when other files follow it: set the
+   * `.name('…')` chain of the statement at `sourceLine`. Rides the same
+   * round trip as `partRename`; every other spec field is ignored.
+   */
+  featureRename?: FeatureRenameSpec;
   /**
    * An edit of a `*.drawing.js` file — a view moved, freed or changed, a
    * view or a sheet inserted or deleted (`DrawingEdit`). Like `paramEdit`,

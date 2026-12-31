@@ -1,8 +1,9 @@
 // The cross-file half of a rename or delete — of a parameter or property
-// from the parameters panel, of an instance from the parts panel: which
-// project files read a declaration besides the one that declares it, what
-// the edit does to each, and sending those edits through the editor host
-// before the declaring file's own.
+// from the parameters panel, of an instance from the parts panel, of a part
+// or a feature from its timeline row: which project files read a
+// declaration besides the one that declares it, what the edit does to each,
+// and sending those edits through the editor host before the declaring
+// file's own.
 
 import type { RouteResponse } from './http/router.ts';
 import type { FeatureEditDispatcher } from './edit-dispatch.ts';
@@ -15,9 +16,11 @@ import {
   blockedReason,
   DeclarationUsages,
   fileReport,
+  summarizeUnresolved,
   type DeclarationRef,
   type DeclarationReport,
   type UsageEditSpec,
+  type UsageFileSummary,
   type UsageSite,
 } from './declaration-usages.ts';
 
@@ -56,6 +59,11 @@ export class DeclarationRefactor {
    * the declaring file's name are not even parsed.
    */
   async consumers(declaration: DeclarationRef): Promise<ConsumerFile[]> {
+    return (await this.readers(declaration)).filter((reader) => reader.sites.length > 0);
+  }
+
+  /** Every project script that names the declaring file, parsed, with the reads it makes of the declaration — none included. */
+  private async readers(declaration: DeclarationRef): Promise<ConsumerFile[]> {
     const stem = declaration.filePath.split('/').pop()!.replace(/\.js$/, '');
     const accept = isParamsFile(declaration.filePath)
       ? (rel: string) => isScriptPath(rel) || isParamsFile(rel)
@@ -66,10 +74,7 @@ export class DeclarationRefactor {
         continue;
       }
       const usages = await DeclarationUsages.of(code, filePath, declaration);
-      const sites = usages.sites();
-      if (sites.length > 0) {
-        out.push({ filePath, usages, sites });
-      }
+      out.push({ filePath, usages, sites: usages.sites() });
     }
     return out;
   }
@@ -97,6 +102,32 @@ export class DeclarationRefactor {
     return consumers.map((consumer) => usageSpec(consumer.filePath, {
       action: 'rename', declaration, newKey, newVariable, newVariableExport,
     }));
+  }
+
+  /**
+   * A feature's or an exposure's rename through the drawings that reference
+   * it by name: the edit of each file whose references can be followed to
+   * the declaration, and the references that cannot — left as written, by
+   * file, for the answer to report.
+   */
+  async referenceSpecs(
+    declaration: DeclarationRef,
+    newKey: string,
+  ): Promise<{ specs: ApplyFeatureEditSpec[]; unresolved: UsageFileSummary[] }> {
+    const specs: ApplyFeatureEditSpec[] = [];
+    const unresolved: UsageFileSummary[] = [];
+    for (const reader of await this.readers(declaration)) {
+      if (reader.sites.length > 0) {
+        specs.push(usageSpec(reader.filePath, {
+          action: 'rename', declaration, newKey, newVariable: null, newVariableExport: null,
+        }));
+      }
+      const left = summarizeUnresolved(reader.filePath, reader.usages.unresolved());
+      if (left) {
+        unresolved.push(left);
+      }
+    }
+    return { specs, unresolved };
   }
 
   /**

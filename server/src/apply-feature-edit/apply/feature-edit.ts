@@ -13,6 +13,7 @@ import { PropertyEditor } from '../../property-edit.ts';
 import { DeclarationUsages } from '../../declaration-usages.ts';
 import { InstanceRename } from '../../instance-rename.ts';
 import { PartRename } from '../../part-rename.ts';
+import { FeatureRename } from '../../feature-rename.ts';
 import { MoveToPart } from '../../move-to-part.ts';
 import { TimelineBreakpoint } from '../../timeline-breakpoint.ts';
 import { PauseAfter } from '../../pause-after.ts';
@@ -340,6 +341,9 @@ async function applyFeatureEditTransform(
   }
   if (spec.partRename) {
     return PartRename.apply(code, spec.filePath, spec.partRename);
+  }
+  if (spec.featureRename) {
+    return FeatureRename.apply(code, spec.featureRename);
   }
   if (spec.declaredConnector) {
     return applyDeclaredConnectorEdit(code, spec.declaredConnector);

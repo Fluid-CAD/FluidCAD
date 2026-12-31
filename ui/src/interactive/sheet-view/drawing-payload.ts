@@ -26,6 +26,8 @@ export type SheetSummary = {
   views: number;
   /** Rows of the sheet that did not build. */
   errors: number;
+  /** The named paper (null for a size given in millimetres), the standard and how it lies; absent when no row tells. */
+  info?: { format: string | null; standard: string; orientation: string };
 };
 
 export class DrawingPayloads {
@@ -56,6 +58,7 @@ export class DrawingPayloads {
         format: DrawingPayloads.formatOf(sheet, row),
         views: sheet.views.length,
         errors: drawing.rows.filter(candidate => candidate.sheet === index && candidate.status === 'error').length,
+        ...(row?.info ? { info: { format: row.info.format, standard: row.info.standard, orientation: row.info.orientation } } : {}),
       };
     });
   }

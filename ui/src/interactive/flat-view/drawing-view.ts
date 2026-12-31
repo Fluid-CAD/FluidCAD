@@ -53,6 +53,26 @@ export type DrawingViewOptions = {
    * there is no end either way.
    */
   limits?: { finest: number; smallest: number };
+  /**
+   * A press that landed on a region moved past {@link DrawingView.CLICK_SLOP}
+   * (needs {@link onClick}, which is what makes a press wait for the slop):
+   * the host may take the gesture for a drag of its own by answering a
+   * session, which is then told every move and how the press ended in
+   * place of the pan; null, and the press pans as it always did. `press` is
+   * where the press landed, which the first move is already past. Never asked
+   * for a press on no region, nor for the fingers of a pinch.
+   */
+  onDragStart?: (region: DrawingRegion, event: PointerEvent, press: { clientX: number; clientY: number }) => DrawingDragSession | null;
+};
+
+/** A drag the host took from the view ({@link DrawingViewOptions.onDragStart}). */
+export type DrawingDragSession = {
+  /** The pointer moved; the first call is the move that passed the slop. */
+  move(event: PointerEvent): void;
+  /** The press was let go. */
+  end(event: PointerEvent): void;
+  /** The gesture was taken away (the browser cancelled it, a second finger landed, {@link DrawingView.cancelDrag}): nothing is to come of it. */
+  cancel(): void;
 };
 
 /**
@@ -87,6 +107,9 @@ export class DrawingView {
   private readonly onClick?: (region: DrawingRegion | null, event: PointerEvent) => void;
   private readonly framed: boolean;
   private readonly limits: { finest: number; smallest: number } | null;
+  private readonly onDragStart?: DrawingViewOptions['onDragStart'];
+  /** The drag the host took from the press under way ({@link DrawingViewOptions.onDragStart}), with its pointer. */
+  private taken: { session: DrawingDragSession; pointer: number } | null = null;
   /** The frame the box is written on, while one is asked for ({@link DrawingViewOptions.framed}). */
   private frame: number | null = null;
 
@@ -115,6 +138,7 @@ export class DrawingView {
     this.onClick = options.onClick;
     this.framed = options.framed === true;
     this.limits = options.limits ?? null;
+    this.onDragStart = options.onDragStart;
     host.classList.add('cursor-grab');
     host.insertAdjacentHTML('afterbegin', `
       <svg data-ref="svg" class="absolute inset-0 w-full h-full text-base-content" xmlns="http://www.w3.org/2000/svg">
@@ -235,6 +259,45 @@ export class DrawingView {
     return { x, y, width: pxWidth * unitsPerPixel, height: pxHeight * unitsPerPixel };
   }
 
+  /**
+   * The point of the drawing under a point of the window, in the drawing's
+   * unit (y down, as the content's markup has it); null before any content.
+   */
+  toDrawing(clientX: number, clientY: number): { x: number; y: number } | null {
+    if (!this.box) {
+      return null;
+    }
+    const rect = this.host.getBoundingClientRect();
+    const scale = DrawingView.unitsPerPixel(this.box, rect);
+    // The box is centred in the area along its looser side, as the wheel has it.
+    const offsetX = (rect.width * scale - this.box.width) / 2;
+    const offsetY = (rect.height * scale - this.box.height) / 2;
+    return {
+      x: this.box.x - offsetX + (clientX - rect.left) * scale,
+      y: this.box.y - offsetY + (clientY - rect.top) * scale,
+    };
+  }
+
+  /** How many units of the drawing a pixel shows now; null before any content. */
+  get unitsPerPixel(): number | null {
+    return this.box ? DrawingView.unitsPerPixel(this.box, this.host.getBoundingClientRect()) : null;
+  }
+
+  /**
+   * Call off the drag the host took ({@link DrawingViewOptions.onDragStart}):
+   * its session is cancelled and the rest of the press does nothing. Nothing
+   * when no such drag is under way.
+   */
+  cancelDrag(): void {
+    const taken = this.taken;
+    if (!taken) {
+      return;
+    }
+    this.taken = null;
+    this.svg.releasePointerCapture?.(taken.pointer);
+    taken.session.cancel();
+  }
+
   /** The region an event landed on: the nearest `[data-region]` of its target, else null. */
   static regionOf(target: EventTarget | null): DrawingRegion | null {
     const el = target as Element | null;
@@ -330,9 +393,23 @@ export class DrawingView {
         }
         return;
       }
+      if (this.taken) {
+        if (event.pointerId === this.taken.pointer) {
+          this.taken.session.move(event);
+        }
+        return;
+      }
       if (this.drag) {
         if (!this.drag.panning) {
           if (Math.hypot(event.clientX - this.drag.x, event.clientY - this.drag.y) <= DrawingView.CLICK_SLOP) {
+            return;
+          }
+          // Past the slop on a region: the host may take the gesture for a drag of its own.
+          const session = this.drag.region && this.onDragStart ? this.onDragStart(this.drag.region, event, { clientX: this.drag.x, clientY: this.drag.y }) : null;
+          if (session) {
+            this.taken = { session, pointer: this.drag.pointer };
+            this.drag = null;
+            session.move(event);
             return;
           }
           this.drag.panning = true;
@@ -350,7 +427,7 @@ export class DrawingView {
       this.onHover?.(DrawingView.regionOf(event.target));
     });
     this.svg.addEventListener('pointerleave', () => {
-      if (!this.drag && !this.pinch) {
+      if (!this.drag && !this.pinch && !this.taken) {
         this.onHover?.(null);
       }
     });
@@ -370,6 +447,8 @@ export class DrawingView {
           // A third finger joins nothing.
           return;
         }
+        // A second finger beside a drag the host took: that drag is off, and this finger pans.
+        this.cancelDrag();
         const first = this.drag?.pointer;
         if (first !== undefined && first !== event.pointerId && this.fingers.has(first)) {
           // A second finger beside the one that pans: the two pinch, from
@@ -393,6 +472,17 @@ export class DrawingView {
     });
     const release = (event: PointerEvent) => {
       this.fingers.delete(event.pointerId);
+      const taken = this.taken;
+      if (taken && event.pointerId === taken.pointer) {
+        this.taken = null;
+        this.svg.releasePointerCapture?.(event.pointerId);
+        if (event.type === 'pointerup') {
+          taken.session.end(event);
+        } else {
+          taken.session.cancel();
+        }
+        return;
+      }
       const pinch = this.pinch;
       if (pinch && (event.pointerId === pinch.a || event.pointerId === pinch.b)) {
         // One of the pair lifted, or the browser took it away: the pinch is

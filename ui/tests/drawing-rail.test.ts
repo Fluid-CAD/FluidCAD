@@ -38,19 +38,20 @@ const DRAWING = {
   warnings: ['There is no font "Liberation Sans" here: the text is set in another.'],
 } as unknown as DrawingPayload;
 
-function mount() {
+function mount(editing = false) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const editor = { gotoSource: vi.fn(), renameFeature: vi.fn(), renamePart: vi.fn(), addBreakpoint: vi.fn(), removeFeature: vi.fn(), moveTimelineBreakpoint: vi.fn() };
   const client = { savePreference: vi.fn(), rollback: vi.fn(), editor } as unknown as EngineClient;
   const onSheet = vi.fn();
   const onRow = vi.fn();
-  const rail = new DrawingRail(container, client, { onSheet, onRow });
+  const edits = editing ? { onRemove: vi.fn(), onSheetAdd: vi.fn(), onSheetAction: vi.fn() } : {};
+  const rail = new DrawingRail(container, client, { onSheet, onRow, ...edits });
   rail.timeline.setPanelOpen(true);
   rail.update(RESULT, DRAWING, 0, FILE);
   const rows = () => [...container.querySelectorAll<HTMLElement>('[data-index]')];
   const named = (name: string) => rows().find(el => el.textContent!.trim() === name)!;
-  return { container, client, editor, rail, onSheet, onRow, rows, named };
+  return { container, client, editor, rail, onSheet, onRow, rows, named, edits: edits as { onRemove: ReturnType<typeof vi.fn>; onSheetAdd: ReturnType<typeof vi.fn>; onSheetAction: ReturnType<typeof vi.fn> } };
 }
 
 afterEach(() => {
@@ -96,6 +97,41 @@ describe('DrawingRail', () => {
     // A double click places no breakpoint.
     named('View 1').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     expect(editor.addBreakpoint).not.toHaveBeenCalled();
+  });
+
+  it('with a host that takes it on, a row\'s menu also offers Remove, which is the host\'s to confirm and do', () => {
+    const { named, container, editor, edits } = mount(true);
+    named('View 1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }));
+    expect([...container.querySelectorAll<HTMLElement>('[data-action]')].map(el => el.dataset.action)).toEqual(['rename', 'remove']);
+    container.querySelector<HTMLElement>('[data-action="remove"]')!.click();
+    expect(edits.onRemove).toHaveBeenCalledWith('v1');
+    // Nothing is removed behind the host's back, and the menu is gone.
+    expect(editor.removeFeature).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-action]')).toBeNull();
+  });
+
+  it('with a host that takes it on, the Sheets list adds a sheet and each sheet has a menu', () => {
+    const { container, edits, onSheet } = mount(true);
+    const add = container.querySelector<HTMLElement>('[data-ref="sheets-add"]')!;
+    add.click();
+    expect(edits.onSheetAdd).toHaveBeenCalledWith(add);
+    const second = container.querySelector<HTMLElement>('[data-sheet="1"]')!;
+    second.querySelector<HTMLElement>('[data-ref="sheet-menu"]')!.click();
+    // The dots open the menu and show no other sheet.
+    expect(onSheet).not.toHaveBeenCalled();
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"], [role="menu"] button')];
+    expect(items.map(el => el.textContent!.trim())).toEqual(['Rename', 'Size and standard…', 'Delete sheet']);
+    items[1].click();
+    expect(edits.onSheetAction).toHaveBeenCalledTimes(1);
+    expect(edits.onSheetAction.mock.calls[0][0]).toBe('format');
+    expect(edits.onSheetAction.mock.calls[0][1]).toMatchObject({ index: 1, rowId: 's2', name: 'Sheet 2', info: { format: 'B', standard: 'asme', orientation: 'landscape' } });
+    expect(edits.onSheetAction.mock.calls[0][2]).toBe(second);
+  });
+
+  it('without one, the Sheets list has neither the "+" nor the menus', () => {
+    const { container } = mount();
+    expect(container.querySelector('[data-ref="sheets-add"]')).toBeNull();
+    expect(container.querySelector('[data-ref="sheet-menu"]')).toBeNull();
   });
 
   it('a row\'s menu offers Rename alone, which writes the name through the editor', () => {

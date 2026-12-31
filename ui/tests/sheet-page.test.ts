@@ -107,8 +107,9 @@ describe('DrawingPayloads', () => {
 
   it('lists the sheets with their paper, standard, views and failed rows', () => {
     expect(DrawingPayloads.sheets(payload())).toEqual([
-      { index: 0, rowId: 's1', name: 'Overview', format: 'A3 · ISO', views: 3, errors: 1 },
-      { index: 1, rowId: 's2', name: 'Sheet 2', format: '500 × 200 mm · ASME', views: 0, errors: 0 },
+      { index: 0, rowId: 's1', name: 'Overview', format: 'A3 · ISO', views: 3, errors: 1, info: { format: 'A3', standard: 'iso', orientation: 'landscape' } },
+      // A size given in millimetres has no named format: a form that changes the sheet opens on none.
+      { index: 1, rowId: 's2', name: 'Sheet 2', format: '500 × 200 mm · ASME', views: 0, errors: 0, info: { format: null, standard: 'asme', orientation: 'landscape' } },
     ]);
   });
 

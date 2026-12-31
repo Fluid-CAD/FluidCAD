@@ -28,11 +28,18 @@ function mount() {
   page.append(root, panel, banner);
   document.body.appendChild(page);
   const handlers = new Map<string, () => void>();
+  const pressed = new Map<string, boolean>();
+  const hidden = new Map<string, boolean>();
   const context = {
     root, header, body,
-    command: (id: string) => ({ onRun: (run: () => void) => handlers.set(id, run), setPressed: () => undefined, setHidden: () => undefined }),
+    command: (id: string) => ({
+      onRun: (run: () => void) => handlers.set(id, run),
+      setPressed: (value: boolean) => pressed.set(id, value),
+      setHidden: (value: boolean) => hidden.set(id, value),
+    }),
   } as unknown as WorkspaceContext;
-  const workspace = new SheetWorkspace(context, { onExport: vi.fn() });
+  const deps = { onExport: vi.fn(), onInsertTool: vi.fn(), onProjectedTool: vi.fn(), onHistory: vi.fn() };
+  const workspace = new SheetWorkspace(context, deps);
   const ground = body.querySelector<HTMLElement>('[data-ref="sheet-ground"]')!;
   const host = body.querySelector<HTMLElement>('[data-ref="sheet-pane"]')!;
   const caption = body.querySelector<HTMLElement>('[data-ref="sheet-caption"]')!;
@@ -63,7 +70,7 @@ function mount() {
     const offsetY = (rect.height * scale - h) / 2;
     return { left: (offsetX - x) / scale, top: (offsetY - y) / scale, right: (offsetX - x + 420) / scale, bottom: (offsetY - y + 297) / scale };
   };
-  return { workspace, ground, host, caption, panel, column, area, error, sheet, paper, handlers };
+  return { workspace, ground, host, caption, panel, column, area, error, sheet, paper, handlers, pressed, hidden, deps };
 }
 
 afterEach(() => {
@@ -132,12 +139,35 @@ describe('SheetWorkspace', () => {
     expect(paper().top).toBeCloseTo(clear, 6);
   });
 
-  it('Fit and Export are its buttons', () => {
-    const { workspace, handlers, sheet, paper } = mount();
+  it('Undo, Redo, Insert view, Projected view, Fit and Export are its buttons', () => {
+    const { workspace, handlers, sheet, paper, deps } = mount();
     workspace.show(sheet, 'Sheet 1');
-    expect([...handlers.keys()].sort()).toEqual(['export', 'fit']);
+    expect([...handlers.keys()].sort()).toEqual(['export', 'fit', 'insert-view', 'projected-view', 'redo', 'undo']);
     const fitted = paper();
     handlers.get('fit')!();
     expect(paper()).toEqual(fitted);
+    handlers.get('export')!();
+    expect(deps.onExport).toHaveBeenCalledTimes(1);
+    handlers.get('insert-view')!();
+    handlers.get('projected-view')!();
+    expect(deps.onInsertTool).toHaveBeenCalledTimes(1);
+    expect(deps.onProjectedTool).toHaveBeenCalledTimes(1);
+    // The page's own Undo and Redo are under the sheet's buttons: these step the same history.
+    handlers.get('undo')!();
+    handlers.get('redo')!();
+    expect(deps.onHistory.mock.calls).toEqual([['undo'], ['redo']]);
+  });
+
+  it('a tool\'s button is down while its tool has the pane, and Undo and Redo show only where the history can be stepped', () => {
+    const { workspace, pressed, hidden } = mount();
+    workspace.setToolPressed('insert-view', true);
+    expect(pressed.get('insert-view')).toBe(true);
+    workspace.setToolPressed('insert-view', false);
+    workspace.setToolPressed('projected-view', true);
+    expect([pressed.get('insert-view'), pressed.get('projected-view')]).toEqual([false, true]);
+    workspace.setHistoryAvailable(false);
+    expect([hidden.get('undo'), hidden.get('redo')]).toEqual([true, true]);
+    workspace.setHistoryAvailable(true);
+    expect([hidden.get('undo'), hidden.get('redo')]).toEqual([false, false]);
   });
 });

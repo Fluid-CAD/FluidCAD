@@ -917,6 +917,47 @@ html.fluidcad-editor-animating {
   stroke: #2563eb;
 }
 
+/* A view is dragged where it stands: the hand closes on it, and nothing of
+   the page is selected as text under the move. A tool that places a view
+   points with a cross. */
+.sheet-pane.sheet-dragging,
+.sheet-pane.sheet-dragging .sheet-view-frame {
+  cursor: grabbing;
+}
+
+.sheet-pane.sheet-tool-armed,
+.sheet-pane.sheet-tool-armed .sheet-view-frame {
+  cursor: crosshair;
+}
+
+/* What the pane draws over the page and no export has: the line a dragged
+   view is held on while it is level with, or straight above, another view's
+   origin, and the box of a view about to be placed (dashed, and lighter
+   when its size is a guess: no view on the sheet tells how deep the part is). */
+.sheet-pane .sheet-snap-guide {
+  stroke: #db2777;
+  stroke-width: 1px;
+  stroke-dasharray: 6 4;
+}
+
+.sheet-pane .sheet-ghost {
+  fill: rgb(37 99 235 / 0.08);
+  stroke: #2563eb;
+  stroke-width: 1.5px;
+  stroke-dasharray: 6 4;
+}
+
+.sheet-pane .sheet-ghost[data-exact="false"] {
+  fill: rgb(37 99 235 / 0.04);
+  stroke-dasharray: 2 4;
+}
+
+.sheet-pane .sheet-ghost-tie {
+  stroke: rgb(37 99 235 / 0.6);
+  stroke-width: 1px;
+  stroke-dasharray: 2 4;
+}
+
 /* Monaco's overflowing widgets (hover, signature help, suggest, find) are
    hosted here, on `document.body`, so they can paint over the toolbar instead
    of under it — see `overflowWidgetsHost` in editor-pane.ts. The host itself

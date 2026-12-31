@@ -1,0 +1,94 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  addDrawingSheet, alignDrawingView, createDrawing, deleteDrawingRow, insertDrawingView, insertProjectedDrawingView,
+  measurePartFile, moveDrawingView, previewDrawingDelete, setDrawingSheet, setDrawingViewProperties,
+} from '../src/api/drawing-edits';
+
+// The requests of the drawing's edits, as the server's routes take them
+// (server/src/routes/drawing-edits.ts), and what is made of its answers.
+
+const FILE = '/ws/bracket.drawing.js';
+const at = { filePath: FILE, line: 7 };
+let sent: { url: string; method: string; body: unknown }[] = [];
+let answer: { ok: boolean; status: number; body: unknown } = { ok: true, status: 200, body: { success: true, filePath: FILE, line: 9 } };
+
+beforeEach(() => {
+  sent = [];
+  answer = { ok: true, status: 200, body: { success: true, filePath: FILE, line: 9 } };
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: { method: string; body: string }) => {
+    sent.push({ url: String(url), method: init.method, body: JSON.parse(init.body) });
+    return { ok: answer.ok, status: answer.status, json: async () => answer.body };
+  }));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const last = () => ({ route: sent.at(-1)!.url.replace(/^.*api\//, ''), body: sent.at(-1)!.body });
+
+describe('the drawing edits\' requests', () => {
+  it('each edit posts its route\'s body', async () => {
+    expect(await moveDrawingView(at, [86, 202])).toEqual({ success: true, filePath: FILE, line: 9 });
+    expect(last()).toEqual({ route: 'drawing/move-view', body: { sourceLocation: at, at: [86, 202] } });
+    expect(sent[0].method).toBe('POST');
+
+    await alignDrawingView(at, false);
+    expect(last()).toEqual({ route: 'drawing/align-view', body: { sourceLocation: at, aligned: false } });
+    await alignDrawingView(at, true, [266, 202]);
+    expect(last().body).toEqual({ sourceLocation: at, aligned: true, at: [266, 202] });
+
+    await setDrawingViewProperties(at, { scale: null, hiddenLines: false });
+    expect(last()).toEqual({ route: 'drawing/view-properties', body: { sourceLocation: at, set: { scale: null, hiddenLines: false } } });
+
+    await insertDrawingView({ sheet: { filePath: FILE, line: 5 }, model: { file: '/ws/plate.part.js', exportName: 'plate', kind: 'value' }, orientation: 'top', at: [141, 59], scale: [1, 1] });
+    expect(last()).toEqual({
+      route: 'drawing/insert-view',
+      body: { sheet: { filePath: FILE, line: 5 }, model: { file: '/ws/plate.part.js', exportName: 'plate', kind: 'value' }, orientation: 'top', at: [141, 59], scale: [1, 1] },
+    });
+
+    await insertProjectedDrawingView({ parent: at, side: 'left', at: [40, 150] });
+    expect(last()).toEqual({ route: 'drawing/insert-projected-view', body: { parent: at, side: 'left', at: [40, 150] } });
+
+    await deleteDrawingRow(at);
+    expect(last()).toEqual({ route: 'drawing/delete', body: { sourceLocation: at } });
+
+    await addDrawingSheet({ filePath: FILE, size: 'A4', standard: 'iso', orientation: 'portrait', name: 'Details' });
+    expect(last()).toEqual({ route: 'drawing/add-sheet', body: { filePath: FILE, size: 'A4', standard: 'iso', orientation: 'portrait', name: 'Details' } });
+
+    await setDrawingSheet({ sourceLocation: at, size: 'B', standard: 'asme' });
+    expect(last()).toEqual({ route: 'drawing/set-sheet', body: { sourceLocation: at, size: 'B', standard: 'asme' } });
+
+    await createDrawing({ part: '/ws/bracket.part.js', size: 'A3', standard: 'iso', orientation: 'landscape', views: 'three-view+iso', scale: 'auto' });
+    expect(last()).toEqual({ route: 'drawing/create', body: { part: '/ws/bracket.part.js', size: 'A3', standard: 'iso', orientation: 'landscape', views: 'three-view+iso', scale: 'auto' } });
+  });
+
+  it('a delete is asked about first with dryRun, and answers what goes along', async () => {
+    answer.body = { success: true, kind: 'view', dependents: [{ name: 'projectedView', line: 8, kind: 'projected-view' }], connectors: [] };
+    expect(await previewDrawingDelete(at)).toEqual({ success: true, kind: 'view', dependents: [{ name: 'projectedView', line: 8, kind: 'projected-view' }] });
+    expect(last()).toEqual({ route: 'drawing/delete', body: { sourceLocation: at, dryRun: true } });
+    answer = { ok: false, status: 422, body: { success: false, reason: 'a row can only be deleted from the drawing on screen' } };
+    expect(await previewDrawingDelete(at)).toEqual({ success: false, dependents: [], reason: 'a row can only be deleted from the drawing on screen' });
+  });
+
+  it('a refusal carries the server\'s reason and code; a malformed body its error; a silent failure its status', async () => {
+    answer = { ok: false, status: 422, body: { success: false, reason: 'bracket.part.js is not a drawing', code: 'not-a-drawing' } };
+    expect(await moveDrawingView(at, [1, 2])).toEqual({ success: false, reason: 'bracket.part.js is not a drawing', code: 'not-a-drawing' });
+    answer = { ok: false, status: 400, body: { error: 'Invalid request body' } };
+    expect(await moveDrawingView(at, [1, 2])).toEqual({ success: false, reason: 'Invalid request body' });
+    answer = { ok: false, status: 503, body: null };
+    expect(await createDrawing({ part: 'x.part.js' })).toEqual({ success: false, reason: 'HTTP 503' });
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+    expect(await deleteDrawingRow(at)).toEqual({ success: false, reason: 'offline' });
+  });
+
+  it('a part file is measured by a scratch build that may be a kept one, and a file that does not build has no box', async () => {
+    answer.body = { state: 'rendered', unit: 'mm', bounds: { min: [0, 0, 0], max: [50, 30, 4] }, exports: [{ exportName: 'plate', kind: 'part' }] };
+    expect(await measurePartFile('/ws/plate.part.js')).toEqual({ min: [0, 0, 0], max: [50, 30, 4], unit: 'mm', parts: 1 });
+    expect(last()).toEqual({ route: 'scratch-build', body: { file: '/ws/plate.part.js', reuse: true } });
+    answer.body = { state: 'rendered', unit: 'in', bounds: { min: [0, 0, 0], max: [1, 1, 1] }, exports: [{ kind: 'part' }, { kind: 'part' }, { kind: 'assembly' }] };
+    expect((await measurePartFile('/ws/two.part.js'))?.parts).toBe(2);
+    answer.body = { state: 'compile-error' };
+    expect(await measurePartFile('/ws/broken.part.js')).toBeNull();
+  });
+});

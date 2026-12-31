@@ -1,6 +1,10 @@
-import type { WorkspaceContext, WorkspaceInstance, WorkspaceLayout, WorkspaceModule, WorkspaceSpec } from '../../workspace/workspace';
+import type { WorkspaceCommand, WorkspaceContext, WorkspaceInstance, WorkspaceLayout, WorkspaceModule, WorkspaceSpec } from '../../workspace/workspace';
 import { SheetPane, type SheetPaneEvents, type SheetPaneSheet } from './sheet-pane';
 
+const ICON_UNDO = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 9.5 2.5 6.5l3-3"/><path d="M2.5 6.5h7a3.5 3.5 0 0 1 0 7H8"/></svg>';
+const ICON_REDO = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="m10.5 9.5 3-3-3-3"/><path d="M13.5 6.5h-7a3.5 3.5 0 0 0 0 7H8"/></svg>';
+const ICON_INSERT_VIEW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="8" height="7" rx="0.5"/><path d="M12.5 9.5v5M10 12h5"/></svg>';
+const ICON_PROJECTED_VIEW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="5" width="5" height="6" rx="0.5"/><path d="M6.5 8h3" stroke-dasharray="1.2 1.2"/><rect x="9.5" y="5" width="5" height="6" rx="0.5" stroke-dasharray="2 1.4"/></svg>';
 const ICON_FIT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>';
 const ICON_EXPORT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2v8M5 5l3-3 3 3M3 10v4h10v-4"/></svg>';
 
@@ -9,9 +13,11 @@ const ICON_EXPORT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" 
  * the model's place while a `*.drawing.js` file is the scene (the `drawing`
  * file kind names it, `FileKinds.CORE`). It applies to drawing scenes only,
  * keeps the panel column on screen (the Sheets list and the timeline are a
- * drawing's own), and its buttons — Fit, Export — are all the toolbar shows
- * meanwhile: a drawing has none of the model's tools. Nothing of it is
- * remembered: the drawing's tab opens it.
+ * drawing's own), and its buttons — Undo, Redo, Insert view, Projected
+ * view, Fit, Export — are all the toolbar shows meanwhile: a drawing has
+ * none of the model's tools, and the page's own Undo and Redo are under the
+ * workspace's buttons with the rest. Nothing of it is remembered: the
+ * drawing's tab opens it.
  */
 export const SHEET_WORKSPACE: WorkspaceSpec = {
   id: 'sheet',
@@ -21,6 +27,10 @@ export const SHEET_WORKSPACE: WorkspaceSpec = {
   keepsPanels: true,
   remember: false,
   commands: [
+    { id: 'undo', title: 'Undo the last edit of the drawing', label: 'Undo', icon: ICON_UNDO, hidden: true },
+    { id: 'redo', title: 'Redo the edit undone', label: 'Redo', icon: ICON_REDO, hidden: true },
+    { id: 'insert-view', title: 'Insert a view of a part: choose it, then click on the sheet', label: 'Insert view', icon: ICON_INSERT_VIEW, toggle: true, keywords: ['view', 'add'] },
+    { id: 'projected-view', title: 'Project a view off the selected one: move to a side of it and click', label: 'Projected view', icon: ICON_PROJECTED_VIEW, toggle: true, keywords: ['view', 'projection'] },
     { id: 'fit', title: 'Fit the sheet to the pane', label: 'Fit', icon: ICON_FIT, keywords: ['zoom'] },
     { id: 'export', title: 'Export the drawing\'s sheets as SVG', label: 'Export', icon: ICON_EXPORT, keywords: ['svg'] },
   ],
@@ -29,6 +39,12 @@ export const SHEET_WORKSPACE: WorkspaceSpec = {
 export type SheetWorkspaceDeps = SheetPaneEvents & {
   /** The Export button. */
   onExport(): void;
+  /** The Insert view button. */
+  onInsertTool?(): void;
+  /** The Projected view button. */
+  onProjectedTool?(): void;
+  /** The Undo and Redo buttons: the editor's history, as the page's own buttons step it. */
+  onHistory?(action: 'undo' | 'redo'): void;
 };
 
 /** Ground left between the panel column and the pane, in px. */
@@ -42,7 +58,7 @@ const BANNER = '#fluidcad-error-banner';
 
 /**
  * The sheet workspace's code: the {@link SheetPane} in the workspace's
- * body, the sheet's name and paper under it, and its two buttons.
+ * body, the sheet's name and paper under it, and its buttons.
  * What it shows is the page's to say ({@link show}): the host tells a
  * workspace of a render's rows, not of a drawing's sheets.
  *
@@ -61,6 +77,7 @@ export class SheetWorkspace implements WorkspaceInstance {
   /** The banner the pane's fit is watched for, once it is on the page. */
   private banner: HTMLElement | null = null;
   private resizes: ResizeObserver | null = null;
+  private readonly commands: Record<'insert-view' | 'projected-view' | 'undo' | 'redo', WorkspaceCommand>;
 
   constructor(workspace: WorkspaceContext, deps: SheetWorkspaceDeps) {
     this.root = workspace.root;
@@ -83,6 +100,11 @@ export class SheetWorkspace implements WorkspaceInstance {
     this.pane = new SheetPane(this.host, {
       onPick: deps.onPick,
       onHover: deps.onHover,
+      onMove: deps.onMove,
+      onDelete: deps.onDelete,
+      onInsert: deps.onInsert,
+      onProject: deps.onProject,
+      onToolCancel: deps.onToolCancel,
     });
     // The pane's room changes without the host laying anything out: the code
     // column sliding open moves its left edge, and the panel column with it.
@@ -92,6 +114,27 @@ export class SheetWorkspace implements WorkspaceInstance {
     }
     workspace.command('fit').onRun(() => this.pane.fit());
     workspace.command('export').onRun(() => deps.onExport());
+    workspace.command('insert-view').onRun(() => deps.onInsertTool?.());
+    workspace.command('projected-view').onRun(() => deps.onProjectedTool?.());
+    workspace.command('undo').onRun(() => deps.onHistory?.('undo'));
+    workspace.command('redo').onRun(() => deps.onHistory?.('redo'));
+    this.commands = {
+      'insert-view': workspace.command('insert-view'),
+      'projected-view': workspace.command('projected-view'),
+      undo: workspace.command('undo'),
+      redo: workspace.command('redo'),
+    };
+  }
+
+  /** A tool's button is down (its tool has the pane) or up. */
+  setToolPressed(tool: 'insert-view' | 'projected-view', pressed: boolean): void {
+    this.commands[tool].setPressed(pressed);
+  }
+
+  /** Whether the editor's history can be stepped: Undo and Redo are on the bar only then. */
+  setHistoryAvailable(available: boolean): void {
+    this.commands.undo.setHidden(!available);
+    this.commands.redo.setHidden(!available);
   }
 
   static module(deps: SheetWorkspaceDeps): WorkspaceModule<SheetWorkspace> {

@@ -1,6 +1,8 @@
-import { DrawingView, type DrawingPadding, type DrawingRegion, type DrawingViewState } from '../flat-view/drawing-view';
-import type { DrawingPage, Sheet } from './drawing-payload';
+import { DrawingView, type DrawingDragSession, type DrawingPadding, type DrawingRegion, type DrawingViewState } from '../flat-view/drawing-view';
+import { MM_PER_UNIT } from '../../../../lib/units/units';
+import type { DrawingPage, DrawingRow, Sheet } from './drawing-payload';
 import { SheetPage, type SheetPageContent } from './sheet-page';
+import { ViewDrag, ViewGhost, type GhostPlacement, type PaperDelta, type PaperPoint, type SnapGuide, type ViewSide } from './view-drag';
 
 /** A sheet for the pane to show. */
 export type SheetPaneSheet = {
@@ -14,6 +16,26 @@ export type SheetPaneSheet = {
   sheet: Sheet;
   /** The sheet written as a page; absent when the engine sent none. */
   page: DrawingPage | undefined;
+  /**
+   * The drawing's rows: what tells a drag which views are lined up with
+   * which (`properties`). Without them a view cannot be dragged.
+   */
+  rows?: readonly DrawingRow[];
+  /** The sheet's projection, which a projected view's ghost is worked out with; first angle when not said. */
+  projection?: 'first' | 'third';
+};
+
+/** A view to insert, as the pane draws its ghost: the model's name among the sheet's views, where it is seen from, and its scale. */
+export type InsertGhostSpec = {
+  model: string | null;
+  orientation: string;
+  scale: [number, number];
+  /**
+   * The part's box about its origin, in `unit`, when it was measured: the
+   * ghost is then the view's own size whatever the sheet shows of the part.
+   * Without it the views of `model` on the sheet tell what they can.
+   */
+  box?: { min: [number, number, number]; max: [number, number, number]; unit: string };
 };
 
 export type SheetPaneEvents = {
@@ -21,7 +43,29 @@ export type SheetPaneEvents = {
   onPick?: (viewId: string | null) => void;
   /** The view under the pointer changed; null when it is on none. */
   onHover?: (viewId: string | null) => void;
+  /**
+   * A view was dropped at a new place, or nudged there with the arrow keys:
+   * where its model's origin is now, paper millimetres, Y up. The pane
+   * keeps drawing it there until the next render, or {@link SheetPane.resetPreview}.
+   */
+  onMove?: (viewId: string, at: [number, number]) => void;
+  /** Delete or Backspace with a view selected. */
+  onDelete?: (viewId: string) => void;
+  /** The insert tool's click: where the new view's model origin goes. */
+  onInsert?: (at: [number, number]) => void;
+  /** The projected view tool's click: the parent, the side of it and where the new view's model origin goes. */
+  onProject?: (parentId: string, side: ViewSide, at: [number, number]) => void;
+  /** Escape with a tool armed. */
+  onToolCancel?: () => void;
 };
+
+/** The tool that has the pane's clicks. */
+type SheetTool =
+  | { kind: 'insert'; spec: InsertGhostSpec }
+  | { kind: 'projected'; parentId: string | null; box?: ModelBox };
+
+/** A model's box about its origin, in the model's unit. */
+export type ModelBox = { min: [number, number, number]; max: [number, number, number] };
 
 /** Pixels a fit keeps clear round the paper. */
 const PADDING = 28;
@@ -31,6 +75,11 @@ const THINNEST_PX = 1;
 const FINEST_MM_PER_PX = 0.01;
 /** As far out as the wheel goes: the sheet this much of the pane, along the side that fills it first. */
 const SMALLEST_FRACTION = 0.1;
+/** How near, in pixels, a dragged view's origin comes to another's level or upright line to be held on it. */
+const SNAP_PX = 6;
+/** How long the arrow keys are waited on before the nudges so far are written as one move, in milliseconds. */
+const NUDGE_WAIT_MS = 400;
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /**
  * The sheet pane: one sheet of a drawing on a neutral ground, to look at
@@ -44,8 +93,19 @@ const SMALLEST_FRACTION = 0.1;
  * and going to another sheet or another drawing and back finds the view as
  * it was left.
  *
+ * A view is moved by dragging it ({@link SheetPaneEvents.onMove}): the
+ * drag is drawn at once, the view and the views lined up with it shifted
+ * where they stand, and written once on the drop. A projected view lined up
+ * with its parent slides along the line between the two only. The drop
+ * snaps to whole millimetres, and a free view to the level or upright line
+ * through another view's origin, shown as a thin guide; Alt or Ctrl held
+ * snaps to nothing. Escape calls the drag off. The arrow keys nudge the
+ * selected view a millimetre (ten with Shift), written as one move once
+ * the keys rest. A tool ({@link armInsert}, {@link armProjected}) takes the
+ * clicks meanwhile and draws the view to be as a ghost under the pointer.
+ *
  * Pure DOM in the element it is given, which is to be positioned and to
- * clip. Views are neither dragged nor snapped here.
+ * clip.
  *
  * On screen only, a line is never thinner than a pixel: at a fit a narrow
  * line of 0.25 mm would be drawn over half a pixel and all but vanish. Every
@@ -71,22 +131,49 @@ export class SheetPane {
   private hovered: string | null = null;
   private selected: string | null = null;
   private clearTop = 0;
+  private sheet: SheetPaneSheet | null = null;
+  private readonly overlay: SVGGElement;
+  private readonly hint: HTMLElement;
+  private tool: SheetTool | null = null;
+  /** The drag of a view under way. */
+  private dragging: { id: string; session: DrawingDragSession } | null = null;
+  /** The arrow keys' moves of the selected view not written yet. */
+  private nudge: { id: string; delta: PaperDelta; timer: ReturnType<typeof setTimeout> } | null = null;
 
   constructor(private readonly host: HTMLElement, private readonly events: SheetPaneEvents = {}) {
     host.classList.add('sheet-pane', 'relative', 'overflow-hidden', 'bg-base-300', 'select-none', 'touch-none');
     host.insertAdjacentHTML('beforeend', `
       <div data-ref="sheet-notice" class="hidden absolute inset-x-6 top-1/2 -translate-y-1/2 text-center text-xs text-base-content/60 pointer-events-none"></div>
+      <div data-ref="sheet-hint" class="hidden absolute left-1/2 -translate-x-1/2 top-3 max-w-[80%] truncate bg-base-100 border border-primary/40 rounded-full px-4 py-1.5 text-xs text-base-content/85 shadow pointer-events-none"></div>
     `);
     this.notice = host.querySelector<HTMLElement>(':scope > [data-ref="sheet-notice"]')!;
+    this.hint = host.querySelector<HTMLElement>(':scope > [data-ref="sheet-hint"]')!;
     this.drawing = new DrawingView(host, {
       padding: this.padding(),
       framed: true,
       limits: { finest: FINEST_MM_PER_PX, smallest: SMALLEST_FRACTION },
       onHover: region => this.hover(SheetPane.viewOf(region)),
-      onClick: region => this.events.onPick?.(SheetPane.viewOf(region)),
+      onClick: (region, event) => this.click(SheetPane.viewOf(region), event),
+      onDragStart: (region, _event, press) => this.beginDrag(SheetPane.viewOf(region), press),
     });
     // The paper is its own colours whatever the theme's text colour is.
     this.drawing.svg.classList.remove('text-base-content');
+    // What is drawn over the page and is none of it: a snap's guide, a tool's ghost.
+    this.overlay = document.createElementNS(SVG_NS, 'g');
+    this.overlay.setAttribute('data-ref', 'sheet-overlay');
+    this.overlay.setAttribute('pointer-events', 'none');
+    this.drawing.svg.appendChild(this.overlay);
+    // The keys are the pane's while it has the focus, which a press on it gives.
+    host.tabIndex = 0;
+    host.classList.add('outline-none');
+    this.drawing.svg.addEventListener('pointerdown', () => host.focus({ preventScroll: true }));
+    this.drawing.svg.addEventListener('pointermove', event => this.onPointerMove(event));
+    this.drawing.svg.addEventListener('pointerleave', () => {
+      if (this.tool) {
+        this.overlay.replaceChildren();
+      }
+    });
+    host.addEventListener('keydown', event => this.onKey(event));
   }
 
   /**
@@ -95,6 +182,16 @@ export class SheetPane {
    * render to keep).
    */
   show(sheet: SheetPaneSheet | null, message = ''): void {
+    // What the keys moved is written before the views they moved are drawn anew.
+    this.flushNudge();
+    this.drawing.cancelDrag();
+    this.overlay.replaceChildren();
+    this.sheet = sheet;
+    if (this.tool?.kind === 'projected' && this.tool.parentId !== null && !sheet?.sheet.views.some(view => view.id === (this.tool as { parentId: string }).parentId)) {
+      // The view projected from is not on what is shown now (row ids are minted anew by a render): whoever armed the tool names it again.
+      this.tool = { kind: 'projected', parentId: null };
+    }
+    this.sayHint();
     if (this.key !== null) {
       const state = this.drawing.state;
       if (state) {
@@ -169,6 +266,421 @@ export class SheetPane {
       if (key.startsWith(prefix)) {
         this.views.delete(key);
       }
+    }
+  }
+
+  /** A point of the window on the paper of the sheet shown, millimetres from its bottom-left corner, Y up; null with no sheet. */
+  toPaper(clientX: number, clientY: number): PaperPoint | null {
+    const page = this.drawing.toDrawing(clientX, clientY);
+    return page && this.content ? ViewDrag.toPaper(page, this.content.size.height) : null;
+  }
+
+  /** Put the views back where the page has them: a move the pane still draws was refused. */
+  resetPreview(): void {
+    this.preview(new Map(), []);
+  }
+
+  /** The insert tool: the clicks place a view ({@link SheetPaneEvents.onInsert}), whose ghost follows the pointer. */
+  armInsert(spec: InsertGhostSpec): void {
+    this.tool = { kind: 'insert', spec };
+    this.overlay.replaceChildren();
+    this.sayHint();
+  }
+
+  /**
+   * The projected view tool: with a parent (a view's row id), the ghost is
+   * on the side of it the pointer is on and a click makes the view
+   * ({@link SheetPaneEvents.onProject}); without one, the first click on a
+   * view picks it. It stays armed until {@link disarm}. `box` is the
+   * parent's model as it was measured: the ghost is then the view's own
+   * size, where otherwise the sheet's views of the model tell what they can.
+   */
+  armProjected(parentId: string | null, box?: ModelBox): void {
+    this.tool = { kind: 'projected', parentId, ...(box && parentId !== null ? { box } : {}) };
+    this.overlay.replaceChildren();
+    this.sayHint();
+  }
+
+  /** Give the clicks back: no tool is armed. */
+  disarm(): void {
+    if (!this.tool) {
+      return;
+    }
+    this.tool = null;
+    this.overlay.replaceChildren();
+    this.sayHint();
+  }
+
+  /** The tool armed, by its kind; null for none. */
+  get armed(): 'insert' | 'projected' | null {
+    return this.tool?.kind ?? null;
+  }
+
+  /** The view the projected view tool projects from; null while it has none. */
+  get projectedParent(): string | null {
+    return this.tool?.kind === 'projected' ? this.tool.parentId : null;
+  }
+
+  /** Whether the projected view tool was told its parent's measured model. */
+  get projectedMeasured(): boolean {
+    return this.tool?.kind === 'projected' && this.tool.box !== undefined;
+  }
+
+  /** The pane takes the keys. */
+  focus(): void {
+    this.host.focus({ preventScroll: true });
+  }
+
+  // -------------------------------------------------------------------------
+
+  private row(viewId: string): DrawingRow | undefined {
+    return this.sheet?.rows?.find(row => row.id === viewId);
+  }
+
+  private view(viewId: string): Sheet['views'][number] | undefined {
+    return this.sheet?.sheet.views.find(view => view.id === viewId);
+  }
+
+  /** The views of the sheet that draw the model `row` draws, the view itself left out. */
+  private siblings(viewId: string): Sheet['views'] {
+    const properties = this.row(viewId)?.properties;
+    if (!properties || !this.sheet) {
+      return [];
+    }
+    return this.sheet.sheet.views.filter((view) => {
+      const other = this.row(view.id)?.properties;
+      return view.id !== viewId && other !== undefined && other.model === properties.model && other.configuration === properties.configuration;
+    });
+  }
+
+  /**
+   * Where a move of `viewId` by `delta` lands once it is held to the view's
+   * axis and snapped: every view that moves and how far, and the guides to
+   * draw.
+   */
+  private moved(viewId: string, delta: PaperDelta, snap: boolean): { moves: Map<string, PaperDelta>; guides: SnapGuide[]; at: PaperPoint } | null {
+    const rows = this.sheet?.rows ?? [];
+    const view = this.view(viewId);
+    const row = this.row(viewId);
+    if (!view || !row) {
+      return null;
+    }
+    const held = ViewDrag.constrain(row, delta);
+    const rough = ViewDrag.deltas(rows, viewId, held);
+    const others = this.sheet!.sheet.views.filter(other => !rough.has(other.id)).map(other => other.at);
+    const scale = this.drawing.unitsPerPixel ?? 0;
+    const snapped = ViewDrag.snap({ x: view.at.x + held.dx, y: view.at.y + held.dy }, others, {
+      axis: ViewDrag.axisOf(row),
+      tolerance: SNAP_PX * scale,
+      enabled: snap,
+    });
+    const moves = ViewDrag.deltas(rows, viewId, { dx: snapped.at.x - view.at.x, dy: snapped.at.y - view.at.y });
+    return { moves, guides: snapped.guides, at: snapped.at };
+  }
+
+  /** Draw the views shifted by `moves` where they stand, and `guides` over the page. Nothing is drawn again. */
+  private preview(moves: Map<string, PaperDelta>, guides: SnapGuide[]): void {
+    const svg = this.drawing.svg;
+    for (const el of svg.querySelectorAll('.sheet-view-frame[data-id], g[data-view]')) {
+      const move = moves.get(el.getAttribute('data-id') ?? el.getAttribute('data-view') ?? '');
+      if (move && (move.dx !== 0 || move.dy !== 0)) {
+        // The page's Y runs down, the paper's up.
+        el.setAttribute('transform', `translate(${Number(move.dx.toFixed(4))} ${Number((-move.dy).toFixed(4))})`);
+      } else {
+        el.removeAttribute('transform');
+      }
+    }
+    this.drawGuides(guides);
+  }
+
+  private drawGuides(guides: SnapGuide[]): void {
+    const size = this.content?.size;
+    if (!size) {
+      this.overlay.replaceChildren();
+      return;
+    }
+    this.overlay.replaceChildren(...guides.map((guide) => {
+      const line = document.createElementNS(SVG_NS, 'line');
+      line.setAttribute('class', 'sheet-snap-guide');
+      line.setAttribute('data-axis', guide.axis);
+      line.setAttribute('vector-effect', 'non-scaling-stroke');
+      if (guide.axis === 'x') {
+        line.setAttribute('x1', String(guide.at));
+        line.setAttribute('x2', String(guide.at));
+        line.setAttribute('y1', '0');
+        line.setAttribute('y2', String(size.height));
+      } else {
+        line.setAttribute('x1', '0');
+        line.setAttribute('x2', String(size.width));
+        line.setAttribute('y1', String(size.height - guide.at));
+        line.setAttribute('y2', String(size.height - guide.at));
+      }
+      return line;
+    }));
+  }
+
+  /** A press on a view moved past the slop: the view is dragged, unless a tool has the pane or the rows are not known. */
+  private beginDrag(viewId: string | null, press: { clientX: number; clientY: number }): DrawingDragSession | null {
+    if (viewId === null || this.tool || !this.row(viewId)?.properties || !this.view(viewId)) {
+      return null;
+    }
+    const start = this.drawing.toDrawing(press.clientX, press.clientY);
+    if (!start) {
+      return null;
+    }
+    this.flushNudge();
+    // The view dragged is the one selected, as in any drawing program.
+    if (viewId !== this.selected) {
+      this.events.onPick?.(viewId);
+    }
+    this.host.classList.add('sheet-dragging');
+    const at = (event: PointerEvent) => {
+      const now = this.drawing.toDrawing(event.clientX, event.clientY);
+      return now ? this.moved(viewId, ViewDrag.paperDelta(start, now), !(event.altKey || event.ctrlKey || event.metaKey)) : null;
+    };
+    const done = () => {
+      this.dragging = null;
+      this.host.classList.remove('sheet-dragging');
+    };
+    const session: DrawingDragSession = {
+      move: (event) => {
+        const moved = at(event);
+        if (moved) {
+          this.preview(moved.moves, moved.guides);
+        }
+      },
+      end: (event) => {
+        done();
+        const moved = at(event);
+        const own = moved?.moves.get(viewId);
+        if (!moved || !own || (own.dx === 0 && own.dy === 0)) {
+          this.resetPreview();
+          return;
+        }
+        // The views stay where they were dropped until the render that follows draws them there.
+        this.preview(moved.moves, []);
+        this.events.onMove?.(viewId, ViewDrag.written(moved.at));
+      },
+      cancel: () => {
+        done();
+        this.resetPreview();
+      },
+    };
+    this.dragging = { id: viewId, session };
+    return session;
+  }
+
+  private click(viewId: string | null, event: PointerEvent): void {
+    const tool = this.tool;
+    if (!tool) {
+      this.events.onPick?.(viewId);
+      return;
+    }
+    const cursor = this.toPaper(event.clientX, event.clientY);
+    if (!cursor) {
+      return;
+    }
+    if (tool.kind === 'insert') {
+      this.events.onInsert?.(ViewDrag.written(this.insertGhost(tool.spec, cursor).at));
+      return;
+    }
+    if (tool.parentId === null) {
+      // The first click names the view to project from.
+      if (viewId !== null) {
+        this.tool = { kind: 'projected', parentId: viewId };
+        this.events.onPick?.(viewId);
+        this.sayHint();
+      }
+      return;
+    }
+    const ghost = this.projectedGhost(tool.parentId, cursor);
+    if (ghost) {
+      this.events.onProject?.(tool.parentId, ghost.side, ViewDrag.written(ghost.at));
+    }
+  }
+
+  private onPointerMove(event: PointerEvent): void {
+    const tool = this.tool;
+    if (!tool || event.buttons !== 0) {
+      return;
+    }
+    const cursor = this.toPaper(event.clientX, event.clientY);
+    if (!cursor) {
+      return;
+    }
+    if (tool.kind === 'insert') {
+      this.drawGhost(this.insertGhost(tool.spec, cursor), null);
+    } else if (tool.parentId !== null) {
+      const ghost = this.projectedGhost(tool.parentId, cursor);
+      if (ghost) {
+        this.drawGhost(ghost, tool.parentId);
+      }
+    }
+  }
+
+  /** The ghost of a view of `spec` with the middle of its box under the pointer. */
+  private insertGhost(spec: InsertGhostSpec, cursor: PaperPoint): GhostPlacement {
+    const views = (this.sheet?.sheet.views ?? []).filter((view) => {
+      const properties = this.row(view.id)?.properties;
+      return properties !== undefined && spec.model !== null && properties.model === spec.model && properties.configuration === 'Default';
+    });
+    const unit = spec.box?.unit ?? views[0]?.drawing.unit ?? 'mm';
+    const factor = (spec.scale[0] / spec.scale[1]) * (MM_PER_UNIT[unit as keyof typeof MM_PER_UNIT] ?? 1);
+    const frame = ViewGhost.namedFrame(spec.orientation);
+    const ghost = spec.box
+      ? ViewGhost.placedBox([0, 1, 2].map(axis => [spec.box!.min[axis], spec.box!.max[axis]] as [number, number]), frame, factor, cursor)
+      : ViewGhost.placed(views, frame, factor, cursor);
+    // To whole millimetres, as a dragged view lands.
+    const at = { x: Math.round(ghost.at.x), y: Math.round(ghost.at.y) };
+    const shift = { x: at.x - ghost.at.x, y: at.y - ghost.at.y };
+    return {
+      exact: ghost.exact,
+      at,
+      box: {
+        min: { x: ghost.box.min.x + shift.x, y: ghost.box.min.y + shift.y },
+        max: { x: ghost.box.max.x + shift.x, y: ghost.box.max.y + shift.y },
+      },
+    };
+  }
+
+  private projectedGhost(parentId: string, cursor: PaperPoint): (GhostPlacement & { side: ViewSide }) | null {
+    const parent = this.view(parentId);
+    const box = this.tool?.kind === 'projected' ? this.tool.box : undefined;
+    const measured = box ? [0, 1, 2].map(axis => [box.min[axis], box.max[axis]] as [number, number]) : undefined;
+    const ghost = parent ? ViewGhost.projected(parent, this.siblings(parentId), this.sheet?.projection ?? 'first', cursor, measured) : null;
+    if (!ghost || !parent) {
+      return null;
+    }
+    // Along the line to its parent the view lands on a whole millimetre, as a dragged view does; across it, where its parent is.
+    const along = ghost.side === 'left' || ghost.side === 'right';
+    const at = along ? { x: Math.round(ghost.at.x), y: parent.at.y } : { x: parent.at.x, y: Math.round(ghost.at.y) };
+    const shift = { x: at.x - ghost.at.x, y: at.y - ghost.at.y };
+    return {
+      ...ghost,
+      at,
+      box: {
+        min: { x: ghost.box.min.x + shift.x, y: ghost.box.min.y + shift.y },
+        max: { x: ghost.box.max.x + shift.x, y: ghost.box.max.y + shift.y },
+      },
+    };
+  }
+
+  /** Draw a view to be: its box, dashed, and the line that ties it to the view it is projected from. */
+  private drawGhost(ghost: GhostPlacement, parentId: string | null): void {
+    const height = this.content?.size.height;
+    if (height === undefined) {
+      return;
+    }
+    const margin = SheetPage.FRAME_MARGIN;
+    const rect = document.createElementNS(SVG_NS, 'rect');
+    rect.setAttribute('class', 'sheet-ghost');
+    rect.setAttribute('data-exact', String(ghost.exact));
+    rect.setAttribute('x', String(ghost.box.min.x - margin));
+    rect.setAttribute('y', String(height - ghost.box.max.y - margin));
+    rect.setAttribute('width', String(ghost.box.max.x - ghost.box.min.x + 2 * margin));
+    rect.setAttribute('height', String(ghost.box.max.y - ghost.box.min.y + 2 * margin));
+    rect.setAttribute('rx', '1');
+    rect.setAttribute('vector-effect', 'non-scaling-stroke');
+    const drawn: SVGElement[] = [rect];
+    const parent = parentId === null ? undefined : this.view(parentId);
+    const parentBox = parent ? ViewGhost.boxOf(parent) : null;
+    if (parentBox) {
+      // From the middle of the parent to the middle of the ghost: the line the two are lined up on.
+      const line = document.createElementNS(SVG_NS, 'line');
+      line.setAttribute('class', 'sheet-ghost-tie');
+      line.setAttribute('vector-effect', 'non-scaling-stroke');
+      line.setAttribute('x1', String((parentBox.min.x + parentBox.max.x) / 2));
+      line.setAttribute('y1', String(height - (parentBox.min.y + parentBox.max.y) / 2));
+      line.setAttribute('x2', String((ghost.box.min.x + ghost.box.max.x) / 2));
+      line.setAttribute('y2', String(height - (ghost.box.min.y + ghost.box.max.y) / 2));
+      drawn.unshift(line);
+    }
+    this.overlay.replaceChildren(...drawn);
+  }
+
+  private sayHint(): void {
+    const tool = this.tool;
+    const text = !tool ? ''
+      : tool.kind === 'insert' ? 'Click on the sheet to place the view · Esc to cancel'
+      : tool.parentId === null ? 'Click the view to project from · Esc to cancel'
+      : 'Move to a side of the view and click to place a projected view · Esc to finish';
+    this.hint.textContent = text;
+    this.hint.classList.toggle('hidden', text === '');
+    this.host.classList.toggle('sheet-tool-armed', tool !== null);
+  }
+
+  private onKey(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+    const taken = () => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    if (event.key === 'Escape') {
+      if (this.dragging) {
+        taken();
+        this.drawing.cancelDrag();
+      } else if (this.tool) {
+        taken();
+        this.events.onToolCancel?.();
+      } else if (this.selected !== null) {
+        taken();
+        this.events.onPick?.(null);
+      }
+      return;
+    }
+    if (this.dragging || this.tool || this.selected === null) {
+      return;
+    }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      taken();
+      this.flushNudge();
+      this.events.onDelete?.(this.selected);
+      return;
+    }
+    const step = event.shiftKey ? 10 : 1;
+    const move = event.key === 'ArrowLeft' ? { dx: -step, dy: 0 }
+      : event.key === 'ArrowRight' ? { dx: step, dy: 0 }
+      : event.key === 'ArrowUp' ? { dx: 0, dy: step }
+      : event.key === 'ArrowDown' ? { dx: 0, dy: -step }
+      : null;
+    if (move && this.row(this.selected)?.properties && this.view(this.selected)) {
+      taken();
+      this.nudgeBy(this.selected, move);
+    }
+  }
+
+  /** One press of an arrow key: drawn at once, written with the presses that follow it closely as one move. */
+  private nudgeBy(viewId: string, move: PaperDelta): void {
+    if (this.nudge && this.nudge.id !== viewId) {
+      this.flushNudge();
+    }
+    const delta = { dx: (this.nudge?.delta.dx ?? 0) + move.dx, dy: (this.nudge?.delta.dy ?? 0) + move.dy };
+    if (this.nudge) {
+      clearTimeout(this.nudge.timer);
+    }
+    this.nudge = { id: viewId, delta, timer: setTimeout(() => this.flushNudge(), NUDGE_WAIT_MS) };
+    const moved = this.moved(viewId, delta, false);
+    if (moved) {
+      this.preview(moved.moves, []);
+    }
+  }
+
+  /** Write what the arrow keys moved so far, as one move. */
+  private flushNudge(): void {
+    const nudge = this.nudge;
+    if (!nudge) {
+      return;
+    }
+    clearTimeout(nudge.timer);
+    this.nudge = null;
+    const moved = this.moved(nudge.id, nudge.delta, false);
+    const own = moved?.moves.get(nudge.id);
+    if (moved && own && (own.dx !== 0 || own.dy !== 0)) {
+      this.events.onMove?.(nudge.id, ViewDrag.written(moved.at));
+    } else {
+      this.resetPreview();
     }
   }
 

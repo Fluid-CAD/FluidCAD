@@ -526,6 +526,28 @@ describe('FileTabs remove file', () => {
   });
 });
 
+describe('FileTabs create drawing', () => {
+  const rowLabels = (menu: HTMLElement) => Array.from(menu.querySelectorAll(':scope > button')).map((row) => row.textContent?.trim());
+  it('a part\'s tab offers to create a drawing of it, set apart, ahead of Remove file; no other kind of tab does', () => {
+    const onCreateDrawing = vi.fn();
+    const h = mount({ onRemove: vi.fn(), onCloseOthers: vi.fn(), onCreateDrawing });
+    const part = openMenu(h, h.tabEls()[0]);
+    expect(rowLabels(part)).toEqual(['Rename', 'Close', 'Close other tabs', 'Create drawing…', 'Remove file']);
+    const row = menuRow(part, 'Create drawing…');
+    expect(row.previousElementSibling?.getAttribute('role')).toBe('separator');
+    row.click();
+    expect(onCreateDrawing).toHaveBeenCalledWith('/ws/bracket.part.js');
+    // An assembly cannot be drawn yet, and a plain module is no model.
+    expect(rowLabels(openMenu(h, h.tabEls()[1]))).toEqual(['Rename', 'Close', 'Close other tabs', 'Remove file']);
+    expect(rowLabels(openMenu(h, h.tabEls()[2]))).toEqual(['Rename', 'Close', 'Close other tabs', 'Remove file']);
+  });
+
+  it('is not offered by a host that does not take it on', () => {
+    const h = mount({ onRemove: vi.fn(), onCloseOthers: vi.fn() });
+    expect(rowLabels(openMenu(h, h.tabEls()[0]))).toEqual(['Rename', 'Close', 'Close other tabs', 'Remove file']);
+  });
+});
+
 // A finger and a pen have no right button, and Safari on an iPad sends no
 // `contextmenu` for a long press: the tab's menu opens for a press held on
 // the tab, timed by the strip itself. The same press lifts the tab; what the

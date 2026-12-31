@@ -214,6 +214,9 @@ describe('no id/parentId scans over scene lists', () => {
     'interactive/flat-view/flat-view-service.ts',
     // A drawing's rows (its sheets and views, `scene-rendered.drawing.rows`), not scene objects.
     'interactive/sheet-view/drawing-mode.ts',
+    // The same rows, and the handful of views of one sheet, as a drag and a tool's ghost read them.
+    'interactive/sheet-view/sheet-pane.ts',
+    'interactive/sheet-view/view-drag.ts',
   ]);
 
   function tsFiles(dir: string): string[] {

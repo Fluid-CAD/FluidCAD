@@ -93,6 +93,13 @@ import { DrawingMode } from './interactive/sheet-view/drawing-mode';
 import { DrawingRail } from './interactive/sheet-view/drawing-rail';
 import { SHEET_WORKSPACE, SheetWorkspace } from './interactive/sheet-view/sheet-workspace';
 import { SheetExportDialog } from './ui/sheet-export-dialog';
+import { SheetEdits } from './interactive/sheet-view/sheet-edits';
+import { ViewPropertiesPanel } from './interactive/sheet-view/view-properties-panel';
+import { InsertViewPanel } from './interactive/sheet-view/insert-view-panel';
+import { SheetSettingsPopover } from './ui/sheet-settings-popover';
+import { CreateDrawingDialog } from './ui/create-drawing-dialog';
+import * as drawingEditsApi from './api/drawing-edits';
+import { getPartCatalogFiles, scanPartCatalogFile } from './api/part-catalog';
 import { PackageToolbar } from './workspace/package-toolbar';
 import { PrintHost } from './workspace/print-host';
 import type { WorkspaceHandle } from './workspace/workspace';
@@ -725,6 +732,10 @@ function buildDrawingRail(): Extract<LeftRail, { kind: 'drawing' }> {
     onSheet: (index) => drawingMode.showSheet(index),
     onRow: (rowId) => drawingMode.pickRow(rowId),
     onWidthChange: () => panelRail.sync(),
+    // The mouse's edits of the drawing (SheetEdits): each one request, one step of the editor's history.
+    onRemove: (rowId) => void sheetEdits.remove(rowId),
+    onSheetAdd: (anchor) => void sheetEdits.addSheet(anchor),
+    onSheetAction: (action, sheet, anchor) => void sheetEdits.sheetAction(action, sheet, anchor),
   });
   treePanel.mount(rail.timeline);
   return { kind: 'drawing', rail };
@@ -1414,6 +1425,7 @@ const topBar = new TopBar(container, {
     onRename: (absPath, newBasename) => void editorSurface?.renameTab(absPath, newBasename),
     onCloseOthers: (absPath, which) => editorSurface?.closeOtherTabs(absPath, which),
     onRemove: (absPath) => void confirmRemoveFile(absPath),
+    onCreateDrawing: (absPath) => openCreateDrawing(absPath),
   } : undefined,
   saveTheme: (theme) => savePreference('theme', theme),
   onSettings: editorSurfaceEnabled ? () => settingsModal.show() : undefined,
@@ -3596,15 +3608,62 @@ const htmlPageWorkspace = workspaceHost.register(HTML_PAGE_WORKSPACE, HtmlPageWo
 const sheetWorkspace = workspaceHost.register(SHEET_WORKSPACE, SheetWorkspace.module({
   onPick: (viewId) => drawingMode.pickView(viewId),
   onExport: () => openSceneExport(),
+  // The views with the mouse (SheetEdits): a drop, a nudge, a tool's click, the Delete key.
+  onMove: (viewId, at) => void sheetEdits.move(viewId, at),
+  onDelete: (viewId) => void sheetEdits.remove(viewId),
+  onInsert: (at) => void sheetEdits.insert(at),
+  onProject: (parentId, side, at) => void sheetEdits.project(parentId, side, at),
+  onToolCancel: () => sheetEdits.cancelTool(),
+  onInsertTool: () => sheetEdits.toggleInsert(),
+  onProjectedTool: () => sheetEdits.toggleProjected(),
+  // The page's own Undo and Redo are under the sheet's buttons: these step the same history.
+  onHistory: (action) => void runEditorHistory(action),
 }));
 const drawingMode = new DrawingMode({
   host: workspaceHost,
   workspace: sheetWorkspace,
   rail: () => (currentRail?.kind === 'drawing' ? currentRail.rail : null),
   gotoSource: (location) => engineClient.editor?.gotoSource(location, { revealEditor: false }),
+  changed: () => {
+    sheetWorkspace.instance.setHistoryAvailable(historyToolbar.isAvailable);
+    sheetEdits.changed();
+  },
 });
 sheetPanelChanged = () => sheetWorkspace.instance.panelChanged();
 const sheetExportDialog = new SheetExportDialog(container, { exportSheet, deliver: deliverFile });
+const sheetSettingsPopover = new SheetSettingsPopover(container);
+const sheetEdits: SheetEdits = new SheetEdits({
+  api: { ...drawingEditsApi, getPartCatalogFiles: () => getPartCatalogFiles(), scanPartCatalogFile: (absPath) => scanPartCatalogFile(absPath) },
+  drawing: drawingMode,
+  pane: () => sheetWorkspace.instance.pane,
+  properties: new ViewPropertiesPanel(container, {
+    onSet: (changes) => void sheetEdits.setProperties(changes),
+    onAlign: (aligned) => void sheetEdits.align(aligned),
+    onRename: (name) => sheetEdits.renamePicked(name),
+    onDelete: () => void sheetEdits.removePicked(),
+    onClose: () => drawingMode.pickView(null),
+  }),
+  insertPanel: new InsertViewPanel(container, {
+    onChange: () => sheetEdits.insertChanged(),
+    onCancel: () => sheetEdits.cancelTool(),
+  }),
+  rename: (location, name) => engineClient.editor?.renameFeature(location, name),
+  confirm: (options) => confirmDialog({ ...options, icon: ICON_TRASH, danger: true }),
+  toast: (message) => showToast(message),
+  askSheet: (anchor, request) => sheetSettingsPopover.open(anchor, request),
+  setToolPressed: (tool, pressed) => sheetWorkspace.instance.setToolPressed(tool, pressed),
+});
+// "Create drawing of…" for a part's tab (the tab's menu): a new drawing file beside the part, opened in a tab.
+const createDrawingDialog = new CreateDrawingDialog(container, {
+  scan: (absPath) => scanPartCatalogFile(absPath),
+  create: (request) => drawingEditsApi.createDrawing(request),
+  open: (absPath) => editorSurface?.openFile(absPath),
+  notify: (message) => showToast(message),
+});
+function openCreateDrawing(absPath: string): void {
+  const relPath = editorSurface?.models.get(absPath)?.relPath ?? absPath;
+  createDrawingDialog.show({ absPath, label: relPath.split('/').pop() ?? relPath });
+}
 // The workspaces and commands the project's packages add (the workspace catalog):
 // each workspace a sandboxed page of its package beside the model, toggled from
 // Quick Find and, when it asks, the side rail; each command in Quick Find

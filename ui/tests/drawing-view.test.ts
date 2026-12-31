@@ -690,3 +690,154 @@ describe('DrawingView: clicks, frames and a view put back', () => {
     expectBox(view.state!.box, moved);
   });
 });
+
+describe('DrawingView: a drag the host takes, and a point of the window in the drawing', () => {
+  /** A view that tells clicks; `take` says whether its host takes the drag of a region. */
+  function mountDrag(take: boolean | 'none') {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    host.getBoundingClientRect = () => ({ left: 10, top: 20, right: 610, bottom: 420, width: 600, height: 400, x: 10, y: 20, toJSON: () => ({}) });
+    const onClick = vi.fn();
+    const onHover = vi.fn();
+    const session = { move: vi.fn(), end: vi.fn(), cancel: vi.fn() };
+    const onDragStart = vi.fn(() => (take === true ? session : null));
+    const view = new DrawingView(host, { padding: PADDING, onClick, onHover, ...(take === 'none' ? {} : { onDragStart }) });
+    const svg = host.querySelector<SVGSVGElement>('[data-ref="svg"]')!;
+    const pointer = (type: string, clientX: number, clientY: number, target: Element = svg) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX, clientY, button: 0 });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      target.dispatchEvent(event);
+    };
+    view.setContent({ size: SIZE, geometry: '<rect data-region="view" data-id="row-a" width="10" height="10"/><path data-ref="bare" d="M 0 0 L 100 0"/>', labels: () => '' });
+    const region = svg.querySelector('[data-region="view"]')!;
+    const bare = svg.querySelector('[data-ref="bare"]')!;
+    return { host, view, svg, onClick, onHover, onDragStart, session, pointer, region, bare, viewBox: () => svg.getAttribute('viewBox') };
+  }
+
+  it('a press on a region that moves past the slop is the host\'s to take: its session is told the moves and the release, and nothing pans', () => {
+    const { session, onDragStart, onClick, onHover, pointer, region, viewBox, host } = mountDrag(true);
+    const fitted = viewBox();
+    pointer('pointerdown', 100, 100, region);
+    pointer('pointermove', 102, 101, region);
+    expect(onDragStart).not.toHaveBeenCalled();
+    pointer('pointermove', 110, 104, region);
+    expect(onDragStart).toHaveBeenCalledTimes(1);
+    // The region pressed, the move that passed the slop, and where the press landed.
+    expect(onDragStart.mock.calls[0][0]).toEqual({ kind: 'view', id: NaN, key: 'row-a' });
+    expect((onDragStart.mock.calls[0][1] as MouseEvent).clientX).toBe(110);
+    expect(onDragStart.mock.calls[0][2]).toEqual({ clientX: 100, clientY: 100 });
+    expect(session.move).toHaveBeenCalledTimes(1);
+    pointer('pointermove', 140, 120);
+    expect(session.move).toHaveBeenCalledTimes(2);
+    // No hover is told, no pan drawn and the hand does not close: the gesture is the host's.
+    expect(onHover).not.toHaveBeenCalled();
+    expect(viewBox()).toBe(fitted);
+    expect(host.classList.contains('cursor-grabbing')).toBe(false);
+    pointer('pointerup', 140, 120);
+    expect(session.end).toHaveBeenCalledTimes(1);
+    expect(session.cancel).not.toHaveBeenCalled();
+    // A drag is no click.
+    expect(onClick).not.toHaveBeenCalled();
+    // Over: moves are hovers again.
+    pointer('pointermove', 150, 120);
+    expect(session.move).toHaveBeenCalledTimes(2);
+    expect(onHover).toHaveBeenCalled();
+  });
+
+  it('a press that stays within the slop is still a click, asked of nobody', () => {
+    const { onDragStart, onClick, pointer, region } = mountDrag(true);
+    pointer('pointerdown', 100, 100, region);
+    pointer('pointermove', 102, 102, region);
+    pointer('pointerup', 102, 102, region);
+    expect(onDragStart).not.toHaveBeenCalled();
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClick.mock.calls[0][0]).toEqual({ kind: 'view', id: NaN, key: 'row-a' });
+  });
+
+  it('a press on no region pans without asking, and so does one the host does not take', () => {
+    const empty = mountDrag(true);
+    const fitted = empty.viewBox();
+    empty.pointer('pointerdown', 300, 300, empty.bare);
+    empty.pointer('pointermove', 340, 320, empty.bare);
+    empty.pointer('pointerup', 340, 320, empty.bare);
+    expect(empty.onDragStart).not.toHaveBeenCalled();
+    expect(empty.viewBox()).not.toBe(fitted);
+
+    const refused = mountDrag(false);
+    const before = refused.viewBox();
+    refused.pointer('pointerdown', 100, 100, refused.region);
+    refused.pointer('pointermove', 140, 120, refused.region);
+    expect(refused.onDragStart).toHaveBeenCalledTimes(1);
+    expect(refused.viewBox()).not.toBe(before);
+    expect(refused.host.classList.contains('cursor-grabbing')).toBe(true);
+    refused.pointer('pointerup', 140, 120, refused.region);
+    expect(refused.onClick).not.toHaveBeenCalled();
+  });
+
+  it('without the hook a press on a region pans as it always did', () => {
+    const { pointer, region, viewBox, onClick } = mountDrag('none');
+    const fitted = viewBox();
+    pointer('pointerdown', 100, 100, region);
+    pointer('pointermove', 140, 120, region);
+    pointer('pointerup', 140, 120, region);
+    expect(viewBox()).not.toBe(fitted);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('a drag taken away is cancelled, not ended: by the browser, and by cancelDrag, after which the press does nothing more', () => {
+    const browser = mountDrag(true);
+    browser.pointer('pointerdown', 100, 100, browser.region);
+    browser.pointer('pointermove', 140, 120, browser.region);
+    browser.pointer('pointercancel', 140, 120);
+    expect(browser.session.cancel).toHaveBeenCalledTimes(1);
+    expect(browser.session.end).not.toHaveBeenCalled();
+
+    const called = mountDrag(true);
+    const fitted = called.viewBox();
+    called.pointer('pointerdown', 100, 100, called.region);
+    called.pointer('pointermove', 140, 120, called.region);
+    called.view.cancelDrag();
+    expect(called.session.cancel).toHaveBeenCalledTimes(1);
+    called.pointer('pointermove', 180, 150);
+    called.pointer('pointerup', 180, 150);
+    expect(called.session.move).toHaveBeenCalledTimes(1);
+    expect(called.session.end).not.toHaveBeenCalled();
+    expect(called.viewBox()).toBe(fitted);
+    expect(called.onClick).not.toHaveBeenCalled();
+    // With no drag under way it does nothing.
+    called.view.cancelDrag();
+    expect(called.session.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('toDrawing: a point of the window in the drawing\'s unit, at any pan and zoom', () => {
+    const { view, svg, pointer, bare } = mountDrag('none');
+    // Fitted: the drawing's corner is where the padding and the centring put it.
+    const fitted = DrawingView.fitBox(SIZE, { width: 600, height: 400 }, PADDING);
+    const scale = fitted.width / 600;
+    expect(view.unitsPerPixel).toBeCloseTo(scale, 9);
+    const corner = view.toDrawing(10 - fitted.x / scale, 20 - fitted.y / scale)!;
+    expect(corner.x).toBeCloseTo(0, 9);
+    expect(corner.y).toBeCloseTo(0, 9);
+    const far = view.toDrawing(10 + (SIZE.width - fitted.x) / scale, 20 + (SIZE.height - fitted.y) / scale)!;
+    expect(far.x).toBeCloseTo(SIZE.width, 9);
+    expect(far.y).toBeCloseTo(SIZE.height, 9);
+    // Zoomed about a point, that point of the drawing is still under it; panned, the drawing follows the hand.
+    const under = view.toDrawing(250, 180)!;
+    svg.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -400, clientX: 250, clientY: 180 }));
+    expect(view.toDrawing(250, 180)!.x).toBeCloseTo(under.x, 9);
+    expect(view.toDrawing(250, 180)!.y).toBeCloseTo(under.y, 9);
+    pointer('pointerdown', 250, 180, bare);
+    pointer('pointermove', 310, 150, bare);
+    pointer('pointerup', 310, 150, bare);
+    expect(view.toDrawing(310, 150)!.x).toBeCloseTo(under.x, 9);
+    expect(view.toDrawing(310, 150)!.y).toBeCloseTo(under.y, 9);
+  });
+
+  it('toDrawing is null before any content', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = new DrawingView(host);
+    expect(view.toDrawing(0, 0)).toBeNull();
+    expect(view.unitsPerPixel).toBeNull();
+  });
+});

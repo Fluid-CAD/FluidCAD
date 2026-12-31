@@ -57,14 +57,16 @@ function mount() {
   };
   const rail = { update: vi.fn(), setSelected: vi.fn() };
   const gotoSource = vi.fn();
+  const changed = vi.fn();
   const mode = new DrawingMode({
     host,
     workspace: { instance } as unknown as WorkspaceHandle<SheetWorkspace>,
     rail: () => rail as unknown as DrawingRail,
     gotoSource,
+    changed,
   });
   const selectedOnSheet = () => [...hostEl.querySelectorAll('.sheet-view-frame[data-selected]')].map(el => el.getAttribute('data-id'));
-  return { mode, host, rail, gotoSource, shown, pane, hostEl, selectedOnSheet };
+  return { mode, host, rail, gotoSource, shown, pane, hostEl, selectedOnSheet, changed };
 }
 
 afterEach(() => {
@@ -364,5 +366,90 @@ describe('SheetPane', () => {
     expect(notice.classList.contains('hidden')).toBe(false);
     sheetPane.show(sheetOf('a#0'));
     expect(notice.classList.contains('hidden')).toBe(true);
+  });
+
+  it('keeps the selection by the line an edit answers: the row at that line in the render that follows is the picked one', () => {
+    const { mode, selectedOnSheet, rail } = mount();
+    mode.render(A, drawing('-1'), []);
+    mode.pickView('v1-1');
+    // An edit is sent, and answers the line its statement is on afterwards; then its render comes, with ids of its own.
+    const since = mode.renders;
+    mode.keepSelection(7, since);
+    expect(mode.picked?.id).toBe('v1-1');
+    mode.render(A, drawing('-2'), []);
+    expect(mode.picked?.id).toBe('v2-2');
+    expect(selectedOnSheet()).toEqual(['v2-2']);
+    expect(rail.setSelected).toHaveBeenLastCalledWith('v2-2');
+    // Once: the render after picks nothing by that line again.
+    mode.pickView('v1-2');
+    mode.render(A, drawing('-3'), []);
+    expect(mode.picked?.id).toBe('v1-3');
+  });
+
+  it('keeps the selection at once when the edit\'s render came before its answer, and shows the row\'s sheet', () => {
+    const { mode, shown, selectedOnSheet } = mount();
+    mode.render(A, drawing('-1'), []);
+    const since = mode.renders;
+    mode.render(A, drawing('-2'), []);
+    mode.keepSelection(10, since);
+    // Line 10 is the view of the second sheet.
+    expect(mode.picked?.id).toBe('v3-2');
+    expect(shown.at(-1)!.key).toBe(`${A}#1`);
+    expect(selectedOnSheet()).toEqual(['v3-2']);
+    // A sheet's row is picked the same way: its sheet is the one shown, and no view is marked.
+    mode.keepSelection(5, since);
+    expect(mode.picked?.kind).toBe('sheet');
+    expect(shown.at(-1)!.key).toBe(`${A}#0`);
+    expect(selectedOnSheet()).toEqual([]);
+  });
+
+  it('a render with no drawing leaves the line waited for to the next good one, and a line no row has picks nothing', () => {
+    const { mode } = mount();
+    mode.render(A, drawing('-1'), []);
+    mode.pickView('v1-1');
+    mode.keepSelection(7, mode.renders);
+    mode.render(A, undefined, []);
+    expect(mode.picked?.id).toBe('v1-1');
+    mode.render(A, drawing('-2'), []);
+    expect(mode.picked?.id).toBe('v2-2');
+    mode.keepSelection(99, mode.renders);
+    mode.render(A, drawing('-3'), []);
+    expect(mode.picked?.id).toBe('v2-3');
+  });
+
+  it('tells the page what the edits read: the rows, the sheet shown and its views, a part\'s file, and every change', () => {
+    const { mode, changed } = mount();
+    expect(mode.rows).toEqual([]);
+    expect(mode.sheetRow).toBeNull();
+    const result = [{ id: 'p', type: 'part', name: 'Bracket', sourceLocation: { filePath: '/ws/bracket.part.js', line: 7, column: 24 } }];
+    mode.render(A, drawing(), result as never);
+    expect(changed).toHaveBeenCalled();
+    expect(mode.absPath).toBe(A);
+    expect(mode.rows.map(row => row.id)).toEqual(['s1', 'v1', 'v2', 's2', 'v3']);
+    expect(mode.sheetRow?.id).toBe('s1');
+    expect(mode.sheetViews.map(row => row.id)).toEqual(['v1', 'v2']);
+    expect(mode.row('v3')?.name).toBe('View 2');
+    expect(mode.row('gone')).toBeNull();
+    expect(mode.partFile('Bracket')).toBe('/ws/bracket.part.js');
+    expect(mode.partFile('Plate')).toBeNull();
+    changed.mockClear();
+    mode.showSheet(1);
+    expect(mode.sheetRow?.id).toBe('s2');
+    expect(mode.sheetViews.map(row => row.id)).toEqual(['v3']);
+    mode.pickView('v3');
+    expect(changed).toHaveBeenCalledTimes(2);
+    changed.mockClear();
+    mode.leave();
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(mode.absPath).toBeNull();
+  });
+
+  it('hands the pane the rows and the sheet\'s projection with each sheet', () => {
+    const { mode, pane } = mount();
+    const show = vi.spyOn(pane, 'show');
+    const payload = drawing();
+    (payload.rows[0] as { info?: unknown }).info = { format: 'A3', size: { width: 420, height: 297 }, orientation: 'landscape', standard: 'asme', projection: 'third' };
+    mode.render(A, payload, []);
+    expect(show.mock.calls.at(-1)![0]).toMatchObject({ key: `${A}#0`, rows: payload.rows, projection: 'third' });
   });
 });

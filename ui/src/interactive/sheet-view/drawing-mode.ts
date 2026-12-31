@@ -1,7 +1,7 @@
 import type { SceneObjectRender, SourceLocation } from '../../types';
 import type { WorkspaceHandle } from '../../workspace/workspace';
 import type { WorkspaceHost } from '../../workspace/workspace-host';
-import { DrawingPayloads, type DrawingPayload, type SheetSummary } from './drawing-payload';
+import { DrawingPayloads, type DrawingPayload, type DrawingRow, type SheetSummary } from './drawing-payload';
 import type { DrawingRail } from './drawing-rail';
 import { SHEET_WORKSPACE, type SheetWorkspace } from './sheet-workspace';
 
@@ -15,6 +15,12 @@ export type DrawingModeDeps = {
   rail(): DrawingRail | null;
   /** Show a statement in the code, without opening a closed editor. */
   gotoSource(location: SourceLocation): void;
+  /**
+   * What is on screen changed — a render, another sheet, another row
+   * picked: whoever shows the picked row's properties or holds a tool reads
+   * it again.
+   */
+  changed?(): void;
 };
 
 /** A drawing on screen, as an export asks about it. */
@@ -30,6 +36,11 @@ type DrawingMemory = {
   sheet: number;
   /** The picked row, by its place among the drawing's rows and its kind: ids are minted anew with every render. */
   picked: { place: number; kind: string } | null;
+  /**
+   * The line of the statement to pick in the render that comes: an edit's
+   * answer names the statement it wrote ({@link DrawingMode.keepSelection}).
+   */
+  pendingLine?: number;
 };
 
 /**
@@ -53,8 +64,97 @@ export class DrawingMode {
   /** The file the sheet workspace was opened for; null while this holds none. */
   private held: string | null = null;
   private readonly memory = new Map<string, DrawingMemory>();
+  private renderCount = 0;
 
   constructor(private readonly deps: DrawingModeDeps) {}
+
+  /** How many renders of a drawing were shown so far: what {@link keepSelection} tells an answer's render by. */
+  get renders(): number {
+    return this.renderCount;
+  }
+
+  /** The file of the drawing on screen; null when none is. */
+  get absPath(): string | null {
+    return this.shown?.absPath ?? null;
+  }
+
+  /** The rows of the drawing on screen; none when it has no render. */
+  get rows(): readonly DrawingRow[] {
+    return this.shown?.drawing?.rows ?? [];
+  }
+
+  /** A row of the drawing on screen by its id. */
+  row(rowId: string): DrawingRow | null {
+    return this.rows.find(row => row.id === rowId) ?? null;
+  }
+
+  /**
+   * The file of the part a view draws, by the part's name (a view's
+   * `properties.model`): the parts a drawing draws are rendered with it, and
+   * their rows say where they are written. Null for a name no part of the
+   * render has.
+   */
+  partFile(name: string): string | null {
+    const part = this.shown?.result.find(row => row.type === 'part' && row.name === name);
+    return part?.sourceLocation?.filePath ?? null;
+  }
+
+  /** The row picked, in the render on screen; null for none. */
+  get picked(): DrawingRow | null {
+    return this.pickedRow();
+  }
+
+  /** The row of the sheet the pane shows; null with no sheet, or one no row tells of. */
+  get sheetRow(): DrawingRow | null {
+    const shown = this.shown;
+    if (!shown?.drawing) {
+      return null;
+    }
+    const sheet = this.sheetOf(shown.absPath, shown.drawing);
+    return shown.drawing.rows.find(row => row.kind === 'sheet' && row.sheet === sheet) ?? null;
+  }
+
+  /** The views of the sheet the pane shows, as their rows. */
+  get sheetViews(): DrawingRow[] {
+    const sheet = this.sheetRow?.sheet;
+    return sheet === undefined ? [] : this.rows.filter(row => row.kind !== 'sheet' && row.sheet === sheet);
+  }
+
+  /**
+   * Pick the row whose statement is at `line` once the edit that put it
+   * there is rendered: `since` is {@link renders} as it was when the edit
+   * was sent. Row ids are minted anew by every render, and an edit's answer
+   * names its statement by the line it ends up on, which is the row's
+   * `sourceLocation.line` in the render that follows. When that render is
+   * already on screen the row is picked at once; else with the next one.
+   * Its sheet becomes the one shown.
+   */
+  keepSelection(line: number, since: number): void {
+    const shown = this.shown;
+    if (!shown) {
+      return;
+    }
+    const memory = this.remember(shown.absPath);
+    if (this.renderCount > since && shown.drawing) {
+      if (this.pickLine(shown.drawing, memory, line)) {
+        this.draw();
+      }
+      return;
+    }
+    memory.pendingLine = line;
+  }
+
+  /** Point `memory` at the row of `drawing` whose statement is at `line`; false when no row is. */
+  private pickLine(drawing: DrawingPayload, memory: DrawingMemory, line: number): boolean {
+    const place = drawing.rows.findIndex(row => row.sourceLocation?.line === line);
+    if (place < 0) {
+      return false;
+    }
+    const row = drawing.rows[place];
+    memory.picked = { place, kind: row.kind };
+    memory.sheet = row.sheet;
+    return true;
+  }
 
   /** Whether a drawing is the scene on screen. */
   get active(): boolean {
@@ -89,13 +189,25 @@ export class DrawingMode {
       return;
     }
     this.shown = { absPath, drawing, result };
+    if (drawing) {
+      this.renderCount++;
+      const memory = this.remember(absPath);
+      if (memory.pendingLine !== undefined) {
+        this.pickLine(drawing, memory, memory.pendingLine);
+        delete memory.pendingLine;
+      }
+    }
     this.draw();
     this.hold(absPath);
   }
 
   /** Another kind of scene is on screen, or none: the sheet workspace goes, and the model is back in its place. */
   leave(): void {
+    const was = this.shown !== null;
     this.shown = null;
+    if (was) {
+      this.deps.changed?.();
+    }
     if (this.held !== null) {
       if (this.deps.host.documentPath === this.held) {
         this.deps.host.leaveDocument();
@@ -198,7 +310,14 @@ export class DrawingMode {
       const summary = DrawingPayloads.sheets(drawing)[sheet];
       const count = drawing.drawing.sheets.length;
       const caption = `${summary.name} — ${summary.format}${count > 1 ? ` · sheet ${sheet + 1} of ${count}` : ''}`;
-      instance.show({ key: `${absPath}#${sheet}`, sheet: drawing.drawing.sheets[sheet], page: drawing.pages?.[sheet] }, caption);
+      const projection = drawing.rows.find(row => row.kind === 'sheet' && row.sheet === sheet)?.info?.projection;
+      instance.show({
+        key: `${absPath}#${sheet}`,
+        sheet: drawing.drawing.sheets[sheet],
+        page: drawing.pages?.[sheet],
+        rows: drawing.rows,
+        ...(projection ? { projection } : {}),
+      }, caption);
     }
     this.mark();
   }
@@ -208,6 +327,7 @@ export class DrawingMode {
     const row = this.pickedRow();
     this.deps.rail()?.setSelected(row?.id ?? null);
     this.deps.workspace.instance.pane.setSelected(row && row.kind !== 'sheet' ? row.id : null);
+    this.deps.changed?.();
   }
 
   private pickedId(): string | null {
@@ -215,7 +335,7 @@ export class DrawingMode {
   }
 
   /** The row the file's memory names, in the render on screen; null when it names none, or none that is still there. */
-  private pickedRow(): DrawingPayload['rows'][number] | null {
+  private pickedRow(): DrawingRow | null {
     const shown = this.shown;
     const picked = shown ? this.memory.get(shown.absPath)?.picked : null;
     if (!shown?.drawing || !picked) {

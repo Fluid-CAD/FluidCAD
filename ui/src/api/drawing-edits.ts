@@ -1,0 +1,195 @@
+// What the mouse does to a drawing: each call is one edit of the
+// `*.drawing.js` file, written by the server through the editor's buffer
+// (`server/src/routes/drawing-edits.ts`), and one step of its undo history.
+// A statement is addressed by the `sourceLocation` of its row in the last
+// render.
+
+import { engineFetch } from '../engine-transport/engine-transport';
+import { JSON_HEADERS } from './internal/http';
+
+/** A row of the drawing, as an edit addresses it: its statement's file and line in the last render. */
+export type DrawingRowLocation = { filePath: string; line: number };
+
+/** `[paper, model]`: `[1, 2]` is 1:2. */
+export type DrawingScale = [number, number];
+
+export type DrawingViewSide = 'above' | 'below' | 'left' | 'right';
+export type DrawingTangentEdges = 'solid' | 'phantom' | 'hidden';
+export type DrawingSheetSize = 'A0' | 'A1' | 'A2' | 'A3' | 'A4' | 'A' | 'B' | 'C' | 'D' | 'E';
+export type DrawingSheetStandard = 'iso' | 'asme';
+export type DrawingSheetOrientation = 'landscape' | 'portrait';
+export type NewDrawingViews = 'none' | 'front' | 'three-view' | 'three-view+iso';
+
+/**
+ * An edit's answer. `line` is the statement's line once the edit is
+ * applied — its row's `sourceLocation.line` in the render that follows
+ * (row ids are minted anew by each render) — absent for a drawing that is
+ * not the one on screen. A refusal says why in `reason`.
+ */
+export type DrawingEditResult = { success: boolean; filePath?: string; line?: number; reason?: string; code?: string };
+
+/** What a view's properties panel changes: each key one chained call, null taking the call off. */
+export type DrawingViewPropertyChanges = {
+  scale?: DrawingScale | null;
+  hiddenLines?: boolean | null;
+  tangentEdges?: DrawingTangentEdges | null;
+  rotate?: number | null;
+  configuration?: string | null;
+  orientation?: string;
+  side?: DrawingViewSide;
+};
+
+export type InsertDrawingViewRequest = {
+  sheet: DrawingRowLocation;
+  after?: DrawingRowLocation;
+  /** The part to draw: its module, absolute, and the export that is the part. */
+  model: { file: string; exportName: string; kind?: 'value' | 'factory' };
+  orientation?: string;
+  at?: [number, number];
+  scale?: DrawingScale;
+  configuration?: string;
+  name?: string;
+};
+
+export type InsertProjectedViewRequest = {
+  parent: DrawingRowLocation;
+  side: DrawingViewSide;
+  at?: [number, number];
+  aligned?: boolean;
+  name?: string;
+};
+
+export type DrawingDependent = { name: string; line: number; kind: string };
+
+/** What deleting a row would take along; nothing is edited. */
+export type DrawingDeletePreview = { success: boolean; kind?: string; dependents: DrawingDependent[]; reason?: string };
+
+export type AddDrawingSheetRequest = {
+  /** The drawing's file; the one on screen when left out. */
+  filePath?: string;
+  size: DrawingSheetSize;
+  standard?: DrawingSheetStandard;
+  orientation?: DrawingSheetOrientation;
+  name?: string;
+};
+
+export type SetDrawingSheetRequest = {
+  sourceLocation: DrawingRowLocation;
+  size?: DrawingSheetSize;
+  standard?: DrawingSheetStandard;
+  orientation?: DrawingSheetOrientation;
+};
+
+export type CreateDrawingRequest = {
+  /** The part's file, absolute or relative to the project. */
+  part: string;
+  exportName?: string;
+  size?: DrawingSheetSize;
+  standard?: DrawingSheetStandard;
+  orientation?: DrawingSheetOrientation;
+  views?: NewDrawingViews;
+  scale?: 'auto' | DrawingScale;
+};
+
+/** A drawing file written: nothing is opened, the page opens `absPath`. */
+export type CreateDrawingResult = {
+  success: boolean;
+  path?: string;
+  absPath?: string;
+  scale?: DrawingScale;
+  fits?: boolean;
+  placed?: boolean;
+  reason?: string;
+};
+
+/** POST to a drawing route; any answer that is not a success is a refusal with the reason the server gave. */
+async function post<T extends { success: boolean; reason?: string }>(route: string, body: unknown): Promise<T> {
+  try {
+    const res = await engineFetch(`api/drawing/${route}`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
+    const answer = await res.json().catch(() => null);
+    if (!res.ok || answer?.success !== true) {
+      return {
+        success: false,
+        reason: answer?.reason ?? answer?.error ?? `HTTP ${res.status}`,
+        ...(typeof answer?.code === 'string' ? { code: answer.code } : {}),
+      } as unknown as T;
+    }
+    return answer as T;
+  } catch (err: any) {
+    return { success: false, reason: err?.message || String(err) } as unknown as T;
+  }
+}
+
+/** Move a view: `at` is where its model's origin lands, paper millimetres from the bottom-left corner, Y up. */
+export function moveDrawingView(sourceLocation: DrawingRowLocation, at: [number, number]): Promise<DrawingEditResult> {
+  return post<DrawingEditResult>('move-view', { sourceLocation, at });
+}
+
+/** Break (`false`) or restore (`true`) a projected view's alignment with its parent. */
+export function alignDrawingView(sourceLocation: DrawingRowLocation, aligned: boolean, at?: [number, number]): Promise<DrawingEditResult> {
+  return post<DrawingEditResult>('align-view', { sourceLocation, aligned, ...(at ? { at } : {}) });
+}
+
+export function setDrawingViewProperties(sourceLocation: DrawingRowLocation, set: DrawingViewPropertyChanges): Promise<DrawingEditResult> {
+  return post<DrawingEditResult>('view-properties', { sourceLocation, set });
+}
+
+export function insertDrawingView(request: InsertDrawingViewRequest): Promise<DrawingEditResult> {
+  return post<DrawingEditResult>('insert-view', request);
+}
+
+export function insertProjectedDrawingView(request: InsertProjectedViewRequest): Promise<DrawingEditResult> {
+  return post<DrawingEditResult>('insert-projected-view', request);
+}
+
+/** What deleting the row at `sourceLocation` (a view or a sheet) would take along. */
+export async function previewDrawingDelete(sourceLocation: DrawingRowLocation): Promise<DrawingDeletePreview> {
+  const answer = await post<DrawingDeletePreview>('delete', { sourceLocation, dryRun: true });
+  if (!answer.success) {
+    return { success: false, dependents: [], reason: answer.reason };
+  }
+  return { success: true, kind: answer.kind ?? 'view', dependents: Array.isArray(answer.dependents) ? answer.dependents : [] };
+}
+
+/** Delete the row at `sourceLocation` with everything that hangs off it, as one edit. */
+export function deleteDrawingRow(sourceLocation: DrawingRowLocation): Promise<DrawingEditResult> {
+  return post<DrawingEditResult>('delete', { sourceLocation });
+}
+
+export function addDrawingSheet(request: AddDrawingSheetRequest): Promise<DrawingEditResult> {
+  return post<DrawingEditResult>('add-sheet', request);
+}
+
+export function setDrawingSheet(request: SetDrawingSheetRequest): Promise<DrawingEditResult> {
+  return post<DrawingEditResult>('set-sheet', request);
+}
+
+/** "Create drawing of…": write a new drawing file of a part beside it. */
+export function createDrawing(request: CreateDrawingRequest): Promise<CreateDrawingResult> {
+  return post<CreateDrawingResult>('create', request);
+}
+
+/** A part file's box, in its own unit: what a view to be is sized by before it is drawn. */
+export type PartFileBox = { min: [number, number, number]; max: [number, number, number]; unit: string; parts: number };
+
+/**
+ * How large the model of a part file is: its box about the model's origin,
+ * the unit it is in and how many parts the file exports (the box is of them
+ * all). From a scratch build (`POST /api/scratch-build`, a kept one when
+ * the file did not change), which touches neither the file nor the scene.
+ * Null for a file that does not build or builds nothing.
+ */
+export async function measurePartFile(file: string): Promise<PartFileBox | null> {
+  try {
+    const res = await engineFetch('api/scratch-build', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ file, reuse: true }) });
+    const answer = await res.json().catch(() => null);
+    const bounds = answer?.bounds;
+    if (!res.ok || answer?.state !== 'rendered' || !Array.isArray(bounds?.min) || !Array.isArray(bounds?.max)) {
+      return null;
+    }
+    const parts = Array.isArray(answer.exports) ? answer.exports.filter((entry: { kind?: string }) => entry?.kind === 'part').length : 1;
+    return { min: bounds.min, max: bounds.max, unit: typeof answer.unit === 'string' ? answer.unit : 'mm', parts };
+  } catch {
+    return null;
+  }
+}

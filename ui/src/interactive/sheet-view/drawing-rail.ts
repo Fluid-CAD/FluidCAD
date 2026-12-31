@@ -1,8 +1,8 @@
 import type { EngineClient } from '../../engine-client';
 import type { ObjectBuildWarning, SceneObjectRender } from '../../types';
-import { SheetsPanel } from '../../ui/sheets-panel';
+import { SheetsPanel, type SheetRowAction } from '../../ui/sheets-panel';
 import { TimelinePanel } from '../../ui/timeline-panel';
-import { DrawingPayloads, type DrawingPayload } from './drawing-payload';
+import { DrawingPayloads, type DrawingPayload, type SheetSummary } from './drawing-payload';
 
 /** The types of a drawing's own rows, as a render names them. */
 const DRAWING_ROW_TYPES: ReadonlySet<string> = new Set(['sheet', 'view', 'projected-view']);
@@ -14,6 +14,12 @@ export type DrawingRailEvents = {
   onRow?: (rowId: string) => void;
   /** The column changed its width. */
   onWidthChange?: () => void;
+  /** Remove of a row's menu: a sheet's or a view's, by its id. Absent: the menu has no Remove. */
+  onRemove?: (rowId: string) => void;
+  /** The Sheets list's "+"; `anchor` is the button. Absent: no button. */
+  onSheetAdd?: (anchor: HTMLElement) => void;
+  /** A choice of a sheet's menu in the Sheets list. Absent: no menu. */
+  onSheetAction?: (action: SheetRowAction, sheet: SheetSummary, anchor: HTMLElement) => void;
 };
 
 /**
@@ -26,7 +32,8 @@ export type DrawingRailEvents = {
  * drawing draws are rendered with it (their rows come first in the render)
  * but are no rows of the drawing: only the sheets and the views are listed.
  * A row that did not build is red as a feature's is, and its notices wear
- * the timeline's warning mark.
+ * the timeline's warning mark. A row's menu renames it and removes it; the
+ * Sheets list adds, changes and deletes sheets ({@link DrawingRailEvents}).
  */
 export class DrawingRail {
   readonly timeline: TimelinePanel;
@@ -49,7 +56,18 @@ export class DrawingRail {
       }
       return false;
     };
-    this.sheets = new SheetsPanel({ onSelect: index => this.events.onSheet?.(index) });
+    if (events.onRemove) {
+      this.timeline.onRemoveFeature = (row) => {
+        if (row.id != null) {
+          events.onRemove?.(row.id);
+        }
+      };
+    }
+    this.sheets = new SheetsPanel({
+      onSelect: index => this.events.onSheet?.(index),
+      ...(events.onSheetAdd ? { onAdd: events.onSheetAdd } : {}),
+      ...(events.onSheetAction ? { onAction: events.onSheetAction } : {}),
+    });
     this.timeline.attachAbove(this.sheets.section);
   }
 

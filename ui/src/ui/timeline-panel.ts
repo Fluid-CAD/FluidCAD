@@ -163,7 +163,8 @@ export interface TimelinePanelOptions {
    * ({@link TimelinePanel.onFeatureIntercept}) and shows the statement in the
    * code; nothing is rolled back to, no row reads as the current step or as
    * hidden, no breakpoint is placed or dragged, no row is moved, and a row's
-   * menu offers Rename alone. The section's overflow menu and its build
+   * menu offers Rename, and Remove where the host takes it on
+   * ({@link TimelinePanel.onRemoveFeature}). The section's overflow menu and its build
    * timings are the part's, and are left out too.
    */
   statements?: boolean;
@@ -2109,12 +2110,18 @@ export class TimelinePanel {
       if (this.isRowRenamed?.(obj) === false) {
         return;
       }
+      // Remove where the host takes it on (a drawing's rows): it confirms what goes along.
+      const removes = this.onRemoveFeature !== undefined;
       dropdown.innerHTML = `
         <ul class="menu menu-xs p-1 min-w-[160px]">
           <li><button data-action="rename" class="flex items-center gap-2">
             <span class="flex items-center justify-center w-4 h-4 shrink-0 [&>svg]:size-3.5">${ICON_PENCIL}</span>
             <span>Rename</span>
-          </button></li>
+          </button></li>${removes ? `
+          <li class="border-t border-base-content/10 mt-1 pt-1"><button data-action="remove" class="flex items-center gap-2 text-error">
+            <span class="flex items-center justify-center w-4 h-4 shrink-0 [&>svg]:size-3.5">${ICON_TRASH}</span>
+            <span>Remove</span>
+          </button></li>` : ''}
         </ul>
       `;
       this.panel.appendChild(dropdown);
@@ -2124,6 +2131,10 @@ export class TimelinePanel {
       dropdown.querySelector('[data-action="rename"]')!.addEventListener('click', (e) => {
         e.stopPropagation();
         this.showRenameInput(dropdown, obj);
+      });
+      dropdown.querySelector('[data-action="remove"]')?.addEventListener('click', () => {
+        this.closeDropdown();
+        this.onRemoveFeature?.(obj);
       });
       this.closeDropdownOnOutsideClick(dropdown);
       return;

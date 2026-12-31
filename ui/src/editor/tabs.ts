@@ -70,6 +70,11 @@ export interface FileTabsHandlers {
    * no Remove file in the tab menu.
    */
   onRemove?(absPath: string): void;
+  /**
+   * "Create drawing…" of a part's tab: the owner asks what sheet and which
+   * views, and writes the drawing. Absent: not in the tab menu.
+   */
+  onCreateDrawing?(absPath: string): void;
 }
 
 /**
@@ -451,6 +456,15 @@ export class FileTabs {
             onSelect: closeOthers('right'),
           },
         ],
+      });
+    }
+    // A part is what a drawing is made of: an assembly's, a drawing's and a plain module's tab do not offer it.
+    if (this.handlers.onCreateDrawing && splitModelName(tab.relPath.split('/').pop() ?? tab.relPath)?.type === 'Part') {
+      items.push({
+        icon: ICON_DRAWING,
+        label: 'Create drawing…',
+        separated: items.length > 0,
+        onSelect: () => this.handlers.onCreateDrawing?.(tab.absPath),
       });
     }
     if (this.handlers.onRemove) {

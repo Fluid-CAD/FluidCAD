@@ -33,4 +33,5 @@ export * from './api/packages';
 export * from './api/hub';
 export * from './api/publish';
 export * from './api/html-views';
+export * from './api/drawing-edits';
 export { setActivePartProvider } from './api/internal/apply-feature-request';

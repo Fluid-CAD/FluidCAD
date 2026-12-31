@@ -53,6 +53,11 @@ export function findEntry(project, override, { prefer } = {}) {
     throw new Error('No .part.js, .assembly.js, .drawing.js or .fluid.js files found in the project. Pass --entry to specify one.');
   }
   if (candidates.length > 1) {
+    if (prefer === 'drawing' && drawings.length > 1) {
+      throw new Error(
+        `Multiple files found: drawings ${drawings.join(', ')}; models ${candidates.join(', ')}. Pass --entry to choose one.`,
+      );
+    }
     throw new Error(
       `Multiple model files found: ${candidates.join(', ')}. Pass --entry to choose one.`,
     );

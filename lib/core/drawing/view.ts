@@ -25,7 +25,8 @@ function place(scene: DrawingScene, statement: string, make: (sheet: NonNullable
  *     const front = view(bracket, 'front').at(120, 170).scale(1, 2);
  *     view(bracket, 'iso').hiddenLines(false);
  *     view(bracket, { direction: [-1, 2, -1], up: [0, 0, 1] });
- *     view(frame, 'top').configuration('Wide');
+ *     view(bracket, 'xz');                       // a plane's axis name: the front view
+ *     view(bar, 'top').configuration('Long');    // a row of the part's configurations()
  *
  * The view draws the part's solids, in the part's own unit; surfaces are
  * left out, with a warning on the view's row. Chain `.at(x, y)` (where the
@@ -34,7 +35,7 @@ function place(scene: DrawingScene, statement: string, make: (sheet: NonNullable
  * `.rotate(degrees)`, `.configuration(name)` and `.name(label)`.
  *
  * @param model - A `part()` definition, usually imported from its part file.
- * @param orientation - `'front'` (the default), `'back'`, `'top'`, `'bottom'`, `'left'`, `'right'`, `'iso'`, or `{ direction, up }`: the line of sight into the model and the model direction drawn upright.
+ * @param orientation - `'front'` (the default), `'back'`, `'top'`, `'bottom'`, `'left'`, `'right'`, `'iso'`, a plane's axis name (`'xy'` is the top view, `'-xy'` the bottom, `'xz'` the front, `'-xz'` the back, `'yz'` the right, `'-yz'` the left), or `{ direction, up }`: the line of sight into the model and the model direction drawn upright.
  */
 export function view(model: PartDefinition, orientation: ViewOrientation = 'front'): DrawingViewObject {
   const scene = drawingSceneFor("view()");

@@ -214,6 +214,31 @@ describe('POST /api/export of a drawing file', () => {
     expect((await post({ format: 'pdf' })).body.error).toBe('Invalid format. A drawing file exports its sheets as "svg".');
   });
 
+  it('strict says each row that did not build on a line of its own, its hint beside it', async () => {
+    await open('hints.drawing.js', [
+      `import { drawing, sheet, view, projectedView } from 'fluidcad/drawing';`,
+      `import { bracket } from './bracket.part.js';`,
+      ``,
+      `export const bracketDrawing = drawing('Bracket', () => {`,
+      `  sheet('A3');`,
+      `  const broken = view(bracket, 'top').scale(0, 1).name('Plan');`,
+      `  projectedView(broken, 'right').name('Side');`,
+      `  view(bracket, 'sideways').name('Odd');`,
+      `});`,
+      ``,
+    ].join('\n'));
+    const strict = await post({ format: 'svg', strict: true });
+    expect(strict.status).toBe(422);
+    expect(strict.body.problems).toEqual([
+      'Plan: view(): .scale(paper, model) takes two positive numbers — .scale(1, 2) is 1:2.',
+      "Side: projectedView(): the parent view did not build. Hint: Fix the parent view's row first.",
+      `Odd: view(): Unknown drawing view "sideways". Use 'front', 'back', 'top', 'bottom', 'left', 'right', 'iso', a plane's axis name such as 'xz', or { direction, up }.`,
+    ]);
+    expect(strict.body.error).toBe(`Sheet 1 has rows that did not build:\n${strict.body.problems.join('\n')}`);
+    // Without strict the same lines are the warnings.
+    expect(warningsOf((await post({ format: 'svg' })).headers)).toEqual(strict.body.problems);
+  });
+
   it('leaves a part\'s export as it was, and refuses sheet and strict there', async () => {
     await open('bracket.part.js', fs.readFileSync(at('bracket.part.js'), 'utf8'));
     const top = await post({ format: 'svg', shapeIds: 'all', plane: 'top' });

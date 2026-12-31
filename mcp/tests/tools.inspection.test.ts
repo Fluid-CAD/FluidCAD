@@ -1054,6 +1054,8 @@ describe('inspection tools (over MCP)', () => {
       expect(byName.get('get_scene_summary')).toContain('lists no shapes');
       expect(byName.get('export')).toContain('Curves are never exported');
       expect(byName.get('export')).toContain('how many surfaces');
+      // A sheet's curves by the layers the engine writes (lib/io/drawing/drawing.ts VIEW_CLASS_LAYERS).
+      expect(byName.get('export')).toContain('`data-layer` (`sharp`, `outline`, `tangent`, `hidden-sharp`, `hidden-outline` or `hidden-tangent`)');
       expect(byName.get('import_step')).toContain('one curve per edge');
       expect(byName.get('import_step')).toContain('wait_for_idle');
       const shapeIdSchema = JSON.stringify(tools.tools.find((t) => t.name === 'get_shape_properties')!.inputSchema);

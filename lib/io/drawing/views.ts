@@ -52,12 +52,12 @@ export class DrawingViews {
         return DrawingViews.looking(DrawingViews.ISO.direction, DrawingViews.ISO.up);
       }
       if (!isStandardPlane(view)) {
-        throw new Error(`Unknown drawing view ${JSON.stringify(view)}`);
+        throw new Error(`Unknown drawing view ${JSON.stringify(view)}.`);
       }
       return toPlane(view);
     }
     if (!view || typeof view !== 'object' || !('direction' in view)) {
-      throw new Error(`Unknown drawing view ${JSON.stringify(view)}`);
+      throw new Error(`Unknown drawing view ${JSON.stringify(view)}.`);
     }
     return DrawingViews.looking(view.direction, view.up);
   }

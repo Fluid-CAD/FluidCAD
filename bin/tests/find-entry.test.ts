@@ -62,6 +62,18 @@ describe('findEntry', () => {
     expect(() => findEntry(project)).toThrow('No .part.js, .assembly.js, .drawing.js or .fluid.js files found in the project. Pass --entry to specify one.');
   });
 
+  it('lists the drawings and the models, each by its kind, when the command could mean either and there are several of both', () => {
+    touch('bar.part.js', 'bracket.part.js', 'a.drawing.js', 'b.drawing.js');
+    expect(() => findEntry(project, undefined, { prefer: 'drawing' }))
+      .toThrow('Multiple files found: drawings a.drawing.js, b.drawing.js; models bar.part.js, bracket.part.js. Pass --entry to choose one.');
+    // A command that cannot mean a drawing names the models alone, as before.
+    expect(() => findEntry(project)).toThrow('Multiple model files found: bar.part.js, bracket.part.js. Pass --entry to choose one.');
+    // Several models and no drawing: the models alone.
+    rmSync(join(project, 'a.drawing.js'));
+    rmSync(join(project, 'b.drawing.js'));
+    expect(() => findEntry(project, undefined, { prefer: 'drawing' })).toThrow('Multiple model files found: bar.part.js, bracket.part.js. Pass --entry to choose one.');
+  });
+
   it('takes the entry named, whatever else is there', () => {
     touch('bracket.part.js', 'bracket.drawing.js', 'other.drawing.js');
     expect(findEntry(project, 'other.drawing.js')).toBe(join(project, 'other.drawing.js'));

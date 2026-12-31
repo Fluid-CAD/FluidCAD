@@ -42,7 +42,10 @@ export const bracketDrawing = drawing('Bracket', () => {
 - `part`: a `part()` **definition** ([[api/part]]), usually imported from
   its part file. Not an assembly, not a built shape, not another view.
 - `orientation`: `'front'` (default), `'back'`, `'top'`, `'bottom'`,
-  `'left'`, `'right'`, `'iso'`, or `{ direction, up }`. `direction` is the
+  `'left'`, `'right'`, `'iso'`, a plane's axis name, or `{ direction, up }`.
+  A plane's axis name is the view that looks at that plane: `'xy'` is
+  `'top'`, `'-xy'` `'bottom'`, `'xz'` `'front'`, `'-xz'` `'back'`, `'yz'`
+  `'right'`, `'-yz'` `'left'`. `direction` is the
   line of sight from the viewer into the part (`'front'` looks along
   `[0, 1, 0]`, `'iso'` along `[-1, 1, -1]` with Z up); `up` is the part
   direction drawn upright, default Z (Y for a view along Z).
@@ -122,7 +125,7 @@ views and sheets still render.
 
 - `view(): the first argument is the part to draw — a part(...) definition … got a number`
 - `view(): an assembly cannot be drawn yet — a view takes a part(...) definition`
-- `view(): Unknown drawing view "sideways" Use 'front', 'back', 'top', 'bottom', 'left', 'right', 'iso' or { direction, up }`
+- `view(): Unknown drawing view "sideways". Use 'front', 'back', 'top', 'bottom', 'left', 'right', 'iso', a plane's axis name such as 'xz', or { direction, up }.`
 - `view(): 'Bracket' has no configuration 'Long' — it declares no configurations()`
 - `view(): the part 'X' did not build — …`
 - `view(): the part 'Skin' has only surfaces — a view draws solids` (hint: `thicken(t, s)`)

@@ -394,6 +394,24 @@ describe("views — orientation, rotation, units, configurations", () => {
     expect(onPaper(turned, [0, 0, 0])).toEqual({ x: 100, y: 100 });
   });
 
+  it("takes a plane's axis name for the view that looks at that plane", async () => {
+    const pairs = [["xy", "top"], ["-xy", "bottom"], ["xz", "front"], ["-xz", "back"], ["yz", "right"], ["-yz", "left"]];
+    const { drawing, rows } = await sessionOf([
+      "sheet('A0');",
+      ...pairs.flatMap(([axes, name]) => [`view(bracket, '${axes}').at(100, 100);`, `view(bracket, '${name}').at(100, 100);`]),
+    ].join("\n")).render();
+    expect(rows.every((row) => row.status === "ok")).toBe(true);
+    const views = drawing.sheets[0].views;
+    pairs.forEach(([, name], i) => {
+      const [byAxes, byName] = [views[2 * i], views[2 * i + 1]];
+      // The frame keeps the name it was asked by; the picture is the named view's.
+      expect(byAxes.view.name).toBe(pairs[i][0]);
+      expect(byName.view.name).toBe(name);
+      expect([byAxes.view.x, byAxes.view.y, byAxes.view.normal]).toEqual([byName.view.x, byName.view.y, byName.view.normal]);
+      expect(byAxes.drawing).toBe(byName.drawing);
+    });
+  });
+
   it("centres a view its statement does not place in the sheet's frame", async () => {
     const { drawing } = await sessionOf("sheet('A4');\nview(bracket, 'top');").render();
     const box = paperBox(drawing.sheets[0].views[0]);
@@ -533,7 +551,7 @@ describe("rows that do not build", () => {
     expect(rows.map((row) => row.status)).toEqual(["error", "error", "error", "error", "error", "ok", "error", "error", "ok"]);
     expect(rows[0].message).toMatch(/the first argument is the part to draw.*got a number/);
     expect(rows[1].message).toMatch(/an assembly cannot be drawn yet/);
-    expect(rows[2].message).toMatch(/Unknown drawing view "sideways"/);
+    expect(rows[2].message).toBe(`view(): Unknown drawing view "sideways". Use 'front', 'back', 'top', 'bottom', 'left', 'right', 'iso', a plane's axis name such as 'xz', or { direction, up }.`);
     expect(rows[3].message).toMatch(/\.scale\(paper, model\) takes two positive numbers/);
     expect(rows[4].message).toMatch(/the parent view did not build/);
     expect(rows[6].message).toMatch(/the side is 'above', 'below', 'left' or 'right', got "diagonal"/);

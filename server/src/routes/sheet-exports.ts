@@ -82,7 +82,7 @@ export class SheetExports {
         ok: false,
         status: 422,
         body: {
-          error: `Sheet ${picked.number}${SheetExports.named(picked)} has ${problems.length === 1 ? 'a row that' : 'rows that'} did not build: ${problems.join('; ')}`,
+          error: `Sheet ${picked.number}${SheetExports.named(picked)} has ${problems.length === 1 ? 'a row that' : 'rows that'} did not build:${problems.length === 1 ? ` ${problems[0]}` : `\n${problems.join('\n')}`}`,
           problems,
         },
       };
@@ -176,7 +176,8 @@ export class SheetExports {
     return sheet.name === `Sheet ${sheet.number}` ? '' : ` (${sheet.name})`;
   }
 
+  /** What a row says, on one line under its name: a hint the engine put on a line of its own stays with its problem. */
   private static said(row: DrawingRow, text: string): string {
-    return `${row.name}: ${text}`;
+    return `${row.name}: ${text.replace(/\s*\n\s*/g, ' ')}`;
   }
 }

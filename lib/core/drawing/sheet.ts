@@ -16,7 +16,8 @@ import { drawingSceneFor } from "./scope.js";
  * up. The standard fixes how projected views are laid out: `'iso'` is first
  * angle (the view from above sits below the front view), `'asme'` third
  * angle (it sits above); `'ansi'` is read as `'asme'`. The sheet comes with
- * the standard's border and a title block in its bottom-right corner.
+ * a border and a title block in that standard's style, the title block in
+ * the bottom-right corner.
  *
  * @param size - `'A0'` to `'A4'`, `'A'` to `'E'`, or `{ width, height }` in millimetres.
  * @param options - `standard` (`'iso'` | `'asme'`) and `orientation` (`'landscape'` | `'portrait'`).

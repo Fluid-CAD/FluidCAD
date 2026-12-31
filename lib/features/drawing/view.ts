@@ -70,7 +70,7 @@ export class DrawingViewObject extends SceneObject {
       try {
         ViewFrames.of(source.orientation);
       } catch (error) {
-        this.reject(`view(): ${(error as Error).message} Use 'front', 'back', 'top', 'bottom', 'left', 'right', 'iso' or { direction, up }.`);
+        this.reject(`view(): ${(error as Error).message} Use 'front', 'back', 'top', 'bottom', 'left', 'right', 'iso', a plane's axis name such as 'xz', or { direction, up }.`);
       }
     } else if (!ViewFrames.SIDES.includes(source.side)) {
       this.reject(`projectedView(): the side is 'above', 'below', 'left' or 'right', got ${JSON.stringify(source.side)}.`);

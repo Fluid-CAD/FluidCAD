@@ -12,7 +12,8 @@ Places a view of a part on the current sheet.
 const front = view(bracket, 'front').at(120, 170).scale(1, 2);
 view(bracket, 'iso').hiddenLines(false);
 view(bracket, { direction: [-1, 2, -1], up: [0, 0, 1] });
-view(frame, 'top').configuration('Wide');
+view(bracket, 'xz');                       // a plane's axis name: the front view
+view(bar, 'top').configuration('Long');    // a row of the part's configurations()
 
 ```
 The view draws the part's solids, in the part's own unit; surfaces are
@@ -39,7 +40,8 @@ Places a view of a part on the current sheet.
 const front = view(bracket, 'front').at(120, 170).scale(1, 2);
 view(bracket, 'iso').hiddenLines(false);
 view(bracket, { direction: [-1, 2, -1], up: [0, 0, 1] });
-view(frame, 'top').configuration('Wide');
+view(bracket, 'xz');                       // a plane's axis name: the front view
+view(bar, 'top').configuration('Long');    // a row of the part's configurations()
 
 ```
 The view draws the part's solids, in the part's own unit; surfaces are
@@ -51,4 +53,4 @@ model's origin lands, paper millimetres), `.scale(paper, model)`,
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `model` | PartDefinition | A `part()` definition, usually imported from its part file. |
-| `orientation` | ViewOrientation | `'front'` (the default), `'back'`, `'top'`, `'bottom'`, `'left'`, `'right'`, `'iso'`, or `{ direction, up }`: the line of sight into the model and the model direction drawn upright. *(optional)* |
+| `orientation` | ViewOrientation | `'front'` (the default), `'back'`, `'top'`, `'bottom'`, `'left'`, `'right'`, `'iso'`, a plane's axis name (`'xy'` is the top view, `'-xy'` the bottom, `'xz'` the front, `'-xz'` the back, `'yz'` the right, `'-yz'` the left), or `{ direction, up }`: the line of sight into the model and the model direction drawn upright. *(optional)* |

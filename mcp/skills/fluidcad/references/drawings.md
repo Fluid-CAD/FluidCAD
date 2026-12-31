@@ -28,7 +28,7 @@ export const bracketDrawing = drawing("Bracket", () => {
 
 - One exported `drawing(name, () => { … })` per file. Inside it only `sheet()`, `view()`, `projectedView()` and plain JavaScript. No modelling statements and no `unit()`.
 - `sheet(size, options)` starts a sheet; the views after it are on it. Sizes `"A0"` to `"A4"`, `"A"` to `"E"`, or `{ width, height }` in millimetres. `standard: "iso"` is first angle, `"asme"` third angle; the default is `"asme"` for `"A"` to `"E"` and `"iso"` otherwise. `orientation: "portrait"` stands the paper up.
-- `view(part, orientation)`: `"front"` (default), `"back"`, `"top"`, `"bottom"`, `"left"`, `"right"`, `"iso"`, or `{ direction, up }`.
+- `view(part, orientation)`: `"front"` (default), `"back"`, `"top"`, `"bottom"`, `"left"`, `"right"`, `"iso"`, a plane's axis name (`"xy"` = top, `"-xy"` = bottom, `"xz"` = front, `"-xz"` = back, `"yz"` = right, `"-yz"` = left), or `{ direction, up }`.
 - `projectedView(parent, side)` with `side` `"above"`, `"below"`, `"left"` or `"right"`: lined up with its parent, 20 mm from its edge, at its parent's scale. On an `"iso"` sheet the view below the front view is the top view and the one on the right is the left view; on an `"asme"` sheet they are the bottom and the right views. Pick the standard the user's region uses, or ask; do not swap the sides to imitate the other angle.
 - Chain `.at(x, y)`, `.scale(paper, model)` (`.scale(1, 2)` is 1:2), `.hiddenLines(false)`, `.tangentEdges("solid" | "phantom" | "hidden")`, `.rotate(degrees)`, `.configuration(name)`, `.name(label)`.
 
@@ -55,7 +55,7 @@ Row errors and their fixes:
 |---|---|
 | "the first argument is the part to draw" | Pass the imported `part()` definition, not a shape, a number or a view |
 | "an assembly cannot be drawn yet" | Draw one of its parts |
-| "Unknown drawing view …" | Use one of the seven names, or `{ direction, up }` |
+| "Unknown drawing view …" | Use one of the seven names, a plane's axis name such as `"xz"`, or `{ direction, up }` |
 | "the part … did not build" | Open the part's file and repair it there |
 | "has only surfaces — a view draws solids" | `thicken()` the surfaces in the part |
 | "has no configuration …" | Name a row of the part's `configurations()`, or drop `.configuration()` |

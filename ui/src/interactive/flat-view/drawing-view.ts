@@ -46,6 +46,13 @@ export type DrawingViewOptions = {
    * as it comes.
    */
   framed?: boolean;
+  /**
+   * How far the wheel and a pinch zoom: in to `finest` units of the drawing
+   * to a pixel and no further, and out until the drawing is `smallest` of
+   * the host (0.1: a tenth) along the side that fills it first. Without it,
+   * there is no end either way.
+   */
+  limits?: { finest: number; smallest: number };
 };
 
 /**
@@ -79,6 +86,7 @@ export class DrawingView {
   private readonly onHover?: (region: DrawingRegion | null) => void;
   private readonly onClick?: (region: DrawingRegion | null, event: PointerEvent) => void;
   private readonly framed: boolean;
+  private readonly limits: { finest: number; smallest: number } | null;
   /** The frame the box is written on, while one is asked for ({@link DrawingViewOptions.framed}). */
   private frame: number | null = null;
 
@@ -106,6 +114,7 @@ export class DrawingView {
     this.onHover = options.onHover;
     this.onClick = options.onClick;
     this.framed = options.framed === true;
+    this.limits = options.limits ?? null;
     host.classList.add('cursor-grab');
     host.insertAdjacentHTML('afterbegin', `
       <svg data-ref="svg" class="absolute inset-0 w-full h-full text-base-content" xmlns="http://www.w3.org/2000/svg">
@@ -290,6 +299,23 @@ export class DrawingView {
       : box.width / 600;
   }
 
+  /**
+   * The factor a zoom from `scale` (units per pixel) may take of the
+   * `factor` asked for, within {@link DrawingViewOptions.limits}: the one
+   * asked for without them, or in an area with no size.
+   */
+  private zoomWithin(factor: number, scale: number, rect: { width: number; height: number }): number {
+    if (!this.limits || !this.content || !(rect.width > 0) || !(rect.height > 0) || !(scale > 0)) {
+      return factor;
+    }
+    const { size } = this.content;
+    // The scale the drawing fills the area at, along the side that fills first.
+    const filling = Math.max(size.width / rect.width, size.height / rect.height);
+    const finest = this.limits.finest;
+    const coarsest = Math.max(filling / this.limits.smallest, finest);
+    return Math.min(Math.max(scale * factor, finest), coarsest) / scale;
+  }
+
   private bind(): void {
     this.svg.addEventListener('pointermove', (event) => {
       const finger = this.fingers.get(event.pointerId);
@@ -401,8 +427,8 @@ export class DrawingView {
       }
       event.preventDefault();
       const rect = this.host.getBoundingClientRect();
-      const factor = Math.exp(event.deltaY * 0.0015);
       const scale = DrawingView.unitsPerPixel(this.box, rect);
+      const factor = this.zoomWithin(Math.exp(event.deltaY * 0.0015), scale, rect);
       // The point under the pointer stays put. The box is centred in the area along its looser side.
       const offsetX = (rect.width * scale - this.box.width) / 2;
       const offsetY = (rect.height * scale - this.box.height) / 2;
@@ -449,8 +475,8 @@ export class DrawingView {
     const spread = Math.hypot(q.x - p.x, q.y - p.y);
     // Two fingers that landed on one point have no spread to compare with:
     // they pan, and zoom nothing.
-    const factor = pinch.spread >= 1 ? pinch.spread / Math.max(spread, 1) : 1;
     const scale = DrawingView.unitsPerPixel(pinch.box, rect);
+    const factor = this.zoomWithin(pinch.spread >= 1 ? pinch.spread / Math.max(spread, 1) : 1, scale, rect);
     // As the wheel has it: the box is centred in the area along its looser side.
     const offsetX = (rect.width * scale - pinch.box.width) / 2;
     const offsetY = (rect.height * scale - pinch.box.height) / 2;

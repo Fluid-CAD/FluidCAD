@@ -43,6 +43,16 @@ export class SceneMeshes {
   ) {}
 
   /**
+   * Whether the page draws the meshes of a scene: not a drawing's, whose
+   * page is the sheet — the parts its views draw are rows of its render
+   * and no model on screen. Such a scene is handled as it comes: nothing
+   * of it is kept in the cache, resolved from it or fetched.
+   */
+  static drawn(msg: { sceneKind?: unknown }): boolean {
+    return msg.sceneKind !== 'drawing';
+  }
+
+  /**
    * Put a scene's meshes in place before it is drawn ({@link prepare}):
    * `'handle'` at once when the cache resolves every reference; after a
    * fetch of the rest otherwise — `'skip'` when even the server no longer

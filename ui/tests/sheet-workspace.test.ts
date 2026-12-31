@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SheetWorkspace } from '../src/interactive/sheet-view/sheet-workspace';
+import type { WorkspaceContext } from '../src/workspace/workspace';
+
+// The sheet workspace's room: the pane starts right of the docked panel
+// column and ends above the caption, so the paper is never under either,
+// and its fit keeps clear of the error banner.
+
+type Rect = { left: number; top: number; width: number; height: number };
+const place = (el: HTMLElement, rect: () => Rect) => {
+  el.getBoundingClientRect = () => {
+    const { left, top, width, height } = rect();
+    return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) };
+  };
+};
+
+function mount() {
+  const page = document.createElement('div');
+  const root = document.createElement('div');
+  const header = document.createElement('div');
+  const body = document.createElement('div');
+  root.append(header, body);
+  const panel = document.createElement('div');
+  panel.dataset.railPanel = '';
+  const banner = document.createElement('div');
+  banner.id = 'fluidcad-error-banner';
+  page.append(root, panel, banner);
+  document.body.appendChild(page);
+  const handlers = new Map<string, () => void>();
+  const context = {
+    root, header, body,
+    command: (id: string) => ({ onRun: (run: () => void) => handlers.set(id, run), setPressed: () => undefined, setHidden: () => undefined }),
+  } as unknown as WorkspaceContext;
+  const workspace = new SheetWorkspace(context, { onExport: vi.fn() });
+  const ground = body.querySelector<HTMLElement>('[data-ref="sheet-ground"]')!;
+  const host = body.querySelector<HTMLElement>('[data-ref="sheet-pane"]')!;
+  const caption = body.querySelector<HTMLElement>('[data-ref="sheet-caption"]')!;
+  // The ground at (48, 104), 1392 × 796; the pane what its margins leave of it.
+  const area = { width: 1392, height: 796 };
+  place(ground, () => ({ left: 48, top: 104, ...area }));
+  place(host, () => {
+    const left = parseFloat(host.style.marginLeft) || 0;
+    const bottom = parseFloat(host.style.marginBottom) || 0;
+    return { left: 48 + left, top: 104, width: area.width - left, height: area.height - bottom };
+  });
+  const column = { left: 60, width: 220 };
+  place(panel, () => ({ left: column.left, top: 116, width: column.width, height: 300 }));
+  const error = { height: 0 };
+  place(banner, () => ({ left: 444, top: 112, width: 600, height: error.height }));
+  const svg = host.querySelector<SVGSVGElement>('svg[data-ref="svg"]')!;
+  const sheet = {
+    key: 'a#0',
+    sheet: { name: 'Sheet 1', size: { width: 420, height: 297 }, views: [] },
+    page: { svg: '<svg viewBox="0 0 420 297"><g stroke-width="0.5"><path d="M 0 0 L 1 1"/></g></svg>' },
+  } as unknown as Parameters<SheetWorkspace['show']>[0];
+  /** The paper's edges in pixels from the pane's own corner. */
+  const paper = () => {
+    const [x, y, w, h] = svg.getAttribute('viewBox')!.split(' ').map(Number);
+    const rect = host.getBoundingClientRect();
+    const scale = Math.max(w / rect.width, h / rect.height);
+    const offsetX = (rect.width * scale - w) / 2;
+    const offsetY = (rect.height * scale - h) / 2;
+    return { left: (offsetX - x) / scale, top: (offsetY - y) / scale, right: (offsetX - x + 420) / scale, bottom: (offsetY - y + 297) / scale };
+  };
+  return { workspace, ground, host, caption, panel, column, area, error, sheet, paper, handlers };
+}
+
+afterEach(() => {
+  document.body.innerHTML = '';
+});
+
+describe('SheetWorkspace', () => {
+  it('the pane starts right of the docked column and ends above the caption, and the fit is into what is left', () => {
+    const { workspace, host, caption, sheet, paper } = mount();
+    workspace.show(sheet, 'Sheet 1 — A3 · ISO');
+    // The column ends at 280 on the page, 232 into the ground; a little air after it.
+    expect(host.style.marginLeft).toBe('240px');
+    expect(host.style.marginBottom).toBe('32px');
+    expect(caption.textContent).toBe('Sheet 1 — A3 · ISO');
+    // The caption is no child of the pane, which clips: it lies in the strip under it.
+    expect(host.contains(caption)).toBe(false);
+    const rect = host.getBoundingClientRect();
+    const fitted = paper();
+    expect(fitted.left).toBeGreaterThanOrEqual(28 - 1e-6);
+    expect(fitted.right).toBeLessThanOrEqual(rect.width - 28 + 1e-6);
+    expect(fitted.top).toBeGreaterThanOrEqual(28 - 1e-6);
+    expect(fitted.bottom).toBeLessThanOrEqual(rect.height - 28 + 1e-6);
+  });
+
+  it('follows the column: resized, hidden, and not docked on a narrow page', () => {
+    const { workspace, host, column, area, sheet } = mount();
+    workspace.show(sheet, 'Sheet 1');
+    column.width = 300;
+    workspace.panelChanged();
+    expect(host.style.marginLeft).toBe('320px');
+    // Hidden: the pane is the whole ground.
+    column.width = 0;
+    workspace.panelChanged();
+    expect(host.style.marginLeft).toBe('');
+    // A phone: the column would take half the ground, so it lies over the pane as it does over the model.
+    column.width = 220;
+    area.width = 400;
+    workspace.onResized();
+    expect(host.style.marginLeft).toBe('');
+    area.width = 1392;
+    workspace.onResized();
+    expect(host.style.marginLeft).toBe('240px');
+  });
+
+  it('no caption, no strip', () => {
+    const { workspace, host } = mount();
+    workspace.show(null, '', 'This drawing has no render to show yet.');
+    expect(host.style.marginBottom).toBe('');
+  });
+
+  it('a fit keeps the paper under the error banner, unless the banner is too tall to fit under', () => {
+    const { workspace, error, sheet, paper } = mount();
+    workspace.show(sheet, 'Sheet 1');
+    const clear = paper().top;
+    // A banner of one line: from 112 to 164 on the page, 60 into the pane.
+    error.height = 52;
+    workspace.onResized();
+    expect(paper().top).toBeGreaterThan(60 + 28);
+    // Gone again.
+    error.height = 0;
+    workspace.onResized();
+    expect(paper().top).toBeCloseTo(clear, 6);
+    // A compile error with its excerpt, over half the pane: the sheet stays as it was.
+    error.height = 420;
+    workspace.onResized();
+    expect(paper().top).toBeCloseTo(clear, 6);
+  });
+
+  it('Fit and Export are its buttons', () => {
+    const { workspace, handlers, sheet, paper } = mount();
+    workspace.show(sheet, 'Sheet 1');
+    expect([...handlers.keys()].sort()).toEqual(['export', 'fit']);
+    const fitted = paper();
+    handlers.get('fit')!();
+    expect(paper()).toEqual(fitted);
+  });
+});

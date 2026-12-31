@@ -903,6 +903,15 @@ html.fluidcad-editor-animating {
   stroke-width: 1.5px;
 }
 
+/* On screen a line of the page is never thinner than a pixel: every stroke
+   is drawn its true width (`--sheet-w`, which SheetPage.inner says beside
+   each `stroke-width`) and the millimetres that bring the page's narrowest
+   to a pixel (`--sheet-thin`, which SheetPane sets with every pan and zoom:
+   0 once zoomed in that far). The page as an export writes it is untouched. */
+.sheet-pane [data-ref="sheet-page"] [style*="--sheet-w"] {
+  stroke-width: calc((var(--sheet-w) + var(--sheet-thin, 0)) * 1px);
+}
+
 .sheet-pane g[data-view][data-hover] > g,
 .sheet-pane g[data-view][data-selected] > g {
   stroke: #2563eb;

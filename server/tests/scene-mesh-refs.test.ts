@@ -112,6 +112,27 @@ async function lookup(body: unknown): Promise<{ status: number; body: any }> {
   return { status: res.status, body: await res.json() };
 }
 
+describe('a scene that draws no mesh', () => {
+  it('keeps every row and shape, in order, and sends no payload nor key', () => {
+    const unmeshed = { shapeId: 'shape-x', shapeType: 'edge', meshes: null };
+    const msg = scene([shape('A'), unmeshed], [shape('B', { faces: [1, 2] })]);
+    msg.result[1].hiddenShapes = [shape('C')];
+    msg.result.push({ id: 'row-2', type: 'sheet' });
+    const before = JSON.stringify(msg.result);
+
+    const rows = SceneMeshes.withoutMeshes(msg.result as any[]);
+    expect(rows.map(row => row.id)).toEqual(['row-0', 'row-1', 'row-2']);
+    expect(rows[0].sceneShapes).toEqual([{ shapeId: 'shape-A', shapeType: 'solid', role: 'body', meshes: null }, unmeshed]);
+    expect(rows[1].sceneShapes).toEqual([{ shapeId: 'shape-B', shapeType: 'solid', role: 'body', faces: [1, 2], meshes: null }]);
+    expect(rows[1].hiddenShapes).toEqual([{ shapeId: 'shape-C', shapeType: 'solid', role: 'body', meshes: null }]);
+    // A row with no mesh is the row itself; nothing of what was given is changed.
+    expect(rows[2]).toBe(msg.result[2]);
+    expect(JSON.stringify(msg.result)).toBe(before);
+    // Nothing is left to keep, to refer to or to fetch.
+    expect(SceneMeshes.entriesOf({ result: rows })).toEqual([]);
+  });
+});
+
 describe('mesh references on the scene wire', () => {
   beforeEach(() => {
     pages = [];

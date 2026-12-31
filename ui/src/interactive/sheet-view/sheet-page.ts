@@ -13,6 +13,8 @@ export type SheetPageContent = {
   views: SheetViewBox[];
   /** Why the page could not be drawn; the paper is drawn empty then. */
   error: string | null;
+  /** The narrowest stroke of the written page, in millimetres; null for a page with none. */
+  thinnest: number | null;
 };
 
 /**
@@ -44,7 +46,7 @@ export class SheetPage {
       + `<rect data-ref="sheet-paper" class="sheet-paper" x="0" y="0" width="${width}" height="${height}" vector-effect="non-scaling-stroke"/>`
       + `<g data-ref="sheet-page">${written}</g>`
       + `<g data-ref="sheet-views">${frames}</g>`;
-    return { size: { width, height }, markup, views, error };
+    return { size: { width, height }, markup, views, error, thinnest: SheetPage.thinnest(written) };
   }
 
   /**
@@ -88,7 +90,10 @@ export class SheetPage {
    * they would be the page's — a layer of class `outline` takes the
    * stylesheet's `.outline`, and an id may be one the page already has.
    * What is drawn is untouched: the written page styles nothing by class
-   * or id. Empty for markup with no root element.
+   * or id. Each stroke's width is said a second time, as the custom
+   * property `--sheet-w`, for the pane's rule that keeps a line from
+   * going thinner than a pixel on screen (styles.css): the attribute stays
+   * the page's. Empty for markup with no root element.
    */
   static inner(svg: string): string {
     const open = /<svg\b[^>]*>/.exec(svg);
@@ -99,7 +104,23 @@ export class SheetPage {
     return svg.slice(open.index + open[0].length, close)
       .replace(/<title>[^<]*<\/title>/, '')
       .replace(/(<[a-zA-Z][^<>]*?\s)(id|class)=(?=")/g, '$1data-page-$2=')
-      .replace(/(<[a-zA-Z][^<>]*?\s)(id|class)=(?=")/g, '$1data-page-$2=');
+      .replace(/(<[a-zA-Z][^<>]*?\s)(id|class)=(?=")/g, '$1data-page-$2=')
+      .replace(SheetPage.STROKE_WIDTH, '$1stroke-width="$2" style="--sheet-w:$2"');
+  }
+
+  /** A positive `stroke-width` attribute of an element that has no `style` of its own. */
+  private static readonly STROKE_WIDTH = /(<[a-zA-Z](?![^<>]*\sstyle=)[^<>]*?\s)stroke-width="(\d*\.?\d+)"/g;
+
+  /** The narrowest stroke width {@link inner} marked in `markup`; null when it marked none. */
+  static thinnest(markup: string): number | null {
+    let thinnest: number | null = null;
+    for (const match of markup.matchAll(/\sstyle="--sheet-w:(\d*\.?\d+)"/g)) {
+      const width = Number(match[1]);
+      if (width > 0 && (thinnest === null || width < thinnest)) {
+        thinnest = width;
+      }
+    }
+    return thinnest;
   }
 
   private static escape(text: string): string {

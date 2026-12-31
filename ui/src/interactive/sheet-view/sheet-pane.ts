@@ -25,6 +25,12 @@ export type SheetPaneEvents = {
 
 /** Pixels a fit keeps clear round the paper. */
 const PADDING = 28;
+/** The narrowest a line of the page is drawn on screen, in pixels ({@link SheetPane.THIN_VARIABLE}). */
+const THINNEST_PX = 1;
+/** As far in as the wheel goes: millimetres of paper to a pixel. */
+const FINEST_MM_PER_PX = 0.01;
+/** As far out as the wheel goes: the sheet this much of the pane, along the side that fills it first. */
+const SMALLEST_FRACTION = 0.1;
 
 /**
  * The sheet pane: one sheet of a drawing on a neutral ground, to look at
@@ -40,8 +46,22 @@ const PADDING = 28;
  *
  * Pure DOM in the element it is given, which is to be positioned and to
  * clip. Views are neither dragged nor snapped here.
+ *
+ * On screen only, a line is never thinner than a pixel: at a fit a narrow
+ * line of 0.25 mm would be drawn over half a pixel and all but vanish. Every
+ * stroke of the page is drawn wider by the one amount that brings the
+ * narrowest to a pixel ({@link THIN_VARIABLE}, which styles.css adds to each
+ * stroke's true width), so wide stays heavier than narrow; zoomed in to
+ * where the narrowest is a pixel wide by itself the amount is 0 and the
+ * widths are the paper's. The written page, and so an export, is untouched.
  */
 export class SheetPane {
+  /**
+   * Set on the pane: the millimetres of paper each stroke of the page is
+   * drawn wider than its true width, 0 or more.
+   */
+  static readonly THIN_VARIABLE = '--sheet-thin';
+
   private readonly drawing: DrawingView;
   private readonly notice: HTMLElement;
   /** Each sheet's view as it was left, by its key. */
@@ -50,7 +70,7 @@ export class SheetPane {
   private content: SheetPageContent | null = null;
   private hovered: string | null = null;
   private selected: string | null = null;
-  private clearLeft = 0;
+  private clearTop = 0;
 
   constructor(private readonly host: HTMLElement, private readonly events: SheetPaneEvents = {}) {
     host.classList.add('sheet-pane', 'relative', 'overflow-hidden', 'bg-base-300', 'select-none', 'touch-none');
@@ -61,6 +81,7 @@ export class SheetPane {
     this.drawing = new DrawingView(host, {
       padding: this.padding(),
       framed: true,
+      limits: { finest: FINEST_MM_PER_PX, smallest: SMALLEST_FRACTION },
       onHover: region => this.hover(SheetPane.viewOf(region)),
       onClick: region => this.events.onPick?.(SheetPane.viewOf(region)),
     });
@@ -95,7 +116,17 @@ export class SheetPane {
     }
     this.key = sheet.key;
     this.content = SheetPage.content(sheet.sheet, sheet.page);
-    this.drawing.setContent({ size: this.content.size, geometry: this.content.markup, labels: () => '' });
+    const thinnest = this.content.thinnest;
+    this.drawing.setContent({
+      size: this.content.size,
+      geometry: this.content.markup,
+      // No labels: what is told the scale is the stroke's floor, with every pan and zoom.
+      labels: (mmPerPixel) => {
+        const widen = thinnest === null ? 0 : Math.max(0, THINNEST_PX * mmPerPixel - thinnest);
+        this.host.style.setProperty(SheetPane.THIN_VARIABLE, String(Number(widen.toFixed(4))));
+        return '';
+      },
+    });
     this.say(this.content.error ?? '');
     this.mark();
   }
@@ -120,15 +151,15 @@ export class SheetPane {
   }
 
   /**
-   * How much of the pane's left a panel lies over, in pixels: a fit keeps
+   * How much of the pane's top a banner lies over, in pixels: a fit keeps
    * the paper clear of it.
    */
-  setClearLeft(pixels: number): void {
+  setClearTop(pixels: number): void {
     const clear = Math.max(0, Math.round(pixels));
-    if (clear === this.clearLeft) {
+    if (clear === this.clearTop) {
       return;
     }
-    this.clearLeft = clear;
+    this.clearTop = clear;
     this.drawing.setPadding(this.padding());
   }
 
@@ -142,7 +173,7 @@ export class SheetPane {
   }
 
   private padding(): DrawingPadding {
-    return { left: PADDING + this.clearLeft, right: PADDING, top: PADDING, bottom: PADDING };
+    return { left: PADDING, right: PADDING, top: PADDING + this.clearTop, bottom: PADDING };
   }
 
   private static viewOf(region: DrawingRegion | null): string | null {

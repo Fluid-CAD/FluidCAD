@@ -88,6 +88,12 @@ export interface TopBarAction {
   label?: string;
   /** How the bar shows it ({@link TopBarActionLook}). Default: `icon`. */
   look?: TopBarActionLook;
+  /**
+   * The action is not to be had now (Share, while a drawing is on screen):
+   * its button and its row of the collapsed menu are there, disabled, and
+   * {@link title} says why. Default false.
+   */
+  disabled?: boolean;
   onClick(): void;
 }
 
@@ -306,6 +312,7 @@ export class TopBarActions {
     button.className = look === 'accent' ? ACTION_BTN_ACCENT : look === 'labelled' ? ACTION_BTN_LABELLED : ACTION_BTN;
     button.title = action.title;
     button.setAttribute('aria-label', action.title);
+    button.disabled = action.disabled === true;
     const icon = button.firstElementChild as HTMLElement;
     icon.innerHTML = action.icon;
     // The accent look is the word alone; the icon stays for the menu row.
@@ -462,10 +469,16 @@ export class TopBarActions {
     menu.className = PANEL;
 
     for (const { action } of this.hostActions) {
-      menu.appendChild(this.buildRow(action.icon, action.label ?? action.title, () => {
+      const row = this.buildRow(action.icon, action.label ?? action.title, () => {
         this.closePanel();
         action.onClick();
-      }));
+      });
+      if (action.disabled === true) {
+        row.disabled = true;
+        row.title = action.title;
+        row.classList.add('opacity-40', 'cursor-not-allowed');
+      }
+      menu.appendChild(row);
     }
 
     if (this.handlers.onImport) {

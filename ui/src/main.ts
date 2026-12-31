@@ -1495,13 +1495,22 @@ const publishAction: TopBarAction = {
   look: 'accent',
   onClick: () => publishDialog.show(),
 };
+// A drawing has no viewer link: the public viewer shows a model, and a
+// drawing's page is a sheet. The button stays in its seat, disabled, and
+// says so.
+const shareUnavailableAction: TopBarAction = {
+  ...shareAction,
+  title: 'A drawing has no viewer link — share the part it draws',
+  disabled: true,
+};
 const shareButton = topBar.addAction(shareAction);
-let publishShown = false;
+let shareSeat: TopBarAction = shareAction;
 function syncPublish(): void {
   const publish = packagesState.isPackageProject && hasHubAccount();
-  if (publish !== publishShown) {
-    publishShown = publish;
-    topBar.setAction(shareButton, publish ? publishAction : shareAction);
+  const seat = publish ? publishAction : sceneDocument.current?.kind === 'drawing' ? shareUnavailableAction : shareAction;
+  if (seat !== shareSeat) {
+    shareSeat = seat;
+    topBar.setAction(shareButton, seat);
   }
 }
 packagesState.subscribe(syncPublish);
@@ -5075,6 +5084,7 @@ function applySceneRendered(msg: any): void {
     const units = msg as { unit?: LengthUnit; declaredUnit?: LengthUnit | null; projectUnit?: LengthUnit };
     const declaredUnit = units.declaredUnit === undefined ? sceneUnit.current : units.declaredUnit;
     sceneDocument.set(msg.absPath, sceneKind, declaredUnit, units.projectUnit ?? 'mm');
+    syncPublish();
     if (sceneKind !== 'drawing') {
       // The sheet gives the model its place back before the model is drawn.
       drawingMode.leave();
@@ -5295,7 +5305,8 @@ function connectWebSocket() {
   const cacheOn = MeshCache.enabled();
   // Handled in arrival order: a scene waiting for meshes holds what follows it.
   const inbox = new ServerInbox<any>({
-    prepare: (msg) => (msg.type === 'scene-rendered' && cacheOn ? sceneMeshes.ready(msg) : 'handle'),
+    // A drawing's scene draws no mesh: none is kept, resolved or fetched for it.
+    prepare: (msg) => (msg.type === 'scene-rendered' && cacheOn && SceneMeshes.drawn(msg) ? sceneMeshes.ready(msg) : 'handle'),
     handle: (msg) => handleMessage(msg),
     skip: (msg) => {
       SceneTimings.skipped(msg);
@@ -5411,7 +5422,7 @@ function connectWebSocket() {
         }
         // The meshes this scene names stay; past its capacity the cache lets
         // the least recently used others go.
-        meshCache.setOnScreen(SceneMeshes.keysOf(msg));
+        meshCache.setOnScreen(SceneMeshes.drawn(msg) ? SceneMeshes.keysOf(msg) : []);
         meshCache.trim();
         SceneTimings.applied(msg, performance.now() - start, meshCache.stats());
         // A drawing's 3D scene is empty: the project keeps the picture of its last model.

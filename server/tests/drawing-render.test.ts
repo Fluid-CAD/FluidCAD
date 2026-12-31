@@ -100,6 +100,11 @@ describe('a drawing file rendered by the server', () => {
       expect(listed.parentId ?? null).toBe(row.parentId);
     }
     expect(data.result.some((row: any) => row.type === 'part' && row.name === 'Bracket')).toBe(true);
+    // The part's rows carry their shapes and no mesh: a drawing's page shows the sheet, never the model.
+    const shapes = data.result.flatMap((row: any) => [...(row.sceneShapes ?? []), ...(row.hiddenShapes ?? []), ...(row.referencedShapes ?? [])]);
+    expect(shapes.length).toBeGreaterThan(0);
+    expect(shapes.every((shape: any) => shape.meshes === null && shape.meshKey === undefined && shape.vertices === undefined && shape.faceVertices === undefined)).toBe(true);
+    expect(shapes.every((shape: any) => typeof shape.shapeId === 'string')).toBe(true);
     // A view's row is the view on the sheet.
     const views = drawing.rows.filter(row => row.kind !== 'sheet');
     expect(views.map(row => drawing.drawing.sheets[0].views[row.view!].id)).toEqual(views.map(row => row.id));

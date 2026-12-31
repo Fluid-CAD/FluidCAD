@@ -120,6 +120,14 @@ describe('resolving a scene\'s meshes', () => {
     expect(SceneMeshes.keysOf(second)).toEqual(new Set(['A', 'B']));
   });
 
+  it('a drawing\'s scene draws no mesh: only a part\'s or an assembly\'s is prepared', () => {
+    expect(SceneMeshes.drawn({ sceneKind: 'drawing' })).toBe(false);
+    expect(SceneMeshes.drawn({ sceneKind: 'part' })).toBe(true);
+    expect(SceneMeshes.drawn({ sceneKind: 'assembly' })).toBe(true);
+    // A server that says no kind sent a part.
+    expect(SceneMeshes.drawn({})).toBe(true);
+  });
+
   it('resolves a reference to a payload sent earlier in the same message, in any list', () => {
     const meshes = new SceneMeshes(new MeshCache(), async () => null);
     const msg = scene([ref('C', 'shape-C2')], [whole('C')]);

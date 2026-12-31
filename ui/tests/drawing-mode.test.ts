@@ -298,15 +298,62 @@ describe('SheetPane', () => {
     expect(svg.getAttribute('viewBox')).toBe(fitted);
   });
 
-  it('a fit keeps the paper clear of what lies over the pane\'s left', () => {
+  it('a fit keeps the paper clear of a banner over the pane\'s top', () => {
     const { sheetPane, svg, sheetOf } = pane();
     sheetPane.show(sheetOf('a#0'));
-    const [x0, , w0] = svg.getAttribute('viewBox')!.split(' ').map(Number);
-    sheetPane.setClearLeft(244);
-    const [x1, , w1] = svg.getAttribute('viewBox')!.split(' ').map(Number);
-    // The paper's left edge (x = 0) is further in, in pixels, than the cover.
-    expect((0 - x1) / (w1 / 800)).toBeGreaterThan(244);
-    expect((0 - x0) / (w0 / 800)).toBeLessThan(244);
+    const top = () => {
+      const [, y, w] = svg.getAttribute('viewBox')!.split(' ').map(Number);
+      // The paper's top edge (y = 0), in pixels down the pane.
+      return (0 - y) / (w / 800);
+    };
+    expect(top()).toBeLessThan(90);
+    sheetPane.setClearTop(90);
+    expect(top()).toBeGreaterThan(90);
+    sheetPane.setClearTop(0);
+    expect(top()).toBeLessThan(90);
+  });
+
+  it('on screen a line is never thinner than a pixel, and its true width once zoomed in', () => {
+    const { sheetPane, hostEl, svg, sheetOf, flush } = pane();
+    const made = sheetOf('a#0');
+    const page = { svg: '<svg viewBox="0 0 420 297"><g data-view="v1"><g stroke="#000" stroke-width="0.25"><path d="M 0 0 L 1 1"/></g><g stroke="#000" stroke-width="0.5"><path d="M 0 0 L 2 2"/></g></g></svg>' };
+    sheetPane.show({ ...made, page });
+    const thin = () => Number(hostEl.style.getPropertyValue(SheetPane.THIN_VARIABLE));
+    const [, , width] = svg.getAttribute('viewBox')!.split(' ').map(Number);
+    const mmPerPixel = width / 800;
+    // Fitted, 0.25 mm is under a pixel: every stroke is drawn wider by what brings it to one.
+    expect(mmPerPixel).toBeGreaterThan(0.25);
+    expect(thin()).toBeCloseTo(mmPerPixel - 0.25, 3);
+    // The widths are said beside the attributes, which stay the page's.
+    expect(svg.querySelector('g[stroke-width="0.25"]')!.getAttribute('style')).toBe('--sheet-w:0.25');
+    expect(svg.querySelector('g[stroke-width="0.5"]')!.getAttribute('style')).toBe('--sheet-w:0.5');
+    // Zoomed in past a pixel to the narrowest line: the paper's own widths.
+    for (let i = 0; i < 4; i++) {
+      svg.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -400, clientX: 400, clientY: 300 }));
+    }
+    flush();
+    expect(thin()).toBe(0);
+    // A page with no stroke widens nothing.
+    sheetPane.show(sheetOf('a#1'));
+    expect(thin()).toBe(0);
+  });
+
+  it('the wheel stops at a hundredth of a millimetre to the pixel, and at the sheet a tenth of the pane', () => {
+    const { sheetPane, svg, sheetOf, flush } = pane();
+    sheetPane.show(sheetOf('a#0'));
+    const mmPerPixel = () => Number(svg.getAttribute('viewBox')!.split(' ')[2]) / 800;
+    const wheel = (deltaY: number) => svg.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY, clientX: 400, clientY: 300 }));
+    for (let i = 0; i < 40; i++) {
+      wheel(-600);
+    }
+    flush();
+    expect(mmPerPixel()).toBeCloseTo(0.01, 9);
+    for (let i = 0; i < 40; i++) {
+      wheel(600);
+    }
+    flush();
+    // 420 mm across 80 of the pane's 800 pixels.
+    expect(mmPerPixel()).toBeCloseTo(420 / 80, 9);
   });
 
   it('says what it cannot draw', () => {

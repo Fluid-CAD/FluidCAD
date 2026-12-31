@@ -173,6 +173,41 @@ describe('DrawingView', () => {
     expectBox(box(), before);
   });
 
+  it('without limits the wheel zooms as far as it is turned; with them it stops at each end, the point under it still put', () => {
+    const free = mount();
+    free.view.setContent(free.content());
+    for (let i = 0; i < 30; i++) {
+      free.wheel(-1000, 160, 120);
+    }
+    expect(free.box().width / 600).toBeLessThan(1e-12);
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    host.getBoundingClientRect = () => ({ left: 10, top: 20, right: 610, bottom: 420, width: 600, height: 400, x: 10, y: 20, toJSON: () => ({}) });
+    const view = new DrawingView(host, { padding: PADDING, limits: { finest: 0.01, smallest: 0.1 } });
+    const svg = host.querySelector<SVGSVGElement>('[data-ref="svg"]')!;
+    view.setContent(free.content());
+    const box = () => {
+      const [x, y, width, height] = svg.getAttribute('viewBox')!.split(' ').map(Number);
+      return { x, y, width, height };
+    };
+    const wheel = (deltaY: number) => svg.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY, clientX: 160, clientY: 120 }));
+    const before = box();
+    const at = { x: before.x + 150 * (before.width / 600), y: before.y + 100 * (before.width / 600) };
+    for (let i = 0; i < 30; i++) {
+      wheel(-1000);
+    }
+    // In: a hundredth of a unit to the pixel.
+    expect(box().width / 600).toBeCloseTo(0.01, 12);
+    expect(box().x + 150 * 0.01).toBeCloseTo(at.x, 9);
+    expect(box().y + 100 * 0.01).toBeCloseTo(at.y, 9);
+    for (let i = 0; i < 30; i++) {
+      wheel(1000);
+    }
+    // Out: the 100 × 50 drawing a tenth of the 600 × 400 host, along its width, which fills first.
+    expect(box().width / 600).toBeCloseTo((100 / 600) / 0.1, 12);
+  });
+
   it('nothing pans or zooms before there is a content', () => {
     const { svg, pointer, wheel } = mount();
     pointer('pointerdown', 300, 200);

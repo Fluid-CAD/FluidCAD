@@ -132,6 +132,7 @@ import type { PackageResolveError, ResolvedPackage } from '../packages/resolver.
 import { AssemblySummary, DrawingSummary, sceneShapeKindOf, sheetMetalOf } from './scene-summary.ts';
 import type { SceneSummary, SceneSummaryObject, SceneSummaryShape, ShapeList, ShapeListEntry } from './scene-summary.ts';
 import { ShapeLabels } from '../../../lib/dist/rendering/shape-labels.js';
+import { SceneMeshes } from '../scene-meshes/scene-meshes.ts';
 import { ShapeExportSelection, type ShapeExportRefusal, type ShapeSelection } from './shape-export-selection.ts';
 
 /** How many synthesis answers one rendered scene keeps (see `synthesizeApplyFeatureCached`). */
@@ -1021,7 +1022,9 @@ export class FluidCadServer {
           unit,
           declaredUnit,
           projectUnit: this.projectUnitOf(),
-          result,
+          // A drawing's page shows the sheet, never the parts its views
+          // draw: their rows go out, their meshes do not.
+          result: sceneKind === 'drawing' ? SceneMeshes.withoutMeshes(result) : result,
           rollbackStop: stop,
           ...(scopePartId ? { rollbackScopePartId: scopePartId } : {}),
           breakpointHit,

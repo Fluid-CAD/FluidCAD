@@ -56,6 +56,20 @@ describe('SheetPage', () => {
     expect(SheetPage.inner('not a page')).toBe('');
   });
 
+  it('each stroke says its width a second time for the screen, and the page its narrowest', () => {
+    const inner = SheetPage.inner(PAGE.replace('<path data-entity="0"', '<path data-entity="9" stroke-width="0.25" d="M 0 0"/><path data-entity="0"'));
+    expect(inner).toContain('<path data-sheet-entity="0" stroke-width="0.5" style="--sheet-w:0.5" d="M 20 287 L 410 287"/>');
+    expect(inner).toContain('stroke="#000000" stroke-width="0.5" style="--sheet-w:0.5">');
+    expect(inner).toContain('stroke-width="0.25" style="--sheet-w:0.25"');
+    // Without what is said for the screen, it is the page as written.
+    expect(inner.replace(/ style="--sheet-w:[\d.]+"/g, '')).not.toContain('style=');
+    expect(SheetPage.thinnest(inner)).toBe(0.25);
+    expect(SheetPage.content(sheet(), { svg: PAGE }).thinnest).toBe(0.5);
+    expect(SheetPage.content(sheet(), { error: 'no' }).thinnest).toBeNull();
+    // An element with a style of its own keeps it.
+    expect(SheetPage.inner('<svg><g style="opacity:1" stroke-width="0.5"/></svg>')).toBe('<g style="opacity:1" stroke-width="0.5"/>');
+  });
+
   it('the content is the paper, the page and a frame a view that takes the pointer', () => {
     const content = SheetPage.content(sheet(), { svg: PAGE });
     expect(content.size).toEqual({ width: 420, height: 297 });

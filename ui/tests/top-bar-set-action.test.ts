@@ -101,4 +101,24 @@ describe('TopBarActions.setAction', () => {
     const h = mount();
     expect(() => h.bar.setAction(document.createElement('button'), h.publish)).toThrow(/addAction/);
   });
+
+  it('an action that is not to be had is disabled on the bar and in the menu, and says why', () => {
+    const h = mount(true);
+    const unavailable = { ...h.share, title: 'A drawing has no viewer link', disabled: true };
+    h.bar.setAction(h.button, unavailable);
+    expect(h.button.disabled).toBe(true);
+    expect(h.button.title).toBe('A drawing has no viewer link');
+    h.button.click();
+    expect(h.onShare).not.toHaveBeenCalled();
+    h.container.querySelector<HTMLButtonElement>('button[title="Actions"]')!.click();
+    const row = h.container.querySelector<HTMLButtonElement>('[data-panel="menu"] button')!;
+    expect(row.textContent).toContain('Share');
+    expect(row.disabled).toBe(true);
+    expect(row.title).toBe('A drawing has no viewer link');
+    // Back to the action itself: the button works again.
+    h.bar.setAction(h.button, h.share);
+    expect(h.button.disabled).toBe(false);
+    h.button.click();
+    expect(h.onShare).toHaveBeenCalledTimes(1);
+  });
 });

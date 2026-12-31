@@ -137,6 +137,35 @@ export class SceneMeshes {
     return { msg: refs > 0 ? { ...msg, result } : msg as Record<string, unknown>, refs };
   }
 
+  /**
+   * Rows without their meshes, for a scene that draws none (a drawing: the
+   * parts its views draw are rows of its render, which its page lists and
+   * never shows). Every row and every shape is there, in order, with its
+   * id; a keyed shape comes as one the mesher could not mesh —
+   * `meshes: null`, no `meshKey`, no `vertices`, no `faceVertices` — so no
+   * page keeps or fetches a payload for it. `rows` is not modified.
+   */
+  static withoutMeshes<Row>(rows: readonly Row[]): Row[] {
+    return rows.map((row) => {
+      let copy: WireRow | null = null;
+      for (const list of SceneMeshes.SHAPE_LISTS) {
+        const shapes = (row as WireRow | null)?.[list];
+        if (!Array.isArray(shapes) || !shapes.some(shape => SceneMeshes.isKeyed(shape))) {
+          continue;
+        }
+        copy ??= { ...(row as WireRow) };
+        copy[list] = shapes.map((shape: WireShape) => {
+          if (!SceneMeshes.isKeyed(shape)) {
+            return shape;
+          }
+          const { meshes: _meshes, vertices: _vertices, faceVertices: _faceVertices, meshKey: _meshKey, ...rest } = shape;
+          return { ...rest, meshes: null };
+        });
+      }
+      return (copy as Row | null) ?? row;
+    });
+  }
+
   /** A shape as a reference to its payload: every field but the payload's, plus `meshRef`. */
   private static reference(shape: WireShape): Record<string, unknown> {
     const { meshes: _meshes, vertices: _vertices, faceVertices: _faceVertices, meshKey, ...rest } = shape;

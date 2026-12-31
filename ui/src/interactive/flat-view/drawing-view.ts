@@ -7,8 +7,16 @@ export type DrawingBox = { x: number; y: number; width: number; height: number }
 /** Pixels kept clear round the drawing when it is fitted. */
 export type DrawingPadding = { left: number; right: number; top: number; bottom: number };
 
-/** A part of the drawing a hover finds: an element tagged `data-region="<kind>"` and `data-id="<id>"`. */
-export type DrawingRegion = { kind: string; id: number };
+/**
+ * A part of the drawing a hover or a click finds: an element tagged
+ * `data-region="<kind>"` and `data-id="<id>"`. `key` is the id as it is
+ * written; `id` the same as a number, NaN for an id that is no integer (a
+ * sheet's views go by the ids of their rows).
+ */
+export type DrawingRegion = { kind: string; id: number; key: string };
+
+/** A view as it stands: its box, and whether the user moved it (false: it follows the host's size, fitted). */
+export type DrawingViewState = { box: DrawingBox; moved: boolean };
 
 /** What a view shows. */
 export type DrawingContent = {
@@ -24,6 +32,20 @@ export type DrawingViewOptions = {
   padding?: DrawingPadding;
   /** The region under the pointer; null when it is on none or leaves the drawing. Not told while dragging. */
   onHover?: (region: DrawingRegion | null) => void;
+  /**
+   * A press let go where it landed, within {@link DrawingView.CLICK_SLOP}
+   * pixels: the region it landed on, null for none. With it, a press pans
+   * only once it has moved past the slop, so a click moves nothing; without
+   * it, every press pans from its first move. A finger of a pinch is never
+   * a click.
+   */
+  onClick?: (region: DrawingRegion | null, event: PointerEvent) => void;
+  /**
+   * Pan and zoom are drawn once a frame: the moves of a frame are added up
+   * and the view box written with the last. Without it, each move is drawn
+   * as it comes.
+   */
+  framed?: boolean;
 };
 
 /**
@@ -47,18 +69,29 @@ export type DrawingViewOptions = {
 export class DrawingView {
   /** The padding a view fits with when given none. */
   static readonly PADDING: DrawingPadding = { left: 24, right: 24, top: 24, bottom: 24 };
+  /** How far a press may move, in pixels, and still be a click ({@link DrawingViewOptions.onClick}). */
+  static readonly CLICK_SLOP = 4;
 
   readonly svg: SVGSVGElement;
   private readonly geometryLayer: SVGGElement;
   private readonly labelLayer: SVGGElement;
-  private readonly padding: DrawingPadding;
+  private padding: DrawingPadding;
   private readonly onHover?: (region: DrawingRegion | null) => void;
+  private readonly onClick?: (region: DrawingRegion | null, event: PointerEvent) => void;
+  private readonly framed: boolean;
+  /** The frame the box is written on, while one is asked for ({@link DrawingViewOptions.framed}). */
+  private frame: number | null = null;
 
   private content: DrawingContent | null = null;
   private box: DrawingBox | null = null;
   /** The view box was moved by hand: a new content keeps it rather than fitting again. */
   private moved = false;
-  private drag: { x: number; y: number; box: DrawingBox; pointer: number } | null = null;
+  /**
+   * The press that pans: where it landed, the box then, and what it landed
+   * on. `panning` once it moved the view: from its first move, or past the
+   * click slop when clicks are told.
+   */
+  private drag: { x: number; y: number; box: DrawingBox; pointer: number; panning: boolean; region: DrawingRegion | null } | null = null;
   /** The fingers on the drawing, by pointer id, where each was last heard from (client px). */
   private fingers = new Map<number, { x: number; y: number }>();
   /**
@@ -71,6 +104,8 @@ export class DrawingView {
   constructor(private readonly host: HTMLElement, options: DrawingViewOptions = {}) {
     this.padding = options.padding ?? DrawingView.PADDING;
     this.onHover = options.onHover;
+    this.onClick = options.onClick;
+    this.framed = options.framed === true;
     host.classList.add('cursor-grab');
     host.insertAdjacentHTML('afterbegin', `
       <svg data-ref="svg" class="absolute inset-0 w-full h-full text-base-content" xmlns="http://www.w3.org/2000/svg">
@@ -134,6 +169,32 @@ export class DrawingView {
     this.moved = false;
   }
 
+  /** The view as it stands, to put back later ({@link setState}); null before any content. */
+  get state(): DrawingViewState | null {
+    return this.box ? { box: { ...this.box }, moved: this.moved } : null;
+  }
+
+  /**
+   * Put a view back as {@link state} gave it, for the content that comes
+   * next: its box when the user had moved it, else fitted to the host as
+   * it is now. Null: nothing was kept, the next content is fitted. Draws
+   * nothing: {@link setContent} does.
+   */
+  setState(state: DrawingViewState | null): void {
+    this.moved = state?.moved === true;
+    this.box = state?.moved ? { ...state.box } : null;
+  }
+
+  /** The room a fit leaves round the drawing from now on; fits again unless the user moved the view. */
+  setPadding(padding: DrawingPadding): void {
+    const { left, right, top, bottom } = this.padding;
+    if (padding.left === left && padding.right === right && padding.top === top && padding.bottom === bottom) {
+      return;
+    }
+    this.padding = padding;
+    this.relayout();
+  }
+
   /** The host has a new size: fit again unless the user moved the view, and size the labels for it. */
   relayout(): void {
     if (!this.content) {
@@ -173,8 +234,12 @@ export class DrawingView {
       return null;
     }
     const kind = tagged.getAttribute('data-region');
-    const id = Number(tagged.getAttribute('data-id'));
-    return kind && Number.isInteger(id) ? { kind, id } : null;
+    const key = tagged.getAttribute('data-id');
+    if (!kind || key === null || key === '') {
+      return null;
+    }
+    const id = Number(key);
+    return { kind, id: Number.isInteger(id) ? id : NaN, key };
   }
 
   // -------------------------------------------------------------------------
@@ -185,10 +250,30 @@ export class DrawingView {
   }
 
   private applyBox(): void {
+    if (this.frame !== null) {
+      // What a frame was to draw is drawn now.
+      cancelAnimationFrame(this.frame);
+      this.frame = null;
+    }
     const box = this.box!;
     this.svg.setAttribute('viewBox', `${box.x} ${box.y} ${box.width} ${box.height}`);
     this.svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
     this.drawLabels();
+  }
+
+  /** The box changed under the pointer: drawn at once, or with the next frame ({@link DrawingViewOptions.framed}). */
+  private moveBox(): void {
+    this.moved = true;
+    if (!this.framed) {
+      this.applyBox();
+      return;
+    }
+    this.frame ??= requestAnimationFrame(() => {
+      this.frame = null;
+      if (this.box) {
+        this.applyBox();
+      }
+    });
   }
 
   private drawLabels(): void {
@@ -220,14 +305,20 @@ export class DrawingView {
         return;
       }
       if (this.drag) {
+        if (!this.drag.panning) {
+          if (Math.hypot(event.clientX - this.drag.x, event.clientY - this.drag.y) <= DrawingView.CLICK_SLOP) {
+            return;
+          }
+          this.drag.panning = true;
+          this.host.classList.add('cursor-grabbing');
+        }
         const scale = DrawingView.unitsPerPixel(this.drag.box, this.host.getBoundingClientRect());
         this.box = {
           ...this.drag.box,
           x: this.drag.box.x - (event.clientX - this.drag.x) * scale,
           y: this.drag.box.y - (event.clientY - this.drag.y) * scale,
         };
-        this.moved = true;
-        this.applyBox();
+        this.moveBox();
         return;
       }
       this.onHover?.(DrawingView.regionOf(event.target));
@@ -263,9 +354,16 @@ export class DrawingView {
           return;
         }
       }
-      this.drag = { x: event.clientX, y: event.clientY, box: { ...this.box }, pointer: event.pointerId };
+      // With clicks told, a press is one until it moves past the slop.
+      const panning = this.onClick === undefined;
+      this.drag = {
+        x: event.clientX, y: event.clientY, box: { ...this.box }, pointer: event.pointerId,
+        panning, region: panning ? null : DrawingView.regionOf(event.target),
+      };
       this.svg.setPointerCapture?.(event.pointerId);
-      this.host.classList.add('cursor-grabbing');
+      if (panning) {
+        this.host.classList.add('cursor-grabbing');
+      }
     });
     const release = (event: PointerEvent) => {
       this.fingers.delete(event.pointerId);
@@ -279,16 +377,20 @@ export class DrawingView {
         const other = event.pointerId === pinch.a ? pinch.b : pinch.a;
         const stays = this.fingers.get(other);
         if (stays && this.box) {
-          this.drag = { x: stays.x, y: stays.y, box: { ...this.box }, pointer: other };
+          this.drag = { x: stays.x, y: stays.y, box: { ...this.box }, pointer: other, panning: true, region: null };
         } else {
           this.host.classList.remove('cursor-grabbing');
         }
         return;
       }
       if (this.drag?.pointer === event.pointerId) {
+        const { panning, region } = this.drag;
         this.svg.releasePointerCapture?.(event.pointerId);
         this.drag = null;
         this.host.classList.remove('cursor-grabbing');
+        if (!panning && event.type === 'pointerup') {
+          this.onClick?.(region, event);
+        }
       }
     };
     this.svg.addEventListener('pointerup', release);
@@ -312,8 +414,7 @@ export class DrawingView {
         width: this.box.width * factor,
         height: this.box.height * factor,
       };
-      this.moved = true;
-      this.applyBox();
+      this.moveBox();
     }, { passive: false });
   }
 
@@ -365,7 +466,6 @@ export class DrawingView {
       width: pinch.box.width * factor,
       height: pinch.box.height * factor,
     };
-    this.moved = true;
-    this.applyBox();
+    this.moveBox();
   }
 }

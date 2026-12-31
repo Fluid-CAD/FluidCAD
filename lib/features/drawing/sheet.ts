@@ -160,6 +160,11 @@ export class SheetObject extends SceneObject {
     return 'sheet';
   }
 
+  /** A sheet is numbered by its place in the drawing: an unnamed second sheet is "Sheet 2" after a named first. */
+  override numbersByPosition(): boolean {
+    return true;
+  }
+
   serialize() {
     return {
       format: this.format,

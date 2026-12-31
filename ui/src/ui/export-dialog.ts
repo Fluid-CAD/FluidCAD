@@ -109,12 +109,12 @@ const OFF_SCREEN_POSES = 'place their parts where the mates settle them, not whe
 /**
  * The download's base name for a document: the file name without its
  * directory and without its model suffix — `.assembly.js`, `.part.js`,
- * `.fluid.js`, else `.js` — so `/work/robot.assembly.js` exports as
+ * `.fluid.js`, `.drawing.js`, else `.js` — so `/work/robot.assembly.js` exports as
  * `robot.step` and `/work/plate.part.js` as `plate.step`.
  */
 export function exportBaseName(absPath: string): string {
   const file = absPath.split(/[\\/]/).pop() ?? '';
-  return file.replace(/\.(?:assembly|part|fluid)\.js$/, '').replace(/\.js$/, '');
+  return file.replace(/\.(?:assembly|part|fluid|drawing)\.js$/, '').replace(/\.js$/, '');
 }
 
 export class ExportDialog {

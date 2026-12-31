@@ -30,7 +30,7 @@ import type {
 export type WorkspaceSlot = 'split' | 'bottom' | 'full';
 
 /** The kinds of scene a workspace can apply to. */
-export type WorkspaceSceneKind = 'part' | 'assembly';
+export type WorkspaceSceneKind = 'part' | 'assembly' | 'drawing';
 
 /**
  * A button of a workspace's title bar, declared so it shows before the workspace's
@@ -140,6 +140,15 @@ export type WorkspaceSpec = {
    * slot, gets none. Omitted, no button.
    */
   rail?: boolean;
+  /**
+   * A `full` workspace only: the docked panel column (the timeline's) stays
+   * on screen, over the workspace's left edge as it lies over the scene's,
+   * instead of under the workspace. For a workspace that shows the scene
+   * itself in the model's place — a drawing's sheet, whose rows the column
+   * lists. Default false: the workspace covers the column, as an `.html`
+   * page does.
+   */
+  keepsPanels?: boolean;
   /** The workspace's picture, as SVG markup: the app's own workspaces only. */
   icon?: string;
   /** The workspace's picture, as an image URL drawn as an `<img>`: a package's. */

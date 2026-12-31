@@ -1,0 +1,139 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { EngineClient } from '../src/engine-client';
+import type { SceneObjectRender } from '../src/types';
+import type { DrawingPayload } from '../src/interactive/sheet-view/drawing-payload';
+import { DrawingRail } from '../src/interactive/sheet-view/drawing-rail';
+
+// A drawing's rail: the Sheets list over the part's timeline component, listing statements to find.
+
+const FILE = '/ws/bracket.drawing.js';
+const loc = (line: number) => ({ filePath: FILE, line, column: 3 });
+const row = (id: string, type: string, name: string, parentId: string | null, line: number, extra: Record<string, unknown> = {}) =>
+  ({ id, type, uniqueType: type, name, parentId, visible: false, isContainer: type === 'sheet', hasError: false, sceneShapes: [], sourceLocation: loc(line), ...extra });
+
+/** A render as the server sends it: the part the views draw first, then the sheets and their views. */
+const RESULT = [
+  { id: 'part', type: 'part', uniqueType: 'part', name: 'Bracket', parentId: null, visible: true, isContainer: true, sceneShapes: [], sourceLocation: { filePath: '/ws/bracket.part.js', line: 7, column: 1 } },
+  { id: 'extrude', type: 'extrude', uniqueType: 'extrude', name: 'Extrude 1', parentId: 'part', visible: true, sceneShapes: [], sourceLocation: { filePath: '/ws/bracket.part.js', line: 9, column: 3 } },
+  row('s1', 'sheet', 'Overview', null, 5, { hasCustomName: true }),
+  row('v1', 'view', 'View 1', 's1', 6),
+  row('v2', 'projected-view', 'Projected view 1', 's1', 7),
+  row('s2', 'sheet', 'Sheet 2', null, 9),
+  row('v3', 'view', 'View 2', 's2', 10, { hasError: true, errorMessage: 'view(): no part' }),
+] as unknown as SceneObjectRender[];
+
+const sheetInfo = (format: string, standard: 'iso' | 'asme') => ({ format, size: { width: 420, height: 297 }, orientation: 'landscape', standard, projection: 'first' });
+const DRAWING = {
+  name: 'Bracket',
+  drawing: { sheets: [{ name: 'Overview', size: { width: 420, height: 297 }, views: [{}, {}] }, { name: 'Sheet 2', size: { width: 431.8, height: 279.4 }, views: [] }] },
+  rows: [
+    { id: 's1', kind: 'sheet', name: 'Overview', parentId: null, sheet: 0, status: 'ok', warnings: [], info: sheetInfo('A3', 'iso') },
+    { id: 'v1', kind: 'view', name: 'View 1', parentId: 's1', sheet: 0, view: 0, status: 'ok', warnings: ['A surface was left out.'] },
+    { id: 'v2', kind: 'projected-view', name: 'Projected view 1', parentId: 's1', sheet: 0, view: 1, status: 'ok', warnings: [] },
+    { id: 's2', kind: 'sheet', name: 'Sheet 2', parentId: null, sheet: 1, status: 'ok', warnings: [], info: sheetInfo('B', 'asme') },
+    { id: 'v3', kind: 'view', name: 'View 2', parentId: 's2', sheet: 1, view: null, status: 'error', message: 'view(): no part', warnings: [] },
+  ],
+  cache: { projections: 2, hits: 0 },
+  warnings: ['There is no font "Liberation Sans" here: the text is set in another.'],
+} as unknown as DrawingPayload;
+
+function mount() {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const editor = { gotoSource: vi.fn(), renameFeature: vi.fn(), renamePart: vi.fn(), addBreakpoint: vi.fn(), removeFeature: vi.fn(), moveTimelineBreakpoint: vi.fn() };
+  const client = { savePreference: vi.fn(), rollback: vi.fn(), editor } as unknown as EngineClient;
+  const onSheet = vi.fn();
+  const onRow = vi.fn();
+  const rail = new DrawingRail(container, client, { onSheet, onRow });
+  rail.timeline.setPanelOpen(true);
+  rail.update(RESULT, DRAWING, 0, FILE);
+  const rows = () => [...container.querySelectorAll<HTMLElement>('[data-index]')];
+  const named = (name: string) => rows().find(el => el.textContent!.trim() === name)!;
+  return { container, client, editor, rail, onSheet, onRow, rows, named };
+}
+
+afterEach(() => {
+  document.body.innerHTML = '';
+});
+
+describe('DrawingRail', () => {
+  it('lists the sheets and their views, and none of the parts the views draw', () => {
+    const { container, rows } = mount();
+    expect(rows().map(el => el.textContent!.trim())).toEqual(['Overview', 'View 1', 'Projected view 1', 'Sheet 2', 'View 2']);
+    expect(container.textContent).not.toContain('Extrude 1');
+    // The Sheets section comes first in the column, then the timeline's own.
+    const titles = [...container.querySelectorAll('[data-rail-panel] span.font-medium')].map(el => el.textContent);
+    expect(titles).toEqual(['Sheets', 'Timeline']);
+    // No row reads as the build's current step, as hidden, or as something to drag.
+    for (const el of rows()) {
+      expect(el.dataset.current).toBe('false');
+      expect(el.hasAttribute('draggable')).toBe(false);
+    }
+    expect(container.querySelector('img.grayscale')).toBeNull();
+    // No breakpoint bar and no overflow menu: there is no build to pause.
+    expect(container.querySelector('[data-ref="history-dots"]')!.classList.contains('hidden')).toBe(true);
+  });
+
+  it('a row that did not build is red, with its sheet, and a notice wears the warning mark', () => {
+    const { named, container } = mount();
+    expect(named('View 2').className).toContain('text-error');
+    expect(named('Sheet 2').className).toContain('text-error');
+    expect(named('View 1').className).not.toContain('text-error');
+    expect(named('View 1').querySelector('[data-warning]')!.getAttribute('data-warning')).toBe('A surface was left out.');
+    // The drawing's own notice, once, under the sheets.
+    const notices = container.querySelectorAll('[data-ref="drawing-warning"]');
+    expect(notices).toHaveLength(1);
+    expect(notices[0].getAttribute('title')).toContain('Liberation Sans');
+  });
+
+  it('a click on a row tells the page and shows its statement, and rolls nothing back', () => {
+    const { named, onRow, editor, client } = mount();
+    named('Projected view 1').click();
+    expect(onRow).toHaveBeenCalledWith('v2');
+    expect(editor.gotoSource).toHaveBeenCalledWith(loc(7), { revealEditor: false });
+    expect((client as unknown as { rollback: ReturnType<typeof vi.fn> }).rollback).not.toHaveBeenCalled();
+    // A double click places no breakpoint.
+    named('View 1').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(editor.addBreakpoint).not.toHaveBeenCalled();
+  });
+
+  it('a row\'s menu offers Rename alone, which writes the name through the editor', () => {
+    const { named, container, editor } = mount();
+    named('View 1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }));
+    expect([...container.querySelectorAll<HTMLElement>('[data-action]')].map(el => el.dataset.action)).toEqual(['rename']);
+    container.querySelector<HTMLElement>('[data-action="rename"]')!.click();
+    const input = container.querySelector<HTMLInputElement>('[data-ref="rename-input"]')!;
+    input.value = 'Front';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(editor.renameFeature).toHaveBeenCalledWith(loc(6), 'Front');
+    expect(editor.removeFeature).not.toHaveBeenCalled();
+  });
+
+  it('the Sheets list states each sheet\'s paper and views, marks the one on screen and tells a click', () => {
+    const { container, rail, onSheet } = mount();
+    const sheets = () => [...container.querySelectorAll<HTMLElement>('[data-sheet]')];
+    expect(sheets().map(el => el.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['Overview A3 · ISO · 2 views', 'Sheet 2 B · ASME · 0 views']);
+    expect(sheets().map(el => el.dataset.current)).toEqual(['true', 'false']);
+    // The sheet with a row that did not build says so.
+    expect(sheets()[1].querySelector('[title*="did not build"]')).not.toBeNull();
+    expect(sheets()[0].querySelector('[title*="did not build"]')).toBeNull();
+    sheets()[1].click();
+    expect(onSheet).toHaveBeenCalledWith(1);
+    rail.sheets.setCurrent(1);
+    expect(sheets().map(el => el.dataset.current)).toEqual(['false', 'true']);
+  });
+
+  it('a picked row is drawn as picked, and a render with no drawing lists the rows by their type', () => {
+    const { rail, rows, named, container } = mount();
+    rail.setSelected('v2');
+    expect(named('Projected view 1').dataset.picked).toBe('true');
+    rail.setSelected(null);
+    expect(rows().some(el => el.dataset.picked === 'true')).toBe(false);
+    rail.update(RESULT, null, 0, FILE);
+    expect(rows().map(el => el.textContent!.trim())).toEqual(['Overview', 'View 1', 'Projected view 1', 'Sheet 2', 'View 2']);
+    expect(container.querySelectorAll('[data-sheet]')).toHaveLength(0);
+    rail.update([], null, 0, FILE);
+    expect(container.textContent).toContain('No sheet yet');
+  });
+});

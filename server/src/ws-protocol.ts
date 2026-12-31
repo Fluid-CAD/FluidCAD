@@ -1,7 +1,6 @@
 import type { LengthUnit } from './project-config.ts';
-import type { ObjectBuildWarning } from './fluidcad-server/render-types.ts';
+import type { ObjectBuildWarning, SentDrawing } from './fluidcad-server/render-types.ts';
 import type { TimelineEntry } from '../../lib/dist/common/timeline.js';
-import type { DrawingRender } from '../../lib/dist/rendering/drawing-scene.js';
 import type { GlobalParamsSnapshot } from './global-params/types.ts';
 
 export type { GlobalParam, GlobalParamsFile, GlobalParamsSnapshot } from './global-params/types.ts';
@@ -329,12 +328,16 @@ export type SerializedAssembly = {
  *   cache answered.
  * - `warnings`: notices about the whole drawing (the font its text is set
  *   in is not on this machine).
+ * - `pages`: each sheet written as the SVG page an export of it with no
+ *   option writes (`{ svg }`, text as outlines), in the sheets' order, or
+ *   why it could not be written (`{ error }`): what the sheet pane draws,
+ *   so the screen is the export. Absent from an engine that writes none.
  *
  * `result` of the same message lists the parts the views draw first (their
  * templates, as an assembly's), then the sheet and view rows; a sheet row
  * is the container of its views (`parentId`).
  */
-export type SerializedDrawing = DrawingRender;
+export type SerializedDrawing = SentDrawing;
 
 export type SceneRenderedMessage = {
   breakpointHit?: boolean;

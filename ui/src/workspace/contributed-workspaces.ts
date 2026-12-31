@@ -233,7 +233,7 @@ export class ContributedWorkspaces {
     if (entry.package === null) {
       buttons.push(RELOAD_BUTTON);
     }
-    const scenes = (entry.scenes ?? []).filter((kind): kind is WorkspaceSceneKind => kind === 'part' || kind === 'assembly');
+    const scenes = (entry.scenes ?? []).filter((kind): kind is 'part' | 'assembly' => kind === 'part' || kind === 'assembly');
     return {
       id: entry.id,
       title: entry.title,

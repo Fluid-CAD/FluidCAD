@@ -1,6 +1,7 @@
 import type { LengthUnit } from './units';
 
-export type SceneDocumentKind = 'part' | 'assembly';
+/** `drawing`: a `*.drawing.js` file — sheets in the model's place, and no model of its own in the scene. */
+export type SceneDocumentKind = 'part' | 'assembly' | 'drawing';
 
 export type SceneDocument = {
   /** Absolute path of the model the scene is rendered from. */

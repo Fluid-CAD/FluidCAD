@@ -1220,6 +1220,33 @@ describe('WorkspaceHost', () => {
     expect(localStorage.getItem('fluidcad.workspace:report:/ws')).toBeNull();
   });
 
+
+  it('a full workspace that keeps the panel column marks the viewer for it, and an `.html` page\'s does not', async () => {
+    mountPage();
+    sceneKind = 'drawing';
+    const { host } = mountHost();
+    host.register(REPORT, recorder().module);
+    host.register({ id: 'paper', title: 'Paper', slot: 'full', scenes: ['drawing'], keepsPanels: true, remember: false }, recorder().module);
+    await settle();
+    expect(host.openForDocument({ workspace: 'paper', subject: 'none' }, '/ws/a.drawing.js')).toBe(true);
+    expect(container.dataset.workspaceFull).toBe('paper');
+    expect('workspaceFullPanels' in container.dataset).toBe(true);
+    // The page of another document takes the place: it covers the column as before.
+    expect(host.openForDocument({ workspace: 'report' }, '/ws/r.html')).toBe(true);
+    expect(container.dataset.workspaceFull).toBe('report');
+    expect('workspaceFullPanels' in container.dataset).toBe(false);
+    host.leaveDocument();
+    expect(container.dataset.workspaceFull).toBeUndefined();
+    expect('workspaceFullPanels' in container.dataset).toBe(false);
+    // Back on the drawing, then a part's scene: the workspace is not a part's.
+    host.openForDocument({ workspace: 'paper', subject: 'none' }, '/ws/a.drawing.js');
+    expect('workspaceFullPanels' in container.dataset).toBe(true);
+    sceneKind = 'part';
+    host.handleSceneRendered({ rows: [], filePath: '/ws/a.part.js', complete: true });
+    expect(container.dataset.workspaceFull).toBeUndefined();
+    expect('workspaceFullPanels' in container.dataset).toBe(false);
+    expect(scene.style.visibility).toBe('');
+  });
   it('a split workspace stays beside a full workspace: the full slot takes only the model\'s place, and each comes and goes leaving the other be', async () => {
     const { host } = mountHost();
     const split = host.register(STEPS, recorder().module);

@@ -1060,6 +1060,17 @@ export abstract class SceneObject implements Comparable<SceneObject>, Serializab
   }
 
   /**
+   * Whether the number in the object's default label is its place among
+   * every row of its display type, the named ones counted too: the second
+   * sheet of a drawing is "Sheet 2" whatever the first is called. False by
+   * default: a row is numbered among the unnamed rows of its type
+   * (`DefaultNames`).
+   */
+  numbersByPosition(): boolean {
+    return false;
+  }
+
+  /**
    * The buckets of `kind` the object can be addressed through, in the
    * editor's preference order — the one question the selection index asks
    * of a feature. By default, the standard buckets whose accessor the

@@ -1,0 +1,321 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DrawingMode } from '../src/interactive/sheet-view/drawing-mode';
+import type { DrawingPayload } from '../src/interactive/sheet-view/drawing-payload';
+import type { DrawingRail } from '../src/interactive/sheet-view/drawing-rail';
+import { SheetPane } from '../src/interactive/sheet-view/sheet-pane';
+import type { SheetWorkspace } from '../src/interactive/sheet-view/sheet-workspace';
+import type { WorkspaceHandle } from '../src/workspace/workspace';
+
+// The page's side of a drawing on screen: the sheet workspace held open, the rail and the pane fed and kept in step.
+
+const A = '/ws/a.drawing.js';
+const B = '/ws/b.drawing.js';
+const line = { layer: 'sharp', curve: { kind: 'line', a: { x: 0, y: 0 }, b: { x: 40, y: 20 } } };
+const view = (id: string) => ({ id, view: {}, drawing: { unit: 'mm', entities: [line] }, at: { x: 100, y: 100 }, scale: { paper: 1, model: 1 } });
+const page = (views: string[]) => ({ svg: `<svg viewBox="0 0 420 297">${views.map(id => `<g class="view" data-view="${id}"><g stroke="#000"><path d="M 0 0 L 1 1"/></g></g>`).join('')}</svg>` });
+
+/** Two sheets: `v1`, `v2` on the first, `v3` on the second, and a view that did not build. `tag` makes the ids a render's own. */
+function drawing(tag = ''): DrawingPayload {
+  const id = (name: string) => `${name}${tag}`;
+  return {
+    name: 'Bracket',
+    drawing: { sheets: [
+      { name: 'Overview', size: { width: 420, height: 297 }, views: [view(id('v1')), view(id('v2'))] },
+      { name: 'Sheet 2', size: { width: 420, height: 297 }, views: [view(id('v3'))] },
+    ] },
+    rows: [
+      { id: id('s1'), kind: 'sheet', name: 'Overview', parentId: null, sheet: 0, status: 'ok', warnings: [], sourceLocation: { filePath: A, line: 5, column: 3 } },
+      { id: id('v1'), kind: 'view', name: 'View 1', parentId: id('s1'), sheet: 0, view: 0, status: 'ok', warnings: [], sourceLocation: { filePath: A, line: 6, column: 3 } },
+      { id: id('v2'), kind: 'projected-view', name: 'Projected view 1', parentId: id('s1'), sheet: 0, view: 1, status: 'ok', warnings: [], sourceLocation: { filePath: A, line: 7, column: 3 } },
+      { id: id('s2'), kind: 'sheet', name: 'Sheet 2', parentId: null, sheet: 1, status: 'ok', warnings: [] },
+      { id: id('v3'), kind: 'view', name: 'View 2', parentId: id('s2'), sheet: 1, view: 0, status: 'ok', warnings: [], sourceLocation: { filePath: A, line: 10, column: 3 } },
+    ],
+    cache: { projections: 3, hits: 0 },
+    warnings: [],
+    pages: [page([id('v1'), id('v2')]), page([id('v3')])],
+  } as unknown as DrawingPayload;
+}
+
+function mount() {
+  const hostEl = document.createElement('div');
+  document.body.appendChild(hostEl);
+  const pane = new SheetPane(hostEl);
+  const shown: { key: string | null; caption: string; message: string }[] = [];
+  const instance = {
+    pane,
+    show: (sheet: Parameters<SheetPane['show']>[0], caption: string, message = '') => {
+      shown.push({ key: sheet?.key ?? null, caption, message });
+      pane.show(sheet, message);
+    },
+  } as unknown as SheetWorkspace;
+  // The workspace host, as far as a document's hold goes.
+  const host = {
+    documentPath: null as string | null,
+    openForDocument: vi.fn((_kind: unknown, absPath: string) => { host.documentPath = absPath; return true; }),
+    leaveDocument: vi.fn(() => { host.documentPath = null; }),
+  };
+  const rail = { update: vi.fn(), setSelected: vi.fn() };
+  const gotoSource = vi.fn();
+  const mode = new DrawingMode({
+    host,
+    workspace: { instance } as unknown as WorkspaceHandle<SheetWorkspace>,
+    rail: () => rail as unknown as DrawingRail,
+    gotoSource,
+  });
+  const selectedOnSheet = () => [...hostEl.querySelectorAll('.sheet-view-frame[data-selected]')].map(el => el.getAttribute('data-id'));
+  return { mode, host, rail, gotoSource, shown, pane, hostEl, selectedOnSheet };
+}
+
+afterEach(() => {
+  document.body.innerHTML = '';
+});
+
+describe('DrawingMode', () => {
+  it('a drawing rendered holds the sheet workspace open and shows its first sheet', () => {
+    const { mode, host, rail, shown } = mount();
+    expect(mode.active).toBe(false);
+    mode.render(A, drawing(), []);
+    expect(mode.active).toBe(true);
+    expect(host.openForDocument).toHaveBeenCalledWith({ workspace: 'sheet', subject: 'none' }, A);
+    expect(shown.at(-1)).toEqual({ key: `${A}#0`, caption: 'Overview — 420 × 297 mm · sheet 1 of 2', message: '' });
+    expect(rail.update).toHaveBeenLastCalledWith([], expect.objectContaining({ name: 'Bracket' }), 0, A);
+    expect(mode.onScreen).toMatchObject({ absPath: A, current: 0, sheets: [{ name: 'Overview', views: 2 }, { name: 'Sheet 2', views: 1 }] });
+  });
+
+  it('another kind of scene gives the model its place back, and leaves another document\'s page alone', () => {
+    const { mode, host } = mount();
+    mode.render(A, drawing(), []);
+    mode.leave();
+    expect(host.leaveDocument).toHaveBeenCalledTimes(1);
+    expect(mode.active).toBe(false);
+    expect(mode.onScreen).toBeNull();
+    // An `.html` tab took the place while the drawing stayed the scene: a render of the drawing does not take it back...
+    mode.render(A, drawing(), []);
+    host.documentPath = '/ws/notes.html';
+    host.openForDocument.mockClear();
+    mode.render(A, drawing('+'), []);
+    expect(host.openForDocument).not.toHaveBeenCalled();
+    // ...and leaving for a part leaves the page where it is.
+    host.leaveDocument.mockClear();
+    mode.leave();
+    expect(host.leaveDocument).not.toHaveBeenCalled();
+    expect(host.documentPath).toBe('/ws/notes.html');
+  });
+
+  it('the page of another document left with the drawing still the scene brings the sheet back', () => {
+    const { mode, host } = mount();
+    mode.render(A, drawing(), []);
+    host.documentPath = '/ws/notes.html';
+    // The editor leaves the document: the host holds none.
+    host.documentPath = null;
+    host.openForDocument.mockClear();
+    mode.resume();
+    expect(host.openForDocument).toHaveBeenCalledWith({ workspace: 'sheet', subject: 'none' }, A);
+    // With no drawing on screen there is nothing to bring back.
+    mode.leave();
+    host.openForDocument.mockClear();
+    mode.resume();
+    expect(host.openForDocument).not.toHaveBeenCalled();
+  });
+
+  it('a click on a view picks its row and shows its statement; on the paper, none', () => {
+    const { mode, rail, gotoSource, selectedOnSheet } = mount();
+    mode.render(A, drawing(), []);
+    mode.pickView('v2');
+    expect(rail.setSelected).toHaveBeenLastCalledWith('v2');
+    expect(selectedOnSheet()).toEqual(['v2']);
+    expect(gotoSource).toHaveBeenCalledWith({ filePath: A, line: 7, column: 3 });
+    mode.pickView(null);
+    expect(rail.setSelected).toHaveBeenLastCalledWith(null);
+    expect(selectedOnSheet()).toEqual([]);
+    expect(gotoSource).toHaveBeenCalledTimes(1);
+  });
+
+  it('a click on a row picks its view, on whichever sheet it is; a sheet\'s row picks no view', () => {
+    const { mode, rail, gotoSource, shown, selectedOnSheet } = mount();
+    mode.render(A, drawing(), []);
+    mode.pickRow('v3');
+    expect(shown.at(-1)!.key).toBe(`${A}#1`);
+    expect(selectedOnSheet()).toEqual(['v3']);
+    expect(rail.setSelected).toHaveBeenLastCalledWith('v3');
+    // The timeline shows the statement itself.
+    expect(gotoSource).not.toHaveBeenCalled();
+    mode.pickRow('s1');
+    expect(shown.at(-1)!.key).toBe(`${A}#0`);
+    expect(rail.setSelected).toHaveBeenLastCalledWith('s1');
+    expect(selectedOnSheet()).toEqual([]);
+  });
+
+  it('another sheet shown drops a pick that is not on it', () => {
+    const { mode, rail, shown } = mount();
+    mode.render(A, drawing(), []);
+    mode.pickView('v1');
+    mode.showSheet(1);
+    expect(shown.at(-1)!.key).toBe(`${A}#1`);
+    expect(rail.setSelected).toHaveBeenLastCalledWith(null);
+    expect(mode.onScreen!.current).toBe(1);
+    // A sheet the drawing does not have is no sheet.
+    mode.showSheet(7);
+    expect(mode.onScreen!.current).toBe(1);
+  });
+
+  it('a render keeps the sheet and the pick, whose ids it minted anew', () => {
+    const { mode, rail, shown, selectedOnSheet } = mount();
+    mode.render(A, drawing(), []);
+    mode.pickRow('v3');
+    mode.render(A, drawing('+'), []);
+    expect(shown.at(-1)!.key).toBe(`${A}#1`);
+    expect(rail.setSelected).toHaveBeenLastCalledWith('v3+');
+    expect(selectedOnSheet()).toEqual(['v3+']);
+    // The drawing lost its second sheet: the first is shown, and the pick is gone with its row.
+    const one = drawing('!');
+    one.drawing.sheets.pop();
+    one.rows.splice(3);
+    one.pages!.pop();
+    mode.render(A, one, []);
+    expect(shown.at(-1)!.key).toBe(`${A}#0`);
+    expect(rail.setSelected).toHaveBeenLastCalledWith(null);
+  });
+
+  it('each file keeps its own sheet and pick while another is on screen', () => {
+    const { mode, rail, shown } = mount();
+    mode.render(A, drawing(), []);
+    mode.pickRow('v3');
+    mode.render(B, drawing('b'), []);
+    expect(shown.at(-1)!.key).toBe(`${B}#0`);
+    expect(rail.setSelected).toHaveBeenLastCalledWith(null);
+    mode.leave();
+    mode.render(A, drawing('2'), []);
+    expect(shown.at(-1)!.key).toBe(`${A}#1`);
+    expect(rail.setSelected).toHaveBeenLastCalledWith('v32');
+  });
+
+  it('a render with no drawing keeps the last good sheet of the same file, and says so of a file that never had one', () => {
+    const { mode, shown, rail } = mount();
+    const rows = [{ id: 's1' }] as never[];
+    mode.render(A, drawing(), rows);
+    const before = shown.length;
+    mode.render(A, undefined, []);
+    expect(shown).toHaveLength(before);
+    expect(rail.update).toHaveBeenLastCalledWith(rows, expect.objectContaining({ name: 'Bracket' }), 0, A);
+    expect(mode.onScreen).not.toBeNull();
+    mode.render(B, undefined, []);
+    expect(shown.at(-1)).toMatchObject({ key: null, message: expect.stringContaining('no render') });
+    expect(mode.onScreen).toBeNull();
+    // A drawing with no sheet says how to add one.
+    const empty = drawing();
+    empty.drawing.sheets = [];
+    empty.rows = [];
+    mode.render(B, empty, []);
+    expect(shown.at(-1)).toMatchObject({ key: null, message: expect.stringContaining('sheet(\'A3\')') });
+  });
+});
+
+describe('SheetPane', () => {
+  function pane() {
+    const hostEl = document.createElement('div');
+    document.body.appendChild(hostEl);
+    hostEl.getBoundingClientRect = () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0, toJSON: () => ({}) });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    const onPick = vi.fn();
+    const onHover = vi.fn();
+    const sheetPane = new SheetPane(hostEl, { onPick, onHover });
+    const svg = hostEl.querySelector<SVGSVGElement>('svg[data-ref="svg"]')!;
+    const pointer = (type: string, x: number, y: number, target: Element = svg) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      target.dispatchEvent(event);
+    };
+    const flush = () => { for (const frame of frames.splice(0)) frame(0); };
+    const sheetOf = (key: string, tag = '') => {
+      const made = drawing(tag);
+      return { key, sheet: made.drawing.sheets[0], page: made.pages![0] };
+    };
+    return { hostEl, sheetPane, svg, pointer, flush, sheetOf, onPick, onHover };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('draws the written page on paper, and tells a click and a hover by the view\'s row', () => {
+    const { sheetPane, svg, pointer, sheetOf, onPick, onHover } = pane();
+    sheetPane.show(sheetOf('a#0'));
+    expect(svg.querySelector('[data-ref="sheet-paper"]')).not.toBeNull();
+    expect(svg.querySelectorAll('g[data-view]')).toHaveLength(2);
+    const frame = svg.querySelector('.sheet-view-frame[data-id="v2"]')!;
+    pointer('pointermove', 300, 300, frame);
+    expect(onHover).toHaveBeenLastCalledWith('v2');
+    // The view's frame and its group of the page are marked; nothing else.
+    expect([...svg.querySelectorAll('[data-hover]')].map(el => el.tagName.toLowerCase()).sort()).toEqual(['g', 'rect']);
+    expect(svg.querySelector('g[data-view="v1"]')!.hasAttribute('data-hover')).toBe(false);
+    pointer('pointerdown', 300, 300, frame);
+    pointer('pointerup', 300, 300);
+    expect(onPick).toHaveBeenLastCalledWith('v2');
+    pointer('pointermove', 10, 10, svg.querySelector('[data-ref="sheet-paper"]')!);
+    expect(onHover).toHaveBeenLastCalledWith(null);
+    expect(svg.querySelectorAll('[data-hover]')).toHaveLength(0);
+  });
+
+  it('a render of the same sheet keeps where it is looked at from, and the selection by the new ids', () => {
+    const { sheetPane, svg, pointer, flush, sheetOf } = pane();
+    sheetPane.show(sheetOf('a#0'));
+    const fitted = svg.getAttribute('viewBox');
+    pointer('pointerdown', 300, 300);
+    pointer('pointermove', 360, 340);
+    pointer('pointerup', 360, 340);
+    flush();
+    const moved = svg.getAttribute('viewBox');
+    expect(moved).not.toBe(fitted);
+    sheetPane.setSelected('v1+');
+    sheetPane.show(sheetOf('a#0', '+'));
+    expect(svg.getAttribute('viewBox')).toBe(moved);
+    expect(svg.querySelector('.sheet-view-frame[data-id="v1+"]')!.hasAttribute('data-selected')).toBe(true);
+  });
+
+  it('each sheet is found as it was left, and a new one fitted', () => {
+    const { sheetPane, svg, pointer, flush, sheetOf } = pane();
+    sheetPane.show(sheetOf('a#0'));
+    const fitted = svg.getAttribute('viewBox');
+    pointer('pointerdown', 300, 300);
+    pointer('pointermove', 360, 340);
+    pointer('pointerup', 360, 340);
+    flush();
+    const moved = svg.getAttribute('viewBox');
+    sheetPane.show(sheetOf('a#1'));
+    expect(svg.getAttribute('viewBox')).toBe(fitted);
+    sheetPane.show(sheetOf('a#0'));
+    expect(svg.getAttribute('viewBox')).toBe(moved);
+    // Through an empty pane too (a file with no render in between).
+    sheetPane.show(null, 'Nothing to show.');
+    expect(svg.querySelector('g[data-view]')).toBeNull();
+    sheetPane.show(sheetOf('a#0'));
+    expect(svg.getAttribute('viewBox')).toBe(moved);
+    sheetPane.fit();
+    expect(svg.getAttribute('viewBox')).toBe(fitted);
+  });
+
+  it('a fit keeps the paper clear of what lies over the pane\'s left', () => {
+    const { sheetPane, svg, sheetOf } = pane();
+    sheetPane.show(sheetOf('a#0'));
+    const [x0, , w0] = svg.getAttribute('viewBox')!.split(' ').map(Number);
+    sheetPane.setClearLeft(244);
+    const [x1, , w1] = svg.getAttribute('viewBox')!.split(' ').map(Number);
+    // The paper's left edge (x = 0) is further in, in pixels, than the cover.
+    expect((0 - x1) / (w1 / 800)).toBeGreaterThan(244);
+    expect((0 - x0) / (w0 / 800)).toBeLessThan(244);
+  });
+
+  it('says what it cannot draw', () => {
+    const { sheetPane, hostEl, sheetOf } = pane();
+    sheetPane.show({ ...sheetOf('a#0'), page: { error: 'Cannot write B-spline to SVG' } });
+    const notice = hostEl.querySelector<HTMLElement>('[data-ref="sheet-notice"]')!;
+    expect(notice.textContent).toBe('Cannot write B-spline to SVG');
+    expect(notice.classList.contains('hidden')).toBe(false);
+    sheetPane.show(sheetOf('a#0'));
+    expect(notice.classList.contains('hidden')).toBe(true);
+  });
+});

@@ -1,12 +1,12 @@
 import {
-  ICON_CUBE, ICON_FILE_CODE, ICON_CLOSE, ICON_ALERT_DOT, ICON_PLUS, ICON_PENCIL, ICON_TRASH,
+  ICON_CUBE, ICON_DRAWING, ICON_FILE_CODE, ICON_CLOSE, ICON_ALERT_DOT, ICON_PLUS, ICON_PENCIL, ICON_TRASH,
   ICON_CLOSE_OTHERS, ICON_CLOSE_LEFT, ICON_CLOSE_RIGHT,
 } from '../ui/icons';
 import { ToolbarScroller } from '../ui/navbar/toolbar-scroller';
 import type { FileKind } from './editor-api';
 import { TabReorder } from './tab-reorder';
 import { buildRenameField, editableNameOf, renamedBasename } from './tab-rename';
-import { ASSEMBLY_ACCENT, splitModelName, type ModelName } from './model-name';
+import { ASSEMBLY_ACCENT, DRAWING_ACCENT, splitModelName, type ModelName } from './model-name';
 import { closePopupMenu, showPopupMenu, type PopupMenuItem } from '../ui/popup-menu';
 import { onLongPress } from '../ui/long-press';
 import { notePointerKindInUse, pointerKindOf, type PointerKind } from '../input/pointer-kind';
@@ -555,6 +555,13 @@ export class FileTabs {
       icon.className = `shrink-0 [&>svg]:size-3.5 ${dimmed}`;
       icon.style.color = ASSEMBLY_ACCENT;
       icon.innerHTML = ICON_CUBE;
+      return icon;
+    }
+    if (model?.type === 'Drawing') {
+      // A drawing is a sheet, not a body: its own glyph, in its own colour.
+      icon.className = `shrink-0 [&>svg]:size-3.5 ${dimmed}`;
+      icon.style.color = DRAWING_ACCENT;
+      icon.innerHTML = ICON_DRAWING;
       return icon;
     }
     if (tab.kind === 'model') {

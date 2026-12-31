@@ -212,6 +212,8 @@ describe('no id/parentId scans over scene lists', () => {
     // The flat pattern view's walls and bends, by their ids in the flat, not scene objects.
     'interactive/flat-view/flat-svg.ts',
     'interactive/flat-view/flat-view-service.ts',
+    // A drawing's rows (its sheets and views, `scene-rendered.drawing.rows`), not scene objects.
+    'interactive/sheet-view/drawing-mode.ts',
   ]);
 
   function tsFiles(dir: string): string[] {

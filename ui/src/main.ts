@@ -89,6 +89,10 @@ import { commandRegistry } from './workspace/commands';
 import { ContributedWorkspaces } from './workspace/contributed-workspaces';
 import { PackageDataClient } from './workspace/package-data-client';
 import { DocumentWorkspaces } from './workspace/document-workspaces';
+import { DrawingMode } from './interactive/sheet-view/drawing-mode';
+import { DrawingRail } from './interactive/sheet-view/drawing-rail';
+import { SHEET_WORKSPACE, SheetWorkspace } from './interactive/sheet-view/sheet-workspace';
+import { SheetExportDialog } from './ui/sheet-export-dialog';
 import { PackageToolbar } from './workspace/package-toolbar';
 import { PrintHost } from './workspace/print-host';
 import type { WorkspaceHandle } from './workspace/workspace';
@@ -166,7 +170,7 @@ import type { ChatPanel } from './ui/chat/chat-panel';
 import { DesktopAgentPanel } from './ui/desktop-agent-panel';
 import { viewportCaptureSize } from './ui/chat/markup';
 import { isChatComposer } from './editable-target';
-import { HttpHubClient, HttpPackagesClient, HttpPublishClient, ProjectUiStateClient, recompute, fetchMeshes } from './api';
+import { HttpHubClient, HttpPackagesClient, HttpPublishClient, ProjectUiStateClient, recompute, fetchMeshes, exportSheet } from './api';
 import { MeshCache, meshCache } from './scene/mesh-cache';
 import { SceneMeshes } from './scene/scene-meshes';
 import { SceneTimings } from './scene/scene-timings';
@@ -266,7 +270,11 @@ function startEditorSurface(): void {
         }
         return false;
       },
-      onLeaveDocument: () => documentWorkspaces.leave(),
+      onLeaveDocument: () => {
+        documentWorkspaces.leave();
+        // A drawing still the scene under the page that left: its sheet is back.
+        drawingMode.resume();
+      },
       // A model renamed from its tab keeps the workspaces open beside it; a
       // picked file or a workspace's document renamed keeps the workspaces' picks.
       onFileRenamed: (fromAbsPath, toAbsPath) => {
@@ -604,10 +612,18 @@ for (const panel of [paramsPanel, assemblyParamsPanel]) {
  * rebuilt with every swap: each new one is mounted into this and comes up as
  * the last one was left.
  */
-const treePanel = new TreePanelState(() => panelRail.sync());
+const treePanel = new TreePanelState(() => {
+  panelRail.sync();
+  // A drawing's sheet keeps clear of the column while it shows.
+  sheetPanelChanged?.();
+});
+/** Tells the sheet pane that the column opened or closed; null until the pane is on the page. */
+let sheetPanelChanged: (() => void) | null = null;
 
 type LeftRail =
   | { kind: 'part'; timeline: TimelinePanel }
+  // A drawing's column: its Sheets list over the timeline of its sheets and views.
+  | { kind: 'drawing'; rail: DrawingRail }
   | { kind: 'assembly'; parts: PartsPanel; connectors: ConnectorsPanel; joints: JointsPanel; dragReadout: DragReadout; animateWorkspace: WorkspaceHandle<AnimateBar>; instanceVisibility: Map<string, boolean> };
 
 let currentRail: LeftRail | null = null;
@@ -624,6 +640,9 @@ const fileImporter = new FileImporter(container, {
     }
     if (doc.kind === 'assembly') {
       return 'A STEP file is imported into a part, not an assembly. Open a part, import the file there, then insert that part into the assembly.';
+    }
+    if (doc.kind === 'drawing') {
+      return 'A STEP file is imported into a part, not a drawing. Open a part and import the file there; the drawing draws that part.';
     }
     return null;
   },
@@ -662,6 +681,8 @@ function disposeRail(): void {
   if (!currentRail) return;
   if (currentRail.kind === 'part') {
     currentRail.timeline.dispose();
+  } else if (currentRail.kind === 'drawing') {
+    currentRail.rail.dispose();
   } else if (currentRail.kind === 'assembly') {
     currentRail.parts.dispose();
     currentRail.connectors.dispose();
@@ -696,6 +717,17 @@ function buildPartRail(): Extract<LeftRail, { kind: 'part' }> {
   wireTimelinePanel(timeline);
   treePanel.mount(timeline);
   return { kind: 'part', timeline };
+}
+
+/** A drawing's rail: the Sheets list and the timeline of its sheets and views, in the part rail's place. */
+function buildDrawingRail(): Extract<LeftRail, { kind: 'drawing' }> {
+  const rail = new DrawingRail(container, engineClient, {
+    onSheet: (index) => drawingMode.showSheet(index),
+    onRow: (rowId) => drawingMode.pickRow(rowId),
+    onWidthChange: () => panelRail.sync(),
+  });
+  treePanel.mount(rail.timeline);
+  return { kind: 'drawing', rail };
 }
 
 function buildAssemblyRail(): LeftRail {
@@ -1023,12 +1055,12 @@ function buildAssemblyRail(): LeftRail {
   return { kind: 'assembly', parts, connectors, joints, dragReadout, animateWorkspace, instanceVisibility: visibility };
 }
 
-function ensureRailFor(kind: 'part' | 'assembly'): LeftRail {
+function ensureRailFor(kind: 'part' | 'assembly' | 'drawing'): LeftRail {
   if (currentRail?.kind === kind) {
     return currentRail;
   }
   disposeRail();
-  currentRail = kind === 'assembly' ? buildAssemblyRail() : buildPartRail();
+  currentRail = kind === 'assembly' ? buildAssemblyRail() : kind === 'drawing' ? buildDrawingRail() : buildPartRail();
   return currentRail;
 }
 
@@ -1391,6 +1423,14 @@ const topBar = new TopBar(container, {
   // file's entire output exports as File ▸ Export does — every solid of the
   // configuration exported, not the ids on screen.
   export: {
+    // A drawing has no body to pick: the button opens the export of its sheets.
+    takesPress: () => {
+      if (!drawingMode.active) {
+        return false;
+      }
+      openSceneExport();
+      return true;
+    },
     onExport: (shapeId) => exportDialog.show(shapesExportTarget([shapeId])),
     captureThumbnail: (shapeId) => viewer.captureSolidThumbnail(shapeId),
     onExportAssembly: () => exportDialog.show({ kind: 'assembly' }),
@@ -1622,8 +1662,8 @@ const panelRail = new PanelRail(container, {
   },
   isTreeVisible: () => currentRail?.kind === 'assembly'
     ? currentRail.parts.isPanelVisible
-    : timelinePanel.isPanelVisible,
-  treeLabel: () => currentRail?.kind === 'assembly' ? 'Parts' : 'Feature tree',
+    : currentRail?.kind === 'drawing' ? currentRail.rail.timeline.isPanelVisible : timelinePanel.isPanelVisible,
+  treeLabel: () => currentRail?.kind === 'assembly' ? 'Parts' : currentRail?.kind === 'drawing' ? 'Sheets' : 'Feature tree',
   // The History column is wider while it shows build timings.
   treeWidth: () => currentRail?.kind === 'part' ? currentRail.timeline.panelWidth : undefined,
   treeChoice: { get: () => treePanel.choice, set: (choice) => treePanel.restore(choice) },
@@ -1923,7 +1963,7 @@ const menuCommands: DesktopMenuHandlers = {
   redo: () => runEditorHistory('redo'),
   'report-bug': () => bugReportPanel.show(),
   import: () => fileImporter.openPicker(),
-  export: () => exportDialog.show(sceneExportTarget()),
+  export: () => openSceneExport(),
 };
 installDesktopMenu(menuCommands);
 
@@ -1940,6 +1980,27 @@ function shapesExportTarget(shapeIds: ShapeSelection): ExportTarget {
  */
 function sceneExportTarget(): ExportTarget {
   return currentRail?.kind === 'assembly' ? { kind: 'assembly' } : shapesExportTarget(EVERY_SOLID);
+}
+
+/**
+ * File ▸ Export: the file's kind decides what it means. A drawing exports
+ * its sheets, in a dialog of its own; a part or an assembly its model.
+ */
+function openSceneExport(): void {
+  if (!drawingMode.active) {
+    exportDialog.show(sceneExportTarget());
+    return;
+  }
+  const drawing = drawingMode.onScreen;
+  if (!drawing) {
+    showToast('This drawing has no render to export yet: fix what its file reports first.');
+    return;
+  }
+  sheetExportDialog.show({
+    fileBase: exportBaseName(drawing.absPath),
+    sheets: drawing.sheets.map(sheet => ({ number: sheet.index + 1, name: sheet.name })),
+    current: drawing.current + 1,
+  });
 }
 
 // The tools pinned to the toolbar from its dropdowns (Curves, Surfaces,
@@ -3519,6 +3580,22 @@ const htmlPageWorkspace = workspaceHost.register(HTML_PAGE_WORKSPACE, HtmlPageWo
   report: reportHtmlView,
   showFile: showHtmlFile,
 }));
+// A drawing's sheet in the model's place while a `*.drawing.js` file is the
+// scene (its file kind names the workspace): the sheet pane, with the panel
+// column kept beside it for the Sheets list and the drawing's timeline. The
+// drawing on screen holds it open (DrawingMode), as a document's tab would.
+const sheetWorkspace = workspaceHost.register(SHEET_WORKSPACE, SheetWorkspace.module({
+  onPick: (viewId) => drawingMode.pickView(viewId),
+  onExport: () => openSceneExport(),
+}));
+const drawingMode = new DrawingMode({
+  host: workspaceHost,
+  workspace: sheetWorkspace,
+  rail: () => (currentRail?.kind === 'drawing' ? currentRail.rail : null),
+  gotoSource: (location) => engineClient.editor?.gotoSource(location, { revealEditor: false }),
+});
+sheetPanelChanged = () => sheetWorkspace.instance.panelChanged();
+const sheetExportDialog = new SheetExportDialog(container, { exportSheet, deliver: deliverFile });
 // The workspaces and commands the project's packages add (the workspace catalog):
 // each workspace a sandboxed page of its package beside the model, toggled from
 // Quick Find and, when it asks, the side rail; each command in Quick Find
@@ -4012,7 +4089,8 @@ sketchService.registerShortcut('s', () => quickFind.toggleAtPointer());
 // chords are live, as `s` does. A command of one bench is offered on that
 // bench only.
 commandRegistry.bindShortcuts(globalShortcuts, { chordsWhen: () => !sketchService.chordsActive });
-commandRegistry.setContext(() => currentRail?.kind ?? null);
+// A drawing is neither bench: no command of the part's or the assembly's is offered on it.
+commandRegistry.setContext(() => (currentRail?.kind === 'drawing' ? null : currentRail?.kind ?? null));
 // The mouse's way in: a toolbar group of its own, just before the Part
 // button (`Undo Redo | Find | Part | Sketch …`). `mode: 'all'` keeps it in
 // both benches and `immune` keeps it reachable while the sketch toolbar owns
@@ -4956,6 +5034,9 @@ function acknowledgeSceneApplied(ws: EngineStream, version: unknown): void {
  * an empty scene goes through exactly the path an empty file's render would,
  * so nothing is left standing that a render would have replaced.
  */
+/** What the model's services are handed while a drawing is on screen: no rows. */
+const NO_MODEL_ROWS: SceneObjectRender[] = [];
+
 function applySceneRendered(msg: any): void {
     // A scene list is never mutated after receipt — SceneIndex keys its
     // lookups on the array. Dev builds make a violation throw at the write
@@ -4975,9 +5056,17 @@ function applySceneRendered(msg: any): void {
     // stop on that part's LAST feature hides nothing — the view is the
     // full render and must stay fully interactive (sketch-mode entry,
     // service triggers), with only the timeline marking the clicked row.
-    const isRollback = msg.rollbackStop != null
+    const sceneKind: 'part' | 'assembly' | 'drawing' = msg.sceneKind === 'assembly' ? 'assembly' : msg.sceneKind === 'drawing' ? 'drawing' : 'part';
+    // A drawing puts no model in the 3D scene: the parts its views draw are
+    // rendered with it (their rows come first in `result`), but it is the
+    // sheet that shows them. Whatever draws or reads the model is handed
+    // none of it — to the model's services a drawing is a part scene with
+    // nothing in it — while the rail, the editor's markers and the error
+    // banner read the render's own rows.
+    const modelRows: SceneObjectRender[] = sceneKind === 'drawing' ? NO_MODEL_ROWS : msg.result;
+    const modelKind: 'part' | 'assembly' = sceneKind === 'assembly' ? 'assembly' : 'part';
+    const isRollback = sceneKind !== 'drawing' && msg.rollbackStop != null
       && isRollbackViewTruncated(msg.result, msg.rollbackStop, msg.rollbackScopePartId ?? null);
-    const sceneKind: 'part' | 'assembly' = msg.sceneKind === 'assembly' ? 'assembly' : 'part';
     // The unit chip's dropup routes a pick by this: a part rewrites its
     // own file, an assembly the project config — and checks either the
     // declared unit or "Same as project". A server predating the field
@@ -4986,6 +5075,10 @@ function applySceneRendered(msg: any): void {
     const units = msg as { unit?: LengthUnit; declaredUnit?: LengthUnit | null; projectUnit?: LengthUnit };
     const declaredUnit = units.declaredUnit === undefined ? sceneUnit.current : units.declaredUnit;
     sceneDocument.set(msg.absPath, sceneKind, declaredUnit, units.projectUnit ?? 'mm');
+    if (sceneKind !== 'drawing') {
+      // The sheet gives the model its place back before the model is drawn.
+      drawingMode.leave();
+    }
     // What the scene holds, as the engine tells it with every render: the
     // workspaces gate on it when the render's listeners tell them.
     sceneFacts = Array.isArray(msg.facts) ? msg.facts.filter((fact: unknown): fact is string => typeof fact === 'string') : null;
@@ -5016,20 +5109,21 @@ function applySceneRendered(msg: any): void {
       lastPartRender = null;
       sceneRolledBack = false;
     } else {
-      lastPartRender = {
+      // A drawing has no part rows for the workspaces to read: to them it is a scene with none, as an assembly is.
+      lastPartRender = sceneKind === 'drawing' ? null : {
         result: msg.result, isRollback, rollbackStop: msg.rollbackStop,
         absPath: msg.absPath ?? null, complete: !isRollback && msg.breakpointHit !== true,
       };
       sceneRolledBack = isRollback;
       const viewStart = performance.now();
-      viewer.updateView(msg.result, isRollback, msg.rollbackStop);
+      viewer.updateView(modelRows, isRollback, sceneKind === 'drawing' ? undefined : msg.rollbackStop);
       SceneTimings.viewed(msg, performance.now() - viewStart);
       // Snapshot every sketch's consumed state from complete builds only —
       // rollbacks (and breakpoint truncations) make a tip sketch look
       // unconsumed. The Finish Sketch edit flow reads this snapshot.
       if (!isRollback && msg.breakpointHit !== true) {
         sketchConsumedByKey.clear();
-        for (const o of msg.result as SceneObjectRender[]) {
+        for (const o of modelRows) {
           if (o.type === 'sketch' && o.sourceLocation) {
             sketchConsumedByKey.set(sketchLocKey(o.sourceLocation), o.visible === false);
           }
@@ -5068,8 +5162,8 @@ function applySceneRendered(msg: any): void {
       editorSurface.onSceneRendered(msg.result as SceneObjectRender[], msg.compileError ?? null);
     }
     const renderStop = msg.rollbackStop ?? msg.result.length - 1;
-    runSceneServices(msg.result, renderStop, isRollback);
-    sectionViewService.handleSceneRendered(msg.result, sceneKind);
+    runSceneServices(modelRows, sceneKind === 'drawing' ? -1 : renderStop, isRollback);
+    sectionViewService.handleSceneRendered(modelRows, modelKind);
     // Swap the toolbar to the matching workbench alongside the left rail —
     // part-design groups hide and the assembly groups show (or back).
     navbar.setMode(sceneKind);
@@ -5092,6 +5186,11 @@ function applySceneRendered(msg: any): void {
         // compile-error replay, which keeps the last render's.
         warnings: msg.objectWarnings,
       });
+      assemblyGizmo.handleModeExit();
+    } else if (rail.kind === 'drawing') {
+      // The rail and the sheet pane, from the drawing the render made; a
+      // compile error with none keeps the last good sheet of the file.
+      drawingMode.render(msg.absPath ?? currentSceneAbsPath ?? '', msg.drawing, msg.result);
       assemblyGizmo.handleModeExit();
     } else {
       const assembly = normalizeAssemblyPayload(msg.assembly);
@@ -5116,19 +5215,19 @@ function applySceneRendered(msg: any): void {
     shapePropertiesModal.onSceneRendered();
     // The mate dialog re-resolves its picks against the re-minted scene
     // ids (or closes, when the render switched to a part scene).
-    assemblyMateService.handleSceneRendered(sceneKind);
+    assemblyMateService.handleSceneRendered(modelKind);
     // The Move tool closes on a part scene or another file, and re-reads
     // which parts may move (a render can ground or mate one).
-    assemblyMoveTool.handleSceneRendered(sceneKind);
-    assemblyConnectorService.handleSceneRendered(sceneKind);
-    assemblyReplicateService.handleSceneRendered(sceneKind);
-    assemblyConnectorCopyService.handleSceneRendered(sceneKind);
-    assemblyRelationService.handleSceneRendered(sceneKind);
+    assemblyMoveTool.handleSceneRendered(modelKind);
+    assemblyConnectorService.handleSceneRendered(modelKind);
+    assemblyReplicateService.handleSceneRendered(modelKind);
+    assemblyConnectorCopyService.handleSceneRendered(modelKind);
+    assemblyRelationService.handleSceneRendered(modelKind);
     // The generated dialog follows its file and its insert through the
     // renders, and rebuilds a preview a render replaced.
     generatedDialog.handleSceneRendered({
       absPath: msg.absPath ?? null,
-      sceneKind,
+      sceneKind: modelKind,
       previewToken,
       assembly: renderedAssembly ?? null,
     });
@@ -5149,7 +5248,7 @@ function applySceneRendered(msg: any): void {
       // top bar's mark and the Packages dialog follow.
       void packagesState.refresh();
     }
-    topBar.updateSolids(msg.result, renderedAssembly);
+    topBar.updateSolids(modelRows, renderedAssembly);
     const compileError = msg.compileError ?? null;
     activeCompileError = compileError !== null;
     if (compileError === null) {
@@ -5315,7 +5414,8 @@ function connectWebSocket() {
         meshCache.setOnScreen(SceneMeshes.keysOf(msg));
         meshCache.trim();
         SceneTimings.applied(msg, performance.now() - start, meshCache.stats());
-        if (kept && viewer.showsWholeModel) {
+        // A drawing's 3D scene is empty: the project keeps the picture of its last model.
+        if (kept && viewer.showsWholeModel && !drawingMode.active) {
           kept.shown(() => viewer.captureSceneThumbnail(THUMBNAIL_SIZE));
         }
         break;

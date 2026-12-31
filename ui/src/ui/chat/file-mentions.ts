@@ -1,6 +1,6 @@
 import { fuzzyScore } from '../../editor/fuzzy-score';
-import { ASSEMBLY_ACCENT, splitModelName } from '../../editor/model-name';
-import { ICON_CUBE, ICON_FILE_CODE } from '../icons';
+import { ASSEMBLY_ACCENT, DRAWING_ACCENT, splitModelName } from '../../editor/model-name';
+import { ICON_CUBE, ICON_DRAWING, ICON_FILE_CODE } from '../icons';
 
 /** A project file a message can name: its project-relative path and what it is. */
 export type MentionFile = {
@@ -272,10 +272,11 @@ export class FileMentions {
 
     const icon = document.createElement('span');
     icon.className = 'chat-mentions-icon';
-    icon.innerHTML = file.kind === 'model' ? ICON_CUBE : ICON_FILE_CODE;
+    const model = splitModelName(basename)?.type;
+    icon.innerHTML = model === 'Drawing' ? ICON_DRAWING : file.kind === 'model' ? ICON_CUBE : ICON_FILE_CODE;
     if (file.kind === 'model') {
-      // A part's cube in the primary blue, an assembly's in its teal, as the file tabs tint theirs.
-      icon.style.color = splitModelName(basename)?.type === 'Assembly' ? ASSEMBLY_ACCENT : 'var(--color-primary)';
+      // A part's cube in the primary blue, an assembly's in its teal, a drawing's sheet in its amber, as the file tabs tint theirs.
+      icon.style.color = model === 'Assembly' ? ASSEMBLY_ACCENT : model === 'Drawing' ? DRAWING_ACCENT : 'var(--color-primary)';
     }
     const name = document.createElement('span');
     name.className = 'chat-mentions-name';

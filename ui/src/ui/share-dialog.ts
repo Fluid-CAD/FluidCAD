@@ -14,7 +14,7 @@ export const MAX_LINK_CHARS = 100_000;
 /** What a file in the link is, for the confirmation's file list. */
 export type ShareFileKind = 'model' | 'script' | 'unit' | 'geometry' | 'font' | 'data';
 
-const MODEL_SUFFIXES = ['.fluid.js', '.part.js', '.assembly.js'];
+const MODEL_SUFFIXES = ['.fluid.js', '.part.js', '.assembly.js', '.drawing.js'];
 const SCRIPT_SUFFIXES = ['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'];
 /** An imported STEP file's cache in `imports/`: the `.brep` a `load()` reads, and its colour and unit sidecars. */
 const GEOMETRY_SUFFIXES = ['.brep', '.colors.json', '.import.json'];

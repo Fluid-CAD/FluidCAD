@@ -104,6 +104,15 @@ describe('a drawing file rendered by the server', () => {
     const views = drawing.rows.filter(row => row.kind !== 'sheet');
     expect(views.map(row => drawing.drawing.sheets[0].views[row.view!].id)).toEqual(views.map(row => row.id));
 
+    // Each sheet rides along written as the page an export of it writes: what the sheet pane draws.
+    expect(drawing.pages).toHaveLength(1);
+    const page = drawing.pages![0] as { svg: string };
+    expect(page.svg).toBe(engine.writeDrawingSheet(0));
+    expect(page.svg).toContain('viewBox="0 0 420 297"');
+    expect(page.svg.match(/class="view"/g)).toHaveLength(4);
+    // What an export reads of the drawing carries no pages of its own.
+    expect((engine.getDrawing() as { pages?: unknown }).pages).toBeUndefined();
+
     // Both messages a render becomes carry it, and it crosses a socket as it is.
     expect(pageSceneRendered(data).drawing).toBe(drawing);
     expect(hostSceneRendered(data).drawing).toBe(drawing);

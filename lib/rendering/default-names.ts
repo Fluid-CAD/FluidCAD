@@ -9,6 +9,10 @@ import { Sketch } from "../features/2d/sketch.js";
  * the sequence, so an unnamed extrude never reads the same as a user's
  * `.name('Extrude 2')` above or below it.
  *
+ * A type numbered by position (`SceneObject.numbersByPosition`: a drawing's
+ * sheets) counts its named rows too: the sheet after a sheet named
+ * "Details" is "Sheet 2".
+ *
  * Rows that keep their own names are left out of the map: a row with a
  * custom name (parts, connectors and exposures name themselves from their
  * first argument), everything inside a sketch (its entities, constraints,
@@ -30,6 +34,11 @@ export class DefaultNames {
 
     for (const obj of sceneObjects) {
       if (!DefaultNames.takesLabel(obj)) {
+        if (obj.hasCustomName() && obj.numbersByPosition() && !obj.isInternal()) {
+          // A named row of a type numbered by position takes its place's number with it.
+          const bucket = `${DefaultNames.fileOf(obj)}\n${obj.getDisplayType()}`;
+          next.set(bucket, (next.get(bucket) ?? 1) + 1);
+        }
         continue;
       }
       if (obj.getCloneSource() !== null) {

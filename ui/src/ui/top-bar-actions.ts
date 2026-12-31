@@ -32,6 +32,12 @@ export type ExportablePart = {
 };
 
 export interface TopBarExportHandlers {
+  /**
+   * Asked at each press of Export, before the list of bodies opens: true
+   * when the host took the press itself — a file whose export is not a
+   * body's (a drawing exports its sheets, in a dialog of its own).
+   */
+  takesPress?(): boolean;
   /** Open the export flow on the picked body. */
   onExport(shapeId: string): void;
   /** A small transparent PNG of that body alone — the row's thumbnail. */
@@ -214,7 +220,13 @@ export class TopBarActions {
 
     if (handlers.export) {
       this.exportBtn = this.addButton(this.inline, ICON_DOWNLOAD, 'Export a solid or surface', 'Export', true);
-      this.exportBtn.addEventListener('click', () => this.togglePanel('export'));
+      this.exportBtn.addEventListener('click', () => {
+        if (handlers.export?.takesPress?.()) {
+          this.closePanel();
+          return;
+        }
+        this.togglePanel('export');
+      });
     }
 
     if (handlers.onImport || handlers.export) {

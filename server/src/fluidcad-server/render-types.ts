@@ -15,6 +15,23 @@ import type { TimelineEntry } from '../../../lib/dist/common/timeline.js';
  * `line`/`column` are 1-based, matching every other `sourceLocation` on the
  * wire.
  */
+
+/**
+ * One sheet of a drawing as the page an export writes
+ * (`SvgWriter.writeSheet` with no option, text as outlines): `svg`, or
+ * `error` when the sheet could not be written (a curve no SVG holds).
+ */
+export type DrawingPage = { svg: string } | { error: string };
+
+/**
+ * A drawing as a render sends it: the engine's `DrawingRender`, and each of
+ * its sheets written as a page (`pages`, one per sheet in the sheets'
+ * order), so that what shows a sheet shows the export itself and needs
+ * neither the writer nor a font. Absent from an engine that writes no
+ * sheet.
+ */
+export type SentDrawing = DrawingRender & { pages?: DrawingPage[] };
+
 export type ObjectBuildError = {
   /** Index into the render result — same numbering as `SceneSummary.objects`. */
   index: number;
@@ -113,7 +130,7 @@ export type SceneRenderedData = {
    * (sheets and views) that made them. Absent for a part or an assembly,
    * and from an engine that predates drawings.
    */
-  drawing?: DrawingRender;
+  drawing?: SentDrawing;
   /**
    * The names of the scene's facts that hold (`sheetMetal`, `mates`,
    * `sectionView`, and each provider's whose fact holds, by its id): what

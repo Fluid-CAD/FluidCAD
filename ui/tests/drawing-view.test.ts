@@ -290,9 +290,9 @@ describe('DrawingView', () => {
     const { view, svg, content, onHover, pointer } = mount();
     view.setContent(content());
     pointer('pointermove', 100, 100, svg.querySelector('[data-region="sheet"]')!);
-    expect(onHover).toHaveBeenLastCalledWith({ kind: 'sheet', id: 3 });
+    expect(onHover).toHaveBeenLastCalledWith({ kind: 'sheet', id: 3, key: '3' });
     pointer('pointermove', 100, 100, svg.querySelector('[data-ref="inner"]')!);
-    expect(onHover).toHaveBeenLastCalledWith({ kind: 'hole', id: 7 });
+    expect(onHover).toHaveBeenLastCalledWith({ kind: 'hole', id: 7, key: '7' });
     pointer('pointermove', 100, 100, svg.querySelector('[data-ref="outline"]')!);
     expect(onHover).toHaveBeenLastCalledWith(null);
     pointer('pointermove', 100, 100, svg.querySelector('[data-region="sheet"]')!);
@@ -301,13 +301,17 @@ describe('DrawingView', () => {
     expect(onHover).toHaveBeenCalledTimes(5);
   });
 
-  it('regionOf: a tagged element whose id is no whole number is no region', () => {
+  it('regionOf: the id as it is written is the key, and a number only when it is a whole one', () => {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.innerHTML = '<path data-region="sheet" data-id="1.5"/><path data-region="sheet" data-id="x"/><path data-region="sheet" data-id="12"/>';
-    const [fraction, word, whole] = [...svg.children];
-    expect(DrawingView.regionOf(fraction)).toBeNull();
-    expect(DrawingView.regionOf(word)).toBeNull();
-    expect(DrawingView.regionOf(whole)).toEqual({ kind: 'sheet', id: 12 });
+    svg.innerHTML = '<path data-region="sheet" data-id="1.5"/><path data-region="view" data-id="4d9dcf4d-f67a"/><path data-region="sheet" data-id="12"/>'
+      + '<path data-region="sheet"/><path data-region="sheet" data-id=""/><path data-id="3"/>';
+    const [fraction, word, whole, bare, empty, untagged] = [...svg.children];
+    expect(DrawingView.regionOf(fraction)).toEqual({ kind: 'sheet', id: NaN, key: '1.5' });
+    expect(DrawingView.regionOf(word)).toEqual({ kind: 'view', id: NaN, key: '4d9dcf4d-f67a' });
+    expect(DrawingView.regionOf(whole)).toEqual({ kind: 'sheet', id: 12, key: '12' });
+    expect(DrawingView.regionOf(bare)).toBeNull();
+    expect(DrawingView.regionOf(empty)).toBeNull();
+    expect(DrawingView.regionOf(untagged)).toBeNull();
     expect(DrawingView.regionOf(null)).toBeNull();
   });
 
@@ -322,7 +326,7 @@ describe('DrawingView', () => {
     pointer('pointerup', 120, 110, sheet);
     pointer('pointermove', 121, 110, sheet);
     expect(onHover).toHaveBeenCalledTimes(1);
-    expect(onHover).toHaveBeenLastCalledWith({ kind: 'sheet', id: 3 });
+    expect(onHover).toHaveBeenLastCalledWith({ kind: 'sheet', id: 3, key: '3' });
   });
   // -- Two fingers -----------------------------------------------------------
   // The svg has `touch-action: none`, so the browser pinches nothing itself:
@@ -522,5 +526,132 @@ describe('DrawingView', () => {
     finger('pointerdown', 2, 210, 120);
     finger('pointermove', 2, 310, 120);
     expect(svg.hasAttribute('viewBox')).toBe(false);
+  });
+});
+
+describe('DrawingView: clicks, frames and a view put back', () => {
+  /** A view that tells clicks and draws its moves once a frame, with the frames run by hand. */
+  function mountFramed() {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    host.getBoundingClientRect = () => ({ left: 0, top: 0, right: 600, bottom: 400, width: 600, height: 400, x: 0, y: 0, toJSON: () => ({}) });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal('cancelAnimationFrame', (handle: number) => { frames[handle - 1] = () => undefined; });
+    const onClick = vi.fn();
+    const onHover = vi.fn();
+    const view = new DrawingView(host, { padding: PADDING, onClick, onHover, framed: true });
+    const svg = host.querySelector<SVGSVGElement>('[data-ref="svg"]')!;
+    const pointer = (type: string, clientX: number, clientY: number, target: Element = svg) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX, clientY, button: 0 });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      target.dispatchEvent(event);
+    };
+    const flush = () => { for (const frame of frames.splice(0)) frame(0); };
+    const viewBox = () => svg.getAttribute('viewBox');
+    view.setContent({ size: SIZE, geometry: '<rect data-region="view" data-id="row-a" width="10" height="10"/><path data-ref="bare" d="M 0 0 L 100 0"/>', labels: () => '' });
+    return { host, view, svg, onClick, onHover, pointer, flush, viewBox, frames };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('a press let go where it landed is a click on its region, and moves nothing', () => {
+    const { svg, view, onClick, pointer, viewBox, frames } = mountFramed();
+    const fitted = viewBox();
+    const region = svg.querySelector('[data-region="view"]')!;
+    pointer('pointerdown', 100, 100, region);
+    pointer('pointermove', 102, 103, region);
+    pointer('pointerup', 102, 103);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClick.mock.calls[0][0]).toEqual({ kind: 'view', id: NaN, key: 'row-a' });
+    expect(frames).toHaveLength(0);
+    expect(viewBox()).toBe(fitted);
+    expect(view.state!.moved).toBe(false);
+    // Beside every region: a click on none.
+    pointer('pointerdown', 300, 300, svg.querySelector('[data-ref="bare"]')!);
+    pointer('pointerup', 300, 300);
+    expect(onClick).toHaveBeenLastCalledWith(null, expect.anything());
+  });
+
+  it('a press that moves past the slop pans, and is no click', () => {
+    const { svg, view, onClick, pointer, flush, viewBox } = mountFramed();
+    const fitted = view.state!.box;
+    pointer('pointerdown', 100, 100, svg.querySelector('[data-region="view"]')!);
+    pointer('pointermove', 100 + DrawingView.CLICK_SLOP + 6, 100);
+    pointer('pointerup', 100 + DrawingView.CLICK_SLOP + 6, 100);
+    flush();
+    expect(onClick).not.toHaveBeenCalled();
+    expect(view.state!.moved).toBe(true);
+    const unitsPerPixel = fitted.width / 600;
+    expect(Number(viewBox()!.split(' ')[0])).toBeCloseTo(fitted.x - (DrawingView.CLICK_SLOP + 6) * unitsPerPixel, 9);
+  });
+
+  it('the moves of a frame are drawn once, with the last', () => {
+    const { view, pointer, flush, viewBox, frames } = mountFramed();
+    const fitted = viewBox();
+    pointer('pointerdown', 100, 100);
+    pointer('pointermove', 120, 100);
+    pointer('pointermove', 140, 100);
+    pointer('pointermove', 160, 100);
+    // Nothing written yet, and one frame asked for.
+    expect(viewBox()).toBe(fitted);
+    expect(frames).toHaveLength(1);
+    flush();
+    const box = view.state!.box;
+    expect(viewBox()).toBe(`${box.x} ${box.y} ${box.width} ${box.height}`);
+    expect(viewBox()).not.toBe(fitted);
+    // A content set while a frame waits is drawn at once, with the box as it stands.
+    pointer('pointermove', 180, 100);
+    view.setGeometry('<g/>');
+    view.relayout();
+    const now = view.state!.box;
+    expect(viewBox()).toBe(`${now.x} ${now.y} ${now.width} ${now.height}`);
+    flush();
+    expect(viewBox()).toBe(`${now.x} ${now.y} ${now.width} ${now.height}`);
+  });
+
+  it('a view is put back as it was left: its box when moved, fitted when not', () => {
+    const { view, pointer, flush, viewBox } = mountFramed();
+    const content = { size: SIZE, geometry: '<g/>', labels: () => '' };
+    const fitted = view.state!;
+    expect(fitted.moved).toBe(false);
+    pointer('pointerdown', 100, 100);
+    pointer('pointermove', 160, 130);
+    pointer('pointerup', 160, 130);
+    flush();
+    const moved = view.state!;
+    expect(moved.moved).toBe(true);
+    // Another drawing with nothing kept: fitted.
+    view.setState(null);
+    view.setContent(content);
+    expectBox(view.state!.box, fitted.box);
+    // Back to the first: where it was left.
+    view.setState(moved);
+    view.setContent(content);
+    expectBox(view.state!.box, moved.box);
+    expect(viewBox()).toBe(`${moved.box.x} ${moved.box.y} ${moved.box.width} ${moved.box.height}`);
+    // One that was never moved follows the host as it is now.
+    view.setState(fitted);
+    view.setContent(content);
+    expectBox(view.state!.box, fitted.box);
+    expect(view.state!.moved).toBe(false);
+  });
+
+  it('a new padding fits again, unless the view was moved', () => {
+    const { view, pointer, flush } = mountFramed();
+    const before = view.state!.box;
+    view.setPadding({ ...PADDING, left: PADDING.left + 200 });
+    const after = view.state!.box;
+    expect(after.width).toBeGreaterThan(before.width);
+    expectBox(after, DrawingView.fitBox(SIZE, { width: 600, height: 400 }, { ...PADDING, left: PADDING.left + 200 }));
+    pointer('pointerdown', 100, 100);
+    pointer('pointermove', 160, 130);
+    pointer('pointerup', 160, 130);
+    flush();
+    const moved = view.state!.box;
+    view.setPadding(PADDING);
+    expectBox(view.state!.box, moved);
   });
 });

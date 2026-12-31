@@ -4,9 +4,11 @@ import { ToolbarScroller } from './toolbar-scroller';
  * Which workbench a tool group belongs to. The bar shows only the groups of
  * the current mode — part-design tools while a part is open, assembly tools
  * while an assembly is open. Everything registered before the mode concept
- * existed is a part-design group, so `'part'` is the default.
+ * existed is a part-design group, so `'part'` is the default. A drawing has
+ * no bench of its own on the bar: in `'drawing'` mode neither bench's
+ * groups show, and its sheet's buttons take the bar ({@link Navbar.cover}).
  */
-export type NavbarMode = 'part' | 'assembly';
+export type NavbarMode = 'part' | 'assembly' | 'drawing';
 
 /**
  * A group's workbench membership: one mode, or `'all'` for tools that serve

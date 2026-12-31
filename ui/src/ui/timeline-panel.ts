@@ -157,6 +157,20 @@ export interface TimelinePanelOptions {
    * the shape of the file rather than the shape of the scene.
    */
   children?: boolean;
+  /**
+   * The rows are statements to find rather than steps of a build — a
+   * drawing's sheets and views. A click tells the host
+   * ({@link TimelinePanel.onFeatureIntercept}) and shows the statement in the
+   * code; nothing is rolled back to, no row reads as the current step or as
+   * hidden, no breakpoint is placed or dragged, no row is moved, and a row's
+   * menu offers Rename alone. The section's overflow menu and its build
+   * timings are the part's, and are left out too.
+   */
+  statements?: boolean;
+  /** The rows' section title; default "History". */
+  title?: string;
+  /** What the rows' section says while it has none, as HTML; default the part's hint. */
+  empty?: string;
 }
 
 export class TimelinePanel {
@@ -295,6 +309,12 @@ export class TimelinePanel {
    * or the file.
    */
   onReadOnlyRow?: (obj: SceneObjectRender) => void;
+  /**
+   * With {@link TimelinePanelOptions.statements}: whether the row's menu
+   * offers Rename. False leaves the row without a menu; unset, every row
+   * with a statement is renamed.
+   */
+  isRowRenamed?: (obj: SceneObjectRender) => boolean;
 
   private panel: HTMLDivElement;
   private timelineBody: HTMLDivElement;
@@ -319,6 +339,10 @@ export class TimelinePanel {
   private exclusiveSections: AccordionSection[] = [];
   private loaded = false;
   private userHidden = false;
+  /** See {@link TimelinePanelOptions.statements}. */
+  private readonly statements: boolean;
+  /** What the rows' section says while it has none, as HTML. */
+  private readonly emptyText: string;
   private sceneObjects: SceneObjectRender[] = [];
   private timelineView = new TimelineView([]);
 
@@ -407,6 +431,8 @@ export class TimelinePanel {
   ) {
     this.showStatusMarks = options.status !== false;
     this.showChildren = options.children !== false;
+    this.statements = options.statements === true;
+    this.emptyText = options.empty ?? 'No features yet — start with <code>sketch(...)</code>.';
     this.unsubscribeSettings = viewerSettings.subscribe((s) => {
       const next = timelineDisplayOf(s);
       const prev = this.timelineDisplay;
@@ -436,10 +462,12 @@ export class TimelinePanel {
     this.panel.appendChild(this.contentWrapper);
 
     // History accordion section
-    this.historySection = new AccordionSection('History', {
+    this.historySection = new AccordionSection(options.title ?? 'History', {
+      // Statements are listed over a sheet of white paper, not over the scene: the rows get the header's surface.
+      sheet: this.statements,
       trailing: `
         <span data-ref="history-total" class="text-xs text-base-content/40 tabular-nums hidden"></span>
-        <button data-ref="history-dots" class="ml-auto btn btn-ghost btn-square btn-xs ${HEADER_BTN_COMFORTABLE} ${HEADER_BTN_END_COMFORTABLE} text-base-content/40 hover:text-base-content/70 shrink-0">${ICON_DOTS_VERTICAL}</button>
+        <button data-ref="history-dots" class="ml-auto btn btn-ghost btn-square btn-xs ${HEADER_BTN_COMFORTABLE} ${HEADER_BTN_END_COMFORTABLE} text-base-content/40 hover:text-base-content/70 shrink-0${this.statements ? ' hidden' : ''}">${ICON_DOTS_VERTICAL}</button>
       `,
     });
     if (options.header !== false) {
@@ -452,7 +480,7 @@ export class TimelinePanel {
     this.timelineBody = this.historySection.body;
     this.timelineBody.classList.add('relative');
     this.historyFade = new ScrollEdgeFade(this.timelineBody);
-    if (this.client.editor?.moveTimelineBreakpoint) {
+    if (this.client.editor?.moveTimelineBreakpoint && !this.statements) {
       this.breakpointBar = new TimelineBreakpointBar(this.timelineBody, async stop => {
         const row = stop.before ? this.timelineView.rows[Number(stop.before.dataset.displayIndex)] : undefined;
         if (row) this.enterScopeOf(row);
@@ -502,6 +530,18 @@ export class TimelinePanel {
    * panel: the rail rebuilds the panel on every part/assembly swap, and the
    * parameters — values, groups, open state — outlive that.
    */
+  /**
+   * Mount a section above the rows' own: a drawing's Sheets list over its
+   * timeline. Owned by the host, as {@link attachParams}'s is; it opens and
+   * closes on its own.
+   */
+  attachAbove(section: AccordionSection): void {
+    const first = this.contentWrapper.firstChild;
+    section.mount(this.contentWrapper);
+    this.contentWrapper.insertBefore(section.header, first);
+    this.contentWrapper.insertBefore(section.body, first);
+  }
+
   attachParams(section: AccordionSection): void {
     section.mount(this.contentWrapper);
     section.setVisible(true);
@@ -1079,8 +1119,7 @@ export class TimelinePanel {
     // listener, so a popover anchored to it would otherwise outlive it.
     this.closeProfilePopover();
     this.breakpointBar?.prepareRender();
-    this.timelineBody.innerHTML = html
-      || AccordionSection.emptyState('No features yet — start with <code>sketch(...)</code>.');
+    this.timelineBody.innerHTML = html || AccordionSection.emptyState(this.emptyText);
 
     // Historical rows never join the live row handlers below. In particular,
     // double-click, modifier-click and dialog interception cannot edit or
@@ -1128,11 +1167,16 @@ export class TimelinePanel {
         // Ctrl/meta toggles a row into the drag-to-part selection, shift
         // extends it as a range; a plain click anywhere drops the selection
         // and keeps its normal meaning.
-        if ((e.ctrlKey || e.metaKey || e.shiftKey) && this.handleSelectionClick(index, e)) {
+        if (!this.statements && (e.ctrlKey || e.metaKey || e.shiftKey) && this.handleSelectionClick(index, e)) {
           return;
         }
         this.clearSelection();
         if (obj && this.onFeatureIntercept?.(obj)) {
+          return;
+        }
+        if (this.statements) {
+          // A statement to find: its place in the code, and nothing rolled back.
+          this.goToSource(obj);
           return;
         }
         if (obj && obj.type === 'part' && this.setActivePart && !TimelinePanel.isPackageRow(obj)) {
@@ -1175,6 +1219,10 @@ export class TimelinePanel {
         }
         const index = parseInt(el.dataset.index!, 10);
         const obj = this.sceneObjects[index];
+        if (this.statements) {
+          // No build to pause at a statement that is only found.
+          return;
+        }
         if (obj && TimelinePanel.isPackageRow(obj)) {
           // A package's rows are read-only: no breakpoint, no dialog.
           this.onReadOnlyRow?.(obj);
@@ -1666,8 +1714,8 @@ export class TimelinePanel {
     const inRollbackScope = !unevaluated && (scopedIds === null || (obj.id != null && scopedIds.has(obj.id)));
     // A row that stands in for hidden descendants (rollbackIndex > index) is
     // current whenever the rollback stop lands anywhere inside its range.
-    const isCurrent = inRollbackScope && rollbackStop >= index && rollbackStop <= rollbackIndex;
-    const isPast = inRollbackScope && index > rollbackStop;
+    const isCurrent = !this.statements && inRollbackScope && rollbackStop >= index && rollbackStop <= rollbackIndex;
+    const isPast = !this.statements && inRollbackScope && index > rollbackStop;
     // `visible` reports whether a row put shapes on screen. A constraint
     // statement never has any, so it reads as false — dimming it would say
     // "hidden shape" about something that cannot be shown or hidden and
@@ -1679,14 +1727,15 @@ export class TimelinePanel {
     // the picture.
     const isImageRow = obj.type === 'image';
     const isImageHidden = !unevaluated && isImageRow && this.isImageHidden?.(obj) === true;
-    const isInvisible = isImageRow
+    // A statement that is only found puts no shape on screen to be hidden.
+    const isInvisible = this.statements ? false : isImageRow
       ? isImageHidden
       : (obj.visible === false && !isConstraintRow(obj) && !isRegionRow(obj) && obj.type !== 'exposed')
         || (!unevaluated && isHideableRow(obj) && this.isRowShown?.(obj) === false);
     const isTopLevel = depth === 0;
     const isActivePart = !unevaluated && isTopLevel && obj.type === 'part' && this.isPartRowActive?.(obj) === true;
     const isSelected = this.selectedIndices.has(index);
-    const isDraggable = !unevaluated && !this.sketchActive && this.isMovableRow(obj);
+    const isDraggable = !unevaluated && !this.statements && !this.sketchActive && this.isMovableRow(obj);
     const isDropTarget = !unevaluated && this.onMoveToPart != null && !this.sketchActive && isTopLevel
       && obj.type === 'part' && obj.sourceLocation != null && !TimelinePanel.isPackageRow(obj);
     const name = obj.name || 'Unknown';
@@ -1815,8 +1864,9 @@ export class TimelinePanel {
     // hover or is a finger, unless the control names an opacity of its own
     // for that case — which would take these dots out of that rule.
     let menuBtn = '';
-    if (!unevaluated && obj.sourceLocation != null && this.client.editor && !TimelinePanel.isPackageRow(obj)) {
-      const menuTitle = obj.type === 'part' ? 'Part actions' : 'Feature actions';
+    if (!unevaluated && obj.sourceLocation != null && this.client.editor && !TimelinePanel.isPackageRow(obj)
+      && (!this.statements || this.isRowRenamed?.(obj) !== false)) {
+      const menuTitle = this.statements ? 'Row actions' : obj.type === 'part' ? 'Part actions' : 'Feature actions';
       const menuVisibility = isTopLevel && obj.type === 'part'
         ? ''
         : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 ';
@@ -2054,6 +2104,31 @@ export class TimelinePanel {
       return;
     }
 
+    if (this.statements) {
+      // A statement to find has one action, where the host lets it be renamed.
+      if (this.isRowRenamed?.(obj) === false) {
+        return;
+      }
+      dropdown.innerHTML = `
+        <ul class="menu menu-xs p-1 min-w-[160px]">
+          <li><button data-action="rename" class="flex items-center gap-2">
+            <span class="flex items-center justify-center w-4 h-4 shrink-0 [&>svg]:size-3.5">${ICON_PENCIL}</span>
+            <span>Rename</span>
+          </button></li>
+        </ul>
+      `;
+      this.panel.appendChild(dropdown);
+      this.activeDropdown = dropdown;
+      this.keepDropdownInView(dropdown);
+      settleTouchMenu(dropdown, opener);
+      dropdown.querySelector('[data-action="rename"]')!.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.showRenameInput(dropdown, obj);
+      });
+      this.closeDropdownOnOutsideClick(dropdown);
+      return;
+    }
+
     // The edit action mirrors double-click: rows with an edit dialog offer
     // it, and those work even while sketching — the dialog suspends the
     // sketch UI itself and restores it on exit. A sketch row offers it too
@@ -2213,6 +2288,11 @@ export class TimelinePanel {
       }
     });
 
+    this.closeDropdownOnOutsideClick(dropdown);
+  }
+
+  /** A click or a right-click outside the row menu closes it. */
+  private closeDropdownOnOutsideClick(dropdown: HTMLDivElement): void {
     const onClickOutside = (ev: MouseEvent) => {
       if (!dropdown.contains(ev.target as Node)) {
         this.closeDropdown();

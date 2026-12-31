@@ -91,6 +91,7 @@ import type {
   ValidateUnavailable,
 } from './query-types.ts';
 import type {
+  DrawingPage,
   ObjectBuildError,
   ObjectBuildWarning,
   PreviewRender,
@@ -100,6 +101,7 @@ import type {
   SceneConfigurationTable,
   SceneRenderedData,
   ScratchRender,
+  SentDrawing,
 } from './render-types.ts';
 import { SessionWrites } from './session-writes.ts';
 import { CompileErrors } from './compile-errors.ts';
@@ -975,7 +977,7 @@ export class FluidCadServer {
         writes.run(() => {
           this.generatedRows = generatedRows;
         });
-        const drawing = this.drawingOf(scene);
+        const drawing = this.sentDrawingOf(scene);
         run.clock?.add('collect', performance.now() - collectStart);
 
         // Read after the module ran: a file's `unit()` statement declares the
@@ -1384,6 +1386,30 @@ export class FluidCadServer {
         ? { ...row, sourceLocation: { ...row.sourceLocation, filePath: row.sourceLocation.filePath.replace('virtual:live-render:', '') } }
         : row),
     };
+  }
+
+  /**
+   * The drawing as a render sends it ({@link drawingOf}), each sheet also
+   * written as the page an export of it writes (`SentDrawing.pages`): the
+   * page shows that markup, so the screen is the export, text and all,
+   * with no font and no writer of its own. A sheet that cannot be written
+   * says why in its place.
+   */
+  private sentDrawingOf(scene: unknown): SentDrawing | null {
+    const drawing = this.drawingOf(scene);
+    const manager = this.sceneManager;
+    if (!drawing || !manager || typeof manager.writeDrawingSheet !== 'function') {
+      return drawing;
+    }
+    const pages = drawing.drawing.sheets.map((_, index): DrawingPage => {
+      try {
+        const svg = manager.writeDrawingSheet!(scene, index, {});
+        return svg === null ? { error: 'The sheet could not be written.' } : { svg };
+      } catch (error) {
+        return { error: (error as Error)?.message ?? String(error) };
+      }
+    });
+    return { ...drawing, pages };
   }
 
   private static configurationTables(registry: ParamRegistry): SceneConfigurationTable[] {
@@ -1881,7 +1907,7 @@ export class FluidCadServer {
     const result = scene.getRenderedObjects();
     this.stampPackageRows(result);
     const assembly = this.sceneManager.getAssemblyData(scene);
-    const drawing = this.drawingOf(scene);
+    const drawing = this.sentDrawingOf(scene);
 
     this.lastRollbackStop = stop;
     this.lastRollbackScopePartId = scopePartId;

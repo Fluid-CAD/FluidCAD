@@ -1,8 +1,8 @@
-import { ICON_CUBE, ICON_FILE_CODE, ICON_FOLDER, ICON_PUZZLE, ICON_SLIDERS } from '../ui/icons';
+import { ICON_CUBE, ICON_DRAWING, ICON_FILE_CODE, ICON_FOLDER, ICON_PUZZLE, ICON_SLIDERS } from '../ui/icons';
 import { listProjectFiles, type FileKind, type ProjectFileEntry } from './editor-api';
 import { FileKinds } from './file-kinds';
 import { fuzzyScore } from './fuzzy-score';
-import { ASSEMBLY_ACCENT, splitModelName } from './model-name';
+import { ASSEMBLY_ACCENT, DRAWING_ACCENT, splitModelName } from './model-name';
 
 /**
  * The `+` picker: a fuzzy filter over the project's source files, plus an
@@ -414,10 +414,13 @@ export class QuickOpen {
    * global params file's sliders, a plain module's file.
    */
   private static fileIcon(kind: FileKind, basename: string): string {
+    const id = FileKinds.of(basename)?.id;
+    if (id === 'drawing') {
+      return ICON_DRAWING;
+    }
     if (kind === 'model') {
       return ICON_CUBE;
     }
-    const id = FileKinds.of(basename)?.id;
     if (id === 'feature') {
       return ICON_PUZZLE;
     }
@@ -435,6 +438,9 @@ export class QuickOpen {
     }
     const offers = QuickOpen.createTypes();
     const type = target.type ?? offers.find(({ suffix }) => target.path.endsWith(suffix))?.type;
+    if (type === 'drawing') {
+      return ICON_DRAWING;
+    }
     if (offers.find((entry) => entry.type === type)?.model) {
       return ICON_CUBE;
     }
@@ -494,8 +500,11 @@ export class QuickOpen {
       icon.appendChild(badge);
     }
     icon.classList.add(QuickOpen.iconTint(basename));
-    if (basename !== undefined && splitModelName(basename)?.type === 'Assembly') {
+    const model = basename === undefined ? undefined : splitModelName(basename)?.type;
+    if (model === 'Assembly') {
       icon.style.color = ASSEMBLY_ACCENT;
+    } else if (model === 'Drawing') {
+      icon.style.color = DRAWING_ACCENT;
     }
     return icon;
   }

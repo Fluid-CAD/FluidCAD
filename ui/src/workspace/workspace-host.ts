@@ -214,12 +214,21 @@ const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidca
  * layer the scene's own overlays sit in (the History column, the view
  * settings, the bottom slot: z 99 to 116), under the toolbars' menus and the
  * dialogs. The readouts drawn higher than that over the scene step back while
- * it is open (`[data-scene-overlay]`, styles.css).
+ * it is open (`[data-scene-overlay]`, styles.css). A workspace that keeps the
+ * panel column ({@link WorkspaceSpec.keepsPanels}) has the same seat: the
+ * column is lifted over it ({@link FULL_PANELS_FLAG}).
  */
 const FULL_SEAT = 'top-[var(--fluidcad-chrome-top,104px)] left-[var(--fluidcad-panel-left,0px)] '
   + 'right-[var(--fluidcad-scene-right,0px)] bottom-[var(--fluidcad-scene-bottom,0px)] z-[119]';
 /** Set on the container, to the workspace's id, while a workspace holds the full slot: what styles.css hides the scene's readouts by. */
 const FULL_FLAG = 'workspaceFull';
+/**
+ * Set on the container beside {@link FULL_FLAG} while the workspace in the
+ * full slot keeps the docked panel column on screen
+ * ({@link WorkspaceSpec.keepsPanels}): what styles.css lifts the column over
+ * the workspace by.
+ */
+const FULL_PANELS_FLAG = 'workspaceFullPanels';
 /**
  * A maximized split workspace's seat ({@link WorkspaceHost.setMaximized}): the
  * model's area as the full slot's seat has it, to the container's right and
@@ -1082,6 +1091,11 @@ export class WorkspaceHost {
       this.env.container.dataset[FULL_FLAG] = entry.spec.id;
     } else {
       delete this.env.container.dataset[FULL_FLAG];
+    }
+    if (covered && entry.spec.keepsPanels) {
+      this.env.container.dataset[FULL_PANELS_FLAG] = '';
+    } else {
+      delete this.env.container.dataset[FULL_PANELS_FLAG];
     }
     if (covered && this.picking) {
       const { request } = this.picking;

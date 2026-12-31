@@ -153,7 +153,7 @@ export class FlatSvg {
 
   /** A region of the drawing as the flat's: a wall or a bend, else null. */
   static flatRegion(region: DrawingRegion | null): FlatRegion | null {
-    return region && (region.kind === 'wall' || region.kind === 'bend') ? { kind: region.kind, id: region.id } : null;
+    return region && Number.isInteger(region.id) && (region.kind === 'wall' || region.kind === 'bend') ? { kind: region.kind, id: region.id } : null;
   }
 
   /** A length as the drawing writes it: two decimals, trailing zeros dropped. */

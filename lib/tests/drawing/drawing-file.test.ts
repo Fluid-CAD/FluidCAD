@@ -474,7 +474,7 @@ describe("several sheets", () => {
     expect(drawing.drawing.sheets.map((sheet) => [sheet.name, sheet.size, sheet.views.length])).toEqual([
       ["Sheet 1", { width: 420, height: 297 }, 2],
       ["Details", { width: 279.4, height: 431.8 }, 2],
-      ["Sheet 2", { width: 500, height: 200 }, 0],
+      ["Sheet 3", { width: 500, height: 200 }, 0],
     ]);
     expect(sheetRows(drawing).map((row) => [row.sheet, row.info!.format, row.info!.standard, row.info!.projection, row.info!.orientation])).toEqual([
       [0, "A3", "iso", "first", "landscape"],
@@ -488,7 +488,7 @@ describe("several sheets", () => {
       ["sheet", "Details", 1, null],
       ["view", "Plan", 1, 0],
       ["projected-view", "Projected view 2", 1, 1],
-      ["sheet", "Sheet 2", 2, null],
+      ["sheet", "Sheet 3", 2, null],
     ]);
     const parents = sheetRows(drawing).map((row) => row.id);
     expect(viewRows(drawing).map((row) => row.parentId)).toEqual([parents[0], parents[0], parents[1], parents[1]]);

@@ -858,6 +858,56 @@ html.fluidcad-editor-animating {
   visibility: hidden;
 }
 
+/* A full workspace that keeps the docked panel column (WorkspaceSpec.keepsPanels:
+   a drawing's sheet, whose Sheets list and timeline the column holds): the
+   column lies over the workspace's left edge as it lies over the scene's. One
+   layer above the workspace's (z 119), under the top bar (z 121) and the
+   dialogs; the toolbar it shares a layer with holds the workspace's buttons
+   only meanwhile, which open no menu over the column. */
+[data-workspace-full-panels] > [data-rail-panel] {
+  z-index: 120;
+}
+
+/* The sheet pane (interactive/sheet-view/sheet-pane.ts): a drawing's sheet in
+   the model's place. The paper is white with black lines in either theme, as
+   it prints; only the ground around it is the theme's. A view's frame takes
+   the pointer over the whole of its box and is drawn only while the view is
+   hovered or selected, and the view's own lines (the written page's
+   `g[data-view] > g` layer groups, which carry the stroke) take the same blue —
+   the light theme's primary, which reads on white whatever the theme. */
+.sheet-pane .sheet-paper {
+  fill: #ffffff;
+  stroke: rgb(0 0 0 / 0.35);
+  stroke-width: 1px;
+}
+
+.sheet-pane .sheet-paper-shadow {
+  fill: rgb(0 0 0 / 0.2);
+}
+
+.sheet-pane .sheet-view-frame {
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
+  cursor: pointer;
+}
+
+.sheet-pane .sheet-view-frame[data-hover] {
+  stroke: rgb(37 99 235 / 0.55);
+  stroke-width: 1px;
+}
+
+.sheet-pane .sheet-view-frame[data-selected] {
+  fill: rgb(37 99 235 / 0.06);
+  stroke: #2563eb;
+  stroke-width: 1.5px;
+}
+
+.sheet-pane g[data-view][data-hover] > g,
+.sheet-pane g[data-view][data-selected] > g {
+  stroke: #2563eb;
+}
+
 /* Monaco's overflowing widgets (hover, signature help, suggest, find) are
    hosted here, on `document.body`, so they can paint over the toolbar instead
    of under it — see `overflowWidgetsHost` in editor-pane.ts. The host itself

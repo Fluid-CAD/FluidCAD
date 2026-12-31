@@ -20,6 +20,16 @@ sheet('B', { standard: 'asme' });             // 11 × 17 in, third angle
 sheet({ width: 600, height: 300 });           // any paper, in millimetres
 ```
 
+## With the mouse
+
+- **Add a sheet**: click **+** on the **Sheets** list. Give it a **Name** (optional), a **Size** (ISO **A0** to **A4**, **ANSI A** to **ANSI E**), a **Standard** (**ISO — first angle** or **ASME — third angle**) and an **Orientation**, then click **Add**. The new sheet is shown.
+- **Change a sheet**: open the sheet row's menu (its dots, or a right-click) and choose **Size and standard…**.
+- **Rename a sheet**: choose **Rename** in the same menu.
+- **Delete a sheet**: choose **Delete sheet**. A sheet that holds views is deleted with them: FluidCAD lists them and asks first.
+- **Show another sheet**: click its row.
+
+Each of these writes or changes the sheet's `sheet()` statement, and is one step of **Undo**.
+
 A view written before the first `sheet()` is an error: "a view goes on a sheet — start one first". A size or an option that `sheet()` cannot use (`'A7'`, a `standard` other than `'iso'` and `'asme'`) is an error on the sheet's row, and the sheet falls back to an A3 lying, `'iso'`, so its views are still drawn.
 
 ## Sizes

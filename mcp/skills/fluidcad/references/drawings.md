@@ -33,6 +33,8 @@ export const bracketDrawing = drawing("Bracket", () => {
 - Chain `.at(x, y)`, `.scale(paper, model)` (`.scale(1, 2)` is 1:2), `.hiddenLines(false)`, `.tangentEdges("solid" | "phantom" | "hidden")`, `.rotate(degrees)`, `.configuration(name)`, `.name(label)`.
 - On a `projectedView()`, `.at(x, y)` moves it along the line to its parent only; `.aligned(false)` frees it, and `.at(x, y)` then places it anywhere while it keeps its face and its parent's scale.
 
+The user can do all of this on the sheet with the mouse too (insert, project, drag and delete views, change their properties, add sheets): the app rewrites these statements, so read the file again before editing it after they worked on it.
+
 ### Laying the sheet out
 
 `.at(x, y)` is where the **part's origin** lands, in paper millimetres from the sheet's bottom-left corner, Y up. It is not the centre of the view. Nothing lays views out for you and nothing reports an overlap, so work the layout out from numbers:

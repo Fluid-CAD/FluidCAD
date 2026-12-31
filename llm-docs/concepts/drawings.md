@@ -131,7 +131,13 @@ with `{ format: "svg" | "dxf", sheet?, strict?, strokeWidth?, text? }`
 `sheet` answers 400 with the list in `sheets`.
 
 In the app, a drawing's tab shows the sheet with a Sheets list and a
-timeline, and its Export dialog writes SVG, PNG or DXF.
+timeline, and its Export dialog writes SVG, PNG or DXF. The user can also
+edit the drawing there with the mouse: insert and project views, drag them,
+change a view's properties, delete views, add and change sheets, and make a
+laid out drawing of a part from the part tab's **Create drawing…**. Each of
+these rewrites the file's statements (`.at()`, `.scale()`, `.aligned(false)`,
+new `view()` / `projectedView()` / `sheet()` lines), so read the file again
+before editing it after the user worked on the sheet.
 
 ## Limits
 
@@ -143,8 +149,9 @@ State these to the user up front when the request needs them:
 - **Solids only**: surfaces are left out with a warning; a part of surfaces
   alone is a row error.
 - **No section, detail, auxiliary or broken views.**
-- **Views are placed in code** with `.at(x, y)`; nothing lays them out or
-  keeps them from overlapping.
+- **Nothing lays views out in code**: a view written by hand is placed with
+  `.at(x, y)`, and nothing keeps views from overlapping (the app's Create
+  drawing… lays out a new drawing's views).
 - **One drawing per file.**
 - **The title block is fixed**: its cells are filled in by FluidCAD and
   cannot be edited, added to or moved.

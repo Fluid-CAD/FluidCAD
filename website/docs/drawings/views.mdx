@@ -18,6 +18,64 @@ import barPart from '!!raw-loader!./_examples/bar.part.js';
 
 The part is a [`part()`](/docs/part/part-definition) definition, usually imported from its part file. A view draws its solids. Surfaces are left out, with a warning on the view's row.
 
+## With the mouse
+
+Everything below writes the view's statement for you, and each action is one step of **Undo**.
+
+### Insert a view
+
+1. Click **Insert view** on the toolbar. The **Insert view** dialog opens docked on the right, and a dashed box the size of the view follows the pointer on the sheet.
+2. Choose the **Part** (it opens on the part the sheet already draws), the **Orientation** (**Front**, **Back**, **Top**, **Bottom**, **Left**, **Right** or **Isometric**) and the **Scale**.
+3. Click on the sheet. The view is placed where the box was and is picked. A part the drawing did not draw yet is imported into the file.
+
+Press **Esc**, click **Cancel** or click **Insert view** again to put the tool down.
+
+![The Insert view tool: the dialog with Part, Orientation and Scale, and the dashed box of the view under the pointer](/img/docs/ui/drawing-insert-view.png)
+
+### Project a view
+
+1. Pick the view to project from and click **Projected view**. (Or click **Projected view** first, then the view.)
+2. Move the pointer to a side of the view. A dashed box shows the projected view on that side, lined up with its parent, as far from it as the pointer is.
+3. Click to place it. The tool stays on the same parent, so move to another side and click again for the next one. Press **Esc** when you are done.
+
+![The Projected view tool: a dashed box on the left of the front view, tied to it by a dotted line](/img/docs/ui/drawing-projected-view.png)
+
+### Move a view
+
+- **Drag** a view to move it. The views projected from it move with it.
+- A projected view that is lined up with its parent slides along the line between the two only. To move it anywhere, clear **Aligned with parent** in its properties first.
+- The drop lands on a whole millimetre. A view that is free to move is also held level with, or straight above, another view's origin when it comes close: a dashed line shows what it is held to. Hold **Alt** or **Ctrl** while dragging to snap to nothing.
+- Press **Esc** while dragging to put the view back.
+- With a view picked, the **arrow keys** nudge it 1 mm, and 10 mm with **Shift**.
+
+### View properties
+
+Pick a view to open its properties, docked on the right. Each change is written at once.
+
+![The properties of a projected view: Name, Model, Scale, Side of its parent, Hidden lines, Tangent edges and Aligned with parent](/img/docs/ui/drawing-view-properties.png)
+
+| Field | What it does |
+|---|---|
+| **Name** | The view's name in the timeline |
+| **Scale** | A ratio from the list, or **Custom…** and two numbers, paper first |
+| **Orientation** | A `view()` only: the side it shows |
+| **Side of its parent** | A projected view only: **Above**, **Below**, **Left** or **Right** |
+| **Hidden lines** | Whether hidden edges are drawn, dashed |
+| **Tangent edges** | **Solid**, **Phantom** or **Not drawn** |
+| **Rotation (degrees)** | A `view()` only: a turn on the paper |
+| **Configuration** | A `view()` of a part that has configurations: the one to draw |
+| **Aligned with parent** | A projected view only. Clear it to free the view from its parent's line; tick it to line the view up again |
+
+A projected view takes its scale, hidden lines and tangent edges from its parent. Such a value is marked **from** and the parent's name. Change it to give the view its own, and click **Use parent's** beside it to go back.
+
+If a change cannot be written, the reason is shown under the dialog and the view stays as it was.
+
+### Delete a view
+
+Pick the view and press **Delete**, click **Delete** in its properties, or choose **Remove** in its timeline row's menu. Deleting a view that has projected views deletes them too: FluidCAD lists them and asks first.
+
+## In code
+
 Each chained method sets one thing about the view:
 
 | Method | Sets | When left out |

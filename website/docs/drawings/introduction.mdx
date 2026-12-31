@@ -12,7 +12,7 @@ import bracketDrawing from '!!raw-loader!./_examples/bracket.drawing.js';
 
 A drawing is a file of its own, `<name>.drawing.js`, that puts views of a part on sheets of paper: a front view, the views projected from it, a pictorial view, each at a scale, inside a border with a title block. The views are drawn from the part itself, so the drawing follows the part: change the part and every view is drawn again.
 
-A drawing is written in code. Each sheet and each view is a statement in the file, and a view is placed by the numbers in its statement.
+You make a drawing on the sheet with the mouse, or write it in code. Either way each sheet and each view is a statement in the file: placing or dragging a view writes its statement, and editing the statement moves the view.
 
 ![An A3 sheet with the front, top and left views of a bracket, a pictorial view and a title block](/img/docs/drawings/bracket-sheet.png)
 
@@ -40,36 +40,57 @@ A file holds one drawing, with as many sheets as it needs. The drawing must be e
 
 ## Create a drawing
 
+### Of a part
+
+1. Right-click the part's tab and choose **Create drawing…**.
+2. In the **Create drawing** dialog choose the sheet and the views, then click **Create**.
+
+![The Create drawing dialog: Sheet size, Orientation, Standard, Views and Scale, with a sketch of the layout](/img/docs/ui/drawing-create-dialog.png)
+
+| Field | What it does |
+|---|---|
+| **Part** | Shown only for a file that exports several parts: the one to draw |
+| **Sheet size** | ISO **A0** to **A4**, or **ANSI A** to **ANSI E** |
+| **Orientation** | **Landscape** or **Portrait** |
+| **Standard** | **ISO — first angle** or **ASME — third angle**. It follows the sheet size until you choose it yourself |
+| **Views** | **Three views and an isometric**, **Three views** (front, top and side), **Front view**, or **None — an empty sheet** |
+| **Scale** | **Auto — the largest that fits** picks the largest of the usual scales at which the views fit the sheet. Or choose a ratio, or **Custom…** and type one |
+
+The **Layout** sketch shows where the views go on the paper. FluidCAD writes `<part>.drawing.js` beside the part's file (`bracket-2.drawing.js` when the name is taken) and opens it as a tab. The top and side views are projected from the front view, so they follow it when you move it.
+
+### An empty drawing
+
 1. Click **+** (Open a file) on the top bar and type a name that does not exist yet, such as `bracket`.
 2. Choose **Create drawing "bracket"**. FluidCAD creates `bracket.drawing.js` and opens it as a tab.
-3. The new file holds one empty A3 sheet, and the two lines that put a part on it as comments. Open the code editor, uncomment the import, point it at your part file, and uncomment the `view()` line.
+3. The new file holds one empty A3 sheet. Put views on it with **Insert view**, or in the code: the file has the two lines that put a part on the sheet as comments.
 
-Every save draws the sheet again.
+Every edit draws the sheet again.
 
 ## The drawing tab
 
-While a drawing's tab is active, the sheet takes the place of the model, and the modeling tools are replaced by **Fit** and **Export**.
+While a drawing's tab is active, the sheet takes the place of the model, and the modeling tools are replaced by the drawing's own: **Undo**, **Redo**, **Insert view**, **Projected view**, **Fit** and **Export**.
 
 <UiFigure
   src="/img/docs/ui/drawing-tab.png"
-  alt="A drawing tab: the Sheets list and the timeline on the left, the A3 sheet in the middle with the top view picked"
+  alt="A drawing tab: the Sheets list and the timeline on the left, the A3 sheet in the middle with the top view picked, and its properties on the right"
   markers={[
     {n: 1, x: 30.2, y: 2.6, label: 'Drawing tab', description: 'A drawing file opens as a tab like a part or an assembly, marked Drawing.'},
-    {n: 2, x: 3.6, y: 8.4, label: 'Fit and Export', description: 'Fit shows the whole sheet again. Export writes the sheets as SVG, PNG or DXF.'},
-    {n: 3, x: 11.8, y: 22, label: 'Sheets', description: 'One row per sheet, with its paper, its standard and how many views it holds. Click a row to show that sheet.'},
-    {n: 4, x: 11.8, y: 42.2, label: 'Timeline', description: 'The statements of the file: each sheet with its views under it. Click a row to pick its view and, when the code editor is open, show its statement there.'},
-    {n: 5, x: 49.7, y: 60.8, label: 'A picked view', description: 'Click a view on the sheet to pick it: its row is marked in the timeline and, when the code editor is open, its statement is shown there.'},
-    {n: 6, x: 79, y: 90, label: 'Title block', description: 'Filled in by FluidCAD: see Sheets.'},
-    {n: 7, x: 92.4, y: 97.1, label: 'Caption', description: 'The name of the sheet on screen, its paper and its standard.'},
+    {n: 2, x: 12.2, y: 8.4, label: 'Toolbar', description: 'Undo and Redo step back and forth through your edits. Insert view and Projected view place views. Fit shows the whole sheet again. Export writes the sheets as SVG, PNG or DXF.'},
+    {n: 3, x: 11.8, y: 20.4, label: 'Sheets', description: 'One row per sheet, with its paper, its standard and how many views it holds. Click a row to show that sheet. The + adds a sheet, and a row\'s menu renames it, changes its paper or deletes it.'},
+    {n: 4, x: 11.8, y: 37.8, label: 'Timeline', description: 'The statements of the file: each sheet with its views under it. Click a row to pick its view. A row\'s menu renames or removes it.'},
+    {n: 5, x: 41.5, y: 58.1, label: 'A picked view', description: 'Click a view on the sheet to pick it, and drag it to move it. Its row is marked in the timeline and, when the code editor is open, its statement is shown there.'},
+    {n: 6, x: 89.4, y: 33, label: 'View properties', description: 'The picked view\'s name, scale, side or orientation, hidden lines and tangent edges. See Views.'},
+    {n: 7, x: 64.9, y: 81.7, label: 'Title block', description: 'Filled in by FluidCAD: see Sheets.'},
+    {n: 8, x: 95, y: 98.2, label: 'Caption', description: 'The name of the sheet on screen, its paper and its standard.'},
   ]}
 />
 
-- Drag to pan and use the wheel to zoom. **Fit** brings the whole sheet back.
+- Drag the paper or the ground around it to pan, and use the wheel to zoom. **Fit** brings the whole sheet back.
+- Click a view to pick it and drag it to move it: see [Views](/docs/drawings/views#with-the-mouse). Click the paper, or press **Esc**, to let it go.
+- Every edit made with the mouse is one step of **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z), and is written to the drawing's file at once.
 - The sheet is drawn as it prints, black on white, in the light and the dark theme.
 - The sheet follows the files. Edit the drawing or the part it draws, and the sheet is drawn again. FluidCAD remembers each sheet's pan and zoom, and which sheet you were on, while the page is open.
 - A statement that cannot be built does not stop the others: its row turns red in the timeline with the reason, its sheet gets a red dot in the **Sheets** list, and the rest of the drawing is still drawn. If the file itself does not run, the last sheet that did stays on screen with the error above it.
-
-The views cannot be dragged on the sheet: change the numbers of `.at()` in the code.
 
 ## Export
 
@@ -95,7 +116,7 @@ From the command line, `fluidcad export svg` and `fluidcad export dxf` on a draw
 - **Parts only.** A view draws a `part()`. An assembly as a view's model is an error on that view's row.
 - **Solids only.** A view draws the part's solids. Surfaces are left out, with a warning on the view's row; a part made of surfaces alone is an error.
 - **No section or detail views.**
-- **Views are placed in code.** They cannot be dragged on the sheet.
+- **Nothing keeps views apart.** Two views can overlap, and a view can lie over the title block: move one of them.
 - **One drawing per file.**
 - **No PDF.** A sheet is exported as SVG, PNG or DXF.
 - **The title block is filled in for you.** Its fields cannot be edited, and the sheet has one layout of border and title block per standard.

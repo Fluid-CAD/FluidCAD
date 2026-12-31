@@ -6,7 +6,7 @@ import { AssemblyCompare } from "./rendering/assembly-compare.js";
 import { DrawingScene, type DrawingRender } from "./rendering/drawing-scene.js";
 import { DrawingCompare } from "./rendering/drawing-compare.js";
 import { ViewCache, type ViewCacheStats } from "./features/drawing/view-cache.js";
-import { SvgWriter, type SvgSheetOptions } from "./io/drawing/index.js";
+import { DxfWriter, SvgWriter, type SheetWriteOptions } from "./io/drawing/index.js";
 import { resolveMaterial } from "./common/materials.js";
 import type { AssemblySolution } from "./rendering/assembly-solution.js";
 import { SceneDisposal } from "./rendering/scene-disposal.js";
@@ -302,15 +302,24 @@ class SceneManager {
   }
 
   /**
-   * One sheet of a rendered drawing scene as an SVG page
-   * (`SvgWriter.writeSheet`): `sheet` is its place in
+   * One sheet of a rendered drawing scene as a file's text: an SVG page
+   * (`SvgWriter.writeSheet`), or with `format: 'dxf'` a DXF
+   * (`DxfWriter.writeSheet`). `sheet` is its place in
    * `getDrawingData(scene).drawing.sheets`. Null for a part or an assembly
    * scene, and for a sheet the drawing does not have. Written by the engine
    * that rendered the scene, whose fonts measured the sheet's text.
    */
-  writeDrawingSheet(scene: Scene, sheet: number, options: SvgSheetOptions = {}): string | null {
+  writeDrawingSheet(scene: Scene, sheet: number, options: SheetWriteOptions = {}): string | null {
     const page = this.getDrawingData(scene)?.drawing.sheets[sheet];
-    return page ? SvgWriter.writeSheet(page, options) : null;
+    if (!page) {
+      return null;
+    }
+    if (options.format === 'dxf') {
+      const { format: _format, ...dxf } = options;
+      return DxfWriter.writeSheet(page, dxf);
+    }
+    const { format: _format, ...svg } = options;
+    return SvgWriter.writeSheet(page, svg);
   }
 
   /**

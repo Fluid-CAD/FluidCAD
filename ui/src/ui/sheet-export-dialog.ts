@@ -22,11 +22,12 @@ export type SheetExportDeps = {
   rasterize?(svg: Blob, pixelsPerMm: number): Promise<Blob>;
 };
 
-type SheetFormat = 'svg' | 'png';
+type SheetFormat = 'svg' | 'png' | 'dxf';
 
 const ALL_SHEETS = 'all';
 const SVG_FILTER: DesktopFileFilter = { name: 'SVG Images', extensions: ['svg'] };
 const PNG_FILTER: DesktopFileFilter = { name: 'PNG Images', extensions: ['png'] };
+const DXF_FILTER: DesktopFileFilter = { name: 'DXF Drawings', extensions: ['dxf'] };
 const ZIP_FILTER: DesktopFileFilter = { name: 'ZIP Archives', extensions: ['zip'] };
 /** The thinnest stroke the dialog sends; under it (or no number) the sheet keeps its own widths. */
 const MIN_STROKE_WIDTH_MM = 0.01;
@@ -43,10 +44,14 @@ const MAX_PNG_SIDE = 16000;
  * plane, no hidden-line switches — the views are set in the file.
  *
  * - **Format**: SVG, the page the engine writes; PNG, that page drawn by
- *   the browser at a chosen resolution; DXF is listed and off, with why.
+ *   the browser at a chosen resolution; DXF, the sheet in millimetres of
+ *   paper for a CAD program, its lines on a layer per kind.
  * - **Sheet**: the one on screen, another, or all of them. One request a
  *   sheet, as the server asks; several sheets leave as one zip.
- * - **Stroke width** (SVG, PNG): empty keeps the sheet's own line widths.
+ * - **Text** (DXF): as text in the sheet's font, which a program without
+ *   the font draws in another, or as the letters' outlines.
+ * - **Stroke width**: empty keeps the sheet's own line widths; in a DXF
+ *   they are its layers' lineweights.
  * - **Stop at a row that did not build**: the server's `strict`. Off, the
  *   sheet is written with the views that built and says which did not.
  *
@@ -62,6 +67,8 @@ export class SheetExportDialog {
   private readonly strictToggle: HTMLInputElement;
   private readonly dpiSection: HTMLElement;
   private readonly dpiSelect: HTMLSelectElement;
+  private readonly textSection: HTMLElement;
+  private readonly textSelect: HTMLSelectElement;
   private readonly exportBtn: HTMLButtonElement;
   private readonly statusEl: HTMLElement;
   private target: SheetExportTarget | null = null;
@@ -89,7 +96,7 @@ export class SheetExportDialog {
             <div data-ref="format-pills" class="join w-full border border-base-content/10 rounded-lg">
               <input class="join-item btn btn-sm flex-1 border-0 border-r border-base-content/10 checked:btn-primary" type="radio" name="sheet-export-format" aria-label="SVG" data-format="svg" checked />
               <input class="join-item btn btn-sm flex-1 border-0 border-r border-base-content/10 checked:btn-primary" type="radio" name="sheet-export-format" aria-label="PNG" data-format="png" />
-              <input class="join-item btn btn-sm flex-1 border-0" type="radio" name="sheet-export-format" aria-label="DXF" data-format="dxf" disabled title="A drawing's sheets cannot be exported as DXF yet." />
+              <input class="join-item btn btn-sm flex-1 border-0" type="radio" name="sheet-export-format" aria-label="DXF" data-format="dxf" />
             </div>
           </div>
 
@@ -103,6 +110,15 @@ export class SheetExportDialog {
             <select data-ref="dpi" class="select select-sm select-bordered w-full">
               ${PNG_DPI.map(dpi => `<option value="${dpi}"${dpi === DEFAULT_DPI ? ' selected' : ''}>${dpi} dpi</option>`).join('')}
             </select>
+          </div>
+
+          <div data-ref="text-section" class="hidden">
+            <label class="text-xs text-base-content/60 mb-1 block">Text</label>
+            <select data-ref="text" class="select select-sm select-bordered w-full">
+              <option value="text" selected>As text, in the sheet's font</option>
+              <option value="outlines">As outlines, no font needed</option>
+            </select>
+            <p class="text-xs text-base-content/50 mt-1">Text stays editable, and a program without the font draws it in another. Outlines look the same everywhere.</p>
           </div>
 
           <div>
@@ -132,6 +148,8 @@ export class SheetExportDialog {
     this.strictToggle = ref('strict');
     this.dpiSection = ref('dpi-section');
     this.dpiSelect = ref('dpi');
+    this.textSection = ref('text-section');
+    this.textSelect = ref('text');
     this.exportBtn = ref('export-btn');
     this.statusEl = ref('status');
 
@@ -150,9 +168,11 @@ export class SheetExportDialog {
     });
     for (const radio of this.overlay.querySelectorAll<HTMLInputElement>('[data-format]')) {
       radio.addEventListener('change', () => {
-        if (radio.checked && (radio.dataset.format === 'svg' || radio.dataset.format === 'png')) {
-          this.format = radio.dataset.format;
-          this.dpiSection.classList.toggle('hidden', this.format !== 'png');
+        const { format } = radio.dataset;
+        if (radio.checked && (format === 'svg' || format === 'png' || format === 'dxf')) {
+          this.format = format;
+          this.dpiSection.classList.toggle('hidden', format !== 'png');
+          this.textSection.classList.toggle('hidden', format !== 'dxf');
         }
       });
     }
@@ -220,6 +240,9 @@ export class SheetExportDialog {
     const numbers = picked === ALL_SHEETS ? target.sheets.map(sheet => sheet.number) : [Number(picked)];
     const strokeWidth = this.strokeWidth();
     const strict = this.strictToggle.checked;
+    const outlines = format === 'dxf' && this.textSelect.value === 'outlines';
+    // A PNG is the SVG page, drawn by the browser.
+    const asked = format === 'dxf' ? 'dxf' : 'svg';
     this.setBusy(true);
     try {
       const files: { fileName: string; blob: Blob }[] = [];
@@ -228,10 +251,11 @@ export class SheetExportDialog {
         this.showProgress(numbers.length > 1 ? `Exporting sheet ${index + 1} of ${numbers.length}...` : 'Exporting...');
         // One sheet a request: a drawing of several is asked for each.
         const answer = await this.deps.exportSheet({
-          format: 'svg',
+          format: asked,
           sheet: number,
           ...(strict ? { strict: true } : {}),
           ...(strokeWidth !== undefined ? { strokeWidth } : {}),
+          ...(outlines ? { text: 'outlines' as const } : {}),
         });
         if (session !== this.session) {
           return;
@@ -240,7 +264,7 @@ export class SheetExportDialog {
           this.refused(answer, target);
           return;
         }
-        const svgName = answer.fileName ?? (target.sheets.length === 1 ? `${target.fileBase}.svg` : `${target.fileBase}-${number}.svg`);
+        const svgName = answer.fileName ?? (target.sheets.length === 1 ? `${target.fileBase}.${asked}` : `${target.fileBase}-${number}.${asked}`);
         // A note names its sheet when there are several to tell apart.
         const label = numbers.length > 1 ? `Sheet ${answer.info.sheet ?? number}: ` : '';
         warnings.push(...answer.warnings.map(warning => `${label}${warning}`));
@@ -255,7 +279,7 @@ export class SheetExportDialog {
           files.push({ fileName: svgName, blob: answer.blob });
         }
       }
-      const filter = format === 'png' ? PNG_FILTER : SVG_FILTER;
+      const filter = format === 'png' ? PNG_FILTER : format === 'dxf' ? DXF_FILTER : SVG_FILTER;
       const outcome = files.length === 1
         ? await this.deps.deliver(files[0].blob, files[0].fileName, [filter])
         : await this.deps.deliver(await ConfigurationExport.archive(files), `${target.fileBase}-sheets.zip`, [ZIP_FILTER]);

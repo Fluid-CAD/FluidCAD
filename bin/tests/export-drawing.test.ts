@@ -298,9 +298,16 @@ describe('the sheets of a drawing file', () => {
     }
   });
 
-  it('refuses DXF for now', () => {
-    expect(() => parseSheetOptions({}, 'dxf')).toThrow('A drawing file\'s sheets cannot be exported as DXF yet: use fluidcad export svg.');
-    expect(() => parseSheetOptions({ sheet: '1' }, 'dxf')).toThrow(/cannot be exported as DXF yet/);
+  it('takes a DXF\'s sheets the same way, with --text-outlines for its text', () => {
+    expect(parseSheetOptions({}, 'dxf')).toEqual({});
+    expect(parseSheetOptions({ sheet: '1', strict: true }, 'dxf')).toEqual({ sheet: '1', strict: true });
+    expect(parseSheetOptions({ textOutlines: true }, 'dxf')).toEqual({ text: 'outlines' });
+    expect(parseSheetOptions({ sheet: 'Details', textOutlines: true }, 'dxf')).toEqual({ sheet: 'Details', text: 'outlines' });
+    expect(() => parseSheetOptions({ plane: 'top' }, 'dxf'))
+      .toThrow('--plane does not apply to a drawing file: its views are set in the file, and an export writes its sheets. A drawing file takes --sheet, --strict and --text-outlines.');
+    // An SVG's text is always outlines; any other format has no sheets.
+    expect(() => parseSheetOptions({ textOutlines: true })).toThrow('--text-outlines is a DXF option: the text of a sheet\'s SVG is always its letters\' outlines.');
+    expect(() => parseSheetOptions({}, 'step')).toThrow('A drawing file\'s sheets are exported as SVG or DXF, not STEP: use fluidcad export svg or fluidcad export dxf.');
   });
 
   it('names one sheet after the file, and several by their numbers', () => {
@@ -318,20 +325,34 @@ describe('the sheets of a drawing file', () => {
       .toEqual(['/out/plate-1.svg', '/out/plate-3.svg']);
   });
 
-  it('the svg command takes --sheet and --strict and says what a drawing file exports', () => {
+  it('names a DXF\'s sheets with its own extension', () => {
+    expect(sheetOutPaths([{ fileName: 'bracket.dxf', sheet: 1 }], { cwd: '/work', extension: '.dxf' })).toEqual(['/work/bracket.dxf']);
+    expect(sheetOutPaths([{ fileName: 'bracket-1.dxf', sheet: 1 }, { fileName: 'bracket-2.dxf', sheet: 2 }], { outOption: '/out/plate.dxf', extension: '.dxf' }))
+      .toEqual(['/out/plate-1.dxf', '/out/plate-2.dxf']);
+    expect(sheetOutPaths([{ fileName: 'bracket-2.dxf', sheet: 2 }], { outOption: '/out/details.dxf', extension: '.dxf' })).toEqual(['/out/details.dxf']);
+  });
+
+  it('the svg and dxf commands take --sheet and --strict and say what a drawing file exports', () => {
     const program = new Command();
     registerExportCommand(program);
     const exportCommand = program.commands.find((command) => command.name() === 'export')!;
-    const svg = exportCommand.commands.find((command) => command.name() === 'svg')!;
-    const flags = svg.options.map((option) => option.long);
-    expect(flags).toContain('--sheet');
-    expect(flags).toContain('--strict');
-    let help = '';
-    svg.configureOutput({ writeOut: (text) => { help += text; } });
-    svg.outputHelp();
-    expect(help).toContain('Drawing files (*.drawing.js):');
-    expect(help).toContain('--sheet picks one sheet by its number, from 1, or by its name');
-    expect(help).toContain('.drawing.js');
+    for (const format of ['svg', 'dxf']) {
+      const command = exportCommand.commands.find((candidate) => candidate.name() === format)!;
+      const flags = command.options.map((option) => option.long);
+      expect(flags).toContain('--sheet');
+      expect(flags).toContain('--strict');
+      expect(flags.includes('--text-outlines')).toBe(format === 'dxf');
+      let help = '';
+      command.configureOutput({ writeOut: (text) => { help += text; } });
+      command.outputHelp();
+      expect(help).toContain('Drawing files (*.drawing.js):');
+      expect(help).toContain(`When the entry is a drawing file, ${format} exports its sheets`);
+      expect(help).toContain('--sheet picks one sheet by its number, from 1, or by its name');
+      expect(help).toContain(`fluidcad export ${format} --sheet Details --strict`);
+      expect(help).not.toMatch(/not available yet/);
+      expect(help.includes('--text-outlines writes each')).toBe(format === 'dxf');
+      expect(help.includes('--stroke-width replaces the sheet\'s own line widths.')).toBe(format === 'svg');
+    }
     // Step has neither: a drawing file exports no solids.
     const step = exportCommand.commands.find((command) => command.name() === 'step')!;
     expect(step.options.map((option) => option.long)).not.toContain('--sheet');

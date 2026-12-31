@@ -406,10 +406,10 @@ A part that states `sheetMetal()` refuses `translate()`, `rotate()` and `copy()`
 A technical drawing of a part (views on a sheet with a border and a title block) is a file of its own, `<name>.drawing.js`, written with `drawing()`, `sheet()`, `view()` and `projectedView()` from `fluidcad/drawing`. It imports the part's `part()` definition from the part's file and renders as sheets, not as a model. **`read references/drawings.md` before writing one.**
 
 1. **Finish the part first**, in its own `*.part.js` file, exported as `export const x = part("X", () => { … })`.
-2. **Tell the user the limits before writing**: no dimensions or annotations, no section or detail views, parts only (no assembly), solids only, SVG only (no DXF, no PDF). Never claim a sheet conforms to ISO or ASME.
+2. **Tell the user the limits before writing**: no dimensions or annotations, no section or detail views, parts only (no assembly), solids only, SVG or DXF (no PDF). Never claim a sheet conforms to ISO or ASME.
 3. **Write the sheet and its views**: `sheet("A3")`, a `view(part, "front").at(x, y).scale(1, 1)`, then `projectedView(front, "below")` and `projectedView(front, "right")`. `.at(x, y)` is where the part's origin lands, in paper millimetres from the sheet's bottom-left corner; work the layout out from the part's bounding box, because nothing reports an overlap.
 4. **Check it by its rows**: `write_file` renders it and a view that cannot be built is a `build-error` on its own row; `get_scene_summary` lists the sheets and views under `drawing`; `export` with `format: "svg"` returns each sheet's SVG to read. A drawing has no shapes to measure, validate or screenshot.
-5. **Hand over** with `export`, `format: "svg"`, `saveAsPath` and `strict: true`.
+5. **Hand over** with `export`, `format: "svg"` (or `"dxf"` when the user wants it in a CAD program), `saveAsPath` and `strict: true`.
 
 This is not the view export: `export` with `format: "dxf"` or `"svg"` and a `plane`, on a part or an assembly, still writes one view of the model with no sheet (`references/handoff.md`). The file on screen decides which of the two an SVG export is.
 

@@ -1,27 +1,32 @@
-import type { DrawingRender, DrawingRow, SvgSheetOptions } from '../../../lib/dist/index.js';
+import type { DrawingRender, DrawingRow, SheetWriteOptions } from '../../../lib/dist/index.js';
 import { SOLID_ONLY_OPTIONS } from './output-exports.ts';
 
 /** One sheet of a drawing, as an export names it: `number` from 1. */
 export type SheetRef = { number: number; name: string };
 
+/** The formats a sheet is written in. */
+export type SheetFormat = 'svg' | 'dxf';
+
 /**
- * Writes one sheet of the drawing as an SVG page, by its place among the
- * drawing's sheets: the engine that rendered it (`FluidCadServer.writeDrawingSheet`).
- * Null when it has no such sheet to write.
+ * Writes one sheet of the drawing as an SVG page or, with `format: 'dxf'`,
+ * as a DXF, by its place among the drawing's sheets: the engine that
+ * rendered it (`FluidCadServer.writeDrawingSheet`). Null when it has no
+ * such sheet to write.
  */
-export type SheetWriter = (sheet: number, options: SvgSheetOptions) => string | null;
+export type SheetWriter = (sheet: number, options: SheetWriteOptions) => string | null;
 
 /** What a sheet export answers with: the file, or the refusal's status and body. */
 export type SheetExportAnswer =
-  | { ok: true; fileName: string; data: string; warnings: string[]; info: { sheet: number; name: string; of: number } }
+  | { ok: true; format: SheetFormat; fileName: string; data: string; warnings: string[]; info: { sheet: number; name: string; of: number } }
   | { ok: false; status: number; body: { error: string; sheets?: SheetRef[]; problems?: string[] } };
 
 /**
  * `POST /api/export` when the file on screen is a `*.drawing.js`
  * (docs/tech-drawings-plan.md 5.3): the file's kind decides what `svg`
- * means, and a drawing's is one of its sheets, written by the engine
- * (`SvgWriter.writeSheet`) as the page shows it — border, title block and
- * every view at its place and scale.
+ * and `dxf` mean, and a drawing's is one of its sheets, written by the
+ * engine (`SvgWriter.writeSheet`, `DxfWriter.writeSheet`) as the page
+ * shows it — border, title block and every view at its place and scale,
+ * in millimetres of paper.
  *
  * - `sheet` picks the sheet: its number from 1, or its name (a name made
  *   of digits that no sheet has is read as a number). It may be left out
@@ -33,15 +38,20 @@ export type SheetExportAnswer =
  *   a row of the sheet did not build. Without it the sheet is written
  *   with the views that did, and each failure is a warning.
  * - `strokeWidth` is the width visible edges are stroked with, in
- *   millimetres on paper, in place of the sheet's own line widths.
+ *   millimetres on paper, in place of the sheet's own line widths: in a
+ *   DXF, its layers' lineweights.
+ * - `text`, for a DXF: `'text'` (the default) writes each text as a `TEXT`
+ *   entity in the sheet's font, `'outlines'` as its letters' outlines,
+ *   which need no font. An SVG's text is always outlines, and refuses it.
  * - What belongs to a model's view on a plane is refused with the reason:
  *   `plane`, `hiddenLines` and `tangentEdges` (the views are set in the
  *   drawing file), `margin` (a sheet is its paper), `shapeIds`, `assembly`
  *   and `configuration` (a view names its part and its configuration),
  *   `flat` and `output`, and the 3D formats' options.
- * - `dxf` is refused for now, `step` and `stl` always.
+ * - `step` and `stl` are refused: a drawing has no solid of its own.
  *
- * The file is `<file>.svg`, or `<file>-<n>.svg` for sheet n of several.
+ * The file is `<file>.svg` (or `.dxf`), or `<file>-<n>.svg` for sheet n
+ * of several.
  * Warnings — a row's error or notice, each under its row's name, and the
  * drawing's own (the font its text is set in is not on this machine) —
  * travel as every export's do; the sheet written comes back as the
@@ -88,9 +98,13 @@ export class SheetExports {
       };
     }
     const notices = rows.flatMap((row) => row.warnings.map((warning) => SheetExports.said(row, warning)));
+    const format: SheetFormat = body.format === 'dxf' ? 'dxf' : 'svg';
+    const stroke = typeof body.strokeWidth === 'number' ? { strokeWidth: body.strokeWidth } : {};
     let data: string | null;
     try {
-      data = write(index, typeof body.strokeWidth === 'number' ? { strokeWidth: body.strokeWidth } : {});
+      data = write(index, format === 'dxf'
+        ? { format, ...stroke, ...(body.text === 'outlines' ? { text: 'outlines' as const } : {}) }
+        : stroke);
     } catch (error) {
       return { ok: false, status: 422, body: { error: (error as Error)?.message ?? String(error) } };
     }
@@ -99,7 +113,8 @@ export class SheetExports {
     }
     return {
       ok: true,
-      fileName: sheets.length === 1 ? `${baseName}.svg` : `${baseName}-${picked.number}.svg`,
+      format,
+      fileName: sheets.length === 1 ? `${baseName}.${format}` : `${baseName}-${picked.number}.${format}`,
       data,
       warnings: [...problems, ...notices, ...drawing.warnings],
       info: { sheet: picked.number, name: picked.name, of: sheets.length },
@@ -117,30 +132,37 @@ export class SheetExports {
     if (body.flat !== undefined || body.output !== undefined) {
       return 'A drawing file exports its sheets: a flat pattern or another output is exported from the part\'s or the assembly\'s own file.';
     }
-    if (format === 'dxf') {
-      return 'A drawing\'s sheets cannot be exported as DXF yet. Export them as svg.';
-    }
     if (format === 'step' || format === 'stl') {
-      return `A drawing file exports its sheets, as svg: ${String(format).toUpperCase()} is exported from the part's or the assembly's own file.`;
+      return `A drawing file exports its sheets, as svg or dxf: ${String(format).toUpperCase()} is exported from the part's or the assembly's own file.`;
     }
-    if (format !== 'svg') {
-      return 'Invalid format. A drawing file exports its sheets as "svg".';
+    if (format !== 'svg' && format !== 'dxf') {
+      return 'Invalid format. A drawing file exports its sheets as "svg" or "dxf".';
     }
+    const takes = format === 'dxf' ? 'sheet, strict, text and strokeWidth' : 'sheet, strict and strokeWidth';
+    const named = format === 'dxf' ? 'A DXF' : 'An SVG';
     const view = SheetExports.VIEW_FIELDS.filter((name) => body[name] !== undefined);
     if (view.length > 0) {
       return `${view.join(', ')} ${view.length === 1 ? 'does' : 'do'} not apply to a drawing file: its views are set in the file `
-        + '(view(part, \'front\').hiddenLines(false).tangentEdges(\'hidden\')). An SVG of a drawing is one of its sheets: it takes sheet, strict and strokeWidth.';
+        + `(view(part, 'front').hiddenLines(false).tangentEdges('hidden')). ${named} of a drawing is one of its sheets: it takes ${takes}.`;
     }
     const model = SheetExports.MODEL_FIELDS.filter((name) => body[name] !== undefined);
     if (model.length > 0) {
       return `${model.join(', ')} ${model.length === 1 ? 'does' : 'do'} not apply to a drawing file: it exports its sheets, each as the page shows it. `
-        + 'An SVG of a drawing takes sheet, strict and strokeWidth.';
+        + `${named} of a drawing takes ${takes}.`;
     }
     if (body.strict !== undefined && typeof body.strict !== 'boolean') {
       return 'strict must be a boolean.';
     }
     if (body.strokeWidth !== undefined && (typeof body.strokeWidth !== 'number' || !Number.isFinite(body.strokeWidth) || body.strokeWidth <= 0)) {
       return 'strokeWidth must be a number of millimetres greater than 0.';
+    }
+    if (body.text !== undefined) {
+      if (format !== 'dxf') {
+        return 'text applies to a DXF of a drawing ("text" or "outlines"): the text of a sheet\'s SVG is always its letters\' outlines.';
+      }
+      if (body.text !== 'text' && body.text !== 'outlines') {
+        return 'text must be "text" (TEXT entities in the sheet\'s font, the default) or "outlines" (the letters\' outlines as curves).';
+      }
     }
     if (body.saveAsPath !== undefined && typeof body.saveAsPath !== 'string') {
       return 'saveAsPath must be a string.';

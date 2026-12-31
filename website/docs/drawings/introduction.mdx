@@ -55,7 +55,7 @@ While a drawing's tab is active, the sheet takes the place of the model, and the
   alt="A drawing tab: the Sheets list and the timeline on the left, the A3 sheet in the middle with the top view picked"
   markers={[
     {n: 1, x: 30.2, y: 2.6, label: 'Drawing tab', description: 'A drawing file opens as a tab like a part or an assembly, marked Drawing.'},
-    {n: 2, x: 3.6, y: 8.4, label: 'Fit and Export', description: 'Fit shows the whole sheet again. Export writes the sheets as SVG or PNG.'},
+    {n: 2, x: 3.6, y: 8.4, label: 'Fit and Export', description: 'Fit shows the whole sheet again. Export writes the sheets as SVG, PNG or DXF.'},
     {n: 3, x: 11.8, y: 22, label: 'Sheets', description: 'One row per sheet, with its paper, its standard and how many views it holds. Click a row to show that sheet.'},
     {n: 4, x: 11.8, y: 42.2, label: 'Timeline', description: 'The statements of the file: each sheet with its views under it. Click a row to pick its view and, when the code editor is open, show its statement there.'},
     {n: 5, x: 49.7, y: 60.8, label: 'A picked view', description: 'Click a view on the sheet to pick it: its row is marked in the timeline and, when the code editor is open, its statement is shown there.'},
@@ -75,18 +75,19 @@ The views cannot be dragged on the sheet: change the numbers of `.at()` in the c
 
 Click **Export** on the toolbar. The **Export drawing** dialog writes each sheet as the page shows it, with its border, its title block and every view at its place and scale.
 
-![The Export drawing dialog: Format SVG, PNG or DXF (off), Sheet, Stroke width (mm) and Stop at a row that did not build](/img/docs/ui/drawing-export-dialog.png)
+![The Export drawing dialog: Format SVG, PNG or DXF, Sheet, Stroke width (mm) and Stop at a row that did not build](/img/docs/ui/drawing-export-dialog.png)
 
 | Field | What it does |
 |---|---|
-| **Format** | **SVG**, the page in millimetres, or **PNG**, a picture of it at the **Resolution** you choose (96, 150, 300 or 600 dpi). **DXF** is listed and off: a drawing's sheets cannot be exported as DXF yet |
+| **Format** | **SVG**, the page in millimetres, **PNG**, a picture of it at the **Resolution** you choose (96, 150, 300 or 600 dpi), or **DXF**, the sheet for a CAD program, in millimetres of paper with its lines on a layer per kind |
+| **Text** | DXF only. **As text, in the sheet's font** keeps the text editable; a program without the font draws it in another. **As outlines, no font needed** writes the outline of each letter instead |
 | **Sheet** | The sheet on screen, another one, or **All sheets**, which downloads them together as one zip |
 | **Stroke width (mm)** | One width for every line, in place of the sheet's own line widths. Leave it empty to keep them |
 | **Stop at a row that did not build** | Off: a view that did not build is left off the sheet, and the dialog says which. On: the export fails instead and writes nothing |
 
 The file is named after the drawing file: `bracket.svg`, or `bracket-1.svg`, `bracket-2.svg` for a drawing with several sheets.
 
-From the command line, `fluidcad export svg` on a drawing file writes the same pages: see [Export](/docs/import-export/export#drawing-sheets) and the [CLI reference](/docs/cli#drawing-files).
+From the command line, `fluidcad export svg` and `fluidcad export dxf` on a drawing file write the same sheets: see [Export](/docs/import-export/export#drawing-sheets) and the [CLI reference](/docs/cli#drawing-files).
 
 ## What drawings do not do yet
 
@@ -96,7 +97,7 @@ From the command line, `fluidcad export svg` on a drawing file writes the same p
 - **No section or detail views.**
 - **Views are placed in code.** They cannot be dragged on the sheet.
 - **One drawing per file.**
-- **SVG and PNG only.** There is no DXF and no PDF export of a sheet.
+- **No PDF.** A sheet is exported as SVG, PNG or DXF.
 - **The title block is filled in for you.** Its fields cannot be edited, and the sheet has one layout of border and title block per standard.
 
 :::caution

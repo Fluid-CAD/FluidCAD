@@ -7,10 +7,11 @@ import path from 'path';
 import { FluidCadServer } from '../src/fluidcad-server/index.ts';
 import { createExportRouter, EXPORT_WARNINGS_HEADER, OUTPUT_INFO_HEADER } from '../src/routes/export.ts';
 import { SheetExports } from '../src/routes/sheet-exports.ts';
+import { DxfReader } from '../../lib/dist/io/drawing/dxf-reader.js';
 import { projectHost, type ProjectSceneHost } from './fixtures/project-host.ts';
 
 // `POST /api/export` when the file on screen is a drawing file
-// (docs/tech-drawings-plan.md 5.3): `svg` is one of its sheets, picked by
+// (docs/tech-drawings-plan.md 5.3): `svg` or `dxf` is one of its sheets, picked by
 // number or name, and what sets a model's view on a plane is refused. Over
 // a real engine: the drawing is the engine's fixture with a second sheet
 // that holds a view that does not build.
@@ -201,17 +202,78 @@ describe('POST /api/export of a drawing file', () => {
     expect((await post({ format: 'dxf', output: 'flat-pattern' })).body.error).toBe(flat.body.error);
   });
 
-  it('refuses dxf for now, and step and stl always', async () => {
+  it('writes a sheet as a DXF in millimetres of paper, its text as TEXT or as outlines', async () => {
     await open('bracket.drawing.js', fs.readFileSync(at('bracket.drawing.js'), 'utf8'));
-    const dxf = await post({ format: 'dxf', plane: 'top', shapeIds: 'all' });
-    expect(dxf.status).toBe(400);
-    expect(dxf.body.error).toBe('A drawing\'s sheets cannot be exported as DXF yet. Export them as svg.');
+    const res = await post({ format: 'dxf' });
+    expect(res.body?.error).toBeUndefined();
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('image/vnd.dxf');
+    expect(res.headers.get('content-disposition')).toBe('attachment; filename="bracket.dxf"');
+    expect(infoOf(res.headers)).toEqual({ sheet: 1, name: 'Sheet 1', of: 1 });
+    expect(warningsOf(res.headers)).toEqual([]);
+    // What the engine's writer makes of the rendered sheet, byte for byte.
+    const asDxf = { format: 'dxf', text: 'text' } as const;
+    expect(engine.writeDrawingSheet(0, asDxf)).toBe(res.text);
+    const read = DxfReader.read(res.text);
+    expect(read.unit).toEqual({ name: 'mm', mm: 1 });
+    expect(read.layers.map((layer) => layer.name).sort()).toEqual(['BORDER', 'HIDDEN', 'TANGENT', 'TEXT', 'TITLE-BLOCK', 'VISIBLE']);
+    expect(read.texts.map((text) => text.lines[0])).toEqual(expect.arrayContaining(['TITLE', 'Bracket', '1:1']));
+    expect(res.text).toContain('$EXTMAX\r\n10\r\n420.0\r\n20\r\n297.0\r\n');
+
+    // The letters' outlines instead: no TEXT entity, curves on the TEXT layer.
+    const outlines = await post({ format: 'dxf', text: 'outlines' });
+    expect(outlines.status).toBe(200);
+    const outlined = DxfReader.read(outlines.text);
+    expect(outlined.texts).toEqual([]);
+    expect(outlined.layers.find((layer) => layer.name === 'TEXT')!.count).toBeGreaterThan(read.texts.length);
+    expect((await post({ format: 'dxf', text: 'text' })).text).toBe(res.text);
+
+    // A stroke width is the layers' lineweights, in hundredths of a millimetre.
+    const wide = await post({ format: 'dxf', strokeWidth: 0.7 });
+    expect(wide.text).toMatch(/\r\n2\r\nVISIBLE\r\n70\r\n0\r\n62\r\n7\r\n6\r\nContinuous\r\n370\r\n70\r\n/);
+    expect(res.text).toMatch(/\r\n2\r\nVISIBLE\r\n70\r\n0\r\n62\r\n7\r\n6\r\nContinuous\r\n370\r\n50\r\n/);
+
+    expect((await post({ format: 'dxf', text: 'paths' })).body.error).toBe('text must be "text" (TEXT entities in the sheet\'s font, the default) or "outlines" (the letters\' outlines as curves).');
+    expect((await post({ format: 'svg', text: 'outlines' })).body.error).toBe('text applies to a DXF of a drawing ("text" or "outlines"): the text of a sheet\'s SVG is always its letters\' outlines.');
+    const view = await post({ format: 'dxf', plane: 'top', shapeIds: 'all' });
+    expect(view.status).toBe(400);
+    expect(view.body.error).toMatch(/^plane does not apply to a drawing file: its views are set in the file .* A DXF of a drawing is one of its sheets: it takes sheet, strict, text and strokeWidth\.$/);
+    expect((await post({ format: 'dxf', margin: 2 })).body.error).toMatch(/^margin does not apply to a drawing file: .* A DXF of a drawing takes sheet, strict, text and strokeWidth\.$/);
+  });
+
+  it('writes one DXF a sheet of several, strict and warnings as for an SVG, and saves it in the project', async () => {
+    await open('two.drawing.js', TWO_SHEETS);
+    const which = await post({ format: 'dxf' });
+    expect(which.status).toBe(400);
+    expect(which.body.sheets).toEqual((await post({ format: 'svg' })).body.sheets);
+    expect(which.body.error).toBe((await post({ format: 'svg' })).body.error);
+    for (const sheet of which.body.sheets as { number: number; name: string }[]) {
+      const dxf = await post({ format: 'dxf', sheet: sheet.number });
+      const svg = await post({ format: 'svg', sheet: sheet.number });
+      expect(dxf.status).toBe(200);
+      expect(dxf.headers.get('content-disposition')).toBe(`attachment; filename="two-${sheet.number}.dxf"`);
+      expect(infoOf(dxf.headers)).toEqual(infoOf(svg.headers));
+      expect(warningsOf(dxf.headers)).toEqual(warningsOf(svg.headers));
+      expect((await post({ format: 'dxf', sheet: sheet.name })).text).toBe(dxf.text);
+      const strict = await post({ format: 'dxf', sheet: sheet.number, strict: true });
+      const strictSvg = await post({ format: 'svg', sheet: sheet.number, strict: true });
+      expect(strict.status).toBe(strictSvg.status);
+      expect(strict.body?.error).toBe(strictSvg.body?.error);
+    }
+    const saved = await post({ format: 'dxf', sheet: 1, saveAsPath: 'first.dxf' });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ savedTo: at('first.dxf'), sheet: 1, of: 2 });
+    expect(fs.readFileSync(at('first.dxf'), 'utf8')).toBe((await post({ format: 'dxf', sheet: 1 })).text);
+  });
+
+  it('refuses step and stl, and a format that is none', async () => {
+    await open('bracket.drawing.js', fs.readFileSync(at('bracket.drawing.js'), 'utf8'));
     for (const format of ['step', 'stl']) {
       const res = await post({ format, shapeIds: 'all' });
       expect(res.status).toBe(400);
-      expect(res.body.error).toBe(`A drawing file exports its sheets, as svg: ${format.toUpperCase()} is exported from the part's or the assembly's own file.`);
+      expect(res.body.error).toBe(`A drawing file exports its sheets, as svg or dxf: ${format.toUpperCase()} is exported from the part's or the assembly's own file.`);
     }
-    expect((await post({ format: 'pdf' })).body.error).toBe('Invalid format. A drawing file exports its sheets as "svg".');
+    expect((await post({ format: 'pdf' })).body.error).toBe('Invalid format. A drawing file exports its sheets as "svg" or "dxf".');
   });
 
   it('strict says each row that did not build on a line of its own, its hint beside it', async () => {

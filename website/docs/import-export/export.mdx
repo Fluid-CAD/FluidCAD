@@ -163,15 +163,42 @@ In a DXF every line takes its color and line type from its layer ("by layer"), a
 
 A [drawing file](/docs/drawings/introduction), `<name>.drawing.js`, exports its sheets. While its tab is active, **Export** on the toolbar opens the **Export drawing** dialog in place of the one above: it writes each sheet as the page shows it, with its border, its title block and every view at its place and scale.
 
-- **SVG** is the page in millimetres of paper: an A3 sheet is 420 × 297 mm. **PNG** is a picture of that page at 96, 150, 300 or 600 dpi.
+- **SVG** is the page in millimetres of paper: an A3 sheet is 420 × 297 mm. **PNG** is a picture of that page at 96, 150, 300 or 600 dpi. **DXF** is the sheet for a CAD program: see [A sheet as a DXF](#a-sheet-as-a-dxf).
 - **Sheet** picks one sheet or **All sheets**, which downloads them together as one zip. A file is named `bracket.svg`, or `bracket-1.svg`, `bracket-2.svg` when the drawing has several sheets.
-- **Stroke width (mm)** replaces the sheet's own line widths with one width. Left empty, the sheet keeps them.
+- **Text**, for a DXF, writes the sheet's text **As text, in the sheet's font** or **As outlines, no font needed**.
+- **Stroke width (mm)** replaces the sheet's own line widths with one width. Left empty, the sheet keeps them. In a DXF it sets the layers' lineweights.
 - **Stop at a row that did not build** fails the export when a view of the sheet has an error. Off, the sheet is written without that view and the dialog says which.
-- A drawing's sheets cannot be exported as DXF yet, and there is no PDF export. STEP and STL are exported from the part's own file.
+- There is no PDF export. STEP and STL are exported from the part's own file.
 
 Which export you get follows the kind of the file on screen: a part or an assembly gives the dialog at the top of this page, with its view exports; a drawing gives its sheets. The two do not mix: a sheet takes no **View**, **Hidden lines** or **Tangent edges**, because each view sets its own in the drawing file ([Views](/docs/drawings/views)).
 
 In an SVG of a sheet, each view is a group and each curve in it is one element that says what kind of line it is (`data-layer`: `sharp`, `outline`, `tangent`, and the same three with `hidden-` in front) and which edges or faces of the part it came from (`data-sources`).
+
+### A sheet as a DXF
+
+A sheet's DXF is drawn in millimetres of paper, with its origin at the sheet's bottom-left corner: an A3 sheet runs from (0, 0) to (420, 297). Every view is at the size it has on the paper. A hole of 12 mm in a view at 1:2 is a `CIRCLE` 6 mm across, and a part modelled in inches at 1:1 is 25.4 mm to the inch. Curves stay what they are: `LINE`, `ARC`, `CIRCLE`, `ELLIPSE` and `SPLINE` entities, not polylines.
+
+The lines of all views share one layer per kind of line:
+
+| Layer | Holds | Color | Line type | Lineweight |
+|---|---|---|---|---|
+| `VISIBLE` | The edges and outlines you see, of every view | 7 (black on paper) | Continuous | The sheet's wide width (0.5 mm) |
+| `HIDDEN` | The edges and outlines behind the part | 8 (grey) | `HIDDEN` | The narrow width (0.25 mm) |
+| `TANGENT` | The smooth edges, such as a fillet's borders | 9 (light grey) | Continuous, or `PHANTOM` for a view with `.tangentEdges('phantom')` | Narrow |
+| `HIDDEN-TANGENT` | The smooth edges behind the part | 8 | `HIDDEN` | Narrow |
+| `BORDER` | The border's frame | 7 | Continuous | Wide |
+| `TITLE-BLOCK` | The title block's lines and the projection symbol | 7 | Continuous | Wide |
+| `TEXT` | Every text of the sheet | 7 | Continuous | Narrow |
+
+- Every line takes its color, line type and lineweight from its layer. A line that is drawn unlike the rest of its layer states its own: the narrow lines between the title block's cells, the centre lines of the projection symbol, and the smooth edges of a view whose tangent edge mode differs from the first view's.
+- The lineweights are the sheet's two line widths, so they follow its standard and size: 0.7 and 0.35 mm on an A1 or A0 sheet.
+- The file defines the line types it uses, `HIDDEN`, `PHANTOM` and `CENTER`, with the same dash lengths in millimetres as the SVG page.
+- A view with `.tangentEdges('hidden')` writes no smooth edges, and a view with `.hiddenLines(false)` no hidden ones.
+- The colors are the layers' own, not the sheet's single black: grey for hidden lines and light grey for smooth edges, which a CAD program prints as you set it up.
+
+**Text** is written as `TEXT` entities in the sheet's font, Liberation Sans, sized by the height of its capital letters and placed where the sheet places it. A program that does not have the font draws the text in another one, which can be wider or narrower than the cell it sits in. Choose **As outlines** in the dialog, or `--text-outlines` on the command line, to write the outline of each letter as curves instead: the text then looks the same in every program, is no longer editable as text, and is drawn as hollow outlines.
+
+A sheet's DXF holds no dimensions, hatches or blocks, and it does not record which edge of the part a line came from.
 
 ## Units
 

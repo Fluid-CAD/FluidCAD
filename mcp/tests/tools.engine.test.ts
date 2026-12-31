@@ -145,7 +145,7 @@ function startFakeServer(): Promise<number> {
               return json(422, { error: `Sheet ${picked.number} has a row that did not build: ${picked.fails}`, problems: [picked.fails] });
             }
             const info = { sheet: picked.number, name: picked.name, of: sheets.length };
-            const svg = Buffer.from(`<svg><title>${picked.name}</title></svg>`);
+            const svg = Buffer.from(parsed.format === 'dxf' ? `0\r\nSECTION\r\n999\r\n${picked.name}${parsed.text === 'outlines' ? ' outlines' : ''}\r\n0\r\nEOF\r\n` : `<svg><title>${picked.name}</title></svg>`);
             const warnings = [...(picked.fails ? [picked.fails] : []), ...(picked.warnings ?? [])];
             if (parsed.saveAsPath) {
               const target = path.resolve(project, parsed.saveAsPath);
@@ -153,7 +153,7 @@ function startFakeServer(): Promise<number> {
               return json(200, { savedTo: target, bytesWritten: svg.length, ...info, ...(warnings.length > 0 ? { warnings } : {}) });
             }
             res.writeHead(200, {
-              'content-type': 'image/svg+xml',
+              'content-type': parsed.format === 'dxf' ? 'image/vnd.dxf' : 'image/svg+xml',
               'x-fluidcad-output-info': encodeURIComponent(JSON.stringify(info)),
               ...(warnings.length > 0 ? { 'x-fluidcad-export-warnings': encodeURIComponent(JSON.stringify(warnings)) } : {}),
             });
@@ -657,6 +657,41 @@ describe('export', () => {
       ]);
       expect(fs.readFileSync(path.join(project, 'out', 'plate-2.svg'), 'utf8')).toBe('<svg><title>Details</title></svg>');
       expect(fs.existsSync(path.join(project, 'out', 'plate.svg'))).toBe(false);
+    });
+
+    it('returns the sheets as DXF the same way, with the text option, and saves them under .dxf', async () => {
+      exportConfig.sheets = TWO;
+      const result = await exportShapes({ format: 'dxf' });
+      expect(result.ok).toBe(true);
+      if (!result.ok) { return; }
+      expect(result.data).toMatchObject({ format: 'dxf', mimeType: 'image/vnd.dxf' });
+      expect((result.data as any).sheets.map((sheet: any) => [sheet.sheet, sheet.name, sheet.of, sheet.text])).toEqual([
+        [1, 'Overview', 2, '0\r\nSECTION\r\n999\r\nOverview\r\n0\r\nEOF\r\n'],
+        [2, 'Details', 2, '0\r\nSECTION\r\n999\r\nDetails\r\n0\r\nEOF\r\n'],
+      ]);
+      expect((result.data as any).sheets[1].warnings).toEqual(['Broken: view(): got a number.', 'Plan: reaches beyond the sheet']);
+      expect(exportConfig.bodies).toEqual([{ format: 'dxf' }, { format: 'dxf', sheet: 1 }, { format: 'dxf', sheet: 2 }]);
+
+      // `text` alone says a drawing's sheets are meant, and goes to the server with each request.
+      exportConfig.bodies = [];
+      const outlines = await exportShapes({ format: 'dxf', text: 'outlines', sheet: 'Overview', strict: true });
+      expect(outlines.ok && (outlines.data as any).sheets[0].text).toBe('0\r\nSECTION\r\n999\r\nOverview outlines\r\n0\r\nEOF\r\n');
+      expect(exportConfig.bodies).toEqual([{ format: 'dxf', strict: true, text: 'outlines', sheet: 'Overview' }]);
+
+      fs.mkdirSync(path.join(project, 'cad'));
+      const saved = await exportShapes({ format: 'dxf', saveAsPath: 'cad/plate.dxf' });
+      expect(saved.ok).toBe(true);
+      if (!saved.ok) { return; }
+      expect((saved.data as any).sheets.map((sheet: any) => sheet.savedTo)).toEqual([
+        path.join(project, 'cad', 'plate-1.dxf'),
+        path.join(project, 'cad', 'plate-2.dxf'),
+      ]);
+
+      exportConfig.bodies = [];
+      const bad = await exportShapes({ format: 'dxf', text: 'paths' as any });
+      expect(bad.ok).toBe(false);
+      if (!bad.ok) { expect(bad.code).toBe('invalid-input'); }
+      expect(exportConfig.bodies).toEqual([]);
     });
 
     it('passes on what the server refuses of a model\'s view, and checks sheet and strict itself', async () => {

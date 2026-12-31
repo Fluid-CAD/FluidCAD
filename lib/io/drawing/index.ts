@@ -23,6 +23,7 @@ export type { FlatLayerOverride, FlatLayerOverrides, FlatLayerRow, FlatLineKind,
 export { DrawingCleanup } from "./cleanup.js";
 export type { DrawingChain, DrawingChainItem } from "./cleanup.js";
 export { DxfWriter } from "./dxf-writer.js";
+export type { DxfSheetOptions } from "./dxf-writer.js";
 export { DxfReader } from "./dxf-reader.js";
 export { SvgReader } from "./svg-reader.js";
 export type { SvgReadOptions } from "./svg-reader.js";
@@ -38,6 +39,8 @@ export { Affine } from "./affine.js";
 export type { Affine2 } from "./affine.js";
 export { SvgWriter, SVG_DEFAULT_MARGIN_MM, SVG_DEFAULT_STROKE_WIDTH_MM } from "./svg-writer.js";
 export type { SvgSheetOptions, SvgWriterOptions } from "./svg-writer.js";
+import type { DxfSheetOptions } from "./dxf-writer.js";
+import type { SvgSheetOptions } from "./svg-writer.js";
 export { BORDER_SOURCE, Sheets, TITLE_BLOCK_SOURCE } from "./sheet.js";
 export type { Sheet, SheetCurve, SheetDrawing, SheetEntity, SheetFont, SheetFormat, SheetSize, SheetText, SheetView, Vec3, ViewFrame, ViewScale } from "./sheet.js";
 export { SHEET_FONT, SheetStyles } from "./sheet-style.js";
@@ -49,6 +52,13 @@ export type { TitleBlockCell, TitleBlockField, TitleBlockFields } from "./sheet-
 export type { ViewShape } from "../../oc/projection/hidden-line.js";
 export type { ViewBody, ViewStats } from "../../oc/projection/view-projection.js";
 export type { SourceTally } from "../../oc/projection/piece-sources.js";
+
+/**
+ * How one sheet of a technical drawing is written: as an SVG page (the
+ * default, `SvgWriter.writeSheet`) or as a DXF (`DxfWriter.writeSheet`),
+ * with that writer's options.
+ */
+export type SheetWriteOptions = ({ format?: 'svg' } & SvgSheetOptions) | ({ format: 'dxf' } & DxfSheetOptions);
 
 /** The 2D formats: a view of the model drawn on a plane. */
 export type DrawingFormat = 'dxf' | 'svg';

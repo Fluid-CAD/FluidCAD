@@ -3,14 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SheetExportAnswer, SheetExportBody } from '../src/api';
 import { SheetExportDialog, type SheetExportTarget } from '../src/ui/sheet-export-dialog';
 
-// Export for a drawing file: its sheets as SVG pages, one request a sheet.
+// Export for a drawing file: its sheets as SVG pages, pictures or DXF files, one request a sheet.
 
 const TARGET: SheetExportTarget = { fileBase: 'bracket', sheets: [{ number: 1, name: 'Overview' }, { number: 2, name: 'Details' }], current: 2 };
-const file = (sheet: number, warnings: string[] = []): SheetExportAnswer => ({
-  ok: true, blob: new Blob([`<svg viewBox="0 0 420 297">${sheet}</svg>`]), fileName: `bracket-${sheet}.svg`, warnings, info: { sheet, name: `S${sheet}`, of: 2 },
+const file = (sheet: number, warnings: string[] = [], format: 'svg' | 'dxf' = 'svg'): SheetExportAnswer => ({
+  ok: true, blob: new Blob([`<svg viewBox="0 0 420 297">${sheet}</svg>`]), fileName: `bracket-${sheet}.${format}`, warnings, info: { sheet, name: `S${sheet}`, of: 2 },
 });
 
-function mount(answer: (body: SheetExportBody) => SheetExportAnswer = body => file(Number(body.sheet))) {
+function mount(answer: (body: SheetExportBody) => SheetExportAnswer = body => file(Number(body.sheet), [], body.format)) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const exportSheet = vi.fn(async (body: SheetExportBody) => answer(body));
@@ -37,16 +37,17 @@ afterEach(() => {
 });
 
 describe('SheetExportDialog', () => {
-  it('opens on the sheet on screen, offers each sheet and all of them, and DXF is off', () => {
+  it('opens on the sheet on screen, offers each sheet and all of them, in SVG, PNG or DXF', () => {
     const { dialog, ref, container } = mount();
     dialog.show(TARGET);
     expect(dialog.isOpen).toBe(true);
     const select = ref<HTMLSelectElement>('sheet');
     expect([...select.options].map(option => [option.value, option.textContent])).toEqual([['1', '1 — Overview'], ['2', '2 — Details'], ['all', 'All sheets (2)']]);
     expect(select.value).toBe('2');
-    const dxf = container.querySelector<HTMLInputElement>('[data-format="dxf"]')!;
-    expect(dxf.disabled).toBe(true);
-    expect(dxf.title).toMatch(/DXF/);
+    const formats = [...container.querySelectorAll<HTMLInputElement>('[data-format]')];
+    expect(formats.map(radio => [radio.dataset.format, radio.disabled, radio.checked])).toEqual([['svg', false, true], ['png', false, false], ['dxf', false, false]]);
+    // The text choice belongs to a DXF.
+    expect(ref('text-section').classList.contains('hidden')).toBe(true);
     // One sheet is no choice.
     dialog.show({ fileBase: 'one', sheets: [{ number: 1, name: 'Sheet 1' }], current: 1 });
     expect(ref('sheet-section').classList.contains('hidden')).toBe(true);
@@ -123,6 +124,48 @@ describe('SheetExportDialog', () => {
     expect(rasterize).toHaveBeenCalledTimes(1);
     expect(rasterize.mock.calls[0][1]).toBeCloseTo(300 / 25.4, 9);
     expect(deliver).toHaveBeenCalledWith(expect.any(Blob), 'bracket-2.png', [{ name: 'PNG Images', extensions: ['png'] }]);
+  });
+
+  it('DXF: the sheet as a DXF file, its text as text unless outlines are picked', async () => {
+    const { dialog, exportSheet, deliver, rasterize, press, format, ref } = mount();
+    dialog.show(TARGET);
+    format('dxf');
+    expect(ref('text-section').classList.contains('hidden')).toBe(false);
+    expect(ref('dpi-section').classList.contains('hidden')).toBe(true);
+    expect(ref<HTMLSelectElement>('text').value).toBe('text');
+    await press();
+    expect(exportSheet).toHaveBeenLastCalledWith({ format: 'dxf', sheet: 2 });
+    expect(deliver).toHaveBeenLastCalledWith(expect.any(Blob), 'bracket-2.dxf', [{ name: 'DXF Drawings', extensions: ['dxf'] }]);
+    expect(rasterize).not.toHaveBeenCalled();
+
+    dialog.show(TARGET);
+    ref<HTMLSelectElement>('text').value = 'outlines';
+    ref<HTMLInputElement>('strict').checked = true;
+    ref<HTMLInputElement>('stroke-width').value = '0.35';
+    await press();
+    expect(exportSheet).toHaveBeenLastCalledWith({ format: 'dxf', sheet: 2, strict: true, strokeWidth: 0.35, text: 'outlines' });
+
+    // Back on SVG the text choice is neither shown nor sent.
+    dialog.show(TARGET);
+    format('svg');
+    expect(ref('text-section').classList.contains('hidden')).toBe(true);
+    await press();
+    expect(exportSheet).toHaveBeenLastCalledWith({ format: 'svg', sheet: 2, strict: true, strokeWidth: 0.35 });
+  });
+
+  it('DXF, all sheets: one request each, one zip of .dxf files, and a name of its own when the server gives none', async () => {
+    const { dialog, exportSheet, deliver, press, format, ref } = mount(body => ({ ...file(Number(body.sheet)), fileName: null } as never));
+    dialog.show(TARGET);
+    format('dxf');
+    ref<HTMLSelectElement>('sheet').value = 'all';
+    await press();
+    expect(exportSheet.mock.calls.map(([body]) => [body.format, body.sheet])).toEqual([['dxf', 1], ['dxf', 2]]);
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(deliver.mock.calls[0][1]).toBe('bracket-sheets.zip');
+    dialog.show(TARGET);
+    ref<HTMLSelectElement>('sheet').value = '1';
+    await press();
+    expect(deliver.mock.calls[1][1]).toBe('bracket-1.dxf');
   });
 
   it('a cancelled save keeps the dialog open and says nothing; a drawing with no sheet cannot be exported', async () => {

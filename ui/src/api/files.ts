@@ -31,12 +31,14 @@ export async function importFile(fileName: string, data: string): Promise<Import
 
 /**
  * The body of `POST /api/export` while a drawing file is the scene: one of
- * its sheets as an SVG page. `sheet` is its number from 1 or its name, and
+ * its sheets as an SVG page or a DXF. `sheet` is its number from 1 or its name, and
  * may be left out for a drawing of one sheet; `strict` refuses a sheet with
  * a row that did not build; `strokeWidth` is the width visible edges are
  * drawn with, in millimetres of paper, in place of the sheet's own widths.
+ * `format: 'dxf'` writes the sheet as a DXF, and `text` says how its text
+ * goes there: as `'text'` in the sheet's font, or as the letters' `'outlines'`.
  */
-export type SheetExportBody = { format: 'svg'; sheet?: number | string; strict?: boolean; strokeWidth?: number };
+export type SheetExportBody = { format: 'svg' | 'dxf'; sheet?: number | string; strict?: boolean; strokeWidth?: number; text?: 'text' | 'outlines' };
 
 /** One sheet of a drawing, as an export names it: `number` from 1. */
 export type SheetRef = { number: number; name: string };

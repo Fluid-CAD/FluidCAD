@@ -79,23 +79,37 @@ MCP `export`:
 { "format": "svg" }                                   // every sheet, SVG text in the result
 { "format": "svg", "sheet": 2, "saveAsPath": "out/bracket.svg" }
 { "format": "svg", "sheet": "Details", "strict": true }
+{ "format": "dxf", "saveAsPath": "out/bracket.dxf" }  // every sheet as DXF
+{ "format": "dxf", "sheet": 1, "text": "outlines" }
 ```
 
 - `sheet`: one sheet by its number from 1 or its name; every sheet without it.
 - `strict: true`: fail when a row of the sheet did not build. Without it the
   sheet is written with the views that built, and each failure is a warning.
 - `strokeWidth`: one width for every line, in place of the sheet's own.
+- `text` (DXF only): `"text"` (default) writes `TEXT` entities in the
+  sheet's font, `"outlines"` each letter's outline as curves.
 - Result: `{ format, mimeType, sheets }`, one entry per sheet with `sheet`,
   `name`, `of`, and `text` (or `savedTo` and `bytesWritten`), plus
   `warnings`. Several sheets saved with `saveAsPath` are numbered:
-  `bracket-1.svg`, `bracket-2.svg`.
+  `bracket-1.svg`, `bracket-2.svg` (`.dxf` for a DXF).
 - Refused on a drawing, with the reason: `plane`, `hiddenLines`,
   `tangentEdges`, `margin`, `shapeIds`, `assembly`, `configuration`, `flat`,
-  `output`; `format` `dxf` (not available yet), `step`, `stl`.
+  `output`; `format` `step`, `stl`.
 - In the SVG each view is a `<g class="view" data-view data-scale data-at>`,
   and each curve one element with `data-layer` (`sharp`, `outline`,
   `tangent`, `hidden-sharp`, `hidden-outline`, `hidden-tangent`) and
   `data-sources` (the edge or face of the part it came from).
+- The DXF is in millimetres of paper, origin at the sheet's bottom-left
+  corner, Y up, every view at its scale and place as native `LINE`, `ARC`,
+  `CIRCLE`, `ELLIPSE` and `SPLINE` entities. Layers, shared by all views:
+  `VISIBLE` (colour 7, continuous, the sheet's wide lineweight), `HIDDEN`
+  (8, line type `HIDDEN`, narrow), `TANGENT` (9, continuous or `PHANTOM` by
+  the view's tangent edge mode, narrow), `HIDDEN-TANGENT` (8, `HIDDEN`),
+  `BORDER`, `TITLE-BLOCK` (7, wide) and `TEXT`. Entities are by layer; one
+  drawn unlike its layer's first states its own line type and lineweight.
+  Text is `TEXT` in Liberation Sans by capital height, or outlines with
+  `text: "outlines"`. No dimensions, hatches, blocks or source data.
 
 Command line:
 
@@ -103,18 +117,21 @@ Command line:
 fluidcad export svg -e bracket.drawing.js             → bracket.svg, or bracket-1.svg, bracket-2.svg
 fluidcad export svg -e bracket.drawing.js --sheet 2 -o details.svg
 fluidcad export svg -e bracket.drawing.js --sheet Details --strict
+fluidcad export dxf -e bracket.drawing.js             → bracket.dxf, or bracket-1.dxf, bracket-2.dxf
+fluidcad export dxf -e bracket.drawing.js --text-outlines
 fluidcad export svg -e bracket.part.js --plane front  → bracket-front.svg (a view export)
 ```
 
 `--plane`, `--hidden-lines`, `--tangent-edges`, `--margin`, `--shapes`,
-`--configuration` and `--flat` are refused on a drawing file; `--sheet` and
-`--strict` are refused on a part or an assembly. `--stroke-width` applies
-to both. HTTP: `POST /api/export` with `{ format: "svg", sheet?, strict?,
-strokeWidth? }`, one sheet a request; a drawing of several sheets with no
+`--configuration` and `--flat` are refused on a drawing file; `--sheet`,
+`--strict` and `--text-outlines` (DXF) are refused on a part or an
+assembly. `--stroke-width` is `export svg`'s. HTTP: `POST /api/export`
+with `{ format: "svg" | "dxf", sheet?, strict?, strokeWidth?, text? }`
+(`text` for a DXF), one sheet a request; a drawing of several sheets with no
 `sheet` answers 400 with the list in `sheets`.
 
 In the app, a drawing's tab shows the sheet with a Sheets list and a
-timeline, and its Export dialog writes SVG or PNG.
+timeline, and its Export dialog writes SVG, PNG or DXF.
 
 ## Limits
 
@@ -131,8 +148,8 @@ State these to the user up front when the request needs them:
 - **One drawing per file.**
 - **The title block is fixed**: its cells are filled in by FluidCAD and
   cannot be edited, added to or moved.
-- **SVG only** from the engine (PNG from the app's dialog): no DXF and no
-  PDF of a sheet.
+- **SVG and DXF** from the engine (PNG from the app's dialog): no PDF of
+  a sheet, and no dimensions, hatches or blocks in the DXF.
 - **No claim of conformance**: line widths, text heights, margins and the
   title block are FluidCAD's presets, not checked against ISO or ASME.
 

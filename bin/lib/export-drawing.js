@@ -1,7 +1,7 @@
 /**
  * `fluidcad export dxf` and `fluidcad export svg`: the plane flag, the
  * request body it becomes, the sheets of a drawing file (`--sheet`,
- * `--strict`) and the warnings a drawing comes back with — kept
+ * `--strict`, a DXF's `--text-outlines`) and the warnings a drawing comes back with — kept
  * free of I/O so they are testable on their own
  * (`bin/tests/export-drawing.test.ts`).
  */
@@ -133,26 +133,47 @@ export function exportWarnings(headers) {
 
 // ─── Sheets of a drawing file ────────────────────────────────────────────
 
-/** What `fluidcad export svg` says about a drawing file, after the planes. */
-export const SHEET_HELP = `
+/**
+ * What `fluidcad export svg` and `fluidcad export dxf` say about a drawing
+ * file, after the planes.
+ */
+export function sheetHelp(format = 'svg') {
+  const own = format === 'dxf'
+    ? `
+  The DXF is in millimetres of paper, origin at the sheet's bottom-left
+  corner: native LINE, ARC, CIRCLE, ELLIPSE and SPLINE entities at the size
+  they have on the paper, on one layer per kind of line for all views
+  (VISIBLE, HIDDEN, TANGENT, HIDDEN-TANGENT) beside BORDER, TITLE-BLOCK and
+  TEXT, each layer with its colour, line type and lineweight. Text is
+  written as TEXT entities in the sheet's font (Liberation Sans); a program
+  without that font draws it in another. --text-outlines writes each
+  letter's outline as curves instead, the same everywhere and no longer
+  editable as text.
+    fluidcad export dxf --text-outlines`
+    : `
+  --stroke-width replaces the sheet's own line widths.`;
+  return `
 Drawing files (*.drawing.js):
-  When the entry is a drawing file, svg exports its sheets instead of a view
+  When the entry is a drawing file, ${format} exports its sheets instead of a view
   on a plane: each sheet as the page shows it, with its border, its title
   block and every view at its place and scale, in millimetres on the paper.
   The views are set in the file, so --plane, --hidden-lines, --tangent-edges,
   --margin, --shapes, --configuration and --flat do not apply and are
   refused. Without --plane the project's drawing file is the entry when it
   has exactly one; -e names another.
-    fluidcad export svg                       → bracket.svg (a drawing of one sheet)
-    fluidcad export svg -e bracket.drawing.js → bracket-1.svg, bracket-2.svg (of two)
-    fluidcad export svg --sheet 2 -o details.svg
-    fluidcad export svg --sheet Details --strict
+    fluidcad export ${format}                       → bracket.${format} (a drawing of one sheet)
+    fluidcad export ${format} -e bracket.drawing.js → bracket-1.${format}, bracket-2.${format} (of two)
+    fluidcad export ${format} --sheet 2 -o details.${format}
+    fluidcad export ${format} --sheet Details --strict
   --sheet picks one sheet by its number, from 1, or by its name; without it
   every sheet is written, numbered when there are several (with -o, its
   path minus the extension is the base name). A view that did not build is
   left off its sheet with a warning; --strict fails the export instead and
-  writes nothing. --stroke-width replaces the sheet's own line widths.
-  DXF of a drawing file is not available yet.`;
+  writes nothing.${own}`;
+}
+
+/** The SVG subcommand's drawing file help. */
+export const SHEET_HELP = sheetHelp('svg');
 
 /** Whether `filePath` is a drawing file, whose export is its sheets. */
 export function isDrawingFile(filePath) {
@@ -174,19 +195,20 @@ const NOT_SHEET_FLAGS = [
 /**
  * The flags of an export of a drawing file's sheets as the request body
  * `POST /api/export` takes beside the format: `--sheet` (a number from 1,
- * or a name), `--strict` and `--stroke-width`. What belongs to a model's
- * view on a plane is refused, saying the views are set in the drawing
- * file, and so is DXF, which a drawing does not export yet.
+ * or a name), `--strict`, an SVG's `--stroke-width` and a DXF's
+ * `--text-outlines`. What belongs to a model's view on a plane is refused,
+ * saying the views are set in the drawing file.
  */
 export function parseSheetOptions(opts, format = 'svg') {
-  if (format !== 'svg') {
-    throw new Error(`A drawing file's sheets cannot be exported as ${String(format).toUpperCase()} yet: use fluidcad export svg.`);
+  if (format !== 'svg' && format !== 'dxf') {
+    throw new Error(`A drawing file's sheets are exported as SVG or DXF, not ${String(format).toUpperCase()}: use fluidcad export svg or fluidcad export dxf.`);
   }
+  const takes = format === 'dxf' ? '--sheet, --strict and --text-outlines' : '--sheet, --strict and --stroke-width';
   const refused = NOT_SHEET_FLAGS.filter(([key]) => opts[key] !== undefined && opts[key] !== false).map(([, flag]) => flag);
   if (refused.length > 0) {
     throw new Error(
       `${refused.join(', ')} ${refused.length === 1 ? 'does' : 'do'} not apply to a drawing file: its views are set in the file, `
-        + 'and an export writes its sheets. A drawing file takes --sheet, --strict and --stroke-width.',
+        + `and an export writes its sheets. A drawing file takes ${takes}.`,
     );
   }
   let sheet;
@@ -197,17 +219,22 @@ export function parseSheetOptions(opts, format = 'svg') {
     }
     sheet = /^\d+$/.test(text) ? text : String(opts.sheet);
   }
+  if (format !== 'dxf' && opts.textOutlines !== undefined && opts.textOutlines !== false) {
+    throw new Error('--text-outlines is a DXF option: the text of a sheet\'s SVG is always its letters\' outlines.');
+  }
   const strokeWidth = parsePageLength('--stroke-width', opts.strokeWidth, { allowZero: false });
   return {
     ...(sheet !== undefined ? { sheet } : {}),
     ...(opts.strict === true ? { strict: true } : {}),
     ...(strokeWidth !== undefined ? { strokeWidth } : {}),
+    ...(opts.textOutlines === true ? { text: 'outlines' } : {}),
   };
 }
 
 /**
  * Where each sheet's file goes: the server's name for it (`<file>.svg`, or
- * `<file>-<n>.svg` for sheet n of several) in the current directory, or
+ * `<file>-<n>.svg` for sheet n of several; `.dxf` for a DXF, with
+ * `extension` saying so) in the current directory, or
  * with -o its path for one sheet and its path minus the extension, then
  * `-<n>`, for several. `files` are `{ fileName, sheet }`, the sheet by its
  * number.

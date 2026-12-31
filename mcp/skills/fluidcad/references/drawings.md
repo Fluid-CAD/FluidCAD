@@ -31,6 +31,7 @@ export const bracketDrawing = drawing("Bracket", () => {
 - `view(part, orientation)`: `"front"` (default), `"back"`, `"top"`, `"bottom"`, `"left"`, `"right"`, `"iso"`, a plane's axis name (`"xy"` = top, `"-xy"` = bottom, `"xz"` = front, `"-xz"` = back, `"yz"` = right, `"-yz"` = left), or `{ direction, up }`.
 - `projectedView(parent, side)` with `side` `"above"`, `"below"`, `"left"` or `"right"`: lined up with its parent, 20 mm from its edge, at its parent's scale. On an `"iso"` sheet the view below the front view is the top view and the one on the right is the left view; on an `"asme"` sheet they are the bottom and the right views. Pick the standard the user's region uses, or ask; do not swap the sides to imitate the other angle.
 - Chain `.at(x, y)`, `.scale(paper, model)` (`.scale(1, 2)` is 1:2), `.hiddenLines(false)`, `.tangentEdges("solid" | "phantom" | "hidden")`, `.rotate(degrees)`, `.configuration(name)`, `.name(label)`.
+- On a `projectedView()`, `.at(x, y)` moves it along the line to its parent only; `.aligned(false)` frees it, and `.at(x, y)` then places it anywhere while it keeps its face and its parent's scale.
 
 ### Laying the sheet out
 
@@ -67,4 +68,4 @@ File errors (`compileError`): a drawing that is not exported, a second `drawing(
 
 ## Handing it over
 
-`export` with `format: "svg"` and `saveAsPath` writes the sheets: one file for a drawing of one sheet, numbered files for several (`bracket-1.svg`, `bracket-2.svg`). `sheet` picks one by number or name; `strict: true` fails the export when a view did not build, which is what a file for someone else should use. Pass the result's `warnings` on. `plane`, `shapeIds`, `assembly`, `hiddenLines`, `tangentEdges`, `margin`, `configuration`, `flat` and `output` are refused on a drawing file, and so are `dxf`, `step` and `stl`: there is no DXF and no PDF of a sheet yet. See `references/handoff.md`.
+`export` with `format: "svg"` (or `"dxf"`, for a CAD program) and `saveAsPath` writes the sheets: one file for a drawing of one sheet, numbered files for several (`bracket-1.svg`, `bracket-2.svg`). `sheet` picks one by number or name; `strict: true` fails the export when a view did not build, which is what a file for someone else should use. Pass the result's `warnings` on. `plane`, `shapeIds`, `assembly`, `hiddenLines`, `tangentEdges`, `margin`, `configuration`, `flat` and `output` are refused on a drawing file, and so are `step` and `stl`. A DXF takes `text: "outlines"` to write its text as curves for a program without the sheet's font. There is no PDF of a sheet. See `references/handoff.md`.

@@ -28,7 +28,7 @@ A global install (`npm install -g fluidcad`) is not supported — the engine and
 | [`fluidcad serve`](#fluidcad-serve) | Open one project in the browser and watch its files |
 | [`fluidcad export step`](#fluidcad-export-step) | Write a STEP file |
 | [`fluidcad export stl`](#fluidcad-export-stl) | Write an STL mesh |
-| [`fluidcad export dxf`](#fluidcad-export-dxf) | Write one view of the model (a view export), or the [flat pattern](#flat-patterns) of each sheet metal part, as a DXF file |
+| [`fluidcad export dxf`](#fluidcad-export-dxf) | Write one view of the model (a view export), the [flat pattern](#flat-patterns) of each sheet metal part, or the sheets of a [drawing file](#drawing-files), as a DXF file |
 | [`fluidcad export svg`](#fluidcad-export-svg) | Write one view of the model (a view export), the [flat pattern](#flat-patterns) of each sheet metal part, or the sheets of a [drawing file](#drawing-files), as an SVG file |
 | [`fluidcad export png`](#fluidcad-export-png) | Capture a PNG of the viewport |
 | [`fluidcad interfere`](#fluidcad-interfere) | Check the model for parts or assembly instances that occupy the same space |
@@ -367,7 +367,7 @@ A mesh holds solids only. Surfaces in the export are left out, with a warning on
 
 ### `fluidcad export dxf`
 
-Writes a view export: the model as it looks from one side, drawn flat on a standard plane with the edges behind it removed. See [DXF](/docs/import-export/export#dxf-and-svg) for what the file holds. This is one view of a part or an assembly, not a [drawing](/docs/drawings/introduction) with sheets: the sheets of a `*.drawing.js` file are written by [`export svg`](#drawing-files), and not as DXF yet.
+Writes a view export: the model as it looks from one side, drawn flat on a standard plane with the edges behind it removed. See [DXF](/docs/import-export/export#dxf-and-svg) for what the file holds. This is one view of a part or an assembly, not a [drawing](/docs/drawings/introduction) with sheets: on a `*.drawing.js` file the same command writes [its sheets](#drawing-files) instead.
 
 | Flag | Description | Default |
 |------|-------------|---------|
@@ -430,12 +430,14 @@ The file name follows the view as for `export dxf`, and an assembly file cannot 
 
 ### Drawing files
 
-When the entry is a [drawing file](/docs/drawings/introduction), `<name>.drawing.js`, `export svg` writes its sheets instead of a view export: each sheet as the page shows it, with its border, its title block and every view at its place and scale, in millimetres on the paper. The kind of the file decides which of the two you get. Nothing else changes for parts and assemblies.
+When the entry is a [drawing file](/docs/drawings/introduction), `<name>.drawing.js`, `export svg` and `export dxf` write its sheets instead of a view export: each sheet as the page shows it, with its border, its title block and every view at its place and scale, in millimetres on the paper. The kind of the file decides which of the two you get. Nothing else changes for parts and assemblies.
 
 ```bash
 npx fluidcad export svg -e bracket.drawing.js                 # one sheet: bracket.svg; several: bracket-1.svg, bracket-2.svg
 npx fluidcad export svg -e bracket.drawing.js --sheet 2 -o details.svg
 npx fluidcad export svg -e bracket.drawing.js --sheet Details --strict
+npx fluidcad export dxf -e bracket.drawing.js                 # the same sheets as DXF: bracket.dxf, or bracket-1.dxf, bracket-2.dxf
+npx fluidcad export dxf -e bracket.drawing.js --text-outlines # text as the letters' outlines
 npx fluidcad export svg -e bracket.part.js --plane front      # a view export of the part, as before: bracket-front.svg
 ```
 
@@ -443,12 +445,14 @@ npx fluidcad export svg -e bracket.part.js --plane front      # a view export of
 |------|-------------|---------|
 | `--sheet <number\|name>` | The one sheet to write, by its number from 1 or by its name | Every sheet |
 | `--strict` | Fail, writing nothing, when a view did not build | The view is left off its sheet, with a warning on stderr |
-| `--stroke-width <mm>` | One width for every line, in millimetres on paper | The sheet's own line widths |
+| `--stroke-width <mm>` | `export svg` only. One width for every line, in millimetres on paper | The sheet's own line widths |
+| `--text-outlines` | `export dxf` only. Write each text as the outlines of its letters, which need no font | Text is written as `TEXT` entities in the sheet's font |
 
-- Without `-o`, a drawing of one sheet is written as `<entry>.svg` and one of several as `<entry>-1.svg`, `<entry>-2.svg`, …. With `-o` and several sheets, the path minus its extension is the base name: `-o build/bracket.svg` writes `build/bracket-1.svg` and `build/bracket-2.svg`.
+- Without `-o`, a drawing of one sheet is written as `<entry>.svg` and one of several as `<entry>-1.svg`, `<entry>-2.svg`, …; a DXF is named the same way, with `.dxf`. With `-o` and several sheets, the path minus its extension is the base name: `-o build/bracket.svg` writes `build/bracket-1.svg` and `build/bracket-2.svg`.
 - Without `--plane` and without `-e`, the project's drawing file is the entry when the project has exactly one. With `--plane`, the entry is the project's part or assembly, and the command is a view export.
-- The views are set in the drawing file, so `--plane`, `--hidden-lines`, `--tangent-edges`, `--margin`, `--shapes`, `--configuration` and `--flat` are refused on a drawing file, each with the reason. `--sheet` and `--strict` are refused on a part or an assembly.
-- `export dxf` of a drawing file is refused: a drawing's sheets cannot be exported as DXF yet. `export step` and `export stl` are refused too: export those from the part's own file. There is no PDF export.
+- The views are set in the drawing file, so `--plane`, `--hidden-lines`, `--tangent-edges`, `--margin`, `--shapes`, `--configuration` and `--flat` are refused on a drawing file, each with the reason. `--sheet`, `--strict` and `--text-outlines` are refused on a part or an assembly.
+- A sheet's DXF is in millimetres of paper, with the lines of every view on one layer per kind of line. See [Drawing sheets](/docs/import-export/export#drawing-sheets) for its layers and its text.
+- `export step` and `export stl` of a drawing file are refused: export those from the part's own file. There is no PDF export.
 - Attached to a running server, the file that server shows decides: a drawing tab exports its sheets.
 
 ### Flat patterns

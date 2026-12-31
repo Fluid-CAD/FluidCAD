@@ -11,6 +11,7 @@ import {
   DRAWING_PLANES,
   FLAT_HELP,
   SHEET_HELP,
+  sheetHelp,
   SVG_PAGE_HELP,
   collectOption,
   drawingPlanesHelp,
@@ -42,8 +43,8 @@ import { getJson, postForBuffer, responseError, sleep, withServer } from '../lib
 
 /**
  * `fluidcad export step|stl|dxf|svg|png` — the export and screenshot HTTP APIs from a
- * terminal. When the entry is a drawing file (`*.drawing.js`), `svg`
- * exports its sheets (`--sheet`, `--strict`) instead of a view on a plane. Against a running server the scene it already serves is the one
+ * terminal. When the entry is a drawing file (`*.drawing.js`), `svg` and
+ * `dxf` export its sheets (`--sheet`, `--strict`) instead of a view on a plane. Against a running server the scene it already serves is the one
  * exported; with nothing running the CLI forks a server, renders the entry
  * file, exports, and reaps it.
  *
@@ -117,10 +118,11 @@ export function registerExportCommand(program) {
     .action(formatRunner('stl', runStlExport));
 
   withOutputOptions(withCommonOptions(exportCommand.command('dxf')))
-    .description('Export a 2D drawing of the model\'s view on a standard plane as a DXF file (an assembly is drawn whole, every part where it sits)')
-    .option('--plane <name>', `the plane the model is drawn on (required): ${Object.keys(DRAWING_PLANES).join(', ')}`)
-    .option('--sheet <number|name>', 'a drawing file\'s sheet; DXF of a drawing file is not available yet (see fluidcad export svg)')
-    .option('--strict', 'with a drawing file: fail when a view did not build')
+    .description('Export a 2D drawing of the model\'s view on a standard plane as a DXF file (an assembly is drawn whole, every part where it sits), or the sheets of a drawing file (*.drawing.js)')
+    .option('--plane <name>', `the plane the model is drawn on (required for a part or an assembly): ${Object.keys(DRAWING_PLANES).join(', ')}`)
+    .option('--sheet <number|name>', 'with a drawing file: the one sheet to export, by its number from 1 or its name (default: every sheet)')
+    .option('--strict', 'with a drawing file: fail, writing nothing, when a view did not build instead of leaving it off with a warning')
+    .option('--text-outlines', 'with a drawing file: write each text as its letters\' outlines, which need no font, instead of TEXT entities')
     .option('--hidden-lines', 'draw the edges behind the model too, dashed, on their own HIDDEN layer')
     .option('--tangent-edges', 'draw smooth edges such as a fillet\'s borders, on their own TANGENT layer')
     .option('--shapes <ids...>', 'shapes to draw by position, feature name, or id (defaults to every solid and surface; on an assembly, to the whole assembly)')
@@ -132,6 +134,7 @@ export function registerExportCommand(program) {
     .option('--layer <kind=changes>', 'with --flat: one kind of line\'s layer, e.g. bend-up=color:5,linetype:dashed (repeatable)', collectOption)
     .option('--bend-lines <on|off>', 'with --flat: write the bend lines or leave them out (default: the layer table\'s)')
     .addHelpText('after', drawingPlanesHelp('dxf'))
+    .addHelpText('after', sheetHelp('dxf'))
     .addHelpText('after', FLAT_HELP)
     .addHelpText('after', CONFIGURATION_HELP)
     .addHelpText('after', outputsHelp('dxf'))
@@ -321,6 +324,9 @@ function runStlExport(opts) {
   return runShapeExport('stl', opts, stlBody(opts));
 }
 
+/** The flags that belong to a drawing file's sheets, as a refusal names them. */
+const SHEET_FLAGS = '--sheet, --strict and --text-outlines';
+
 /**
  * A drawing (`dxf`, `svg`) is one view: the plane — and an SVG's page — is
  * settled before anything is spawned, and without -o the file is named
@@ -340,8 +346,8 @@ function runDrawingExport(format, opts) {
   // otherwise the entry decides, and a part or an assembly is refused then.
   if (opts.plane === undefined || String(opts.plane).trim() === '') {
     if (typeof opts.entry === 'string' && !isDrawingFile(opts.entry)) {
-      if (opts.sheet !== undefined || opts.strict !== undefined) {
-        throw new Error(`--sheet and --strict export the sheets of a drawing file (*.drawing.js), and ${basename(opts.entry)} is none: pass -e <name>.drawing.js.`);
+      if (opts.sheet !== undefined || opts.strict !== undefined || opts.textOutlines !== undefined) {
+        throw new Error(`${SHEET_FLAGS} export the sheets of a drawing file (*.drawing.js), and ${basename(opts.entry)} is none: pass -e <name>.drawing.js.`);
       }
       parseDrawingOptions(opts, format);
     }
@@ -353,7 +359,7 @@ function runDrawingExport(format, opts) {
 
 /**
  * The export of a drawing file (docs/tech-drawings-plan.md 5.3): its
- * sheets, as SVG. One request a sheet: without `--sheet` a drawing of
+ * sheets, as SVG or DXF. One request a sheet: without `--sheet` a drawing of
  * several answers the list of them, and each is then asked for. Every
  * sheet is exported before any file is written, so a sheet that fails
  * (`--strict`) leaves no partial set behind.
@@ -383,9 +389,9 @@ async function runSheetExport(ctx, format, opts) {
   const files = answers.map(({ result, sheet }, index) => {
     const info = sheetInfo(result.headers);
     const number = info?.sheet ?? sheet ?? index + 1;
-    return { result, sheet: number, name: info?.name, of: info?.of, fileName: fileNameOf(result.headers) ?? `${ctx.modelName}${answers.length > 1 ? `-${number}` : ''}.svg` };
+    return { result, sheet: number, name: info?.name, of: info?.of, fileName: fileNameOf(result.headers) ?? `${ctx.modelName}${answers.length > 1 ? `-${number}` : ''}.${format}` };
   });
-  const paths = sheetOutPaths(files, { outOption: opts.out });
+  const paths = sheetOutPaths(files, { outOption: opts.out, extension: `.${format}` });
   files.forEach((file, index) => {
     const of = file.of ?? files.length;
     writeOutput(paths[index], file.result.buffer, `sheet ${file.sheet} of ${of}${file.name ? `, ${file.name}` : ''}`);
@@ -430,9 +436,9 @@ async function runShapeExport(format, opts, formatBody, nameSuffix = '', { prefe
       await runSheetExport(ctx, format, opts);
       return;
     }
-    if (opts.sheet !== undefined || opts.strict !== undefined) {
+    if (opts.sheet !== undefined || opts.strict !== undefined || opts.textOutlines !== undefined) {
       throw new Error(
-        `--sheet and --strict export the sheets of a drawing file (*.drawing.js), and ${ctx.file ? basename(ctx.file) : 'the model on screen'} is none: `
+        `${SHEET_FLAGS} export the sheets of a drawing file (*.drawing.js), and ${ctx.file ? basename(ctx.file) : 'the model on screen'} is none: `
           + 'pass -e <name>.drawing.js.',
       );
     }

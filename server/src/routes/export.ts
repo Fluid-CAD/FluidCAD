@@ -356,7 +356,7 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
         deliver(res, {
           bytes: Bytes.ofText(answer.data),
           fileName: answer.fileName,
-          mimeType: MIME_TYPES.svg,
+          mimeType: MIME_TYPES[answer.format],
           warnings: answer.warnings,
           saveAsPath,
           extra: answer.info,

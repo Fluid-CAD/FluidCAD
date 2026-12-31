@@ -268,12 +268,19 @@ export type ExportInput = ProjectArg & {
    */
   configuration?: string;
   /**
-   * SVG of a drawing file (`*.drawing.js`) only: the one sheet to export,
-   * by its number from 1 or by its name. Without it every sheet is exported.
+   * SVG or DXF of a drawing file (`*.drawing.js`) only: the one sheet to
+   * export, by its number from 1 or by its name. Without it every sheet is
+   * exported.
    */
   sheet?: number | string;
-  /** SVG of a drawing file only: fail the export when a view of the sheet did not build, instead of leaving it off with a warning. */
+  /** SVG or DXF of a drawing file only: fail the export when a view of the sheet did not build, instead of leaving it off with a warning. */
   strict?: boolean;
+  /**
+   * DXF of a drawing file only: how its text is written — `"text"` (the
+   * default), `TEXT` entities in the sheet's font, or `"outlines"`, each
+   * letter's outline as curves, which need no font.
+   */
+  text?: 'text' | 'outlines';
   /**
    * DXF and SVG only: a sheet metal part's flat pattern instead of a view
    * on a plane — one part per call (`part`), each kind of line on its own
@@ -365,12 +372,13 @@ export type ExportTextOutput = {
 /** The sheet of a drawing file an export wrote: its number from 1, its name, and how many the drawing has. */
 export type ExportSheetRef = { sheet: number; name: string; of: number };
 /**
- * One sheet of a drawing file: saved (`savedTo`), or its SVG source as
- * `text` — each view's curves at their place on the paper, in millimetres.
+ * One sheet of a drawing file: saved (`savedTo`), or its SVG or DXF source
+ * as `text` — each view's curves at their place on the paper, in
+ * millimetres.
  */
 export type ExportSheetFile = ExportSheetRef & ({ savedTo: string; bytesWritten: number } | { text: string; bytes: number }) & { warnings?: string[] };
 /** A drawing file's sheets: one entry a sheet, in the drawing's order. */
-export type ExportSheetsOutput = { format: 'svg'; mimeType: string; sheets: ExportSheetFile[] };
+export type ExportSheetsOutput = { format: 'svg' | 'dxf'; mimeType: string; sheets: ExportSheetFile[] };
 export type ExportOutput = ExportSavedOutput | ExportBase64Output | ExportTextOutput | ExportSheetsOutput;
 
 // ---------------------------------------------------------------------------
@@ -500,13 +508,13 @@ function numberedSheetPath(saveAsPath: string, sheet: number): string {
 }
 
 /**
- * Whether the input asks for the sheets of a drawing file: `sheet` or
- * `strict`, or a 2D format with nothing that says what of a model to draw
+ * Whether the input asks for the sheets of a drawing file: `sheet`,
+ * `strict` or `text`, or a 2D format with nothing that says what of a model to draw
  * (no `shapeIds`, no `assembly`, no `plane`). The server decides by the
  * file on screen; one that is no drawing refuses the request and says so.
  */
 function asksForSheets(input: ExportInput): boolean {
-  if (input?.sheet !== undefined || input?.strict !== undefined) {
+  if (input?.sheet !== undefined || input?.strict !== undefined || input?.text !== undefined) {
     return true;
   }
   return (input?.format === 'svg' || input?.format === 'dxf')
@@ -514,8 +522,8 @@ function asksForSheets(input: ExportInput): boolean {
 }
 
 /**
- * The sheets of the drawing file on screen, as SVG: the one `sheet` names,
- * or every sheet. The server writes one sheet a request and lists the
+ * The sheets of the drawing file on screen, as SVG or DXF: the one `sheet`
+ * names, or every sheet. The server writes one sheet a request and lists the
  * sheets of a drawing with several when none is named; each is then asked
  * for, and with `saveAsPath` written beside the others under a numbered
  * name (`bracket-1.svg`, `bracket-2.svg`).
@@ -527,13 +535,16 @@ async function exportSheets(input: ExportInput): Promise<ToolResult<ExportOutput
   if (input.strict !== undefined && typeof input.strict !== 'boolean') {
     return err('invalid-input', '`strict` must be a boolean when provided.');
   }
+  if (input.text !== undefined && input.text !== 'text' && input.text !== 'outlines') {
+    return err('invalid-input', '`text` must be "text" or "outlines" when provided.');
+  }
   if (input.saveAsPath !== undefined && typeof input.saveAsPath !== 'string') {
     return err('invalid-input', '`saveAsPath` must be a string when provided.');
   }
   // Everything else is the server's to refuse: it knows the file is a
   // drawing, and says what a drawing's export takes.
   const rest: Record<string, unknown> = {};
-  for (const name of ['format', 'strict', 'strokeWidth', ...NOT_SHEET_INPUTS] as const) {
+  for (const name of ['format', 'strict', 'strokeWidth', 'text', ...NOT_SHEET_INPUTS] as const) {
     if (input[name] !== undefined) {
       rest[name] = input[name];
     }
@@ -589,7 +600,7 @@ async function exportSheets(input: ExportInput): Promise<ToolResult<ExportOutput
       }
       const ref = sheetRefOf(info);
       if (!ref) {
-        return err('http-error', 'The file on screen is not a drawing file, or this FluidCAD server predates drawings: `sheet` and `strict` export the sheets of a *.drawing.js file. For a view of a part or an assembly pass `plane` with `shapeIds` or `assembly: true`.');
+        return err('http-error', 'The file on screen is not a drawing file, or this FluidCAD server predates drawings: `sheet`, `strict` and `text` export the sheets of a *.drawing.js file. For a view of a part or an assembly pass `plane` with `shapeIds` or `assembly: true`.');
       }
       const warnings = headerWarnings(raw.headers[EXPORT_WARNINGS_HEADER]);
       return ok({ ...ref, text: raw.data.toString('utf8'), bytes: raw.data.length, ...(warnings.length > 0 ? { warnings } : {}) });
@@ -613,7 +624,9 @@ async function exportSheets(input: ExportInput): Promise<ToolResult<ExportOutput
     } else {
       files.push(first.data);
     }
-    return ok({ format: 'svg', mimeType: 'image/svg+xml', sheets: files });
+    return input.format === 'dxf'
+      ? ok({ format: 'dxf', mimeType: 'image/vnd.dxf', sheets: files })
+      : ok({ format: 'svg', mimeType: 'image/svg+xml', sheets: files });
   } catch (e) {
     return callError(e);
   } finally {

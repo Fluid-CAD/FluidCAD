@@ -1,7 +1,7 @@
 // The document's unit() statement: reading, setting and clearing it.
 
 import { parseProjectUnit } from '../project-config.ts';
-import { ASSEMBLY_UNIT_MESSAGE, unknownUnitMessage } from '../unit-lint.ts';
+import { ASSEMBLY_UNIT_MESSAGE, DRAWING_UNIT_MESSAGE, unknownUnitMessage } from '../unit-lint.ts';
 import { countIdentifierUses, ensureSymbolImport, findLastImport, removeSymbolImport } from './imports.ts';
 import { spliceCode, type CodeEditResult } from './lines.ts';
 import { removeStatementLine } from './nodes.ts';
@@ -99,6 +99,9 @@ export type SetUnitResult = CodeEditResult & { error?: string };
 export async function setDocumentUnit(code: string, unit: string | null, filePath?: string): Promise<SetUnitResult> {
   if (typeof filePath === 'string' && /\.assembly\.js$/i.test(filePath)) {
     return { newCode: code, error: ASSEMBLY_UNIT_MESSAGE };
+  }
+  if (typeof filePath === 'string' && /\.drawing\.js$/i.test(filePath)) {
+    return { newCode: code, error: DRAWING_UNIT_MESSAGE };
   }
   if (unit === null) {
     return { newCode: await clearDocumentUnit(code) };

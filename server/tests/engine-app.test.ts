@@ -218,13 +218,13 @@ describe('the engine app with no server and no disk', () => {
     expect((await ask('GET', '/api/health')).body.has).toEqual({ hub: false, account: false, agent: false, pages: true });
     expect((await ask('GET', '/api/html-view')).status).toBe(200);
     const kindIds = async (from: typeof ask) => (await from('GET', '/api/file-kinds')).body.kinds.map((kind: any) => kind.id);
-    expect(await kindIds(ask)).toEqual(['part', 'assembly', 'params', 'feature', 'html']);
+    expect(await kindIds(ask)).toEqual(['part', 'assembly', 'drawing', 'params', 'feature', 'html']);
 
     const framed = open('/projects/unframed', PIN_PROJECT, undefined, { pages: false, agentCredentials: { forget: () => {} } as any });
     expect((await framed.ask('GET', '/api/health')).body.has).toEqual({ hub: false, account: false, agent: true, pages: false });
     expect((await framed.ask('GET', '/api/html-view')).status).toBe(404);
     // The document whose workspace is the app's own stays; an .html file is its text.
-    expect(await kindIds(framed.ask)).toEqual(['part', 'assembly', 'params', 'feature']);
+    expect(await kindIds(framed.ask)).toEqual(['part', 'assembly', 'drawing', 'params', 'feature']);
   });
 
   it('reads the hub it is given over what carries the requests, with nobody to sign in', async () => {

@@ -87,6 +87,9 @@ export function importRefusal(filePath: string): string | null {
   if (detectKind(filePath) === 'assembly') {
     return 'A STEP file is imported into a part, not an assembly. Open a part, import the file there, then insert that part into the assembly.';
   }
+  if (detectKind(filePath) === 'drawing') {
+    return 'A STEP file is imported into a part, not a drawing. Open a part, import the file there, then draw that part with view().';
+  }
   return null;
 }
 

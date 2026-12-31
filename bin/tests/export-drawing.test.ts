@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Command } from 'commander';
-import { DRAWING_PLANES, exportWarnings, flatManifestOutPath, flatOutPaths, manifestWithFiles, numberedFlatPath, parseDrawingOptions } from '../lib/export-drawing.js';
+import { DRAWING_PLANES, exportWarnings, flatManifestOutPath, flatOutPaths, isDrawingFile, manifestWithFiles, numberedFlatPath, parseDrawingOptions, parseSheetOptions, sheetOutPaths } from '../lib/export-drawing.js';
 import { registerExportCommand } from '../commands/export.js';
 import { STANDARD_PLANES, standardPlaneView } from '../../lib/dist/math/plane.js';
 
@@ -256,5 +256,84 @@ describe('fluidcad export dxf / svg --flat — the commands', () => {
       expect(help).toContain('--layer bend-up=color:5,linetype:dashed');
       expect(help).toContain('<model>-flat-manifest.json');
     }
+  });
+});
+
+describe('the sheets of a drawing file', () => {
+  it('knows a drawing file by its suffix', () => {
+    expect(isDrawingFile('/ws/bracket.drawing.js')).toBe(true);
+    expect(isDrawingFile('Bracket.DRAWING.JS')).toBe(true);
+    expect(isDrawingFile('/ws/bracket.part.js')).toBe(false);
+    expect(isDrawingFile('/ws/drawing.js')).toBe(false);
+    expect(isDrawingFile(null)).toBe(false);
+  });
+
+  it('sends nothing for a plain export of every sheet', () => {
+    expect(parseSheetOptions({})).toEqual({});
+    // Flags commander leaves at false were not given.
+    expect(parseSheetOptions({ hiddenLines: false, tangentEdges: false })).toEqual({});
+  });
+
+  it('sends the sheet as typed, a number or a name, with strict and the stroke width', () => {
+    expect(parseSheetOptions({ sheet: '2' })).toEqual({ sheet: '2' });
+    expect(parseSheetOptions({ sheet: ' 3 ' })).toEqual({ sheet: '3' });
+    expect(parseSheetOptions({ sheet: 'Details' })).toEqual({ sheet: 'Details' });
+    expect(parseSheetOptions({ sheet: 'Sheet 2', strict: true, strokeWidth: '0.35' })).toEqual({ sheet: 'Sheet 2', strict: true, strokeWidth: 0.35 });
+    expect(() => parseSheetOptions({ sheet: '  ' })).toThrow('--sheet needs a sheet: its number, from 1, or its name.');
+    expect(() => parseSheetOptions({ strokeWidth: '0' })).toThrow(/Invalid --stroke-width "0"/);
+  });
+
+  it('refuses the flags of a view on a plane, saying the views are set in the file', () => {
+    expect(() => parseSheetOptions({ plane: 'top' }))
+      .toThrow('--plane does not apply to a drawing file: its views are set in the file, and an export writes its sheets. A drawing file takes --sheet, --strict and --stroke-width.');
+    expect(() => parseSheetOptions({ plane: 'top', hiddenLines: true, tangentEdges: true, margin: '2' }))
+      .toThrow(/^--plane, --hidden-lines, --tangent-edges, --margin do not apply to a drawing file/);
+    for (const [opts, flag] of [
+      [{ shapes: ['1'] }, '--shapes'],
+      [{ listShapes: true }, '--list-shapes'],
+      [{ configuration: 'Wide' }, '--configuration'],
+      [{ allConfigurations: true }, '--all-configurations'],
+    ] as const) {
+      expect(() => parseSheetOptions(opts)).toThrow(new RegExp(`^${flag} does not apply to a drawing file`));
+    }
+  });
+
+  it('refuses DXF for now', () => {
+    expect(() => parseSheetOptions({}, 'dxf')).toThrow('A drawing file\'s sheets cannot be exported as DXF yet: use fluidcad export svg.');
+    expect(() => parseSheetOptions({ sheet: '1' }, 'dxf')).toThrow(/cannot be exported as DXF yet/);
+  });
+
+  it('names one sheet after the file, and several by their numbers', () => {
+    const cwd = '/work';
+    expect(sheetOutPaths([{ fileName: 'bracket.svg', sheet: 1 }], { cwd })).toEqual(['/work/bracket.svg']);
+    expect(sheetOutPaths([{ fileName: 'bracket-1.svg', sheet: 1 }, { fileName: 'bracket-2.svg', sheet: 2 }], { cwd }))
+      .toEqual(['/work/bracket-1.svg', '/work/bracket-2.svg']);
+  });
+
+  it('with -o writes one sheet there, and several under its path minus the extension', () => {
+    expect(sheetOutPaths([{ fileName: 'bracket-2.svg', sheet: 2 }], { outOption: '/out/details.svg' })).toEqual(['/out/details.svg']);
+    expect(sheetOutPaths([{ fileName: 'bracket-1.svg', sheet: 1 }, { fileName: 'bracket-2.svg', sheet: 2 }], { outOption: '/out/plate.SVG' }))
+      .toEqual(['/out/plate-1.svg', '/out/plate-2.svg']);
+    expect(sheetOutPaths([{ fileName: 'a-1.svg', sheet: 1 }, { fileName: 'a-3.svg', sheet: 3 }], { outOption: '/out/plate' }))
+      .toEqual(['/out/plate-1.svg', '/out/plate-3.svg']);
+  });
+
+  it('the svg command takes --sheet and --strict and says what a drawing file exports', () => {
+    const program = new Command();
+    registerExportCommand(program);
+    const exportCommand = program.commands.find((command) => command.name() === 'export')!;
+    const svg = exportCommand.commands.find((command) => command.name() === 'svg')!;
+    const flags = svg.options.map((option) => option.long);
+    expect(flags).toContain('--sheet');
+    expect(flags).toContain('--strict');
+    let help = '';
+    svg.configureOutput({ writeOut: (text) => { help += text; } });
+    svg.outputHelp();
+    expect(help).toContain('Drawing files (*.drawing.js):');
+    expect(help).toContain('--sheet picks one sheet by its number, from 1, or by its name');
+    expect(help).toContain('.drawing.js');
+    // Step has neither: a drawing file exports no solids.
+    const step = exportCommand.commands.find((command) => command.name() === 'step')!;
+    expect(step.options.map((option) => option.long)).not.toContain('--sheet');
   });
 });

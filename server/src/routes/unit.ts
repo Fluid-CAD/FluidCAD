@@ -4,7 +4,7 @@ import type { FluidCadServer, SceneRenderedData } from '../fluidcad-server/index
 import { setDocumentUnit } from '../code-editor/index.ts';
 import { detectKind } from '../file-kind.ts';
 import { parseProjectUnit, writeProjectUnit } from '../project-config.ts';
-import { ASSEMBLY_UNIT_MESSAGE, unknownUnitMessage } from '../unit-lint.ts';
+import { ASSEMBLY_UNIT_MESSAGE, DRAWING_UNIT_MESSAGE, unknownUnitMessage } from '../unit-lint.ts';
 
 export type UnitRouterDeps = {
   projectPath: string;
@@ -88,6 +88,10 @@ export function createUnitRouter(deps: UnitRouterDeps): Router {
     }
     if (detectKind(filePath) === 'assembly') {
       res.status(422).json({ success: false, reason: ASSEMBLY_UNIT_MESSAGE });
+      return;
+    }
+    if (detectKind(filePath) === 'drawing') {
+      res.status(422).json({ success: false, reason: DRAWING_UNIT_MESSAGE });
       return;
     }
     sendToExtension({ type: 'set-unit', filePath, unit: canonical });

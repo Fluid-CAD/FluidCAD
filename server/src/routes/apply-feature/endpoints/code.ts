@@ -27,6 +27,10 @@ export function registerCodeEndpoints(router: Router, services: ApplyFeatureServ
       res.status(422).json({ success: false, reason: 'part() builds in a part file — assemblies compose parts via insert()' });
       return;
     }
+    if (detectKind(filePath) === 'drawing') {
+      res.status(422).json({ success: false, reason: 'part() builds in a part file — a drawing draws parts with view()' });
+      return;
+    }
     await dispatcher.dispatch(res, {
       feature: 'sketch',
       filePath,

@@ -67,6 +67,7 @@ export function createLiveRenders(deps: LiveRendersDeps): LiveRenders {
     unit: LengthUnit;
     declaredUnit: LengthUnit | null;
     assembly?: SerializedAssembly;
+    drawing?: SceneRenderedData['drawing'];
     /** The render's facts, replayed with a compile error: the scene on screen is still this one. */
     facts?: string[];
   }>();
@@ -76,13 +77,13 @@ export function createLiveRenders(deps: LiveRendersDeps): LiveRenders {
    * see `UISceneRenderedMessage.fitView`; the editor hosts never move a camera.
    */
   function emitSuccess(version: number, data: SceneRenderedData, { fitView = false }: { fitView?: boolean } = {}) {
-    const { absPath, sceneKind, unit, declaredUnit, result, breakpointHit, assembly, properties, objectWarnings } = data;
+    const { absPath, sceneKind, unit, declaredUnit, result, breakpointHit, assembly, drawing, properties, objectWarnings } = data;
     // A rollback re-emitting an assembly preview's scene: the pages see it as
     // the preview's; the editor hosts, whose code it isn't, never do, and an
     // error replay keeps showing the file's own last scene.
     const preview = data.preview !== undefined;
     if (!preview) {
-      lastSceneByFile.set(absPath, { result, ...sceneStopFields(data), sceneKind, unit, declaredUnit, assembly, ...sceneFactFields(data) });
+      lastSceneByFile.set(absPath, { result, ...sceneStopFields(data), sceneKind, unit, declaredUnit, assembly, drawing, ...sceneFactFields(data) });
       fluidCadServer.setCompileError(null);
     }
     // A global registers with the render's registry like any param, but it is
@@ -129,6 +130,7 @@ export function createLiveRenders(deps: LiveRendersDeps): LiveRenders {
       projectUnit: projectUnitNow(),
     };
     const assembly = prev?.assembly;
+    const drawing = prev?.drawing;
     fluidCadServer.setCompileError(compileError);
     sendToExtension({
       type: 'scene-rendered',
@@ -139,6 +141,7 @@ export function createLiveRenders(deps: LiveRendersDeps): LiveRenders {
       ...stop,
       compileError,
       ...(assembly ? { assembly } : {}),
+      ...(drawing ? { drawing } : {}),
     });
     broadcastToUI({
       type: 'scene-rendered',
@@ -149,6 +152,7 @@ export function createLiveRenders(deps: LiveRendersDeps): LiveRenders {
       ...stop,
       compileError,
       ...(assembly ? { assembly } : {}),
+      ...(drawing ? { drawing } : {}),
       // The last good scene's facts with its rows; none with no rows to show.
       ...sceneFactFields(prev ?? { facts: [] }),
     });

@@ -136,12 +136,14 @@ async function lintFluidJsCode(entry: RegistryEntry, absPath: string, code: stri
 
 /**
  * Every FluidCAD script kind (mirrors `server/src/file-kind.ts`): assembly
- * files are linted too, both for their imports and because `unit()` is the
- * one statement the lint has to REJECT there.
+ * and drawing files are linted too, both for their imports and because
+ * `unit()` is the one statement the lint has to REJECT there. A write of
+ * one renders it, and a drawing's rows (sheets, views) report their errors
+ * as any feature's do.
  */
 function isFluidScriptPath(absPath: string): boolean {
   const lower = absPath.toLowerCase();
-  return lower.endsWith('.fluid.js') || lower.endsWith('.part.js') || lower.endsWith('.assembly.js');
+  return lower.endsWith('.fluid.js') || lower.endsWith('.part.js') || lower.endsWith('.assembly.js') || lower.endsWith('.drawing.js');
 }
 
 /**
@@ -1166,8 +1168,8 @@ export async function tryBuild(input: TryBuildInput): Promise<ToolResult<TryBuil
 // ---------------------------------------------------------------------------
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.fluidcad', 'dist', 'build']);
-/** Every FluidCAD file kind: the models, and the custom feature modules they import. */
-const FLUID_SUFFIXES = ['.fluid.js', '.part.js', '.assembly.js', '.feature.js'];
+/** Every FluidCAD file kind: the models, the drawings of them, and the custom feature modules they import. */
+const FLUID_SUFFIXES = ['.fluid.js', '.part.js', '.assembly.js', '.drawing.js', '.feature.js'];
 const WALK_FILE_LIMIT = 5000;
 
 export type ListFluidFilesInput = ProjectArg;

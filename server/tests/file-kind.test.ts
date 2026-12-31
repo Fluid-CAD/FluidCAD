@@ -3,8 +3,12 @@ import { detectKind, isDocumentFile, isFeatureFile, isFluidScriptFile, isParamsF
 import { classifyFile, describeFile } from '../src/files/file-tree.ts';
 
 describe('detectKind', () => {
-  const cases: Array<{ input: string; expected: 'part' | 'assembly' | null }> = [
+  const cases: Array<{ input: string; expected: 'part' | 'assembly' | 'drawing' | null }> = [
     { input: 'foo.part.js', expected: 'part' },
+    { input: 'foo.drawing.js', expected: 'drawing' },
+    { input: '/abs/path/to/bracket.drawing.js', expected: 'drawing' },
+    { input: 'drawing.js', expected: null },
+    { input: 'foo.drawing.ts', expected: null },
     { input: 'bar.assembly.js', expected: 'assembly' },
     { input: 'legacy.fluid.js', expected: 'part' },
     { input: '/abs/path/to/widget.part.js', expected: 'part' },
@@ -62,6 +66,32 @@ describe('newFileContent', () => {
     expect(newFileContent('3d.part.js')).toContain(`export const mainPart = part('3d', () => {`);
     // `part` itself would shadow the import.
     expect(newFileContent('part.part.js')).toContain(`export const mainPart = part('part', () => {`);
+  });
+
+  it('prefills a drawing file with an exported drawing() of one sheet, and the lines that draw a part as comments', () => {
+    expect(newFileContent('drawings/gantry-frame.drawing.js')).toBe([
+      `import { drawing, sheet, view, projectedView } from 'fluidcad/drawing';`,
+      `// import { gantryFrame } from './gantry-frame.part.js';`,
+      ``,
+      `export const gantryFrameDrawing = drawing('gantry-frame', () => {`,
+      `  sheet('A3');`,
+      ``,
+      `  // const front = view(gantryFrame, 'front').at(120, 170);`,
+      `  // projectedView(front, 'right');`,
+      `});`,
+      ``,
+    ].join('\n'));
+  });
+
+  it('falls back when a drawing\'s name is no identifier or would shadow an import', () => {
+    expect(newFileContent('3d.drawing.js')).toContain(`export const mainDrawing = drawing('3d', () => {`);
+    expect(newFileContent('3d.drawing.js')).toContain(`// const front = view(myPart, 'front').at(120, 170);`);
+    for (const name of ['view', 'sheet', 'drawing', 'part']) {
+      const content = newFileContent(`${name}.drawing.js`);
+      expect(content).toContain(`export const mainDrawing = drawing('${name}', () => {`);
+      expect(content).toContain(`// import { myPart } from './${name}.part.js';`);
+    }
+    expect(newFileContent(`o'neil.drawing.js`)).toContain(`drawing('o\\'neil', () => {`);
   });
 
   it('leaves non-fluid files blank', () => {

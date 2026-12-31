@@ -4,10 +4,10 @@ import { join } from 'path';
 
 /**
  * The suffixes the server recognises as FluidCAD scripts (mirror of
- * `server/src/file-kind.ts`): part-design files, assembly drivers, and the
- * legacy `.fluid.js` alias for a part.
+ * `server/src/file-kind.ts`): part-design files, assembly drivers, drawing
+ * files, and the legacy `.fluid.js` alias for a part.
  */
-const FLUID_SCRIPT_SUFFIXES = ['.part.js', '.assembly.js', '.fluid.js'];
+const FLUID_SCRIPT_SUFFIXES = ['.part.js', '.assembly.js', '.drawing.js', '.fluid.js'];
 
 /**
  * @param {string} filePath

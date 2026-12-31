@@ -38,6 +38,13 @@ export type LoadModuleOptions = {
    * stopped early (a breakpoint, a throw).
    */
   onExports?: (exports: [string, unknown][]) => void;
+  /**
+   * The module is a drawing file's (`*.drawing.js`), rendered in a drawing
+   * scene: only its `drawing()` exports run. A part it exports on the side
+   * is drawn by a view or not at all, and the parts its views draw build
+   * when the drawing's body has run.
+   */
+  drawing?: boolean;
 };
 
 export interface SceneHost {
@@ -131,6 +138,24 @@ export function isAssemblyDefinition(value: unknown): value is { assemblyName?: 
   try {
     return typeof obj.getType === 'function'
       && obj.getType() === 'assembly'
+      && typeof obj.run === 'function';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Duck-typed check for a fluidcad `drawing()` definition, as
+ * {@link isAssemblyDefinition}'s: `getType() === 'drawing'` plus a `run()`.
+ */
+export function isDrawingDefinition(value: unknown): value is { drawingName?: string; run: () => unknown } {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  const obj = value as { getType?: () => string; run?: () => unknown };
+  try {
+    return typeof obj.getType === 'function'
+      && obj.getType() === 'drawing'
       && typeof obj.run === 'function';
   } catch {
     return false;

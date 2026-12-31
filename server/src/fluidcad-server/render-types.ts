@@ -1,7 +1,7 @@
 // Render outcomes: object build errors, the rendered scene payload and render options.
 
 import type { FluidScriptKind } from '../file-kind.ts';
-import type { GeneratedRenderReport, ParamDefinition, ParamVal, RenderChanges, RenderDetail } from '../../../lib/dist/index.js';
+import type { DrawingRender, GeneratedRenderReport, ParamDefinition, ParamVal, RenderChanges, RenderDetail } from '../../../lib/dist/index.js';
 import type { PackageDependencies } from '../project-config.ts';
 import type { PackageProblem } from '../ws-protocol.ts';
 import type { RenderClock } from './render-clock.ts';
@@ -108,6 +108,12 @@ export type SceneRenderedData = {
   /** Paused history display, separate from the live scene and its indices. */
   timeline?: TimelineEntry[];
   assembly?: SerializedAssembly;
+  /**
+   * A drawing file's render: its sheets as a display list and the rows
+   * (sheets and views) that made them. Absent for a part or an assembly,
+   * and from an engine that predates drawings.
+   */
+  drawing?: DrawingRender;
   /**
    * The names of the scene's facts that hold (`sheetMetal`, `mates`,
    * `sectionView`, and each provider's whose fact holds, by its id): what

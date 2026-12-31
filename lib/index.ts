@@ -239,7 +239,7 @@ export { PartDefinition } from './features/part-definition.js';
 export { PartRules } from './features/part-rules.js';
 export { Assembly } from './features/assembly.js';
 export { Drawing } from './features/drawing/drawing-definition.js';
-export type { DrawingRender, DrawingRow, DrawingSheetInfo } from './rendering/drawing-scene.js';
+export type { DrawingRender, DrawingRenderOptions, DrawingRow, DrawingSheetInfo } from './rendering/drawing-scene.js';
 export { ViewCache } from './features/drawing/view-cache.js';
 export type { ViewCacheLimits, ViewCacheStats } from './features/drawing/view-cache.js';
 export { Sheets, SvgWriter } from './io/drawing/index.js';

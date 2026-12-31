@@ -1,5 +1,5 @@
 import { ModuleExports } from '../../../lib/dist/common/module-exports.js';
-import { isAssemblyDefinition, isPartDefinition, type LoadModuleOptions } from './scene-host.ts';
+import { isAssemblyDefinition, isDrawingDefinition, isPartDefinition, type LoadModuleOptions } from './scene-host.ts';
 
 /**
  * Resolve the exports of a module a render evaluated and build them: what
@@ -16,6 +16,14 @@ export async function buildEntryExports(mod: Record<string, any>, options: LoadM
   }
   options.onExports?.(exports);
   for (const [, result] of exports) {
+    // A drawing file renders its drawing and nothing else (see
+    // `LoadModuleOptions.drawing`).
+    if (options.drawing) {
+      if (isDrawingDefinition(result)) {
+        result.run();
+      }
+      continue;
+    }
     // assembly() definitions are LAZY — an exported factory (or a direct
     // definition export) creates no scene records until run. Entry-file
     // renders execute the definition at ROOT scope, so its `.grounded()`

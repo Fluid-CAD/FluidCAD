@@ -57,6 +57,8 @@ const DEFERRED_SCOPE_TYPES = new Set([
 
 export const ASSEMBLY_UNIT_MESSAGE =
   'unit() is not allowed in assembly files — units belong to parts; assembly lengths are in the project unit (fluidcad.json).';
+export const DRAWING_UNIT_MESSAGE =
+  'unit() is not allowed in drawing files — a sheet is in paper millimetres, and each view draws its part in the part\'s own unit.';
 export const NESTED_UNIT_MESSAGE =
   'unit() must be at the top level of the file — not inside part(), assembly(), sketch() callbacks or any function.';
 export const NON_LITERAL_UNIT_MESSAGE =
@@ -72,6 +74,10 @@ export function unknownUnitMessage(value: string): string {
 
 function isAssemblyFile(filePath: string | undefined): boolean {
   return typeof filePath === 'string' && /\.assembly\.js$/i.test(filePath);
+}
+
+function isDrawingFile(filePath: string | undefined): boolean {
+  return typeof filePath === 'string' && /\.drawing\.js$/i.test(filePath);
 }
 
 /** The bare identifier a call chain starts from (`rect(…).radius(…)` → `rect`), or null. */
@@ -219,6 +225,9 @@ export function lintUnitStatements(
   if (isAssemblyFile(filePath)) {
     // The other rules are moot: the statement has to go, wherever it sits.
     return calls.map(({ call }) => at(call, ASSEMBLY_UNIT_MESSAGE));
+  }
+  if (isDrawingFile(filePath)) {
+    return calls.map(({ call }) => at(call, DRAWING_UNIT_MESSAGE));
   }
 
   const diagnostics: LintDiagnostic[] = [];

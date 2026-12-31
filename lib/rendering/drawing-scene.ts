@@ -10,6 +10,7 @@ import { SheetObject } from "../features/drawing/sheet.js";
 import type { SheetOrientation, SheetProjection, SheetStandard } from "../features/drawing/sheet.js";
 import { DrawingViewObject } from "../features/drawing/view.js";
 import { SheetFurniture } from "../features/drawing/sheet-furniture.js";
+import { TitleBlockMass, type MassMaterial } from "../features/drawing/title-block-mass.js";
 
 /** A sheet as its row describes it, beside the paper the `Sheet` itself carries. */
 export type DrawingSheetInfo = {
@@ -80,8 +81,14 @@ export type DrawingRender = {
 
 /** What `DrawingScene.getDrawing` is told by whoever knows more than the scene. */
 export type DrawingRenderOptions = {
-  /** The name a title block states for a material id — the host's materials table. Without it, or for an id it does not know, the id itself. */
-  materialName?: (id: string) => string | undefined;
+  /**
+   * The material a part's `.material(id)` names: the name a title block
+   * states for it, and the density its mass is worked out with
+   * (`TitleBlockMass`) — the host's materials table, then the built-in
+   * list. Without it, or for an id it does not know, the cell states the
+   * id itself and the mass stays empty.
+   */
+  material?: (id: string) => ({ name: string } & MassMaterial) | undefined;
 };
 
 /** Structural view of a `Drawing` definition — the scene never imports the class, which imports this file. */
@@ -296,7 +303,7 @@ export class DrawingScene extends Scene {
         },
       });
 
-      const parts = new Map<Part, { name: string; material: string | null }>();
+      const parts = new Map<Part, { name: string; material: string | null; mass?: string }>();
       for (const view of this.views) {
         if (view.getSheet() !== sheetObject) {
           continue;
@@ -304,7 +311,13 @@ export class DrawingScene extends Scene {
         const part = view.getRootView().getPart();
         if (part && !parts.has(part)) {
           const material = part.getMaterial();
-          parts.set(part, { name: part.partName, material: material === null ? null : options.materialName?.(material) ?? material });
+          const known = material === null ? undefined : options.material?.(material);
+          const mass = known ? TitleBlockMass.of(part, known) : undefined;
+          parts.set(part, {
+            name: part.partName,
+            material: material === null ? null : known?.name ?? material,
+            ...(mass !== undefined ? { mass } : {}),
+          });
         }
         const kind = view.getParentView() ? 'projected-view' : 'view';
         const row: DrawingRow = { ...this.rowBase(view, kind, this.rowName(view, view.getDisplayType()), index), view: null };

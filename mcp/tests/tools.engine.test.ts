@@ -46,6 +46,15 @@ type ExportConfig = {
   rawWarningsHeader?: string;
   /** The `X-FluidCAD-Flat-Part` header a flat pattern export answers with (sent URI-encoded). */
   flatPart?: string;
+  /**
+   * The file on screen is a drawing file with these sheets: the fake then
+   * answers as the server's sheet export does — one sheet a request, the
+   * list of them for a drawing of several when none is named, the sheet
+   * written in `X-FluidCAD-Output-Info` (or beside `savedTo`).
+   */
+  sheets?: { number: number; name: string; warnings?: string[]; fails?: string }[];
+  /** Every export body, in order. */
+  bodies?: any[];
 };
 let exportConfig: ExportConfig = {};
 
@@ -114,6 +123,43 @@ function startFakeServer(): Promise<number> {
         if (url === '/api/export') {
           const parsed = JSON.parse(body);
           exportConfig.lastBody = parsed;
+          (exportConfig.bodies ??= []).push(parsed);
+          if (exportConfig.sheets) {
+            const sheets = exportConfig.sheets;
+            const json = (code: number, payload: unknown) => {
+              res.writeHead(code, { 'content-type': 'application/json' });
+              res.end(JSON.stringify(payload));
+            };
+            const refused = ['shapeIds', 'assembly', 'plane'].filter((name) => parsed[name] !== undefined);
+            if (refused.length > 0) {
+              return json(400, { error: `${refused.join(', ')} does not apply to a drawing file: its views are set in the file` });
+            }
+            if (parsed.sheet === undefined && sheets.length > 1) {
+              return json(400, { error: `The drawing has ${sheets.length} sheets and an export writes one`, sheets: sheets.map(({ number, name }) => ({ number, name })) });
+            }
+            const picked = parsed.sheet === undefined ? sheets[0] : sheets.find((sheet) => sheet.number === Number(parsed.sheet) || sheet.name === parsed.sheet);
+            if (!picked) {
+              return json(400, { error: `The drawing has no sheet ${parsed.sheet}.`, sheets: sheets.map(({ number, name }) => ({ number, name })) });
+            }
+            if (parsed.strict === true && picked.fails) {
+              return json(422, { error: `Sheet ${picked.number} has a row that did not build: ${picked.fails}`, problems: [picked.fails] });
+            }
+            const info = { sheet: picked.number, name: picked.name, of: sheets.length };
+            const svg = Buffer.from(`<svg><title>${picked.name}</title></svg>`);
+            const warnings = [...(picked.fails ? [picked.fails] : []), ...(picked.warnings ?? [])];
+            if (parsed.saveAsPath) {
+              const target = path.resolve(project, parsed.saveAsPath);
+              fs.writeFileSync(target, svg);
+              return json(200, { savedTo: target, bytesWritten: svg.length, ...info, ...(warnings.length > 0 ? { warnings } : {}) });
+            }
+            res.writeHead(200, {
+              'content-type': 'image/svg+xml',
+              'x-fluidcad-output-info': encodeURIComponent(JSON.stringify(info)),
+              ...(warnings.length > 0 ? { 'x-fluidcad-export-warnings': encodeURIComponent(JSON.stringify(warnings)) } : {}),
+            });
+            res.end(svg);
+            return;
+          }
           const status = exportConfig.status ?? 200;
           const posesHeader: Record<string, string> = {
             ...(exportConfig.posesSource ? { 'x-fluidcad-assembly-poses': exportConfig.posesSource } : {}),
@@ -528,6 +574,119 @@ describe('export', () => {
     exportConfig.posesSource = 'guessed';
     const unknown = await exportShapes({ format: 'step', assembly: true });
     expect(unknown.ok && 'posesSource' in (unknown.data as object)).toBe(false);
+  });
+
+  describe('the sheets of a drawing file', () => {
+    const ONE = [{ number: 1, name: 'Sheet 1' }];
+    const TWO = [{ number: 1, name: 'Overview' }, { number: 2, name: 'Details', fails: 'Broken: view(): got a number.', warnings: ['Plan: reaches beyond the sheet'] }];
+
+    it('returns the one sheet of a drawing as its SVG source, with nothing but the format', async () => {
+      exportConfig.sheets = ONE;
+      const result = await exportShapes({ format: 'svg' });
+      expect(result.ok).toBe(true);
+      if (!result.ok) { return; }
+      expect(result.data).toEqual({
+        format: 'svg',
+        mimeType: 'image/svg+xml',
+        sheets: [{ sheet: 1, name: 'Sheet 1', of: 1, text: '<svg><title>Sheet 1</title></svg>', bytes: 33 }],
+      });
+      expect(exportConfig.bodies).toEqual([{ format: 'svg' }]);
+    });
+
+    it('returns every sheet of several, each asked for in turn, with its own warnings', async () => {
+      exportConfig.sheets = TWO;
+      const result = await exportShapes({ format: 'svg', strokeWidth: 0.5 });
+      expect(result.ok).toBe(true);
+      if (!result.ok) { return; }
+      const { sheets } = result.data as { sheets: any[] };
+      expect(sheets.map((sheet) => [sheet.sheet, sheet.name, sheet.of, sheet.text])).toEqual([
+        [1, 'Overview', 2, '<svg><title>Overview</title></svg>'],
+        [2, 'Details', 2, '<svg><title>Details</title></svg>'],
+      ]);
+      expect(sheets[0].warnings).toBeUndefined();
+      expect(sheets[1].warnings).toEqual(['Broken: view(): got a number.', 'Plan: reaches beyond the sheet']);
+      expect(exportConfig.bodies).toEqual([
+        { format: 'svg', strokeWidth: 0.5 },
+        { format: 'svg', strokeWidth: 0.5, sheet: 1 },
+        { format: 'svg', strokeWidth: 0.5, sheet: 2 },
+      ]);
+    });
+
+    it('returns the one sheet asked for, by number or by name', async () => {
+      exportConfig.sheets = TWO;
+      const byName = await exportShapes({ format: 'svg', sheet: 'Overview' });
+      expect(byName.ok && (byName.data as any).sheets.map((sheet: any) => sheet.sheet)).toEqual([1]);
+      const byNumber = await exportShapes({ format: 'svg', sheet: 2 });
+      expect(byNumber.ok && (byNumber.data as any).sheets.map((sheet: any) => sheet.name)).toEqual(['Details']);
+      expect(exportConfig.bodies).toEqual([{ format: 'svg', sheet: 'Overview' }, { format: 'svg', sheet: 2 }]);
+
+      const none = await exportShapes({ format: 'svg', sheet: 7 });
+      expect(none.ok).toBe(false);
+      if (none.ok) { return; }
+      expect(none.code).toBe('http-error');
+      expect(none.message).toBe('HTTP 400: The drawing has no sheet 7.');
+      expect(none.details).toMatchObject({ statusCode: 400, sheets: [{ number: 1, name: 'Overview' }, { number: 2, name: 'Details' }] });
+    });
+
+    it('fails with the problems when strict and a view did not build', async () => {
+      exportConfig.sheets = TWO;
+      const strict = await exportShapes({ format: 'svg', strict: true });
+      expect(strict.ok).toBe(false);
+      if (strict.ok) { return; }
+      expect(strict.message).toBe('HTTP 422: Sheet 2 has a row that did not build: Broken: view(): got a number.');
+      expect(strict.details).toMatchObject({ statusCode: 422, problems: ['Broken: view(): got a number.'] });
+    });
+
+    it('saves one sheet where asked, and several beside each other, numbered', async () => {
+      exportConfig.sheets = TWO;
+      const one = await exportShapes({ format: 'svg', sheet: 2, saveAsPath: 'details.svg' });
+      expect(one.ok).toBe(true);
+      if (!one.ok) { return; }
+      expect((one.data as any).sheets).toEqual([{
+        sheet: 2, name: 'Details', of: 2, savedTo: path.join(project, 'details.svg'), bytesWritten: 33,
+        warnings: ['Broken: view(): got a number.', 'Plan: reaches beyond the sheet'],
+      }]);
+
+      fs.mkdirSync(path.join(project, 'out'));
+      const saved = await exportShapes({ format: 'svg', saveAsPath: 'out/plate.svg' });
+      expect(saved.ok).toBe(true);
+      if (!saved.ok) { return; }
+      expect((saved.data as any).sheets.map((sheet: any) => sheet.savedTo)).toEqual([
+        path.join(project, 'out', 'plate-1.svg'),
+        path.join(project, 'out', 'plate-2.svg'),
+      ]);
+      expect(fs.readFileSync(path.join(project, 'out', 'plate-2.svg'), 'utf8')).toBe('<svg><title>Details</title></svg>');
+      expect(fs.existsSync(path.join(project, 'out', 'plate.svg'))).toBe(false);
+    });
+
+    it('passes on what the server refuses of a model\'s view, and checks sheet and strict itself', async () => {
+      exportConfig.sheets = ONE;
+      const view = await exportShapes({ format: 'svg', sheet: 1, plane: 'top', shapeIds: ['sh-1'] });
+      expect(view.ok).toBe(false);
+      if (view.ok) { return; }
+      expect(view.message).toBe('HTTP 400: shapeIds, plane does not apply to a drawing file: its views are set in the file');
+      expect(exportConfig.bodies).toEqual([{ format: 'svg', sheet: 1, plane: 'top', shapeIds: ['sh-1'] }]);
+
+      for (const bad of [{ sheet: 0 }, { sheet: 1.5 }, { sheet: ' ' }, { sheet: true as any }, { strict: 'yes' as any }]) {
+        const result = await exportShapes({ format: 'svg', ...bad });
+        expect(result.ok).toBe(false);
+        if (!result.ok) { expect(result.code).toBe('invalid-input'); }
+      }
+      expect(exportConfig.bodies).toHaveLength(1);
+    });
+
+    it('says so when the file on screen is no drawing: a 2D export with nothing of a model to draw is refused by the server', async () => {
+      // A server with a part on screen answers a sheet-less body with a file it has no sheet for.
+      exportConfig.body = Buffer.from('<svg/>');
+      const result = await exportShapes({ format: 'svg', sheet: 1 });
+      expect(result.ok).toBe(false);
+      if (result.ok) { return; }
+      expect(result.message).toContain('The file on screen is not a drawing file');
+      // A view of a part still goes as it always did.
+      const part = await exportShapes({ format: 'svg', shapeIds: ['sh-1'], plane: 'top' });
+      expect(part.ok && 'text' in (part.data as object)).toBe(true);
+      expect(exportConfig.lastBody).toEqual({ format: 'svg', shapeIds: ['sh-1'], plane: 'top' });
+    });
   });
 
   it('needs exactly one of shapeIds and assembly', async () => {

@@ -8,6 +8,7 @@ import { detectKind, isFeatureFile, isFluidScriptFile, isParamsFile, newFileCont
 import { classifyFile, describeFile } from '../src/files/file-tree.ts';
 import { createFileKindsRouter } from '../src/routes/file-kinds.ts';
 import { PackageFileKinds } from '../src/packages/package-file-kinds.ts';
+import { PackageContributions } from '../src/packages/package-contributions.ts';
 import { PackageManifests } from '../src/packages/package-manifests.ts';
 import { readProjectConfig } from '../src/project-config.ts';
 import { FileKinds as PageFileKinds } from '../../ui/src/editor/file-kinds.ts';
@@ -31,10 +32,11 @@ afterEach(() => {
 });
 
 describe('FileKinds', () => {
-  it('registers the core kinds: parts (two suffixes), assemblies, params as a document with the Parameters column, features as modules, HTML pages as a document with the Page workspace', () => {
+  it('registers the core kinds: parts (two suffixes), assemblies, drawings, params as a document with the Parameters column, features as modules, HTML pages as a document with the Page workspace', () => {
     expect(FileKinds.list().map(kind => [kind.id, FileKinds.suffixesOf(kind), kind.role])).toEqual([
       ['part', ['.part.js', '.fluid.js'], 'model'],
       ['assembly', ['.assembly.js'], 'model'],
+      ['drawing', ['.drawing.js'], 'model'],
       ['params', ['.params.js'], 'document'],
       ['feature', ['.feature.js'], 'module'],
       ['html', ['.html', '.htm'], 'document'],
@@ -44,6 +46,31 @@ describe('FileKinds', () => {
     expect(params.subject).toBe('none');
     expect(FileKinds.byId('part')!.sceneKind).toBe('part');
     expect(FileKinds.byId('assembly')!.sceneKind).toBe('assembly');
+  });
+
+  it('a .drawing.js file is a drawing: a model that renders as a drawing scene, shown in the sheet workspace, whose suffix no other kind takes', () => {
+    const drawing = FileKinds.byId('drawing')!;
+    expect({ ...drawing, template: undefined }).toEqual({
+      id: 'drawing', suffix: '.drawing.js', role: 'model', sceneKind: 'drawing', title: 'Drawing', workspace: 'sheet', template: undefined,
+    });
+    expect(FileKinds.of('/ws/bracket.drawing.js')).toBe(drawing);
+    expect(FileKinds.of('bracket.DRAWING.js')).toBeNull();
+    expect(FileKinds.of('bracket.drawing.json')).toBeNull();
+    expect(detectKind('/ws/sub/bracket.drawing.js')).toBe('drawing');
+    expect(isFluidScriptFile('bracket.drawing.js')).toBe(true);
+    expect(isParamsFile('bracket.drawing.js')).toBe(false);
+    expect(isFeatureFile('bracket.drawing.js')).toBe(false);
+    // A model, so it opens no page of its own and the tree lists it as one.
+    expect(FileKinds.opensPage(drawing)).toBe(false);
+    expect(classifyFile('bracket.drawing.js')).toBe('model');
+    expect(describeFile('drawings/bracket.drawing.js')).toEqual({ kind: 'model' });
+    expect(FileKinds.info().find(kind => kind.id === 'drawing')).toEqual({
+      id: 'drawing', suffix: '.drawing.js', role: 'model', sceneKind: 'drawing', title: 'Drawing', workspace: 'sheet', template: true,
+    });
+    // Being core reserves the suffix.
+    expect(() => FileKinds.register({ ...NEST, suffix: '.drawing.js', aliases: [] }))
+      .toThrow('The suffix ".drawing.js" of file kind "nest" is already file kind "drawing"\'s.');
+    expect(PackageContributions.coreKindOf('.drawing.js')).toEqual({ id: 'drawing', title: 'Drawing' });
   });
 
   it('finds a path\'s kind by the suffix it ends in, an alias included, and none for any other file', () => {
@@ -170,6 +197,7 @@ describe('GET /api/file-kinds', () => {
       kinds: [
         { id: 'part', suffix: '.part.js', aliases: ['.fluid.js'], role: 'model', sceneKind: 'part', title: 'Part', template: true },
         { id: 'assembly', suffix: '.assembly.js', role: 'model', sceneKind: 'assembly', title: 'Assembly', template: true },
+        { id: 'drawing', suffix: '.drawing.js', role: 'model', sceneKind: 'drawing', title: 'Drawing', workspace: 'sheet', template: true },
         { id: 'params', suffix: '.params.js', role: 'document', title: 'Global params', workspace: 'parameters', subject: 'none', template: true },
         { id: 'feature', suffix: '.feature.js', role: 'module', title: 'Feature', template: true },
         { id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', workspace: 'html-page', subject: 'none', template: false },
@@ -180,7 +208,7 @@ describe('GET /api/file-kinds', () => {
   it('lists a kind registered while the server runs', async () => {
     unregister.push(FileKinds.register(NEST));
     const { body } = await kinds();
-    expect(body.kinds.map((kind: { id: string }) => kind.id)).toEqual(['part', 'assembly', 'params', 'feature', 'html', 'nest']);
+    expect(body.kinds.map((kind: { id: string }) => kind.id)).toEqual(['part', 'assembly', 'drawing', 'params', 'feature', 'html', 'nest']);
     expect(body.kinds.at(-1)).toEqual({ ...NEST, template: false });
   });
 });

@@ -20,6 +20,7 @@ export class FileKinds {
   static readonly CORE: readonly FileKindInfo[] = [
     { id: 'part', suffix: '.part.js', aliases: ['.fluid.js'], role: 'model', sceneKind: 'part', title: 'Part', template: true },
     { id: 'assembly', suffix: '.assembly.js', role: 'model', sceneKind: 'assembly', title: 'Assembly', template: true },
+    { id: 'drawing', suffix: '.drawing.js', role: 'model', sceneKind: 'drawing', title: 'Drawing', workspace: 'sheet', template: true },
     { id: 'params', suffix: '.params.js', role: 'document', title: 'Global params', workspace: 'parameters', subject: 'none', template: true },
     { id: 'feature', suffix: '.feature.js', role: 'module', title: 'Feature', template: true },
     { id: 'html', suffix: '.html', aliases: ['.htm'], role: 'document', title: 'HTML page', workspace: 'html-page', subject: 'none', template: false },

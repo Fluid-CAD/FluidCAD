@@ -7,8 +7,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // Shared by the commands: the fluidcad version they stamp onto what they
 // make, and how `export` resolves the entry script.
 
-/** Script suffixes an entry can have — mirrors the server's file-kind table. */
+/** The suffixes of a model an entry can be: a part or an assembly — mirrors the server's file-kind table. */
 const SCRIPT_SUFFIXES = ['.part.js', '.assembly.js', '.fluid.js'];
+/** The suffix of a drawing file: an entry too, whose export is its sheets. */
+const DRAWING_SUFFIX = '.drawing.js';
 
 /** The installed fluidcad version (from the package's own package.json). */
 export function readPackageVersion() {
@@ -20,8 +22,17 @@ export function readPackageVersion() {
   }
 }
 
-/** Resolve the entry script: the override if given, else the sole one. */
-export function findEntry(project, override) {
+/**
+ * Resolve the entry script: the override if given, else the sole one.
+ *
+ * A drawing file draws a part that lives in the same project, so the two
+ * are told apart rather than counted together: the sole part or assembly
+ * is the entry, as it was before drawings, and a project's drawing is the
+ * entry when it is the only script there is, or when `prefer: 'drawing'`
+ * says the command can only mean a drawing (`fluidcad export svg` with no
+ * `--plane`) and the project has exactly one.
+ */
+export function findEntry(project, override, { prefer } = {}) {
   if (override) {
     const abs = resolve(project, override);
     if (!existsSync(abs)) {
@@ -29,10 +40,17 @@ export function findEntry(project, override) {
     }
     return abs;
   }
-  const candidates = readdirSync(project)
-    .filter((f) => SCRIPT_SUFFIXES.some((suffix) => f.endsWith(suffix)));
+  const files = readdirSync(project);
+  const candidates = files.filter((f) => SCRIPT_SUFFIXES.some((suffix) => f.endsWith(suffix)));
+  const drawings = files.filter((f) => f.endsWith(DRAWING_SUFFIX));
+  if (drawings.length === 1 && (prefer === 'drawing' || candidates.length === 0)) {
+    return resolve(project, drawings[0]);
+  }
   if (candidates.length === 0) {
-    throw new Error('No .part.js, .assembly.js or .fluid.js files found in the project. Pass --entry to specify one.');
+    if (drawings.length > 1) {
+      throw new Error(`Multiple drawing files found: ${drawings.join(', ')}. Pass --entry to choose one.`);
+    }
+    throw new Error('No .part.js, .assembly.js, .drawing.js or .fluid.js files found in the project. Pass --entry to specify one.');
   }
   if (candidates.length > 1) {
     throw new Error(

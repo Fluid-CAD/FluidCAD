@@ -290,9 +290,11 @@ function formatCompileError(compileError) {
  * `task` words the messages: `{ verb: 'export', doing: 'exporting' }`.
  * `render: false` is for a request that needs no model (`fluidcad export
  * --list-outputs`): a fresh server then renders nothing, and the project
- * needs no entry file.
+ * needs no entry file. `prefer: 'drawing'` is for a command that can only
+ * mean a drawing file: a fresh server then renders the project's drawing
+ * rather than its part (`findEntry`).
  */
-export async function withServer(opts, task, run, { render = true } = {}) {
+export async function withServer(opts, task, run, { render = true, prefer } = {}) {
   const project = projectDirectory(opts);
   const timeoutMs = parseTimeout(opts.timeout);
   const explicitPort = parseIntegerOption(opts.port, '--port', { min: 1, max: 65535 });
@@ -303,7 +305,7 @@ export async function withServer(opts, task, run, { render = true } = {}) {
     return run({ mode: 'attached', port: attachedPort, project, timeoutMs, file: served.file, modelName: served.modelName });
   }
 
-  const entry = render ? findEntry(project, opts.entry) : null;
+  const entry = render ? findEntry(project, opts.entry, { prefer }) : null;
   const port = await getFreePort();
   process.stderr.write(entry ? `Starting FluidCAD and rendering ${basename(entry)}...\n` : 'Starting FluidCAD...\n');
   const server = await startEphemeralServer({
@@ -379,7 +381,7 @@ function tryFindEntry(project) {
 }
 
 function modelName(filePath) {
-  const base = basename(filePath).replace(/\.(fluid|assembly|part)\.js$/i, '').replace(/\.js$/i, '');
+  const base = basename(filePath).replace(/\.(fluid|assembly|part|drawing)\.js$/i, '').replace(/\.js$/i, '');
   return base || 'model';
 }
 

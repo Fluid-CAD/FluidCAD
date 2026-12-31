@@ -10,6 +10,7 @@ import {
 import {
   DRAWING_PLANES,
   FLAT_HELP,
+  SHEET_HELP,
   SVG_PAGE_HELP,
   collectOption,
   drawingPlanesHelp,
@@ -17,8 +18,11 @@ import {
   flatManifestOutPath,
   flatOutPaths,
   manifestWithFiles,
+  isDrawingFile,
   numberedFlatPath,
   parseDrawingOptions,
+  parseSheetOptions,
+  sheetOutPaths,
 } from '../lib/export-drawing.js';
 import {
   FLAT_MANIFEST_OUTPUT,
@@ -38,7 +42,8 @@ import { getJson, postForBuffer, responseError, sleep, withServer } from '../lib
 
 /**
  * `fluidcad export step|stl|dxf|svg|png` — the export and screenshot HTTP APIs from a
- * terminal. Against a running server the scene it already serves is the one
+ * terminal. When the entry is a drawing file (`*.drawing.js`), `svg`
+ * exports its sheets (`--sheet`, `--strict`) instead of a view on a plane. Against a running server the scene it already serves is the one
  * exported; with nothing running the CLI forks a server, renders the entry
  * file, exports, and reaps it.
  *
@@ -114,6 +119,8 @@ export function registerExportCommand(program) {
   withOutputOptions(withCommonOptions(exportCommand.command('dxf')))
     .description('Export a 2D drawing of the model\'s view on a standard plane as a DXF file (an assembly is drawn whole, every part where it sits)')
     .option('--plane <name>', `the plane the model is drawn on (required): ${Object.keys(DRAWING_PLANES).join(', ')}`)
+    .option('--sheet <number|name>', 'a drawing file\'s sheet; DXF of a drawing file is not available yet (see fluidcad export svg)')
+    .option('--strict', 'with a drawing file: fail when a view did not build')
     .option('--hidden-lines', 'draw the edges behind the model too, dashed, on their own HIDDEN layer')
     .option('--tangent-edges', 'draw smooth edges such as a fillet\'s borders, on their own TANGENT layer')
     .option('--shapes <ids...>', 'shapes to draw by position, feature name, or id (defaults to every solid and surface; on an assembly, to the whole assembly)')
@@ -131,8 +138,10 @@ export function registerExportCommand(program) {
     .action(formatRunner('dxf', (opts) => runDrawingExport('dxf', opts)));
 
   withOutputOptions(withCommonOptions(exportCommand.command('svg')))
-    .description('Export a 2D drawing of the model\'s view on a standard plane as an SVG file (an assembly is drawn whole, every part where it sits)')
-    .option('--plane <name>', `the plane the model is drawn on (required): ${Object.keys(DRAWING_PLANES).join(', ')}`)
+    .description('Export a 2D drawing of the model\'s view on a standard plane as an SVG file (an assembly is drawn whole, every part where it sits), or the sheets of a drawing file (*.drawing.js)')
+    .option('--plane <name>', `the plane the model is drawn on (required for a part or an assembly): ${Object.keys(DRAWING_PLANES).join(', ')}`)
+    .option('--sheet <number|name>', 'with a drawing file: the one sheet to export, by its number from 1 or its name (default: every sheet)')
+    .option('--strict', 'with a drawing file: fail, writing nothing, when a view did not build instead of leaving it off with a warning')
     .option('--hidden-lines', 'draw the edges behind the model too, dashed, in their own "hidden" layer')
     .option('--tangent-edges', 'draw smooth edges such as a fillet\'s borders, in their own "tangent" layer')
     .option('--stroke-width <mm>', 'stroke width of the visible edges, in millimetres on paper (default: 0.25)')
@@ -147,6 +156,7 @@ export function registerExportCommand(program) {
     .option('--bend-lines <on|off>', 'with --flat: write the bend lines or leave them out (default: the layer table\'s)')
     .addHelpText('after', drawingPlanesHelp('svg'))
     .addHelpText('after', SVG_PAGE_HELP)
+    .addHelpText('after', SHEET_HELP)
     .addHelpText('after', FLAT_HELP)
     .addHelpText('after', CONFIGURATION_HELP)
     .addHelpText('after', outputsHelp('svg'))
@@ -171,7 +181,7 @@ function withCommonOptions(command) {
   return command
     .addOption(projectOption('project directory (defaults to cwd)'))
     .addOption(workspaceOption())
-    .option('-e, --entry <file>', 'entry model file: .part.js, .assembly.js or .fluid.js (auto-detected if only one exists)')
+    .option('-e, --entry <file>', 'entry model file: .part.js, .assembly.js, .drawing.js or .fluid.js (auto-detected if only one exists)')
     .option('-o, --out <path>', 'output file (defaults to <entry>.<ext> in the current directory)')
     .option('-p, --port <port>', 'export from the running server on this port instead of discovering one')
     .option('--timeout <sec>', 'seconds to wait for the server to come up (and for a UI client, for png)', '60')
@@ -325,20 +335,111 @@ function runDrawingExport(format, opts) {
   if (opts.listShapes && opts.plane === undefined) {
     return runShapeExport(format, opts, {});
   }
+  // No plane: only a drawing file exports without one (its sheets). An
+  // entry named that is no drawing is told so before anything is spawned;
+  // otherwise the entry decides, and a part or an assembly is refused then.
+  if (opts.plane === undefined || String(opts.plane).trim() === '') {
+    if (typeof opts.entry === 'string' && !isDrawingFile(opts.entry)) {
+      if (opts.sheet !== undefined || opts.strict !== undefined) {
+        throw new Error(`--sheet and --strict export the sheets of a drawing file (*.drawing.js), and ${basename(opts.entry)} is none: pass -e <name>.drawing.js.`);
+      }
+      parseDrawingOptions(opts, format);
+    }
+    return runShapeExport(format, opts, () => parseDrawingOptions(opts, format).body, '', { prefer: 'drawing' });
+  }
   const { body, view } = parseDrawingOptions(opts, format);
   return runShapeExport(format, opts, body, `-${view}`);
+}
+
+/**
+ * The export of a drawing file (docs/tech-drawings-plan.md 5.3): its
+ * sheets, as SVG. One request a sheet: without `--sheet` a drawing of
+ * several answers the list of them, and each is then asked for. Every
+ * sheet is exported before any file is written, so a sheet that fails
+ * (`--strict`) leaves no partial set behind.
+ */
+async function runSheetExport(ctx, format, opts) {
+  const body = { format, ...parseSheetOptions(opts, format) };
+  const ask = async (sheet) => {
+    const result = await postForBuffer(ctx.port, '/api/export', sheet === undefined ? body : { ...body, sheet });
+    return { result, sheet };
+  };
+  const first = await ask(undefined);
+  let answers = [first];
+  if (!first.result.ok && first.result.status === 400 && body.sheet === undefined) {
+    const sheets = sheetList(first.result);
+    if (sheets.length > 0) {
+      answers = [];
+      for (const sheet of sheets) {
+        answers.push(await ask(sheet.number));
+      }
+    }
+  }
+  for (const { result } of answers) {
+    if (!result.ok) {
+      throw new Error(`Export failed: ${exportFailure(ctx, result)}`);
+    }
+  }
+  const files = answers.map(({ result, sheet }, index) => {
+    const info = sheetInfo(result.headers);
+    const number = info?.sheet ?? sheet ?? index + 1;
+    return { result, sheet: number, name: info?.name, of: info?.of, fileName: fileNameOf(result.headers) ?? `${ctx.modelName}${answers.length > 1 ? `-${number}` : ''}.svg` };
+  });
+  const paths = sheetOutPaths(files, { outOption: opts.out });
+  files.forEach((file, index) => {
+    const of = file.of ?? files.length;
+    writeOutput(paths[index], file.result.buffer, `sheet ${file.sheet} of ${of}${file.name ? `, ${file.name}` : ''}`);
+    printWarnings(file.result.headers);
+  });
+}
+
+/** The sheets a refused export lists (`sheets`), or none. */
+function sheetList(result) {
+  try {
+    const sheets = JSON.parse(result.buffer.toString('utf8'))?.sheets;
+    return Array.isArray(sheets) ? sheets.filter((sheet) => Number.isInteger(sheet?.number)) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** What the server says of the sheet it wrote (`{ sheet, name, of }`), or null. */
+function sheetInfo(headers) {
+  try {
+    const info = JSON.parse(decodeURIComponent(headers?.get?.('x-fluidcad-output-info') ?? ''));
+    return Number.isInteger(info?.sheet) ? info : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
  * `nameSuffix` closes the default output name (a drawing's `-top`); a path
  * given with -o is used as it is.
  */
-async function runShapeExport(format, opts, formatBody, nameSuffix = '') {
+async function runShapeExport(format, opts, formatBody, nameSuffix = '', { prefer } = {}) {
   const requested = parseShapeIds(opts.shapes);
   const configurations = parseConfigurationOptions(opts);
   const configurationBody = configurations?.kind === 'one' ? { configuration: configurations.name } : {};
 
   await withServer(opts, EXPORT_TASK, async (ctx) => {
+    // The file's kind decides what a 2D export means: a drawing file's is
+    // its sheets. STEP and STL of one go to the server, which says where
+    // they are exported from.
+    if (isDrawingFile(ctx.file) && (format === 'svg' || format === 'dxf')) {
+      await runSheetExport(ctx, format, opts);
+      return;
+    }
+    if (opts.sheet !== undefined || opts.strict !== undefined) {
+      throw new Error(
+        `--sheet and --strict export the sheets of a drawing file (*.drawing.js), and ${ctx.file ? basename(ctx.file) : 'the model on screen'} is none: `
+          + 'pass -e <name>.drawing.js.',
+      );
+    }
+    // A body that waited for the entry: the flags of a view on a plane.
+    if (typeof formatBody === 'function') {
+      formatBody = formatBody();
+    }
     const extension = `.${format}`;
     const assembly = isAssemblyFile(ctx.file);
     // No --shapes: an assembly exports as a whole — every instance where it
@@ -393,7 +494,7 @@ async function runShapeExport(format, opts, formatBody, nameSuffix = '') {
     const outPath = resolveOut(opts.out, `${ctx.modelName}${nameSuffix}`, extension);
     writeOutput(outPath, result.buffer, detail);
     printWarnings(result.headers);
-  });
+  }, { prefer });
 }
 
 // ─── outputs (--output, --flat) ─────────────────────────────────────────

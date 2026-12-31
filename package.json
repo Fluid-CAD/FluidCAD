@@ -42,6 +42,7 @@
     "agent/dist/",
     "bin/",
     "!bin/tests/",
+    "web/fonts/liberation/",
     "llm-docs/"
   ],
   "exports": {

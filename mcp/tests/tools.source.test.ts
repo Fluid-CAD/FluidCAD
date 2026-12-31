@@ -499,6 +499,18 @@ describe('write_file', () => {
     expect(lintRequests[0].filePath).toBe(path.join(project, 'rig.assembly.js'));
   });
 
+  it('lints a drawing file and renders it as the model, not as a dependency of the open one', async () => {
+    const content = "import { drawing, sheet } from 'fluidcad/drawing';\nexport const d = drawing('D', () => { sheet('A3'); });\n";
+    const result = await writeFile({ path: 'bracket.drawing.js', content });
+    expect(result.ok).toBe(true);
+    expect(lintRequests).toHaveLength(1);
+    expect(lintRequests[0].filePath).toBe(path.join(project, 'bracket.drawing.js'));
+    expect(renderRequests).toHaveLength(1);
+    expect(renderRequests[0].filePath).toBe(path.join(project, 'bracket.drawing.js'));
+    expect(renderRequests[0].code).toBe(content);
+    expect(renderRequests[0].keepCurrent).toBeUndefined();
+  });
+
   it('refuses a *.params.js write that breaks the params-file rules, with the rows', async () => {
     lintResponse = {
       status: 200,
@@ -1202,8 +1214,8 @@ describe('list_fluid_files', () => {
     expect(result.data.files.sort()).toEqual(['a.fluid.js', path.join('sub', 'b.fluid.js')].sort());
   });
 
-  it('lists every FluidCAD file kind: parts, assemblies and custom feature modules too', async () => {
-    for (const name of ['plate.part.js', 'rig.assembly.js', 'standoff.feature.js', 'legacy.fluid.js', 'helper.js', 'standoff.svg']) {
+  it('lists every FluidCAD file kind: parts, drawings, assemblies and custom feature modules too', async () => {
+    for (const name of ['plate.part.js', 'plate.drawing.js', 'rig.assembly.js', 'standoff.feature.js', 'legacy.fluid.js', 'helper.js', 'standoff.svg']) {
       fs.writeFileSync(path.join(project, name), '');
     }
     fs.mkdirSync(path.join(project, 'node_modules', 'pkg'), { recursive: true });
@@ -1212,7 +1224,7 @@ describe('list_fluid_files', () => {
     const result = await listFluidFiles({});
     expect(result.ok).toBe(true);
     if (!result.ok) { return; }
-    expect(result.data.files.sort()).toEqual(['legacy.fluid.js', 'plate.part.js', 'rig.assembly.js', 'standoff.feature.js']);
+    expect(result.data.files.sort()).toEqual(['legacy.fluid.js', 'plate.drawing.js', 'plate.part.js', 'rig.assembly.js', 'standoff.feature.js']);
   });
 });
 

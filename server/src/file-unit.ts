@@ -1,10 +1,20 @@
 import { readUnitStatement } from './code-editor/index.ts';
 import { parseProjectUnit, type LengthUnit } from './project-config.ts';
 
-/** The suffixes a FluidCAD script can carry (mirrors lib SCRIPT_SUFFIXES). */
-export const SCRIPT_SUFFIXES = ['.fluid.js', '.part.js', '.assembly.js'];
+/**
+ * The suffixes a FluidCAD script can carry (lib `SCRIPT_SUFFIXES` less
+ * `.params.js`, which is a script to the engine and a document here). A
+ * drawing is one: its statements have source locations, it imports the
+ * parts it draws, and the cross-file scans and a pack read it as they read
+ * a part or an assembly.
+ */
+export const SCRIPT_SUFFIXES = ['.fluid.js', '.part.js', '.assembly.js', '.drawing.js'];
 
-/** Whether a path names a FluidCAD script — the only files that can declare a unit. */
+/**
+ * Whether a path names a FluidCAD script: a part, an assembly or a drawing.
+ * Only a part declares a unit (an assembly is in the project unit, a
+ * drawing in paper millimetres); the others read as declaring none.
+ */
 export function isScriptPath(filePath: string): boolean {
   return SCRIPT_SUFFIXES.some(suffix => filePath.endsWith(suffix));
 }

@@ -5,6 +5,7 @@ import type { LengthUnit } from '../project-config.ts';
 import type { SceneRenderedData } from './render-types.ts';
 import type { AssemblySolution } from '../../../lib/dist/index.js';
 import type { SerializedAssembly } from './assembly-types.ts';
+import type { DrawingRender } from '../../../lib/dist/index.js';
 import { GeneratedRows } from '../generated-rows.ts';
 import { JointSummary } from './joint-summary.ts';
 import type { SceneSummaryMate, SceneSummaryRelation, SceneSummarySolve } from './joint-summary.ts';
@@ -147,7 +148,7 @@ export function sceneFactFields(data: Pick<SceneRenderedData, 'facts'>): Pick<Sc
 
 /**
  * The `scene-rendered` message an editor host gets for a render: the scene,
- * its unit, the stop it renders to and its assembly. The same from every
+ * its unit, the stop it renders to and its assembly or drawing. The same from every
  * emitter — a host shows the scene and nothing of the panels.
  */
 export function hostSceneRendered(data: SceneRenderedData) {
@@ -159,12 +160,13 @@ export function hostSceneRendered(data: SceneRenderedData) {
     result: data.result,
     ...sceneStopFields(data),
     ...(data.assembly ? { assembly: data.assembly } : {}),
+    ...(data.drawing ? { drawing: data.drawing } : {}),
   };
 }
 
 /**
  * What every `scene-rendered` message to the pages carries, whoever emits
- * it: the scene, its unit, its stop, its assembly and its facts. An emitter
+ * it: the scene, its unit, its stop, its assembly or drawing and its facts. An emitter
  * adds what its own render refreshed — the panels' fields
  * ({@link scenePanelFields}), `objectWarnings`, the preview mark
  * ({@link scenePreviewFields}).
@@ -178,6 +180,7 @@ export function pageSceneRendered(data: SceneRenderedData) {
     ...sceneUnitFields(data),
     ...sceneStopFields(data),
     ...(data.assembly ? { assembly: data.assembly } : {}),
+    ...(data.drawing ? { drawing: data.drawing } : {}),
     ...sceneFactFields(data),
   };
 }
@@ -296,7 +299,73 @@ export type SceneSummary = {
   mates?: SceneSummaryMate[];
   /** Assembly files with a `relation()` (their own or a generator's) only. */
   relations?: SceneSummaryRelation[];
+  /** Drawing files only: the drawing's sheets and views, without their curves. */
+  drawing?: SceneSummaryDrawing;
 };
+
+/**
+ * A drawing file's half of a scene summary: what is on each sheet, and how
+ * each row came out. The curves are left to an export of the sheet
+ * (`svg`). A row's `id` is its `objects[].id`.
+ */
+export type SceneSummaryDrawing = {
+  name: string | null;
+  sheets: {
+    /** From 1: what an export's `sheet` option takes, as it takes the name. */
+    number: number;
+    name: string;
+    /** Paper millimetres. */
+    size: { width: number; height: number };
+    format: string | null;
+    standard: string;
+    projection: string;
+    views: {
+      id: string;
+      name: string;
+      kind: 'view' | 'projected-view';
+      /** Paper millimetres from the sheet's bottom-left corner, where the view's model origin lands; absent for a view that did not build. */
+      at?: { x: number; y: number };
+      scale?: { paper: number; model: number };
+      status: 'ok' | 'error';
+      message?: string;
+      warnings: string[];
+    }[];
+  }[];
+  /** Notices about the whole drawing: the font its text is set in is not on this machine. */
+  warnings: string[];
+};
+
+/** A drawing render as a scene summary lists it ({@link SceneSummaryDrawing}). */
+export class DrawingSummary {
+  static of(drawing: DrawingRender): SceneSummaryDrawing {
+    const sheets: SceneSummaryDrawing['sheets'] = [];
+    for (const row of drawing.rows) {
+      if (row.kind === 'sheet') {
+        sheets[row.sheet] = {
+          number: row.sheet + 1,
+          name: row.name,
+          size: { ...(row.info?.size ?? drawing.drawing.sheets[row.sheet].size) },
+          format: row.info?.format ?? null,
+          standard: row.info?.standard ?? '',
+          projection: row.info?.projection ?? '',
+          views: [],
+        };
+        continue;
+      }
+      const placed = row.view === null || row.view === undefined ? undefined : drawing.drawing.sheets[row.sheet]?.views[row.view];
+      sheets[row.sheet]?.views.push({
+        id: row.id,
+        name: row.name,
+        kind: row.kind,
+        ...(placed ? { at: { ...placed.at }, scale: { ...placed.scale } } : {}),
+        status: row.status,
+        ...(row.message !== undefined ? { message: row.message } : {}),
+        warnings: [...row.warnings],
+      });
+    }
+    return { name: drawing.name, sheets: sheets.filter(Boolean), warnings: [...drawing.warnings] };
+  }
+}
 
 /**
  * The assembly half of a scene summary, projected from the serialized

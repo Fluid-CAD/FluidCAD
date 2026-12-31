@@ -194,11 +194,88 @@ export class NodeFiles implements ProjectFiles {
   }
 }
 
+/**
+ * The fonts FluidCAD ships: the Liberation families the browser build has
+ * (`web/fonts/liberation`, with the licence that lets them be shipped), so
+ * a text set in one — a drawing's, which is measured in Liberation Sans —
+ * has the same letters and the same widths on every machine, in the
+ * desktop app, the CLI and the browser, whatever is installed there.
+ */
+export class ShippedFonts {
+  /** Where the fonts are, from the package's root. */
+  static readonly FOLDER = "web/fonts/liberation";
+
+  private static found: string | null | undefined;
+
+  /**
+   * The folder on this machine, or null where there is none (a bundle with
+   * no disk under it). Looked for from this file upwards: it is two folders
+   * below the package's root as source and three once built.
+   */
+  static directory(): string | null {
+    if (ShippedFonts.found === undefined) {
+      ShippedFonts.found = ShippedFonts.look();
+    }
+    return ShippedFonts.found;
+  }
+
+  /** The path of every shipped font file, in name order; none where the folder is not there. */
+  static list(): string[] {
+    const directory = ShippedFonts.directory();
+    if (directory === null) {
+      return [];
+    }
+    try {
+      return fs.readdirSync(directory).filter((name) => name.toLowerCase().endsWith(".ttf")).sort().map((name) => join(directory, name));
+    } catch {
+      return [];
+    }
+  }
+
+  private static look(): string | null {
+    try {
+      const url = new URL(import.meta.url);
+      if (url.protocol !== "file:") {
+        return null;
+      }
+      // A Windows path comes as `/C:/…`.
+      let at = dirname(decodeURIComponent(url.pathname).replace(/^\/([A-Za-z]:)/, "$1"));
+      for (let up = 0; up < 4; up++) {
+        const candidate = join(at, ...ShippedFonts.FOLDER.split("/"));
+        if (fs.existsSync(candidate)) {
+          return candidate;
+        }
+        at = dirname(at);
+      }
+    } catch {
+      // No disk, or no such module URL: nothing is shipped here.
+    }
+    return null;
+  }
+}
+
+/**
+ * The shipped fonts, then the machine's. The shipped ones come first so
+ * that, of two files of one family, FluidCAD's is the one a text is set
+ * in: the machine's may be another version of it, with other widths.
+ */
+async function listFonts(): Promise<string[]> {
+  const shipped = ShippedFonts.list();
+  try {
+    return [...shipped, ...await listSystemFonts()];
+  } catch (error) {
+    if (shipped.length === 0) {
+      throw error;
+    }
+    return shipped;
+  }
+}
+
 export const nodePlatform: Platform = {
   files: new NodeFiles(),
   fonts: {
     origin: "system",
-    list: () => listSystemFonts(),
+    list: listFonts,
     // Never fontkit's 2nd argument, a postscript name: for a single
     // (non-collection) font it is taken as a *variation instance* name and
     // throws on non-variable fonts.

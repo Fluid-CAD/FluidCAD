@@ -4,6 +4,9 @@ import { CONFIGURATIONS_IN_PARAMS_FILE_MESSAGE } from '../src/global-params/lint
 import { PartRules } from '../../lib/dist/index.js';
 import * as core from '../../lib/dist/core/index.js';
 import * as sheetMetalModule from '../../lib/dist/core/sheet-metal/index.js';
+import * as drawingModule from '../../lib/dist/core/drawing/index.js';
+import { DRAWING_UNIT_MESSAGE } from '../src/unit-lint.ts';
+import { setDocumentUnit } from '../src/code-editor/index.ts';
 
 describe('lintFluidJs', () => {
   it('reports every FluidCAD symbol used without an import', async () => {
@@ -659,6 +662,66 @@ describe('lintFluidJs — the core symbol list', () => {
     const result = await lintFluidJs("const w = param('w', 4);\nunit('in');\n");
     expect(result.missing.map((m) => m.symbol).sort()).toEqual(['param', 'unit']);
     expect(result.diagnostics ?? []).toEqual([]);
+  });
+});
+
+describe('lintFluidJs — the drawing module', () => {
+  const DRAWING = [
+    `import { bracket } from './bracket.part.js';`,
+    `export const bracketDrawing = drawing('Bracket', () => {`,
+    `  sheet('A3');`,
+    `  const front = view(bracket, 'front').at(120, 170);`,
+    `  projectedView(front, 'right');`,
+    `});`,
+    ``,
+  ].join('\n');
+
+  it('lists every public export of lib/core/drawing/index.ts, and nothing else', () => {
+    const listed = listEngineSymbols()
+      .filter((symbol) => symbol.module === 'fluidcad/drawing')
+      .map((symbol) => symbol.name)
+      .sort();
+    expect(listed).toEqual(Object.keys(drawingModule).sort());
+  });
+
+  it('asks for the imports of a drawing file from fluidcad/drawing, and is content once they are there', async () => {
+    const result = await lintFluidJs(DRAWING, { filePath: '/ws/bracket.drawing.js' });
+    expect(result.missing.map((m) => [m.symbol, m.module, m.line])).toEqual([
+      ['drawing', 'fluidcad/drawing', 1],
+      ['projectedView', 'fluidcad/drawing', 4],
+      ['sheet', 'fluidcad/drawing', 2],
+      ['view', 'fluidcad/drawing', 3],
+    ]);
+    expect(result.suggestion).toBe('import { drawing, projectedView, sheet, view } from "fluidcad/drawing";');
+    expect(result.diagnostics).toEqual([]);
+
+    const imported = await lintFluidJs(`import { drawing, sheet, view, projectedView } from 'fluidcad/drawing';\n${DRAWING}`, { filePath: '/ws/bracket.drawing.js' });
+    expect(imported.missing).toEqual([]);
+    expect(imported.diagnostics).toEqual([]);
+  });
+
+  it('reads sheet and view as the drawing statements only where they are called: they are words a model uses for its own things', async () => {
+    const code = [
+      `import { part, extrude } from 'fluidcad/core';`,
+      `export const p = part('p', () => {`,
+      `  const sheet = { thickness: 2 };`,
+      `  const sizes = [1, 2].map((view) => view * sheet.thickness);`,
+      `  extrude(sizes[0]);`,
+      `  return { view: sizes, sheet, drawing: null };`,
+      `});`,
+      `const options = { view, sheet };`,
+      ``,
+    ].join('\n');
+    expect((await lintFluidJs(code, { filePath: '/ws/p.part.js' })).missing).toEqual([]);
+  });
+
+  it('refuses unit() in a drawing file, wherever it sits, and the unit chip\'s edit of one', async () => {
+    const code = `import { drawing, sheet } from 'fluidcad/drawing';\nimport { unit } from 'fluidcad/core';\nunit('in');\nexport const d = drawing('D', () => { sheet('A4'); });\n`;
+    const result = await lintFluidJs(code, { filePath: '/ws/d.drawing.js' });
+    expect(result.diagnostics.map((d) => [d.message, d.line])).toEqual([[DRAWING_UNIT_MESSAGE, 2]]);
+    // The same statement in a part file is the part's unit.
+    expect((await lintFluidJs(code, { filePath: '/ws/d.part.js' })).diagnostics).toEqual([]);
+    expect(await setDocumentUnit(code, 'mm', '/ws/d.drawing.js')).toEqual({ newCode: code, error: DRAWING_UNIT_MESSAGE });
   });
 });
 

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { scanFileForParts, type ScanSceneManager } from '../src/part-catalog/scan.ts';
 import type { SceneHost } from '../src/host/scene-host.ts';
 import { getParamRegistry } from '../../lib/dist/index.js';
@@ -539,5 +539,22 @@ describe('scanFileForParts — units', () => {
     host.getBuffer = () => "throw new Error('boom');\n";
     const result = await scanFileForParts(host, fakeManager([[]]), '/ws/broken.part.js', { projectUnit: 'in' });
     expect(result.unit).toBe('in');
+  });
+});
+
+describe('scanFileForParts — a drawing file', () => {
+  it('lists nothing and evaluates nothing: a drawing holds no part or assembly to insert', async () => {
+    const loadModuleRaw = vi.fn(async () => ({}));
+    const startScene = vi.fn();
+    const result = await scanFileForParts(
+      { loadModuleRaw } as unknown as SceneHost,
+      { startScene, startAssemblyScene: startScene } as unknown as ScanSceneManager,
+      '/ws/bracket.drawing.js',
+    );
+    expect(result.parts).toEqual([]);
+    expect(result.assemblies).toEqual([]);
+    expect(result.errors).toEqual([{ exportName: null, message: 'A drawing file holds no part or assembly to insert.' }]);
+    expect(loadModuleRaw).not.toHaveBeenCalled();
+    expect(startScene).not.toHaveBeenCalled();
   });
 });

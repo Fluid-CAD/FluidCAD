@@ -5,7 +5,7 @@ import { FileKinds, FileTemplates } from './file-kinds.ts';
  * {@link FileKinds} registry (`file-kinds.ts`), which holds the suffixes.
  */
 
-export type FluidScriptKind = 'part' | 'assembly';
+export type FluidScriptKind = 'part' | 'assembly' | 'drawing';
 
 /** The scene a model file renders as; null for anything that is not a model. */
 export function detectKind(filePath: string): FluidScriptKind | null {
@@ -56,7 +56,8 @@ export function isFeatureFile(filePath: string): boolean {
 /**
  * Starter content for a file the editor creates empty: its kind's template
  * ({@link FileTemplates}). A new part or assembly begins as an exported
- * `part()` / `assembly()` definition, a params file with the `param` import
+ * `part()` / `assembly()` definition, a drawing as an exported `drawing()`
+ * with one sheet, a params file with the `param` import
  * and nothing else — the Parameters panel adds its declarations — and a
  * feature file as a working feature. A file of no kind, or of a kind with no
  * template, starts blank.

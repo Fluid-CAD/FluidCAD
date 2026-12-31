@@ -1,3 +1,6 @@
+import { MM_PER_UNIT } from "../units/units.js";
+import type { LengthUnit } from "../units/units.js";
+
 /**
  * The density units a material may declare. The same four the Shape
  * Properties panel converts (`ui/src/ui/shape-properties-modal.ts`); the
@@ -111,6 +114,15 @@ export function densityFromGcm3(gcm3: number, unit: DensityUnit): number {
       return gcm3;
     }
   }
+}
+
+/**
+ * Grams for a volume in `unit`³ at `densityGcm3` — the one formula a
+ * part's properties and a drawing's title block both state a mass by.
+ */
+export function massGrams(volume: number, unit: LengthUnit, densityGcm3: number): number {
+  const cmPerUnit = MM_PER_UNIT[unit] / 10;
+  return volume * cmPerUnit * cmPerUnit * cmPerUnit * densityGcm3;
 }
 
 /** A material's density in canonical g/cm³, whatever unit it declares. */

@@ -5,8 +5,8 @@
  * (the page through `GET /api/file-kinds`), instead of each keeping its own
  * list of suffixes.
  *
- * Core registers its kinds here: parts and assemblies (models, which render
- * as the scene), `*.params.js` (a document, which opens the Parameters
+ * Core registers its kinds here: parts, assemblies and drawings (models,
+ * which render as the scene), `*.params.js` (a document, which opens the Parameters
  * column rather than rendering), `*.feature.js` (a module the toolbar's
  * Custom menu reads) and `.html` / `.htm` pages (a document, whose tab shows
  * the page in the model's place). A package's document kinds join later (WP 4.3).
@@ -21,7 +21,7 @@
 export type FileKindRole = 'model' | 'document' | 'module';
 
 /** The scene a model renders as. */
-export type FileKindSceneKind = 'part' | 'assembly';
+export type FileKindSceneKind = 'part' | 'assembly' | 'drawing';
 
 /**
  * How a document names the model it is about.
@@ -81,6 +81,9 @@ const RESERVED_EXPORT_NAMES = new Set([
  */
 const RESERVED_FEATURE_EXPORT_NAMES = new Set(['feature', 'defineFeature']);
 
+/** Words the part a new drawing file names can't be: the statements the template imports. */
+const RESERVED_DRAWING_NAMES = new Set(['drawing', 'sheet', 'view', 'projectedView']);
+
 /** What the core kinds' new files start as. */
 export class FileTemplates {
   /** What a new params file starts as: the one import its declarations need. */
@@ -94,7 +97,7 @@ export class FileTemplates {
    * call outside a part body. The export is the file's base name
    * camel-cased; the display name keeps the base name verbatim.
    */
-  static model(filePath: string, kind: FileKindSceneKind): string {
+  static model(filePath: string, kind: 'part' | 'assembly'): string {
     const base = FileTemplates.baseNameOf(filePath, /\.(assembly|part|fluid)\.js$/);
     let exportName = FileTemplates.camelCase(base);
     if (!FileTemplates.isIdentifier(exportName) || RESERVED_EXPORT_NAMES.has(exportName)) {
@@ -104,6 +107,35 @@ export class FileTemplates {
       `import { ${kind} } from 'fluidcad/core';`,
       '',
       `export const ${exportName} = ${kind}('${FileTemplates.quoteContents(base || exportName)}', () => {`,
+      '});',
+      '',
+    ].join('\n');
+  }
+
+  /**
+   * What a new drawing file starts as: an exported `drawing()` with one A3
+   * sheet, which renders as it is, and the lines that put a part on it left
+   * as comments — a new drawing has no part to import yet. The export is the
+   * file's base name camel-cased with `Drawing` after it (`bracket.drawing.js`
+   * → `bracketDrawing`), so it does not take the name of the part the file
+   * will import; the drawing's name keeps the base name verbatim.
+   */
+  static drawing(filePath: string): string {
+    const base = FileTemplates.baseNameOf(filePath, /\.drawing\.js$/);
+    const stem = FileTemplates.camelCase(base);
+    // The part's binding must not shadow an import of the file's own.
+    const usable = FileTemplates.isIdentifier(stem) && !RESERVED_EXPORT_NAMES.has(stem) && !RESERVED_DRAWING_NAMES.has(stem);
+    const exportName = usable ? `${stem}Drawing` : 'mainDrawing';
+    const partName = usable ? stem : 'myPart';
+    return [
+      `import { drawing, sheet, view, projectedView } from 'fluidcad/drawing';`,
+      `// import { ${partName} } from './${base || partName}.part.js';`,
+      '',
+      `export const ${exportName} = drawing('${FileTemplates.quoteContents(base || exportName)}', () => {`,
+      `  sheet('A3');`,
+      '',
+      `  // const front = view(${partName}, 'front').at(120, 170);`,
+      `  // projectedView(front, 'right');`,
       '});',
       '',
     ].join('\n');
@@ -209,6 +241,8 @@ export class FileTemplates {
  * route takes either case).
  */
 export class FileKinds {
+  /** The suffix of a drawing file (`docs/tech-drawings-plan.md` 3.1). */
+  static readonly DRAWING_SUFFIX = '.drawing.js';
   /** The suffix of a global-parameters module (`docs/global-parameters-plan.md` §2.2). */
   static readonly PARAMS_SUFFIX = '.params.js';
   /** The suffix of a custom feature module (`docs/custom-features`): the `FeatureModules` walker's. */
@@ -232,6 +266,19 @@ export class FileKinds {
       sceneKind: 'assembly',
       title: 'Assembly',
       template: (filePath) => FileTemplates.model(filePath, 'assembly'),
+    },
+    {
+      // Sheets with views of a part on them (`fluidcad/drawing`). A model:
+      // it renders as a scene, of the kind `drawing`, whose rows are its
+      // sheets and views. `sheet` names the workspace its tab shows the
+      // sheets in, in the model's place.
+      id: 'drawing',
+      suffix: FileKinds.DRAWING_SUFFIX,
+      role: 'model',
+      sceneKind: 'drawing',
+      title: 'Drawing',
+      workspace: 'sheet',
+      template: (filePath) => FileTemplates.drawing(filePath),
     },
     {
       // Exported param() declarations every model may import. Not a model —

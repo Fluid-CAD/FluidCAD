@@ -268,6 +268,13 @@ export type ExportInput = ProjectArg & {
    */
   configuration?: string;
   /**
+   * SVG of a drawing file (`*.drawing.js`) only: the one sheet to export,
+   * by its number from 1 or by its name. Without it every sheet is exported.
+   */
+  sheet?: number | string;
+  /** SVG of a drawing file only: fail the export when a view of the sheet did not build, instead of leaving it off with a warning. */
+  strict?: boolean;
+  /**
    * DXF and SVG only: a sheet metal part's flat pattern instead of a view
    * on a plane — one part per call (`part`), each kind of line on its own
    * layer, the project's layer table over the defaults.
@@ -302,6 +309,9 @@ export const FLAT_PATTERN_OUTPUT = 'flat-pattern';
 
 /** The inputs an output export has no use for: an output is not a view, a selection or a mesh. */
 const NOT_OUTPUT_INPUTS = ['shapeIds', 'assembly', 'plane', 'hiddenLines', 'tangentEdges', 'resolution', 'includeColors', 'scaleTo', 'configuration'] as const;
+
+/** The inputs a drawing file's sheets have no use for; sent on all the same, so the server says why each is refused. */
+const NOT_SHEET_INPUTS = ['shapeIds', 'assembly', 'plane', 'hiddenLines', 'tangentEdges', 'margin', 'resolution', 'includeColors', 'scaleTo', 'configuration'] as const;
 
 /** The flat pattern's arguments and options, which a server that predates outputs takes in its older body. */
 const OLDER_FLAT_ARGS = ['part', 'fixed'];
@@ -352,7 +362,16 @@ export type ExportTextOutput = {
   /** A flat pattern: the sheet metal part it unfolded. */
   part?: string;
 };
-export type ExportOutput = ExportSavedOutput | ExportBase64Output | ExportTextOutput;
+/** The sheet of a drawing file an export wrote: its number from 1, its name, and how many the drawing has. */
+export type ExportSheetRef = { sheet: number; name: string; of: number };
+/**
+ * One sheet of a drawing file: saved (`savedTo`), or its SVG source as
+ * `text` — each view's curves at their place on the paper, in millimetres.
+ */
+export type ExportSheetFile = ExportSheetRef & ({ savedTo: string; bytesWritten: number } | { text: string; bytes: number }) & { warnings?: string[] };
+/** A drawing file's sheets: one entry a sheet, in the drawing's order. */
+export type ExportSheetsOutput = { format: 'svg'; mimeType: string; sheets: ExportSheetFile[] };
+export type ExportOutput = ExportSavedOutput | ExportBase64Output | ExportTextOutput | ExportSheetsOutput;
 
 // ---------------------------------------------------------------------------
 // pack
@@ -466,9 +485,148 @@ function headerWarnings(header: unknown): string[] {
   }
 }
 
+/** What the server says of the sheet it wrote (`X-FluidCAD-Output-Info`, or beside `savedTo`), or null. */
+function sheetRefOf(value: unknown): ExportSheetRef | null {
+  const info = value as Partial<ExportSheetRef> | null;
+  return info && typeof info === 'object' && Number.isInteger(info.sheet) && typeof info.name === 'string' && Number.isInteger(info.of)
+    ? { sheet: info.sheet!, name: info.name, of: info.of! }
+    : null;
+}
+
+/** `drawings/bracket.svg` for sheet 2 of several is `drawings/bracket-2.svg`. */
+function numberedSheetPath(saveAsPath: string, sheet: number): string {
+  const extension = path.extname(saveAsPath);
+  return `${saveAsPath.slice(0, saveAsPath.length - extension.length)}-${sheet}${extension}`;
+}
+
+/**
+ * Whether the input asks for the sheets of a drawing file: `sheet` or
+ * `strict`, or a 2D format with nothing that says what of a model to draw
+ * (no `shapeIds`, no `assembly`, no `plane`). The server decides by the
+ * file on screen; one that is no drawing refuses the request and says so.
+ */
+function asksForSheets(input: ExportInput): boolean {
+  if (input?.sheet !== undefined || input?.strict !== undefined) {
+    return true;
+  }
+  return (input?.format === 'svg' || input?.format === 'dxf')
+    && input.shapeIds === undefined && input.assembly === undefined && input.plane === undefined;
+}
+
+/**
+ * The sheets of the drawing file on screen, as SVG: the one `sheet` names,
+ * or every sheet. The server writes one sheet a request and lists the
+ * sheets of a drawing with several when none is named; each is then asked
+ * for, and with `saveAsPath` written beside the others under a numbered
+ * name (`bracket-1.svg`, `bracket-2.svg`).
+ */
+async function exportSheets(input: ExportInput): Promise<ToolResult<ExportOutput>> {
+  if (input.sheet !== undefined && !(typeof input.sheet === 'string' && input.sheet.trim() !== '') && !(typeof input.sheet === 'number' && Number.isInteger(input.sheet) && input.sheet >= 1)) {
+    return err('invalid-input', '`sheet` must be a sheet\'s number, from 1, or its name.');
+  }
+  if (input.strict !== undefined && typeof input.strict !== 'boolean') {
+    return err('invalid-input', '`strict` must be a boolean when provided.');
+  }
+  if (input.saveAsPath !== undefined && typeof input.saveAsPath !== 'string') {
+    return err('invalid-input', '`saveAsPath` must be a string when provided.');
+  }
+  // Everything else is the server's to refuse: it knows the file is a
+  // drawing, and says what a drawing's export takes.
+  const rest: Record<string, unknown> = {};
+  for (const name of ['format', 'strict', 'strokeWidth', ...NOT_SHEET_INPUTS] as const) {
+    if (input[name] !== undefined) {
+      rest[name] = input[name];
+    }
+  }
+  const { sheet, saveAsPath } = input;
+  const resolved = resolveClient(input);
+  if (resolved.ok === false) {
+    return resolved as ToolResult<ExportOutput>;
+  }
+  const { client } = resolved.data;
+  try {
+    const ask = async (which: number | string | undefined, several: boolean): Promise<ToolResult<ExportSheetFile> | { sheets: { number: number; name: string }[] }> => {
+      const savedAt = saveAsPath === undefined ? undefined : several && typeof which === 'number' ? numberedSheetPath(saveAsPath, which) : saveAsPath;
+      const raw = await client.postRaw('/api/export', {
+        ...rest,
+        ...(which !== undefined ? { sheet: which } : {}),
+        ...(savedAt !== undefined ? { saveAsPath: savedAt } : {}),
+      });
+      if (raw.statusCode >= 400) {
+        const text = raw.data.toString('utf8');
+        let parsed: { error?: unknown; sheets?: unknown; problems?: unknown } = {};
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          // Not JSON: the text is the message.
+        }
+        if (which === undefined && raw.statusCode === 400 && Array.isArray(parsed.sheets) && parsed.sheets.length > 0) {
+          return { sheets: parsed.sheets.filter((entry: any) => Number.isInteger(entry?.number)) };
+        }
+        return err('http-error', `HTTP ${raw.statusCode}: ${typeof parsed.error === 'string' ? parsed.error : text.slice(0, 200)}`, {
+          statusCode: raw.statusCode,
+          ...(Array.isArray(parsed.sheets) ? { sheets: parsed.sheets } : {}),
+          ...(Array.isArray(parsed.problems) ? { problems: parsed.problems } : {}),
+        });
+      }
+      if (savedAt !== undefined && raw.contentType.includes('application/json')) {
+        const parsed = JSON.parse(raw.data.toString('utf8')) as { savedTo: string; bytesWritten: number; warnings?: unknown };
+        const ref = sheetRefOf(parsed);
+        if (!ref) {
+          return err('internal', 'The server saved a file and did not say which sheet it is.');
+        }
+        if (!fs.existsSync(parsed.savedTo)) {
+          return err('internal', `Server reported savedTo=${parsed.savedTo} but the file is missing.`);
+        }
+        const saved = exportWarningList(parsed.warnings);
+        return ok({ ...ref, savedTo: parsed.savedTo, bytesWritten: parsed.bytesWritten, ...(saved.length > 0 ? { warnings: saved } : {}) });
+      }
+      let info: unknown = null;
+      try {
+        info = JSON.parse(decodeURIComponent(String(raw.headers['x-fluidcad-output-info'] ?? '')));
+      } catch {
+        // No such header: not a sheet.
+      }
+      const ref = sheetRefOf(info);
+      if (!ref) {
+        return err('http-error', 'The file on screen is not a drawing file, or this FluidCAD server predates drawings: `sheet` and `strict` export the sheets of a *.drawing.js file. For a view of a part or an assembly pass `plane` with `shapeIds` or `assembly: true`.');
+      }
+      const warnings = headerWarnings(raw.headers[EXPORT_WARNINGS_HEADER]);
+      return ok({ ...ref, text: raw.data.toString('utf8'), bytes: raw.data.length, ...(warnings.length > 0 ? { warnings } : {}) });
+    };
+
+    const first = await ask(sheet, false);
+    const files: ExportSheetFile[] = [];
+    if ('sheets' in first) {
+      for (const { number } of first.sheets) {
+        const one = await ask(number, true);
+        if ('sheets' in one) {
+          return err('internal', 'The server listed the drawing\'s sheets again for a sheet it listed.');
+        }
+        if (one.ok === false) {
+          return one as ToolResult<ExportOutput>;
+        }
+        files.push(one.data);
+      }
+    } else if (first.ok === false) {
+      return first as ToolResult<ExportOutput>;
+    } else {
+      files.push(first.data);
+    }
+    return ok({ format: 'svg', mimeType: 'image/svg+xml', sheets: files });
+  } catch (e) {
+    return callError(e);
+  } finally {
+    await client.close().catch(() => {});
+  }
+}
+
 export async function exportShapes(input: ExportInput): Promise<ToolResult<ExportOutput>> {
   if ((input?.flat !== undefined && input.flat !== false) || input?.output !== undefined) {
     return exportOutput(input);
+  }
+  if (asksForSheets(input)) {
+    return exportSheets(input);
   }
   if (input?.format !== 'step' && input?.format !== 'stl' && input?.format !== 'dxf' && input?.format !== 'svg') {
     return err('invalid-input', '`format` is required and must be "step", "stl", "dxf" or "svg".');

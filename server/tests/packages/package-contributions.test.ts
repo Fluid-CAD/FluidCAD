@@ -441,6 +441,8 @@ describe('PackageContributions: the kinds of document a package adds (WP 4.3)', 
       .toBe('whose document "report" has the "suffix" ".params.js", which is FluidCAD\'s own file kind "params" (Global params): choose another word');
     expect(documentProblem((b) => { b.documents[1].suffix = '.fluid.js'; }))
       .toBe('whose document "report" has the "suffix" ".fluid.js", which is FluidCAD\'s own file kind "part" (Part): choose another word');
+    expect(documentProblem((b) => { b.documents[1].suffix = '.drawing.js'; }))
+      .toBe('whose document "report" has the "suffix" ".drawing.js", which is FluidCAD\'s own file kind "drawing" (Drawing): choose another word');
     for (const suffix of ['.part.js', '.assembly.js', '.feature.js']) {
       expect(documentProblem((b) => { b.documents[1].suffix = suffix; }), suffix).toContain('which is FluidCAD\'s own file kind');
     }

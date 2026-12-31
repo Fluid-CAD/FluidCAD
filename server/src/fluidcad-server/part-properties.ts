@@ -5,6 +5,7 @@
 // raw id; everything that needs a density lives here.
 
 import {
+  massGrams,
   materialDensityGcm3,
   resolveMaterial,
   type DensityUnit,
@@ -12,7 +13,6 @@ import {
   type ProjectMaterials,
 } from '../../../lib/dist/common/materials.js';
 import { resolveAppearance } from '../../../lib/dist/common/appearances.js';
-import { MM_PER_UNIT } from '../../../lib/dist/units/units.js';
 import type { ShapeProperties } from '../../../lib/dist/oc/props.js';
 import type { LengthUnit } from '../project-config.ts';
 import type { ObjectBuildWarning } from './render-types.ts';
@@ -235,8 +235,7 @@ export class PartPropertiesAggregator {
 
   /** Grams for a volume in `unit`³ at `densityGcm3`. */
   static massG(volume: number, unit: LengthUnit, densityGcm3: number): number {
-    const cmPerUnit = MM_PER_UNIT[unit] / 10;
-    return volume * cmPerUnit * cmPerUnit * cmPerUnit * densityGcm3;
+    return massGrams(volume, unit, densityGcm3);
   }
 
   /** The map a part row's material id resolves against after the built-ins: its package's, else the project's. */

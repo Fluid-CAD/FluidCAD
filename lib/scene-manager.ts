@@ -6,6 +6,7 @@ import { AssemblyCompare } from "./rendering/assembly-compare.js";
 import { DrawingScene, type DrawingRender } from "./rendering/drawing-scene.js";
 import { DrawingCompare } from "./rendering/drawing-compare.js";
 import { ViewCache, type ViewCacheStats } from "./features/drawing/view-cache.js";
+import { SvgWriter, type SvgSheetOptions } from "./io/drawing/index.js";
 import { resolveMaterial } from "./common/materials.js";
 import type { AssemblySolution } from "./rendering/assembly-solution.js";
 import { SceneDisposal } from "./rendering/scene-disposal.js";
@@ -292,11 +293,24 @@ class SceneManager {
     if (!(scene instanceof DrawingScene)) {
       return null;
     }
-    // A title block states a material by its name: the table the host told
-    // (`setProviderMaterials`), else the built-in list.
+    // A title block states a material by its name and a mass by its
+    // density: the table the host told (`setProviderMaterials`), else the
+    // built-in list.
     return scene.getDrawing({
-      materialName: id => (Object.hasOwn(this.providerMaterials, id) ? this.providerMaterials[id].name : undefined) ?? resolveMaterial(id)?.name,
+      material: id => (Object.hasOwn(this.providerMaterials, id) ? this.providerMaterials[id] : undefined) ?? resolveMaterial(id),
     });
+  }
+
+  /**
+   * One sheet of a rendered drawing scene as an SVG page
+   * (`SvgWriter.writeSheet`): `sheet` is its place in
+   * `getDrawingData(scene).drawing.sheets`. Null for a part or an assembly
+   * scene, and for a sheet the drawing does not have. Written by the engine
+   * that rendered the scene, whose fonts measured the sheet's text.
+   */
+  writeDrawingSheet(scene: Scene, sheet: number, options: SvgSheetOptions = {}): string | null {
+    const page = this.getDrawingData(scene)?.drawing.sheets[sheet];
+    return page ? SvgWriter.writeSheet(page, options) : null;
   }
 
   /**

@@ -31,6 +31,19 @@ describe('listCandidateFiles — units', () => {
     expect(byPath).toEqual({ 'inch.part.js': 'in', 'plain.part.js': 'cm', 'sub.assembly.js': 'cm' });
   });
 
+  it('never lists a drawing file, whatever it mentions: it holds nothing to insert', async () => {
+    write('bracket.part.js', "import { part } from 'fluidcad';\nexport const bracket = part('bracket', () => {});\n");
+    write('bracket.drawing.js', [
+      "import { drawing, sheet, view } from 'fluidcad/drawing';",
+      "import { bracket } from './bracket.part.js';",
+      "// the part( the views draw, and a definePart( in a comment",
+      "export const bracketDrawing = drawing('Bracket', () => { sheet('A3'); view(bracket, 'front'); });",
+      '',
+    ].join('\n'));
+    expect((await listCandidateFiles(ws)).map(f => f.path)).toEqual(['bracket.part.js']);
+    expect(await listCandidateFiles(ws, undefined, 'mm', { generatedOnly: true })).toEqual([]);
+  });
+
   it('reads the unit from a live buffer over the disk content', async () => {
     write('p.part.js', "import { part } from 'fluidcad';\nexport const a = part('a', () => {});\n");
     const files = await listCandidateFiles(

@@ -64,8 +64,9 @@ describe('QuickOpen create rows', () => {
       'desk',
     );
     expect(rows[0]).toContain('Create part "desk"');
-    expect(rows.slice(0, 3).every((row) => row.startsWith('Create'))).toBe(true);
-    expect(rows.slice(3)).toEqual([
+    expect(rows.slice(0, 4).every((row) => row.startsWith('Create'))).toBe(true);
+    expect(rows[2]).toContain('Create drawing "desk"');
+    expect(rows.slice(4)).toEqual([
       'desk-box.assembly.jsdesk-box.assembly.js',
       'desk-box.part.jsdesk-box.part.js',
       'desk.params.jsdesk.params.js',
@@ -103,7 +104,7 @@ describe('QuickOpen create rows', () => {
     try {
       const { rows, handlers, type, enter } = await openWith([], 'desk');
       expect(rows.map((row) => row.replace(/desk\..*$/, ''))).toEqual([
-        'Create part "desk"', 'Create assembly "desk"', 'Create global params "desk"', 'Create feature "desk"', 'Create assembly guide "desk"',
+        'Create part "desk"', 'Create assembly "desk"', 'Create drawing "desk"', 'Create global params "desk"', 'Create feature "desk"', 'Create assembly guide "desk"',
       ]);
       type('desk.guide.js');
       enter();
@@ -140,8 +141,9 @@ describe('QuickOpen pointer highlight', () => {
   it('moves to the row under the pointer, and Enter acts on it', async () => {
     const { enter, handlers } = await openWith(files, 'desk');
     expect(highlightedIndex()).toBe(0);
-    pointerMove(rowButtons()[4], 20, 200);
-    expect(highlightedIndex()).toBe(4);
+    // Below the five rows that offer to create a file: a drawing is one of them.
+    pointerMove(rowButtons()[5], 20, 200);
+    expect(highlightedIndex()).toBe(5);
     enter();
     expect(handlers.onOpen).toHaveBeenCalledWith(expect.objectContaining({ path: 'desk-box.assembly.js' }));
     expect(handlers.onCreate).not.toHaveBeenCalled();

@@ -225,7 +225,13 @@ export async function scanFileForParts(
   // factories can run their `insert()`/`mate()` calls — each factory's scene
   // then IS the sub-assembly. Part-kind files keep part scenes (their
   // top-level sketch/extrude statements are illegal in assembly scenes).
-  const isAssemblyFile = detectKind(absPath) === 'assembly';
+  const scanKind = detectKind(absPath);
+  if (scanKind === 'drawing') {
+    // Nothing is evaluated: a drawing draws parts, it declares none to insert.
+    result.errors.push({ exportName: null, message: 'A drawing file holds no part or assembly to insert.' });
+    return result;
+  }
+  const isAssemblyFile = scanKind === 'assembly';
   if (isAssemblyFile
     && (typeof sceneManager.startAssemblyScene !== 'function'
       || typeof sceneManager.getAssemblyData !== 'function')) {

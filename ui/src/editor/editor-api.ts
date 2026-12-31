@@ -100,7 +100,7 @@ export type FileKindInfo = {
   aliases?: string[];
   /** `model` renders as the scene; `document` opens its workspace; `module` is imported source. */
   role: 'model' | 'document' | 'module';
-  sceneKind?: 'part' | 'assembly';
+  sceneKind?: 'part' | 'assembly' | 'drawing';
   /** What one file of the kind is called, as at the start of a sentence: "Part", "Global params". */
   title: string;
   /** The workspace a document opens, or `parameters`: the Parameters column, the page's own. */

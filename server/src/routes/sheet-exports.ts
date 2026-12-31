@@ -1,0 +1,182 @@
+import type { DrawingRender, DrawingRow, SvgSheetOptions } from '../../../lib/dist/index.js';
+import { SOLID_ONLY_OPTIONS } from './output-exports.ts';
+
+/** One sheet of a drawing, as an export names it: `number` from 1. */
+export type SheetRef = { number: number; name: string };
+
+/**
+ * Writes one sheet of the drawing as an SVG page, by its place among the
+ * drawing's sheets: the engine that rendered it (`FluidCadServer.writeDrawingSheet`).
+ * Null when it has no such sheet to write.
+ */
+export type SheetWriter = (sheet: number, options: SvgSheetOptions) => string | null;
+
+/** What a sheet export answers with: the file, or the refusal's status and body. */
+export type SheetExportAnswer =
+  | { ok: true; fileName: string; data: string; warnings: string[]; info: { sheet: number; name: string; of: number } }
+  | { ok: false; status: number; body: { error: string; sheets?: SheetRef[]; problems?: string[] } };
+
+/**
+ * `POST /api/export` when the file on screen is a `*.drawing.js`
+ * (docs/tech-drawings-plan.md 5.3): the file's kind decides what `svg`
+ * means, and a drawing's is one of its sheets, written by the engine
+ * (`SvgWriter.writeSheet`) as the page shows it — border, title block and
+ * every view at its place and scale.
+ *
+ * - `sheet` picks the sheet: its number from 1, or its name (a name made
+ *   of digits that no sheet has is read as a number). It may be left out
+ *   when the drawing has one sheet; a drawing with several answers a 400
+ *   that lists them (`sheets`), as a flat pattern export lists a scene's
+ *   parts. One file a request: a client that wants every sheet asks for
+ *   each (the CLI and the MCP `export` tool do).
+ * - `strict: true` fails the export (422, the problems in `problems`) when
+ *   a row of the sheet did not build. Without it the sheet is written
+ *   with the views that did, and each failure is a warning.
+ * - `strokeWidth` is the width visible edges are stroked with, in
+ *   millimetres on paper, in place of the sheet's own line widths.
+ * - What belongs to a model's view on a plane is refused with the reason:
+ *   `plane`, `hiddenLines` and `tangentEdges` (the views are set in the
+ *   drawing file), `margin` (a sheet is its paper), `shapeIds`, `assembly`
+ *   and `configuration` (a view names its part and its configuration),
+ *   `flat` and `output`, and the 3D formats' options.
+ * - `dxf` is refused for now, `step` and `stl` always.
+ *
+ * The file is `<file>.svg`, or `<file>-<n>.svg` for sheet n of several.
+ * Warnings — a row's error or notice, each under its row's name, and the
+ * drawing's own (the font its text is set in is not on this machine) —
+ * travel as every export's do; the sheet written comes back as the
+ * output info (`{ sheet, name, of }`).
+ */
+export class SheetExports {
+  /** The body fields that set a model's view on a plane: a drawing's views are set in its file. */
+  private static readonly VIEW_FIELDS = ['plane', 'hiddenLines', 'tangentEdges'] as const;
+  /** The body fields that pick what a model export writes: a drawing writes its sheets. */
+  private static readonly MODEL_FIELDS = ['shapeIds', 'assembly', 'configuration', 'margin', ...SOLID_ONLY_OPTIONS] as const;
+
+  /**
+   * The answer to an export `body` for the rendered drawing `drawing`
+   * (null when the drawing file has no render to export), whose file is
+   * named `baseName` without its suffix and whose sheets `write` writes.
+   */
+  static answer(drawing: DrawingRender | null, body: Record<string, unknown>, baseName: string, write: SheetWriter): SheetExportAnswer {
+    const refusal = SheetExports.refusalOf(body);
+    if (refusal) {
+      return { ok: false, status: 400, body: { error: refusal } };
+    }
+    if (!drawing) {
+      return { ok: false, status: 404, body: { error: 'No active scene to export.' } };
+    }
+    const sheets = SheetExports.sheetsOf(drawing);
+    if (sheets.length === 0) {
+      return { ok: false, status: 422, body: { error: 'The drawing has no sheet to export: add one, e.g. sheet(\'A3\').' } };
+    }
+    const picked = SheetExports.pick(sheets, body.sheet);
+    if (typeof picked === 'string') {
+      return { ok: false, status: 400, body: { error: picked, sheets } };
+    }
+    const index = picked.number - 1;
+    const rows = drawing.rows.filter((row) => row.sheet === index);
+    const problems = rows.filter((row) => row.status === 'error').map((row) => SheetExports.said(row, row.message ?? 'did not build'));
+    if (body.strict === true && problems.length > 0) {
+      return {
+        ok: false,
+        status: 422,
+        body: {
+          error: `Sheet ${picked.number}${SheetExports.named(picked)} has ${problems.length === 1 ? 'a row that' : 'rows that'} did not build: ${problems.join('; ')}`,
+          problems,
+        },
+      };
+    }
+    const notices = rows.flatMap((row) => row.warnings.map((warning) => SheetExports.said(row, warning)));
+    let data: string | null;
+    try {
+      data = write(index, typeof body.strokeWidth === 'number' ? { strokeWidth: body.strokeWidth } : {});
+    } catch (error) {
+      return { ok: false, status: 422, body: { error: (error as Error)?.message ?? String(error) } };
+    }
+    if (data === null) {
+      return { ok: false, status: 404, body: { error: 'No active scene to export.' } };
+    }
+    return {
+      ok: true,
+      fileName: sheets.length === 1 ? `${baseName}.svg` : `${baseName}-${picked.number}.svg`,
+      data,
+      warnings: [...problems, ...notices, ...drawing.warnings],
+      info: { sheet: picked.number, name: picked.name, of: sheets.length },
+    };
+  }
+
+  /** The drawing's sheets, numbered from 1 in the order they are written. */
+  static sheetsOf(drawing: DrawingRender): SheetRef[] {
+    return drawing.drawing.sheets.map((sheet, index) => ({ number: index + 1, name: sheet.name ?? `Sheet ${index + 1}` }));
+  }
+
+  /** What is wrong with the body whatever the drawing holds, or null. */
+  private static refusalOf(body: Record<string, unknown>): string | null {
+    const { format } = body;
+    if (body.flat !== undefined || body.output !== undefined) {
+      return 'A drawing file exports its sheets: a flat pattern or another output is exported from the part\'s or the assembly\'s own file.';
+    }
+    if (format === 'dxf') {
+      return 'A drawing\'s sheets cannot be exported as DXF yet. Export them as svg.';
+    }
+    if (format === 'step' || format === 'stl') {
+      return `A drawing file exports its sheets, as svg: ${String(format).toUpperCase()} is exported from the part's or the assembly's own file.`;
+    }
+    if (format !== 'svg') {
+      return 'Invalid format. A drawing file exports its sheets as "svg".';
+    }
+    const view = SheetExports.VIEW_FIELDS.filter((name) => body[name] !== undefined);
+    if (view.length > 0) {
+      return `${view.join(', ')} ${view.length === 1 ? 'does' : 'do'} not apply to a drawing file: its views are set in the file `
+        + '(view(part, \'front\').hiddenLines(false).tangentEdges(\'hidden\')). An SVG of a drawing is one of its sheets: it takes sheet, strict and strokeWidth.';
+    }
+    const model = SheetExports.MODEL_FIELDS.filter((name) => body[name] !== undefined);
+    if (model.length > 0) {
+      return `${model.join(', ')} ${model.length === 1 ? 'does' : 'do'} not apply to a drawing file: it exports its sheets, each as the page shows it. `
+        + 'An SVG of a drawing takes sheet, strict and strokeWidth.';
+    }
+    if (body.strict !== undefined && typeof body.strict !== 'boolean') {
+      return 'strict must be a boolean.';
+    }
+    if (body.strokeWidth !== undefined && (typeof body.strokeWidth !== 'number' || !Number.isFinite(body.strokeWidth) || body.strokeWidth <= 0)) {
+      return 'strokeWidth must be a number of millimetres greater than 0.';
+    }
+    if (body.saveAsPath !== undefined && typeof body.saveAsPath !== 'string') {
+      return 'saveAsPath must be a string.';
+    }
+    return null;
+  }
+
+  /** The sheet `asked` picks, or what to say instead. */
+  private static pick(sheets: SheetRef[], asked: unknown): SheetRef | string {
+    const listed = sheets.map((sheet) => `${sheet.number} (${sheet.name})`).join(', ');
+    if (asked === undefined || asked === null) {
+      return sheets.length === 1
+        ? sheets[0]
+        : `The drawing has ${sheets.length} sheets and an export writes one: pass sheet, a number or a name — ${listed}.`;
+    }
+    if (typeof asked === 'string' && asked.trim() !== '') {
+      const byName = sheets.find((sheet) => sheet.name === asked) ?? sheets.find((sheet) => sheet.name.toLowerCase() === asked.trim().toLowerCase());
+      if (byName) {
+        return byName;
+      }
+      if (!/^\d+$/.test(asked.trim())) {
+        return `The drawing has no sheet named ${JSON.stringify(asked)}. Its sheets: ${listed}.`;
+      }
+    } else if (typeof asked !== 'number') {
+      return 'sheet must be a sheet\'s number, from 1, or its name.';
+    }
+    const number = Number(asked);
+    const byNumber = Number.isInteger(number) ? sheets[number - 1] : undefined;
+    return byNumber ?? `The drawing has no sheet ${typeof asked === 'string' ? asked.trim() : asked}. Its sheets: ${listed}.`;
+  }
+
+  private static named(sheet: SheetRef): string {
+    return sheet.name === `Sheet ${sheet.number}` ? '' : ` (${sheet.name})`;
+  }
+
+  private static said(row: DrawingRow, text: string): string {
+    return `${row.name}: ${text}`;
+  }
+}

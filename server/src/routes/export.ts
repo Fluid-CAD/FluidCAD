@@ -6,6 +6,8 @@ import { ShapeExportSelection, type FluidCadServer, type ScratchRender } from '.
 import type { AssemblyExportPose, DrawingExportOptions, ExportOptions, SolidExportOptions } from '../../../lib/dist/index.js';
 import { STANDARD_PLANES, isStandardPlane, standardPlaneView } from '../../../lib/dist/math/plane.js';
 import { FLAT_PATTERN_OUTPUT, OutputExports, OutputRequests, SOLID_ONLY_OPTIONS, straySvgOptions } from './output-exports.ts';
+import { SheetExports } from './sheet-exports.ts';
+import { detectKind } from '../file-kind.ts';
 
 /** The formats that write the solids themselves. */
 const SOLID_FORMATS = ['step', 'stl'] as const;
@@ -253,6 +255,10 @@ function parseAssemblyPoses(assembly: unknown): AssemblyExportPose[] | undefined
  * both spellings write the same file. An engine that predates outputs
  * writes the flat pattern alone, in either spelling.
  *
+ * When the file on screen is a `*.drawing.js`, none of the above applies:
+ * `format: "svg"` writes one of the drawing's sheets, and everything that
+ * belongs to a model is refused — see {@link SheetExports}.
+ *
  * `GET /api/outputs` — `{ outputs }`: every output the engine writes, as
  * plain data (`OutputSnapshot`); empty for an engine that predates outputs.
  */
@@ -331,6 +337,42 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
 
   router.post('/export', async (req, res) => {
     const { format, shapeIds, assembly, includeColors, resolution, customAngularDeflectionDeg, customLinearDeflection, saveAsPath, scaleTo, configuration } = req.body;
+
+    // The file's kind decides what an export means: a drawing's is one of
+    // its sheets (`SheetExports`), whatever else the body asks for.
+    const current = typeof fluidCadServer.getCurrentFileName === 'function' ? fluidCadServer.getCurrentFileName() : null;
+    if (current && detectKind(current) === 'drawing') {
+      try {
+        const answer = SheetExports.answer(
+          fluidCadServer.getDrawing(),
+          req.body ?? {},
+          fluidCadServer.exportBaseName(),
+          (sheet, options) => fluidCadServer.writeDrawingSheet(sheet, options),
+        );
+        if (answer.ok === false) {
+          res.status(answer.status).json(answer.body);
+          return;
+        }
+        deliver(res, {
+          bytes: Bytes.ofText(answer.data),
+          fileName: answer.fileName,
+          mimeType: MIME_TYPES.svg,
+          warnings: answer.warnings,
+          saveAsPath,
+          extra: answer.info,
+          headers: { [OUTPUT_INFO_HEADER]: encodeURIComponent(JSON.stringify(answer.info)) },
+        });
+      } catch (err: any) {
+        res.status(500).json({ error: err?.message || String(err) });
+      }
+      return;
+    }
+    if (req.body?.sheet !== undefined || req.body?.strict !== undefined) {
+      res.status(400).json({
+        error: 'sheet and strict export the sheets of a drawing file (*.drawing.js), and the file on screen is none: open the drawing file to export its sheets.',
+      });
+      return;
+    }
 
     // An output, in either spelling: the older flat pattern body is read
     // as the output export it spells, so both write the same file.

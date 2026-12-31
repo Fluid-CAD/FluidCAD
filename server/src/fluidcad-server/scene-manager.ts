@@ -4,6 +4,7 @@ import type {
   AssemblyExportOutcome,
   AssemblyExportPose,
   AssemblySolution,
+  DrawingRender,
   ExportOptions,
   ExportResult,
   FlatFaceRequest,
@@ -25,7 +26,9 @@ import type {
   SceneOptions,
   SceneValidationOutcome,
   SolidExportOptions,
+  SvgSheetOptions,
   ValidateSceneRequest,
+  ViewCacheStats,
 } from '../../../lib/dist/index.js';
 import type { SerializedAssembly } from './assembly-types.ts';
 import type { KernelGhostRequest, SketchOffsetPlanRequest, SketchRegionsRequest } from './ghost-requests.ts';
@@ -41,6 +44,8 @@ export type SceneManager = {
   // ignores the argument.
   startScene(options?: SceneOptions): any;
   startAssemblyScene(options?: SceneOptions): any;
+  // Optional: may predate drawings. The scene of a `*.drawing.js` file.
+  startDrawingScene?(options?: SceneOptions): any;
   renderScene(scene: any): any;
   // Optional: may predate generated parts. What a render did with them
   // (layouts, templates built / kept / cached, times) and the template
@@ -54,6 +59,20 @@ export type SceneManager = {
   // cache holds — a recompute from scratch.
   clearGeneratedTemplates?(): void;
   getAssemblyData(scene: any): SerializedAssembly | null;
+  // Optional: may predate drawings. What a rendered drawing scene made:
+  // its sheets as a display list and the rows that made them; null for a
+  // part or an assembly scene. A title block's material name and mass
+  // come from the materials table told (`setProviderMaterials`).
+  getDrawingData?(scene: any): DrawingRender | null;
+  // Optional: may predate drawings. One sheet of a rendered drawing scene
+  // as an SVG page, by its place among the drawing's sheets; null for a
+  // scene that is no drawing's, and a sheet it does not have.
+  writeDrawingSheet?(scene: any, sheet: number, options?: SvgSheetOptions): string | null;
+  // Optional: may predate drawings. Let go of the projected views kept
+  // across renders — a recompute from scratch.
+  clearDrawingViews?(): void;
+  // Optional: may predate drawings. What the view cache did and holds.
+  getDrawingViewStats?(): ViewCacheStats;
   // Optional: may predate the engine-side mate solve. Where an assembly's
   // mates put its instances, with each joint's outcome; null for a part
   // scene. An engine without it places instances at their statement poses

@@ -1,6 +1,7 @@
 import type { LengthUnit } from './project-config.ts';
 import type { ObjectBuildWarning } from './fluidcad-server/render-types.ts';
 import type { TimelineEntry } from '../../lib/dist/common/timeline.js';
+import type { DrawingRender } from '../../lib/dist/rendering/drawing-scene.js';
 import type { GlobalParamsSnapshot } from './global-params/types.ts';
 
 export type { GlobalParam, GlobalParamsFile, GlobalParamsSnapshot } from './global-params/types.ts';
@@ -303,6 +304,38 @@ export type SerializedAssembly = {
   relations?: SerializedAssemblyRelation[];
 };
 
+/**
+ * What a render of a `*.drawing.js` file made, sent with its rows
+ * (`scene-rendered.drawing`, `sceneKind: 'drawing'`) — the engine's
+ * `DrawingRender`, as plain data:
+ *
+ * - `name`: the drawing's name (`drawing('Bracket', …)`), null when the file ran none.
+ * - `drawing.sheets`: the display list. One `Sheet` per `sheet()`: `name`,
+ *   `size` (paper millimetres), `views` (`SheetView`: `id`, the view's
+ *   frame, its curves in view coordinates as a `Drawing2D` whose entities
+ *   name the model edges and faces they came from, `at`, `scale`,
+ *   `tangentEdges`), and the sheet's own `style` and `entities` (border,
+ *   title block, text). The engine's `SvgWriter.writeSheet` writes one.
+ * - `rows`: each sheet's row, then its views', in the order written
+ *   (`DrawingRow`). `id` is the row's id in `result` and, for a view, its
+ *   `SheetView.id`; `kind` is `sheet`, `view` or `projected-view`;
+ *   `parentId` the sheet's row for a view; `sheet` the index into
+ *   `drawing.sheets`; `view` the index into that sheet's `views` (null for
+ *   a view that did not build, which is on no sheet); `status` with
+ *   `message` when it is `error`; `warnings`; `sourceLocation` (the file,
+ *   1-based line and column); `projected` (false: the view cache answered);
+ *   a sheet's `info` (format, size, orientation, standard, projection).
+ * - `cache`: how many views this render projected, and how many the view
+ *   cache answered.
+ * - `warnings`: notices about the whole drawing (the font its text is set
+ *   in is not on this machine).
+ *
+ * `result` of the same message lists the parts the views draw first (their
+ * templates, as an assembly's), then the sheet and view rows; a sheet row
+ * is the container of its views (`parentId`).
+ */
+export type SerializedDrawing = DrawingRender;
+
 export type SceneRenderedMessage = {
   breakpointHit?: boolean;
   breakpointStop?: number;
@@ -312,7 +345,7 @@ export type SceneRenderedMessage = {
   timeline?: TimelineEntry[];
   type: 'scene-rendered';
   absPath: string;
-  sceneKind: 'part' | 'assembly';
+  sceneKind: 'part' | 'assembly' | 'drawing';
   /**
    * The unit every length in `result` is in: the file's own `unit()`, else
    * the project unit, else mm. Error replays carry the last known unit.
@@ -328,6 +361,8 @@ export type SceneRenderedMessage = {
   rollbackScopePartId?: string;
   compileError?: CompileError;
   assembly?: SerializedAssembly;
+  /** A drawing file's sheets and rows; absent for a part or an assembly. */
+  drawing?: SerializedDrawing;
 };
 
 export type ErrorMessage = {
@@ -634,7 +669,7 @@ export type UISceneRenderedMessage = {
    */
   result: any[];
   absPath: string;
-  sceneKind: 'part' | 'assembly';
+  sceneKind: 'part' | 'assembly' | 'drawing';
   /** See `SceneRenderedMessage.unit`. */
   unit: LengthUnit;
   /** See `SceneRenderedMessage.declaredUnit`. */
@@ -650,6 +685,12 @@ export type UISceneRenderedMessage = {
   breakpoints?: { line: number; column: number }[];
   compileError?: CompileError;
   assembly?: SerializedAssembly;
+  /**
+   * A drawing file's sheets and rows ({@link SerializedDrawing}): with
+   * every render of one, its rollbacks, and a compile error's replay of the
+   * last good render. Absent for a part or an assembly.
+   */
+  drawing?: SerializedDrawing;
   /**
    * The names of the scene's facts that hold: `sheetMetal` (a sheet metal
    * part to unfold), `mates` (an assembly with a mate), `sectionView` (a

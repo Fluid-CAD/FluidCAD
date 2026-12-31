@@ -3,6 +3,7 @@
 import { basename, dirname, join, relative } from 'path';
 import { platform } from '../../../lib/dist/platform/index.js';
 import { isAssemblyDefinition, isPartDefinition, type LoadModuleOptions, type SceneHost } from '../host/scene-host.ts';
+import type { DrawingRender, SceneOptions, SvgSheetOptions } from '../../../lib/dist/index.js';
 import { Bytes } from '../bytes.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { detectKind, type FluidScriptKind } from '../file-kind.ts';
@@ -126,7 +127,7 @@ import { PackageRoots } from '../packages/package-roots.ts';
 import { PackageAssetRoots } from '../packages/package-asset-roots.ts';
 import { PackageManifests } from '../packages/package-manifests.ts';
 import type { PackageResolveError, ResolvedPackage } from '../packages/resolver.ts';
-import { AssemblySummary, sceneShapeKindOf, sheetMetalOf } from './scene-summary.ts';
+import { AssemblySummary, DrawingSummary, sceneShapeKindOf, sheetMetalOf } from './scene-summary.ts';
 import type { SceneSummary, SceneSummaryObject, SceneSummaryShape, ShapeList, ShapeListEntry } from './scene-summary.ts';
 import { ShapeLabels } from '../../../lib/dist/rendering/shape-labels.js';
 import { ShapeExportSelection, type ShapeExportRefusal, type ShapeSelection } from './shape-export-selection.ts';
@@ -761,9 +762,7 @@ export class FluidCadServer {
         // The tier is fixed when the scene starts: the generators' layouts
         // file their parts by it while the module evaluates.
         const sceneOptions = { detail: run.detail ?? 'full' };
-        let scene = sceneKind === 'assembly'
-          ? this.sceneManager.startAssemblyScene(sceneOptions)
-          : this.sceneManager.startScene(sceneOptions);
+        let scene = FluidCadServer.startSceneOf(this.sceneManager, sceneKind, sceneOptions);
         this.sceneManager.setCurrentFile(normalizedFileName);
         if (preview) {
           // The previewed code and the pins its Apply writes, for this
@@ -783,7 +782,7 @@ export class FluidCadServer {
         let breakpointAt: BreakpointSite | null = null;
         const evaluateStart = performance.now();
         try {
-          await this.host.loadModule(filePath, FluidCadServer.entryExports(scene, normalizedFileName));
+          await this.host.loadModule(filePath, FluidCadServer.entryExports(scene, normalizedFileName, sceneKind));
         }
         catch (e) {
           if (e instanceof BreakpointHit) {
@@ -797,10 +796,11 @@ export class FluidCadServer {
         // part() definitions are lazy — a part-kind entry scene materializes
         // the definitions the entry file declares but nothing exported or
         // inserted, so the open file stays WYSIWYG; parts other modules
-        // declare are left out. Assembly scenes build strictly via insert().
+        // declare are left out. Assembly scenes build strictly via insert(),
+        // drawing scenes strictly via view().
         // (Optional call: the project's fluidcad install may predate lazy
         // definitions.)
-        if (sceneKind !== 'assembly') {
+        if (sceneKind === 'part') {
           try {
             (scene as { materializeLeftoverDefinitions?: () => void }).materializeLeftoverDefinitions?.();
           } catch (e) {
@@ -838,6 +838,9 @@ export class FluidCadServer {
         // silently empty scene. Skipped on a breakpoint hit (the file
         // stopped early, so an unrun definition is expected). (Optional
         // call: the project's fluidcad install may predate tracking.)
+        if (!breakpointHit) {
+          FluidCadServer.refuseUndrawn(scene);
+        }
         const dangling: string[] | undefined = breakpointHit
           ? undefined
           : (scene as { getDanglingDefinitionNames?: () => string[] }).getDanglingDefinitionNames?.();
@@ -972,6 +975,7 @@ export class FluidCadServer {
         writes.run(() => {
           this.generatedRows = generatedRows;
         });
+        const drawing = this.drawingOf(scene);
         run.clock?.add('collect', performance.now() - collectStart);
 
         // Read after the module ran: a file's `unit()` statement declares the
@@ -1031,6 +1035,7 @@ export class FluidCadServer {
           objectErrors: FluidCadServer.collectObjectErrors(result),
           objectWarnings: this.collectObjectWarnings(result),
           ...(assembly ? { assembly } : {}),
+          ...(drawing ? { drawing } : {}),
           ...this.sceneFactsOf(scene),
         };
 
@@ -1305,12 +1310,79 @@ export class FluidCadServer {
    * `PartRules` — every part is exported). Optional on the scene: an engine
    * predating the rule has no `refuseUnexportedParts`.
    */
-  private static entryExports(scene: unknown, file: string): LoadModuleOptions {
+  private static entryExports(scene: unknown, file: string, sceneKind: FluidScriptKind): LoadModuleOptions {
     return {
       onExports: (exports) => {
         (scene as { refuseUnexportedParts?: (exports: [string, unknown][], file: string) => void })
           .refuseUnexportedParts?.(exports, file);
       },
+      ...(sceneKind === 'drawing' ? { drawing: true } : {}),
+    };
+  }
+
+  /**
+   * Start the scene a file of `sceneKind` renders in. A drawing needs an
+   * engine that knows drawings: one that predates them is told so, rather
+   * than handed a part scene its `sheet()` would refuse.
+   */
+  private static startSceneOf(manager: SceneManager, sceneKind: FluidScriptKind, options?: SceneOptions): any {
+    if (sceneKind === 'assembly') {
+      return options ? manager.startAssemblyScene(options) : manager.startAssemblyScene();
+    }
+    if (sceneKind === 'drawing') {
+      if (typeof manager.startDrawingScene !== 'function') {
+        throw new Error("This project's FluidCAD engine cannot render a drawing: it predates drawings. Update the fluidcad package the project uses.");
+      }
+      return options ? manager.startDrawingScene(options) : manager.startDrawingScene();
+    }
+    return options ? manager.startScene(options) : manager.startScene();
+  }
+
+  /**
+   * A bare `drawing('name', () => {...})` statement nothing exports is a
+   * lazy definition nothing runs: the render would be a drawing with no
+   * sheet, so it is an error that says what to write. Nothing to refuse in
+   * a part or an assembly scene.
+   */
+  private static refuseUndrawn(scene: unknown): void {
+    const undrawn = (scene as { getDanglingDrawingNames?: () => string[] }).getDanglingDrawingNames?.() ?? [];
+    if (undrawn.length > 0) {
+      throw new Error(
+        `drawing('${undrawn[0]}') is defined but never rendered — export it `
+        + `(export const myDrawing = drawing('${undrawn[0]}', () => {...});) so this file renders it.`,
+      );
+    }
+  }
+
+  /**
+   * What a render of a drawing file made beside its rows
+   * (`SceneRenderedData.drawing`): the sheets as a display list and the
+   * rows that made them, null for any other scene. The source locations
+   * name the file, never its live-render id, as the rows' do. Read after
+   * `renderScene`. The engine keeps the views' curves for later renders:
+   * the value is sent and written, never changed.
+   */
+  private drawingOf(scene: unknown): DrawingRender | null {
+    const manager = this.sceneManager;
+    if (!manager || typeof manager.getDrawingData !== 'function') {
+      return null;
+    }
+    // Any other scene answers null, and is not worth reading the materials for.
+    if (typeof (scene as { getDrawing?: unknown } | null)?.getDrawing !== 'function') {
+      return null;
+    }
+    // A title block states its part's material and mass from the table the
+    // engine was told.
+    this.tellProviderMaterials();
+    const drawing = manager.getDrawingData(scene);
+    if (!drawing) {
+      return null;
+    }
+    return {
+      ...drawing,
+      rows: drawing.rows.map(row => row.sourceLocation
+        ? { ...row, sourceLocation: { ...row.sourceLocation, filePath: row.sourceLocation.filePath.replace('virtual:live-render:', '') } }
+        : row),
     };
   }
 
@@ -1775,6 +1847,8 @@ export class FluidCadServer {
       // From scratch means generated parts too: the cache would hand them
       // back built.
       this.sceneManager?.clearGeneratedTemplates?.();
+      // And a drawing's views: projected again, not answered from the cache.
+      this.sceneManager?.clearDrawingViews?.();
     }
     return this.processFileInternal(sessionId, this.currentFilePath, true, changes);
   }
@@ -1807,6 +1881,7 @@ export class FluidCadServer {
     const result = scene.getRenderedObjects();
     this.stampPackageRows(result);
     const assembly = this.sceneManager.getAssemblyData(scene);
+    const drawing = this.drawingOf(scene);
 
     this.lastRollbackStop = stop;
     this.lastRollbackScopePartId = scopePartId;
@@ -1829,6 +1904,7 @@ export class FluidCadServer {
       objectErrors: FluidCadServer.collectObjectErrors(result),
       objectWarnings: this.collectObjectWarnings(result),
       ...(assembly ? { assembly } : {}),
+      ...(drawing ? { drawing } : {}),
       // Of the whole scene, which a rollback only shows less of.
       ...this.sceneFactsOf(scene),
       ...(this.previewScenes.has(scene) ? { preview: { token: this.previewScenes.get(scene)! } } : {}),
@@ -2851,9 +2927,33 @@ export class FluidCadServer {
     return this.sceneManager.runOutput(scene, id, { ...request, baseName: this.exportBaseName() });
   }
 
-  /** What an export of the current file is named after: the file's name without its `.part.js`, `.fluid.js` or `.js`. */
-  private exportBaseName(): string {
-    return basename(this.currentFileName ?? '').replace(/(\.(part|assembly|fluid))?\.js$/, '') || 'export';
+  /** What an export of the current file is named after: the file's name without its `.part.js`, `.fluid.js`, `.drawing.js` or `.js`. */
+  exportBaseName(): string {
+    return basename(this.currentFileName ?? '').replace(/(\.(part|assembly|drawing|fluid))?\.js$/, '') || 'export';
+  }
+
+  /**
+   * The drawing the file on screen rendered: its sheets and rows, as the
+   * render's data carries them (`SceneRenderedData.drawing`). Null when
+   * nothing is rendered, and for a part or an assembly.
+   */
+  getDrawing(): DrawingRender | null {
+    const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
+    return scene ? this.drawingOf(scene) : null;
+  }
+
+  /**
+   * Sheet `sheet` (its place among the sheets of {@link getDrawing}) of the
+   * drawing on screen as an SVG page, written by the engine that rendered
+   * it. Null when no drawing is rendered or it has no such sheet.
+   */
+  writeDrawingSheet(sheet: number, options: SvgSheetOptions = {}): string | null {
+    const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
+    if (!scene || typeof this.sceneManager?.writeDrawingSheet !== 'function') {
+      return null;
+    }
+    this.tellProviderMaterials();
+    return this.sceneManager.writeDrawingSheet(scene, sheet, options);
   }
 
   /**
@@ -2931,7 +3031,7 @@ export class FluidCadServer {
       let scene: any = null;
       try {
         this.seatEngine();
-        scene = sceneKind === 'assembly' ? manager.startAssemblyScene() : manager.startScene();
+        scene = FluidCadServer.startSceneOf(manager, sceneKind);
         manager.setCurrentFile(normalizedFileName);
         this.host.invalidateModule();
         const registry = createParamRegistry();
@@ -2939,10 +3039,11 @@ export class FluidCadServer {
         // A breakpoint() stops the scratch render where it stops the live
         // one: what ran before it is the export, as on screen.
         try {
-          await this.host.loadModule(filePath, FluidCadServer.entryExports(scene, normalizedFileName));
-          if (sceneKind !== 'assembly') {
+          await this.host.loadModule(filePath, FluidCadServer.entryExports(scene, normalizedFileName, sceneKind));
+          if (sceneKind === 'part') {
             (scene as { materializeLeftoverDefinitions?: () => void }).materializeLeftoverDefinitions?.();
           }
+          FluidCadServer.refuseUndrawn(scene);
         } catch (e) {
           if (!(e instanceof BreakpointHit)) {
             throw e;
@@ -3033,10 +3134,7 @@ export class FluidCadServer {
    */
   async scratchBuild(request: ScratchBuildRequest): Promise<ScratchBuildOutcome | null> {
     const file = normalizePath(request.file).replace('virtual:live-render:', '');
-    const sceneKind = detectKind(file);
-    if (sceneKind === null) {
-      throw new ScratchBuildRefusal(422, `${file} is not a model: a scratch build takes a .fluid.js, .part.js or .assembly.js file.`);
-    }
+    const sceneKind = FluidCadServer.scratchKindOf(file);
     return this.serialized(async () => {
       if (!this.sceneManager) {
         return null;
@@ -3245,9 +3343,7 @@ export class FluidCadServer {
    */
   async scratchBuildCost(request: ScratchBuildRequest): Promise<ScratchBuildCost | null> {
     const file = normalizePath(request.file).replace('virtual:live-render:', '');
-    if (detectKind(file) === null) {
-      throw new ScratchBuildRefusal(422, `${file} is not a model: a scratch build takes a .fluid.js, .part.js or .assembly.js file.`);
-    }
+    FluidCadServer.scratchKindOf(file);
     if (!this.sceneManager) {
       return null;
     }
@@ -3313,6 +3409,22 @@ export class FluidCadServer {
   }
 
   /**
+   * The scene a scratch build of `file` builds in. A file that is no model
+   * is refused, and so is a drawing: a candidate is a part or an assembly
+   * to measure and compare, and a drawing is rendered by opening it.
+   */
+  private static scratchKindOf(file: string): 'part' | 'assembly' {
+    const sceneKind = detectKind(file);
+    if (sceneKind === null) {
+      throw new ScratchBuildRefusal(422, `${file} is not a model: a scratch build takes a .fluid.js, .part.js or .assembly.js file.`);
+    }
+    if (sceneKind === 'drawing') {
+      throw new ScratchBuildRefusal(422, `${file} is a drawing: a scratch build takes a part or an assembly (.fluid.js, .part.js or .assembly.js). Write the drawing file to render it.`);
+    }
+    return sceneKind;
+  }
+
+  /**
    * Evaluate `file` into `scene` as a render does — its exports resolved
    * and every exported definition built, then, in a part scene, the
    * definitions it declares that nothing built (`materializeLeftoverDefinitions`)
@@ -3321,7 +3433,7 @@ export class FluidCadServer {
    * render loads it again whichever text this left.
    */
   private async scratchEvaluateFile(scene: any, file: string, sceneKind: FluidScriptKind, evaluated: ScratchEvaluation): Promise<void> {
-    const entry = FluidCadServer.entryExports(scene, file);
+    const entry = FluidCadServer.entryExports(scene, file, sceneKind);
     await this.host.loadModule(`virtual:live-render:${file}`, {
       onExports: (exports) => {
         evaluated.exports = exports;
@@ -4037,6 +4149,7 @@ export class FluidCadServer {
       visible: r.visible !== false,
     }));
     const assembly = this.sceneManager?.getAssemblyData(scene) ?? null;
+    const drawing = this.drawingOf(scene);
     return {
       schemaVersion: 1,
       file: this.currentFileName,
@@ -4053,6 +4166,7 @@ export class FluidCadServer {
           this.sceneManager?.getAssemblySolution?.(scene) ?? null,
         )
         : {}),
+      ...(drawing ? { drawing: DrawingSummary.of(drawing) } : {}),
     };
   }
 

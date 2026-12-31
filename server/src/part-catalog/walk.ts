@@ -3,6 +3,7 @@ import { platform } from '../../../lib/dist/platform/index.js';
 import { normalizePath } from '../normalize-path.ts';
 import { ProjectFiles } from '../files/project-files.ts';
 import { isScriptPath, readDeclaredUnit } from '../file-unit.ts';
+import { detectKind } from '../file-kind.ts';
 import type { LengthUnit } from '../project-config.ts';
 import { PackageOffers, type PackageRef } from '../packages/package-offers.ts';
 
@@ -57,7 +58,8 @@ export async function listCandidateFiles(
   const relFiles = await ProjectFiles.collect(projectPath);
   const out: CatalogFileEntry[] = [];
   for (const rel of relFiles) {
-    if (!isScriptPath(rel)) {
+    // A drawing is a script that holds nothing to insert, whatever it mentions.
+    if (!isScriptPath(rel) || detectKind(rel) === 'drawing') {
       continue;
     }
     const absPath = normalizePath(join(projectPath, rel));

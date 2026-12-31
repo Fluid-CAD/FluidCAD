@@ -474,6 +474,9 @@ export class BrowserEngineHost {
     const { stop, scopePartId } = this.manager.renderStop(scene);
     this.lastRollbackStop = stop;
     const assembly = this.manager.getAssemblyData(scene);
+    // A title block states its part's material and mass from the project's
+    // materials, as the desktop's does.
+    this.manager.setProviderMaterials(this.getMaterials());
     const drawing = this.manager.getDrawingData(scene);
 
     return {

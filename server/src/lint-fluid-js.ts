@@ -32,7 +32,7 @@ type TSNode = {
 
 // Authoritative FluidCAD symbol→module map. Mirrors the exports in
 // `lib/core/index.ts`, `lib/core/2d/index.ts`, `lib/filters/index.ts`,
-// `lib/core/sheet-metal/index.ts`, and
+// `lib/core/sheet-metal/index.ts`, `lib/core/drawing/index.ts`, and
 // `lib/features/2d/constraints/geometry-qualifier.ts`. If a new public symbol
 // is added there, add it here too — the import lint is the wall the LLM
 // hits, so keep it accurate. A test compares the core list with the exports
@@ -95,6 +95,14 @@ const SHEET_METAL_SYMBOLS = new Set<string>(['sheetMetal', 'tab', 'flange', 'con
  */
 const SDK_SYMBOLS = new Set<string>(['definePart', 'defineAssembly', 'Generator']);
 
+/**
+ * The drawing statements (fluidcad/drawing), which a `*.drawing.js` file
+ * imports. A test compares the list with the exports of
+ * `lib/core/drawing/index.ts`. They start no geometry: `unit()` has its own
+ * rule in a drawing file (it is refused there).
+ */
+const DRAWING_SYMBOLS = new Set<string>(['drawing', 'sheet', 'view', 'projectedView']);
+
 const MODULE_FOR_SYMBOL = new Map<string, string>();
 for (const s of CORE_SYMBOLS) {
   MODULE_FOR_SYMBOL.set(s, 'fluidcad/core');
@@ -116,6 +124,9 @@ for (const s of UNIT_HELPER_SYMBOLS) {
 }
 for (const s of SDK_SYMBOLS) {
   MODULE_FOR_SYMBOL.set(s, 'fluidcad/sdk');
+}
+for (const s of DRAWING_SYMBOLS) {
+  MODULE_FOR_SYMBOL.set(s, 'fluidcad/drawing');
 }
 
 /**
@@ -645,7 +656,7 @@ export async function lintFluidJs(code: string, options: LintFluidJsOptions = {}
     if (!isReferenceUse(n)) {
       return;
     }
-    if (UNIT_HELPER_SYMBOLS.has(n.text) && !isCalleeUse(n)) {
+    if ((UNIT_HELPER_SYMBOLS.has(n.text) || DRAWING_SYMBOLS.has(n.text)) && !isCalleeUse(n)) {
       return;
     }
     if (missingByName.has(n.text)) {

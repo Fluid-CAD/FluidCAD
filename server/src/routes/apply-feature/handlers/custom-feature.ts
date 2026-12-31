@@ -327,7 +327,8 @@ class CustomFeatureRoute {
 
   /** Why the statement can't go in `filePath`, or null. */
   static fileRefusal(filePath: string): string | null {
-    if (detectKind(filePath) === 'assembly') {
+    const kind = detectKind(filePath);
+    if (kind === 'assembly' || kind === 'drawing') {
       return 'custom features are written in part files — open the part\'s own file to add one';
     }
     return null;

@@ -18,8 +18,12 @@ export type SheetFurnitureContext = {
   orientation: SheetOrientation;
   standard: SheetStandard;
   projection: SheetProjection;
-  /** The parts the sheet's views draw, each once, in the order the views are written; `material` as a title block states it, or null. */
-  parts: { name: string; material: string | null }[];
+  /**
+   * The parts the sheet's views draw, each once, in the order the views are
+   * written; `material` as a title block states it, or null; `mass` with
+   * its unit ("412 g"), when its material's density is known (`TitleBlockMass`).
+   */
+  parts: { name: string; material: string | null; mass?: string }[];
 };
 
 /**
@@ -49,16 +53,17 @@ export class SheetFurniture {
   /**
    * Gives `sheet` the style of its standard, its border and the built-in
    * title block: the drawing's name, the scale of the sheet's first view,
-   * "n / N", today's date, the material of the first part its views draw,
-   * and the symbol of the projection its projected views are laid out by.
-   * The mass stays empty: it takes a density from the materials table,
-   * which a host holds, not the engine.
+   * "n / N", today's date, the material and the mass of the first part its
+   * views draw, and the symbol of the projection its projected views are
+   * laid out by. The mass cell stays empty for a part with no material, or
+   * one whose density no table knows.
    */
   static attach(sheet: Sheet, context: SheetFurnitureContext): void {
     const { standard } = context;
     const style = { ...SheetStyles.preset(standard, sheet.size), projection: context.projection };
     const first = sheet.views[0];
     const material = context.parts[0]?.material ?? null;
+    const mass = context.parts[0]?.mass;
     sheet.style = style;
     sheet.entities = [
       ...SheetFrames.border(sheet.size, standard),
@@ -68,6 +73,7 @@ export class SheetFurniture {
         sheet: { number: context.index + 1, of: context.count },
         date: SheetFurniture.today(),
         ...(material !== null ? { material } : {}),
+        ...(mass !== undefined ? { mass } : {}),
         projection: context.projection,
       }, style),
     ];

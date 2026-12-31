@@ -1833,6 +1833,42 @@ export class FluidCadServer {
   }
 
   /**
+   * The exact bounds of the solids the file on screen renders, in its unit
+   * ({@link getSceneUnit}) — a part file's parts together; null when it
+   * renders no solid, nothing is on screen, or the engine cannot say.
+   */
+  getRenderedBounds(): { min: [number, number, number]; max: [number, number, number] } | null {
+    const scene = this.previousScenes.get(this.currentFileName);
+    const manager = this.sceneManager;
+    if (!scene || !manager || typeof manager.getRenderedBounds !== 'function') {
+      return null;
+    }
+    try {
+      return manager.getRenderedBounds(scene);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The drawing on screen as its last render left it — its sheets and its
+   * rows, each view's row with its values (`DrawingRow.properties`); null
+   * when the file on screen is no drawing. What an edit of a view reads
+   * where the view is now.
+   */
+  getCurrentDrawing(): DrawingRender | null {
+    const scene = this.previousScenes.get(this.currentFileName);
+    if (!scene) {
+      return null;
+    }
+    try {
+      return this.drawingOf(scene);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Whether the host holds a live editor buffer overlaying this file — such
    * files must never be served from a disk-mtime-keyed scan cache, and their
    * candidate prefilter should read the buffer, not the disk.

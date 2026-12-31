@@ -998,6 +998,18 @@ The row of the part's [\`configurations()\`](/docs/part/configurations) table th
 |-----------|------|-------------|
 | \`name\` | \`string\` | The name of a row of the part's configurations |
 
+### aligned()
+
+\`\`\`ts
+aligned(on: boolean = true): this
+\`\`\`
+
+Whether a projected view stays lined up with its parent. Lined up — the default, and \`.aligned(true)\` — \`.at(x, y)\` moves it along the line between the two only. \`.aligned(false)\` frees it: \`.at(x, y)\` then places it anywhere on the sheet, both numbers counting, while it still shows the same face and still takes its parent's scale, hidden lines and tangent edges. Freed and never placed, it sits where a lined up one would. Not for a \`view()\`, which is lined up with nothing.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`on\` | \`boolean\` | \`false\` frees the view from its parent's line; \`true\` lines it up again |
+
 ### name()
 
 \`\`\`ts

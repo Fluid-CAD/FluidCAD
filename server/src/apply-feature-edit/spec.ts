@@ -18,6 +18,7 @@ import type { InsertPartEditSpec } from '../part-catalog/insert-edit.ts';
 import type { InstancePoseEditSpec, InstanceTransparencySpec } from '../insert-chain-edit.ts';
 import type { InstanceRenameSpec } from '../instance-rename.ts';
 import type { PartRenameSpec } from '../part-rename.ts';
+import type { DrawingEditSpec } from '../drawing-edit/index.ts';
 import type { AssemblyConnectorEditSpec } from '../assembly-connector-edit.ts';
 import type { AssemblyConnectorCopyEditSpec } from '../assembly-connector-copy-edit.ts';
 import type { InsertParamsEditSpec } from '../insert-params-edit.ts';
@@ -434,6 +435,13 @@ export type ApplyFeatureEditSpec = {
    * round trip as `instanceRename`; every other spec field is ignored.
    */
   partRename?: PartRenameSpec;
+  /**
+   * An edit of a `*.drawing.js` file — a view moved, freed or changed, a
+   * view or a sheet inserted or deleted (`DrawingEdit`). Like `paramEdit`,
+   * the side-channel supersedes every other field; it is the only
+   * statement edit a drawing file takes.
+   */
+  drawingEdit?: DrawingEditSpec;
   /**
    * The section arrow's commit: rewrite the `offset` (and `flip`) of the
    * `section()` statement at `sourceLine` in place, adding or dropping its

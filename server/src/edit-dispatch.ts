@@ -3,6 +3,7 @@ import type { FluidCadServer } from './fluidcad-server/index.ts';
 import { EditAckRegistry } from './edit-acks.ts';
 import { applyFeatureEdit, type ApplyFeatureEditSpec, type FeatureCalleeSource } from './apply-feature-edit/index.ts';
 import { PackageEditGuard } from './packages/package-edit-guard.ts';
+import { detectKind } from './file-kind.ts';
 import type { RowTarget } from './generated-rows.ts';
 import type { GlobalParamCatalog } from './global-params/catalog.ts';
 
@@ -92,6 +93,10 @@ export class FeatureEditDispatcher {
     if (readOnly) {
       return PackageEditGuard.answerOf(readOnly);
     }
+    const wrongKind = FeatureEditDispatcher.kindRefusal(spec);
+    if (wrongKind) {
+      return wrongKind;
+    }
     if (spec.filePath !== this.fluidCadServer.getCurrentFileName()) {
       return { status: 422, reason: `${spec.filePath} is not the file on screen — open it to preview an edit of it.` };
     }
@@ -108,6 +113,38 @@ export class FeatureEditDispatcher {
     }
     return { code: edited.newCode, base };
   }
+
+  /**
+   * Why `spec` may not be applied to the file it names, by the file's
+   * kind: a drawing file (`*.drawing.js`) holds sheets and views, so it
+   * takes the drawing edits (`drawingEdit`) and a breakpoint and no
+   * statement of a part or an assembly; and a drawing edit goes to a
+   * drawing file only. Null when it may.
+   */
+  static kindRefusal(spec: ApplyFeatureEditSpec): DispatchRefusal | null {
+    const drawing = typeof spec.filePath === 'string' && detectKind(spec.filePath.replace(/^virtual:live-render:/, '')) === 'drawing';
+    const name = String(spec.filePath ?? '').split(/[\\/]/).pop() ?? '';
+    if (drawing && !spec.drawingEdit && !spec.timelineBreakpoint && !spec.pauseAfter) {
+      return {
+        status: 422,
+        code: FeatureEditDispatcher.DRAWING_FILE,
+        reason: `${name} is a drawing: it holds sheets and views, and takes no part or assembly feature — edit its views on the sheet, or in its code.`,
+      };
+    }
+    if (!drawing && spec.drawingEdit) {
+      return {
+        status: 422,
+        code: FeatureEditDispatcher.NOT_A_DRAWING,
+        reason: `${name || 'The file'} is not a drawing — sheets and views are edited in a *.drawing.js file.`,
+      };
+    }
+    return null;
+  }
+
+  /** The `code` of a refusal of a part or assembly edit aimed at a drawing file. */
+  static readonly DRAWING_FILE = 'drawing-file';
+  /** The `code` of a refusal of a drawing edit aimed at a file that is no drawing. */
+  static readonly NOT_A_DRAWING = 'not-a-drawing';
 
   /**
    * Whether `file` belongs to an installed package (K8) — a file no edit
@@ -159,6 +196,11 @@ export class FeatureEditDispatcher {
     options: { beforeSend?: () => Promise<DispatchRefusal | null> } = {},
   ): Promise<void> {
     if (this.packages?.refuseSpec(res, spec)) {
+      return;
+    }
+    const wrongKind = FeatureEditDispatcher.kindRefusal(spec);
+    if (wrongKind) {
+      res.status(wrongKind.status).json({ success: false, reason: wrongKind.reason, code: wrongKind.code });
       return;
     }
     if (this.preflightEnabled && spec.filePath === this.fluidCadServer.getCurrentFileName()) {
@@ -215,6 +257,10 @@ export class FeatureEditDispatcher {
     const readOnly = this.packages?.specRefusal(spec);
     if (readOnly) {
       return { error: readOnly.message };
+    }
+    const wrongKind = FeatureEditDispatcher.kindRefusal(spec);
+    if (wrongKind) {
+      return { error: wrongKind.reason };
     }
     if (this.preflightEnabled && spec.filePath === this.fluidCadServer.getCurrentFileName()) {
       const code = this.fluidCadServer.getCurrentCode();

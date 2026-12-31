@@ -1,0 +1,1031 @@
+// What the mouse writes into a `*.drawing.js` file: a view moved, freed
+// from its parent or lined up again, its properties, a view or a projected
+// view inserted, a view or a sheet deleted with what hangs off it, a sheet
+// added or changed. Each is a pure transform of the file's text, addressed
+// by the 1-based source line a row of the render names, and rides the
+// shared edit dispatcher as `ApplyFeatureEditSpec.drawingEdit` — one edit
+// of the buffer, one undo step.
+
+import {
+  applySpliceEdits,
+  enclosingStatementOf,
+  ensureSymbolImport,
+  findEditableCallAt,
+  getArgumentsNode,
+  getJavaScriptParser,
+  importLocalName,
+  indentOf,
+  splitLines,
+  stringLiteralValue,
+  walkTree,
+  type SpliceEdit,
+  type TSNode,
+  type TSTree,
+} from '../code-editor/index.ts';
+import { chainBaseCall, chainRootCallee } from '../code-editor/index.ts';
+import { isReferenceUse } from '../lint-fluid-js.ts';
+import { StatementAnalysis } from '../statement-analysis.ts';
+import { FeatureNames } from '../feature-names.ts';
+import { collectIdentifiers } from '../sketch-names.ts';
+import { resolveStatement } from '../apply-feature-edit/producers/bindings.ts';
+import { literalValueOf, renderString } from '../part-catalog/insert-edit.ts';
+import { ChainEdits } from './chain.ts';
+
+/** The module a drawing file's statements are imported from. */
+export const DRAWING_MODULE = 'fluidcad/drawing';
+
+export type ViewSideValue = 'above' | 'below' | 'left' | 'right';
+export type ViewTangentEdgesValue = 'solid' | 'phantom' | 'hidden';
+/** A view's orientation as `view()` takes it: a name (`'front'`, `'iso'`, `'xz'`) or a line of sight with its upright. */
+export type ViewOrientationValue = string | { direction: [number, number, number]; up?: [number, number, number] };
+/** A sheet's paper as `sheet()` takes it: a named format, or its width and height in millimetres. */
+export type SheetSizeValue = string | { width: number; height: number };
+export type SheetStandardValue = 'iso' | 'asme';
+export type SheetOrientationValue = 'landscape' | 'portrait';
+
+/**
+ * A properties panel's changes of one view. A key left out is left as
+ * written; `null` takes the call off the chain; a value is written — unless
+ * it is what the view has without the call (the default of a `view()`, what
+ * a `projectedView()` takes from its parent), when the call goes instead.
+ */
+export type ViewPropertyChanges = {
+  /** `[paper, model]`. */
+  scale?: [number, number] | null;
+  hiddenLines?: boolean | null;
+  tangentEdges?: ViewTangentEdgesValue | null;
+  /** Degrees counter-clockwise; a `view()` only. */
+  rotate?: number | null;
+  /** A row of the part's `configurations()`; `'Default'` is none. A `view()` only. */
+  configuration?: string | null;
+  /** The second argument of `view()`. */
+  orientation?: ViewOrientationValue;
+  /** The second argument of `projectedView()`. */
+  side?: ViewSideValue;
+};
+
+/** The part a new view draws, as the file imports it. */
+export type DrawingModelRef = {
+  /** The specifier that reaches the part's module from the drawing file; null when the file binds `exportName` itself. */
+  importFrom: string | null;
+  exportName: string;
+  /** `'factory'` writes `view(name(), …)` for an exported function that returns a part. */
+  kind?: 'value' | 'factory';
+};
+
+export type DrawingEditSpec =
+  /** `.at(x, y)` on a `view()` or a `projectedView()`. */
+  | { op: 'move-view'; line: number; at: [number, number] }
+  /**
+   * `.aligned(false)` on a projected view, with the `.at()` that keeps it
+   * where it is; or the alignment restored (`aligned: true`: the call goes),
+   * the view's `.at()` rewritten when it has one and `at` is given.
+   */
+  | { op: 'align-view'; line: number; aligned: boolean; at?: [number, number] }
+  | { op: 'view-properties'; line: number; set: ViewPropertyChanges }
+  /** A `view()` statement under the sheet at `sheetLine`: after the statement at `afterLine`, else at the sheet's end. */
+  | {
+    op: 'insert-view';
+    sheetLine: number;
+    afterLine?: number;
+    model: DrawingModelRef;
+    orientation?: ViewOrientationValue;
+    at?: [number, number];
+    scale?: [number, number];
+    configuration?: string;
+    name?: string;
+  }
+  /** A `projectedView()` statement after its parent's, the parent bound to a variable when it was not. */
+  | { op: 'insert-projected-view'; parentLine: number; side: ViewSideValue; at?: [number, number]; aligned?: boolean; name?: string }
+  /** A view with the views projected from it, or a sheet with its views; `expectedText` is the statement as the caller saw it. */
+  | { op: 'delete'; line: number; expectedText?: string }
+  | { op: 'add-sheet'; size: SheetSizeValue; standard?: SheetStandardValue; orientation?: SheetOrientationValue; name?: string }
+  | { op: 'set-sheet'; line: number; size?: SheetSizeValue; standard?: SheetStandardValue; orientation?: SheetOrientationValue };
+
+export type DrawingEditResult = {
+  newCode: string;
+  error?: string;
+  /**
+   * The 1-based line, in `newCode`, of the statement the edit wrote or
+   * changed — the `sourceLocation.line` its row has in the render that
+   * follows. Absent for a delete.
+   */
+  line?: number;
+};
+
+/** One statement a delete takes along, for the confirm list. */
+export type DrawingDeleteDependent = { name: string; line: number; kind: 'view' | 'projected-view' | 'sheet' | 'statement' };
+
+export type DrawingDeleteAnalysis =
+  | { ok: true; kind: 'view' | 'projected-view' | 'sheet'; expectedText: string; dependents: DrawingDeleteDependent[] }
+  | { ok: false; reason: string };
+
+/** A statement of a drawing file found by its line. */
+type Located = {
+  /** The statement's outermost call: its whole chain. */
+  call: TSNode;
+  /** The call at the root of the chain: `view(…)`, `projectedView(…)`, `sheet(…)`. */
+  root: TSNode;
+  callee: string;
+  /** The statement as a child of its block. */
+  statement: TSNode;
+};
+
+/** A value a chain's own text does not settle: an argument that is no literal, a parent that is no variable of the file. */
+const UNKNOWN = Symbol('unknown');
+
+const SIDES: readonly string[] = ['above', 'below', 'left', 'right'];
+const TANGENT_EDGES: readonly string[] = ['solid', 'phantom', 'hidden'];
+const ISO_FORMATS: readonly string[] = ['A0', 'A1', 'A2', 'A3', 'A4'];
+const AMERICAN_FORMATS: readonly string[] = ['A', 'B', 'C', 'D', 'E'];
+
+/** What a `view()` has for each chained option it does not set. */
+const VIEW_DEFAULTS = { scale: [1, 1], hiddenLines: true, tangentEdges: 'solid' } as const;
+
+type Inherited = keyof typeof VIEW_DEFAULTS;
+
+export class DrawingEdit extends StatementAnalysis {
+  /** Whether `value` is two finite numbers: a place on the paper. */
+  static isPoint(value: unknown): value is [number, number] {
+    return Array.isArray(value) && value.length === 2 && value.every((n) => typeof n === 'number' && Number.isFinite(n));
+  }
+
+  /** Whether `value` is a scale: two positive finite numbers. */
+  static isScale(value: unknown): value is [number, number] {
+    return DrawingEdit.isPoint(value) && value[0] > 0 && value[1] > 0;
+  }
+
+  static isSide(value: unknown): value is ViewSideValue {
+    return typeof value === 'string' && SIDES.includes(value);
+  }
+
+  static isOrientation(value: unknown): value is ViewOrientationValue {
+    if (typeof value === 'string') {
+      return value.trim() !== '';
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return false;
+    }
+    const { direction, up } = value as { direction?: unknown; up?: unknown };
+    const vector = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+    return vector(direction) && (up === undefined || vector(up));
+  }
+
+  static isSheetSize(value: unknown): value is SheetSizeValue {
+    if (typeof value === 'string') {
+      return ISO_FORMATS.includes(value) || AMERICAN_FORMATS.includes(value);
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return false;
+    }
+    const { width, height } = value as { width?: unknown; height?: unknown };
+    return typeof width === 'number' && typeof height === 'number' && Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0;
+  }
+
+  /** A paper coordinate as a source literal: tenths of a millimetre, no trailing zeros, no `-0`. */
+  static coordinate(value: number): string {
+    return DrawingEdit.number(value, 1);
+  }
+
+  private static number(value: number, decimals: number): string {
+    const scale = 10 ** decimals;
+    const rounded = Math.round(value * scale) / scale;
+    return String(Object.is(rounded, -0) ? 0 : rounded);
+  }
+
+  private static point(at: [number, number]): string {
+    return `${DrawingEdit.coordinate(at[0])}, ${DrawingEdit.coordinate(at[1])}`;
+  }
+
+  private static scaleArgs(scale: [number, number]): string {
+    return `${DrawingEdit.number(scale[0], 4)}, ${DrawingEdit.number(scale[1], 4)}`;
+  }
+
+  private static orientationText(orientation: ViewOrientationValue): string {
+    if (typeof orientation === 'string') {
+      return renderString(orientation);
+    }
+    const vector = (v: number[]) => `[${v.map((n) => DrawingEdit.number(n, 6)).join(', ')}]`;
+    return orientation.up
+      ? `{ direction: ${vector(orientation.direction)}, up: ${vector(orientation.up)} }`
+      : `{ direction: ${vector(orientation.direction)} }`;
+  }
+
+  private static sizeText(size: SheetSizeValue): string {
+    return typeof size === 'string'
+      ? renderString(size)
+      : `{ width: ${DrawingEdit.number(size.width, 2)}, height: ${DrawingEdit.number(size.height, 2)} }`;
+  }
+
+  /** The standard a sheet of `size` has when its statement names none: the American one for `'A'` to `'E'`. */
+  static defaultStandard(size: SheetSizeValue): SheetStandardValue {
+    return typeof size === 'string' && AMERICAN_FORMATS.includes(size) ? 'asme' : 'iso';
+  }
+
+  static async apply(code: string, spec: DrawingEditSpec): Promise<DrawingEditResult> {
+    const parser = await getJavaScriptParser();
+    const tree = parser.parse(code);
+    const lines = splitLines(code);
+    switch (spec.op) {
+      case 'move-view':
+        return DrawingEdit.moveView(code, tree, lines, spec);
+      case 'align-view':
+        return DrawingEdit.alignView(code, tree, lines, spec);
+      case 'view-properties':
+        return DrawingEdit.viewProperties(code, tree, lines, spec);
+      case 'insert-view':
+        return DrawingEdit.insertView(code, tree, lines, spec);
+      case 'insert-projected-view':
+        return DrawingEdit.insertProjectedView(code, tree, lines, spec);
+      case 'delete':
+        return DrawingEdit.remove(code, tree, lines, spec);
+      case 'add-sheet':
+        return DrawingEdit.addSheet(code, tree, lines, spec);
+      case 'set-sheet':
+        return DrawingEdit.setSheet(code, tree, lines, spec);
+      default:
+        return { newCode: code, error: `unknown drawing edit ${JSON.stringify((spec as { op?: unknown }).op)}` };
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Finding statements
+  // ---------------------------------------------------------------------------
+
+  private static locate(tree: TSTree, lines: string[], line: number): Located | null {
+    if (!Number.isInteger(line) || line < 1) {
+      return null;
+    }
+    const call = findEditableCallAt(tree, lines, line);
+    const callee = call ? chainRootCallee(call) : null;
+    const statement = call ? enclosingStatementOf(call) : null;
+    if (!call || !callee || !statement) {
+      return null;
+    }
+    return { call, root: chainBaseCall(call), callee, statement };
+  }
+
+  /** The view statement at `line`, or the reason there is none. */
+  private static locateView(tree: TSTree, lines: string[], line: number): Located | { error: string } {
+    const located = DrawingEdit.locate(tree, lines, line);
+    if (!located || (located.callee !== 'view' && located.callee !== 'projectedView')) {
+      return { error: `line ${line} is not a view() or projectedView() statement — the code changed since the drawing was rendered` };
+    }
+    return located;
+  }
+
+  private static locateSheet(tree: TSTree, lines: string[], line: number): Located | { error: string } {
+    const located = DrawingEdit.locate(tree, lines, line);
+    if (!located || located.callee !== 'sheet') {
+      return { error: `line ${line} is not a sheet() statement — the code changed since the drawing was rendered` };
+    }
+    return located;
+  }
+
+  private static argsOf(call: TSNode): TSNode[] {
+    return (getArgumentsNode(call)?.namedChildren ?? []).filter((arg) => arg.type !== 'comment');
+  }
+
+  /** The statements of `sheet`'s block that belong to it: those after it, up to the next `sheet()`. */
+  private static sheetStatements(sheet: Located): TSNode[] {
+    const siblings = (sheet.statement.parent?.namedChildren ?? []).filter((node) => node.type !== 'comment');
+    const from = siblings.findIndex((node) => node.startIndex === sheet.statement.startIndex);
+    const own: TSNode[] = [];
+    for (const sibling of siblings.slice(from + 1)) {
+      if (DrawingEdit.statementCallee(sibling) === 'sheet') {
+        break;
+      }
+      own.push(sibling);
+    }
+    return own;
+  }
+
+  /** The root callee of the first call a statement evaluates: `view`, `projectedView`, `sheet`, or anything else. */
+  private static statementCallee(statement: TSNode): string | null {
+    for (const call of DrawingEdit.evaluatedCalls(statement)) {
+      const callee = chainRootCallee(call);
+      if (callee !== null) {
+        return callee;
+      }
+    }
+    return null;
+  }
+
+  /** The block of the file's `drawing('Name', () => { … })`, or null. */
+  private static drawingBody(tree: TSTree): TSNode | null {
+    for (const node of walkTree(tree.rootNode)) {
+      if (node.type !== 'call_expression') {
+        continue;
+      }
+      const fn = node.childForFieldName('function');
+      if (fn?.type !== 'identifier' || fn.text !== 'drawing') {
+        continue;
+      }
+      const callback = DrawingEdit.argsOf(node).find((arg) => arg.type === 'arrow_function' || arg.type === 'function_expression' || arg.type === 'function');
+      const body = callback?.childForFieldName('body');
+      if (body?.type === 'statement_block') {
+        return body;
+      }
+    }
+    return null;
+  }
+
+  /** The offset of the end of the line `node` ends on: past a comment that follows it there. */
+  private static lineEnd(code: string, node: TSNode): number {
+    const lineBreak = code.indexOf('\n', node.endIndex);
+    const end = lineBreak < 0 ? code.length : lineBreak;
+    return end > 0 && code[end - 1] === '\r' ? end - 1 : end;
+  }
+
+  private static lineBreakOf(code: string): string {
+    return code.includes('\r\n') ? '\r\n' : '\n';
+  }
+
+  /** `<displayType> <n>`: one past the highest the file names, and past how many such statements it has (an unnamed one is listed by its number). */
+  private static nameFor(tree: TSTree, displayType: string, callee: string): string {
+    const allocated = FeatureNames.allocate(tree, displayType);
+    let count = 0;
+    for (const node of walkTree(tree.rootNode)) {
+      if (node.type === 'call_expression') {
+        const fn = node.childForFieldName('function');
+        if (fn?.type === 'identifier' && fn.text === callee) {
+          count++;
+        }
+      }
+    }
+    const highest = Number(allocated.slice(displayType.length + 1)) - 1;
+    return `${displayType} ${Math.max(highest, count) + 1}`;
+  }
+
+  private static nameChain(name: string): string {
+    return `.name(${renderString(name.replace(/\s+/g, ' ').trim())})`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Move, alignment, properties
+  // ---------------------------------------------------------------------------
+
+  private static moveView(code: string, tree: TSTree, lines: string[], spec: Extract<DrawingEditSpec, { op: 'move-view' }>): DrawingEditResult {
+    if (!DrawingEdit.isPoint(spec.at)) {
+      return { newCode: code, error: 'a view is placed by two finite numbers of millimetres' };
+    }
+    const view = DrawingEdit.locateView(tree, lines, spec.line);
+    if ('error' in view) {
+      return { newCode: code, error: view.error };
+    }
+    const chain = new ChainEdits(code, view.call).set('at', DrawingEdit.point(spec.at));
+    return { newCode: applySpliceEdits(code, chain.collected()), line: view.call.startPosition.row + 1 };
+  }
+
+  private static alignView(code: string, tree: TSTree, lines: string[], spec: Extract<DrawingEditSpec, { op: 'align-view' }>): DrawingEditResult {
+    if (typeof spec.aligned !== 'boolean' || (spec.at !== undefined && !DrawingEdit.isPoint(spec.at))) {
+      return { newCode: code, error: 'aligned is true or false, and a position two finite numbers' };
+    }
+    const view = DrawingEdit.locateView(tree, lines, spec.line);
+    if ('error' in view) {
+      return { newCode: code, error: view.error };
+    }
+    if (view.callee !== 'projectedView') {
+      return { newCode: code, error: 'only a projected view is lined up with a parent — a view() is placed freely already' };
+    }
+    const chain = new ChainEdits(code, view.call);
+    if (spec.aligned) {
+      chain.remove('aligned');
+      if (spec.at && chain.has('at')) {
+        chain.set('at', DrawingEdit.point(spec.at));
+      }
+    } else {
+      if (!spec.at && !chain.has('at')) {
+        return { newCode: code, error: 'freeing a projected view needs where it is now, so that it stays there' };
+      }
+      chain.set('aligned', 'false');
+      if (spec.at) {
+        chain.set('at', DrawingEdit.point(spec.at));
+      }
+    }
+    return { newCode: applySpliceEdits(code, chain.collected()), line: view.call.startPosition.row + 1 };
+  }
+
+  private static viewProperties(code: string, tree: TSTree, lines: string[], spec: Extract<DrawingEditSpec, { op: 'view-properties' }>): DrawingEditResult {
+    const view = DrawingEdit.locateView(tree, lines, spec.line);
+    if ('error' in view) {
+      return { newCode: code, error: view.error };
+    }
+    const set = spec.set;
+    if (!set || typeof set !== 'object' || Array.isArray(set)) {
+      return { newCode: code, error: 'no property to set' };
+    }
+    const projected = view.callee === 'projectedView';
+    const fail = (error: string): DrawingEditResult => ({ newCode: code, error });
+    const chain = new ChainEdits(code, view.call);
+
+    /** Write `method` with `value`, or take it off when the view has that value without it. */
+    const inherit = (method: Inherited, value: unknown, text: string) => {
+      const without = projected ? DrawingEdit.parentValue(code, tree, view.root, method) : VIEW_DEFAULTS[method];
+      if (without !== UNKNOWN && JSON.stringify(without) === JSON.stringify(value)) {
+        chain.remove(method);
+      } else {
+        chain.set(method, text);
+      }
+    };
+
+    if (set.scale !== undefined) {
+      if (set.scale === null) {
+        chain.remove('scale');
+      } else if (!DrawingEdit.isScale(set.scale)) {
+        return fail('a scale is two positive numbers — [1, 2] is 1:2');
+      } else {
+        inherit('scale', [...set.scale], DrawingEdit.scaleArgs(set.scale));
+      }
+    }
+    if (set.hiddenLines !== undefined) {
+      if (set.hiddenLines === null) {
+        chain.remove('hiddenLines');
+      } else if (typeof set.hiddenLines !== 'boolean') {
+        return fail('hiddenLines is true or false');
+      } else {
+        inherit('hiddenLines', set.hiddenLines, String(set.hiddenLines));
+      }
+    }
+    if (set.tangentEdges !== undefined) {
+      if (set.tangentEdges === null) {
+        chain.remove('tangentEdges');
+      } else if (typeof set.tangentEdges !== 'string' || !TANGENT_EDGES.includes(set.tangentEdges)) {
+        return fail("tangentEdges is 'solid', 'phantom' or 'hidden'");
+      } else {
+        inherit('tangentEdges', set.tangentEdges, renderString(set.tangentEdges));
+      }
+    }
+    if (set.rotate !== undefined) {
+      if (set.rotate !== null && (typeof set.rotate !== 'number' || !Number.isFinite(set.rotate))) {
+        return fail('rotate is a number of degrees');
+      }
+      if (projected && set.rotate !== null) {
+        return fail('a projected view cannot be turned — turn its parent');
+      }
+      if (set.rotate === null || set.rotate % 360 === 0) {
+        chain.remove('rotate');
+      } else {
+        chain.set('rotate', DrawingEdit.number(set.rotate, 3));
+      }
+    }
+    if (set.configuration !== undefined) {
+      if (set.configuration !== null && (typeof set.configuration !== 'string' || set.configuration.trim() === '')) {
+        return fail('configuration is the name of a row of the part\'s configurations()');
+      }
+      if (projected && set.configuration !== null) {
+        return fail('a projected view draws what its parent draws — set the configuration on the parent');
+      }
+      if (set.configuration === null || set.configuration === 'Default') {
+        chain.remove('configuration');
+      } else {
+        chain.set('configuration', renderString(set.configuration));
+      }
+    }
+    if (set.orientation !== undefined) {
+      if (projected) {
+        return fail('a projected view shows the side its place names — set its side, or the orientation of its parent');
+      }
+      if (!DrawingEdit.isOrientation(set.orientation)) {
+        return fail("orientation is a view's name ('front', 'iso', 'xz') or { direction, up }");
+      }
+      const edit = DrawingEdit.secondArgument(view.root, DrawingEdit.orientationText(set.orientation));
+      if (!edit) {
+        return fail('the view() statement names no model');
+      }
+      chain.add(edit);
+    }
+    if (set.side !== undefined) {
+      if (!projected) {
+        return fail('only a projected view has a side — a view() has an orientation');
+      }
+      if (!DrawingEdit.isSide(set.side)) {
+        return fail("side is 'above', 'below', 'left' or 'right'");
+      }
+      const edit = DrawingEdit.secondArgument(view.root, renderString(set.side));
+      if (!edit) {
+        return fail('the projectedView() statement names no parent');
+      }
+      chain.add(edit);
+    }
+    const edits = chain.collected().filter((edit) => code.slice(edit.start, edit.end) !== edit.text);
+    return { newCode: applySpliceEdits(code, edits), line: view.call.startPosition.row + 1 };
+  }
+
+  /** The edit that makes `text` the second argument of `call`; null for a call without a first. */
+  private static secondArgument(call: TSNode, text: string): SpliceEdit | null {
+    const [first, second] = DrawingEdit.argsOf(call);
+    if (!first) {
+      return null;
+    }
+    return second
+      ? { start: second.startIndex, end: second.endIndex, text }
+      : { start: first.endIndex, end: first.endIndex, text: `, ${text}` };
+  }
+
+  /**
+   * What a projected view has for `method` without setting it: its parent's
+   * own value, else the parent's parent's, down to the defaults of the
+   * `view()` at the head. {@link UNKNOWN} when the file's text does not
+   * settle it.
+   */
+  private static parentValue(code: string, tree: TSTree, root: TSNode, method: Inherited): unknown {
+    const parent = DrawingEdit.parentCall(tree, root);
+    return parent ? DrawingEdit.valueOf(code, tree, parent, method, 0) : UNKNOWN;
+  }
+
+  private static valueOf(code: string, tree: TSTree, call: TSNode, method: Inherited, depth: number): unknown {
+    const [own] = ChainEdits.linksOf(code, call).filter((link) => link.method === method);
+    if (own) {
+      return DrawingEdit.literalOf(method, own.args);
+    }
+    const callee = chainRootCallee(call);
+    if (callee === 'view') {
+      return VIEW_DEFAULTS[method];
+    }
+    if (callee !== 'projectedView' || depth > 32) {
+      return UNKNOWN;
+    }
+    const parent = DrawingEdit.parentCall(tree, chainBaseCall(call));
+    return parent ? DrawingEdit.valueOf(code, tree, parent, method, depth + 1) : UNKNOWN;
+  }
+
+  private static literalOf(method: Inherited, args: TSNode[]): unknown {
+    const values = args.map((arg) => literalValueOf(arg));
+    if (method === 'scale') {
+      return values.length === 2 && values.every((value) => typeof value === 'number') ? values : UNKNOWN;
+    }
+    if (method === 'hiddenLines') {
+      return values.length === 0 ? true : typeof values[0] === 'boolean' ? values[0] : UNKNOWN;
+    }
+    return typeof values[0] === 'string' ? values[0] : UNKNOWN;
+  }
+
+  /** The whole chain of the view a `projectedView(parent, …)` call names: the call itself when written in place, else the last declaration of the variable before it. */
+  private static parentCall(tree: TSTree, root: TSNode): TSNode | null {
+    const [parent] = DrawingEdit.argsOf(root);
+    if (!parent) {
+      return null;
+    }
+    if (parent.type === 'call_expression') {
+      return parent;
+    }
+    if (parent.type !== 'identifier') {
+      return null;
+    }
+    let found: TSNode | null = null;
+    for (const node of walkTree(tree.rootNode)) {
+      if (node.type !== 'variable_declarator' || node.startIndex >= root.startIndex) {
+        continue;
+      }
+      const name = node.childForFieldName('name');
+      const value = node.childForFieldName('value');
+      if (name?.type === 'identifier' && name.text === parent.text && value?.type === 'call_expression') {
+        found = value;
+      }
+    }
+    return found;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Insert
+  // ---------------------------------------------------------------------------
+
+  private static async insertView(code: string, tree: TSTree, lines: string[], spec: Extract<DrawingEditSpec, { op: 'insert-view' }>): Promise<DrawingEditResult> {
+    const fail = (error: string): DrawingEditResult => ({ newCode: code, error });
+    const model = spec.model;
+    if (!model || typeof model.exportName !== 'string' || !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(model.exportName)) {
+      return fail(`"${model?.exportName}" is not an importable identifier`);
+    }
+    if (model.importFrom !== null && (typeof model.importFrom !== 'string' || model.importFrom === '')) {
+      return fail(`${model.exportName} needs the module it is imported from`);
+    }
+    const orientation = spec.orientation ?? 'front';
+    if (!DrawingEdit.isOrientation(orientation)) {
+      return fail("orientation is a view's name ('front', 'iso', 'xz') or { direction, up }");
+    }
+    if (spec.at !== undefined && !DrawingEdit.isPoint(spec.at)) {
+      return fail('a view is placed by two finite numbers of millimetres');
+    }
+    if (spec.scale !== undefined && !DrawingEdit.isScale(spec.scale)) {
+      return fail('a scale is two positive numbers — [1, 2] is 1:2');
+    }
+    if (spec.configuration !== undefined && (typeof spec.configuration !== 'string' || spec.configuration.trim() === '')) {
+      return fail("configuration is the name of a row of the part's configurations()");
+    }
+    const sheet = DrawingEdit.locateSheet(tree, lines, spec.sheetLine);
+    if ('error' in sheet) {
+      return fail(sheet.error);
+    }
+    const own = DrawingEdit.sheetStatements(sheet);
+    let anchor = own[own.length - 1] ?? sheet.statement;
+    if (spec.afterLine !== undefined) {
+      const after = DrawingEdit.locate(tree, lines, spec.afterLine);
+      const statement = after ? DrawingEdit.childOf(sheet.statement.parent, after.statement) : null;
+      if (!statement || (statement.startIndex !== sheet.statement.startIndex && !own.some((node) => node.startIndex === statement.startIndex))) {
+        return fail(`line ${spec.afterLine} is no statement of the sheet at line ${spec.sheetLine}`);
+      }
+      anchor = statement;
+    }
+
+    const local = model.importFrom ? await importLocalName(code, model.exportName, model.importFrom) : model.exportName;
+    const name = spec.name?.trim() ? spec.name : DrawingEdit.nameFor(tree, 'View', 'view');
+    const text = `view(${local}${model.kind === 'factory' ? '()' : ''}, ${DrawingEdit.orientationText(orientation)})`
+      + DrawingEdit.nameChain(name)
+      + (spec.at ? `.at(${DrawingEdit.point(spec.at)})` : '')
+      + (spec.scale && !(spec.scale[0] === 1 && spec.scale[1] === 1) ? `.scale(${DrawingEdit.scaleArgs(spec.scale)})` : '')
+      + (spec.configuration !== undefined && spec.configuration !== 'Default' ? `.configuration(${renderString(spec.configuration)})` : '')
+      + ';';
+    const written = DrawingEdit.insertAfter(code, lines, anchor, indentOf(lines, sheet.statement.startPosition.row), text);
+    let out = written.code;
+    if (model.importFrom) {
+      out = await ensureSymbolImport(out, model.exportName, model.importFrom, local);
+    }
+    out = await ensureSymbolImport(out, 'view', DRAWING_MODULE);
+    return { newCode: out, line: written.line + (splitLines(out).length - splitLines(written.code).length) };
+  }
+
+  private static async insertProjectedView(code: string, tree: TSTree, lines: string[], spec: Extract<DrawingEditSpec, { op: 'insert-projected-view' }>): Promise<DrawingEditResult> {
+    const fail = (error: string): DrawingEditResult => ({ newCode: code, error });
+    if (!DrawingEdit.isSide(spec.side)) {
+      return fail("side is 'above', 'below', 'left' or 'right'");
+    }
+    if (spec.at !== undefined && !DrawingEdit.isPoint(spec.at)) {
+      return fail('a view is placed by two finite numbers of millimetres');
+    }
+    const parent = DrawingEdit.locateView(tree, lines, spec.parentLine);
+    if ('error' in parent) {
+      return fail(parent.error);
+    }
+    const bound = resolveStatement(parent.call);
+    if ('error' in bound) {
+      return fail(bound.error.replace('the producing call', 'the parent view'));
+    }
+    const edits: SpliceEdit[] = [];
+    let variable = bound.varName;
+    if (variable === null) {
+      variable = DrawingEdit.variableFor(tree, parent);
+      edits.push({ start: bound.statement.startIndex, end: bound.statement.startIndex, text: `const ${variable} = ` });
+    }
+    const name = spec.name?.trim() ? spec.name : DrawingEdit.nameFor(tree, 'Projected view', 'projectedView');
+    const text = `projectedView(${variable}, ${renderString(spec.side)})`
+      + DrawingEdit.nameChain(name)
+      + (spec.aligned === false ? '.aligned(false)' : '')
+      + (spec.at ? `.at(${DrawingEdit.point(spec.at)})` : '')
+      + ';';
+    const anchor = DrawingEdit.blockStatementOf(parent.statement);
+    const end = DrawingEdit.lineEnd(code, anchor);
+    edits.push({ start: end, end, text: `${DrawingEdit.lineBreakOf(code)}${indentOf(lines, anchor.startPosition.row)}${text}` });
+    let out = applySpliceEdits(code, edits);
+    const line = anchor.endPosition.row + 2;
+    const before = splitLines(out).length;
+    out = await ensureSymbolImport(out, 'projectedView', DRAWING_MODULE);
+    return { newCode: out, line: line + (splitLines(out).length - before) };
+  }
+
+  /** A statement as a child of the block it runs in: an `export` around a declaration counts as the statement. */
+  private static blockStatementOf(statement: TSNode): TSNode {
+    return statement.parent?.type === 'export_statement' ? statement.parent : statement;
+  }
+
+  /** `node`, or the ancestor of it, that is a child of `block`; null when it is not inside. */
+  private static childOf(block: TSNode | null, node: TSNode): TSNode | null {
+    if (!block) {
+      return null;
+    }
+    for (let current: TSNode | null = node; current; current = current.parent) {
+      if (current.parent && current.parent.startIndex === block.startIndex && current.parent.endIndex === block.endIndex && current.parent.type === block.type) {
+        return current;
+      }
+    }
+    return null;
+  }
+
+  /** `text` on a line of its own after the line `anchor` ends on; the 1-based line it is written on. */
+  private static insertAfter(code: string, lines: string[], anchor: TSNode, indent: string, text: string): { code: string; line: number } {
+    const end = DrawingEdit.lineEnd(code, anchor);
+    return {
+      code: applySpliceEdits(code, [{ start: end, end, text: `${DrawingEdit.lineBreakOf(code)}${indent}${text}` }]),
+      line: anchor.endPosition.row + 2,
+    };
+  }
+
+  /**
+   * The variable a view is bound to when a projected view needs to name
+   * it: the view's orientation when that is a word no one uses (`front`,
+   * `top`), else `view1`, `view2`, … — the first no identifier of the file
+   * has.
+   */
+  private static variableFor(tree: TSTree, view: Located): string {
+    const used = collectIdentifiers(tree);
+    if (view.callee === 'view') {
+      const orientation = DrawingEdit.argsOf(view.root)[1];
+      const word = orientation ? stringLiteralValue(orientation) : null;
+      if (word && /^[A-Za-z_][A-Za-z0-9_]*$/.test(word) && !used.has(word) && !RESERVED_WORDS.has(word)) {
+        return word;
+      }
+    }
+    for (let n = 1; ; n++) {
+      if (!used.has(`view${n}`)) {
+        return `view${n}`;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Delete
+  // ---------------------------------------------------------------------------
+
+  /**
+   * What deleting the statement at `line` takes along: a view's projected
+   * views (and theirs), a sheet's views, and every statement that names a
+   * variable one of them binds — the closure the timeline's Remove shows
+   * before it deletes a feature with its dependants.
+   */
+  static async analyze(code: string, line: number): Promise<DrawingDeleteAnalysis> {
+    const parser = await getJavaScriptParser();
+    const tree = parser.parse(code);
+    const resolved = DrawingEdit.closure(code, tree, splitLines(code), line);
+    if ('error' in resolved) {
+      return { ok: false, reason: resolved.error };
+    }
+    return {
+      ok: true,
+      kind: resolved.kind,
+      expectedText: code.slice(resolved.target.startIndex, resolved.target.endIndex),
+      dependents: resolved.doomed
+        .filter((statement) => statement.startIndex !== resolved.target.startIndex)
+        .map((statement) => DrawingEdit.dependentOf(statement)),
+    };
+  }
+
+  private static dependentOf(statement: TSNode): DrawingDeleteDependent {
+    const callee = DrawingEdit.statementCallee(statement);
+    const kind = callee === 'view' ? 'view' : callee === 'projectedView' ? 'projected-view' : callee === 'sheet' ? 'sheet' : 'statement';
+    let name: string | null = null;
+    for (const node of walkTree(statement)) {
+      if (node.type !== 'call_expression') {
+        continue;
+      }
+      const fn = node.childForFieldName('function');
+      if (fn?.type === 'member_expression' && fn.childForFieldName('property')?.text === 'name') {
+        const [literal] = DrawingEdit.argsOf(node);
+        name = literal ? stringLiteralValue(literal) : null;
+        break;
+      }
+    }
+    return { name: name ?? DrawingEdit.labelFor(statement, 'statement'), line: statement.startPosition.row + 1, kind };
+  }
+
+  private static closure(code: string, tree: TSTree, lines: string[], line: number): { target: TSNode; kind: 'view' | 'projected-view' | 'sheet'; doomed: TSNode[] } | { error: string } {
+    const located = DrawingEdit.locate(tree, lines, line);
+    if (!located || !['view', 'projectedView', 'sheet'].includes(located.callee)) {
+      return { error: `line ${line} is not a view or a sheet of the drawing — the code changed since it was rendered` };
+    }
+    const block = located.statement.parent;
+    const target = located.statement;
+    const doomed = new Map<number, TSNode>([[target.startIndex, target]]);
+    if (located.callee === 'sheet') {
+      for (const statement of DrawingEdit.sheetStatements(located)) {
+        doomed.set(statement.startIndex, statement);
+      }
+    }
+    const inDoomed = (node: TSNode) => [...doomed.values()].some((statement) => DrawingEdit.within(node, statement));
+    for (let changed = true; changed; ) {
+      changed = false;
+      const names = new Set([...doomed.values()].flatMap((statement) => DrawingEdit.declaredNames(statement)));
+      if (names.size === 0) {
+        break;
+      }
+      for (const node of walkTree(tree.rootNode)) {
+        if (node.type !== 'identifier' || !names.has(node.text) || !isReferenceUse(node) || inDoomed(node)) {
+          continue;
+        }
+        // The statement of the same block that names it; one from elsewhere goes whole.
+        const consumer = DrawingEdit.childOf(block, node) ?? enclosingStatementOf(node);
+        if (consumer && !doomed.has(consumer.startIndex)) {
+          doomed.set(consumer.startIndex, consumer);
+          changed = true;
+        }
+      }
+    }
+    const all = [...doomed.values()].sort((a, b) => a.startIndex - b.startIndex);
+    return {
+      target,
+      kind: located.callee === 'sheet' ? 'sheet' : located.callee === 'view' ? 'view' : 'projected-view',
+      doomed: all.filter((statement) => !all.some((other) => other !== statement && DrawingEdit.within(statement, other))),
+    };
+  }
+
+  private static remove(code: string, tree: TSTree, lines: string[], spec: Extract<DrawingEditSpec, { op: 'delete' }>): DrawingEditResult {
+    const resolved = DrawingEdit.closure(code, tree, lines, spec.line);
+    if ('error' in resolved) {
+      return { newCode: code, error: resolved.error };
+    }
+    if (spec.expectedText !== undefined && code.slice(resolved.target.startIndex, resolved.target.endIndex) !== spec.expectedText) {
+      return { newCode: code, error: `the code at line ${spec.line} changed since the drawing rendered — wait for the render and try again` };
+    }
+    // A comment after a statement on its line is about the statement, and goes with it.
+    const spans = resolved.doomed.map((statement) => DrawingEdit.withTrailingComment(code, lines, statement));
+    const edits = DrawingEdit.removalEdits(code, lines, spans as unknown as TSNode[]).map((edit) => {
+      // Statements taken from the top of a block leave no blank line under its brace.
+      const before = code.slice(0, edit.start).replace(/\r?\n$/, '');
+      const blank = /^[ \t]*\r?\n/.exec(code.slice(edit.end));
+      const opensBlock = edit.start > 0 && code[edit.start - 1] === '\n' && before.trimEnd().endsWith('{');
+      if (opensBlock && blank) {
+        return { ...edit, end: edit.end + blank[0].length };
+      }
+      // Nor do statements taken from its bottom leave one above the closing brace.
+      const blankAbove = /\n([ \t]*\r?\n)$/.exec(code.slice(0, edit.start));
+      const closesBlock = edit.start > 0 && code[edit.start - 1] === '\n' && /^[ \t]*\}/.test(code.slice(edit.end));
+      return closesBlock && blankAbove ? { ...edit, start: edit.start - blankAbove[1].length } : edit;
+    });
+    return { newCode: applySpliceEdits(code, edits) };
+  }
+
+  /** The statement's span, reaching to the end of its last line when only a `//` comment follows it there. */
+  private static withTrailingComment(code: string, lines: string[], statement: TSNode): Pick<TSNode, 'startIndex' | 'endIndex' | 'startPosition' | 'endPosition'> {
+    const row = statement.endPosition.row;
+    const rest = lines[row].slice(statement.endPosition.column);
+    if (!/^\s*\/\/[^\n]*$/.test(rest) || rest.trim() === '') {
+      return statement;
+    }
+    const length = rest.replace(/\r$/, '').length;
+    return {
+      startIndex: statement.startIndex,
+      startPosition: statement.startPosition,
+      endIndex: statement.endIndex + length,
+      endPosition: { row, column: statement.endPosition.column + length },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sheets
+  // ---------------------------------------------------------------------------
+
+  /** The second argument of `sheet()` for a standard and an orientation, the ones `size` has anyway left out; `''` when none is left. */
+  private static sheetOptions(size: SheetSizeValue, standard: string | undefined, orientation: string | undefined, kept: string[] = []): string {
+    const pairs = [...kept];
+    if (standard !== undefined && standard !== DrawingEdit.defaultStandard(size)) {
+      pairs.push(`standard: ${renderString(standard)}`);
+    }
+    if (orientation !== undefined && orientation !== 'landscape') {
+      pairs.push(`orientation: ${renderString(orientation)}`);
+    }
+    return pairs.length > 0 ? `{ ${pairs.join(', ')} }` : '';
+  }
+
+  private static sheetProblem(size: SheetSizeValue | undefined, standard: unknown, orientation: unknown): string | null {
+    if (size !== undefined && !DrawingEdit.isSheetSize(size)) {
+      return "a sheet's size is 'A0' to 'A4', 'A' to 'E', or { width, height } in millimetres";
+    }
+    if (standard !== undefined && standard !== 'iso' && standard !== 'asme') {
+      return "a sheet's standard is 'iso' or 'asme'";
+    }
+    if (orientation !== undefined && orientation !== 'landscape' && orientation !== 'portrait') {
+      return "a sheet's orientation is 'landscape' or 'portrait'";
+    }
+    return null;
+  }
+
+  private static addSheet(code: string, tree: TSTree, lines: string[], spec: Extract<DrawingEditSpec, { op: 'add-sheet' }>): DrawingEditResult {
+    const fail = (error: string): DrawingEditResult => ({ newCode: code, error });
+    const problem = DrawingEdit.sheetProblem(spec.size, spec.standard, spec.orientation);
+    if (problem || spec.size === undefined) {
+      return fail(problem ?? 'a new sheet needs its size');
+    }
+    if (typeof spec.size !== 'string' && spec.orientation !== undefined) {
+      return fail('a size given as { width, height } is already lying or standing — leave the orientation out');
+    }
+    const body = DrawingEdit.drawingBody(tree);
+    if (!body) {
+      return fail("the file has no drawing('Name', () => { … }) to add a sheet to");
+    }
+    const name = spec.name?.trim() ? spec.name : DrawingEdit.nameFor(tree, 'Sheet', 'sheet');
+    const options = DrawingEdit.sheetOptions(spec.size, spec.standard, spec.orientation);
+    const text = `sheet(${DrawingEdit.sizeText(spec.size)}${options ? `, ${options}` : ''})${DrawingEdit.nameChain(name)};`;
+    const lineBreak = DrawingEdit.lineBreakOf(code);
+    const statements = body.namedChildren.filter((node) => node.type !== 'comment');
+    const last = body.namedChildren[body.namedChildren.length - 1];
+    if (!last) {
+      // An empty body, `() => {}` on one line or with its brace on the next: opened onto lines of its own.
+      const indent = indentOf(lines, body.startPosition.row);
+      return {
+        newCode: applySpliceEdits(code, [{ start: body.startIndex + 1, end: body.endIndex - 1, text: `${lineBreak}${indent}  ${text}${lineBreak}${indent}` }]),
+        line: body.startPosition.row + 2,
+      };
+    }
+    const indent = indentOf(lines, (statements[statements.length - 1] ?? last).startPosition.row);
+    const end = DrawingEdit.lineEnd(code, last);
+    // A blank line between the sheet before and this one.
+    return {
+      newCode: applySpliceEdits(code, [{ start: end, end, text: `${lineBreak}${lineBreak}${indent}${text}` }]),
+      line: last.endPosition.row + 3,
+    };
+  }
+
+  private static setSheet(code: string, tree: TSTree, lines: string[], spec: Extract<DrawingEditSpec, { op: 'set-sheet' }>): DrawingEditResult {
+    const fail = (error: string): DrawingEditResult => ({ newCode: code, error });
+    const problem = DrawingEdit.sheetProblem(spec.size, spec.standard, spec.orientation);
+    if (problem) {
+      return fail(problem);
+    }
+    const sheet = DrawingEdit.locateSheet(tree, lines, spec.line);
+    if ('error' in sheet) {
+      return fail(sheet.error);
+    }
+    const args = getArgumentsNode(sheet.root);
+    const [sizeNode, optionsNode, ...others] = DrawingEdit.argsOf(sheet.root);
+    if (!args || others.length > 0) {
+      return fail('the sheet() statement is not written as sheet(size, options) — change it in the code');
+    }
+
+    // The size as written, and as it will be: the one asked for, else the one written.
+    const writtenSize = sizeNode ? DrawingEdit.writtenSize(sizeNode) : null;
+    const size: SheetSizeValue | null = spec.size ?? writtenSize;
+    if (size === null) {
+      return fail(sizeNode ? "the sheet's size is not written as a plain value — change it in the code" : 'the sheet() statement names no size');
+    }
+
+    // The options as written: `standard` and `orientation` are rewritten, any other is kept as it is.
+    const written: { standard?: string; orientation?: string } = {};
+    const kept: string[] = [];
+    const opaque = new Set<string>();
+    if (optionsNode) {
+      if (optionsNode.type !== 'object') {
+        return fail("the sheet's options are not written as a plain object — change them in the code");
+      }
+      for (const pair of optionsNode.namedChildren) {
+        if (pair.type === 'comment') {
+          continue;
+        }
+        const key = pair.type === 'pair' ? pair.childForFieldName('key') : null;
+        const value = pair.type === 'pair' ? pair.childForFieldName('value') : null;
+        const name = pair.type === 'shorthand_property_identifier' ? pair.text : key?.type === 'string' ? stringLiteralValue(key) : key?.text;
+        if (name !== 'standard' && name !== 'orientation') {
+          kept.push(pair.text);
+          continue;
+        }
+        const literal = value ? stringLiteralValue(value) : null;
+        if (literal !== null) {
+          written[name] = literal;
+        } else if (spec[name] === undefined) {
+          // Written as an expression and not asked to change: it stays as it is.
+          kept.push(pair.text);
+          opaque.add(name);
+        }
+      }
+    }
+
+    // The standard the sheet has now — written, else its size's — stays unless
+    // another is asked for: a resize from 'A3' to 'B' does not turn a first
+    // angle sheet into a third angle one. `'ansi'` reads as `'asme'`.
+    const effective = (standard: string | undefined, of: SheetSizeValue | null): string | undefined =>
+      standard === 'ansi' ? 'asme' : standard ?? (of === null ? undefined : DrawingEdit.defaultStandard(of));
+    const standard = spec.standard ?? (opaque.has('standard') ? undefined : effective(written.standard, writtenSize));
+    if (typeof size !== 'string' && spec.orientation !== undefined) {
+      return fail('a size given as { width, height } is already lying or standing — leave the orientation out');
+    }
+    const orientation = typeof size === 'string' ? spec.orientation ?? written.orientation : undefined;
+    const options = DrawingEdit.sheetOptions(size, standard, orientation, kept);
+    const sizeText = spec.size !== undefined || !sizeNode ? DrawingEdit.sizeText(size) : sizeNode.text;
+    const text = `(${sizeText}${options ? `, ${options}` : ''})`;
+    if (code.slice(args.startIndex, args.endIndex) === text) {
+      return { newCode: code, line: sheet.call.startPosition.row + 1 };
+    }
+    return {
+      newCode: applySpliceEdits(code, [{ start: args.startIndex, end: args.endIndex, text }]),
+      line: sheet.call.startPosition.row + 1,
+    };
+  }
+
+  /** The size a `sheet()` statement's first argument spells, or null for one that is no plain value. */
+  private static writtenSize(node: TSNode): SheetSizeValue | null {
+    const format = stringLiteralValue(node);
+    if (format !== null) {
+      return format;
+    }
+    if (node.type !== 'object') {
+      return null;
+    }
+    const size: { width?: number; height?: number } = {};
+    for (const pair of node.namedChildren) {
+      const key = pair.type === 'pair' ? pair.childForFieldName('key')?.text : null;
+      const value = pair.type === 'pair' ? pair.childForFieldName('value') : null;
+      const number = value ? literalValueOf(value) : undefined;
+      if ((key !== 'width' && key !== 'height') || typeof number !== 'number') {
+        return null;
+      }
+      size[key] = number;
+    }
+    return size.width !== undefined && size.height !== undefined ? { width: size.width, height: size.height } : null;
+  }
+}
+
+/** Words a variable cannot be. */
+const RESERVED_WORDS = new Set([
+  'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default', 'delete', 'do', 'else',
+  'enum', 'export', 'extends', 'false', 'finally', 'for', 'function', 'if', 'import', 'in', 'instanceof', 'let',
+  'new', 'null', 'return', 'static', 'super', 'switch', 'this', 'throw', 'true', 'try', 'typeof', 'var', 'void',
+  'while', 'with', 'yield',
+]);

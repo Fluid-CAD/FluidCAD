@@ -2,6 +2,7 @@ import { SceneObject } from "../../common/scene-object.js";
 import { BuildError } from "../../common/build-error.js";
 import type { Solid } from "../../common/solid.js";
 import type { Part } from "../part.js";
+import { DEFAULT_CONFIGURATION } from "../../param-registry.js";
 import { DrawingExport, SheetFrames, Sheets } from "../../io/drawing/index.js";
 import type { Drawing2D, DrawingBounds, Vec2, ViewFrame, ViewScale } from "../../io/drawing/index.js";
 import { ViewCache } from "./view-cache.js";
@@ -29,6 +30,49 @@ export type PlacedView = {
   bounds: DrawingBounds | null;
   /** Whether this build ran the projection; false when the view cache answered. */
   projected: boolean;
+};
+
+/**
+ * A view's values as a properties panel reads them: each as the view is
+ * drawn with it, whoever set it. `own` says which the view's own statement
+ * set; a projected view takes the others from its parent (scale, hidden
+ * lines, tangent edges) or shares its root's (model, orientation, turn,
+ * configuration), and a `view()` has the defaults for them: 1:1, hidden
+ * lines on, `'solid'`, no turn, `'Default'`.
+ */
+export type ViewProperties = {
+  /** The name of the part the view draws; null when its model did not build. */
+  model: string | null;
+  /** Where the view at the head of the chain looks from: the second argument of its `view()`. */
+  orientation: ViewOrientation;
+  /** The side of its parent a projected view sits on; null for a `view()`. */
+  side: ViewSide | null;
+  /** The row id of the view a projected view is projected from; null for a `view()`. */
+  parent: string | null;
+  /** Whether a projected view is lined up with its parent; false for a `view()`, and after `.aligned(false)`. */
+  aligned: boolean;
+  /** Where the model's origin is on the sheet, paper millimetres; null for a view that did not build. */
+  at: [number, number] | null;
+  /** `[paper, model]`. */
+  scale: [number, number];
+  hiddenLines: boolean;
+  tangentEdges: ViewTangentEdges;
+  /** The turn on the paper, degrees counter-clockwise: the root view's. */
+  rotate: number;
+  /** The configuration drawn: the root view's, `'Default'` when none is named. */
+  configuration: string;
+  /** The configurations the model has, `'Default'` first; only `'Default'` for a part that declares none or did not build. */
+  configurations: string[];
+  /** Which of the values the view's own statement set. */
+  own: {
+    at: boolean;
+    scale: boolean;
+    hiddenLines: boolean;
+    tangentEdges: boolean;
+    rotate: boolean;
+    configuration: boolean;
+    aligned: boolean;
+  };
 };
 
 /** What a view is a view of: a model and where it is seen from, or another view and the side of it this one sits on. */
@@ -59,6 +103,8 @@ export class DrawingViewObject extends SceneObject {
   private ownTangentEdges: ViewTangentEdges | null = null;
   private turn = 0;
   private configurationName: string | null = null;
+  /** What `.aligned()` said; null when the statement never said. Only a projected view has an alignment. */
+  private alignment: boolean | null = null;
 
   /** The part variant the view draws: set by the scene once the drawing's body has run (`DrawingScene.resolveModels`). */
   private part: Part | null = null;
@@ -89,7 +135,8 @@ export class DrawingViewObject extends SceneObject {
    * lined up with its parent: only the coordinate along the line between
    * the two is taken — `x` for a view on the left or the right, `y` for one
    * above or below — and the other one is ignored (it is the parent's). One
-   * never placed sits 20 mm from its parent's edge.
+   * never placed sits 20 mm from its parent's edge. After `.aligned(false)`
+   * both coordinates count, as for a `view()`.
    */
   at(x: number, y: number): this {
     if (!Number.isFinite(x) || !Number.isFinite(y)) {
@@ -166,6 +213,29 @@ export class DrawingViewObject extends SceneObject {
     return this;
   }
 
+  /**
+   * Whether a projected view stays lined up with its parent. Aligned (the
+   * default, and `.aligned(true)`), `.at(x, y)` moves it along the line
+   * between the two only. `.aligned(false)` frees it: `.at(x, y)` then
+   * places its model origin anywhere on the sheet, both coordinates
+   * counting, while it still shows the folded face and still takes its
+   * parent's scale, hidden lines and tangent edges. Freed and never placed,
+   * it sits where an aligned one would. Not for a `view()`, which is lined
+   * up with nothing.
+   *
+   *     projectedView(front, 'right').aligned(false).at(300, 60);
+   */
+  aligned(on: boolean = true): this {
+    if (typeof on !== 'boolean') {
+      return this.reject(`${this.statement()}: .aligned() takes true or false.`);
+    }
+    if (this.source.kind === 'model') {
+      return this.reject("view(): only a projected view is lined up with a parent — .aligned() is for projectedView().");
+    }
+    this.alignment = on;
+    return this;
+  }
+
   /** The statement's name in a message. */
   private statement(): string {
     return this.source.kind === 'model' ? 'view()' : 'projectedView()';
@@ -200,6 +270,11 @@ export class DrawingViewObject extends SceneObject {
       view = parent;
     }
     return view;
+  }
+
+  /** Whether the view is lined up with its parent: a projected view that `.aligned(false)` did not free. Never for a `view()`. */
+  isAligned(): boolean {
+    return this.source.kind === 'projected' && this.alignment !== false;
   }
 
   /** What a view written with `view()` was handed as its model, and the configuration it asked for; null for a projected view. */
@@ -237,6 +312,41 @@ export class DrawingViewObject extends SceneObject {
     const model = this.source.model as { partName?: unknown } | null;
     const name = model && typeof model === 'object' && typeof model.partName === 'string' ? model.partName : '';
     return `${name}|${JSON.stringify(this.source.orientation)}|${this.configurationName ?? ''}`;
+  }
+
+  /**
+   * What a properties panel shows of the view and what it needs to write
+   * the statement again: each value as the view is drawn with it, and
+   * which of them the statement itself set (`own`) — for a projected view
+   * the others are its parent's. See {@link ViewProperties}.
+   */
+  getProperties(): ViewProperties {
+    const root = this.getRootView();
+    const part = root.part;
+    const placed = this.placed;
+    return {
+      model: part?.partName ?? null,
+      orientation: root.source.kind === 'model' ? root.source.orientation : 'front',
+      side: this.getSide(),
+      parent: this.getParentView()?.id ?? null,
+      aligned: this.isAligned(),
+      at: placed ? [placed.at.x, placed.at.y] : null,
+      scale: [this.resolvedScale().paper, this.resolvedScale().model],
+      hiddenLines: this.resolvedHiddenLines(),
+      tangentEdges: this.resolvedTangentEdges(),
+      rotate: root.turn,
+      configuration: root.configurationName ?? DEFAULT_CONFIGURATION,
+      configurations: [DEFAULT_CONFIGURATION, ...(part?.configurations ?? []).filter((name) => name !== DEFAULT_CONFIGURATION)],
+      own: {
+        at: this.position !== null,
+        scale: this.ownScale !== null,
+        hiddenLines: this.ownHiddenLines !== null,
+        tangentEdges: this.ownTangentEdges !== null,
+        rotate: this.turn !== 0,
+        configuration: this.configurationName !== null,
+        aligned: this.alignment !== null,
+      },
+    };
   }
 
   private resolvedScale(): ViewScale {
@@ -330,7 +440,8 @@ export class DrawingViewObject extends SceneObject {
    * view: its parent's coordinate across the line between the two, so the
    * model's origin is at the same height (or the same distance from the
    * left) in both; along that line, where `.at()` put it, else far enough
-   * for a gap of {@link PROJECTED_VIEW_GAP_MM} between the two boxes.
+   * for a gap of {@link PROJECTED_VIEW_GAP_MM} between the two boxes. One
+   * freed by `.aligned(false)` is where `.at()` put it, both coordinates.
    */
   private resolvedPosition(drawing: Drawing2D, scale: ViewScale): Vec2 {
     if (this.source.kind === 'model') {
@@ -345,6 +456,9 @@ export class DrawingViewObject extends SceneObject {
     const side = this.source.side;
     const across = side === 'left' || side === 'right';
     if (this.position) {
+      if (this.alignment === false) {
+        return { ...this.position };
+      }
       return across ? { x: this.position.x, y: parent.at.y } : { x: parent.at.x, y: this.position.y };
     }
     // The parent's box, or its origin when it draws nothing; this view's own box about its origin.
@@ -398,7 +512,13 @@ export class DrawingViewObject extends SceneObject {
       },
     } : {};
     if (this.source.kind === 'projected') {
-      return { parent: this.source.parent.id, side: this.source.side, ...own, ...resolved };
+      return {
+        parent: this.source.parent.id,
+        side: this.source.side,
+        ...(this.alignment !== null ? { aligned: this.alignment } : {}),
+        ...own,
+        ...resolved,
+      };
     }
     const model = this.part?.partName ?? null;
     return {

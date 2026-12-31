@@ -58,7 +58,9 @@ export function view(model: PartDefinition, orientation: ViewOrientation = 'fron
  * edges unless it sets its own, and sits 20 mm from the parent's edge
  * unless `.at(x, y)` moves it — along the line between the two only: `x`
  * counts for a view on the left or the right, `y` for one above or below,
- * and the other coordinate is ignored.
+ * and the other coordinate is ignored. `.aligned(false)` frees it from its
+ * parent: `.at(x, y)` then places it anywhere, and it still shows the same
+ * face at its parent's scale.
  *
  * @param parent - The view this one is projected from: a `view()` or another `projectedView()`, on the same sheet.
  * @param side - `'above'`, `'below'`, `'left'` or `'right'`: where it sits beside its parent.

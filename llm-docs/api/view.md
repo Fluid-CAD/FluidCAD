@@ -21,6 +21,7 @@ projectedView(parent, side): DrawingView     // side: 'above' | 'below' | 'left'
   .tangentEdges(mode)          // 'solid' (default) | 'phantom' | 'hidden'
   .rotate(degrees)             // view() only: counter-clockwise on the paper
   .configuration(name)         // view() only: a row of the part's configurations()
+  .aligned(on = true)          // projectedView() only: false frees it from its parent's line
   .name(label)                 // the row's name; default "View 1", "Projected view 1"
 ```
 
@@ -105,6 +106,11 @@ Which face it shows follows from the sheet's standard ([[api/sheet]]):
 - `.at(x, y)` moves it along the line to its parent only: `x` counts for
   `'left'` / `'right'`, `y` for `'above'` / `'below'`; the other number is
   ignored.
+- `.aligned(false)` frees it from that line: `.at(x, y)` then places it
+  anywhere, both numbers counting, and it still shows the same face at its
+  parent's scale — `projectedView(front, 'right').aligned(false).at(300, 60)`.
+  Never placed, it sits where a lined up one would. `.aligned(true)`, or no
+  call, lines it up again.
 - `.rotate()` and `.configuration()` are refused on it: turn the parent, or
   set the configuration on the parent.
 
@@ -131,6 +137,7 @@ views and sheets still render.
 - `view(): the part 'Skin' has only surfaces — a view draws solids` (hint: `thicken(t, s)`)
 - `.scale(paper, model) takes two positive numbers`, `.at(x, y) takes two numbers`, `.rotate(degrees) takes a number`
 - `projectedView(): the side is 'above', 'below', 'left' or 'right', got "diagonal"`
+- `view(): only a projected view is lined up with a parent — .aligned() is for projectedView()`
 - `projectedView(): the parent view did not build` (fix the parent's row first)
 - `projectedView(): the parent view is on another sheet`
 - `projectedView(): the first argument is the parent view` (thrown: the file's error)

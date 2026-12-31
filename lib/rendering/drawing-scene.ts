@@ -9,6 +9,7 @@ import type { Sheet, SheetDrawing, SheetFormat, SheetSize, SheetView } from "../
 import { SheetObject } from "../features/drawing/sheet.js";
 import type { SheetOrientation, SheetProjection, SheetStandard } from "../features/drawing/sheet.js";
 import { DrawingViewObject } from "../features/drawing/view.js";
+import type { ViewProperties } from "../features/drawing/view.js";
 import { SheetFurniture } from "../features/drawing/sheet-furniture.js";
 import { TitleBlockMass, type MassMaterial } from "../features/drawing/title-block-mass.js";
 
@@ -53,6 +54,13 @@ export type DrawingRow = {
   projected?: boolean;
   /** A sheet's row: its format, standard and projection. */
   info?: DrawingSheetInfo;
+  /**
+   * A view's row: its values as it is drawn, which of them its own
+   * statement set, and the configurations its model has — what a
+   * properties panel shows and writes back. On every view's row, built or
+   * not.
+   */
+  properties?: ViewProperties;
 };
 
 /**
@@ -320,7 +328,11 @@ export class DrawingScene extends Scene {
           });
         }
         const kind = view.getParentView() ? 'projected-view' : 'view';
-        const row: DrawingRow = { ...this.rowBase(view, kind, this.rowName(view, view.getDisplayType()), index), view: null };
+        const row: DrawingRow = {
+          ...this.rowBase(view, kind, this.rowName(view, view.getDisplayType()), index),
+          view: null,
+          properties: view.getProperties(),
+        };
         const placed = row.status === 'ok' ? view.getPlaced() : null;
         if (placed) {
           row.view = sheet.views.length;

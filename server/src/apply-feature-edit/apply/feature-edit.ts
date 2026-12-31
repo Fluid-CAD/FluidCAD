@@ -17,6 +17,7 @@ import { MoveToPart } from '../../move-to-part.ts';
 import { TimelineBreakpoint } from '../../timeline-breakpoint.ts';
 import { PauseAfter } from '../../pause-after.ts';
 import { RemoveFeature } from '../../remove-feature.ts';
+import { DrawingEdit } from '../../drawing-edit/index.ts';
 import { OrphanedSelections } from '../../orphaned-selections.ts';
 import { applyInsertPartEdit } from '../../part-catalog/insert-edit.ts';
 import { setInsertTransparency } from '../../insert-chain-edit.ts';
@@ -135,6 +136,11 @@ async function applyFeatureEditTransform(
   spec: ApplyFeatureEditSpec,
   context: EditContext,
 ): Promise<ApplyFeatureEditResult> {
+  // A drawing file's edits are their own transform: nothing of a part's or an assembly's applies to it.
+  if (spec.drawingEdit) {
+    const { newCode, error } = await DrawingEdit.apply(code, spec.drawingEdit);
+    return { newCode, ...(error !== undefined ? { error } : {}) };
+  }
   if (spec.feature === 'loft' && LoftConnections.hasExports(spec)) {
     const staged = await LoftConnections.prepare(code, spec);
     if ('error' in staged) {

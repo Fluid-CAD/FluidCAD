@@ -17,6 +17,8 @@ import { SketchDeleteSweep } from '../sketch-delete-sweep.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { ProjectScripts } from '../project-scripts.ts';
 import { TimelineBreakpoint } from '../timeline-breakpoint.ts';
+import { detectKind } from '../file-kind.ts';
+import { DrawingRemoval } from './drawing-edits.ts';
 
 /**
  * What removing the statement at `sourceLocation` may orphan among the
@@ -198,6 +200,15 @@ export function createTimelineRouter(
     // An engine-owned row (a generated part, a generator's record) is never
     // removed — whichever form asks (G8).
     if (options.dispatcher?.refuseRow(res, { location: sourceLocation, row: FeatureEditDispatcher.rowOf(req.body) })) {
+      return;
+    }
+    // A drawing's row: a view goes with the views projected from it, a sheet
+    // with its views — whichever form asks (`DrawingRemoval`).
+    if (detectKind(sourceLocation.filePath) === 'drawing') {
+      if (options.dispatcher?.refuseReadOnly(res, sourceLocation.filePath)) {
+        return;
+      }
+      await DrawingRemoval.handle(res, fluidCadServer, options.dispatcher, sourceLocation, dryRun === true);
       return;
     }
     if (dryRun || cascade) {

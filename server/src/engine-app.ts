@@ -52,6 +52,7 @@ import type { PackageDataWatcher, PackageDataWatcherOptions } from './packages/p
 import { createPackageSync } from './packages/package-sync.ts';
 import { createShareRouter } from './routes/share.ts';
 import { createPartCatalogRouter } from './routes/part-catalog.ts';
+import { createDrawingEditsRouter } from './routes/drawing-edits.ts';
 import { createScratchBuildRouter } from './routes/scratch-build.ts';
 import { createModelBuildsRouter } from './routes/model-builds.ts';
 import { createFeatureCatalogRouter } from './routes/feature-catalog.ts';
@@ -523,6 +524,13 @@ export function createEngineApp(options: EngineAppOptions): EngineApp {
   }
   api.use(createHostActionsRouter({ send: sendToHost, hasHost: () => hosts.effectiveCapabilities() !== null }));
   api.use(createPartCatalogRouter(fluidCadServer, projectPath, editDispatcher));
+  // What the mouse does to a drawing: views moved, inserted, deleted, sheets added, a drawing made of a part.
+  api.use(createDrawingEditsRouter({
+    fluidCadServer,
+    dispatcher: editDispatcher,
+    projectPath,
+    onWrite: (absPath, content) => pageWrites.record(absPath, content),
+  }));
   api.use(createScratchBuildRouter(fluidCadServer, projectPath));
   // The workspaces' off-screen builds: no model text, a store of their own, behind the user's renders.
   api.use(createModelBuildsRouter(fluidCadServer, projectPath));

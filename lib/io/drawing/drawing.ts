@@ -53,7 +53,25 @@ export type DrawingLayer = string;
  */
 export const DRAWING_LAYERS: readonly DrawingLayer[] = ['visible', 'tangent', 'hidden', 'outer', 'inner', 'bend-up', 'bend-down', 'bend-extent'];
 
-export type DrawingEntity = { layer: DrawingLayer; curve: Curve2D };
+/**
+ * What a curve of a model view comes from: a body of the view — its place
+ * in the list the view was given — and the edge or face of it, by the index
+ * a pick carries (`PickRef.sub`: the place in `Shape.getIndexedShapes`). A
+ * crease or a smooth edge names its edge; a silhouette names the face it
+ * is the outline of — a curved face where it turns away from the viewer, or
+ * a flat one seen edge-on. `ambiguous` when the geometry fitted more than
+ * one edge or face of the body, each of which is then listed: a silhouette
+ * along the border of two faces that both turn away there.
+ */
+export type DrawingSource = { body: number; sub: { type: 'edge' | 'face'; index: number }; ambiguous?: true };
+
+/**
+ * One curve of a drawing on its layer. `sources` is present only on a model
+ * view computed with them: everything the curve stands for, the pieces of
+ * its own layer first, then what it covers on the layers under it (a hidden
+ * edge exactly behind a visible one), each source once.
+ */
+export type DrawingEntity = { layer: DrawingLayer; curve: Curve2D; sources?: DrawingSource[] };
 
 /**
  * How a line is drawn: unbroken, dashed, chain (long dash, short dash — a
@@ -79,6 +97,33 @@ export const MODEL_VIEW_STYLES: Readonly<Partial<Record<DrawingLayer, LayerStyle
   visible: { name: 'VISIBLE', color: 7, lineType: 'continuous' },
   tangent: { name: 'TANGENT', color: 9, lineType: 'continuous' },
   hidden: { name: 'HIDDEN', color: 8, lineType: 'hidden' },
+};
+
+/**
+ * The layers of a model view that keeps its classes of line apart, from the
+ * one that wins an overlap to the one that yields: `sharp`, the creases
+ * between faces the viewer sees; `outline`, the silhouettes of curved faces;
+ * `tangent`, the smooth joins between faces; then the same three behind the
+ * model. `sharp` and `outline` together are a plane export's `visible`,
+ * `hidden-sharp` and `hidden-outline` its `hidden`; `hidden-tangent` it
+ * does not draw at all.
+ */
+export const VIEW_CLASS_LAYERS: readonly DrawingLayer[] = ['sharp', 'outline', 'tangent', 'hidden-sharp', 'hidden-outline', 'hidden-tangent'];
+
+/**
+ * The styles of {@link VIEW_CLASS_LAYERS}: the classes are written on the
+ * layers a plane export writes — both visible classes on `VISIBLE`, both
+ * hidden ones on `HIDDEN` — and the smooth joins behind the model on a
+ * layer of their own, drawn like hidden lines, which a reader can switch
+ * off without losing the hidden creases.
+ */
+export const VIEW_CLASS_STYLES: Readonly<Record<string, LayerStyle>> = {
+  sharp: { name: 'VISIBLE', color: 7, lineType: 'continuous', label: 'Visible' },
+  outline: { name: 'VISIBLE', color: 7, lineType: 'continuous', label: 'Visible' },
+  tangent: { name: 'TANGENT', color: 9, lineType: 'continuous', thin: true, label: 'Tangent' },
+  'hidden-sharp': { name: 'HIDDEN', color: 8, lineType: 'hidden', thin: true, label: 'Hidden' },
+  'hidden-outline': { name: 'HIDDEN', color: 8, lineType: 'hidden', thin: true, label: 'Hidden' },
+  'hidden-tangent': { name: 'HIDDEN-TANGENT', color: 8, lineType: 'hidden', thin: true, label: 'Hidden tangent' },
 };
 
 /** One layer of a written file: its style and the kinds of line it holds, in priority order. */

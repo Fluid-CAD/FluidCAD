@@ -1,18 +1,22 @@
 import type { TopoDS_Shape } from "ocjs-fluidcad";
-import type { HiddenLineEdges, ViewShape } from "../../oc/projection/hidden-line.js";
+import type { ViewShape } from "../../oc/projection/hidden-line.js";
 import { ViewProjection } from "../../oc/projection/view-projection.js";
-import type { ViewBody, ViewStats } from "../../oc/projection/view-projection.js";
+import type { ViewBody, ViewEdges, ViewOrigin, ViewStats } from "../../oc/projection/view-projection.js";
 import { EdgeToCurve2D } from "../../oc/projection/edge-to-curve2d.js";
 import { Plane, isStandardPlane, toPlane } from "../../math/plane.js";
 import type { StandardPlane } from "../../math/plane.js";
 import type { LengthUnit } from "../../units/units.js";
 import { withUnit } from "../../units/registry.js";
-import type { Drawing2D, DrawingEntity } from "./drawing.js";
-import { Curves, DRAWING_TOLERANCE_MM } from "./drawing.js";
+import type { Drawing2D, DrawingEntity, DrawingLayer } from "./drawing.js";
+import { Curves, DRAWING_TOLERANCE_MM, VIEW_CLASS_LAYERS, VIEW_CLASS_STYLES } from "./drawing.js";
 import { DrawingCleanup } from "./cleanup.js";
+import { DrawingViews } from "./views.js";
+import type { DrawingView } from "./views.js";
 
-export type { Curve2D, Drawing2D, DrawingBounds, DrawingEntity, DrawingLayer, LayerStyle, LineType, Vec2, WrittenLayer } from "./drawing.js";
-export { Curves, DRAWING_LAYERS, DRAWING_TOLERANCE_MM, DrawingLayers, MODEL_VIEW_STYLES } from "./drawing.js";
+export type { Curve2D, Drawing2D, DrawingBounds, DrawingEntity, DrawingLayer, DrawingSource, LayerStyle, LineType, Vec2, WrittenLayer } from "./drawing.js";
+export { Curves, DRAWING_LAYERS, DRAWING_TOLERANCE_MM, DrawingLayers, MODEL_VIEW_STYLES, VIEW_CLASS_LAYERS, VIEW_CLASS_STYLES } from "./drawing.js";
+export { DrawingViews } from "./views.js";
+export type { DrawingView, DrawingViewDirection, DrawingViewName, ViewVector } from "./views.js";
 export { Aci } from "./aci.js";
 export { FlatLayers, FlatLayerError } from "./flat-layers.js";
 export type { FlatLayerOverride, FlatLayerOverrides, FlatLayerRow, FlatLineKind, FlatLineType, LayerOverrides, LayerRow, LayerTable } from "./flat-layers.js";
@@ -33,9 +37,12 @@ export type { SketchImportExtras, SketchImportOptions, SketchImportPlan, SketchJ
 export { Affine } from "./affine.js";
 export type { Affine2 } from "./affine.js";
 export { SvgWriter, SVG_DEFAULT_MARGIN_MM, SVG_DEFAULT_STROKE_WIDTH_MM } from "./svg-writer.js";
-export type { SvgWriterOptions } from "./svg-writer.js";
+export type { SvgSheetOptions, SvgWriterOptions } from "./svg-writer.js";
+export { Sheets } from "./sheet.js";
+export type { Sheet, SheetDrawing, SheetFormat, SheetSize, SheetView, Vec3, ViewFrame, ViewScale } from "./sheet.js";
 export type { ViewShape } from "../../oc/projection/hidden-line.js";
 export type { ViewBody, ViewStats } from "../../oc/projection/view-projection.js";
+export type { SourceTally } from "../../oc/projection/piece-sources.js";
 
 /** The 2D formats: a view of the model drawn on a plane. */
 export type DrawingFormat = 'dxf' | 'svg';
@@ -68,6 +75,34 @@ export interface DrawingExportOptions extends DrawingViewOptions {
    * margin around the drawing (5 by default).
    */
   svg?: { strokeWidth?: number; margin?: number };
+}
+
+/** What a model view for a technical drawing shows and carries ({@link DrawingExport.fromView}). */
+export interface ModelViewOptions {
+  /** Where the model is seen from: a standard plane's name, `'iso'`, a direction with its upright, or a plane. */
+  view: DrawingView;
+  /** The unit the shapes' numbers are in; the drawing keeps them. */
+  unit: LengthUnit;
+  /** Draw the edges behind the model too. Off by default. */
+  hiddenLines?: boolean;
+  /** Draw the smooth joins between faces. Off by default. */
+  tangentEdges?: boolean;
+  /**
+   * Give every entity its `sources`: the edge or face of the body it comes
+   * from (`DrawingSource`). The curves are the ones the view has without
+   * them. Off by default.
+   */
+  sources?: boolean;
+  /**
+   * Keep the classes of line apart: the entities are on the layers of
+   * {@link VIEW_CLASS_LAYERS} — `sharp` and `outline` in place of
+   * `visible`, `hidden-sharp` and `hidden-outline` in place of `hidden`,
+   * and, with `hiddenLines` and `tangentEdges` both on, `hidden-tangent`
+   * for the smooth joins behind the model, which a plane export drops. The
+   * drawing names its layers' order and styles, so a writer puts them on
+   * the layers a plane export writes. Off by default.
+   */
+  lineClasses?: boolean;
 }
 
 /**
@@ -108,6 +143,49 @@ export class DrawingExport {
   }
 
   /**
+   * The view of `bodies` a technical drawing is made of: seen from any
+   * direction, and on request with the classes of line apart and with each
+   * curve's sources. A body is a shape where it stands, or one in its own
+   * frame with the pose that places it (`ViewBody`); a source's `body` is
+   * its place in `bodies`, and its edge or face index the one a pick
+   * carries, so the caller that knows which scene shape it handed in at
+   * that place has the `PickRef`.
+   *
+   * The 2D frame is the view plane's (`DrawingViews.plane`): X to the
+   * right, Y up, the model's origin at (0, 0), model lengths kept. With
+   * neither `sources` nor `lineClasses` and a standard plane this is the
+   * drawing {@link fromBodies} makes.
+   */
+  static fromView(
+    bodies: readonly (TopoDS_Shape | ViewBody)[],
+    options: ModelViewOptions,
+    onStats?: (stats: ViewStats) => void,
+  ): Drawing2D {
+    const plane = DrawingViews.plane(options.view);
+    const hidden = options.hiddenLines === true;
+    const tangent = options.tangentEdges === true;
+    const classes = options.lineClasses === true;
+    const drawing = DrawingExport.drawn(plane, options, () => {
+      const edges = ViewProjection.project(bodies.map((body) => ('shape' in body ? body : { shape: body })), plane, {
+        hidden,
+        tangent,
+        hiddenTangent: classes && hidden && tangent,
+        sources: options.sources === true,
+      });
+      onStats?.(edges.stats);
+      return edges;
+    }, { classes, order: classes ? VIEW_CLASS_LAYERS : undefined });
+    if (classes) {
+      drawing.layerOrder = [...VIEW_CLASS_LAYERS];
+      drawing.styles = { ...VIEW_CLASS_STYLES };
+    }
+    if (isStandardPlane(options.view)) {
+      drawing.plane = options.view;
+    }
+    return drawing;
+  }
+
+  /**
    * The view of an assembly's bodies on a standard plane: each body a shape
    * in its own frame with the pose that places it. The drawing is the one
    * {@link fromShapes} would make of the placed shapes; it is computed body
@@ -135,8 +213,18 @@ export class DrawingExport {
     return drawing;
   }
 
-  /** The edges of a view → the drawing: exact projection of each, then the cleanup. */
-  private static drawn(plane: Plane, options: { unit: LengthUnit }, project: () => HiddenLineEdges): Drawing2D {
+  /**
+   * The edges of a view → the drawing: exact projection of each, then the
+   * cleanup. An entity takes its edge's source when the view has one, and
+   * with `classes` the layer of its edge's class rather than the plane
+   * export's.
+   */
+  private static drawn(
+    plane: Plane,
+    options: { unit: LengthUnit },
+    project: () => ViewEdges,
+    layering: { classes: boolean; order?: readonly DrawingLayer[] } = { classes: false },
+  ): Drawing2D {
     const tolerance = Curves.tolerance(options.unit, DRAWING_TOLERANCE_MM);
     const raw: DrawingEntity[] = [];
     let approximated = 0;
@@ -145,14 +233,16 @@ export class DrawingExport {
     withUnit(options.unit, () => {
       const edges = project();
       try {
-        const layers = ['visible', 'tangent', 'hidden'] as const;
-        for (const layer of layers) {
-          for (const edge of edges[layer]) {
+        const lists = ['visible', 'tangent', 'hidden', 'hiddenTangent'] as const;
+        for (const list of lists) {
+          for (const edge of edges[list]) {
             const projected = EdgeToCurve2D.convert(edge, plane, tolerance);
             if (!projected.curve) {
               continue;
             }
-            raw.push({ layer, curve: projected.curve });
+            const origin = edges.origins.get(edge);
+            const layer = layering.classes && origin ? DrawingExport.classLayer(origin) : list === 'hiddenTangent' ? 'hidden-tangent' : list;
+            raw.push(origin?.sources ? { layer, curve: projected.curve, sources: origin.sources } : { layer, curve: projected.curve });
             if (projected.approximated) {
               approximated++;
             }
@@ -163,7 +253,7 @@ export class DrawingExport {
       }
     });
 
-    const entities = DrawingCleanup.run(raw, tolerance);
+    const entities = layering.order ? DrawingCleanup.run(raw, tolerance, layering.order) : DrawingCleanup.run(raw, tolerance);
     const warnings: string[] = [];
     if (approximated > 0) {
       warnings.push(
@@ -172,5 +262,10 @@ export class DrawingExport {
       );
     }
     return { unit: options.unit, entities, bounds: Curves.boundsOf(entities), warnings };
+  }
+
+  /** The layer of {@link VIEW_CLASS_LAYERS} an edge of a view is drawn on. */
+  private static classLayer(origin: ViewOrigin): DrawingLayer {
+    return origin.hidden ? `hidden-${origin.lineClass}` : origin.lineClass;
   }
 }

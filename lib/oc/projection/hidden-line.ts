@@ -1,5 +1,4 @@
 import type {
-  Geom_Curve,
   gp_Ax2,
   HLRBRep_HLRToShape,
   HLRBRep_TypeOfResultingEdge,
@@ -12,6 +11,7 @@ import { Convert } from "../convert.js";
 import { Explorer } from "../explorer.js";
 import { HiddenEdges } from "../hidden-edges.js";
 import { OcclusionProbe } from "./occlusion-probe.js";
+import { EdgeStretch } from "./edge-stretch.js";
 import { Plane } from "../../math/plane.js";
 import { mmTol } from "../../units/tolerance.js";
 
@@ -355,18 +355,6 @@ export class HiddenLineProjection {
   }
 }
 
-/** One edge the viewer hides, as the curve stretch a piece is measured against. */
-type UnseenCurve = {
-  curve: Geom_Curve;
-  first: number;
-  last: number;
-  /** The stretch's end points, for a probe whose foot falls outside it. */
-  ends: [number, number, number][];
-  /** A box around the stretch, grown by the tolerance: `[minX, minY, minZ, maxX, maxY, maxZ]`. */
-  box: number[];
-  dispose(): void;
-};
-
 /**
  * The edges of one shape of a view that the viewer never draws — every
  * face's seams (`HiddenEdges`) and the shape's recorded render seams — and the test
@@ -374,7 +362,7 @@ type UnseenCurve = {
  * edges have no curve and no pieces, so they take no part.
  */
 class UnseenEdges {
-  private readonly curves: UnseenCurve[] = [];
+  private readonly curves: EdgeStretch[] = [];
   private readonly tolerance = mmTol(SAME_EDGE_TOLERANCE_MM);
 
   constructor(view: ViewShape) {
@@ -433,83 +421,15 @@ class UnseenEdges {
   }
 
   private add(edge: TopoDS_Edge): void {
-    const oc = getOC();
-    if (oc.BRep_Tool.Degenerated(edge)) {
-      return;
+    const stretch = EdgeStretch.of(edge, this.tolerance);
+    if (stretch) {
+      this.curves.push(stretch);
     }
-    const handle = oc.BRep_Tool.Curve(edge, 0, 1);
-    const curve = handle?.returnValue;
-    if (!curve || curve.isNull()) {
-      handle?.[Symbol.dispose]();
-      return;
-    }
-    const { First: first, Last: last } = handle;
-    const ends: [number, number, number][] = [];
-    const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    // The box only has to hold the stretch: a line is its ends, a curve is sampled.
-    const samples = 16;
-    for (let i = 0; i <= samples; i++) {
-      const point = curve.Value(first + ((last - first) * i) / samples);
-      const xyz: [number, number, number] = [point.X(), point.Y(), point.Z()];
-      point.delete();
-      if (i === 0 || i === samples) {
-        ends.push(xyz);
-      }
-      for (let axis = 0; axis < 3; axis++) {
-        box[axis] = Math.min(box[axis], xyz[axis]);
-        box[axis + 3] = Math.max(box[axis + 3], xyz[axis]);
-      }
-    }
-    // A sampled arc bulges past its samples by at most the sagitta of one step.
-    const reach = Math.hypot(box[3] - box[0], box[4] - box[1], box[5] - box[2]);
-    const margin = this.tolerance + reach / samples;
-    for (let axis = 0; axis < 3; axis++) {
-      box[axis] -= margin;
-      box[axis + 3] += margin;
-    }
-    this.curves.push({ curve, first, last, ends, box, dispose: () => handle[Symbol.dispose]() });
   }
 
   /** Whether `piece` lies on one unseen edge along its whole length. */
   private covers(piece: TopoDS_Edge): boolean {
-    const oc = getOC();
-    const adaptor = new oc.BRepAdaptor_Curve(piece);
-    try {
-      const first = adaptor.FirstParameter();
-      const last = adaptor.LastParameter();
-      const probes = PIECE_PROBES.map((fraction): [number, number, number] => {
-        const point = adaptor.Value(first + (last - first) * fraction);
-        const xyz: [number, number, number] = [point.X(), point.Y(), point.Z()];
-        point.delete();
-        return xyz;
-      });
-      return this.curves.some((unseen) => probes.every((probe) => this.distance(probe, unseen) <= this.tolerance));
-    } finally {
-      adaptor.delete();
-    }
-  }
-
-  /** The distance from `probe` to the unseen stretch; infinite once it is outside the stretch's box. */
-  private distance(probe: [number, number, number], unseen: UnseenCurve): number {
-    const { box } = unseen;
-    for (let axis = 0; axis < 3; axis++) {
-      if (probe[axis] < box[axis] || probe[axis] > box[axis + 3]) {
-        return Infinity;
-      }
-    }
-    const oc = getOC();
-    // The nearest of the stretch's ends, and of the feet of the perpendiculars onto it.
-    let nearest = Math.min(...unseen.ends.map((end) => Math.hypot(end[0] - probe[0], end[1] - probe[1], end[2] - probe[2])));
-    const point = new oc.gp_Pnt(probe[0], probe[1], probe[2]);
-    const projection = new oc.GeomAPI_ProjectPointOnCurve(point, unseen.curve, unseen.first, unseen.last);
-    try {
-      if (projection.NbPoints() > 0) {
-        nearest = Math.min(nearest, projection.LowerDistance());
-      }
-    } finally {
-      projection.delete();
-      point.delete();
-    }
-    return nearest;
+    const probes = EdgeStretch.probesOf(piece, PIECE_PROBES);
+    return this.curves.some((unseen) => probes.every((probe) => unseen.distanceTo(probe) <= this.tolerance));
   }
 }

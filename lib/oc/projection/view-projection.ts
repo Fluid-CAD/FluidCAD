@@ -15,6 +15,9 @@ import type { HiddenLineEdges, HiddenLineOptions, ViewCurves, ViewShape } from "
 import { CoverMesh } from "./cover-mesh.js";
 import { EdgeVisibility, MIN_STANDOFF_MM, ViewFrame, ViewPiece } from "./edge-visibility.js";
 import type { VisibilityStats } from "./edge-visibility.js";
+import { ShapeSources } from "./piece-sources.js";
+import type { PieceSource, SourceTally } from "./piece-sources.js";
+import type { DrawingSource } from "../../io/drawing/drawing.js";
 
 /**
  * One body of a view: a shape in its own frame and where the view puts it.
@@ -26,15 +29,59 @@ export interface ViewBody extends ViewShape {
   pose?: Pose;
 }
 
+/** What a view computes on top of the three layers of a plane export. */
+export interface ViewProjectionOptions extends HiddenLineOptions {
+  /** Also return the smooth edges behind the model, on `hiddenTangent`; they are dropped otherwise. Needs `tangent`. */
+  hiddenTangent?: boolean;
+  /** Trace every piece back to the edge or face of its body it comes from (`ViewOrigin.source`). */
+  sources?: boolean;
+}
+
+/** The kind of line a piece of a view is: a crease between faces, a silhouette of a curved face, or a smooth join. */
+export type ViewLineClass = 'sharp' | 'outline' | 'tangent';
+
+/**
+ * What one edge of a view's result is: its class, whether the model covers
+ * it, and — when sources were asked for and the geometry gave one — the
+ * edge (a crease, a smooth join) or the face (a silhouette) of its body it
+ * comes from. A source's `body` is the body's place in the list the view
+ * was given, so two copies of one shape are told apart. More than one
+ * source, each marked `ambiguous`, where the geometry fits several: a
+ * silhouette along the border of two faces that both turn away there.
+ */
+export type ViewOrigin = { lineClass: ViewLineClass; hidden: boolean; sources?: DrawingSource[] };
+
+/**
+ * The edges of a view and what each is. `visible`, `tangent` and `hidden`
+ * are a plane export's layers; `hiddenTangent` is filled on request only.
+ * `origins` has an entry for every edge of the four lists. The caller owns
+ * the edges: `dispose()` frees them all.
+ */
+export type ViewEdges = HiddenLineEdges & {
+  /** Smooth edges behind the model; empty unless asked for. */
+  hiddenTangent: TopoDS_Edge[];
+  origins: Map<TopoDS_Edge, ViewOrigin>;
+  stats: ViewStats;
+};
+
 /** How a view was computed, for the benchmarks. */
 export type ViewStats = VisibilityStats & {
   bodies: number;
   /** Outline runs: one per shape and direction it is seen from. */
   views: number;
   triangles: number;
+  /** Without the time the sources took. */
   curvesMs: number;
   meshMs: number;
   visibilityMs: number;
+  /** Tracing the pieces back to their edges and faces; 0 when not asked for. */
+  sourcesMs: number;
+  /**
+   * How the tracing went, when asked for, counted per body before the
+   * pieces are cut by what is seen: creases and smooth edges against the
+   * body's edges, silhouettes against its faces.
+   */
+  sources?: { edges: SourceTally; outlines: SourceTally };
 };
 
 /** Two directions this close are one: copies of a part turned alike share their outlines. */
@@ -84,30 +131,44 @@ const MIN_CROSSING_COS = 1e-3;
  *
  * The result is the pieces a drawing needs, still exact: a visible stretch
  * is a trimmed stretch of the model's curve.
+ *
+ * - **Where a piece comes from** is read on request (`sources`,
+ *   `ShapeSources`): the edge a crease or smooth edge is a stretch of, the
+ *   face a silhouette outlines. It is read once per shape and direction,
+ *   like the curves, and every body placed from the shape gets it under its
+ *   own place in the list — the curves are shared, the sources are not.
  */
 export class ViewProjection {
-  static project(bodies: readonly ViewBody[], plane: Plane, options: HiddenLineOptions = {}): HiddenLineEdges & { stats: ViewStats } {
+  static project(bodies: readonly ViewBody[], plane: Plane, options: ViewProjectionOptions = {}): ViewEdges {
     const oc = getOC();
     const stats: ViewStats = {
-      bodies: bodies.length, views: 0, triangles: 0, curvesMs: 0, meshMs: 0, visibilityMs: 0,
+      bodies: bodies.length, views: 0, triangles: 0, curvesMs: 0, meshMs: 0, visibilityMs: 0, sourcesMs: 0,
       pieces: 0, crossings: 0, lookups: 0, exactRays: 0,
     };
-    const edges: HiddenLineEdges & { stats: ViewStats } = {
+    const edges: ViewEdges = {
       visible: [],
       tangent: [],
       hidden: [],
+      hiddenTangent: [],
+      origins: new Map(),
       stats,
       dispose() {
-        Explorer.deleteAll([...this.visible, ...this.tangent, ...this.hidden]);
+        Explorer.deleteAll([...this.visible, ...this.tangent, ...this.hidden, ...this.hiddenTangent]);
         this.visible = [];
         this.tangent = [];
         this.hidden = [];
+        this.hiddenTangent = [];
+        this.origins.clear();
       },
     };
 
     const frame = new ViewFrame(plane);
     const models = new Map<TopoDS_Shape, ShapeModel>();
-    const pieces: { piece: ViewPiece; smooth: boolean }[] = [];
+    const pieces: { piece: ViewPiece; lineClass: ViewLineClass; sources?: DrawingSource[] }[] = [];
+    const tally = (): SourceTally => ({ pieces: 0, matched: 0, ambiguous: 0, unmatched: 0 });
+    if (options.sources) {
+      stats.sources = { edges: tally(), outlines: tally() };
+    }
     const locations: TopLoc_Location[] = [];
     try {
       // 1. Each shape's curves, shared between copies seen from one direction.
@@ -120,13 +181,22 @@ export class ViewProjection {
           models.set(body.shape, model);
         }
         placement.model = model;
-        placement.curves = model.curvesFrom(placement, options.tangent === true);
+        placement.run = model.runFrom(placement, options.tangent === true);
         return placement;
       });
       for (const model of models.values()) {
         stats.views += model.views;
       }
       stats.curvesMs = performance.now() - clock;
+
+      // Where each piece comes from: once per run, whatever number of bodies show it.
+      if (options.sources) {
+        clock = performance.now();
+        for (const placement of placements) {
+          placement.model!.trace(placement.run!);
+        }
+        stats.sourcesMs = performance.now() - clock;
+      }
 
       // 2. Every face's mesh in the view frame, and every piece moved into place.
       clock = performance.now();
@@ -156,12 +226,32 @@ export class ViewProjection {
             moved.delete();
           }
         };
-        const curves = placement.curves!;
-        for (const edge of [...curves.sharp, ...curves.outline]) {
-          pieces.push({ piece: new ViewPiece(placed(edge), frame), smooth: false });
-        }
-        for (const edge of curves.smooth) {
-          pieces.push({ piece: new ViewPiece(placed(edge), frame), smooth: true });
+        const { curves, sources } = placement.run!;
+        /** The piece's source as this body's own: the run is shared by every body that shows the shape this way. */
+        const sourcesOf = (edge: TopoDS_Edge, counts: SourceTally | undefined): DrawingSource[] | undefined => {
+          if (!sources || !counts) {
+            return undefined;
+          }
+          const found = sources.get(edge);
+          counts.pieces++;
+          if (!found) {
+            counts.unmatched++;
+            return undefined;
+          }
+          const ambiguous = found.indices.length > 1;
+          counts[ambiguous ? 'ambiguous' : 'matched']++;
+          return found.indices.map((at) => ({ body: index, sub: { type: found.type, index: at }, ...(ambiguous ? { ambiguous: true as const } : {}) }));
+        };
+        const lists: [TopoDS_Edge[], ViewLineClass, SourceTally | undefined][] = [
+          [curves.sharp, 'sharp', stats.sources?.edges],
+          [curves.outline, 'outline', stats.sources?.outlines],
+          [curves.smooth, 'tangent', stats.sources?.edges],
+        ];
+        for (const [list, lineClass, counts] of lists) {
+          for (const edge of list) {
+            const from = sourcesOf(edge, counts);
+            pieces.push({ piece: new ViewPiece(placed(edge), frame), lineClass, ...(from ? { sources: from } : {}) });
+          }
         }
       });
       let count = 0;
@@ -184,22 +274,35 @@ export class ViewProjection {
 
       // 3. What is seen.
       clock = performance.now();
-      const cutters = pieces.filter((entry) => !entry.smooth).map((entry) => entry.piece);
+      const cutters = pieces.filter((entry) => entry.lineClass !== 'tangent').map((entry) => entry.piece);
       const visibility = new EdgeVisibility(frame, cutters, cover, {
         isCovered: (face, point) => {
           const owner = faceOwner[face];
           return owner.placement.model!.isCovered(owner.face, owner.placement.toLocal(point), owner.placement.localNormal);
         },
       }, Math.max(0, ...bands));
-      for (const { piece, smooth } of pieces) {
+      for (const { piece, lineClass, sources } of pieces) {
+        const smooth = lineClass === 'tangent';
         const stretches = visibility.stretchesOf(piece);
-        // A covered crease or outline is a hidden line; a covered smooth edge is nothing.
-        const layerOf = (hidden: boolean) => (!hidden ? (smooth ? 'tangent' : 'visible') : !smooth && options.hidden ? 'hidden' : null);
+        // A covered crease or outline is a hidden line; a covered smooth edge is nothing unless asked for.
+        const layerOf = (hidden: boolean) => {
+          if (!hidden) {
+            return smooth ? 'tangent' : 'visible';
+          }
+          if (smooth) {
+            return options.hiddenTangent ? 'hiddenTangent' : null;
+          }
+          return options.hidden ? 'hidden' : null;
+        };
+        const keep = (layer: 'visible' | 'tangent' | 'hidden' | 'hiddenTangent', edge: TopoDS_Edge, hidden: boolean) => {
+          edges[layer].push(edge);
+          edges.origins.set(edge, { lineClass, hidden, ...(sources ? { sources } : {}) });
+        };
         if (stretches.length === 1) {
           // Seen or hidden whole: the piece goes on as it is.
           const layer = layerOf(stretches[0].hidden);
           if (layer) {
-            edges[layer].push(piece.edge);
+            keep(layer, piece.edge, stretches[0].hidden);
           } else {
             piece.edge.delete();
           }
@@ -209,7 +312,7 @@ export class ViewProjection {
           const layer = layerOf(stretch.hidden);
           const trimmed = layer ? ViewProjection.trimmed(piece.edge, stretch.from, stretch.to) : null;
           if (layer && trimmed) {
-            edges[layer].push(trimmed);
+            keep(layer, trimmed, stretch.hidden);
           }
         }
         piece.edge.delete();
@@ -261,7 +364,7 @@ class Placement {
   readonly localNormal: [number, number, number];
   readonly localX: [number, number, number];
   model: ShapeModel | null = null;
-  curves: ViewCurves | null = null;
+  run: ViewRun | null = null;
 
   constructor(pose: Pose, plane: Plane) {
     const { x, y, z, w } = pose.quaternion;
@@ -321,12 +424,25 @@ class Placement {
 }
 
 /**
+ * A shape's curves for one direction it is seen from, in its own frame, and
+ * — once traced — what each comes from in the shape (null where the
+ * geometry names nothing).
+ */
+type ViewRun = {
+  normal: [number, number, number];
+  tangent: boolean;
+  curves: ViewCurves;
+  sources: Map<TopoDS_Edge, PieceSource | null> | null;
+};
+
+/**
  * One shape of a view, in its own frame, shared by every body placed from
  * it: its curves for each direction it is seen from, its faces' mesh, and
  * exact sight lines against single faces.
  */
 class ShapeModel {
-  private readonly runs: { normal: [number, number, number]; tangent: boolean; curves: ViewCurves }[] = [];
+  private readonly runs: ViewRun[] = [];
+  private sources: ShapeSources | null = null;
   private faces: TopoDS_Face[] | null = null;
   private intersectors: (IntCurvesFace_ShapeIntersector | null)[] = [];
   /** Nine numbers per triangle. */
@@ -343,19 +459,41 @@ class ShapeModel {
   }
 
   /** The shape's curves seen as `placement` sees it. */
-  curvesFrom(placement: Placement, tangent: boolean): ViewCurves {
+  runFrom(placement: Placement, tangent: boolean): ViewRun {
     const normal = placement.localNormal;
     const known = this.runs.find((run) => run.tangent === tangent
       && Math.abs(run.normal[0] - normal[0]) <= SAME_DIRECTION
       && Math.abs(run.normal[1] - normal[1]) <= SAME_DIRECTION
       && Math.abs(run.normal[2] - normal[2]) <= SAME_DIRECTION);
     if (known) {
-      return known.curves;
+      return known;
     }
     const local = new Plane(new Point(0, 0, 0), new Vector3d(...placement.localX), new Vector3d(...normal));
     const curves = HiddenLineProjection.curves(this.view, local, { tangent });
-    this.runs.push({ normal, tangent, curves });
-    return curves;
+    const run: ViewRun = { normal, tangent, curves, sources: null };
+    this.runs.push(run);
+    return run;
+  }
+
+  /**
+   * Traces the run's pieces back to the shape's edges and faces, once. The
+   * indices are the scene shape's: the pieces were read from a copy, whose
+   * edges and faces come in the same order and lie on the same curves and
+   * surfaces.
+   */
+  trace(run: ViewRun): void {
+    if (run.sources) {
+      return;
+    }
+    this.sources ??= new ShapeSources(this.view.shape);
+    const sources = new Map<TopoDS_Edge, PieceSource | null>();
+    for (const piece of [...run.curves.sharp, ...run.curves.smooth]) {
+      sources.set(piece, this.sources.edgeOf(piece));
+    }
+    for (const piece of run.curves.outline) {
+      sources.set(piece, this.sources.faceOf(piece, run.normal));
+    }
+    run.sources = sources;
   }
 
   /** Meshes the shape's faces, once. The mesh goes on the view's own copy of the shape, never the scene's. */
@@ -469,6 +607,7 @@ class ShapeModel {
       intersector?.delete();
     }
     Explorer.deleteAll(this.faces ?? []);
+    this.sources?.dispose();
     for (const run of this.runs) {
       run.curves.dispose();
     }

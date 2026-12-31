@@ -1,4 +1,4 @@
-import type { Curve2D, DrawingEntity, DrawingLayer, Vec2 } from "./drawing.js";
+import type { Curve2D, DrawingEntity, DrawingLayer, DrawingSource, Vec2 } from "./drawing.js";
 import { Curves, DRAWING_LAYERS, DrawingLayers } from "./drawing.js";
 import { BSplineCurve2D } from "./bspline.js";
 import { Conic } from "./conic.js";
@@ -15,13 +15,23 @@ export type DrawingChainItem = { curve: Curve2D; reversed: boolean };
  */
 export type DrawingChain = { layer: DrawingLayer; closed: boolean; items: DrawingChainItem[] };
 
-/** A stretch of a carrier (a line's abscissa, a circle's angle), with what its two ends came from. */
-type Span<T> = { lo: number; hi: number; loTag: T; hiTag: T };
+/** A source and the place of the layer it was drawn on: the lower, the nearer the front. */
+type RankedSource = { rank: number; source: DrawingSource };
+
+/**
+ * A stretch of a carrier (a line's abscissa, a circle's angle), with what its
+ * two ends came from and — once resolved, on a carrier whose members have
+ * sources — everything it stands for.
+ */
+type Span<T> = { lo: number; hi: number; loTag: T; hiTag: T; sources?: RankedSource[] };
+
+/** One entity on its carrier. */
+type Member<T> = { layer: DrawingLayer; span: Span<T>; sources?: readonly DrawingSource[] };
 
 type LineCluster = {
   origin: Vec2;
   dir: Vec2;
-  members: { layer: DrawingLayer; span: Span<Vec2> }[];
+  members: Member<Vec2>[];
 };
 
 type ArcLike = Extract<Curve2D, { kind: 'circle' | 'arc' }>;
@@ -44,6 +54,13 @@ type Ellipse = Extract<Curve2D, { kind: 'ellipse' }>;
  * one that yields (`Drawing2D.layerOrder`), the built-in order when left out.
  * A layer the entities are on that the order leaves out comes after it, in
  * the order the entities first show it: no entity is dropped for its layer.
+ *
+ * An entity's `sources` (what a model view's curve comes from) go through
+ * every pass: a curve made of several keeps the sources of each, and one
+ * that covers a curve of a lower layer takes that curve's sources after its
+ * own — the hidden edge behind a visible line is still named by the line.
+ * Sources never change what is drawn: the curves are the ones the passes
+ * make without them.
  */
 export class DrawingCleanup {
   /** All passes: the entities ready for a writer, in chain order. */
@@ -54,10 +71,17 @@ export class DrawingCleanup {
     for (const entity of entities) {
       const curve = DrawingCleanup.canonicalize(entity.curve, tolerance);
       if (curve) {
-        canonical.push({ layer: entity.layer, curve });
+        canonical.push(DrawingCleanup.entity(entity.layer, curve, entity.sources));
       }
     }
     const merged = DrawingCleanup.mergeOverlaps(canonical, tolerance, layers);
+    // Chains are made of the merged curves themselves, so a curve finds its sources again.
+    const sources = new Map<Curve2D, DrawingSource[]>();
+    for (const entity of merged) {
+      if (entity.sources) {
+        sources.set(entity.curve, entity.sources);
+      }
+    }
     const ordered: DrawingEntity[] = [];
     for (const chain of DrawingCleanup.chain(merged, tolerance, layers)) {
       for (const item of chain.items) {
@@ -67,10 +91,15 @@ export class DrawingCleanup {
         const curve = item.reversed && item.curve.kind === 'line'
           ? { kind: 'line' as const, a: item.curve.b, b: item.curve.a }
           : item.curve;
-        ordered.push({ layer: chain.layer, curve });
+        ordered.push(DrawingCleanup.entity(chain.layer, curve, sources.get(item.curve)));
       }
     }
     return ordered;
+  }
+
+  /** An entity, with `sources` only when it has some: one without is the plain pair it always was. */
+  private static entity(layer: DrawingLayer, curve: Curve2D, sources?: readonly DrawingSource[]): DrawingEntity {
+    return sources && sources.length > 0 ? { layer, curve, sources: [...sources] } : { layer, curve };
   }
 
   /**
@@ -247,6 +276,7 @@ export class DrawingCleanup {
         span: sa <= sb
           ? { lo: sa, hi: sb, loTag: line.a, hiTag: line.b }
           : { lo: sb, hi: sa, loTag: line.b, hiTag: line.a },
+        sources: entity.sources,
       });
     }
 
@@ -255,7 +285,7 @@ export class DrawingCleanup {
       for (const { layer, spans } of DrawingCleanup.layered(cluster.members, tolerance, order)) {
         for (const span of spans) {
           // The ends are members' own end points: merging moves no coordinate.
-          result.push({ layer, curve: { kind: 'line', a: span.loTag, b: span.hiTag } });
+          result.push(DrawingCleanup.entity(layer, { kind: 'line', a: span.loTag, b: span.hiTag }, DrawingCleanup.sourcesOf(span)));
         }
       }
     }
@@ -265,7 +295,7 @@ export class DrawingCleanup {
   // ─── Circles and arcs ───────────────────────────────────────────────────
 
   private static mergeArcs(entities: DrawingEntity[], tolerance: number, order: readonly DrawingLayer[]): DrawingEntity[] {
-    type Cluster = { center: Vec2; radius: number; members: { layer: DrawingLayer; span: Span<null> }[] };
+    type Cluster = { center: Vec2; radius: number; members: Member<null>[] };
     const grid = new PointGrid<Cluster>(tolerance);
     const clusters: Cluster[] = [];
     for (const entity of entities) {
@@ -280,7 +310,7 @@ export class DrawingCleanup {
       }
       const [start, end] = curve.kind === 'circle' ? [0, TWO_PI] : [curve.start, curve.end];
       for (const span of DrawingCleanup.unwrap(start, end)) {
-        cluster.members.push({ layer: entity.layer, span });
+        cluster.members.push({ layer: entity.layer, span, sources: entity.sources });
       }
     }
 
@@ -289,14 +319,16 @@ export class DrawingCleanup {
       const angular = tolerance / cluster.radius;
       for (const { layer, spans } of DrawingCleanup.layered(cluster.members, angular, order)) {
         for (const span of DrawingCleanup.rewrap(spans, angular)) {
+          const sources = DrawingCleanup.sourcesOf(span);
           if (span.hi - span.lo >= TWO_PI - angular) {
-            result.push({ layer, curve: { kind: 'circle', center: cluster.center, radius: cluster.radius } });
+            result.push(DrawingCleanup.entity(layer, { kind: 'circle', center: cluster.center, radius: cluster.radius }, sources));
           } else {
             const start = Curves.normalizeAngle(span.lo);
-            result.push({
+            result.push(DrawingCleanup.entity(
               layer,
-              curve: { kind: 'arc', center: cluster.center, radius: cluster.radius, start, end: start + (span.hi - span.lo) },
-            });
+              { kind: 'arc', center: cluster.center, radius: cluster.radius, start, end: start + (span.hi - span.lo) },
+              sources,
+            ));
           }
         }
       }
@@ -307,7 +339,7 @@ export class DrawingCleanup {
   // ─── Ellipses ───────────────────────────────────────────────────────────
 
   private static mergeEllipses(entities: DrawingEntity[], tolerance: number, order: readonly DrawingLayer[]): DrawingEntity[] {
-    type Cluster = { ellipse: Ellipse; members: { layer: DrawingLayer; span: Span<null> }[] };
+    type Cluster = { ellipse: Ellipse; members: Member<null>[] };
     const grid = new PointGrid<Cluster>(tolerance);
     const clusters: Cluster[] = [];
     for (const entity of entities) {
@@ -342,7 +374,7 @@ export class DrawingCleanup {
       }
       const start = Curves.normalizeAngle(curve.start + shift);
       for (const span of DrawingCleanup.unwrap(start, start + (curve.end - curve.start))) {
-        cluster.members.push({ layer: entity.layer, span });
+        cluster.members.push({ layer: entity.layer, span, sources: entity.sources });
       }
     }
 
@@ -355,7 +387,7 @@ export class DrawingCleanup {
           const full = span.hi - span.lo >= TWO_PI - angular;
           const start = full ? 0 : Curves.normalizeAngle(span.lo);
           const end = full ? TWO_PI : start + (span.hi - span.lo);
-          result.push({ layer, curve: { kind: 'ellipse', center, major, ratio, start, end } });
+          result.push(DrawingCleanup.entity(layer, { kind: 'ellipse', center, major, ratio, start, end }, DrawingCleanup.sourcesOf(span)));
         }
       }
     }
@@ -370,20 +402,24 @@ export class DrawingCleanup {
   private static dedupeFreeform(entities: DrawingEntity[], tolerance: number, order: readonly DrawingLayer[]): DrawingEntity[] {
     const rank = DrawingCleanup.ranks(DrawingLayers.complete(order, entities));
     const priority = (layer: DrawingLayer) => rank.get(layer)!;
-    const kept: { entity: DrawingEntity; signature: Vec2[] }[] = [];
+    const kept: { entity: DrawingEntity; signature: Vec2[]; sources: RankedSource[] }[] = [];
     const same = (p: Vec2[], q: Vec2[]) => {
       const n = p.length;
       const near = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y) <= tolerance;
       return p.every((point, i) => near(point, q[i])) || p.every((point, i) => near(point, q[n - 1 - i]));
     };
-    // The highest-priority copy is met first and is the one that stays.
+    // The highest-priority copy is met first and is the one that stays; it takes the sources of the copies it stands for.
     for (const entity of [...entities].sort((p, q) => priority(p.layer) - priority(q.layer))) {
       const signature = Curves.sample(entity.curve, DrawingCleanup.SIGNATURE_SAMPLES);
-      if (!kept.some((k) => k.signature.length === signature.length && same(k.signature, signature))) {
-        kept.push({ entity, signature });
+      const sources = (entity.sources ?? []).map((source) => ({ rank: priority(entity.layer), source }));
+      const known = kept.find((k) => k.signature.length === signature.length && same(k.signature, signature));
+      if (known) {
+        known.sources.push(...sources);
+      } else {
+        kept.push({ entity, signature, sources });
       }
     }
-    return kept.map((k) => k.entity);
+    return kept.map((k) => DrawingCleanup.entity(k.entity.layer, k.entity.curve, DrawingCleanup.sourcesOf(k)));
   }
 
   // ─── Spans ──────────────────────────────────────────────────────────────
@@ -394,25 +430,82 @@ export class DrawingCleanup {
    * layer's spans unioned, minus what the layers above it cover.
    */
   private static layered<T>(
-    members: { layer: DrawingLayer; span: Span<T> }[],
+    members: Member<T>[],
     tolerance: number,
     order: readonly DrawingLayer[],
   ): { layer: DrawingLayer; spans: Span<T>[] }[] {
     const result: { layer: DrawingLayer; spans: Span<T>[] }[] = [];
     let covered: Span<T>[] = [];
-    for (const layer of DrawingLayers.complete(order, members)) {
+    const layers = DrawingLayers.complete(order, members);
+    const traced = members.some((m) => m.sources && m.sources.length > 0);
+    layers.forEach((layer, rank) => {
       const own = members.filter((m) => m.layer === layer).map((m) => m.span);
       if (own.length === 0) {
-        continue;
+        return;
       }
       const union = DrawingCleanup.union(own, tolerance);
       const spans = DrawingCleanup.subtract(union, covered, tolerance, tolerance * DrawingCleanup.SLIVER_FACTOR);
       if (spans.length > 0) {
+        if (traced) {
+          for (const span of spans) {
+            span.sources = DrawingCleanup.sourcesUnder(span, members, layers, rank, tolerance);
+          }
+        }
         result.push({ layer, spans });
       }
       covered = DrawingCleanup.union([...covered, ...union], tolerance);
-    }
+    });
     return result;
+  }
+
+  /**
+   * What a resolved span of the layer at `rank` stands for: the sources of
+   * every member that shares more than `tolerance` of the carrier with it,
+   * on its own layer — the pieces it was made of — and on the layers under
+   * it, which it covers. (A layer above it shares nothing with it: that is
+   * what the span was cut by.)
+   */
+  private static sourcesUnder<T>(
+    span: Span<T>,
+    members: Member<T>[],
+    layers: readonly DrawingLayer[],
+    rank: number,
+    tolerance: number,
+  ): RankedSource[] {
+    const ranks = DrawingCleanup.ranks(layers);
+    const found: RankedSource[] = [];
+    for (const member of members) {
+      const memberRank = ranks.get(member.layer)!;
+      if (!member.sources || memberRank < rank) {
+        continue;
+      }
+      if (Math.min(span.hi, member.span.hi) - Math.max(span.lo, member.span.lo) > tolerance) {
+        found.push(...member.sources.map((source) => ({ rank: memberRank, source })));
+      }
+    }
+    return found;
+  }
+
+  /**
+   * The sources collected on a span or a kept curve as an entity lists
+   * them: the nearest layer's first, each edge or face of a body once.
+   * Undefined when there are none.
+   */
+  private static sourcesOf(holder: { sources?: RankedSource[] }): DrawingSource[] | undefined {
+    if (!holder.sources || holder.sources.length === 0) {
+      return undefined;
+    }
+    const seen = new Set<string>();
+    const out: DrawingSource[] = [];
+    // A stable sort: within a layer the sources stay in the order they were met.
+    for (const { source } of [...holder.sources].sort((p, q) => p.rank - q.rank)) {
+      const key = `${source.body}:${source.sub.type}:${source.sub.index}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(source);
+      }
+    }
+    return out;
   }
 
   /** The spans merged wherever they overlap or touch within `tolerance`, in ascending order. */
@@ -487,7 +580,8 @@ export class DrawingCleanup {
     const first = spans[0];
     const last = spans[spans.length - 1];
     if (first.lo <= angular && last.hi >= TWO_PI - angular) {
-      return [...spans.slice(1, -1), { lo: last.lo, hi: first.hi + TWO_PI, loTag: null, hiTag: null }];
+      const sources = first.sources || last.sources ? { sources: [...(last.sources ?? []), ...(first.sources ?? [])] } : {};
+      return [...spans.slice(1, -1), { lo: last.lo, hi: first.hi + TWO_PI, loTag: null, hiTag: null, ...sources }];
     }
     return spans;
   }

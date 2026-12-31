@@ -1,7 +1,9 @@
 import type { LengthUnit } from "../../units/units.js";
 import { MM_PER_UNIT } from "../../units/units.js";
-import type { Curve2D, Drawing2D, DrawingLayer, Vec2 } from "./drawing.js";
+import type { Curve2D, Drawing2D, DrawingLayer, DrawingSource, Vec2, WrittenLayer } from "./drawing.js";
 import { Curves, DRAWING_TOLERANCE_MM, DrawingLayers } from "./drawing.js";
+import type { Sheet } from "./sheet.js";
+import { Sheets } from "./sheet.js";
 import { Aci } from "./aci.js";
 import { BSplineCurve2D } from "./bspline.js";
 import { DrawingCleanup } from "./cleanup.js";
@@ -14,6 +16,17 @@ export interface SvgWriterOptions {
   /** The blank band kept around the drawing. */
   margin?: number;
   /** The document's `<title>` — "Top view". Without one the file is titled "Drawing". */
+  title?: string;
+}
+
+/** What a sheet's SVG is drawn with. */
+export interface SvgSheetOptions {
+  /**
+   * The width visible edges are stroked with, in millimetres on the paper
+   * at every scale. Hidden and tangent edges take half of it.
+   */
+  strokeWidth?: number;
+  /** The document's `<title>`. Without one, the sheet's name, else "Sheet". */
   title?: string;
 }
 
@@ -102,14 +115,7 @@ export class SvgWriter {
     if (!Number.isFinite(marginMm) || marginMm < 0) {
       throw new Error(`SVG margin must be zero or a positive number of millimetres, got ${marginMm}`);
     }
-    for (const entity of drawing.entities) {
-      if (entity.curve.kind === 'bspline') {
-        const invalid = BSplineCurve2D.invalidReason(entity.curve);
-        if (invalid) {
-          throw new Error(`Cannot write B-spline to SVG: ${invalid}`);
-        }
-      }
-    }
+    SvgWriter.checkSplines(drawing);
 
     const mmPerUnit = MM_PER_UNIT[drawing.unit];
     const stroke = strokeMm / mmPerUnit;
@@ -155,22 +161,7 @@ export class SvgWriter {
     const usedIds = new Set<string>();
     for (const layer of [...written].reverse()) {
       const ofLayer = chains.filter((chain) => layer.layers.includes(chain.layer));
-      const first = layer.layers[0];
-      const named = DrawingLayers.ownStyle(drawing, first) !== undefined;
-      const id = SvgWriter.uniqueId(named ? layer.style.name : first, usedIds);
-      const label = layer.style.label ?? (named ? layer.style.name : (LAYER_LABELS.get(first) ?? layer.style.name));
-      const thin = layer.style.thin ?? THIN_LAYERS.has(first);
-      const layerStroke = thin ? stroke / 2 : stroke;
-      const { lineType } = layer.style;
-      const dash = lineType === 'continuous'
-        ? ''
-        : ` stroke-dasharray="${DASH_WIDTHS[lineType].map((widths) => n(stroke * widths)).join(' ')}"`;
-      const kinds = named ? ` class="${SvgWriter.escape(layer.layers.join(' '))}"` : '';
-      lines.push(
-        `  <g id="${SvgWriter.escape(id)}"${kinds} inkscape:groupmode="layer" inkscape:label="${SvgWriter.escape(label)}"`
-        + ` fill="none" stroke="${Aci.paper(layer.style.color)}" stroke-width="${n(layerStroke)}"`
-        + ` stroke-linecap="round" stroke-linejoin="round"${dash}>`,
-      );
+      lines.push(`  ${SvgWriter.layerGroup(drawing, layer, stroke, n, usedIds)}`);
       for (const chain of ofLayer) {
         lines.push(`    ${SvgWriter.element(chain, flip, tolerance, n)}`);
       }
@@ -178,6 +169,145 @@ export class SvgWriter {
     }
     lines.push('</svg>');
     return lines.join('\n') + '\n';
+  }
+
+  /**
+   * A sheet as one SVG page: the paper, and every view at its place and
+   * scale.
+   *
+   * - **Size.** One user unit is one millimetre of paper: `width` and
+   *   `height` are the sheet's, the `viewBox` is `0 0 width height`. A paper
+   *   point (x, y) — origin bottom-left, Y up — is written at
+   *   (x, height − y); as in {@link write} the flip and the view's scale are
+   *   in the numbers, not in a `transform`.
+   * - **Paper widths.** Strokes and dashes are millimetres of paper whatever
+   *   a view's scale and the model's unit: a hidden line's dashes are as long
+   *   at 1:10 as at 1:1.
+   * - **Views** are one `<g>` each, in the sheet's order, with the row they
+   *   are (`data-view`), their scale (`data-scale`, "1:2"), where the model's
+   *   origin is on the paper (`data-at`, "x y" in paper millimetres, Y up)
+   *   and the paper millimetres per model unit (`data-factor`). A point of
+   *   the page (x, y) is the view's drawing point
+   *   ((x − at.x) / factor, (height − y − at.y) / factor).
+   * - **Layers** are groups inside their view, as in {@link write}.
+   * - **Curves** are one element per entity of the view's drawing, never
+   *   chained: each says which entity it is (`data-entity`, its place in the
+   *   view's `drawing.entities`), its kind of line (`data-layer`) and, when
+   *   the entity has them, its sources (`data-sources`: `body:edge:index` or
+   *   `body:face:index`, space separated, a `?` after an ambiguous one). A
+   *   pick on the page is a view and an entity, and through the sources an
+   *   edge or a face of the model. Round caps and joins make the entities of
+   *   one outline meet as a chain's would; a dashed line starts its dashes
+   *   anew at each.
+   *
+   * Nothing is clipped: a view that reaches over the paper's edge is written
+   * as it is (`Sheets.bounds` tells). The output depends on nothing but the
+   * sheet and the options.
+   */
+  static writeSheet(sheet: Sheet, options: SvgSheetOptions = {}): string {
+    const stroke = options.strokeWidth ?? SVG_DEFAULT_STROKE_WIDTH_MM;
+    if (!Number.isFinite(stroke) || stroke <= 0) {
+      throw new Error(`SVG stroke width must be a positive number of millimetres, got ${stroke}`);
+    }
+    Sheets.check(sheet);
+    for (const view of sheet.views) {
+      SvgWriter.checkSplines(view.drawing);
+    }
+
+    const { width, height } = sheet.size;
+    const n = (value: number) => SvgWriter.number(value, DECIMALS.mm);
+    const flip: Flip = (p) => ({ x: p.x, y: height - p.y });
+    const lines: string[] = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" version="1.1"'
+        + ` width="${n(width)}mm" height="${n(height)}mm" viewBox="0 0 ${n(width)} ${n(height)}">`,
+      `  <title>${SvgWriter.escape(options.title ?? sheet.name ?? 'Sheet')}</title>`,
+    ];
+
+    const usedIds = new Set<string>();
+    sheet.views.forEach((view, index) => {
+      const { drawing } = view;
+      const viewId = SvgWriter.uniqueId(`view-${index + 1}`, usedIds);
+      lines.push(
+        `  <g id="${viewId}" class="view" inkscape:groupmode="layer" inkscape:label="${SvgWriter.escape(view.id)}"`
+        + ` data-view="${SvgWriter.escape(view.id)}" data-scale="${SvgWriter.escape(Sheets.scaleText(view.scale))}"`
+        + ` data-at="${n(view.at.x)} ${n(view.at.y)}" data-factor="${SvgWriter.number(Sheets.factor(view))}">`,
+      );
+      // Whether a curve closes, and the cubic a spline is written as, are
+      // settled on the drawing at its own tolerance, before the scale: a
+      // view is the same curves at every scale, only larger.
+      const tolerance = Curves.tolerance(drawing.unit, DRAWING_TOLERANCE_MM);
+      const paperTolerance = tolerance * Sheets.factor(view);
+      for (const layer of [...DrawingLayers.written(drawing)].reverse()) {
+        lines.push(`    ${SvgWriter.layerGroup(drawing, layer, stroke, n, usedIds, `${viewId}-`)}`);
+        drawing.entities.forEach((entity, place) => {
+          if (!layer.layers.includes(entity.layer)) {
+            return;
+          }
+          const { curve } = entity;
+          const written = curve.kind === 'bspline' && (curve.degree > 3 || curve.weights) ? BSplineCurve2D.toCubic(curve, tolerance) : curve;
+          const chain: DrawingChain = {
+            layer: entity.layer,
+            closed: Curves.isClosed(curve, tolerance),
+            items: [{ curve: Sheets.curve(view, written), reversed: false }],
+          };
+          const sources = entity.sources && entity.sources.length > 0
+            ? ` data-sources="${entity.sources.map(SvgWriter.source).join(' ')}"`
+            : '';
+          const attributes = ` data-entity="${place}" data-layer="${SvgWriter.escape(entity.layer)}"${sources}`;
+          lines.push(`      ${SvgWriter.element(chain, flip, paperTolerance, n, attributes)}`);
+        });
+        lines.push('    </g>');
+      }
+      lines.push('  </g>');
+    });
+    lines.push('</svg>');
+    return lines.join('\n') + '\n';
+  }
+
+  /** A source as a sheet's SVG names it: `0:edge:17`, `0:face:3?` for an ambiguous one. */
+  private static source(source: DrawingSource): string {
+    return `${source.body}:${source.sub.type}:${source.sub.index}${source.ambiguous ? '?' : ''}`;
+  }
+
+  private static checkSplines(drawing: Drawing2D): void {
+    for (const entity of drawing.entities) {
+      if (entity.curve.kind === 'bspline') {
+        const invalid = BSplineCurve2D.invalidReason(entity.curve);
+        if (invalid) {
+          throw new Error(`Cannot write B-spline to SVG: ${invalid}`);
+        }
+      }
+    }
+  }
+
+  /**
+   * The opening tag of a layer's group: its id (after `prefix`, unique in
+   * the file), its label, and the stroke its curves are drawn with — `stroke`
+   * is the visible width in user units, which the dashes are counted in.
+   */
+  private static layerGroup(
+    drawing: Drawing2D,
+    layer: WrittenLayer,
+    stroke: number,
+    n: Format,
+    usedIds: Set<string>,
+    prefix = '',
+  ): string {
+    const first = layer.layers[0];
+    const named = DrawingLayers.ownStyle(drawing, first) !== undefined;
+    const id = SvgWriter.uniqueId(prefix + (named ? layer.style.name : first), usedIds);
+    const label = layer.style.label ?? (named ? layer.style.name : (LAYER_LABELS.get(first) ?? layer.style.name));
+    const thin = layer.style.thin ?? THIN_LAYERS.has(first);
+    const layerStroke = thin ? stroke / 2 : stroke;
+    const { lineType } = layer.style;
+    const dash = lineType === 'continuous'
+      ? ''
+      : ` stroke-dasharray="${DASH_WIDTHS[lineType].map((widths) => n(stroke * widths)).join(' ')}"`;
+    const kinds = named ? ` class="${SvgWriter.escape(layer.layers.join(' '))}"` : '';
+    return `<g id="${SvgWriter.escape(id)}"${kinds} inkscape:groupmode="layer" inkscape:label="${SvgWriter.escape(label)}"`
+      + ` fill="none" stroke="${Aci.paper(layer.style.color)}" stroke-width="${n(layerStroke)}"`
+      + ` stroke-linecap="round" stroke-linejoin="round"${dash}>`;
   }
 
   /**
@@ -219,11 +349,11 @@ export class SvgWriter {
   // ─── Elements ───────────────────────────────────────────────────────────
 
   /** One chain as one element: a lone circle a `<circle>`, anything else a `<path>`. */
-  private static element(chain: DrawingChain, flip: Flip, tolerance: number, n: Format): string {
+  private static element(chain: DrawingChain, flip: Flip, tolerance: number, n: Format, attributes = ''): string {
     const only = chain.items.length === 1 ? chain.items[0].curve : null;
     if (only?.kind === 'circle') {
       const center = flip(only.center);
-      return `<circle cx="${n(center.x)}" cy="${n(center.y)}" r="${n(only.radius)}"/>`;
+      return `<circle${attributes} cx="${n(center.x)}" cy="${n(center.y)}" r="${n(only.radius)}"/>`;
     }
     const commands: string[] = [];
     // A loop whose last side is a straight line leaves that side to `Z`,
@@ -241,7 +371,7 @@ export class SvgWriter {
     if (chain.closed) {
       commands.push('Z');
     }
-    return `<path d="${commands.join(' ')}"/>`;
+    return `<path${attributes} d="${commands.join(' ')}"/>`;
   }
 
   /** Where the item starts, walked the way the chain walks it. */

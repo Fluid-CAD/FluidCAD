@@ -1,3 +1,4 @@
+import { TooltipClamp } from '../ui/tooltip-clamp';
 import { ICON_CLOSE, ICON_MAXIMIZE, ICON_MINIMIZE } from '../ui/icons';
 import { iconImage } from '../ui/object-icons';
 import { TOOLBAR_BTN_ACTIVE, TOOLBAR_BTN_BASE, TOOLBAR_BTN_LABEL } from '../ui/toolbar-styles';
@@ -170,6 +171,9 @@ export class WorkspaceFrame implements WorkspaceSurface {
         if (command.hidden === true) {
           view.outer.classList.add('hidden');
         }
+        if (command.disabled === true) {
+          view.button.disabled = true;
+        }
         this.commands.set(command.id, new FrameCommand(view, command.toggle === true));
       }
     }
@@ -308,6 +312,8 @@ export class WorkspaceFrame implements WorkspaceSurface {
     wrap.className = 'tooltip tooltip-bottom shrink-0';
     wrap.dataset.tip = tip;
     wrap.appendChild(button);
+    // A workspace's tooltips are sentences: one under a button by the window's edge is kept inside it.
+    TooltipClamp.attach(wrap);
     return {
       button,
       outer: wrap,
@@ -330,7 +336,9 @@ class FrameCommand implements WorkspaceCommand {
   }
 
   fire(): void {
-    this.handler?.();
+    if (!this.view.button.disabled) {
+      this.handler?.();
+    }
   }
 
   onRun(handler: () => void): void {
@@ -346,6 +354,10 @@ class FrameCommand implements WorkspaceCommand {
 
   setHidden(hidden: boolean): void {
     this.view.outer.classList.toggle('hidden', hidden);
+  }
+
+  setEnabled(enabled: boolean): void {
+    this.view.button.disabled = !enabled;
   }
 }
 
@@ -383,6 +395,10 @@ class RegisteredButton implements WorkspaceCommand {
 
   setHidden(hidden: boolean): void {
     this.registry.get(this.id)?.setHidden(hidden);
+  }
+
+  setEnabled(enabled: boolean): void {
+    this.registry.get(this.id)?.setEnabled(enabled);
   }
 
   /** Show the command as it is now; a command gone from the page takes its button with it. */

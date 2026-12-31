@@ -125,6 +125,8 @@ export class ChoiceImage {
 
   /** 24 px, beside a label. */
   static readonly THUMB = 'w-6 h-6';
+  /** 40 px, beside a label in a list whose pictures are what is chosen by (a part's thumbnail). */
+  static readonly LARGE = 'w-10 h-10';
   /** A square as wide as its cell, over a label. */
   static readonly SQUARE = 'w-full aspect-square';
 

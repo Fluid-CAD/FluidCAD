@@ -93,6 +93,10 @@ function mount(options: { picked?: string | null; answer?: Record<string, unknow
     rename: vi.fn(), confirm: vi.fn(async () => true), toast: vi.fn(),
     askSheet: vi.fn(async () => null as { size: string; standard: string; orientation: string; name: string } | null),
     setToolPressed: vi.fn(),
+    thumbnails: {
+      of: vi.fn((part: { exportName: string; rootId: string }) => (part.exportName === 'bracket' ? 'data:image/png;base64,bracket' : null)),
+      release: vi.fn(),
+    },
   };
   const edits = new SheetEdits(deps as unknown as SheetEditsDeps);
   return { edits, api, drawing, pane, properties, insertPanel, panel, deps, state, rows, tool };
@@ -233,16 +237,19 @@ describe('SheetEdits: the insert view tool', () => {
   it('opens on the part and scale the sheet draws, lists the project\'s parts without the library\'s, and measures the chosen one for the ghost', async () => {
     const { edits, api, pane, insertPanel, deps } = mount();
     edits.toggleInsert();
-    expect(insertPanel.show).toHaveBeenCalledWith('Bracket', [1, 2], 'bracket');
+    expect(insertPanel.show).toHaveBeenCalledWith('Bracket', [1, 2], 'bracket', '/ws/bracket.part.js');
     expect(deps.setToolPressed).toHaveBeenCalledWith('insert-view', true);
     expect(pane.armInsert).toHaveBeenLastCalledWith({ model: 'Bracket', orientation: 'front', scale: [1, 2] });
     await settle();
     await settle();
     expect(api.scanPartCatalogFile.mock.calls.map(call => call[0])).toEqual(['/ws/bracket.part.js', '/ws/plate.part.js']);
     expect(insertPanel.setParts).toHaveBeenLastCalledWith([
-      { key: '/ws/bracket.part.js::bracket', file: '/ws/bracket.part.js', exportName: 'bracket', kind: 'value', partName: 'Bracket', path: 'bracket.part.js' },
-      { key: '/ws/plate.part.js::plate', file: '/ws/plate.part.js', exportName: 'plate', kind: 'factory', partName: 'Plate', path: 'plate.part.js' },
+      { key: '/ws/bracket.part.js::bracket', file: '/ws/bracket.part.js', exportName: 'bracket', kind: 'value', partName: 'Bracket', path: 'bracket.part.js', thumb: 'data:image/png;base64,bracket' },
+      { key: '/ws/plate.part.js::plate', file: '/ws/plate.part.js', exportName: 'plate', kind: 'factory', partName: 'Plate', path: 'plate.part.js', thumb: null },
     ], false);
+    // Each part's picture is asked of its scan, once, and what drew them is let go of when the list is whole.
+    expect(deps.thumbnails.of.mock.calls.map(call => [call[0].exportName, call[0].rootId])).toEqual([['bracket', 'r'], ['plate', 'r']]);
+    expect(deps.thumbnails.release.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(deps.thumbnails.of.mock.invocationCallOrder.at(-1)!);
     expect(api.measurePartFile).toHaveBeenCalledTimes(1);
     expect(api.measurePartFile).toHaveBeenCalledWith('/ws/bracket.part.js');
     expect(pane.armInsert).toHaveBeenLastCalledWith({

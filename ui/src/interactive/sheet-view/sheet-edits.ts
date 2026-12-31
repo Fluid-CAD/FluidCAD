@@ -1,6 +1,7 @@
 import type {
   AddDrawingSheetRequest,
   CatalogFileEntry,
+  CatalogPart,
   CatalogScanResult,
   DrawingDeletePreview,
   DrawingEditResult,
@@ -75,7 +76,7 @@ export type SheetEditsInsertPanel = {
   readonly partName: string | null;
   readonly orientationChoice: string;
   readonly scale: ScaleValue;
-  show(preferred: string | null, scale: ScaleValue, stem?: string | null): void;
+  show(preferred: string | null, scale: ScaleValue, stem?: string | null, file?: string | null): void;
   hide(): void;
   setParts(parts: InsertPartChoice[], listing: boolean): void;
   setMessage(text: string | null): void;
@@ -97,6 +98,13 @@ export type SheetEditsDeps = {
   askSheet(anchor: HTMLElement, request: SheetSettingsRequest): Promise<SheetSettings | null>;
   /** A tool's button is down or up. */
   setToolPressed(tool: 'insert-view' | 'projected-view', pressed: boolean): void;
+  /**
+   * The pictures of the parts the insert panel lists, drawn of each part's
+   * scan as the Insert dialog draws its tiles (`PartThumbnailRenderer`):
+   * `of` a part's picture, null where it cannot be drawn; `release` once
+   * the list is whole, which frees what drew them. None, no pictures.
+   */
+  thumbnails?: { of(part: CatalogPart): string | null; release(): void };
 };
 
 /**
@@ -262,7 +270,8 @@ export class SheetEdits {
     this.deps.properties.hide();
     // `plate-2.drawing.js` was made of `plate.part.js`: a sheet with no view yet opens on that part.
     const stem = (drawing.absPath?.split(/[\\/]/).pop() ?? '').replace(/\.drawing\.js$/, '').replace(/-\d+$/, '');
-    insertPanel.show(like?.model ?? null, like?.scale ?? [1, 1], stem === '' ? null : stem);
+    // Its file too: another part of the project may have its name.
+    insertPanel.show(like?.model ?? null, like?.scale ?? [1, 1], stem === '' ? null : stem, like?.model ? drawing.partFile(like.model) : null);
     this.deps.setToolPressed('insert-view', true);
     this.armInsert();
     pane.focus();
@@ -367,6 +376,8 @@ export class SheetEdits {
   /** Escape, or the armed tool's button again: no tool has the pane. */
   cancelTool(): void {
     this.listing++;
+    // A listing cut short drew its pictures and will not let go of what drew them.
+    this.deps.thumbnails?.release();
     this.measured.clear();
     this.projectedParentLine = null;
     this.deps.pane().disarm();
@@ -495,13 +506,14 @@ export class SheetEdits {
     // The project's own files and those of the packages it pins, as the Insert dialog lists them before "Show library parts".
     const files = (await api.getPartCatalogFiles() ?? []).filter(file => file.package?.availability !== 'library');
     const parts: InsertPartChoice[] = [];
+    const { thumbnails } = this.deps;
     for (const file of files) {
       if (listing !== this.listing) {
-        return;
+        break;
       }
       const scan = await api.scanPartCatalogFile(file.absPath);
       if (listing !== this.listing) {
-        return;
+        break;
       }
       for (const part of scan?.parts ?? []) {
         // A generated definition is built by its own dialog, not drawn from a literal.
@@ -515,13 +527,28 @@ export class SheetEdits {
           kind: part.kind,
           partName: part.partName,
           path: file.path,
+          thumb: SheetEdits.picture(thumbnails, part),
         });
       }
       insertPanel.setParts([...parts], true);
       this.insertChanged();
     }
+    // A newer listing draws with the same renderer: it lets go of it when it is done.
+    if (listing !== this.listing) {
+      return;
+    }
+    thumbnails?.release();
     insertPanel.setParts(parts, false);
     this.insertChanged();
+  }
+
+  /** A part's picture; null without a renderer, and where it fails (no WebGL to draw with). */
+  private static picture(thumbnails: SheetEditsDeps['thumbnails'], part: CatalogPart): string | null {
+    try {
+      return thumbnails?.of(part) ?? null;
+    } catch {
+      return null;
+    }
   }
 
   private location(rowId: string): DrawingRowLocation | null {

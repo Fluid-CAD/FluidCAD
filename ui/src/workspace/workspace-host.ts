@@ -215,8 +215,9 @@ const BOTTOM_SEAT = 'bottom-[calc(var(--fluidcad-scene-bottom,0px)+var(--fluidca
  * settings, the bottom slot: z 99 to 116), under the toolbars' menus and the
  * dialogs. The readouts drawn higher than that over the scene step back while
  * it is open (`[data-scene-overlay]`, styles.css). A workspace that keeps the
- * panel column ({@link WorkspaceSpec.keepsPanels}) has the same seat: the
- * column is lifted over it ({@link FULL_PANELS_FLAG}).
+ * panel column ({@link WorkspaceSpec.keepsPanels}) has the same seat, a layer
+ * lower (z 118), with the column over it (z 119) and both under the toolbar
+ * and its tooltips ({@link FULL_PANELS_FLAG}, {@link KEEPS_PANELS_FLAG}).
  */
 const FULL_SEAT = 'top-[var(--fluidcad-chrome-top,104px)] left-[var(--fluidcad-panel-left,0px)] '
   + 'right-[var(--fluidcad-scene-right,0px)] bottom-[var(--fluidcad-scene-bottom,0px)] z-[119]';
@@ -229,6 +230,14 @@ const FULL_FLAG = 'workspaceFull';
  * the workspace by.
  */
 const FULL_PANELS_FLAG = 'workspaceFullPanels';
+/**
+ * Set on the root of a workspace that keeps the docked panel column
+ * ({@link WorkspaceSpec.keepsPanels}), for as long as it lives: with
+ * {@link FULL_PANELS_FLAG} on the container, styles.css seats it one layer
+ * under the column, and the column one under the toolbar, whose tooltips
+ * hang over both.
+ */
+const KEEPS_PANELS_FLAG = 'workspaceKeepsPanels';
 /**
  * A maximized split workspace's seat ({@link WorkspaceHost.setMaximized}): the
  * model's area as the full slot's seat has it, to the container's right and
@@ -1662,6 +1671,10 @@ class HostedWorkspace implements WorkspaceHandle {
           if (command.hidden === true) {
             handle.setHidden(true);
           }
+          // Greyed before the frame draws it: a button declared disabled does nothing until the workspace says.
+          if (command.disabled === true) {
+            handle.setEnabled(false);
+          }
           this.commands.push(handle);
         }
       } catch (error) {
@@ -1677,6 +1690,10 @@ class HostedWorkspace implements WorkspaceHandle {
       registry,
       toolbar,
     });
+    // What styles.css seats it under the panel column by, while it holds the full slot.
+    if (spec.keepsPanels) {
+      this.frame.root.dataset[KEEPS_PANELS_FLAG] = '';
+    }
     this.memory = HostedWorkspace.defaults(spec);
   }
 

@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LiveHighlightEntry } from '../src/scene/live-highlight';
 import type { SceneObjectRender } from '../src/types';
@@ -102,6 +104,29 @@ describe('WorkspaceFrame', () => {
     frame.command('add').setHidden(true);
     expect(add.classList.contains('hidden')).toBe(true);
     expect(() => frame.command('remove')).toThrow('Workspace "steps" declares no command "remove".');
+  });
+
+  it('a button declared disabled is there, greyed, and does nothing until the workspace enables it', () => {
+    const spec: WorkspaceSpec = { ...STEPS, id: 'history', commands: [{ id: 'undo', title: 'Undo', icon: '<svg></svg>', disabled: true }, { id: 'fit', title: 'Fit', icon: '<svg></svg>' }] };
+    const frame = new WorkspaceFrame(document.body, spec);
+    const undo = frame.root.querySelector<HTMLButtonElement>('[data-ref="undo"]')!;
+    const run = vi.fn();
+    frame.command('undo').onRun(run);
+    // On the bar, not hidden; greyed, and a press runs nothing — nor does the host running it by id.
+    expect(undo.classList.contains('hidden')).toBe(false);
+    expect(undo.disabled).toBe(true);
+    expect(frame.root.querySelector<HTMLButtonElement>('[data-ref="fit"]')!.disabled).toBe(false);
+    undo.click();
+    frame.runCommand('undo');
+    expect(run).not.toHaveBeenCalled();
+    frame.command('undo').setEnabled(true);
+    expect(undo.disabled).toBe(false);
+    undo.click();
+    expect(run).toHaveBeenCalledTimes(1);
+    frame.command('undo').setEnabled(false);
+    undo.click();
+    expect(undo.disabled).toBe(true);
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it('a workspace of the full slot has its title bar and buttons but no close: its tab closes it', () => {
@@ -1247,6 +1272,42 @@ describe('WorkspaceHost', () => {
     expect('workspaceFullPanels' in container.dataset).toBe(false);
     expect(scene.style.visibility).toBe('');
   });
+  it('a workspace that keeps the panel column is seated under it, and the column under the toolbar, so a toolbar tooltip is drawn over both', async () => {
+    mountPage();
+    sceneKind = 'drawing';
+    const { host } = mountHost();
+    host.register(REPORT, recorder().module);
+    host.register({ id: 'paper', title: 'Paper', slot: 'full', scenes: ['drawing'], keepsPanels: true, remember: false }, recorder().module);
+    await settle();
+    const root = (id: string) => container.querySelector<HTMLElement>(`:scope > [data-ref="workspace"][data-workspace="${id}"]`)!;
+    // The mark styles.css goes by is the workspace's own, for its life; an `.html` page's has none.
+    expect('workspaceKeepsPanels' in root('paper').dataset).toBe(true);
+    expect('workspaceKeepsPanels' in root('report').dataset).toBe(false);
+    host.openForDocument({ workspace: 'paper', subject: 'none' }, '/ws/a.drawing.js');
+    expect('workspaceFullPanels' in container.dataset).toBe(true);
+
+    // The layers, as styles.css and the classes give them: workspace < column < toolbar < top bar.
+    const css = readFileSync(resolve(import.meta.dirname, '../src/styles.css'), 'utf8');
+    const layer = (selector: string) => {
+      const rule = new RegExp(`${selector.replace(/[[\]>]/g, '\\$&')}\\s*\\{\\s*z-index:\\s*(\\d+);`).exec(css);
+      expect(rule, `styles.css needs a z-index rule for ${selector}`).not.toBeNull();
+      return Number(rule![1]);
+    };
+    const classLayer = (file: string, pattern: RegExp) => Number(pattern.exec(readFileSync(resolve(import.meta.dirname, file), 'utf8'))![1]);
+    const workspace = layer('[data-workspace-full-panels] > [data-workspace-keeps-panels]');
+    const column = layer('[data-workspace-full-panels] > [data-rail-panel]');
+    const toolbar = classLayer('../src/ui/navbar/navbar.ts', /absolute top-12 left-0 right-0 h-14 z-\[(\d+)\]/);
+    const topBar = classLayer('../src/ui/top-bar.ts', /absolute top-0 left-0 right-0 h-12 z-\[(\d+)\]/);
+    const fullSeat = Number(/z-\[(\d+)\]/.exec(root('paper').className)![1]);
+    expect(workspace).toBeLessThan(column);
+    expect(column).toBeLessThan(toolbar);
+    expect(toolbar).toBeLessThan(topBar);
+    // Neither is lifted over the full slot's own layer, which every other full workspace keeps.
+    expect(column).toBeLessThanOrEqual(fullSeat);
+    // Over everything the scene's own overlays sit in (z 99 to 116).
+    expect(workspace).toBeGreaterThan(116);
+  });
+
   it('a split workspace stays beside a full workspace: the full slot takes only the model\'s place, and each comes and goes leaving the other be', async () => {
     const { host } = mountHost();
     const split = host.register(STEPS, recorder().module);

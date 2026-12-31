@@ -16,8 +16,9 @@ const ICON_EXPORT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" 
  * drawing's own), and its buttons — Undo, Redo, Insert view, Projected
  * view, Fit, Export — are all the toolbar shows meanwhile: a drawing has
  * none of the model's tools, and the page's own Undo and Redo are under the
- * workspace's buttons with the rest. Nothing of it is remembered: the
- * drawing's tab opens it.
+ * workspace's buttons with the rest. Undo and Redo are always there, greyed
+ * while the history has no step their way (`SheetWorkspace.setHistory`).
+ * Nothing of it is remembered: the drawing's tab opens it.
  */
 export const SHEET_WORKSPACE: WorkspaceSpec = {
   id: 'sheet',
@@ -27,8 +28,8 @@ export const SHEET_WORKSPACE: WorkspaceSpec = {
   keepsPanels: true,
   remember: false,
   commands: [
-    { id: 'undo', title: 'Undo the last edit of the drawing', label: 'Undo', icon: ICON_UNDO, hidden: true },
-    { id: 'redo', title: 'Redo the edit undone', label: 'Redo', icon: ICON_REDO, hidden: true },
+    { id: 'undo', title: 'Undo the last edit of the drawing', label: 'Undo', icon: ICON_UNDO, disabled: true },
+    { id: 'redo', title: 'Redo the edit undone', label: 'Redo', icon: ICON_REDO, disabled: true },
     { id: 'insert-view', title: 'Insert a view of a part: choose it, then click on the sheet', label: 'Insert view', icon: ICON_INSERT_VIEW, toggle: true, keywords: ['view', 'add'] },
     { id: 'projected-view', title: 'Project a view off the selected one: move to a side of it and click', label: 'Projected view', icon: ICON_PROJECTED_VIEW, toggle: true, keywords: ['view', 'projection'] },
     { id: 'fit', title: 'Fit the sheet to the pane', label: 'Fit', icon: ICON_FIT, keywords: ['zoom'] },
@@ -137,10 +138,13 @@ export class SheetWorkspace implements WorkspaceInstance {
     this.commands[tool].setPressed(pressed);
   }
 
-  /** Whether the editor's history can be stepped: Undo and Redo are on the bar only then. */
-  setHistoryAvailable(available: boolean): void {
-    this.commands.undo.setHidden(!available);
-    this.commands.redo.setHidden(!available);
+  /**
+   * Which way the editor's history can be stepped now: Undo and Redo are
+   * always on the bar, each greyed while there is no step of its own to take.
+   */
+  setHistory(steps: { undo: boolean; redo: boolean }): void {
+    this.commands.undo.setEnabled(steps.undo);
+    this.commands.redo.setEnabled(steps.redo);
   }
 
   static module(deps: SheetWorkspaceDeps): WorkspaceModule<SheetWorkspace> {

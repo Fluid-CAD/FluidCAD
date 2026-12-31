@@ -43,6 +43,7 @@ import { AssemblyToolbar } from './ui/assembly-toolbar';
 import { InsertPartDialog } from './ui/insert-part/insert-part-dialog';
 import { PartPickerDialog } from './ui/insert-part/part-picker-dialog';
 import { EditParamsDialog } from './ui/edit-params-dialog';
+import { EditorHistoryState } from './ui/editor-history-state';
 import { HISTORY_SHORTCUTS, HistoryToolbar } from './ui/history-toolbar';
 import { ShortcutManager } from './ui/shortcut-manager';
 import { QuickFindPins } from './ui/quick-find/quick-find-pins';
@@ -99,7 +100,8 @@ import { InsertViewPanel } from './interactive/sheet-view/insert-view-panel';
 import { SheetSettingsPopover } from './ui/sheet-settings-popover';
 import { CreateDrawingDialog } from './ui/create-drawing-dialog';
 import * as drawingEditsApi from './api/drawing-edits';
-import { getPartCatalogFiles, scanPartCatalogFile } from './api/part-catalog';
+import { getPartCatalogFiles, scanPartCatalogFile, type CatalogPart } from './api/part-catalog';
+import { PartThumbnailRenderer } from './ui/insert-part/part-thumbnails';
 import { PackageToolbar } from './workspace/package-toolbar';
 import { PrintHost } from './workspace/print-host';
 import type { WorkspaceHandle } from './workspace/workspace';
@@ -307,6 +309,13 @@ function startEditorSurface(): void {
     if (editorSceneFile) {
       editorSurface.setSceneFile(editorSceneFile);
     }
+    // Every change of a buffer, an undo and a redo among them, and a file read again from disk.
+    // Once more after the change is through: the editor may move the step between its stacks after it tells.
+    editorSurface.models.onContentChange(() => {
+      editorHistory.refresh();
+      queueMicrotask(() => editorHistory.refresh());
+    });
+    editorHistory.refresh();
     // The kinds came with the editor: a package's kind of document left unused is said now.
     tellRefusedFileKinds();
     editorSurface.onSocketOpen();
@@ -1914,12 +1923,30 @@ const runEditorHistory = async (action: 'undo' | 'redo'): Promise<boolean> => {
   if (!result.success) {
     console.warn(`${action} failed:`, result.reason);
   }
+  editorHistory.refresh();
   return result.success;
 };
 const historyToolbar = new HistoryToolbar(navbar, {
   onUndo: () => runEditorHistory('undo'),
   onRedo: () => runEditorHistory('redo'),
 }, { editorExpected: editorSurfaceEnabled });
+/**
+ * Whether the history of the file on screen has a step to undo and one to
+ * redo, for a drawing's Undo and Redo, which grey without one. The page's
+ * own editor says it of the file's buffer; another host's editor cannot be
+ * asked, and both steps are offered while it is there. Read again wherever
+ * it can change: a buffer changed, the file on screen did, the editor came
+ * or went.
+ */
+const editorHistory = new EditorHistoryState({
+  available: () => historyToolbar.isAvailable,
+  buffer: () => {
+    if (!editorSurfaceEnabled) {
+      return 'unknown';
+    }
+    return (currentSceneAbsPath ? editorSurface?.models.get(currentSceneAbsPath)?.model : null) ?? null;
+  },
+});
 // A quick tap with two fingers on the canvas is a press of Undo, as it is in
 // drawing apps. No button goes down under the fingers to say so, so a notice
 // does, once the editor has answered that there was something to undo: short,
@@ -1959,9 +1986,17 @@ const partTool = new PartToolButton(navbar, {
  */
 const globalShortcuts = new ShortcutManager();
 const historyAvailable = () => historyToolbar.isAvailable;
-globalShortcuts.register(HISTORY_SHORTCUTS.undo, () => runEditorHistory('undo'), { when: historyAvailable });
-globalShortcuts.register(HISTORY_SHORTCUTS.redo, () => runEditorHistory('redo'), { when: historyAvailable });
-globalShortcuts.register(HISTORY_SHORTCUTS.redoAlt, () => runEditorHistory('redo'), { when: historyAvailable });
+// On a drawing the keys are the sheet's Undo and Redo, which are greyed
+// without a step to take: the keys then do nothing either.
+const stepHistory = (action: 'undo' | 'redo') => {
+  if (drawingMode.active && !editorHistory.can(action)) {
+    return;
+  }
+  void runEditorHistory(action);
+};
+globalShortcuts.register(HISTORY_SHORTCUTS.undo, () => stepHistory('undo'), { when: historyAvailable });
+globalShortcuts.register(HISTORY_SHORTCUTS.redo, () => stepHistory('redo'), { when: historyAvailable });
+globalShortcuts.register(HISTORY_SHORTCUTS.redoAlt, () => stepHistory('redo'), { when: historyAvailable });
 globalShortcuts.enable();
 
 /**
@@ -3626,13 +3661,22 @@ const drawingMode = new DrawingMode({
   rail: () => (currentRail?.kind === 'drawing' ? currentRail.rail : null),
   gotoSource: (location) => engineClient.editor?.gotoSource(location, { revealEditor: false }),
   changed: () => {
-    sheetWorkspace.instance.setHistoryAvailable(historyToolbar.isAvailable);
+    editorHistory.refresh();
     sheetEdits.changed();
   },
 });
+// The sheet's Undo and Redo: greyed without a step to take, whenever that changes.
+editorHistory.subscribe(steps => sheetWorkspace.instance.setHistory(steps));
 sheetPanelChanged = () => sheetWorkspace.instance.panelChanged();
 const sheetExportDialog = new SheetExportDialog(container, { exportSheet, deliver: deliverFile });
 const sheetSettingsPopover = new SheetSettingsPopover(container);
+// The pictures of the parts a drawing's part choices list (the Insert view panel, Create drawing): drawn of
+// each part's scan by the renderer the Insert dialog's tiles have, and its GL context let go of once a list is drawn.
+const drawingPartThumbs = new PartThumbnailRenderer();
+const drawingPartThumbnails = {
+  of: (part: CatalogPart) => drawingPartThumbs.render(part.objects, part.rootId),
+  release: () => drawingPartThumbs.dispose(),
+};
 const sheetEdits: SheetEdits = new SheetEdits({
   api: { ...drawingEditsApi, getPartCatalogFiles: () => getPartCatalogFiles(), scanPartCatalogFile: (absPath) => scanPartCatalogFile(absPath) },
   drawing: drawingMode,
@@ -3653,6 +3697,7 @@ const sheetEdits: SheetEdits = new SheetEdits({
   toast: (message) => showToast(message),
   askSheet: (anchor, request) => sheetSettingsPopover.open(anchor, request),
   setToolPressed: (tool, pressed) => sheetWorkspace.instance.setToolPressed(tool, pressed),
+  thumbnails: drawingPartThumbnails,
 });
 // "Create drawing of…" for a part: a new drawing file beside the part, opened in a tab. Asked for from
 // the part's tab menu, from the `+` picker while the part's tab is active, and from Quick Find on the part's bench.
@@ -3661,6 +3706,7 @@ const createDrawingDialog = new CreateDrawingDialog(container, {
   create: (request) => drawingEditsApi.createDrawing(request),
   open: (absPath) => editorSurface?.openFile(absPath),
   notify: (message) => showToast(message),
+  thumbnails: drawingPartThumbnails,
 });
 function openCreateDrawing(absPath: string): void {
   const relPath = editorSurface?.models.get(absPath)?.relPath ?? absPath;
@@ -5240,6 +5286,7 @@ function applySceneRendered(msg: any): void {
       currentSceneAbsPath = msg.absPath;
       editorSceneFile = msg.absPath;
       editorSurface?.setSceneFile(msg.absPath);
+      editorHistory.refresh();
       startEditorSurface();
     }
     // Build failures become editor markers, and the breakpoint dots are
@@ -5528,6 +5575,7 @@ function connectWebSocket() {
         topBar.setFileName('');
         currentSceneAbsPath = null;
         editorSceneFile = null;
+        editorHistory.refresh();
         editorSurface?.clearSceneFile();
         acknowledgeSceneApplied(ws, msg.sceneVersion);
         meshCache.setOnScreen([]);
@@ -5555,6 +5603,7 @@ function connectWebSocket() {
         break;
       case 'editor-capabilities':
         historyToolbar.setAvailable(msg.undoRedo === true);
+        editorHistory.refresh();
         break;
       case 'host-message':
         // An edit the server addressed to whichever editor host is attached —

@@ -1,4 +1,5 @@
 import type {
+  CatalogPart,
   CatalogScanResult,
   CreateDrawingRequest,
   CreateDrawingResult,
@@ -7,7 +8,9 @@ import type {
   DrawingSheetStandard,
   NewDrawingViews,
 } from '../api';
+import { PartChoices } from '../interactive/sheet-view/part-choices';
 import { ScaleField } from '../interactive/sheet-view/scale-field';
+import type { OptionButton } from './controls';
 import { ICON_CLOSE } from './icons';
 import { SheetSettingsPopover } from './sheet-settings-popover';
 
@@ -22,6 +25,12 @@ export type CreateDrawingDeps = {
   create(request: CreateDrawingRequest): Promise<CreateDrawingResult>;
   /** Open the drawing that was written, in a tab. */
   open(absPath: string): void | Promise<void>;
+  /**
+   * The pictures of a file's parts, for the Part choice, drawn of the scan
+   * as the Insert dialog draws its tiles: `of` a part's picture, null where
+   * it cannot be drawn; `release` once they are drawn. None, no pictures.
+   */
+  thumbnails?: { of(part: CatalogPart): string | null; release(): void };
   /** Something to tell once the dialog is gone: the views did not fit the sheet at the scale asked for. */
   notify(message: string): void;
 };
@@ -46,7 +55,8 @@ const AUTO = 'auto';
  * the part's file, with one sheet and the views chosen laid out on it, then
  * opened in a tab of its own.
  *
- * - **Part**: asked only of a file that exports several.
+ * - **Part**: asked only of a file that exports several, each with its
+ *   picture ({@link PartChoices}).
  * - **Sheet**: its size (ISO A0–A4, ANSI A–E), the standard it follows —
  *   ISO draws projected views at first angle, ASME at third — and whether
  *   it lies or stands. The standard follows the size until it is chosen by
@@ -62,7 +72,7 @@ const AUTO = 'auto';
 export class CreateDrawingDialog {
   private readonly overlay: HTMLDivElement;
   private readonly partRow: HTMLElement;
-  private readonly partSelect: HTMLSelectElement;
+  private readonly partChoice: OptionButton<string>;
   private readonly sizeSelect: HTMLSelectElement;
   private readonly standardSelect: HTMLSelectElement;
   private readonly orientationSelect: HTMLSelectElement;
@@ -97,8 +107,8 @@ export class CreateDrawingDialog {
         <div class="flex gap-4 max-sm:flex-col">
           <div class="flex flex-col gap-3 flex-1 min-w-0">
             <div data-ref="part-row" hidden>
-              <label class="${label}">Part</label>
-              <select data-ref="part" class="${select}"></select>
+              <span class="${label}">Part</span>
+              <div data-ref="part-host"></div>
             </div>
             <div class="flex gap-2">
               <div class="flex-1 min-w-0">
@@ -150,7 +160,9 @@ export class CreateDrawingDialog {
     container.appendChild(this.overlay);
     const ref = <T extends HTMLElement>(name: string) => this.overlay.querySelector<T>(`[data-ref="${name}"]`)!;
     this.partRow = ref('part-row');
-    this.partSelect = ref('part');
+    this.partChoice = PartChoices.button('Part', 'Choose a part…');
+    this.partChoice.element.dataset.ref = 'part';
+    ref('part-host').appendChild(this.partChoice.element);
     this.sizeSelect = ref('size');
     this.standardSelect = ref('standard');
     this.orientationSelect = ref('orientation');
@@ -200,7 +212,8 @@ export class CreateDrawingDialog {
     this.target = target;
     this.subject.textContent = target.label;
     this.partRow.hidden = true;
-    this.partSelect.replaceChildren();
+    this.partChoice.setItems([]);
+    this.partChoice.setValue(undefined);
     this.sizeSelect.value = 'A3';
     this.orientationSelect.value = 'landscape';
     this.standardSelect.value = 'iso';
@@ -217,17 +230,23 @@ export class CreateDrawingDialog {
       if (session !== this.session || parts.length < 2) {
         return;
       }
-      this.partSelect.replaceChildren(...parts.map((part) => {
-        const option = document.createElement('option');
-        option.value = part.exportName;
-        option.textContent = part.partName === part.exportName ? part.exportName : `${part.partName} (${part.exportName})`;
-        return option;
-      }));
+      const { thumbnails } = this.deps;
+      // All of one file, which the dialog names: a part says its export where its name is not it.
+      this.partChoice.setItems(PartChoices.items(parts.map(part => ({
+        key: part.exportName,
+        partName: part.partName,
+        exportName: part.exportName,
+        path: '',
+        thumb: CreateDrawingDialog.picture(thumbnails, part),
+      }))));
+      thumbnails?.release();
+      this.partChoice.setValue(parts[0].exportName);
       this.partRow.hidden = false;
     });
   }
 
   hide(): void {
+    this.partChoice.close();
     this.session++;
     this.target = null;
     this.overlay.classList.add('hidden');
@@ -244,7 +263,7 @@ export class CreateDrawingDialog {
     }
     return {
       part: this.target.absPath,
-      ...(!this.partRow.hidden && this.partSelect.value !== '' ? { exportName: this.partSelect.value } : {}),
+      ...(!this.partRow.hidden && this.partChoice.value !== undefined ? { exportName: this.partChoice.value } : {}),
       size: this.sizeSelect.value as DrawingSheetSize,
       standard: this.standardSelect.value as DrawingSheetStandard,
       orientation: this.orientationSelect.value as DrawingSheetOrientation,
@@ -298,6 +317,15 @@ export class CreateDrawingDialog {
       + `<rect x="0" y="0" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="#ffffff" stroke="rgb(0 0 0 / 0.35)" stroke-width="0.5"/>`
       + `<rect x="${(w * 0.03).toFixed(1)}" y="${(h * 0.03).toFixed(1)}" width="${(w * 0.94).toFixed(1)}" height="${(h * 0.94).toFixed(1)}" fill="none" stroke="rgb(0 0 0 / 0.45)" stroke-width="0.5"/>`
       + title + views.join('') + '</svg>';
+  }
+
+  /** A part's picture; null without a renderer, and where it fails (no WebGL to draw with). */
+  private static picture(thumbnails: CreateDrawingDeps['thumbnails'], part: CatalogPart): string | null {
+    try {
+      return thumbnails?.of(part) ?? null;
+    } catch {
+      return null;
+    }
   }
 
   private drawPreview(): void {

@@ -23,6 +23,12 @@ export interface OptionPopoverOptions<V> {
   columns?: number;
   /** A search box over label, description and keywords. */
   search?: boolean;
+  /**
+   * List only: `'large'` draws each row's image at 40 px in place of 24, for
+   * pictures a choice is made by; every row then has the box, the neutral
+   * placeholder where an item has no image (yet).
+   */
+  imageSize?: 'thumb' | 'large';
   /** Parameters offered under the options, as rows the search box filters too; none without. */
   parameters?: ParameterSource;
   /** The parameter the control holds in place of an option, by name — its row marked selected and focused on open. */
@@ -115,6 +121,7 @@ export class OptionPopover<V> {
   private readonly selected: Set<V> | null;
   private readonly mode: OptionPopoverMode;
   private readonly columns: number;
+  private readonly rowImage: string;
   private readonly parameters: ParameterSource | null;
   private readonly bound: string | undefined;
   private readonly onChoose?: (value: V) => void;
@@ -147,6 +154,7 @@ export class OptionPopover<V> {
     }
     this.mode = options.mode ?? 'list';
     this.columns = Math.min(6, Math.max(2, Math.round(options.columns ?? 3)));
+    this.rowImage = options.imageSize === 'large' ? ChoiceImage.LARGE : ChoiceImage.THUMB;
     this.parameters = options.parameters ?? null;
     this.bound = options.bound;
     this.onChooseParameter = options.onChooseParameter;
@@ -270,7 +278,7 @@ export class OptionPopover<V> {
     const query = this.searchInput?.value ?? '';
     const matching = this.items.filter(item => OptionPopover.matches(item, query));
     // A list keeps its labels in one column: every row gets a box once any item has an image.
-    const boxed = this.mode === 'grid' || this.items.some(item => item.image);
+    const boxed = this.mode === 'grid' || this.rowImage === ChoiceImage.LARGE || this.items.some(item => item.image);
     const perRow = this.mode === 'grid' ? this.columns : 1;
     this.options = [];
     this.shown = [];
@@ -395,7 +403,7 @@ export class OptionPopover<V> {
     const row = document.createElement('div');
     row.className = ROW;
     if (boxed) {
-      row.appendChild(ChoiceImage.create(item.image, ChoiceImage.THUMB));
+      row.appendChild(ChoiceImage.create(item.image, this.rowImage));
     }
     const text = document.createElement('span');
     text.className = 'flex-1 min-w-0';

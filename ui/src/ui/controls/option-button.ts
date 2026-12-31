@@ -11,6 +11,8 @@ export interface OptionButtonOptions<V> {
   mode?: OptionPopoverMode;
   columns?: number;
   search?: boolean;
+  /** The popover's row images (see `OptionPopoverOptions`); `'large'` also keeps the image box on the trigger, the placeholder while the chosen item has no image. */
+  imageSize?: 'thumb' | 'large';
   /** Parameters the popover offers under the options; none without. */
   parameters?: ParameterSource;
 }
@@ -51,6 +53,7 @@ export class OptionButton<V> {
   private readonly mode: OptionPopoverMode | undefined;
   private readonly columns: number | undefined;
   private readonly search: boolean | undefined;
+  private readonly imageSize: 'thumb' | 'large' | undefined;
   private readonly parameters: ParameterSource | undefined;
   private popover: OptionPopover<V> | null = null;
 
@@ -61,6 +64,7 @@ export class OptionButton<V> {
     this.mode = options.mode;
     this.columns = options.columns;
     this.search = options.search;
+    this.imageSize = options.imageSize;
     this.parameters = options.parameters;
 
     this.element = document.createElement('button');
@@ -122,6 +126,7 @@ export class OptionButton<V> {
       mode: this.mode,
       columns: this.columns,
       search: this.search,
+      imageSize: this.imageSize,
       parameters: this.parameters,
       bound: this.bound?.name,
       onChoose: value => this.choose(value),
@@ -175,8 +180,8 @@ export class OptionButton<V> {
     const label = document.createElement('span');
     label.className = item ? LABEL : PLACEHOLDER;
     label.textContent = item ? item.label : this.placeholder;
-    if (item?.image) {
-      this.element.replaceChildren(ChoiceImage.create(item.image, ChoiceImage.THUMB), label);
+    if (item?.image || this.imageSize === 'large') {
+      this.element.replaceChildren(ChoiceImage.create(item?.image, ChoiceImage.THUMB), label);
     } else {
       this.element.replaceChildren(label);
     }

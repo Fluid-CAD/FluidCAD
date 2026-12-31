@@ -61,6 +61,13 @@ export type WorkspaceCommandSpec = {
    */
   hidden?: boolean;
   /**
+   * Drawn greyed until the workspace enables it ({@link WorkspaceCommand.setEnabled}):
+   * a button that is always there and works only while the workspace has
+   * something for it (a sheet's Undo with nothing to undo). Greyed, a press
+   * does nothing, and neither does Quick Find or a shortcut.
+   */
+  disabled?: boolean;
+  /**
    * The title bar shows {@link label} beside the icon: a package's button
    * that declares one. The app's own buttons are icons alone, their label
    * their name in Quick Find.
@@ -161,6 +168,8 @@ export interface WorkspaceCommand {
   onRun(handler: () => void): void;
   setPressed(pressed: boolean): void;
   setHidden(hidden: boolean): void;
+  /** Greyed while false: there, and doing nothing. */
+  setEnabled(enabled: boolean): void;
 }
 
 /** The elements a workspace fills. */

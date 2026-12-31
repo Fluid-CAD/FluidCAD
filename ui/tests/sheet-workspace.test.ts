@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SheetWorkspace } from '../src/interactive/sheet-view/sheet-workspace';
+import { SHEET_WORKSPACE, SheetWorkspace } from '../src/interactive/sheet-view/sheet-workspace';
 import type { WorkspaceContext } from '../src/workspace/workspace';
 
 // The sheet workspace's room: the pane starts right of the docked panel
@@ -30,12 +30,14 @@ function mount() {
   const handlers = new Map<string, () => void>();
   const pressed = new Map<string, boolean>();
   const hidden = new Map<string, boolean>();
+  const enabled = new Map<string, boolean>();
   const context = {
     root, header, body,
     command: (id: string) => ({
       onRun: (run: () => void) => handlers.set(id, run),
       setPressed: (value: boolean) => pressed.set(id, value),
       setHidden: (value: boolean) => hidden.set(id, value),
+      setEnabled: (value: boolean) => enabled.set(id, value),
     }),
   } as unknown as WorkspaceContext;
   const deps = { onExport: vi.fn(), onInsertTool: vi.fn(), onProjectedTool: vi.fn(), onHistory: vi.fn() };
@@ -70,7 +72,7 @@ function mount() {
     const offsetY = (rect.height * scale - h) / 2;
     return { left: (offsetX - x) / scale, top: (offsetY - y) / scale, right: (offsetX - x + 420) / scale, bottom: (offsetY - y + 297) / scale };
   };
-  return { workspace, ground, host, caption, panel, column, area, error, sheet, paper, handlers, pressed, hidden, deps };
+  return { workspace, ground, host, caption, panel, column, area, error, sheet, paper, handlers, pressed, hidden, enabled, deps };
 }
 
 afterEach(() => {
@@ -210,16 +212,24 @@ describe('SheetWorkspace', () => {
     expect(deps.onHistory.mock.calls).toEqual([['undo'], ['redo']]);
   });
 
-  it('a tool\'s button is down while its tool has the pane, and Undo and Redo show only where the history can be stepped', () => {
-    const { workspace, pressed, hidden } = mount();
+  it('a tool\'s button is down while its tool has the pane, and Undo and Redo are greyed, never hidden, each without a step of its own', () => {
+    const { workspace, pressed, hidden, enabled } = mount();
     workspace.setToolPressed('insert-view', true);
     expect(pressed.get('insert-view')).toBe(true);
     workspace.setToolPressed('insert-view', false);
     workspace.setToolPressed('projected-view', true);
     expect([pressed.get('insert-view'), pressed.get('projected-view')]).toEqual([false, true]);
-    workspace.setHistoryAvailable(false);
-    expect([hidden.get('undo'), hidden.get('redo')]).toEqual([true, true]);
-    workspace.setHistoryAvailable(true);
-    expect([hidden.get('undo'), hidden.get('redo')]).toEqual([false, false]);
+    // Declared greyed, so they are before the workspace has said anything; and neither is declared hidden.
+    const declared = Object.fromEntries(SHEET_WORKSPACE.commands!.map(command => [command.id, command]));
+    expect([declared.undo.disabled, declared.redo.disabled]).toEqual([true, true]);
+    expect(SHEET_WORKSPACE.commands!.some(command => command.hidden)).toBe(false);
+    workspace.setHistory({ undo: false, redo: false });
+    expect([enabled.get('undo'), enabled.get('redo')]).toEqual([false, false]);
+    // A drag: a step to undo. Then an undo: one to redo, and none left to undo.
+    workspace.setHistory({ undo: true, redo: false });
+    expect([enabled.get('undo'), enabled.get('redo')]).toEqual([true, false]);
+    workspace.setHistory({ undo: false, redo: true });
+    expect([enabled.get('undo'), enabled.get('redo')]).toEqual([false, true]);
+    expect(hidden.size).toBe(0);
   });
 });

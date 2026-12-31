@@ -250,6 +250,8 @@ describe('InsertViewPanel', () => {
     const role = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-role="${name}"]`)!;
     return { panel, events, root, role };
   }
+  /** The open part list's rows: it hangs off the page's body. */
+  const rows = () => [...document.body.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')];
 
   it('opens on the part the sheet draws, named before it is listed and chosen when it is', () => {
     const { panel, role } = mount();
@@ -257,7 +259,7 @@ describe('InsertViewPanel', () => {
     expect(panel.isVisible).toBe(true);
     expect(panel.partChoice).toBeNull();
     expect(panel.partName).toBe('Bracket');
-    expect(role<HTMLSelectElement>('part').selectedOptions[0].textContent).toBe('Bracket');
+    expect(role('part').textContent).toBe('Bracket');
     expect(role('status').textContent).toBe('Listing the project\'s parts…');
     expect(panel.scale).toEqual([1, 2]);
     expect(panel.orientationChoice).toBe('front');
@@ -266,7 +268,99 @@ describe('InsertViewPanel', () => {
     panel.setParts([part('Plate', 'plate.part.js'), part('Bracket', 'bracket.part.js')], false);
     expect(panel.partChoice?.exportName).toBe('bracket');
     expect(role('status').hidden).toBe(true);
-    expect([...role<HTMLSelectElement>('part').options].map(option => option.textContent)).toEqual(['Plate — plate.part.js', 'Bracket — bracket.part.js']);
+    expect(role('part').textContent).toBe('Bracket');
+    role('part').click();
+    expect(rows().map(row => row.textContent)).toEqual(['Plate', 'Bracket']);
+    expect(rows().map(row => row.getAttribute('aria-selected'))).toEqual(['false', 'true']);
+  });
+
+  it('the part is chosen from a list of pictures and names: the chosen one on the button, a row each, the placeholder where a part has no picture', () => {
+    const { panel, role } = mount();
+    panel.show('Bracket', [1, 1]);
+    // No picture yet, the part not listed: the box is there, empty.
+    expect(role('part').querySelector('[data-choice-placeholder]')).not.toBeNull();
+    panel.setParts([
+      { ...part('Bracket', 'bracket.part.js'), thumb: 'data:image/png;base64,QlJB' },
+      { ...part('Plate', 'plate.part.js'), thumb: null },
+    ], false);
+    const button = role<HTMLButtonElement>('part');
+    expect(button.getAttribute('aria-haspopup')).toBe('listbox');
+    expect(button.getAttribute('aria-label')).toBe('Part');
+    expect(button.querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,QlJB');
+    expect(button.textContent).toBe('Bracket');
+    button.click();
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    const [bracket, plate] = rows();
+    expect(bracket.querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,QlJB');
+    expect(plate.querySelector('img')).toBeNull();
+    expect(plate.querySelector('[data-choice-placeholder]')).not.toBeNull();
+    // Names that tell the parts apart say no file.
+    expect(rows().map(row => row.textContent)).toEqual(['Bracket', 'Plate']);
+  });
+
+  it('a part says its file where another has its name or the file has several, and its export too where that is not its name', () => {
+    const { panel, role } = mount();
+    panel.show(null, [1, 1]);
+    panel.setParts([
+      part('Bracket', 'bracket.part.js'),
+      part('Plate', 'plate.part.js'),
+      part('Washer', 'pair.part.js'),
+      part('Plate', 'pair.part.js', 'puck'),
+    ], false);
+    role('part').click();
+    expect(rows().map(row => [...row.querySelectorAll('span.truncate')].map(line => line.textContent))).toEqual([
+      ['Bracket'],
+      ['Plate', 'plate.part.js'],
+      ['Washer', 'pair.part.js'],
+      ['Plate', 'pair.part.js · puck'],
+    ]);
+  });
+
+  it('the keys choose: an arrow opens the list on the chosen part, arrows walk it, Enter chooses, and Escape closes the list and not the panel', () => {
+    const { panel, role, events } = mount();
+    panel.show('Bracket', [1, 1]);
+    panel.setParts([part('Bracket', 'bracket.part.js'), part('Plate', 'plate.part.js'), part('Nut', 'nut.part.js')], false);
+    const button = role<HTMLButtonElement>('part');
+    const key = (target: Element, name: string) => target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+    key(button, 'ArrowDown');
+    expect(rows().length).toBe(3);
+    expect(document.activeElement).toBe(rows()[0]);
+    key(rows()[0], 'ArrowDown');
+    key(rows()[1], 'ArrowDown');
+    expect(document.activeElement).toBe(rows()[2]);
+    key(rows()[2], 'ArrowUp');
+    key(rows()[1], 'Enter');
+    expect(rows().length).toBe(0);
+    expect(panel.partChoice?.partName).toBe('Plate');
+    expect(button.textContent).toBe('Plate');
+    expect(document.activeElement).toBe(button);
+    expect(events.onChange).toHaveBeenCalledTimes(1);
+    // Escape with the list open closes the list; the tool stays armed.
+    key(button, 'Enter');
+    expect(rows().length).toBe(3);
+    key(rows()[1], 'Escape');
+    expect(rows().length).toBe(0);
+    expect(events.onCancel).not.toHaveBeenCalled();
+    expect(panel.partChoice?.partName).toBe('Plate');
+    // And the list goes with the panel.
+    button.click();
+    panel.hide();
+    expect(rows().length).toBe(0);
+  });
+
+  it('of two parts of the name the sheet draws, the one of the file it draws is chosen, however the list comes', () => {
+    const { panel } = mount();
+    panel.show('Plate', [2, 1], null, '/ws/plate.part.js');
+    // Another file's part of that name comes first: not taken while the drawing's own may yet come.
+    panel.setParts([part('Plate', 'pair.part.js', 'puck')], true);
+    expect(panel.partChoice).toBeNull();
+    expect(panel.partName).toBe('Plate');
+    panel.setParts([part('Plate', 'pair.part.js', 'puck'), part('Plate', 'plate.part.js')], false);
+    expect(panel.partChoice?.file).toBe('/ws/plate.part.js');
+    // The file gone from the project: the name is what is left to go by.
+    panel.show('Plate', [2, 1], null, '/ws/plate.part.js');
+    panel.setParts([part('Plate', 'pair.part.js', 'puck')], false);
+    expect(panel.partChoice?.exportName).toBe('puck');
   });
 
   it('a sheet that draws nothing opens on the part whose file is named as the drawing\'s is', () => {
@@ -280,7 +374,8 @@ describe('InsertViewPanel', () => {
     const { panel, role, events } = mount();
     panel.show('Bracket', [1, 1]);
     panel.setParts([part('Bracket', 'bracket.part.js'), part('Plate', 'plate.part.js')], true);
-    change(role('part'), '/ws/plate.part.js::plate');
+    role('part').click();
+    rows()[1].click();
     change(role('orientation'), 'iso');
     change(role('scale'), '1:5');
     expect(events.onChange).toHaveBeenCalledTimes(3);
@@ -374,6 +469,7 @@ describe('CreateDrawingDialog', () => {
       create: vi.fn(async () => answer),
       open: vi.fn(),
       notify: vi.fn(),
+      thumbnails: { of: vi.fn((part: { exportName: string }) => `data:image/png;base64,${part.exportName}`), release: vi.fn() },
     };
     const dialog = new CreateDrawingDialog(container, deps as never);
     const ref = <T extends HTMLElement = HTMLElement>(name: string) => container.querySelector<T>(`[data-ref="create-drawing"] [data-ref="${name}"]`)!;
@@ -398,12 +494,21 @@ describe('CreateDrawingDialog', () => {
   });
 
   it('a file of several parts asks which, and what is chosen is sent', async () => {
-    const { dialog, deps, ref, container } = mount([['plate', 'Plate'], ['cover', 'Cover']]);
+    const { dialog, deps, ref, container } = mount([['plate', 'Plate'], ['lid', 'Cover']]);
     dialog.show({ absPath: '/ws/parts.part.js', label: 'parts.part.js' });
     await settle();
     expect(ref('part-row').hidden).toBe(false);
-    expect([...ref<HTMLSelectElement>('part').options].map(option => option.textContent)).toEqual(['Plate (plate)', 'Cover (cover)']);
-    change(ref('part'), 'cover');
+    // Each part its picture, drawn of the scan, its name, and its export under it where that is not its name.
+    expect(deps.thumbnails.of.mock.calls.map(call => call[0].exportName)).toEqual(['plate', 'lid']);
+    expect(deps.thumbnails.release).toHaveBeenCalledTimes(1);
+    expect(ref('part').textContent).toBe('Plate');
+    expect(ref('part').querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,plate');
+    ref('part').click();
+    const options = [...document.body.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')];
+    expect(options.map(option => [...option.querySelectorAll('span.truncate')].map(line => line.textContent))).toEqual([['Plate'], ['Cover', 'lid']]);
+    expect(options.map(option => option.querySelector('img')?.getAttribute('src'))).toEqual(['data:image/png;base64,plate', 'data:image/png;base64,lid']);
+    options[1].click();
+    expect(ref('part').textContent).toBe('Cover');
     change(ref('size'), 'B');
     // The standard followed the paper.
     expect(ref<HTMLSelectElement>('standard').value).toBe('asme');
@@ -412,7 +517,7 @@ describe('CreateDrawingDialog', () => {
     change(container.querySelector('[data-ref="create-drawing"] [data-role="scale"]')!, '1:2');
     ref('create-btn').click();
     await settle();
-    expect(deps.create).toHaveBeenCalledWith({ part: '/ws/parts.part.js', exportName: 'cover', size: 'B', standard: 'asme', orientation: 'portrait', views: 'front', scale: [1, 2] });
+    expect(deps.create).toHaveBeenCalledWith({ part: '/ws/parts.part.js', exportName: 'lid', size: 'B', standard: 'asme', orientation: 'portrait', views: 'front', scale: [1, 2] });
   });
 
   it('a refusal is said in the dialog, which stays; views that do not fit are told once the drawing is open', async () => {

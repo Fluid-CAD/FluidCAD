@@ -860,12 +860,26 @@ html.fluidcad-editor-animating {
 
 /* A full workspace that keeps the docked panel column (WorkspaceSpec.keepsPanels:
    a drawing's sheet, whose Sheets list and timeline the column holds): the
-   column lies over the workspace's left edge as it lies over the scene's. One
-   layer above the workspace's (z 119), under the top bar (z 121) and the
-   dialogs; the toolbar it shares a layer with holds the workspace's buttons
-   only meanwhile, which open no menu over the column. */
+   column lies over the workspace's left edge as it lies over the scene's.
+   The workspace steps a layer down from the full slot's own (z 119) and the
+   column takes that one: over the workspace, and under the toolbar (z 120),
+   so a toolbar button's tooltip, which hangs below the bar, is drawn over the
+   column and not behind it. On a layer with the toolbar the column, later in
+   the page, covered the tooltips. */
+[data-workspace-full-panels] > [data-workspace-keeps-panels] {
+  z-index: 118;
+}
+
 [data-workspace-full-panels] > [data-rail-panel] {
-  z-index: 120;
+  z-index: 119;
+}
+
+/* A toolbar tooltip kept inside the window (ui/tooltip-clamp.ts): daisyUI
+   centres it under its button, and `--tt-shift`, measured as the pointer
+   comes, moves it sideways by what would overhang the window's edge. The
+   tail stays under the button. Unlayered: daisyUI's transform is layered. */
+.tooltip-bottom[data-tip-clamped][data-tip]::before {
+  transform: translateX(calc(-50% + var(--tt-shift, 0px))) translateY(var(--tt-pos, -0.25rem));
 }
 
 /* The sheet pane (interactive/sheet-view/sheet-pane.ts): a drawing's sheet in

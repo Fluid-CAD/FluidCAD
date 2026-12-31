@@ -1,6 +1,6 @@
 # Handing the model off
 
-Read when the user wants an STL, a STEP, a DXF or SVG drawing, a package of their features and parts, or asks how to use what was built.
+Read when the user wants an STL, a STEP, a DXF or SVG drawing, the sheets of a drawing file, a package of their features and parts, or asks how to use what was built.
 
 ## Before any export
 
@@ -40,6 +40,13 @@ The export is of the scene as served. Confirm `render.state` is `rendered` with 
 - **Layers** are groups: `<g id="visible">`, `<g id="hidden">` (dashed), `<g id="tangent">`, which Inkscape opens as layers. Each joined outline is one `<path>` (`L` straight sides, `A` arcs, `C` / `Q` splines, `Z` closing a loop); a full circle is a `<circle>`.
 - **Reading it back.** Without `saveAsPath` the result holds the SVG source in `text`. It is small and exact, so it is a quick way to check a profile yourself: the paths list the outline's corners, arc radii and hole centres in the model's own numbers. Still pass `saveAsPath` for the file the user gets.
 - The file holds no script, style sheet or external reference. `warnings`, the 3D options and `assembly: true` behave as for DXF.
+
+## A drawing file's sheets
+
+- When the open file is a drawing file (`*.drawing.js`, see `references/drawings.md`), `export` with `format: "svg"` writes its sheets instead of a view on a plane: each sheet as the page shows it, with its border, its title block and every view at its place and scale, in millimetres on the paper. The DXF and SVG sections above are the view export of a part or an assembly, and are unchanged; the file on screen decides which one a call is.
+- Pass `saveAsPath`; several sheets are saved beside each other, numbered (`bracket-1.svg`, `bracket-2.svg`). `sheet` picks one by its number from 1 or its name. Pass `strict: true` for a file someone else will use: the export then fails when a view did not build, instead of leaving it off the sheet with a warning.
+- Before exporting, check `get_scene_summary`'s `drawing` block: every view `ok`, and the warnings read (a view beyond the sheet's edge, surfaces left out). Tell the user what the sheet does not carry: no dimensions or annotations.
+- `plane`, `shapeIds`, `assembly`, `hiddenLines`, `tangentEdges`, `margin`, `configuration`, `flat` and `output` are refused on a drawing file. So are `format: "dxf"` (not available yet), `"step"` and `"stl"`: export those from the part's own file. There is no PDF.
 
 ## Flat pattern, for cutting a sheet metal part
 

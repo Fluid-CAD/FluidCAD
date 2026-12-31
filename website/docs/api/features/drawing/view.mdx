@@ -1,0 +1,54 @@
+---
+sidebar_position: 3
+title: "view"
+description: "Places a view of a part on the current sheet."
+---
+
+# view()
+
+Places a view of a part on the current sheet.
+
+```js
+const front = view(bracket, 'front').at(120, 170).scale(1, 2);
+view(bracket, 'iso').hiddenLines(false);
+view(bracket, { direction: [-1, 2, -1], up: [0, 0, 1] });
+view(frame, 'top').configuration('Wide');
+
+```
+The view draws the part's solids, in the part's own unit; surfaces are
+left out, with a warning on the view's row. Chain `.at(x, y)` (where the
+model's origin lands, paper millimetres), `.scale(paper, model)`,
+`.hiddenLines(bool)`, `.tangentEdges('solid' | 'phantom' | 'hidden')`,
+`.rotate(degrees)`, `.configuration(name)` and `.name(label)`.
+
+**Returns**: [**`DrawingView`**](/docs/api/types/drawing-view)
+
+:::tip
+See the [guide](/docs/drawings/views) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+view(model: PartDefinition, orientation?: ViewOrientation): DrawingView
+```
+
+Places a view of a part on the current sheet.
+
+```js
+const front = view(bracket, 'front').at(120, 170).scale(1, 2);
+view(bracket, 'iso').hiddenLines(false);
+view(bracket, { direction: [-1, 2, -1], up: [0, 0, 1] });
+view(frame, 'top').configuration('Wide');
+
+```
+The view draws the part's solids, in the part's own unit; surfaces are
+left out, with a warning on the view's row. Chain `.at(x, y)` (where the
+model's origin lands, paper millimetres), `.scale(paper, model)`,
+`.hiddenLines(bool)`, `.tangentEdges('solid' | 'phantom' | 'hidden')`,
+`.rotate(degrees)`, `.configuration(name)` and `.name(label)`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `model` | PartDefinition | A `part()` definition, usually imported from its part file. |
+| `orientation` | ViewOrientation | `'front'` (the default), `'back'`, `'top'`, `'bottom'`, `'left'`, `'right'`, `'iso'`, or `{ direction, up }`: the line of sight into the model and the model direction drawn upright. *(optional)* |

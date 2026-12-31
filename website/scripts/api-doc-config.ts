@@ -1,4 +1,4 @@
-export type FeatureCategory = '2d' | '3d' | 'transforms' | 'utilities' | 'assembly' | 'sheet-metal';
+export type FeatureCategory = '2d' | '3d' | 'transforms' | 'utilities' | 'assembly' | 'sheet-metal' | 'drawing';
 
 export interface FeatureEntry {
   name: string;
@@ -66,6 +66,7 @@ export const categoryLabels: Record<FeatureCategory, string> = {
   'utilities': 'Utilities',
   'assembly': 'Parts & Assemblies',
   'sheet-metal': 'Sheet Metal',
+  'drawing': 'Drawings',
 };
 
 export const categoryPositions: Record<FeatureCategory, number> = {
@@ -75,6 +76,7 @@ export const categoryPositions: Record<FeatureCategory, number> = {
   'utilities': 4,
   'assembly': 5,
   'sheet-metal': 6,
+  'drawing': 7,
 };
 
 export const features: FeatureEntry[] = [
@@ -90,6 +92,12 @@ export const features: FeatureEntry[] = [
   { name: 'rebend', displayName: 'rebend', category: 'sheet-metal', sourceFile: 'core/sheet-metal/rebend.ts', interfaceName: 'RebendFunction', returnType: 'IRebend', relatedGuide: '/docs/sheet-metal/unbend-rebend', sidebarPosition: 9 },
   { name: 'jog', displayName: 'jog', category: 'sheet-metal', sourceFile: 'core/sheet-metal/jog.ts', interfaceName: 'JogFunction', returnType: 'IJog', relatedGuide: '/docs/sheet-metal/jog', sidebarPosition: 10 },
   { name: 'loftedFlange', displayName: 'loftedFlange', category: 'sheet-metal', sourceFile: 'core/sheet-metal/lofted-flange.ts', interfaceName: 'LoftedFlangeFunction', returnType: 'ILoftedFlange', relatedGuide: '/docs/sheet-metal/lofted-flange', sidebarPosition: 11 },
+
+  // Drawings (fluidcad/drawing) — the statements of a *.drawing.js file
+  { name: 'drawing', displayName: 'drawing', category: 'drawing', sourceFile: 'core/drawing/drawing.ts', interfaceName: null, functionName: 'drawing', returnType: 'Drawing', relatedGuide: '/docs/drawings/introduction', sidebarPosition: 1 },
+  { name: 'sheet', displayName: 'sheet', category: 'drawing', sourceFile: 'core/drawing/sheet.ts', interfaceName: null, functionName: 'sheet', returnType: 'SheetObject', relatedGuide: '/docs/drawings/sheets', sidebarPosition: 2 },
+  { name: 'view', displayName: 'view', category: 'drawing', sourceFile: 'core/drawing/view.ts', interfaceName: null, functionName: 'view', returnType: 'DrawingViewObject', relatedGuide: '/docs/drawings/views', sidebarPosition: 3 },
+  { name: 'projectedView', displayName: 'projectedView', category: 'drawing', sourceFile: 'core/drawing/view.ts', interfaceName: null, functionName: 'projectedView', returnType: 'DrawingViewObject', relatedGuide: '/docs/drawings/views#projected-views', sidebarPosition: 4 },
 
   // 2D Sketching — Basic Geometry
   { name: 'line', displayName: 'line', category: '2d', sourceFile: 'core/2d/line.ts', interfaceName: 'LineFunction', returnType: 'ISolvedLine', relatedGuide: '/docs/sketching/introduction', sidebarPosition: 1 },
@@ -230,6 +238,9 @@ export const types: TypeEntry[] = [
   { name: 'IRebend', displayName: 'Rebend', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.799679 },
   { name: 'IJog', displayName: 'Jog', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7996795 },
   { name: 'ILoftedFlange', displayName: 'LoftedFlange', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.7996797 },
+  // Drawings: classes, written as custom pages (api-doc-templates.ts)
+  { name: 'SheetObject', displayName: 'Sheet', sourceFile: 'features/drawing/sheet.ts', sidebarPosition: 12.7997 },
+  { name: 'DrawingViewObject', displayName: 'DrawingView', sourceFile: 'features/drawing/view.ts', sidebarPosition: 12.7998 },
   { name: 'IHole', displayName: 'Hole', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.8 },
   { name: 'IText', displayName: 'Text', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 17.5 },
   { name: 'IOffset', displayName: 'Offset', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 32 },
@@ -364,6 +375,10 @@ export interface OptionsProperty {
 }
 
 export const optionsTypeProperties: Record<string, OptionsProperty[]> = {
+  SheetOptions: [
+    { name: 'standard', type: "'iso' | 'asme'", description: "The conventions the sheet follows, which fix its projection: `'iso'` is first angle, `'asme'` third angle; `'ansi'` is read as `'asme'`. Left out: `'asme'` for the sizes `'A'` to `'E'`, `'iso'` for every other.", optional: true },
+    { name: 'orientation', type: "'landscape' | 'portrait'", description: "The paper lying (`'landscape'`, the default) or standing. Not for a size given as `{ width, height }`.", optional: true },
+  ],
   LinearRepeatOptions: [
     { name: 'count', type: 'number | number[]', description: 'Number of instances per axis (including the original)', optional: false },
     { name: 'offset', type: 'number | number[]', description: 'Spacing between each instance. Cannot be used with `length`.', optional: true },
@@ -428,6 +443,8 @@ export const typeDisplayNameMap: Record<string, string> = {
   'IRebend': 'Rebend',
   'IJog': 'Jog',
   'ILoftedFlange': 'LoftedFlange',
+  'SheetObject': 'Sheet',
+  'DrawingViewObject': 'DrawingView',
   'IHole': 'Hole',
   'IText': 'Text',
   'IOffset': 'Offset',

@@ -1,0 +1,132 @@
+---
+sidebar_position: 3
+title: "Views"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import scales from '!!raw-loader!./_examples/scale.drawing.js';
+import hiddenLines from '!!raw-loader!./_examples/hidden-lines.drawing.js';
+import tangentEdges from '!!raw-loader!./_examples/tangent-edges.drawing.js';
+import directions from '!!raw-loader!./_examples/directions.drawing.js';
+import firstAngle from '!!raw-loader!./_examples/angle-first.drawing.js';
+import configuration from '!!raw-loader!./_examples/configuration.drawing.js';
+import barPart from '!!raw-loader!./_examples/bar.part.js';
+
+# Views
+
+`view(part, orientation)` places a view of a part on the current sheet: the part's solids as they look from one side, with the edges behind them dashed. `projectedView(parent, side)` places a view projected from another view and keeps the two lined up.
+
+The part is a [`part()`](/docs/part/part-definition) definition, usually imported from its part file. A view draws its solids. Surfaces are left out, with a warning on the view's row.
+
+Each chained method sets one thing about the view:
+
+| Method | Sets | When left out |
+|---|---|---|
+| `.at(x, y)` | Where the view sits on the sheet | Centred inside the sheet's border |
+| `.scale(paper, model)` | The scale | 1:1 |
+| `.hiddenLines(bool)` | Whether hidden edges are drawn | Drawn, dashed |
+| `.tangentEdges(mode)` | How smooth joins between faces are drawn | `'solid'` |
+| `.rotate(degrees)` | A turn on the paper | Not turned |
+| `.configuration(name)` | The row of the part's configurations to draw | The part as its file writes it |
+| `.name(label)` | The view's name in the timeline | "View 1", "Projected view 1", … |
+
+## Which side a view shows
+
+The second argument of `view()` is where the part is seen from:
+
+| Orientation | Shows |
+|---|---|
+| `'front'` (the default) | The part from the front: X to the right, Z up |
+| `'back'`, `'left'`, `'right'` | The part from the back, from the left, from the right, Z up |
+| `'top'`, `'bottom'` | The part from above, from below |
+| `'iso'` | A pictorial view from above the front right corner |
+| `{ direction, up }` | The part along any line of sight: `direction` is the way the viewer looks, into the part, and `up` the direction of the part drawn upright |
+
+`.rotate(degrees)` turns a view on the paper, counter-clockwise, about the part's origin.
+
+![Three views of the bracket: from above, the same turned 30 degrees, and along a direction of its own](/img/docs/drawings/directions.png)
+
+<ExplainedCode code={directions} fileName="directions.drawing.js" />
+
+## Placing a view
+
+`.at(x, y)` says where the **part's origin** lands on the sheet, in millimetres from the sheet's bottom-left corner, Y up. It is the origin, not the middle of the view, so a view stays where it is when the part grows on one side or when its scale changes.
+
+A view with no `.at()` is centred inside the sheet's border.
+
+A view that reaches beyond the edge of its sheet is still drawn, with the warning "The view reaches beyond the edge of its sheet." on its row.
+
+## Scale
+
+`.scale(paper, model)` is the scale as a drawing states it, paper first: `.scale(1, 2)` is 1:2, half size, and `.scale(2, 1)` is 2:1, twice the size. Both numbers must be greater than 0.
+
+![The front view of the bracket at 1:1 and at 2:1 on one sheet](/img/docs/drawings/scale.png)
+
+<ExplainedCode code={scales} fileName="scale.drawing.js" />
+
+The scale is a ratio of true lengths, whatever unit the part is in: at 1:1 a 60 mm foot is 60 mm on the paper, and an inch of a part written in inches is 25.4 mm on the paper. Line widths and dashes are paper sizes and do not change with the scale.
+
+The title block states the scale of the sheet's first view.
+
+## Hidden lines
+
+The edges behind the part are drawn as narrow dashed lines. `.hiddenLines(false)` leaves them out.
+
+![The front view twice: with the hole through the foot dashed, and without](/img/docs/drawings/hidden-lines.png)
+
+<ExplainedCode code={hiddenLines} fileName="hidden-lines.drawing.js" />
+
+## Tangent edges
+
+A tangent edge is a smooth join between two faces, such as the border of a fillet: there is no corner to see, only where one face turns into the other. `.tangentEdges()` says how they are drawn:
+
+| Mode | Draws them |
+|---|---|
+| `'solid'` (the default) | As narrow unbroken lines |
+| `'phantom'` | As narrow lines of a long dash and two short ones |
+| `'hidden'` | Not at all |
+
+![The bracket three times: the borders of the fillet on top of its wall as a thin line, as a broken line, and left out](/img/docs/drawings/tangent-edges.png)
+
+<ExplainedCode code={tangentEdges} fileName="tangent-edges.drawing.js" />
+
+## Projected views
+
+`projectedView(parent, side)` draws the same part seen from one side of its parent view, and places it on the `side` of the parent the statement names: `'above'`, `'below'`, `'left'` or `'right'`.
+
+![A front view with the top view below it and the left view on its right, on a first angle sheet](/img/docs/drawings/first-angle.png)
+
+<ExplainedCode code={firstAngle} fileName="angle-first.drawing.js" />
+
+- **Which face it shows** follows from the sheet: on a first angle sheet the view below the front view is the top view, on a third angle sheet it is the bottom view. See [First and third angle](/docs/drawings/sheets#first-and-third-angle).
+- **It stays lined up** with its parent. A view on the left or the right is at its parent's height; a view above or below is in its parent's column.
+- **It sits 20 mm from its parent's edge** unless `.at(x, y)` moves it, and `.at()` moves it along the line between the two only: `x` counts for a view on the left or the right, `y` for a view above or below. The other number is ignored.
+- **It takes its parent's scale, hidden lines and tangent edges** unless it sets its own.
+- **It follows its parent.** Move, scale or turn the parent and its projected views move with it.
+
+The parent can be a `view()` or another `projectedView()`, on the same sheet. A projected view cannot be turned with `.rotate()` and takes no `.configuration()`: it draws what its parent draws.
+
+## A configuration of the part
+
+`.configuration(name)` draws a row of the part's [configurations](/docs/part/configurations) table instead of the part as its file writes it. `'Default'` is the part as written.
+
+<ExplainedCode code={configuration} fileName="configuration.drawing.js" />
+
+<ExplainedCode code={barPart} fileName="bar.part.js" title="The part and its configurations" />
+
+A name the part does not declare is an error on the view's row.
+
+## When a view cannot be drawn
+
+A view that cannot be drawn is an error on its own row. The other views and sheets are still drawn.
+
+| The row says | Why |
+|---|---|
+| "the first argument is the part to draw" | `view()` was given something that is not a `part()` definition |
+| "an assembly cannot be drawn yet" | `view()` was given an assembly |
+| "Unknown drawing view …" | The orientation is not one of the names above |
+| "the part … did not build" | The part has an error of its own: fix it in the part file |
+| "has only surfaces — a view draws solids" | The part has no solid. [Thicken](/docs/surfaces/thicken) its surfaces |
+| "has no configuration …" | `.configuration()` names a row the part does not declare |
+| "the parent view did not build" | A projected view whose parent has an error: fix the parent's row first |
+| "the parent view is on another sheet" | A projected view sits beside its parent |

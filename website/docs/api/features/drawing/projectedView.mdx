@@ -1,0 +1,62 @@
+---
+sidebar_position: 4
+title: "projectedView"
+description: "Places a view projected from another: the same model, seen from one side of the parent, drawn on the `side` of it this statement names and lined up with it."
+---
+
+# projectedView()
+
+Places a view projected from another: the same model, seen from one side
+of the parent, drawn on the `side` of it this statement names and lined
+up with it.
+
+```js
+const front = view(bracket, 'front').at(120, 170);
+projectedView(front, 'right');
+projectedView(front, 'below').at(0, 60);
+
+```
+Which face of the model the view shows follows from the sheet's
+projection: on a first angle sheet (`standard: 'iso'`) the view below the
+front view is the top view; on a third angle sheet (`'asme'`) it is the
+bottom view. The view takes its parent's scale, hidden lines and tangent
+edges unless it sets its own, and sits 20 mm from the parent's edge
+unless `.at(x, y)` moves it — along the line between the two only: `x`
+counts for a view on the left or the right, `y` for one above or below,
+and the other coordinate is ignored.
+
+**Returns**: [**`DrawingView`**](/docs/api/types/drawing-view)
+
+:::tip
+See the [guide](/docs/drawings/views#projected-views) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+projectedView(parent: DrawingView, side: ViewSide): DrawingView
+```
+
+Places a view projected from another: the same model, seen from one side
+of the parent, drawn on the `side` of it this statement names and lined
+up with it.
+
+```js
+const front = view(bracket, 'front').at(120, 170);
+projectedView(front, 'right');
+projectedView(front, 'below').at(0, 60);
+
+```
+Which face of the model the view shows follows from the sheet's
+projection: on a first angle sheet (`standard: 'iso'`) the view below the
+front view is the top view; on a third angle sheet (`'asme'`) it is the
+bottom view. The view takes its parent's scale, hidden lines and tangent
+edges unless it sets its own, and sits 20 mm from the parent's edge
+unless `.at(x, y)` moves it — along the line between the two only: `x`
+counts for a view on the left or the right, `y` for one above or below,
+and the other coordinate is ignored.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `parent` | [DrawingView](/docs/api/types/drawing-view) | The view this one is projected from: a `view()` or another `projectedView()`, on the same sheet. |
+| `side` | ViewSide | `'above'`, `'below'`, `'left'` or `'right'`: where it sits beside its parent. |

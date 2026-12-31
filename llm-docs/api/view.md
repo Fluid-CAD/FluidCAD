@@ -1,0 +1,136 @@
+---
+id: api/view
+title: view(part, orientation?) and projectedView(parent, side)
+summary: Places views of a part on the current sheet of a drawing. view() draws a part() definition from 'front', 'back', 'top', 'bottom', 'left', 'right', 'iso' or { direction, up }; projectedView() draws the same part from one side of a parent view, lined up beside it by the sheet's first or third angle. Chain .at(x, y) (where the part's origin lands, paper mm from the bottom-left), .scale(paper, model), .hiddenLines(bool), .tangentEdges(mode), .rotate(deg), .configuration(name), .name(label). Parts only, solids only. Imported from fluidcad/drawing.
+tags: [api, drawing, view, projection, projected view, scale, hidden lines, tangent edges, first angle, third angle]
+symbols: [view, projectedView]
+seeAlso: [api/drawing, api/sheet, concepts/drawings, api/part, api/configurations]
+---
+
+# view, projectedView
+
+Imported from `fluidcad/drawing`. Written inside a `drawing()` body, after a
+`sheet()`.
+
+```ts
+view(part, orientation = 'front'): DrawingView
+projectedView(parent, side): DrawingView     // side: 'above' | 'below' | 'left' | 'right'
+  .at(x, y)                    // where the part's origin lands on the sheet
+  .scale(paper, model)         // .scale(1, 2) is 1:2; default 1:1
+  .hiddenLines(show = true)    // hidden edges, dashed; default on
+  .tangentEdges(mode)          // 'solid' (default) | 'phantom' | 'hidden'
+  .rotate(degrees)             // view() only: counter-clockwise on the paper
+  .configuration(name)         // view() only: a row of the part's configurations()
+  .name(label)                 // the row's name; default "View 1", "Projected view 1"
+```
+
+```js
+import { drawing, sheet, view, projectedView } from 'fluidcad/drawing';
+import { bracket } from './bracket.part.js';
+
+export const bracketDrawing = drawing('Bracket', () => {
+  sheet('A3', { standard: 'iso' });
+  const front = view(bracket, 'front').at(120, 170).scale(1, 1);
+  projectedView(front, 'below');
+  projectedView(front, 'right');
+  view(bracket, 'iso').at(330, 230).scale(1, 2).hiddenLines(false);
+});
+```
+
+## view(part, orientation)
+
+- `part`: a `part()` **definition** ([[api/part]]), usually imported from
+  its part file. Not an assembly, not a built shape, not another view.
+- `orientation`: `'front'` (default), `'back'`, `'top'`, `'bottom'`,
+  `'left'`, `'right'`, `'iso'`, or `{ direction, up }`. `direction` is the
+  line of sight from the viewer into the part (`'front'` looks along
+  `[0, 1, 0]`, `'iso'` along `[-1, 1, -1]` with Z up); `up` is the part
+  direction drawn upright, default Z (Y for a view along Z).
+
+```js
+view(bracket, 'top').at(40, 140);
+view(bracket, 'top').at(130, 130).rotate(30);
+view(bracket, { direction: [-1, 2, -1], up: [0, 0, 1] }).at(215, 125).hiddenLines(false);
+```
+
+The view draws the part's **solids**, in the part's own unit. Surfaces are
+left out, with a warning on the view's row.
+
+## Placement: .at(x, y)
+
+`.at(x, y)` is where the **part's origin**, as seen in this view, lands on
+the sheet: paper millimetres from the bottom-left corner, Y up. Not the
+middle of the view. So to lay a sheet out, work from the part's extents
+about its origin in that view, times the scale: a part spanning X 0…60 and
+Z 0…30, drawn `'front'` at 1:1 with `.at(120, 170)`, covers x 120…180 and
+y 170…200.
+
+Left out: a `view()` is centred inside the sheet's border; a
+`projectedView()` sits 20 mm from its parent's edge.
+
+## Scale: .scale(paper, model)
+
+Paper first: `.scale(1, 2)` is 1:2 (half size), `.scale(2, 1)` is 2:1. Two
+positive numbers. A ratio of true lengths: a part written in inches is
+25.4 mm on the paper to the inch at 1:1. Default 1:1.
+
+## Hidden lines and tangent edges
+
+- `.hiddenLines(false)` leaves out the dashed edges behind the part. On by
+  default.
+- `.tangentEdges(mode)` sets how smooth joins between faces (a fillet's
+  borders) are drawn: `'solid'` narrow unbroken lines (default), `'phantom'`
+  narrow long-dash-two-short lines, `'hidden'` not drawn.
+
+## projectedView(parent, side)
+
+The same part, seen from one side of `parent`, placed on that `side` of it
+and lined up with it. `parent` is a `view()` or another `projectedView()` on
+the **same sheet**.
+
+Which face it shows follows from the sheet's standard ([[api/sheet]]):
+
+| parent `'front'`, side | `'iso'` sheet (first angle) | `'asme'` sheet (third angle) |
+|---|---|---|
+| `'below'` | top | bottom |
+| `'above'` | bottom | top |
+| `'right'` | left | right |
+| `'left'` | right | left |
+
+- It takes its parent's scale, hidden lines and tangent edges unless it sets
+  its own.
+- `.at(x, y)` moves it along the line to its parent only: `x` counts for
+  `'left'` / `'right'`, `y` for `'above'` / `'below'`; the other number is
+  ignored.
+- `.rotate()` and `.configuration()` are refused on it: turn the parent, or
+  set the configuration on the parent.
+
+## A configuration: .configuration(name)
+
+Draws a row of the part's `configurations()` table ([[api/configurations]]).
+`'Default'`, or leaving it out, is the part as its file writes it.
+
+```js
+view(bar, 'top').at(60, 150);
+view(bar, 'top').at(60, 110).configuration('Long');
+```
+
+## Row errors and warnings
+
+A view that cannot be built is a `build-error` on its own row; the other
+views and sheets still render.
+
+- `view(): the first argument is the part to draw — a part(...) definition … got a number`
+- `view(): an assembly cannot be drawn yet — a view takes a part(...) definition`
+- `view(): Unknown drawing view "sideways" Use 'front', 'back', 'top', 'bottom', 'left', 'right', 'iso' or { direction, up }`
+- `view(): 'Bracket' has no configuration 'Long' — it declares no configurations()`
+- `view(): the part 'X' did not build — …`
+- `view(): the part 'Skin' has only surfaces — a view draws solids` (hint: `thicken(t, s)`)
+- `.scale(paper, model) takes two positive numbers`, `.at(x, y) takes two numbers`, `.rotate(degrees) takes a number`
+- `projectedView(): the side is 'above', 'below', 'left' or 'right', got "diagonal"`
+- `projectedView(): the parent view did not build` (fix the parent's row first)
+- `projectedView(): the parent view is on another sheet`
+- `projectedView(): the first argument is the parent view` (thrown: the file's error)
+
+Warnings (the row is still `ok`): `The view reaches beyond the edge of its
+sheet.` and `1 surface left out: a view draws solids.`

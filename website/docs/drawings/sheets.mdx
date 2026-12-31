@@ -1,0 +1,105 @@
+---
+sidebar_position: 2
+title: "Sheets"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {ModeTable} from '@site/src/components/docs/ModeTable';
+import firstAngle from '!!raw-loader!./_examples/angle-first.drawing.js';
+import thirdAngle from '!!raw-loader!./_examples/angle-third.drawing.js';
+import twoSheets from '!!raw-loader!./_examples/two-sheets.drawing.js';
+
+# Sheets
+
+`sheet()` starts a sheet of the drawing: a piece of paper of a given size, with a border and a title block. Every `view()` and `projectedView()` written after it is on that sheet, up to the next `sheet()`.
+
+```js
+sheet('A3');                                  // A3 lying, first angle
+sheet('A4', { orientation: 'portrait' });     // A4 standing
+sheet('B', { standard: 'asme' });             // 11 × 17 in, third angle
+sheet({ width: 600, height: 300 });           // any paper, in millimetres
+```
+
+A view written before the first `sheet()` is an error: "a view goes on a sheet — start one first". A size or an option that `sheet()` cannot use (`'A7'`, a `standard` other than `'iso'` and `'asme'`) is an error on the sheet's row, and the sheet falls back to an A3 lying, `'iso'`, so its views are still drawn.
+
+## Sizes
+
+| Size | Paper, lying (mm) | Standard when none is given |
+|---|---|---|
+| `'A0'` | 1189 × 841 | `'iso'` |
+| `'A1'` | 841 × 594 | `'iso'` |
+| `'A2'` | 594 × 420 | `'iso'` |
+| `'A3'` | 420 × 297 | `'iso'` |
+| `'A4'` | 297 × 210 | `'iso'` |
+| `'A'` | 279.4 × 215.9 (11 × 8.5 in) | `'asme'` |
+| `'B'` | 431.8 × 279.4 (17 × 11 in) | `'asme'` |
+| `'C'` | 558.8 × 431.8 (22 × 17 in) | `'asme'` |
+| `'D'` | 863.6 × 558.8 (34 × 22 in) | `'asme'` |
+| `'E'` | 1117.6 × 863.6 (44 × 34 in) | `'asme'` |
+| `{ width, height }` | As given, in millimetres | `'iso'` |
+
+A named size lies on its long side unless the options say `orientation: 'portrait'`. A size given as `{ width, height }` is already lying or standing, so it takes no `orientation`.
+
+Positions on a sheet are in millimetres of paper, measured from its **bottom-left corner**, with Y up. That is what a view's [`.at(x, y)`](/docs/drawings/views#placing-a-view) takes, whatever unit the part is in.
+
+## First and third angle
+
+The sheet's `standard` decides how [projected views](/docs/drawings/views#projected-views) are laid out around their parent:
+
+- `'iso'` is **first angle**. Each projected view shows the part from the far side: the view below the front view is the view from above, and the view on its right is the view from the left.
+- `'asme'` is **third angle**. Each projected view shows the part from the side it sits on: the view below the front view is the view from below, and the view on its right is the view from the right. `'ansi'` is read as `'asme'`.
+
+The two sheets below place the same three statements. Only the standard differs.
+
+<ModeTable columns={[
+  {title: "First angle: standard: 'iso'", image: '/img/docs/drawings/first-angle.png', source: firstAngle, description: 'Below the front view: the top view, with the hole in it seen from above. On the right: the left view, the wall in front and the foot hidden behind it.'},
+  {title: "Third angle: standard: 'asme'", image: '/img/docs/drawings/third-angle.png', source: thirdAngle, description: 'Below the front view: the bottom view, the wall hidden behind the foot. On the right: the right view, the end of the foot in front of the wall.'},
+]} />
+
+The symbol in the title block says which one the sheet uses. The standard also sets the sheet's margins, line widths and text height.
+
+A view written with `view()` shows the side its statement names on either kind of sheet. Only projected views depend on the angle.
+
+## Several sheets
+
+Each `sheet()` starts a new page. `.name()` names it; a sheet with no name is "Sheet 1", "Sheet 2", … by its place in the drawing.
+
+![Two sheets of one drawing: an A3 overview with four views, and an A4 standing with the top view at 2:1](/img/docs/drawings/two-sheets.png)
+
+<ExplainedCode code={twoSheets} fileName="bracket.drawing.js" />
+
+Each sheet has its own size and standard, and its title block counts it: "1 / 2", "2 / 2". The **Sheets** list shows one row per sheet, and an export takes a sheet by its number or its name.
+
+A projected view sits beside its parent, so its parent must be on the same sheet. To show the same view on another sheet, write another `view()` there.
+
+## The border and the title block
+
+Every sheet is drawn with a border and a title block in its bottom-right corner. FluidCAD fills the title block in:
+
+| Cell | What it states |
+|---|---|
+| **TITLE** | The drawing's name: the first argument of `drawing()` |
+| **MATERIAL** | The material of the first part drawn on the sheet, by its name: the part's [`.material()`](/docs/part/part-definition#material). Empty for a part with no material |
+| **MASS** | The mass of that part: the volume of its solids times its material's density, to three figures, in g, kg or t. Empty for a part with no material or a density that is not known |
+| **SCALE** | The scale of the first view on the sheet, such as `1:1` or `2:1` |
+| **DATE** | The date the sheet was drawn, as `2026-12-31` |
+| **SHEET** | The sheet's number and how many the drawing has, as `1 / 2` |
+| Symbol | The projection symbol: first angle or third angle, by the sheet's standard |
+
+"The first part" and "the first view" are the first written in the file after the sheet's `sheet()` statement. A view at another scale than the first is drawn at its own scale; the title block does not list it.
+
+The cells cannot be edited and the title block cannot be replaced or moved.
+
+| | `'iso'` | `'asme'` |
+|---|---|---|
+| Margin between the paper's edge and the border | 20 mm on the left, 10 mm on the other sides | 12.7 mm on every side |
+| Wide lines (visible edges, the border) | 0.5 mm | 0.6 mm |
+| Narrow lines (hidden and tangent edges, the cells) | 0.25 mm | 0.3 mm |
+| Text height | 3.5 mm | 3 mm |
+| On paper 841 mm long or more (A1, A0, D, E) | 0.7 and 0.35 mm lines | 0.7 and 0.35 mm lines |
+
+The text is set in Liberation Sans, which FluidCAD ships, so a sheet measures the same on every machine.
+
+:::caution
+These numbers are FluidCAD's own presets. They have not been checked against the ISO or ASME standards, and a sheet makes no claim to conform to either.
+:::

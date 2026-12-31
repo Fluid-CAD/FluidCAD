@@ -15,7 +15,7 @@ FluidCAD writes STEP, STL, DXF, SVG and PNG files. Export from the top bar, from
 
 2. Choose a solid or a surface. The export dialog opens: pick **STEP**, **STL**, **DXF**, **SVG** or **PNG**, keep or drop colors, set the STL resolution, the DXF or SVG view or the PNG size, and click **Export**. The file downloads through the browser.
 
-A STEP file includes geometry and color information and opens in any standard CAD tool (Fusion 360, SolidWorks, FreeCAD, etc.). A [DXF or SVG](#dxf-and-svg) is a 2D drawing of the solid seen from one side, or of a sheet metal part unfolded: its [flat pattern](#flat-pattern).
+A STEP file includes geometry and color information and opens in any standard CAD tool (Fusion 360, SolidWorks, FreeCAD, etc.). A [DXF or SVG](#dxf-and-svg) is a view export, the solid seen from one side and drawn flat, or a sheet metal part unfolded: its [flat pattern](#flat-pattern). A [drawing file](#drawing-sheets) exports its sheets instead.
 
 ## Surfaces and curves
 
@@ -64,7 +64,7 @@ A part with [configurations](/docs/part/configurations) gets the same **Configur
 
 ## DXF and SVG
 
-A DXF or an SVG is a 2D drawing: the solid as it looks from one side, drawn flat on a standard plane, with the edges behind it removed. DXF is the format laser cutters, CNC routers and 2D CAD tools take. SVG is the same drawing for Inkscape, a browser, a document or cutting software that reads SVG. The two formats share every option below; [SVG](#svg-files) adds a stroke width.
+A DXF or an SVG of a part or an assembly is a view export: the solid as it looks from one side, drawn flat on a standard plane, with the edges behind it removed. It is one view with no sheet around it; for views laid out on a sheet with a border and a title block, write a [drawing](/docs/drawings/introduction). DXF is the format laser cutters, CNC routers and 2D CAD tools take. SVG is the same drawing for Inkscape, a browser, a document or cutting software that reads SVG. The two formats share every option below; [SVG](#svg-files) adds a stroke width.
 
 Pick **DXF** or **SVG** in the export dialog and choose the **View**:
 
@@ -159,6 +159,20 @@ Two rows may share a layer name, such as the outline and the cut-outs both on `C
 
 In a DXF every line takes its color and line type from its layer ("by layer"), and the file defines the line types it uses: `DASHED` for Dashed and `CENTER` for Chain. In an SVG each layer is a group, `<g id="OUTER" class="outer">`, which Inkscape opens as a layer, stroked in the color as it prints (7 is black on the page) and dashed for Dashed and Chain.
 
+## Drawing sheets
+
+A [drawing file](/docs/drawings/introduction), `<name>.drawing.js`, exports its sheets. While its tab is active, **Export** on the toolbar opens the **Export drawing** dialog in place of the one above: it writes each sheet as the page shows it, with its border, its title block and every view at its place and scale.
+
+- **SVG** is the page in millimetres of paper: an A3 sheet is 420 × 297 mm. **PNG** is a picture of that page at 96, 150, 300 or 600 dpi.
+- **Sheet** picks one sheet or **All sheets**, which downloads them together as one zip. A file is named `bracket.svg`, or `bracket-1.svg`, `bracket-2.svg` when the drawing has several sheets.
+- **Stroke width (mm)** replaces the sheet's own line widths with one width. Left empty, the sheet keeps them.
+- **Stop at a row that did not build** fails the export when a view of the sheet has an error. Off, the sheet is written without that view and the dialog says which.
+- A drawing's sheets cannot be exported as DXF yet, and there is no PDF export. STEP and STL are exported from the part's own file.
+
+Which export you get follows the kind of the file on screen: a part or an assembly gives the dialog at the top of this page, with its view exports; a drawing gives its sheets. The two do not mix: a sheet takes no **View**, **Hidden lines** or **Tangent edges**, because each view sets its own in the drawing file ([Views](/docs/drawings/views)).
+
+In an SVG of a sheet, each view is a group and each curve in it is one element that says what kind of line it is (`data-layer`: `sharp`, `outline`, `tangent`, and the same three with `hidden-` in front) and which edges or faces of the part it came from (`data-sources`).
+
 ## Units
 
 STEP files carry their unit, so a STEP export is physically correct whatever the document's [unit](/docs/extra/units): a 2 in boss opens as 2 in elsewhere. STL is unitless and slicers assume millimetres, so STL exports are scaled to mm by default; an export option keeps document units instead when the consumer expects them. A DXF keeps the document's numbers and declares its unit, and an SVG is sized in millimetres or inches to match. BRep is written as-is.
@@ -177,5 +191,7 @@ npx fluidcad export dxf --flat               # every sheet metal part unfolded �
 ```
 
 `export dxf` and `export svg` take the plane by its view name or its axis name (`--plane front` or `--plane xz`), and `--hidden-lines` and `--tangent-edges` for the two extra layers. `export svg` also takes `--stroke-width` and `--margin`, both in millimetres. With `--flat` they write the [flat pattern](#flat-pattern) of every sheet metal part instead, one file each (on an assembly each part once), with the project's layer table, and `--manifest` adds the [manifest](/docs/cli#the-manifest); `--layer` changes a row for one export (`--layer outer=name:CUT,color:6`) and `--bend-lines off` leaves the bend lines out. The flat pattern is one of the engine's outputs, and `--flat` is short for `--output flat-pattern`: `npx fluidcad export --list-outputs` lists the outputs with their formats and options, and `--option bendLines=off` sets one (see [Outputs](/docs/cli#outputs)).
+
+On a drawing file, `export svg` writes its sheets instead, and takes `--sheet <number|name>`, `--strict` and `--stroke-width`: `npx fluidcad export svg -e bracket.drawing.js` writes `bracket.svg`, or `bracket-1.svg`, `bracket-2.svg` for a drawing of two sheets. `--plane` on a part or an assembly file is a view export, as above. See [Drawing files](/docs/cli#drawing-files).
 
 If a FluidCAD server is already running for the project, the CLI exports the scene it is showing; otherwise it starts one, renders your model, exports, and shuts down again. An assembly file exports as a whole by default, every part where its joints put it — the layout the viewer shows when it opens the file. To export a mechanism in a position you dragged or animated it to, export from the viewer. See the [CLI Reference](/docs/cli#fluidcad-export) for shape selection, mesh resolution, drawing planes, and screenshot options.

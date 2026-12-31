@@ -1,0 +1,63 @@
+---
+sidebar_position: 2
+title: "sheet"
+description: "Starts a sheet of the drawing: the statements after it, up to the next `sheet()`, belong to it."
+---
+
+# sheet()
+
+Starts a sheet of the drawing: the statements after it, up to the next
+`sheet()`, belong to it.
+
+```js
+sheet('A3', { standard: 'iso' });               // landscape, first angle
+sheet('A4', { orientation: 'portrait' });
+sheet('B', { standard: 'asme' });               // 11 × 17 in, third angle
+sheet({ width: 600, height: 300 });             // any paper, in millimetres
+
+```
+Sheet coordinates are paper millimetres from the bottom-left corner, Y
+up. The standard fixes how projected views are laid out: `'iso'` is first
+angle (the view from above sits below the front view), `'asme'` third
+angle (it sits above); `'ansi'` is read as `'asme'`. The sheet comes with
+the standard's border and a title block in its bottom-right corner.
+
+**Returns**: [**`Sheet`**](/docs/api/types/sheet)
+
+:::tip
+See the [guide](/docs/drawings/sheets) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+sheet(size: SheetPaper, options?: SheetOptions): Sheet
+```
+
+Starts a sheet of the drawing: the statements after it, up to the next
+`sheet()`, belong to it.
+
+```js
+sheet('A3', { standard: 'iso' });               // landscape, first angle
+sheet('A4', { orientation: 'portrait' });
+sheet('B', { standard: 'asme' });               // 11 × 17 in, third angle
+sheet({ width: 600, height: 300 });             // any paper, in millimetres
+
+```
+Sheet coordinates are paper millimetres from the bottom-left corner, Y
+up. The standard fixes how projected views are laid out: `'iso'` is first
+angle (the view from above sits below the front view), `'asme'` third
+angle (it sits above); `'ansi'` is read as `'asme'`. The sheet comes with
+the standard's border and a title block in its bottom-right corner.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `size` | SheetPaper | `'A0'` to `'A4'`, `'A'` to `'E'`, or `{ width, height }` in millimetres. |
+| `options` | SheetOptions | `standard` (`'iso'` \| `'asme'`) and `orientation` (`'landscape'` \| `'portrait'`). *(optional)* |
+
+#### SheetOptions
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `standard` | 'iso' \| 'asme' | The conventions the sheet follows, which fix its projection: `'iso'` is first angle, `'asme'` third angle; `'ansi'` is read as `'asme'`. Left out: `'asme'` for the sizes `'A'` to `'E'`, `'iso'` for every other. *(optional)* |
+| `orientation` | 'landscape' \| 'portrait' | The paper lying (`'landscape'`, the default) or standing. Not for a size given as `{ width, height }`. *(optional)* |

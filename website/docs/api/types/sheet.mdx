@@ -1,0 +1,23 @@
+---
+sidebar_position: 12.7997
+title: "Sheet"
+description: "One sheet of a drawing, returned by sheet()."
+---
+
+# Sheet
+
+One sheet of a drawing, returned by [`sheet()`](/docs/api/features/drawing/sheet). The views written after it, up to the next `sheet()`, are on it. See the [guide](/docs/drawings/sheets).
+
+## Methods
+
+### name()
+
+```ts
+name(value: string): this
+```
+
+Names the sheet. The name is shown in the Sheets list and the timeline, and an export takes it to pick the sheet. A sheet with no name is "Sheet 1", "Sheet 2", … by its place in the drawing.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `value` | `string` | The sheet's name |

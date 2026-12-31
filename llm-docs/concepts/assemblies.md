@@ -15,6 +15,7 @@ seeAlso: [api/part, api/param, api/connector, api/copy, api/expose, api/assembly
 | `.part.js` | part | modelling statements; optionally `export const x = part('X', () => { … })` |
 | `.assembly.js` | assembly | `export const x = assembly('x', () => { insert(); mate(); … })` |
 | `.fluid.js` | part | legacy suffix, same as `.part.js` |
+| `.drawing.js` | drawing | `export const x = drawing('X', () => { sheet(); view(); … })`: sheets with views of a part, from `fluidcad/drawing` ([[concepts/drawings]]) |
 | `.params.js` | — (never rendered) | `export const x = param('X', …)` project parameters every model imports ([[concepts/global-parameters]]) |
 
 A `*.feature.js` file is not a model: it defines a custom feature that part

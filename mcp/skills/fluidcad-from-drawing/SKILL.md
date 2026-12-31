@@ -62,7 +62,7 @@ It aligns the reads by view + sheet position + callout text and gives every dime
 - **partial** — a reader missed it, or a reader invented it. Verify with one targeted look at the full sheet before modeling it.
 - **conflict** — no majority; the entry carries variants and **no value**. Never model it: resolve it with your own whole-sheet look or put it in the question batch.
 
-The merged `<part>.drawing.json` **is the dimension inventory.** Save it next to the model file: the plan's steps cite its ids (`d3`, `d7`), the close-out in §9 walks it entry by entry, and a future session starts from it instead of re-reading the sheet.
+The merged `<part>.drawing.json` **is the dimension inventory.** (It is unrelated to a `*.drawing.js` drawing file, the sheets and views FluidCAD draws of a finished part: this JSON is only the record of what was read off the user's drawing.) Save it next to the model file: the plan's steps cite its ids (`d3`, `d7`), the close-out in §9 walks it entry by entry, and a future session starts from it instead of re-reading the sheet.
 
 **Check the arithmetic on the merged table.** Chained dimensions should sum to the stated overall; hole positions should fall inside the outline; a bolt circle should clear the edge. Reader agreement means the digits were printed that way — not that the sheet is consistent. A mismatch is a §4 question, not something to reconcile by guessing.
 

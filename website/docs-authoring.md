@@ -42,6 +42,12 @@ website/docs/
   assembly/          introduction, parameters, configurations, grounded, fastened, slider, revolute,
                      cylindrical, planar, tangent, replicate, gear, generated (inserting generated
                      parts and assemblies from the Custom dropdown)
+  drawings/          introduction (what a *.drawing.js file is, the sample, the drawing tab, Export drawing, the limits),
+                     sheets (sizes, first and third angle, several sheets, border and title block),
+                     views (orientation, .at(), scale, hidden lines, tangent edges, projected views, configurations, row errors).
+                     Figures are the sheets themselves: each `_examples/*.drawing.js` exported with
+                     `fluidcad export svg` and turned into a PNG (`magick -density 150`), not screenshots;
+                     every example carries `// @screenshot skip`. Its export is on import-export/export and cli
   custom-features/   index (using and writing a *.feature.js feature), inputs, geometry,
                      named-faces-and-edges, generated-parts-and-assemblies (definePart,
                      Generator + defineAssembly), providers-and-outputs (defineProvider, defineOutput),

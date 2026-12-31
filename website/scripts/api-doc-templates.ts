@@ -707,6 +707,7 @@ export function renderIndexPage(): string {
   lines.push('- **Transforms** - Translate, rotate, mirror, copy, and repeat');
   lines.push('- **Utilities** - Select, color, remove, load, and other utilities');
   lines.push('- **Sheet Metal** - The rules of a sheet metal part, imported from `fluidcad/sheet-metal`');
+  lines.push('- **Drawings** - The sheets and views of a drawing file, imported from `fluidcad/drawing`');
   lines.push('');
   lines.push('## Types');
   lines.push('');
@@ -883,6 +884,132 @@ A curved edge or face gives no direction and is refused when the feature builds.
     'Options for transforming a plane with offset and rotation.',
     'Options accepted by [`plane()`](/docs/api/features/utilities/plane) to offset and rotate a plane. The offset is applied first. The rotations are around the plane\'s own axes by default — X first, then Y and the normal as the earlier turns left them — which pass through the plane\'s origin, so it tilts in place. With `rotationAxes: \'world\'` they are around the world X, Y and Z axes through the world origin, so an offset plane orbits it.',
   ),
+
+  Sheet: (type) => `---
+sidebar_position: ${type.sidebarPosition}
+title: "${type.displayName}"
+description: "One sheet of a drawing, returned by sheet()."
+---
+
+# ${type.displayName}
+
+One sheet of a drawing, returned by [\`sheet()\`](/docs/api/features/drawing/sheet). The views written after it, up to the next \`sheet()\`, are on it. See the [guide](/docs/drawings/sheets).
+
+## Methods
+
+### name()
+
+\`\`\`ts
+name(value: string): this
+\`\`\`
+
+Names the sheet. The name is shown in the Sheets list and the timeline, and an export takes it to pick the sheet. A sheet with no name is "Sheet 1", "Sheet 2", … by its place in the drawing.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`value\` | \`string\` | The sheet's name |
+`,
+
+  DrawingView: (type) => `---
+sidebar_position: ${type.sidebarPosition}
+title: "${type.displayName}"
+description: "A view of a part on a sheet, returned by view() and projectedView()."
+---
+
+# ${type.displayName}
+
+A view of a part on a sheet, returned by [\`view()\`](/docs/api/features/drawing/view) and [\`projectedView()\`](/docs/api/features/drawing/projectedView). Every method returns the view, so they chain. See the [guide](/docs/drawings/views).
+
+A projected view takes its parent's scale, hidden lines and tangent edges unless it sets its own.
+
+## Methods
+
+### at()
+
+\`\`\`ts
+at(x: number, y: number): this
+\`\`\`
+
+Places the view: where the part's origin, seen in this view, lands on the sheet, in paper millimetres from the bottom-left corner, Y up. A view never placed is centred in its sheet's frame. A projected view stays lined up with its parent: only \`x\` counts for a view on the left or the right, only \`y\` for one above or below. One never placed sits 20 mm from its parent's edge.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`x\` | \`number\` | Millimetres from the left edge of the paper |
+| \`y\` | \`number\` | Millimetres from the bottom edge of the paper |
+
+### scale()
+
+\`\`\`ts
+scale(paper: number, model: number): this
+\`\`\`
+
+The view's scale, paper to model: \`.scale(1, 2)\` is 1:2, half size; \`.scale(2, 1)\` is 2:1. A ratio of true lengths, whatever unit the part is in. 1:1 when never set.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`paper\` | \`number\` | The length on the paper, greater than 0 |
+| \`model\` | \`number\` | The same length on the part, greater than 0 |
+
+### hiddenLines()
+
+\`\`\`ts
+hiddenLines(show?: boolean): this
+\`\`\`
+
+Whether the edges behind the part are drawn, dashed. On when never set.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`show\` | \`boolean\` | \`true\` (the default) draws them, \`false\` leaves them out *(optional)* |
+
+### tangentEdges()
+
+\`\`\`ts
+tangentEdges(mode: 'solid' | 'phantom' | 'hidden'): this
+\`\`\`
+
+How the smooth joins between faces, such as the borders of a fillet, are drawn: \`'solid'\` (narrow unbroken lines, the default), \`'phantom'\` (narrow lines of a long dash and two short ones) or \`'hidden'\` (not drawn).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`mode\` | \`'solid' \\| 'phantom' \\| 'hidden'\` | How the smooth joins are drawn |
+
+### rotate()
+
+\`\`\`ts
+rotate(degrees: number): this
+\`\`\`
+
+Turns the view on the paper, counter-clockwise, about the part's origin. Not for a projected view.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`degrees\` | \`number\` | The angle, in degrees |
+
+### configuration()
+
+\`\`\`ts
+configuration(name: string): this
+\`\`\`
+
+The row of the part's [\`configurations()\`](/docs/part/configurations) table the view draws. \`'Default'\`, or never set, is the part as its file writes it. Not for a projected view, which draws what its parent draws.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`name\` | \`string\` | The name of a row of the part's configurations |
+
+### name()
+
+\`\`\`ts
+name(value: string): this
+\`\`\`
+
+Names the view's row in the timeline. A view with no name is "View 1", "Projected view 1", ….
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`value\` | \`string\` | The view's name |
+`,
 
   Vertex: (type) => `---
 sidebar_position: ${type.sidebarPosition}

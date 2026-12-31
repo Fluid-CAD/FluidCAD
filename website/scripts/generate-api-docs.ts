@@ -513,6 +513,7 @@ function generate() {
     'utilities': path.join(featuresDir, 'utilities'),
     'assembly': path.join(featuresDir, 'assembly'),
     'sheet-metal': path.join(featuresDir, 'sheet-metal'),
+    'drawing': path.join(featuresDir, 'drawing'),
   };
 
   for (const [cat, dir] of Object.entries(categoryDirs)) {

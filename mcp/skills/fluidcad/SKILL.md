@@ -401,6 +401,18 @@ A part cut from one sheet and bent (a bracket, an enclosure, a chassis, a duct t
 
 A part that states `sheetMetal()` refuses `translate()`, `rotate()` and `copy()` of its bodies, and `mirror()` of a body only as `.new()`: position the part by its first sketch, repeat features with `repeat()`, place it in an assembly with `insert()`. Forms (louvres, dimples, embossed ribs), gauge tables and a bend allowance typed in place of the K-factor are not available: say so up front rather than faking them with solids; a thickened surface has no bends or flat pattern.
 
+## Drawing files
+
+A technical drawing of a part (views on a sheet with a border and a title block) is a file of its own, `<name>.drawing.js`, written with `drawing()`, `sheet()`, `view()` and `projectedView()` from `fluidcad/drawing`. It imports the part's `part()` definition from the part's file and renders as sheets, not as a model. **`read references/drawings.md` before writing one.**
+
+1. **Finish the part first**, in its own `*.part.js` file, exported as `export const x = part("X", () => { … })`.
+2. **Tell the user the limits before writing**: no dimensions or annotations, no section or detail views, parts only (no assembly), solids only, SVG only (no DXF, no PDF). Never claim a sheet conforms to ISO or ASME.
+3. **Write the sheet and its views**: `sheet("A3")`, a `view(part, "front").at(x, y).scale(1, 1)`, then `projectedView(front, "below")` and `projectedView(front, "right")`. `.at(x, y)` is where the part's origin lands, in paper millimetres from the sheet's bottom-left corner; work the layout out from the part's bounding box, because nothing reports an overlap.
+4. **Check it by its rows**: `write_file` renders it and a view that cannot be built is a `build-error` on its own row; `get_scene_summary` lists the sheets and views under `drawing`; `export` with `format: "svg"` returns each sheet's SVG to read. A drawing has no shapes to measure, validate or screenshot.
+5. **Hand over** with `export`, `format: "svg"`, `saveAsPath` and `strict: true`.
+
+This is not the view export: `export` with `format: "dxf"` or `"svg"` and a `plane`, on a part or an assembly, still writes one view of the model with no sheet (`references/handoff.md`). The file on screen decides which of the two an SVG export is.
+
 ## Progressive references
 
 Load only what the task needs, from this skill's `references/` folder. If you are reading this through the MCP server rather than an installed skill, a reference is the resource `skill://fluidcad/references/<name>.md`, or `read_skill` with `name: "fluidcad"`, `file: "references/<name>.md"`:
@@ -410,8 +422,9 @@ Load only what the task needs, from this skill's `references/` folder. If you ar
 - `references/verification.md`: read before declaring any feature or part done. Screenshot skip list, the visual-concern-to-deterministic-check table, the mandatory `interfere` and section gates and how to read a section, what never to claim, the final report template.
 - `references/modifying.md`: read when the task starts from an existing file rather than a blank one.
 - `references/sketching.md`: read before the first sketch, or when a sketch solves somewhere you did not draw it.
-- `references/handoff.md`: read when the user wants an STL, a STEP, a DXF or SVG drawing, a sheet metal flat pattern, a package, or asks "how do I use this".
+- `references/handoff.md`: read when the user wants an STL, a STEP, a DXF or SVG view of the model, the sheets of a drawing file, a sheet metal flat pattern, a package, or asks "how do I use this".
 - `references/sheet-metal.md`: read before the first sheet metal statement. Every tool of `fluidcad/sheet-metal` with what it needs and its doc page, what is not a sheet metal part, and the flat pattern's refusals.
+- `references/drawings.md`: read before writing a `*.drawing.js` drawing file. The statements of `fluidcad/drawing`, laying views out on a sheet, checking a drawing by its rows and its SVG, and what drawings cannot do yet.
 
 Assemblies (parts, inserts, mates, connectors) are covered by the separate **fluidcad-assembly** skill; modeling from a drawing by **fluidcad-from-drawing**; writing a custom feature (a reusable feature type in a `*.feature.js` module, offered under the toolbar's Custom dropdown) by **fluidcad-custom-features**. All three are also served by the MCP server (`skill://fluidcad-assembly/SKILL.md`, `skill://fluidcad-from-drawing/SKILL.md`, `skill://fluidcad-custom-features/SKILL.md`, or `read_skill`).
 

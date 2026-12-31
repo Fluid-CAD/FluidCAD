@@ -28,8 +28,8 @@ A global install (`npm install -g fluidcad`) is not supported — the engine and
 | [`fluidcad serve`](#fluidcad-serve) | Open one project in the browser and watch its files |
 | [`fluidcad export step`](#fluidcad-export-step) | Write a STEP file |
 | [`fluidcad export stl`](#fluidcad-export-stl) | Write an STL mesh |
-| [`fluidcad export dxf`](#fluidcad-export-dxf) | Write a 2D drawing of one view, or the [flat pattern](#flat-patterns) of each sheet metal part, as a DXF file |
-| [`fluidcad export svg`](#fluidcad-export-svg) | Write a 2D drawing of one view, or the [flat pattern](#flat-patterns) of each sheet metal part, as an SVG file |
+| [`fluidcad export dxf`](#fluidcad-export-dxf) | Write one view of the model (a view export), or the [flat pattern](#flat-patterns) of each sheet metal part, as a DXF file |
+| [`fluidcad export svg`](#fluidcad-export-svg) | Write one view of the model (a view export), the [flat pattern](#flat-patterns) of each sheet metal part, or the sheets of a [drawing file](#drawing-files), as an SVG file |
 | [`fluidcad export png`](#fluidcad-export-png) | Capture a PNG of the viewport |
 | [`fluidcad interfere`](#fluidcad-interfere) | Check the model for parts or assembly instances that occupy the same space |
 | [`fluidcad package init`](#fluidcad-package-init) | Make this project a package: write the `package` block of `fluidcad.json` |
@@ -296,6 +296,7 @@ npx fluidcad export dxf --plane top               # the top view → <entry>-top
 npx fluidcad export svg --plane front             # the front view → <entry>-front.svg
 npx fluidcad export png --view front --open
 npx fluidcad export dxf --output flat-pattern     # every sheet metal part unfolded → <entry>-flat.dxf
+npx fluidcad export svg -e bracket.drawing.js     # the sheets of a drawing file → bracket.svg
 ```
 
 Writes a STEP, STL, DXF, SVG, or PNG file straight from the terminal — the same exports the [Export dialog](/docs/import-export/export) produces, without opening the UI — or one of the engine's [outputs](#outputs), such as a sheet metal part's flat pattern.
@@ -316,7 +317,7 @@ These apply to all five formats:
 | Flag | Description | Default |
 |------|-------------|---------|
 | `--project <path>` | Path to your project | Current directory |
-| `-e, --entry <file>` | Which `.fluid.js` to render | The project's only one |
+| `-e, --entry <file>` | The file to render: a part, an assembly or a [drawing file](#drawing-files) | The project's only one |
 | `-o, --out <path>` | Output file | `<entry>.<ext>` in the current directory (`dxf` and `svg`: `<entry>-<view>.<ext>`) |
 | `-p, --port <port>` | Export from the running server on this port instead of discovering one | Auto-discovered |
 | `--timeout <sec>` | Seconds to wait for the server (and, for `png`, for a browser) | `60` |
@@ -366,7 +367,7 @@ A mesh holds solids only. Surfaces in the export are left out, with a warning on
 
 ### `fluidcad export dxf`
 
-Writes a 2D drawing: the model as it looks from one side, drawn flat on a standard plane with the edges behind it removed. See [DXF](/docs/import-export/export#dxf-and-svg) for what the drawing holds.
+Writes a view export: the model as it looks from one side, drawn flat on a standard plane with the edges behind it removed. See [DXF](/docs/import-export/export#dxf-and-svg) for what the file holds. This is one view of a part or an assembly, not a [drawing](/docs/drawings/introduction) with sheets: the sheets of a `*.drawing.js` file are written by [`export svg`](#drawing-files), and not as DXF yet.
 
 | Flag | Description | Default |
 |------|-------------|---------|
@@ -404,7 +405,7 @@ Without `-o` the file is named after the view, whichever name the plane was give
 
 ### `fluidcad export svg`
 
-Writes the same 2D drawing as [`export dxf`](#fluidcad-export-dxf), as an SVG sized in real units: millimetres for a metric document, inches for an imperial one. See [SVG](/docs/import-export/export#svg-files) for what the file holds.
+Writes the same view export as [`export dxf`](#fluidcad-export-dxf), as an SVG sized in real units: millimetres for a metric document, inches for an imperial one. See [SVG](/docs/import-export/export#svg-files) for what the file holds. When the entry is a `*.drawing.js` file it writes the [sheets of the drawing](#drawing-files) instead.
 
 | Flag | Description | Default |
 |------|-------------|---------|
@@ -426,6 +427,29 @@ npx fluidcad export svg --plane top --stroke-width 0.01 --margin 0 -o build/brac
 ```
 
 The file name follows the view as for `export dxf`, and an assembly file cannot be drawn as a whole yet: pass `--shapes` to draw one of its parts.
+
+### Drawing files
+
+When the entry is a [drawing file](/docs/drawings/introduction), `<name>.drawing.js`, `export svg` writes its sheets instead of a view export: each sheet as the page shows it, with its border, its title block and every view at its place and scale, in millimetres on the paper. The kind of the file decides which of the two you get. Nothing else changes for parts and assemblies.
+
+```bash
+npx fluidcad export svg -e bracket.drawing.js                 # one sheet: bracket.svg; several: bracket-1.svg, bracket-2.svg
+npx fluidcad export svg -e bracket.drawing.js --sheet 2 -o details.svg
+npx fluidcad export svg -e bracket.drawing.js --sheet Details --strict
+npx fluidcad export svg -e bracket.part.js --plane front      # a view export of the part, as before: bracket-front.svg
+```
+
+| Flag | Description | Default |
+|------|-------------|---------|
+| `--sheet <number\|name>` | The one sheet to write, by its number from 1 or by its name | Every sheet |
+| `--strict` | Fail, writing nothing, when a view did not build | The view is left off its sheet, with a warning on stderr |
+| `--stroke-width <mm>` | One width for every line, in millimetres on paper | The sheet's own line widths |
+
+- Without `-o`, a drawing of one sheet is written as `<entry>.svg` and one of several as `<entry>-1.svg`, `<entry>-2.svg`, …. With `-o` and several sheets, the path minus its extension is the base name: `-o build/bracket.svg` writes `build/bracket-1.svg` and `build/bracket-2.svg`.
+- Without `--plane` and without `-e`, the project's drawing file is the entry when the project has exactly one. With `--plane`, the entry is the project's part or assembly, and the command is a view export.
+- The views are set in the drawing file, so `--plane`, `--hidden-lines`, `--tangent-edges`, `--margin`, `--shapes`, `--configuration` and `--flat` are refused on a drawing file, each with the reason. `--sheet` and `--strict` are refused on a part or an assembly.
+- `export dxf` of a drawing file is refused: a drawing's sheets cannot be exported as DXF yet. `export step` and `export stl` are refused too: export those from the part's own file. There is no PDF export.
+- Attached to a running server, the file that server shows decides: a drawing tab exports its sheets.
 
 ### Flat patterns
 

@@ -26,7 +26,7 @@ import type {
   SceneOptions,
   SceneValidationOutcome,
   SolidExportOptions,
-  SvgSheetOptions,
+  SheetWriteOptions,
   ValidateSceneRequest,
   ViewCacheStats,
 } from '../../../lib/dist/index.js';
@@ -67,7 +67,7 @@ export type SceneManager = {
   // Optional: may predate drawings. One sheet of a rendered drawing scene
   // as an SVG page, by its place among the drawing's sheets; null for a
   // scene that is no drawing's, and a sheet it does not have.
-  writeDrawingSheet?(scene: any, sheet: number, options?: SvgSheetOptions): string | null;
+  writeDrawingSheet?(scene: any, sheet: number, options?: SheetWriteOptions): string | null;
   // Optional: may predate drawings. Let go of the projected views kept
   // across renders — a recompute from scratch.
   clearDrawingViews?(): void;

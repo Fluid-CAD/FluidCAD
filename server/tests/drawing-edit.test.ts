@@ -256,6 +256,24 @@ describe('view properties', () => {
       .toBe(`  const top = projectedView(front, 'above');   // aligned with its parent, inherits scale`);
   });
 
+  it('a lined up view goes to its new side: the place it had on the old one is taken off, a freed view keeps its', async () => {
+    const code = drawingOf(
+      `sheet('A3');`,
+      `const front = view(bracket, 'front').at(120, 170);`,
+      `projectedView(front, 'right').name('Side').at(330, 170);`,
+      `projectedView(front, 'below').at(120, 60).aligned(false);`,
+      `projectedView(front, 'above').aligned().at(120, 250);`,
+    );
+    // Else a 'left' view would stay to the right of its parent, and a 'below' one would land on top of it.
+    expect(await lineAfter(code, { op: 'view-properties', line: 7, set: { side: 'left' } }, `'Side'`)).toBe(`  projectedView(front, 'left').name('Side');`);
+    expect(await lineAfter(code, { op: 'view-properties', line: 7, set: { side: 'below', scale: [1, 2] } }, `'Side'`)).toBe(`  projectedView(front, 'below').name('Side').scale(1, 2);`);
+    expect(await lineAfter(code, { op: 'view-properties', line: 9, set: { side: 'below' } }, `.aligned()`)).toBe(`  projectedView(front, 'below').aligned();`);
+    // The side it has already: nothing moves.
+    expect((await edit(code, { op: 'view-properties', line: 7, set: { side: 'right' } })).newCode).toBe(code);
+    // Freed, it is where its .at() says whatever its side.
+    expect(await lineAfter(code, { op: 'view-properties', line: 8, set: { side: 'left' } }, `aligned(false)`)).toBe(`  projectedView(front, 'left').at(120, 60).aligned(false);`);
+  });
+
   it('a projected view: a value its parent gives it anyway is not written', async () => {
     const code = drawingOf(
       `sheet('A3');`,
@@ -518,6 +536,41 @@ describe('delete a view or a sheet', () => {
     ].join('\n'));
   });
 
+  it('takes the import of a part no view is left of, and leaves one still drawn or used', async () => {
+    const code = [
+      `import { drawing, sheet, view, projectedView } from 'fluidcad/drawing';`,
+      `import { bracket } from './bracket.part.js';`,
+      `import { bar as rod, plate } from './bar.part.js';`,
+      ``,
+      `export const d = drawing('D', () => {`,
+      `  sheet('A3');`,
+      `  view(bracket, 'front').at(120, 170);`,
+      `  const top = view(rod, 'top').at(60, 60);`,
+      `  projectedView(top, 'below');`,
+      `  view(plate, 'top');`,
+      `  view(bracket, 'iso');`,
+      `});`,
+      ``,
+    ].join('\n');
+    // The last view of the bar, with the view projected from it: its specifier goes, the plate's stays.
+    expect(await diff(code, { op: 'delete', line: 8 })).toEqual([
+      `- import { bar as rod, plate } from './bar.part.js';`,
+      `- const top = view(rod, 'top').at(60, 60);`,
+      `- projectedView(top, 'below');`,
+      `+ import { plate } from './bar.part.js';`,
+    ]);
+    // The only thing its module brought in: the whole line.
+    const noBar = (await edit(code, { op: 'delete', line: 8 })).newCode;
+    expect(await diff(noBar, { op: 'delete', line: 8 })).toEqual([`- import { plate } from './bar.part.js';`, `- view(plate, 'top');`]);
+    // Another view still draws the bracket; the drawing's own statements stay imported, used or not.
+    expect(await diff(code, { op: 'delete', line: 7 })).toEqual([`- view(bracket, 'front').at(120, 170);`]);
+    expect(await diff(code, { op: 'delete', line: 9 })).toEqual([`- projectedView(top, 'below');`]);
+    // A sheet's last views of every part: no part import is left.
+    expect((await edit(code, { op: 'delete', line: 6 })).newCode).toBe(
+      `import { drawing, sheet, view, projectedView } from 'fluidcad/drawing';\n\nexport const d = drawing('D', () => {\n});\n`,
+    );
+  });
+
   it('deletes a projected view alone, and a bare view alone', async () => {
     expect(await diff(SAMPLE, { op: 'delete', line: 7 })).toEqual([`- const top = projectedView(front, 'below');   // aligned with its parent, inherits scale`]);
     expect(await diff(SAMPLE, { op: 'delete', line: 9 })).toEqual([`- view(bracket, 'iso').at(330, 230).scale(1, 2).hiddenLines(false);`]);
@@ -672,6 +725,50 @@ describe('rename — the feature rename every row uses', () => {
     expect(await named(TWO_SHEETS, 9, 'Close-up')).toBe(`  sheet('A4', { orientation: 'portrait' }).name('Close-up');`);
     expect(await named(TWO_SHEETS, 5, null)).toBe(`  sheet('A3');`);
     expect(await named(SAMPLE, 9, 'Iso')).toBe(`  view(bracket, 'iso').at(330, 230).scale(1, 2).hiddenLines(false).name('Iso');`);
+  });
+});
+
+describe('a file that imports a drawing statement under another name', () => {
+  const ALIASED = [
+    `import { drawing, sheet, view as v, projectedView } from 'fluidcad/drawing';`,
+    `import { bracket } from './bracket.part.js';`,
+    ``,
+    `export const d = drawing('D', () => {`,
+    `  sheet('A3');`,
+    `  const front = v(bracket, 'front').at(120, 170);`,
+    `  projectedView(front, 'right');`,
+    `});`,
+    ``,
+  ].join('\n');
+
+  it('is edited by no request, and says why: v(…) would be read as no view', async () => {
+    const specs: DrawingEditSpec[] = [
+      { op: 'move-view', line: 6, at: [1, 2] },
+      { op: 'move-view', line: 7, at: [1, 2] },
+      { op: 'align-view', line: 7, aligned: false, at: [1, 2] },
+      { op: 'view-properties', line: 6, set: { scale: [1, 2] } },
+      { op: 'insert-view', sheetLine: 5, model: { importFrom: null, exportName: 'bracket' } },
+      { op: 'insert-projected-view', parentLine: 6, side: 'below' },
+      { op: 'delete', line: 6 },
+      { op: 'add-sheet', size: 'A4' },
+      { op: 'set-sheet', line: 5, size: 'A2' },
+    ];
+    for (const spec of specs) {
+      expect(await refusal(ALIASED, spec)).toBe(
+        'this file imports view as v — the sheet edits a drawing whose statements keep their own names: import view without "as", or make the change in the code',
+      );
+    }
+    expect(await DrawingEdit.analyze(ALIASED, 6)).toEqual({ ok: false, reason: expect.stringContaining('imports view as v') });
+    for (const name of ['drawing', 'sheet', 'projectedView']) {
+      const code = SAMPLE.replace(`{ drawing, sheet, view, projectedView }`, `{ drawing, sheet, view, projectedView }`.replace(new RegExp(`\\b${name}\\b`), `${name} as other`));
+      expect(await refusal(code, { op: 'move-view', line: 6, at: [1, 2] })).toContain(`imports ${name} as other`);
+    }
+  });
+
+  it('a part imported under another name, or a statement of another module, is no reason to refuse', async () => {
+    const code = SAMPLE
+      .replace(`import { bracket } from './bracket.part.js';`, `import { part as bracket, view as look } from './bracket.part.js';`);
+    expect(await lineAfter(code, { op: 'move-view', line: 6, at: [10, 20] }, `const front`)).toBe(`  const front = view(bracket, 'front').at(10, 20).scale(1, 1);`);
   });
 });
 

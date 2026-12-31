@@ -3,7 +3,7 @@
 import { basename, dirname, join, relative } from 'path';
 import { platform } from '../../../lib/dist/platform/index.js';
 import { isAssemblyDefinition, isPartDefinition, type LoadModuleOptions, type SceneHost } from '../host/scene-host.ts';
-import type { DrawingRender, SceneOptions, SvgSheetOptions } from '../../../lib/dist/index.js';
+import type { DrawingRender, SceneOptions, SheetWriteOptions } from '../../../lib/dist/index.js';
 import { Bytes } from '../bytes.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { detectKind, type FluidScriptKind } from '../file-kind.ts';
@@ -3009,10 +3009,11 @@ export class FluidCadServer {
 
   /**
    * Sheet `sheet` (its place among the sheets of {@link getDrawing}) of the
-   * drawing on screen as an SVG page, written by the engine that rendered
-   * it. Null when no drawing is rendered or it has no such sheet.
+   * drawing on screen as an SVG page or, with `format: 'dxf'`, as a DXF,
+   * written by the engine that rendered it. Null when no drawing is
+   * rendered or it has no such sheet.
    */
-  writeDrawingSheet(sheet: number, options: SvgSheetOptions = {}): string | null {
+  writeDrawingSheet(sheet: number, options: SheetWriteOptions = {}): string | null {
     const scene = this.currentFileName ? this.previousScenes.get(this.currentFileName) : undefined;
     if (!scene || typeof this.sceneManager?.writeDrawingSheet !== 'function') {
       return null;

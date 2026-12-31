@@ -323,7 +323,14 @@ export type SerializedAssembly = {
  *   a view that did not build, which is on no sheet); `status` with
  *   `message` when it is `error`; `warnings`; `sourceLocation` (the file,
  *   1-based line and column); `projected` (false: the view cache answered);
- *   a sheet's `info` (format, size, orientation, standard, projection).
+ *   a sheet's `info` (format, size, orientation, standard, projection); a
+ *   view's `properties`, built or not: what its statement says and what it
+ *   has in the end (`model`, `orientation`, `side`, `parent` — the row id
+ *   of the view it is projected from —, `aligned`, `at`, `scale`,
+ *   `hiddenLines`, `tangentEdges`, `rotate`, `configuration`, the part's
+ *   `configurations`), and `own`, which of them the statement sets itself
+ *   (false: the default, or what a projected view has from its parent).
+ *   The drawing edits (`POST /api/drawing/…`) read them.
  * - `cache`: how many views this render projected, and how many the view
  *   cache answered.
  * - `warnings`: notices about the whole drawing (the font its text is set

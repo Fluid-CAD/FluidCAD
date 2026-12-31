@@ -419,7 +419,8 @@ describe('POST /drawing/delete, and the timeline\'s Remove on a drawing', () => 
     expect(dry.body.kind).toBe('sheet');
     expect(dry.body.dependents.map((d: any) => d.line)).toEqual([6, 7, 8, 9]);
     expect((await post('/drawing/delete', { sourceLocation: at(5) })).body.removed).toBe(5);
-    expect((await sent()).code).toBe(SAMPLE.split('\n').slice(0, 4).concat([`});`, ``]).join('\n'));
+    // The part no view is left of is no longer imported.
+    expect((await sent()).code).toBe([SAMPLE.split('\n')[0], ``, SAMPLE.split('\n')[3], `});`, ``].join('\n'));
   });
 
   it('is what /remove-feature does for a drawing row: the dry run, the cascade and the plain form', async () => {
@@ -463,6 +464,8 @@ describe('POST /drawing/create', () => {
   const lines = (file: string) => fs.readFileSync(`${root}/${file}`, 'utf8').split('\n');
 
   it('writes a drawing of the part on screen beside it: three views and the isometric one, at the largest scale that fits', async () => {
+    // A file of one part: what is on screen is that part.
+    fs.writeFileSync(`${root}/bracket.part.js`, BRACKET_PART.replace(`export const plate = part("Plate", () => {});\n`, ''));
     current = `${root}/bracket.part.js`;
     const res = await post('/drawing/create', { part: 'bracket.part.js', views: 'three-view+iso', scale: 'auto' });
     expect(res.status).toBe(200);
@@ -494,6 +497,25 @@ describe('POST /drawing/create', () => {
     expect(scratch).toEqual([]);
     expect(SAMPLE).toBe(fs.readFileSync(drawingFile, 'utf8'));
     expect(relayed).toEqual([]);
+  });
+
+  it('builds the export asked for off screen when its file builds several parts, on screen or not: the scene is the box of them all', async () => {
+    current = `${root}/bracket.part.js`;
+    const res = await post('/drawing/create', { part: 'bracket.part.js', exportName: 'plate', views: 'front' });
+    expect(res.body).toMatchObject({ success: true, path: 'bracket-2.drawing.js', scale: [1, 2], part: { exportName: 'plate' } });
+    expect(scratch).toEqual([{ file: `${root}/bracket.part.js`, exportName: 'plate', reuse: true }]);
+    scratch = [];
+    await post('/drawing/create', { part: 'bracket.part.js', views: 'front' });
+    expect(scratch).toEqual([{ file: `${root}/bracket.part.js`, exportName: 'bracket', reuse: true }]);
+  });
+
+  it('refuses an export the part\'s file does not have, and writes nothing', async () => {
+    const res = await post('/drawing/create', { part: 'bracket.part.js', exportName: 'nope', views: 'front' });
+    expect(res).toEqual({ status: 422, body: { success: false, reason: 'bracket.part.js exports no nope — its parts are bracket, plate.' } });
+    expect(scratch).toEqual([]);
+    expect(fs.readdirSync(root).filter((name) => name.endsWith('.drawing.js'))).toEqual(['bracket.drawing.js']);
+    // An export that is no part('…') statement is taken at its word: a function that returns a part.
+    expect((await post('/drawing/create', { part: 'bracket.part.js', exportName: 'make', views: 'none' })).status).toBe(200);
   });
 
   it('builds a part that is not on screen off screen for its box, and takes the export asked for', async () => {
@@ -581,6 +603,28 @@ describe('POST /drawing/create', () => {
 });
 
 describe('DeclaredParts', () => {
+  it('tells whether a file\'s text can export a name', async () => {
+    const code = [
+      `import { part } from 'fluidcad/core';`,
+      `const hidden = part('Hidden', () => {});`,
+      `const inner = part('Inner', () => {});`,
+      `export const a = part('A', () => {}), b = 2;`,
+      `export function make() { return part('Made', () => {}); }`,
+      `export class Kit {}`,
+      `export { inner, inner as outer };`,
+      ``,
+    ].join('\n');
+    for (const name of ['a', 'b', 'make', 'Kit', 'inner', 'outer']) {
+      expect(await DeclaredParts.exports(code, name), name).toBe(true);
+    }
+    for (const name of ['hidden', 'part', 'nope']) {
+      expect(await DeclaredParts.exports(code, name), name).toBe(false);
+    }
+    // What another module passes on, the text does not settle.
+    expect(await DeclaredParts.exports(`export * from './parts.js';\n`, 'anything')).toBe(true);
+    expect(await DeclaredParts.exports(`export { x as plate } from './parts.js';\n`, 'plate')).toBe(true);
+  });
+
   it('lists the parts a file exports from its top level, with the names they were given', async () => {
     expect(await DeclaredParts.of(BRACKET_PART)).toEqual([{ exportName: 'bracket', name: 'Angle bracket' }, { exportName: 'plate', name: 'Plate' }]);
     expect(await DeclaredParts.of(`export const a = 1;\nconst b = part('B', () => {});\nexport const c = part(name, () => {});\n`)).toEqual([{ exportName: 'c', name: null }]);

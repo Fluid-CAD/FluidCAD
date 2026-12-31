@@ -15,6 +15,8 @@ import {
   getJavaScriptParser,
   importLocalName,
   indentOf,
+  namedImportBindings,
+  removeSymbolImport,
   splitLines,
   stringLiteralValue,
   walkTree,
@@ -23,6 +25,7 @@ import {
   type TSTree,
 } from '../code-editor/index.ts';
 import { chainBaseCall, chainRootCallee } from '../code-editor/index.ts';
+import { countIdentifierUses } from '../code-editor/imports.ts';
 import { isReferenceUse } from '../lint-fluid-js.ts';
 import { StatementAnalysis } from '../statement-analysis.ts';
 import { FeatureNames } from '../feature-names.ts';
@@ -60,7 +63,7 @@ export type ViewPropertyChanges = {
   configuration?: string | null;
   /** The second argument of `view()`. */
   orientation?: ViewOrientationValue;
-  /** The second argument of `projectedView()`. */
+  /** The second argument of `projectedView()`. A lined up view goes to its new side: its `.at()` is taken off. */
   side?: ViewSideValue;
 };
 
@@ -133,6 +136,9 @@ type Located = {
 
 /** A value a chain's own text does not settle: an argument that is no literal, a parent that is no variable of the file. */
 const UNKNOWN = Symbol('unknown');
+
+/** The statements of a drawing file, as `fluidcad/drawing` exports them. */
+const DRAWING_STATEMENTS: readonly string[] = ['drawing', 'sheet', 'view', 'projectedView'];
 
 const SIDES: readonly string[] = ['above', 'below', 'left', 'right'];
 const TANGENT_EDGES: readonly string[] = ['solid', 'phantom', 'hidden'];
@@ -225,6 +231,10 @@ export class DrawingEdit extends StatementAnalysis {
   static async apply(code: string, spec: DrawingEditSpec): Promise<DrawingEditResult> {
     const parser = await getJavaScriptParser();
     const tree = parser.parse(code);
+    const renamed = DrawingEdit.renamedStatement(tree);
+    if (renamed) {
+      return { newCode: code, error: renamed };
+    }
     const lines = splitLines(code);
     switch (spec.op) {
       case 'move-view':
@@ -251,6 +261,22 @@ export class DrawingEdit extends StatementAnalysis {
   // ---------------------------------------------------------------------------
   // Finding statements
   // ---------------------------------------------------------------------------
+
+  /**
+   * Why no edit is made of a file that imports a drawing statement under
+   * another name (`import { view as v } from 'fluidcad/drawing'`): the
+   * statements are found by the names `fluidcad/drawing` gives them, as
+   * every other edit finds its own, so `v(…)` would be read as no view at
+   * all. Null for a file that imports them as they are.
+   */
+  private static renamedStatement(tree: TSTree): string | null {
+    for (const [local, binding] of namedImportBindings(tree)) {
+      if (binding.source === DRAWING_MODULE && DRAWING_STATEMENTS.includes(binding.imported) && local !== binding.imported) {
+        return `this file imports ${binding.imported} as ${local} — the sheet edits a drawing whose statements keep their own names: import ${binding.imported} without "as", or make the change in the code`;
+      }
+    }
+    return null;
+  }
 
   private static locate(tree: TSTree, lines: string[], line: number): Located | null {
     if (!Number.isInteger(line) || line < 1) {
@@ -507,6 +533,17 @@ export class DrawingEdit extends StatementAnalysis {
         return fail('the projectedView() statement names no parent');
       }
       chain.add(edit);
+      // A view lined up with its parent sits where its side says: the place
+      // it had on the old side goes, or it would stay there — a 'left' view
+      // to the right of its parent, a 'below' one on top of it. A freed view
+      // keeps its place.
+      const [, written] = DrawingEdit.argsOf(view.root);
+      const moved = !written || stringLiteralValue(written) !== set.side;
+      const [aligned] = chain.links('aligned');
+      const freed = aligned !== undefined && aligned.args.length > 0 && literalValueOf(aligned.args[0]) !== true;
+      if (moved && !freed) {
+        chain.remove('at');
+      }
     }
     const edits = chain.collected().filter((edit) => code.slice(edit.start, edit.end) !== edit.text);
     return { newCode: applySpliceEdits(code, edits), line: view.call.startPosition.row + 1 };
@@ -745,6 +782,10 @@ export class DrawingEdit extends StatementAnalysis {
   static async analyze(code: string, line: number): Promise<DrawingDeleteAnalysis> {
     const parser = await getJavaScriptParser();
     const tree = parser.parse(code);
+    const renamed = DrawingEdit.renamedStatement(tree);
+    if (renamed) {
+      return { ok: false, reason: renamed };
+    }
     const resolved = DrawingEdit.closure(code, tree, splitLines(code), line);
     if ('error' in resolved) {
       return { ok: false, reason: resolved.error };
@@ -817,7 +858,7 @@ export class DrawingEdit extends StatementAnalysis {
     };
   }
 
-  private static remove(code: string, tree: TSTree, lines: string[], spec: Extract<DrawingEditSpec, { op: 'delete' }>): DrawingEditResult {
+  private static async remove(code: string, tree: TSTree, lines: string[], spec: Extract<DrawingEditSpec, { op: 'delete' }>): Promise<DrawingEditResult> {
     const resolved = DrawingEdit.closure(code, tree, lines, spec.line);
     if ('error' in resolved) {
       return { newCode: code, error: resolved.error };
@@ -840,7 +881,33 @@ export class DrawingEdit extends StatementAnalysis {
       const closesBlock = edit.start > 0 && code[edit.start - 1] === '\n' && /^[ \t]*\}/.test(code.slice(edit.end));
       return closesBlock && blankAbove ? { ...edit, start: edit.start - blankAbove[1].length } : edit;
     });
-    return { newCode: applySpliceEdits(code, edits) };
+    return { newCode: await DrawingEdit.withoutUnusedParts(applySpliceEdits(code, edits), tree, resolved.doomed) };
+  }
+
+  /**
+   * `code` without the import of each part only the `removed` statements
+   * drew: a part no view is left of is no longer loaded. The drawing's own
+   * statements (`fluidcad/drawing`) stay imported, used or not.
+   */
+  private static async withoutUnusedParts(code: string, tree: TSTree, removed: TSNode[]): Promise<string> {
+    const bindings = namedImportBindings(tree);
+    const named = new Set<string>();
+    for (const statement of removed) {
+      for (const node of walkTree(statement)) {
+        if (node.type === 'identifier' && bindings.get(node.text) && bindings.get(node.text)!.source !== DRAWING_MODULE) {
+          named.add(node.text);
+        }
+      }
+    }
+    let out = code;
+    for (const local of named) {
+      if (countIdentifierUses((await getJavaScriptParser()).parse(out), local) > 0) {
+        continue;
+      }
+      const binding = bindings.get(local)!;
+      out = await removeSymbolImport(out, binding.imported, binding.source);
+    }
+    return out;
   }
 
   /** The statement's span, reaching to the end of its last line when only a `//` comment follows it there. */

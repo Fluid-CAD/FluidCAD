@@ -367,9 +367,9 @@ export function createExportRouter(fluidCadServer: FluidCadServer, projectPath: 
       }
       return;
     }
-    if (req.body?.sheet !== undefined || req.body?.strict !== undefined) {
+    if (req.body?.sheet !== undefined || req.body?.strict !== undefined || req.body?.text !== undefined) {
       res.status(400).json({
-        error: 'sheet and strict export the sheets of a drawing file (*.drawing.js), and the file on screen is none: open the drawing file to export its sheets.',
+        error: 'sheet, strict and text export the sheets of a drawing file (*.drawing.js), and the file on screen is none: open the drawing file to export its sheets.',
       });
       return;
     }

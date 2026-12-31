@@ -62,6 +62,44 @@ export class DeclaredParts {
     }
     return parts;
   }
+
+  /**
+   * Whether a file's text can export `name`: a top-level `export` that
+   * declares it, lists it (`export { a as name }`) or passes on everything
+   * of another module (`export * from`), which the text does not settle.
+   */
+  static async exports(code: string, name: string): Promise<boolean> {
+    const parser = await getJavaScriptParser();
+    const tree = parser.parse(code);
+    for (const statement of tree.rootNode.namedChildren) {
+      if (statement.type !== 'export_statement') {
+        continue;
+      }
+      if (/^export\s*\*/.test(statement.text)) {
+        return true;
+      }
+      const declaration = statement.childForFieldName('declaration');
+      if (declaration?.childForFieldName('name')?.text === name) {
+        return true;
+      }
+      for (const node of declaration?.namedChildren ?? []) {
+        if (node.type === 'variable_declarator' && node.childForFieldName('name')?.text === name) {
+          return true;
+        }
+      }
+      for (const clause of statement.namedChildren) {
+        if (clause.type !== 'export_clause') {
+          continue;
+        }
+        for (const specifier of clause.namedChildren) {
+          if ((specifier.childForFieldName('alias') ?? specifier.childForFieldName('name'))?.text === name) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
 }
 
 /**
@@ -489,14 +527,23 @@ export function createDrawingEditsRouter(deps: DrawingEditsRouterDeps): Router {
         res.status(422).json({ success: false, reason: `${partFile.relPath} exports no part — a drawing draws an exported part('Name', …).` });
         return;
       }
+      if (exportName !== undefined && !(await DeclaredParts.exports(code, exportName))) {
+        const names = declared.map((candidate) => candidate.exportName);
+        res.status(422).json({
+          success: false,
+          reason: `${partFile.relPath} exports no ${exportName}${names.length > 0 ? ` — its parts are ${names.join(', ')}` : ''}.`,
+        });
+        return;
+      }
 
       // The part's box: the one given, the scene's when the part is on
-      // screen, else an off-screen build of the export.
+      // screen and is all its file builds, else an off-screen build of the
+      // export — the scene of a file with several parts is the box of them all.
       const sheetStandard = standard ?? DrawingEdit.defaultStandard(sheetSize);
       let box: LayoutBox | null = bounds ?? null;
       let boxUnit: LengthUnit = unit ?? 'mm';
       if (box === null && viewSet !== 'none') {
-        if (normalizePath(fluidCadServer.getCurrentFileName()) === partFile.absPath) {
+        if (declared.length <= 1 && normalizePath(fluidCadServer.getCurrentFileName()) === partFile.absPath) {
           box = fluidCadServer.getRenderedBounds();
           boxUnit = fluidCadServer.getSceneUnit();
         }

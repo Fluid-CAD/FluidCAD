@@ -301,7 +301,7 @@ describe('POST /api/export of a drawing file', () => {
     expect(warningsOf((await post({ format: 'svg' })).headers)).toEqual(strict.body.problems);
   });
 
-  it('leaves a part\'s export as it was, and refuses sheet and strict there', async () => {
+  it('leaves a part\'s export as it was, and refuses sheet, strict and text there', async () => {
     await open('bracket.part.js', fs.readFileSync(at('bracket.part.js'), 'utf8'));
     const top = await post({ format: 'svg', shapeIds: 'all', plane: 'top' });
     expect(top.status).toBe(200);
@@ -313,10 +313,10 @@ describe('POST /api/export of a drawing file', () => {
     expect(needsPlane.status).toBe(400);
     expect(needsPlane.body.error).toMatch(/^SVG draws the model's view on a plane/);
 
-    for (const body of [{ sheet: 1 }, { strict: true }]) {
+    for (const body of [{ sheet: 1 }, { strict: true }, { text: 'outlines' }, { format: 'dxf', text: 'text' }]) {
       const res = await post({ format: 'svg', shapeIds: 'all', plane: 'top', ...body });
       expect(res.status).toBe(400);
-      expect(res.body.error).toBe('sheet and strict export the sheets of a drawing file (*.drawing.js), and the file on screen is none: open the drawing file to export its sheets.');
+      expect(res.body.error).toBe('sheet, strict and text export the sheets of a drawing file (*.drawing.js), and the file on screen is none: open the drawing file to export its sheets.');
     }
     expect(engine.getDrawing()).toBeNull();
   });

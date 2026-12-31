@@ -1933,19 +1933,12 @@ const historyToolbar = new HistoryToolbar(navbar, {
 /**
  * Whether the history of the file on screen has a step to undo and one to
  * redo, for a drawing's Undo and Redo, which grey without one. The page's
- * own editor says it of the file's buffer; another host's editor cannot be
- * asked, and both steps are offered while it is there. Read again wherever
- * it can change: a buffer changed, the file on screen did, the editor came
- * or went.
+ * own editor says it of the file's buffer. Read again wherever it can
+ * change: a buffer changed, the file on screen did, the editor came or went.
  */
 const editorHistory = new EditorHistoryState({
   available: () => historyToolbar.isAvailable,
-  buffer: () => {
-    if (!editorSurfaceEnabled) {
-      return 'unknown';
-    }
-    return (currentSceneAbsPath ? editorSurface?.models.get(currentSceneAbsPath)?.model : null) ?? null;
-  },
+  buffer: () => (currentSceneAbsPath ? editorSurface?.models.get(currentSceneAbsPath)?.model : null) ?? null,
 });
 // A quick tap with two fingers on the canvas is a press of Undo, as it is in
 // drawing apps. No button goes down under the fingers to say so, so a notice

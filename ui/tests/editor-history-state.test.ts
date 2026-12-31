@@ -17,7 +17,7 @@ class Buffer implements HistoryBuffer {
 }
 
 function mount() {
-  const page = { available: true, buffer: new Buffer() as HistoryBuffer | null | 'unknown' };
+  const page = { available: true, buffer: new Buffer() as HistoryBuffer | null };
   const state = new EditorHistoryState({ available: () => page.available, buffer: () => page.buffer });
   const told = vi.fn();
   state.subscribe(told);
@@ -89,16 +89,6 @@ describe('EditorHistoryState', () => {
     page.available = true;
     state.refresh();
     expect(told).toHaveBeenLastCalledWith({ undo: true, redo: false });
-  });
-
-  it('an editor whose stack cannot be asked offers both steps for as long as it is there', () => {
-    const { page, state } = mount();
-    page.buffer = 'unknown';
-    state.refresh();
-    expect(state.steps).toEqual({ undo: true, redo: true });
-    page.available = false;
-    state.refresh();
-    expect(state.steps).toEqual({ undo: false, redo: false });
   });
 
   it('`can` reads the editor now, ahead of the next refresh: what a key asks before it steps', () => {

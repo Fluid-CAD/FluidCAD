@@ -9,12 +9,9 @@ export type EditorHistoryStateDeps = {
   available(): boolean;
   /**
    * The buffer of the file on screen: null while it has none (the file is
-   * not loaded in the editor, so nothing was edited there yet), and
-   * `'unknown'` where the editor is not the page's own and its stack cannot
-   * be asked (VS Code, Neovim): both steps are then offered for as long as
-   * the editor is there, as the page's own buttons offer them.
+   * not loaded in the editor, so nothing was edited there yet).
    */
-  buffer(): HistoryBuffer | null | 'unknown';
+  buffer(): HistoryBuffer | null;
 };
 
 /**
@@ -72,9 +69,6 @@ export class EditorHistoryState {
       return { undo: false, redo: false };
     }
     const buffer = this.deps.buffer();
-    if (buffer === 'unknown') {
-      return { undo: true, redo: true };
-    }
     return buffer ? { undo: buffer.canUndo(), redo: buffer.canRedo() } : { undo: false, redo: false };
   }
 }

@@ -18,11 +18,18 @@ export interface BrowserRenderOptions {
   generated?: Record<string, Record<string, unknown>>;
 }
 
-/** What kind of model file an entry is — mirrors the server's FluidScriptKind. */
-export type BrowserSceneKind = "part" | "assembly";
+/** What kind of script an entry is — mirrors the server's FluidScriptKind. A `*.drawing.js` entry is a drawing: sheets and views, no model of its own. */
+export type BrowserSceneKind = "part" | "assembly" | "drawing";
 
 /** The assembly payload the desktop's scene-rendered message carries (instances, mates, occurrences, connectors, replicates). */
 export type BrowserSerializedAssembly = NonNullable<ReturnType<ReturnType<typeof createManager>["getAssemblyData"]>>;
+
+/**
+ * What a drawing render made beside its rows: the sheets as a display list
+ * and each row's status and place on them (`DrawingRender`, the answer of
+ * `SceneManager.getDrawingData`).
+ */
+export type BrowserSerializedDrawing = NonNullable<ReturnType<ReturnType<typeof createManager>["getDrawingData"]>>;
 
 /**
  * The engine worker's message protocol (FluidCAD-Viewer's `engine-worker.js`),
@@ -78,11 +85,18 @@ export interface BrowserObjectBuildError {
  * contract the params panel relies on.
  */
 export interface BrowserRenderResult {
-  /** Derived from the entry's suffix (`.assembly.js` → assembly); absent on a compile error. */
+  /** Derived from the entry's suffix (`.assembly.js` → assembly, `.drawing.js` → drawing); absent on a compile error. */
   sceneKind?: BrowserSceneKind;
   result: unknown[];
   /** Assembly scenes only: the whole payload (instances, mates, occurrences, connectors, replicates) the rail and the viewer's assembly controller consume. */
   assembly?: BrowserSerializedAssembly;
+  /**
+   * Drawing scenes only: the sheets with the views that built, and the
+   * sheet and view rows with their status. `result` still lists every row
+   * of the scene — the parts the views draw included, as an assembly's
+   * templates are; the drawing's own rows are the ones `drawing.rows` names.
+   */
+  drawing?: BrowserSerializedDrawing;
   rollbackStop: number;
   /** The root document's unit (unit() statement, else the project unit); `mm` when undeclared. */
   unit: LengthUnit;

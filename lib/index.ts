@@ -1,5 +1,6 @@
 import { Scene } from "./rendering/scene.js";
 import { AssemblyScene } from "./rendering/assembly-scene.js";
+import { DrawingScene } from "./rendering/drawing-scene.js";
 import { loadOC } from "./load.js";
 import { FontRegistry } from "./io/font-registry.js";
 import { createManager, getCurrentScene, getSceneManager } from "./scene-manager.js";
@@ -18,9 +19,11 @@ import { FeatureMetas, type FeatureMeta } from "./sdk/meta.js";
  * The suffixes a FluidCAD script carries. A `*.params.js` file is one too —
  * not a model (it never renders as the scene), but a frame in it is a frame
  * the engine attributes, so a top-level `param()` can be told apart from one
- * misplaced in a part file (see `isParamsFile`).
+ * misplaced in a part file (see `isParamsFile`). So is a `*.drawing.js`
+ * file: its sheets and views are timeline rows, located by their frames like
+ * any statement, though it is no model and nothing inserts it.
  */
-const SCRIPT_SUFFIXES = ['.part.js', '.assembly.js', '.fluid.js', '.params.js'];
+const SCRIPT_SUFFIXES = ['.part.js', '.assembly.js', '.drawing.js', '.fluid.js', '.params.js'];
 
 export function isFluidScriptFile(p: string): boolean {
   return SCRIPT_SUFFIXES.some(s => p.endsWith(s));
@@ -120,6 +123,11 @@ export function registerBuilder<T extends Function>(
     let scene = getCurrentScene();
     if (scene instanceof AssemblyScene && !scene.getActivePart() && !options.allowAssemblyTopLevel) {
       throw new Error("This command is part-design only and cannot be used at the top level of an *.assembly.js file.");
+    }
+    // A drawing draws parts, it does not make them: a part's own body runs
+    // here when a view builds it, and nothing else does.
+    if (scene instanceof DrawingScene && !scene.getActivePart()) {
+      throw new Error("This command is part-design only and cannot be used in a *.drawing.js file — a drawing places sheet() and view() statements.");
     }
     const sourceLocation = captureSourceLocation();
     // Geometry has started for this file: a later unit() in it is an error.
@@ -230,6 +238,12 @@ export type { SessionParamOverride } from './session-param-overrides.js';
 export { PartDefinition } from './features/part-definition.js';
 export { PartRules } from './features/part-rules.js';
 export { Assembly } from './features/assembly.js';
+export { Drawing } from './features/drawing/drawing-definition.js';
+export type { DrawingRender, DrawingRow, DrawingSheetInfo } from './rendering/drawing-scene.js';
+export { ViewCache } from './features/drawing/view-cache.js';
+export type { ViewCacheLimits, ViewCacheStats } from './features/drawing/view-cache.js';
+export { Sheets, SvgWriter } from './io/drawing/index.js';
+export type { Sheet, SheetDrawing, SheetFormat, SheetSize, SheetView, ViewFrame, ViewScale, SvgSheetOptions } from './io/drawing/index.js';
 export { setAssetProvider } from './io/file-import.js';
 export type { AssetProvider, ImportMeta, ImportFileResult } from './io/file-import.js';
 export { AssetRoots } from './io/asset-roots.js';

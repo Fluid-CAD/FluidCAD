@@ -9,7 +9,8 @@ import { parseLengthUnit } from "../units/units.js";
  * `unit()` are millimetres.
  *
  * Top-level only, once per file, before any geometry, parts only: an
- * assembly's own lengths are in the project unit (`fluidcad.json`). Not a
+ * assembly's own lengths are in the project unit (`fluidcad.json`), and a
+ * drawing's are paper millimetres. Not a
  * SceneObject — never a timeline row, so it bypasses registerBuilder and
  * captures its own source location the way breakpoint() does.
  */
@@ -39,6 +40,11 @@ export default function unit(name: string): void {
   if (location.filePath.endsWith(".assembly.js")) {
     throw new Error(
       "unit(): unit() is not allowed in assembly files — units belong to parts; assembly lengths are in the project unit (fluidcad.json).",
+    );
+  }
+  if (location.filePath.endsWith(".drawing.js")) {
+    throw new Error(
+      "unit(): unit() is not allowed in drawing files — a sheet is in paper millimetres, and each view draws its part in the part's own unit.",
     );
   }
   getUnitRegistry().declare(location.filePath, parsed);

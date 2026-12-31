@@ -1,0 +1,413 @@
+import { SceneObject } from "../../common/scene-object.js";
+import { BuildError } from "../../common/build-error.js";
+import type { Solid } from "../../common/solid.js";
+import type { Part } from "../part.js";
+import { DrawingExport, SheetFrames, Sheets } from "../../io/drawing/index.js";
+import type { Drawing2D, DrawingBounds, Vec2, ViewFrame, ViewScale } from "../../io/drawing/index.js";
+import { ViewCache } from "./view-cache.js";
+import { ViewFrames } from "./view-frames.js";
+import type { ViewOrientation, ViewSide } from "./view-frames.js";
+import type { SheetObject } from "./sheet.js";
+
+/**
+ * How a view draws the smooth joins between faces — a fillet's borders:
+ * as narrow unbroken lines, as narrow phantom lines, or not at all.
+ */
+export type ViewTangentEdges = 'solid' | 'phantom' | 'hidden';
+
+/** A view as its build left it on its sheet: everything a `SheetView` is made of but the row's id. */
+export type PlacedView = {
+  frame: ViewFrame;
+  /** The projection, shared with the view cache and every other view of the same bodies from the same side: not to be changed. */
+  drawing: Drawing2D;
+  /** Where the model's origin is on the sheet, paper millimetres from the bottom-left corner, Y up. */
+  at: Vec2;
+  scale: ViewScale;
+  hiddenLines: boolean;
+  tangentEdges: ViewTangentEdges;
+  /** The box the view's curves fill on the paper; null for a view that draws nothing. */
+  bounds: DrawingBounds | null;
+  /** Whether this build ran the projection; false when the view cache answered. */
+  projected: boolean;
+};
+
+/** What a view is a view of: a model and where it is seen from, or another view and the side of it this one sits on. */
+type ViewSource =
+  | { kind: 'model'; model: unknown; orientation: ViewOrientation }
+  | { kind: 'projected'; parent: DrawingViewObject; side: ViewSide };
+
+/** The blank a projected view leaves between itself and its parent when its statement does not place it, in paper millimetres. */
+export const PROJECTED_VIEW_GAP_MM = 20;
+
+/**
+ * One view of a model on a sheet: `view(bracket, 'front')`, or
+ * `projectedView(front, 'right')`. A row of the timeline under its sheet.
+ *
+ * Its build draws the model's solids as seen in its frame — through the
+ * view cache, so a build that only moved the view projects nothing — and
+ * works out where on the sheet the model's origin lands. The scene collects
+ * the result (`getPlaced`) into the sheet's `SheetView` list.
+ *
+ * A statement that got something wrong (an orientation that is none, a
+ * scale that is not two positive numbers) is the row's build error, and the
+ * rest of the drawing still renders.
+ */
+export class DrawingViewObject extends SceneObject {
+  private position: Vec2 | null = null;
+  private ownScale: ViewScale | null = null;
+  private ownHiddenLines: boolean | null = null;
+  private ownTangentEdges: ViewTangentEdges | null = null;
+  private turn = 0;
+  private configurationName: string | null = null;
+
+  /** The part variant the view draws: set by the scene once the drawing's body has run (`DrawingScene.resolveModels`). */
+  private part: Part | null = null;
+  private placed: PlacedView | null = null;
+
+  constructor(private readonly sheet: SheetObject, private readonly source: ViewSource) {
+    super();
+    if (source.kind === 'model') {
+      try {
+        ViewFrames.of(source.orientation);
+      } catch (error) {
+        this.reject(`view(): ${(error as Error).message} Use 'front', 'back', 'top', 'bottom', 'left', 'right', 'iso' or { direction, up }.`);
+      }
+    } else if (!ViewFrames.SIDES.includes(source.side)) {
+      this.reject(`projectedView(): the side is 'above', 'below', 'left' or 'right', got ${JSON.stringify(source.side)}.`);
+    } else if (source.parent.sheet !== sheet) {
+      this.reject("projectedView(): the parent view is on another sheet — a projected view sits beside its parent.");
+    }
+  }
+
+  /**
+   * Places the view: where the **model's origin**, seen in this view, lands
+   * on the sheet, in paper millimetres from the bottom-left corner, Y up.
+   * The origin rather than the middle of the view, so a view does not move
+   * when the part grows on one side or its scale changes.
+   *
+   * A view never placed is centred in its sheet's frame. A projected view stays
+   * lined up with its parent: only the coordinate along the line between
+   * the two is taken — `x` for a view on the left or the right, `y` for one
+   * above or below — and the other one is ignored (it is the parent's). One
+   * never placed sits 20 mm from its parent's edge.
+   */
+  at(x: number, y: number): this {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      return this.reject(`${this.statement()}: .at(x, y) takes two numbers of millimetres on the sheet.`);
+    }
+    this.position = { x, y };
+    return this;
+  }
+
+  /**
+   * The view's scale as a drawing states it: `.scale(1, 2)` is 1:2, half
+   * size; `.scale(2, 1)` is 2:1. A ratio of true lengths, whatever unit the
+   * part is in. 1:1 when never set; a projected view takes its parent's.
+   */
+  scale(paper: number, model: number): this {
+    if (!Number.isFinite(paper) || !Number.isFinite(model) || paper <= 0 || model <= 0) {
+      return this.reject(`${this.statement()}: .scale(paper, model) takes two positive numbers — .scale(1, 2) is 1:2.`);
+    }
+    this.ownScale = { paper, model };
+    return this;
+  }
+
+  /** Whether the edges behind the model are drawn, dashed. On when never set; a projected view takes its parent's. */
+  hiddenLines(show: boolean = true): this {
+    if (typeof show !== 'boolean') {
+      return this.reject(`${this.statement()}: .hiddenLines() takes true or false.`);
+    }
+    this.ownHiddenLines = show;
+    return this;
+  }
+
+  /**
+   * How the smooth joins between faces are drawn: `'solid'` (narrow
+   * unbroken lines, the default), `'phantom'`, or `'hidden'` — not at all.
+   * A projected view takes its parent's.
+   */
+  tangentEdges(mode: ViewTangentEdges): this {
+    if (mode !== 'solid' && mode !== 'phantom' && mode !== 'hidden') {
+      return this.reject(`${this.statement()}: .tangentEdges() takes 'solid', 'phantom' or 'hidden'.`);
+    }
+    this.ownTangentEdges = mode;
+    return this;
+  }
+
+  /**
+   * Turns the view on the paper by `degrees`, counter-clockwise, about the
+   * model's origin. Not for a projected view, which keeps the upright its
+   * parent gives it.
+   */
+  rotate(degrees: number): this {
+    if (!Number.isFinite(degrees)) {
+      return this.reject(`${this.statement()}: .rotate(degrees) takes a number.`);
+    }
+    if (this.source.kind === 'projected') {
+      return this.reject("projectedView(): a projected view cannot be turned — turn its parent, or use view() with a direction.");
+    }
+    this.turn = degrees;
+    return this;
+  }
+
+  /**
+   * The row of the part's `configurations()` the view draws; `'Default'`,
+   * or never set, is the literals. Not for a projected view, which draws
+   * what its parent draws.
+   */
+  configuration(name: string): this {
+    if (typeof name !== 'string' || name.length === 0) {
+      return this.reject(`${this.statement()}: .configuration() takes the name of a row of the part's configurations().`);
+    }
+    if (this.source.kind === 'projected') {
+      return this.reject("projectedView(): a projected view draws what its parent draws — set the configuration on the parent.");
+    }
+    this.configurationName = name;
+    return this;
+  }
+
+  /** The statement's name in a message. */
+  private statement(): string {
+    return this.source.kind === 'model' ? 'view()' : 'projectedView()';
+  }
+
+  /** Refuse the statement with `message` unless something already did: the first reason is the one shown. */
+  private reject(message: string): this {
+    if (this.getRefusal() === null) {
+      this.refuse(message);
+    }
+    return this;
+  }
+
+  getSheet(): SheetObject {
+    return this.sheet;
+  }
+
+  /** The view this one is projected from, or null. */
+  getParentView(): DrawingViewObject | null {
+    return this.source.kind === 'projected' ? this.source.parent : null;
+  }
+
+  /** The side of its parent a projected view sits on, or null. */
+  getSide(): ViewSide | null {
+    return this.source.kind === 'projected' ? this.source.side : null;
+  }
+
+  /** The view at the head of this one's chain of parents: the one that names the model. */
+  getRootView(): DrawingViewObject {
+    let view: DrawingViewObject = this;
+    for (let parent = view.getParentView(); parent; parent = view.getParentView()) {
+      view = parent;
+    }
+    return view;
+  }
+
+  /** What a view written with `view()` was handed as its model, and the configuration it asked for; null for a projected view. */
+  getModelRequest(): { model: unknown; configuration: string | undefined } | null {
+    if (this.source.kind !== 'model') {
+      return null;
+    }
+    return { model: this.source.model, configuration: this.configurationName ?? undefined };
+  }
+
+  /** The built part variant a `view()` draws — the scene's, once the drawing's body has run. */
+  bindPart(part: Part): void {
+    this.part = part;
+  }
+
+  /** The part variant a `view()` draws, or null before the scene bound one (and always for a projected view: ask its root). */
+  getPart(): Part | null {
+    return this.part;
+  }
+
+  /** The view as its last build placed it, or null when it has not built or failed to. */
+  getPlaced(): PlacedView | null {
+    return this.placed;
+  }
+
+  /**
+   * A stable description of what the view shows, for pairing a view with
+   * itself in the render before (`DrawingCompare`): where it is and how it
+   * is drawn are left out, so a move or a rescale keeps the pair.
+   */
+  signature(): string {
+    if (this.source.kind === 'projected') {
+      return `${this.source.parent.signature()}>${this.source.side}`;
+    }
+    const model = this.source.model as { partName?: unknown } | null;
+    const name = model && typeof model === 'object' && typeof model.partName === 'string' ? model.partName : '';
+    return `${name}|${JSON.stringify(this.source.orientation)}|${this.configurationName ?? ''}`;
+  }
+
+  private resolvedScale(): ViewScale {
+    return this.ownScale ?? this.getParentView()?.resolvedScale() ?? { paper: 1, model: 1 };
+  }
+
+  private resolvedHiddenLines(): boolean {
+    return this.ownHiddenLines ?? this.getParentView()?.resolvedHiddenLines() ?? true;
+  }
+
+  private resolvedTangentEdges(): ViewTangentEdges {
+    return this.ownTangentEdges ?? this.getParentView()?.resolvedTangentEdges() ?? 'solid';
+  }
+
+  /** The frame the view is drawn in: its own orientation, turned; or its parent's, folded to the side this view shows. */
+  private resolvedFrame(): ViewFrame {
+    if (this.source.kind === 'model') {
+      return ViewFrames.turned(ViewFrames.of(this.source.orientation), this.turn);
+    }
+    const parent = this.source.parent.getPlaced();
+    if (!parent) {
+      throw new BuildError("projectedView(): the parent view did not build.", "Fix the parent view's row first.");
+    }
+    return ViewFrames.seenFrom(parent.frame, ViewFrames.shown(this.source.side, this.sheet.getProjection()));
+  }
+
+  build(): void {
+    this.placed = null;
+    const frame = this.resolvedFrame();
+    const part = this.getRootView().part;
+    if (!part) {
+      throw new BuildError(`${this.statement()}: the model of the view was not built.`);
+    }
+    const refusal = part.getRefusal();
+    if (refusal !== null) {
+      throw new BuildError(`${this.statement()}: the part '${part.partName}' did not build — ${refusal}`);
+    }
+
+    const solids = part.getShapes(undefined, 'solid').filter((shape): shape is Solid => shape.isSolid());
+    const surfaces = part.getShapes().filter((shape) => shape.isBody() && !shape.isSolid()).length;
+    if (solids.length === 0) {
+      throw surfaces > 0
+        ? new BuildError(
+          `${this.statement()}: the part '${part.partName}' has only surfaces — a view draws solids.`,
+          'Make solids of them with thicken(t, s).',
+        )
+        : new BuildError(`${this.statement()}: the part '${part.partName}' has no solid to draw.`);
+    }
+
+    const unit = part.getTargetUnit();
+    const hiddenLines = this.resolvedHiddenLines();
+    const tangentEdges = this.resolvedTangentEdges();
+    // Smooth edges are always projected, whatever the view does with them:
+    // changing how they are drawn, or hiding them, is then a matter of the
+    // page and projects nothing. Sources and line classes always, so that a
+    // dimension can name what a curve came from.
+    const request = {
+      bodies: solids.map((solid) => solid.id),
+      unit,
+      frame,
+      hiddenLines,
+      tangentEdges: true,
+      sources: true,
+      lineClasses: true,
+    };
+    const { drawing, projected } = ViewCache.shared.take(request, () => DrawingExport.fromView(
+      // Each solid with the seams its wrapper records: the view shows no edge the viewer hides.
+      solids.map((solid) => ({ shape: solid.getShape(), renderSeams: solid.getRenderSeams() })),
+      { view: ViewFrames.plane(frame), unit, hiddenLines, tangentEdges: true, sources: true, lineClasses: true },
+    ));
+
+    const scale = this.resolvedScale();
+    const at = this.resolvedPosition(drawing, scale);
+    const bounds = Sheets.bounds({ drawing, scale, at });
+    this.placed = { frame, drawing, at, scale, hiddenLines, tangentEdges, bounds, projected };
+
+    const warnings: string[] = [...drawing.warnings];
+    if (surfaces > 0) {
+      warnings.push(`${surfaces} surface${surfaces === 1 ? '' : 's'} left out: a view draws solids.`);
+    }
+    const paper = this.sheet.getSize();
+    if (bounds && (bounds.min.x < 0 || bounds.min.y < 0 || bounds.max.x > paper.width || bounds.max.y > paper.height)) {
+      warnings.push("The view reaches beyond the edge of its sheet.");
+    }
+    this.setWarnings(warnings);
+  }
+
+  /**
+   * Where the model's origin lands on the sheet. A `view()`: where `.at()`
+   * put it, else where the view's box is centred in the sheet's frame. A projected
+   * view: its parent's coordinate across the line between the two, so the
+   * model's origin is at the same height (or the same distance from the
+   * left) in both; along that line, where `.at()` put it, else far enough
+   * for a gap of {@link PROJECTED_VIEW_GAP_MM} between the two boxes.
+   */
+  private resolvedPosition(drawing: Drawing2D, scale: ViewScale): Vec2 {
+    if (this.source.kind === 'model') {
+      if (this.position) {
+        return { ...this.position };
+      }
+      const frame = SheetFrames.frame(this.sheet.getSize(), this.sheet.getStandard());
+      return Sheets.centred(drawing, scale, { x: (frame.min.x + frame.max.x) / 2, y: (frame.min.y + frame.max.y) / 2 });
+    }
+
+    const parent = this.source.parent.getPlaced()!;
+    const side = this.source.side;
+    const across = side === 'left' || side === 'right';
+    if (this.position) {
+      return across ? { x: this.position.x, y: parent.at.y } : { x: parent.at.x, y: this.position.y };
+    }
+    // The parent's box, or its origin when it draws nothing; this view's own box about its origin.
+    const edge = parent.bounds ?? { min: parent.at, max: parent.at };
+    const own = Sheets.bounds({ drawing, scale, at: { x: 0, y: 0 } }) ?? { min: { x: 0, y: 0 }, max: { x: 0, y: 0 } };
+    switch (side) {
+      case 'right':
+        return { x: edge.max.x + PROJECTED_VIEW_GAP_MM - own.min.x, y: parent.at.y };
+      case 'left':
+        return { x: edge.min.x - PROJECTED_VIEW_GAP_MM - own.max.x, y: parent.at.y };
+      case 'above':
+        return { x: parent.at.x, y: edge.max.y + PROJECTED_VIEW_GAP_MM - own.min.y };
+      case 'below':
+        return { x: parent.at.x, y: edge.min.y - PROJECTED_VIEW_GAP_MM - own.max.y };
+    }
+  }
+
+  /**
+   * A view is never taken over from the render before: its build is the
+   * placement, which is cheap, and the projection behind it comes from the
+   * view cache.
+   */
+  override compareTo(_other: SceneObject): boolean {
+    return false;
+  }
+
+  getType(): string {
+    return this.getParentView() ? 'projected-view' : 'view';
+  }
+
+  override getDisplayType(): string {
+    return this.source.kind === 'model' ? 'View' : 'Projected view';
+  }
+
+  serialize() {
+    const placed = this.placed;
+    const own = {
+      ...(this.position ? { at: [this.position.x, this.position.y] } : {}),
+      ...(this.ownScale ? { scale: [this.ownScale.paper, this.ownScale.model] } : {}),
+      ...(this.ownHiddenLines !== null ? { hiddenLines: this.ownHiddenLines } : {}),
+      ...(this.ownTangentEdges !== null ? { tangentEdges: this.ownTangentEdges } : {}),
+    };
+    // What the statement set, then what the build resolved: the numbers the sheet shows.
+    const resolved = placed ? {
+      placed: {
+        at: [placed.at.x, placed.at.y],
+        scale: [placed.scale.paper, placed.scale.model],
+        hiddenLines: placed.hiddenLines,
+        tangentEdges: placed.tangentEdges,
+        ...(placed.frame.name ? { view: placed.frame.name } : {}),
+      },
+    } : {};
+    if (this.source.kind === 'projected') {
+      return { parent: this.source.parent.id, side: this.source.side, ...own, ...resolved };
+    }
+    const model = this.part?.partName ?? null;
+    return {
+      model,
+      orientation: this.source.orientation,
+      ...(this.turn !== 0 ? { rotate: this.turn } : {}),
+      ...(this.configurationName !== null ? { configuration: this.configurationName } : {}),
+      ...own,
+      ...resolved,
+    };
+  }
+}

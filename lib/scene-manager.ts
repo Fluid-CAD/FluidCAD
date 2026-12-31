@@ -3,6 +3,10 @@ import { AssemblyScene, SerializedAssemblyConnector, SerializedInstance, Seriali
 import { SceneRenderer } from "./rendering/render.js";
 import { SceneCompare, type SceneCompareOptions } from "./rendering/scene-compare.js";
 import { AssemblyCompare } from "./rendering/assembly-compare.js";
+import { DrawingScene, type DrawingRender } from "./rendering/drawing-scene.js";
+import { DrawingCompare } from "./rendering/drawing-compare.js";
+import { ViewCache, type ViewCacheStats } from "./features/drawing/view-cache.js";
+import { resolveMaterial } from "./common/materials.js";
 import type { AssemblySolution } from "./rendering/assembly-solution.js";
 import { SceneDisposal } from "./rendering/scene-disposal.js";
 import { GeneratedTemplateCache, type GeneratedCacheStats } from "./rendering/generated-template-cache.js";
@@ -210,6 +214,20 @@ class SceneManager {
   }
 
   /**
+   * Start the next render's drawing scene — a `*.drawing.js` entry;
+   * `options` as {@link startScene}'s.
+   */
+  startDrawingScene(options: SceneOptions = {}): DrawingScene {
+    this.startUnitRegistry();
+    this.renderInputs = new Set();
+    const scene = new DrawingScene(options);
+    this.currentScene = scene;
+    info("Starting new drawing scene");
+    this.notifySceneStarted(scene);
+    return scene;
+  }
+
+  /**
    * Hear every scene startScene()/startAssemblyScene() creates. Starting a
    * scene replaces the current one without disposing it — a host's compare
    * frees what a replaced scene held ({@link compare}), and a scene dropped
@@ -260,6 +278,39 @@ class SceneManager {
       replicates: scene.getSerializedReplicates(),
       relations: scene.getSerializedRelations(),
     };
+  }
+
+  /**
+   * What a rendered drawing scene made: its sheets as a display list
+   * (`SheetDrawing`, which `SvgWriter.writeSheet` writes; each sheet with
+   * its border and title block), and the rows —
+   * sheets and views — with each one's status and its place on the sheets
+   * (see {@link DrawingRender}). Null for a part or an assembly scene. Read
+   * after {@link renderScene}.
+   */
+  getDrawingData(scene: Scene): DrawingRender | null {
+    if (!(scene instanceof DrawingScene)) {
+      return null;
+    }
+    // A title block states a material by its name: the table the host told
+    // (`setProviderMaterials`), else the built-in list.
+    return scene.getDrawing({
+      materialName: id => (Object.hasOwn(this.providerMaterials, id) ? this.providerMaterials[id].name : undefined) ?? resolveMaterial(id)?.name,
+    });
+  }
+
+  /**
+   * What the view cache did since the engine started (or since
+   * {@link clearDrawingViews}) and what it holds: the projected views of
+   * drawings, kept across renders (`ViewCache`).
+   */
+  getDrawingViewStats(): ViewCacheStats {
+    return ViewCache.shared.getStats();
+  }
+
+  /** Let go of every projected view the view cache holds — a recompute from scratch. */
+  clearDrawingViews(): void {
+    ViewCache.shared.clear();
   }
 
   /**
@@ -319,10 +370,12 @@ class SceneManager {
    * Carry `previous`'s builds over to `current` where they still hold, and
    * free the rest: every object of `previous` that `current` doesn't take
    * over is destroyed and every shape only `previous` reached is released —
-   * a part scene's (SceneCompare) and an assembly scene's (AssemblyCompare,
+   * a part scene's (SceneCompare), an assembly scene's (AssemblyCompare,
    * which hands its unpaired generated templates to the template cache
-   * instead). A host drops `previous` once this returns, and never compares
-   * it again.
+   * instead) and a drawing scene's (DrawingCompare, which pairs the parts
+   * its views draw as an assembly's). Two scenes of different kinds share
+   * nothing: the previous one is freed whole. A host drops `previous` once
+   * this returns, and never compares it again.
    *
    * `changes` asks the compare to record what it replaces, for a change
    * summary after the render (see RenderChangeTracker). Only a render the
@@ -334,6 +387,18 @@ class SceneManager {
   compare(previous: Scene, current: Scene, changes?: RenderChangeTracker, options?: SceneCompareOptions) {
     if (previous instanceof AssemblyScene && current instanceof AssemblyScene) {
       return AssemblyCompare.compare(previous, current, changes, options);
+    }
+    if (previous instanceof DrawingScene && current instanceof DrawingScene) {
+      return DrawingCompare.compare(previous, current, changes, options);
+    }
+    if (previous instanceof DrawingScene || current instanceof DrawingScene) {
+      // A drawing's rows after its templates are not a part file's
+      // statements: a prefix match between the two kinds means nothing.
+      if (previous !== current) {
+        changes?.captureBefore(previous, new Map());
+        SceneDisposal.disposeScene(previous);
+      }
+      return current;
     }
     return SceneCompare.compare(previous, current, changes, options);
   }

@@ -26,6 +26,8 @@ export class SceneTypes {
     'select', 'static',
     // Parts and assemblies
     'assembly', 'generated-part', 'part', 'part-definition',
+    // Drawings: the definition, its sheets and the views on them
+    'drawing', 'projected-view', 'sheet', 'view',
     // Sketches, their geometry and tools
     'arc', 'bezier', 'circle', 'eArc', 'ellipse', 'fillet2d', 'image', 'intersect', 'line', 'offset', 'point',
     'projection', 'rect', 'region', 'sketch', 'spline', 'text',

@@ -500,10 +500,22 @@ export class Scene {
       return fn();
     } finally {
       this.progressiveContainers = saved;
-      if (saved.length > 0) {
-        this.moveAddedBefore(saved[0], firstAdded);
+      const anchor = this.topLevelAnchor(saved[0] ?? null);
+      if (anchor) {
+        this.moveAddedBefore(anchor, firstAdded);
       }
     }
+  }
+
+  /**
+   * The object a template built by {@link runTopLevel} lands before:
+   * `container`, the outermost container that was open when it was asked
+   * for, or null when none was — the template then stays where it was added,
+   * at the end. A scene whose own rows must all come after its templates
+   * (a drawing's sheets and views) names another.
+   */
+  protected topLevelAnchor(container: SceneObject | null): SceneObject | null {
+    return container;
   }
 
   /** Move the objects added from list index `from` on to just before `anchor`, in order. */

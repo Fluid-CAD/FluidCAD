@@ -132,9 +132,28 @@ function isAssemblyDefinition(value: unknown): value is { run: () => unknown } {
   }
 }
 
-/** Mirrors the server's detectKind (file-kind.ts): the suffix names the scene kind. */
+/**
+ * Duck-typed check for a fluidcad `drawing()` definition, as
+ * {@link isAssemblyDefinition}'s: `getType() === 'drawing'` plus a `run()`.
+ */
+function isDrawingDefinition(value: unknown): value is { run: () => unknown } {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const obj = value as { getType?: () => string; run?: () => unknown };
+  try {
+    return typeof obj.getType === "function" && obj.getType() === "drawing" && typeof obj.run === "function";
+  } catch {
+    return false;
+  }
+}
+
+/** Mirrors the server's detectKind (file-kind.ts): the suffix names the scene kind; anything that is neither an assembly nor a drawing is a part. */
 export function detectSceneKind(entryPath: string): BrowserSceneKind {
-  return entryPath.endsWith(".assembly.js") ? "assembly" : "part";
+  if (entryPath.endsWith(".assembly.js")) {
+    return "assembly";
+  }
+  return entryPath.endsWith(".drawing.js") ? "drawing" : "part";
 }
 
 /**
@@ -331,7 +350,9 @@ export class BrowserEngineHost {
 
     const sceneKind = detectSceneKind(this.entryPath);
     const sceneOptions = options.detail === undefined ? {} : { detail: options.detail };
-    let scene: Scene = sceneKind === "assembly" ? this.manager.startAssemblyScene(sceneOptions) : this.manager.startScene(sceneOptions);
+    let scene: Scene = sceneKind === "assembly" ? this.manager.startAssemblyScene(sceneOptions)
+      : sceneKind === "drawing" ? this.manager.startDrawingScene(sceneOptions)
+      : this.manager.startScene(sceneOptions);
     this.manager.setCurrentFile(this.entryPath);
 
     const registry = createParamRegistry();
@@ -356,6 +377,15 @@ export class BrowserEngineHost {
       }
       scene.refuseUnexportedParts(exports, this.entryPath);
       for (const [name, result] of exports) {
+        // A drawing file renders its drawing and nothing else: a part it
+        // exports on the side is drawn by a view or not at all, and the
+        // parts its views draw build when the drawing's body has run.
+        if (sceneKind === "drawing") {
+          if (isDrawingDefinition(result)) {
+            result.run();
+          }
+          continue;
+        }
         const values = this.generatedValues.get(name);
         // A generated part with values set for its export renders that
         // variant through the entry path — built or refused, it is the
@@ -382,9 +412,18 @@ export class BrowserEngineHost {
       generated = this.generatedOutcomes(exports);
       // part() is lazy — every definition the entry file created shows in a
       // part scene (a refused one as its error row); assembly scenes build
-      // strictly via insert().
-      if (sceneKind !== "assembly") {
+      // strictly via insert(), drawing scenes strictly via view().
+      if (sceneKind === "part") {
         scene.materializeLeftoverDefinitions();
+      }
+      // A bare `drawing('name', () => {...})` statement nothing exports is
+      // never run — without this the render is a drawing with no sheet.
+      const undrawn = (scene as { getDanglingDrawingNames?: () => string[] }).getDanglingDrawingNames?.() ?? [];
+      if (undrawn.length > 0) {
+        throw new Error(
+          `drawing('${undrawn[0]}') is defined but never rendered — export it `
+          + `(export const myDrawing = drawing('${undrawn[0]}', () => {...});) so this file renders it.`,
+        );
       }
       // A bare `assembly('name', () => {...})` statement is a lazy definition
       // nothing runs — without this the render is a silently empty scene.
@@ -435,6 +474,7 @@ export class BrowserEngineHost {
     const { stop, scopePartId } = this.manager.renderStop(scene);
     this.lastRollbackStop = stop;
     const assembly = this.manager.getAssemblyData(scene);
+    const drawing = this.manager.getDrawingData(scene);
 
     return {
       sceneKind,
@@ -452,6 +492,7 @@ export class BrowserEngineHost {
       objectWarnings: this.collectObjectWarnings(result),
       compileError: null,
       ...(assembly ? { assembly } : {}),
+      ...(drawing ? { drawing } : {}),
     };
   }
 
@@ -604,6 +645,8 @@ export class BrowserEngineHost {
     }
     // From scratch: generated parts the template cache holds rebuild too.
     this.manager?.clearGeneratedTemplates();
+    // …and every view of a drawing is projected again.
+    this.manager?.clearDrawingViews();
     return this.render();
   }
 

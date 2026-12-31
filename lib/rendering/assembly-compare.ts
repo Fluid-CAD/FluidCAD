@@ -1,5 +1,5 @@
 import { SceneObject } from "../common/scene-object.js";
-import { AssemblyScene } from "./assembly-scene.js";
+import type { Scene } from "./scene.js";
 import { ActorRecords } from "./actor-records.js";
 import { Part } from "../features/part.js";
 import { canonicalVariantKey, toOverrideMap } from "../features/param-overrides.js";
@@ -39,8 +39,11 @@ export class AssemblyCompare {
    *   wrappers, so what they carry over survives; the cache's parts are
    *   left out (the cache releases them, and no pass releases what it holds).
    * A failure freeing is logged and never fails the render.
+   *
+   * Any scene whose parts are templates compares this way: an assembly's,
+   * and a drawing's (`DrawingCompare`), whose views draw them.
    */
-  static compare(oldScene: AssemblyScene, newScene: AssemblyScene, changes?: RenderChangeTracker, options?: SceneCompareOptions): AssemblyScene {
+  static compare<S extends Scene>(oldScene: S, newScene: S, changes?: RenderChangeTracker, options?: SceneCompareOptions): S {
     if (oldScene === newScene) {
       return newScene;
     }
@@ -248,7 +251,7 @@ function pairingKey(part: Part): string {
   return `${part.partName}\u0000${canonicalVariantKey(toOverrideMap(part.paramValues))}`;
 }
 
-function topLevelParts(scene: AssemblyScene): Part[] {
+function topLevelParts(scene: Scene): Part[] {
   return scene.getAllSceneObjects().filter(
     obj => obj instanceof Part && obj.getParent() === null,
   ) as Part[];

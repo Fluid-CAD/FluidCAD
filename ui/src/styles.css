@@ -931,16 +931,46 @@ html.fluidcad-editor-animating {
   stroke: #2563eb;
 }
 
+/* An annotation — a dimension's lines, arrowheads and value, which the
+   written page draws with its row's id as `data-source` — takes the same
+   blue while it is hovered or selected: its lines by their stroke, what is
+   filled (the page says `stroke="none"` on it) by its fill. What takes the
+   pointer for it is a copy of each shape, unseen and some pixels wide at
+   any zoom (SheetPage.hits): the whole of a filled one, the stroke of a line. */
+.sheet-pane [data-ref="sheet-page"] [data-source][data-hover]:not([stroke="none"]),
+.sheet-pane [data-ref="sheet-page"] [data-source][data-selected]:not([stroke="none"]) {
+  stroke: #2563eb;
+}
+
+.sheet-pane [data-ref="sheet-page"] [data-source][data-hover][stroke="none"],
+.sheet-pane [data-ref="sheet-page"] [data-source][data-selected][stroke="none"] {
+  fill: #2563eb;
+}
+
+.sheet-pane .sheet-annotation-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 9px;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.sheet-pane .sheet-annotation-hit[data-filled] {
+  pointer-events: all;
+}
+
 /* A view is dragged where it stands: the hand closes on it, and nothing of
    the page is selected as text under the move. A tool that places a view
    points with a cross. */
 .sheet-pane.sheet-dragging,
-.sheet-pane.sheet-dragging .sheet-view-frame {
+.sheet-pane.sheet-dragging .sheet-view-frame,
+.sheet-pane.sheet-dragging .sheet-annotation-hit {
   cursor: grabbing;
 }
 
 .sheet-pane.sheet-tool-armed,
-.sheet-pane.sheet-tool-armed .sheet-view-frame {
+.sheet-pane.sheet-tool-armed .sheet-view-frame,
+.sheet-pane.sheet-tool-armed .sheet-annotation-hit {
   cursor: crosshair;
 }
 

@@ -1,7 +1,7 @@
 // What the mouse writes into a `*.drawing.js` file: a view moved, freed
 // from its parent or lined up again, its properties, a view or a projected
-// view inserted, a view or a sheet deleted with what hangs off it, a sheet
-// added or changed. Each is a pure transform of the file's text, addressed
+// view inserted, a view, a sheet or an annotation deleted with what hangs off
+// it, a sheet added or changed. Each is a pure transform of the file's text, addressed
 // by the 1-based source line a row of the render names, and rides the
 // shared edit dispatcher as `ApplyFeatureEditSpec.drawingEdit` — one edit
 // of the buffer, one undo step.
@@ -100,7 +100,11 @@ export type DrawingEditSpec =
   }
   /** A `projectedView()` statement after its parent's and the views already projected from it, the parent bound to a variable when it was not. */
   | { op: 'insert-projected-view'; parentLine: number; side: ViewSideValue; at?: [number, number]; aligned?: boolean; name?: string }
-  /** A view with the views projected from it, or a sheet with its views; `expectedText` is the statement as the caller saw it. */
+  /**
+   * A view with the views projected from it and the annotations that
+   * measure it, a sheet with all it holds, or an annotation alone;
+   * `expectedText` is the statement as the caller saw it.
+   */
   | { op: 'delete'; line: number; expectedText?: string }
   | { op: 'add-sheet'; size: SheetSizeValue; standard?: SheetStandardValue; orientation?: SheetOrientationValue; name?: string }
   | { op: 'set-sheet'; line: number; size?: SheetSizeValue; standard?: SheetStandardValue; orientation?: SheetOrientationValue };
@@ -117,10 +121,17 @@ export type DrawingEditResult = {
 };
 
 /** One statement a delete takes along, for the confirm list. */
-export type DrawingDeleteDependent = { name: string; line: number; kind: 'view' | 'projected-view' | 'sheet' | 'statement' };
+export type DrawingDeleteDependent = { name: string; line: number; kind: DrawingRowStatementKind | 'statement' };
+
+/**
+ * What a statement of a drawing is a row of. `'annotation'` is any other
+ * statement `fluidcad/drawing` gives — `dimension()` and the kinds that
+ * follow it — which draws on a sheet and holds nothing.
+ */
+export type DrawingRowStatementKind = 'view' | 'projected-view' | 'sheet' | 'annotation';
 
 export type DrawingDeleteAnalysis =
-  | { ok: true; kind: 'view' | 'projected-view' | 'sheet'; expectedText: string; dependents: DrawingDeleteDependent[] }
+  | { ok: true; kind: DrawingRowStatementKind; expectedText: string; dependents: DrawingDeleteDependent[] }
   | { ok: false; reason: string };
 
 /** A statement of a drawing file found by its line. */
@@ -137,7 +148,11 @@ type Located = {
 /** A value a chain's own text does not settle: an argument that is no literal, a parent that is no variable of the file. */
 const UNKNOWN = Symbol('unknown');
 
-/** The statements of a drawing file, as `fluidcad/drawing` exports them. */
+/**
+ * The statements of a drawing file that hold others, as `fluidcad/drawing`
+ * exports them. Every other statement of that module is an annotation
+ * ({@link DrawingRowStatementKind}).
+ */
 const DRAWING_STATEMENTS: readonly string[] = ['drawing', 'sheet', 'view', 'projectedView'];
 
 const SIDES: readonly string[] = ['above', 'below', 'left', 'right'];
@@ -846,13 +861,28 @@ export class DrawingEdit extends StatementAnalysis {
       expectedText: code.slice(resolved.target.startIndex, resolved.target.endIndex),
       dependents: resolved.doomed
         .filter((statement) => statement.startIndex !== resolved.target.startIndex)
-        .map((statement) => DrawingEdit.dependentOf(statement)),
+        .map((statement) => DrawingEdit.dependentOf(tree, statement)),
     };
   }
 
-  private static dependentOf(statement: TSNode): DrawingDeleteDependent {
-    const callee = DrawingEdit.statementCallee(statement);
-    const kind = callee === 'view' ? 'view' : callee === 'projectedView' ? 'projected-view' : callee === 'sheet' ? 'sheet' : 'statement';
+  /**
+   * What a statement whose first call is `callee(…)` is a row of: a view, a
+   * sheet, or an annotation — a statement `fluidcad/drawing` gives that is
+   * none of those, whichever it is. Null for anything else.
+   */
+  private static rowKindOf(tree: TSTree, callee: string | null): DrawingRowStatementKind | null {
+    if (callee === 'view' || callee === 'sheet') {
+      return callee;
+    }
+    if (callee === 'projectedView') {
+      return 'projected-view';
+    }
+    const binding = callee === null ? undefined : namedImportBindings(tree).get(callee);
+    return binding?.source === DRAWING_MODULE && !DRAWING_STATEMENTS.includes(binding.imported) ? 'annotation' : null;
+  }
+
+  private static dependentOf(tree: TSTree, statement: TSNode): DrawingDeleteDependent {
+    const kind = DrawingEdit.rowKindOf(tree, DrawingEdit.statementCallee(statement)) ?? 'statement';
     let name: string | null = null;
     for (const node of walkTree(statement)) {
       if (node.type !== 'call_expression') {
@@ -868,10 +898,11 @@ export class DrawingEdit extends StatementAnalysis {
     return { name: name ?? DrawingEdit.labelFor(statement, 'statement'), line: statement.startPosition.row + 1, kind };
   }
 
-  private static closure(code: string, tree: TSTree, lines: string[], line: number): { target: TSNode; kind: 'view' | 'projected-view' | 'sheet'; doomed: TSNode[] } | { error: string } {
+  private static closure(code: string, tree: TSTree, lines: string[], line: number): { target: TSNode; kind: DrawingRowStatementKind; doomed: TSNode[] } | { error: string } {
     const located = DrawingEdit.locate(tree, lines, line);
-    if (!located || !['view', 'projectedView', 'sheet'].includes(located.callee)) {
-      return { error: `line ${line} is not a view or a sheet of the drawing — the code changed since it was rendered` };
+    const kind = located ? DrawingEdit.rowKindOf(tree, located.callee) : null;
+    if (!located || kind === null) {
+      return { error: `line ${line} is not a view, a sheet or an annotation of the drawing — the code changed since it was rendered` };
     }
     const block = located.statement.parent;
     const target = located.statement;
@@ -903,7 +934,7 @@ export class DrawingEdit extends StatementAnalysis {
     const all = [...doomed.values()].sort((a, b) => a.startIndex - b.startIndex);
     return {
       target,
-      kind: located.callee === 'sheet' ? 'sheet' : located.callee === 'view' ? 'view' : 'projected-view',
+      kind,
       doomed: all.filter((statement) => !all.some((other) => other !== statement && DrawingEdit.within(statement, other))),
     };
   }
@@ -936,15 +967,19 @@ export class DrawingEdit extends StatementAnalysis {
 
   /**
    * `code` without the import of each part only the `removed` statements
-   * drew: a part no view is left of is no longer loaded. The drawing's own
-   * statements (`fluidcad/drawing`) stay imported, used or not.
+   * drew: a part no view is left of is no longer loaded. So with whatever
+   * else they alone named (a filter of a dimension's reference), and with
+   * an annotation's own statement once the last one written with it is
+   * gone (`dimension`). The statements a drawing is made of — `drawing`,
+   * `sheet`, `view`, `projectedView` — stay imported, used or not.
    */
   private static async withoutUnusedParts(code: string, tree: TSTree, removed: TSNode[]): Promise<string> {
     const bindings = namedImportBindings(tree);
     const named = new Set<string>();
     for (const statement of removed) {
       for (const node of walkTree(statement)) {
-        if (node.type === 'identifier' && bindings.get(node.text) && bindings.get(node.text)!.source !== DRAWING_MODULE) {
+        const binding = node.type === 'identifier' ? bindings.get(node.text) : undefined;
+        if (binding && (binding.source !== DRAWING_MODULE || !DRAWING_STATEMENTS.includes(binding.imported))) {
           named.add(node.text);
         }
       }

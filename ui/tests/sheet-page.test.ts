@@ -82,6 +82,27 @@ describe('SheetPage', () => {
     expect(content.markup.match(/sheet-view-frame/g)).toHaveLength(2);
   });
 
+  it('an annotation takes the pointer over a copy of each shape the page draws for it, and nothing else does', () => {
+    const written = '<svg viewBox="0 0 420 297">'
+      + '<g data-sheet-layer="border" stroke="#000000"><path data-sheet-entity="0" data-source="border" stroke-width="0.5" d="M 20 287 L 410 287"/></g>'
+      + '<g data-sheet-layer="dimensions" fill="none" stroke="#000000">'
+      + '<path data-sheet-entity="1" data-source="d1" stroke-width="0.25" d="M 70 98 L 150 98"/>'
+      + '<path data-sheet-entity="2" data-source="d1" fill="#000000" stroke="none" d="M 70 98 L 73 97.6 L 73 98.4 Z"/>'
+      + '<path data-sheet-entity="3" data-source="d2" data-text="80" fill="#000000" stroke="none" d="M 1 1 L 2 2 Z"/>'
+      + '</g></svg>';
+    const content = SheetPage.content(sheet(), { svg: written }, ['d1', 'd9']);
+    const hits = /<g data-ref="sheet-annotations">(.*)<\/g>$/.exec(content.markup)![1];
+    expect(hits).toBe(
+      '<path class="sheet-annotation-hit" data-region="annotation" data-id="d1" d="M 70 98 L 150 98" vector-effect="non-scaling-stroke"/>'
+      + '<path class="sheet-annotation-hit" data-region="annotation" data-id="d1" data-filled="" d="M 70 98 L 73 97.6 L 73 98.4 Z" vector-effect="non-scaling-stroke"/>',
+    );
+    // Over the views' frames, which it is pointed at before; the page itself is as it was written.
+    expect(content.markup.indexOf('data-ref="sheet-annotations"')).toBeGreaterThan(content.markup.indexOf('data-ref="sheet-views"'));
+    expect(content.markup).toContain('data-source="d1" stroke-width="0.25" style="--sheet-w:0.25" d="M 70 98 L 150 98"');
+    // With no annotation named, nothing is added.
+    expect(SheetPage.content(sheet(), { svg: written }).markup).toContain('<g data-ref="sheet-annotations"></g>');
+  });
+
   it('a sheet that could not be written is empty paper, and says why', () => {
     const failed = SheetPage.content(sheet(), { error: 'Cannot write B-spline to SVG: no poles' });
     expect(failed.error).toBe('Cannot write B-spline to SVG: no poles');
@@ -107,9 +128,9 @@ describe('DrawingPayloads', () => {
 
   it('lists the sheets with their paper, standard, views and failed rows', () => {
     expect(DrawingPayloads.sheets(payload())).toEqual([
-      { index: 0, rowId: 's1', name: 'Overview', format: 'A3 · ISO', views: 3, errors: 1, info: { format: 'A3', standard: 'iso', orientation: 'landscape' } },
+      { index: 0, rowId: 's1', name: 'Overview', format: 'A3 · ISO', views: 3, errors: 1, dangling: 0, info: { format: 'A3', standard: 'iso', orientation: 'landscape' } },
       // A size given in millimetres has no named format: a form that changes the sheet opens on none.
-      { index: 1, rowId: 's2', name: 'Sheet 2', format: '500 × 200 mm · ASME', views: 0, errors: 0, info: { format: null, standard: 'asme', orientation: 'landscape' } },
+      { index: 1, rowId: 's2', name: 'Sheet 2', format: '500 × 200 mm · ASME', views: 0, errors: 0, dangling: 0, info: { format: null, standard: 'asme', orientation: 'landscape' } },
     ]);
   });
 
@@ -122,11 +143,27 @@ describe('DrawingPayloads', () => {
     expect(second).toMatchObject({ rowId: null, name: 'Sheet 2', format: '500 × 200 mm' });
   });
 
+  it('counts the dangling annotations, of the drawing and of each sheet', () => {
+    const drawing = payload();
+    const dimension = (id: string, sheet: number, dangling: boolean) => ({
+      id, kind: 'dimension', name: id, parentId: sheet === 0 ? 's1' : 's2', sheet, status: dangling ? 'error' : 'ok', warnings: [],
+      dimension: { view: 'row-front', orientation: 'auto', labelAt: null, value: null, modelUnit: null, text: null, dangling, own: { orientation: false, labelAt: false } },
+    });
+    drawing.rows.push(dimension('d1', 0, true), dimension('d2', 0, false), dimension('d3', 1, true), dimension('d4', 1, true) as never);
+    const [first, second] = DrawingPayloads.sheets(drawing as DrawingPayload);
+    // A dangling annotation is a row that did not build, and is counted as what it is too.
+    expect(first).toMatchObject({ errors: 2, dangling: 1 });
+    expect(second).toMatchObject({ errors: 2, dangling: 2 });
+    // A render that came without the count is read by its rows; one with it is taken at its word.
+    expect(DrawingPayloads.of({ ...drawing, dangling: undefined })!.dangling).toBe(3);
+    expect(DrawingPayloads.of({ ...drawing, dangling: 5 })!.dangling).toBe(5);
+  });
+
   it('reads a message\'s drawing, and refuses what is none', () => {
     expect(DrawingPayloads.of(undefined)).toBeNull();
     expect(DrawingPayloads.of({ rows: [] })).toBeNull();
     expect(DrawingPayloads.of({ drawing: { sheets: [] }, rows: [], name: 3, warnings: ['a', 4] })).toEqual({
-      name: null, drawing: { sheets: [] }, rows: [], cache: { projections: 0, hits: 0 }, warnings: ['a'],
+      name: null, drawing: { sheets: [] }, rows: [], dangling: 0, cache: { projections: 0, hits: 0 }, warnings: ['a'],
     });
     expect(DrawingPayloads.of({ ...payload(), pages: [{ svg: '<svg/>' }] })!.pages).toEqual([{ svg: '<svg/>' }]);
   });

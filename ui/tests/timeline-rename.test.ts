@@ -67,7 +67,7 @@ function mount() {
   };
   const input = () => container.querySelector<HTMLInputElement>('[data-ref="rename-input"]');
   const error = () => container.querySelector<HTMLElement>('[data-ref="rename-error"]');
-  return { container, editor, open, rename, input, error };
+  return { container, editor, timeline, open, rename, input, error };
 }
 
 afterEach(() => {
@@ -152,5 +152,29 @@ describe('timeline — Rename', () => {
     const h = mount();
     h.rename('a1', 'Extrude 3');
     expect(h.editor.renameFeature).toHaveBeenCalledWith(loc(2), 'Extrude 3');
+  });
+});
+
+describe('a rename\'s answer', () => {
+  it('goes to the host: a feature\'s and a part\'s, and nothing for a client that answers nothing', async () => {
+    const h = mount();
+    const onRenameAnswer = vi.fn();
+    h.timeline.onRenameAnswer = onRenameAnswer;
+    // The fire-and-forget clients of old answer nothing: nothing is told.
+    h.rename('a1', 'Boss');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onRenameAnswer).not.toHaveBeenCalled();
+    const notice = { success: true, notice: 'Renamed Boss to Pillar. Left 2 references in sheet.drawing.js as written (lines 12, 14).' };
+    h.editor.renameFeature.mockResolvedValue(notice);
+    h.rename('a1', 'Pillar');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onRenameAnswer).toHaveBeenLastCalledWith(notice);
+    h.editor.renamePart.mockResolvedValue({ success: false, reason: 'sheet.drawing.js: the code changed' } as never);
+    h.rename('A', 'Fixed leaf');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onRenameAnswer).toHaveBeenLastCalledWith({ success: false, reason: 'sheet.drawing.js: the code changed' });
   });
 });

@@ -1,6 +1,7 @@
 import type { SceneObjectRender, SourceLocation } from '../../types';
 import type { WorkspaceHandle } from '../../workspace/workspace';
 import type { WorkspaceHost } from '../../workspace/workspace-host';
+import { AnnotationRows } from './annotation-rows';
 import { DrawingPayloads, type DrawingPayload, type DrawingRow, type SheetSummary } from './drawing-payload';
 import type { DrawingRail } from './drawing-rail';
 import { SHEET_WORKSPACE, type SheetWorkspace } from './sheet-workspace';
@@ -117,7 +118,13 @@ export class DrawingMode {
   /** The views of the sheet the pane shows, as their rows. */
   get sheetViews(): DrawingRow[] {
     const sheet = this.sheetRow?.sheet;
-    return sheet === undefined ? [] : this.rows.filter(row => row.kind !== 'sheet' && row.sheet === sheet);
+    return sheet === undefined ? [] : this.rows.filter(row => AnnotationRows.isView(row) && row.sheet === sheet);
+  }
+
+  /** The annotations of the sheet the pane shows whose references name nothing to measure any more, as their rows. */
+  get sheetDangling(): DrawingRow[] {
+    const sheet = this.sheetRow?.sheet;
+    return sheet === undefined ? [] : this.rows.filter(row => row.sheet === sheet && AnnotationRows.dangling(row));
   }
 
   /**
@@ -257,7 +264,25 @@ export class DrawingMode {
     this.pick(rowId, false);
   }
 
-  /** A view was clicked on the sheet (null: the paper, or beside it): its row is picked and its statement shown. */
+  /**
+   * A row of the timeline is pointed at (null: none is): what it stands for
+   * on the sheet shown is lit, a view or an annotation. Nothing is picked.
+   */
+  hoverRow(rowId: string | null): void {
+    const row = rowId === null ? null : this.row(rowId);
+    const on = row && row.kind !== 'sheet' && row.sheet === this.sheetRow?.sheet ? row.id : null;
+    this.deps.workspace.instance.pane.setHighlighted(on);
+  }
+
+  /** Pick the first dangling annotation of the sheet shown, and show its statement: the one to put right. */
+  pickDangling(): void {
+    const [first] = this.sheetDangling;
+    if (first) {
+      this.pick(first.id, true);
+    }
+  }
+
+  /** A view or an annotation was clicked on the sheet (null: the paper, or beside it): its row is picked and its statement shown. */
   pickView(viewId: string | null): void {
     this.pick(viewId, true);
   }
@@ -311,13 +336,17 @@ export class DrawingMode {
       const count = drawing.drawing.sheets.length;
       const caption = `${summary.name} — ${summary.format}${count > 1 ? ` · sheet ${sheet + 1} of ${count}` : ''}`;
       const projection = drawing.rows.find(row => row.kind === 'sheet' && row.sheet === sheet)?.info?.projection;
+      const dangling = drawing.rows.filter(row => row.sheet === sheet && AnnotationRows.dangling(row));
       instance.show({
         key: `${absPath}#${sheet}`,
         sheet: drawing.drawing.sheets[sheet],
         page: drawing.pages?.[sheet],
         rows: drawing.rows,
         ...(projection ? { projection } : {}),
-      }, caption);
+      }, caption, '', dangling.length === 0 ? null : {
+        text: AnnotationRows.danglingLabel(dangling),
+        title: `${dangling.map(row => `${row.name}: ${row.message ?? 'its reference names nothing to measure'}`).join('\n')}\n\nClick to show the first in the code.`,
+      });
     }
     this.mark();
   }

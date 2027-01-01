@@ -391,3 +391,53 @@ describe('SheetEdits: sheets', () => {
     expect(api.deleteDrawingRow).toHaveBeenCalledWith({ filePath: FILE, line: 5 });
   });
 });
+
+describe('SheetEdits: annotations', () => {
+  const dimension = (id: string, line: number, viewId: string): DrawingRow => ({
+    id, kind: 'dimension', name: id, parentId: 's1', sheet: 0, status: 'ok', warnings: [],
+    sourceLocation: { filePath: FILE, line, column: 3 },
+    dimension: { view: viewId, orientation: 'auto', labelAt: [0, 8], value: 80, modelUnit: 'mm', text: '80', dangling: false, own: { orientation: false, labelAt: false } },
+  } as DrawingRow);
+  function mounted(picked: string | null = 'Length') {
+    const harness = mount({ picked });
+    harness.rows.push(dimension('Length', 10, 'Front'), dimension('Depth', 11, 'Top'));
+    return harness;
+  }
+
+  it('a picked dimension opens no view properties panel, and is no parent to project from', () => {
+    const { edits, properties, pane } = mounted();
+    edits.changed();
+    expect(properties.show).not.toHaveBeenCalled();
+    expect(properties.hide).toHaveBeenCalledTimes(1);
+    edits.toggleProjected();
+    expect(pane.armProjected).toHaveBeenLastCalledWith(null);
+    edits.cancelTool();
+    expect(properties.show).not.toHaveBeenCalled();
+  });
+
+  it('is deleted alone, at once, by its row', async () => {
+    const { edits, api, deps } = mounted();
+    api.previewDrawingDelete.mockResolvedValue({ success: true, kind: 'annotation', dependents: [] });
+    await edits.remove('Length');
+    expect(deps.confirm).not.toHaveBeenCalled();
+    expect(api.deleteDrawingRow).toHaveBeenCalledWith({ filePath: FILE, line: 10 });
+    // And renamed through the rows' own rename, as a view is.
+    edits.renamePicked('Overall length');
+    expect(deps.rename).toHaveBeenCalledWith({ filePath: FILE, line: 10, column: 3 }, 'Overall length');
+  });
+
+  it('a view is confirmed with the dimensions that measure it, in words that say so', async () => {
+    const { edits, api, deps } = mounted('Front');
+    api.previewDrawingDelete.mockResolvedValue({ success: true, kind: 'view', dependents: [{ name: 'top', line: 8, kind: 'projected-view' }, { name: 'Length', line: 10, kind: 'annotation' }, { name: 'Depth', line: 11, kind: 'annotation' }] });
+    await edits.remove('Front');
+    expect(deps.confirm).toHaveBeenLastCalledWith({
+      title: 'Delete view',
+      message: 'Front has views projected from it and dimensions that measure it. Deleting it also deletes:',
+      items: ['Top', 'Length', 'Depth'],
+      confirmLabel: 'Delete',
+    });
+    api.previewDrawingDelete.mockResolvedValue({ success: true, kind: 'projected-view', dependents: [{ name: 'Depth', line: 11, kind: 'annotation' }] });
+    await edits.remove('Top');
+    expect(deps.confirm.mock.calls.at(-1)![0].message).toBe('Top has dimensions that measure it. Deleting it also deletes:');
+  });
+});

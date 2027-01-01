@@ -710,7 +710,117 @@ describe('delete a view or a sheet', () => {
   it('refuses when the statement is not the one the caller saw, and a line that is no row', async () => {
     expect(await refusal(SAMPLE, { op: 'delete', line: 6, expectedText: `const front = view(bracket, 'top');` })).toContain('changed since the drawing rendered');
     expect((await edit(SAMPLE, { op: 'delete', line: 9, expectedText: `view(bracket, 'iso').at(330, 230).scale(1, 2).hiddenLines(false);` })).newCode).not.toContain(`view(bracket, 'iso')`);
-    expect(await refusal(SAMPLE, { op: 'delete', line: 4 })).toContain('is not a view or a sheet');
+    expect(await refusal(SAMPLE, { op: 'delete', line: 4 })).toContain('is not a view, a sheet or an annotation');
+  });
+});
+
+describe('delete an annotation', () => {
+  const DIMENSIONED = [
+    `import { drawing, sheet, view, projectedView, dimension } from 'fluidcad/drawing';`,
+    `import { edge } from 'fluidcad/filters';`,
+    `import { plate } from './plate.part.js';`,
+    ``,
+    `export const d = drawing('Plate', () => {`,
+    `  sheet('A4');`,
+    `  const front = view(plate, 'front').at(70, 130);`,
+    `  const top = projectedView(front, 'below');`,
+    ``,
+    `  // Along the plate.`,
+    `  dimension(front.edges(edge().line().onPlane('yz')), front.feature('Bore').internalFaces().center()).horizontal().name('Bore position');`,
+    `  dimension(front.feature('Base').startEdges()).name('Length'); // overall`,
+    `  dimension(top.feature('Boss').sideFaces().center(), top.feature('Bore').internalFaces().center());`,
+    `});`,
+    ``,
+  ].join('\n');
+
+  it('deletes a dimension alone: nothing hangs off it', async () => {
+    expect(await DrawingEdit.analyze(DIMENSIONED, 12)).toEqual({
+      ok: true,
+      kind: 'annotation',
+      expectedText: `dimension(front.feature('Base').startEdges()).name('Length');`,
+      dependents: [],
+    });
+    expect(await diff(DIMENSIONED, { op: 'delete', line: 12 })).toEqual([`- dimension(front.feature('Base').startEdges()).name('Length'); // overall`]);
+    expect(await diff(DIMENSIONED, { op: 'delete', line: 13 })).toEqual([
+      `- dimension(top.feature('Boss').sideFaces().center(), top.feature('Bore').internalFaces().center());`,
+    ]);
+  });
+
+  it('takes what only that dimension named out of the imports, and dimension itself with the last one', async () => {
+    // The one dimension written with a filter: the filter's import goes, `dimension` is still used.
+    const noFilter = (await edit(DIMENSIONED, { op: 'delete', line: 11 })).newCode;
+    expect(await diff(DIMENSIONED, { op: 'delete', line: 11 })).toEqual([
+      `- import { edge } from 'fluidcad/filters';`,
+      `- dimension(front.edges(edge().line().onPlane('yz')), front.feature('Bore').internalFaces().center()).horizontal().name('Bore position');`,
+    ]);
+    const one = (await edit(noFilter, { op: 'delete', line: 11 })).newCode;
+    expect(one.split('\n')[0]).toBe(`import { drawing, sheet, view, projectedView, dimension } from 'fluidcad/drawing';`);
+    // The last dimension: its statement leaves the import, the drawing's own statements stay.
+    const none = (await edit(one, { op: 'delete', line: 10 })).newCode;
+    expect(none).toBe([
+      `import { drawing, sheet, view, projectedView } from 'fluidcad/drawing';`,
+      `import { plate } from './plate.part.js';`,
+      ``,
+      `export const d = drawing('Plate', () => {`,
+      `  sheet('A4');`,
+      `  const front = view(plate, 'front').at(70, 130);`,
+      `  const top = projectedView(front, 'below');`,
+      ``,
+      `  // Along the plate.`,
+      `});`,
+      ``,
+    ].join('\n'));
+  });
+
+  it('a view takes the dimensions that measure it along, and a sheet all of them', async () => {
+    expect(await DrawingEdit.analyze(DIMENSIONED, 8)).toMatchObject({
+      ok: true,
+      kind: 'projected-view',
+      dependents: [{ name: 'dimension', line: 13, kind: 'annotation' }],
+    });
+    expect(await DrawingEdit.analyze(DIMENSIONED, 7)).toMatchObject({
+      dependents: [
+        { name: 'top', line: 8, kind: 'projected-view' },
+        { name: 'Bore position', line: 11, kind: 'annotation' },
+        { name: 'Length', line: 12, kind: 'annotation' },
+        { name: 'dimension', line: 13, kind: 'annotation' },
+      ],
+    });
+    const { newCode } = await edit(DIMENSIONED, { op: 'delete', line: 7 });
+    expect(newCode.split('\n').slice(0, 2)).toEqual([`import { drawing, sheet, view, projectedView } from 'fluidcad/drawing';`, ``]);
+    expect(newCode).not.toContain('dimension');
+    expect(newCode).not.toContain('plate.part.js');
+  });
+
+  it('is any statement of fluidcad/drawing that is no sheet and no view, under the name the file gives it', async () => {
+    const code = [
+      `import { drawing, sheet, view, dimension as dim, note } from 'fluidcad/drawing';`,
+      `import { plate } from './plate.part.js';`,
+      `import { label } from './helpers.js';`,
+      ``,
+      `export const d = drawing('Plate', () => {`,
+      `  sheet('A4');`,
+      `  const front = view(plate, 'front');`,
+      `  dim(front.feature('Base').startEdges());`,
+      `  note(front, 'Break all edges');`,
+      `  label(front);`,
+      `});`,
+      ``,
+    ].join('\n');
+    expect(await DrawingEdit.analyze(code, 9)).toMatchObject({ ok: true, kind: 'annotation', dependents: [] });
+    expect(await diff(code, { op: 'delete', line: 9 })).toEqual([
+      `- import { drawing, sheet, view, dimension as dim, note } from 'fluidcad/drawing';`,
+      `- note(front, 'Break all edges');`,
+      `+ import { drawing, sheet, view, dimension as dim } from 'fluidcad/drawing';`,
+    ]);
+    expect(await diff(code, { op: 'delete', line: 8 })).toEqual([
+      `- import { drawing, sheet, view, dimension as dim, note } from 'fluidcad/drawing';`,
+      `- dim(front.feature('Base').startEdges());`,
+      `+ import { drawing, sheet, view, note } from 'fluidcad/drawing';`,
+    ]);
+    // A call of the file's own is no row of the drawing, and the drawing itself is none to delete.
+    expect(await refusal(code, { op: 'delete', line: 10 })).toContain('is not a view, a sheet or an annotation');
+    expect(await refusal(code, { op: 'delete', line: 5 })).toContain('is not a view, a sheet or an annotation');
   });
 });
 

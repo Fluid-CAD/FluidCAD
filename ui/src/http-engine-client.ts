@@ -40,7 +40,7 @@ import {
   setProjectUnit,
 } from './api';
 import type { FlatExportTable, FlatFaceRequest, FlatLayerOverrides, FlatPatternView, OutputExportRequestBody, OutputExportResult, OutputSnapshot } from './api';
-import type { CatalogParamValue, ConfigurationEditResult, ConfigurationSourceTable, ConfigurationTableCommit, EdgeProperties, EditorHistoryResult, ExportRequestBody, ExportResult, FaceProperties, Material, MeasureEntityRef, MeasureResult, MoveToPartResult, PartProperties, PauseAfterOptions, PauseAfterResult, RemoveFeaturePreview, RemoveFeatureResult, SetUnitResult, ShapeProperties, SourceLocation, SourceLocationParam, UserPreferences } from './api';
+import type { CatalogParamValue, ConfigurationEditResult, ConfigurationSourceTable, ConfigurationTableCommit, EdgeProperties, EditorHistoryResult, ExportRequestBody, ExportResult, FaceProperties, Material, MeasureEntityRef, MeasureResult, MoveToPartResult, PartProperties, PauseAfterOptions, PauseAfterResult, RemoveFeaturePreview, RemoveFeatureResult, RenameResult, SetUnitResult, ShapeProperties, SourceLocation, SourceLocationParam, UserPreferences } from './api';
 import type { EngineClient, EngineEditorClient } from './engine-client';
 import type { LengthUnit } from './units/units';
 import { engineFetch } from './engine-transport/engine-transport';
@@ -74,11 +74,11 @@ class HttpEngineEditorClient implements EngineEditorClient {
     return removeFeatureCascade(sourceLocation);
   }
 
-  renameFeature(sourceLocation: SourceLocationParam, name: string | null): void {
-    renameFeature(sourceLocation, name);
+  renameFeature(sourceLocation: SourceLocationParam, name: string | null): Promise<RenameResult> {
+    return renameFeature(sourceLocation, name);
   }
 
-  renamePart(sourceLocation: SourceLocationParam, name: string): Promise<SetUnitResult> {
+  renamePart(sourceLocation: SourceLocationParam, name: string): Promise<RenameResult> {
     return renamePart(sourceLocation, name);
   }
 

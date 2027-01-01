@@ -179,7 +179,7 @@ import type { ChatPanel } from './ui/chat/chat-panel';
 import { DesktopAgentPanel } from './ui/desktop-agent-panel';
 import { viewportCaptureSize } from './ui/chat/markup';
 import { isChatComposer } from './editable-target';
-import { HttpHubClient, HttpPackagesClient, HttpPublishClient, ProjectUiStateClient, recompute, fetchMeshes, exportSheet } from './api';
+import { HttpHubClient, HttpPackagesClient, HttpPublishClient, ProjectUiStateClient, recompute, fetchMeshes, exportSheet, renameMessage, type RenameResult } from './api';
 import { MeshCache, meshCache } from './scene/mesh-cache';
 import { SceneMeshes } from './scene/scene-meshes';
 import { SceneTimings } from './scene/scene-timings';
@@ -741,6 +741,8 @@ function buildDrawingRail(): Extract<LeftRail, { kind: 'drawing' }> {
   const rail = new DrawingRail(container, engineClient, {
     onSheet: (index) => drawingMode.showSheet(index),
     onRow: (rowId) => drawingMode.pickRow(rowId),
+    onRowHover: (rowId) => drawingMode.hoverRow(rowId),
+    onRenameAnswer: showRenameAnswer,
     onWidthChange: () => panelRail.sync(),
     // The mouse's edits of the drawing (SheetEdits): each one request, one step of the editor's history.
     onRemove: (rowId) => void sheetEdits.remove(rowId),
@@ -2346,6 +2348,8 @@ const textEditService = new TextEditService(container, viewer, {
 // Applied to every part-rail TimelinePanel — the rail rebuilds the panel when
 // the scene kind flips back from assembly, and the hooks must ride along.
 function wireTimelinePanel(panel: TimelinePanel): void {
+  // A rename's answer: a refusal, or the drawing references it could not follow.
+  panel.onRenameAnswer = showRenameAnswer;
   // An armed create dialog takes sketch (or plane) rows clicked in the
   // timeline as its input instead of the default rollback-preview.
   panel.onFeatureIntercept = (obj) => featureDialogs.routeTimelinePick(obj);
@@ -2849,6 +2853,20 @@ function showToast(message: string, ms = 5000): void {
     editRefusalTimer = null;
     editRefusalToast?.classList.add('hidden');
   }, ms);
+}
+
+/**
+ * What the server answered a rename, said as the page's notice: why it was
+ * refused, or which references it could not follow into the drawings (they
+ * are left as written). A rename that went through whole says nothing, and
+ * a name the file already holds is the editor's host's to say, as before.
+ */
+function showRenameAnswer(answer: RenameResult): void {
+  const message = renameMessage(answer);
+  if (message !== null) {
+    // A sentence naming files and lines is read slower than a refusal.
+    showToast(message, answer.success ? 9000 : 5000);
+  }
 }
 
 function showEditRefusal(reason: string): void {
@@ -3647,6 +3665,7 @@ const sheetWorkspace = workspaceHost.register(SHEET_WORKSPACE, SheetWorkspace.mo
   onProjectedTool: () => sheetEdits.toggleProjected(),
   // The page's own Undo and Redo are under the sheet's buttons: these step the same history.
   onHistory: (action) => void runEditorHistory(action),
+  onDangling: () => drawingMode.pickDangling(),
 }));
 const drawingMode = new DrawingMode({
   host: workspaceHost,
@@ -3685,7 +3704,7 @@ const sheetEdits: SheetEdits = new SheetEdits({
     onChange: () => sheetEdits.insertChanged(),
     onCancel: () => sheetEdits.cancelTool(),
   }),
-  rename: (location, name) => engineClient.editor?.renameFeature(location, name),
+  rename: (location, name) => void engineClient.editor?.renameFeature(location, name).then(showRenameAnswer),
   confirm: (options) => confirmDialog({ ...options, icon: ICON_TRASH, danger: true }),
   toast: (message) => showToast(message),
   askSheet: (anchor, request) => sheetSettingsPopover.open(anchor, request),

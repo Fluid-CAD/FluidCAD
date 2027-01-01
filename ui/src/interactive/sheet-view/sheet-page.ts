@@ -8,7 +8,7 @@ export type SheetViewBox = { id: string; x: number; y: number; width: number; he
 /** What the sheet pane draws of a sheet. */
 export type SheetPageContent = {
   size: { width: number; height: number };
-  /** SVG markup in page millimetres: the paper, the written page on it, and a frame over each view. */
+  /** SVG markup in page millimetres: the paper, the written page on it, a frame over each view, and what takes the pointer for each annotation. */
   markup: string;
   views: SheetViewBox[];
   /** Why the page could not be drawn; the paper is drawn empty then. */
@@ -26,13 +26,18 @@ export type SheetPageContent = {
  * with its edge, and over each view (the written page's `g[data-view]`) a
  * frame that takes the pointer
  * (`data-region="view"`, `data-id` the view's row), drawn only when the
- * view is hovered or selected.
+ * view is hovered or selected; and over each annotation (what the written
+ * page draws with its row's id as `data-source`: a dimension's lines,
+ * arrowheads and value) the same shapes again, unseen and wide enough to
+ * point at (`data-region="annotation"`, `data-id` the annotation's row) —
+ * a line a quarter of a millimetre wide is no target.
  */
 export class SheetPage {
   /** How far a view's frame stands off its curves, in millimetres of paper: a view of one thin line can still be pointed at. */
   static readonly FRAME_MARGIN = 3;
 
-  static content(sheet: Sheet, page: DrawingPage | undefined): SheetPageContent {
+  /** `annotations`: the row ids of the drawing's annotations, which the written page names as `data-source`. */
+  static content(sheet: Sheet, page: DrawingPage | undefined, annotations: readonly string[] = []): SheetPageContent {
     const { width, height } = sheet.size;
     const views = SheetPage.views(sheet);
     const error = page === undefined
@@ -45,7 +50,9 @@ export class SheetPage {
     const markup = `<rect data-ref="sheet-shadow" class="sheet-paper-shadow" x="1.2" y="1.2" width="${width}" height="${height}"/>`
       + `<rect data-ref="sheet-paper" class="sheet-paper" x="0" y="0" width="${width}" height="${height}" vector-effect="non-scaling-stroke"/>`
       + `<g data-ref="sheet-page">${written}</g>`
-      + `<g data-ref="sheet-views">${frames}</g>`;
+      + `<g data-ref="sheet-views">${frames}</g>`
+      // Over the frames: a dimension that crosses its view is pointed at before the view is.
+      + `<g data-ref="sheet-annotations">${SheetPage.hits(written, annotations)}</g>`;
     return { size: { width, height }, markup, views, error, thinnest: SheetPage.thinnest(written) };
   }
 
@@ -106,6 +113,42 @@ export class SheetPage {
       .replace(/(<[a-zA-Z][^<>]*?\s)(id|class)=(?=")/g, '$1data-page-$2=')
       .replace(/(<[a-zA-Z][^<>]*?\s)(id|class)=(?=")/g, '$1data-page-$2=')
       .replace(SheetPage.STROKE_WIDTH, '$1stroke-width="$2" style="--sheet-w:$2"');
+  }
+
+  /** What says where a shape is: all a copy of it that only takes the pointer keeps. */
+  private static readonly GEOMETRY: ReadonlySet<string> = new Set([
+    'd', 'points', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'transform',
+  ]);
+
+  /**
+   * What takes the pointer for the annotations of a written page: each
+   * shape `written` draws for one of `annotations` (`data-source` its row
+   * id) once more, with its geometry and nothing of its look
+   * (`.sheet-annotation-hit`, which styles.css strokes unseen and wide).
+   * A filled shape — an arrowhead, a value's letters — says so
+   * (`data-filled`): all of it is the target, not its outline alone.
+   */
+  static hits(written: string, annotations: readonly string[]): string {
+    if (annotations.length === 0) {
+      return '';
+    }
+    const ids = new Set(annotations);
+    let hits = '';
+    for (const tag of written.matchAll(/<([a-zA-Z]+)\b([^<>]*?)\/>/g)) {
+      const attributes = new Map<string, string>();
+      for (const attribute of tag[2].matchAll(/\s([a-zA-Z_:][\w:.-]*)="([^"]*)"/g)) {
+        attributes.set(attribute[1], attribute[2]);
+      }
+      const source = attributes.get('data-source');
+      if (source === undefined || !ids.has(source)) {
+        continue;
+      }
+      const geometry = [...attributes].filter(([name]) => SheetPage.GEOMETRY.has(name)).map(([name, value]) => ` ${name}="${value}"`).join('');
+      const fill = attributes.get('fill');
+      hits += `<${tag[1]} class="sheet-annotation-hit" data-region="annotation" data-id="${source}"`
+        + `${fill !== undefined && fill !== 'none' ? ' data-filled=""' : ''}${geometry} vector-effect="non-scaling-stroke"/>`;
+    }
+    return hits;
   }
 
   /** A positive `stroke-width` attribute of an element that has no `style` of its own. */

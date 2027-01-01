@@ -1,5 +1,5 @@
 import type { ObjectBuildWarning, SceneObjectRender } from '../types';
-import { setDimensionLabel, setDistanceTangency, type PauseAfterResult } from '../api';
+import { setDimensionLabel, setDistanceTangency, type PauseAfterResult, type RenameResult } from '../api';
 import { SceneIndex } from '../helpers/scene-index';
 import { TimelineView } from '../helpers/timeline-view';
 import type { TimelineEntry } from '../../../lib/dist/common/timeline';
@@ -316,6 +316,22 @@ export class TimelinePanel {
    * with a statement is renamed.
    */
   isRowRenamed?: (obj: SceneObjectRender) => boolean;
+  /**
+   * With {@link TimelinePanelOptions.statements}: a few quiet words after
+   * a row's name — what the row comes to (a dimension's value). Null or
+   * empty, the row is its name alone.
+   */
+  rowDetail?: (obj: SceneObjectRender) => string | null;
+  /**
+   * With {@link TimelinePanelOptions.statements}: the pointer came over a
+   * row, or left the rows (null) — the host lights what the row stands for.
+   */
+  onRowHover?: (obj: SceneObjectRender | null) => void;
+  /**
+   * What the server answered a rename sent from a row's menu: the host
+   * says a refusal, and what the rename could not follow.
+   */
+  onRenameAnswer?: (answer: RenameResult) => void;
 
   private panel: HTMLDivElement;
   private timelineBody: HTMLDivElement;
@@ -1363,6 +1379,19 @@ export class TimelinePanel {
       });
     });
 
+    if (this.statements && this.onRowHover) {
+      // The rows were built anew: the one the pointer was over is gone, and with it the leave it would have told.
+      this.onRowHover(null);
+      this.timelineBody.querySelectorAll<HTMLElement>('[data-index]').forEach((el) => {
+        const obj = this.sceneObjects[parseInt(el.dataset.index!, 10)];
+        if (!obj) {
+          return;
+        }
+        el.addEventListener('mouseenter', () => this.onRowHover?.(obj));
+        el.addEventListener('mouseleave', () => this.onRowHover?.(null));
+      });
+    }
+
     if (this.showBuildTimings) {
       this.timelineBody.querySelectorAll<HTMLElement>('[data-index]').forEach((el) => {
         const index = parseInt(el.dataset.index!, 10);
@@ -1797,6 +1826,14 @@ export class TimelinePanel {
     const errorDot = effectiveError
       ? `<span class="text-error shrink-0 [&>svg]:w-2.5 [&>svg]:h-2.5">${ICON_ALERT_DOT}</span>`
       : '';
+    // A statement to find that did not build says why where it is pointed at: there is no build beside it to read.
+    const errorTitle = this.statements && obj.hasError === true && obj.errorMessage
+      ? ` data-row-error="true" title="${this.escapeAttribute(obj.errorMessage)}"`
+      : '';
+    const detail = this.statements && !unevaluated ? this.rowDetail?.(obj) : null;
+    const detailSpan = detail
+      ? `<span class="shrink-0 text-xs tabular-nums opacity-60" data-row-detail>${this.escapeHtml(detail)}</span>`
+      : '';
     // A non-fatal notice (an unknown material id) — the row built, so it
     // keeps its colour and gets a warning triangle carrying the message.
     const warnings = !unevaluated && obj.id != null ? this.rowWarnings.get(obj.id) : undefined;
@@ -1912,12 +1949,12 @@ export class TimelinePanel {
       : `data-index="${index}" data-rollback-index="${rollbackIndex}"`;
 
     return `
-      <div class="${itemClass}" ${rowTarget} data-display-index="${displayIndex}" data-container="${obj.isContainer ?? false}" data-current="${isCurrent}" data-active-part="${isActivePart}"${isSheetMetalPart ? ' data-sheet-metal="true"' : ''} data-picked="${isPicked}"${isDraggable ? ' draggable="true" data-movable="true"' : ''}${isDropTarget ? ' data-drop-part="true"' : ''}>
+      <div class="${itemClass}" ${rowTarget} data-display-index="${displayIndex}" data-container="${obj.isContainer ?? false}" data-current="${isCurrent}" data-active-part="${isActivePart}"${isSheetMetalPart ? ' data-sheet-metal="true"' : ''} data-picked="${isPicked}"${isDraggable ? ' draggable="true" data-movable="true"' : ''}${isDropTarget ? ' data-drop-part="true"' : ''}${errorTitle}>
         ${chevron}
         ${errorDot}${warningMark}
         <img src="${engineImages.srcOf(iconSrc)}" ${ICON_IMG_FALLBACK} class="${imgClass}" alt="" />
-        <span class="${nameClass}">${this.escapeHtml(name)}</span>
-        ${packageBadge}${activeDot}
+        <span class="${nameClass}"${this.statements && !errorTitle ? ` title="${this.escapeAttribute(name)}"` : ''}>${this.escapeHtml(name)}</span>
+        ${detailSpan}${packageBadge}${activeDot}
         ${eyeBtn}${menuBtn}
         ${durationSpan}
         ${statusIcon}
@@ -2503,11 +2540,14 @@ export class TimelinePanel {
           error.classList.remove('hidden');
           return;
         }
-        if (obj.type === 'part') {
-          void this.client.editor?.renamePart(obj.sourceLocation!, next);
-        } else {
-          this.client.editor?.renameFeature(obj.sourceLocation!, next);
-        }
+        const sent = obj.type === 'part'
+          ? this.client.editor?.renamePart(obj.sourceLocation!, next)
+          : this.client.editor?.renameFeature(obj.sourceLocation!, next);
+        void Promise.resolve(sent).then((answer) => {
+          if (answer) {
+            this.onRenameAnswer?.(answer);
+          }
+        });
         this.closeDropdown();
       } else if (e.key === 'Escape') {
         this.closeDropdown();

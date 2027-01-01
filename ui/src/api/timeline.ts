@@ -157,9 +157,57 @@ export async function removeFeatureCascade(sourceLocation: SourceLocationParam):
   }
 }
 
-/** Set (or, with null/empty, clear) the feature's chained `.name('…')`. */
-export function renameFeature(sourceLocation: SourceLocationParam, name: string | null): void {
-  postFireAndForget('api/rename-feature', { sourceLocation, name });
+/** A file a rename left references in, because it could not tell whether they are to the renamed thing. */
+export type RenameUnresolved = { filePath: string; count: number; lines: number[] };
+
+/**
+ * What the server answered a rename. A refusal says why in `reason` and
+ * changed nothing it names. A rename that went through may still carry a
+ * `notice`: a sentence about the references it could not follow
+ * (`unresolved`), which were left as written.
+ */
+export type RenameResult = { success: boolean; reason?: string; notice?: string; unresolved?: RenameUnresolved[] };
+
+/** POST a rename and keep what the answer says beside its outcome. */
+async function postRename(url: string, body: unknown): Promise<RenameResult> {
+  try {
+    const res = await engineFetch(url, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
+    const answer = await res.json().catch(() => null);
+    if (!res.ok || answer?.success !== true) {
+      return { success: false, reason: answer?.reason ?? answer?.error ?? `HTTP ${res.status}` };
+    }
+    return {
+      success: true,
+      ...(typeof answer.notice === 'string' && answer.notice !== '' ? { notice: answer.notice } : {}),
+      ...(Array.isArray(answer.unresolved) && answer.unresolved.length > 0 ? { unresolved: answer.unresolved } : {}),
+    };
+  } catch (err: any) {
+    return { success: false, reason: err?.message || String(err) };
+  }
+}
+
+/**
+ * What a rename's answer is to tell the person, as one line for the page's
+ * notice; null for a rename that went through with nothing to add. A name
+ * the file already holds is not told here: the editor's host refuses that
+ * one and says so itself, and the server answers it as a success.
+ */
+export function renameMessage(result: RenameResult): string | null {
+  if (!result.success) {
+    return `Can't rename: ${result.reason ?? 'the server refused'}`;
+  }
+  return result.notice ?? null;
+}
+
+/**
+ * Set (or, with null/empty, clear) the feature's chained `.name('…')`. The
+ * drawings that reference the feature by its name follow in the same
+ * action, each file one edit; the answer names what could not be followed
+ * ({@link RenameResult}). With no drawing to follow the editor's host
+ * renames alone, and the answer is a success before it has.
+ */
+export function renameFeature(sourceLocation: SourceLocationParam, name: string | null): Promise<RenameResult> {
+  return postRename('api/rename-feature', { sourceLocation, name });
 }
 
 /**
@@ -232,8 +280,8 @@ export function setPartAppearance(sourceLocation: SourceLocationParam, appearanc
  * part is bound to (named after the new name), and every read of it, in the
  * files that import the part too. Acked like {@link setSketchClosed}.
  */
-export function renamePart(sourceLocation: SourceLocationParam, name: string): Promise<SetUnitResult> {
-  return postAcked('api/rename-part', { sourceLocation, name });
+export function renamePart(sourceLocation: SourceLocationParam, name: string): Promise<RenameResult> {
+  return postRename('api/rename-part', { sourceLocation, name });
 }
 
 export function clearBreakpoints(): void {

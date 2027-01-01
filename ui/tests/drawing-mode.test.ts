@@ -42,9 +42,11 @@ function mount() {
   document.body.appendChild(hostEl);
   const pane = new SheetPane(hostEl);
   const shown: { key: string | null; caption: string; message: string }[] = [];
+  const notices: ({ text: string; title: string } | null)[] = [];
   const instance = {
     pane,
-    show: (sheet: Parameters<SheetPane['show']>[0], caption: string, message = '') => {
+    show: (sheet: Parameters<SheetPane['show']>[0], caption: string, message = '', notice: { text: string; title: string } | null = null) => {
+      notices.push(notice);
       shown.push({ key: sheet?.key ?? null, caption, message });
       pane.show(sheet, message);
     },
@@ -66,7 +68,7 @@ function mount() {
     changed,
   });
   const selectedOnSheet = () => [...hostEl.querySelectorAll('.sheet-view-frame[data-selected]')].map(el => el.getAttribute('data-id'));
-  return { mode, host, rail, gotoSource, shown, pane, hostEl, selectedOnSheet, changed };
+  return { mode, host, rail, gotoSource, shown, notices, pane, hostEl, selectedOnSheet, changed };
 }
 
 afterEach(() => {
@@ -451,5 +453,68 @@ describe('SheetPane', () => {
     (payload.rows[0] as { info?: unknown }).info = { format: 'A3', size: { width: 420, height: 297 }, orientation: 'landscape', standard: 'asme', projection: 'third' };
     mode.render(A, payload, []);
     expect(show.mock.calls.at(-1)![0]).toMatchObject({ key: `${A}#0`, rows: payload.rows, projection: 'third' });
+  });
+});
+
+describe('DrawingMode: annotations', () => {
+  /** The drawing with three dimensions on its first sheet, two of them dangling, and one on its second. */
+  function dimensioned(dangling = true): DrawingPayload {
+    const payload = drawing();
+    const dimension = (id: string, sheet: number, view: string, line: number, broken: boolean) => ({
+      id, kind: 'dimension', name: id, parentId: sheet === 0 ? 's1' : 's2', sheet, status: broken ? 'error' : 'ok', warnings: [],
+      ...(broken ? { message: `'Plate' has no feature 'Boss'.` } : {}),
+      sourceLocation: { filePath: A, line, column: 3 },
+      dimension: { view, orientation: 'auto', labelAt: null, value: broken ? null : 80, modelUnit: 'mm', text: broken ? null : '80', dangling: broken, own: { orientation: false, labelAt: false } },
+    });
+    (payload.rows as unknown[]).splice(3, 0, dimension('Length', 0, 'v1', 12, false), dimension('Height', 0, 'v1', 13, dangling), dimension('Centres', 0, 'v2', 14, dangling));
+    (payload.rows as unknown[]).push(dimension('Depth', 1, 'v3', 15, false));
+    return payload;
+  }
+
+  it('the sheet says how many of its annotations dangle, and no longer once they are put right', () => {
+    const { mode, notices } = mount();
+    mode.render(A, dimensioned(), []);
+    expect(notices.at(-1)!.text).toBe('2 dangling dimensions');
+    expect(notices.at(-1)!.title).toContain(`Height: 'Plate' has no feature 'Boss'.`);
+    expect(mode.sheetDangling.map(row => row.id)).toEqual(['Height', 'Centres']);
+    // The other sheet has none.
+    mode.showSheet(1);
+    expect(notices.at(-1)).toBeNull();
+    mode.showSheet(0);
+    mode.render(A, dimensioned(false), []);
+    expect(notices.at(-1)).toBeNull();
+    expect(mode.sheetDangling).toEqual([]);
+  });
+
+  it('the count\'s press picks the first dangling row and shows its statement', () => {
+    const { mode, rail, gotoSource } = mount();
+    mode.render(A, dimensioned(), []);
+    mode.pickDangling();
+    expect(mode.picked?.id).toBe('Height');
+    expect(rail.setSelected).toHaveBeenLastCalledWith('Height');
+    expect(gotoSource).toHaveBeenLastCalledWith({ filePath: A, line: 13, column: 3 });
+  });
+
+  it('a dimension is picked as a view is, is no view of the sheet, and a row pointed at is lit on the sheet it is on', () => {
+    const { mode, pane, rail } = mount();
+    const lit = vi.spyOn(pane, 'setHighlighted');
+    const selected = vi.spyOn(pane, 'setSelected');
+    mode.render(A, dimensioned(), []);
+    mode.pickView('Length');
+    expect(mode.picked?.kind).toBe('dimension');
+    expect(rail.setSelected).toHaveBeenLastCalledWith('Length');
+    expect(selected).toHaveBeenLastCalledWith('Length');
+    expect(mode.sheetViews.map(row => row.id)).toEqual(['v1', 'v2']);
+    mode.hoverRow('Length');
+    expect(lit).toHaveBeenLastCalledWith('Length');
+    // A sheet's row lights nothing, nor does a row of a sheet that is not shown.
+    mode.hoverRow('s1');
+    expect(lit).toHaveBeenLastCalledWith(null);
+    mode.hoverRow('Depth');
+    expect(lit).toHaveBeenLastCalledWith(null);
+    mode.hoverRow('v2');
+    expect(lit).toHaveBeenLastCalledWith('v2');
+    mode.hoverRow(null);
+    expect(lit).toHaveBeenLastCalledWith(null);
   });
 });

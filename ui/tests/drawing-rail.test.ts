@@ -58,6 +58,95 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
+describe('DrawingRail: annotations', () => {
+  const dimension = (value: number | null, text: string | null, view: string | null, dangling = false) =>
+    ({ view, orientation: 'auto', labelAt: null, value, modelUnit: 'mm', text, dangling, own: { orientation: false, labelAt: false } });
+  const result = [
+    ...RESULT.slice(0, 5),
+    row('d1', 'dimension', 'Length', 's1', 8),
+    row('d2', 'dimension', 'Dimension 2', 's1', 9),
+    row('d3', 'dimension', 'Height', 's1', 10),
+    row('d4', 'dimension', '25', 's1', 11),
+    row('d5', 'dimension', 'Loose', 's1', 12),
+    ...RESULT.slice(5),
+  ] as unknown as SceneObjectRender[];
+  const drawing = {
+    ...DRAWING,
+    rows: [
+      ...DRAWING.rows.slice(0, 3),
+      { id: 'd1', kind: 'dimension', name: 'Length', parentId: 's1', sheet: 0, status: 'ok', warnings: [], dimension: dimension(80, '80', 'v1') },
+      { id: 'd2', kind: 'dimension', name: 'Dimension 2', parentId: 's1', sheet: 0, status: 'ok', warnings: [], dimension: dimension(35, '35', 'v2') },
+      { id: 'd3', kind: 'dimension', name: 'Height', parentId: 's1', sheet: 0, status: 'error', message: '\'Plate\' has no feature "Boss".', warnings: [], dimension: dimension(null, null, 'v1', true) },
+      { id: 'd4', kind: 'dimension', name: '25', parentId: 's1', sheet: 0, status: 'ok', warnings: [], dimension: dimension(25, '25', 'v1') },
+      { id: 'd5', kind: 'dimension', name: 'Loose', parentId: 's1', sheet: 0, status: 'ok', warnings: [], dimension: dimension(4, '4', null) },
+      ...DRAWING.rows.slice(3),
+    ],
+  } as unknown as DrawingPayload;
+
+  function mounted(events: Record<string, unknown> = {}) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const editor = { gotoSource: vi.fn(), renameFeature: vi.fn(async () => ({ success: true, notice: 'Left 1 reference as written.' })), renamePart: vi.fn() };
+    const client = { savePreference: vi.fn(), rollback: vi.fn(), editor } as unknown as EngineClient;
+    const rail = new DrawingRail(container, client, events);
+    rail.timeline.setPanelOpen(true);
+    rail.update(result, drawing, 0, FILE);
+    const rows = () => [...container.querySelectorAll<HTMLElement>('[data-index]')];
+    const named = (name: string) => rows().find(el => el.querySelector('span.truncate')!.textContent === name)!;
+    return { container, rail, rows, named, editor };
+  }
+
+  it('lists each under the view it measures, in the order written, with what the sheet states after its name', () => {
+    const { rows } = mounted();
+    expect(rows().map(el => el.textContent!.replace(/\s+/g, ' ').trim())).toEqual([
+      'Overview', 'View 1', 'Length 80', 'Height', '25', 'Projected view 1', 'Dimension 2 35', 'Loose 4', 'Sheet 2', 'View 2',
+    ]);
+    // As the timeline has them: a child of its view; one that names no view stays its sheet's.
+    const listed = DrawingRail.rowsOf(result, drawing);
+    expect(Object.fromEntries(listed.filter(item => item.type === 'dimension').map(item => [item.id, item.parentId]))).toEqual({ d1: 'v1', d2: 'v2', d3: 'v1', d4: 'v1', d5: 's1' });
+    // A row nothing changes of is the render's own.
+    expect(listed.find(item => item.id === 'v1')).toBe(result.find(item => item.id === 'v1'));
+    expect(listed.find(item => item.id === 'd5')).toBe(result.find(item => item.id === 'd5'));
+  });
+
+  it('a dangling one is red with its view and its sheet, and says why where it is pointed at', () => {
+    const { named } = mounted();
+    const height = named('Height');
+    expect(height.className).toContain('text-error');
+    expect(height.getAttribute('title')).toBe('\'Plate\' has no feature "Boss".');
+    expect(height.querySelector('[data-row-detail]')).toBeNull();
+    expect(named('View 1').className).toContain('text-error');
+    expect(named('Overview').className).toContain('text-error');
+    expect(named('Length').className).not.toContain('text-error');
+    expect(named('Length').hasAttribute('data-row-error')).toBe(false);
+  });
+
+  it('the pointer over a row tells the page which, and leaving it that none is', () => {
+    const onRowHover = vi.fn();
+    const { named } = mounted({ onRowHover });
+    onRowHover.mockClear();
+    named('Length').dispatchEvent(new MouseEvent('mouseenter'));
+    expect(onRowHover).toHaveBeenLastCalledWith('d1');
+    named('Length').dispatchEvent(new MouseEvent('mouseleave'));
+    expect(onRowHover).toHaveBeenLastCalledWith(null);
+  });
+
+  it('its menu renames it through the editor, and the answer goes to the page', async () => {
+    const onRenameAnswer = vi.fn();
+    const { named, container, editor } = mounted({ onRenameAnswer, onRemove: vi.fn() });
+    named('Length').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }));
+    expect([...container.querySelectorAll<HTMLElement>('[data-action]')].map(el => el.dataset.action)).toEqual(['rename', 'remove']);
+    container.querySelector<HTMLElement>('[data-action="rename"]')!.click();
+    const input = container.querySelector<HTMLInputElement>('[data-ref="rename-input"]')!;
+    input.value = 'Overall length';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(editor.renameFeature).toHaveBeenCalledWith(loc(8), 'Overall length');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onRenameAnswer).toHaveBeenCalledWith({ success: true, notice: 'Left 1 reference as written.' });
+  });
+});
+
 describe('DrawingRail', () => {
   it('lists the sheets and their views, and none of the parts the views draw', () => {
     const { container, rows } = mount();

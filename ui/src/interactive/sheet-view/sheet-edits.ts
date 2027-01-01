@@ -15,6 +15,7 @@ import type {
 } from '../../api';
 import type { SheetRowAction } from '../../ui/sheets-panel';
 import type { SheetSettings, SheetSettingsRequest } from '../../ui/sheet-settings-popover';
+import { AnnotationRows } from './annotation-rows';
 import type { DrawingRow, SheetSummary } from './drawing-payload';
 import type { InsertPartChoice } from './insert-view-panel';
 import type { ScaleValue } from './scale-field';
@@ -164,7 +165,8 @@ export class SheetEdits {
     }
     const picked = drawing.picked;
     // While a tool has the pane the sheet is to be clicked on, all of it: the panel is out of the way.
-    if (!picked || picked.kind === 'sheet' || !picked.properties || pane.armed !== null) {
+    // A view's panel: an annotation has no properties of a view, and no panel yet.
+    if (!picked || !AnnotationRows.isView(picked) || !picked.properties || pane.armed !== null) {
       properties.hide();
       return;
     }
@@ -209,7 +211,8 @@ export class SheetEdits {
   }
 
   /**
-   * Delete a row — a view, or a sheet with its views: what goes along is
+   * Delete a row — a view with what is projected from it and measures it,
+   * a sheet with all it holds, an annotation alone: what goes along is
    * asked for first, and confirmed by name when there is any.
    */
   async remove(rowId: string): Promise<void> {
@@ -227,11 +230,22 @@ export class SheetEdits {
       const sheet = row.kind === 'sheet';
       const names = preview.dependents.map(dependent =>
         this.deps.drawing.rows.find(candidate => candidate.sourceLocation?.line === dependent.line)?.name ?? `${dependent.name} (line ${dependent.line})`);
+      const lines = new Set(preview.dependents.map(dependent => dependent.line));
+      const along = this.deps.drawing.rows.filter(candidate => candidate.sourceLocation !== undefined && lines.has(candidate.sourceLocation.line));
+      const views = along.some(candidate => AnnotationRows.isView(candidate));
+      const measuring = along.filter(candidate => AnnotationRows.is(candidate));
+      const annotations = measuring.length > 0;
+      // "dimensions" while they are all of one kind, the general word for a mix.
+      const kinds = new Set(measuring.map(candidate => candidate.kind));
+      const noun = kinds.size === 1 ? AnnotationRows.kindOf(measuring[0]).many : 'annotations';
+      const hangs = views && annotations ? `views projected from it and ${noun} that measure it`
+        : annotations ? `${noun} that measure it`
+        : 'views projected from it';
       const confirmed = await this.deps.confirm({
-        title: sheet ? 'Delete sheet' : 'Delete view',
+        title: sheet ? 'Delete sheet' : AnnotationRows.is(row) ? `Delete ${AnnotationRows.kindOf(row).one}` : 'Delete view',
         message: sheet
-          ? `${row.name} holds views. Deleting it also deletes:`
-          : `${row.name} has views projected from it. Deleting it also deletes:`,
+          ? `${row.name} holds ${annotations ? `views and ${noun}` : 'views'}. Deleting it also deletes:`
+          : `${row.name} has ${hangs}. Deleting it also deletes:`,
         items: names,
         confirmLabel: 'Delete',
       });
@@ -321,7 +335,7 @@ export class SheetEdits {
     }
     this.cancelTool();
     const picked = this.deps.drawing.picked;
-    const parent = picked && picked.kind !== 'sheet' && picked.properties ? picked : null;
+    const parent = picked && AnnotationRows.isView(picked) && picked.properties ? picked : null;
     this.projectedParentLine = parent?.sourceLocation?.line ?? null;
     pane.armProjected(parent?.id ?? null);
     this.deps.properties.hide();
@@ -386,7 +400,7 @@ export class SheetEdits {
     this.deps.setToolPressed('projected-view', false);
     // The picked view's properties are back where the insert panel was.
     const picked = this.deps.drawing.picked;
-    if (this.deps.drawing.active && picked && picked.kind !== 'sheet' && picked.properties) {
+    if (this.deps.drawing.active && picked && AnnotationRows.isView(picked) && picked.properties) {
       const parent = picked.properties.parent ? this.deps.drawing.row(picked.properties.parent) : null;
       this.deps.properties.show(picked, parent?.name ?? '');
     }

@@ -442,7 +442,32 @@ describe('POST /drawing/delete, and the timeline\'s Remove on a drawing', () => 
     current = drawingFile;
     const res = await post('/drawing/delete', { sourceLocation: at(4) });
     expect(res.status).toBe(422);
-    expect(res.body.reason).toContain('is not a view or a sheet');
+    expect(res.body.reason).toContain('is not a view, a sheet or an annotation');
+  });
+
+  it('deletes a dimension by its row, alone, and lists a view\'s dimensions with what it takes along', async () => {
+    code = SAMPLE
+      .replace(`projectedView } from`, `projectedView, dimension } from`)
+      .replace(`});\n`, `  dimension(front.feature('Base').startEdges()).name('Length');\n  dimension(top.feature('Boss').sideFaces());\n});\n`);
+    expect((await post('/drawing/delete', { sourceLocation: at(10), dryRun: true })).body).toEqual({ success: true, kind: 'annotation', dependents: [], connectors: [] });
+    expect((await post('/drawing/delete', { sourceLocation: at(7), dryRun: true })).body).toMatchObject({
+      kind: 'projected-view',
+      dependents: [{ name: 'dimension', line: 11, kind: 'annotation' }],
+    });
+    expect(relayed).toEqual([]);
+    const res = await post('/drawing/delete', { sourceLocation: at(10) });
+    expect(res.body).toEqual({ success: true, filePath: drawingFile, removed: 1 });
+    const result = await sent();
+    expect(result.spec.drawingEdit).toEqual({ op: 'delete', line: 10, expectedText: `dimension(front.feature('Base').startEdges()).name('Length');` });
+    expect(result.code.split('\n').slice(8, 11)).toEqual([
+      `  view(bracket, 'iso').at(330, 230).scale(1, 2).hiddenLines(false);`,
+      `  dimension(top.feature('Boss').sideFaces());`,
+      `});`,
+    ]);
+    // The timeline's Remove reaches the same edit.
+    relayed = [];
+    expect((await post('/remove-feature', { sourceLocation: at(11) })).body).toMatchObject({ success: true, removed: 1 });
+    expect((await sent()).spec.drawingEdit).toMatchObject({ op: 'delete', line: 11 });
   });
 });
 

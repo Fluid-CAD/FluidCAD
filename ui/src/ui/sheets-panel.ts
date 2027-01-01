@@ -114,8 +114,14 @@ export class SheetsPanel {
       const current = sheet.index === this.current;
       const tone = current ? 'border-l-2 border-primary bg-primary/10 text-primary' : 'text-base-content/80';
       const views = `${sheet.views} view${sheet.views === 1 ? '' : 's'}`;
-      const failed = sheet.errors > 0
-        ? `<span class="text-error shrink-0 [&>svg]:w-2.5 [&>svg]:h-2.5" title="${sheet.errors} row${sheet.errors === 1 ? '' : 's'} of this sheet did not build">${ICON_ALERT_DOT}</span>`
+      // Dangling annotations are rows that did not build too: the mark says how many of each.
+      const broken = sheet.errors - sheet.dangling;
+      const trouble = [
+        ...(broken > 0 ? [`${broken} row${broken === 1 ? '' : 's'} of this sheet did not build`] : []),
+        ...(sheet.dangling > 0 ? [`${sheet.dangling} annotation${sheet.dangling === 1 ? '' : 's'} of this sheet dangle${sheet.dangling === 1 ? 's' : ''}: what ${sheet.dangling === 1 ? 'it measures' : 'they measure'} is gone`] : []),
+      ];
+      const failed = trouble.length > 0
+        ? `<span class="text-error shrink-0 [&>svg]:w-2.5 [&>svg]:h-2.5" data-ref="sheet-errors" title="${SheetsPanel.escape(trouble.join('; '))}">${ICON_ALERT_DOT}</span>`
         : '';
       return `
         <div class="group flex items-center gap-2 px-3 py-1.5 ${PANEL_ROW_COMFORTABLE} cursor-pointer hover:bg-base-content/[0.06] text-sm ${tone}"

@@ -413,3 +413,87 @@ describe('SheetPane: the projected view tool', () => {
     expect(pane.projectedParent).toBeNull();
   });
 });
+
+describe('SheetPane: annotations', () => {
+  /** The sheet with a dimension of the front view and one of the iso view, as the page writes them. */
+  function dimensioned(): SheetPaneSheet {
+    const base = sheet();
+    const drawn = (id: string) => `<path data-source="${id}" stroke-width="0.25" d="M 100 100 L 160 100"/><path data-source="${id}" data-text="60" fill="#000000" stroke="none" d="M 128 96 L 132 96 L 132 99 Z"/>`;
+    const dimension = (id: string, line: number, view: string): DrawingRow => ({
+      id, kind: 'dimension', name: id, parentId: 's', sheet: 0, status: 'ok', warnings: [],
+      sourceLocation: { filePath: '/ws/a.drawing.js', line, column: 3 },
+      dimension: { view, orientation: 'auto', labelAt: [0, 8], value: 60, modelUnit: 'mm', text: '60', dangling: false, own: { orientation: false, labelAt: false } },
+    } as DrawingRow);
+    return {
+      ...base,
+      page: { svg: (base.page as { svg: string }).svg.replace('</svg>', `<g data-sheet-layer="dimensions" fill="none" stroke="#000000">${drawn('length')}${drawn('across')}</g></svg>`) },
+      rows: [...base.rows!, dimension('length', 10, 'front'), dimension('across', 11, 'iso')],
+    };
+  }
+  function mounted() {
+    const harness = mount();
+    harness.pane.show(dimensioned());
+    const hit = (id: string) => harness.host.querySelector<SVGElement>(`.sheet-annotation-hit[data-id="${id}"]`)!;
+    const drawn = (id: string) => [...harness.host.querySelectorAll<SVGElement>(`[data-ref="sheet-page"] [data-source="${id}"]`)];
+    return { ...harness, hit, drawn };
+  }
+
+  it('a click on one picks its row, and it is lit as the pointer comes over it', () => {
+    const { pointer, client, hit, drawn, onPick, pane, host } = mounted();
+    expect(host.querySelectorAll('.sheet-annotation-hit')).toHaveLength(4);
+    pointer('pointermove', client(130, 197), hit('length'));
+    expect(drawn('length').every(el => el.hasAttribute('data-hover'))).toBe(true);
+    expect(drawn('across').some(el => el.hasAttribute('data-hover'))).toBe(false);
+    pointer('pointerdown', client(130, 197), hit('length'));
+    pointer('pointerup', client(130, 197), hit('length'));
+    expect(onPick).toHaveBeenLastCalledWith('length');
+    pane.setSelected('length');
+    expect(drawn('length').every(el => el.hasAttribute('data-selected'))).toBe(true);
+  });
+
+  it('is lit from outside the pane too: its row in the timeline is pointed at', () => {
+    const { pane, drawn, frame } = mounted();
+    pane.setHighlighted('across');
+    expect(drawn('across').every(el => el.hasAttribute('data-hover'))).toBe(true);
+    pane.setHighlighted('front');
+    expect(drawn('across').some(el => el.hasAttribute('data-hover'))).toBe(false);
+    expect(frame('front').hasAttribute('data-hover')).toBe(true);
+    pane.setHighlighted(null);
+    expect(frame('front').hasAttribute('data-hover')).toBe(false);
+  });
+
+  it('is not dragged and not nudged, and Delete deletes the one selected', () => {
+    const { pointer, client, hit, drawn, key, pane, onMove, onDelete } = mounted();
+    pointer('pointerdown', client(130, 197), hit('length'));
+    pointer('pointermove', client(140, 190), undefined, { buttons: 1 });
+    pointer('pointermove', client(160, 180), undefined, { buttons: 1 });
+    pointer('pointerup', client(160, 180));
+    expect(onMove).not.toHaveBeenCalled();
+    expect(drawn('length').some(el => el.hasAttribute('transform'))).toBe(false);
+    pane.setSelected('length');
+    key('ArrowRight');
+    vi.advanceTimersByTime(1000);
+    expect(onMove).not.toHaveBeenCalled();
+    key('Delete');
+    expect(onDelete).toHaveBeenCalledWith('length');
+  });
+
+  it('goes with the view it measures while that is dragged, and stays when another is', () => {
+    const { drag, drawn, hit, pointer, client } = mounted();
+    drag('front', [120, 160], [128, 163], [132.2, 154.1]);
+    expect(drawn('length').map(el => el.getAttribute('transform'))).toEqual(['translate(12 6)', 'translate(12 6)']);
+    expect(hit('length').getAttribute('transform')).toBe('translate(12 6)');
+    expect(drawn('across').some(el => el.hasAttribute('transform'))).toBe(false);
+    pointer('pointerup', client(132.2, 154.1));
+  });
+
+  it('a tool\'s click on one is a click on the paper: it is no view to project from', () => {
+    const { pane, pointer, client, hit, onPick } = mounted();
+    pane.armProjected(null);
+    onPick.mockClear();
+    pointer('pointerdown', client(130, 197), hit('length'));
+    pointer('pointerup', client(130, 197), hit('length'));
+    expect(pane.projectedParent).toBeNull();
+    expect(onPick).not.toHaveBeenCalled();
+  });
+});

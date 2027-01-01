@@ -1,4 +1,5 @@
 import type { WorkspaceCommand, WorkspaceContext, WorkspaceInstance, WorkspaceLayout, WorkspaceModule, WorkspaceSpec } from '../../workspace/workspace';
+import { ICON_ALERT_TRIANGLE } from '../../ui/icons';
 import { SheetPane, type SheetPaneEvents, type SheetPaneSheet } from './sheet-pane';
 
 const ICON_UNDO = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 9.5 2.5 6.5l3-3"/><path d="M2.5 6.5h7a3.5 3.5 0 0 1 0 7H8"/></svg>';
@@ -46,7 +47,12 @@ export type SheetWorkspaceDeps = SheetPaneEvents & {
   onProjectedTool?(): void;
   /** The Undo and Redo buttons: the editor's history, as the page's own buttons step it. */
   onHistory?(action: 'undo' | 'redo'): void;
+  /** The count of dangling annotations beside the caption was pressed. */
+  onDangling?(): void;
 };
+
+/** What the sheet says beside its caption: a count to act on ("2 dangling dimensions"), and the whole of it as a tooltip. */
+export type SheetNotice = { text: string; title: string };
 
 /** Ground left between the panel column and the pane, in px. */
 const PANEL_AIR_PX = 8;
@@ -61,7 +67,8 @@ const BANNER = '#fluidcad-error-banner';
 
 /**
  * The sheet workspace's code: the {@link SheetPane} in the workspace's
- * body, the sheet's name and paper under it, and its buttons.
+ * body, the sheet's name and paper under it — with, before them, how many
+ * of its annotations dangle, while any does — and its buttons.
  * What it shows is the page's to say ({@link show}): the host tells a
  * workspace of a render's rows, not of a drawing's sheets.
  *
@@ -74,6 +81,7 @@ const BANNER = '#fluidcad-error-banner';
 export class SheetWorkspace implements WorkspaceInstance {
   readonly pane: SheetPane;
   private readonly caption: HTMLElement;
+  private readonly dangling: HTMLButtonElement;
   private readonly root: HTMLElement;
   private readonly host: HTMLElement;
   private readonly ground: HTMLElement;
@@ -95,11 +103,16 @@ export class SheetWorkspace implements WorkspaceInstance {
     workspace.body.innerHTML = `
       <div data-ref="sheet-ground" class="relative flex-1 min-h-0 min-w-0 flex flex-col bg-base-300">
         <div data-ref="sheet-pane" class="flex-1 min-h-0 min-w-0"></div>
-        <div data-ref="sheet-caption" class="hidden absolute right-3 bottom-1 max-w-[60%] truncate text-[11px] leading-4 text-base-content/70 px-2 py-1 pointer-events-none"></div>
+        <div data-ref="sheet-strip" class="absolute right-3 bottom-1 max-w-[60%] flex items-center justify-end gap-1 pointer-events-none">
+          <button data-ref="sheet-dangling" type="button" class="hidden pointer-events-auto shrink-0 items-center gap-1 rounded-full border border-error/40 bg-error/10 text-error text-[11px] leading-4 px-2 py-0.5 cursor-pointer hover:bg-error/20 [&>svg]:size-3">${ICON_ALERT_TRIANGLE}<span data-ref="sheet-dangling-text"></span></button>
+          <div data-ref="sheet-caption" class="hidden min-w-0 truncate text-[11px] leading-4 text-base-content/70 px-2 py-1"></div>
+        </div>
       </div>`;
     this.ground = workspace.body.querySelector<HTMLElement>('[data-ref="sheet-ground"]')!;
     this.host = this.ground.querySelector<HTMLElement>('[data-ref="sheet-pane"]')!;
     this.caption = this.ground.querySelector<HTMLElement>('[data-ref="sheet-caption"]')!;
+    this.dangling = this.ground.querySelector<HTMLButtonElement>('[data-ref="sheet-dangling"]')!;
+    this.dangling.addEventListener('click', () => deps.onDangling?.());
     this.pane = new SheetPane(this.host, {
       onPick: deps.onPick,
       onHover: deps.onHover,
@@ -151,10 +164,20 @@ export class SheetWorkspace implements WorkspaceInstance {
     return { mount: context => new SheetWorkspace(context, deps) };
   }
 
-  /** Draw a sheet under `caption` ("Overview — A3 · ISO"), or empty the pane and say `message`. */
-  show(sheet: SheetPaneSheet | null, caption: string, message = ''): void {
+  /**
+   * Draw a sheet under `caption` ("Overview — A3 · ISO"), or empty the pane
+   * and say `message`. `notice`: what the sheet has to be put right, said
+   * before the caption for as long as it is so (its dangling annotations).
+   */
+  show(sheet: SheetPaneSheet | null, caption: string, message = '', notice: SheetNotice | null = null): void {
     this.caption.textContent = caption;
     this.caption.classList.toggle('hidden', caption === '');
+    this.dangling.querySelector('[data-ref="sheet-dangling-text"]')!.textContent = notice?.text ?? '';
+    this.dangling.title = notice?.title ?? '';
+    // One display class at a time: the stylesheet's order, not the list's, says which of two wins.
+    const said = notice !== null && caption !== '';
+    this.dangling.classList.toggle('hidden', !said);
+    this.dangling.classList.toggle('inline-flex', said);
     // The caption has a strip of the ground to itself, which the pane ends above.
     this.host.style.marginBottom = caption === '' ? '' : `${CAPTION_STRIP_PX}px`;
     this.clear();

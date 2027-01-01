@@ -233,3 +233,27 @@ describe('SheetWorkspace', () => {
     expect(hidden.size).toBe(0);
   });
 });
+
+describe('SheetWorkspace: what the sheet has to be put right', () => {
+  it('says how many annotations dangle before the caption, for as long as any does, and a press tells the page', () => {
+    const { workspace, ground, sheet, deps } = mount();
+    const badge = ground.querySelector<HTMLButtonElement>('[data-ref="sheet-dangling"]')!;
+    const onDangling = vi.fn();
+    (deps as { onDangling?: () => void }).onDangling = onDangling;
+    workspace.show(sheet, 'Sheet 1 — A3 · ISO');
+    expect(badge.classList.contains('hidden')).toBe(true);
+    expect(badge.classList.contains('inline-flex')).toBe(false);
+    workspace.show(sheet, 'Sheet 1 — A3 · ISO', '', { text: '2 dangling dimensions', title: 'Height: no feature' });
+    expect(badge.classList.contains('hidden')).toBe(false);
+    expect(badge.textContent!.trim()).toBe('2 dangling dimensions');
+    expect(badge.title).toBe('Height: no feature');
+    // Beside the caption in its strip, not in the pane, which clips.
+    expect(badge.parentElement).toBe(ground.querySelector('[data-ref="sheet-caption"]')!.parentElement);
+    badge.click();
+    expect(onDangling).toHaveBeenCalledTimes(1);
+    // Put right: the next render says nothing, and the count is gone.
+    workspace.show(sheet, 'Sheet 1 — A3 · ISO');
+    expect(badge.classList.contains('hidden')).toBe(true);
+    expect(badge.textContent!.trim()).toBe('');
+  });
+});

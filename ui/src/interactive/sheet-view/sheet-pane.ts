@@ -1,6 +1,7 @@
 import { DrawingView, type DrawingDragSession, type DrawingPadding, type DrawingRegion, type DrawingViewState } from '../flat-view/drawing-view';
 import { MM_PER_UNIT } from '../../../../lib/units/units';
 import type { DrawingPage, DrawingRow, Sheet } from './drawing-payload';
+import { AnnotationRows } from './annotation-rows';
 import { SheetPage, type SheetPageContent } from './sheet-page';
 import { ViewDrag, ViewGhost, type GhostPlacement, type PaperDelta, type PaperPoint, type SnapGuide, type ViewSide } from './view-drag';
 
@@ -39,18 +40,18 @@ export type InsertGhostSpec = {
 };
 
 export type SheetPaneEvents = {
-  /** A click on a view (its row's id), or on the paper or beside it (null). */
-  onPick?: (viewId: string | null) => void;
-  /** The view under the pointer changed; null when it is on none. */
-  onHover?: (viewId: string | null) => void;
+  /** A click on a view or on an annotation (its row's id), or on the paper or beside it (null). */
+  onPick?: (rowId: string | null) => void;
+  /** The view or the annotation under the pointer changed (its row's id); null when it is on none. */
+  onHover?: (rowId: string | null) => void;
   /**
    * A view was dropped at a new place, or nudged there with the arrow keys:
    * where its model's origin is now, paper millimetres, Y up. The pane
    * keeps drawing it there until the next render, or {@link SheetPane.resetPreview}.
    */
   onMove?: (viewId: string, at: [number, number]) => void;
-  /** Delete or Backspace with a view selected. */
-  onDelete?: (viewId: string) => void;
+  /** Delete or Backspace with a view or an annotation selected (its row's id). */
+  onDelete?: (rowId: string) => void;
   /** The insert tool's click: where the new view's model origin goes. */
   onInsert?: (at: [number, number]) => void;
   /** The projected view tool's click: the parent, the side of it and where the new view's model origin goes. */
@@ -85,6 +86,10 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
  * The sheet pane: one sheet of a drawing on a neutral ground, to look at
  * and to pick its views in. Pan by dragging, zoom with the wheel or two
  * fingers, fit; the view under the pointer lights, and a click selects it.
+ * So does an annotation — a dimension's lines and value — which is pointed
+ * at, selected and deleted as a view is, and is neither dragged nor nudged:
+ * it stands where its view and its statement put it, and moves with its
+ * view while that is dragged.
  *
  * What is drawn is the page an export writes ({@link SheetPage}), on white
  * paper with black lines in either theme, as it prints. The pan and zoom of
@@ -129,6 +134,8 @@ export class SheetPane {
   private key: string | null = null;
   private content: SheetPageContent | null = null;
   private hovered: string | null = null;
+  /** The row lit from outside the pane ({@link setHighlighted}): a row of the timeline the pointer is over. */
+  private highlighted: string | null = null;
   private selected: string | null = null;
   private clearTop = 0;
   /** What the fit on screen keeps clear on the right, and what the next one is to ({@link setClearRight}). */
@@ -155,8 +162,8 @@ export class SheetPane {
       padding: this.padding(),
       framed: true,
       limits: { finest: FINEST_MM_PER_PX, smallest: SMALLEST_FRACTION },
-      onHover: region => this.hover(SheetPane.viewOf(region)),
-      onClick: (region, event) => this.click(SheetPane.viewOf(region), event),
+      onHover: region => this.hover(SheetPane.rowOf(region)),
+      onClick: (region, event) => this.click(region, event),
       onDragStart: (region, _event, press) => this.beginDrag(SheetPane.viewOf(region), press),
     });
     // The paper is its own colours whatever the theme's text colour is.
@@ -219,7 +226,7 @@ export class SheetPane {
       this.hovered = null;
     }
     this.key = sheet.key;
-    this.content = SheetPage.content(sheet.sheet, sheet.page);
+    this.content = SheetPage.content(sheet.sheet, sheet.page, (sheet.rows ?? []).filter(row => AnnotationRows.is(row)).map(row => row.id));
     const thinnest = this.content.thinnest;
     this.drawing.setContent({
       size: this.content.size,
@@ -235,12 +242,25 @@ export class SheetPane {
     this.mark();
   }
 
-  /** The view drawn as selected: a view's row id, or null for none. One that is not on the sheet marks nothing. */
-  setSelected(viewId: string | null): void {
-    if (viewId === this.selected) {
+  /** The view or the annotation drawn as selected: its row's id, or null for none. One that is not on the sheet marks nothing. */
+  setSelected(rowId: string | null): void {
+    if (rowId === this.selected) {
       return;
     }
-    this.selected = viewId;
+    this.selected = rowId;
+    this.mark();
+  }
+
+  /**
+   * Light a view or an annotation as the pointer over it would, by its
+   * row's id, without the pointer being there: its row in the timeline is
+   * pointed at. Null puts it out.
+   */
+  setHighlighted(rowId: string | null): void {
+    if (rowId === this.highlighted) {
+      return;
+    }
+    this.highlighted = rowId;
     this.mark();
   }
 
@@ -409,13 +429,25 @@ export class SheetPane {
   /** Draw the views shifted by `moves` where they stand, and `guides` over the page. Nothing is drawn again. */
   private preview(moves: Map<string, PaperDelta>, guides: SnapGuide[]): void {
     const svg = this.drawing.svg;
-    for (const el of svg.querySelectorAll('.sheet-view-frame[data-id], g[data-view]')) {
-      const move = moves.get(el.getAttribute('data-id') ?? el.getAttribute('data-view') ?? '');
+    const shift = (el: Element, move: PaperDelta | undefined) => {
       if (move && (move.dx !== 0 || move.dy !== 0)) {
         // The page's Y runs down, the paper's up.
         el.setAttribute('transform', `translate(${Number(move.dx.toFixed(4))} ${Number((-move.dy).toFixed(4))})`);
       } else {
         el.removeAttribute('transform');
+      }
+    };
+    for (const el of svg.querySelectorAll('.sheet-view-frame[data-id], g[data-view]')) {
+      shift(el, moves.get(el.getAttribute('data-id') ?? el.getAttribute('data-view') ?? ''));
+    }
+    // An annotation goes with the view it measures: its lines start at that view's edges.
+    const views = this.annotationViews();
+    if (views.size > 0) {
+      for (const el of svg.querySelectorAll(`${SheetPane.ANNOTATION_DRAWN}, ${SheetPane.ANNOTATION_HIT}`)) {
+        const view = views.get(el.getAttribute('data-source') ?? el.getAttribute('data-id') ?? '');
+        if (view !== undefined) {
+          shift(el, moves.get(view));
+        }
       }
     }
     this.drawGuides(guides);
@@ -498,12 +530,14 @@ export class SheetPane {
     return session;
   }
 
-  private click(viewId: string | null, event: PointerEvent): void {
+  private click(region: DrawingRegion | null, event: PointerEvent): void {
     const tool = this.tool;
     if (!tool) {
-      this.events.onPick?.(viewId);
+      this.events.onPick?.(SheetPane.rowOf(region));
       return;
     }
+    // A tool places views and projects from views: an annotation under its click is the paper.
+    const viewId = SheetPane.viewOf(region);
     const cursor = this.toPaper(event.clientX, event.clientY);
     if (!cursor) {
       return;
@@ -716,17 +750,39 @@ export class SheetPane {
     return { left: PADDING, right: PADDING + this.clearRight, top: PADDING + this.clearTop, bottom: PADDING };
   }
 
+  /** What the written page draws for an annotation, and what takes the pointer for it ({@link SheetPage.hits}). */
+  private static readonly ANNOTATION_DRAWN = '[data-ref="sheet-page"] [data-source]';
+  private static readonly ANNOTATION_HIT = '.sheet-annotation-hit[data-id]';
+
+  /** The view under a region of the page; null for the paper, and for an annotation. */
   private static viewOf(region: DrawingRegion | null): string | null {
     return region?.kind === 'view' ? region.key : null;
   }
 
-  private hover(viewId: string | null): void {
-    if (viewId === this.hovered) {
+  /** The row under a region of the page, a view's or an annotation's; null for the paper. */
+  private static rowOf(region: DrawingRegion | null): string | null {
+    return region?.kind === 'view' || region?.kind === 'annotation' ? region.key : null;
+  }
+
+  /** Each annotation of the sheet shown that measures a view, by its row's id: that view's. */
+  private annotationViews(): Map<string, string> {
+    const views = new Map<string, string>();
+    for (const row of this.sheet?.rows ?? []) {
+      const view = AnnotationRows.viewOf(row);
+      if (view !== null) {
+        views.set(row.id, view);
+      }
+    }
+    return views;
+  }
+
+  private hover(rowId: string | null): void {
+    if (rowId === this.hovered) {
       return;
     }
-    this.hovered = viewId;
+    this.hovered = rowId;
     this.mark();
-    this.events.onHover?.(viewId);
+    this.events.onHover?.(rowId);
   }
 
   private say(message: string): void {
@@ -735,10 +791,10 @@ export class SheetPane {
   }
 
   /**
-   * Mark the hovered and the selected view on what is drawn: their frames,
-   * and their groups of the written page (`g[data-view]`), which
-   * styles.css tints. Attributes on the few elements that change: nothing
-   * is drawn again.
+   * Mark the hovered and the selected row on what is drawn: a view's frame
+   * and its group of the written page (`g[data-view]`), an annotation's
+   * shapes there (`data-source`), which styles.css tints. Attributes on the
+   * few elements that change: nothing is drawn again.
    */
   private mark(): void {
     const svg = this.drawing.svg;
@@ -746,17 +802,18 @@ export class SheetPane {
       el.removeAttribute('data-hover');
       el.removeAttribute('data-selected');
     }
-    const set = (viewId: string | null, attribute: string) => {
-      if (viewId === null) {
+    const set = (rowId: string | null, attribute: string) => {
+      if (rowId === null) {
         return;
       }
-      for (const el of svg.querySelectorAll('.sheet-view-frame[data-id], g[data-view]')) {
-        if ((el.getAttribute('data-id') ?? el.getAttribute('data-view')) === viewId) {
+      for (const el of svg.querySelectorAll(`.sheet-view-frame[data-id], g[data-view], ${SheetPane.ANNOTATION_DRAWN}`)) {
+        if ((el.getAttribute('data-id') ?? el.getAttribute('data-view') ?? el.getAttribute('data-source')) === rowId) {
           el.setAttribute(attribute, '');
         }
       }
     };
     set(this.hovered, 'data-hover');
+    set(this.highlighted, 'data-hover');
     set(this.selected, 'data-selected');
   }
 }

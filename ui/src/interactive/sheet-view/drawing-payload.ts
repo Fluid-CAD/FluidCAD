@@ -1,5 +1,6 @@
 import type { DrawingRender, DrawingRow } from '../../../../lib/dist/rendering/drawing-scene';
 import type { Sheet } from '../../../../lib/dist/io/drawing/sheet';
+import { AnnotationRows } from './annotation-rows';
 
 /**
  * One sheet of a drawing as the page an export writes (`svg`), or why it
@@ -24,8 +25,10 @@ export type SheetSummary = {
   name: string;
   format: string;
   views: number;
-  /** Rows of the sheet that did not build. */
+  /** Rows of the sheet that did not build, its dangling annotations among them. */
   errors: number;
+  /** Annotations of the sheet whose references name nothing to measure any more. */
+  dangling: number;
   /** The named paper (null for a size given in millimetres), the standard and how it lies; absent when no row tells. */
   info?: { format: string | null; standard: string; orientation: string };
 };
@@ -41,6 +44,8 @@ export class DrawingPayloads {
       name: typeof drawing.name === 'string' ? drawing.name : null,
       drawing: drawing.drawing,
       rows: drawing.rows,
+      // The engine's count; the rows say as much for a render that came without one.
+      dangling: typeof drawing.dangling === 'number' ? drawing.dangling : AnnotationRows.danglingCount(drawing.rows),
       cache: drawing.cache ?? { projections: 0, hits: 0 },
       warnings: Array.isArray(drawing.warnings) ? drawing.warnings.filter((warning): warning is string => typeof warning === 'string') : [],
       ...(Array.isArray(drawing.pages) ? { pages: drawing.pages } : {}),
@@ -58,6 +63,7 @@ export class DrawingPayloads {
         format: DrawingPayloads.formatOf(sheet, row),
         views: sheet.views.length,
         errors: drawing.rows.filter(candidate => candidate.sheet === index && candidate.status === 'error').length,
+        dangling: AnnotationRows.danglingCount(drawing.rows, index),
         ...(row?.info ? { info: { format: row.info.format, standard: row.info.standard, orientation: row.info.orientation } } : {}),
       };
     });

@@ -386,7 +386,7 @@ describe('SectionTool: click by click', () => {
 describe('DetailTool: click by click', () => {
   it('a centre, a size, a place', () => {
     const tool = new DetailTool(toolSheet());
-    expect(tool.hint()).toContain('click the centre of the detail');
+    expect(tool.hint()).toContain('drag from the centre of the detail out to its size on a view, or click the two');
     expect(tool.click({ x: 20, y: 20 }, null, true)).toBeNull();
     expect(tool.step).toBe('center');
     const floor = hitOf(0, 3, { kind: 'center', point: [20, 8], at: { x: 190, y: 218 } });
@@ -804,7 +804,7 @@ describe('DetailTool: a rectangle', () => {
     const tool = new DetailTool(toolSheet());
     tool.toggleShape();
     expect(tool.shape).toBe('rectangle');
-    expect(tool.hint()).toContain('one corner');
+    expect(tool.hint()).toContain('drag across the detail on a view, or click two opposite corners');
     tool.click({ x: 204, y: 218 }, null, true);
     // Two corners in one line span nothing.
     expect(tool.click({ x: 204, y: 240 }, null, true)).toBeNull();
@@ -825,7 +825,7 @@ describe('CropTool and BreakTool: drawn on the view itself', () => {
 
   it('a crop is two corners, or a centre and a point of the rim', () => {
     const tool = new CropTool(view());
-    expect(tool.hint()).toContain('one corner');
+    expect(tool.hint()).toContain('Crop: drag across what the view keeps, or click two opposite corners');
     expect(tool.click({ x: 158.2, y: 202.1 }, true)).toBeNull();
     expect(tool.preview({ x: 236, y: 244 }, true)).toHaveLength(4);
     expect(tool.click({ x: 236, y: 244 }, true)).toEqual({ viewId: 'front', crop: { from: [-12, -8], to: [66, 34] } });
@@ -1169,10 +1169,10 @@ describe('SheetSections: the other tools and drops', () => {
     const { sections, api, pane, deps } = mount();
     sections.startTrim('crop', 'front');
     expect(sections.armed).toBe('crop');
-    expect(pane.armPick).toHaveBeenCalledWith({ hint: expect.stringContaining('Crop: click one corner'), snaps: false });
+    expect(pane.armPick).toHaveBeenCalledWith({ hint: expect.stringContaining('Crop: drag across what the view keeps, or click two opposite corners'), snaps: false });
     expect(deps.setToolPressed).not.toHaveBeenCalled();
     sections.next();
-    expect(pane.setPickHint).toHaveBeenLastCalledWith(expect.stringContaining('click the centre'));
+    expect(pane.setPickHint).toHaveBeenLastCalledWith(expect.stringContaining('drag from the centre of what the view keeps out to its rim'));
     await sections.pickClick(null, { x: 190, y: 210 }, { snap: true });
     await sections.pickClick(null, { x: 190, y: 234 }, { snap: true });
     expect(api.setDrawingViewProperties).toHaveBeenLastCalledWith(FRONT, { crop: { center: [20, 0], radius: 24 } });
@@ -1193,6 +1193,108 @@ describe('SheetSections: the other tools and drops', () => {
     // A view that draws nothing on this sheet has nothing to cut down.
     sections.startTrim('crop', 'a');
     expect(deps.toast).toHaveBeenLastCalledWith(expect.stringContaining('draws nothing to crop'));
+  });
+
+  it('a crop dragged is the crop two clicks give: the press is the first, the release the second', async () => {
+    const clicked = mount();
+    clicked.sections.startTrim('crop', 'front');
+    await clicked.sections.pickClick(null, { x: 158.2, y: 202.1 }, { snap: true });
+    await clicked.sections.pickClick(null, { x: 236, y: 244 }, { snap: true });
+    const { sections, api, pane } = mount();
+    sections.startTrim('crop', 'front');
+    expect(sections.pickDragStart(null, { x: 158.2, y: 202.1 }, { snap: true })).toBe(true);
+    expect(pane.setPickHint).toHaveBeenLastCalledWith(expect.stringContaining('Let go at the opposite corner, or click it'));
+    // The rectangle follows the pointer while the press is down.
+    sections.pickMove(null, { x: 200, y: 230 }, { snap: true });
+    expect(pane.setPreview.mock.lastCall![0]).toHaveLength(4);
+    expect(api.setDrawingViewProperties).not.toHaveBeenCalled();
+    await sections.pickClick(null, { x: 236, y: 244 }, { snap: true });
+    expect(api.setDrawingViewProperties).toHaveBeenCalledTimes(1);
+    expect(api.setDrawingViewProperties).toHaveBeenCalledWith(FRONT, { crop: { from: [-12, -8], to: [66, 34] } });
+    expect(api.setDrawingViewProperties.mock.calls).toEqual(clicked.api.setDrawingViewProperties.mock.calls);
+    expect(sections.armed).toBeNull();
+
+    // A circle: the press is its centre, the release a point of its rim.
+    const round = mount();
+    round.sections.startTrim('crop', 'front');
+    round.sections.next();
+    expect(round.sections.pickDragStart(null, { x: 190, y: 210 }, { snap: true })).toBe(true);
+    round.sections.pickMove(null, { x: 190, y: 222 }, { snap: true });
+    expect(round.pane.setPreview.mock.lastCall![0]).toHaveLength(1);
+    await round.sections.pickClick(null, { x: 190, y: 234 }, { snap: true });
+    expect(round.api.setDrawingViewProperties).toHaveBeenCalledWith(FRONT, { crop: { center: [20, 0], radius: 24 } });
+  });
+
+  it('a break dragged is the strip from the press to the release', async () => {
+    const { sections, api } = mount();
+    sections.startTrim('break', 'front');
+    expect(sections.pickDragStart(null, { x: 230, y: 215 }, { snap: true })).toBe(true);
+    await sections.pickClick(null, { x: 200, y: 222 }, { snap: true });
+    expect(api.setDrawingViewProperties).toHaveBeenCalledTimes(1);
+    expect(api.setDrawingViewProperties).toHaveBeenCalledWith(FRONT, { addBreak: { from: 30, to: 60, direction: 'horizontal' } });
+    expect(sections.armed).toBeNull();
+  });
+
+  it('a detail\'s circle or rectangle is dragged, and where the detail goes is still a click of its own', async () => {
+    const { sections, api, pane } = mount();
+    sections.toggle('detail-view');
+    // A press beside every view names no view to take a detail of: it pans.
+    expect(sections.pickDragStart(null, { x: 20, y: 20 }, { snap: true })).toBe(false);
+    expect(sections.pickDragStart(null, { x: 190, y: 218 }, { snap: true })).toBe(true);
+    await sections.pickClick(null, { x: 190, y: 230 }, { snap: true });
+    expect(api.insertDrawingDetailView).not.toHaveBeenCalled();
+    expect(sections.armed).toBe('detail-view');
+    expect(pane.setPickHint).toHaveBeenLastCalledWith(expect.stringContaining('Click where the detail goes on the sheet'));
+    // The boundary is drawn: a press dragged now draws nothing, and pans.
+    expect(sections.pickDragStart(null, { x: 300, y: 130 }, { snap: true })).toBe(false);
+    await sections.pickClick(null, { x: 330, y: 130 }, { snap: true });
+    expect(api.insertDrawingDetailView).toHaveBeenCalledWith({ parent: FRONT, center: [20, 8], radius: 12, at: [330, 130] });
+
+    const square = mount();
+    square.sections.toggle('detail-view');
+    square.sections.next();
+    expect(square.sections.pickDragStart(null, { x: 204, y: 218 }, { snap: true })).toBe(true);
+    await square.sections.pickClick(null, { x: 234, y: 244 }, { snap: true });
+    await square.sections.pickClick(null, { x: 330, y: 130 }, { snap: true });
+    expect(square.api.insertDrawingDetailView).toHaveBeenCalledWith({ parent: FRONT, rectangle: [[34, 8], [64, 34]], at: [330, 130] });
+  });
+
+  it('a drag called off takes its press back and leaves the tool armed; a shape begun with a click is not dragged', async () => {
+    const { sections, api, pane } = mount();
+    sections.startTrim('crop', 'front');
+    expect(sections.pickDragStart(null, { x: 158, y: 202 }, { snap: true })).toBe(true);
+    sections.pickMove(null, { x: 200, y: 230 }, { snap: true });
+    sections.pickDragCancel();
+    expect(sections.armed).toBe('crop');
+    expect(pane.setPickHint).toHaveBeenLastCalledWith(expect.stringContaining('Crop: drag across what the view keeps'));
+    expect(pane.setPreview).toHaveBeenLastCalledWith([]);
+    // Called off once: a second word of it takes nothing more back.
+    await sections.pickClick(null, { x: 158, y: 202 }, { snap: true });
+    sections.pickDragCancel();
+    expect(pane.setPickHint).toHaveBeenLastCalledWith(expect.stringContaining('Let go at the opposite corner, or click it'));
+    // The first corner was clicked: a press dragged now pans, and the next click is the second corner.
+    expect(sections.pickDragStart(null, { x: 170, y: 210 }, { snap: true })).toBe(false);
+    await sections.pickClick(null, { x: 236, y: 244 }, { snap: true });
+    expect(api.setDrawingViewProperties).toHaveBeenCalledTimes(1);
+    expect(api.setDrawingViewProperties).toHaveBeenCalledWith(FRONT, { crop: { from: [-12, -8], to: [66, 34] } });
+  });
+
+  it('a drag too short to be a shape leaves its press as the first click; the section and auxiliary tools take no drag', async () => {
+    const { sections, api } = mount();
+    sections.startTrim('crop', 'front');
+    expect(sections.pickDragStart(null, { x: 158, y: 202 }, { snap: true })).toBe(true);
+    await sections.pickClick(null, { x: 158, y: 202 }, { snap: true });
+    expect(api.setDrawingViewProperties).not.toHaveBeenCalled();
+    expect(sections.armed).toBe('crop');
+    await sections.pickClick(null, { x: 236, y: 244 }, { snap: true });
+    expect(api.setDrawingViewProperties).toHaveBeenCalledWith(FRONT, { crop: { from: [-12, -8], to: [66, 34] } });
+
+    const others = mount();
+    expect(others.sections.pickDragStart(null, { x: 190, y: 218 }, { snap: true })).toBe(false);
+    others.sections.toggle('section-view');
+    expect(others.sections.pickDragStart(null, { x: 190, y: 218 }, { snap: true })).toBe(false);
+    others.sections.toggle('auxiliary-view');
+    expect(others.sections.pickDragStart(null, { x: 190, y: 218 }, { snap: true })).toBe(false);
   });
 
   it('the drops of the other handles are one change each', async () => {

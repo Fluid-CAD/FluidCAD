@@ -535,7 +535,9 @@ const DETAIL_ENLARGEMENT = 2;
  * of the circle (snapped to the model as a section's point is), a second
  * click its radius, a third where the detail goes on the sheet. After
  * {@link toggleShape} the detail is a rectangle instead: the first click is
- * one corner, the second the opposite one.
+ * one corner, the second the opposite one. The first two clicks may be one
+ * drag, press to release ({@link takesDrag}); where the detail goes is
+ * always a click of its own.
  */
 export class DetailTool {
   readonly snaps = true;
@@ -555,6 +557,11 @@ export class DetailTool {
 
   get parentId(): string | null {
     return this.state.step === 'center' ? null : this.state.parent.id;
+  }
+
+  /** The next click is the first of the two that draw the boundary: a press there may be dragged to the second. */
+  get takesDrag(): boolean {
+    return this.state.step === 'center';
   }
 
   get points(): ToolPoint[] {
@@ -590,12 +597,12 @@ export class DetailTool {
     switch (this.state.step) {
       case 'center':
         return this.rectangle
-          ? `Detail view: click one corner of the detail on a view — a centre or a midpoint snaps · ${other} · Esc to finish`
-          : `Detail view: click the centre of the detail on a view — a centre or a midpoint snaps · ${other} · Esc to finish`;
+          ? `Detail view: drag across the detail on a view, or click two opposite corners — a centre or a midpoint snaps · ${other} · Esc to finish`
+          : `Detail view: drag from the centre of the detail out to its size on a view, or click the two — a centre or a midpoint snaps · ${other} · Esc to finish`;
       case 'radius':
         return this.rectangle
-          ? `Move to the opposite corner and click · ${other} · Esc to go back`
-          : `Move out to the size of the circle and click · ${other} · Esc to go back`;
+          ? `Let go at the opposite corner, or click it · ${other} · Esc to go back`
+          : `Let go at the size of the circle, or click it · ${other} · Esc to go back`;
       case 'place':
         return 'Click where the detail goes on the sheet · Esc to go back';
     }
@@ -681,8 +688,9 @@ export type CropToolResult = { viewId: string; crop: CropShape };
 /**
  * The crop tool, with no DOM in it: two clicks on the view to crop — two
  * opposite corners of a rectangle, or after {@link toggleShape} the centre
- * of a circle and a point of its rim. The shape is in the view's own plane:
- * the view shows what lies inside it.
+ * of a circle and a point of its rim — or one drag from the first to the
+ * second ({@link takesDrag}). The shape is in the view's own plane: the
+ * view shows what lies inside it.
  */
 export class CropTool {
   /** A crop is placed by hand: it names nothing of the model. */
@@ -698,6 +706,11 @@ export class CropTool {
 
   get shape(): 'circle' | 'rectangle' {
     return this.circle ? 'circle' : 'rectangle';
+  }
+
+  /** The next click is the first of the two: a press there may be dragged to the second. */
+  get takesDrag(): boolean {
+    return this.first === null;
   }
 
   get points(): ToolPoint[] {
@@ -725,10 +738,10 @@ export class CropTool {
     const other = this.circle ? 'Tab: a rectangle' : 'Tab: a circle';
     if (!this.first) {
       return this.circle
-        ? `Crop: click the centre of what the view keeps · ${other} · Esc to cancel`
-        : `Crop: click one corner of what the view keeps · ${other} · Esc to cancel`;
+        ? `Crop: drag from the centre of what the view keeps out to its rim, or click the two · ${other} · Esc to cancel`
+        : `Crop: drag across what the view keeps, or click two opposite corners · ${other} · Esc to cancel`;
     }
-    return this.circle ? `Move out to the size of the circle and click · ${other} · Esc to go back` : `Move to the opposite corner and click · ${other} · Esc to go back`;
+    return this.circle ? `Let go at the size of the circle, or click it · ${other} · Esc to go back` : `Let go at the opposite corner, or click it · ${other} · Esc to go back`;
   }
 
   click(cursor: PaperPoint, snap: boolean): CropToolResult | null {
@@ -776,8 +789,9 @@ export type BreakToolResult = { viewId: string; break: { from: number; to: numbe
 /**
  * The break tool, with no DOM in it: two clicks on the view to shorten, one
  * at each end of the strip to leave out — across the sheet, or after
- * {@link toggleDirection} up it. Both are read in the view's own plane,
- * through the breaks it has already.
+ * {@link toggleDirection} up it — or one drag from one end to the other
+ * ({@link takesDrag}). Both are read in the view's own plane, through the
+ * breaks it has already.
  */
 export class BreakTool {
   readonly snaps = false;
@@ -792,6 +806,11 @@ export class BreakTool {
 
   get breakDirection(): 'horizontal' | 'vertical' {
     return this.direction;
+  }
+
+  /** The next click is the first of the two: a press there may be dragged to the second. */
+  get takesDrag(): boolean {
+    return this.first === null;
   }
 
   get points(): ToolPoint[] {
@@ -818,8 +837,8 @@ export class BreakTool {
   hint(): string {
     const other = this.direction === 'horizontal' ? 'Tab: shorten it up the sheet' : 'Tab: shorten it across the sheet';
     return this.first
-      ? `Click where the strip to leave out ends · ${other} · Esc to go back`
-      : `Break: click where the strip to leave out of the view starts · ${other} · Esc to cancel`;
+      ? `Let go where the strip to leave out ends, or click there · ${other} · Esc to go back`
+      : `Break: drag across the strip to leave out of the view, or click where it starts and where it ends · ${other} · Esc to cancel`;
   }
 
   click(cursor: PaperPoint, snap: boolean): BreakToolResult | null {

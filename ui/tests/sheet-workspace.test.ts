@@ -15,7 +15,7 @@ const place = (el: HTMLElement, rect: () => Rect) => {
   };
 };
 
-function mount() {
+function mount(more: Partial<ConstructorParameters<typeof SheetWorkspace>[1]> = {}) {
   const page = document.createElement('div');
   const root = document.createElement('div');
   const header = document.createElement('div');
@@ -40,7 +40,7 @@ function mount() {
       setEnabled: (value: boolean) => enabled.set(id, value),
     }),
   } as unknown as WorkspaceContext;
-  const deps = { onExport: vi.fn(), onInsertTool: vi.fn(), onProjectedTool: vi.fn(), onSectionTool: vi.fn(), onAnnotationTool: vi.fn(), onHistory: vi.fn() };
+  const deps = { onExport: vi.fn(), onInsertTool: vi.fn(), onProjectedTool: vi.fn(), onSectionTool: vi.fn(), onAnnotationTool: vi.fn(), onHistory: vi.fn(), ...more };
   const workspace = new SheetWorkspace(context, deps);
   const ground = body.querySelector<HTMLElement>('[data-ref="sheet-ground"]')!;
   const host = body.querySelector<HTMLElement>('[data-ref="sheet-pane"]')!;
@@ -272,5 +272,34 @@ describe('SheetWorkspace: what the sheet has to be put right', () => {
     workspace.show(sheet, 'Sheet 1 — A3 · ISO');
     expect(badge.classList.contains('hidden')).toBe(true);
     expect(badge.textContent!.trim()).toBe('');
+  });
+
+  it('the pick tool\'s drag is the page\'s: asked when a press is dragged, told its release as a click, and told when Escape calls it off', () => {
+    const drags = { onPickDragStart: vi.fn(() => true), onPickDragCancel: vi.fn(), onPickClick: vi.fn(), onPickMove: vi.fn() };
+    const { workspace, host, sheet, paper } = mount(drags);
+    workspace.show(sheet, 'Sheet 1');
+    workspace.pane.armPick({ hint: 'Crop: drag across what the view keeps', snaps: false });
+    const svg = host.querySelector<SVGSVGElement>('svg[data-ref="svg"]')!;
+    const pointer = (type: string, clientX: number, clientY: number, buttons = 0) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX, clientY, button: 0, buttons });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      svg.dispatchEvent(event);
+    };
+    const before = paper();
+    pointer('pointerdown', 600, 400);
+    pointer('pointermove', 640, 430, 1);
+    expect(drags.onPickDragStart).toHaveBeenCalledTimes(1);
+    expect(drags.onPickMove).toHaveBeenCalledTimes(1);
+    pointer('pointerup', 700, 480);
+    expect(drags.onPickClick).toHaveBeenCalledTimes(1);
+    expect(drags.onPickClick.mock.calls[0][2]).toMatchObject({ clientX: 700, clientY: 480 });
+    // The sheet did not pan under the drag.
+    expect(paper()).toEqual(before);
+    pointer('pointerdown', 600, 400);
+    pointer('pointermove', 640, 430, 1);
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(drags.onPickDragCancel).toHaveBeenCalledTimes(1);
+    pointer('pointerup', 700, 480);
+    expect(drags.onPickClick).toHaveBeenCalledTimes(1);
   });
 });

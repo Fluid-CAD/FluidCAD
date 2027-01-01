@@ -754,13 +754,15 @@ describe('DrawingView: a drag the host takes, and a point of the window in the d
     expect(onClick.mock.calls[0][0]).toEqual({ kind: 'view', id: NaN, key: 'row-a' });
   });
 
-  it('a press on no region pans without asking, and so does one the host does not take', () => {
-    const empty = mountDrag(true);
+  it('a press the host does not take pans, on no region as on one', () => {
+    const empty = mountDrag(false);
     const fitted = empty.viewBox();
     empty.pointer('pointerdown', 300, 300, empty.bare);
     empty.pointer('pointermove', 340, 320, empty.bare);
     empty.pointer('pointerup', 340, 320, empty.bare);
-    expect(empty.onDragStart).not.toHaveBeenCalled();
+    // Asked all the same, with no region: a tool of the host's may draw from anywhere.
+    expect(empty.onDragStart).toHaveBeenCalledTimes(1);
+    expect(empty.onDragStart.mock.calls[0][0]).toBeNull();
     expect(empty.viewBox()).not.toBe(fitted);
 
     const refused = mountDrag(false);

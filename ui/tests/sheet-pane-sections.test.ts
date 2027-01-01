@@ -255,3 +255,91 @@ describe('SheetPane: a section and a detail dragged', () => {
     expect(preview()).toEqual([]);
   });
 });
+
+describe('SheetPane: the pick tool\'s drag', () => {
+  /** A pane with the pick tool armed, whose tool takes a dragged press or leaves it. */
+  function armed(takes: boolean) {
+    const events = { onPickDragStart: vi.fn(() => takes), onPickDragCancel: vi.fn(), onPickMove: vi.fn(), onPickClick: vi.fn() };
+    const mounted = mount(sheet(), events);
+    mounted.pane.armPick({ hint: 'pick', snaps: false });
+    const near = (x: number, y: number) => ({ x: expect.closeTo(x, 6), y: expect.closeTo(y, 6) });
+    return { ...mounted, ...events, near, viewBox: () => mounted.svg.getAttribute('viewBox') };
+  }
+
+  it('a press dragged with the tool armed is asked of the tool, and is its own from the press to the release', () => {
+    const { drag, one, pointer, client, near, viewBox, host, onPickDragStart, onPickMove, onPickClick, onPickDragCancel, onMove, onPick } = armed(true);
+    const fitted = viewBox();
+    // On a view: the view is not dragged, and the sheet does not pan.
+    drag(one('.sheet-view-frame[data-id="front"]'), [180, 215], [190, 220], [230, 236]);
+    expect(onPickDragStart).toHaveBeenCalledTimes(1);
+    expect(onPickDragStart).toHaveBeenCalledWith(null, near(180, 215), { snap: true });
+    expect(onPickClick).not.toHaveBeenCalled();
+    expect(onPickMove).toHaveBeenCalledTimes(2);
+    expect(onPickMove).toHaveBeenLastCalledWith(null, near(230, 236), { snap: true });
+    // Let go outside the pane: the press is still the tool's.
+    pointer('pointerup', client(500, 400));
+    expect(onPickClick).toHaveBeenCalledTimes(1);
+    expect(onPickClick).toHaveBeenCalledWith(null, near(500, 400), expect.objectContaining({ snap: true }));
+    expect(onPickDragCancel).not.toHaveBeenCalled();
+    expect(onMove).not.toHaveBeenCalled();
+    expect(onPick).not.toHaveBeenCalled();
+    expect(viewBox()).toBe(fitted);
+    expect(host.classList.contains('sheet-dragging')).toBe(false);
+    expect(host.classList.contains('cursor-grabbing')).toBe(false);
+  });
+
+  it('it starts on the bare paper too, and with Alt held it lands on no whole millimetre', () => {
+    const { svg, pointer, client, near, onPickDragStart, onPickClick } = armed(true);
+    pointer('pointerdown', client(40, 40), svg);
+    pointer('pointermove', client(60, 60), svg, { buttons: 1, altKey: true });
+    expect(onPickDragStart).toHaveBeenCalledWith(null, near(40, 40), { snap: false });
+    pointer('pointerup', client(80, 90), svg, { altKey: true });
+    expect(onPickClick).toHaveBeenCalledWith(null, near(80, 90), expect.objectContaining({ snap: false }));
+  });
+
+  it('a press let go within the slop is a click, asked of nobody', () => {
+    const { one, pointer, client, near, onPickDragStart, onPickClick } = armed(true);
+    const frame = one('.sheet-view-frame[data-id="front"]');
+    const at = client(180, 215);
+    pointer('pointerdown', at, frame);
+    pointer('pointermove', { clientX: at.clientX + 2, clientY: at.clientY + 2 }, frame, { buttons: 1 });
+    pointer('pointerup', { clientX: at.clientX + 2, clientY: at.clientY + 2 }, frame);
+    expect(onPickDragStart).not.toHaveBeenCalled();
+    expect(onPickClick).toHaveBeenCalledTimes(1);
+    // Where it was let go, two pixels from where it landed.
+    const hair = 2 / (client(1, 0).clientX - client(0, 0).clientX);
+    expect(onPickClick).toHaveBeenCalledWith(null, near(180 + hair, 215 - hair), expect.anything());
+  });
+
+  it('a press the tool does not take pans the sheet, as it did', () => {
+    const { drag, one, pointer, client, viewBox, onPickDragStart, onPickClick, onPickMove, onMove } = armed(false);
+    const fitted = viewBox();
+    drag(one('.sheet-view-frame[data-id="front"]'), [180, 215], [190, 220], [230, 236]);
+    pointer('pointerup', client(230, 236));
+    expect(onPickDragStart).toHaveBeenCalledTimes(1);
+    expect(onPickClick).not.toHaveBeenCalled();
+    expect(onPickMove).not.toHaveBeenCalled();
+    expect(onMove).not.toHaveBeenCalled();
+    // The pan is drawn with the next frame.
+    vi.advanceTimersByTime(50);
+    expect(viewBox()).not.toBe(fitted);
+  });
+
+  it('Escape calls the drag off: the tool is told, stays armed, and the release is nothing', () => {
+    const { pane, host, drag, one, pointer, client, onPickDragCancel, onPickClick, onPickMove } = armed(true);
+    drag(one('.sheet-view-frame[data-id="front"]'), [180, 215], [190, 220], [230, 236]);
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(onPickDragCancel).toHaveBeenCalledTimes(1);
+    expect(pane.armed).toBe('pick');
+    pointer('pointermove', client(240, 240), undefined, { buttons: 1 });
+    pointer('pointerup', client(240, 240));
+    expect(onPickClick).not.toHaveBeenCalled();
+    expect(onPickMove).toHaveBeenCalledTimes(2);
+    // A tool put down mid-drag takes its drag with it.
+    drag(one('.sheet-view-frame[data-id="front"]'), [180, 215], [190, 220]);
+    pane.disarm();
+    expect(onPickDragCancel).toHaveBeenCalledTimes(2);
+    pointer('pointerup', client(190, 220));
+    expect(onPickClick).not.toHaveBeenCalled();
+  });
+});

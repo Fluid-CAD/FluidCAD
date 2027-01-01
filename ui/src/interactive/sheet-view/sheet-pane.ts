@@ -73,6 +73,17 @@ export type SheetPaneEvents = {
   onPickMove?: (hit: SheetHit | null, cursor: PaperPoint, options: { snap: boolean }) => void;
   /** The pick tool's click: on a curve of a view, or on none. */
   onPickClick?: (hit: SheetHit | null, cursor: PaperPoint, options: { snap: boolean; clientX: number; clientY: number }) => void;
+  /**
+   * A press with the pick tool armed moved past the slop: the tool is asked
+   * whether it draws with a drag from where the press landed (`hit`,
+   * `cursor`). True, and the press is the tool's: its moves are told as the
+   * pointer's ({@link onPickMove}) and its release as a click where it was
+   * let go ({@link onPickClick}) — a drag is the two clicks of a shape in
+   * one gesture. False, or no answer, and the press pans the sheet.
+   */
+  onPickDragStart?: (hit: SheetHit | null, cursor: PaperPoint, options: { snap: boolean }) => boolean;
+  /** The drag the pick tool took was called off (Escape, a render, a second finger): what its press gave the tool is taken back. */
+  onPickDragCancel?: () => void;
   /** Tab with the pick tool armed: the tool's other choice, where it has one. */
   onToolNext?: () => void;
   /**
@@ -231,7 +242,7 @@ export class SheetPane {
   private readonly previewLayer: SVGGElement;
   private readonly hint: HTMLElement;
   private tool: SheetTool | null = null;
-  /** The drag of a view, a dimension's value or a note under way. */
+  /** The drag under way: of a view, a dimension's value, a note or a handle (`id`: its row's), or the pick tool's own (`id`: empty). */
   private dragging: { id: string; session: DrawingDragSession } | null = null;
   /** The arrow keys' moves of the selected view not written yet. */
   private nudge: { id: string; delta: PaperDelta; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -252,7 +263,7 @@ export class SheetPane {
       limits: { finest: FINEST_MM_PER_PX, smallest: SMALLEST_FRACTION },
       onHover: region => this.hover(SheetPane.rowOf(region)),
       onClick: (region, event) => this.click(region, event),
-      onDragStart: (region, _event, press) => this.beginRegionDrag(region, press),
+      onDragStart: (region, event, press) => this.beginRegionDrag(region, event, press),
     });
     // The paper is its own colours whatever the theme's text colour is.
     this.drawing.svg.classList.remove('text-base-content');
@@ -606,6 +617,10 @@ export class SheetPane {
     if (!this.tool) {
       return;
     }
+    if (this.tool.kind === 'pick' && this.dragging) {
+      // The tool's own drag goes with the tool.
+      this.drawing.cancelDrag();
+    }
     this.tool = null;
     this.overlay.replaceChildren();
     this.previewLayer.replaceChildren();
@@ -807,7 +822,14 @@ export class SheetPane {
   }
 
   /** A press moved past the slop: what is dragged is what it landed on — a view, an annotation's value, a cutting line or an end of it, a detail's circle or its rim. */
-  private beginRegionDrag(region: DrawingRegion, press: { clientX: number; clientY: number }): DrawingDragSession | null {
+  private beginRegionDrag(region: DrawingRegion | null, event: PointerEvent, press: { clientX: number; clientY: number }): DrawingDragSession | null {
+    if (this.tool?.kind === 'pick') {
+      // The pane is a tool's: the press draws with it, or pans — nothing of the page is dragged meanwhile.
+      return this.beginPickDrag(this.tool, event, press);
+    }
+    if (!region) {
+      return null;
+    }
     if (region.kind === 'annotation') {
       return this.beginLabelDrag(region.key, press);
     }
@@ -1062,6 +1084,68 @@ export class SheetPane {
     });
   }
 
+  /**
+   * A press with the pick tool armed moved past the slop: the tool's drag,
+   * when it takes one ({@link SheetPaneEvents.onPickDragStart}) — the press
+   * is its first point and the release its second, with what it draws
+   * following the pointer between the two. Escape calls it off.
+   */
+  private beginPickDrag(tool: PickTool, event: PointerEvent, press: { clientX: number; clientY: number }): DrawingDragSession | null {
+    const start = this.toPaper(press.clientX, press.clientY);
+    if (!start || !this.events.onPickDragStart) {
+      return null;
+    }
+    const snap = !(event.altKey || event.ctrlKey || event.metaKey);
+    const hit = this.hitAt(tool, start);
+    if (!this.events.onPickDragStart(hit, start, { snap })) {
+      return null;
+    }
+    const session: DrawingDragSession = {
+      move: moved => this.pickMove(tool, moved),
+      end: (released) => {
+        this.dragging = null;
+        this.pickClick(tool, released);
+      },
+      cancel: () => {
+        this.dragging = null;
+        this.events.onPickDragCancel?.();
+        this.drawPreview();
+      },
+    };
+    this.dragging = { id: '', session };
+    return session;
+  }
+
+  /** The pick tool's click, or the end of its drag: what is under the pointer there is told. */
+  private pickClick(tool: PickTool, event: PointerEvent): void {
+    const cursor = this.toPaper(event.clientX, event.clientY);
+    if (!cursor || this.tool !== tool) {
+      return;
+    }
+    // Worked out where the click is: a finger moves nothing before it lands.
+    tool.hovered = this.hitAt(tool, cursor);
+    this.markPicks();
+    this.events.onPickClick?.(tool.hovered, cursor, { snap: !(event.altKey || event.ctrlKey || event.metaKey), clientX: event.clientX, clientY: event.clientY });
+  }
+
+  /** The pointer moved with the pick tool armed, free or in the tool's drag. */
+  private pickMove(tool: PickTool, event: PointerEvent): void {
+    const cursor = this.toPaper(event.clientX, event.clientY);
+    if (!cursor || this.tool !== tool) {
+      return;
+    }
+    const hit = this.hitAt(tool, cursor);
+    if (!SheetPicking.same(hit, tool.hovered)) {
+      tool.hovered = hit;
+      this.markPicks();
+    }
+    if (hit) {
+      tool.last = hit;
+    }
+    this.events.onPickMove?.(hit, cursor, { snap: !(event.altKey || event.ctrlKey || event.metaKey) });
+    this.drawPreview();
+  }
+
   /** A press on a view moved past the slop: the view is dragged, unless a tool has the pane or the rows are not known. */
   private beginDrag(viewId: string | null, press: { clientX: number; clientY: number }): DrawingDragSession | null {
     if (viewId === null || this.tool || !this.row(viewId)?.properties || !this.view(viewId)) {
@@ -1119,17 +1203,14 @@ export class SheetPane {
       this.events.onPick?.(SheetPane.rowOf(region));
       return;
     }
+    if (tool.kind === 'pick') {
+      this.pickClick(tool, event);
+      return;
+    }
     // A tool places views and projects from views: an annotation under its click is the paper.
     const viewId = SheetPane.viewOf(region);
     const cursor = this.toPaper(event.clientX, event.clientY);
     if (!cursor) {
-      return;
-    }
-    if (tool.kind === 'pick') {
-      // Worked out where the click is: a finger moves nothing before it lands.
-      tool.hovered = this.hitAt(tool, cursor);
-      this.markPicks();
-      this.events.onPickClick?.(tool.hovered, cursor, { snap: !(event.altKey || event.ctrlKey || event.metaKey), clientX: event.clientX, clientY: event.clientY });
       return;
     }
     if (tool.kind === 'insert') {
@@ -1156,22 +1237,15 @@ export class SheetPane {
     if (!tool || event.buttons !== 0) {
       return;
     }
+    if (tool.kind === 'pick') {
+      this.pickMove(tool, event);
+      return;
+    }
     const cursor = this.toPaper(event.clientX, event.clientY);
     if (!cursor) {
       return;
     }
-    if (tool.kind === 'pick') {
-      const hit = this.hitAt(tool, cursor);
-      if (!SheetPicking.same(hit, tool.hovered)) {
-        tool.hovered = hit;
-        this.markPicks();
-      }
-      if (hit) {
-        tool.last = hit;
-      }
-      this.events.onPickMove?.(hit, cursor, { snap: !(event.altKey || event.ctrlKey || event.metaKey) });
-      this.drawPreview();
-    } else if (tool.kind === 'insert') {
+    if (tool.kind === 'insert') {
       this.drawGhost(this.insertGhost(tool.spec, cursor), null);
     } else if (tool.parentId !== null) {
       const ghost = this.projectedGhost(tool.parentId, cursor);

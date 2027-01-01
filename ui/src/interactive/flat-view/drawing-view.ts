@@ -54,15 +54,16 @@ export type DrawingViewOptions = {
    */
   limits?: { finest: number; smallest: number };
   /**
-   * A press that landed on a region moved past {@link DrawingView.CLICK_SLOP}
-   * (needs {@link onClick}, which is what makes a press wait for the slop):
-   * the host may take the gesture for a drag of its own by answering a
-   * session, which is then told every move and how the press ended in
-   * place of the pan; null, and the press pans as it always did. `press` is
-   * where the press landed, which the first move is already past. Never asked
-   * for a press on no region, nor for the fingers of a pinch.
+   * A press moved past {@link DrawingView.CLICK_SLOP} (needs
+   * {@link onClick}, which is what makes a press wait for the slop): the
+   * host may take the gesture for a drag of its own by answering a session,
+   * which is then told every move and how the press ended in place of the
+   * pan; null, and the press pans as it always did. `region` is what the
+   * press landed on, null for none: a tool of the host's may draw from
+   * anywhere. `press` is where the press landed, which the first move is
+   * already past. Never asked for the fingers of a pinch.
    */
-  onDragStart?: (region: DrawingRegion, event: PointerEvent, press: { clientX: number; clientY: number }) => DrawingDragSession | null;
+  onDragStart?: (region: DrawingRegion | null, event: PointerEvent, press: { clientX: number; clientY: number }) => DrawingDragSession | null;
 };
 
 /** A drag the host took from the view ({@link DrawingViewOptions.onDragStart}). */
@@ -404,8 +405,8 @@ export class DrawingView {
           if (Math.hypot(event.clientX - this.drag.x, event.clientY - this.drag.y) <= DrawingView.CLICK_SLOP) {
             return;
           }
-          // Past the slop on a region: the host may take the gesture for a drag of its own.
-          const session = this.drag.region && this.onDragStart ? this.onDragStart(this.drag.region, event, { clientX: this.drag.x, clientY: this.drag.y }) : null;
+          // Past the slop: the host may take the gesture for a drag of its own.
+          const session = this.onDragStart?.(this.drag.region, event, { clientX: this.drag.x, clientY: this.drag.y }) ?? null;
           if (session) {
             this.taken = { session, pointer: this.drag.pointer };
             this.drag = null;

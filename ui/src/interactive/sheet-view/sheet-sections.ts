@@ -90,6 +90,11 @@ const POINT_MARK_MM = 1.1;
  * what is drawn meanwhile, is the tools' own ({@link SectionTool},
  * {@link DetailTool}). A tool is put down once its view is made, and the
  * view is the picked row.
+ *
+ * A shape two clicks draw — a crop, a break's strip, a detail's circle or
+ * rectangle — is drawn by one drag as well ({@link pickDragStart}): the
+ * press is the first click and the release the second, so a drag asks for
+ * exactly what the two clicks do.
  */
 export class SheetSections {
   private armedTool: Armed | null = null;
@@ -97,6 +102,8 @@ export class SheetSections {
   /** The render the tool's points are of. */
   private renders = -1;
   private cursor: { at: PaperPoint; hit: SheetHit | null; snap: boolean } | null = null;
+  /** A drag is drawing the armed tool's shape: its press was the tool's first click. */
+  private dragging = false;
 
   constructor(private readonly deps: SheetSectionsDeps) {}
 
@@ -189,6 +196,7 @@ export class SheetSections {
     this.armedTool = armed;
     this.renders = this.deps.drawing.renders;
     this.cursor = null;
+    this.dragging = false;
     pane.armPick({ hint: armed.tool.hint(), snaps: armed.tool.snaps });
     // Once the pane is the tool's: the panels show nothing while it is.
     this.deps.hidePanels();
@@ -203,6 +211,7 @@ export class SheetSections {
     }
     this.armedTool = null;
     this.cursor = null;
+    this.dragging = false;
     this.deps.pane().disarm();
     if (armed.id !== 'crop' && armed.id !== 'break') {
       this.deps.setToolPressed(armed.id, false);
@@ -261,9 +270,50 @@ export class SheetSections {
     }
   }
 
-  /** A click with a tool armed: a point of the view, or where the view to be goes. */
+  /**
+   * A press with a tool armed was dragged: true when the tool draws its
+   * shape with it — a crop, a break's strip, the circle or the rectangle of
+   * a detail, none of which has a point yet. The press is then the tool's
+   * first click, and the click the pane tells where the press is let go
+   * ({@link pickClick}) its second. False — any other tool, a shape already
+   * begun with a click, a detail begun beside every view — and the press
+   * pans the sheet as it always did.
+   */
+  pickDragStart(hit: SheetHit | null, cursor: PaperPoint, options: { snap: boolean }): boolean {
+    const armed = this.armedTool;
+    if (!armed || this.busy || !(armed.id === 'crop' || armed.id === 'break' || armed.id === 'detail-view') || !armed.tool.takesDrag) {
+      return false;
+    }
+    if (armed.id === 'detail-view') {
+      armed.tool.click(cursor, hit, options.snap);
+    } else {
+      armed.tool.click(cursor, options.snap);
+    }
+    if (armed.tool.takesDrag) {
+      // The press named no view to take a detail of.
+      return false;
+    }
+    this.dragging = true;
+    this.cursor = { at: cursor, hit, snap: options.snap };
+    this.draw();
+    return true;
+  }
+
+  /** The drag was called off (Escape, a render): the point its press gave the tool is taken back. The tool stays. */
+  pickDragCancel(): void {
+    const armed = this.armedTool;
+    if (!armed || !this.dragging) {
+      return;
+    }
+    this.dragging = false;
+    armed.tool.back();
+    this.draw();
+  }
+
+  /** A click with a tool armed, or the end of its drag: a point of the view, or where the view to be goes. */
   async pickClick(hit: SheetHit | null, cursor: PaperPoint, options: { snap: boolean }): Promise<void> {
     const armed = this.armedTool;
+    this.dragging = false;
     if (!armed || this.busy) {
       return;
     }

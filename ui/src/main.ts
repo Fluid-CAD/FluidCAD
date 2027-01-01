@@ -3711,6 +3711,9 @@ const sheetWorkspace = workspaceHost.register(SHEET_WORKSPACE, SheetWorkspace.mo
   },
   onPickMove: (hit, cursor, options) => (sheetSections.armed !== null ? sheetSections.pickMove(hit, cursor, options) : sheetAnnotations.pickMove(hit, cursor, options)),
   onPickClick: (hit, cursor, options) => void (sheetSections.armed !== null ? sheetSections.pickClick(hit, cursor, options) : sheetAnnotations.pickClick(hit, cursor, options)),
+  // A crop, a break and a detail's boundary are drawn by a drag as by two clicks; the annotation tools take none.
+  onPickDragStart: (hit, cursor, options) => sheetSections.pickDragStart(hit, cursor, options),
+  onPickDragCancel: () => sheetSections.pickDragCancel(),
   onToolNext: () => (sheetSections.armed !== null ? sheetSections.next() : sheetAnnotations.next()),
   onLabelMove: (rowId, labelAt) => void sheetAnnotations.moveLabel(rowId, labelAt),
   onNoteMove: (rowId, at) => void sheetAnnotations.moveNote(rowId, at),

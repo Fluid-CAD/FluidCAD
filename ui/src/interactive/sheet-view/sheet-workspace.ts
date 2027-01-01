@@ -148,6 +148,8 @@ export class SheetWorkspace implements WorkspaceInstance {
       onToolCancel: deps.onToolCancel,
       onPickMove: deps.onPickMove,
       onPickClick: deps.onPickClick,
+      onPickDragStart: deps.onPickDragStart,
+      onPickDragCancel: deps.onPickDragCancel,
       onToolNext: deps.onToolNext,
       onLabelMove: deps.onLabelMove,
       onNoteMove: deps.onNoteMove,
